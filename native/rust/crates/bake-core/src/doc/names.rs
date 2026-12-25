@@ -2,7 +2,15 @@
 use super::*;
 use crate::a11y::{named_by_another, named_by_content, names_another};
 
+#[cfg(test)]
+thread_local! {
+    /// How often the ancestors of a node were walked, and how many nodes were asked for a label.
+    static WALKS: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) };
+}
+
 unsafe fn holds_label(n: *const Node) -> bool {
+    #[cfg(test)]
+    WALKS.set((WALKS.get().0, WALKS.get().1 + 1));
     names_another(&*n) || (*n).children.iter().any(|&c| !c.is_null() && holds_label(c))
 }
 
@@ -12,6 +20,8 @@ impl DocCore {
     ///
     /// Returns whether it marked one.
     pub(super) unsafe fn rename_outer(&mut self, inside: *const Node) -> bool {
+        #[cfg(test)]
+        WALKS.set((WALKS.get().0 + 1, WALKS.get().1));
         let mut marked = false;
         let mut found = false;
         let mut seen = true;
@@ -45,8 +55,14 @@ impl DocCore {
     /// a subtree bottom-up, so a label in a new one was seen when it came into its own parent.
     pub(super) unsafe fn rename_by_child(&mut self, child: *const Node, deep: bool) {
         self.rename_outer(child);
-        if if deep { holds_label(child) } else { names_another(&*child) } {
-            self.labels_dirty = true;
+        self.labels_dirty = self.labels_dirty || if deep { holds_label(child) } else { names_another(&*child) };
+    }
+
+    /// All `children` of one parent go. The nodes around them are the same for each, so one asks for all.
+    pub(super) unsafe fn rename_by_cleared(&mut self, children: &[*mut Node]) {
+        if let Some(&first) = children.first() {
+            self.rename_outer(first);
+            self.labels_dirty = self.labels_dirty || children.iter().any(|&child| holds_label(child));
         }
     }
 
@@ -62,5 +78,62 @@ impl DocCore {
             (*n).children.iter().for_each(|&c| walk(c));
         }
         walk(self.root);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bake_host::MockHostConfig;
+
+    /// The walks that clearing 1,000 rows in a button takes, and whether every label is asked again.
+    unsafe fn clear(rows: usize, last: &str) -> ((u32, u32), bool) {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let button = doc.create_node(Tag::View);
+        doc.set_handlers(button, HANDLER_PRESS);
+        doc.insert_node(doc.root, button, std::ptr::null_mut());
+        for i in 0..rows {
+            let row = doc.create_node(Tag::Text);
+            doc.set_text(row, "a");
+            if i + 1 == rows && !last.is_empty() {
+                doc.set_attr(row, last, Some("x"));
+            }
+            doc.insert_node(button, row, std::ptr::null_mut());
+        }
+        doc.commit(400., 800.);
+        WALKS.set((0, 0));
+        doc.clear_children(button);
+        let renamed = (*button).dirty & DIRTY_A11Y != 0;
+        assert_eq!(renamed, rows > 0, "the button lost its text");
+        (WALKS.get(), doc.labels_dirty)
+    }
+
+    #[test]
+    fn clearing_a_list_walks_its_ancestors_once() {
+        unsafe {
+            assert_eq!(clear(1000, ""), ((1, 1000), false));
+            assert_eq!(clear(1000, "for"), ((1, 1000), true), "a label among them is found");
+            assert_eq!(clear(0, ""), ((0, 0), false));
+        }
+    }
+
+    #[test]
+    fn once_the_labels_are_asked_again_no_node_is_searched_for_one() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let list = doc.create_node(Tag::View);
+            doc.insert_node(doc.root, list, std::ptr::null_mut());
+            let rows = [(); 3].map(|()| {
+                let row = doc.create_node(Tag::View);
+                doc.insert_node(list, row, std::ptr::null_mut());
+                row
+            });
+            doc.labels_dirty = true;
+            WALKS.set((0, 0));
+            doc.remove_node(list, rows[0]);
+            doc.clear_children(list);
+            assert_eq!(WALKS.get(), (2, 0));
+            assert!(doc.labels_dirty);
+        }
     }
 }

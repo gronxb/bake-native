@@ -239,8 +239,8 @@ impl<H: NativeHostConfig> Doc<H> {
         self.note_child_change(parent, 0, 0);
         let children: Vec<*mut Node> = std::mem::take(&mut (*parent).children);
         self.page_background_changed(page_background::Change::Cleared);
+        self.rename_by_cleared(&children);
         for child in children {
-            self.rename_by_child(child, true);
             self.detach_view(child);
             self.detach_subtree(child);
         }
