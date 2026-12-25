@@ -47,3 +47,15 @@ Neither side of the first pair has #1096's repair. In a Release build both lose 
 
 - **The first control runs with 28 pairs, not 20.** Calculated from older controls of rows like these: with 20 pairs a control without a real difference passes in about 78 %, with 28 in about 94 % (without `mount`).
 - `mount` is the row that may need more. If the control asks for more than 28, it runs once more with that number, up to 40. Above 40 it goes back to the coordinator. Limits stay.
+
+## If the control asks for more than 28 pairs, added on 2026-12-25 before the first control (audit)
+
+- **Planned: all in the first job,** on its one boot: the second control with that number, then the comparison. A start of this bench takes about 12 seconds, so 28 pairs need about 11 minutes and 40 pairs about 16.
+- **Only if the time of the first job does not suffice,** the second control and the comparison run in a second job directly behind it:
+  1. It checks at its start that the boot time of the simulator and the installed programs are the same. Otherwise it does not start.
+  2. Nothing else runs on the machine between the two jobs, and the check of our own processes (`own.py`) runs again.
+  3. The second control and the comparison are both in the second job. The comparison is judged only against that control.
+  4. The number of pairs is fixed when the first job ends, before the second one starts.
+  5. The pairs of control and comparison are mixed if the kit can do that without new code that needs its own test. It cannot, so the control comes first.
+  6. There is no third job. If it does not fit, counts decide.
+- **Cleaning job of the machine:** it runs every 30 minutes and is left alone. Its runs are written beside the pair they fell into. No pair is dropped for it. A part that fits between two runs begins just after one, when the time of the job allows it.
