@@ -7,7 +7,8 @@
 //   - the time of the last change of each lane's session file. An agent that wakes writes to it, also when its commands are over.
 //     Only the last entry shows, so the time is read after each pair and not once at the end.
 // <lanes> has a line for each lane on the machine: "<short name> <absolute path of its session file>". Each lane names its own file, and the lane that
-// times is on the list too: its own agent can wake beside its row. Nothing else is looked at: no folder is searched and no file is opened. The list stays on the machine that measures, like the filled host-processes.txt.
+// times is on the list too: its own agent can wake beside its row. Nothing else is looked at: no folder is searched and no file is opened.
+// Of a program's path it only asks whether a file is there, since the path can have a space. The list stays on the machine that measures, like the filled host-processes.txt.
 // A LANE'S OWN WATCH CAN WAKE IT DURING A LEASE: a monitor, a timer, a watched pull request or a message. So before a lease the lane that times asks
 // every lane to end its watches and timers, and its start line names the lanes that answered.
 import { execFileSync } from 'node:child_process';
@@ -15,7 +16,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { basename, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isLoad, LIST, ours, patternsOf, processesOf } from './host-processes.mjs';
+import { isLoad, LIST, ours, patternsOf, processesOf, programOf } from './host-processes.mjs';
 
 /** The lanes of the list. An empty list is an error: then nobody would be watched. */
 export function lanesOf(text) {
@@ -67,7 +68,7 @@ export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtim
     return {
       key: `${pid} ${since}`,
       since: since.slice(11, 19),
-      name: basename(command.split(' ')[0]),
+      name: basename(programOf(command)[0]),
       listed,
       load: isLoad(command, listed),
     };

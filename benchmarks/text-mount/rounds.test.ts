@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { blocksOf, waiting } from './android.mjs';
 import {
@@ -16,7 +16,7 @@ import {
   printed,
   watcher,
 } from './beside.mjs';
-import { isLoad, LIST, patternsOf, processesOf, unknown } from './host-processes.mjs';
+import { isLoad, LIST, patternsOf, processesOf, programOf, unknown } from './host-processes.mjs';
 import { chance, changesOf, judge, median, orderOf, runsOf, summary } from './round-math.mjs';
 import { answerOf, besideOf, checkedPlan, finishedRounds, lease, report, timeOf } from './rounds.mjs';
 import {
@@ -461,6 +461,57 @@ test('planted, ours with load: a build voids the row, also in one round of one l
   const found = answerOf(PLAN, [asText(lines), asText(leaseBeside({}))]);
   expect(found).toEqual({ closed: 'VOID: a build, a test, an install or a device ran beside it' });
   expect(besideOf([asText(lines)]).line).toBe('lease 1: LOAD OF OURS RAN BESIDE IT, 1 times: java at 14:23:09');
+});
+
+test.each([
+  [
+    'a booting iOS simulator',
+    'Runtimes/iOS 18.1.simruntime/Contents/Resources/RuntimeRoot/sbin/launchd_sim',
+    '/x/a b.plist',
+  ],
+  [
+    'Java of Android Studio',
+    'Android Studio.app/Contents/jbr/Contents/Home/bin/java',
+    '-cp /x/a b.jar org.gradle.Main',
+  ],
+])('planted, ours with load below a path with a space: %s voids the row', (_, path, words) => {
+  const folder = mkdtempSync(join(tmpdir(), 'beside-'));
+  try {
+    const file = join(folder, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, '');
+    const lines = leaseBeside({ 5: program(5, `${file} ${words}`) });
+    const name = path.split('/').at(-1);
+    expect(besideOf([asText(lines)]).line).toBe(`lease 1: LOAD OF OURS RAN BESIDE IT, 1 times: ${name} at 14:23:09`);
+    expect(answerOf(PLAN, [asText(lines), asText(leaseBeside({}))])).toEqual({
+      closed: 'VOID: a build, a test, an install or a device ran beside it',
+    });
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
+test('a program ends where its file ends, and a script too', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'beside-'));
+  try {
+    // A folder with the name of the first word is not the program.
+    mkdirSync(join(folder, 'my'));
+    mkdirSync(join(folder, 'my tools/vitest'), { recursive: true });
+    const [node, script] = ['my tools/node', 'my tools/vitest/run.mjs'].map((path) => join(folder, path));
+    for (const file of [node, script]) writeFileSync(file, '');
+    expect(programOf(node)).toEqual([node, '']);
+    expect(programOf(`${node} -v`)).toEqual([node, '-v']);
+    expect(isLoad(`${node} --enable-source-maps ${script} run`)).toBe(true);
+    expect(isLoad(`${node} --enable-source-maps /srv/a.js ${script}`)).toBe(false);
+    // Nothing is there: up to the first space, as before.
+    expect(programOf(`${folder}/gone away/java -v`)).toEqual([`${folder}/gone`, 'away/java -v']);
+    // A name that is too long for a path is no error.
+    const long = `/gone ${'x'.repeat(300)} ${'y '.repeat(2000)}`;
+    expect(programOf(long)[0]).toBe('/gone');
+    expect(programOf('sh -c cargo build')).toEqual(['sh', '-c cargo build']);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });
 
 test('a build is load also in the file of a lease that the check before this rule wrote', () => {

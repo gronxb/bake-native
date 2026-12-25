@@ -174,6 +174,9 @@ its conditions. No run of the new side has started.
     | Ours, with load: a build, a test, an install, a bundle, one more device | the row is void |
     | Not ours, or not known | marks its pair or round, which stays. Nobody looks for the cause |
 
+  - **A program's name comes from its whole path,** also when the path has a space, as `launchd_sim` below `iOS 18.1.simruntime` or Java below `Android Studio.app`.
+    The path goes up to the first space where a file ends. The check of the `mount` lease of 2026-12-25 cut it at the first space and had one rule more:
+    a first line with `iOS` or `Android` as a program goes to the audit before anybody judges. That line named neither.
   - **What is marked:** the pair before the look. A program still ran when it was seen, so it marks the next pair too. One that stays marks no later pair:
     it is there for both sides of them, and the control shows whether it disturbs. It stays in the first line, with the time of its start.
   - **The script makes the verdict twice before anybody sees a number,** with all pairs and without the marked ones. If both are the same, it holds, and the numbers
