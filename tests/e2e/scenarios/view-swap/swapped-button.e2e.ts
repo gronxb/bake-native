@@ -32,7 +32,7 @@ for (const id of ['view-swap', 'view-swap-react'] as const) {
       await expect.poll(() => shown('Stop')).toBe(COLORS.Stop);
       for (const name of ['Send', 'Stop'] as const) {
         await screen.getByRole('button', 'Swap').tap();
-        await expect.poll(() => shown(name), `the pixels of ${name}`).toBe(COLORS[name]);
+        await expect.poll(() => shown(name), { message: `the pixels of ${name}` }).toBe(COLORS[name]);
       }
     },
   );
