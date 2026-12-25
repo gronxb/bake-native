@@ -77,14 +77,14 @@ The **Save preferences** button only illustrates the style.
 Use `light-dark()` with a color scheme or write separate rules with `prefers-color-scheme`.
 Use `rem` or `em` to follow system text size on iOS, Android and Windows. Pixel sizes stay fixed.
 
-To read the scheme in JavaScript, use [`matchMedia`](/docs/guides/web-apis#media-queries).
-
 ```css title="src/styles.css"
 :root { color-scheme: light dark; }
 body { font-size: 1rem; color: light-dark(#111, #f4f4f6); }
 .card { transition: transform 180ms ease, opacity 180ms ease; }
 @supports not (-bake-native: true) { .card:hover { cursor: pointer; } }
 ```
+
+To read the scheme in JavaScript, use [`matchMedia`](/docs/guides/web-apis#media-queries).
 
 | Animation category | Properties | Behavior |
 |---|---|---|

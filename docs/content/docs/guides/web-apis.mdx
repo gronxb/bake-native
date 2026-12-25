@@ -5,11 +5,11 @@ description: Share fetch and WebSocket code across platforms. Branch only for AP
 
 <Availability scope="core" />
 
-For runtime values like screen width, keyboard height and language, see [Built-in APIs](/docs/reference/built-in-apis).
+For screen width, keyboard height and language, see [Built-in APIs](/docs/reference/built-in-apis).
 
 ## Run code on one platform [#unsupported-is-a-build-error]
 
-Keep the same component in React or Octane. Use `import.meta.env.BAKE_TARGET` to isolate browser APIs such as `document.title`.
+Use `import.meta.env.BAKE_TARGET` to isolate browser APIs such as `document.title`.
 
 ```ts title="src/platform.ts"
 export const platform = import.meta.env.BAKE_TARGET;
@@ -34,7 +34,7 @@ Import `platform` from `./platform` in your root component and render `<Text>{pl
 | **Single line** | `// bake-allow <rule-id>` or `/* bake-allow <rule-id> */` on the line or line above |
 | **Editor types** | Extend `@bake-native/core/tsconfig.native.json` to flag unsupported globals in TypeScript |
 
-Run `bake build --json` to read structured diagnostics in the build report, or browse the [support list](/docs/reference/support).
+Run `bake build --json` for structured diagnostics, or browse the [support list](/docs/reference/support).
 
 ## Upload a file with fetch [#networking]
 
@@ -53,7 +53,7 @@ async function upload(url: string, bytes: Uint8Array<ArrayBuffer>) {
 }
 ```
 
-Let `fetch` set `Content-Type` with the multipart boundary. Append more files under the same field name for a multi-file upload.
+Let `fetch` set `Content-Type` with the multipart boundary. Append more files under the same field name.
 
 For a raw upload, pass a `Blob`, `ArrayBuffer` or typed array as `body`. A view sends only its selected bytes.
 
@@ -193,7 +193,7 @@ useEffect(() => {
 
 ## Dark mode and root size in JavaScript [#media-queries]
 
-`matchMedia` answers like `@media`.
+`matchMedia` answers like `@media`, for the root: the view or window that shows your app.
 
 ```ts title="src/theme.ts"
 const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -206,6 +206,8 @@ export function watchTheme(show: (theme: 'dark' | 'light') => void) {
 }
 ```
 
+Import `useState` and `useEffect` from your framework.
+
 ```tsx title="src/App.tsx"
 import { watchTheme } from './theme';
 
@@ -214,12 +216,12 @@ const [theme, setTheme] = useState('light');
 useEffect(() => watchTheme(setTheme), []);
 ```
 
-In React, `useColorScheme()` from `@bake-native/react` reads and follows it.
+`useColorScheme()` from `@bake-native/react` returns the scheme and updates when it changes.
 
 | Query | Answer on native targets |
 |---|---|
-| `prefers-color-scheme` | Light or dark setting of the root that asks |
-| `width`, `height`, `orientation`, `aspect-ratio` | Size of that root, not of the screen |
+| `prefers-color-scheme` | Light or dark setting of the root |
+| `width`, `height`, `orientation`, `aspect-ratio` | Size of the root, not of the screen |
 | `resolution` | Pixel density of the display |
 | `hover`, `pointer`, `prefers-reduced-motion` | Always `hover`, `fine` and `no-preference` for now |
 
