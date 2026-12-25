@@ -40,6 +40,10 @@ pub trait NativeHostConfig {
     /// host without such a view the core notes the scroll views that it moved itself.
     const REPORTS_SET_SCROLL: bool = true;
 
+    /// The `custom_type` that `create_view` gets for a text with images. With 0 every text has the same view. With
+    /// another value a text that gets its first image or loses its last one gets a new view.
+    const TEXT_WITH_IMAGES: u32 = 0;
+
     /// Handles round-trip through a node's opaque slot. The null handle maps to null.
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
     fn view_from_raw(raw: *mut std::ffi::c_void) -> Self::View;

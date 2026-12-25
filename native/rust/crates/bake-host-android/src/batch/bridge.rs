@@ -114,6 +114,9 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
     type View = AndroidViewId;
     /// `StaticLayout` breaks the lines that no inline paint draws.
     const BREAKS_LINES: bool = true;
+    const INLINE_IMAGES: bool = true;
+    // An Android text view holds no children.
+    const TEXT_WITH_IMAGES: u32 = bake_core::custom_view::CUSTOM_TYPE_TEXT_WITH_IMAGES;
 
     fn view_to_raw(view: AndroidViewId) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)
