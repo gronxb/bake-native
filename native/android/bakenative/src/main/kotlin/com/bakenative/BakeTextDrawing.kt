@@ -79,7 +79,7 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val lineH = if (lineHeightPx > 0f) lineHeightPx else fm.descent - fm.ascent
     val oneLineBox = maxLines == 1 || ' ' !in textValue || height - insetTopPx - insetBottomPx < lineH * 1.5f
     val whole = staysWhole(
-        BakeTextLineBreaker.widestLinePx(textValue, paint, runs),
+        BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines),
         widthUnits,
         // In a higher box the core has counted more lines.
         if (oneLineBox) 3f else BakeTextLineBreaker.SLACK_DP,
@@ -183,10 +183,10 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
             directLine = null
             directMeasuredWidthPx = widthUnits
             if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0 && textValue.indexOf('\r') < 0) {
-                canUseDirectSingleLine = staysWhole(BakeTextLineBreaker.widestLinePx(textValue, paint, null), widthUnits)
+                measuredDirectW = BakeTextLineBreaker.widestLinePx(textValue, paint, null, measuredLines)
+                canUseDirectSingleLine = staysWhole(measuredDirectW, widthUnits)
                 if (canUseDirectSingleLine) {
-                    directLine = measuredLines?.line(textValue, paint)
-                    drawnLineW = drawnWidth(directLine)
+                    directLine = BakeTextLineBreaker.atLayoutSize(paint) { measuredLines?.line(textValue, paint) }
                 }
             } else {
                 canUseDirectSingleLine = false
@@ -202,19 +202,6 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
     if (!hasEffects) box.drawBorder(canvas, w, h)
 }
 
-/**
- * The width of the one line as it is drawn, for its place and its underline. It can differ from the measured one by the
- * rounding of each letter. Android has shaped these words at this size for drawing, or keeps them for it.
- */
-private fun BakeText.drawnWidth(line: Any?): Float {
-    val end = textValue.length
-    return if (Build.VERSION.SDK_INT >= 29 && line != null) {
-        Text29.width(line, end)
-    } else {
-        paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
-    }
-}
-
 private fun BakeText.drawDirectSingleLine(
     canvas: Canvas,
     w: Float,
@@ -226,19 +213,31 @@ private fun BakeText.drawDirectSingleLine(
     val ascentPx = round(-fm.ascent)
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
     val baselineY = BakeTextLayoutMath.lineBaseline(0, insetTopPx, lineHeightPx, ascentPx, textH)
-    val drawX = lineOrigin(drawnLineW)
+    val drawX = lineOrigin(measuredDirectW)
     val save = if (box.overflowClip) canvas.save() else -1
     if (save >= 0) box.clipToPaddingBox(canvas, w, h)
     val line = directLine
     val end = textValue.length
     drawTextWithShadows(canvas) { c, p, ox, oy ->
-        if (Build.VERSION.SDK_INT >= 29 && line != null) {
-            Text29.draw(c, line, end, drawX + ox, baselineY + oy, p)
-        } else {
+        if (p.maskFilter != null) {
+            // The radius of a blur would be scaled with the canvas.
             c.drawText(textValue, drawX + ox, baselineY + oy, p)
+        } else {
+            // The letters are those that were measured. The canvas brings them to their size on the screen.
+            val scaled = c.save()
+            c.translate(drawX + ox, baselineY + oy)
+            c.scale(1f / BakeTextLineBreaker.LAYOUT_SCALE, 1f / BakeTextLineBreaker.LAYOUT_SCALE)
+            BakeTextLineBreaker.atLayoutSize(p) {
+                if (Build.VERSION.SDK_INT >= 29 && line != null) {
+                    Text29.draw(c, line, end, 0f, 0f, p)
+                } else {
+                    c.drawText(textValue, 0f, 0f, p)
+                }
+            }
+            c.restoreToCount(scaled)
         }
     }
-    drawTextDecorations(canvas, drawX, drawnLineW, baselineY)
+    drawTextDecorations(canvas, drawX, measuredDirectW, baselineY)
     if (save >= 0) canvas.restoreToCount(save)
 }
 

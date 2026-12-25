@@ -144,6 +144,42 @@ class BakeTextShapeTest {
         )
     }
 
+    /**
+     * The letters are measured at another size than the screen's. On the screen they must have their own size and place.
+     * A letter can move by less than a pixel, since each width is rounded at the size it is measured at.
+     */
+    @Test
+    fun aLabelLooksAsAndroidDrawsItsLetters() {
+        for (density in listOf(1f, 2f, 2.625f, 3f)) for (align in 0..2) {
+            val view = BakeText(RuntimeEnvironment.getApplication())
+            view.applyText("AV office gjp", Color.BLACK, 16f * density, 400, 1, align)
+            view.applyFrame(0, 0, 400, 80)
+            val pixels = Bitmap.createBitmap(400, 80, Bitmap.Config.ARGB_8888)
+            view.drawBakeText(Canvas(pixels))
+            assertTrue("SETUP: one line", view.canUseDirectSingleLine)
+            val width = view.measuredDirectW
+            val x = when (align) { 1 -> (400 - width) / 2; 2 -> 400 - width; else -> 0f }
+            val metrics = view.paint.fontMetrics
+            val letters = Bitmap.createBitmap(400, 80, Bitmap.Config.ARGB_8888)
+            Canvas(letters).drawText("AV office gjp", x, kotlin.math.round(-metrics.ascent), view.paint)
+            val (left, right, top, bottom) = inkOf(letters)
+            val drawn = inkOf(pixels)
+            assertEquals("$density, align $align: the rows with ink", listOf(top, bottom), drawn.drop(2))
+            assertEquals("$density, align $align: the first column", left.toFloat(), drawn[0].toFloat(), 1f)
+            assertEquals("$density, align $align: the last column", right.toFloat(), drawn[1].toFloat(), 1f)
+        }
+    }
+
+    /** The first and last column and row with ink of at least half strength. */
+    private fun inkOf(pixels: Bitmap): List<Int> {
+        val dark = (0 until pixels.height).flatMap { y ->
+            (0 until pixels.width).filter { x -> Color.alpha(pixels.getPixel(x, y)) >= 128 }.map { x -> x to y }
+        }
+        val columns = dark.map { it.first }
+        val rows = dark.map { it.second }
+        return listOf(columns.min(), columns.max(), rows.min(), rows.max())
+    }
+
     @Test
     fun measureThenDraw() {
         val host = BakeViewHost(
@@ -172,8 +208,11 @@ class BakeTextShapeTest {
         reference.drawBakeText(Canvas(original))
         assertTrue(pixels.sameAs(original))
         assertTrue((0 until pixels.height).any { y -> (0 until pixels.width).any { x -> pixels.getPixel(x, y) != 0 } })
-        val expected = view.paint.getRunAdvance(label, 0, label.length, 0, label.length, false, label.length)
-        assertEquals(expected, view.drawnLineW, 0.001f)
+        // The view keeps the width that was measured, so the size of the layout decides about its rounding.
+        val expected = BakeTextLineBreaker.atLayoutSize(view.paint) {
+            view.paint.getRunAdvance(label, 0, label.length, 0, label.length, false, label.length)
+        } / BakeTextLineBreaker.LAYOUT_SCALE
+        assertEquals(expected, view.measuredDirectW, 0.001f)
         view.layout(0, 0, 8, 80)
         view.applyText(label, Color.BLACK, 16f * host.density, 400, 0, 0)
         view.drawBakeText(canvas)

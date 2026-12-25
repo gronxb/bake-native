@@ -13,7 +13,7 @@ internal class BakeTextMeasurer(
     private val density: Float,
     context: Context? = null,
 ) {
-    /** For the views: each text drawn as one line is shaped once. Measuring shapes at another size. */
+    /** Shared with the views: a text drawn as one line is shaped once, when it is measured. */
     val lines = BakeTextLines()
 
     // Rust caches layout sizes. Reuse the paint needed to shape a miss.
@@ -53,7 +53,7 @@ internal class BakeTextMeasurer(
             }
             paint.textSize = fontSizeDp * density
             paint.typeface = face
-            val widestPx = BakeTextLineBreaker.widestLinePx(text, paint, runs)
+            val widestPx = BakeTextLineBreaker.widestLinePx(text, paint, runs, lines)
             // Rounded up to 1/64 device pixel, as Blink does. In a box of this width the text stays whole.
             val desiredDp = BakeTextLayoutMath.ceilDeviceLayoutUnitDp(widestPx, density)
             if (maxWidthDp < 0f || !maxWidthDp.isFinite()) {
