@@ -16,6 +16,7 @@ const KIND: Record<StepKind, string> = {
   search: '',
   web: '',
   thought: 'Thought',
+  question: '',
   tool: 'Used',
   agent: 'Agent',
   message: 'Said',

@@ -1,7 +1,11 @@
 // Writing into one thread: the draft, sending, stopping and the model.
 import { EnvironmentRegistry } from '@t3tools/client-runtime/connection';
-import { errorDisplayMessage } from '@t3tools/client-runtime/errors';
-import { interruptThreadTurn, startThreadTurn, updateThreadMetadata } from '@t3tools/client-runtime/operations';
+import {
+  interruptThreadTurn,
+  respondToThreadApproval,
+  startThreadTurn,
+  updateThreadMetadata,
+} from '@t3tools/client-runtime/operations';
 import { resolveComposerDispatchMode } from '@t3tools/client-runtime/state/composer-dispatch';
 import { CommandId, EnvironmentId, MessageId, type RunId, ThreadId } from '@t3tools/contracts/baseSchemas';
 import type { ModelSelection } from '@t3tools/contracts/modelSelection';
@@ -11,6 +15,7 @@ import * as AsyncResult from 'effect/reactivity/AsyncResult';
 import * as Atom from 'effect/reactivity/Atom';
 import { type ModelChoice, modelChoices, modelKey } from '../state/models.ts';
 import type { Store } from '../state/store.ts';
+import { words } from './problem.ts';
 import type { ClientParts } from './thread-view.ts';
 
 export interface ComposerState {
@@ -22,6 +27,8 @@ export interface ComposerState {
   /** The agent works, so it can be stopped, and a message goes into the running work. */
   readonly running: boolean;
   readonly stopping: boolean;
+  /** The agent waits for an approval. A message declines it, or the agent would never read the message. */
+  readonly declines: boolean;
   readonly model: { readonly key: string; readonly name: string } | null;
 }
 
@@ -43,8 +50,6 @@ interface Draft {
 }
 
 const WORKING: ReadonlySet<string> = new Set(['preparing', 'starting', 'running', 'waiting']);
-const words = (error: unknown) =>
-  errorDisplayMessage(error) ?? (error instanceof Error ? error.message : String(error));
 const isRefusal = (error: unknown) =>
   (error as { readonly _tag?: string } | null)?._tag === 'OrchestrationV2DispatchCommandError';
 
@@ -67,6 +72,11 @@ export function createComposer(client: ClientParts, serverId: string, id: string
     const thread = state && Option.getOrNull(state.data);
     return thread?.runs.findLast((run) => WORKING.has(run.status))?.id ?? null;
   });
+  const approvals = Atom.make((get) =>
+    (get(atoms.details.pendingRequestsAtom(ref))?.approvals ?? []).filter(
+      (approval) => approval.responseCapability === 'live',
+    ),
+  );
   const models = Atom.make((get) => modelChoices(get(providers) ?? []));
   const state = Atom.make((get): ComposerState => {
     const { text, sending, problem, stopping, model } = get(draft);
@@ -79,6 +89,7 @@ export function createComposer(client: ClientParts, serverId: string, id: string
       problem,
       running: run !== null,
       stopping: run !== null && run === stopping,
+      declines: get(approvals).length > 0,
       model:
         selection && key
           ? { key, name: get(models).find((choice) => choice.key === key)?.name ?? selection.model }
@@ -107,6 +118,8 @@ export function createComposer(client: ClientParts, serverId: string, id: string
           : { text, commandId: CommandId.make(crypto.randomUUID()), messageId: MessageId.make(crypto.randomUUID()) };
       update({ text: '', sending: text, problem: null });
       try {
+        for (const { requestId } of registry.get(approvals))
+          await runtime.runPromise(onServer(respondToThreadApproval({ threadId, requestId, decision: 'decline' })));
         await runtime.runPromise(
           onServer(
             startThreadTurn({

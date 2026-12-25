@@ -1,6 +1,7 @@
 // The rows of one thread, made from T3 Code's turn items: what the person wrote, the work of a
 // turn (folded once the turn is over, as in T3 Code), the answer, and notices.
 import type { OrchestrationV2ThreadProjection, OrchestrationV2TurnItem } from '@t3tools/contracts/orchestrationV2';
+import { questionAnswerEntries } from '@t3tools/shared/questionAnswers';
 import { formatDuration } from '@t3tools/shared/orchestrationTiming';
 import { dynamicToolTitle } from '@t3tools/shared/toolActivity';
 import { commandIndicatesFailure } from '@t3tools/shared/toolOutput';
@@ -11,7 +12,7 @@ type Projected = OrchestrationV2ThreadProjection['visibleTurnItems'];
 type Run = OrchestrationV2ThreadProjection['runs'][number];
 
 export type StepState = 'running' | 'done' | 'failed' | 'stopped';
-export type StepKind = 'command' | 'edit' | 'search' | 'web' | 'thought' | 'tool' | 'agent' | 'message';
+export type StepKind = 'command' | 'edit' | 'search' | 'web' | 'thought' | 'tool' | 'agent' | 'message' | 'question';
 
 /** One thing the agent did. */
 export interface Step {
@@ -138,6 +139,20 @@ export function stepOf(item: Item): Step | null {
         detailOnServer: item.resultOmitted !== undefined || item.promptOmitted !== undefined,
         ...detail(item.result ?? item.progress, 'markdown'),
       };
+    case 'user_input_request': {
+      // A request that still waits is shown over the message field.
+      if (!item.questionAnswer) return null;
+      const answers = questionAnswerEntries(item.questionAnswer, item.questions).map((entry) => ({
+        question: entry.question,
+        text: entry.noneSelected ? 'None of these' : entry.text,
+      }));
+      return {
+        ...base,
+        kind: 'question',
+        label: `You answered: ${answers.map(({ text }) => text).join(' · ')}`,
+        ...detail(answers.map(({ question, text }) => `${question}\n${text}`).join('\n\n'), 'output'),
+      };
+    }
     default:
       return null;
   }
@@ -238,7 +253,13 @@ export function createTimelineRows() {
         continue;
       }
       const answer = items.findLast((item) => item.type === 'assistant_message' && item.text.trim() !== '');
-      const folded = items.filter((item) => item !== answer && (stepOf(item) || item.type === 'assistant_message'));
+      const folded = items.filter(
+        (item) =>
+          item !== answer &&
+          // An answer of the person stays in sight, like a message.
+          item.type !== 'user_input_request' &&
+          (stepOf(item) || item.type === 'assistant_message'),
+      );
       let placed = folded.length === 0;
       for (const item of items) {
         if (item !== answer && folded.includes(item)) {

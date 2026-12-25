@@ -1,6 +1,15 @@
 // The messages of the test server's threads: the newest page, older pages, and live changes,
 // in the form T3 Code's own server sends them.
-import { EventId, MessageId, RunId, ThreadId, TurnItemId } from '@t3tools/contracts/baseSchemas';
+import {
+  EventId,
+  MessageId,
+  NodeId,
+  ProviderSessionId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from '@t3tools/contracts/baseSchemas';
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ConversationMessage,
@@ -8,6 +17,7 @@ import {
   OrchestrationV2GetTurnItemResult,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2Run,
+  type OrchestrationV2RuntimeRequest,
   OrchestrationV2ThreadBoundedSnapshot,
   OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2ThreadProjection,
@@ -20,6 +30,7 @@ import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { v2Projection } from '../vendor/t3code/packages/client-runtime/src/state/orchestrationV2TestFixtures.ts';
+import { ASKS, type AskKind } from './sample-requests.ts';
 import type { FakeHost } from '../vendor/t3code/packages/client-runtime/testkit/FakeHost.ts';
 
 const encodeBounded = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot));
@@ -62,6 +73,12 @@ export interface Timeline {
   /** The run of the items added now. */
   readonly runId: string | null;
   change(id: string, fields: Partial<ItemBody>): void;
+  /** Puts a request for the person into the thread and returns its id. */
+  ask(kind: AskKind): RuntimeRequestId;
+  /** Ends a waiting request; false when there is none with this id. */
+  settle(id: string, fields: Pick<OrchestrationV2RuntimeRequest, 'status' | 'decision' | 'answers'>): boolean;
+  /** The requests that still wait, oldest first. */
+  readonly waiting: readonly OrchestrationV2RuntimeRequest[];
   /** More text of an answer or a thought that is still being written. */
   write(id: string, chunk: string, done?: boolean): void;
 }
@@ -119,6 +136,7 @@ function createTimeline(
   const items: OrchestrationV2TurnItem[] = [];
   const messages = new Map<string, OrchestrationV2ConversationMessage>();
   const runs: OrchestrationV2Run[] = [];
+  const requests = new Map<string, OrchestrationV2RuntimeRequest>();
   const log: Extract<StreamItem, { sequence: number }>[] = [];
   const listeners = new Set<(item: StreamItem) => void>();
   let sequence = nextSequence();
@@ -128,7 +146,10 @@ function createTimeline(
     log.push(item(sequence));
     for (const listener of listeners) listener(log.at(-1)!);
   };
-  const event = (type: 'turn-item.updated' | 'message.updated' | 'run.created' | 'run.updated', payload: unknown) =>
+  const event = (
+    type: 'turn-item.updated' | 'message.updated' | 'run.created' | 'run.updated' | 'runtime-request.updated',
+    payload: unknown,
+  ) =>
     publish((next) => ({
       kind: 'event',
       sequence: next,
@@ -164,6 +185,7 @@ function createTimeline(
       messages: messagesOf(visibleTurnItems),
       turnItems: visibleTurnItems.map(({ item }) => item),
       visibleTurnItems,
+      runtimeRequests: [...requests.values()],
       updatedAt: shell.updatedAt,
     };
   };
@@ -272,6 +294,48 @@ function createTimeline(
       items[index] = { ...items[index]!, ...fields } as OrchestrationV2TurnItem;
       putMessage(items[index]!);
       event('turn-item.updated', items[index]);
+    },
+    ask(kind: AskKind) {
+      const { capability, body } = ASKS[kind];
+      const now = DateTime.nowUnsafe();
+      const id = RuntimeRequestId.make(`${threadId}-request-${requests.size + 1}`);
+      const request: OrchestrationV2RuntimeRequest = {
+        id,
+        nodeId: NodeId.make(`${id}-node`),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: body.type === 'approval_request' ? body.requestKind : 'user_input',
+        status: 'pending',
+        responseCapability:
+          capability === 'live'
+            ? { type: capability, providerSessionId: ProviderSessionId.make('session') }
+            : capability === 'message'
+              ? { type: capability }
+              : { type: capability, reason: 'The provider was restarted.' },
+        createdAt: now,
+        resolvedAt: null,
+      };
+      this.add({ ...body, requestId: id, status: 'waiting', startedAt: now, updatedAt: now } as ItemBody);
+      requests.set(id, request);
+      event('runtime-request.updated', request);
+      return id;
+    },
+    settle(id: string, fields: Pick<OrchestrationV2RuntimeRequest, 'status' | 'decision' | 'answers'>) {
+      const request = requests.get(id);
+      if (request?.status !== 'pending') return false;
+      const now = DateTime.nowUnsafe();
+      requests.set(id, { ...request, ...fields, resolvedAt: now });
+      event('runtime-request.updated', requests.get(id));
+      const item = items.find((candidate) => 'requestId' in candidate && candidate.requestId === id)!;
+      this.change(item.id, {
+        status: fields.status === 'resolved' ? 'completed' : 'cancelled',
+        completedAt: now,
+        updatedAt: now,
+      });
+      return true;
+    },
+    get waiting() {
+      return [...requests.values()].filter((request) => request.status === 'pending');
     },
     write(id: string, chunk: string, done = false) {
       const index = place(id);

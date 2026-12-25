@@ -2,6 +2,7 @@ import { type EnvironmentConnectionPresentation, connectionStatusText } from '@t
 import { ConnectionOnboarding, EnvironmentRegistry } from '@t3tools/client-runtime/connection';
 import { EnvironmentId } from '@t3tools/contracts/baseSchemas';
 import { type Composer, createComposer } from './composer.ts';
+import { type Requests, createRequests } from './requests.ts';
 import { createThreadView, type ThreadView } from './thread-view.ts';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -36,6 +37,8 @@ export interface Client {
   thread(serverId: string, threadId: string): ThreadView;
   /** Writing into a thread. A draft stays until the app ends. */
   composer(serverId: string, threadId: string): Composer;
+  /** What the agent of a thread asks. */
+  requests(serverId: string, threadId: string): Requests;
   close(): Promise<void>;
 }
 
@@ -93,10 +96,12 @@ export async function startClient(host: Host): Promise<Client> {
   };
   const views = perThread((serverId, threadId) => createThreadView(parts, serverId, threadId));
   const composers = perThread((serverId, threadId) => createComposer(parts, serverId, threadId));
+  const requests = perThread((serverId, threadId) => createRequests(parts, serverId, threadId));
 
   return {
     thread: views.get,
     composer: composers.get,
+    requests: requests.get,
     servers: store(serversAtom),
     threads: store(threadsAtom),
     pair: (pairingUrl) =>
@@ -111,6 +116,7 @@ export async function startClient(host: Host): Promise<Client> {
       );
       views.forget(id);
       composers.forget(id);
+      requests.forget(id);
     },
     async close() {
       registry.dispose();

@@ -23,3 +23,8 @@ for browsers, which needs a `document`. Both are listed in #1170.
 
 `npm test` pairs with a test server over real HTTP and WebSocket, in Node. The server is T3 Code's own
 fake host behind a port; `npm run test-server` starts it for the app and prints a pairing link.
+
+While it runs, a request makes something happen, for example
+`curl "http://127.0.0.1:<port>/test/ask?id=cache&kind=questions"`: `ask` (kinds in
+`test-server/sample-requests.ts`), `write`, `rename`, `remove`, `refuse` (the next command) and `drop`
+(the connection).

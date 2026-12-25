@@ -36,7 +36,13 @@ export function Composer({ composer, onSend }: { composer: ThreadComposer; onSen
         <input
           multiline
           accessibilityLabel="Message"
-          placeholder={state.running ? 'Add to the running work' : 'Write a message'}
+          placeholder={
+            state.declines
+              ? 'Decline, and say what to do instead'
+              : state.running
+                ? 'Add to the running work'
+                : 'Write a message'
+          }
           autoCapitalize="sentences"
           value={state.text}
           onChangeText={composer.write}

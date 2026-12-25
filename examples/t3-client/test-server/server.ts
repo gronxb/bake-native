@@ -15,6 +15,7 @@ import { type Conversations, serveConversations } from './conversations.ts';
 import { type Commands, serveCommands } from './commands.ts';
 import { PROVIDERS } from './providers.ts';
 import { addSampleMessages, writeAnswer } from './sample-messages.ts';
+import type { AskKind } from './sample-requests.ts';
 import { addSampleThreads } from './sample.ts';
 import { type FakeHost, makeFakeHost } from '../vendor/t3code/packages/client-runtime/testkit/FakeHost.ts';
 
@@ -58,6 +59,7 @@ export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<
     rename: (query) => conversations.setThread(query.get('id')!, { title: query.get('title')! }),
     write: (query) =>
       void writeAnswer(conversations.timeline(query.get('id')!), { everyMs: Number(query.get('ms') ?? 40) }),
+    ask: (query) => void commands.ask(query.get('id')!, (query.get('kind') ?? 'command') as AskKind),
     remove: (query) => conversations.removeThread(query.get('id')!),
   };
 

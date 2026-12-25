@@ -7,6 +7,7 @@ import { useClient } from '../state/client-context.tsx';
 import { selection } from '../state/view-state.ts';
 import { useStore } from '../state/use-store.ts';
 import { Composer } from './composer.tsx';
+import { Requests } from './requests.tsx';
 import { Timeline } from './timeline.tsx';
 import { Message, useIsWide } from './ui.tsx';
 
@@ -30,6 +31,7 @@ export function ThreadPane({ client, threadKey }: { client: Client; threadKey: s
         </text>
       </view>
       <Timeline key={threadKey} view={client.thread(thread.serverId, thread.threadId)} list={list} />
+      <Requests requests={client.requests(thread.serverId, thread.threadId)} />
       <Composer
         composer={client.composer(thread.serverId, thread.threadId)}
         onSend={() => list.current?.scrollToEnd({ animated: false })}
