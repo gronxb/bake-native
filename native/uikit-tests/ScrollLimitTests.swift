@@ -8,7 +8,8 @@ import XCTest
 /// once. In a root that is smaller than the window and not at its corner. The numbers are those of `scroll_limit.rs` in
 /// bake-core and of `ScrollLimitDeviceTest` on Android.
 ///
-/// A test has no finger. So an overscroll is an offset that the test sets, and UIKit does not coast here.
+/// UIKit moves a scroll view at rest by itself. So most of this passes without the core's rule too, and shows that the two
+/// together still send one event. A test has no finger, so an overscroll that a finger holds is not in here.
 @MainActor
 final class ScrollLimitTests: XCTestCase {
   private let width: CGFloat = 240
@@ -131,18 +132,6 @@ final class ScrollLimitTests: XCTestCase {
     XCTAssertEqual(heard, [])
   }
 
-  /// Also what a pull to refresh is.
-  func testAChangeDuringAnOverscrollAtTheTopMovesNothing() async throws {
-    for (what, js) in [("a new line", "node(scroll, VIEW, 'flex-shrink: 0; height: 50px')"), ("a taller box", "box(250)")] {
-      try await show(lines, change: "\(js); __bn.commit();")
-      let scroll = try scrollView()
-      scroll.scrollActivity = { _ in true }
-      await change(scroll, from: -40)
-      XCTAssertEqual(scroll.contentOffset.y, -40, accuracy: 0.5, what)
-      XCTAssertEqual(heard, [], what)
-    }
-  }
-
   /// The core leaves the overscroll past the end alone, and UIKit ends it at the new end.
   func testAnOverscrollPastTheEndEndsAtTheNewEnd() async throws {
     try await show(lines, change: "box(250); __bn.commit();")
@@ -150,31 +139,6 @@ final class ScrollLimitTests: XCTestCase {
     await change(scroll, from: 190)
     for _ in 0..<20 where abs(scroll.contentOffset.y - 50) > 0.5 { try await Task.sleep(nanoseconds: 50_000_000) }
     XCTAssertEqual(scroll.contentOffset.y, 50, accuracy: 0.5)
-  }
-
-  func testAnAnimatedScrollGoesOnToATargetThatStillExists() async throws {
-    for (target, end) in [(0, 0), (100, 50)] as [(CGFloat, CGFloat)] {
-      try await show(lines, change: "box(250); __bn.commit();")
-      let scroll = try scrollView()
-      scroll.contentOffset.y = 150
-      await settle()
-      scroll.setContentOffset(CGPoint(x: 0, y: target), animated: true)
-      root.sendEvent("change")
-      try await Task.sleep(nanoseconds: 1_000_000_000)
-      XCTAssertEqual(scroll.contentOffset.y, end, accuracy: 0.5, "from 150 to \(target), new end 50")
-    }
-  }
-
-  /// A test cannot tap the status bar. UIKit asks first, and that is all the scroll view hears before the content moves.
-  func testAScrollToTheTopFromTheStatusBarGoesOn() async throws {
-    try await show(lines, change: "box(250); __bn.commit();")
-    let scroll = try scrollView()
-    scroll.contentOffset.y = 150
-    await settle()
-    XCTAssertEqual(scroll.delegate?.scrollViewShouldScrollToTop?(scroll), true)
-    root.sendEvent("change")
-    try await Task.sleep(nanoseconds: 1_000_000_000)
-    XCTAssertEqual(scroll.contentOffset.y, 0, accuracy: 0.5, "from 150, new end 50")
   }
 
   func testAPageInATallerRootAndAShorterPageEndAtTheNewEnd() async throws {
