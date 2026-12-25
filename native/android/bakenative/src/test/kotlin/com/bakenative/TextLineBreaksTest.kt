@@ -140,7 +140,7 @@ class TextLineBreaksTest {
                     val want = measurer.measured(case, sizeDp, width / 64f / density).second
                     val got = drawn(case, sizeDp, width / 64f)
                     assertEquals("$sizeDp dp at $density, ${width / 64f} px wide", want, got.lines)
-                    // The slack is 0.05 dp, and a glyph can touch one pixel more.
+                    // A glyph can touch one pixel more than its line.
                     assertTrue("ink up to ${got.right} in ${width / 64f} px", got.right <= width / 64f + 1.2f)
                 }
             }

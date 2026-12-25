@@ -70,6 +70,7 @@ export const SCENARIOS = {
   'binary-fetch-octane': scenario('octane/binary-fetch'),
   'codex-relay': scenario('react/codex-relay'),
   websocket: scenario('react/websocket', english),
+  'fetch-redirect': scenario('react/fetch-redirect'),
   'web-worker': scenario('react/web-worker', english),
   'streaming-chat': scenario('react/streaming-chat'),
   'streaming-chat-octane': scenario('octane/streaming-chat'),
