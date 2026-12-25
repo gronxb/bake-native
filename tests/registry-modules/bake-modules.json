@@ -37,8 +37,8 @@
       "registry": "bakenative",
       "module": "ArrangementView",
       "kind": "view",
-      "version": "1.0.3",
-      "sha256": "1264f52de69ce4275e64c98ebbf1ea09a30b2673c98872818362fac75b44afa5",
+      "version": "1.0.4",
+      "sha256": "5c831199866e8b1c495840c196c801a16948b0abeea03679d785746039be9606",
       "files": {
         "ArrangementView.ios.swift": "deb2b2ad67d5e78b1141bb2e9420c9def42d50d083e1a76a29776f69405aec22",
         "ArrangementView.kt": "305a1c2dedaf992ada46ae9c134e1b6b7aea1fc34e6b3ec8c886f25df5091798",
@@ -47,8 +47,8 @@
         "ArrangementViewTest.kt": "5c5a9af0b26ca890a7de99d678fd3bdd2337722a67fbb601f3611d2a8bdd8e94",
         "FoldGeometry.kt": "4b96fce8242cf7c5151bd9d050f7b2915e87f6c73ea416bb542bc2fadae6ceb6",
         "SystemLayout.ios.swift": "0027af1d7ec22d7437d24ec66f434ebdca52014cad681c87d8066d74cd031e93",
-        "index.tsrx": "10a574481c384c4f72d917f1639bf77abcf964b2b5292cb2a40285ef16c6a270",
-        "index.tsx": "22f895191db101328853052e76d9821cc1cd8db3279701bb166f0b6084cdb780",
+        "index.tsrx": "e5bee6696787a9e0a24a431ba9122043cbe6257fad9ec995ab7f1692fafefbdc",
+        "index.tsx": "a22817c4b7ccb29fb196e762dd4d5cfc7fee213589f0d7442000d9feffd53c1f",
         "layout.portable.ts": "791001c32305015322ab89ebf45dac002015f4a813dbff2a00387c13bc3df2ed",
         "types.ts": "3fa90b37accc591974bd6a0f27ec150ba324daa96c72a2122ca1b6346b8e84df"
       }

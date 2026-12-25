@@ -13,6 +13,9 @@ const Native = defineCustomView({
 });
 const mobile = Platform.OS === 'ios' || Platform.OS === 'android';
 const fill = { position: 'relative', overflow: 'hidden', flex: 1, width: '100%', height: '100%', minWidth: 0, minHeight: 0 };
+// In place of the native view, so that the panes are equally deep on every target. It is out of the flow, as
+// the panes are: the container's padding and its flex styles change nothing for them.
+const cover = { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%' };
 
 function Slots(props) @{
   @if (props.observeOnly) {
@@ -49,10 +52,16 @@ function Container(props) @{
             <Frames value={geometry}>{props.children}</Frames>
           </Slots>
         </Native>
-      } @else {
-        <Slots layout={layout} observeOnly={props.observeOnly}>
+      } @else if (props.observeOnly) {
+        <Slots layout={layout} observeOnly={true}>
           <Frames value={geometry}>{props.children}</Frames>
         </Slots>
+      } @else {
+        <View style={cover}>
+          <Slots layout={layout} observeOnly={false}>
+            <Frames value={geometry}>{props.children}</Frames>
+          </Slots>
+        </View>
       }
     </System>
   </View>
