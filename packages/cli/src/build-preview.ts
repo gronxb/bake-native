@@ -186,7 +186,11 @@ export function formatCaughtError(
   err: CaughtRenderError,
   entry: string,
   label: string,
-  where?: (line: number, column: number, file?: string) => { file: string; line: number; column: number } | null | undefined,
+  where?: (
+    line: number,
+    column: number,
+    file?: string,
+  ) => { file: string; line: number; column: number } | null | undefined,
 ): string {
   const mapped = where
     ? stackFrames(err.stack)
@@ -265,7 +269,9 @@ export function previewScreens(
     // The root component is the screen's own entry module (screens: { name: { entry } }), else
     // src/App.tsx / src/App.tsrx.
     const rootFile = relative(opts.root, resolve(opts.root, entry)).replaceAll('\\', '/');
-    lookups = dev ? sourceLookups(chunks, opts.root, dev, rootFile) : (lookups ??= sourceLookups(chunks, opts.root, null, undefined, split));
+    lookups = dev
+      ? sourceLookups(chunks, opts.root, dev, rootFile)
+      : (lookups ??= sourceLookups(chunks, opts.root, null, undefined, split));
     // A bake dev bundle has React's development build, which reads the clock (its profiler) and
     // freezes the props of every element. Those are not the app's reads: no build that ships has them.
     const reads = dev ? p.reads?.filter((r) => !devOnlyRead(r.stack, lookups!)) : p.reads;

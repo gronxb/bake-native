@@ -166,7 +166,7 @@ export function sourceLookups(
   root: string,
   dev?: ReturnType<typeof devModules> | null,
   rootFile?: string,
-  split?: { extraChunks: NativeExtraChunk[] },
+  split?: { extraChunks: NativeExtraChunk[] } | null,
 ) {
   const texts = new Map<string, string[]>();
   const lineOf = (file: string, line: number) => {

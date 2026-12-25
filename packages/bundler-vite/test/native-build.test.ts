@@ -253,6 +253,7 @@ describe('bake-native export condition resolution', () => {
       const outputs = await buildNativeBundle(tools.build, {
         root,
         entryFile,
+        rendererEntry: 'dual-entry-pkg',
         target,
         isReact: false,
         hmr: false,

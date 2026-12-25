@@ -77,6 +77,7 @@ for (const renderer of RENDERERS) {
       const native = buildNativeBundle(build, {
         root,
         entryFile: entry,
+        rendererEntry: 'label',
         target: 'ios',
         isReact: renderer.name === 'react',
         hmr: false,

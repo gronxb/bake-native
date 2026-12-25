@@ -88,6 +88,7 @@ test('native builds select the JSX export and resolve its primitives from the ap
   const output = await buildNativeBundle(build, {
     root,
     entryFile,
+    rendererEntry: '@bake-native/react/renderer',
     target: 'ios',
     isReact: true,
     hmr: false,

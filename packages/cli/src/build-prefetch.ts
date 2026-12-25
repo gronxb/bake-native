@@ -58,7 +58,11 @@ export interface PrefetchProbeResult {
 
 function locateFromStack(
   stack: string,
-  where?: (line: number, column: number, file?: string) => { file: string; line: number; column: number } | null | undefined,
+  where?: (
+    line: number,
+    column: number,
+    file?: string,
+  ) => { file: string; line: number; column: number } | null | undefined,
   fallbackFile = 'src/App.tsx',
 ): { file: string; line: number; column: number } {
   if (where) {
@@ -133,7 +137,11 @@ function fetchesEqual(a: CapturedFetch[], b: CapturedFetch[]): boolean {
  */
 export async function probeScreenPrefetches(
   input: PrefetchProbeInput,
-  where?: (line: number, column: number, file?: string) => { file: string; line: number; column: number } | null | undefined,
+  where?: (
+    line: number,
+    column: number,
+    file?: string,
+  ) => { file: string; line: number; column: number } | null | undefined,
   fallbackFile = 'src/App.tsx',
 ): Promise<PrefetchProbeResult> {
   const viewport = input.viewport ?? [393, 852];
@@ -285,8 +293,11 @@ export async function probeScreenPrefetches(
       const looksLikeOriginFetch = runA.fetches.some((f) => {
         // A sentinel standing in for an origin looks like a relative path to the web URL parser.
         const url = f.inputUrl ?? f.url;
-        return !/^https?:\/\//i.test(url) && !url.startsWith('/') &&
-          (url === aVal || url.startsWith(`${aVal}/`) || url.startsWith(`${aVal}?`));
+        return (
+          !/^https?:\/\//i.test(url) &&
+          !url.startsWith('/') &&
+          (url === aVal || url.startsWith(`${aVal}/`) || url.startsWith(`${aVal}?`))
+        );
       });
       if (looksLikeOriginFetch) {
         s.isOrigin = true;
