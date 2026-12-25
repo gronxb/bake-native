@@ -1,5 +1,5 @@
-// An app with a real `List` of text fields for each renderer, built for the web by the CLI of `repo`.
-// web.test.ts and time.ts drive it. `setList` (on the page) picks the list:
+// An app with a real `List` of text fields for each renderer, built for the web by the CLI.
+// web.test.ts and reorder.test.ts drive it. `setList` (on the page) picks the list:
 //   page     scrolls with the page
 //   own      has its own height
 //   recycle  as `page`, with `recycleItems`
@@ -13,9 +13,9 @@ import { serve } from '../../parity/lib/serve.ts';
 
 export const renderers = ['react', 'octane'] as const;
 export type Renderer = (typeof renderers)[number];
-export const repo = resolve(import.meta.dirname, '../../..');
+const repo = resolve(import.meta.dirname, '../../..');
 
-const source = (renderer: Renderer, itemHeight: number) => {
+const source = (renderer: Renderer) => {
   const state = `
   const [list, setList] = useState({ kind: '', from: 0 });
   useEffect(() => { globalThis.setList = setList; }, []);
@@ -26,7 +26,7 @@ const source = (renderer: Renderer, itemHeight: number) => {
         <List
           key={list.kind}
           data={data}
-          itemHeight={${itemHeight}}
+          itemHeight={64}
           keyExtractor={(row) => 'row-' + row}
           recycleItems={list.kind === 'recycle'}
           style={own ? { height: modal ? 700 : 844 } : undefined}
@@ -55,8 +55,8 @@ export function App() ${renderer === 'react' ? `{${state}\n  return (${body}\n  
 };
 
 /** Builds the app of both renderers and serves them: `url + renderer + '/dist/web/'`. */
-export async function buildApps(from = repo, itemHeight = 64) {
-  const out = join(from, 'tests/e2e/.out');
+export async function buildApps() {
+  const out = join(repo, 'tests/e2e/.out');
   mkdirSync(out, { recursive: true });
   const dir = mkdtempSync(join(out, 'list-order-'));
   const remove = () => rmSync(dir, { recursive: true, force: true });
@@ -66,14 +66,14 @@ export async function buildApps(from = repo, itemHeight = 64) {
       renderers.map(async (renderer) => {
         const root = join(dir, renderer);
         mkdirSync(join(root, 'src'), { recursive: true });
-        writeFileSync(join(root, 'src', renderer === 'react' ? 'App.tsx' : 'App.tsrx'), source(renderer, itemHeight));
+        writeFileSync(join(root, 'src', renderer === 'react' ? 'App.tsx' : 'App.tsrx'), source(renderer));
         const dependencies = { [`@bake-native/${renderer}`]: 'workspace:*' };
         writeFileSync(
           join(root, 'package.json'),
           JSON.stringify({ name: `list-order-${renderer}`, private: true, type: 'module', dependencies }),
         );
-        const bake = join(from, 'packages/cli/dist/bake.js');
-        await promisify(execFile)(process.execPath, [bake, 'build', '--root', root, '--target', 'web'], { cwd: from });
+        const bake = join(repo, 'packages/cli/dist/bake.js');
+        await promisify(execFile)(process.execPath, [bake, 'build', '--root', root, '--target', 'web'], { cwd: repo });
       }),
     );
     for (const build of builds) if (build.status === 'rejected') throw build.reason;

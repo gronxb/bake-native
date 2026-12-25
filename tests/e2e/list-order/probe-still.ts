@@ -39,7 +39,7 @@ interface Case {
   from: (page: Page) => Promise<unknown>;
   key: 'Tab' | 'Shift+Tab';
   /** After the key, before the page is read. */
-  then?: (page: Page) => Promise<unknown>;
+  afterKey?: (page: Page) => Promise<unknown>;
 }
 
 const browser = await playwright[values.browser as 'chromium' | 'webkit' | 'firefox'].launch();
@@ -103,7 +103,7 @@ async function press(mode: Mode, test: Case): Promise<Seen & { marks: number; le
   await page.evaluate(() => (window as any).reset());
   await page.keyboard.press(test.key);
   await settle(page);
-  await test.then?.(page);
+  await test.afterKey?.(page);
   const result = await seen(page);
   const [marks, left] = await page.evaluate(() => {
     const w = window as any;
@@ -263,7 +263,7 @@ await section('A pointer or an active descendant in the hidden run', [
       kinds: HIGH,
       from: pointer('#before', 9, true),
       key: 'Tab',
-      then: release,
+      afterKey: release,
     }),
   () => compare({ name: 'hovered row 9, before Tab', kinds: HIGH, from: pointer('#before', 9, false), key: 'Tab' }),
   () =>
@@ -271,7 +271,7 @@ await section('A pointer or an active descendant in the hidden run', [
       name: 'pressed row 7, after Shift+Tab',
       from: pointer('#after', 7, true),
       key: 'Shift+Tab',
-      then: release,
+      afterKey: release,
     }),
   () => compare({ name: 'active descendant row 9, before Tab', from: descendant('#before', 9), key: 'Tab' }),
   () =>
