@@ -7,7 +7,8 @@
 //   - the time of the last change of each lane's session file. An agent that wakes writes to it, also when its commands are over.
 //     Only the last entry shows, so the time is read after each pair and not once at the end.
 // <lanes> has a line for each lane on the machine: "<short name> <absolute path of its session file>". Each lane names its own file, and the lane that
-// times is on the list too: its own agent can wake beside its row. Nothing else is looked at: no folder is searched and no file is opened. The list stays on the machine that measures, like the filled host-processes.txt.
+// times is on the list too: its own agent can wake beside its row. Nothing else is looked at: no folder is searched and no file is opened.
+// Of a program's path it only asks whether a file is there, since the path can have a space. The list stays on the machine that measures, like the filled host-processes.txt.
 // A LANE'S OWN WATCH CAN WAKE IT DURING A LEASE: a monitor, a timer, a watched pull request or a message. So before a lease the lane that times asks
 // every lane to end its watches and timers, and its start line names the lanes that answered.
 import { execFileSync } from 'node:child_process';
@@ -15,7 +16,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { basename, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isLoad, LIST, ours, patternsOf, processesOf } from './host-processes.mjs';
+import { isLoad, LIST, ours, patternsOf, processesOf, programOf } from './host-processes.mjs';
 
 /** The lanes of the list. An empty list is an error: then nobody would be watched. */
 export function lanesOf(text) {
@@ -52,18 +53,6 @@ export function newSince(before, now) {
   ];
 }
 
-/** What a look found: what is new, and with `still` what an earlier look found and that runs on. It writes into `now` which ones to follow. */
-export function step(before, now) {
-  const [known, followed] = [new Set(before.processes.map(({ key }) => key)), new Set(before.follow)];
-  const alive = now.processes.filter(({ key }) => followed.has(key));
-  const fresh = now.processes.filter(({ key, listed, load }) => !known.has(key) && (!listed || load));
-  now.follow = [...alive, ...fresh].map(({ key }) => key);
-  return [
-    ...newSince(before, now),
-    ...alive.map(({ name, since }) => ({ process: name, at: since, listed: false, still: true })),
-  ];
-}
-
 /** The state of the machine now. It names no path, no session and no argument of a command. */
 export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtimeMs, user, self }) {
   const files = {};
@@ -79,7 +68,7 @@ export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtim
     return {
       key: `${pid} ${since}`,
       since: since.slice(11, 19),
-      name: basename(command.split(' ')[0]),
+      name: basename(programOf(command)[0]),
       listed,
       load: isLoad(command, listed),
     };
@@ -108,7 +97,7 @@ export function watcher(lanes, now = () => state(lanes)) {
   let before;
   return () => {
     const at = now();
-    const found = before ? step(before, at) : [];
+    const found = before ? newSince(before, at) : [];
     before = at;
     return found;
   };
@@ -133,7 +122,8 @@ export const MOST_MARKED = 0.15; // of the pairs; with more of them the row cann
 
 /**
  * The rule of the audit of 2026-12-25. `looks`: what was found after pair 1, 2, ... of one lease. A look marks the pair before it. A process still
- * ran when it was seen, so it marks the next pair too. What ran before the first pair marks nothing: the look before it only remembers.
+ * ran when it was seen, so it marks the next pair too, and no later one: when it stays, it is there for both sides of each later pair, and the
+ * control shows whether it disturbs. What ran before the first pair marks nothing: the look before it only remembers.
  * `load`: a build, a test, an install or a device ran, which makes the row void. `unknown`: a look failed.
  */
 export function marksOf(looks) {
@@ -187,7 +177,7 @@ const counted = (known) =>
 /** The first line of a result. */
 export function besideLine(found) {
   const said = (one) => (one.lane ? `lane ${one.lane} at ${one.at}` : `${one.process} at ${one.at}`);
-  const seen = found.filter((one) => alarm(one) && !one.unknown && !heavy(one) && !one.still);
+  const seen = found.filter((one) => alarm(one) && !one.unknown && !heavy(one));
   const load = found.filter(heavy);
   const known = found.filter((one) => !alarm(one));
   return [
@@ -216,7 +206,7 @@ function main([action, kept, given]) {
   if (action !== 'look' || !given) throw new Error('see the first lines of this file');
   const now = state(given);
   const before = existsSync(kept) ? JSON.parse(readFileSync(kept, 'utf8')) : undefined;
-  const looks = before ? [...before.looks, step(before, now)] : [];
+  const looks = before ? [...before.looks, newSince(before, now)] : [];
   const found = looks.flat();
   writeFileSync(kept, JSON.stringify({ ...now, looks, found }));
   console.log(besideLine(found));

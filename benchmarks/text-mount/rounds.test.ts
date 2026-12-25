@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { blocksOf, waiting } from './android.mjs';
 import {
@@ -14,10 +14,9 @@ import {
   marksOf,
   newSince,
   printed,
-  step,
   watcher,
 } from './beside.mjs';
-import { isLoad, LIST, patternsOf, processesOf, unknown } from './host-processes.mjs';
+import { isLoad, LIST, patternsOf, processesOf, programOf, unknown } from './host-processes.mjs';
 import { chance, changesOf, judge, median, orderOf, runsOf, summary } from './round-math.mjs';
 import { answerOf, besideOf, checkedPlan, finishedRounds, lease, report, timeOf } from './rounds.mjs';
 import {
@@ -380,6 +379,14 @@ test('the verdict is given twice, in the same way as twice.py does it', () => {
   );
 });
 
+const LOOKS: { name: string; looks: object[][]; pairs: number[]; load: boolean; unknown: boolean }[] = JSON.parse(
+  readFileSync(new URL('marks-cases.json', import.meta.url), 'utf8'),
+);
+
+test('the marks of the looks, in the same way as twice.py does it', () => {
+  for (const { name, looks, ...marks } of LOOKS) expect(marksOf(looks), name).toEqual(marks);
+});
+
 test('a build, a test, an install and a new device are load; a shell, an agent and a report are not', () => {
   for (const command of [
     '/usr/bin/java org.gradle.launcher.daemon.bootstrap.GradleDaemon',
@@ -434,15 +441,19 @@ test('planted, ours without load: a turn of a lane marks its round, and the verd
   expect(found.all?.answer).toBe('ok');
 });
 
-test('planted, not known: a program marks each round beside which it ran, and the one after it', () => {
+test('planted, not known: a program marks the round in which it was first seen, and the next one', () => {
   const texts = [asText(leaseBeside({})), asText(leaseBeside({ 6: program(5, '/opt/bin/codex --version') }))];
-  expect(answerOf(PLAN, texts).said).toBe('the same verdict without the 3 marked of 24 pairs'); // 5, 6 and 7
+  expect(answerOf(PLAN, texts).said).toBe('the same verdict without the 2 marked of 24 pairs');
   // The last round of a lease marks nothing in the next one, which is another boot.
   const last = [asText(leaseBeside({ 12: program(12, '/opt/bin/codex') })), asText(leaseBeside({}))];
   expect(answerOf(PLAN, last).said).toBe('the same verdict without the 1 marked of 24 pairs');
-  // One that never ends is beside too many.
-  const long = [asText(leaseBeside({})), asText(leaseBeside({ 99: program(5, '/opt/bin/codex') }))];
-  expect(answerOf(PLAN, long).closed).toBe('CANNOT ANSWER: 8 of 24 pairs are marked, more than 15 %. To the audit');
+  // One that stays is there for both sides of all later rounds.
+  const long = leaseBeside({ 99: program(3, '/opt/bin/codex') });
+  expect(marksOf(long.filter((line) => line.times).map((line) => (line.beside ?? []) as object[])).pairs).toEqual([
+    3, 4,
+  ]);
+  expect(besideOf([asText(long)]).line).toBe('lease 1: SOMETHING RAN BESIDE IT, 1 times: codex at 14:23:09');
+  expect(answerOf(PLAN, [asText(long), asText(leaseBeside({}))]).all?.answer).toBe('ok');
 });
 
 test('planted, ours with load: a build voids the row, also in one round of one lease', () => {
@@ -450,6 +461,57 @@ test('planted, ours with load: a build voids the row, also in one round of one l
   const found = answerOf(PLAN, [asText(lines), asText(leaseBeside({}))]);
   expect(found).toEqual({ closed: 'VOID: a build, a test, an install or a device ran beside it' });
   expect(besideOf([asText(lines)]).line).toBe('lease 1: LOAD OF OURS RAN BESIDE IT, 1 times: java at 14:23:09');
+});
+
+test.each([
+  [
+    'a booting iOS simulator',
+    'Runtimes/iOS 18.1.simruntime/Contents/Resources/RuntimeRoot/sbin/launchd_sim',
+    '/x/a b.plist',
+  ],
+  [
+    'Java of Android Studio',
+    'Android Studio.app/Contents/jbr/Contents/Home/bin/java',
+    '-cp /x/a b.jar org.gradle.Main',
+  ],
+])('planted, ours with load below a path with a space: %s voids the row', (_, path, words) => {
+  const folder = mkdtempSync(join(tmpdir(), 'beside-'));
+  try {
+    const file = join(folder, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, '');
+    const lines = leaseBeside({ 5: program(5, `${file} ${words}`) });
+    const name = path.split('/').at(-1);
+    expect(besideOf([asText(lines)]).line).toBe(`lease 1: LOAD OF OURS RAN BESIDE IT, 1 times: ${name} at 14:23:09`);
+    expect(answerOf(PLAN, [asText(lines), asText(leaseBeside({}))])).toEqual({
+      closed: 'VOID: a build, a test, an install or a device ran beside it',
+    });
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
+test('a program ends where its file ends, and a script too', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'beside-'));
+  try {
+    // A folder with the name of the first word is not the program.
+    mkdirSync(join(folder, 'my'));
+    mkdirSync(join(folder, 'my tools/vitest'), { recursive: true });
+    const [node, script] = ['my tools/node', 'my tools/vitest/run.mjs'].map((path) => join(folder, path));
+    for (const file of [node, script]) writeFileSync(file, '');
+    expect(programOf(node)).toEqual([node, '']);
+    expect(programOf(`${node} -v`)).toEqual([node, '-v']);
+    expect(isLoad(`${node} --enable-source-maps ${script} run`)).toBe(true);
+    expect(isLoad(`${node} --enable-source-maps /srv/a.js ${script}`)).toBe(false);
+    // Nothing is there: up to the first space, as before.
+    expect(programOf(`${folder}/gone away/java -v`)).toEqual([`${folder}/gone`, 'away/java -v']);
+    // A name that is too long for a path is no error.
+    const long = `/gone ${'x'.repeat(300)} ${'y '.repeat(2000)}`;
+    expect(programOf(long)[0]).toBe('/gone');
+    expect(programOf('sh -c cargo build')).toEqual(['sh', '-c cargo build']);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });
 
 test('a build is load also in the file of a lease that the check before this rule wrote', () => {
@@ -478,7 +540,7 @@ test('a verdict that hangs on one marked round is not told', () => {
 test('a program that was there before the first round marks nothing', () => {
   const before = seen(STARTED, { '/a/one.jsonl': 1, '/a/two.jsonl': 1 });
   const same = seen(STARTED, { '/a/one.jsonl': 1, '/a/two.jsonl': 1 });
-  expect(marksOf([step(before, same)])).toEqual({ pairs: [], load: false, unknown: false });
+  expect(marksOf([newSince(before, same)])).toEqual({ pairs: [], load: false, unknown: false });
 });
 
 test('the trial decides with all starts and without the marked ones', () => {

@@ -2,8 +2,9 @@
 //   host-processes.mjs [<list>]    prints the ones that are not on it. Exit status 1 when there is one
 // The list is host-processes.txt: one pattern in a line, for the whole beginning of a command line, and a reason after " # ".
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { userInfo } from 'node:os';
+import { basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const LIST = fileURLToPath(new URL('./host-processes.txt', import.meta.url));
@@ -19,15 +20,41 @@ const SCRIPT =
 /** One more device on this machine. It is load also when the list lets the row's own device through, since that one runs before the first look. */
 const DEVICE = /^(qemu-system-.*|launchd_sim)$/;
 
+const LONGEST_PATH = 1024; // of macOS, in bytes
+/** Never an error: a look that throws would void a row. A name that is too long or a closed folder has no file for us. */
+function isFile(path) {
+  try {
+    return !!statSync(path, { throwIfNoEntry: false })?.isFile();
+  } catch {
+    return false;
+  }
+}
+/**
+ * The program at the beginning of a command line, and the rest. `ps` puts no quotes around a path with a space, as
+ * `/Applications/Android Studio.app/.../java -version`, so a whole path goes up to the first space where a file ends. No file is opened.
+ * When there is no such file, for example since the program was deleted, it goes up to the first space.
+ */
+export function programOf(command) {
+  if (command.startsWith('/'))
+    for (let end = 0; end < command.length && end < LONGEST_PATH; end++) {
+      end = command.indexOf(' ', end);
+      if (end < 0) end = command.length;
+      if (isFile(command.slice(0, end))) return [command.slice(0, end), command.slice(end + 1)];
+    }
+  const [program, ...words] = command.split(' ');
+  return [program, words.join(' ')];
+}
+
 /** Is this command a build, a test, an install or a device? `listed`: the list lets it through, so only a device counts. */
 export function isLoad(command, listed = false) {
-  const [program, ...words] = command.split(' ');
-  const name = program.split('/').at(-1);
+  const [program, rest] = programOf(command);
+  const words = rest.split(' ');
+  const name = basename(program);
   if (DEVICE.test(name)) return true;
   if (listed) return false;
   if (name === 'adb') return words.some((word) => /^(install|install-multiple|push)$/.test(word));
   if (/^(node|bun|deno|python[\d.]*|Python)$/.test(name))
-    return SCRIPT.test(words.find((word) => !word.startsWith('-')) ?? '');
+    return SCRIPT.test(programOf(rest.replace(/^(-\S* +)*/, ''))[0]);
   return LOAD.test(name);
 }
 
