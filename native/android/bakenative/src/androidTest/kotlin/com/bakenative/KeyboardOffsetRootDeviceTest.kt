@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.view.WindowManager.LayoutParams
 import android.widget.FrameLayout
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -21,6 +22,9 @@ class KeyboardOffsetRootDeviceTest {
     private lateinit var screen: ImeTestScreen
     private lateinit var root: BakeNativeRootView
     private var dp = 1f
+
+    /** What the page heard from its field. */
+    private val heard = mutableListOf<String>()
 
     @Before
     fun openWindow() {
@@ -57,6 +61,7 @@ class KeyboardOffsetRootDeviceTest {
     private fun show(page: String) {
         screen.main {
             root = BakeNativeRootView(screen.activity)
+            root.registerModule("Field") { type, _ -> heard += type; "" }
             val place = FrameLayout.LayoutParams(px(300), px(360))
             place.leftMargin = px(24)
             place.topMargin = screen.parent.height - px(400)
@@ -75,6 +80,7 @@ class KeyboardOffsetRootDeviceTest {
         screen.openKeyboard(checkNotNull(screen.read { field() }))
         val start = screen.keyboardTop()
         val (top, bottom) = screen.read { edges(root) }
+        assertEquals("SETUP: the page heard of the focus", listOf("focus"), screen.read { heard.toList() })
         assertTrue("SETUP: the keyboard starts at $start, in the root at $top..$bottom", start in top + 1 until bottom)
         return start
     }
@@ -96,7 +102,7 @@ class KeyboardOffsetRootDeviceTest {
             var card = node(bar, VIEW, "width: 280px; height: 100px");
             var scroll = node(card, SCROLL, "position: relative; width: 270px; height: 100px");
             node(scroll, VIEW, "width: 260px; height: 30px; flex-shrink: 0");
-            node(scroll, FIELD, "box-sizing: border-box; width: 250px; height: 40px; flex-shrink: 0");
+            field(scroll, "box-sizing: border-box; width: 250px; height: 40px; flex-shrink: 0");
             __bn.bindKeyboard(bar, STICKY, 0, 0);
             """,
         )
@@ -118,7 +124,7 @@ class KeyboardOffsetRootDeviceTest {
             var around = node(__bn.root(), VIEW, "width: 300px; height: 360px");
             var scroll = node(around, SCROLL, "position: relative; width: 290px; flex: 1; min-height: 0");
             var content = node(scroll, VIEW, "width: 280px; height: 1000px; flex-shrink: 0");
-            node(content, FIELD, "position: absolute; top: 310px; left: 0; box-sizing: border-box; width: 250px; height: 40px");
+            field(content, "position: absolute; top: 310px; left: 0; box-sizing: border-box; width: 250px; height: 40px");
             __bn.bindKeyboard(around, PADDING, 0, 0);
             """,
         )
@@ -143,6 +149,19 @@ class KeyboardOffsetRootDeviceTest {
               return made;
             }
             var VIEW = 0, SCROLL = 3, FIELD = 5, PADDING = 1, STICKY = 4;
+            // The core hears of the focus as from the shared driver (`native-events.js`, `events.js`): each text field has
+            // these handlers, and the page reports what the host did.
+            function field(parent, style) {
+              var made = node(parent, FIELD, style), key = __bn.key(made);
+              __bn.handlers(made, ${HANDLER_FOCUS or HANDLER_BLUR});
+              __bnDispatch = function (at, type) {
+                if (at === key && (type === "focus" || type === "blur")) {
+                  __bn.focusReport(made, type === "focus");
+                  __bn.invokeModule("Field", type, []);
+                }
+                return 0;
+              };
+            }
         """
     }
 }

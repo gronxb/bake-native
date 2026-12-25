@@ -14,6 +14,8 @@ final class KeyboardOffsetRootTests: XCTestCase {
   private var window: UIWindow!
   private var root: BakeNativeRootView!
   private var tick: ((TimeInterval) -> Void)?
+  /// What the page heard from its field.
+  private var heard: [String] = []
 
   override func setUp() async throws {
     window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -22,6 +24,11 @@ final class KeyboardOffsetRootTests: XCTestCase {
     window.makeKeyAndVisible()
     root = BakeNativeRootView(frame: place)
     owner.view.addSubview(root)
+    heard = []
+    root.registerModule("Field") { [unowned self] type, _ in
+      self.heard.append(type)
+      return ""
+    }
     root.keyboardFrameDriver = { [unowned self] in self.tick = $0 }
   }
 
@@ -42,6 +49,19 @@ final class KeyboardOffsetRootTests: XCTestCase {
         return made;
       }
       var VIEW = 0, SCROLL = 3, FIELD = 5, PADDING = 1, STICKY = 4;
+      // The core hears of the focus as from the shared driver (`native-events.js`, `events.js`): each text field has
+      // these handlers, and the page reports what the host did.
+      function field(parent, style) {
+        var made = node(parent, FIELD, style), key = __bn.key(made);
+        __bn.handlers(made, \(BAKE_HANDLER_FOCUS | BAKE_HANDLER_BLUR));
+        __bnDispatch = function (at, type) {
+          if (at === key && (type === "focus" || type === "blur")) {
+            __bn.focusReport(made, type === "focus");
+            __bn.invokeModule("Field", type, []);
+          }
+          return 0;
+        };
+      }
 
       """
     root.loadBundle(baked: nil, bundle: Data((node + page + "\n__bn.commit();").utf8), initialSize: place.size, deferHermes: false)
@@ -71,9 +91,11 @@ final class KeyboardOffsetRootTests: XCTestCase {
     XCTAssertTrue(zip(actual, expected).allSatisfy { abs($0 - $1) <= 0.5 }, "\(what): expected \(expected), was \(actual)", line: line)
   }
 
-  private func focusField() throws {
+  private func focusField() async throws {
     let field = try XCTUnwrap(find(root) { $0 is BakeTextInput })
     XCTAssertTrue(field.becomeFirstResponder())
+    await settle()
+    XCTAssertEqual(heard, ["focus"], "SETUP: the page heard of the focus")
   }
 
   private func post(_ name: Notification.Name, _ frame: CGRect) {
@@ -90,13 +112,13 @@ final class KeyboardOffsetRootTests: XCTestCase {
       var card = node(bar, VIEW, "width: 280px; height: 100px");
       var scroll = node(card, SCROLL, "position: relative; width: 270px; height: 100px");
       node(scroll, VIEW, "width: 260px; height: 30px; flex-shrink: 0");
-      node(scroll, FIELD, "box-sizing: border-box; width: 250px; height: 40px; flex-shrink: 0");
+      field(scroll, "box-sizing: border-box; width: 250px; height: 40px; flex-shrink: 0");
       __bn.bindKeyboard(bar, STICKY, 0, 0);
       """)
     let boxes: [CGFloat] = [290, 270, 260, 250]
     let closed = try boxes.map { try edges($0) }
     assertNear(closed[0], [place.maxY - 100, place.maxY], "SETUP: the bar")
-    try focusField()
+    try await focusField()
     post(UIResponder.keyboardWillShowNotification, keyboard)
     try XCTUnwrap(tick)(0.125)
     let way = try closed[0][1] - edges(290)[1]
@@ -118,11 +140,11 @@ final class KeyboardOffsetRootTests: XCTestCase {
       var around = node(__bn.root(), VIEW, "width: 300px; height: 360px");
       var scroll = node(around, SCROLL, "position: relative; width: 290px; flex: 1; min-height: 0");
       var content = node(scroll, VIEW, "width: 280px; height: 1000px; flex-shrink: 0");
-      node(content, FIELD, "position: absolute; top: 310px; left: 0; box-sizing: border-box; width: 250px; height: 40px");
+      field(content, "position: absolute; top: 310px; left: 0; box-sizing: border-box; width: 250px; height: 40px");
       __bn.bindKeyboard(around, PADDING, 0, 0);
       """)
     try assertNear(edges(250), [place.minY + 310, place.minY + 350], "SETUP: the field shows whole")
-    try focusField()
+    try await focusField()
     post(UIResponder.keyboardWillShowNotification, keyboard)
     try XCTUnwrap(tick)(0.25)
     await settle()
