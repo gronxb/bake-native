@@ -113,7 +113,7 @@ internal class BakeCommitBatchDecoder(
             if (index == input.ops) break
             op = index
             val tag = input.tag(index)
-            require(tag in OP_CREATE_VIEW..OP_SET_TEXT_INSETS && tag != OP_APPLY_PAINT) { "op $op unknown Android batch opcode $tag" }
+            require(tag in OP_CREATE_VIEW..OP_SET_PAGE_HEIGHT && tag != OP_APPLY_PAINT) { "op $op unknown Android batch opcode $tag" }
             val view = wide()
             when (tag) {
                 OP_CREATE_VIEW -> {
