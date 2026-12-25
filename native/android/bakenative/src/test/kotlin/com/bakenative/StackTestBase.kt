@@ -136,6 +136,9 @@ abstract class StackTestBase {
             root.screenStack = stack
         }
 
+        /** The back button of the header. */
+        fun popByHeader() = stack.popActive()
+
         /** What JavaScript sends for a stack with this `stackId`. */
         fun inStack(id: String, action: String, payload: Map<String, Any> = emptyMap()): Any =
             stack.call("stack", listOf(id, action, payload))
