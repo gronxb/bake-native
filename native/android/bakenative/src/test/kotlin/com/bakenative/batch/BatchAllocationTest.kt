@@ -4,6 +4,7 @@ import com.bakenative.allocationCounter
 import java.lang.management.CompilationMXBean
 import java.lang.management.ManagementFactory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BatchAllocationTest {
@@ -147,7 +148,7 @@ class BatchAllocationTest {
             registry.total += it + 5f
             allocationSink = Any()
         }
-        org.junit.Assert.assertTrue("Expected an allocation on every commit", bytes > 0L)
+        assertTrue("Expected an allocation on every commit", bytes > 0L)
     }
 
     // With four fresh lane arrays and the original decoder this workload allocated
@@ -286,7 +287,7 @@ class BatchAllocationTest {
         }
         assertEquals(33000, registry.links)
         println("all paint tags = ${bytes / 1000.0} B/commit")
-        org.junit.Assert.assertTrue("Expected 0 B allocated over 1,000 commits, got $bytes B", withinBudget(bytes))
+        assertTrue("Expected 0 B allocated over 1,000 commits, got $bytes B", withinBudget(bytes))
     }
 
     private class FakeOverlayNode(val name: String) {
