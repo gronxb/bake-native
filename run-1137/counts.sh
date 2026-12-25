@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What each later formatter with its first number costs in calls and Java objects, ko-KR, from JavaScript: counts.sh <serial>. API 28. No time, no pairs. Rules: RULES-COST.md.
-# base.apk (97667d187) and head.apk (adc2e2573), two processes of each for the objects and two for the calls. Runs once, before ko-verdict; the table is cost/counts.txt.
+# base.apk (97667d187) and head.apk (c7473903a), two processes of each for the objects and two for the calls. Runs once, before ko-verdict; the table is cost/counts.txt.
 # Each process makes 100 numbers and 100 formatters that do not count, says "ready", waits ten seconds, says "start" and makes its formatters: 100,000 for the objects, 300 for the calls.
 # Objects: the process writes its own total at SIGQUIT, once in the ten seconds and once after the end. Calls: a method trace that starts in the ten seconds.
 # REMOVES com.bakenative.examples.brownfield before and after, its trace in /data/local/tmp and the two files that each SIGQUIT made in /data/anr.

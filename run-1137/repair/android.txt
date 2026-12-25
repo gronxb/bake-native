@@ -1,0 +1,24 @@
+== API 28
+before: listed 724, added 19, names 743, asked 19: az-AZ bs-BA pa-IN pa-PK shi-MA sr-BA sr-ME sr-RS sr-XK uz-AF uz-UZ vai-LR yue-CN yue-HK zh-CN zh-HK zh-MO zh-SG zh-TW
+after:  listed 724, added 19, names 743, asked 11: az-AZ bs-BA shi-MA sr-BA sr-ME sr-RS sr-XK uz-UZ vai-LR zh-HK zh-MO
+743 names, 0 different
+== API 29
+before: listed 734, added 19, names 753, asked 19: az-AZ bs-BA pa-IN pa-PK shi-MA sr-BA sr-ME sr-RS sr-XK uz-AF uz-UZ vai-LR yue-CN yue-HK zh-CN zh-HK zh-MO zh-SG zh-TW
+after:  listed 734, added 19, names 753, asked 11: az-AZ bs-BA shi-MA sr-BA sr-ME sr-RS sr-XK uz-UZ vai-LR zh-HK zh-MO
+753 names, 0 different
+== API 30
+before: listed 753, added 31, names 784, asked 31: az-AZ bs-BA ff-BF ff-CM ff-GH ff-GM ff-GN ff-GW ff-LR ff-MR ff-NE ff-NG ff-SL ff-SN pa-IN pa-PK shi-MA sr-BA sr-ME sr-RS sr-XK uz-AF uz-UZ vai-LR yue-CN yue-HK zh-CN zh-HK zh-MO zh-SG zh-TW
+after:  listed 753, added 31, names 784, asked 11: az-AZ bs-BA shi-MA sr-BA sr-ME sr-RS sr-XK uz-UZ vai-LR zh-HK zh-MO
+784 names, 0 different
+== API 33
+before: listed 789, added 37, names 826, asked 37: az-AZ bs-BA ff-BF ff-CM ff-GH ff-GM ff-GN ff-GW ff-LR ff-MR ff-NE ff-NG ff-SL ff-SN ks-IN mni-IN pa-IN pa-PK sat-IN sd-IN sd-PK shi-MA sr-BA sr-ME sr-RS sr-XK su-ID uz-AF uz-UZ vai-LR yue-CN yue-HK zh-CN zh-HK zh-MO zh-SG zh-TW
+after:  listed 789, added 37, names 826, asked 23: az-AZ bs-BA ff-BF ff-CM ff-GH ff-GM ff-GN ff-GW ff-LR ff-MR ff-NE ff-NG ff-SL ff-SN shi-MA sr-BA sr-ME sr-RS sr-XK uz-UZ vai-LR zh-HK zh-MO
+826 names, 0 different
+== API 34
+before: listed 807, added 37, names 844, asked 37: az-AZ bs-BA ff-BF ff-CM ff-GH ff-GM ff-GN ff-GW ff-LR ff-MR ff-NE ff-NG ff-SL ff-SN ks-IN mni-IN pa-IN pa-PK sat-IN sd-IN sd-PK shi-MA sr-BA sr-ME sr-RS sr-XK su-ID uz-AF uz-UZ vai-LR yue-CN yue-HK zh-CN zh-HK zh-MO zh-SG zh-TW
+after:  listed 807, added 37, names 844, asked 24: az-AZ bs-BA ff-BF ff-CM ff-GH ff-GM ff-GN ff-GW ff-LR ff-MR ff-NE ff-NG ff-SL ff-SN ks-IN shi-MA sr-BA sr-ME sr-RS sr-XK uz-UZ vai-LR zh-HK zh-MO
+844 names, 0 different
+== API 35
+before: listed 853, added 38, names 891, asked 38: az-AZ bs-BA ff-BF ff-CM ff-GH ff-GM ff-GN ff-GW ff-LR ff-MR ff-NE ff-NG ff-SL ff-SN ks-IN kxv-IN mni-IN pa-IN pa-PK sat-IN sd-IN sd-PK shi-MA sr-BA sr-ME sr-RS sr-XK su-ID uz-AF uz-UZ vai-LR yue-CN yue-HK zh-CN zh-HK zh-MO zh-SG zh-TW
+after:  listed 853, added 38, names 891, asked 25: az-AZ bs-BA ff-BF ff-CM ff-GH ff-GM ff-GN ff-GW ff-LR ff-MR ff-NE ff-NG ff-SL ff-SN ks-IN kxv-IN shi-MA sr-BA sr-ME sr-RS sr-XK uz-UZ vai-LR zh-HK zh-MO
+891 names, 0 different

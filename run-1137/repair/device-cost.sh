@@ -5,6 +5,7 @@
 cd "$(dirname "$0")" || exit 2; serial=${1:-$ANDROID_SERIAL}; adb="adb -s $serial"; T=/data/local/tmp/i1137; n=0
 [ -n "$serial" ] && [ "$($adb get-state 2> /dev/null)" = device ] || { echo "no device"; echo "device-cost: 0 of 60"; exit 2; }
 end() { trap '' INT TERM; $adb shell rm -rf $T; echo "device-cost: $n of 60"; [ "$n" = 60 ] && [ "${1:-0}" = 0 ]; exit; }
+shasum -a 256 -c repair.sha256 > /dev/null || { echo 'a file is not the one in repair.sha256'; echo 'device-cost: 0 of 60'; exit 2; }
 V=$($adb shell getprop ro.build.version.sdk | tr -d '\r'); out=device-cost-$V.txt; [ -e "$out" ] && { echo "$out is there already"; echo "device-cost: 0 of 60"; exit 2; }
 trap 'end 143' INT TERM; $adb shell mkdir -p $T; $adb push android-before android-after likely.dex names.txt $T/ > /dev/null || end 1
 for i in $(seq 20); do

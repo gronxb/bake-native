@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # libhermesvm.so (arm64-v8a) of the merge of #1137 with #667 PR 2, in folders of its own that it removes again.
 # Run: bash ../../pr2/watch.sh 88f3-hermes 34900 33792 bash hermes.sh   It used 860 MiB and 2 minutes for PR 2.
-set -euo pipefail; P=$(cd "$(dirname "$0")" && pwd); W=~/bn-evidence/wt-1137; HEAD=adc2e2573515a22a6215149e263bf4a9e15497b3; B=$P/hermes-build; A=$W/native/hermes/artifacts
+set -euo pipefail; P=$(cd "$(dirname "$0")" && pwd); W=~/bn-evidence/wt-1137; HEAD=c7473903a4c1f2031dac053a285d50f4fcc9e2c7; B=$P/hermes-build; A=$W/native/hermes/artifacts
 [ "$(git -C $W rev-parse HEAD)" = $HEAD ] && [ -z "$(git -C $W status --porcelain)" ] || { echo "wt-1137 is not at $HEAD, or not clean"; exit 2; }
 [ ! -L "$W/native/hermes" ] && [ ! -e "$A" ] && [ ! -L "$A" ] && [ ! -e "$B" ] && [ ! -e "$P/lib" ] || { echo "$A, $B or $P/lib exists, or is a link"; exit 2; }
 trap 'rm -rf "${B:?}" "${A:?}"' EXIT # Neither was there before.

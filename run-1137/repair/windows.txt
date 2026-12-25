@@ -1,0 +1,5 @@
+Windows, icu.dll 68.2.0.10, reported by the lane that ran it on 25 December 2026. 909 names; every line but the last equal before (adc2e2573) and after (c7473903a). Compiler without a message, exit 0.
+listed 868, added 37, names 909, asked 37: az-AZ bs-BA ff-BF ff-CM ff-GH ff-GM ff-GN ff-GW ff-LR ff-MR ff-NE ff-NG ff-SL ff-SN kr-NG ks-IN mn-CN mni-IN pa-IN pa-PK sat-IN sd-IN sd-PK shi-MA sr-BA sr-ME sr-RS sr-XK su-ID uz-AF uz-UZ vai-LR zh-CN zh-HK zh-MO zh-SG zh-TW
+listed 868, added 37, names 909, asked 24: az-AZ bs-BA ff-BF ff-CM ff-GH ff-GM ff-GN ff-GW ff-LR ff-MR ff-NE ff-NG ff-SL ff-SN ks-IN shi-MA sr-BA sr-ME sr-RS sr-XK uz-UZ vai-LR zh-HK zh-MO
+SHA-256 before 7020AF3727E9B65C0993C2EB6608400968BE0217AFCCD5A8DDAD907A62814F93
+SHA-256 after  2E6E6D003D4D1C1C2250A03327A5C2EF21A033B5841D29D921535DC6AA3C9732

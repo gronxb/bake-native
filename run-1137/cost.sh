@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The two cost rows of #1137, API 28, from JavaScript: cost.sh <serial> ko-control|ko-verdict|zh|zh-spread. Rules: RULES-COST.md.
-# Row 1: ko-control: base.apk (97667d187) against itself. ko-verdict: base.apk against head.apk (adc2e2573); refuses to start without a complete control and without the counts of counts.sh.
+# Row 1: ko-control: base.apk (97667d187) against itself. ko-verdict: base.apk against head.apk (c7473903a); refuses to start without a complete control and without the counts of counts.sh.
 # Row 2: zh: head.apk alone, twice in each pair (sides a and b); the two against each other are its control.
 # zh-spread, before zh: the same with base.apk (97667d187), 14 pairs = 56 processes. It prints how far the values lie apart and how many pairs zh needs; no value, no verdict.
 # beside.mjs looks once before the first pair and once after each pair, never inside one; a part that breaks off gets a last look. Its last line is the first line
