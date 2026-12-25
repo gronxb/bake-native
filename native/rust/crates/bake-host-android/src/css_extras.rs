@@ -16,7 +16,8 @@ use bake_core::tags::{
     VIEW_KIND_TEXTAREA,
 };
 use bake_core::text_extras::{
-    font_synthesis_bits, inherited_font_variant_numeric, inherited_underline_offset, rgba_to_argb_u32,
+    font_synthesis_bits, inherited_font_variant_numeric, inherited_text_shadow, inherited_underline_offset,
+    rgba_to_argb_u32,
 };
 use bake_css::{CssFilterOp, CssShadow};
 use bake_core::tags::VIEW_KIND_VIEW;
@@ -69,26 +70,18 @@ unsafe fn text_extras(node: *const Node, input: bool) -> TextExtras {
         ..Default::default()
     };
     // A field draws no underline and no shadow.
-    if !input {
+    if !input && let Some(n) = node.as_ref() {
         text.underline = canonical_underline_offset_bits(inherited_underline_offset(node));
+        text.shadows = format_text_shadows(inherited_text_shadow(n));
     }
-    // Synthesis comes from the nearest style, family and shadows from
-    // their nearest nonempty declarations (which can be different nodes).
+    // Synthesis comes from the nearest style, family from the nearest one that names a family.
     let mut styles = std::iter::successors(node.as_ref(), |n| n.parent.as_ref())
         .filter_map(|n| n.css_computed.as_deref());
-    if let Some(cs) = styles.next() {
-        text.synthesis = font_synthesis_bits(cs);
-        for style in std::iter::once(cs).chain(styles) {
-            if text.family.is_empty() && !style.font_family.is_empty() {
-                text.family = style.font_family.join(",");
-            }
-            if !input && text.shadows.is_empty() && !style.fx.text_shadow.is_empty() {
-                text.shadows = format_text_shadows(&style.fx.text_shadow);
-            }
-            if !text.family.is_empty() && (input || !text.shadows.is_empty()) {
-                break;
-            }
-        }
+    if let Some(nearest) = styles.clone().next() {
+        text.synthesis = font_synthesis_bits(nearest);
+    }
+    if let Some(style) = styles.find(|style| !style.font_family.is_empty()) {
+        text.family = style.font_family.join(",");
     }
     text
 }
@@ -448,6 +441,28 @@ mod tests {
             let field = text_extras(child, true);
             assert_eq!((field.family.as_str(), field.synthesis), ("Outer", 2));
             assert_eq!((field.shadows.as_str(), field.underline), ("", f32::NAN.to_bits()));
+        }
+    }
+
+    /// Chromium 159: `text-shadow` is inherited, and `none` ends it.
+    #[test]
+    fn a_text_has_the_shadow_of_its_own_style() {
+        use bake_core::{doc::Doc, tags::Tag};
+        use bake_host::MockHostConfig;
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        unsafe {
+            doc.load_stylesheet(".outer { text-shadow: 1px 2px 3px black } .flat { text-shadow: none }");
+            let outer = doc.create_node(Tag::View);
+            doc.set_class_list(outer, "outer");
+            doc.insert_node(doc.root, outer, std::ptr::null_mut());
+            let texts = ["", "flat"].map(|class| {
+                let text = doc.create_node(Tag::Text);
+                doc.set_class_list(text, class);
+                doc.insert_node(outer, text, std::ptr::null_mut());
+                text
+            });
+            doc.commit(320., 480.);
+            assert_eq!(texts.map(|text| text_extras(text, false).shadows), ["1.000,2.000,3.000,4278190080", ""]);
         }
     }
 

@@ -37,13 +37,15 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Call at the end of a commit. The host gets each scroll view that the commit moved once, at its last offset.
     pub(super) unsafe fn tell_scroll_moves(&mut self) {
         while let Some(node) = self.scroll_moves.pop() {
-            if !(*node).view.is_null() {
-                self.host.set_scroll_to(H::view_from_raw((*node).view), (*node).scroll_x, (*node).scroll_y, false);
-            }
-            let id = u64::from((*node).layout_id);
-            if !H::REPORTS_SET_SCROLL && !self.unreported_scrolls.contains(&id) {
-                self.unreported_scrolls.push(id);
-            }
+            self.tell_scroll(node, false);
+            self.note_unreported_scroll(node);
+        }
+    }
+
+    pub(super) unsafe fn note_unreported_scroll(&mut self, node: *mut Node) {
+        let id = u64::from((*node).layout_id);
+        if !H::REPORTS_SET_SCROLL && !self.unreported_scrolls.contains(&id) {
+            self.unreported_scrolls.push(id);
         }
     }
 }
