@@ -142,6 +142,7 @@ internal fun BakeText.drawBakeText(canvas: Canvas) {
     }
     try {
         drawBakeTextBody(canvas, w, h)
+        Q444Clock.drew()
     } finally {
         if (opacityLayer >= 0) canvas.restoreToCount(opacityLayer)
     }
