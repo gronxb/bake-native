@@ -19,6 +19,8 @@ mod geometry;
 #[cfg(test)]
 mod joined_doc_tests;
 #[cfg(test)]
+mod kerning_doc_tests;
+#[cfg(test)]
 mod mixed_fonts_tests;
 mod placement;
 #[cfg(test)]
