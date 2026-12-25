@@ -1,33 +1,48 @@
-//! Paints a plain color through a coverage mask.
+//! Paints a plain color through a coverage mask, as Skia's `SkARGB32_Blitter` does.
+//!
+//! `SkBlitter::UseLegacyBlitter` (`src/core/SkBlitter.cpp:658`) takes that blitter for every paint without a shader on
+//! an sRGB bitmap, with a mask filter too. So boxes, borders, outlines and all shadows go through it. Gradients, images
+//! and layers go through the raster pipeline, which rounds in another way. Lines of Skia 8a40104d (Chromium 159.0.8154.6).
 
-use super::{BoxCanvas, Coverage, div255, premul};
+use super::{BoxCanvas, Coverage, premul};
 use crate::SvgRgba;
 
+const EVEN: u32 = 0x00FF_00FF;
+
+/// `SkAlphaMulQ` (`SkColorPriv.h:137`): the four channels of `color`, each times `scale` / 256, rounded down.
+#[inline]
+fn scaled(color: u32, scale: u32) -> u32 {
+    ((((color & EVEN) * scale) >> 8) & EVEN) | ((((color >> 8) & EVEN) * scale) & !EVEN)
+}
+
 impl BoxCanvas {
-    /// Paints `color` through `coverage`: Skia lowp's `scale_u8` + `srcover`.
+    /// Paints `color` through `coverage`.
+    ///
+    /// The runs of a row (`SkBlitter_ARGB32.cpp:1470`, opaque `:1598`, black `:1693`; `SkBlitRow_opts.h:243`), a column
+    /// (`:1647`) and a mask (`SkBlitMask_opts.h`, `blit_mask_d32_a8`) all come to this one rule. Not here: where the
+    /// edge of a convex shape covers just two pixels of a row in part, `blitAntiH2` (`:1496`, `:1624`) rounds the sum
+    /// once and not its two parts. That is 1 of 255 at most, and a coverage mask does not know those pixels.
     pub(super) fn blend(&mut self, coverage: &Coverage, color: SvgRgba) {
-        let src = premul(color);
-        if src[3] == 0 {
+        let color = u32::from_le_bytes(premul(color).map(|channel| channel as u8));
+        if color >> 24 == 0 {
             return;
         }
-        let (w, h) = (self.width as i32, self.height as i32);
-        let x0 = coverage.left.max(0);
-        let y0 = coverage.top.max(0);
-        let x1 = (coverage.left + coverage.width).min(w);
-        let y1 = (coverage.top + coverage.height).min(h);
+        let (x0, y0) = (coverage.left.max(0), coverage.top.max(0));
+        let x1 = (coverage.left + coverage.width).min(self.width as i32);
+        let y1 = (coverage.top + coverage.height).min(self.height as i32);
+        if x0 >= x1 {
+            return;
+        }
+        let len = (x1 - x0) as usize;
         for y in y0..y1 {
-            let row = ((y - coverage.top) * coverage.width) as usize;
-            for x in x0..x1 {
-                let c = coverage.data[row + (x - coverage.left) as usize] as u32;
-                if c == 0 {
-                    continue;
-                }
-                let i = (y as usize * self.width as usize + x as usize) * 4;
-                let s = src.map(|v| if c == 255 { v as u32 } else { div255(v as u32 * c) });
-                let inv = 255 - s[3];
-                for k in 0..4 {
-                    let d = self.pixels[i + k] as u32;
-                    self.pixels[i + k] = (s[k] + div255(d * inv)).min(255) as u8;
+            let from = (y - coverage.top) as usize * coverage.width as usize + (x0 - coverage.left) as usize;
+            let to = (y as usize * self.width as usize + x0 as usize) * 4;
+            let (pixels, _) = self.pixels[to..to + len * 4].as_chunks_mut::<4>();
+            for (pixel, &covered) in pixels.iter_mut().zip(&coverage.data[from..from + len]) {
+                if covered != 0 {
+                    let source = scaled(color, u32::from(covered) + 1);
+                    let below = scaled(u32::from_le_bytes(*pixel), 256 - (source >> 24));
+                    *pixel = (source + below).to_le_bytes();
                 }
             }
         }
