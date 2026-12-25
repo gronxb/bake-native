@@ -91,22 +91,23 @@ impl BakeDesktopHost {
             self.early_images.push(event);
             return false;
         };
-        let (id, src, name, payload) = match event {
+        let ev_type = match &event {
+            ImageEvent::Load { .. } => "load",
+            ImageEvent::Error { .. } => "error",
+        };
+        let (id, src, payload) = match event {
             ImageEvent::Load { id, src, w, h } => (
                 id,
                 src,
-                "load",
                 vec![
                     ("naturalWidth".to_owned(), JsiValue::Number(f64::from(w))),
                     ("naturalHeight".to_owned(), JsiValue::Number(f64::from(h))),
                 ],
             ),
-            ImageEvent::Error { id, src, msg } => {
-                (id, src, "error", vec![("error".to_owned(), JsiValue::String(msg))])
-            }
+            ImageEvent::Error { id, src, msg } => (id, src, vec![("error".to_owned(), JsiValue::String(msg))]),
         };
         self.live_image(id, &src)
-            .is_some_and(|node| rt.dispatch_event(node, name, 0.0, Some(&JsiValue::Object(payload))))
+            .is_some_and(|node| rt.dispatch_event(node, ev_type, 0.0, Some(&JsiValue::Object(payload))))
     }
 
     pub(super) fn live_image(&self, id: u64, src: &str) -> Option<*mut Node> {
