@@ -215,11 +215,11 @@ Then [turn the message into source lines](/docs/guides/crash-symbolication#bake-
 <Tab value="Android Views">
 
 ```kotlin
-// Only if you do not want the panel over your screen:
+// Before you load the bundle, only if you do not want the panel:
 root.showsUncaughtErrors = false
 ```
 
-The error is also in Logcat, with the tag `bn`.
+The error is also [in Logcat](/docs/guides/crash-symbolication#capture-stack), with the tag `bn`, in release builds too. Android has no `onUncaughtError` callback.
 
 </Tab>
 </Tabs>
