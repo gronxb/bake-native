@@ -161,5 +161,17 @@ export function App() @{
         onAnimationEnd={() => setTickAnimEnded(true)}
       />
     </View>
+    <View class="row">
+      <Switch testID="disabled-switch" accessibilityLabel="Disabled switch" value={true} disabled />
+      <View class="disabled-slider">
+        <Slider testID="disabled-slider" min={0} max={100} value={40} disabled />
+      </View>
+    </View>
+    <View class="same-fields">
+      <TextInput class="same-field" value="MMMM" testID="value-enabled" accessibilityLabel="Enabled value" />
+      <TextInput class="same-field" value="MMMM" editable={false} testID="value-disabled" accessibilityLabel="Disabled value" />
+      <TextInput class="same-field" placeholder="MMMM" testID="placeholder-enabled" accessibilityLabel="Enabled placeholder" />
+      <TextInput class="same-field" placeholder="MMMM" editable={false} testID="placeholder-disabled" accessibilityLabel="Disabled placeholder" />
+    </View>
   </KeyboardAwareScrollView>
 }
