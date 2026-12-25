@@ -186,7 +186,7 @@ The topmost blocking layer receives the close request first. Without an active l
 
 From the next release, on iOS and Android, a screen with unsaved text can stay when the user goes back. Rebuild the native app after you update.
 
-`ScreenStack` shows the last screen of a list that your app keeps. New apps can use it at once. In an existing app, first install the native stack for [iOS](/docs/guides/ios#native-stack) and [Android](/docs/guides/android#native-stack).
+`ScreenStack` shows the last screen of a list that your app keeps. New apps with iOS or Android can use it at once. Others first run `npm install @bake-native/screens`. In your own native app, also install the native stack for [iOS](/docs/guides/ios#native-stack) and [Android](/docs/guides/android#native-stack).
 
 A swipe or the back button removes the top screen, then `onDismiss` runs. With `preventDismiss` the screen stays, and each try calls `onDismissPrevented`.
 
@@ -317,8 +317,8 @@ To close the screen after the user answers, remove it from `screens`.
 | --- | --- |
 | Swipe back, the system back, the native header's back button | The screen stays and `onDismissPrevented` runs. On Android, the first back closes an open keyboard, and the next one asks |
 | Dragging or pinching a screen opened with [`zoom`](/docs/guides/transitions#zoom) (iOS 18+) | The same. A [custom iOS template](/docs/guides/custom-transitions#ios-configure) with UIKit's `.zoom` is not covered |
-| Back on the first screen | It leaves the app, or goes to the screen of the app that embeds yours. On Android, `BackHandler` still works there |
-| Back in a `RouterProvider` | The screen closes. The router does not take `preventDismiss` yet, so use `ScreenStack` |
+| Back on the first screen | On Android it leaves the app. On iOS nothing happens. In an embedded app, both go to the host's screen. On Android, `BackHandler` still works there |
+| Back in a `RouterProvider` | The screen closes. The router does not take `preventDismiss` yet. Use `ScreenStack` instead of `RouterProvider`, not inside a route. Your app then keeps the list of screens itself |
 | Closing, reloading or leaving a web page | Not covered. Use the browser's [`beforeunload`](https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event) |
 | The example's Close button | It asks on every platform, also on the web and desktop, which have no native stack |
 

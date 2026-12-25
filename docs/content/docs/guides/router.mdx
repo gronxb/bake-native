@@ -151,7 +151,7 @@ Use a selector to subscribe to one value, such as `useRouterState(s => s.current
 
 Call `useRouterState()` without a selector for the read-only stack. `routes` lists visits from the root, `current` is `routes[index]`, and `canGoBack` is true when `index > 0`. Each visit has its own `key`, `path`, `params` and `search`.
 
-The router cannot keep a screen with unsaved text open when the user goes back. For that, [use `ScreenStack` and `preventDismiss`](/docs/guides/styling-and-controls#prevent-dismiss).
+The router cannot keep a screen with unsaved text open when the user goes back. For that, use [`ScreenStack` with `preventDismiss`](/docs/guides/styling-and-controls#prevent-dismiss) instead of `RouterProvider`, not inside a route. Your app then keeps the list of screens itself.
 
 ## Pass route parameters [#define-the-routes-once]
 
