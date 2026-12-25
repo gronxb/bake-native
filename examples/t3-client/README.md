@@ -28,3 +28,10 @@ While it runs, a request makes something happen, for example
 `curl "http://127.0.0.1:<port>/test/ask?id=cache&kind=questions"`: `ask` (kinds in
 `test-server/sample-requests.ts`), `write`, `rename`, `remove`, `refuse` (the next command) and `drop`
 (the connection).
+
+## Plain HTTP only in a debug build
+
+A T3 Code server on the local network is reached over `http://` and `ws://`, which Android and iOS block
+unless the app allows it. A host app for tests may allow it in its debug build only, on Android with
+`android:usesCleartextTraffic="true"` in `src/debug/AndroidManifest.xml`. Never put it in the main or
+release manifest: a release build reaches a server over `https://` and `wss://`.
