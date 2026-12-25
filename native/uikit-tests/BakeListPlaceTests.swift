@@ -250,8 +250,7 @@ final class BakeListPlaceTests: XCTestCase {
           high = 0;
           __bn.remove(page, list);
           make("1:0:0:2;2:0:0:3");
-          __bn.commit();
-          __bn.scrollTo(list, 0, 265, false);
+          __bn.attr(list, "data-bake-scroll-index", "1:5:0");
           __bn.commit();
         }
       };
@@ -380,11 +379,13 @@ final class BakeListPlaceTests: XCTestCase {
     frames(3) {
       list.layoutIfNeeded()
       XCTAssertEqual(list.metrics.itemCount, 45)
-      XCTAssertEqual(list.contentOffset.y, 265, accuracy: 0.5, "nothing moves")
+      XCTAssertEqual(list.contentOffset.y, list.metrics.rowOrigin(at: 5), accuracy: 0.5, "row 5 is the first one")
+      XCTAssertGreaterThanOrEqual(list.contentOffset.y, 250 - 0.5)
     }
+    let before = list.contentOffset.y
     root.sendEvent("addOne")
     list.layoutIfNeeded()
-    XCTAssertEqual(list.contentOffset.y, 265 + 50, accuracy: 0.5, "the next change counts")
+    XCTAssertEqual(list.contentOffset.y, before + 50, accuracy: 0.5, "the next change counts")
     XCTAssertEqual(list.metrics.itemCount, 46)
   }
 #endif
