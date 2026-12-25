@@ -98,7 +98,7 @@ fn one_syllable(prev: u32, next: u32) -> bool {
 
 /// Whether `c` belongs to the character before it, whatever that is.
 fn is_mark(c: u32) -> bool {
-    extends(c) && part(c).is_none()
+    c >= 0x300 && extends(c) && part(c).is_none()
 }
 
 pub(crate) fn is_wide(c: u32) -> bool {
@@ -133,10 +133,16 @@ fn breaks_before(chars: &[(usize, u32)], i: usize) -> bool {
     if next == 0x20 || last == 0x20 {
         return false;
     }
-    if last == 0x200B {
+    // Most pairs of a text: two letters of a word, or two syllables. The rules below say the same.
+    let letter = |c: u32| u8::try_from(c).is_ok_and(|c| c.is_ascii_alphanumeric());
+    if letter(last) && letter(next) {
+        return false;
+    }
+    let syllable = |c: u32| (0xAC00..=0xD7A3).contains(&c);
+    if syllable(last) && syllable(next) || last == 0x200B {
         return true;
     }
-    if next == 0x200B || is_mark(next) || class(last) == Joiner || one_syllable(last, next) {
+    if next == 0x200B || one_syllable(last, next) || is_mark(next) || last >= 0x80 && class(last) == Joiner {
         return false;
     }
     let indicator = |c: u32| (0x1F1E6..=0x1F1FF).contains(&c);
