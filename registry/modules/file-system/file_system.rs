@@ -578,6 +578,11 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, &'static str> {
     Ok(out)
 }
 
+/// WinInet can report a connection that broke as the end of the body, so the length is compared.
+fn is_cut_off(_status: u32, content_length: Option<&str>, received: usize) -> bool {
+    content_length.and_then(|v| v.parse::<usize>().ok()).is_some_and(|len| received < len)
+}
+
 mod wininet {
     use bake_runtime::modules::ModuleError;
     use std::collections::HashMap;
@@ -705,9 +710,8 @@ mod wininet {
             InternetCloseHandle(req);
             InternetCloseHandle(session);
         }
-        // WinInet can also report a connection that broke as the end of the body.
         let length = resp_headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-length"));
-        broken |= length.and_then(|(_, v)| v.parse::<usize>().ok()).is_some_and(|len| body.len() < len);
+        broken |= super::is_cut_off(status, length.map(|(_, v)| v.as_str()), body.len());
         if broken {
             return Err(ModuleError::new("E_FAILED", format!("FileSystem.downloadFile: the connection to \"{url}\" broke")));
         }
@@ -986,5 +990,55 @@ mod tests {
         }
         assert_eq!(names(&dir.join("move")), ["oldDir", "oldDir2"]);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Both names have the same short hash, so their temporary files have the same name.
+    #[test]
+    fn two_files_that_share_a_temporary_name_keep_their_own_text() {
+        let (root, fs_mod) = temp_fs("same-hash");
+        let (_, uri) = docs(&fs_mod);
+        let faults = Mutex::new(BTreeSet::new());
+        std::thread::scope(|scope| {
+            for (name, letter) in [("idEz.txt", "a"), ("idFY.txt", "b")] {
+                let (fs_mod, faults, file) = (&fs_mod, &faults, format!("{uri}{name}"));
+                scope.spawn(move || {
+                    let text = letter.repeat(300_000);
+                    for _ in 0..200 {
+                        let written = fs_mod.write_as_string(file.clone(), text.clone(), None);
+                        let fault = match written.and_then(|()| fs_mod.read_as_string(file.clone(), None)) {
+                            Ok(back) if back == text => continue,
+                            Ok(_) => format!("{name} has another text"),
+                            Err(e) => format!("{name}: {}", e.code),
+                        };
+                        faults.lock().unwrap().insert(fault);
+                    }
+                });
+            }
+        });
+        assert_eq!(faults.into_inner().unwrap(), BTreeSet::new());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_is_not_replaced_by_what_is_in_it() {
+        let (root, fs_mod) = temp_fs("own-parent");
+        let (_, uri) = docs(&fs_mod);
+        let deep = format!("{uri}a/b/b/deep.txt");
+        fs_mod.write_as_string(deep.clone(), "deep".into(), None).unwrap();
+        for source in [format!("{uri}a/b"), deep.clone()] {
+            assert_eq!(fs_mod.copy(source.clone(), format!("{uri}a")).unwrap_err().code, "E_ARGUMENT");
+            assert_eq!(fs_mod.r#move(source, format!("{uri}a")).unwrap_err().code, "E_ARGUMENT");
+        }
+        assert_eq!(fs_mod.read_as_string(deep, None).unwrap(), "deep");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_answer_without_a_body_is_whole() {
+        assert!(is_cut_off(200, Some("100"), 5));
+        assert!(!is_cut_off(200, Some("5"), 5));
+        assert!(!is_cut_off(200, None, 5));
+        assert!(!is_cut_off(204, Some("100"), 0));
+        assert!(!is_cut_off(304, Some("100"), 0));
     }
 }
