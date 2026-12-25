@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.graphics.Color
+import android.view.View
 import com.bakenative.batch.DecodedPaint
 import com.bakenative.batch.DecodedTextRun
 import com.bakenative.batch.DecodedTextRuns
@@ -55,8 +56,10 @@ class TwoColorsAllocationTest {
             Triple("one color", listOf("Hello"), false),
             Triple("two colors, apart", listOf("Hel", "lo"), false),
             Triple("three colors, apart", listOf("H", "el", "lo"), false),
-            Triple("two colors, joined", listOf("\u0645", "\u062D\u0645\u062F"), true),
-            Triple("three colors, joined", listOf("\u0645", "\u062D\u0645", "\u062F"), true),
+            Triple("two colors, joined, the same letters", listOf("Hel", "lo"), true),
+            Triple("two colors, Arabic, apart", listOf("\u0645", "\u062D\u0645\u062F"), false),
+            Triple("two colors, Arabic, joined", listOf("\u0645", "\u062D\u0645\u062F"), true),
+            Triple("three colors, Arabic, joined", listOf("\u0645", "\u062D\u0645", "\u062F"), true),
         )
         for ((name, words, joined) in rows) {
             val runs = words.mapIndexed { i, word ->
@@ -77,8 +80,14 @@ class TwoColorsAllocationTest {
         assertEquals("SETUP: drawn in pieces", true, view.hasInlinePaint)
         var top = 0f
         val move = { views.setTextInsets(2, top, 0f, 0f, 0f, true) }
-        println("BYTES a move by a fraction: ${bytes { top = (it and 1) * 0.25f; views.commit(move) }}")
+        // Robolectric allocates in Android's own `invalidate`, so that call alone is the measure.
+        val bare = object : View(root.context) {}
+        val android = bytes { bare.invalidate() }
+        val moved = bytes { top = (it and 1) * 0.25f; views.commit(move) }
+        println("BYTES invalidate() of an Android view: $android")
+        println("BYTES a move by a fraction: $moved")
         assertEquals("SETUP: it moved", 0.25f * view.density, view.insetTopPx, 0.001f)
+        assertEquals("our own bytes for a move", android, moved, 0.0)
         val nothing = {}
         assertEquals("a commit without a change", 0.0, bytes { views.commit(nothing) }, 0.0)
         assertEquals("SETUP: one object is seen", 16.0, bytes { kept = Any() }, 0.0)
