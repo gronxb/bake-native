@@ -47,6 +47,15 @@ import './styles.css';
 export default function App() ${react ? `{ ${states}\n return (${body}); }` : `@{ ${states}\n ${body} }`}`;
 };
 
+/** The layer that is drawn on top at a point. A hit test leaves out what is `inert`, so nothing is while it runs. */
+const layerAt = ([x, y]: number[]) => {
+  const inert = [...document.querySelectorAll<HTMLElement>('[inert]')];
+  for (const el of inert) el.inert = false;
+  const layer = document.elementFromPoint(x, y)?.closest('.bake-modal');
+  for (const el of inert) el.inert = true;
+  return layer?.getAttribute('data-testid') ?? 'page';
+};
+
 for (const renderer of RENDERERS) {
   test(`${renderer}: a Modal covers the window from a clipped, moved and faded row`, { timeout: 120_000 }, async () => {
     const root = app(renderer, { 'src/styles.css': styles }, source(renderer));
@@ -58,13 +67,7 @@ for (const renderer of RENDERERS) {
         const { x, y, width, height } = el.getBoundingClientRect();
         return [x, y, width, height].map(Math.round);
       });
-    /** The layer that a click at this point reaches. */
-    const at = (x: number, y: number) =>
-      page.evaluate(
-        ([left, top]: number[]) =>
-          document.elementFromPoint(left, top)?.closest('.bake-modal')?.getAttribute('data-testid') ?? 'page',
-        [x, y],
-      );
+    const at = (x: number, y: number) => page.evaluate(layerAt, [x, y]);
     const top = (id: string) => page.getByTestId(id).evaluate((el: Element) => el.matches(':popover-open'));
     const focus = () => page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
     const style = (id: string, name: string) =>
@@ -79,7 +82,7 @@ for (const renderer of RENDERERS) {
     await page.keyboard.press('Enter');
     await page.getByTestId('outer').waitFor();
     assert.deepEqual(await box('outer'), [0, 0, 390, 844]);
-    assert.equal(await at(380, 800), 'outer', 'a click far from the row');
+    assert.equal(await at(380, 800), 'outer', 'far from the row');
     assert.equal(await top('outer'), true);
     assert.equal(await top('alone-layer'), false, 'an Overlay below the Modal');
     // What it inherits does not change, and the browser's own look of a popover does not show.
@@ -161,14 +164,12 @@ for (const renderer of RENDERERS) {
     await page.setViewportSize({ width: 390, height: 844 });
     // The app is in a small box of a web page, which clips it.
     await page.addStyleTag({ content: '#root { width: 150px; height: 120px; contain: paint; position: relative }' });
-    /** The size of the Modal, and the layers that clicks far from the root and on the Overlay reach. */
-    const state = () =>
-      page.evaluate(() => {
-        const at = (x: number, y: number) =>
-          document.elementFromPoint(x, y)?.closest('.bake-modal')?.getAttribute('data-testid');
-        const { width, height } = document.querySelector('[data-testid=modal]')!.getBoundingClientRect();
-        return [width, height, at(380, 800), at(20, 20)];
-      });
+    /** The size of the Modal, and the layers on top far from the root and where the Overlay is. */
+    const state = async () => [
+      ...(await page.getByTestId('modal').evaluate((el: Element) => [el.clientWidth, el.clientHeight])),
+      await page.evaluate(layerAt, [380, 800]),
+      await page.evaluate(layerAt, [20, 20]),
+    ];
     const press = async (id: string) => {
       await page.getByTestId(id).focus();
       await page.keyboard.press('Enter');
