@@ -3,7 +3,7 @@
 # Nothing else of ours runs from the start of a row to its end (audit, 25 Dec 2026): between.py looks at load and disk between two pairs only. MINUTE lets the clock of quiet.sh sleep for the whole row. The locks: slot bench, ~/.merge-keeper/quiet and ~/.disk-keeper/lock, which quiet.sh takes and gives back, also after an error.
 # rows985.sh : #985 on iOS, counted instructions of the scripted scroll: proof of the instrument, control, comparison. One job on one boot, in `slot bench`. A refused start ends it: "not run".
 G=/Volumes/SSD_2TB/.tmp/gate; K=$G/kit-985; E=$HOME/bn-evidence/issue-985; . /Volumes/SSD_2TB/.tmp/pr-477/env.sh; mkdir -p $E/run-logs; export MINUTE=1000000; export TMPDIR=$E/run-logs PYTHONDONTWRITEBYTECODE=1 SIM=$UDID
-A=$G/out/l-base B=$G/out/l-head; [ "$(cat $A/commit) $(cat $B/commit)" = "00df6866a4b9273314fbe717e8d5624574be8d95 b2462758a4854556f07974bfafebcaa2e8a48ab0" ] || { echo "not the two builds of the pair"; exit 1; }
+A=/Volumes/SSD_2TB/.tmp/711/r985/pair/pair3-base B=/Volumes/SSD_2TB/.tmp/711/r985/pair/pair3-head; [ "$(cat $A/commit) $(cat $B/commit)" = "b895e3a1d3077dc9ab86c48a38a9dfbcf0d2d78f c8c2ad986a065260e7b305f018059ddd0d7f7fad" ] || { echo "not the two builds of the pair"; exit 1; }
 [ -s $E/rules-rows.md ] || { echo "the rules are not written"; exit 1; }; ! ls -d $E/rows-[0-9]* > /dev/null 2>&1 || { echo "rows exist: no second try without a word"; exit 1; }
 python3 $K/settings.py $A $B scroll > $E/settings-rows.log 2>&1; r=$?; grep -E "DIFFER|SETTINGS|settings:|NOT" $E/settings-rows.log; [ $r = 0 ] || exit 1
 trap 'xcrun simctl uninstall $UDID com.bakenative.bench 2>/dev/null; xcrun simctl shutdown $UDID 2>/dev/null' EXIT; xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID > /dev/null || exit 1; sleep 15
