@@ -6,6 +6,7 @@ requests that each address saw. It owns `packages/core/src/fetch-redirect.js`.
 ```ts
 fetch(url, { redirect: 'error' }) // → rejects with a TypeError, when the server answers 301, 302, 303, 307 or 308
                                   // → the address in `Location` sees no request
+                                  // → resolves with the answer, when it is no redirect
 fetch(url, { redirect: 'manual' }) // → rejects before any request
 ```
 
@@ -21,12 +22,15 @@ The buffered transport, `fetchStart`, cannot carry the option and always follows
   second address sees a request.
 - `redirect-error-rejects`: For every redirect status and every request with `redirect: 'error'`,
   `fetch` rejects with a `TypeError`.
+- `redirect-error-resolves`: For every request with `redirect: 'error'` whose answer is no redirect,
+  the promise resolves with that answer. A request with `redirect: 'follow'` is sent as before,
+  without the option.
 - `redirect-manual-sends-nothing`: A request with `redirect: 'manual'` rejects before any request.
 
-The first two follow the Fetch Standard, HTTP fetch: for a redirect status, "if request's redirect
-mode is 'error', then set response to a network error". The third is a decision: native targets do
-not support the mode yet, so it fails closed. A caller of a broken version gets the second
-address's answer as if it came from the first.
+The first three follow the Fetch Standard, HTTP fetch: only for a redirect status, "if request's
+redirect mode is 'error', then set response to a network error". The last is a decision: native
+targets do not support the mode yet, so it fails closed. A caller of a broken version gets the
+second address's answer as if it came from the first.
 
 The model needs no host state: the promise is the same for every status, method and host. The
 histories are the whole product of the five redirect statuses, four methods and four hosts: one that
@@ -35,8 +39,8 @@ knows the option, one from before it, and two whose stream does not open. The dr
 the desktop client do.
 
 Limits: the hosts here are doubles, and their own tests stop at a real redirect. `redirect: 'manual'`
-has no `opaqueredirect` response. Answers that are not redirects are tested in
-`signal-fetch.test.ts`.
+has no `opaqueredirect` response. A host that cannot stop, or whose stream does not open, gives an
+`'error'` request no answer, so `redirect-error-resolves` runs that mode on a current host only.
 */
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { installSignalFetch } from './signal-fetch.js';
@@ -47,18 +51,19 @@ const METHODS = ['GET', 'HEAD', 'POST', 'PUT'] as const;
 const HOSTS = ['current', 'before-the-option', 'stream-id-0', 'stream-unknown'] as const;
 
 type RedirectHistory = {
-  status: (typeof STATUSES)[number];
+  status: number;
   method: (typeof METHODS)[number];
   host: (typeof HOSTS)[number];
 };
-type Seen = { firstAddress: number; secondAddress: number; outcome: string };
+type Seen = { option: boolean; firstAddress: number; secondAddress: number; outcome: string };
 
 const histories: RedirectHistory[] = HOSTS.flatMap((host) =>
   STATUSES.flatMap((status) => METHODS.map((method) => ({ status, method, host }))),
 );
 
 /** Runs one request over a host double and says what each address and the caller saw. */
-async function run({ status, method, host }: RedirectHistory, redirect: 'error' | 'manual'): Promise<Seen> {
+async function run({ status, method, host }: RedirectHistory, redirect: 'error' | 'manual' | 'follow'): Promise<Seen> {
+  let option = false;
   let firstAddress = 0;
   let secondAddress = 0;
   const g: any = { setTimeout, clearTimeout, console, __bnHostListeners: Object.create(null) };
@@ -66,6 +71,7 @@ async function run({ status, method, host }: RedirectHistory, redirect: 'error' 
     for (const listener of [...(g.__bnHostListeners[name] ?? [])]) listener(event);
   };
   const follow = () => {
+    if (!STATUSES.some((redirected) => redirected === status)) return status;
     secondAddress += 1;
     return 200;
   };
@@ -77,6 +83,7 @@ async function run({ status, method, host }: RedirectHistory, redirect: 'error' 
     },
     invokeModule: (_module: string, member: string, args: any[]) => {
       if (member !== 'open') return undefined;
+      option ||= 'redirect' in args[1];
       if (host === 'stream-id-0') return 0;
       if (host === 'stream-unknown') throw new Error('unknown native module HttpStream');
       firstAddress += 1;
@@ -96,12 +103,12 @@ async function run({ status, method, host }: RedirectHistory, redirect: 'error' 
     (response: Response) => `resolved ${response.status}`,
     (error: unknown) => (error instanceof TypeError ? 'TypeError' : `rejected ${String(error)}`),
   );
-  return { firstAddress, secondAddress, outcome };
+  return { option, firstAddress, secondAddress, outcome };
 }
 
 const authority =
   "Fetch Standard, HTTP fetch, redirect status: \"If request's redirect mode is 'error', then set response to a network error.\"";
-const limits = 'The host is a double. Answers that are not redirects are outside this law.';
+const limits = 'The host is a double. Answers that are not redirects have their own law.';
 const label = ({ status, method, host }: RedirectHistory) => `${host} ${method} ${status}`;
 
 oracleProperty<RedirectHistory, number>({
@@ -179,6 +186,53 @@ oracleProperty<RedirectHistory, { requests: number; rejected: boolean }>({
       name: 'the first address saw the request',
       history: { enumerated: 0 },
       corrupt: (trace) => trace.map((o) => ({ ...o, value: { requests: 1, rejected: true } })),
+    },
+  ],
+});
+
+type AnswerHistory = RedirectHistory & { redirect: 'error' | 'follow' };
+type Answered = { option: boolean; firstAddress: number; outcome: string };
+
+const answers: AnswerHistory[] = [
+  // The neighbours of the redirect statuses, and one answer of every class.
+  ...[200, 204, 300, 304, 305, 306, 309, 404, 500].flatMap((status) =>
+    METHODS.map((method) => ({ status, method, host: 'current' as const, redirect: 'error' as const })),
+  ),
+  ...HOSTS.flatMap((host) =>
+    [200, 307].map((status) => ({ status, method: 'POST' as const, host, redirect: 'follow' as const })),
+  ),
+];
+
+oracleProperty<AnswerHistory, Answered>({
+  id: 'redirect-error-resolves',
+  owns: ['packages/core/src/fetch-redirect.js'],
+  law: {
+    statement:
+      "For every request with redirect 'error' whose answer is no redirect, the promise resolves with that answer. A request with 'follow' is sent as before, without the option.",
+    authority,
+    limits: 'The host is a double, and the answer is judged by its status.',
+  },
+  histories: { enumerated: answers, states: ['error', 'follow'] },
+  label: (history) => `${history.redirect} ${label(history)}`,
+  reached: ({ redirect }) => [redirect],
+  // A followed redirect ends at the second address, which answers 200.
+  model: ({ status, redirect }) => ({
+    option: redirect === 'error',
+    firstAddress: 1,
+    outcome: `resolved ${redirect === 'follow' ? 200 : status}`,
+  }),
+  driver: async (history, observe) => {
+    const { option, firstAddress, outcome } = await run(history, history.redirect);
+    observe('settled', { option, firstAddress, outcome });
+  },
+  check: (_history, trace, expected) =>
+    differs('settled', 'redirect-error-resolves', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      law: 'redirect-error-resolves',
+      name: 'every request is rejected',
+      history: { enumerated: 0 },
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: { option: false, firstAddress: 0, outcome: 'TypeError' } })),
     },
   ],
 });
