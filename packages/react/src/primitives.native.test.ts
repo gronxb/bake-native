@@ -589,6 +589,39 @@ test('a host-defined view sends only named props and delivers the selected detai
   root.dispose();
 });
 
+test('a host-defined view sends every accessibility prop, as CustomView does', () => {
+  const Badge = defineCustomView({ name: 'Badge' });
+  const props = {
+    testID: 'badge',
+    nativeID: 'badge-id',
+    accessibilityLabel: 'prop',
+    'aria-label': 'Label',
+    accessibilityHint: 'Hint',
+    accessibilityRole: 'header',
+    accessibilityState: { busy: true, disabled: false },
+    accessibilityValue: { now: 3, text: 'three' },
+    accessibilityLiveRegion: 'polite',
+    accessibilityElementsHidden: true,
+    'aria-describedby': 'help',
+    'data-kind': 'k',
+  };
+  const sent = (type) => {
+    const bn = createMockHost();
+    const session = createSignalSession(bn);
+    const { root, batches } = nativeRoot(() => null);
+    root.render(() => h(type, props), {});
+    for (const batch of batches.splice(0)) session.applyBatch(batch, root, (id) => ({ id }));
+    const { attrs } = bn.root().children[0];
+    root.dispose();
+    return Object.fromEntries([...attrs].filter(([name]) => /^(?:aria-|data-|role$|id$)/.test(name)).sort());
+  };
+  const got = sent(Badge);
+  assert.deepEqual(got, sent(CustomView));
+  assert.equal(got['aria-label'], 'Label');
+  assert.equal(got['aria-describedby'], 'help');
+  assert.equal(got['aria-valuetext'], 'three');
+});
+
 test('CustomView delivers native custom events (barcodeScanned, permission) through signal-driver + native-reconciler', () => {
   const bn = createMockHost();
   const prevBn = globalThis.__bn;

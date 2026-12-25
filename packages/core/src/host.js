@@ -93,6 +93,7 @@ export {
   createHydrationDiagnostics,
 } from './signal/hydration-diagnostics.js';
 export {
+  BAKED_FLAG_LIGHT_ONLY,
   BAKED_MAGIC,
   BAKED_VERSION,
   HEADER_SIZE,

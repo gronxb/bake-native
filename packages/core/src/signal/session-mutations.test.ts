@@ -68,3 +68,24 @@ test('a non-translation transform writes the full matrix and schedules a commit'
   expect(transform.mock.calls).toEqual([[17, 2, 0, 0, 3, 4, 7]]);
   expect(scheduleDirectCommit).toHaveBeenCalledTimes(1);
 });
+
+test('a scroll that waits in the core always gets a commit, and any other one gets none', () => {
+  // `undefined` is the answer of a library that is older than the bundle.
+  for (const [answer, commits] of [
+    [true, 1],
+    [false, 0],
+    [undefined, 0],
+  ]) {
+    const scrollTo = vi.fn(() => answer);
+    const scheduleDirectCommit = vi.fn();
+    const commands = createElementCommands({
+      bn: { scrollTo },
+      nodes: new Map([[1, { handle: 7 }]]),
+      byKey: new Map(),
+      scheduleDirectCommit,
+    });
+    commands.scrollTo(1, 0, 40, true);
+    expect(scrollTo.mock.calls).toEqual([[7, 0, 40, true]]);
+    expect(scheduleDirectCommit, String(answer)).toHaveBeenCalledTimes(commits);
+  }
+});

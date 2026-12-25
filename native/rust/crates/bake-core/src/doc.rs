@@ -9,6 +9,7 @@ mod char_widths;
 mod commit;
 mod restyle;
 mod scroll_limit;
+mod scroll_wish;
 mod computed_style;
 mod dump_paints;
 mod font_metrics;
@@ -24,6 +25,7 @@ mod keyboard;
 pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;
 mod letter_spacing;
+mod media;
 mod line_count;
 mod layout_queries;
 mod layout_pass;
@@ -202,7 +204,10 @@ pub struct DocCore {
     /// Changes of boxes with one of `SILENT_HANDLERS`, and how many of them JS has read or was told to read.
     layout_changes: u32,
     layout_reported: u32,
+    /// While a `MediaQueryList` has a listener: the changes of the environment that JS was told of.
+    media_watch: Option<u32>,
     scroll_moves: Vec<*mut Node>,
+    scroll_wishes: Vec<scroll_wish::ScrollWish>,
     unreported_scrolls: Vec<u64>,
     page_background: page_background::PageBackground,
     pub dpr: f32,
@@ -279,7 +284,9 @@ impl DocCore {
             layout_state: LayoutState::new(),
             layout_changes: 0,
             layout_reported: 0,
+            media_watch: None,
             scroll_moves: Vec::new(),
+            scroll_wishes: Vec::new(),
             unreported_scrolls: Vec::new(),
             page_background: Default::default(),
             dpr: 1.0,

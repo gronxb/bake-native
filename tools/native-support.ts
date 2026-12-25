@@ -328,7 +328,7 @@ export function supportMarkdown(css) {
         [
           'BakeNative',
           runtimeGlobals
-            .filter((n) => !['crypto', 'alert', 'confirm', 'prompt'].includes(n))
+            .filter((n) => !['crypto', 'alert', 'confirm', 'prompt', 'matchMedia'].includes(n))
             .map(code)
             .join(', '),
         ],
@@ -341,6 +341,7 @@ export function supportMarkdown(css) {
         ],
         ['OS random source', code('crypto.{' + s.globals.crypto.join(', ') + '}') + ' (no crypto.subtle)'],
         ['System dialogs (return promises)', ['alert', 'confirm', 'prompt'].map(code).join(', ')],
+        ['Media queries', code('matchMedia') + ': every query of ' + code('@media')],
         ['Logging', code('console.{' + s.globals.console.join(', ') + '}')],
         [
           code('Intl'),
