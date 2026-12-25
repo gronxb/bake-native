@@ -12,74 +12,85 @@ import com.bakenative.newer.Text29
 
 /**
  * COUNTERS, never to land and never timed: what the texts of the pages `text-wrapped-mount` and `text-wrapped-update` ask of
- * Android, on the main thread. The names `R0123` of 100 texts have the same hundred: on the update page that is one update.
- * A word that is measured alone counts for the hundred that was seen last. It writes one line when nothing was drawn for 1.5 s,
- * and for the mount one with the sums at the end of the first drawing of the last text.
+ * Android. Plain integers without a clock or a lock. A hit from another thread is only counted as `other`, and then the rest is
+ * no result. The names `R0123` of 100 texts have the same first two digits: on the update page those are one update. Only these
+ * two characters are read, once for each measured text, and a word that is measured alone counts for the update before it.
  *
- * measure: calls of measureFace for a whole text, word: for another one. layout: StaticLayouts. width: widths that a paint or
- * Layout adds up. line: lines that are shaped to be kept (MeasuredText). draw: drawings of a view, drawn: texts drawn to the canvas.
+ * measure: calls of measureFace. layout: StaticLayouts, while measuring and while drawing. width: widths that a paint or Layout
+ * adds up. line: lines that are shaped to be kept (MeasuredText). draw: drawings of a view, drawn: texts drawn to the canvas.
  * Android keeps the words it has shaped, so none of these is the number of words that were really shaped again.
+ *
+ * Kept: the totals at the two stamps of firstCommitMs, after the 1,000th drawing of a view, and before each update. They are
+ * written when nothing was drawn for 1.5 s.
  */
 internal object Q444Tally {
-    private val NAMES = listOf("measure", "word", "layout", "width", "line", "draw", "drawn")
-    private const val HUNDREDS = 100
+    private const val NAMES = "measure,layout,width,line,draw,drawn,other"
+    private const val KINDS = 7
     private const val MOUNTED = 1000
 
-    private val counts = Array(NAMES.size) { IntArray(HUNDREDS) }
-    private val shown = BooleanArray(HUNDREDS * 100)
-    private var texts = 0
+    private val totals = IntArray(KINDS)
+    private val marks = ArrayList<Pair<String, IntArray>>()
     private var hundred = 0
+    private val mainThread = Looper.getMainLooper().thread
     private val main = Handler(Looper.getMainLooper())
     private val print = Runnable {
-        val used = (0 until HUNDREDS).filter { h -> counts.any { it[h] > 0 } }
-        Log.i("Q444", "tally end ${NAMES.joinToString(",")}: " + used.joinToString(" ") { h -> "$h=" + counts.joinToString(",") { it[h].toString() } })
+        val all = marks + ("rest" to totals.clone())
+        Log.i("Q444", "tally $NAMES: " + all.joinToString(" ") { (name, counts) -> name + "=" + counts.joinToString(",") })
     }
 
     private fun add(kind: Int) {
-        if (Looper.myLooper() == Looper.getMainLooper()) counts[kind][hundred]++
+        if (Thread.currentThread() === mainThread) totals[kind]++ else totals[KINDS - 1]++
     }
 
-    private fun number(text: String): Int =
-        if (text.length > 5 && text[0] == 'R' && text[5] == ' ') text.substring(1, 5).toIntOrNull() ?: -1 else -1
+    fun stamp(name: String) {
+        marks.add(name to totals.clone())
+    }
 
     fun measured(text: String) {
-        val number = number(text)
-        if (number >= 0) hundred = number / 100
-        add(if (number >= 0) 0 else 1)
+        if (text.length > 5 && text[0] == 'R') {
+            val now = (text[1] - '0') * 10 + (text[2] - '0')
+            if (now != hundred) {
+                hundred = now
+                stamp("h$now")
+            }
+        }
+        add(0)
     }
 
     fun layout(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int): StaticLayout.Builder {
-        add(2)
+        add(1)
         return StaticLayout.Builder.obtain(source, start, end, paint, width)
     }
 
-    fun <T : Paint> width(paint: T): T = paint.also { add(3) }
+    fun <T : Paint> width(paint: T): T {
+        add(2)
+        return paint
+    }
 
     fun desiredWidth(source: CharSequence, paint: TextPaint): Float {
-        add(3)
+        add(2)
         return Layout.getDesiredWidth(source, paint)
     }
 
-    fun text29Shaped() = Text29.also { add(4) }
-
-    fun drawing(text: String) {
-        val number = number(text)
-        if (number >= 0) hundred = number / 100
-        add(5)
+    fun text29Shaped(): Text29 {
+        add(3)
+        return Text29
     }
 
-    fun drawn(canvas: Canvas): Canvas = canvas.also { add(6) }
+    fun drawing() = add(4)
 
-    fun text29Drawn() = Text29.also { add(6) }
+    fun drawn(canvas: Canvas): Canvas {
+        add(5)
+        return canvas
+    }
 
-    fun drew(text: String) {
-        val number = number(text)
-        if (number >= 0 && !shown[number]) {
-            shown[number] = true
-            if (++texts == MOUNTED) {
-                Log.i("Q444", "tally first ${NAMES.joinToString(",")}: 0=" + counts.joinToString(",") { it.sum().toString() })
-            }
-        }
+    fun text29Drawn(): Text29 {
+        add(5)
+        return Text29
+    }
+
+    fun drew() {
+        if (totals[4] == MOUNTED) stamp("drawn$MOUNTED")
         main.removeCallbacks(print)
         main.postDelayed(print, 1500)
     }
