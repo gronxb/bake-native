@@ -6,7 +6,9 @@
 //   PASS when the upper end of the 95 % range of the repair ("mark") is at most +3 % in all rows and the
 //   control is good. A control that is not good means CANNOT ANSWER, whatever the repair shows. No pair is dropped.
 //   One call runs one part: whole groups of four rounds, so each program has each place in the order once. A part
-//   ends at 300 pairs and the next one at 600, however fast the machine is. A part prints how many pairs there are and no range; the call that reaches 600 answers
+//   ends at 300 pairs and the next one at 600, however fast the machine is. No group starts later than
+//   20 minutes after the start of its part: then the part ends like one that broke off (exit code 5), so that the merge queue goes on.
+//   That decides nothing about the numbers. A part that needed more than 13 minutes is named beside the answer. A part prints how many pairs there are and no range; the call that reaches 600 answers
 //   from all parts together. Saved after each group: a part that breaks off loses only the group it was in, and the next call goes on to the same end.
 //   After each pair the script looks what was beside it (marks.mjs). The answer has to be the same without the marked pairs.
 //   A program ran "slow" in a round when its Tab time without attributes is over 1.35 times its smallest one.
@@ -19,7 +21,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { closedBy } from './beside.mjs';
 import { machine, withLoad } from './lib.mjs';
-import { joined, notOurs, partEnd, verdict, watch } from './marks.mjs';
+import { goesOn, joined, notOurs, partEnd, verdict, watch } from './marks.mjs';
 const dir = process.argv[2];
 if (!dir || dir.startsWith('--'))
   throw new Error('usage: node reading-order.mjs <folder> (<lanes> | --try | --decided)');
@@ -62,7 +64,7 @@ const of = [machine(), ...['before', 'after', 'mark'].map(hash)].join(' ');
 const file = join(dir, 'mark-parts.json');
 const saved = existsSync(file)
   ? JSON.parse(readFileSync(file, 'utf8'))
-  : { of, parts: [], rounds: [], named: [], seen: [] };
+  : { of, parts: [], rounds: [], named: [], seen: [], slow: [] };
 if (saved.of !== of) throw new Error('the earlier parts are of other programs or another machine');
 const { parts, rounds, named } = saved;
 const keep = () => {
@@ -89,7 +91,7 @@ const from = rounds.length;
 const end = Math.min(partEnd(from, PART), ROUNDS);
 const start = performance.now();
 const look = decided ? undefined : watch(lanes);
-while (look && rounds.length < end) {
+while (look && goesOn(rounds.length, end, performance.now() - start)) {
   for (const _ of sides) {
     const [round, shares] = await pair(rounds.length);
     rounds.push(round);
@@ -100,6 +102,11 @@ while (look && rounds.length < end) {
 }
 const minutes = ((performance.now() - start) / 60_000).toFixed(1);
 if (look) console.log(`part ${parts.length}: pairs ${from + 1} to ${rounds.length} of ${ROUNDS} in ${minutes} minutes`);
+if (look && rounds.length < end) console.log(`20 minutes are over: the next part goes on to ${end}`);
+if (look && minutes > 13) {
+  saved.slow.push(`part ${parts.length} needed ${minutes} minutes, more than 13`);
+  keep();
+}
 stopForAudit();
 const marks = joined(parts, seen);
 // Too many marks cannot get fewer: then no further part helps.
@@ -127,4 +134,5 @@ if (!closed) {
   console.log('the named exceptions during each run, in % of one core:');
   for (const [i, r] of named.entries()) for (const [n] of sides) console.log(`  ${i + 1} ${n}: ${r[n]}`);
 }
+for (const line of saved.slow) console.log(line);
 for (const line of lines) console.log(line);

@@ -1,7 +1,7 @@
 // node bench-mini/marks.test.mjs   Made-up rounds: which ones get an answer, and that a closed one shows no number.
 import assert from 'node:assert/strict';
 import { closedBy, watcher } from './beside.mjs';
-import { joined, notOurs, partEnd, verdict } from './marks.mjs';
+import { goesOn, joined, LIMIT_MS, notOurs, partEnd, verdict } from './marks.mjs';
 
 let seed = 1;
 const noise = (size) => 1 + size * (((seed = (seed * 48271) % 2147483647) / 2147483647) * 2 - 1);
@@ -28,6 +28,25 @@ assert.deepEqual(
   [0, 300, 120, 296].map((from) => partEnd(from, 300)),
   [300, 600, 300, 300],
 );
+
+// Where the parts of a whole row end when a group of four pairs takes `ms`, and how long the longest one is.
+const row = (ms) => {
+  const ends = [];
+  let pairs = 0,
+    longest = 0;
+  while (pairs < 600) {
+    const end = partEnd(pairs, 300);
+    let time = 0;
+    for (; goesOn(pairs, end, time); time += ms) pairs += 4;
+    ends.push(pairs);
+    longest = Math.max(longest, time);
+  }
+  return { ends, longest };
+};
+assert.equal(LIMIT_MS, 20 * 60_000);
+assert.deepEqual(row(5_000).ends, [300, 600]);
+// Too slow for 300 pairs in 20 minutes: the part stops, the next one goes on to 300, and no part crosses that end.
+assert.deepEqual(row(24_000), { ends: [200, 300, 500, 600], longest: LIMIT_MS });
 
 // The parts: a mark counts from the start of the whole row, and a process at the end of a part does not reach the next one.
 const parts = joined(

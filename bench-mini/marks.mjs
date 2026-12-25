@@ -14,6 +14,10 @@ export function watch(lanes) {
 /** Where a part ends that starts after `from` pairs: at the next multiple of `size`, also after a part that broke off. */
 export const partEnd = (from, size) => (Math.floor(from / size) + 1) * size;
 
+/** No group starts later than this after the start of its part. Then the part ends like one that broke off, and no pair is lost. */
+export const LIMIT_MS = 20 * 60_000;
+export const goesOn = (pairs, end, ms) => pairs < end && ms < LIMIT_MS;
+
 /** The marks of a row that ran in parts. `starts`: the number of pairs before each part. Nothing carries over from one part to the next. */
 export function joined(starts, seen) {
   const parts = starts.map((from, i) =>

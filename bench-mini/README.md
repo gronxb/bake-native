@@ -9,7 +9,7 @@ Rules and limits: [RULES.txt](RULES.txt). Build in a normal slot, measure in `sl
 
 Each measurement first asks whether the machine is quiet. "Not quiet" ends it with exit code 3 and nothing is measured.
 The scripts set `~/.merge-keeper/quiet` themselves, after the wait and before their checks, and remove it at the end. Do not set it before.
-#1028 runs in two parts of 300 pairs with the same rules, about 6 minutes each (an estimate). Audit fixed this split before any number. Exit code 5 means "call it again". Between two parts leave `slot bench` and wait until
+#1028 runs in two parts of 300 pairs with the same rules, about 6 minutes each (an estimate). Audit fixed this split before any number. No group of four starts later than 20 minutes after the start of its part; the part then ends with exit code 5 and the next call goes on to the same end. Exit code 5 means "call it again". Between two parts leave `slot bench` and wait until
 `~/.merge-keeper/looked` is newer than the end of the part, 10 minutes at most, so that the merge queue can look.
 Exit code 7 means that a build, a test, an install or a device ran beside a pair: send the lines to Audit, open no number and call nothing. When Audit
 says that no lane of ours ran it: `node bench-mini/reading-order.mjs <out2> --decided`. It runs no program, marks the pairs, and exit code 5 means the parts go on.
