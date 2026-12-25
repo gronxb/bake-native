@@ -262,6 +262,98 @@ fn a_commit_that_changes_no_line_sends_and_measures_nothing() {
     }
 }
 
+/// The app's own fonts, at 10 px. A line of the system font is 12 px, and each family here has another one. "Parted"
+/// takes its letters from two files by their range: the font of these texts has another line than the one of "Ag".
+unsafe fn own_fonts(doc: &mut MockDoc) {
+    doc.styled_measure = Some(|_, families, text, _, _, _, max_lines, width, _, _| {
+        let line = match families.first()?.as_str() {
+            "Low" => 10.2,
+            "High" => 14.88,
+            "Parted" if text == "Ag" => 12.0,
+            "Parted" => 14.88,
+            _ => return None,
+        };
+        let widths = || text.split('\n').map(|part| part.chars().count() as f32 * 6.0);
+        let mut lines = widths().map(|w| (w / width).ceil().max(1.0)).sum::<f32>();
+        if max_lines > 0 {
+            lines = lines.min(f32::from(max_lines));
+        }
+        Some((widths().fold(0.0, f32::max).min(width), lines * line))
+    });
+}
+
+/// With `line-height: normal` the lines are as high as the font that was measured, not as the system font.
+#[test]
+fn the_lines_of_another_font_are_counted_with_its_own_height() {
+    const FIVE: &str = "ab\nab\nab\nab\nabcd efgh";
+    const THREE: &str = "ab\nab\nabcd efgh";
+    let mut wrong = vec![];
+    for (family, value, width, expected) in [
+        ("Low", FIVE, 100, Whole),
+        ("Low", FIVE, 40, Broken),
+        ("Low", THREE, 100, Whole),
+        ("Low", THREE, 40, Broken),
+        ("High", FIVE, 100, Whole),
+        ("High", FIVE, 40, Broken),
+        ("High", THREE, 100, Whole),
+        ("High", THREE, 40, Broken),
+        // The height is no number of lines that the core knows, so it does not guess.
+        ("Parted", THREE, 100, Untold),
+        ("Parted", THREE, 40, Untold),
+    ] {
+        unsafe {
+            let mut doc = mock();
+            own_fonts(&mut doc);
+            let root = doc.root;
+            let style = format!("{SPACED}; font-family: {family}; line-height: normal; white-space: pre-wrap; width: {width}px");
+            let node = text(&mut doc, root, value, &style);
+            commit(&mut doc);
+            if told(&doc, node) != expected {
+                wrong.push((family, value, width, told(&doc, node)));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "told another value: {wrong:?}");
+}
+
+/// A box that takes its width from the text: only the text's own breaks end its lines, so there is nothing to count.
+#[test]
+fn a_box_as_wide_as_its_text_asks_the_host_for_no_line() {
+    unsafe {
+        let mut doc = mock();
+        let root = doc.root;
+        let node = text(&mut doc, root, WORDS, &format!("{SPACED}; line-height: normal; position: absolute"));
+        commit(&mut doc);
+        assert_eq!(told(&doc, node), Whole);
+        let asked: Vec<_> = doc.host.calls.iter().filter_map(|c| match c {
+            HostCall::MeasureText { req, .. } if req.text != WORDS => Some(req.text.as_str()),
+            _ => None,
+        }).collect();
+        assert_eq!(asked, [""; 0], "only the text is measured");
+    }
+}
+
+/// The clamp hides whether the core broke a line. No later commit asks again.
+#[test]
+fn a_clamped_text_that_stays_open_is_not_measured_again() {
+    unsafe {
+        let mut doc = mock();
+        let root = doc.root;
+        let column = add(&mut doc, root, Tag::View, "width: 62px");
+        let node = text(&mut doc, column, WORDS, SPACED);
+        doc.set_class_list(node, "one");
+        commit(&mut doc);
+        assert_eq!(told(&doc, node), Untold, "SETUP");
+        for opacity in ["0.5", "0.6"] {
+            doc.host.calls.clear();
+            doc.set_attr(node, "style", Some(&format!("{FONT}; {SPACED}; opacity: {opacity}")));
+            commit(&mut doc);
+            assert_eq!(calls(&doc), (0, 0, 0), "opacity {opacity}");
+            assert_eq!(told(&doc, node), Untold);
+        }
+    }
+}
+
 /// iOS and the C hosts: no value, and no call because of one.
 #[test]
 fn a_host_that_breaks_no_lines_hears_nothing() {
