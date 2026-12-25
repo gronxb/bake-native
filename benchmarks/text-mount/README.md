@@ -8,6 +8,8 @@
 | `text-wrapped-*` | 1,000 | 2 to 4 lines, no word wider than the box | word measures, then the host's lines as before |
 | `text-fits-*` | 500 | one line, cut, every word fits the box | word measures, then the host's cut as before |
 | `text-address-*` | 500 | one line, cut, an address that is wider than the box | word measures, and the core lays the line out |
+| `text-boxes-mount`, `text-boxes-update` | none | 1,000 views with a background, no text | for #1017: a view without a border, mounted, and painted again 60 times in another color |
+| `text-spans-update` | 20 | 10 boxes with a background in one line of text | for #1017: 200 boxes in text without border and corners, painted again 60 times |
 | `text-wrapped-update` | 100 | the rows of `text-wrapped-*`; all texts change 60 times, each time to new words | for #1008: a text update |
 
 `fits` and `address` are the two halves of the cut rows. They are reported apart. Every word is used once, so no size comes from a measure cache.
@@ -24,6 +26,9 @@ For #1008 (`android-mount`, `android-update`, `android-scroll`):
 - new: #1008 at `a4e5c2a4c1cfc78a68a65fe6b190fd901b871ca8`
 
 Its rules, written before the first run: [rules-1008.md](rules-1008.md).
+
+For #1017 (`android-mount`, `android-update`): `3e9004891cee367e7783e73a72c8de45d64ddba8` against `5d179f16c7274c9276907d6f7457a94897ac6e31`. Its rules and its commands:
+[rules-1017.md](rules-1017.md). `TEXT_PAGES` for `build.sh` and `TEXT_KINDS` for `run.py` choose its pages; without them everything here is as before.
 
 Both have the same compiler, examples and bench app. #532 also changes how the components of the packages write `numberOfLines`; these pages use
 plain `<text>` with CSS, so their files must still be the same. `build.sh` puts the same page and the same counters into both.
@@ -92,7 +97,7 @@ node $kit/rounds.mjs judge update.json results-update   # refuses before the las
 | Kind | Row | Is |
 | --- | --- | --- |
 | `ios-mount`, `android-mount` | `firstCommitMs` | the host's own time of the first commit: styles, layout with all text measures, and the views. A new process each time |
-| `android-update` | `updateMs` | CPU time of the main thread for one update of all 100 texts: the mean of 60. The run stops when the last text is not on the screen |
+| `android-update` | `updateMs` | CPU time of the main thread for one update of the whole page, from the script to the recorded paint: the mean of 60. The run stops when the last text is not on the screen |
 | `ios-scroll` | `mainCpuMs` | CPU time of the main thread in the gate's scroll: 480 steps, 9,600 points down and back |
 | `android-scroll` | `mainCpuMs` | CPU time of the main thread in 8 swipes, each until 800 ms after the lift |
 

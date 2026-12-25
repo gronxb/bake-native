@@ -6,7 +6,8 @@
 
 The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py, which is used as it is.
 ios needs SIM, the simulator's id. android needs SERIAL and FLING_JAR (tools/android-fling of keep/738-fling at d94d09280).
-TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it all three run.
+TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it all three of #532 run.
+"boxes spans" are the pages of #1017: android-mount and android-update only.
 REMOUNT_PAGES, for example "text-label-remount", does the same for the two pages of android-remount.
 android needs LANES too: the list of the lanes on this machine, see beside.mjs. What of ours ran beside the row is the first line of the result.
 If something did, a run and `read` print only that line and end with 3. --decided is for after the audit's decision: then the numbers come too.
@@ -21,12 +22,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "gate"))
 import gate
 
-ROWS = {"wrapped": 1000, "fits": 500, "address": 500}
-TEXTS = os.environ.get("TEXT_KINDS", "").split() or list(ROWS)
+ROWS = {"wrapped": 1000, "fits": 500, "address": 500, "boxes": 1000, "spans": 200}  # spans: boxes in text, no views
+TEXTS = os.environ.get("TEXT_KINDS", "").split() or ["wrapped", "fits", "address"]
 if not set(TEXTS) <= set(ROWS):
     sys.exit(f"TEXT_KINDS={os.environ['TEXT_KINDS']}: only {' '.join(ROWS)}")
-MOUNT = tuple(f"text-{kind}-mount" for kind in TEXTS)
-SCROLL = tuple(f"text-{kind}-scroll" for kind in TEXTS)
+UPDATE = tuple(f"text-{kind}-update" for kind in TEXTS if kind in ("wrapped", "boxes", "spans"))
+MOUNT = tuple(f"text-{kind}-mount" for kind in TEXTS if kind != "spans")
+SCROLL = tuple(f"text-{kind}-scroll" for kind in TEXTS if kind not in ("boxes", "spans"))
 REMOUNT = tuple(os.environ.get("REMOUNT_PAGES", "text-label-remount text-wrapped-remount").split())
 if not REMOUNT or not set(REMOUNT) <= {"text-label-remount", "text-wrapped-remount"}:
     sys.exit(f"REMOUNT_PAGES={os.environ['REMOUNT_PAGES']}: only text-label-remount text-wrapped-remount")
@@ -34,7 +36,7 @@ gate.APPS |= {
     "ios-mount": ("BakeTextIOS.app", MOUNT, "cold-norrow", "BAKE_IOS_HYDRATED ", 30),  # the mode of the gate's start: no scrolling
     "ios-scroll": ("BakeTextIOS.app", SCROLL, "coinlist", "GATE_SCROLL ", 40),
     "android-mount": MOUNT,  # android.mjs opens them
-    "android-update": ("text-wrapped-update",),
+    "android-update": UPDATE,
     "android-remount": REMOUNT,
     "android-scroll": SCROLL,
 }
@@ -47,6 +49,8 @@ def problems(kind, outs, env):
     ios = kind.startswith("ios")
     app = "BakeTextIOS.app" if ios else "text.apk"
     found = [f"{out}/{file} is missing: run build.sh" for out in outs for file in ("commit", app) if not os.path.exists(f"{out}/{file}")]
+    if not (gate.APPS[kind][1] if ios else gate.APPS[kind]):
+        found.append(f"{kind} has no page for TEXT_KINDS={' '.join(TEXTS)}")
     found += [f"{name} is not set" for name in (("SIM",) if ios else ("SERIAL", "FLING_JAR", "LANES")) if not env.get(name)]
     if env.get("FLING_JAR") and not ios and not os.path.isfile(env["FLING_JAR"]):
         found.append(f"FLING_JAR={env['FLING_JAR']} is not a file")

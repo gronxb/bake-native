@@ -141,6 +141,10 @@ def rows_of(pairs):
         d = [(y / x - 1) * 100 for x, y in zip(a, b)]
         boot = sorted(st.median(rnd.choices(d, k=len(d))) for _ in range(10000))
         found[row] |= {"change": st.median(d), "low": boot[250], "high": boot[9749]}
+        if row.endswith("Ms"):  # the same in ms, with a random row of its own: the numbers in % stay as they were
+            own, d = random.Random(1), [(y - x) / 1e6 for x, y in zip(a, b)]
+            boot = sorted(st.median(own.choices(d, k=len(d))) for _ in range(10000))
+            found[row]["ms"] = [st.median(d), boot[250], boot[9749]]
     return found
 
 
@@ -152,6 +156,8 @@ def line(row, n, control=None, mode="compare"):
         text = f"{row}: {n['base']:.1f} -> {n['other']:.1f}"
     if row.endswith("Ms"):  # a percentage of a short time says little
         text = f"{row}: {n['base'] / 1e6:.2f} -> {n['other'] / 1e6:.2f} ms, {(n['other'] - n['base']) / 1e6:+.2f} ms"
+        if "ms" in n:  # the median of the pairs, as for the percentage
+            text = text.rsplit(", ", 1)[0] + ", {:+.3f} ms [{:+.3f}, {:+.3f}]".format(*n["ms"])
     if "change" not in n:
         return f"{text}, too short for the clock: CANNOT ANSWER (clock)"
     width = n["high"] - n["low"]

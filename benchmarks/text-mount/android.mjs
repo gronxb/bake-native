@@ -1,7 +1,7 @@
 // For run.py: one observation of the text pages in the example app. It installs the APK and starts a new process for each page.
 //   android.mjs mount|update|remount|scroll <serial> <text.apk> <fling.jar> <page>...
 // mount prints "<page> views=<n> firstCommitMs=<ms>", the host's own numbers for the first screen (build.sh adds the ms to its log line).
-// update prints "<page> updateMs=<ms>": the CPU time of the main thread for one update of all texts of the page, the mean of its 60 updates.
+// update prints "<page> updateMs=<ms> ... frames=<n>": the CPU time of the main thread for one update of all texts of the page, the mean of its 60 updates.
 // remount prints "<page> remountMs=<ms>": the same for 60 times new views with new texts, all on the screen. Their first drawing is in it.
 //   REMOUNT_BLOCKS=1|2|3, as in build.sh: 60, 120 or 180 times. Then also "blocks=<ms>,<ms>,<ms>", the mean of each 60, and "tookMs=".
 // scroll prints "<page> mainCpuMs=<ms>": the CPU time of the main thread over the 8 measured swipes of ../gate/android/frames.mjs, each from
@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { APP, CODE, Invalid, observe, rows, TOOL, useCoins } from '../gate/android/frames.mjs';
+import { stepText } from './page/boxes.ts';
 import { nameOf, remountedText, ROWS, UPDATE, updatedText } from './page/rows.ts';
 
 const WARM_UP = 4; // of frames.mjs
@@ -29,6 +30,17 @@ export function mainCpu(shell, pid) {
   const [, ns] = /^(\d+) \d+ \d+\s*$/.exec(shell(`cat /proc/${pid}/task/${pid}/schedstat`)) ?? [];
   if (!ns) throw new Error('no CPU time of the main thread');
   return Number(ns) / 1e6;
+}
+
+/** What a page shows after its last update. */
+export const lastText = (page) =>
+  page === 'text-wrapped-update' ? updatedText(UPDATE.times, 0) : stepText(UPDATE.times);
+
+/** The frames the app has drawn since the last reset. Fewer than updates: some of them were never painted. */
+export function framesOf(gfxinfo) {
+  const [, frames] = /^Total frames rendered: (\d+)\s*$/m.exec(gfxinfo) ?? [];
+  if (!frames || Number(frames) < UPDATE.times) throw new Error(`${frames ?? 'no'} frames for ${UPDATE.times} updates`);
+  return Number(frames);
 }
 
 /**
@@ -58,7 +70,7 @@ export function blocksOf(said, blocks) {
 }
 
 /** ms for one update. The updates run between the first two times; after the second one the page has to rest for a second. */
-export function perUpdate([before, after, rested], screen, last = updatedText(UPDATE.times, 0)) {
+export function perUpdate([before, after, rested], screen, last) {
   if (!screen.includes(`"${last}"`)) throw new Error('the last text is not on the screen');
   const each = (after - before) / UPDATE.times;
   if (rested - after > each) throw new Error(`the page still worked after its updates: ${rested - after} ms`);
@@ -130,7 +142,9 @@ async function main([action, serial, apk, jar, ...pages]) {
       const { views, ms } = await open(page);
       if (action === 'update' || action === 'remount') {
         const pid = shell(`pidof ${APP}`).trim();
-        await sleep(UPDATE.startMs / 2);
+        await sleep(UPDATE.startMs / 2 - 500);
+        if (action === 'update') shell(`dumpsys gfxinfo ${APP} reset`);
+        await sleep(500);
         const started = Date.now();
         const each = blocksOf(shell(waiting(`/proc/${pid}/task/${pid}/schedstat`, blocks)), blocks);
         const tookMs = Date.now() - started;
@@ -138,14 +152,16 @@ async function main([action, serial, apk, jar, ...pages]) {
         const ended = mainCpu(shell, pid);
         await sleep(1000);
         const times = [ended - total, ended, mainCpu(shell, pid)];
+        const frames = action === 'update' ? ` frames=${framesOf(shell(`dumpsys gfxinfo ${APP}`))}` : '';
         const screen = shell(
           // A failed dump also exits with 0. Without `rm` the screen of the run before would be read.
           'rm -f /data/local/tmp/text.xml; uiautomator dump /data/local/tmp/text.xml >/dev/null; cat /data/local/tmp/text.xml',
         );
         picture(page);
-        const last = action === 'remount' ? remountedText(page.split('-')[1], UPDATE.times * blocks, 0) : undefined;
+        const last =
+          action === 'remount' ? remountedText(page.split('-')[1], UPDATE.times * blocks, 0) : lastText(page);
         const ms = perUpdate(times, screen, last) / blocks;
-        console.log(`${page} ${action}Ms=${ms} blocks=${each.join(',')} tookMs=${tookMs}`);
+        console.log(`${page} ${action}Ms=${ms} blocks=${each.join(',')} tookMs=${tookMs}${frames}`);
         break;
       }
       await sleep(action === 'mount' ? 1000 : 4000);
