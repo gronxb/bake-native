@@ -100,6 +100,7 @@ internal class BakeTextMeasurer(
         runs: List<BakeFontRun>? = null,
     ): Long {
         plantedWork(text, fontSizeDp)
+        Q444Count.hit("measureFace", text)
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(fontVariantNumeric)
         try {
             val naturalLineHDp = lineMetrics(face, fontSizeDp)[2]
@@ -272,5 +273,6 @@ internal class BakeTextMeasurer(
         }
         val end = Debug.threadCpuTimeNanos() + nanos
         while (Debug.threadCpuTimeNanos() < end) Unit
+        Q444Count.hit("planted:$nanos", text, Debug.threadCpuTimeNanos() - (end - nanos))
     }
 }

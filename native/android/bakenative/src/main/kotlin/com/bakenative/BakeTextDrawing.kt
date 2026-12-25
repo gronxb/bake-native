@@ -148,6 +148,7 @@ internal fun BakeText.drawBakeText(canvas: Canvas) {
 }
 
 private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
+    Q444Count.hit("drawBakeTextBody", textValue)
     val ov = effectsOverlay
     val hasEffects = ov != null && ov.isActive
     if (hasEffects) {
