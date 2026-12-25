@@ -38,6 +38,24 @@ final class ParagraphJoinedWordTests: XCTestCase {
     }
   }
 
+  /// Beside a joined word a Latin word in two colors is drawn from the same attributed string. The core measured its
+  /// parts apart, so Core Text must not kern over the edge of the color: the line would not fit its box.
+  func testALatinWordInTwoColorsBesideAJoinedWordIsAsWideAsItsBox() throws {
+    func widths(_ latin: [String]) throws -> (box: CGFloat, drawn: CGFloat) {
+      let (root, label) = try mount(["\u{645}", "\u{62D}\u{645}\u{62F}"] + latin, "position: absolute", red: [1, 3])
+      defer { root.destroy() }
+      XCTAssertNil(label.inlinePaint, "SETUP: no pieces from the core")
+      return (label.bounds.width, try XCTUnwrap(label.attributedText).size().width)
+    }
+    for (first, second) in [("A", "V"), ("T", "o"), ("L", "T")] {
+      let whole = try widths([" " + first + second])
+      let parts = try widths([" " + first, second])
+      XCTAssertEqual(whole.drawn, whole.box, accuracy: 0.5, "SETUP: \(first)\(second) as one part")
+      XCTAssertGreaterThan(abs(parts.box - whole.box), 1, "SETUP: \(first)\(second) has kerning")
+      XCTAssertEqual(parts.drawn, parts.box, accuracy: 0.5, "\(first)\(second) in two colors")
+    }
+  }
+
   /// The core cannot break one word, so it cuts nothing in a box that is too narrow. UILabel cuts the word there, and
   /// has to draw the sign of the clamp.
   func testAWordThatUILabelCutsEndsInTheSignOfTheClamp() throws {
@@ -87,7 +105,7 @@ final class ParagraphJoinedWordTests: XCTestCase {
   }
 
   /// A paragraph of `parts` in a root that is smaller than a window and away from its corner.
-  private func mount(_ parts: [String], _ style: String) throws -> (BakeNativeRootView, BakeText) {
+  private func mount(_ parts: [String], _ style: String, red: Set<Int> = [1]) throws -> (BakeNativeRootView, BakeText) {
     let root = BakeNativeRootView(frame: CGRect(x: 40, y: 200, width: 300, height: 120))
     let doc = try XCTUnwrap(root.core)
     root.host.textScale = CGFloat(scale)
@@ -102,7 +120,7 @@ final class ParagraphJoinedWordTests: XCTestCase {
     bake_native_node_insert(bake_native_doc_root(doc), paragraph, nil)
     for (i, text) in parts.enumerated() where parts.count > 1 {
       let part = try XCTUnwrap(bake_native_node_create(doc, 1))
-      let name = i == 1 ? "b" : ""
+      let name = red.contains(i) ? "b" : ""
       bake_native_node_set_attr(part, "class", 5, name, name.utf8.count)
       bake_native_node_set_text(part, text, text.utf8.count)
       bake_native_node_insert(paragraph, part, nil)
