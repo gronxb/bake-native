@@ -133,7 +133,7 @@ its conditions. No run of the new side has started.
 - **Sides:** `main` `d297aa706dde10bbc7c98c0f55efe1f6cb1304fe`, new `2fba55954720a6536bbd873a9d063161477b60d9`, planted `4deee2e52b1f9981decacd922bfdfa7c8b98369c`:
   `main` with about 10 % more time on each page. The planted side of #1008's head is no longer used.
   - `2fba55954` is `26ae9dbc0` and two commits more: a line is looked up once when it is drawn, not twice, and the settings of a text layout are no object. The head that lands
-    has the same two: `899c4f60d7ba60415ce3338d7645c8e3af68eeba`. It also has two merges of `main`, so other Android files differ. One of them shows in the counts: mounting a text
+    has the same two: `fbd128757a28b0af15e75be0b8150d694e1e3cdb`. It also has two merges of `main`, so other Android files differ. One of them shows in the counts: mounting a text
     makes 16 B less, because `main` no longer looks up a shader for each color.
 - **A round** is `main`, `main`, new, in changing order. Every second round has the planted side too. The control is the second `main` against the first.
   The new and the planted side are compared with the mean of both `main` runs of their round. `rounds.mjs` does it.
@@ -186,7 +186,7 @@ its conditions. No run of the new side has started.
 - **None of these may be higher:** layouts, widths and shaped lines, texts drawn, bytes on the Java heap, kept lines. A higher one goes to the audit with its cause, before any lease.
 - **Two may be higher, with two bounds:** changes of the paint (its size is set for the large letters and put back) and calls of the canvas (save, move, scale, restore).
   - Their number is fixed for each text and each drawing. It does not grow with the length of the text or with the number of kept lines. `TextDrawCallsTest` asserts it and lands with the change.
-  - A drawing that changes nothing makes none of them: a view that is only moved or scrolled is not drawn again. `OneLineLabelDeviceTest` asserts it on a device: `ee499123c8e2fe3390e245891b2d7af6d43aaeea`.
+  - A drawing that changes nothing makes none of them: a view that is only moved or scrolled is not drawn again. `OneLineLabelDeviceTest` asserts it on a device: `880deb9d9412406e4d539b3d1298cdb5364d3916`.
 
 ### Scrolling
 
