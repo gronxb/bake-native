@@ -1,0 +1,73 @@
+import { expect, test } from 'e2e';
+import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { atRest } from '../../support/at-rest.ts';
+import { isMobile } from '../../support/platform.ts';
+
+// The example's sheet has `preventDismiss` while its name differs from the one it opened with. The user's own ways
+// out have to leave the sheet and its text alone: a pull on iOS, Back on Android, Escape elsewhere, and a press
+// outside on all but iOS.
+for (const id of ['universal-ui', 'universal-ui-react'] as const) {
+  test(
+    `${id}: a BottomSheet with unsaved text stays open until the app closes it`,
+    { tags: [...scenarioTags(id), 'input'], timeout: 180000 },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      const edit = screen.getByRole('button', 'Edit name');
+      const title = screen.getByText('Display name', { exact: true });
+      const field = screen.getByRole('textbox', 'Display name');
+      const done = screen.getByRole('button', 'Done');
+
+      const pressOutside = async () => {
+        const box = await atRest(title);
+        await screen.tapAt({ x: box.x + 20, y: box.y / 2 });
+      };
+      // The way of the system: a pull on iOS, Back on Android, Escape elsewhere.
+      const systemWay = async () => {
+        if (platform === 'ios') {
+          const box = await atRest(title);
+          const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+          await screen.swipe({ from, to: { ...from, y: from.y + 400 }, duration: 300 });
+        } else if (platform === 'android') {
+          // The first Back would only close the keyboard.
+          if (await device!.isKeyboardShown()) await device!.dismissKeyboard();
+          await device!.back();
+        } else await field.press('Escape');
+      };
+      const open = async (name: string) => {
+        await edit.tap();
+        await expect(field).toHaveValue(name, { timeout: 15000 });
+      };
+
+      // Control: each way closes a sheet without a change.
+      await open('Ada');
+      await systemWay();
+      await expect(done, 'the way of the system closes a free sheet').toBeHidden();
+      if (platform !== 'ios') {
+        await open('Ada');
+        await pressOutside();
+        await expect(done, 'a press outside closes a free sheet').toBeHidden();
+      }
+
+      await open('Ada');
+      await field.fill('Seoul');
+      await expect(field).toHaveValue('Seoul');
+      await systemWay();
+      await atRest(field);
+      await expect(field, 'the way of the system leaves the text alone').toHaveValue('Seoul');
+      if (platform !== 'ios') {
+        await pressOutside();
+        await atRest(field);
+        await expect(field, 'a press outside leaves the text alone').toHaveValue('Seoul');
+      }
+      if (isMobile(platform) && (await device!.isKeyboardShown())) await device!.dismissKeyboard();
+      await done.tap();
+      await expect(done, 'the app closes the held sheet').toBeHidden();
+      await expect(screen.getByText('Hello, Seoul', { exact: true })).toHaveCount(1);
+
+      // The sheet is free again when nothing is unsaved.
+      await open('Seoul');
+      await systemWay();
+      await expect(done).toBeHidden();
+    },
+  );
+}
