@@ -6,27 +6,19 @@ import { fileURLToPath } from 'node:url';
 import { compile as compileOctane } from 'octane/compiler';
 import { build } from 'vite';
 import { onTestFinished, test } from 'vitest';
+import { type NativeCapabilities, nativeDefines } from './build-bundle.ts';
 import { emitFrames, framePlan } from './build-frames.ts';
 import { formatCaughtError, previewCommit, previewScreens } from './build-preview.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
+/** The flags of a release build whose app uses no optional feature. */
+const BUILD_FLAGS = Object.entries(
+  nativeDefines('ios', {}, new Proxy({} as NativeCapabilities, { get: () => false }), false, false),
+).filter(([name, value]) => name.startsWith('__BAKE_') && /^(true|false)$/.test(value));
+
 const NATIVE_DEFINES: Record<string, string> = {
-  __BAKE_DEV__: 'false',
-  __BAKE_DIRECT__: 'false',
-  __BAKE_HOST_TEMPLATES__: 'false',
-  __BAKE_FRAME_EXCLUDED__: 'false',
-  __BAKE_WEB_FETCH__: 'false',
-  __BAKE_WEB_SOCKET__: 'false',
-  __BAKE_WEB_CRYPTO__: 'false',
-  __BAKE_DIALOGS__: 'false',
-  __BAKE_MATCH_MEDIA__: 'false',
-  __BAKE_VISIBILITY__: 'false',
-  __BAKE_VIEW_REF__: 'false',
-  __BAKE_ELEMENT_API__: 'false',
-  __BAKE_CANVAS__: 'false',
-  __BAKE_MEDIA__: 'false',
-  __BAKE_PHASE_TIMINGS__: 'false',
+  ...Object.fromEntries(BUILD_FLAGS),
   'process.env.NODE_ENV': '"production"',
 };
 
