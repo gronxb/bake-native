@@ -322,6 +322,24 @@ final class PushedPageTintTests: PageAppearanceTestCase {
     }
   }
 
+  /// The host ends the first page and leaves its view where it is: nothing of that page may come back to the bar.
+  func testADestroyedRootInItsControllerPutsNoTintOnTheBar() async throws {
+    try await forEachCase { host, page, what in
+      let screen = try await open("A", tint: "#ff0000", page: page, on: host)
+      try await push("B", tint: "#0000ff", on: screen)
+      screen.root.destroy()
+      XCTAssertTrue(screen.root.superview === screen.vc.view, "calibration: \(what)")
+      screen.nav.popViewController(animated: false)
+      XCTAssertTrue(screen.nav.topViewController === screen.vc, "calibration: \(what)")
+      screen.window.layoutIfNeeded()
+      XCTAssertEqual(barTint(screen), hostsTint(host, on: screen), "in the first frame: \(what)")
+      await drainMainQueue()
+      await drainMainQueue()
+      XCTAssertEqual(barTint(screen), hostsTint(host, on: screen), "a moment later: \(what)")
+      screen.close()
+    }
+  }
+
   /// The page under the one that leaves is not always the one that was there when it came. No commit runs between the
   /// pop and the first look: this is what an animated pop shows from its start.
   func testAPopShowsTheTintOfThePageBelowAtOnce() async throws {
