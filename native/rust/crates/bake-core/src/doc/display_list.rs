@@ -1,20 +1,21 @@
 //! Record a dirty slot into the host's final arena. Subtree properties and
 //! child links can change independently of the slot's local drawing commands.
-use super::*;
+use super::{snap::SnappedCorner, *};
 use crate::paint_effects::radii::{clamp_css_radii, spread_radii};
 use bake_host::{ResolvedVisual, paint::*};
 
 fn flatten(n: &Node, v: &ResolvedVisual) -> bool {
     n.kind == Tag::View
         && n.effective_view_kind() == crate::tags::VIEW_KIND_VIEW
-        && n.handlers == 0
+        && !n.hears_input()
         && n.tab_index.is_none()
         && n.control.is_none()
         && n.a11y == Default::default()
         && n.attributes
             .iter()
             .all(|(key, _)| !key.starts_with("aria-") && key != "role" && key != "tabindex")
-        && n.direct_transform.is_none()
+        && !n.transforms_without_commit()
+        && n.keyboard_carries == crate::node::KeyboardCarries::Nothing
         && n.direct_opacity.is_none()
         && !n.computed.establishes_fixed_cb()
         && !v.overflow_clip
@@ -63,6 +64,9 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let n = &mut *node;
         let old = n.applied.visual.replace(vis);
+        if old.is_none_or(|old| (old.bg_argb, old.opacity) != (vis.bg_argb, vis.opacity)) {
+            self.page_box_changed(n, page_background::Change::Paint);
+        }
         let v: ResolvedVisual = vis.into();
         let flat = top_layer.is_none() && flatten(n, &v);
         let s = &n.computed;
@@ -122,21 +126,27 @@ impl<H: NativeHostConfig> Doc<H> {
         let border = v.border_width > 0.;
         let span = PaintSpan {
             count: 2 + shadow as u32 + border as u32 + (stops > 0) as u32
-                + (border && v.radius != [0.; 4]) as u32 + (n.paint_ring.0 > 0.) as u32,
+                + (border && v.radius != [0.; 4]) as u32 + (n.paint_ring.0 > 0.) as u32
+                + n.inline_items,
             content_bytes: stops * 8,
             flat,
         };
         n.paint_span = span;
+        let corner = if H::DRAWS_IN_SNAPPED_FRAMES {
+            SnappedCorner::new(n.applied.snapped_insets, self.dpr)
+        } else {
+            SnappedCorner::default()
+        };
         self.host.with_paint(view, v, span, |words| {
             self.core.paint_records += 1;
             n.paint_records += 1;
-            record(n, v, span, words);
+            record(n, v, span, words, corner);
         });
         1
     }
 }
 
-fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
+fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32], corner: SnappedCorner) {
     let stops = span.content_bytes / 8;
     let frame = n.applied.snapped_frame.unwrap_or_default();
     let (w, h) = (frame.w, frame.h);
@@ -251,6 +261,76 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
         item.payload[0] = color;
         item.payload[1] = width.to_bits();
         item.payload[2..6].copy_from_slice(&spread_radii(corners, [width; 4]).map(f32::to_bits));
+    }
+    if n.inline_items != 0
+        && let Some(p) = n.paragraph.as_deref()
+    {
+        record_inline(p, out, corner);
+    }
+}
+
+/// A paragraph's inline boxes and text, from the corner the host draws from. Out of line: most nodes have none.
+#[inline(never)]
+pub(super) fn record_inline(
+    p: &inline_text::ParagraphState,
+    mut out: std::slice::IterMut<'_, PaintItem>,
+    corner: SnappedCorner,
+) {
+    for bx in &p.box_paint {
+        let item = out.next().unwrap();
+        let rect = corner.inline_box(bx.rect);
+        let radii = if rect == bx.rect { bx.radii } else { clamp_css_radii(bx.radii, rect.w, rect.h) };
+        let (primary_color, primary_style) = bx.primary_border();
+        let split = bx.has_split_borders();
+        let op_byte = (bx.opacity.clamp(0.0, 1.0) * 255.0).round() as u32;
+        let flags = u32::from(primary_style & 0x0F)
+            | (u32::from(bx.border_sides_mask()) << 4)
+            | (op_byte << 8)
+            | (u32::from(bx.background_clip == 1) << 16)
+            | (u32::from(bx.border_is_ring) << 17)
+            | (u32::from(split) << 18);
+        *item = PaintItem {
+            tag: INLINE_BOX,
+            flags,
+            node_id: [bx.layout_id as u32, (bx.layout_id >> 32) as u32],
+            xywh: [rect.x, rect.y, rect.w, rect.h],
+            payload: [
+                bx.bg_argb,
+                primary_color,
+                radii[0].to_bits(),
+                radii[1].to_bits(),
+                radii[2].to_bits(),
+                radii[3].to_bits(),
+                pack_width_pair(bx.border_widths[0], bx.border_widths[2]),
+                pack_width_pair(bx.border_widths[1], bx.border_widths[3]),
+            ],
+        };
+        if split {
+            let border_item = out.next().unwrap();
+            *border_item = PaintItem {
+                tag: INLINE_BOX_BORDER,
+                flags: u32::from_le_bytes(bx.border_styles),
+                node_id: item.node_id,
+                xywh: item.xywh,
+                payload: [
+                    bx.border_colors[0],
+                    bx.border_colors[1],
+                    bx.border_colors[2],
+                    bx.border_colors[3],
+                    bx.border_widths[0].to_bits(),
+                    bx.border_widths[1].to_bits(),
+                    bx.border_widths[2].to_bits(),
+                    bx.border_widths[3].to_bits(),
+                ],
+            };
+        }
+    }
+    for (slot, item) in out.zip(&p.text_paint) {
+        // Text is not rounded: only the corner it is placed from differs.
+        *slot = *item;
+        slot.xywh[0] += corner.x;
+        slot.xywh[1] += corner.y;
+        slot.payload[0] = (f32::from_bits(item.payload[0]) + corner.y).to_bits();
     }
 }
 

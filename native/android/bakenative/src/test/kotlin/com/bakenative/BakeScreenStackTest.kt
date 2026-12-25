@@ -349,6 +349,22 @@ class BakeScreenStackTest {
         assertEquals(0f, detached.translationX, 0f)
     }
 
+    /** The host's own container has the device's direction; the page has its root's. */
+    @Test
+    fun aPageSlidesInTheDirectionOfItsRootsLanguage() {
+        activity.applicationInfo.flags =
+            activity.applicationInfo.flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+        container.layout(0, 0, 400, 800)
+        for (rtl in listOf(true, false)) {
+            container.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_LTR else View.LAYOUT_DIRECTION_RTL
+            val page = FrameLayout(activity)
+            val host = BakePageContainer(activity, page, rtl)
+            assertEquals(if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR, host.layoutDirection)
+            assertEquals(rtl, ScreenLayoutMetrics.of(host, container).isRTL)
+            assertEquals(rtl, ScreenLayoutMetrics.of(page, container).isRTL)
+        }
+    }
+
     @Test
     fun mixedTransitionsRestoreEachPagesTransitionGroupOnResume() {
         push(held = false)
@@ -952,6 +968,19 @@ class BakeScreenStackTest {
         root.destroy()
     }
 
+    /**
+     * The action bar of the activity puts the root 56 px below the window's top, so a status bar of
+     * [statusBar] px covers only the rest of it. In the window, the header's content starts right below
+     * the status bar, and the page right below the header.
+     */
+    private fun assertHeaderBelowStatusBar(statusBar: Int, root: View, header: View, page: View) {
+        fun top(view: View) = IntArray(2).also { view.getLocationInWindow(it) }[1]
+        assertEquals("place of the root", 56, top(root))
+        assertEquals("space above the header's content", statusBar - 56, header.paddingTop)
+        assertEquals("header's content in the window", statusBar, top(header) + header.paddingTop)
+        assertEquals("page in the window", top(header) + header.height, top(page))
+    }
+
     @Test
     fun nonEdgeToEdgePerFragmentHeaderInsetsPageBelowHeaderWithoutClippingTabBar() {
         BakeNativeRootView.skipNativeInitForTest = true
@@ -1013,8 +1042,8 @@ class BakeScreenStackTest {
             .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 80, 0, 0))
             .build()
         root.onApplyWindowInsets(insets)
-        assertEquals(80, aboutInline.paddingTop)
-        assertEquals(beforeH + 80, aboutInline.height)
+        assertHeaderBelowStatusBar(80, root, aboutInline, about)
+        assertEquals(beforeH + 80 - 56, aboutInline.height)
         assertEquals(aboutInline.height, about.top)
         assertEquals(aboutInline.height, root.chromeInsetsPx()[0])
         assertEquals(aboutContainer.height, about.bottom)
@@ -1092,7 +1121,7 @@ class BakeScreenStackTest {
         assertEquals(0, root.pageScrollView.top)
         val homeContainer = home.parent as BakePageContainer
         assertEquals("Home Fresh", homeContainer.headerView?.headerTitleText)
-        assertEquals(64, homeContainer.headerView?.paddingTop)
+        assertHeaderBelowStatusBar(64, root, requireNotNull(homeContainer.headerView), home)
 
         navStack.call("startPostponedEnterTransition", emptyList())
         main.idleFor(500, TimeUnit.MILLISECONDS)

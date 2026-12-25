@@ -11,6 +11,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -39,6 +40,8 @@ private const val SHALOM = "\u05e9\u05dc\u05d5\u05dd"
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BakeAssetDefaultFontTest {
+    @get:Rule val core = CoreFontAnswers()
+
     private val regular = parityFontFile("Sans")
     private val bold = repositoryFile("examples/codex-relay/assets/fonts/Geist-Bold.ttf")
     private val hebrew = parityFontFile("Hebrew")
@@ -119,10 +122,8 @@ class BakeAssetDefaultFontTest {
     fun boldTextInTheDefaultFontOfTheAssetsLooksLikeAFolder() =
         assertAssetsLookLikeAFolder(css = false, weight = 700, withBold = true)
 
-    /** Android 9 takes one file for the default family and makes the bold one from it, also for a folder. */
     @Test
     fun boldTextInTheDefaultFontUsesTheBoldFileOfTheAssets() {
-        assumeTrue(Build.VERSION.SDK_INT >= 29)
         val family = newFamily()
         val expected = openRoot().load(fontBundle(BundleFace(family, bold, weight = 700)))
             .show(TEXT, family, 700).look(TEXT, family, 700)

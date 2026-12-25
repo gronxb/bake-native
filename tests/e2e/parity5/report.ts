@@ -5,10 +5,12 @@
 // grouped across cells. Only causes are listed: nodes that moved only because an ancestor or an
 // earlier sibling did are counted as cascades, boxes that grew only because a child did are
 // marked as containing one.
+import { isRectDifference } from './control-boxes.ts';
 import { cellOutcome } from './measurements.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { geometryOutcome, geometrySection } from './geometry-outcome.ts';
 import { DESKTOP_VS_ANDROID } from './reference-raster.ts';
 import { pruneCellArtifacts, saveSweepArtifacts } from './sweep-artifacts.ts';
 
@@ -26,25 +28,21 @@ for (const t of readdirSync(root)) {
 // --recompare: re-run the comparison of every cell from its stored dumps (native JSON, Chromium
 // JSON, PNGs) with the current compare.ts, without devices.
 if (process.argv.includes('--recompare')) {
-  const {
-    PIXEL_TOLERANCES,
-    compareFlicker,
-    compareTrees,
-    comparePixelsAttributed,
-    controlShift,
-    describe,
-    platformMasks,
-    platformRolesFor,
-  } = await import('./compare.ts');
+  const { PIXEL_TOLERANCES, compareFlicker, comparePixelsAttributed, controlShift, describe, platformMasks } =
+    await import('./compare.ts');
   const { caughtBy, strip, variantOf } = await import('./cell.ts');
-  const { exactGeometry } = await import('./exact-geometry.ts');
+  const { judgeStoredBoxes } = await import('./stored-cell.ts');
   for (const r of reports.filter((x) => x.structure)) {
     const f = (n) => join(r.dir, n);
     const v = variantOf(r.variant);
-    const native = JSON.parse(readFileSync(f(`${r.platform}.json`), 'utf8')).tree;
+    const { tree } = JSON.parse(readFileSync(f(`${r.platform}.json`), 'utf8'));
     const web = JSON.parse(readFileSync(f('chromium.json'), 'utf8'));
     // A variant's own @font-face families (font-face) are expected faces, as in cell.ts.
-    const tr = compareTrees(native, web, { scale: r.scale, fonts: v.fonts, platform: r.platform });
+    const { native, tr, geometry } = judgeStoredBoxes(tree, web, {
+      scale: r.scale,
+      fonts: v.fonts,
+      platform: r.platform,
+    });
     // Content a platform control moved, judged where native drew it (as cell.ts).
     const shift = (n) =>
       controlShift(
@@ -58,7 +56,7 @@ if (process.argv.includes('--recompare')) {
       );
     const hydrated = shift('hydrated');
     const judged = hydrated?.tree ?? native;
-    const masks = platformMasks(judged, hydrated?.masks ?? [], r.platform);
+    const masks = platformMasks(judged, hydrated?.masks ?? [], r.platform, web);
     const px = comparePixelsAttributed(
       hydrated?.png ?? f(`${r.platform}-hydrated.png`),
       f('chromium.png'),
@@ -138,17 +136,22 @@ if (process.argv.includes('--recompare')) {
               .map((n) => n.sel)
               .join(', ')}`,
       );
-    r.geometry = exactGeometry(native.nodes, web.nodes, platformRolesFor(r.platform));
+    r.geometry = geometry;
     r.structure = {
       ok: tr.ok && r.geometry.ok,
       different: tr.different || !r.geometry.ok,
       notCompared: tr.notCompared,
       linesNotCompared: tr.linesNotCompared,
+      weightsNotCompared: tr.weightsNotCompared,
       textCoverage: tr.textCoverage,
       compared: tr.compared,
       cascades: tr.cascades,
       documentDelta: tr.documentDelta,
       shape: tr.shape,
+      notShown: tr.notShown,
+      notOnNative: tr.notOnNative,
+      emptyBoxes: tr.emptyBoxes,
+      openPlaces: tr.openPlaces,
       rects: tr.rects,
       paint: tr.paint,
       fonts: tr.fonts,
@@ -247,7 +250,7 @@ for (const r of reports.filter((x) => !isMut(x) && x.structure)) {
       s.native ?? '—',
       s.web ?? '—',
     );
-  for (const x of r.structure.rects.filter((y) => !y.contains && !y.platform && !y.byPlatformControl)) {
+  for (const x of r.structure.rects.filter((y) => !y.contains && isRectDifference(y))) {
     const lh =
       x.lineHeight?.[0] === 'normal' && x.lineHeight?.[1] === 'normal' && x.props.includes('height')
         ? 'line-height: normal'
@@ -262,7 +265,7 @@ for (const r of reports.filter((x) => !isMut(x) && x.structure)) {
 // Platform controls at their platform size, and boxes sized around them (by design).
 const platformSized = new Map();
 for (const r of reports.filter((x) => !isMut(x) && x.structure)) {
-  for (const x of r.structure.rects.filter((y) => y.platform || y.byPlatformControl)) {
+  for (const x of r.structure.rects.filter((y) => !isRectDifference(y))) {
     const key = [r.platform, x.sel, x.props.join('/')].join('|');
     const g = platformSized.get(key) ?? {
       platform: r.platform,
@@ -297,6 +300,7 @@ for (const r of reports) {
     errors: 0,
     notCompared: 0,
     linesNotCompared: 0,
+    weightsNotCompared: 0,
     boxesOver: 0,
     boxesUnder: 0,
     clipped: 0,
@@ -316,6 +320,7 @@ for (const r of reports) {
     process.exitCode = 1;
   }
   if (r.structure?.linesNotCompared?.length) t.linesNotCompared++;
+  if (r.structure?.weightsNotCompared?.length) t.weightsNotCompared++;
   for (const kind of ['clipped', 'outside', 'outsidePicture', 'hidden'])
     t[kind] += r.structure?.textCoverage?.[kind].length ?? 0;
   t.boxesOver += r.geometry?.boxes?.over.length ?? 0;
@@ -353,16 +358,22 @@ for (const r of reports) {
 const md = [];
 md.push('# parity5: native vs Chromium', '');
 const engines = [...new Set(reports.map((r) => r.engine).filter(Boolean))];
-const oses = [...new Set(reports.map((r) => `${r.platform} ${r.device ?? ''} ${r.os ?? ''}`.trim()).filter(Boolean))];
+const oses = [
+  ...new Set(
+    reports.map((r) => `${r.platform} ${r.device ?? ''} ${r.os ?? ''} ${r.configuration ?? ''}`.trim()).filter(Boolean),
+  ),
+];
 md.push(`Reference: ${engines.join(', ')}. Native: ${oses.join('; ')}.`, '');
 md.push(
-  '| target | cells | structure = Chromium | pixels = Chromium (hydrated) | snapshot frame pixels | font fallback | errors | failed | not compared, measure again | lines not compared | boxes off by more than 0.5 px / by less | texts not drawn: clipped / outside the picture | texts without pixels: outside the picture / hidden in Chromium | self-test cells caught | text ink vs a desktop raster (cells / nothing else) |',
+  '| target | cells | structure = Chromium | pixels = Chromium (hydrated) | snapshot frame pixels | font fallback | errors | failed | not compared, measure again | lines not compared | weight not compared | boxes off by more than 0.5 px / by less | texts not drawn: clipped / outside the picture | texts without pixels: outside the picture / hidden in Chromium | self-test cells caught | text ink vs a desktop raster (cells / nothing else) |',
 );
-md.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+md.push(
+  '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+);
 for (const [k, t] of byTarget) {
   const n = t.cells - t.mutated - t.errors;
   md.push(
-    `| ${k} | ${t.cells} | ${t.structureOk}/${n} | ${t.pixelsOk}/${n} | ${t.snapshot ? `${t.snapshotOk}/${t.snapshot}` : '—'} | ${t.invalid} | ${t.errors} | ${t.failed} | ${t.notCompared} | ${t.linesNotCompared} | ${t.boxesOver} / ${t.boxesUnder} | ${t.clipped} / ${t.outside} | ${t.outsidePicture} / ${t.hidden} | ${t.caught}/${t.mutated} | ${t.refInk ? `${t.refInk} / ${t.refInkOnly}` : '—'} |`,
+    `| ${k} | ${t.cells} | ${t.structureOk}/${n} | ${t.pixelsOk}/${n} | ${t.snapshot ? `${t.snapshotOk}/${t.snapshot}` : '—'} | ${t.invalid} | ${t.errors} | ${t.failed} | ${t.notCompared} | ${t.linesNotCompared} | ${t.weightsNotCompared} | ${t.boxesOver} / ${t.boxesUnder} | ${t.clipped} / ${t.outside} | ${t.outsidePicture} / ${t.hidden} | ${t.caught}/${t.mutated} | ${t.refInk ? `${t.refInk} / ${t.refInkOnly}` : '—'} |`,
   );
 }
 // The web leg (web-cells.ts): the reference itself, deterministic and on the test face.
@@ -395,12 +406,26 @@ for (const r of unseen) {
     `| ${r.target} ${cellOf(r)} | ${clipped.length} | ${outside.length} | ${outsidePicture.length} | ${hidden.length} |`,
   );
 }
+const geometryCells = reports
+  .filter((r) => !isMut(r))
+  .map((r) => ({ target: r.target, cell: cellOf(r), ...geometryOutcome(r) }));
+const geometry = geometrySection(geometryCells);
+md.push('', ...geometry.summary, '', ...geometry.cells);
 const offCells = reports.filter((r) => !isMut(r) && r.geometry?.boxes && !r.geometry.ok);
 md.push('', `## Boxes that are not exactly Chromium's (${offCells.length} cells)`, '');
 md.push('Both numbers fail the cell. A box off by more than 0.5 px blocks closing its issue.', '');
 md.push('| cell | off by more than 0.5 px | off by less |', '| --- | ---: | ---: |');
 for (const r of offCells)
   md.push(`| ${r.target} ${cellOf(r)} | ${r.geometry.boxes.over.length} | ${r.geometry.boxes.under.length} |`);
+const placed = reports.filter((r) => r.structure?.emptyBoxes?.length || r.structure?.openPlaces?.length);
+md.push('', `## Control boxes whose place is not fully compared (${placed.length} cells)`, '');
+for (const r of placed) {
+  const { emptyBoxes, openPlaces } = r.structure;
+  if (emptyBoxes?.length)
+    md.push(`- ${r.target} ${cellOf(r)}: Chromium displays no such box: ${emptyBoxes.join(', ')}`);
+  if (openPlaces?.length)
+    md.push(`- ${r.target} ${cellOf(r)}: Chromium's side does not say where: ${openPlaces.join('; ')}`);
+}
 md.push('', '## Platform UI (masked across platforms, checked per device)', '');
 for (const r of reports.filter((x) => x.platformUI?.checks?.length)) {
   md.push(
@@ -502,6 +527,7 @@ writeFileSync(
   JSON.stringify(
     {
       targets: Object.fromEntries(byTarget),
+      geometry: { targets: geometry.targets, cells: geometryCells },
       differences: list,
       pixelOnly: pixelOnly.map((r) => ({ target: r.target, cell: cellOf(r), ...r.pixels.hydrated })),
     },
@@ -510,6 +536,7 @@ writeFileSync(
   ),
 );
 console.log(md.slice(0, 12).join('\n'));
+console.log('\n' + geometry.summary.join('\n'));
 console.log(`\n${list.length} differences → ${relative(process.cwd(), join(root, 'summary.md'))}`);
 
 const archiveIdx = process.argv.indexOf('--archive');

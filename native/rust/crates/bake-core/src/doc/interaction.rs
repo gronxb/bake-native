@@ -19,6 +19,9 @@ impl DocCore {
         if slot.is_null() || (*slot).removed {
             return;
         }
+        if let Some(row) = row {
+            self.rebind_pressed_row(slot, row);
+        }
         (*slot).list_slot_binding = match row {
             Some(r) => crate::node::ListSlotBinding::Bound { row: r, offset: None },
             None => crate::node::ListSlotBinding::Unbound,
@@ -31,6 +34,9 @@ impl DocCore {
     pub unsafe fn set_list_slot_layout(&mut self, slot: *mut Node, row: Option<u32>, x: f32, y: f32) {
         if slot.is_null() || (*slot).removed {
             return;
+        }
+        if let Some(row) = row {
+            self.rebind_pressed_row(slot, row);
         }
         (*slot).list_slot_binding = match row {
             Some(r) => crate::node::ListSlotBinding::Bound {
@@ -104,56 +110,37 @@ impl<H: NativeHostConfig> Doc<H> {
 }
 
 impl DocCore {
+    /// A pressed node that moves with `moved` makes no click, as a DOM move is a removal.
+    pub(super) unsafe fn forget_moved_press(&mut self, moved: *const Node) {
+        let Some(id) = self.input.press.pressed() else { return };
+        let mut node = self.node_by_id(id);
+        while !node.is_null() {
+            if std::ptr::eq(node, moved) {
+                self.input.press.forget(id);
+                return;
+            }
+            node = (*node).parent;
+        }
+    }
+
+    /// The node the click between `pressed` and `released` goes to, null for none. A Modal keeps
+    /// it: no node behind the Modal is an ancestor here.
+    pub unsafe fn click_target(&self, pressed: Option<u64>, released: Option<u64>) -> *mut Node {
+        let live = |id: Option<u64>| {
+            id.map(|id| self.node_by_id(id)).filter(|&node| self.is_connected(node))
+        };
+        let (Some(pressed), Some(released)) = (live(pressed), live(released)) else {
+            return std::ptr::null_mut();
+        };
+        crate::press::common_ancestor(pressed, released, |node| {
+            let parent = (*node).parent;
+            (!parent.is_null() && !self.overlays.is_modal(node)).then_some(parent)
+        })
+        .unwrap_or_default()
+    }
+
     pub unsafe fn hit_test(&self, x: f32, y: f32) -> *mut Node {
         hit_test(self.root, &self.overlays, x, y)
-    }
-
-    /// Primary touch in viewport CSS pixels. A release or cancellation always clears the
-    /// original chain, even if stylesheets or the element under the finger have changed.
-    /// The host commits when this returns true, independently of JS event subscriptions.
-    pub unsafe fn set_touch_active(&mut self, x: f32, y: f32, down: bool) -> bool {
-        self.set_host_touch_active(x, y, u8::from(down))
-    }
-
-    /// See bake_doc_set_touch_active. A native presentation relocates the dialog, so use
-    /// its host-placed origin instead of the DOM parent's offset or the page scroll.
-    #[inline]
-    pub unsafe fn set_host_touch_active(&mut self, x: f32, y: f32, surface: u8) -> bool {
-        let hit = match surface {
-            0 => std::ptr::null_mut(),
-            1 => self.hit_test(x, y),
-            2 => self.hit_test_modal_surface(x, y),
-            3 => crate::events::hit_test_subtree_local(self.open_sheet_node(), x, y, &self.overlays),
-            _ => return false,
-        };
-        if surface == 0 {
-            self.overlays.cancel_outside();
-        } else if !self.overlays.entries.is_empty() {
-            self.overlays.begin_outside(hit);
-        }
-        self.apply_touch_hit(hit)
-    }
-
-    #[inline]
-    unsafe fn apply_touch_hit(&mut self, hit: *mut Node) -> bool {
-        if self.input.active == hit {
-            return false;
-        }
-        // A listener may add a class or stylesheet during pointerdown. The index filters
-        // immediate commits only; the live state must exist for that listener's restyle.
-        let commit = self.css.tests_active(self.input.active) || self.css.tests_active(hit);
-        self.input.set_active(hit);
-        commit
-    }
-
-    /// End the primary contact on the existing :active release path. A child
-    /// of the blocker or of a higher floating layer owns its own release.
-    #[inline]
-    pub unsafe fn release_touch(&mut self, x: f32, y: f32) -> (bool, *mut Node) {
-        let outside = self.overlays.take_outside().filter(|&blocker| {
-            crate::events::outside_at(&self.overlays, blocker, x, y)
-        });
-        (self.apply_touch_hit(std::ptr::null_mut()), outside.unwrap_or_default())
     }
 
     pub unsafe fn set_external_chrome(&mut self, external_header: bool, external_tabbar: bool) {
@@ -193,24 +180,16 @@ impl DocCore {
         bounding_client_rect(node)
     }
 
-    /// Whether `node` lies inside an open top-layer `<Modal>` overlay (which hosts present in OS
-    /// window coordinates, including on the commit frame before a deferred host `set_modal_viewport`
-    /// sync runs — e.g. GPUI `useLayoutEffect` right after `show_modal`).
-    pub unsafe fn is_in_modal_overlay(&self, mut node: *const Node) -> bool {
-        while !node.is_null() {
-            if self.overlays.is_modal(node)
-                || (*node).element_state.contains(bake_css::ElementState::MODAL)
-            {
-                return true;
-            }
-            node = (*node).parent;
-        }
-        false
+    /// Whether `node` lies in a layer of the OS window: an open `<Modal>` or a layer above one. An
+    /// `<Overlay>` alone stays with the page. True as soon as the layer opens, also before the host
+    /// sets the modal viewport (e.g. in a `useLayoutEffect` right after `show_modal`).
+    pub unsafe fn is_in_modal_overlay(&self, node: *const Node) -> bool {
+        self.is_in_window_layer(node)
     }
 
     /// Bounding box of `node` in OS window CSS px / dp (matching `<Modal>` coordinates), including
-    /// scroll offsets and transforms. Adds the host's live root window origin for page nodes outside
-    /// an open `<Modal>` overlay. Returns zeros for detached, removed, or `display: none` nodes.
+    /// scroll offsets and transforms. Adds the host's live root window origin for page nodes, also in
+    /// an `<Overlay>` that no `<Modal>` lies under. Returns zeros for detached, removed, or `display: none` nodes.
     /// Shared by both `getBoundingClientRect()` (`__bn.rect`) and `ref.measureInWindow()`.
     pub unsafe fn measure_in_window(
         &self,
@@ -271,13 +250,20 @@ impl DocCore {
 impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn focus_node(&mut self, node: *mut Node, visible: bool) -> (*mut Node, *mut Node) {
         let change = self.input.set_focus(node, visible);
+        self.note_layer_focus();
         self.sync_host_focus();
         change
     }
 
-    /// Takes the focus from a node that is not rendered any more, as a browser does after an update. The systems
-    /// of iOS and Android do this for their own views, so only a host that paints its fields itself calls it.
-    pub unsafe fn blur_hidden_focus(&mut self) {
+    /// Focus moved by the page (`element.focus()`): the last input decides whether it shows.
+    pub unsafe fn focus_node_from_script(&mut self, node: *mut Node) -> (*mut Node, *mut Node) {
+        let visible = self.shows_script_focus();
+        self.focus_node(node, visible)
+    }
+
+    /// Takes the focus from a node that is not rendered any more, as a browser does after an update. The commit
+    /// calls it before it changes a view. Returns whether the focus went.
+    pub(super) unsafe fn blur_hidden_focus(&mut self) -> bool {
         let mut node = self.input.focused;
         // An ancestor hides with `display` only: a child can be visible in a parent with `visibility: hidden`.
         let mut hidden = !node.is_null() && (*node).computed.is_hidden();
@@ -285,14 +271,16 @@ impl<H: NativeHostConfig> Doc<H> {
             hidden |= (*node).computed.display == crate::tags::DISPLAY_NONE;
             if hidden {
                 self.focus_node(std::ptr::null_mut(), false);
-                return;
+                return true;
             }
             node = (*node).parent;
         }
+        false
     }
 
     pub unsafe fn focus_next(&mut self, reverse: bool) -> *mut Node {
         let next = move_focus_next(self.root, &self.core.overlays, &mut self.core.input, reverse);
+        self.note_layer_focus();
         self.sync_host_focus();
         next
     }
@@ -329,11 +317,21 @@ impl DocCore {
         };
         if !waits {
             input.set_focus(input.host_focused, false);
+            self.note_layer_focus();
         }
     }
 
+    /// The accessibility tree. While a layer traps the focus, it has what the focus can reach: that
+    /// layer and the ones above it.
     pub unsafe fn a11y_snapshot(&self) -> Option<AxNodeSnapshot> {
-        build_a11y_snapshot(self.root, 0.0, 0.0, self.input.focused)
+        let mut tree = build_a11y_snapshot(self.root, 0.0, 0.0, self.input.focused)?;
+        crate::a11y::reach::keep_reachable(&mut tree, &self.overlays);
+        Some(tree)
+    }
+
+    /// The keys of the live regions that are not in the tree because a layer covers them.
+    pub unsafe fn covered_live_regions(&self) -> std::collections::HashSet<u64> {
+        crate::a11y::reach::covered_live_regions(self.root, &self.overlays)
     }
 
     /// The accessibility tree as JSON, `{"root": <tree>}` in [`AxNodeSnapshot::write_json`]'s
@@ -416,8 +414,12 @@ impl DocCore {
         // committed layout metrics, independent of scroll event subscriptions.
         let mut axes = ScrollAxes { x: true, y: true };
         let mut node = hit;
+        let mut host = std::ptr::null_mut();
         while !node.is_null() {
             let n = &*node;
+            if node == host {
+                host = std::ptr::null_mut();
+            }
             match n.computed.touch_action {
                 1 => axes = ScrollAxes::default(),
                 2 => axes.y = false,
@@ -427,11 +429,17 @@ impl DocCore {
             if matches!(n.computed.touch_action, 1..=4) {
                 options.pinch = false;
             }
-            if n.is_root || matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
+            // A scroll container that the hit box was lifted out of does not scroll it.
+            if n.is_root
+                || (host.is_null() && matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST))
+            {
                 let (_, (x, y)) = self.node_scroll_metrics(node);
                 axes.x &= x > 0.;
                 axes.y &= y > 0.;
                 break;
+            }
+            if host.is_null() {
+                host = n.applied.lifted.map_or(host, |(p, _)| p);
             }
             node = n.parent;
         }

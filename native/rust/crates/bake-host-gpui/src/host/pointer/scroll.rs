@@ -1,5 +1,6 @@
 //! Deliver wheel events and synchronize page, scrollport and recycled list offsets.
 use super::{BakeDesktopHost, JsiValue, Node, filter_scroll_for_touch_action};
+use bake_core::paint_order::host_parent;
 use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, HANDLER_SCROLL, HANDLER_WHEEL};
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_MODAL, VIEW_KIND_SCROLL};
 
@@ -44,7 +45,7 @@ impl BakeDesktopHost {
         Some(hit)
     }
 
-    /// Route a scroll wheel delta at `(x, y)` to the nearest ancestor `List` or `ScrollView`.
+    /// Route a scroll wheel delta at `(x, y)` to the nearest text field, `List` or `ScrollView`.
     pub fn handle_scroll(&mut self, x: f32, y: f32, delta_x: f32, delta_y: f32) -> bool {
         let Some((delta_x, delta_y)) =
             filter_scroll_for_touch_action(self.pressed_at.is_some(), self.touch_action_lock, delta_x, delta_y)
@@ -65,14 +66,14 @@ impl BakeDesktopHost {
             return true;
         };
         while !cur.is_null() {
-            if self.scroll_container_by(cur, delta_x, delta_y) {
+            if self.scroll_field_by(cur, delta_x, delta_y) || self.scroll_container_by(cur, delta_x, delta_y) {
                 return true;
             }
             if self.doc.overlays.is_modal(cur) || unsafe { (*cur).effective_view_kind() } == VIEW_KIND_MODAL {
                 // Renderer modals also contain scroll chaining, even without showModal().
                 return false;
             }
-            cur = unsafe { (*cur).parent };
+            cur = unsafe { host_parent(cur) };
         }
         self.scroll_page_by(delta_y)
     }

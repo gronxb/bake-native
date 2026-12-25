@@ -71,3 +71,45 @@ fn jsi_set_screen_group_and_params() {
     );
     assert_eq!(env.saved_groups, vec!["auth", ""]);
 }
+
+#[test]
+fn the_app_language_and_its_choice() {
+    use bake_core::locale::AppLocale;
+
+    let run = |host: Option<&CStr>, can_save: bool| {
+        let mut env = ScreenTestEnv::default();
+        let jsi_env = JsiEnvC {
+            ctx: &mut env as *mut ScreenTestEnv as *mut c_void,
+            console_log: Some(log_cb),
+            // The same callback shape as the screen group's.
+            save_locale: Some(set_group_cb),
+            platform_os: c"macos".as_ptr(),
+            ..Default::default()
+        };
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
+        let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
+        let locale = AppLocale {
+            tag: "ar".to_owned(),
+            dir: "rtl",
+            intl: "de-AT".to_owned(),
+            ..AppLocale::default()
+        };
+        rt.set_locale(&locale, host, can_save);
+        let js = br#"
+            console.log(JSON.stringify(globalThis.__bakeAppLocale) + globalThis.__bnIntlLocale);
+            var save = globalThis.__bakeSetLocale;
+            if (save) { save("ko"); save(""); }
+        "#;
+        rt.eval_bundle(js, "locale_test.js").expect("eval locale_test.js");
+        drop(rt);
+        (env.logs.join(""), env.saved_groups)
+    };
+    let (seen, saved) = run(None, true);
+    assert_eq!(seen, r#"{"tag":"ar","dir":"rtl"}de-AT"#);
+    assert_eq!(saved, ["ko", ""]);
+    // Nothing to save under: no function, so that JS can say so.
+    let (seen, saved) = run(Some(c"Root.language"), false);
+    assert_eq!(seen, r#"{"tag":"ar","dir":"rtl","host":"Root.language"}de-AT"#);
+    assert!(saved.is_empty());
+}

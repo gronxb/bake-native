@@ -77,6 +77,10 @@ describe('the manifest', () => {
   });
 });
 
+test('a test gets `desktop` from the target', () => {
+  expect(Object.keys((windowsEngine({ exe: 'a.exe' }) as any).fixtures)).toEqual(['desktop']);
+});
+
 describe('the options', () => {
   test('a wrong or unknown option fails closed at the target as at the server, before anything starts', () => {
     expect(() => bakeWindowsHost({ exe: 'a.exe', tree: 'uia' } as any)).toThrow(/unknown option tree/);

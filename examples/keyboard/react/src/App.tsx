@@ -73,7 +73,7 @@ export default function App() {
           <Pressable
             className="control"
             testID="focus-prev"
-            onPressIn={(e) => (e as Event).preventDefault()}
+            onPointerDown={(e) => (e as Event).preventDefault()}
             onPress={() => KeyboardController.setFocusTo('prev')}
             accessibilityLabel="Prev"
           >
@@ -82,7 +82,7 @@ export default function App() {
           <Pressable
             className="control"
             testID="focus-next"
-            onPressIn={(e) => (e as Event).preventDefault()}
+            onPointerDown={(e) => (e as Event).preventDefault()}
             onPress={() => KeyboardController.setFocusTo('next')}
             accessibilityLabel="Next"
           >

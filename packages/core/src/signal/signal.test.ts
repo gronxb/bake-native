@@ -10,13 +10,16 @@ import {
   HANDLER_DISMISS,
   HANDLER_LAYOUT,
   HANDLER_LOAD,
+  HANDLER_PARENT_LAYOUT,
   HANDLER_SUBMIT,
   HANDLER_TRANSITION,
+  HANDLER_PRESS_STATE,
   HANDLER_WHEEL,
   HANDLER_BLUR,
   HANDLER_FOCUS,
   HANDLER_INPUT,
   HANDLER_KEY,
+  HANDLER_BUTTON,
   HANDLER_LIST_BIND_ONLY,
   HANDLER_SCROLL,
   HANDLER_POINTER,
@@ -634,8 +637,8 @@ test('a label focuses a text field and toggles a native checkbox without overwri
   ]);
 });
 
-// A text field whose value no `value` prop sets (a SwiftUI field's `text`, an uncontrolled input's
-// `defaultValue`) keeps what the user put in it when its owner renders again, as a browser does.
+// A text field whose value no `value` prop sets (its `defaultValue` does) keeps what the user put in it
+// when its owner renders again, as a browser does.
 test("an input event does not leave a value the next render's attribute diff removes", () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);
@@ -645,15 +648,10 @@ test("an input event does not leave a value the next render's attribute diff rem
   const input = (id, text) =>
     session.dispatchFromNative(root, element, null, session.getHandle(id)._key, 'input', 0, text);
   apply(
-    { op: 'create', id: 1, type: 'swiftui-textfield', props: { text: 'Ada', placeholder: 'Name' } },
     { op: 'create', id: 2, type: 'TextInput', props: { defaultValue: '', placeholder: 'Notes' } },
-    ...[1, 2].map((id) => ({ op: 'insert', id, parent: null })),
-    { op: 'event', id: 1, type: 'input', listener: { id: 3 } },
+    { op: 'insert', id: 2, parent: null },
     { op: 'event', id: 2, type: 'input', listener: { id: 4 } },
   );
-  input(1, 'Daegu');
-  apply({ op: 'update', id: 1, props: { text: 'Daegu', placeholder: 'Name' } });
-  assert.equal(session.getHandle(1).attrs.get('value'), 'Daegu', 'the SwiftUI field shows its new text');
   // The host holds what was typed into an uncontrolled input: the render must not clear it.
   const cleared = [];
   const attr = bn.attr;
@@ -875,13 +873,14 @@ test('retiring a host during onLayout stops the current measurement pass', async
       dispatchEvent(id: number) {
         calls.push(id);
         session.dispose();
+        measurements = 0;
       },
     },
     (id) => ({ id }),
   );
   await Promise.resolve();
   assert.deepEqual(calls, [1]);
-  assert.equal(measurements, 1);
+  assert.equal(measurements, 0, 'nothing is read after the end');
 });
 
 test('signal-driver chains __bnOnViewportChange for onLayout', () => {
@@ -935,9 +934,41 @@ test('signal-driver chains __bnOnViewportChange for onLayout', () => {
   }
 });
 
-test('dialog autofocus follows the last input method across reopens', async () => {
+test('a view that stands for a <button> says so in its handler mask, whatever its role, at no extra call', () => {
+  const attrs = [];
+  const masks = [];
+  const host = createMockHost();
+  const bn = {
+    ...host,
+    attr: (h, name, value) => (attrs.push(name), host.attr(h, name, value)),
+    handlers: (h, mask) => (masks.push(mask), host.handlers(h, mask)),
+  };
+  const session = createSignalSession(bn);
+  const root = { dispatchEvent() {} };
+  const mask = (props, ...events) => {
+    attrs.length = masks.length = 0;
+    const commands = [
+      { op: 'create', id: 1, type: 'bake-container', props },
+      ...events.map((type, i) => ({ op: 'event', id: 1, type, listener: { id: i + 1 } })),
+      { op: 'insert', id: 1, parent: null },
+    ];
+    session.applyBatch({ commands }, root, (id) => ({ id }));
+    session.applyBatch({ commands: [{ op: 'remove', id: 1, parent: null }] }, root, (id) => ({ id }));
+    assert.ok(!attrs.includes('data-bake-button'));
+    assert.ok(masks.length <= 1);
+    return masks[0] ?? 0;
+  };
+  assert.equal(mask({ 'data-bake-button': true, role: 'button' }, 'press'), HANDLER_BUTTON | HANDLER_PRESS);
+  assert.equal(mask({ 'data-bake-button': true, role: 'tab' }, 'press'), HANDLER_BUTTON | HANDLER_PRESS);
+  assert.equal(mask({ 'data-bake-button': true, role: 'button', 'aria-disabled': 'true' }), HANDLER_BUTTON);
+  assert.equal(mask({ role: 'button' }, 'press'), HANDLER_PRESS);
+  assert.equal(mask({}, 'press'), HANDLER_PRESS);
+  assert.equal(mask({ role: 'button' }), 0);
+});
+
+test('dialog autofocus leaves :focus-visible to the core across reopens', async () => {
   const focused = [];
-  const bn = { ...createMockHost(), focus: (h, visible) => focused.push([h._key, visible]) };
+  const bn = { ...createMockHost(), focus: (h, ...rest) => focused.push([h._key, ...rest]) };
   const session = createSignalSession(bn);
   const root = { dispatchEvent() {} };
   const element = (id) => ({ id });
@@ -953,7 +984,7 @@ test('dialog autofocus follows the last input method across reopens', async () =
   );
   await Promise.resolve();
   const closeKey = session.getHandle(3)._key;
-  assert.deepEqual(focused, [[closeKey, true]]);
+  assert.deepEqual(focused, [[closeKey]]);
   for (const type of ['pointerdown', 'keydown']) {
     apply({ op: 'update', id: 2, props: modal(false) });
     await Promise.resolve();
@@ -962,7 +993,7 @@ test('dialog autofocus follows the last input method across reopens', async () =
     session.dispatchFromNative(root, element, null, trigger, 'press', 0, type === 'keydown' ? { detail: 0 } : '');
     apply({ op: 'update', id: 2, props: modal(true) });
     await Promise.resolve();
-    assert.deepEqual(focused.at(-1), [closeKey, type === 'keydown']);
+    assert.deepEqual(focused.at(-1), [closeKey]);
   }
 });
 
@@ -1431,7 +1462,7 @@ test('SwiftUI ignores late events from a previous host or a detached subtree', (
   session.dispose();
 });
 
-test('signal-driver serializes SwiftUI ContextMenu slots on iOS and hides items/preview on non-native fallback', () => {
+test('signal-driver serializes SwiftUI ContextMenu slots on iOS and refuses SwiftUI on every other host', () => {
   const iosHost = createMockHost({ platform: 'ios' });
   const iosSession = createSignalSession(iosHost);
   const calls: number[] = [];
@@ -1473,15 +1504,17 @@ test('signal-driver serializes SwiftUI ContextMenu slots on iOS and hides items/
   assert.deepEqual(calls, [410]);
   iosSession.dispose();
 
-  const macHost = createMockHost({ platform: 'mac' });
-  const macSession = createSignalSession(macHost);
-  macSession.applyBatch({ commands }, root, element);
-  const menuNode = macHost._root.children[0].children[0];
-  const [triggerNode, itemsNode, previewNode] = menuNode.children;
-  assert.equal(triggerNode.styles.get(STYLE_KEY.display), undefined);
-  assert.deepEqual(itemsNode.styles.get(STYLE_KEY.display), { value: 3, unit: UNIT_POINT });
-  assert.deepEqual(previewNode.styles.get(STYLE_KEY.display), { value: 3, unit: UNIT_POINT });
-  macSession.dispose();
+  for (const platform of ['macos', 'windows', 'android', undefined]) {
+    const session = createSignalSession(createMockHost({ platform }));
+    for (const type of ['swiftui-host', 'swiftui-text', 'swiftui-bakeview']) {
+      assert.throws(
+        () => session.applyBatch({ commands: [{ op: 'create', id: 1, type }] }, root, element),
+        new RegExp(`fail-closed: ${type} is drawn by SwiftUI, on iOS only`),
+        `${platform}: ${type}`,
+      );
+    }
+    session.dispose();
+  }
 });
 
 test('signal-driver mounts BakeView portals on iOS SwiftUI Host with native handles, explicit portal IDs, events, re-attach, and cleanup', () => {
@@ -3153,7 +3186,6 @@ test('switch/toggle input does not double-fire valuechange, uncontrolled checkab
 
   apply(
     { op: 'create', id: 1, type: 'bake-switch', props: {} },
-    { op: 'create', id: 2, type: 'swiftui-toggle', props: {} },
     { op: 'create', id: 3, type: 'Custom', props: { customTypeId: 10 } },
     { op: 'create', id: 4, type: 'Custom', props: { customTypeId: 10, checked: false } },
     {
@@ -3170,15 +3202,14 @@ test('switch/toggle input does not double-fire valuechange, uncontrolled checkab
       props: { customTypeId: 11, name: 'other', value: 'x', defaultChecked: true },
     },
     { op: 'create', id: 8, type: 'Custom', props: { customTypeId: 11, name: 'tier', value: 'ctl', checked: true } },
-    ...[1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ op: 'insert', id, parent: null })),
+    ...[1, 3, 4, 5, 6, 7, 8].map((id) => ({ op: 'insert', id, parent: null })),
     { op: 'event', id: 1, type: 'click', listener: { id: 101 } },
     { op: 'event', id: 1, type: 'valuechange', listener: { id: 102 } },
-    { op: 'event', id: 2, type: 'valuechange', listener: { id: 202 } },
     { op: 'event', id: 4, type: 'click', listener: { id: 401 } },
     { op: 'event', id: 4, type: 'change', listener: { id: 402 } },
   );
 
-  // 1) bake-switch & swiftui-toggle: press -> input -> change fires valuechange ONCE (not on input).
+  // 1) bake-switch: press -> input -> change fires valuechange ONCE (not on input).
   session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'press', 1, { checked: true });
   session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'input', 1, 'true');
   session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'change', 1, 'true');
@@ -3197,12 +3228,6 @@ test('switch/toggle input does not double-fire valuechange, uncontrolled checkab
   onClickHook = null;
   assert.equal(swPrevented, 3);
   assert.equal(elementFn(1).checked, true, 'preventDefault reverts bake-switch target.checked');
-
-  log.length = 0;
-  session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'press', 1, { checked: true });
-  session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'input', 1, 'true');
-  session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'change', 1, 'true');
-  assert.deepEqual(log, [[202, 'change', true, true]], 'swiftui-toggle valuechange fires once');
 
   // 2) Uncontrolled checkbox syncs checked attr back to bake-core on change.
   session.dispatchFromNative(root, elementFn, null, session.keyForId(3), 'change', 1, 'true');
@@ -3313,9 +3338,10 @@ test('encodePropsStyles encodes inline currentColor (case-insensitive) across al
   assert.deepEqual(fromStr.get(STYLE_KEY.backgroundColor), autoEntry);
   assert.deepEqual(fromStr.get(STYLE_KEY.borderColor), autoEntry);
 
-  // `!important` still routes through extraCss (not encoded directly)
+  // `!important` is refused where styles are checked. A release bundle routes it through extraCss.
   const importantStyle = { backgroundColor: 'currentColor !important' };
-  assert.equal(encodePropsStyles({ style: importantStyle }).has(STYLE_KEY.backgroundColor), false);
+  assert.throws(() => encodePropsStyles({ style: importantStyle }), /Put the declaration into a class/);
+  assert.equal(encodePropsStyles({ style: importantStyle }, { checked: false }).has(STYLE_KEY.backgroundColor), false);
   assert.equal(encodeExtraInlineCss(importantStyle), 'background-color:currentColor !important;');
 
   // Non-color CSS strings on color props bypass STYLE_KEY and route to extraCss so bake-css decides validity;
@@ -3412,7 +3438,8 @@ test('encodePropsStyles encodes unitless inline lineHeight as UNIT_FR, normal as
 
   for (const raw of ['var(--lh)', 'calc(1.25 / 0.875)', '1.5 !important']) {
     const s = { lineHeight: raw };
-    assert.equal(encodePropsStyles({ style: s }).has(STYLE_KEY.lineHeight), false);
+    const checked = !raw.includes('!important');
+    assert.equal(encodePropsStyles({ style: s }, { checked }).has(STYLE_KEY.lineHeight), false);
     assert.equal(encodeExtraInlineCss(s), `line-height:${raw};`);
   }
 
@@ -3480,6 +3507,8 @@ test('parentlayout prefers untransformed bn.layoutFrame and deduplicates indepen
   assert.deepEqual(layoutEvents, [{ x: 53, y: 41, width: 180, height: 72 }]);
   assert.deepEqual(parentEvents, [{ x: 10, y: 8, width: 60, height: 24 }]);
 
+  const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 20));
+  await nextFrame();
   // Transform change updates painted rect only; parentlayout does not re-fire.
   painted = { x: 70, y: 50, width: 180, height: 72 };
   session.applyBatch({ commands: [] }, root, elementFn);
@@ -3487,6 +3516,7 @@ test('parentlayout prefers untransformed bn.layoutFrame and deduplicates indepen
   assert.equal(layoutEvents.length, 2);
   assert.equal(parentEvents.length, 1);
 
+  await nextFrame();
   // Layout frame change fires parentlayout without refiring layout.
   frame = { x: 14, y: 8, width: 60, height: 24 };
   session.applyBatch({ commands: [] }, root, elementFn);
@@ -3550,16 +3580,25 @@ test('each event requests its exact native handler bits', () => {
       HANDLER_POINTER,
       'pointerdown pointermove pointerup pointercancel pointerenter pointerleave pointerover pointerout',
     ],
+    [HANDLER_PRESS_STATE, 'pressin pressout'],
     [HANDLER_WHEEL, 'wheel'],
     [HANDLER_SUBMIT, 'submit'],
     [HANDLER_LAYOUT, 'layout'],
+    [HANDLER_PARENT_LAYOUT, 'parentlayout'],
+    [HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT, 'layout,parentlayout'],
     [HANDLER_LOAD, 'load loadedmetadata play pause timeupdate ended error'],
     [HANDLER_ANIMATION, 'animationend'],
     [HANDLER_TRANSITION, 'transitionend'],
     [HANDLER_DISMISS, 'close cancel dismiss toggle requestclose'],
   ] as const) {
-    for (const name of names.split(' ')) assert.equal(mount(++id, [name]).handlers, mask, name);
+    for (const name of names.split(' ')) assert.equal(mount(++id, name.split(',')).handlers, mask, name);
   }
+});
+
+test('addEventListener refuses parentlayout, which no ref listener would hear', () => {
+  const { session, mount } = eventHost();
+  mount(1, []);
+  assert.throws(() => session.registerRefListener(1, 'parentlayout', () => {}), /E_UNSUPPORTED/);
 });
 
 test('ref listeners add and remove captured key and click bits independently', () => {

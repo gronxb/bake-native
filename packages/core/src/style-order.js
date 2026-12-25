@@ -2,7 +2,9 @@
 // or a longhand (CSS Cascade 5, order of appearance). A host cannot keep that order by itself: the
 // core has one slot for each name and reads a longhand before its shorthand, and a renderer on the
 // web writes only the property that changed. So a style with two names for one side is written as
-// longhands. Every other style stays the object it is.
+// longhands for the core, and with one comment for all of them on the web. Every other style stays the object it is.
+
+const native = typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ !== 'web';
 
 const SIDES = ['Top', 'Right', 'Bottom', 'Left'];
 const capital = (name) => name[0].toUpperCase() + name.slice(1);
@@ -108,7 +110,7 @@ const bitsOf = (family, name) =>
 
 const described = new Map();
 
-/** `{ name, family, sets, values, sides, mask, short }` of a property as it is written, or null when nothing else sets its side. */
+/** `{ name, family, sets, values, sides, mask, short, axis }` of a property as it is written, or null when nothing else sets its side. */
 function describe(written) {
   let known = described.get(written);
   if (known !== undefined) return known;
@@ -125,7 +127,11 @@ function describe(written) {
       const whole = WHOLE.test(name);
       const own = family ?? match[1];
       const sides = sidesOf(name, whole);
-      known = { name: camel, family: own, sets, values, sides, mask: bitsOf(own, name), short: values >= 0 || whole };
+      // `padding-left` is a second name of `paddingLeft`, so it can meet it as a shorthand can.
+      const short = values >= 0 || whole || camel !== written;
+      // `gridRowGap` takes one value too, but it is a name in CSS and sets one side.
+      const axis = values === 1 && sets.length > 1;
+      known = { name: camel, family: own, sets, values, sides, mask: bitsOf(own, name), short, axis };
       break;
     }
   }
@@ -190,14 +196,17 @@ const valuesIn = (text) => text.trim().match(/(?:[^\s()]|\((?:[^()]|\([^()]*\))*
 
 const isList = (value) => typeof value === 'string' && value.includes(' ') && valuesIn(value)?.length > 1;
 
+const NUMBER = /^\s*[+]?(?:\d+|\d*[.]\d+)(?:e[+-]?\d+)?\s*$/i;
+
 /** The value of each longhand of a shorthand, or null when it has to stay one value. */
 function longhandValues({ sets, values }, value) {
   if (values < 0) return [value];
   if (values === 1) return [value, value];
   if (values === 0) {
-    const grow = typeof value === 'string' ? Number(value) : value;
+    // A text is CSS (Flexbox 7.1.1). The encoder has a slot for one number, and bake-css reads every other text.
+    if (typeof value === 'string') return NUMBER.test(value) ? [Number(value), 1, '0%'] : null;
     // As bake-core reads a flex number (style.rs), and as React Native does.
-    return Number.isFinite(grow) ? [Math.max(0, grow), grow > 0 ? 1 : Math.abs(grow), grow > 0 ? 0 : 'auto'] : null;
+    return [Math.max(0, value), value > 0 ? 1 : Math.abs(value), value > 0 ? 0 : 'auto'];
   }
   if (typeof value === 'number') return sets.map(() => value);
   if (typeof value !== 'string' || /\b(?:var|env)\(|\//.test(value)) return null;
@@ -221,16 +230,45 @@ export function addDeclarations(style, part) {
   return style;
 }
 
-/** Writes one padding, margin or flex declaration after those of `style`, a shorthand as its longhands. */
+/**
+ * A text of CSS stays one value: only a browser or bake-css knows whether it is valid, and one that is not
+ * sets nothing. An axis has no name in CSS, so each of its two sides gets the text. A number for flex is valid.
+ */
+const staysText = (own, value) =>
+  typeof value === 'string' && own.values !== 1 && !(own.values === 0 && NUMBER.test(value));
+
+/**
+ * For the encoder: writes the padding, margin or flex declaration after those of `style`, a number as its
+ * longhands and a text as it is.
+ */
 export function addLonghands(style, name, value) {
   const own = describe(name);
+  if (staysText(own, value)) return put(style, name, value);
   const values = longhandValues(own, value);
-  for (let i = 0; i < own.sets.length; i++) put(style, own.sets[i], values === null ? value : values[i]);
+  for (let i = 0; i < own.sets.length; i++) put(style, own.sets[i], values[i]);
+}
+
+/**
+ * For the web: writes the declaration after those of `style` under the name it has, so an update with a text that
+ * the browser refuses leaves the value there. Two forms are not CSS. A number for flex becomes the CSS text, and
+ * an axis its two sides.
+ */
+export function addWhole(style, name, value, own = describe(name)) {
+  if (own.axis) for (const side of own.sets) put(style, side, value);
+  else if (own.values === 0 && typeof value === 'number') {
+    const [grow, shrink, basis] = longhandValues(own, value);
+    put(style, name, `${grow} ${shrink} ${basis === 0 ? '0px' : basis}`);
+  } else put(style, name, value);
+}
+
+/** Whether two names of one group are there, one of them a shorthand. Most styles have none. */
+function canMeet(style) {
+  const { twice, short } = groupsOf(style);
+  return (twice & short) !== 0;
 }
 
 function splitShorthands(style, before) {
-  const { twice, short } = groupsOf(style);
-  if ((twice & short) === 0) return style;
+  if (!canMeet(style)) return style;
   let split = null;
   for (const name in style) {
     if (!describe(name)?.short || !isSet(style[name])) continue;
@@ -264,40 +302,80 @@ export const inSourceOrder = (style) => splitShorthands(style);
  */
 export const encoderOrder = (style) => splitShorthands(style, true);
 
-const native = typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ !== 'web';
+const COMMENT = /\/\*.*\*\/$/s;
+/** The value without the comment that `webSourceOrder` wrote. A native bundle writes none. */
+export const unmarked = (value) => (!native && typeof value === 'string' ? value.replace(COMMENT, '') : value);
+const UNITLESS =
+  /^(?:flex|flexGrow|flexShrink|fontWeight|lineHeight|grid(?!.*Gap$).*|columns|animationIterationCount)$/;
+
+/**
+ * For a renderer on the web. When one name of a family changes, the browser needs the whole family again, in
+ * source order. So where two names set one side, each value of the family carries the text of the family as a
+ * comment: a change of one value is a change of all of them. Nothing is split: the browser alone knows whether a
+ * text is valid, and one that it refuses leaves the value of the same name there.
+ */
+export function webSourceOrder(style) {
+  if (!canMeet(style)) return style;
+  let names = Object.keys(style);
+  let owns = names.map(describe);
+  const marks = {};
+  let meets = false;
+  for (let i = 0; i < names.length; i++) {
+    const own = owns[i];
+    if (!own?.short || own.family in marks || !isSet(style[names[i]])) continue;
+    for (let j = 0; j < names.length; j++) {
+      if (j !== i && owns[j] !== null && share(own, owns[j]) && isSet(style[names[j]])) {
+        marks[own.family] = '';
+        meets = true;
+      }
+    }
+  }
+  if (!meets) return style;
+  const out = {};
+  let axis = false;
+  for (let i = 0; i < names.length; i++) {
+    const own = owns[i];
+    const value = style[names[i]];
+    if (own === null || !(own.family in marks)) out[names[i]] = value;
+    // A name without a value would remove a side that another name sets.
+    else if (isSet(value)) {
+      // Without the comment that an earlier call wrote: a component can merge a style that has one.
+      addWhole(out, names[i], unmarked(value), own);
+      axis ||= own.axis;
+      continue;
+    }
+    owns[i] = null;
+  }
+  // An axis is two names now.
+  if (axis) {
+    names = Object.keys(out);
+    owns = names.map(describe);
+  }
+  for (let i = 0; i < names.length; i++) {
+    const own = owns[i];
+    if (own === null || !(own.family in marks)) continue;
+    const name = names[i];
+    if (typeof out[name] === 'number' && !UNITLESS.test(own.name)) out[name] += 'px';
+    marks[own.family] += (marks[own.family] && ';') + name + ':' + out[name];
+  }
+  for (const family in marks) marks[family] = '/*' + marks[family].replaceAll('*/', '') + '*/';
+  for (let i = 0; i < names.length; i++) if (owns[i]?.family in marks) out[names[i]] += marks[owns[i].family];
+  return out;
+}
+
+/**
+ * `placeholderTextColor` on the web: `style` with the custom property that controls.css colors `::placeholder` with.
+ * On native the attribute goes to the engine instead.
+ */
+export function withPlaceholderColor(style, color) {
+  if (color === undefined || color === null) return style;
+  if (typeof style === 'string') return `${style};--bake-placeholder-color:${color}`;
+  return { ...style, '--bake-placeholder-color': color };
+}
 
 /** `base` and then each of `parts`, as one style in source order. */
 export function mergeStyle(base, ...parts) {
   const out = { ...base };
   for (const part of parts) if (part) addDeclarations(out, part);
-  return native ? out : inSourceOrder(out);
-}
-
-const UNITLESS = /^(?:flex|flexGrow|flexShrink|fontWeight|lineHeight|grid.*|columns|animationIterationCount)$/;
-
-/**
- * For a renderer on the web. When one name of a family changes, the browser needs the whole family again, in
- * source order. So each value of a family that cannot be split carries the text of the family as a comment:
- * a change of one value is a change of all of them.
- */
-export function webSourceOrder(style) {
-  const ordered = inSourceOrder(style);
-  // No two names of it set the same side.
-  if (ordered === style) return style;
-  const families = new Set();
-  for (const name in ordered) {
-    if (describe(name)?.short && isSet(ordered[name]) && overlapsStyle(ordered, name))
-      families.add(describe(name).family);
-  }
-  for (const family of families) {
-    const names = Object.keys(ordered).filter((name) => describe(name)?.family === family && isSet(ordered[name]));
-    const text = (name) => ordered[name] + (typeof ordered[name] === 'number' && !UNITLESS.test(name) ? 'px' : '');
-    const mark = `/*${names
-      .map((name) => `${name}:${text(name)}`)
-      .join(';')
-      .replaceAll('*/', '')}*/`;
-    // Not an object of the caller: it is a copy when the order differs.
-    for (const name of names) ordered[name] = text(name) + mark;
-  }
-  return ordered;
+  return native ? out : webSourceOrder(out);
 }

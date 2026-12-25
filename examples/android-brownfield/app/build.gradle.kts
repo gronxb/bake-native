@@ -45,7 +45,7 @@ android {
         // The iOS app's bundle id (examples/ios-brownfield/project.yml; examples/brownfield-catalog.ts APP).
         applicationId = "com.bakenative.examples.brownfield"
         if (relayPush) applicationId = "com.gronstudio.codexrelay"
-        minSdk = 29
+        minSdk = 28
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"

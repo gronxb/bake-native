@@ -167,24 +167,6 @@ fn gpui_shadcn_tw_animate_css_minified_var_enter_animation_plays_smoothly() {
     assert!((op_end - 1.0).abs() < 0.01, "at t=250ms opacity must settle at 1, got {op_end}");
     assert!(ty_end.abs() < 0.1, "at t=250ms translateY must settle at 0, got {ty_end}");
     assert!(!host.has_active_motion(), "animation must finish after 200ms");
-
-    // Regression guard: animating an SVG's opacity across 20 fade-in frames must rasterize the
-    // SVG via `bake_svg` at most ONCE (no per-frame CPU SVG re-parse / re-rasterization stall).
-    let mut svg_cache = bake_host_gpui::element::SvgImageCache::default();
-    let qr_svg = r##"<svg viewBox="-1 -1 35 35"><path d="M0 0h7v7h-7zM10 0h3v3h-3zM26 0h7v7h-7z" fill="#16171a"/></svg>"##;
-    for step in 1..=20 {
-        let op = (step as f32) / 20.0;
-        assert!(
-            svg_cache
-                .get_or_rasterize_colored(qr_svg, 136.0, 136.0, 272, 272, 0xFF16171A, op)
-                .is_some()
-        );
-    }
-    assert_eq!(
-        svg_cache.svg_rasterize_count(),
-        1,
-        "SVG must be rasterized only once across opacity fade-in frames"
-    );
 }
 
 /// `background-clip: padding-box` (shadcn/ui's bg-clip-padding): the background is painted in

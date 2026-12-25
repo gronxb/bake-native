@@ -248,6 +248,8 @@ type Around = {
   above: (Part | 'modal')[];
   app: Part | 'above0' | null;
   modalFirst: boolean;
+  /** The app makes this part inert when the modal has closed and another layer is still open. */
+  later?: Part;
 };
 const places = Object.keys(parts) as Part[];
 const around: Around[] = (['page', 'A'] as const).flatMap((modal) =>
@@ -266,6 +268,7 @@ const around: Around[] = (['page', 'A'] as const).flatMap((modal) =>
         ),
   ),
 );
+for (const x of [...around].filter((x) => x.below && x.above.length < 2)) around.push({ ...x, later: 'B' });
 /** The parts and layers in the order they open, and what each is in. */
 function scene({ modal, below, above, modalFirst }: Around) {
   const layers = [...(below ? ['below'] : []), 'modal', ...above.map((_, i) => 'above' + i)];
@@ -283,9 +286,11 @@ function scene({ modal, below, above, modalFirst }: Around) {
 function reached(history: Around, skip = false) {
   const { layers, inside, closing } = scene(history);
   const way = (x: string): string[] => (x ? [x, ...way(inside[x])] : []);
-  const at = (open: string[]) => {
+  const at = (open: string[], step: number) => {
     const top = open.includes('modal') ? open.slice(open.indexOf('modal')) : null;
+    const after = history.later && step >= layers.length && !top;
     return [...places, ...open].filter((x) => {
+      if (after && way(x).includes(history.later!)) return false;
       if (history.app && way(x).includes(history.app)) return false;
       if (!top || way(x).some((y) => top.includes(y))) return true;
       const branch = way(x)
@@ -296,7 +301,8 @@ function reached(history: Around, skip = false) {
   };
   const steps = layers.map((_, i) => layers.slice(0, i + 1));
   for (const x of closing) steps.push(steps.at(-1)!.filter((y) => y !== x));
-  return [steps.map(at), history.app && !history.app.startsWith('above') ? [history.app] : []];
+  const app = [history.app, history.later].filter((x) => x && !x.startsWith('above'));
+  return [steps.map(at), app];
 }
 function walkAround(history: Around, observe: (key: string, value: unknown) => void) {
   const { layers, inside, closing } = scene(history);
@@ -327,6 +333,7 @@ function walkAround(history: Around, observe: (key: string, value: unknown) => v
       elements[x].remove();
       open.splice(open.indexOf(x), 1);
       syncOverlay(elements[x] as never, null);
+      if (x === 'modal' && history.later) elements[history.later].inert = true;
       read();
     }
     observe('result', [trace, places.filter((x) => elements[x].inert)]);
@@ -347,7 +354,7 @@ oracleProperty<boolean | Around, unknown>({
       'For every mounted pair, trapping, reordering and disposal leave the other root interactive and restore only a live local opener.',
     authority: 'W2 J2, O3 and O5',
     limits:
-      'Tab order, containment and listener lifetime in two browser containers. Reach: up to three open layers of one root; what the app made inert does not change while a layer is open.',
+      'Tab order, containment and listener lifetime in two browser containers. Reach: up to three open layers of one root; the page does not change while a layer is open, and what the app made inert does not change while a layer traps the focus.',
   },
   histories: [true, false, ...around],
   model: (marked) =>
@@ -375,6 +382,7 @@ oracleProperty<boolean | Around, unknown>({
     const trace: unknown[] = [];
     try {
       syncOverlay(null, null);
+      syncOverlay(null, { level: 0, trapFocus: true, passThrough: false });
       syncOverlay(a.modal, null);
       page.doc.activeElement = marked ? a.opener : null;
       b.show(0, false);
@@ -393,7 +401,7 @@ oracleProperty<boolean | Around, unknown>({
         fire('keydown', a.button, 'Enter'),
       ]);
       trace.push(
-        a.container.listeners.length === 11 &&
+        a.container.listeners.length === 12 &&
           a.container.listeners.every((l) => l.options.capture === true && l.options.passive === false),
         page.styles(),
       );
@@ -435,6 +443,63 @@ oracleProperty<boolean | Around, unknown>({
       name: 'a part of the page with a higher layer stays reachable',
       history: { enumerated: 2 + samePart },
       corrupt: (trace: readonly Observation[]) => trace.map((o) => ({ ...o, value: reached(around[samePart], true) })),
+    },
+  ],
+});
+
+// React runs the effect of a layer after every render of it, also when nothing about the layer has changed.
+const idle = around.filter((x) => !x.app && !x.later);
+oracleProperty<Around, unknown>({
+  id: 'J2 idle',
+  owns: ['packages/core/src/web-overlay.js#syncOverlay'],
+  law: {
+    statement:
+      'For every render that changes no level, trap or pass-through of an open layer, the page is not written to.',
+    authority: 'Maintainer decision on BakeNative #870',
+    limits: 'The attributes and styles that web-overlay.js writes, up to three open layers of one root.',
+  },
+  histories: idle,
+  model: (history) => scene(history).layers.map(() => [true, 0]),
+  driver(history, observe) {
+    const { layers, inside } = scene(history);
+    const page = new Page([]);
+    const elements: Record<string, El> = { page: page.root };
+    const open: string[] = [];
+    const show = (x: string) =>
+      syncOverlay(elements[x] as never, {
+        level: 0,
+        trapFocus: x === 'modal',
+        passThrough: x !== 'modal',
+        onRequestClose: () => {},
+      });
+    try {
+      const make = (x: string) => elements[inside[x]]?.append((elements[x] ??= new El(page, x)));
+      places.forEach(make);
+      const trace = layers.map((x) => {
+        make(x);
+        open.push(x);
+        page.records = 0;
+        show(x);
+        const opening = page.records > 0;
+        page.records = 0;
+        open.forEach(show);
+        return [opening, page.records];
+      });
+      observe('result', trace);
+    } catch (e) {
+      observe('result', String(e));
+    } finally {
+      for (const x of open) syncOverlay(elements[x] as never, null);
+    }
+  },
+  check: check('J2 idle'),
+  calibrations: [
+    {
+      law: 'J2 idle',
+      name: 'every render sets inert again',
+      history: { enumerated: 0 },
+      corrupt: (trace: readonly Observation[]) =>
+        trace.map((o) => ({ ...o, value: (o.value as [boolean, number][]).map(([opening]) => [opening, 4]) })),
     },
   ],
 });
@@ -608,7 +673,8 @@ oracleProperty<boolean, unknown>({
         a.opener.tabIndex = -1;
         a.hide();
       } else {
-        a.show(0, false);
+        // A modal becomes an overlay at another level in one change.
+        syncOverlay(a.modal, { level: 1, trapFocus: false, passThrough: true });
         a.hide();
       }
       const calls = [...page.calls];

@@ -23,8 +23,8 @@ extension BakeNativeRootView {
       self?.host.afterPatch { [weak self] in
         guard let self, !self.fitsContent else { return }
         let docOffset = self.pageScrollOffset
-        if let doc = self.doc, let rootNode = bake_native_doc_root(doc) {
-          bake_native_doc_set_scroll_offset(doc, rootNode, Float(docOffset.x), Float(docOffset.y))
+        if let doc = self.doc, let rootNode = doc.use({ core in bake_native_doc_root(core) }) {
+          doc.use { core in bake_native_doc_set_scroll_offset(core, rootNode, Float(docOffset.x), Float(docOffset.y)) }
         }
         self.host.refreshBackdropBlurs(in: self)
         let h = vpSize.height > 0 ? vpSize.height : self.pageScrollView.bounds.height
@@ -117,7 +117,7 @@ extension BakeNativeRootView {
       let rawExtra: OpaquePointer? = if let extra { BakeJsiValueCodec.toRaw(extra) } else { nil }
       defer { if let rawExtra { bake_jsi_value_free(rawExtra) } }
       let rc: Int32 = type.withCString { tPtr in
-        bake_jsi_dispatch_event(rt, nodePtr, tPtr, payload, rawExtra)
+        rt.use { js in bake_jsi_dispatch_event(js, nodePtr, tPtr, payload, rawExtra) }
       }
       self.updateMotionLink()
       // Row recycling only needs a chrome sync if a commit changes layout or host views.
@@ -134,11 +134,11 @@ extension BakeNativeRootView {
     }
     host.onFireTimer = { [weak self] id in
       guard let self, let rt = self.runtime else { return }
-      bake_jsi_fire_timer(rt, id)
+      rt.use { js in bake_jsi_fire_timer(js, id) }
     }
     host.onFireRaf = { [weak self] id, nowMs in
       guard let self, let rt = self.runtime else { return }
-      bake_jsi_fire_raf(rt, id, nowMs)
+      rt.use { js in bake_jsi_fire_raf(js, id, nowMs) }
     }
     host.onResolveFetch = { [weak self] reqId, status, headers, body, err in
       guard let self, let rt = self.runtime else { return }
@@ -147,10 +147,10 @@ extension BakeNativeRootView {
       body.withCString { bPtr in
         if let err {
           err.withCString { ePtr in
-            bake_jsi_settle_fetch(rt, reqId, status, rawHeaders, bPtr, ePtr)
+            rt.use { js in bake_jsi_settle_fetch(js, reqId, status, rawHeaders, bPtr, ePtr) }
           }
         } else {
-          bake_jsi_settle_fetch(rt, reqId, status, rawHeaders, bPtr, nil)
+          rt.use { js in bake_jsi_settle_fetch(js, reqId, status, rawHeaders, bPtr, nil) }
         }
       }
       self.updateMotionLink()
@@ -160,18 +160,18 @@ extension BakeNativeRootView {
       if ok {
         let rawVal = BakeJsiValueCodec.toRaw(value)
         defer { bake_jsi_value_free(rawVal) }
-        bake_jsi_settle_promise(rt, reqId, 1, rawVal, nil)
+        rt.use { js in bake_jsi_settle_promise(js, reqId, 1, rawVal, nil) }
       } else {
         let msg = err ?? "error"
         msg.withCString { ePtr in
-          bake_jsi_settle_promise(rt, reqId, 0, nil, ePtr)
+          rt.use { js in bake_jsi_settle_promise(js, reqId, 0, nil, ePtr) }
         }
       }
       self.updateMotionLink()
     }
     host.onDrainWorkerEvents = { [weak self] in
       guard let self, let rt = self.runtime else { return }
-      if bake_jsi_drain_worker_events(rt) > 0 {
+      if rt.use({ js in bake_jsi_drain_worker_events(js) }) > 0 {
         self.updateMotionLink()
         self.schedulePostCommitChromeSync()
       }
@@ -205,9 +205,9 @@ extension BakeNativeRootView {
       self.metrics.lastLayoutMs = total.layout_ms
       self.metrics.lastHostCalls = total.host_calls
       if let doc = self.doc, !self.fitsContent {
-        if bake_native_doc_has_modal(doc) == 0 {
+        if doc.use({ core in bake_native_doc_has_modal(core) }) == 0 {
           self.syncOpenSheet(doc: doc)
-          if bake_native_doc_top_overlay_view(doc) == nil,
+          if doc.use({ core in bake_native_doc_top_overlay_view(core) }) == nil,
              (total.host_calls > 0 || total.layout_ms > 0 || self.fixedOverlayContainer != nil)
           {
             self.syncFixedScrimTopBand()
@@ -217,7 +217,7 @@ extension BakeNativeRootView {
       let actions = BakeRootLayoutLogic.postCommitActions(
         hostCalls: total.host_calls,
         layoutMs: total.layout_ms,
-        hasActiveMotion: self.doc.map { bake_native_doc_has_active_motion($0) != 0 } ?? false,
+        hasActiveMotion: (self.doc?.use { core in bake_native_doc_has_active_motion(core) } ?? 0) != 0,
         hasMotionLink: self.motionDisplayLink != nil
       )
       if actions.syncChrome {
@@ -249,6 +249,7 @@ extension BakeNativeRootView {
     }
 
     registerEngineNotificationObservers()
+    registerOpenRoot()
     createDocument()
   }
 
@@ -257,15 +258,15 @@ extension BakeNativeRootView {
     let nativeHost = host.nativeHost
     nativeHost.onEvent = { [weak host] id, type, value, payload in
       host?.afterPatch { [weak host] in
-        guard let host, let node = bake_native_doc_node_by_id(host.docPtr, id) else { return }
+        guard let host, let node = host.docPtr?.use({ core in bake_native_doc_node_by_id(core, id) }) else { return }
         host.onDispatchEvent?(node, type, value, payload)
       }
     }
     var cb = nativeHost.makeVTable()
     let rootPtr = Unmanaged.passUnretained(pageContentView).toOpaque()
-    doc = bake_native_doc_new(&cb, rootPtr)
+    doc = bake_native_doc_new(&cb, rootPtr).map { BakeDocument($0, host: host, content: pageContentView) }
     viewportCommitGate = BakeViewportCommitGate()
-    bake_native_doc_set_canvas_presenter(doc) { _, view, width, height, rgba in
+    let presentCanvas: BakeNativeCanvasPresenter = { _, view, width, height, rgba in
       guard let view, let rgba else { return }
       let address = UInt(bitPattern: view)
       let w = Int(width), h = Int(height)
@@ -284,20 +285,21 @@ extension BakeNativeRootView {
       }
     }
     if let doc {
-      bake_native_doc_set_external_chrome(doc, fitsContent ? 0 : 1, fitsContent ? 0 : 1)
+      doc.use { core in bake_native_doc_set_canvas_presenter(core, presentCanvas) }
+      doc.use { core in bake_native_doc_set_external_chrome(core, fitsContent ? 0 : 1, fitsContent ? 0 : 1) }
       host.installDocumentHooks(doc: doc)
     }
     host.docPtr = doc
     // A fresh document can mount while the keyboard is already open.
     if let doc, keyboardCurrentRenderedH > 0 {
       let height = Double(keyboardCurrentRenderedH)
-      _ = bake_native_doc_keyboard(doc, height, height, Double(cssSafeInsets().bottom), 1, 0, 1, true)
+      _ = doc.use { core in bake_native_doc_keyboard(core, height, height, Double(cssSafeInsets().bottom), 1, 0, 1, true) }
     }
     syncEnvironment()
   }
 
   @discardableResult
-  func settlePendingLayoutUpdates(doc: OpaquePointer, maxPasses: Int = 3) -> bake_commit_stats {
+  func settlePendingLayoutUpdates(doc: BakeDocument, maxPasses: Int = 3) -> bake_commit_stats {
     var total = bake_commit_stats()
     guard !isSettlingLayoutUpdates else { return total }
     isSettlingLayoutUpdates = true
@@ -306,7 +308,7 @@ extension BakeNativeRootView {
       let flushedLayout = host.flushPendingLayoutUpdates()
       if flushedLayout {
         var pass = bake_commit_stats()
-        bake_native_doc_commit_current(doc, &pass)
+        doc.use { core in bake_native_doc_commit_current(core, &pass) }
         total.nodes_visited += pass.nodes_visited
         total.host_calls += pass.host_calls
         total.layout_ms += pass.layout_ms
@@ -332,7 +334,7 @@ extension BakeNativeRootView {
       let actions = BakeRootLayoutLogic.postCommitActions(
         hostCalls: settled.host_calls,
         layoutMs: settled.layout_ms,
-        hasActiveMotion: bake_native_doc_has_active_motion(doc) != 0,
+        hasActiveMotion: doc.use { core in bake_native_doc_has_active_motion(core) } != 0,
         hasMotionLink: self.motionDisplayLink != nil
       )
       if actions.syncChrome {
@@ -382,32 +384,32 @@ extension BakeNativeRootView {
     let rawPayload = BakeJsiValueCodec.toRaw(payload)
     defer { bake_jsi_value_free(rawPayload) }
     name.withCString { nPtr in
-      bake_jsi_dispatch_host_event(rt, nPtr, rawPayload)
+      rt.use { js in bake_jsi_dispatch_host_event(js, nPtr, rawPayload) }
     }
     updateMotionLink()
   }
 
   /// Injects `globalThis.__bakeInitialProps` and host module registry metadata (`__bnAllowedModules`,
   /// `__bnModuleConstants`) for `NativeModuleRegistry` / `hasNative(name)` with zero JS eval.
-  func injectBootstrapPrelude(rt: OpaquePointer) {
+  func injectBootstrapPrelude(rt: BakeRuntime) {
     if let props = initialProps {
       let rawProps = BakeJsiValueCodec.toRaw(props)
       defer { bake_jsi_value_free(rawProps) }
       "__bakeInitialProps".withCString { namePtr in
-        bake_jsi_set_global(rt, namePtr, rawProps)
+        rt.use { js in bake_jsi_set_global(js, namePtr, rawProps) }
       }
     }
 
     let rawModNames = BakeJsiValueCodec.toRaw(host.registeredModuleNames)
     defer { bake_jsi_value_free(rawModNames) }
     "__bnAllowedModules".withCString { namePtr in
-      bake_jsi_set_global(rt, namePtr, rawModNames)
+      rt.use { js in bake_jsi_set_global(js, namePtr, rawModNames) }
     }
 
     let rawConsts = BakeJsiValueCodec.toRaw(host.allModuleConstants)
     defer { bake_jsi_value_free(rawConsts) }
     "__bnModuleConstants".withCString { namePtr in
-      bake_jsi_set_global(rt, namePtr, rawConsts)
+      rt.use { js in bake_jsi_set_global(js, namePtr, rawConsts) }
     }
   }
 
@@ -456,14 +458,14 @@ extension BakeNativeRootView {
     // Motion ticks supply per-frame interpolated opacity/transform values directly from bake-core;
     // suppress Core Animation's implicit 0.25s layer actions for synchronous layer writes so
     // transitions never lag or flash opaque.
-    let remaining: UInt32
+    let ticked: UInt32
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     do {
       defer { CATransaction.commit() }
       host.flushBindings()
       let hadBackdrop = host.backdropBlurViews.count > 0
-      remaining = bake_native_doc_tick_motion(d, nowMs)
+      ticked = d.use { core in bake_native_doc_tick_motion(core, nowMs) }
       // A motion tick may publish a new base visual before the next document commit.
       if hadBackdrop { host.applyEffects(doc: d) }
       syncFixedWrapperBackdropAlpha()
@@ -472,6 +474,7 @@ extension BakeNativeRootView {
         updateContentHeightIfNeeded()
       }
     }
+    let remaining = ticked & ~BAKE_MOTION_LAYOUT_REPORT
     if remaining == 0 {
       motionDisplayLink?.invalidate()
       motionDisplayLink = nil
@@ -484,12 +487,14 @@ extension BakeNativeRootView {
     for (binding, type, elapsed, name) in ended where host.handlerBinding(binding.node) === binding {
       host.onDispatchEvent?(binding.node, type, elapsed, name)
     }
+    // Last: a listener can close the page.
+    if ticked != remaining { reportLayoutChange() }
     return remaining
   }
 
   func updateMotionLink() {
     guard let doc else { return }
-    let active = bake_native_doc_has_active_motion(doc) != 0
+    let active = doc.use { core in bake_native_doc_has_active_motion(core) } != 0
     if active && motionDisplayLink == nil {
       let link = BakeNativeDisplayLink(highRefreshRate: true) { [weak self] _ in
         self?.handleMotionTick(nowMs: CACurrentMediaTime() * 1000.0)

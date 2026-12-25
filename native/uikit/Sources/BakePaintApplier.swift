@@ -33,7 +33,21 @@ struct BakePaintSpan {
     return (UInt(link.payload.0) | UInt(link.payload.1) << 32, Int(link.payload.2))
   }
 
-  func box() -> BakeBoxPaint? {
+  /// False when the stops of a gradient are outside the span. Ask before `box()`: the view then keeps what it shows.
+  var isValid: Bool {
+    for index in 0..<count where !hasStops(item(at: index)) { return false }
+    return true
+  }
+
+  private func hasStops(_ item: BakePaintItem) -> Bool {
+    let offset = Int(item.payload.4), stops = Int(item.payload.5)
+    return item.tag != 5
+      || (offset % 4 == 0 && (2...4).contains(stops) && offset + stops * 8 <= bytes.count - content)
+  }
+
+  /// Never an optional: the optimizer of Swift 6.4.2 then loses fields of the box in release builds, such as
+  /// gradient directions and border sides (#1093).
+  func box() -> BakeBoxPaint {
     var box = BakeBoxPaint()
     for index in 0..<count {
       let item = item(at: index)
@@ -74,9 +88,8 @@ struct BakePaintSpan {
         box.style.shadow.opacity = Float(item.flags >> 24) / 255
         box.style.shadow.elevation = Float(bitPattern: p.7)
       case 5:
+        guard hasStops(item) else { continue }
         let offset = Int(p.4), stops = Int(p.5)
-        guard offset % 4 == 0, (2...4).contains(stops),
-              offset + stops * 8 <= bytes.count - content else { return nil }
         var colors = SIMD4<UInt32>.zero
         var locations = SIMD4<Float>.zero
         for i in 0..<stops {
@@ -94,20 +107,45 @@ struct BakePaintSpan {
             CGPoint(x: CGFloat(Float(bitPattern: p.2) / w), y: CGFloat(Float(bitPattern: p.3) / h))
           )
         }
+      case 11...13:
+        box.hasInlinePaint = true
       default:
         continue
       }
     }
     return box
   }
+
+  /// A paragraph's inline boxes and text. Decoded apart from `box()`, which every view needs.
+  func inlinePaint() -> (boxes: [BakeInlineBoxPaint], fragments: [BakeInlineTextFragment]) {
+    var boxes: [BakeInlineBoxPaint] = []
+    var fragments: [BakeInlineTextFragment] = []
+    for index in 0..<count {
+      let item = item(at: index)
+      switch item.tag {
+      case 11:
+        boxes.append(BakeInlineBoxPaint.decode(item))
+      case 12:
+        fragments.append(BakeInlineTextFragment.decode(item))
+      case 13:
+        if !boxes.isEmpty { boxes[boxes.count - 1].applySplitBorder(item) }
+      default:
+        continue
+      }
+    }
+    return (boxes, fragments)
+  }
 }
 
+/// Plain values only: every painted view copies this, so it must not need reference counting.
 struct BakeBoxPaint {
   var style = bake_applied_visual()
   var borderPaint = BakeBorderPaint()
   var gradient: (start: CGPoint, end: CGPoint)?
   var vertical: SIMD4<Float>?
   var edges: BakePaintEdges?
+  /// The span has inline items. `BakePaintSpan.inlinePaint()` decodes them.
+  var hasInlinePaint = false
   var split = false
   var activeSide = 0
 
@@ -145,7 +183,8 @@ extension BakeNativeUIKitHost {
       return
     }
 
-    guard var box = span.box() else { return }
+    guard span.isValid else { return }
+    var box = span.box()
     if p.backdrop_blur > 0 || services.backdropBlurViews.count > 0 {
       services.setBackdropBlur(CGFloat(p.backdrop_blur), on: view)
     }
@@ -190,7 +229,14 @@ extension BakeNativeUIKitHost {
     state?.verticalRadii = box.vertical
     if let target = view as? BakeView {
       target.applyPaint(box.style, flat: p.flat != 0)
-    } else if let framed = view.bakeFramedView {
+    } else if let label = view as? BakeText {
+      label.applyVisual(box.style)
+      // Also when the label has inline paint and the span has none: that clears it.
+      if box.hasInlinePaint || label.hasInlinePaint {
+        let inline = span.inlinePaint()
+        label.applyInlinePaint(boxes: inline.boxes, fragments: inline.fragments)
+      }
+    } else if let framed = view.bakeFramedViewExceptBoxAndText {
       framed.applyVisual(box.style)
     } else {
       bakeApplyLayers(view, box.style)

@@ -210,7 +210,7 @@ impl DirectWriteBackend {
         let find = |name: &str| {
             self.custom
                 .as_ref()
-                .and_then(|c| font::find(c, name, style.font_weight, style.italic))
+                .and_then(|c| font::find_app(c, name, style.font_weight, style.italic))
                 .or_else(|| font::find(&self.system, name, style.font_weight, style.italic))
         };
         let mut entries: Vec<(Font, Option<Vec<(u32, u32)>>)> = Vec::new();

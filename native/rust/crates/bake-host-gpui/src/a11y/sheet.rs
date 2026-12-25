@@ -17,16 +17,6 @@ pub fn place_subtree_at(tree: &mut DesktopA11yNode, key: u64, shown: Frame) -> b
     true
 }
 
-/// Moves the node `key` and everything under it by `(dx, dy)`. Nothing else moves. Returns
-/// whether the tree has the node.
-pub fn move_subtree_by(tree: &mut DesktopA11yNode, key: u64, dx: f32, dy: f32) -> bool {
-    let Some(node) = find_mut(tree, key) else {
-        return false;
-    };
-    shift(node, dx, dy);
-    true
-}
-
 fn find_mut(node: &mut DesktopA11yNode, key: u64) -> Option<&mut DesktopA11yNode> {
     if node.node_key == key {
         return Some(node);
@@ -216,10 +206,7 @@ mod tests {
                 ..close
             }
         );
-        assert_eq!(
-            frame(&shown, "button", "Open"),
-            frame(&laid_out, "button", "Open")
-        );
+        assert!(shown.find_by_role("button", Some("Open")).is_empty(), "the modal covers the page");
     }
 
     fn host_with_bottom_anchored_modal_textbox(

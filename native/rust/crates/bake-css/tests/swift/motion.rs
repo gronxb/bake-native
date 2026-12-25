@@ -133,7 +133,7 @@ fn keyframe_animations() {
     assert!(!lint("@keyframes x { to { filter: sepia(1) } }").is_empty());
     assert!(!lint("@keyframes x { to { filter: blur(2px) } }").is_empty());
     assert!(lint("@keyframes x { to { filter: blur(0) } }").is_empty());
-    // Keyframed shadows are supported on every native target (including Android API 29+).
+    // Keyframed shadows are supported on every native target (including Android 9).
     let shadow = "@keyframes x { to { box-shadow: 0 0 4px red } }";
     for target in ["ios", "mac", "windows", "android"] {
         assert!(lint_with(shadow, Some(target), &Vars::default()).is_empty(), "{target}");

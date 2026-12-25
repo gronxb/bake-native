@@ -75,6 +75,7 @@ impl DocCore {
         if node.is_null() || (*node).removed {
             return false;
         }
+        let relative_size = (key == StyleKey::FontSize).then(|| (*node).style.relative_font_size());
         let changed = (*node).style.set(key, value, unit);
         if !changed {
             if key.is_transform() && (*node).direct_transform.is_some() {
@@ -133,6 +134,7 @@ impl DocCore {
             {
                 vis.bg_argb = next_bg;
                 (*node).applied.visual = Some(vis);
+                self.page_box_changed(node, page_background::Change::DirectColor);
                 return true;
             }
             return false;
@@ -158,6 +160,10 @@ impl DocCore {
         }
         if key == StyleKey::LineColor {
             bits |= DIRTY_CUSTOM;
+        }
+        // The children count from another size, also when this element keeps its px.
+        if relative_size.is_some_and(|before| before != (*node).style.relative_font_size()) {
+            bits |= DIRTY_RESTYLE_SUBTREE;
         }
         mark_dirty(node, bits);
         false
@@ -353,7 +359,10 @@ impl<H: NativeHostConfig> Doc<H> {
             && let Some(meta) = (*node).applied.text_meta
         {
             let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
-            self.host.apply_text((*node).view, &s, text_measure::family(&*node), meta);
+            let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
+            // No layout measures this text.
+            (*node).applied.unbroken = false;
+            self.host.apply_text((*node).view, &s, text_measure::run_font(&*node), sent, false);
         }
     }
 
@@ -395,13 +404,17 @@ pub enum FloatUpdate {
 
 impl DocCore {
     unsafe fn invalidate_text(&mut self, node: *mut Node) -> bool {
+        (*node).unbroken_from.set(f32::INFINITY);
         // Fixed-box `<Text>` layout skip: when width is explicit point/percent and height is explicit
         // logical point with no pending layout change, changing text cannot alter geometry — skip Taffy & measureText!
+        // Not for a text in a line: that one has no size of its own, and its paragraph draws it.
         let fixed_box = matches!((*node).computed.width, Dim::Point(_) | Dim::Percent(_))
             && matches!((*node).computed.height, Dim::Point(_))
+            && (*node).applied.place.is_some()
             && ((*node).dirty & DIRTY_LAYOUT) == 0;
         // Mark interactive/heading/label ancestors so aggregated a11y labels refresh
         let mut marked_a11y_anc = false;
+        let mut found = false;
         let mut anc = (*node).parent;
         while !anc.is_null() && !(*anc).is_root {
             if crate::a11y::names_another(&*anc) {
@@ -409,22 +422,26 @@ impl DocCore {
                 marked_a11y_anc = true;
                 self.labels_dirty = true;
             }
-            if ((*anc).handlers & HANDLER_PRESS) != 0
+            // The nearest one, and every one further out that is named by the text inside it.
+            if (((*anc).handlers & HANDLER_PRESS) != 0
                 || (*anc).a11y.role_override.is_some()
-                || ((*anc).a11y.heading_level != 0 && AxRole::from_node(&*anc) == AxRole::Heading)
+                || ((*anc).a11y.heading_level != 0 && AxRole::from_node(&*anc) == AxRole::Heading))
+                && (!found || crate::a11y::named_by_content(anc))
             {
                 mark_dirty(anc, DIRTY_A11Y);
                 marked_a11y_anc = true;
-                break;
+                found = true;
             }
             anc = (*anc).parent;
         }
         // An empty string may resolve to a generic box. Clear the live text
         // view using its applied kind before considering the next view kind.
         // Direct zero-commit fast path for fixed-box `<Text>` ticks: push straight to the live host view
-        // when no style/layout/a11y ancestor work is pending.
+        // when no style/layout/a11y ancestor work is pending. A text that the host got as a name
+        // (a heading, a press, `break-all`) takes the commit, which sends the new name.
         if fixed_box
             && !marked_a11y_anc
+            && ((*node).a11y.label.is_some() || crate::a11y::shown_text_is_name(&*node))
             && !(*node).is_root
             && !(*node).view.is_null()
             && (*node).applied.view_kind == Some(VIEW_KIND_TEXT)

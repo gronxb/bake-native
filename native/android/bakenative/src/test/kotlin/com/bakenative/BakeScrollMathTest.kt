@@ -18,14 +18,34 @@ class BakeScrollMathTest {
     }
 
     @Test
-    fun canConsumeDragChecksLockAndEdges() {
-        assertFalse(BakeScrollMath.canConsumeDrag(scrollLocked = true, offset = 50, maxScroll = 200, delta = -10f))
-        // Positive delta scrolls back toward 0
-        assertFalse(BakeScrollMath.canConsumeDrag(scrollLocked = false, offset = 0, maxScroll = 200, delta = 10f))
-        assertTrue(BakeScrollMath.canConsumeDrag(scrollLocked = false, offset = 10, maxScroll = 200, delta = 10f))
-        // Negative delta scrolls forward toward maxScroll
-        assertTrue(BakeScrollMath.canConsumeDrag(scrollLocked = false, offset = 100, maxScroll = 200, delta = -10f))
-        assertFalse(BakeScrollMath.canConsumeDrag(scrollLocked = false, offset = 200, maxScroll = 200, delta = -10f))
+    fun theLargerPartOfADragSetsItsAxisOnceItLeftTheSlop() {
+        assertEquals(BakeDragAxis.NONE, BakeScrollMath.dragAxis(8f, 8f, touchSlop = 8))
+        assertEquals(BakeDragAxis.HORIZONTAL, BakeScrollMath.dragAxis(9f, 8f, touchSlop = 8))
+        assertEquals(BakeDragAxis.VERTICAL, BakeScrollMath.dragAxis(8f, 9f, touchSlop = 8))
+        assertEquals("toward the start", -1, BakeScrollMath.scrollDirection(10f))
+        assertEquals("toward the end", 1, BakeScrollMath.scrollDirection(-10f))
+    }
+
+    @Test
+    fun theSearchForAScrollerGoesOutwardAndStopsBeforeItsOwner() {
+        // Each name is inside the one before it.
+        val names = listOf("page", "outer", "row", "inner", "text")
+        val asked = mutableListOf<String>()
+        fun search(from: String?, owner: String, can: Set<String>): Boolean {
+            asked.clear()
+            return BakeScrollMath.anyOnTheWayOut(from, owner, { names.getOrNull(names.indexOf(it) - 1) }) {
+                asked += it
+                it in can
+            }
+        }
+        assertTrue(search("text", "page", setOf("inner", "outer")))
+        assertEquals("the innermost one that can answers", listOf("text", "inner"), asked)
+        assertTrue(search("text", "page", setOf("outer")))
+        assertFalse("the owner does not count", search("text", "page", setOf("page")))
+        assertEquals(listOf("text", "inner", "row", "outer"), asked)
+        assertFalse("what is around the owner does not count", search("text", "row", setOf("outer")))
+        assertFalse("the finger is on the owner itself", search("page", "page", setOf("page")))
+        assertFalse("nothing is under the finger", search(null, "page", names.toSet()))
     }
 
     @Test
@@ -36,6 +56,24 @@ class BakeScrollMathTest {
         assertEquals(BakeDragAxis.HORIZONTAL, BakeScrollMath.decideDragAxis(10f, 30f, touchSlop = 8, canScrollH = true, canScrollV = false))
         assertEquals(BakeDragAxis.VERTICAL, BakeScrollMath.decideDragAxis(30f, 10f, touchSlop = 8, canScrollH = false, canScrollV = true))
         assertEquals(BakeDragAxis.NONE, BakeScrollMath.decideDragAxis(30f, 30f, touchSlop = 8, canScrollH = false, canScrollV = false))
+    }
+
+    @Test
+    fun revealDeltaIsTheSmallestScrollThatShowsTheRange() {
+        assertEquals("inside", 0, BakeScrollMath.revealDelta(10, 50, 0, 100))
+        assertEquals("below", 30, BakeScrollMath.revealDelta(90, 130, 0, 100))
+        assertEquals("above", -20, BakeScrollMath.revealDelta(80, 120, 100, 200))
+        assertEquals("larger than the box, below it: its start", 150, BakeScrollMath.revealDelta(150, 400, 0, 100))
+        assertEquals("larger than the box, above it: its end", -150, BakeScrollMath.revealDelta(-300, -50, 0, 100))
+        assertEquals("the box shows nothing else", 0, BakeScrollMath.revealDelta(-10, 200, 0, 100))
+    }
+
+    /** The same cases as in the core's `keyboard.rs`: the box is 100..480 with a gap of 12. */
+    @Test
+    fun aRangeThatFitsScrollsAsInTheCore() {
+        for ((start, end, delta) in listOf(
+            Triple(150, 200, 0), Triple(100, 468, 0), Triple(450, 500, 32), Triple(600, 650, 182), Triple(50, 90, -50),
+        )) assertEquals("$start..$end", delta, BakeScrollMath.revealDelta(start, end, 100, 468))
     }
 
     @Test

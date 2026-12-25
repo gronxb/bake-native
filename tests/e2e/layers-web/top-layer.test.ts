@@ -156,6 +156,27 @@ describe.each(renderers)('%s', (renderer) => {
     }
   }
 
+  layers('a layer of an app in a small clipped part of a page covers the window', async (page) => {
+    await page.addStyleTag({
+      content: `#root { position: absolute; left: 40px; top: 60px; width: 300px; height: 320px; contain: paint;
+        transform: translateX(0); color: rgb(1, 2, 3) }
+        #toast { position: fixed; left: 0; top: 0; width: 30px; height: 30px; z-index: 2147483647 }`,
+    });
+    await page.evaluate(() => document.body.append(Object.assign(document.createElement('p'), { id: 'toast' })));
+    for (const id of ['overlay', 'modal']) {
+      await set(page, { [id]: true });
+      const seen = await page.evaluate((selector) => {
+        const el = document.querySelector(selector)!;
+        const { x, y, width, height } = el.getBoundingClientRect();
+        const { color, borderTopWidth, overflowX } = getComputedStyle(el);
+        const covers = [5, 395].map((at) => el.contains(document.elementFromPoint(at, at)));
+        return [x, y, width, height, color, borderTopWidth, overflowX, ...covers];
+      }, at(id));
+      assert.deepEqual(seen, [0, 0, 400, 700, 'rgb(1, 2, 3)', '0px', 'visible', true, true], id);
+      assert.deepEqual(await click(page, 'in-' + id), ['in-' + id]);
+    }
+  });
+
   layers('a layer is not faded with its parent', async (page) => {
     await page.addStyleTag({ content: '[data-testid=parent] { opacity: 0.5 }' });
     for (const id of ['overlay', 'modal']) {

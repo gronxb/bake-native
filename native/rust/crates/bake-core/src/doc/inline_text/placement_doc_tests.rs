@@ -1,0 +1,427 @@
+//! What a relayout of mixed text costs: host paint calls, host measurements and allocations.
+//! Every glyph is half its font size wide (`fixed_measure`), so 8px at 16px.
+use super::tests::{decoded_paint, fixed_measure};
+use super::*;
+use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+/// Counts the allocations of the test thread that asks for it.
+struct CountAllocations;
+thread_local! {
+    static ALLOCATIONS: Cell<Option<usize>> = const { Cell::new(None) };
+}
+#[global_allocator]
+static ALLOCATOR: CountAllocations = CountAllocations;
+
+// SAFETY: both operations forward the original pointer and layout to System.
+unsafe impl GlobalAlloc for CountAllocations {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCATIONS.with(|count| count.set(count.get().map(|n| n + 1)));
+        System.alloc(layout)
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        System.dealloc(ptr, layout);
+    }
+}
+
+const CSS: &str = r#"
+.p { width: 240px; height: 24px; font-size: 16px; line-height: 24px; font-family: One, Two; }
+.nowrap { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.narrow { width: 60px; }
+.rtl { direction: rtl; }
+.pill { padding: 0 6px; border: 1px solid #0a84ff; border-radius: 6px; background-color: #eef6ff; }
+.solo { font-family: Three; }
+.pair { font-family: Three, Four; }
+.other { font-family: Three, Five; }
+.unslanted { font-synthesis: weight; }
+.real { font-synthesis: none; }
+"#;
+
+struct Mixed {
+    doc: Box<Doc<MockHostConfig>>,
+    p: *mut Node,
+    lead: *mut Node,
+    span: *mut Node,
+}
+
+/// "Hi ", a span with "one", " end".
+unsafe fn mixed(class: &str, span_class: &str) -> Mixed {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    doc.styled_measure = Some(fixed_measure);
+    doc.load_stylesheet(CSS);
+    let p = doc.create_node(Tag::Text);
+    doc.set_class_list(p, class);
+    doc.insert_node(doc.root, p, std::ptr::null_mut());
+    let mut add = |class: &str, text: &str| {
+        let n = doc.create_node(Tag::Text);
+        doc.set_class_list(n, class);
+        doc.set_text(n, text);
+        doc.insert_node(p, n, std::ptr::null_mut());
+        n
+    };
+    let lead = add("", "Hi ");
+    let span = add(span_class, "one");
+    add("", " end");
+    doc.commit(300., 200.);
+    Mixed { doc, p, lead, span }
+}
+
+impl Mixed {
+    /// Commits and counts the paragraph's `(paint, text)` host calls.
+    unsafe fn commit(&mut self) -> (usize, usize) {
+        self.doc.host.calls.clear();
+        self.doc.commit(300., 200.);
+        let id = MockHostConfig::view_from_raw((*self.p).view);
+        let calls = &self.doc.host.calls;
+        let count = |f: &dyn Fn(&HostCall) -> bool| calls.iter().filter(|c| f(c)).count();
+        (
+            count(&|c| matches!(c, HostCall::SetVisual { view, .. } if *view == id)),
+            count(&|c| matches!(c, HostCall::SetText { view, .. } if *view == id)),
+        )
+    }
+
+    unsafe fn color(&mut self, argb: u32) {
+        self.doc.set_style(self.span, StyleKey::Color, f64::from(argb), UNIT_POINT);
+    }
+
+    unsafe fn run_text_and_color(&self) -> (String, u32) {
+        let id = MockHostConfig::view_from_raw((*self.p).view);
+        let run = &self.doc.host.views[&id].text_runs.as_ref().unwrap().runs[1];
+        (run.text.clone(), run.argb)
+    }
+}
+
+#[test]
+fn a_text_or_color_change_with_equal_paint_items_makes_no_paint_call() {
+    unsafe {
+        // No inline items at all, a pill, and a line cut by an ellipsis.
+        for (class, span_class, texts) in [
+            ("p", "", ["two", "longer"]),
+            ("p", "pill", ["two", "six"]),
+            ("p nowrap narrow", "", ["two", "six"]),
+            ("p nowrap narrow", "pill", ["two", "six"]),
+        ] {
+            let mut m = mixed(class, span_class);
+            for text in texts {
+                m.doc.set_text(m.span, text);
+                assert_eq!(m.commit(), (0, 1), "{class} {span_class}: text {text}");
+                assert_eq!(m.run_text_and_color().0, text);
+            }
+            for argb in [0xff11_2233, 0xff44_5566] {
+                m.color(argb);
+                assert_eq!(m.commit(), (0, 1), "{class} {span_class}: color {argb:x}");
+                assert_eq!(m.run_text_and_color().1, argb);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pill_that_moves_or_is_repainted_makes_one_paint_call() {
+    unsafe {
+        let mut m = mixed("p", "pill");
+        let before = decoded_paint(&m.doc, m.p).inline_boxes[0].xywh[0];
+        m.doc.set_text(m.lead, "Hello ");
+        assert_eq!(m.commit(), (1, 1));
+        let paint = decoded_paint(&m.doc, m.p);
+        assert_eq!(paint.inline_boxes[0].xywh[0] - before, 24.0, "three more characters before it");
+        assert_eq!(paint.inline_texts.len(), 3);
+
+        // Its own paint: the runs stay as they are.
+        m.doc.set_style(m.span, StyleKey::BackgroundColor, f64::from(0xff00_aa00u32), UNIT_POINT);
+        assert_eq!(m.commit(), (1, 0));
+        assert_eq!(decoded_paint(&m.doc, m.p).inline_boxes[0].bg_argb, 0xff00_aa00);
+
+        // A pill that appears and one that goes away.
+        m.doc.set_class_list(m.span, "");
+        m.doc.set_style(m.span, StyleKey::BackgroundColor, 0., crate::style_keys::UNIT_UNSET);
+        assert_eq!(m.commit().0, 1);
+        assert!(decoded_paint(&m.doc, m.p).inline_boxes.is_empty());
+        assert_eq!((*m.p).inline_items, 0);
+        m.doc.set_class_list(m.span, "pill");
+        assert_eq!(m.commit(), (1, 1));
+        assert_eq!(decoded_paint(&m.doc, m.p).inline_boxes.len(), 1);
+    }
+}
+
+#[test]
+fn placing_a_paragraph_again_allocates_only_its_fragment_texts() {
+    unsafe {
+        for (class, span_class) in [("p", ""), ("p", "pill"), ("p nowrap", ""), ("p nowrap", "pill")] {
+            let mut m = mixed(class, span_class);
+            let frame = (*m.p).applied.frame.unwrap();
+            // (positioned already, allocations): one text for each of the three fragments.
+            for (positioned, want) in [(true, 0), (false, 3), (true, 0), (false, 3)] {
+                (*m.p).paragraph.as_mut().unwrap().positioned = positioned;
+                let mut stats = CommitStats::default();
+                ALLOCATIONS.set(Some(0));
+                let changes = m.doc.place_paragraph(m.p, frame, &mut stats);
+                let allocations = ALLOCATIONS.replace(None).unwrap();
+                assert_eq!(allocations, want, "{class} {span_class}, positioned: {positioned}");
+                assert_eq!(changes, Default::default(), "{class} {span_class}: nothing is new for the host");
+            }
+        }
+    }
+}
+
+/// What a paragraph that only moved costs: its items are written into the host's words, and nothing else.
+#[test]
+fn writing_the_inline_items_from_a_snapped_corner_allocates_nothing() {
+    unsafe {
+        let m = mixed("p", "pill");
+        let mut items = [bake_host::paint::PaintItem::default(); 8];
+        let count = (*m.p).inline_items as usize;
+        assert!((*m.p).inline_items > 3, "a box and three texts");
+        let corner = crate::doc::snap::SnappedCorner::new([-0.19, 0., 0., 0.095], 2.625);
+        ALLOCATIONS.set(Some(0));
+        crate::doc::display_list::record_inline((*m.p).paragraph.as_ref().unwrap(), items[..count].iter_mut(), corner);
+        assert_eq!(ALLOCATIONS.replace(None), Some(0));
+        let exact = decoded_paint(&m.doc, m.p).inline_boxes[0].xywh;
+        assert_ne!(items[0].xywh, exact, "the box was written");
+    }
+}
+
+#[test]
+fn a_view_created_again_gets_the_runs_and_items_of_an_unchanged_paragraph() {
+    unsafe {
+        for (class, span_class) in
+            [("p", ""), ("p", "pill"), ("p nowrap narrow", ""), ("p nowrap narrow", "pill")]
+        {
+            let mut m = mixed(class, span_class);
+            let old = MockHostConfig::view_from_raw((*m.p).view);
+            let runs = m.doc.host.views[&old].text_runs.clone();
+            let items = m.doc.host.paint[&old].clone();
+            let (layouts, inline_items) = (m.doc.layout_runs, (*m.p).inline_items);
+            assert_eq!(runs.as_ref().unwrap().runs[1].text, "one");
+
+            // Another custom type needs another host view. Nothing in the paragraph changes.
+            m.doc.set_custom_type(m.p, 501);
+            assert_eq!(m.commit(), (1, 1), "{class} {span_class}: the new view gets both once");
+            let new = MockHostConfig::view_from_raw((*m.p).view);
+            assert_ne!(new, old, "{class} {span_class}: the view is created again");
+            assert!(m.doc.host.views[&old].released);
+            assert_eq!(m.doc.layout_runs, layouts, "no layout that could hide a missing update");
+            assert_eq!((*m.p).inline_items, inline_items);
+            assert_eq!(m.doc.host.views[&new].text_runs, runs, "{class} {span_class}: runs");
+            assert_eq!(m.doc.host.paint[&new], items, "{class} {span_class}: paint items");
+        }
+    }
+}
+
+#[test]
+fn two_runs_with_inline_paint_reach_a_new_view_and_a_reused_one() {
+    unsafe {
+        let mut m = mixed("p", "pill");
+        let end = *(*m.p).children.last().unwrap();
+        m.doc.remove_node(m.p, end);
+        m.commit();
+        let texts = |m: &Mixed| {
+            let id = MockHostConfig::view_from_raw((*m.p).view);
+            let runs = &m.doc.host.views[&id].text_runs.as_ref().unwrap().runs;
+            runs.iter().map(|r| r.text.clone()).collect::<Vec<_>>()
+        };
+        let old = MockHostConfig::view_from_raw((*m.p).view);
+        assert_eq!(texts(&m), ["Hi ", "one"]);
+
+        // The paragraph has inline items before the view is created again, so their appearance
+        // cannot be what sends the runs.
+        assert_ne!((*m.p).inline_items, 0);
+        m.doc.set_custom_type(m.p, 501);
+        assert_eq!(m.commit(), (1, 1));
+        let new = MockHostConfig::view_from_raw((*m.p).view);
+        assert_ne!(new, old);
+        assert_eq!(texts(&m), ["Hi ", "one"]);
+        let paint = decoded_paint(&m.doc, m.p);
+        assert_eq!((paint.inline_boxes.len(), paint.inline_texts.len()), (1, 2));
+
+        // A list slot shows another row in the same view. Equal widths: the paint stays as it is.
+        m.doc.set_text(m.lead, "Yo ");
+        m.doc.set_text(m.span, "two");
+        assert_eq!(m.commit(), (0, 1));
+        assert_eq!(MockHostConfig::view_from_raw((*m.p).view), new);
+        assert_eq!(texts(&m), ["Yo ", "two"]);
+    }
+}
+
+#[test]
+fn a_run_uses_its_live_font_list_after_it_shrinks_and_grows_back() {
+    unsafe {
+        let mut m = mixed("p", "pair");
+        let families = |m: &Mixed| {
+            let id = MockHostConfig::view_from_raw((*m.p).view);
+            let runs = &m.doc.host.views[&id].text_runs.as_ref().unwrap().runs;
+            runs.iter().map(|r| r.font_family.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(families(&m), ["One, Two", "Three, Four", "One, Two"]);
+        for (list, want) in [("pair", "Three, Four"), ("other", "Three, Five"), ("pair", "Three, Four")] {
+            let kept = (*m.p).paragraph.as_ref().unwrap().run_families[1].clone();
+            m.doc.set_class_list(m.span, "solo");
+            assert_eq!(m.commit().1, 1);
+            // The old list is still stored. The host must not get it, in this or a later update.
+            assert_eq!((*m.p).paragraph.as_ref().unwrap().run_families[1], kept);
+            assert_eq!(families(&m), ["One, Two", "Three", "One, Two"]);
+            for argb in [0xff11_2233, 0xff44_5566] {
+                m.color(argb);
+                assert_eq!(m.commit().1, 1);
+                assert_eq!(families(&m), ["One, Two", "Three", "One, Two"]);
+            }
+            m.doc.set_class_list(m.span, list);
+            assert_eq!(m.commit().1, 1);
+            assert_eq!(families(&m), ["One, Two", want, "One, Two"]);
+        }
+    }
+}
+
+/// The contract with a host that keeps either the runs or one styled string: the paint comes
+/// before the runs, and a paint that takes the last inline item away comes alone.
+#[test]
+fn a_background_alone_sends_the_paint_and_then_every_run_and_its_end_only_the_paint() {
+    unsafe {
+        let mut m = mixed("p", "");
+        let end = *(*m.p).children.last().unwrap();
+        m.doc.remove_node(m.p, end);
+        m.commit();
+        let view = MockHostConfig::view_from_raw((*m.p).view);
+        assert_eq!((*m.p).inline_items, 0);
+        let layouts = m.doc.layout_runs;
+        // This paragraph's paint and text calls, in their order.
+        let sent = |m: &Mixed| {
+            m.doc.host.calls.iter().filter_map(|c| match c {
+                HostCall::SetVisual { view: v, .. } if *v == view => Some("paint".to_owned()),
+                HostCall::SetText { view: v, runs } if *v == view => {
+                    Some(runs.runs.iter().map(|r| r.text.as_str()).collect::<Vec<_>>().join("|"))
+                }
+                _ => None,
+            }).collect::<Vec<_>>()
+        };
+        // Twice: a pill that comes back needs the runs again.
+        for _ in 0..2 {
+            m.doc.set_style(m.span, StyleKey::BackgroundColor, f64::from(0xff00_aa00u32), UNIT_POINT);
+            m.commit();
+            assert_eq!(sent(&m), ["paint", "Hi |one"]);
+            let paint = decoded_paint(&m.doc, m.p);
+            assert_eq!((paint.inline_boxes.len(), paint.inline_texts.len()), (1, 2));
+
+            m.doc.set_style(m.span, StyleKey::BackgroundColor, 0., crate::style_keys::UNIT_UNSET);
+            m.commit();
+            assert_eq!(sent(&m), ["paint"]);
+            assert_eq!((*m.p).inline_items, 0);
+        }
+        assert_eq!(m.doc.layout_runs, layouts, "only the style changed");
+
+        // The background goes in the commit that changes the text.
+        m.doc.set_style(m.span, StyleKey::BackgroundColor, f64::from(0xff00_aa00u32), UNIT_POINT);
+        m.commit();
+        m.doc.set_style(m.span, StyleKey::BackgroundColor, 0., crate::style_keys::UNIT_UNSET);
+        m.doc.set_text(m.span, "longer");
+        m.commit();
+        assert_eq!(sent(&m), ["paint", "Hi |longer"]);
+        assert_eq!((*m.p).inline_items, 0);
+    }
+}
+
+thread_local! {
+    /// How often the host was asked for the advances of a text.
+    static MEASURED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// On Android each question is a JNI call. The direction of the text must not add any.
+#[test]
+fn a_text_is_one_host_measurement_whatever_directions_it_has() {
+    unsafe {
+        for (name, class, span_class, lead, [short, long], end) in [
+            ("plain", "p", "", "Hi ", ["one", "longer"], " end"),
+            ("boxes", "p", "pill", "Hi ", ["one", "longer"], " end"),
+            ("mixed", "p rtl", "", "אב 120 ", ["RTL", "LONGER"], " גד 45"),
+            ("mixed boxes", "p rtl", "pill", "אב 120 ", ["RTL", "LONGER"], " גד 45"),
+            ("mixed, left to right", "p", "", "ab 120 ", ["אב", "אבגד"], " cd 45"),
+        ] {
+            let mut m = mixed(class, span_class);
+            m.doc.run_advances = Some(|_, text, _, _, _, direction, _| {
+                MEASURED.set(MEASURED.get() + 1);
+                let units = text.encode_utf16().count();
+                ALLOCATIONS.set(Some(0));
+                let end = direction.parts(units).last().map(|(end, _)| end);
+                assert_eq!(ALLOCATIONS.replace(None), Some(0), "the cut points allocate");
+                assert_eq!(end, Some(units));
+                Some(vec![8.; units])
+            });
+            let last = *(*m.p).children.last().unwrap();
+            m.doc.set_text(m.lead, lead);
+            m.doc.set_text(last, end);
+            // The setup has the short text already, and a commit without a change measures nothing.
+            for text in [long, short, long] {
+                MEASURED.set(0);
+                m.doc.set_text(m.span, text);
+                m.commit();
+                assert_eq!(MEASURED.get(), 3, "{name}: {text}");
+                m.commit();
+                assert_eq!(MEASURED.get(), 3, "{name}: the same text again");
+            }
+        }
+    }
+}
+
+/// The `font-synthesis` of each run the host has: bit 0 allows a bold, bit 1 a slant.
+unsafe fn run_synthesis(doc: &Doc<MockHostConfig>, text: *mut Node) -> Vec<u8> {
+    let id = MockHostConfig::view_from_raw((*text).view);
+    doc.host.views[&id].text_runs.as_ref().unwrap().runs.iter().map(|r| r.synthesis).collect()
+}
+
+#[test]
+fn a_run_has_the_font_synthesis_of_its_own_element() {
+    unsafe {
+        for (class, span_class) in [("p", ""), ("p", "pill")] {
+            let mut m = mixed(class, span_class);
+            assert_eq!(run_synthesis(&m.doc, m.p), [3, 3, 3], "the initial value");
+            for (own, want) in [("unslanted", 1), ("real", 0), ("", 3)] {
+                m.doc.set_class_list(m.span, &format!("{span_class} {own}"));
+                assert_eq!(m.commit(), (0, 1), "{span_class} {own}: the runs are sent once");
+                assert_eq!(run_synthesis(&m.doc, m.p), [3, want, 3], "{span_class} {own}");
+                assert_eq!(m.commit(), (0, 0), "{span_class} {own}: an unchanged commit sends nothing");
+            }
+            m.doc.set_class_list(m.p, "p real");
+            m.doc.set_class_list(m.span, &format!("{span_class} unslanted"));
+            m.commit();
+            assert_eq!(run_synthesis(&m.doc, m.p), [0, 1, 0], "{span_class}: the span keeps its own");
+        }
+
+        // The ellipsis is styled as the block is, not as the span it cuts.
+        let mut m = mixed("p nowrap narrow real", "unslanted");
+        m.commit();
+        assert_eq!(run_synthesis(&m.doc, m.p).last(), Some(&0));
+    }
+}
+
+/// Only the inherited value changes: no text, color, font or size with it.
+#[test]
+fn a_changed_font_synthesis_of_an_ancestor_reaches_the_runs() {
+    unsafe {
+        for spans in [&["one"][..], &["Hi ", "one"]] {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.styled_measure = Some(fixed_measure);
+            doc.load_stylesheet(CSS);
+            let outer = doc.create_node(Tag::View);
+            doc.insert_node(doc.root, outer, std::ptr::null_mut());
+            let p = doc.create_node(Tag::Text);
+            doc.set_class_list(p, "p");
+            doc.insert_node(outer, p, std::ptr::null_mut());
+            if let [text] = spans {
+                doc.set_text(p, text);
+            } else {
+                for text in spans {
+                    let n = doc.create_node(Tag::Text);
+                    doc.set_text(n, text);
+                    doc.insert_node(p, n, std::ptr::null_mut());
+                }
+            }
+            doc.commit(300., 200.);
+            for (class, want) in [("real", 0), ("unslanted", 1), ("", 3)] {
+                doc.set_class_list(outer, class);
+                doc.commit(300., 200.);
+                assert_eq!(run_synthesis(&doc, p), vec![want; spans.len()], "{spans:?} {class}");
+            }
+        }
+    }
+}

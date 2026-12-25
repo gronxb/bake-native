@@ -2,6 +2,37 @@
 use super::*;
 use bake_text::{FixedBackend, FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, Shaped, TextBackend};
 
+/// The direction of a text that a host shapes in one call.
+#[derive(Clone, Copy, Debug)]
+pub enum RunDirection<'a> {
+    One { rtl: bool },
+    /// The embedding level of each UTF-16 unit. There are at least two different ones.
+    Mixed(&'a [u8]),
+}
+
+impl<'a> RunDirection<'a> {
+    fn of(levels: &'a [u8]) -> Self {
+        match levels {
+            [first, rest @ ..] if rest.iter().any(|level| level != first) => Self::Mixed(levels),
+            _ => Self::One { rtl: levels.first().is_some_and(|level| level % 2 == 1) },
+        }
+    }
+
+    /// The parts to shape apart, in reading order: the UTF-16 end of each, and whether it is drawn
+    /// from right to left. `units` is the length of the text. Allocates nothing.
+    pub fn parts(self, units: usize) -> impl Iterator<Item = (usize, bool)> + 'a {
+        let (one, levels) = match self {
+            Self::One { rtl } => (Some((units, rtl)), &[][..]),
+            Self::Mixed(levels) => (None, levels),
+        };
+        let mut end = 0;
+        one.into_iter().chain(levels.chunk_by(|a, b| a == b).map(move |part| {
+            end += part.len();
+            (end, part[0] % 2 == 1)
+        }))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Advances {
     fonts: Vec<(TextStyle, FontMetrics)>,
@@ -53,36 +84,30 @@ impl Advances {
         ));
     }
 
+    /// `levels`: the paragraph's embedding levels (`InlineParagraph::levels`).
     pub(super) unsafe fn append(
         &mut self,
         n: &Node,
         text: &str,
+        levels: Option<&[u8]>,
         m: &mut Measurement<impl NativeHostConfig>,
         styled: Option<StyledMeasureFn>,
     ) {
-        let i = &n.computed.inherited;
-        let numeric = crate::text_extras::inherited_font_variant_numeric(n);
         if text.is_empty() {
             return;
         }
-        if let Some(widths) = m.run_advances.and_then(|shape| {
-            shape(
-                text_measure::node_font_families(n),
-                text,
-                i.font_size,
-                i.font_weight,
-                i.font_style != 0,
-                i.direction == 1,
-                numeric,
-            )
-        }) {
-            self.widths.extend(
-                widths
-                    .into_iter()
-                    .map(|w| if w == 0. { 0. } else { (w + i.letter_spacing) as f64 }),
-            );
+        let direction = levels.map_or(RunDirection::One { rtl: false }, |levels| {
+            let first = self.widths.len();
+            RunDirection::of(&levels[first..first + text.encode_utf16().count()])
+        });
+        if let Some(widths) = m.run_advances.and_then(|shape| shape_run(n, text, direction, shape)) {
+            let spacing = n.computed.inherited.letter_spacing;
+            self.widths
+                .extend(widths.into_iter().map(|w| if w == 0. { 0. } else { (w + spacing) as f64 }));
             return;
         }
+        let i = &n.computed.inherited;
+        let numeric = crate::text_extras::inherited_font_variant_numeric(n);
         // Prefix differences preserve kerning and ligatures within each shaped run.
         // Limit each measurement to a short prefix, including for unbroken text.
         let mut start = 0;
@@ -107,6 +132,15 @@ impl Advances {
     }
 }
 
+/// The advance of each UTF-16 unit of `text`, in the font of `n`, without letter spacing.
+pub(super) unsafe fn shape_run(
+    n: &Node, text: &str, direction: RunDirection<'_>, shape: RunAdvancesFn,
+) -> Option<Vec<f32>> {
+    let i = &n.computed.inherited;
+    let numeric = crate::text_extras::inherited_font_variant_numeric(n);
+    shape(text_measure::node_font_families(n), text, i.font_size, i.font_weight, i.font_style != 0, direction, numeric)
+}
+
 impl TextBackend for Advances {
     fn font_metrics(&self, style: &TextStyle) -> FontMetrics {
         self.fonts.iter().find(|(s, _)| s == style).unwrap().1
@@ -125,4 +159,27 @@ impl TextBackend for Advances {
         FixedBackend.line_breaks(text)
     }
     fn draw(&self, _: &Paragraph, _: &[LineBox], _: (f64, f64), _: PaintTarget) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RunDirection;
+
+    #[test]
+    fn a_run_is_cut_where_its_level_changes() {
+        let cut = |levels: &[u8]| RunDirection::of(levels).parts(levels.len()).collect::<Vec<_>>();
+        assert_eq!(cut(&[0, 0, 0]), [(3, false)]);
+        assert_eq!(cut(&[1, 1]), [(2, true)]);
+        // "a😀אב1": the emoji is two UTF-16 units.
+        assert_eq!(cut(&[0, 0, 0, 1, 1, 2]), [(3, false), (5, true), (6, false)]);
+        // Two parts in one direction that are not drawn side by side: "אב 12ab".
+        assert_eq!(cut(&[1, 1, 1, 2, 2, 0, 0]), [(3, true), (5, false), (7, false)]);
+    }
+
+    #[test]
+    fn a_run_of_one_level_needs_no_cut_points() {
+        assert!(matches!(RunDirection::of(&[2, 2]), RunDirection::One { rtl: false }));
+        assert!(matches!(RunDirection::of(&[1]), RunDirection::One { rtl: true }));
+        assert!(matches!(RunDirection::of(&[1, 2]), RunDirection::Mixed(_)));
+    }
 }

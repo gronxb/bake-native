@@ -1,0 +1,153 @@
+#if canImport(UIKit)
+import CBakeNativeRust
+import UIKit
+import XCTest
+@testable import BakeNativeKit
+
+/// A 300 x 200 card at (45, 300) in a 390 x 844 window has a `<Modal>` and an `<Overlay>` below and above it.
+/// Each layer has a button that is docked to its bottom.
+@MainActor
+final class OverlayAboveModalInCardTests: XCTestCase {
+  private var window: UIWindow!
+  private var root: BakeNativeRootView!
+  private var bundle: URL!
+  private let card = CGRect(x: 45, y: 300, width: 300, height: 200)
+
+  override func setUp() async throws {
+    window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    root = BakeNativeRootView(frame: card)
+    root.ignoresSafeArea = true
+    owner.view.addSubview(root)
+    let css = """
+      body { margin: 0; }
+      bake-modal {
+        display: flex; flex-direction: column; justify-content: flex-end; position: fixed; inset: 0;
+        margin: 0; padding: 0; border: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
+      }
+      .button { height: 48px; }
+    """
+    let js = """
+      globalThis.layers = {};
+      for (const [name, level, modal] of [['lower', '0', false], ['modal', '1', true], ['upper', '2', false]]) {
+        const layer = __bn.create(9);
+        __bn.attr(layer, 'data-testid', name);
+        __bn.attr(layer, 'data-bake-level', level);
+        __bn.attr(layer, modal ? 'aria-modal' : 'data-bake-pass', 'true');
+        const button = __bn.create(0);
+        __bn.className(button, 'button');
+        __bn.attr(button, 'data-testid', name + '-button');
+        __bn.insert(layer, button, null);
+        __bn.insert(__bn.root(), layer, null);
+        layers[name] = layer;
+      }
+      globalThis.open = (name) => { __bn.attr(layers[name], 'open', 'true'); __bn.showModal(layers[name]); };
+      globalThis.close = (name) => { __bn.attr(layers[name], 'open', null); __bn.hideOverlay(layers[name]); };
+      __bn.commit();
+    """
+    bundle = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+    try css.write(to: bundle.appendingPathComponent("app.css"), atomically: true, encoding: .utf8)
+    try js.write(to: bundle.appendingPathComponent("app.js"), atomically: true, encoding: .utf8)
+    root.loadBundle(at: bundle, initialSize: card.size, deferHermes: false)
+    window.layoutIfNeeded()
+  }
+
+  override func tearDown() async throws {
+    root.destroy()
+    root = nil
+    window.isHidden = true
+    window = nil
+    try? FileManager.default.removeItem(at: bundle)
+  }
+
+  /// One commit, then what the host does after each commit.
+  private func commit(_ js: String, line: UInt = #line) throws {
+    let runtime = try XCTUnwrap(root.runtime, line: line)
+    let bytes = Array((js + "; __bn.commit();").utf8)
+    bytes.withUnsafeBufferPointer { code in
+      "test.js".withCString { url in
+        _ = runtime.use { js in bake_jsi_eval_bundle(js, code.baseAddress, code.count, url, nil, 0) }
+      }
+    }
+    root.syncOverlayBackdrop()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+  }
+
+  private func view(_ id: String, line: UInt = #line) throws -> UIView {
+    func find(_ parent: UIView) -> UIView? {
+      if parent.accessibilityIdentifier == id { return parent }
+      for child in parent.subviews {
+        if let found = find(child) { return found }
+      }
+      return nil
+    }
+    let surfaces: [UIView?] = [root.presentedModalVC?.view, window]
+    return try XCTUnwrap(surfaces.lazy.compactMap { $0.flatMap(find) }.first, id, line: line)
+  }
+
+  private func box(_ id: String, line: UInt = #line) throws -> CGRect {
+    let view = try view(id, line: line)
+    return view.convert(view.bounds, to: window)
+  }
+
+  private func isInModalWindow(_ id: String, line: UInt = #line) throws -> Bool {
+    guard let surface = root.presentedModalVC?.view else { return false }
+    return try view(id, line: line).isDescendant(of: surface)
+  }
+
+  func testTheModalAndTheOverlayAboveItHaveTheWindow() throws {
+    try commit("open('modal')")
+    let presented = try XCTUnwrap(root.presentedModalVC)
+    XCTAssertEqual(try box("modal"), window.bounds, "the modal alone")
+    try commit("open('upper')")
+    XCTAssertTrue(root.presentedModalVC === presented, "the modal keeps its view controller")
+    XCTAssertEqual(try box("modal"), window.bounds, "the modal")
+    XCTAssertEqual(try box("upper"), window.bounds, "the overlay above it")
+    XCTAssertEqual(try box("upper-button"), CGRect(x: 0, y: 796, width: 390, height: 48))
+    XCTAssertTrue(try isInModalWindow("modal"))
+    XCTAssertTrue(try isInModalWindow("upper"))
+    let button = try view("upper-button")
+    let surface = try XCTUnwrap(presented.viewIfLoaded)
+    XCTAssertTrue(surface.hitTest(CGPoint(x: 195, y: 820), with: nil) === button, "a tap reaches the overlay's button")
+    XCTAssertTrue(surface.accessibilityViewIsModal, "VoiceOver stays in the modal's window")
+    XCTAssertFalse(try view("upper").accessibilityElementsHidden)
+    XCTAssertFalse(try view("modal").accessibilityViewIsModal, "VoiceOver reaches the overlay above the modal")
+  }
+
+  func testTheModalKeepsTheWindowWhenTheOverlayAboveItCloses() throws {
+    try commit("open('modal')")
+    let presented = try XCTUnwrap(root.presentedModalVC)
+    try commit("open('upper')")
+    try commit("close('upper')")
+    XCTAssertTrue(root.presentedModalVC === presented)
+    XCTAssertEqual(try box("modal"), window.bounds)
+    XCTAssertEqual(try box("modal-button"), CGRect(x: 0, y: 796, width: 390, height: 48))
+  }
+
+  func testOnlyTheOverlayAboveTheModalHasTheWindow() throws {
+    try commit("open('lower'); open('modal'); open('upper')")
+    XCTAssertEqual(try ["lower", "modal", "upper"].map { try box($0) }, [card, window.bounds, window.bounds])
+    XCTAssertEqual(try ["lower", "modal", "upper"].map { try isInModalWindow($0) }, [false, true, true])
+  }
+
+  func testAnOverlayThatWasInTheModalsWindowGoesBackToItsParentWhenItCloses() throws {
+    let parent = try XCTUnwrap(try view("upper").superview)
+    try commit("open('modal'); open('upper')")
+    try commit("__bn.attr(layers.upper, 'data-bake-level', '0')")
+    XCTAssertEqual(try box("upper"), card, "lowered below the modal")
+    XCTAssertTrue(try view("upper").bakeIsHoistedOverlay)
+    try commit("close('upper')")
+    XCTAssertTrue(try view("upper").superview === parent, "closed")
+  }
+
+  func testAnOverlayWithoutAModalStaysInTheCard() throws {
+    try commit("open('upper')")
+    XCTAssertNil(root.presentedModalVC)
+    XCTAssertEqual(try box("upper"), card)
+    XCTAssertEqual(try box("upper-button"), CGRect(x: 45, y: 452, width: 300, height: 48))
+  }
+}
+#endif

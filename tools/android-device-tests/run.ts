@@ -3,9 +3,7 @@
 //   node tools/android-device-tests/run.ts --serial <adb serial> [--abi armeabi-v7a] [--apk <file>]
 // The device needs a navigation bar with buttons, an on-screen keyboard and animation scales of 1.
 // Build the APK first, without a device:
-//   sh native/android/gradlew --project-dir native/android -I "$PWD/tools/android-device-tests/min-sdk-28.init.gradle" \
-//     :bakenative:assembleDebugAndroidTest
-// The init script is for a device with Android 9: it sets minSdk 28 for this one build.
+//   sh native/android/gradlew --project-dir native/android :bakenative:assembleDebugAndroidTest
 // Exit status 0 only when every test of the list ran, or was skipped where the list says so.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

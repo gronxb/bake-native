@@ -134,6 +134,26 @@ for (const name of ['react', 'octane'] as const) {
         });
     }
 
+    // The server sends each text as it is, and the browser refuses an invalid one while it reads the HTML. In the
+    // update an invalid text leaves the value of its key there, and a key that is gone is gone.
+    for (const [style, next, before, after] of [
+      [{ paddingTop: 4, padding: '1px 2px' }, { padding: '3px' }, '1px 2px 1px 2px', '3px 3px 3px 3px'],
+      [{ paddingTop: 4, padding: 'foo' }, { padding: '3px' }, '4px 0px 0px 0px', '3px 3px 3px 3px'],
+      [{ padding: 1, paddingTop: 'foo' }, { padding: 'foo' }, '1px 1px 1px 1px', '0px 1px 1px 1px'],
+      [{ padding: 8 }, { padding: 'foo' }, '8px 8px 8px 8px', '8px 8px 8px 8px'],
+    ] as const)
+      test(`a text: ${JSON.stringify(style)}, then ${JSON.stringify(next)}`, async () => {
+        messages.length = 0;
+        const { text, first, kept, used } = await run(style, next);
+        const sides = (css: any) => ['top', 'right', 'bottom', 'left'].map((side) => css[`padding-${side}`]).join(' ');
+        assert.equal(text[1], text[0], 'hydration leaves the text of the server');
+        assert.deepEqual(first[0], first[1], 'after hydration');
+        assert.equal(sides(first[0]), before);
+        assert.ok(kept, 'the element of the server stays');
+        assert.equal(sides(used[0]), after);
+        assert.deepEqual(messages, []);
+      });
+
     test('a style of the server that differs gives a warning, so this test would see one', async () => {
       messages.length = 0;
       await run({ padding: 8 }, { padding: 8 }, html({ padding: 4 }));

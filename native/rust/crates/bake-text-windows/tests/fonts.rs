@@ -6,6 +6,14 @@ use std::sync::Arc;
 
 use bake_text::{ShapeRun, TextBackend, TextStyle};
 use bake_text_windows::DirectWriteBackend;
+use font::{find_app, slant_axis, wide};
+use windows::Win32::Graphics::DirectWrite::*;
+use windows::core::{Interface, PCWSTR};
+
+// The slant of a face shows in no result of the backend.
+#[allow(dead_code)]
+#[path = "../src/font.rs"]
+mod font;
 
 fn style(families: &[&str]) -> TextStyle {
     TextStyle { font_family: Arc::new(families.iter().map(|s| s.to_string()).collect()), ..Default::default() }
@@ -31,4 +39,161 @@ fn characters_missing_from_the_face_use_system_fallback() {
     assert!(b.fallback_runs() > 0);
     assert!(shaped.advances[3..].iter().sum::<f64>() > 20.0, "{:?}", shaped.advances);
     assert!(shaped.advances[..2].iter().all(|&a| a > 0.0));
+}
+
+/// The app's own font files take the face Chromium draws for the weight, not the nearest one.
+#[test]
+fn default_family_takes_the_face_the_css_rule_picks() {
+    let numbers = |v: &serde_json::Value| -> Vec<i64> { v.as_array().unwrap().iter().map(|n| n.as_i64().unwrap()).collect() };
+    let record: serde_json::Value = serde_json::from_str(include_str!("../../bake-text/corpus/font-weights.json")).unwrap();
+    let file = |weight: &i64| {
+        let name = match weight {
+            400 => "Regular",
+            500 => "Medium",
+            700 => "Bold",
+            _ => panic!("no parity face of weight {weight}"),
+        };
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../../../tests/e2e/parity5/fonts/BakeParitySans-{name}.ttf"))
+    };
+    let text: Vec<u16> = "BakeNative scaffold a cat".encode_utf16().collect();
+    let advances = |b: &DirectWriteBackend, weight: i64| {
+        let s = TextStyle { font_weight: weight, ..style(&["Bake Parity Sans"]) };
+        assert_eq!(b.resolved_family(&s), "Bake Parity Sans");
+        b.shape(&text, &[ShapeRun { range: 0..text.len(), style: &s }]).advances
+    };
+    let asked = numbers(&record["asked"]);
+    for family in record["families"].as_array().unwrap() {
+        let weights = numbers(&family["faces"]);
+        // A backend with one file can draw no other face.
+        let alone: Vec<_> =
+            weights.iter().map(|w| (*w, advances(&DirectWriteBackend::with_font_files(&[file(w)]).unwrap(), *w))).collect();
+        let b = DirectWriteBackend::with_font_files(&weights.iter().map(file).collect::<Vec<_>>()).unwrap();
+        let drawn: Vec<Vec<i64>> = asked
+            .iter()
+            .map(|&w| {
+                let got = advances(&b, w);
+                alone.iter().filter(|(_, a)| *a == got).map(|(w, _)| *w).collect()
+            })
+            .collect();
+        let expected: Vec<Vec<i64>> = numbers(&family["drawn"]).into_iter().map(|w| vec![w]).collect();
+        assert_eq!(drawn, expected, "faces {weights:?}");
+    }
+}
+
+/// A copy of the regular parity file that calls itself bold and has the OS/2 `usWidthClass` `width`.
+/// Its advances tell it from the real bold file.
+fn bold_of_width(width: u16) -> PathBuf {
+    let fonts = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5/fonts");
+    let mut font = std::fs::read(fonts.join("BakeParitySans-Regular.ttf")).unwrap();
+    let tables = usize::from(u16::from_be_bytes([font[4], font[5]]));
+    let record = (0..tables).map(|i| 12 + i * 16).find(|&at| &font[at..at + 4] == b"OS/2").unwrap();
+    let os2 = u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap()) as usize;
+    font[os2 + 4..os2 + 6].copy_from_slice(&700u16.to_be_bytes());
+    font[os2 + 6..os2 + 8].copy_from_slice(&width.to_be_bytes());
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("bold-of-width-{width}.ttf"));
+    std::fs::write(&file, font).unwrap();
+    file
+}
+
+/// A condensed and an expanded file, because the collection has an order of its own.
+#[test]
+fn a_file_of_another_width_never_replaces_the_normal_one() {
+    let bold = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5/fonts/BakeParitySans-Bold.ttf");
+    let text: Vec<u16> = "BakeNative scaffold a cat".encode_utf16().collect();
+    let advances = |files: &[PathBuf]| {
+        let s = TextStyle { font_weight: 700, ..style(&["Bake Parity Sans"]) };
+        let b = DirectWriteBackend::with_font_files(files).unwrap();
+        assert_eq!(b.resolved_family(&s), "Bake Parity Sans");
+        b.shape(&text, &[ShapeRun { range: 0..text.len(), style: &s }]).advances
+    };
+    let normal = advances(&[bold.clone()]);
+    for width in [3, 7] {
+        let other = bold_of_width(width);
+        assert_ne!(advances(&[other.clone()]), normal, "SETUP: the files are told apart by their advances");
+        for files in [[bold.clone(), other.clone()], [other, bold.clone()]] {
+            assert_eq!(advances(&files), normal, "width class {width}, files {files:?}");
+        }
+    }
+}
+
+/// Bahnschrift is part of Windows: one variable file with bold instances at 100, 87.5 and 75 percent
+/// and one OS/2 table. The system's own match, which is asked for normal width, is the reference.
+#[test]
+fn an_instance_of_another_width_never_replaces_the_normal_one() {
+    let file = PathBuf::from(std::env::var_os("WINDIR").unwrap()).join("Fonts/bahnschrift.ttf");
+    assert!(file.exists(), "SETUP: {}", file.display());
+    let text: Vec<u16> = "BakeNative scaffold a cat".encode_utf16().collect();
+    let app = DirectWriteBackend::with_font_files(&[file]).unwrap();
+    let system = DirectWriteBackend::new().unwrap();
+    for font_weight in [400, 700] {
+        let s = TextStyle { font_weight, ..style(&["Bahnschrift"]) };
+        let advances = |b: &DirectWriteBackend| {
+            assert_eq!(b.resolved_family(&s), "Bahnschrift");
+            b.shape(&text, &[ShapeRun { range: 0..text.len(), style: &s }]).advances
+        };
+        assert_eq!(advances(&app), advances(&system), "weight {font_weight}");
+    }
+}
+
+/// Geist with its weight axis renamed to `slnt`: the nine instances have the slants 0 to -8.
+fn slanted_instances() -> (IDWriteFontCollection, PathBuf) {
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../packages/core/fonts/Geist-Variable.ttf");
+    let mut font = std::fs::read(source).unwrap();
+    let short = |font: &[u8], at: usize| usize::from(u16::from_be_bytes([font[at], font[at + 1]]));
+    let long = |font: &[u8], at: usize| u32::from_be_bytes(font[at..at + 4].try_into().unwrap()) as usize;
+    let table = |font: &[u8], tag: &[u8]| {
+        let record = (0..short(font, 4)).map(|i| 12 + i * 16).find(|&at| &font[at..at + 4] == tag).unwrap();
+        long(font, record + 8)
+    };
+    let (fvar, stat) = (table(&font, b"fvar"), table(&font, b"STAT"));
+    let axis = fvar + short(&font, fvar + 4);
+    let (axis_size, count, size) = (short(&font, fvar + 10), short(&font, fvar + 12), short(&font, fvar + 14));
+    font[axis..axis + 4].copy_from_slice(b"slnt");
+    for (i, value) in [-10i32, 0, 0].into_iter().enumerate() {
+        font[axis + 4 + i * 4..axis + 8 + i * 4].copy_from_slice(&(value << 16).to_be_bytes());
+    }
+    for i in 0..count {
+        let at = axis + axis_size + i * size + 4;
+        font[at..at + 4].copy_from_slice(&(-(i as i32) << 16).to_be_bytes());
+    }
+    let design_axis = stat + long(&font, stat + 8);
+    font[design_axis..design_axis + 4].copy_from_slice(b"slnt");
+    let file = std::env::temp_dir().join(format!("bake-text-windows-slanted-instances-{}.ttf", std::process::id()));
+    std::fs::write(&file, font).unwrap();
+    unsafe {
+        let factory: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
+        let path = wide(&file.to_string_lossy());
+        let reference = factory.CreateFontFileReference(PCWSTR(path.as_ptr()), None).unwrap();
+        let builder = factory.CreateFontSetBuilder().unwrap();
+        builder.AddFontFile(&reference).unwrap();
+        let set = builder.CreateFontSet().unwrap();
+        (factory.CreateFontCollectionFromFontSet(&set).unwrap().cast().unwrap(), file)
+    }
+}
+
+/// DirectWrite calls an instance that is slanted by its axis normal.
+#[test]
+fn a_slanted_instance_draws_italic_text_only() {
+    let (fonts, file) = slanted_instances();
+    // DirectWrite puts the name of an axis value into the family name.
+    let mut name = [0; 64];
+    let count = unsafe {
+        let family = fonts.GetFontFamily(0).unwrap();
+        family.GetFamilyNames().unwrap().GetString(0, &mut name).unwrap();
+        family.GetFontCount()
+    };
+    let name = String::from_utf16_lossy(&name);
+    let name = name.trim_end_matches('\0');
+    assert!(count >= 9, "SETUP: {count} instances");
+    let slant = |italic| {
+        let font = find_app(&fonts, name, 400, italic).expect("SETUP: the family is found");
+        (slant_axis(&font.face.cast().unwrap()), font.synthetic)
+    };
+    assert_eq!(slant(false), (0.0, DWRITE_FONT_SIMULATIONS_NONE), "upright text");
+    let (axis, synthetic) = slant(true);
+    assert!(axis < 0.0, "italic text draws the slant {axis}");
+    assert_eq!(synthetic, DWRITE_FONT_SIMULATIONS_NONE, "a slanted face is not slanted again");
+    drop(fonts);
+    // DirectWrite may still hold the file.
+    let _ = std::fs::remove_file(file);
 }

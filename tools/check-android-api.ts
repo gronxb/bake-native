@@ -6,7 +6,7 @@
 //   node tools/check-android-api.ts --write      run Android Lint and write the list
 //   node tools/check-android-api.ts --list-only  no Lint: nothing hides a call from Lint, and the list
 //                                                has not grown since the merge base (--base <ref>)
-// Lint checks against MIN_SDK (tools/android-api/lint.init.gradle); the minSdk we ship does not change.
+// Lint checks against MIN_SDK (tools/android-api/lint.init.gradle).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -29,7 +29,7 @@ import {
 } from './android-api/list.ts';
 import { defaultBaseRef } from './check-repo-rules.ts';
 
-/** Android 9: the version BakeNative is moving to (the shipped minSdk is still 29). */
+/** Android 9, the lowest version BakeNative ships for. */
 const MIN_SDK = 28;
 const LIST = 'tools/android-api/list.json';
 const APPROVED = 'tools/android-api/android-9-hidden.json';

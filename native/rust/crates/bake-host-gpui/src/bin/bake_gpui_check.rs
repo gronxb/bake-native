@@ -35,7 +35,6 @@ fn scene_contains_text(host: &mut BakeDesktopHost, w: f32, h: f32, dpr: f32, nee
         PaintContent::Control { value, placeholder, .. } => {
             value.contains(needle) || placeholder.contains(needle)
         }
-        PaintContent::Header(hdr) => hdr.title.contains(needle),
         _ => false,
     })
 }
@@ -369,8 +368,6 @@ fn scene_summary(scene: &SceneFrame) -> Vec<Value> {
                 PaintContent::Svg { .. } => "svg",
                 PaintContent::Image { .. } => "image",
                 PaintContent::Control { .. } => "control",
-                PaintContent::Header(_) => "header",
-                PaintContent::TabBar(_) => "tabbar",
                 PaintContent::Canvas(_) => "canvas",
                 PaintContent::Custom { .. } => "custom",
             };
@@ -488,7 +485,7 @@ fn main() {
 
     let mut host = BakeDesktopHost::new(width, height, dpr);
     if let Some(font) = &font_family {
-        host.set_default_font_family(Some(font.clone()), true);
+        host.set_default_font_family(Some(font.clone()));
     }
     host.set_environment(dark, dpr, false, "en-US");
     host.set_font_scale(bake_host_gpui::font_scale::resolve_font_scale(font_scale));

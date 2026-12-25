@@ -49,6 +49,28 @@ fn is_clickable_role(role: AxRole) -> bool {
     )
 }
 
+/// Whether the host gets the text inside `node` as its name.
+pub(crate) unsafe fn named_by_content(node: *const Node) -> bool {
+    let role = effective_role(node);
+    has_own_press(&*node)
+        || is_clickable_role(role)
+        || matches!(role, AxRole::Heading | AxRole::Cell | AxRole::GridCell | AxRole::ColumnHeader)
+        || is_grid_row(node, role)
+}
+
+/// A plain `<Text>` whose name is the text on the screen: the host answers with it when it is asked,
+/// so a new text needs no new name. `word-break: break-all` and `text-wrap: balance | pretty` put breaks
+/// into the shown text that are not in the app's.
+pub(crate) fn shown_text_is_name(n: &Node) -> bool {
+    n.kind == Tag::Text
+        && n.a11y.label.is_none()
+        && n.a11y.labelled_by.is_none()
+        && n.handlers & HANDLER_PRESS == 0
+        && n.computed.inherited.word_break != 1
+        && !matches!(n.computed.inherited.text_wrap, 2 | 3)
+        && AxRole::is_text(n)
+}
+
 fn is_snapshot_content_named_role(role: AxRole) -> bool {
     matches!(
         role,
@@ -123,8 +145,11 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
         flags |= BAKE_A11Y_HEADING;
     }
 
+    let host_answers = n.applied.view_kind == Some(crate::tags::VIEW_KIND_TEXT) && shown_text_is_name(n);
     let label = if let Some(lbl) = n.a11y.label.as_deref() {
         lbl.to_owned()
+    } else if host_answers {
+        String::new()
     } else {
         let by = resolve_labelled_by(node);
         let labels = if by.is_empty() {
@@ -138,11 +163,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
             labels
         } else if let Some(txt) = n.text.as_deref().filter(|s| !s.trim().is_empty()) {
             crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform).into_owned()
-        } else if clickable
-            || is_heading
-            || matches!(role, AxRole::Cell | AxRole::GridCell | AxRole::ColumnHeader)
-            || is_grid_row(node, role)
-        {
+        } else if named_by_content(node) {
             let mut buf = String::new();
             for &c in &n.children {
                 collect_descendant_text(c, &mut buf);
@@ -237,9 +258,10 @@ pub unsafe fn build_a11y_snapshot(
     }
     let f = n.applied.frame.unwrap_or_default();
     let (lx, ly) = crate::node::list_slot_offset(node);
+    let (px, py) = crate::paint_order::passed_scroll(node);
     let abs_frame = Frame {
-        x: origin_x + f.x + lx + n.presented_transform().tx,
-        y: origin_y + f.y + ly + n.presented_transform().ty,
+        x: origin_x + px + f.x + lx + n.presented_transform().tx,
+        y: origin_y + py + f.y + ly + n.presented_transform().ty,
         w: f.w,
         h: f.h,
     };
@@ -327,7 +349,7 @@ pub unsafe fn build_a11y_snapshot(
         }
     }
 
-    let node_key = (node as usize as u64) & 0x0000_FFFF_FFFF_FFFF;
+    let node_key = super::reach::node_key(node);
     let mut hint = n.a11y.hint.as_deref().unwrap_or("").to_owned();
     if hint.is_empty() {
         if let Some(ids) = n.a11y.described_by.as_deref() {

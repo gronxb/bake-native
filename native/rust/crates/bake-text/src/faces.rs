@@ -25,6 +25,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::face_match::{FaceDescriptors, FaceSlant, match_faces};
+
 pub use bake_css::{ALL_CODE_POINTS, FontDisplay, FontFaceRule, FontFaceStyle, FontFormat, FontSource};
 
 /// Chromium's synthetic bold threshold (`BoldThreshold()`).
@@ -64,12 +66,13 @@ impl FontFace {
         self.rule.covers(c)
     }
 
-    fn italic_class(&self) -> u8 {
-        match self.rule.style {
-            FontFaceStyle::Italic => 0,
-            FontFaceStyle::Oblique(..) => 1,
-            FontFaceStyle::Normal => 2,
-        }
+    fn descriptors(&self) -> FaceDescriptors {
+        let slant = match self.rule.style {
+            FontFaceStyle::Italic => FaceSlant::Italic,
+            FontFaceStyle::Oblique(..) => FaceSlant::Oblique,
+            FontFaceStyle::Normal => FaceSlant::Upright,
+        };
+        FaceDescriptors { stretch: self.rule.stretch, slant, weight: self.rule.weight }
     }
 }
 
@@ -148,31 +151,9 @@ impl FontFaceSet {
     /// declare the family.
     pub fn match_family(&self, family: &str, weight: f32, italic: bool, stretch: f32) -> Vec<&FontFace> {
         let family = family_name(family);
-        let mut set: Vec<&FontFace> = self.faces.iter().filter(|f| f.rule.family.eq_ignore_ascii_case(family)).collect();
-        if set.is_empty() {
-            return set;
-        }
-        // 1. font-stretch.
-        let s = pick(&set.iter().map(|f| f.rule.stretch).collect::<Vec<_>>(), stretch, |v| if v <= 100.0 { Order::BelowFirst } else { Order::AboveFirst });
-        set.retain(|f| contains(f.rule.stretch, s));
-        // 2. font-style: italic → italic, oblique, normal; normal → normal, oblique, italic.
-        let order: [u8; 3] = if italic { [0, 1, 2] } else { [2, 1, 0] };
-        if let Some(class) = order.iter().find(|c| set.iter().any(|f| f.italic_class() == **c)) {
-            set.retain(|f| f.italic_class() == *class);
-        }
-        // 3. font-weight.
-        let w = pick(&set.iter().map(|f| f.rule.weight).collect::<Vec<_>>(), weight, |v| {
-            if (400.0..=500.0).contains(&v) {
-                Order::UpTo500
-            } else if v < 400.0 {
-                Order::BelowFirst
-            } else {
-                Order::AboveFirst
-            }
-        });
-        set.retain(|f| contains(f.rule.weight, w));
-        set.sort_by_key(|f| std::cmp::Reverse(f.order));
-        set
+        let set: Vec<&FontFace> = self.faces.iter().filter(|f| f.rule.family.eq_ignore_ascii_case(family)).collect();
+        let descriptors: Vec<FaceDescriptors> = set.iter().map(|f| f.descriptors()).collect();
+        match_faces(&descriptors, weight, italic, stretch).into_iter().map(|i| set[i]).collect()
     }
 
     /// The per-character fallback chain of a `font-family` list (see the module docs).
@@ -240,8 +221,8 @@ impl FontFaceSet {
         Some(out)
     }
 
-    /// The `@font-face` face a native text field (Android `EditText`, Windows `EDIT`) draws a
-    /// family list with: a field takes one font, so this is the list's first available font (the
+    /// The `@font-face` face a native text field that takes one font (Windows `EDIT`) draws a
+    /// family list with. The fields of iOS and Android take the whole list. So this is the list's first available font (the
     /// first chain entry that may draw U+0020) when that is an app face with a bundle file.
     /// `None` when the list names no app family, or a platform family comes first (the host
     /// resolves those as before).
@@ -334,37 +315,6 @@ pub fn app_faces() -> std::sync::Arc<FontFaceSet> {
 /// Changes whenever [`app_faces`] does (0: none registered yet). Host caches key on it.
 pub fn app_generation() -> u64 {
     GENERATION.load(std::sync::atomic::Ordering::Acquire)
-}
-
-#[derive(Clone, Copy)]
-enum Order {
-    /// Values below first (descending), then above (ascending).
-    BelowFirst,
-    /// Values above first (ascending), then below (descending).
-    AboveFirst,
-    /// font-weight 400..=500: above up to 500 (ascending), then below (descending), then above
-    /// 500 (ascending).
-    UpTo500,
-}
-
-fn contains((a, b): (f32, f32), v: f32) -> bool {
-    a <= v && v <= b
-}
-
-/// The value the matching settles on: `v` when a range contains it, else the nearest range
-/// endpoint in the CSS search order.
-fn pick(ranges: &[(f32, f32)], v: f32, order: impl Fn(f32) -> Order) -> f32 {
-    if ranges.iter().any(|r| contains(*r, v)) {
-        return v;
-    }
-    let below = ranges.iter().filter(|r| r.1 < v).map(|r| r.1).fold(None, |m: Option<f32>, x| Some(m.map_or(x, |m| m.max(x))));
-    let above = |limit: f32| ranges.iter().filter(|r| r.0 > v && r.0 <= limit).map(|r| r.0).fold(None, |m: Option<f32>, x| Some(m.map_or(x, |m| m.min(x))));
-    let found = match order(v) {
-        Order::BelowFirst => below.or(above(f32::INFINITY)),
-        Order::AboveFirst => above(f32::INFINITY).or(below),
-        Order::UpTo500 => above(500.0).or(below).or(above(f32::INFINITY)),
-    };
-    found.unwrap_or(v)
 }
 
 #[cfg(test)]

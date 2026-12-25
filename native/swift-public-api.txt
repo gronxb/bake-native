@@ -24,6 +24,7 @@ BakeNativeKit func BakeCollectionList.collectionView(_:cellForItemAt:)
 BakeNativeKit func BakeCollectionList.collectionView(_:didEndDisplaying:forItemAt:)
 BakeNativeKit func BakeCollectionList.collectionView(_:layout:sizeForItemAt:)
 BakeNativeKit func BakeCollectionList.collectionView(_:numberOfItemsInSection:)
+BakeNativeKit func BakeCollectionList.hitTest(_:with:)
 BakeNativeKit func BakeCollectionList.layoutSubviews()
 BakeNativeKit func BakeNativeAny.fromJS(_:)
 BakeNativeKit func BakeNativeAny.toJS()
@@ -70,6 +71,7 @@ BakeNativeKit func BakeNativeRootView.loadBundle(hbcURL:bakedURL:initialSize:def
 BakeNativeKit func BakeNativeRootView.mount(in:load:)
 BakeNativeKit func BakeNativeRootView.navigationController(_:animationControllerFor:from:to:)
 BakeNativeKit func BakeNativeRootView.navigationController(_:interactionControllerFor:)
+BakeNativeKit func BakeNativeRootView.pressesBegan(_:with:)
 BakeNativeKit func BakeNativeRootView.registerAsyncModule(_:handler:)
 BakeNativeKit func BakeNativeRootView.registerModule(_:)
 BakeNativeKit func BakeNativeRootView.registerModule(_:handler:)
@@ -192,6 +194,7 @@ BakeNativeKit var BakeNativeRootView.isAppRoot
 BakeNativeKit var BakeNativeRootView.isHidden
 BakeNativeKit var BakeNativeRootView.isHydrated
 BakeNativeKit var BakeNativeRootView.isSnapshotHeld
+BakeNativeKit var BakeNativeRootView.language
 BakeNativeKit var BakeNativeRootView.metrics
 BakeNativeKit var BakeNativeRootView.onContentHeight
 BakeNativeKit var BakeNativeRootView.onHydrated

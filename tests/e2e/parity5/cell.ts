@@ -23,19 +23,18 @@ import {
   textAA,
 } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
-import { inputFailures, sourceStamp } from './inputs.ts';
+import { chromiumSide, frameworkFindings, frameworkStamp, inputFailures, sourceStamp } from './inputs.ts';
+import { withoutRowsOutside } from './list-window.ts';
+import { comparedInside } from './native-container.ts';
+import { inPage, pairRows, windowAround, withUnseenBoxes } from './page-view.ts';
 import { MUTATIONS, VARIANTS, out } from './variants.ts';
 
-/** Web-only stand-ins for platform UI, hidden in the reference: the page under them is what is
- *  compared (the native bar is not part of the native viewport either). */
+/** Web-only stand-ins for platform UI, hidden in the reference on mobile (iOS/Android), where
+ *  the OS draws its own navigation/tab bar outside the viewport. */
 export const WEB_PLATFORM_CSS = {
-  // @bake-native/octane/ui renders a sticky <header> approximation on the web.
-  header: '#root > header[style*="z-index"] { display: none !important; }',
-  // ... and the tab bar: @bake-native/octane/ui's TabBar draws a fixed bottom <nav role="tablist">
-  // (.bake-ui-tabbar) with a spacer before it (.bake-ui-tabbar-space) that keeps the page clear of
-  // it; the native page ends at the platform's bar instead, so both go.
+  header: '.bake-ui-header { display: none !important; }',
   tabBar:
-    '#root > header[style*="z-index"], #root > nav[role="tablist"], .bake-ui-tabbar, .bake-ui-tabbar-space { display: none !important; } body { padding-bottom: 0 !important; }',
+    '.bake-ui-header, .bake-ui-tabbar, .bake-ui-tabbar-space { display: none !important; } body { padding-bottom: 0 !important; }',
 };
 
 /**
@@ -77,8 +76,8 @@ function dumpFontScale(platform: string, dump: { fontScale?: unknown }) {
 export function webPlatformCSS(platform: string, platformUI?: string) {
   if (!platformUI) return null;
   // Hide web header/tab-bar stand-ins only where the OS draws the bar (iOS and Android).
-  // Desktop GPUI (macOS and Windows) draws <Header> itself in chrome.rs, so Chromium must keep
-  // the web header visible for pixel and structural comparison.
+  // Desktop (macOS and Windows) renders <Header> and <TabBar> with the shared CSS definition,
+  // so Chromium must keep them visible for 1:1 pixel and structural comparison.
   if (!OS_HEADER_PLATFORMS.has(String(platform).toLowerCase())) return null;
   return WEB_PLATFORM_CSS[platformUI] ?? null;
 }
@@ -124,8 +123,8 @@ export async function judge(c) {
   const v = variantOf(c.variant);
   const failures = [],
     notes = [];
-  const h = c.hydrated.dump,
-    tree = h.tree;
+  const h = c.hydrated.dump;
+  let tree = h.tree;
   // Always persist the native layout dump (and hydrated capture if present) up front so every cell
   // — passing, masked, or failing — stays re-judgeable even if a later step throws.
   if (h) writeFileSync(join(c.dir, `${c.platform}.json`), JSON.stringify(h, null, 2));
@@ -146,8 +145,8 @@ export async function judge(c) {
     );
   // Chromium takes whole CSS px viewports: a fractional native height (bars of fractional
   // height) is rounded; the pixel diff crops to the common rows.
-  const [width, height] = h.viewport.map((x) => Math.round(x));
-  if (h.viewport.some((x) => Math.abs(x - Math.round(x)) > 0.001))
+  const [width, height] = h.viewport.map(chromiumSide);
+  if (h.viewport.some((x) => Math.abs(x - chromiumSide(x)) > 0.001))
     notes.push(`native viewport ${h.viewport.join('×')} rounded to ${width}×${height} for Chromium`);
   const scale = h.scale,
     scheme = h.colorScheme;
@@ -160,6 +159,10 @@ export async function judge(c) {
   const webDir = join(out, 'variants', v.base, 'dist/web');
   if (!existsSync(webDir)) throw new Error(`${webDir} missing: run parity5/build.ts --targets web`);
   const browser = await chromium.launch({ args: chromiumArgs(scale) });
+  // A Modal fills the window, also around a root that is smaller: Chromium gets that window too.
+  const around = windowAround(h, tree.nodes);
+  if (around)
+    notes.push(`a Modal fills the window ${around.window.join('×')}, the root is at ${around.root.join(', ')}`);
   const snapOptions = {
     webDir,
     width,
@@ -175,7 +178,9 @@ export async function judge(c) {
     injectCSS,
     target: c.platform,
   };
-  let web;
+  let web,
+    nativePage,
+    rowsOutside = [];
   // `c.reference(options)`: a second Chromium (the Android WebView) whose glyph raster judges
   // the text ink alone (webview.json / .png / -notext.png); structure, positions and pixels stay
   // desktop Chromium's. Self-test: it must lay the page out as desktop Chromium does (every rect
@@ -183,8 +188,22 @@ export async function judge(c) {
   let ink = null,
     wv = null;
   try {
-    web = await chromiumSnap({ ...snapOptions, browser });
+    web = await chromiumSnap({ ...snapOptions, browser, rootInWindow: around });
     validateTree(web, 'web');
+    // The dump in the cell's folder stays as the host wrote it.
+    nativePage = { nodes: inPage(tree.nodes, around), viewport: h.viewport };
+    const inside = withoutRowsOutside(nativePage, web);
+    rowsOutside = inside.lists;
+    for (const l of rowsOutside)
+      notes.push(
+        `list ${l.path}: ${l.outside} rows that only Chromium has are outside the list's window, not compared`,
+      );
+    const rows = pairRows(nativePage.nodes, inside.nodes);
+    web = { ...web, nodes: rows.nodes };
+    for (const l of rows.lists) notes.push(`rows of ${l.path} paired by place and text: ${l.paired} of ${l.rows}`);
+    tree = { ...tree, viewport: h.viewport, nodes: withUnseenBoxes(nativePage.nodes, web, h) };
+    if (web.viewportUnits?.length)
+      notes.push(`vh measures the window here, not the root (${around.root[3]} px): ${web.viewportUnits.join(', ')}`);
   } finally {
     await browser.close();
   }
@@ -196,6 +215,7 @@ export async function judge(c) {
       pngNoText: join(c.dir, 'webview-notext.png'),
     });
     validateTree(wv, 'webview');
+    wv = { ...wv, nodes: pairRows(tree.nodes, withoutRowsOutside(nativePage, wv).nodes).nodes };
     const check = sameLayout(wv, web);
     ink = { engine: wv.engine, used: check.ok, layout: check };
     if (!check.ok)
@@ -222,6 +242,15 @@ export async function judge(c) {
     ? c.meta.source
     : sourceStamp(join(out, 'variants', c.variant, 'dist', c.platform));
   failures.push(...inputFailures(h, web, source, v.mutation ? source : reference));
+  const framework = {
+    native: c.meta?.rejudgedFrom
+      ? (c.meta.framework?.native ?? null)
+      : frameworkStamp(join(out, 'variants', c.variant, 'dist', c.platform)),
+    web: frameworkStamp(webDir),
+  };
+  const sameFramework = frameworkFindings(framework.native, framework.web, !!c.meta?.rejudgedFrom);
+  failures.push(...sameFramework.failures);
+  notes.push(...sameFramework.notes);
   if (v.base === 'app-geist') {
     const faces = web.nodes.flatMap((n) => n.fonts ?? []);
     if (!faces.length || faces.some((f) => f !== 'Geist')) failures.push('Chromium did not render with bundled Geist');
@@ -234,7 +263,13 @@ export async function judge(c) {
     failures.push(`geometry ${d.path} ${d.sel ?? ''} ${d.field}: native ${d.native}, Chromium ${d.web}`);
   const paint = paintTree(tree, scale);
   const tr = compareTrees(paint, web, { scale, fonts: v.fonts, platform: c.platform });
+  if (tr.emptyBoxes.length)
+    notes.push(`place not compared, Chromium displays no such box: ${tr.emptyBoxes.join(', ')}`);
+  if (tr.openPlaces.length) notes.push(`place not known on Chromium's side: ${tr.openPlaces.join('; ')}`);
   if (tr.linesNotCompared.length) notes.push(`lines not compared: ${tr.linesNotCompared.join(', ')}`);
+  if (tr.placeholdersNotCompared.length)
+    notes.push(`placeholder colour not compared, no value in the dump: ${tr.placeholdersNotCompared.join(', ')}`);
+  if (tr.weightsNotCompared.length) notes.push(`weight not compared: ${tr.weightsNotCompared.join(', ')}`);
   // Content a platform control moved is judged where native drew it (controlShift): the capture
   // and the dump mapped into Chromium's layout, only when the structure layer explained every
   // differing box by a control.
@@ -250,10 +285,14 @@ export async function judge(c) {
     );
     if (!hydratedShift.ok && hydratedShift.reason) failures.push(hydratedShift.reason);
   }
+  const inside = comparedInside(tree.nodes);
+  for (const view of inside)
+    notes.push(`custom native view ${view.path}: its ${view.nodes.length} elements are compared, not masked`);
   const masks = platformMasks(
     judged,
     [...scrollEdgeMask(h, web.scroll, width, c.platform), ...(hydratedShift?.masks ?? [])],
     c.platform,
+    web,
   );
   // Glyph anti-aliasing is the only pixel allowance (TEXT_AA): per text node, judged against the
   // same Chromium page without glyphs.
@@ -408,18 +447,25 @@ export async function judge(c) {
     ...c.meta,
     source,
     reference,
+    framework,
     geometry,
     structure: {
       ok: tr.ok && geometry.ok,
       different: tr.different || !geometry.ok,
       notCompared: tr.notCompared,
       linesNotCompared: tr.linesNotCompared,
+      placeholdersNotCompared: tr.placeholdersNotCompared,
+      weightsNotCompared: tr.weightsNotCompared,
       textCoverage: tr.textCoverage,
       compared: tr.compared,
       cascades: tr.cascades,
       documentDelta: tr.documentDelta,
       platformContent: tr.platformContent,
       shape: tr.shape,
+      notShown: tr.notShown,
+      notOnNative: tr.notOnNative,
+      emptyBoxes: tr.emptyBoxes,
+      openPlaces: tr.openPlaces,
       rects: tr.rects,
       paint: tr.paint,
       fonts: tr.fonts,
@@ -427,6 +473,8 @@ export async function judge(c) {
     pixels: { hydrated: strip(px), snapshot: snap && strip(snap) },
     flicker,
     masks,
+    comparedInside: inside,
+    rowsOutside,
     failures,
     notes,
     // Differences that platform controls explain, counted apart (README "Platform controls"):

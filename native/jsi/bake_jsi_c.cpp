@@ -1,5 +1,6 @@
 #include "bake_jsi_c.h"
 #include "bake_jsi.h"
+#include "bake_jsi_gate.h"
 
 #include <cstdio>
 #include <cstring>
@@ -16,6 +17,10 @@ struct bake_jsi_runtime {
   std::unique_ptr<facebook::hermes::HermesRuntime> hermes;
   std::unique_ptr<bake::JsiBridge> bridge;
   bake_jsi_env_c env_c;
+  bake::jsi_core::CallGate gate;
+  bool refusal_logged = false;
+  void (*freed)(void *ctx) = nullptr;
+  void *freed_ctx = nullptr;
 };
 
 namespace {
@@ -30,9 +35,21 @@ void copyErr(const char *msg, char *buf, size_t cap) {
   buf[cap - 1] = '\0';
 }
 
+// The page is closed and its last JavaScript still runs: what it starts now would need the page later.
+bool refused(bake_jsi_runtime *rt) {
+  if (!rt->gate.closed()) return false;
+  if (!rt->refusal_logged && rt->env_c.console_log) {
+    rt->refusal_logged = true;
+    rt->env_c.console_log(rt->env_c.ctx, 1,
+                          "[BakeNative] The page was closed by code that it still runs. Events no longer reach it, and "
+                          "a timer, frame, request, socket, dialog or view command started now does not run.");
+  }
+  return true;
+}
+
 void c_schedule_timeout(void *ctx, uint32_t id, double delay_ms, uint8_t repeat) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
-  if (r->env_c.schedule_timeout) r->env_c.schedule_timeout(r->env_c.ctx, id, delay_ms, repeat);
+  if (r->env_c.schedule_timeout && !refused(r)) r->env_c.schedule_timeout(r->env_c.ctx, id, delay_ms, repeat);
 }
 void c_cancel_timeout(void *ctx, uint32_t id) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
@@ -40,7 +57,7 @@ void c_cancel_timeout(void *ctx, uint32_t id) {
 }
 void c_request_raf(void *ctx, uint32_t id) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
-  if (r->env_c.request_raf) r->env_c.request_raf(r->env_c.ctx, id);
+  if (r->env_c.request_raf && !refused(r)) r->env_c.request_raf(r->env_c.ctx, id);
 }
 void c_cancel_raf(void *ctx, uint32_t id) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
@@ -63,10 +80,42 @@ void reportUncaught(bake_jsi_runtime *rt, const char *what) {
   rt->env_c.console_log(rt->env_c.ctx, 2, msg.c_str());
 }
 
+// The one place that frees a runtime: outside every call into it.
+void freeRuntime(bake_jsi_runtime *rt) {
+  // #715 ends the page here: the app's cleanups, then the promise callbacks that still wait. The gate is closed, so
+  // nothing that code calls can free the runtime again, and the app's modules still answer.
+  void (*freed)(void *) = rt->freed;
+  void *freed_ctx = rt->freed_ctx;
+  rt->bridge.reset();
+  rt->hermes.reset();
+  delete rt;
+  if (freed) freed(freed_ctx);
+}
+
+// One call of the host into the runtime. Every C function below that runs or can run JavaScript is inside one, also
+// when an exception ends it.
+class Call {
+public:
+  explicit Call(bake_jsi_runtime *rt) : rt_(rt && rt->bridge && rt->gate.enter() ? rt : nullptr) {
+    // Outside a call the page is simply gone: nobody waits for an answer.
+    if (!rt_ && rt && rt->gate.inCall()) refused(rt);
+  }
+  ~Call() {
+    if (rt_ && rt_->gate.leave()) freeRuntime(rt_);
+  }
+  Call(const Call &) = delete;
+  Call &operator=(const Call &) = delete;
+  explicit operator bool() const { return rt_ != nullptr; }
+
+private:
+  bake_jsi_runtime *rt_;
+};
+
 // Void C entry points report uncaught JS exceptions through the host console.
 template <class Fn>
 void withBridge(bake_jsi_runtime *rt, Fn call) {
-  if (!rt || !rt->bridge) return;
+  Call entered(rt);
+  if (!entered) return;
   try {
     call(*rt->bridge);
   } catch (const std::exception &e) {
@@ -78,7 +127,7 @@ void withBridge(bake_jsi_runtime *rt, Fn call) {
 
 void c_on_commit(void *ctx, const bake_commit_stats &stats) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
-  if (r->env_c.on_commit) r->env_c.on_commit(r->env_c.ctx, stats);
+  if (r->env_c.on_commit && !r->gate.closed()) r->env_c.on_commit(r->env_c.ctx, stats);
 }
 void c_root_window_origin(void *ctx, float *out_x, float *out_y) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
@@ -87,7 +136,7 @@ void c_root_window_origin(void *ctx, float *out_x, float *out_y) {
 void c_fetch_start(void *ctx, uint32_t req_id, const char *url, const char *method,
                    const bake_jsi_value *headers, const char *body) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
-  if (r->env_c.fetch_start) r->env_c.fetch_start(r->env_c.ctx, req_id, url, method, headers, body);
+  if (r->env_c.fetch_start && !refused(r)) r->env_c.fetch_start(r->env_c.ctx, req_id, url, method, headers, body);
 }
 void c_fetch_cancel(void *ctx, uint32_t req_id) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
@@ -100,6 +149,7 @@ int c_invoke_module(void *ctx, uint32_t req_id, const char *mod, const char *met
     *out_err = "invoke_module callback not set";
     return -1;
   }
+  if (r->gate.closed() && bake::jsi_core::startsSomethingForThePage(mod) && refused(r)) return 1;
   bake_jsi_value *out_ptr = nullptr;
   char err_buf[1024] = {0};
   int rc = r->env_c.invoke_module(
@@ -129,6 +179,7 @@ int c_invoke_view_command(void *ctx, uint32_t req_id, double node_key, const cha
     *out_err = "invoke_view_command callback not set";
     return -1;
   }
+  if (refused(r)) return 1;
   bake_jsi_value *out_ptr = nullptr;
   char err_buf[1024] = {0};
   int rc = r->env_c.invoke_view_command(
@@ -153,7 +204,12 @@ int c_invoke_view_command(void *ctx, uint32_t req_id, double node_key, const cha
 }
 void c_set_screen_group(void *ctx, const char *group) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
-  if (r->env_c.set_screen_group) r->env_c.set_screen_group(r->env_c.ctx, group);
+  if (r->env_c.set_screen_group && !r->gate.closed()) r->env_c.set_screen_group(r->env_c.ctx, group);
+}
+
+void c_save_locale(void *ctx, const char *tag) {
+  auto *r = static_cast<bake_jsi_runtime *>(ctx);
+  if (r->env_c.save_locale && !r->gate.closed()) r->env_c.save_locale(r->env_c.ctx, tag);
 }
 
 class CallbackBuffer final : public facebook::jsi::Buffer {
@@ -389,10 +445,13 @@ bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi
     jsi_env.invoke_module = rt->env_c.invoke_module ? c_invoke_module : nullptr;
     jsi_env.invoke_view_command = rt->env_c.invoke_view_command ? c_invoke_view_command : nullptr;
     jsi_env.set_screen_group = rt->env_c.set_screen_group ? c_set_screen_group : nullptr;
+    jsi_env.save_locale = rt->env_c.save_locale ? c_save_locale : nullptr;
     jsi_env.platform_os = rt->env_c.platform_os ? rt->env_c.platform_os : "macos";
     jsi_env.load_chunk = rt->env_c.load_chunk ? c_load_chunk : nullptr;
     jsi_env.wake_main = rt->env_c.wake_main ? c_wake_main : nullptr;
     jsi_env.root_window_origin = rt->env_c.root_window_origin ? c_root_window_origin : nullptr;
+
+    jsi_env.closed = &rt->gate.closed();
 
     rt->bridge = std::make_unique<bake::JsiBridge>(*rt->hermes, doc, jsi_env);
     bake_jsi_core_init_viewport(doc.ctx, viewport_w, viewport_h);
@@ -406,35 +465,47 @@ bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi
   return nullptr;
 }
 
+void bake_jsi_runtime_close(bake_jsi_runtime *rt) {
+  if (rt) rt->gate.close();
+}
+
+void bake_jsi_runtime_free_then(bake_jsi_runtime *rt, void (*freed)(void *ctx), void *ctx) {
+  if (!rt) {
+    if (freed) freed(ctx);
+    return;
+  }
+  rt->freed = freed;
+  rt->freed_ctx = ctx;
+  if (rt->gate.wantFree()) freeRuntime(rt);
+}
+
 void bake_jsi_runtime_free(bake_jsi_runtime *rt) {
-  if (!rt) return;
-  rt->bridge.reset();
-  rt->hermes.reset();
-  delete rt;
+  bake_jsi_runtime_free_then(rt, nullptr, nullptr);
 }
 
 void bake_jsi_update_viewport(bake_jsi_runtime *rt, float w, float h, float dpr) {
-  if (rt && rt->bridge) rt->bridge->updateViewport(w, h, dpr);
+  if (Call entered(rt); entered) rt->bridge->updateViewport(w, h, dpr);
 }
 
 void bake_jsi_set_font_scale(bake_jsi_runtime *rt, float font_scale) {
-  if (rt && rt->bridge) rt->bridge->setFontScale(font_scale);
+  if (Call entered(rt); entered) rt->bridge->setFontScale(font_scale);
 }
 
-void bake_jsi_set_locale(bake_jsi_runtime *rt, const char *locale, const char *dir) {
-  if (rt && rt->bridge) rt->bridge->setLocale(locale, dir);
+void bake_jsi_set_locale(bake_jsi_runtime *rt, const bake_app_locale *locale,
+                         const char *host_property, uint8_t can_save) {
+  if (Call entered(rt); entered && locale) rt->bridge->setLocale(*locale, host_property, can_save != 0);
 }
 
 void bake_jsi_set_screen(bake_jsi_runtime *rt, const char *screen) {
-  if (rt && rt->bridge) rt->bridge->setScreen(screen);
+  if (Call entered(rt); entered) rt->bridge->setScreen(screen);
 }
 
 void bake_jsi_set_screen_group(bake_jsi_runtime *rt, const char *group) {
-  if (rt && rt->bridge) rt->bridge->setScreenGroup(group);
+  if (Call entered(rt); entered) rt->bridge->setScreenGroup(group);
 }
 
 void bake_jsi_set_screen_params(bake_jsi_runtime *rt, const bake_jsi_value *params) {
-  if (rt && rt->bridge) rt->bridge->setScreenParams(params);
+  if (Call entered(rt); entered) rt->bridge->setScreenParams(params);
 }
 
 void bake_jsi_set_global(bake_jsi_runtime *rt, const char *name, const bake_jsi_value *value) {
@@ -444,7 +515,8 @@ void bake_jsi_set_global(bake_jsi_runtime *rt, const char *name, const bake_jsi_
 
 int bake_jsi_eval_bundle(bake_jsi_runtime *rt, const uint8_t *bytes, size_t len,
                        const char *source_url, char *err_buf, size_t err_cap) {
-  if (!rt || !rt->bridge || !bytes) return 1;
+  Call entered(rt);
+  if (!entered || !bytes) return 1;
   try {
     rt->bridge->evalBundle(bytes, len, source_url ? source_url : "app.hbc");
     return 0;
@@ -459,7 +531,9 @@ int bake_jsi_eval_bundle(bake_jsi_runtime *rt, const uint8_t *bytes, size_t len,
 
 int bake_jsi_dispatch_event(bake_jsi_runtime *rt, bake_node *node, const char *type,
                           double payload, const bake_jsi_value *extra) {
-  if (!rt || !rt->bridge || !type) return 0;
+  Call entered(rt);
+  if (!entered || !type) return 0;
+  if (type[0] == 'p' && std::strcmp(type, "press") == 0 && !bake_node_takes_click(node)) return 0;
   try {
     return rt->bridge->dispatchEvent(node, type, payload, extra);
   } catch (const std::exception &e) {
@@ -476,7 +550,8 @@ void bake_jsi_dispatch_host_event(bake_jsi_runtime *rt, const char *name, const 
 }
 
 int bake_jsi_dispatch_stream_chunk(bake_jsi_runtime *rt, uint32_t stream_id, const uint8_t *bytes, size_t len) {
-  if (!rt || !rt->bridge) return 0;
+  Call entered(rt);
+  if (!entered) return 0;
   try {
     return rt->bridge->dispatchStreamChunk(stream_id, bytes, len) ? 1 : 0;
   } catch (const std::exception &e) {
@@ -507,7 +582,8 @@ void bake_jsi_settle_promise(bake_jsi_runtime *rt, uint32_t req_id, uint8_t ok,
 }
 
 size_t bake_jsi_drain_worker_events(bake_jsi_runtime *rt) {
-  if (!rt || !rt->bridge) return 0;
+  Call entered(rt);
+  if (!entered) return 0;
   try {
     return rt->bridge->drainWorkerEvents();
   } catch (const std::exception &e) {
@@ -520,7 +596,8 @@ size_t bake_jsi_drain_worker_events(bake_jsi_runtime *rt) {
 }
 
 double bake_jsi_take_global_number(bake_jsi_runtime *rt, const char *name, double fallback) {
-  if (!rt || !rt->hermes || !name) return fallback;
+  Call entered(rt);
+  if (!entered || !name) return fallback;
   try {
     facebook::jsi::Runtime &js = *rt->hermes;
     facebook::jsi::Object global = js.global();
@@ -534,7 +611,8 @@ double bake_jsi_take_global_number(bake_jsi_runtime *rt, const char *name, doubl
 }
 
 void bake_jsi_collect_garbage(bake_jsi_runtime *rt) {
-  if (!rt || !rt->hermes) return;
+  Call entered(rt);
+  if (!entered) return;
   rt->hermes->instrumentation().collectGarbage("bake_jsi_collect_garbage");
 }
 

@@ -590,11 +590,7 @@
       for (var v = 0; v < shown.length; v++) {
         var f = shown[v];
         var fBox = append(bn, framesBox, createEl(bn, 'View', 0, 'bake-err-frame'));
-        append(
-          bn,
-          fBox,
-          createTextBlock(bn, f.isApp ? 'bake-err-fn-app' : 'bake-err-fn', f.functionName || '<anonymous>'),
-        );
+        append(bn, fBox, createTextBlock(bn, f.isApp ? 'bake-err-fn-app' : 'bake-err-fn', f.functionName || '<anonymous>'));
         append(bn, fBox, createTextBlock(bn, 'bake-err-loc', f.file + ':' + f.line + ':' + f.column));
       }
       if (appFrames.length && otherFrames.length) {

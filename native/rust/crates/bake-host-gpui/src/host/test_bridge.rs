@@ -4,12 +4,14 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use bake_core::node::Node;
+use bake_core::paint_order::passed_scroll;
 use bake_core::style_keys::HANDLER_PRESS;
 use bake_core::tags::Tag;
 use bake_jsi::JsiValue;
 
-use super::{BakeDesktopHost, field_lines};
+use super::BakeDesktopHost;
 use crate::drawn_text::DrawnText;
+use crate::text_field::kept_lines;
 
 pub(super) unsafe fn find_live_node(
     node: *mut Node,
@@ -145,15 +147,17 @@ unsafe fn is_disabled(mut node: *const Node) -> bool {
 fn abs_doc_rect(node: *mut Node) -> (f32, f32, f32, f32) {
     unsafe {
         let f = (*node).applied.frame.unwrap_or_default();
-        let mut x = f.x;
-        let mut y = f.y;
+        let (px, py) = passed_scroll(node);
+        let mut x = f.x + px;
+        let mut y = f.y + py;
         let w = f.w;
         let h = f.h;
         let mut p = (*node).parent;
         while !p.is_null() {
             let pf = (*p).applied.frame.unwrap_or_default();
-            x += pf.x - (*p).scroll_x;
-            y += pf.y - (*p).scroll_y;
+            let (px, py) = passed_scroll(p);
+            x += pf.x + px - (*p).scroll_x;
+            y += pf.y + py - (*p).scroll_y;
             p = (*p).parent;
         }
         (x, y, w, h)
@@ -265,14 +269,17 @@ impl BakeDesktopHost {
                     if has_text && is_text_role {
                         obj.insert("font".into(), serde_json::Value::String(font_name.clone()));
                     }
-                    // Fields break lines themselves, at line feeds only.
-                    let field = obj.get("field");
-                    let part = |key: &str| field.and_then(|f| f.get(key)).and_then(|v| v.as_str());
-                    let drawn = match (part("shows"), part("text")) {
-                        (Some("value"), Some(value)) => Some(field_lines(value).count()),
-                        (Some("placeholder"), _) => Some(1),
-                        _ => None,
-                    };
+                    // Fields break lines themselves, at line feeds only. A field with one line has no break, and
+                    // neither have the bullets of a secure value.
+                    let part = |key: &str| obj.get("field").and_then(|f| f.get(key)).and_then(|v| v.as_str());
+                    let shown = part("text").filter(|text| !text.is_empty());
+                    let drawn = shown.map(|text| {
+                        let ptr = obj.get("node_ptr").and_then(|v| v.as_i64()).unwrap_or(0) as u64 as usize;
+                        let control = unsafe { (ptr as *const Node).as_ref() }.and_then(|n| n.control.as_ref());
+                        let multiline = control.is_some_and(|c| c.multiline);
+                        let bullets = part("shows") == Some("value") && control.is_some_and(|c| c.secure);
+                        kept_lines(text, multiline, bullets).map_or(1, |lines| lines.len())
+                    });
                     if let Some(drawn) = drawn {
                         obj.insert("drawnLines".into(), drawn.into());
                     }
@@ -595,13 +602,22 @@ mod tests {
     fn the_layout_dump_reports_the_lines_a_text_field_draws() {
         let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
         host.load_stylesheet(".f { width: 300px; height: 90px }");
-        let cases = [("a\nb\n", "", Some(3)), ("one", "", Some(1)), ("", "hint", Some(1)), ("", "", None)];
-        for (value, placeholder, _) in cases {
+        let cases = [
+            ("a\nb\n", "", false, Some(3)),
+            ("one", "", false, Some(1)),
+            ("", "hint", false, Some(1)),
+            ("", "a\nb", false, Some(2)),
+            ("a\nb", "", true, Some(1)),
+            ("", "a\nb", true, Some(2)),
+            ("", "", false, None),
+        ];
+        for (value, placeholder, secure, _) in cases {
             unsafe {
                 let root = host.doc.root;
                 let field = host.doc.create_node(Tag::TextInput);
                 host.doc.set_class_list(field, "f");
                 host.doc.set_attr(field, "multiline", Some("true"));
+                host.doc.set_attr(field, "securetextentry", secure.then_some("true"));
                 host.doc.set_attr(field, "value", Some(value));
                 host.doc.set_attr(field, "placeholder", Some(placeholder));
                 host.doc.insert_node(root, field, std::ptr::null_mut());

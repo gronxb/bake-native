@@ -150,25 +150,6 @@ internal fun restoreOverflowBounds(host: View, info: AccessibilityNodeInfo) {
     }
 }
 
-internal class BakePaintGroup(context: Context) : BakeView(context) {
-    override fun invalidate() {
-        super.invalidate()
-        // The nearest retained ancestor owns the recorded canvas.
-        if (flatPaint) (parent as? View)?.invalidate()
-    }
-
-    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
-        if (child !is BakeView || !child.flatPaint || !child.matrix.isIdentity ||
-            child.alpha != 1f || child.animation != null || child.visibility != VISIBLE
-        ) return super.drawChild(canvas, child, drawingTime)
-        val save = canvas.save()
-        canvas.translate((child.left - child.scrollX).toFloat(), (child.top - child.scrollY).toFloat())
-        child.draw(canvas)
-        canvas.restoreToCount(save)
-        return false
-    }
-}
-
 open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     // Moving an attached child must not clear focus or dispatch a window detach.
     internal fun move(child: View, index: Int) {
@@ -216,6 +197,14 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
                 invalidate()
             }
         }
+
+    /** Whether the last recording of the parent has this view in it. [BakePaintGroup] sets it. */
+    internal var drawnIntoParent = false
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (changedView === this) (parent as? BakePaintGroup)?.childShownOrHidden()
+    }
 
     /** Each side's border width, px, when they differ (after `applyVisual`). */
     internal fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) {
@@ -307,9 +296,12 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         super.setOnTouchListener(l)
     }
 
+    // As ViewGroup does, but with the dispatcher's flag. ViewGroup clears its own only in the dispatch that ours replaces,
+    // and with that flag still set it would not tell the parent in the next gesture.
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        if (touchDispatcher.disallowIntercept == disallowIntercept) return
         touchDispatcher.disallowIntercept = disallowIntercept
-        super.requestDisallowInterceptTouchEvent(disallowIntercept)
+        parent?.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
@@ -321,7 +313,11 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
             handleOnTouchEvent = ::onTouchEvent,
         )
 
-    internal fun currentBackgroundArgb(): Int? = if (box.hasBg) box.bgArgb else null
+    /** Whether [backgroundArgb] is a colour that shows. Two answers, as an `Int?` would be an object on each commit. */
+    internal val hasBackground: Boolean get() = box.hasBg
+
+    /** Only with [hasBackground]: a view without a background holds black here. */
+    internal val backgroundArgb: Int get() = box.bgArgb
 
     internal fun copyCornerRadii(out: FloatArray): Boolean {
         if (!box.hasAnyRadius || out.size < 8) return false
@@ -466,43 +462,30 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
 
     // Android's implicit alpha layer ends at the view bounds, even with clipChildren=false.
     // Composite the group once in the parent clip so overflowing children remain visible.
-    internal var groupAlpha = 255
+    internal var groupAlpha = BakeAlphaLogic.OPAQUE
         private set
 
-    private fun applyAlphaDecision(decision: BakeAlphaDecision): Boolean {
-        if (decision.needsInvalidation) {
-            groupAlpha = decision.nextGroupAlpha
+    /** Returns whether the view blends [alphaByte] itself. */
+    private fun updateGroupAlpha(alphaByte: Int): Boolean {
+        val next = BakeAlphaLogic.nextGroupAlpha(alphaByte, box.overflowClip, effectsOverlay?.isActive == true)
+        if (groupAlpha != next) {
+            groupAlpha = next
             updateWillNotDraw()
             invalidate()
         }
-        return decision.handledByView
+        return next != BakeAlphaLogic.OPAQUE
     }
 
     private fun syncGroupAlphaAfterAlphaChange() {
-        val decision = BakeAlphaLogic.resolvePostAlphaSync(
-            viewAlpha = alpha,
-            transitionAlpha = BakeAndroid9Calls.transitionAlpha(this),
-            currentGroupAlpha = groupAlpha,
-            overflowClip = box.overflowClip,
-            hasActiveEffectsOverlay = effectsOverlay?.isActive == true,
-        )
-        if (decision != null) {
-            applyAlphaDecision(decision)
-        }
+        updateGroupAlpha(BakeAlphaLogic.effectiveAlphaByte(alpha, BakeAndroid9Calls.transitionAlpha(this)))
     }
 
-    override fun onSetAlpha(alpha: Int): Boolean {
-        // Hardware View.draw sends 255 to clear its drawing alpha after recording, even
-        // for translucent views. Keep the effective alpha for the next recording because
-        // Android calls setDisplayListProperties only after draw(Canvas) has finished.
-        val decision = BakeAlphaLogic.resolveOnSetAlpha(
-            alphaByte = if (alpha == 255) (this.alpha * BakeAndroid9Calls.transitionAlpha(this) * 255f).toInt() else alpha,
-            currentGroupAlpha = groupAlpha,
-            overflowClip = box.overflowClip,
-            hasActiveEffectsOverlay = effectsOverlay?.isActive == true,
-        )
-        return applyAlphaDecision(decision)
-    }
+    // Hardware View.draw sends 255 to clear its drawing alpha after recording, even
+    // for translucent views. Keep the effective alpha for the next recording because
+    // Android calls setDisplayListProperties only after draw(Canvas) has finished.
+    override fun onSetAlpha(alpha: Int): Boolean = updateGroupAlpha(
+        if (alpha == 255) (this.alpha * BakeAndroid9Calls.transitionAlpha(this) * 255f).toInt() else alpha,
+    )
 
     // Android can omit the effective alpha callback when a transition ends at 1.
     override fun setAlpha(alpha: Float) {

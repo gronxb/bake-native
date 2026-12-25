@@ -31,7 +31,7 @@ private fun BakeNativeRootView.resolveScreenAndPrefetch(
     params: Map<String, String>?,
 ): String? {
     val savedGroup = readSavedScreenGroup(devState.screenGroupStorageKey)
-    val resolved = jniResolveScreen(manifestJson, screen, savedGroup, encodeParamsJson(params))
+    val resolved = resolveScreenAndLocale(handle, manifestJson, screen, savedGroup, encodeParamsJson(params))
     val activeScreen = resolved?.getOrNull(0)
     val frameRelPath = resolved?.getOrNull(1)
     val activeGroup = resolved?.getOrNull(2)
@@ -288,6 +288,8 @@ private fun BakeNativeRootView.showFirstScreen(h: Long, first: PendingFirstLoad)
     if (bakedRc == 0) {
         val tCommit0 = SystemClock.elapsedRealtimeNanos()
         val stats = jniCommit(h, viewportWDp, viewportHDp, density)
+        // A view of the app can close the root while the core makes it.
+        if (nativeHandle != h) return
         val firstCommitMs = (SystemClock.elapsedRealtimeNanos() - tCommit0) / 1_000_000.0
         val now = SystemClock.uptimeMillis()
         val visited = stats?.getOrNull(0) ?: 0L
@@ -367,7 +369,7 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
             if (dir != null) {
                 val file = File(dir, rawUrl)
                 if (file.isFile) {
-                    BakeTypefaceCache.registerFont(entry.family, file)
+                    BakeTypefaceCache.registerFont(entry.family, file, byApp = false)
                     parsedRules.add(
                         BakeFontFaceRule(
                             family = entry.family,
@@ -443,6 +445,8 @@ internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = 
     val res = jniStartHermesAndHydrate(h, hbc, viewportWDp, viewportHDp, density)
     hermesStarted = true
     hermesStarting = false
+    // The bundle's own code can close this root.
+    if (nativeHandle != h) return
     // Drain any worker events queued during initial bundle evaluation before hermesStarted flipped.
     jniDrainWorkerEvents(h)
     val tEnd = SystemClock.uptimeMillis()

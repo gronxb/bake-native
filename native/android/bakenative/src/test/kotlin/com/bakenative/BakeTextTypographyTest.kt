@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,10 +36,41 @@ class BakeTextTypographyTest {
         val measurer = BakeTextMeasurer(2.625f)
         val text = "Hello 🌄 world"
         val widths = measurer.runAdvances("", text, 16f, 700, false, false, 0)
-        assertEquals(text.length, widths.size)
         assertEquals(0f, widths[7], 0f)
         val packed = measurer.measure(text, 16f, 700, 1, -1f)
-        assertEquals(Float.fromBits((packed ushr 32).toInt()), widths.sum(), 0.02f)
+        assertEquals(Float.fromBits((packed ushr 32).toInt()), widths.take(text.length).sum(), 0.02f)
+    }
+
+    /** One call for a text in both directions gives the widths its parts have in calls of their own. */
+    @Test
+    fun aTextInBothDirectionsIsMeasuredInOneCall() {
+        val measurer = BakeTextMeasurer(2.625f)
+        val parts = listOf("\u05d0\u05d1 " to true, "120" to false, " " to true, "AVA (x)" to false)
+        val alone = parts.flatMap { (text, rtl) ->
+            measurer.runAdvances("", text, 16f, 400, false, rtl, 0).take(text.length)
+        }
+        val text = parts.joinToString("") { it.first }
+        var end = 0
+        // The array is kept by the core and longer than needed. What is after the last part has no say.
+        val cuts = IntArray(16) { 99 }
+        parts.forEachIndexed { i, (part, rtl) ->
+            end += part.length
+            cuts[i] = end * 2 + if (rtl) 1 else 0
+        }
+        val together = measurer.runAdvances("", text, 16f, 400, false, false, 0, cuts)
+        assertEquals(alone, together.take(text.length))
+        // No new array for the next text.
+        assertSame(together, measurer.runAdvances("", "one", 16f, 400, false, false, 0))
+    }
+
+    /** A text longer than every one before it, then a short one. */
+    @Test
+    fun advancesOfALongTextDoNotStayInAShortOne() {
+        val measurer = BakeTextMeasurer(2.625f)
+        val short = measurer.runAdvances("", "one", 16f, 400, false, false, 0).take(3)
+        val long = measurer.runAdvances("", "W".repeat(200), 16f, 400, false, false, 0)
+        assertTrue(long.size >= 200 && long.take(200).all { it > 0f })
+        assertEquals(short, measurer.runAdvances("", "one", 16f, 400, false, false, 0).take(3))
     }
 
     @Test
@@ -107,30 +139,65 @@ class BakeTextTypographyTest {
     }
 
     @Test
-    fun bakeTextInputPlaceholderColorSetsAndRestoresDefault() {
+    fun bakeTextInputPlaceholderColorSetsAndCanBeTransparent() {
         val ctx = RuntimeEnvironment.getApplication()
         val input = BakeTextInput(ctx)
-        val initialHintColor = input.currentHintTextColor
 
         val customColor = Color.argb(0xCC, 0x12, 0x34, 0x56)
-        input.applyPlaceholderColor(hasColor = true, argb = customColor)
+        input.applyPlaceholderColor(customColor)
         assertEquals(customColor, input.currentHintTextColor)
 
-        input.applyPlaceholderColor(hasColor = false, argb = 0)
-        assertEquals(initialHintColor, input.currentHintTextColor)
+        input.applyPlaceholderColor(0)
+        assertEquals(0, input.currentHintTextColor)
 
         // Also verify BakeTextArea inherits BakeTextInput placeholder + font-variant-numeric behavior.
         val area = BakeTextArea(ctx)
-        val initialAreaHintColor = area.currentHintTextColor
-        area.applyPlaceholderColor(hasColor = true, argb = Color.RED)
+        area.applyPlaceholderColor(Color.RED)
         assertEquals(Color.RED, area.currentHintTextColor)
-        area.applyPlaceholderColor(hasColor = false, argb = 0)
-        assertEquals(initialAreaHintColor, area.currentHintTextColor)
+        area.applyPlaceholderColor(0)
+        assertEquals(0, area.currentHintTextColor)
 
         area.applyFontVariantNumeric(FONT_VARIANT_NUMERIC_TABULAR or FONT_VARIANT_NUMERIC_SLASHED_ZERO)
         assertEquals("\"tnum\" 1, \"zero\" 1", area.fontFeatureSettings)
         area.applyFontVariantNumeric(0)
         assertNull(area.fontFeatureSettings)
+    }
+
+    /** The core gives a disabled field its colors, so Android must not dim them again (#1161). */
+    @Test
+    fun aDisabledFieldKeepsTheColorsOfTheCore() {
+        val ctx = RuntimeEnvironment.getApplication()
+        for (field in listOf(BakeTextInput(ctx), BakeTextArea(ctx))) {
+            field.applyTextStyle(0xFF545454.toInt(), 16f, 400, false, 0, 0f, 0f, 0f, 0f)
+            field.applyPlaceholderColor(0xFF757575.toInt())
+            field.applyControlValue("text", true)
+            assertEquals(false, field.isEnabled)
+            val disabled = intArrayOf(-android.R.attr.state_enabled)
+            assertEquals(0xFF545454.toInt(), field.currentTextColor)
+            assertEquals(0xFF545454.toInt(), field.textColors.getColorForState(disabled, 0))
+            assertEquals(0xFF757575.toInt(), field.currentHintTextColor)
+            assertEquals(0xFF757575.toInt(), field.hintTextColors.getColorForState(disabled, 0))
+            assertEquals(1f, field.alpha)
+        }
+
+        /** A field in the three colors of a disabled one, over white. */
+        fun picture(disabled: Boolean, textArgb: Int): Bitmap {
+            val field = BakeTextInput(ctx)
+            field.applyFrame(0, 0, 160, 40)
+            field.applyVisual(0x4DEFEFEF, 0f, 0f, 0f, 0f, 2f, 0x4D767676, 1f, false, 0f)
+            field.applyTextStyle(textArgb, 24f, 700, false, 0, 4f, 4f, 4f, 4f)
+            field.applyControlValue("MMMM", disabled)
+            return Bitmap.createBitmap(160, 40, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.WHITE)
+                field.draw(Canvas(this))
+            }
+        }
+        val gray = 0xFF545454.toInt()
+        val enabled = picture(false, gray)
+        assertTrue("text, background and border are drawn alike", picture(true, gray).sameAs(enabled))
+        assertTrue("the picture has the background", enabled.getPixel(150, 6) != Color.WHITE)
+        assertTrue("the picture has the border", enabled.getPixel(150, 0) != enabled.getPixel(150, 6))
+        assertTrue("the picture has the text", !picture(false, Color.RED).sameAs(enabled))
     }
 
     @Test

@@ -13,7 +13,7 @@ android {
     buildFeatures { buildConfig = true }
 
     defaultConfig {
-        minSdk = 29
+        minSdk = 28
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "BAKENATIVE_RUNTIME_AAR", runtimeAar.toString())
         consumerProguardFiles("consumer-rules.pro")
@@ -24,6 +24,17 @@ android {
         }
     }
     testOptions { unitTests.isReturnDefaultValues = true }
+    // The font files and the Chromium record of DefaultFontWeightDeviceTest.
+    sourceSets {
+        getByName("androidTest").assets.directories +=
+            listOf("../../../tests/e2e/parity5/fonts", "../../rust/crates/bake-text/corpus").map { file(it).path }
+        // What only the parity5 test host asks for. No app gets it.
+        if (!runtimeAar) getByName("main").kotlin.directories += file("src/parity/kotlin").path
+        // ComposeBox, for the host tests and the device tests.
+        for (tests in listOf("test", "androidTest")) getByName(tests).java.directories += file("src/sharedTest/java").path
+        // FlatPaintCases, for the same two.
+        for (tests in listOf("test", "androidTest")) getByName(tests).kotlin.directories += file("src/sharedTest/kotlin").path
+    }
 }
 
 androidComponents {
@@ -47,14 +58,24 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.json)
     // Only for tests of a Compose child. tools/check-android-dex.ts checks that the AAR does not name it.
-    testImplementation(platform(libs.androidx.compose.bom))
-    testImplementation(libs.androidx.compose.ui)
-    testImplementation(libs.androidx.compose.foundation)
+    for (tests in listOf("testImplementation", "androidTestImplementation")) {
+        add(tests, platform(libs.androidx.compose.bom))
+        add(tests, libs.androidx.compose.ui)
+        add(tests, libs.androidx.compose.foundation)
+    }
 }
 
 // Robolectric keeps an Android framework in memory for each API level: about 550 MB in all, over Gradle's default of 512 MB.
 tasks.withType<Test>().configureEach {
     maxHeapSize = "1g"
+    // The highest heap in use, measured on 2026-12-25: 961 MB of 1 GB on main (484741c59), and 1,246 MB of 1,280 MB for
+    // #827 merged with main (18ce8292c). Java keeps more when it has more room: that run held 905 MB strongly at its end.
+    if (name == "testDebugUnitTest") maxHeapSize = "1280m"
+    // AppThemeParentTest reads these: a changed theme runs the tests again.
+    for (app in listOf("packages/create-bake-app/templates/base/android/app", "examples/android-brownfield/app")) {
+        inputs.files(fileTree("../../../$app/src/main/res") { include("**/themes.xml") })
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    }
     // A failed test prints its message (expected and actual), not only its line.
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

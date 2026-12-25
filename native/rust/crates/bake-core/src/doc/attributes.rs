@@ -55,9 +55,13 @@ impl DocCore {
         }
         if name.eq_ignore_ascii_case("role") || name.eq_ignore_ascii_case("accessibilityrole") {
             let next = value.and_then(AxRole::from_aria_role);
-            if (*node).a11y.role_override != next {
+            let prev = (*node).a11y.role_override;
+            if prev != next {
                 (*node).a11y.role_override = next;
                 mark_dirty(node, DIRTY_A11Y);
+                if prev == Some(AxRole::Banner) || next == Some(AxRole::Banner) {
+                    self.sync_banner_role(node, next == Some(AxRole::Banner));
+                }
             }
             if matches!(value, Some("status") | Some("log")) && (*node).a11y.live_region == 0 {
                 (*node).a11y.live_region = 1;
@@ -308,6 +312,8 @@ impl DocCore {
                     }
                 }
             }
+        } else if name.eq_ignore_ascii_case("placeholdertextcolor") {
+            mark_dirty(node, DIRTY_STYLE);
         } else if name.eq_ignore_ascii_case("min") {
             if let Some(ctrl) = &mut (*node).control {
                 ctrl.min = value.and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
@@ -354,6 +360,11 @@ impl DocCore {
             let ctrl = (*node).control.get_or_insert_with(ControlState::default);
             ctrl.max_length = ml;
             mark_dirty(node, DIRTY_CONTROL);
+        } else if name == super::touch::ROW_CHANGE_ATTR {
+            // Unknown to CSS and to the hosts, so nothing is restyled for it.
+            (*node).set_attr(name, value);
+            self.end_press_in(node);
+            return;
         } else if name.eq_ignore_ascii_case(STYLE_SCOPE_ATTR) {
             // A style scope (`css_bridge::scope`): the subtree restyles against its sheet alone.
             if let Some(key) = value.filter(|k| !k.is_empty()) {
@@ -432,6 +443,12 @@ impl DocCore {
             mark_dirty(node, DIRTY_HANDLERS | DIRTY_A11Y);
         } else {
             mark_dirty(node, DIRTY_HANDLERS);
+        }
+        // The host view of a text inside a paragraph is the one of the paragraph.
+        let mut outer = (*node).parent;
+        while !outer.is_null() && (*outer).paragraph.is_some() {
+            mark_dirty(outer, DIRTY_HANDLERS);
+            outer = (*outer).parent;
         }
     }
 }

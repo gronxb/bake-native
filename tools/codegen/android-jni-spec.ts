@@ -8,8 +8,7 @@ export const callbacks = {
     ['applyEffectsBitmap', '(Landroid/view/View;FFFFIILjava/nio/ByteBuffer;)V'],
     ['clearEffectsBitmap', '(Landroid/view/View;)V'],
     ['applyTextExtras', '(Landroid/view/View;Ljava/lang/String;ILjava/lang/String;IF)V'],
-    ['applyPlaceholderColor', '(Landroid/view/View;ZI)V'],
-    ['runAdvances', '(Ljava/lang/String;Ljava/lang/String;FIZZI)[F'],
+    ['runAdvances', '(Ljava/lang/String;Ljava/lang/String;FIZZI[I)[F'],
     ['measureStyledText', '(Ljava/lang/String;Ljava/lang/String;FIZIFII)J'],
     ['styledFontMetrics', '(Ljava/lang/String;FIZI)[F'],
     ['applyListPrepend', '(Landroid/view/View;II)V'],
@@ -32,6 +31,7 @@ export const callbacks = {
     ['fetchStartJsi', '(ILjava/lang/String;Ljava/lang/String;Ljava/lang/Object;Ljava/lang/String;)V'],
     ['logJs', '(ILjava/lang/String;)V'],
     ['setScreenGroup', '(Ljava/lang/String;)V'],
+    ['saveLocale', '(Ljava/lang/String;)V'],
     ['loadChunk', '(Ljava/lang/String;)[B'],
     ['wakeMain', '()V'],
     ['rootWindowOrigin', '()[F'],
@@ -120,13 +120,22 @@ export const operations: Operation[] = [
               small('t.text_align'),
               small('t.text_overflow'),
               small('t.direction'),
-              small('t.text_transform'),
+              // Bits 0 to 3: text-transform. Bit 4: unbroken lines.
+              small('(t.text_transform | (u8::from(t.unbroken) << 4))'),
             ],
           },
           { quad: 't.insets' },
         ],
         each: [
-          { ints: [word('run.argb'), small('run.weight'), small('run.italic'), small('run.text_decoration')] },
+          {
+            ints: [
+              word('run.argb'),
+              small('run.weight'),
+              // Bit 0 is italic. Bits 1 and 2 are `font-synthesis`.
+              small('(run.italic | (run.synthesis << 1))'),
+              small('run.text_decoration'),
+            ],
+          },
           { floats: ['run.font_size', 'run.letter_spacing', 'run.line_height'] },
           { strings: ['run.text_str', 'run.font_family_str'] },
         ],
@@ -244,4 +253,11 @@ export const operations: Operation[] = [
     ],
   },
   { code: 18, name: 'set_focus', inline: true, args: 'focused: bool', writes: [{ ints: [small('focused')] }] },
+  {
+    code: 19,
+    name: 'set_text_insets',
+    inline: true,
+    args: 'insets: [f32; 4], unbroken: bool',
+    writes: [{ quad: 'insets' }, { ints: [small('unbroken')] }],
+  },
 ];

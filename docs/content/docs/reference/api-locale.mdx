@@ -1,11 +1,11 @@
 ---
 title: locale
-description: Read the app's language and writing direction, and save a language choice on the web.
+description: Read the app's language and writing direction, and save the user's language choice.
 ---
 
 <Availability scope="core" />
 
-`locale()` returns the language tag the current screen renders in. `dir()` returns its writing direction, and `setLocale()` saves a choice for the next web launch. Import them from `@bake-native/core`.
+`locale()` returns the language tag the current screen renders in. `dir()` returns its writing direction, and `setLocale()` saves a choice for the next launch. Import them from `@bake-native/core`.
 
 ## Usage [#usage]
 
@@ -67,8 +67,9 @@ export function App() @{
 </FrameworkTab>
 </FrameworkTabs>
 
-1. [Run the app](/docs/quick-start#run-the-counter) on iOS or Android. These hosts render in the first configured tag, `en`, so the heading reads **Hello**.
+1. [Run the app](/docs/quick-start#run-the-counter) on iOS or Android with English as the device language. The heading reads **Hello**.
 2. Press **Show language**. The text reads **en · ltr**.
+3. Make Korean the first language of the device and open the app again. The heading reads **안녕하세요**.
 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
@@ -83,9 +84,9 @@ export function App() @{
 </Tab>
 </Tabs>
 
-## Choose a language on the web [#set-locale]
+## Save the user's choice [#set-locale]
 
-Keep `locales: ['en', 'ko']` in [bake.config.ts](/docs/reference/config-startup#locales) and run the web target. Then import `setLocale` in the example:
+Keep `locales: ['en', 'ko']` in [bake.config.ts](/docs/reference/config-startup#locales). Then import `setLocale` in the example:
 
 ```tsx
 import { dir, locale, setLocale } from '@bake-native/core'; // [!code ++]
@@ -98,10 +99,66 @@ Add these two buttons inside the `<View>`, below **Show language**:
 <Pressable onPress={() => setLocale(null)}><Text>Follow device</Text></Pressable>
 ```
 
-1. Press **Use Korean next launch** and reload. The heading reads **안녕하세요**, and **Show language** reads **ko · ltr**.
-2. Press **Follow device** and reload. The browser's language applies again.
+1. Press **Use Korean next launch**. Quit the app completely and open it again, or reload the page. On a phone, swipe it away from the recent apps. The heading reads **안녕하세요**, and **Show language** reads **ko · ltr**.
+2. Press **Follow device**, then quit and open the app again. The user's own languages apply again.
 
-The choice is saved in local storage. If storage is blocked, it lasts for the current page only.
+In a host app, the choice counts from the next launch of the host app. Opening only the BakeNative screen again keeps the old language.
+
+A native app saves the choice under the `name` in your `package.json`:
+
+- Two BakeNative apps with the same name inside one host app share the choice. On macOS and Windows, separate apps with the same name share it too.
+- Renaming the package forgets it.
+- With more than one language, `bake build` for a native target stops without a `name`.
+
+On the web the choice is in local storage. If storage is blocked, nothing is saved, and the next page load follows the browser's languages.
+
+## Give the language from the host app [#host-language]
+
+An app that embeds a BakeNative screen can choose the language itself. Set it before you load the bundle from its directory or from the app's assets. The loaders that take bytecode or snapshot data directly ignore it, because they do not read your `locales`.
+
+<Tabs items={['iOS', 'Android', 'Desktop']}>
+<Tab value="iOS">
+
+```swift title="CheckoutViewController.swift · before loadBundle"
+root.language = "ko" // [!code ++]
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin title="CheckoutActivity.kt · before loadBundleFromAssets"
+root.language = "ko" // [!code ++]
+```
+
+</Tab>
+<Tab value="Desktop">
+
+```rust title="macos/src/main.rs or windows/src/main.rs"
+run_desktop_window(DesktopAppConfig {
+    // Keep your other fields here.
+    language: Some("ko".into()), // [!code ++]
+    ..Default::default()
+})
+```
+
+</Tab>
+</Tabs>
+
+The host's language comes first, so `setLocale` saves nothing there and warns. An open screen keeps its language when the property changes.
+
+## Format numbers and dates [#intl]
+
+Pass `locale()` to `Intl`, so numbers and dates match your texts:
+
+```ts
+const price = new Intl.NumberFormat(locale(), { style: 'currency', currency: 'EUR' });
+```
+
+Without a language, `Intl` follows the system, not your app. The result can then differ between APIs: those built into the system know more languages than the data your app ships.
+
+Some `Intl` APIs, such as `PluralRules`, stop a native build. See [what to use instead](/docs/guides/web-apis#intl).
+
+Older Android versions can write some units differently. For example, English `50 km/h` is `50 kph` on Android 9. With `unitDisplay: 'narrow'`, `50km/h` is `50kph`.
 
 ## API [#api]
 
@@ -109,12 +166,12 @@ The choice is saved in local storage. If storage is blocked, it lasts for the cu
 | --- | --- | --- |
 | `locale()` | `string` | The current language tag, one of your `locales`. It stays fixed for the screen. |
 | `dir()` | `'ltr' \| 'rtl'` | The writing direction. It defaults to the direction of `locale()`. |
-| `setLocale(tag)` | `void` | Saves `tag` for the next web page load. Pass `null` or `''` to clear the choice. |
+| `setLocale(tag)` | `void` | Saves `tag` for the next launch or page load. Pass `null` or `''` to clear the choice. |
 
-- On the web, a saved choice wins over the browser's languages. The first configured tag is the fallback.
-- On iOS, Android, macOS and Windows, `locale()` always returns the first configured tag. These hosts do not read the device language yet, `setLocale` saves nothing, and the first screen is baked in that tag.
+- The first match in `locales` wins: the host app's language, the saved choice, then the user's languages in order. Without a match, `locale()` is the first configured tag.
+- `dir()` and the layout follow that language, never the device. An app without `locales` is in English, from left to right.
+- First screens are baked in the first tag only. In another language, the screen appears when JavaScript has rendered it.
 - `setLocale` throws a `RangeError` for a tag that is not in `locales`.
-- Windows supports left-to-right layouts only.
 
 <Cards>
   <Card title="measureText" href="/docs/reference/api-measure-text" description="Measure a translated label before you lay it out." />

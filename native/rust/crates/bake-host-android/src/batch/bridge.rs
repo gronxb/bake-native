@@ -112,6 +112,8 @@ impl<F: AndroidFlushSink, C: Clock> Drop for AndroidHostBridge<F, C> {
 
 impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C> {
     type View = AndroidViewId;
+    /// `StaticLayout` breaks the lines that no inline paint draws.
+    const BREAKS_LINES: bool = true;
 
     fn view_to_raw(view: AndroidViewId) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)
@@ -207,6 +209,11 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
     // synchronous copy, including nested runs and slices.
     fn set_text(&mut self, view: AndroidViewId, runs: &ResolvedTextRuns) {
         unsafe { self.batch.set_text(view, runs) }
+    }
+
+    fn set_text_insets(&mut self, view: AndroidViewId, insets: [f32; 4], unbroken: bool) -> bool {
+        self.batch.set_text_insets(view, insets, unbroken);
+        true
     }
 
     fn set_image(&mut self, view: AndroidViewId, img: &ResolvedImage) {

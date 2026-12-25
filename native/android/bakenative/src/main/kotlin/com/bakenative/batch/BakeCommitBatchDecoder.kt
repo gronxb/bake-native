@@ -113,7 +113,7 @@ internal class BakeCommitBatchDecoder(
             if (index == input.ops) break
             op = index
             val tag = input.tag(index)
-            require(tag in OP_CREATE_VIEW..OP_SET_FOCUS && tag != OP_APPLY_PAINT) { "op $op unknown Android batch opcode $tag" }
+            require(tag in OP_CREATE_VIEW..OP_SET_TEXT_INSETS && tag != OP_APPLY_PAINT) { "op $op unknown Android batch opcode $tag" }
             val view = wide()
             when (tag) {
                 OP_CREATE_VIEW -> {
@@ -149,6 +149,13 @@ internal class BakeCommitBatchDecoder(
                     }
                 }
                 OP_SET_TEXT -> text(view, sink)
+                OP_SET_TEXT_INSETS -> {
+                    val p = takeFloats(4)
+                    val unbroken = flag()
+                    sink?.setTextInsets(
+                        view, input.float(p), input.float(p + 1), input.float(p + 2), input.float(p + 3), unbroken,
+                    )
+                }
                 OP_SET_IMAGE -> {
                     val fit = byte()
                     val src = input.string(takeStrings(1))
@@ -255,6 +262,7 @@ internal class BakeCommitBatchDecoder(
         val align = byte()
         val overflow = byte()
         val direction = byte()
+        // Bits 0 to 3: text-transform. Bit 4: unbroken lines.
         val transform = byte()
         val insets = takeFloats(4)
         require(count >= 0 && count <= (input.ints - i) / 4 &&
@@ -266,7 +274,8 @@ internal class BakeCommitBatchDecoder(
             val argb = int()
             val weight = int()
             require(weight in 0..65535) { "op $op invalid weight $weight" }
-            val italic = byte()
+            // Bit 0: italic. Bits 1 and 2: font-synthesis.
+            val style = byte()
             val decoration = byte()
             val p = takeFloats(3)
             val t = takeStrings(2)
@@ -277,11 +286,12 @@ internal class BakeCommitBatchDecoder(
                 run.fontFamily = input.string(t + 1)
                 run.argb = argb
                 run.weight = weight
-                run.italic = italic
+                run.italic = style and 1
                 run.textDecoration = decoration
                 run.fontSize = input.float(p)
                 run.letterSpacing = input.float(p + 1)
                 run.lineHeight = input.float(p + 2)
+                run.synthesis = style shr 1
                 runs.add(run)
             }
         }
@@ -290,7 +300,8 @@ internal class BakeCommitBatchDecoder(
         text.textAlign = align
         text.textOverflow = overflow
         text.direction = direction
-        text.textTransform = transform
+        text.textTransform = transform and 15
+        text.unbroken = transform and 16 != 0
         quad(text.insets, insets)
         sink.setText(view, text)
     }

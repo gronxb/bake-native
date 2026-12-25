@@ -8,7 +8,9 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::rc::Rc;
+use std::sync::Arc;
 
+use crate::text_field::{FieldLine, kept_lines};
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState};
 
 use bake_host::{
@@ -47,6 +49,8 @@ pub struct GpuiRetainedView {
     pub text_runs: Option<OwnedTextRuns>,
     pub image: Option<OwnedImage>,
     pub control: Option<OwnedControlPatch>,
+    /// The lines of `control.value`, see [`kept_lines`].
+    field_lines: Option<Arc<[FieldLine]>>,
     pub custom: Option<OwnedCustomPayload>,
     pub sticky: Option<StickyConstraint>,
     /// Current viewport position, independent of the last programmatic request.
@@ -77,6 +81,7 @@ impl GpuiRetainedView {
             text_runs: None,
             image: None,
             control: None,
+            field_lines: None,
             custom: None,
             sticky: None,
             scroll_offset: (0., 0.),
@@ -164,6 +169,14 @@ impl GpuiNativeHost {
 
     pub(crate) fn retained(&self, node: &bake_core::node::Node) -> Option<&GpuiRetainedView> {
         self.view(Self::view_from_raw(node.view))
+    }
+
+    /// The kept lines of the text field `node`. `None` while its value waits for the next commit.
+    pub(crate) fn field_lines(&self, node: &bake_core::node::Node) -> Option<&Arc<[FieldLine]>> {
+        if node.dirty & bake_core::node::DIRTY_CONTROL != 0 {
+            return None;
+        }
+        self.retained(node)?.field_lines.as_ref()
     }
 
     pub(crate) fn record_scroll(&mut self, node: &bake_core::node::Node) {
@@ -263,6 +276,10 @@ impl GpuiNativeHost {
 
 impl NativeHostConfig for GpuiNativeHost {
     type View = GpuiViewId;
+
+    // The scene paints from the exact frame of each node.
+    const DRAWS_IN_SNAPPED_FRAMES: bool = false;
+    const SYSTEM_DRAWS_SWITCH: bool = false;
 
     fn view_to_raw(view: Self::View) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)
@@ -421,6 +438,7 @@ impl NativeHostConfig for GpuiNativeHost {
             dst.text_decoration = src.text_decoration;
             dst.letter_spacing = src.letter_spacing;
             dst.line_height = src.line_height;
+            dst.synthesis = src.synthesis;
         }
         current.max_lines = runs.max_lines;
         current.text_align = runs.text_align;
@@ -437,7 +455,15 @@ impl NativeHostConfig for GpuiNativeHost {
 
     fn set_control(&mut self, view: Self::View, patch: &ControlPatch) {
         // SAFETY: Doc lends both control strings until this method returns.
-        self.view_mut(view).control = Some(unsafe { OwnedControlPatch::from_raw(patch) });
+        let control = unsafe { OwnedControlPatch::from_raw(patch) };
+        let view = self.view_mut(view);
+        let same = view.control.as_ref().is_some_and(|old| {
+            (old.multiline, old.secure) == (control.multiline, control.secure) && old.value == control.value
+        });
+        if !same {
+            view.field_lines = kept_lines(&control.value, control.multiline != 0, control.secure != 0);
+        }
+        view.control = Some(control);
     }
 
     fn set_custom(&mut self, view: Self::View, payload: &CustomPayload) {

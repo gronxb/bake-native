@@ -194,6 +194,12 @@ pub unsafe extern "C" fn bake_node_set_list_slot_row(node: *mut Node, row: i32) 
     (*(*node).doc.cast::<Doc>()).set_list_slot_row(node, u32::try_from(row).ok());
 }
 
+/// 0 for a click that no one may get, see `DocCore::takes_click`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_node_takes_click(node: *mut Node) -> i32 {
+    i32::from(node.is_null() || (*node).doc.is_null() || (*(*node).doc.cast::<Doc>()).takes_click(node))
+}
+
 /// The row and exact content-space origin `(x, y)` a `<List>`'s slot occupies; a negative `row`
 /// marks the slot unbound/offscreen.
 #[unsafe(no_mangle)]

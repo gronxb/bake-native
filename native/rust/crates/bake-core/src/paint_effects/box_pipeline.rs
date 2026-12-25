@@ -3,14 +3,17 @@
 use bake_css::{CssFilterOp, CssShadow};
 use bake_svg::{clamp_border_radii, BoxCanvas, RoundedRect, ShadowClip, Transform};
 
+use super::border_sides::BorderSides;
 use super::filters::{apply_color_filter, apply_drop_shadow, blur_premul_rgba};
+use super::focus_ring::{focus_ring, focus_ring_colors, paint_focus_ring};
 use super::geometry::{
     adjust_shadow_radius, argb_to_svg_rgba, composite_premul_over, effects_outsets_for_spec,
     make_rrect, needs_gradient_image, padding_rrect, svg_rgba,
 };
 use super::gradient::composite_gradient_into;
 use super::mask_composite::{MaskedBgImageLayer, composite_bg_image_into_premul_rgba};
-use super::outline::{paint_outline, paint_ua_focus_ring};
+use super::outline::paint_outline;
+use super::sided_box::paint_border_sides;
 use super::{BoxEffectSpec, RasterizedBitmap};
 
 /// Rasterize a box's CSS effects (shadows, background/gradient, inset shadows, border, optional
@@ -173,17 +176,22 @@ pub(crate) fn raster_box_effects_premul_rgba_inner(
     }
 
     // 4. Border ring (or per-side colored borders)
-    if let Some(([bt, br, bb, bl], bc)) = per_side_borders {
-        let sides = [
-            (0.0, 0.0, spec.w, bt, bc[0]),
-            ((spec.w - br).max(0.0), 0.0, br, spec.h, bc[1]),
-            (0.0, (spec.h - bb).max(0.0), spec.w, bb, bc[2]),
-            (0.0, 0.0, bl, spec.h, bc[3]),
-        ];
-        for (sx, sy, sw, sh, argb) in sides {
-            if sw > 0.0 && sh > 0.0 && (argb >> 24) > 0 {
-                let rr = RoundedRect::new(sx, sy, sw, sh, [(0.0, 0.0); 4]);
-                top_canvas.fill_rrect(&rr, argb_to_svg_rgba(argb));
+    if let Some((widths @ [bt, br, bb, bl], bc)) = per_side_borders {
+        let corners = spec.radii.map(|r| [r; 2]);
+        if let Some(sides) = BorderSides::resolve(spec.w, spec.h, widths, [0; 4], corners) {
+            paint_border_sides(&mut top_canvas, &sides, [spec.w, spec.h], bc, 1.0 / scale);
+        } else {
+            let sides = [
+                (0.0, 0.0, spec.w, bt, bc[0]),
+                ((spec.w - br).max(0.0), 0.0, br, spec.h, bc[1]),
+                (0.0, (spec.h - bb).max(0.0), spec.w, bb, bc[2]),
+                (0.0, 0.0, bl, spec.h, bc[3]),
+            ];
+            for (sx, sy, sw, sh, argb) in sides {
+                if sw > 0.0 && sh > 0.0 && (argb >> 24) > 0 {
+                    let rr = RoundedRect::new(sx, sy, sw, sh, [(0.0, 0.0); 4]);
+                    top_canvas.fill_rrect(&rr, argb_to_svg_rgba(argb));
+                }
             }
         }
     } else if spec.border_widths.iter().any(|&w| w > 0.0) && (spec.border_color >> 24) > 0 {
@@ -234,7 +242,14 @@ pub(crate) fn raster_box_effects_premul_rgba_inner(
         scale,
     );
     if spec.ua_focus_ring {
-        paint_ua_focus_ring(&mut top_canvas, spec.w, spec.h, clamped_r, scale);
+        let lines = focus_ring(
+            clamped_r,
+            spec.border_widths,
+            fx.outline_offset as f32,
+            scale,
+            focus_ring_colors(false, false),
+        );
+        paint_focus_ring(&mut top_canvas, [spec.w * scale, spec.h * scale], &lines);
     }
 
     let top_data = top_canvas.finish().data;

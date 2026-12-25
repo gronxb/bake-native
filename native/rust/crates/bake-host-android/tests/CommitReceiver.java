@@ -10,6 +10,12 @@ final class CommitReceiver {
     float tx;
 
     int callsAfterFailure;
+    int freed;
+
+    void onDocumentFreed() {
+        freed++;
+    }
+
     private boolean failed;
 
     // Use a proxy so the receiver stays a single class file in the JNI harness.

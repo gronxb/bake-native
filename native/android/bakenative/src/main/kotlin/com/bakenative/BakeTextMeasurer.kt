@@ -1,32 +1,29 @@
 package com.bakenative
 
+import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.os.Build
-import android.text.Layout
-import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
-import com.bakenative.newer.Text29
-import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
-import kotlin.math.roundToInt
 
 internal class BakeTextMeasurer(
     private val density: Float,
-    textLocale: Locale? = null,
+    context: Context? = null,
 ) {
+    /** Shared with the views: a text drawn as one line is shaped once, when it is measured. */
     val lines = BakeTextLines()
 
     // Rust caches layout sizes. Reuse the paint needed to shape a miss.
-    private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
-        hinting = Paint.HINTING_OFF
-        if (textLocale != null) {
-            this.textLocale = textLocale
-        }
+    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        placeLettersExactly()
+        if (context != null) useLanguagesOf(context)
     }
+
+    /** True when the text has to be measured again. */
+    fun useLanguagesOf(context: Context): Boolean = paint.useLanguagesOf(context)
 
     fun measure(
         text: String,
@@ -37,55 +34,6 @@ internal class BakeTextMeasurer(
     ): Long {
         val face = BakeTypefaceCache.getForText(text, weight)
         return measureFace(text, fontSizeDp, face, maxLines, maxWidthDp)
-    }
-
-    /**
-     * Exact single/multi-line advance width at device scale (matching Blink zoom-for-DSF
-     * `LayoutUnit` 1/64 device-px precision), avoiding `Layout.getDesiredWidth`'s whole-dp
-     * `Math.ceil` inflation that accumulates across inline runs and shifts right-aligned/RTL text.
-     */
-    private fun measureDesiredDp(
-        text: String,
-        fontSizeDp: Float,
-        face: Typeface,
-        runs: List<BakeFontRun>?,
-    ): Float {
-        paint.textSize = fontSizeDp * density
-        paint.typeface = face
-        fun advance(start: Int, end: Int): Float {
-            val line = if (start == 0 && end == text.length && runs == null) lines.line(text, paint) else null
-            val exact = if (Build.VERSION.SDK_INT >= 29 && line != null) {
-                Text29.width(line, end)
-            } else {
-                paint.getRunAdvance(text, start, end, start, end, false, end)
-            }
-            return if (exact > 0f) exact else paint.measureText(text, start, end)
-        }
-        var widestPx = 0f
-        var start = 0
-        while (start < text.length) {
-            var end = start
-            while (end < text.length && text[end] != '\n' && text[end] != '\r') end++
-            if (end > start) {
-                var width = 0f
-                if (runs == null) {
-                    width = advance(start, end)
-                } else for (run in runs) {
-                    val from = max(start, run.start)
-                    val to = min(end, run.end)
-                    if (to <= from) continue
-                    paint.typeface = run.typeface
-                    width += advance(from, to)
-                }
-                widestPx = max(widestPx, width)
-            }
-            start = end + 1
-            if (start < text.length && text[end] == '\r' && text[start] == '\n') start++
-        }
-        paint.typeface = face
-        paint.textSize = fontSizeDp
-        if (widestPx > 0f) return BakeTextLayoutMath.ceilDeviceLayoutUnitDp(widestPx, density)
-        return Layout.getDesiredWidth(if (runs == null) text else BakeFontRegistry.toSpannable(text, runs), paint)
     }
 
     internal fun measureFace(
@@ -103,34 +51,42 @@ internal class BakeTextMeasurer(
             if (text.isEmpty()) {
                 return BakeTextLayoutMath.packFloats(0f, naturalLineHDp)
             }
-            val desiredDp = measureDesiredDp(text, fontSizeDp, face, runs)
-            val hasMaxW = maxWidthDp >= 0f && maxWidthDp.isFinite()
-
-            if (maxLines == 1 || !hasMaxW || desiredDp <= maxWidthDp + 0.05f) {
-                val wDp = if (hasMaxW) min(desiredDp, maxWidthDp) else desiredDp
-                val lineCount = if (maxLines == 1) 1 else BakeTextLayoutMath.countHardBreakLines(text, maxLines)
-                return BakeTextLayoutMath.packFloats(wDp, lineCount * naturalLineHDp)
+            paint.textSize = fontSizeDp * density
+            paint.typeface = face
+            val widestPx = BakeTextLineBreaker.widestLinePx(text, paint, runs, lines)
+            // Rounded up to 1/64 device pixel, as Blink does. In a box of this width the text stays whole.
+            val desiredDp = BakeTextLayoutMath.ceilDeviceLayoutUnitDp(widestPx, density)
+            if (maxWidthDp < 0f || !maxWidthDp.isFinite()) {
+                return BakeTextLayoutMath.packFloats(desiredDp, unbrokenLines(text, maxLines) * naturalLineHDp)
+            }
+            val widthUnits = BakeTextLineBreaker.widthUnits(maxWidthDp.toDouble() * density)
+            if (maxLines == 1 || BakeTextLineBreaker.staysWhole(widestPx, widthUnits)) {
+                val width = min(desiredDp, maxWidthDp)
+                return BakeTextLayoutMath.packFloats(width, unbrokenLines(text, maxLines) * naturalLineHDp)
             }
 
-            val scale = 8f
-            paint.textSize = fontSizeDp * scale
-            val layoutWidth = max(1, (maxWidthDp * scale).roundToInt())
-            val layoutText = if (runs == null) withExplicitHyphenBreaks(text) else BakeFontRegistry.toSpannable(text, runs)
-            val builder = StaticLayout.Builder.obtain(layoutText, 0, layoutText.length, paint, layoutWidth)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setIncludePad(false)
-            if (maxLines > 0) {
-                builder.setMaxLines(maxLines)
-                builder.setEllipsize(TextUtils.TruncateAt.END)
+            val lineText = BakeTextLineBreaker.lineText(text, runs)
+            val source = if (runs == null) {
+                lineText
+            } else {
+                BakeFontRegistry.toSpannable(lineText, BakeTextLineBreaker.lineRuns(text, lineText, runs))
             }
-            val sl = builder.build()
-            val wDp = if (sl.lineCount > 1) maxWidthDp else min(sl.getLineWidth(0) / scale, maxWidthDp)
-            val hDp = sl.lineCount.coerceAtLeast(1) * naturalLineHDp
-            return BakeTextLayoutMath.packFloats(wDp, hDp)
+            val sl = BakeTextLineBreaker.breakLines(source, paint, widthUnits, whole = false) {
+                if (maxLines > 0) {
+                    setMaxLines(maxLines)
+                    setEllipsize(TextUtils.TruncateAt.END)
+                }
+            }
+            // The whole width also for one line, which happens when only spaces are too wide: at any other width
+            // the text could get other lines.
+            return BakeTextLayoutMath.packFloats(maxWidthDp, sl.lineCount.coerceAtLeast(1) * naturalLineHDp)
         } finally {
             paint.fontFeatureSettings = null
         }
     }
+
+    private fun unbrokenLines(text: String, maxLines: Int): Int =
+        if (maxLines == 1) 1 else BakeTextLayoutMath.countHardBreakLines(text, maxLines)
 
     /**
      * The font [measure] lays `text` out in at `fontSizeDp` / `weight`: its ascent, descent and
@@ -141,31 +97,71 @@ internal class BakeTextMeasurer(
     fun lineMetrics(text: String, fontSizeDp: Float, weight: Int): FloatArray =
         lineMetrics(BakeTypefaceCache.getForText(text, weight), fontSizeDp)
 
-    // Return logical advances indexed by UTF-16, including zero-width continuation units.
+    // Kept between the calls of runAdvances and only grown.
+    private var advanceChars = CharArray(64)
+    private var advances = FloatArray(64)
+
+    /**
+     * Logical advances indexed by UTF-16, including zero-width continuation units. The array is the same
+     * one in the next call and can be longer than [text].
+     *
+     * [parts] is null for a text in one direction ([rtl]). Else it has the end of each part, times two,
+     * plus one when the part is drawn from right to left; the last part ends with the text. The core
+     * decides the parts, and each is shaped on its own, as it is drawn.
+     */
     fun runAdvances(
         families: String, text: String, size: Float, weight: Int, italic: Boolean, rtl: Boolean, numeric: Int,
+        parts: IntArray? = null,
     ): FloatArray {
+        val length = text.length
+        if (advances.size < length) {
+            advanceChars = CharArray(max(length, advances.size * 2))
+            advances = FloatArray(advanceChars.size)
+        }
+        text.toCharArray(advanceChars, 0, 0, length)
         val resolved = BakeFontRegistry.resolve(parseCssFamilyList(families), weight, italic, FONT_SYNTHESIS_ALL, text)
-        val chars = text.toCharArray()
-        val widths = FloatArray(chars.size)
+        // Fonts by character range are found for each character, so they are the same for the whole text as for
+        // its parts. Only an icon character decides about the font of all the text it is in.
+        val facePerPart = parts != null && resolved == null && BakeTextLayoutMath.firstPrivateUseCodePoint(text) >= 0
+        var face = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic)
         paint.textSize = size * density
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(numeric)
-        fun shape(start: Int, end: Int, face: Typeface) {
-            paint.typeface = face
-            BakeAndroid9Calls.textRunAdvances(paint, chars, start, end, rtl, widths)
-        }
         try {
-            val runs = resolved?.runs
-            if (runs.isNullOrEmpty()) {
-                shape(0, chars.size, resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic))
-            } else {
-                for (run in runs) shape(run.start, run.end, run.typeface)
+            var start = 0
+            var index = 0
+            while (start < length) {
+                var end = length
+                var partRtl = rtl
+                if (parts != null) {
+                    val part = parts[index++]
+                    end = part ushr 1
+                    partRtl = part and 1 != 0
+                }
+                if (facePerPart) face = BakeTypefaceCache.getForText(text.substring(start, end), weight, italic)
+                shapePart(start, end, partRtl, face, resolved?.runs)
+                start = end
             }
         } finally {
             paint.fontFeatureSettings = null
         }
-        for (i in widths.indices) widths[i] /= density
-        return widths
+        for (i in 0 until length) advances[i] /= density
+        return advances
+    }
+
+    private fun shapePart(start: Int, end: Int, rtl: Boolean, face: Typeface, runs: List<BakeFontRun>?) {
+        if (runs.isNullOrEmpty()) {
+            paint.typeface = face
+            BakeAndroid9Calls.textRunAdvances(paint, advanceChars, start, end, rtl, advances)
+            return
+        }
+        for (i in runs.indices) {
+            val run = runs[i]
+            val from = max(start, run.start)
+            val to = min(end, run.end)
+            if (to <= from) continue
+            paint.typeface = run.typeface
+            BakeAndroid9Calls.textRunAdvances(paint, advanceChars, from, to, rtl, advances)
+        }
     }
 
     fun measureStyled(
@@ -186,7 +182,7 @@ internal class BakeTextMeasurer(
         val resolved = BakeFontRegistry.resolve(families, weight, italic, fontSynthesis, text)
         val face = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic)
         return measureFace(
-            text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric, resolved?.runs?.takeIf { it.size > 1 },
+            text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric, resolved?.runs,
         )
     }
 

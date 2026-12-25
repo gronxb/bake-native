@@ -21,7 +21,7 @@ impl DocCore {
                     }
                 });
             if let Some(v) = raw {
-                let insets = if self.is_in_modal_subtree(node) {
+                let insets = if self.is_in_window_layer(node) {
                     self.overlays.modal_viewport().map_or(self.safe_insets, |vp| vp.insets)
                 } else {
                     self.safe_insets

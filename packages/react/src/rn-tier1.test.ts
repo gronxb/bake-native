@@ -281,7 +281,7 @@ test('horizontal SectionList uses row flow, inverted order, container style and 
   };
   const html = renderToStaticMarkup(h(SectionList, props));
   expect(html).toMatch(/flex-direction:row/);
-  for (const edge of ['top', 'right', 'bottom', 'left']) expect(html).toContain('padding-' + edge + ':12px');
+  expect(html).toContain('padding:12px');
   expect(html).toMatch(/end-two.*two-0-one.*start-two.*end-one.*one-1-header.*one-0-one.*start-one/);
   expect(html.match(/between/g)).toHaveLength(1);
   expect(html.match(/edge/g)).toHaveLength(4);

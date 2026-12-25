@@ -98,7 +98,25 @@ extension BakeUIKitHost {
     return (advance("x"), advance("0"))
   }
 
-  func installDocumentHooks(doc: OpaquePointer) {
+  /// The "…" a cut line ends in, as `BakeText` draws it: the font's own glyph. As text, Core Text
+  /// can take another one for the script, with another width.
+  func measureInsertedEllipsis(
+    familiesCSV: String, fontSize: Float, weight: UInt16, italic: Bool, fontVariantNumeric: UInt8
+  ) -> Float {
+    let font = inlineEllipsisFont(
+      familiesCSV: familiesCSV, size: CGFloat(fontSize), weight: weight, italic: italic,
+      synthesis: 0, fontVariantNumeric: fontVariantNumeric
+    )
+    guard let ellipsis = BakeTextLayoutLogic.cmapEllipsisGlyph(for: font) else {
+      return measureDefaultFontText(
+        "…", fontSize: fontSize, weight: weight, italic: italic,
+        maxLines: 1, maxW: .infinity, fontVariantNumeric: fontVariantNumeric
+      ).0
+    }
+    return Float(BakeTextMeasure.width(advance: Double(ellipsis.advance), scale: Double(textScale)))
+  }
+
+  func installDocumentHooks(doc: BakeDocument) {
     let metrics: BakeNativeFontMetrics = { ctx, size, weight, ascent, descent, height in
       guard let host = BakeUIKitHost.documentHost(ctx), let ascent, let descent, let height else { return 0 }
       let m = MainActor.assumeIsolated {
@@ -120,7 +138,7 @@ extension BakeUIKitHost {
         host.pendingMotionEnds.append((binding, event, elapsed, property))
       }
     }
-    bake_native_doc_set_hooks(doc, Unmanaged.passUnretained(self).toOpaque(), metrics, motion, Self.backgroundImageHook)
+    doc.use { core in bake_native_doc_set_hooks(core, Unmanaged.passUnretained(self).toOpaque(), metrics, motion, Self.backgroundImageHook) }
 
     let measure: BakeNativeStyledMeasure = { ctx, family, count, bytes, len, size, weight, italic, lines, width, numeric, w, h in
       guard let ctx, let w, let h else { return false }
@@ -175,8 +193,39 @@ extension BakeUIKitHost {
       (x.pointee, zero.pointee) = result
       return true
     }
-    styleContext = bake_native_doc_set_styled_text_hooks(doc, measure, styledMetrics)
-    bake_native_doc_set_char_advances_hook(doc, styleContext, advances)
+    let ellipsisWidth: BakeNativeEllipsisWidth = { ctx, family, count, size, weight, italic, numeric, w in
+      guard let ctx, let w else { return false }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let names = BakeCStringWriter.decodeUTF8(family, length: count)
+      w.pointee = MainActor.assumeIsolated {
+        host.measureInsertedEllipsis(
+          familiesCSV: names, fontSize: size, weight: weight, italic: italic != 0,
+          fontVariantNumeric: numeric & BakeFontVariantNumeric.supportedMask
+        )
+      }
+      return true
+    }
+    styleContext = doc.use { core in bake_native_doc_set_styled_text_hooks(core, measure, styledMetrics, ellipsisWidth) }
+    doc.use { core in bake_native_doc_set_char_advances_hook(core, styleContext, advances) }
+    let switchSize: BakeNativeSwitchSize = { width, height in
+      guard let width, let height else { return false }
+      let size = MainActor.assumeIsolated { BakeControlContainer.platformSwitchSize }
+      width.pointee = Float(size.width)
+      height.pointee = Float(size.height)
+      return true
+    }
+    doc.use { core in bake_native_doc_set_switch_size_hook(core, switchSize) }
+  }
+
+  /// The document is gone, and with it the last reader of what it registered here.
+  func documentWasFreed() {
+    bake_native_style_free(styleContext)
+    styleContext = nil
+    fonts.close()
+    pendingCommands.removeAll()
+    pendingBindings.removeAll()
+    handlerBindings.removeAll()
+    viewToNode.removeAll()
   }
 }
 #endif

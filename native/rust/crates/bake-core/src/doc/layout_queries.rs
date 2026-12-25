@@ -50,10 +50,7 @@ impl DocCore {
                 .as_deref()
                 .is_some_and(|css| css.c1.container_type != bake_css::CssContainerType::Normal);
             if is_container {
-                let f = self.layout.frame((*n).layout_id);
-                let [it, ir, ib, il] = self.layout.content_insets((*n).layout_id);
-                let cw = (f.w - il - ir).max(0.0);
-                let ch = (f.h - it - ib).max(0.0);
+                let (cw, ch) = self.layout.content_size((*n).layout_id);
                 let prev = (*n).container_size;
                 if prev.is_none_or(|(pw, ph)| (pw - cw).abs() > 0.01 || (ph - ch).abs() > 0.01) {
                     (*n).container_size = Some((cw, ch));
@@ -83,7 +80,7 @@ impl DocCore {
                 &(*c).computed,
                 line_clamp::ClampContext::default(),
             );
-            let in_modal = self.overlays.is_modal(c);
+            let in_modal = self.is_in_window_layer(c);
             let scope = self.css.scope_of(c);
             let kids = (*c).children.clone();
             let mut parent_hidden = false;
@@ -362,13 +359,8 @@ impl DocCore {
         for (n, min, max) in found.into_iter().rev() {
             let lid = (*n).layout_id;
             let mut limit = |content_min: bool| {
-                let w = layout.intrinsic_width(lid, content_min, &mut *measure);
-                if (*n).computed.box_sizing == 0 {
-                    let [_, r, _, l] = layout.content_insets(lid);
-                    Dim::Point((w - r - l).max(0.0))
-                } else {
-                    Dim::Point(w)
-                }
+                let content_box = (*n).computed.box_sizing == 0;
+                Dim::Point(layout.intrinsic_width(lid, content_min, content_box, &mut *measure))
             };
             let next_min = min.map(|m| limit(m));
             let next_max = max.map(|m| limit(m));

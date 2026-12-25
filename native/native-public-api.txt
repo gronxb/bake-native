@@ -10,16 +10,20 @@ c bake_core.h 07 #define BAKE_VIEW_KIND_TEXT     1u
 c bake_core.h 08 #define BAKE_VIEW_KIND_SCROLL   2u
 c bake_core.h 09 #define BAKE_VIEW_KIND_LIST     3u
 c bake_core.h 10 #define BAKE_VIEW_KIND_IMAGE    4u
-c bake_core.h 100 #define BAKE_BAKED_ERR_BAD_KIND          9
-c bake_core.h 101 #define BAKE_BAKED_ERR_BAD_PARENT_ORDER  10
-c bake_core.h 102 #define BAKE_BAKED_ERR_BAD_STYLE_KEY     11
-c bake_core.h 103 #define BAKE_BAKED_ERR_BAD_STYLE_UNIT    12
-c bake_core.h 104 #define BAKE_BAKED_ERR_BAD_UTF8          13
-c bake_core.h 105 #define BAKE_BAKED_ERR_NULL_ARG          14
-c bake_core.h 106 #ifdef __cplusplus
-c bake_core.h 107 #endif
-c bake_core.h 108 #endif /* BAKE_CORE_H */
+c bake_core.h 100 #define BAKE_BAKED_ERR_BAD_KIND_TABLE    5
+c bake_core.h 101 #define BAKE_BAKED_ERR_HBC_MISMATCH      6
+c bake_core.h 102 #define BAKE_BAKED_ERR_BAD_ALIGNMENT     7
+c bake_core.h 103 #define BAKE_BAKED_ERR_OUT_OF_BOUNDS     8
+c bake_core.h 104 #define BAKE_BAKED_ERR_BAD_KIND          9
+c bake_core.h 105 #define BAKE_BAKED_ERR_BAD_PARENT_ORDER  10
+c bake_core.h 106 #define BAKE_BAKED_ERR_BAD_STYLE_KEY     11
+c bake_core.h 107 #define BAKE_BAKED_ERR_BAD_STYLE_UNIT    12
+c bake_core.h 108 #define BAKE_BAKED_ERR_BAD_UTF8          13
+c bake_core.h 109 #define BAKE_BAKED_ERR_NULL_ARG          14
 c bake_core.h 11 #define BAKE_VIEW_KIND_SVG      5u
+c bake_core.h 110 #ifdef __cplusplus
+c bake_core.h 111 #endif
+c bake_core.h 112 #endif /* BAKE_CORE_H */
 c bake_core.h 12 #define BAKE_VIEW_KIND_INPUT    6u
 c bake_core.h 13 #define BAKE_VIEW_KIND_TEXTAREA 7u
 c bake_core.h 14 #define BAKE_VIEW_KIND_CONTROL  8u
@@ -78,36 +82,36 @@ c bake_core.h 66 #define BAKE_HANDLER_TOUCH_ACTION_PAN_Y (1u << 16)
 c bake_core.h 67 #define BAKE_HANDLER_WHEEL             (1u << 17)
 c bake_core.h 68 #define BAKE_HANDLER_LIST_BIND_ONLY    (1u << 18)
 c bake_core.h 69 #define BAKE_HANDLER_SCROLL_BOX_NONE   (1u << 19)
-c bake_core.h 70 #define BAKE_LIST_FLAG_DYNAMIC_HEIGHT  (1u << 0)
-c bake_core.h 71 #define BAKE_LIST_FLAG_STICKY_BOTTOM   (1u << 1)
-c bake_core.h 72 #define BAKE_LIST_FLAG_ALIGN_END       (1u << 2)
-c bake_core.h 73 #define BAKE_LIST_FLAG_INVERTED        (1u << 3)
-c bake_core.h 74 #define BAKE_A11Y_HIDDEN       (1u << 0)
-c bake_core.h 75 #define BAKE_A11Y_DISABLED     (1u << 1)
-c bake_core.h 76 #define BAKE_A11Y_CHECKED      (1u << 2)
-c bake_core.h 77 #define BAKE_A11Y_SELECTED     (1u << 3)
-c bake_core.h 78 #define BAKE_A11Y_EXPANDED     (1u << 4)
-c bake_core.h 79 #define BAKE_A11Y_MODAL        (1u << 5)
-c bake_core.h 80 #define BAKE_A11Y_CLICKABLE    (1u << 6)
-c bake_core.h 81 #define BAKE_A11Y_HEADING      (1u << 7)
-c bake_core.h 82 #define BAKE_A11Y_CHECKABLE    (1u << 8)
-c bake_core.h 83 #define BAKE_A11Y_HAS_EXPANDED (1u << 9)
-c bake_core.h 84 #define BAKE_BG_SIZE_AUTO    0u
-c bake_core.h 85 #define BAKE_BG_SIZE_COVER   1u
-c bake_core.h 86 #define BAKE_BG_SIZE_CONTAIN 2u
-c bake_core.h 87 #define BAKE_BG_REPEAT_NONE 0u
-c bake_core.h 88 #define BAKE_BG_REPEAT_X    1u
-c bake_core.h 89 #define BAKE_BG_REPEAT_Y    2u
-c bake_core.h 90 #define BAKE_BG_REPEAT_BOTH 3u
-c bake_core.h 91 #define BAKE_BAKED_OK                    0
-c bake_core.h 92 #define BAKE_BAKED_ERR_TOO_SHORT         1
-c bake_core.h 93 #define BAKE_BAKED_ERR_BAD_MAGIC         2
-c bake_core.h 94 #define BAKE_BAKED_ERR_BAD_VERSION       3
-c bake_core.h 95 #define BAKE_BAKED_ERR_BAD_STYLE_SCHEMA  4
-c bake_core.h 96 #define BAKE_BAKED_ERR_BAD_KIND_TABLE    5
-c bake_core.h 97 #define BAKE_BAKED_ERR_HBC_MISMATCH      6
-c bake_core.h 98 #define BAKE_BAKED_ERR_BAD_ALIGNMENT     7
-c bake_core.h 99 #define BAKE_BAKED_ERR_OUT_OF_BOUNDS     8
+c bake_core.h 70 #define BAKE_HANDLER_PRESS_STATE       (1u << 20)
+c bake_core.h 71 #define BAKE_HANDLER_KEYBOARD_SCROLL   (1u << 21)
+c bake_core.h 72 #define BAKE_HANDLER_PARENT_LAYOUT     (1u << 22)
+c bake_core.h 73 #define BAKE_HANDLER_BUTTON            (1u << 23)
+c bake_core.h 74 #define BAKE_LIST_FLAG_DYNAMIC_HEIGHT  (1u << 0)
+c bake_core.h 75 #define BAKE_LIST_FLAG_STICKY_BOTTOM   (1u << 1)
+c bake_core.h 76 #define BAKE_LIST_FLAG_ALIGN_END       (1u << 2)
+c bake_core.h 77 #define BAKE_LIST_FLAG_INVERTED        (1u << 3)
+c bake_core.h 78 #define BAKE_A11Y_HIDDEN       (1u << 0)
+c bake_core.h 79 #define BAKE_A11Y_DISABLED     (1u << 1)
+c bake_core.h 80 #define BAKE_A11Y_CHECKED      (1u << 2)
+c bake_core.h 81 #define BAKE_A11Y_SELECTED     (1u << 3)
+c bake_core.h 82 #define BAKE_A11Y_EXPANDED     (1u << 4)
+c bake_core.h 83 #define BAKE_A11Y_MODAL        (1u << 5)
+c bake_core.h 84 #define BAKE_A11Y_CLICKABLE    (1u << 6)
+c bake_core.h 85 #define BAKE_A11Y_HEADING      (1u << 7)
+c bake_core.h 86 #define BAKE_A11Y_CHECKABLE    (1u << 8)
+c bake_core.h 87 #define BAKE_A11Y_HAS_EXPANDED (1u << 9)
+c bake_core.h 88 #define BAKE_BG_SIZE_AUTO    0u
+c bake_core.h 89 #define BAKE_BG_SIZE_COVER   1u
+c bake_core.h 90 #define BAKE_BG_SIZE_CONTAIN 2u
+c bake_core.h 91 #define BAKE_BG_REPEAT_NONE 0u
+c bake_core.h 92 #define BAKE_BG_REPEAT_X    1u
+c bake_core.h 93 #define BAKE_BG_REPEAT_Y    2u
+c bake_core.h 94 #define BAKE_BG_REPEAT_BOTH 3u
+c bake_core.h 95 #define BAKE_BAKED_OK                    0
+c bake_core.h 96 #define BAKE_BAKED_ERR_TOO_SHORT         1
+c bake_core.h 97 #define BAKE_BAKED_ERR_BAD_MAGIC         2
+c bake_core.h 98 #define BAKE_BAKED_ERR_BAD_VERSION       3
+c bake_core.h 99 #define BAKE_BAKED_ERR_BAD_STYLE_SCHEMA  4
 c bake_core.h bake_doc * bake_doc_new ( const bake_host * host , void * root_view )
 c bake_core.h bake_node * bake_doc_hit_test ( const bake_doc * doc , float x , float y )
 c bake_core.h bake_node * bake_doc_light_dismiss_target ( const bake_doc * doc , const bake_node * hit )
@@ -121,6 +125,7 @@ c bake_core.h char * bake_doc_layout_dump_json ( bake_doc * doc )
 c bake_core.h char * bake_node_a11y_error_message ( const bake_node * node )
 c bake_core.h char * bake_prefetch_input_keys_json ( const char * manifest_json , size_t manifest_len , const char * resolved_screen )
 c bake_core.h char * bake_resolve_prefetches_json ( const char * manifest_json , size_t manifest_len , const char * resolved_screen , const char * frame_params_json , const char * initial_props_json , const char * storage_json , uint8_t allow_http )
+c bake_core.h char * bake_saved_locale_key ( const char * manifest_json , size_t manifest_len )
 c bake_core.h const char * bake_baked_error_str ( int err )
 c bake_core.h const char * bake_node_get_text ( const bake_node * node , size_t * out_len )
 c bake_core.h const char * bake_style_key_name ( uint16_t key )
@@ -132,10 +137,12 @@ c bake_core.h int bake_doc_load_baked_checked ( bake_doc * doc , const uint8_t *
 c bake_core.h int bake_doc_load_baked_checked_with_params ( bake_doc * doc , const uint8_t * bytes , size_t len , uint64_t expected_hbc_identity , const char * params_utf8 , size_t params_len )
 c bake_core.h int bake_doc_load_stylesheet ( bake_doc * doc , const char * css , size_t len )
 c bake_core.h int bake_doc_set_stylesheet ( bake_doc * doc , const char * key , size_t key_len , const char * css , size_t css_len )
+c bake_core.h int32_t bake_node_takes_click ( bake_node * node )
 c bake_core.h int32_t bake_pre_hermes_input ( const char * name , size_t len , size_t queued , uint8_t baked , uint8_t held , uint8_t pending )
-c bake_core.h int32_t bake_resolve_screen ( const char * manifest_json , size_t manifest_len , const char * explicit_screen , const char * saved_group , const char * explicit_params_json , char * out_screen , size_t out_screen_cap , char * out_group , size_t out_group_cap , char * out_frame_path , size_t out_frame_path_cap , char * out_params_json , size_t out_params_json_cap )
+c bake_core.h int32_t bake_resolve_screen ( const char * manifest_json , size_t manifest_len , const char * explicit_screen , const char * saved_group , const char * explicit_params_json , const bake_languages * languages , char * out_screen , size_t out_screen_cap , char * out_group , size_t out_group_cap , char * out_frame_path , size_t out_frame_path_cap , char * out_params_json , size_t out_params_json_cap , bake_app_locale * out_locale )
 c bake_core.h size_t bake_node_computed_style ( const bake_node * node , const char * prop , size_t prop_len , char * out_buf , size_t out_cap )
 c bake_core.h typedef struct bake_a11y_props { uint8_t role ; uint8_t heading_level ; uint32_t flags ; const char * label ; size_t label_len ; const char * value ; size_t value_len ; const char * test_id ; size_t test_id_len ; } bake_a11y_props
+c bake_core.h typedef struct bake_app_locale { char tag [ 64 ] ; char dir [ 4 ] ; char intl [ 64 ] ; char host_unmatched [ 512 ] ; } bake_app_locale
 c bake_core.h typedef struct bake_applied_visual { uint32_t bg_argb ; float radius_tl ; float radius_tr ; float radius_br ; float radius_bl ; uint8_t border_curve ; float border_width ; uint32_t border_argb ; float opacity ; bake_shadow_spec shadow ; uint8_t overflow_clip ; int32_t z_index ; bake_gradient_spec gradient ; uint8_t border_style ; float filter_blur ; uint8_t background_clip ; float border_widths [ 4 ] ; } bake_applied_visual
 c bake_core.h typedef struct bake_bg_image_spec { uint8_t size_mode ; uint8_t repeat_mode ; uint8_t width_auto ; uint8_t height_auto ; float width_pct ; float width_px ; float height_pct ; float height_px ; float pos_x_pct ; float pos_x_px ; float pos_y_pct ; float pos_y_px ; } bake_bg_image_spec
 c bake_core.h typedef struct bake_commit_stats { uint32_t nodes_visited ; uint32_t host_calls ; double layout_ms ; } bake_commit_stats
@@ -144,6 +151,7 @@ c bake_core.h typedef struct bake_frame { float x ; float y ; float w ; float h 
 c bake_core.h typedef struct bake_gradient_spec { float angle_deg ; uint8_t stop_count ; uint32_t colors [ 4 ] ; float stops [ 4 ] ; } bake_gradient_spec
 c bake_core.h typedef struct bake_host { void * ctx ; void * ( * create_view ) ( void * ctx , uint32_t view_kind ) ; void * ( * create_custom_view ) ( void * ctx , uint32_t view_kind , uint32_t custom_type_id ) ; void ( * release_view ) ( void * ctx , void * view ) ; void ( * insert_child ) ( void * ctx , void * parent , void * child , int32_t index ) ; void ( * remove_child ) ( void * ctx , void * parent , void * child ) ; void ( * set_frame ) ( void * ctx , void * view , float x , float y , float w , float h ) ; void ( * set_visual ) ( void * ctx , void * view , const bake_applied_visual * visual ) ; void ( * set_transform ) ( void * ctx , void * view , const bake_transform2d * transform , float origin_x , float origin_y ) ; void ( * set_text ) ( void * ctx , void * view , const char * utf8 , size_t len , const bake_text_meta * meta ) ; void ( * set_image ) ( void * ctx , void * view , const char * src_utf8 , size_t src_len , const bake_image_spec * spec ) ; void ( * set_custom_floats ) ( void * ctx , void * view , uint32_t custom_type_id , const float * data , size_t n , uint32_t accent_argb ) ; void ( * set_custom_payload ) ( void * ctx , void * view , uint32_t custom_type_id , const char * utf8 , size_t len ) ; void ( * set_control ) ( void * ctx , void * view , uint8_t control_kind , const char * value_utf8 , size_t value_len , uint8_t checked , uint8_t disabled , double numeric_value ) ; void ( * set_list_config ) ( void * ctx , void * view , uint32_t item_count , float item_height , uint8_t horizontal ) ; void ( * set_sticky ) ( void * ctx , void * view , const bake_sticky_constraint * constraint ) ; void ( * set_scroll_to ) ( void * ctx , void * view , float x , float y , uint8_t animated ) ; void ( * set_handlers ) ( void * ctx , void * view , bake_node * node , uint32_t mask ) ; void ( * measure_text ) ( void * ctx , const char * utf8 , size_t len , float font_size , uint16_t weight , uint8_t max_lines , float max_w , float * out_w , float * out_h ) ; void ( * set_a11y ) ( void * ctx , void * view , const bake_a11y_props * a11y ) ; void ( * set_focus ) ( void * ctx , void * view , uint8_t focused ) ; void ( * set_background_image ) ( void * ctx , void * view , const char * url , size_t url_len , const bake_bg_image_spec * spec ) ; void ( * on_motion_end ) ( void * ctx , bake_node * node , uint8_t is_animation , const char * name , size_t name_len , double elapsed_ms ) ; uint8_t ( * font_metrics ) ( void * ctx , float font_size , uint16_t weight , float * out_ascent , float * out_descent , float * out_normal_line_height ) ; } bake_host
 c bake_core.h typedef struct bake_image_spec { uint8_t object_fit ; float pos_x_pct ; float pos_x_px ; float pos_y_pct ; float pos_y_px ; float inset_top ; float inset_right ; float inset_bottom ; float inset_left ; } bake_image_spec
+c bake_core.h typedef struct bake_languages { const char * host ; const char * saved ; const char * const * system ; size_t system_count ; } bake_languages
 c bake_core.h typedef struct bake_node bake_node
 c bake_core.h typedef struct bake_shadow_spec { uint32_t color_argb ; float offset_x ; float offset_y ; float radius ; float opacity ; float elevation ; } bake_shadow_spec
 c bake_core.h typedef struct bake_sticky_constraint { uint32_t edge_mask ; float inset_top ; float inset_right ; float inset_bottom ; float inset_left ; float flow_x ; float flow_y ; float flow_w ; float flow_h ; float limit_x ; float limit_y ; float limit_w ; float limit_h ; } bake_sticky_constraint
@@ -251,7 +259,7 @@ c bake_jsi_c.h int bake_jsi_eval_bundle ( bake_jsi_runtime * rt , const uint8_t 
 c bake_jsi_c.h size_t bake_jsi_drain_worker_events ( bake_jsi_runtime * rt )
 c bake_jsi_c.h size_t bake_jsi_value_count ( const bake_jsi_value * v )
 c bake_jsi_c.h typedef enum bake_jsi_value_kind { BAKE_JSI_UNDEFINED = 0 , BAKE_JSI_NULL = 1 , BAKE_JSI_BOOL = 2 , BAKE_JSI_NUMBER = 3 , BAKE_JSI_STRING = 4 , BAKE_JSI_ARRAY = 5 , BAKE_JSI_OBJECT = 6 , BAKE_JSI_BYTES = 7 , } bake_jsi_value_kind
-c bake_jsi_c.h typedef struct bake_jsi_env_c { void * ctx ; void ( * schedule_timeout ) ( void * ctx , uint32_t id , double delay_ms , uint8_t repeat ) ; void ( * cancel_timeout ) ( void * ctx , uint32_t id ) ; void ( * request_raf ) ( void * ctx , uint32_t id ) ; void ( * cancel_raf ) ( void * ctx , uint32_t id ) ; double ( * now_ms ) ( void * ctx ) ; void ( * console_log ) ( void * ctx , int level , const char * msg ) ; void ( * on_commit ) ( void * ctx , bake_commit_stats stats ) ; void ( * fetch_start ) ( void * ctx , uint32_t req_id , const char * url , const char * method , const bake_jsi_value * headers , const char * body ) ; void ( * fetch_cancel ) ( void * ctx , uint32_t req_id ) ; int ( * invoke_module ) ( void * ctx , uint32_t req_id , const char * module_name , const char * method_name , const bake_jsi_value * args , bake_jsi_value * * out_result , char * err_buf , size_t err_cap ) ; int ( * invoke_view_command ) ( void * ctx , uint32_t req_id , double node_key , const char * view_name , const char * cmd_name , const bake_jsi_value * args , bake_jsi_value * * out_result , char * err_buf , size_t err_cap ) ; void ( * set_screen_group ) ( void * ctx , const char * group ) ; const char * platform_os ; int ( * load_chunk ) ( void * ctx , const char * chunk_id , const uint8_t * * out_ptr , size_t * out_len , void ( * * out_release ) ( void * release_ctx , const uint8_t * ptr , size_t len ) , void * * out_release_ctx , char * err_buf , size_t err_cap ) ; void ( * wake_main ) ( void * ctx ) ; void * wake_ctx ; void ( * root_window_origin ) ( void * ctx , float * out_x , float * out_y ) ; } bake_jsi_env_c
+c bake_jsi_c.h typedef struct bake_jsi_env_c { void * ctx ; void ( * schedule_timeout ) ( void * ctx , uint32_t id , double delay_ms , uint8_t repeat ) ; void ( * cancel_timeout ) ( void * ctx , uint32_t id ) ; void ( * request_raf ) ( void * ctx , uint32_t id ) ; void ( * cancel_raf ) ( void * ctx , uint32_t id ) ; double ( * now_ms ) ( void * ctx ) ; void ( * console_log ) ( void * ctx , int level , const char * msg ) ; void ( * on_commit ) ( void * ctx , bake_commit_stats stats ) ; void ( * fetch_start ) ( void * ctx , uint32_t req_id , const char * url , const char * method , const bake_jsi_value * headers , const char * body ) ; void ( * fetch_cancel ) ( void * ctx , uint32_t req_id ) ; int ( * invoke_module ) ( void * ctx , uint32_t req_id , const char * module_name , const char * method_name , const bake_jsi_value * args , bake_jsi_value * * out_result , char * err_buf , size_t err_cap ) ; int ( * invoke_view_command ) ( void * ctx , uint32_t req_id , double node_key , const char * view_name , const char * cmd_name , const bake_jsi_value * args , bake_jsi_value * * out_result , char * err_buf , size_t err_cap ) ; void ( * set_screen_group ) ( void * ctx , const char * group ) ; void ( * save_locale ) ( void * ctx , const char * tag ) ; const char * platform_os ; int ( * load_chunk ) ( void * ctx , const char * chunk_id , const uint8_t * * out_ptr , size_t * out_len , void ( * * out_release ) ( void * release_ctx , const uint8_t * ptr , size_t len ) , void * * out_release_ctx , char * err_buf , size_t err_cap ) ; void ( * wake_main ) ( void * ctx ) ; void * wake_ctx ; void ( * root_window_origin ) ( void * ctx , float * out_x , float * out_y ) ; } bake_jsi_env_c
 c bake_jsi_c.h typedef struct bake_jsi_finalizer_stats { uint64_t main_thread_hash ; uint32_t total_finalized ; uint32_t same_thread_finalized ; uint32_t other_thread_finalized ; uint64_t last_finalizer_thread_hash ; } bake_jsi_finalizer_stats
 c bake_jsi_c.h typedef struct bake_jsi_runtime bake_jsi_runtime
 c bake_jsi_c.h typedef struct bake_jsi_value bake_jsi_value
@@ -262,10 +270,12 @@ c bake_jsi_c.h void bake_jsi_dispatch_host_event ( bake_jsi_runtime * rt , const
 c bake_jsi_c.h void bake_jsi_fire_raf ( bake_jsi_runtime * rt , uint32_t id , double timestamp_ms )
 c bake_jsi_c.h void bake_jsi_fire_timer ( bake_jsi_runtime * rt , uint32_t id )
 c bake_jsi_c.h void bake_jsi_get_finalizer_stats ( const bake_jsi_runtime * rt , bake_jsi_finalizer_stats * out )
+c bake_jsi_c.h void bake_jsi_runtime_close ( bake_jsi_runtime * rt )
 c bake_jsi_c.h void bake_jsi_runtime_free ( bake_jsi_runtime * rt )
+c bake_jsi_c.h void bake_jsi_runtime_free_then ( bake_jsi_runtime * rt , void ( * freed ) ( void * ctx ) , void * ctx )
 c bake_jsi_c.h void bake_jsi_set_font_scale ( bake_jsi_runtime * rt , float font_scale )
 c bake_jsi_c.h void bake_jsi_set_global ( bake_jsi_runtime * rt , const char * name , const bake_jsi_value * value )
-c bake_jsi_c.h void bake_jsi_set_locale ( bake_jsi_runtime * rt , const char * locale , const char * dir )
+c bake_jsi_c.h void bake_jsi_set_locale ( bake_jsi_runtime * rt , const bake_app_locale * locale , const char * host_property , uint8_t can_save )
 c bake_jsi_c.h void bake_jsi_set_screen ( bake_jsi_runtime * rt , const char * screen )
 c bake_jsi_c.h void bake_jsi_set_screen_group ( bake_jsi_runtime * rt , const char * group )
 c bake_jsi_c.h void bake_jsi_set_screen_params ( bake_jsi_runtime * rt , const bake_jsi_value * params )

@@ -4,6 +4,7 @@ import com.bakenative.allocationCounter
 import java.lang.management.CompilationMXBean
 import java.lang.management.ManagementFactory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BatchAllocationTest {
@@ -27,6 +28,13 @@ class BatchAllocationTest {
             check(runs.runs.size == 2 && runs.runs[1].weight == 700)
             textWidth = runs.runs[0].fontSize + runs.runs[1].fontSize
         }
+        override fun setTextInsets(
+            view: Long, top: Float, right: Float, bottom: Float, left: Float, unbroken: Boolean,
+        ) {
+            total += bottom
+            if (unbroken) whole++
+        }
+        var whole = 0
         override fun commit(apply: () -> Unit) = apply()
         override fun setFrame(view: Long, x: Float, y: Float, w: Float, h: Float) { total += x }
         override fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) { total += transform.tx }
@@ -140,7 +148,7 @@ class BatchAllocationTest {
             registry.total += it + 5f
             allocationSink = Any()
         }
-        org.junit.Assert.assertTrue("Expected an allocation on every commit", bytes > 0L)
+        assertTrue("Expected an allocation on every commit", bytes > 0L)
     }
 
     // With four fresh lane arrays and the original decoder this workload allocated
@@ -162,6 +170,22 @@ class BatchAllocationTest {
             applier.flushCommitBatch(buffer, 40 + ops.size, ints.size, floats.size, strings.size, strings.size, null)
         }
         println("bytes per commit = ${bytes / 1000.0}")
+        assertEquals("Expected 0 B allocated over 1,000 commits", 0L, bytes)
+    }
+
+    @Test
+    fun textInsetsAllocateNothing() {
+        val applier = BakeCommitBatchApplier(registry)
+        val tags = byteArrayOf(19)
+        val words = intArrayOf(2, 0, 0)
+        val values = FloatArray(4)
+        val buffer = fixtureBuffer(tags, words, values, emptyArray())
+        val bytes = measure {
+            buffer.putInt(4 + 2 * 4, it % 2)
+            buffer.putFloat(4 + words.size * 4 + 2 * 4, it.toFloat() + 5f)
+            applier.flushCommitBatch(buffer, tags.size, words.size, values.size, 0, 0, null)
+        }
+        assertTrue("SETUP: unbroken lines come and go", registry.whole > 0)
         assertEquals("Expected 0 B allocated over 1,000 commits", 0L, bytes)
     }
 
@@ -263,7 +287,7 @@ class BatchAllocationTest {
         }
         assertEquals(33000, registry.links)
         println("all paint tags = ${bytes / 1000.0} B/commit")
-        org.junit.Assert.assertTrue("Expected 0 B allocated over 1,000 commits, got $bytes B", withinBudget(bytes))
+        assertTrue("Expected 0 B allocated over 1,000 commits, got $bytes B", withinBudget(bytes))
     }
 
     private class FakeOverlayNode(val name: String) {

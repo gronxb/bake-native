@@ -52,7 +52,7 @@ internal fun BakeNativeRootView.installGeneratedModule(
             member.subscribe != null -> {
                 val path = module.name + "." + method
                 subscriptions.remove(path)?.cancel()
-                if (args.firstOrNull() == true) {
+                if (args.firstOrNull() == true && nativeHandle != 0L) {
                     subscriptions[path] = member.subscribe.invoke { value -> post { sendEvent(path, value) } }
                 }
                 Unit

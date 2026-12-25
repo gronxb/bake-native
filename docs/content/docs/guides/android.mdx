@@ -32,14 +32,18 @@ dependencyResolutionManagement {
 ```kotlin title="app/build.gradle.kts"
 android {
     compileSdk = 37
-    defaultConfig { minSdk = 29 }
+    defaultConfig { minSdk = 28 } // 29 with version 0.13.0
 }
 dependencies {
     implementation("com.bakenative:bakenative:0.0.1")
 }
 ```
 
-Sync Gradle. Use an emulator or phone with an architecture supported by the runtime AAR.
+From the next release, BakeNative needs Android 9 (API 28) or newer. Version 0.13.0 needs Android 10 (`minSdk = 29`). If your `minSdk` is higher, keep it.
+
+Sync Gradle. Use a phone or emulator with `arm64-v8a` or `x86_64`.
+
+The runtime also contains the experimental `armeabi-v7a`. Your app includes it unless you [set `abiFilters`](/docs/guides/binary-distribution#choose-the-architectures).
 
 ## Open the screen [#jetpack-compose]
 
@@ -85,7 +89,10 @@ class CheckoutActivity : ComponentActivity() {
 ```
 
 ```xml title="Inside the application element"
-<activity android:name=".CheckoutActivity" android:exported="false" />
+<activity
+    android:name=".CheckoutActivity"
+    android:exported="false"
+    android:windowSoftInputMode="adjustResize" />
 ```
 
 From your existing activity, call `startActivity(android.content.Intent(this, CheckoutActivity::class.java))`.
@@ -122,6 +129,8 @@ fun CheckoutScreen() {
 </Tab>
 </Tabs>
 
+Also [set the keyboard mode](/docs/guides/brownfield#android-keyboard) of the activity to `adjustResize`.
+
 The app starts at the first layout with a width, so a view that you create but never lay out does not run.
 
 Open Checkout. Confirm that the screen responds to taps and that images appear.
@@ -131,10 +140,47 @@ With Views, call `root.destroy()` when you take a root out of an activity that s
 
 `destroy()` also removes the screens and tabs of that root. To show the screen again, create a new root.
 
+You can also call it from a native module method, on the main thread. See [what JavaScript can still do](/docs/guides/native-modules#release).
+
 <Callout type="info" title="When the host handles system bars">
-  Pass the remaining insets to `setSafeAreaInsets(top, right, bottom, left)` in dp.
+  The root keeps its content clear of the part of a system bar that covers it. A card that touches no bar gets no extra space.
+
+  The root uses its place from the layout, so a `translationY` that stays on the root or its parent does not count. The space then stays as it is until the place in the layout changes.
+
+  While a list, a sheet or a transition moves the root, its page stays as it is. The space is updated once the root rests.
+
+  A Material `BottomSheetBehavior` created in code opens its sheet right below the status bar. A sheet as tall as the window then ends below the window. Attach it in XML with `app:layout_behavior` and `app:paddingTopSystemWindowInsets="true"` to let the sheet reach the top.
+
+  `setSafeAreaInsets(top, right, bottom, left)`, in dp, only sets the CSS `env(safe-area-inset-*)` values. Space the host itself keeps clear is part of the host's layout.
   For a card inside a scrolling parent, [measure the content height](/docs/guides/brownfield#embedded-views-height-from-content).
 </Callout>
+
+## Draw Chinese characters in the right form [#han-forms]
+
+Some Chinese characters, such as 直 and 骨, look different in Korean, Japanese and Chinese. When your own font does not have them, Android picks a system font by the languages of the phone. The language of your screen does not change that.
+
+On a phone set only to English, they appear in their Chinese form. A Korean app avoids this for its `<Text>` in one of two ways:
+
+- Add a [font of your own](/docs/guides/styling-and-controls#fonts) that has these characters.
+- Give the root a Korean configuration. In `onCreate`, replace the line that creates the root:
+
+```kotlin title="CheckoutActivity.kt · in onCreate"
+// Imports: android.content.res.Configuration, android.view.ContextThemeWrapper, java.util.Locale
+root = BakeNativeRootView(this) // [!code --]
+val korean = ContextThemeWrapper(this, R.style.Theme_MyApp).apply { // [!code ++]
+    applyOverrideConfiguration(Configuration().apply { // [!code ++]
+        fontScale = 0f // [!code ++]
+        setLocale(Locale.KOREA) // [!code ++]
+    }) // [!code ++]
+} // [!code ++]
+root = BakeNativeRootView(korean) // [!code ++]
+```
+
+Replace `Theme_MyApp` with the theme of your activity. `fontScale = 0f` keeps the text size of the phone. In Compose, wrap the `context` that `factory` gives you in the same way.
+
+**Limit:** text that Android draws itself, such as input fields, native header titles, tab labels and dialogs, still follows the languages of the phone.
+
+If `ko` is one of your screen's `locales`, the Korean configuration also opens it in Korean. [`root.language`](/docs/reference/api-locale#host-language) and a choice the user saved come first. [Pass `locale()` to `Intl`](/docs/reference/api-locale#intl), so numbers and dates match the screen.
 
 ## Give the screen a navigation stack [#native-stack]
 
@@ -155,7 +201,8 @@ Follow [native transitions](/docs/guides/transitions) for built-in presets and z
 ### Preview the previous screen on a Back swipe [#back-preview]
 
 Android 14 and newer can show the previous screen while the user swipes back.
-On Android 14 and 15, turn this on for the activity. Android 16 does it by default for apps with `targetSdk` 36 or newer.
+
+On Android 14 and 15, turn this on for the activity that shows the root. In a new app that is `MainActivity` in `android/app/src/main/AndroidManifest.xml`. Android 16 does it by default for apps with `targetSdk` 36 or newer.
 
 If the activity overrides `onBackPressed()`, first move that code to `onBackPressedDispatcher`: Android no longer calls the override.
 

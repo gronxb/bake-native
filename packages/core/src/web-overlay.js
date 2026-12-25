@@ -60,8 +60,7 @@ function createContainer(container) {
   }
 
   // Removing the focused element leaves the focus on the body. It still counts as where it was.
-  const position = () =>
-    doc.activeElement === doc.body && focused && !focused.checkVisibility() ? focused : doc.activeElement;
+  const position = () => (doc.activeElement === doc.body ? focused : doc.activeElement);
 
   function hit(e) {
     const target = doc.elementFromPoint(e.clientX, e.clientY);
@@ -108,6 +107,18 @@ function createContainer(container) {
         if (layer) layer.last = focused;
       } else (restore(controls(), focused, current.last) ?? current.el).focus();
     });
+    // A click beside every control takes the focus away. Chromium sends the same event when a control is
+    // removed, before it is, or hidden. Then the focus still counts as inside its layer.
+    on('focusout', ({ target }) =>
+      doc.defaultView.queueMicrotask(() => {
+        if (
+          focused === target &&
+          target.checkVisibility({ visibilityProperty: true }) &&
+          doc.activeElement === doc.body
+        )
+          focused = undefined;
+      }),
+    );
     const contain = (e) => {
       const inside = stack.findLast((x) => x.el !== e.target && x.el.contains(e.target));
       if (locked(stack, inside)) e.preventDefault();

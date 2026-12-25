@@ -12,6 +12,7 @@ const PROBE_CODES: Record<string, string> = {
   'no-window': 'INVALID_STATE',
   'no-pattern': 'NOT_ACTIONABLE',
   'no-key': 'UNSUPPORTED_CAPABILITY',
+  'pointer-over': 'INVALID_STATE',
 };
 
 export interface Probe {

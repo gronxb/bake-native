@@ -12,6 +12,8 @@ pub use doc_ops::{
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
 use bake_core::doc::{CommitStats, Doc};
+use bake_core::ffi::BakeAppLocale;
+use bake_core::locale::AppLocale;
 use bake_core::node::Node;
 use bake_host::NativeHostConfig;
 
@@ -364,6 +366,7 @@ pub struct JsiEnvC {
         ) -> c_int,
     >,
     pub set_screen_group: Option<unsafe extern "C" fn(ctx: *mut c_void, group: *const c_char)>,
+    pub save_locale: Option<unsafe extern "C" fn(ctx: *mut c_void, tag: *const c_char)>,
     pub platform_os: *const c_char,
     pub load_chunk: Option<
         unsafe extern "C" fn(
@@ -398,6 +401,7 @@ impl Default for JsiEnvC {
             invoke_module: None,
             invoke_view_command: None,
             set_screen_group: None,
+            save_locale: None,
             platform_os: std::ptr::null(),
             load_chunk: None,
             wake_main: None,
@@ -435,9 +439,20 @@ unsafe extern "C" {
     pub fn bake_jsi_value_free(v: *mut BakeJsiValueRaw);
 
     pub fn bake_jsi_runtime_free(rt: *mut BakeJsiRuntimeRaw);
+    pub fn bake_jsi_runtime_free_then(
+        rt: *mut BakeJsiRuntimeRaw,
+        freed: Option<unsafe extern "C" fn(ctx: *mut c_void)>,
+        ctx: *mut c_void,
+    );
+    pub fn bake_jsi_runtime_close(rt: *mut BakeJsiRuntimeRaw);
     pub fn bake_jsi_update_viewport(rt: *mut BakeJsiRuntimeRaw, w: f32, h: f32, dpr: f32);
     pub fn bake_jsi_set_font_scale(rt: *mut BakeJsiRuntimeRaw, font_scale: f32);
-    pub fn bake_jsi_set_locale(rt: *mut BakeJsiRuntimeRaw, locale: *const c_char, dir: *const c_char);
+    pub fn bake_jsi_set_locale(
+        rt: *mut BakeJsiRuntimeRaw,
+        locale: *const BakeAppLocale,
+        host_property: *const c_char,
+        can_save: u8,
+    );
     pub fn bake_jsi_set_screen(rt: *mut BakeJsiRuntimeRaw, screen: *const c_char);
     pub fn bake_jsi_set_screen_group(rt: *mut BakeJsiRuntimeRaw, group: *const c_char);
     pub fn bake_jsi_set_screen_params(rt: *mut BakeJsiRuntimeRaw, params: *const BakeJsiValueRaw);
@@ -520,6 +535,13 @@ impl BakeRuntime {
         Self { raw }
     }
 
+    /// Closes the page of this runtime from inside a call into it. The code that runs goes on to its
+    /// end and can still call native modules; nothing enters any more. The owner drops the runtime
+    /// when no call runs.
+    pub fn close(&self) {
+        unsafe { bake_jsi_runtime_close(self.raw) }
+    }
+
     pub fn bytecode_version() -> u32 {
         unsafe { bake_jsi_bytecode_version() }
     }
@@ -532,10 +554,12 @@ impl BakeRuntime {
         unsafe { bake_jsi_set_font_scale(self.raw, font_scale) }
     }
 
-    pub fn set_locale(&self, locale: &str, dir: &str) {
-        let l = CString::new(locale).unwrap_or_else(|_| CString::new("en").unwrap());
-        let d = CString::new(dir).unwrap_or_else(|_| CString::new("ltr").unwrap());
-        unsafe { bake_jsi_set_locale(self.raw, l.as_ptr(), d.as_ptr()) }
+    /// The app's language, before the bundle runs. `host_property`: the name of the property the
+    /// embedding app gave it with; `can_save`: the host has a key to save the app's own choice under.
+    pub fn set_locale(&self, locale: &AppLocale, host_property: Option<&CStr>, can_save: bool) {
+        let locale = BakeAppLocale::from(locale);
+        let property = host_property.map_or(std::ptr::null(), CStr::as_ptr);
+        unsafe { bake_jsi_set_locale(self.raw, &locale, property, u8::from(can_save)) }
     }
 
     pub fn set_screen(&self, screen: Option<&str>) {
@@ -623,6 +647,12 @@ impl BakeRuntime {
         extra: Option<&JsiValue>,
     ) -> bool {
         self.dispatch_event_flags(node, event_type, payload, extra) != 0
+    }
+
+    /// Asks JS to read the boxes it observes again. The host calls it after a commit of its own when
+    /// `DocCore::take_layout_report` says so, never inside the commit: a listener may commit.
+    pub fn dispatch_layout(&self) {
+        self.dispatch_event(std::ptr::null_mut(), "layout", 0.0, None);
     }
 
     pub fn dispatch_host_event(&self, name: &str, payload: &JsiValue) {

@@ -17,6 +17,51 @@ pub const DRAW_VIEW: u32 = 8;
 pub const BORDER_CONTOUR: u32 = 9;
 /// Spread ring alongside an explicit border. Payload: color, width and four outer radii.
 pub const OUTER_RING: u32 = 10;
+/// Inline child border box inside a laid-out text paragraph (`xywh` in paragraph-view coords, for a host that draws in
+/// snapped frames between whole device pixels: it draws the box where it is told).
+/// Flags: uniform border style (0..3), active border sides mask (4..7), opacity byte (8..15),
+/// padding-box clip (bit 16), border-is-ring (bit 17), split per-side border follows (bit 18).
+/// Payload: bg_argb, uniform_border_argb, clamped corner radii [tl, tr, br, bl] (f32 bits),
+/// packed 1/64 px LayoutUnit border widths [top | (bottom << 16), right | (left << 16)].
+pub const INLINE_BOX: u32 = 11;
+/// Positioned inline text fragment inside a laid-out text paragraph (`xywh` in paragraph-view coords).
+/// Flags: run index (0..15), rtl bit (bit 16), core-positioned ellipsis fragment bit (bit 17).
+/// When bit 17 is set, hosts draw `"…"` at `xywh`/`baseline` using `run`'s font/color.
+/// Payload: baseline, ascent, descent (f32 bits), utf8_start, utf8_end, utf16_start, utf16_end, line_index.
+pub const INLINE_TEXT: u32 = 12;
+/// Companion per-side border item immediately following `INLINE_BOX` when bit 18 is set
+/// (distinct per-side border colors or per-side border styles).
+/// Flags: four per-side border styles `[top, right, bottom, left]` as LE bytes.
+/// Payload: `[color_top, color_right, color_bottom, color_left, width_top..width_left (f32 bits)]`.
+pub const INLINE_BOX_BORDER: u32 = 13;
+
+/// Pack a non-negative logical width (px) into a 16-bit 1/64 px LayoutUnit (max 1023.98 px).
+#[inline]
+pub fn pack_layout_unit(px: f32) -> u16 {
+    if !px.is_finite() || px <= 0.0 {
+        return 0;
+    }
+    (px * 64.0).round().clamp(0.0, u16::MAX as f32) as u16
+}
+
+/// Unpack a 16-bit 1/64 px LayoutUnit back to logical px.
+#[inline]
+pub fn unpack_layout_unit(units: u16) -> f32 {
+    units as f32 / 64.0
+}
+
+#[inline]
+pub fn pack_width_pair(a: f32, b: f32) -> u32 {
+    u32::from(pack_layout_unit(a)) | (u32::from(pack_layout_unit(b)) << 16)
+}
+
+#[inline]
+pub fn unpack_width_pair(word: u32) -> (f32, f32) {
+    (
+        unpack_layout_unit((word & 0xffff) as u16),
+        unpack_layout_unit((word >> 16) as u16),
+    )
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -85,5 +130,21 @@ impl PaintItem {
         }
         let end = offset.checked_add(count.checked_mul(8)?)?;
         content.get(offset as usize / 4..end as usize / 4)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_unit_packing_preserves_fractional_widths_and_clamps_invalid() {
+        for v in [0.0f32, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 12.75, 100.0] {
+            let packed = pack_layout_unit(v);
+            assert_eq!(unpack_layout_unit(packed), v);
+        }
+        assert_eq!(pack_layout_unit(-1.0), 0);
+        assert_eq!(pack_layout_unit(f32::NAN), 0);
+        assert_eq!(unpack_width_pair(pack_width_pair(1.5, 2.25)), (1.5, 2.25));
     }
 }

@@ -49,7 +49,9 @@ describe.each(renderers)('%s', (renderer) => {
     const file = join(folder, renderer + '.mjs');
     writeFileSync(file, await bundle(renderer, sources[renderer].server, { server: true }));
     const { html } = await import(/* @vite-ignore */ pathToFileURL(file).href);
-    const css = readFileSync(join(import.meta.dirname, `../../../packages/${renderer}/src/primitives.css`), 'utf8');
+    const css = [`core/src/controls.css`, `${renderer}/src/primitives.css`]
+      .map((file) => readFileSync(join(import.meta.dirname, '../../../packages', file), 'utf8'))
+      .join('\n');
     client = await bundle(renderer, sources[renderer].client, {});
     document = `<!doctype html><style>${css}</style><div id="root">${html()}</div>`;
   }, 60_000);

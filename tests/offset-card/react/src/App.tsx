@@ -1,11 +1,32 @@
 import { type ComponentRef, useLayoutEffect, useRef, useState } from 'react';
-import { Modal, Overlay, Pressable, ScrollView, Text, TextInput, View, type ViewRef } from '@bake-native/react';
+import {
+  Modal,
+  Overlay,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  useKeyboardState,
+  View,
+  type ViewRef,
+} from '@bake-native/react';
 import { Header } from '@bake-native/react/ui';
+import './styles.css';
 
 type Rect = { x: number; y: number; width: number; height: number };
 
 const fmtRect = (r: Rect | null) =>
   r ? `${r.x.toFixed(2)},${r.y.toFixed(2)},${r.width.toFixed(2)},${r.height.toFixed(2)}` : 'Pending';
+
+/** The keyboard height that the page gets. */
+function KeyboardHeight({ testID }: { testID: string }) {
+  const { height } = useKeyboardState();
+  return (
+    <Text testID={testID} style={{ fontSize: 12 }}>
+      Keyboard {Math.round(height)}
+    </Text>
+  );
+}
 
 export default function App() {
   const targetRef = useRef<ViewRef>(null);
@@ -15,11 +36,22 @@ export default function App() {
   const [modalText, setModalText] = useState('');
   const [measured, setMeasured] = useState<Rect | null>(null);
   const [cover, setCover] = useState<Rect | null>(null);
+  const [typedOpen, setTypedOpen] = useState(false);
   const [overlayOpen, setOverlayOpen] = useState(false);
+  const [layerOpen, setLayerOpen] = useState(false);
 
   useLayoutEffect(() => {
     targetRef.current?.measureInWindow((x, y, width, height) => setMeasured({ x, y, width, height }));
   }, []);
+
+  const openModal = (typed: boolean) => {
+    targetRef.current?.measureInWindow((x, y, width, height) => {
+      const rect = { x, y, width, height };
+      setMeasured(rect);
+      setCover(rect);
+      setTypedOpen(typed);
+    });
+  };
 
   return (
     <View style={{ flex: 1, padding: 12, gap: 8, backgroundColor: '#ffffff' }}>
@@ -29,40 +61,59 @@ export default function App() {
         testID="offset-card-input"
         placeholder="Card input"
         value={cardText}
-        onChangeText={setCardText}
+        // No suggestion bar: the Modal's field has the same keyboard, so the two heights can be compared.
+        autoCorrect={false}
+        // A word that ends in "z" opens the Modal, and closes it in the Modal's field: the keyboard stays up.
+        onChangeText={(text) => {
+          setCardText(text);
+          if (text.endsWith('z')) openModal(true);
+        }}
         style={{
           height: 32,
           paddingHorizontal: 8,
           borderWidth: 1,
+          borderStyle: 'solid',
           borderColor: '#cbd5e1',
           borderRadius: 6,
         }}
       />
-      <Pressable
-        ref={targetRef}
-        testID="offset-card-target"
-        accessibilityLabel="Measure card target"
-        style={{
-          width: 160,
-          height: 36,
-          paddingHorizontal: 10,
-          justifyContent: 'center',
-          backgroundColor: '#e2e8f0',
-          borderRadius: 6,
-        }}
-        onPress={() => {
-          targetRef.current?.measureInWindow((x, y, width, height) => {
-            const rect = { x, y, width, height };
-            setMeasured(rect);
-            setCover(rect);
-          });
-        }}
-      >
-        <Text style={{ fontSize: 14 }}>Measure card target</Text>
-      </Pressable>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Pressable
+          ref={targetRef}
+          testID="offset-card-target"
+          accessibilityLabel="Measure card target"
+          style={{
+            width: 160,
+            height: 36,
+            paddingHorizontal: 10,
+            justifyContent: 'center',
+            backgroundColor: '#e2e8f0',
+            borderRadius: 6,
+          }}
+          onPress={() => openModal(false)}
+        >
+          <Text style={{ fontSize: 14 }}>Measure card target</Text>
+        </Pressable>
+        <Pressable
+          testID="offset-card-layer-btn"
+          accessibilityLabel="Show dark layer"
+          style={{
+            width: 88,
+            height: 36,
+            paddingHorizontal: 8,
+            justifyContent: 'center',
+            backgroundColor: '#f1f5f9',
+            borderRadius: 6,
+          }}
+          onPress={() => setLayerOpen(true)}
+        >
+          <Text style={{ fontSize: 14 }}>Dark layer</Text>
+        </Pressable>
+      </View>
       <Text testID="offset-card-reading" style={{ fontSize: 12 }}>
         CardMeasure {fmtRect(measured)}
       </Text>
+      <KeyboardHeight testID="offset-card-keyboard" />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Pressable
           testID="offset-card-overlay-btn"
@@ -105,6 +156,7 @@ export default function App() {
         style={{
           height: 84,
           borderWidth: 1,
+          borderStyle: 'solid',
           borderColor: '#e2e8f0',
           borderRadius: 6,
           padding: 6,
@@ -116,6 +168,15 @@ export default function App() {
         <Text style={{ height: 32, fontSize: 14 }}>Card row 4</Text>
         <Text style={{ height: 32, fontSize: 14 }}>Card row 5</Text>
       </ScrollView>
+
+      {layerOpen ? (
+        <Pressable
+          testID="offset-card-layer"
+          accessibilityLabel="Close dark layer"
+          onPress={() => setLayerOpen(false)}
+          className="dark-layer"
+        />
+      ) : null}
 
       <Overlay visible={overlayOpen} onRequestClose={() => setOverlayOpen(false)}>
         <View
@@ -163,11 +224,12 @@ export default function App() {
             style={{
               position: 'absolute',
               left: 16,
-              bottom: 32,
+              top: cover ? cover.y + cover.height + 8 : 0,
               width: 200,
               padding: 8,
               backgroundColor: '#ffffff',
               borderWidth: 1,
+              borderStyle: 'solid',
               borderColor: '#cbd5e1',
               borderRadius: 8,
             }}
@@ -176,9 +238,15 @@ export default function App() {
               testID="offset-card-modal-input"
               placeholder="Modal input"
               value={modalText}
-              onChangeText={setModalText}
+              autoFocus={typedOpen}
+              autoCorrect={false}
+              onChangeText={(text) => {
+                setModalText(text);
+                if (text.endsWith('z')) setCover(null);
+              }}
               style={{ height: 30, paddingHorizontal: 6 }}
             />
+            <KeyboardHeight testID="offset-card-modal-keyboard" />
           </View>
         </View>
       </Modal>

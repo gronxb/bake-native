@@ -1,13 +1,14 @@
 //! Root paint, overlay presentation, view queries and environment changes.
-use super::instance::AndroidDirectInstance;
+use super::instance::{hold, hold_mut};
 use jni::JNIEnv;
 use jni::objects::{JByteBuffer, JClass, JString};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jfloat, jint, jlong, jobject};
 
 use super::encode::{NODE_KEY_MASK, find_node_by_key, normalize_locale};
 
+/// What the page paints behind and around itself ([`bake_core::doc::DocCore::page_background_argb`]). 0: no document.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRootBgArgb<'local>(
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePageBackgroundArgb<'local>(
     _env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
@@ -15,23 +16,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRootB
     if handle == 0 {
         return 0;
     }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
-    inst.doc.root_bg_argb() as jint
-}
-
-/// What the page paints behind everything ([`bake_core::doc::Doc::canvas_argb`]): white unless
-/// the page sets a background or opts into a dark color-scheme, whatever the system's mode.
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCanvasArgb<'local>(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-) -> jint {
-    if handle == 0 {
-        return 0;
-    }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
-    inst.doc.canvas_argb() as jint
+    let (_held, inst) = hold(handle);
+    inst.doc.page_background_argb() as jint
 }
 
 #[unsafe(no_mangle)]
@@ -45,7 +31,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRootS
     if handle == 0 {
         return JNI_FALSE;
     }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
+    let (_held, inst) = hold(handle);
     if inst.doc.root_scroll_locked() {
         JNI_TRUE
     } else {
@@ -64,39 +50,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOverl
     if handle == 0 {
         return 0;
     }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
+    let (_held, inst) = hold(handle);
     inst.doc.overlay_backdrop_argb() as jint
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeHasModal<'local>(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-) -> jboolean {
-    if handle == 0 {
-        return JNI_FALSE;
-    }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
-    if inst.doc.has_modal() {
-        JNI_TRUE
-    } else {
-        JNI_FALSE
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTopModalView<'local>(
-    mut env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-) -> jobject {
-    if handle == 0 {
-        return std::ptr::null_mut();
-    }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
-    let view = inst.doc.top_modal_view();
-    inst.view(&mut env, view).into_raw()
 }
 
 #[unsafe(no_mangle)]
@@ -108,7 +63,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOverl
     if handle == 0 {
         return 0;
     }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
+    let (_held, inst) = hold(handle);
     inst.doc.overlay_count() as jint
 }
 
@@ -123,7 +78,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOverl
     if handle == 0 || index < 0 {
         return std::ptr::null_mut();
     }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
+    let (_held, inst) = hold(handle);
     let Some(entry) = inst.doc.overlay_entry(index as usize) else {
         return std::ptr::null_mut();
     };
@@ -136,6 +91,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOverl
             f32::from(entry.is_modal),
             f32::from(entry.explicit_layer),
             f32::from(entry.trap_focus),
+            f32::from(entry.in_window),
         ];
         let _ = env.set_float_array_region(&out_meta, 0, &meta);
     }
@@ -151,7 +107,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOpenS
     if handle == 0 {
         return std::ptr::null_mut();
     }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
+    let (_held, inst) = hold(handle);
     let view = inst.doc.open_sheet_view();
     inst.view(&mut env, view).into_raw()
 }
@@ -173,7 +129,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetMo
     if handle == 0 {
         return;
     }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    let (_held, inst) = hold_mut(handle);
     inst.doc.set_modal_viewport(w, h, top, right, bottom, left);
 }
 
@@ -188,7 +144,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeClear
     if handle == 0 {
         return;
     }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    let (_held, inst) = hold_mut(handle);
     inst.doc.clear_modal_viewport();
 }
 
@@ -202,7 +158,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewB
     if handle == 0 || id.is_null() {
         return std::ptr::null_mut();
     }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
+    let (_held, inst) = hold(handle);
     let Ok(id) = env.get_string(&id).map(String::from) else {
         return std::ptr::null_mut();
     };
@@ -223,7 +179,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewB
     if handle == 0 || scope.is_null() || id.is_null() {
         return std::ptr::null_mut();
     }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
+    let (_held, inst) = hold(handle);
     let Ok(scope) = env.get_string(&scope).map(String::from) else {
         return std::ptr::null_mut();
     };
@@ -247,7 +203,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetEx
     if handle == 0 {
         return;
     }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    let (_held, inst) = hold_mut(handle);
     inst.doc
         .set_external_chrome(external_header != JNI_FALSE, external_tabbar != JNI_FALSE);
 }
@@ -265,7 +221,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetRo
     if handle == 0 {
         return;
     }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    let (_held, inst) = hold_mut(handle);
     let root = inst.doc.root;
     inst.doc.set_scroll_offset(root, x_dp, y_dp);
 }
@@ -285,7 +241,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetEn
     if handle == 0 {
         return;
     }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    let (_held, inst) = hold_mut(handle);
     let raw_loc = if !locale.is_null() {
         let Ok(locale) = env.get_string(&locale) else {
             return;
@@ -299,6 +255,20 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetEn
         .set_environment(dark != JNI_FALSE, dpr, rtl != JNI_FALSE, &loc);
 }
 
+/// The app registered a font or changed the default one: the next commit measures every text again.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeFontsChanged<'local>(
+    _env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    handle: jlong,
+) {
+    if handle == 0 {
+        return;
+    }
+    let (_held, inst) = hold_mut(handle);
+    inst.doc.invalidate_font_metrics();
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFontScale<'local>(
     _env: JNIEnv<'local>,
@@ -309,10 +279,11 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
     if handle == 0 {
         return JNI_FALSE;
     }
+    let _outer = hold(handle).0;
     // Narrow the `&mut` borrow so synchronous JS listeners inside `dispatch_host_event`
     // can re-enter `bake_doc_*` without aliasing `&mut AndroidDirectInstance` / `Box<Doc>`.
     let (changed, _next, committed) = {
-        let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+        let (_held, inst) = hold_mut(handle);
         let _fonts = inst.services.enter();
         let prev = inst.doc.font_scale;
         inst.doc.set_font_scale(font_scale);
@@ -331,13 +302,13 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
         (changed, next, committed)
     };
     if committed {
-        let inst = &*(handle as usize as *const AndroidDirectInstance);
+        let (_held, inst) = hold(handle);
         let _fonts = inst.services.enter();
         crate::css_extras::sync_android_css_extras(inst);
     }
     #[cfg(feature = "hermes")]
     if changed && !_env.exception_check().unwrap_or(true) {
-        let inst = &*(handle as usize as *const AndroidDirectInstance);
+        let (_held, inst) = hold(handle);
         let _fonts = inst.services.enter();
         if let Some(ref rt) = inst.runtime {
             rt.set_font_scale(_next);
@@ -348,6 +319,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
             rt.dispatch_host_event("__bakeFontScale", &payload);
         }
     }
+    #[cfg(feature = "hermes")]
+    super::instance::report_layout(&_outer);
     if changed { JNI_TRUE } else { JNI_FALSE }
 }
 
@@ -361,7 +334,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewF
     if handle == 0 || node_ptr == 0 {
         return std::ptr::null_mut();
     }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
+    let (_held, inst) = hold(handle);
     // Layout dumps carry diagnostic keys, distinct from event IDs. Search
     // the live tree by key without dereferencing any caller-supplied address.
     let node = find_node_by_key(inst.doc.root, node_ptr as u64 & NODE_KEY_MASK);

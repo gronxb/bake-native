@@ -6,6 +6,7 @@ body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); backgrou
   display: flex; flex-direction: column; justify-content: flex-end; padding: 20px; box-sizing: border-box;
   color: #ffffff; font-size: 28px; font-weight: 700;
   transition: transform 260ms ease-out;
+  touch-action: none;
 }
 .card.dragging { transition: none; }
 .card:active { opacity: 0.96; }
@@ -22,5 +23,3 @@ body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); backgrou
   width: 48px; height: 24px; border-radius: 6px; background: #0ea5e9;
   transition: transform 160ms linear, opacity 160ms linear;
 }
-
-@supports not (-bake-native: true) { .card { touch-action: none; } }

@@ -29,6 +29,7 @@ import {
   validateInlineStyleEntry,
   validateInlineStyleKey,
 } from './inline-style-contract.js';
+import { checkInlineStyle } from './inline-style-check.js';
 import { formatDelegatedCssValue, isDelegatedByLogicalMask, logicalFamilyMask } from './logical-props.js';
 import { familyTriggerBit, stripFamilyStyleKeys } from './style-families.js';
 import { COLOR_KEYS, encodeColorEntry, parseColor, tryParseColor } from './style-color.js';
@@ -205,6 +206,7 @@ function encodeOneStyleObject(obj, map, checked) {
       const single = encodeSingleStyleProp(styleKey(overlay.key), overlay.val);
       // Any other value can remove entries of the base, so the whole style is encoded below.
       if (single !== null) {
+        if (IS_DEV && checked) checkInlineStyle(overlay.key, overlay.val);
         for (const [k, v] of cached) map.set(k, v);
         map.set(single.keyId, { value: single.value, unit: single.unit });
         return false;
@@ -234,6 +236,7 @@ function encodePlainStyleObject(style, map, checked) {
     const k = styleKey(rawKey);
     const v = obj[rawKey];
     if (v === undefined || v === null) continue;
+    if (IS_DEV && checked) checkInlineStyle(rawKey, v);
     if (logicalMask !== 0 && isDelegatedByLogicalMask(k, logicalMask)) {
       if (IS_DEV && checked) {
         if (formatDelegatedCssValue(k, v) === null && !reportUnencodable(rawKey, k, v, checked)) {

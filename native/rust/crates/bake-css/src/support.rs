@@ -54,7 +54,7 @@ pub const BACKDROP_BLUR_PENDING_TARGETS: [&str; 0] = [];
 pub const ANDROID_RENDER_EFFECT_SDK: u32 = 31;
 
 /// The Android host's own minSdk: an app's minSdk when its bake.config.ts does not set one.
-pub const ANDROID_DEFAULT_MIN_SDK: u32 = 29;
+pub const ANDROID_DEFAULT_MIN_SDK: u32 = 28;
 
 /// Whether rule `id` holds on `target` for an Android app whose minSdk is `android_min_sdk`.
 pub fn rule_applies(_id: &str, _target: Option<&str>, _android_min_sdk: u32) -> bool {
@@ -444,7 +444,7 @@ mod tests {
     fn rule_targets_match_the_lint() {
         assert!(EFFECTS_PENDING_TARGETS.is_empty());
         assert!(RTL_PENDING_TARGETS.is_empty());
-        // Drawn by every host now (Android API 29+ and Windows included).
+        // Drawn by every host now (Android API 28+ and Windows included).
         for (prop, value) in [
             ("pointer-events", "none"),
             ("word-break", "break-all"),

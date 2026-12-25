@@ -138,14 +138,14 @@ test('a bad config is an error that names the file, line and column', (t) => {
       /bake\.config\.ts:1:18: unknown key "tragets"; bake\.config\.ts has: renderer, targets, app, android/,
     ],
     [
-      'export default { android: { minSdk: 28 } };\n',
-      /bake\.config\.ts:1:29: android\.minSdk must be an API level from 29 \(the BakeNative host's minimum\) to 37, not 28/,
+      'export default { android: { minSdk: 27 } };\n',
+      /bake\.config\.ts:1:29: android\.minSdk must be an API level from 28 \(the BakeNative host's minimum\) to 37, not 27/,
     ],
     [
       'export default { android: { minSdk: 31.5 } };\n',
-      /bake\.config\.ts:1:29: android\.minSdk must be an API level from 29 .* not 31\.5/,
+      /bake\.config\.ts:1:29: android\.minSdk must be an API level from 28 .* not 31\.5/,
     ],
-    ["export default { android: { minSdk: '31' } };\n", /android\.minSdk must be an API level from 29 .* not "31"/],
+    ["export default { android: { minSdk: '31' } };\n", /android\.minSdk must be an API level from 28 .* not "31"/],
     [
       'export default { android: { minsdk: 31 } };\n',
       /bake\.config\.ts:1:29: unknown key "android\.minsdk"; android has: minSdk/,
@@ -796,8 +796,8 @@ test('targets accepts configured ios and android entries with permissions SSOT a
       /targets\[0\]\.infoPlist\.BadKey must be a string, boolean, or array of strings/,
     ],
     [
-      "export default { targets: [{ target: 'android', minSdk: 28 }] };\n",
-      /targets\[0\]\.minSdk must be an API level from 29 .* to 37, not 28/,
+      "export default { targets: [{ target: 'android', minSdk: 27 }] };\n",
+      /targets\[0\]\.minSdk must be an API level from 28 .* to 37, not 27/,
     ],
     [
       "export default { targets: [{ target: 'android', minSdk: 31 }], android: { minSdk: 33 } };\n",

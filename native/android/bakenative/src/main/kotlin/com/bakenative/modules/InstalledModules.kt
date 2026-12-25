@@ -25,6 +25,16 @@ internal class InstalledModules(
     }
 
     /**
+     * JavaScript that still ran when the document ended has returned. It can have opened something,
+     * so what it called is released once more.
+     */
+    fun releaseUsedSinceTheEnd() {
+        val used = modules.filter { it.lastDocument === document }
+        document = Any()
+        used.forEach(::release)
+    }
+
+    /**
      * The promise of a call into [module]. A call can open something after [releaseAll] released the
      * module, such as a recorder that takes a moment. So a call that outlives its document releases
      * the module once more, unless a newer document has used the same module since: what it holds

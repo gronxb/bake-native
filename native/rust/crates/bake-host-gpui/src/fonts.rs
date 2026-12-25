@@ -10,6 +10,7 @@ mod mac_ct;
 #[cfg(any(target_os = "macos", test))]
 mod raster_bounds;
 mod types;
+mod weight;
 
 use std::path::Path;
 
@@ -18,7 +19,7 @@ use bake_text::{ChainEntry, FontFaceSet};
 #[cfg(any(test, target_os = "macos"))]
 use bake_text::FontFace;
 
-pub(crate) use backend::{line_advance, line_paint_slice, mask_block};
+pub(crate) use backend::{line_paint_slice, mask_block};
 #[cfg(not(target_os = "macos"))]
 use backend::{
     char_width_metrics_with_backend, ellipsis_spec_with_backend, line_metrics_with_backend,
@@ -37,6 +38,7 @@ use types::extract_manifest_font_css;
 #[derive(Default)]
 pub(crate) struct AppFontRegistry {
     set: FontFaceSet,
+    weights: weight::WeightCache,
     #[cfg(target_os = "macos")]
     mac: mac_ct::CtFaceCache,
 }
@@ -54,6 +56,7 @@ impl AppFontRegistry {
         }
         Self {
             set: FontFaceSet::from_manifest_css(&bodies, bundle_dir),
+            weights: Default::default(),
             #[cfg(target_os = "macos")]
             mac: mac_ct::CtFaceCache::default(),
         }
@@ -63,10 +66,16 @@ impl AppFontRegistry {
         &self.set
     }
 
+    /// The weight to ask GPUI for when it draws `family`.
+    pub fn gpui_weight(&self, family: &str, weight: u16, italic: bool) -> gpui::FontWeight {
+        self.weights.get(&self.set, family, weight, italic)
+    }
+
     #[cfg(test)]
     pub fn from_manifest_css(bodies: &[String], dir: &Path) -> Self {
         Self {
             set: FontFaceSet::from_manifest_css(bodies, dir),
+            weights: Default::default(),
             #[cfg(target_os = "macos")]
             mac: mac_ct::CtFaceCache::default(),
         }
@@ -577,7 +586,7 @@ impl AppFontRegistry {
         _font_synthesis_weight: bool,
         _font_synthesis_style: bool,
         argb: u32,
-        _mask_argb: u32,
+        mask_argb: u32,
         smoothing: CssFontSmoothing,
         scale: f32,
         quarter_x: u8,
@@ -599,6 +608,7 @@ impl AppFontRegistry {
             font_size,
             weight,
             argb,
+            mask_argb,
             smoothing,
             scale,
             quarter_x,

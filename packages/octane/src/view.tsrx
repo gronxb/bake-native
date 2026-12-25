@@ -32,6 +32,7 @@ export function NativeBox(p) @{
     class={props.class ?? props.className}
     style={style}
     id={host.id}
+    data-bake-button={host['data-bake-button']}
     tabIndex={host.tabIndex}
     role={host.role}
     aria-label={host['aria-label']}
@@ -92,7 +93,8 @@ export function NativeBox(p) @{
     onPointerCancel={host.onPointerCancel}
     onPointerEnter={host.onPointerEnter}
     onPointerLeave={host.onPointerLeave}
-    onAnimationStart={host.onAnimationStart}
+    onPressIn={host.onPressIn}
+    onPressOut={host.onPressOut}
     onAnimationEnd={host.onAnimationEnd}
     onTransitionEnd={host.onTransitionEnd}
     onScroll={host.onScroll}
@@ -194,7 +196,6 @@ function BakeNativeTextNative(props) @{
     onPointerCancel={host.onPointerCancel}
     onPointerEnter={host.onPointerEnter}
     onPointerLeave={host.onPointerLeave}
-    onAnimationStart={host.onAnimationStart}
     onAnimationEnd={host.onAnimationEnd}
     onTransitionEnd={host.onTransitionEnd}
     onScroll={host.onScroll}

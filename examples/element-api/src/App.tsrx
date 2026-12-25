@@ -79,6 +79,9 @@ export function App() @{
     setLog('dialog unmounted after exit, focus: open-dialog');
   };
 
+  // The left and top padding of each box, from where its fill is.
+  const gapOf = (box) => (box ? Math.round(box.x) + ',' + Math.round(box.y) : '…');
+
   <View class={dark ? 'app dark' : 'app'} onLayout={measure('app')}>
     <View class="head">
       <Text accessibilityRole="heading" class="heading">{'Element APIs'}</Text>
@@ -88,6 +91,11 @@ export function App() @{
     <Pressable class="btn corner tr" testID="anchor-tr" onLayout={measure('tr')} onPress={() => toggle('tr')}><Text>{'Top right'}</Text></Pressable>
     <Pressable class="btn corner bl" testID="anchor-bl" onLayout={measure('bl')} onPress={() => toggle('bl')}><Text>{'Bottom left'}</Text></Pressable>
     <Pressable class="btn corner br" testID="anchor-br" onLayout={measure('br')} onPress={() => toggle('br')}><Text>{'Bottom right'}</Text></Pressable>
+    <View class="gaps">
+      <View class="gap-box" style={{ padding: 'var(--theme-gap)', paddingTop: 4 }}><View class="gap-fill" onLayout={measure('gapFirst')} /></View>
+      <View class="gap-box" style={{ paddingTop: 4, padding: 'var(--theme-gap)' }}><View class="gap-fill" onLayout={measure('gapLast')} /></View>
+      <Text class="gap-status" testID="gap-status">{'gaps: ' + gapOf(boxes.gapFirst) + ' ' + gapOf(boxes.gapLast)}</Text>
+    </View>
     <View class="page" aria-hidden={mounted}>
       <View class="row">
         <Pressable class="btn primary" testID="open-dialog" nativeID="open-dialog" onFocus={restored} onPress={() => setDialog('open')}><Text>{'Open dialog'}</Text></Pressable>

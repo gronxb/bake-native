@@ -91,7 +91,7 @@ import XCTest
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 40, width: 160, height: 200))
     try XCTUnwrap(window.rootViewController?.view).addSubview(root)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let nodes = try (0..<3).map { _ in
       let node = try XCTUnwrap(bake_native_node_create(doc, 0))
       bake_native_node_insert(bake_native_doc_root(doc), node, nil)

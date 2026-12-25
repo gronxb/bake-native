@@ -1,4 +1,4 @@
-//! Focus transitions, text-control selection & caret hit-testing, and GPUI `EntityInputHandler`
+//! Focus transitions, text-control selection, and GPUI `EntityInputHandler`
 //! (IME) bridge methods on `BakeDesktopHost`.
 
 #![allow(unsafe_op_in_unsafe_fn)]
@@ -6,20 +6,16 @@
 use std::ops::Range;
 
 use bake_core::controls::ControlKind;
-use bake_core::events::bounding_client_rect;
 use bake_core::node::Node;
-use bake_core::style::Frame;
 use bake_core::tags::Tag;
 use bake_jsi::JsiValue;
-use gpui::{Font, FontFeatures, FontStyle, FontWeight, SharedString, TextRun, px};
 
 use crate::text_edit::{
     TextEditState, utf8_range_to_utf16, utf8_to_utf16_offset,
-    utf16_range_to_utf8, word_range_at,
+    utf16_range_to_utf8,
 };
 
 use super::BakeDesktopHost;
-use super::text::estimate_text_width;
 use super::text_commit::commit_value;
 
 impl BakeDesktopHost {
@@ -134,213 +130,6 @@ impl BakeDesktopHost {
         Some((val, ed))
     }
 
-    /// Returns `(viewport_bounds, font_size, insets, is_multiline)` for the focused text input
-    /// so GPUI's `EntityInputHandler::bounds_for_range` can anchor the OS IME candidate popup.
-    pub fn focused_input_metrics(&self) -> Option<(Frame, f32, [f32; 4], bool)> {
-        let focused = self.doc.input.focused;
-        if focused.is_null() || unsafe { !Self::is_text_control(focused) } {
-            return None;
-        }
-        unsafe {
-            let b = bounding_client_rect(focused);
-            let fs = (*focused).computed.inherited.font_size;
-            let raw_insets = self.doc.layout.content_insets((*focused).layout_id);
-            let insets = if raw_insets.iter().any(|&v| v > 0.0) {
-                raw_insets
-            } else {
-                [6.0, 8.0, 6.0, 8.0]
-            };
-            let multiline = (*focused)
-                .control
-                .as_ref()
-                .is_some_and(|c| c.kind == ControlKind::TextArea || c.multiline);
-            Some((b, if fs > 0.0 { fs } else { 14.0 }, insets, multiline))
-        }
-    }
-
-    /// Estimate character index for an x/y viewport coordinate inside a text control and move caret.
-    pub fn place_caret_at_point(&mut self, x: f32, y: f32, extend: bool, click_count: usize) -> bool {
-        let focused = self.doc.input.focused;
-        if focused.is_null() || unsafe { !Self::is_text_control(focused) } {
-            return false;
-        }
-        self.place_caret_at_point_on_node(focused, x, y, extend, click_count)
-    }
-
-    pub(super) fn place_caret_at_point_on_node(
-        &mut self,
-        node: *mut Node,
-        x: f32,
-        y: f32,
-        extend: bool,
-        click_count: usize,
-    ) -> bool {
-        let (val, frame, fs, insets, multiline, text_align, letter_spacing) = unsafe {
-            let Some(ctrl) = &(*node).control else {
-                return false;
-            };
-            let b = bounding_client_rect(node);
-            let raw_insets = self.doc.layout.content_insets((*node).layout_id);
-            let insets = if raw_insets.iter().any(|&v| v > 0.0) {
-                raw_insets
-            } else {
-                [6.0, 8.0, 6.0, 8.0]
-            };
-            let fs = (*node).computed.inherited.font_size;
-            (
-                ctrl.value.clone(),
-                b,
-                if fs > 0.0 { fs } else { 14.0 },
-                insets,
-                ctrl.kind == ControlKind::TextArea || ctrl.multiline,
-                (*node).computed.inherited.text_align,
-                (*node).computed.inherited.letter_spacing,
-            )
-        };
-        let inner_w = (frame.w - insets[1] - insets[3]).max(0.0);
-        let local_x_raw = x - frame.x - insets[3];
-        let local_y = (y - frame.y - insets[0]).max(0.0);
-        let byte_pos = super::caret::byte_index_for_local_point(
-            |text| self.measure_single_line_tracked(text, fs, letter_spacing),
-            &val,
-            local_x_raw,
-            local_y,
-            fs,
-            multiline,
-            inner_w,
-            text_align,
-        );
-
-        let ed = self
-            .text_edits
-            .entry(unsafe { u64::from((*node).layout_id) })
-            .or_insert_with(|| TextEditState::at_end(&val));
-        if click_count >= 3 {
-            ed.select_all(&val);
-        } else if click_count == 2 {
-            let wr = word_range_at(&val, byte_pos);
-            ed.set_selection(&val, wr.start, wr.end);
-        } else {
-            ed.set_cursor(&val, byte_pos, extend);
-        }
-        self.sync_control_selection(node);
-        true
-    }
-
-    pub fn measure_single_line_tracked(
-        &self,
-        text: &str,
-        font_size: f32,
-        letter_spacing: f32,
-    ) -> f32 {
-        if text.is_empty() {
-            return 0.0;
-        }
-        if letter_spacing.abs() <= 0.01 {
-            return self.measure_single_line(text, font_size);
-        }
-        let mut total = 0.0f32;
-        let mut buf = [0u8; 4];
-        for ch in text.chars() {
-            let s = ch.encode_utf8(&mut buf);
-            total += self.measure_single_line(s, font_size) + letter_spacing;
-        }
-        total.max(0.0)
-    }
-
-    pub fn measure_single_line(&self, text: &str, font_size: f32) -> f32 {
-        if text.is_empty() {
-            return 0.0;
-        }
-        if let Some(ts) = self.state.text_system.as_ref() {
-            let family = self
-                .state
-                .default_font_family
-                .clone()
-                .unwrap_or_else(|| SharedString::from(".SystemUIFont"));
-            let font = Font {
-                family,
-                features: FontFeatures::default(),
-                fallbacks: None,
-                weight: FontWeight::NORMAL,
-                style: FontStyle::Normal,
-            };
-            let run = TextRun {
-                len: text.len(),
-                font,
-                color: gpui::black(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            return f32::from(
-                ts.shape_line(SharedString::from(text.to_owned()), px(font_size), &[run], None)
-                    .width,
-            );
-        }
-        estimate_text_width(text, font_size, 400)
-    }
-
-    /// Compute the caret/selection bounding rect in viewport logical coords for a UTF-16 range.
-    pub fn ime_bounds_for_utf16_range(&self, range_utf16: Range<usize>) -> Option<Frame> {
-        let (val, _ed) = self.focused_text_edit_state()?;
-        let (frame, fs, insets, multiline) = self.focused_input_metrics()?;
-        let focused = self.doc.input.focused;
-        let (text_align, letter_spacing) = if !focused.is_null() {
-            unsafe {
-                (
-                    (*focused).computed.inherited.text_align,
-                    (*focused).computed.inherited.letter_spacing,
-                )
-            }
-        } else {
-            (0, 0.0)
-        };
-        let u8_range = utf16_range_to_utf8(&val, range_utf16);
-        let lh = (fs * 1.25).ceil().max(1.0);
-        let (line_y, line_full, prefix, sel_slice) = if multiline {
-            let line_idx = val[..u8_range.start].matches('\n').count();
-            let ls = crate::text_edit::line_start(&val, u8_range.start);
-            let le = crate::text_edit::line_end(&val, u8_range.start);
-            let end_clamped = u8_range.end.min(le);
-            (
-                frame.y + insets[0] + (line_idx as f32) * lh,
-                &val[ls..le],
-                &val[ls..u8_range.start],
-                &val[u8_range.start..end_clamped],
-            )
-        } else {
-            let inner_h = (frame.h - insets[0] - insets[2]).max(lh);
-            (
-                frame.y + insets[0] + (inner_h - lh) * 0.5,
-                val.as_str(),
-                &val[..u8_range.start],
-                &val[u8_range.start..u8_range.end],
-            )
-        };
-        let inner_w = (frame.w - insets[1] - insets[3]).max(0.0);
-        let line_w = self.measure_single_line_tracked(line_full, fs, letter_spacing);
-        let extra = (inner_w - line_w).max(0.0);
-        let align_offset = match text_align {
-            1 => extra * 0.5,
-            2 => extra,
-            _ => 0.0,
-        };
-        let x0 = frame.x
-            + insets[3]
-            + align_offset
-            + self.measure_single_line_tracked(prefix, fs, letter_spacing);
-        let w = self
-            .measure_single_line_tracked(sel_slice, fs, letter_spacing)
-            .max(2.0);
-        Some(Frame {
-            x: x0,
-            y: line_y,
-            w,
-            h: lh,
-        })
-    }
-
     /// Replace the entire value of the focused text input (legacy/direct helper; keeps cursor at end).
     pub fn handle_text_input(&mut self, text: &str) -> bool {
         let focused = self.doc.input.focused;
@@ -351,9 +140,7 @@ impl BakeDesktopHost {
             .text_edits
             .entry(unsafe { u64::from((*focused).layout_id) })
             .or_insert_with(|| TextEditState::at_end(text));
-        ed.anchor = text.len();
-        ed.cursor = text.len();
-        ed.unmark_text();
+        ed.set_cursor(text, text.len(), false);
         self.commit_text_mutation(focused, text.to_owned(), true)
     }
 

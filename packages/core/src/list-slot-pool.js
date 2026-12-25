@@ -20,6 +20,7 @@ class ListSlot {
     this.id = this.index = id;
     this.listener = undefined;
     this.shown = id;
+    this.rowChanges = 0;
   }
 
   // The assigned row and the row the listener has seen can differ. A
@@ -74,9 +75,25 @@ class ListWindow {
     return listRowKey(this.keyExtractor, this.data[index], index);
   }
 
+  /**
+   * How often new data put another row in this slot, for `data-bake-row-change` on its element: a
+   * touch on the old row ends. A row the host binds does not count, the host tells the core itself.
+   */
+  rowChange(slot) {
+    const now = this.state.current;
+    const changes = now && now !== this && getsAnotherRow(slot, now, this.row(slot), this) ? 1 : 0;
+    return slot.rowChanges + changes || undefined;
+  }
+
   renderKey(index) {
     return this.recycleItems ? null : this.key(index);
   }
+}
+
+/** Whether row `index` of `next` is another row than the one `slot` shows in `view`. */
+function getsAnotherRow(slot, view, index, next = view) {
+  const key = (window, row) => listRowKey(window.keyExtractor, window.data[row], row, true);
+  return !(slot.index < view.count && index < next.count && key(view, slot.index) === key(next, index));
 }
 
 const empty = [];
@@ -152,6 +169,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     if (view.slots !== previous) {
       for (const slot of previous) if (!view.slots.includes(slot)) slot.listener = undefined;
     }
+    for (const slot of view.slots) slot.rowChanges = view.rowChange(slot) ?? 0;
     slots = view.slots;
     capacity = view.capacity;
     for (const slot of slots) slot.index = view.row(slot);
@@ -174,10 +192,17 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     slot.deliver(index);
   }
 
-  function bind(id, index) {
+  // `endPress` is there only while a press shows in this slot. It runs before the new row is
+  // delivered, so the row that was pressed hears the end, with its own handler and data.
+  function bind(id, index, endPress) {
     if (slots[id]) {
       // The host asked for this row before the list got shorter. `commit` has given the slot one that exists.
       if (index >= state.current.count) return;
+      if (endPress && getsAnotherRow(slots[id], state.current, index)) {
+        endPress();
+        // The app may have rendered a shorter list on it.
+        if (!slots[id] || index >= state.current.count) return;
+      }
       return show(slots[id], index);
     }
     if (hostBinds && id >= 0 && id < capacity) {
@@ -219,7 +244,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     scroll,
     bind,
     onBind(event) {
-      bind(event.slot, event.position);
+      bind(event.slot, event.position, event.endPress);
     },
     dispose() {
       update(empty);

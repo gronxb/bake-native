@@ -617,6 +617,85 @@ final class BakeListUIKitTests: XCTestCase {
   }
 
   @MainActor
+  func testReusedSlotWithInlinePaintShowsTheRunsOfItsNewRow() throws {
+    let js = """
+      __bn.stylesheet(".row { display: block; font-size: 16px; line-height: 26px; width: 300px } .pill { background-color: #ff0000 }");
+      var root = __bn.root();
+      var list = __bn.create(4);
+      __bn.style(list, 3, 390, 0);
+      __bn.style(list, 4, 200, 0);
+      __bn.style(list, 110, 40, 0);
+      __bn.style(list, 111, 50, 0);
+      __bn.handlers(list, 2);
+      var leads = [];
+      var pills = [];
+      for (var i = 0; i < 6; i++) {
+        var slot = __bn.create(0);
+        __bn.style(slot, 3, 390, 0);
+        __bn.style(slot, 4, 50, 0);
+        var row = __bn.create(1);
+        __bn.className(row, "row");
+        var lead = __bn.create(1);
+        __bn.attr(lead, "data-bake-text", "1");
+        __bn.text(lead, "Slot ");
+        var pill = __bn.create(1);
+        __bn.className(pill, "pill");
+        __bn.text(pill, "x" + i);
+        __bn.insert(row, lead, null);
+        __bn.insert(row, pill, null);
+        __bn.insert(slot, row, null);
+        __bn.insert(list, slot, null);
+        leads.push(lead);
+        pills.push(pill);
+      }
+      __bn.insert(root, list, null);
+      var listKey = __bn.key(list);
+      globalThis.__bnDispatch = function(key, type, payload, extra) {
+        if (key !== listKey || type !== "bind") return;
+        var slotIdx = Math.floor(payload / 16777216);
+        var rowPos = payload - slotIdx * 16777216;
+        __bn.text(leads[slotIdx], "Row ");
+        __bn.text(pills[slotIdx], "n" + rowPos);
+        __bn.commit();
+      };
+      __bn.commit();
+    """
+    let (window, root) = try makeHostedRoot(js: js, width: 390, height: 600)
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let list = try XCTUnwrap(
+      findDescendants(in: root, matching: { $0 is BakeCollectionList }).first as? BakeCollectionList
+    )
+    var seen = Set<ObjectIdentifier>()
+    let steps: [(CGFloat, ClosedRange<Int>)] = [(0, 0...3), (500, 10...13), (1000, 20...23), (0, 0...3)]
+    for (offset, rows) in steps {
+      list.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+      list.layoutIfNeeded()
+      let labels = list.visibleCells.flatMap { findDescendants(in: $0, matching: { $0 is BakeText }) }
+        .compactMap { $0 as? BakeText }
+      if !seen.isEmpty {
+        XCTAssertFalse(seen.isDisjoint(with: labels.map { ObjectIdentifier($0) }), "a label must be reused")
+      }
+      seen.formUnion(labels.map { ObjectIdentifier($0) })
+      var shown: [[String]] = []
+      for label in labels {
+        let inline = try XCTUnwrap(label.inlinePaint, "offset \(offset)")
+        XCTAssertEqual(inline.boxes.map(\.bgArgb), [0xffff_0000])
+        XCTAssertEqual(inline.fragments.count, 2)
+        label.ensureInlineTextCache()
+        XCTAssertEqual(inline.preparedFragments.count, 2)
+        shown.append(inline.runs.map(\.text))
+      }
+      for row in rows {
+        XCTAssertTrue(shown.contains(["Row ", "n\(row)"]), "offset \(offset): row \(row) in \(shown)")
+      }
+    }
+    XCTAssertLessThanOrEqual(seen.count, 6, "the list has six slots")
+  }
+
+  @MainActor
   func testStickyToBottomStreamingAppendAndUnpinInUIKit() throws {
     let list = BakeCollectionList()
     list.frame = CGRect(x: 0, y: 0, width: 390, height: 300)
@@ -883,8 +962,8 @@ final class BakeListUIKitTests: XCTestCase {
     guard let doc = bake_native_doc_new(&cb, rootPtr) else {
       return XCTFail("expected native document")
     }
-    host.docPtr = doc
-    defer { withExtendedLifetime((host, rootView)) { bake_native_doc_free(doc) } }
+    host.docPtr = BakeDocument(doc, host: host, content: rootView)
+    defer { host.docPtr = nil }
 
     guard let rootNode = bake_native_doc_root(doc),
           let listNode = bake_native_node_create(doc, 4) // Tag::List

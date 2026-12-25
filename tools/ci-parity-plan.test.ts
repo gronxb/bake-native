@@ -8,12 +8,12 @@ import { catalogExamples } from '../tests/e2e/prepare/plan.ts';
 import { catalogShard } from './check-plan.ts';
 import { bundledApps } from './example-apps.ts';
 import { repoRoot } from './ci-github.ts';
+import { hermesInputsHash } from './ci-hermes-inputs.ts';
 import { MACOS_JOBS, HERMES_JOB_NAME } from './ci-macos-green.ts';
 import {
   allowedCacheRefs,
   classifyParityPath,
   computeHermesCacheKey,
-  computeHermesPluginHash,
   decideMacosJob,
   extractHermesPinnedSha,
   hasAccessibleHermesCache,
@@ -44,6 +44,12 @@ test('changes that no macOS job depends on run none of them', () => {
     'registry/modules/share/Share.kt',
     'packages/react-router/src/index.js',
     'packages/react/src/keyboard.test.ts',
+    // Named by the signal-js stage, which runs on Linux.
+    'packages/react/src/native-host.test.ts',
+    'packages/octane/src/renderer.test.ts',
+    'packages/core/src/signal/signal.test.ts',
+    'packages/cli/test/resumable.test.ts',
+    'tests/e2e/react-shadcn-base/catalog.test.ts',
     'tools/doc-page.ts',
     'tools/check-repo-rules.ts',
     'tools/build-android-aar/build.ts',
@@ -66,13 +72,17 @@ test('the shared core, its harness and the toolchain run both macOS jobs', () =>
   for (const path of [
     'packages/cli/src/xcframework.ts',
     'tests/fixtures/custom-view-type-ids.tsv',
+    'tests/locale/cases.json',
     'native/rust/crates/bake-core/src/lib.rs',
     'packages/core/src/web-socket.js',
+    'packages/core/src/signal/baked-headless.test.ts',
     'packages/core/src/controls.css',
     'packages/core/compat.json',
     '.github/workflows/macos.yml',
     '.github/actions/node-and-pnpm/action.yml',
     'tools/ci-parity-plan.ts',
+    'tools/ci-hermes-inputs.ts',
+    'tools/build-hermes/intl/PlatformIntlBake.cpp',
     'tools/ci-macos-green.ts',
     'tools/ci-github.ts',
     'tools/check.ts',
@@ -92,6 +102,7 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
   for (const path of [
     'native/uikit/Sources/BakeNativeRootView.swift',
     'native/uikit-tests/BakeUIKitTests.swift',
+    'registry/modules/enriched-markdown/EnrichedMarkdown.swift',
     'native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift',
     'Package.swift',
     'tools/build-rust-apple.sh',
@@ -113,11 +124,12 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
     'packages/octane/src/renderer.js',
     'packages/react/src/primitives.css',
     'packages/react/src/native-reconciler.js',
-    'packages/react/src/native-host.test.ts',
     'packages/react/src/renderer.node.js',
     'packages/react/src/renderer.js',
     'packages/cli/src/native-chunks.ts',
     'packages/cli/test/first-screen-bake.test.ts',
+    'packages/cli/test/native-dev.test.ts',
+    'tests/e2e/react-shadcn-base/gallery.headless.test.ts',
     'examples/codex-relay/src/App.tsx',
     'examples/react-shadcn-base/src/App.tsx',
     'examples/rn-migration/src/App.tsx',
@@ -190,10 +202,10 @@ test('Hermes cache key matches the pinned plugin SHA and macOS ARM64 format', ()
   const pluginSwift = readFileSync(join(repoRoot, 'tools/build-hermes/Plugins/BuildHermes/plugin.swift'), 'utf8');
   const sha = extractHermesPinnedSha(pluginSwift);
   assert.match(sha, /^[0-9a-f]{40}$/);
-  const pluginHash = computeHermesPluginHash(repoRoot);
-  assert.match(pluginHash, /^[0-9a-f]{64}$/);
-  const key = computeHermesCacheKey(sha, pluginHash);
-  assert.equal(key, `hermes-${sha}-${pluginHash}-macosx-iphoneos-iphonesimulator-static-macOS-ARM64`);
+  const inputsHash = hermesInputsHash('apple');
+  assert.match(inputsHash, /^[0-9a-f]{64}$/);
+  const key = computeHermesCacheKey(sha, inputsHash);
+  assert.equal(key, `hermes-${sha}-${inputsHash}-macosx-iphoneos-iphonesimulator-static-macOS-ARM64`);
 });
 
 test('Hermes cache scope lookup only accepts caches in the current, base, or default branch', async () => {

@@ -64,16 +64,35 @@ export type Names = {
   methodOf(residualClass: string, method: string): string;
   /**
    * Whether a class comes from BakeNative, or a method or field in it: R8 merges classes and inlines
-   * methods across them. A member with code of both counts as ours.
+   * methods across them. A member with code of both counts as ours. A method is `<name>(<parameters>)` as
+   * in the dex: a merged class has one constructor from each class, all named `<init>`.
    */
   isOurs(residualClass: string, member?: string): boolean;
   classes: Set<string>;
 };
 
+const PRIMITIVES = new Map(
+  Object.entries({ boolean: 'Z', byte: 'B', char: 'C', short: 'S', int: 'I', long: 'J', float: 'F', double: 'D' }),
+);
+
+/** `(int,a.B[])` of the mapping as `(I[La/C;)` of the dex. */
+export function descriptorOf(parameters: string, residualOf: Map<string, string>): string {
+  const types = parameters.slice(1, -1).split(',').filter(Boolean);
+  return `(${types
+    .map((type) => {
+      const name = type.replace(/(\[\])+$/, '');
+      const code = PRIMITIVES.get(name) ?? `L${(residualOf.get(name) ?? name).replaceAll('.', '/')};`;
+      return '['.repeat((type.length - name.length) / 2) + code;
+    })
+    .join('')})`;
+}
+
 export function parseMapping(lines: Iterable<string>): Names {
   const classes = new Map<string, string>();
   const methods = new Map<string, Set<string>>();
   const ours = new Map<string, boolean>();
+  const overloads: { origin: string; method: string; residual?: string; ours: boolean }[] = [];
+  let range = '';
   const isOurName = (name: string) => name.startsWith('com.bakenative.');
   let residual = '';
   for (const line of lines) {
@@ -83,14 +102,32 @@ export function parseMapping(lines: Iterable<string>): Names {
       classes.set(residual, header[1]);
       continue;
     }
+    const signature = /"id":"com\.android\.tools\.r8\.residualsignature","signature":"(\([^)]*\))/.exec(line);
+    if (signature && overloads.length) overloads.at(-1)!.residual ??= signature[1];
     const member = /^ +(?:\d+:\d+:)?\S+ ([^\s(]+)(\(.*\)\S*)? -> (\S+)$/.exec(line);
     if (!member) continue;
     // R8 writes the class in front of a member that comes from another one.
     const from = member[1].slice(0, Math.max(0, member[1].lastIndexOf('.')));
     const origin = `${residual} ${member[3]}`;
-    ours.set(origin, ours.get(origin) || isOurName(from.includes('.') ? from : classes.get(residual)!));
+    const isOurCode = isOurName(from.includes('.') ? from : classes.get(residual)!);
+    ours.set(origin, ours.get(origin) || isOurCode);
     if (!member[2]) continue;
+    // Lines with one range are inlined code, and the last of them is the method that holds it.
+    const lineRange = /^ +(\d+:\d+):/.exec(line)?.[1];
+    const at = lineRange ? `${origin} ${lineRange}` : '';
+    const method = member[1] + member[2].replace(/\).*$/, ')');
+    const inlined = at && at === range ? overloads.pop() : undefined;
+    overloads.push({ origin, method, residual: inlined?.residual, ours: isOurCode || !!inlined?.ours });
+    range = at;
     (methods.get(origin) ?? methods.set(origin, new Set()).get(origin)!).add(member[1]);
+  }
+  const residualOf = new Map([...classes].map(([to, from]) => [from, to]));
+  const signatures = new Map<string, string>();
+  for (const { origin, method, residual: known } of overloads) if (known) signatures.set(`${origin} ${method}`, known);
+  for (const { origin, method, ours: isOurCode } of overloads) {
+    const parameters =
+      signatures.get(`${origin} ${method}`) ?? descriptorOf(method.slice(method.indexOf('(')), residualOf);
+    ours.set(origin + parameters, ours.get(origin + parameters) || isOurCode);
   }
   return {
     classOf: (name) => classes.get(name) ?? name,
@@ -98,7 +135,10 @@ export function parseMapping(lines: Iterable<string>): Names {
       const names = [...(methods.get(`${owner} ${method}`) ?? [])];
       return names.length ? names.slice(0, 3).join(' + ') + (names.length > 3 ? ' + …' : '') : method;
     },
-    isOurs: (name, member) => ours.get(`${name} ${member}`) ?? isOurName(classes.get(name) ?? name),
+    isOurs: (name, member) =>
+      ours.get(`${name} ${member}`) ??
+      ours.get(`${name} ${member?.replace(/\(.*$/, '')}`) ??
+      isOurName(classes.get(name) ?? name),
     classes: new Set(classes.values()),
   };
 }
@@ -190,6 +230,7 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
       } else if (key === 'type') {
         const isMethod = section.endsWith('methods');
         at = isMethod ? `${owner}.${method}${text}` : '';
+        if (isMethod) member = method + text.replace(/\).*$/, ')');
         types(isMethod ? 'signature' : 'field', text);
         if (isMethod) declared.add(`${owner} ${method}${text.replace(/\).*$/, ')')}`);
       } else if (key === 'access') {
@@ -227,7 +268,7 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
     const hit = sinceOf(call.type, call.member);
     if (!hit || hit.since <= minSdk) continue;
     ({ owner, method, at } = call);
-    member = method;
+    member = at.slice(owner.length + 1).replace(/\).*$/, ')');
     add('member', hit.api, hit.since);
   }
   return { found: [...found.values()], shapes, callers };

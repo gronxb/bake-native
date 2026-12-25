@@ -28,7 +28,7 @@ export const CONFIG_FILES = CONFIG_NAMES.flatMap((name) => CONFIG_EXTENSIONS.map
 export const DEFAULT_CONFIG_TARGETS: BakeTarget[] = ['web'];
 
 /** `android.minSdk`: the BakeNative host's own minimum (the default) up to the compileSdk. */
-export const ANDROID_MIN_SDK = 29;
+export { ANDROID_MIN_SDK } from '@bake-native/codegen';
 export const ANDROID_MAX_SDK = 37;
 
 /** Default minimum iOS deployment target. */

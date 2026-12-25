@@ -88,6 +88,9 @@ export default function App() {
   const measureWidth = (event: unknown) =>
     Math.round((event as { currentTarget: Element }).currentTarget.getBoundingClientRect().width);
   const probe = useRef<Element | null>(null);
+  // One word per event of "Probe active", in the order they came.
+  const [pressOrder, setPressOrder] = useState('');
+  const heard = (event: string) => setPressOrder((order) => `${order} ${event}`);
   return (
     <View>
       <Pressable onPress={() => setEnabled((e) => !e)}>
@@ -140,12 +143,19 @@ export default function App() {
       <View nativeID="press-area">
         <Pressable
           nativeID="press-probe"
-          onPressIn={(event) => setPressedWidth(measureWidth(event))}
+          onPressIn={(event) => {
+            heard('in');
+            setPressedWidth(measureWidth(event));
+          }}
           onPressOut={(event) => {
+            heard('out');
             probe.current = (event as { currentTarget: Element }).currentTarget;
             setPointerUpWidth(measureWidth(event));
           }}
-          onPress={() => setReleasedWidth(Math.round(probe.current?.getBoundingClientRect().width ?? 0))}
+          onPress={() => {
+            heard('press');
+            setReleasedWidth(Math.round(probe.current?.getBoundingClientRect().width ?? 0));
+          }}
           accessibilityLabel="Probe active"
         >
           <Text style={{ fontSize: 14 }}>Probe active</Text>
@@ -154,7 +164,12 @@ export default function App() {
       <Text style={{ fontSize: 14 }}>
         Press widths {pressedWidth}/{releasedWidth}
       </Text>
-      <Text style={{ fontSize: 14 }}>Pointer up width {pointerUpWidth}</Text>
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ fontSize: 14 }}>Pointer up width {pointerUpWidth}</Text>
+        <Text testID="press-order" style={{ fontSize: 14 }}>
+          {`Press order${pressOrder}`}
+        </Text>
+      </View>
       <Pressable
         nativeID="shrink-probe"
         onPressIn={(event) => setShrunkWidth(measureWidth(event))}
@@ -212,12 +227,6 @@ export default function App() {
             <Text style={{ fontSize: 14 }}>Offset card target</Text>
           </Pressable>
         </View>
-        <ScrollView ref={miwScrollRef} testID="miw-scroller" style={{ width: 220, height: 48 }}>
-          <View style={{ height: 40, flexShrink: 0 }} />
-          <View ref={miwScrollItemRef} testID="miw-scroll-item" style={{ width: 100, height: 24, flexShrink: 0 }} />
-          <View style={{ height: 120, flexShrink: 0 }} />
-        </ScrollView>
-        {showRemovable ? <View ref={miwRemovableRef} testID="miw-removable" style={{ width: 60, height: 18 }} /> : null}
         <Pressable
           accessibilityLabel="Scroll and remeasure"
           onPress={() => {
@@ -253,7 +262,16 @@ export default function App() {
         <Text testID="miw-detached-reading" style={{ fontSize: 14 }}>
           Detached {fmtRect(detachedRect)}
         </Text>
+        {/* Only measured, never looked at: below the readings, so those are on the screen of a small phone too. */}
+        <ScrollView ref={miwScrollRef} testID="miw-scroller" style={{ width: 220, height: 48 }}>
+          <View style={{ height: 40, flexShrink: 0 }} />
+          <View ref={miwScrollItemRef} testID="miw-scroll-item" style={{ width: 100, height: 24, flexShrink: 0 }} />
+          <View style={{ height: 120, flexShrink: 0 }} />
+        </ScrollView>
+        {showRemovable ? <View ref={miwRemovableRef} testID="miw-removable" style={{ width: 60, height: 18 }} /> : null}
       </View>
+      {/* Taller than any test screen, so the page always scrolls: a touch shows its press differently where nothing does. */}
+      <View style={{ height: 3000, flexShrink: 0 }} />
 
       <Modal visible={overlayRect !== null} transparent onRequestClose={() => setOverlayRect(null)}>
         <View style={{ flex: 1 }}>

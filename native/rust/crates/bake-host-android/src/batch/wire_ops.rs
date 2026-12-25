@@ -19,6 +19,7 @@ pub(super) mod tag {
     pub const SET_HANDLERS: u8 = 16;
     pub const SET_A11Y: u8 = 17;
     pub const SET_FOCUS: u8 = 18;
+    pub const SET_TEXT_INSETS: u8 = 19;
 }
 
 impl PackedCommitBatch {
@@ -69,14 +70,14 @@ impl PackedCommitBatch {
             t.text_align.into(),
             t.text_overflow.into(),
             t.direction.into(),
-            t.text_transform.into(),
+            (t.text_transform | (u8::from(t.unbroken) << 4)).into(),
         ]);
         self.floats.extend(t.insets);
         for run in runs {
             self.ints.extend([
                 run.argb as i32,
                 run.weight.into(),
-                run.italic.into(),
+                (run.italic | (run.synthesis << 1)).into(),
                 run.text_decoration.into(),
             ]);
             self.floats.extend([run.font_size, run.letter_spacing, run.line_height]);
@@ -200,5 +201,12 @@ impl PackedCommitBatch {
     pub(super) fn set_focus(&mut self, view: AndroidViewId, focused: bool) {
         self.begin(tag::SET_FOCUS, view);
         self.ints.push(focused.into());
+    }
+
+    #[inline(always)]
+    pub(super) fn set_text_insets(&mut self, view: AndroidViewId, insets: [f32; 4], unbroken: bool) {
+        self.begin(tag::SET_TEXT_INSETS, view);
+        self.floats.extend(insets);
+        self.ints.push(unbroken.into());
     }
 }

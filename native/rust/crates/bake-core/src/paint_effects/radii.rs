@@ -8,6 +8,10 @@ fn scale_to_fit(x: [f32; 4], y: [f32; 4], w: f32, h: f32) -> f32 {
 }
 
 pub fn clamp_css_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
+    // Most boxes have square corners, and no size changes a zero radius.
+    if r.map(f32::to_bits) == [0; 4] {
+        return [0.; 4];
+    }
     clamp_css_radii_xy(r.map(|v| [v; 2]), w, h).map(|pair| pair[0])
 }
 
@@ -70,5 +74,20 @@ mod tests {
             clamp_css_radii([f32::INFINITY, -1., 0., 0.], 20., 40.),
             [20., 0., 0., 0.]
         );
+    }
+
+    #[test]
+    fn square_corners_skip_the_clamp_without_changing_a_bit() {
+        let full = |r: [f32; 4], w, h| clamp_css_radii_xy(r.map(|v| [v; 2]), w, h).map(|pair| pair[0]);
+        let radii = [0., -0., 1., -1., 7.5, f32::MIN_POSITIVE, 1e-45, f32::MAX, f32::INFINITY, f32::NEG_INFINITY, f32::NAN, -f32::NAN];
+        let sizes = [0., -0., 1., -1., 20., 1e-45, f32::MAX, f32::INFINITY, f32::NEG_INFINITY, f32::NAN];
+        for w in sizes {
+            for h in sizes {
+                for i in 0..radii.len().pow(4) {
+                    let r = std::array::from_fn(|k| radii[i / radii.len().pow(k as u32) % radii.len()]);
+                    assert_eq!(clamp_css_radii(r, w, h).map(f32::to_bits), full(r, w, h).map(f32::to_bits), "{r:?} in {w}x{h}");
+                }
+            }
+        }
     }
 }

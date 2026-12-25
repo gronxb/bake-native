@@ -23,7 +23,7 @@ mod text;
 mod xml;
 
 #[cfg(feature = "raster")]
-pub use boxes::{BoxCanvas, RoundedRect, ShadowClip, paint_plain_box};
+pub use boxes::{BoxCanvas, RingHole, RingPart, RoundedRect, ShadowClip, paint_plain_box};
 pub use color::{SvgPaint, SvgRgba, parse_color, parse_paint};
 pub use css::{
     CssIssue, PROPERTIES as CSS_PROPERTIES, SvgCss, UNSUPPORTED_PROPERTIES as UNSUPPORTED_CSS_PROPERTIES, lint_sheet,

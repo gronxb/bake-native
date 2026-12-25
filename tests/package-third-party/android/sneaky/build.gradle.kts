@@ -6,7 +6,7 @@ val gen = file(providers.gradleProperty("fixtureGen").get()).resolve("sneaky")
 android {
     namespace = "com.bakenative.example.sneaky"
     compileSdk = 37
-    defaultConfig { minSdk = 29 }
+    defaultConfig { minSdk = 28 }
 }
 
 androidComponents {

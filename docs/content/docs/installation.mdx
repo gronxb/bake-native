@@ -147,7 +147,7 @@ bash tools/build-hermes/android.sh --static
 pnpm android:aar
 ```
 
-The AAR contains `arm64-v8a`, `armeabi-v7a` and `x86_64`. To build fewer, set `HERMES_ANDROID_ABIS` before the Hermes command and pass the same list to `pnpm android:aar`.
+The AAR contains `arm64-v8a`, `x86_64` and the [experimental `armeabi-v7a`](/docs/guides/binary-distribution#choose-the-architectures). To build fewer, set `HERMES_ANDROID_ABIS` before the Hermes command and pass the same list to `pnpm android:aar`.
 
 ```sh
 export HERMES_ANDROID_ABIS=arm64-v8a # PowerShell: $env:HERMES_ANDROID_ABIS = "arm64-v8a"

@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use bake_core::paint_effects::replay::BorderPaint;
 use bake_core::style::Transform2D;
 use gpui::{
     App, Background, BorderStyle, Bounds, BoxShadow, Corners, Edges, Hsla, Interactivity,
@@ -12,12 +13,20 @@ use gpui::{
 use crate::images::SvgImageCache;
 use crate::scene::{PaintContent, PaintRecord};
 
+use super::focus_ring::focus_ring_quads;
 use super::geometry::{
     argb_to_hsla, border_only_quad_bg, build_transformed_ellipse_rect_path,
     build_transformed_rect_path, preblend_argb_over_backdrop, ring_quad_bounds_and_corners,
-    snapped_box, subpixel_rounded, ua_focus_ring_strokes,
+    snapped_box, subpixel_rounded,
 };
 use super::media_chrome_paint::paint_bg_image;
+use super::sided_box::paint_sided_box;
+
+/// Whether the raster of a rounded box can draw this border: none at all, or one solid color.
+/// The style of a border that is not visible says nothing, inline boxes send `none` (3) there.
+fn raster_draws_border(border: &BorderPaint) -> bool {
+    border.uniform.is_some() && (!border.visible || border.solid)
+}
 
 /// Paint GPUI primitives (`window.paint_image`, etc.) with hardware GPU opacity via
 /// `Interactivity`'s `base_style.opacity`, avoiding per-frame CPU pixel re-rasterization and
@@ -155,6 +164,25 @@ pub(super) fn paint_per_side_borders(
     }
 }
 
+/// Paint the borders of a box whose sides do not share one color, over what is already there.
+fn paint_own_side_borders(
+    rec: &PaintRecord,
+    bounds: Bounds<Pixels>,
+    box_color: &impl Fn(u32) -> Hsla,
+    svg_cache: &Rc<RefCell<SvgImageCache>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let rounded = rec
+        .sided_box(0)
+        .is_some_and(|shape| paint_sided_box(rec, shape, bounds, [0; 2], svg_cache, window, cx));
+    if !rounded {
+        paint_per_side_borders(
+            bounds, rec.border_widths, rec.border_colors, rec.border_styles, box_color, window,
+        );
+    }
+}
+
 pub(super) struct BoxSurfaceState {
     pub painted_effects: bool,
     pub has_bg: bool,
@@ -197,8 +225,7 @@ pub(super) fn paint_box_surface(
     let has_media_for_fx = rec.bg_image.is_some() || matches!(rec.content, PaintContent::Image { .. });
     let painted_effects = !general_xform
         && !has_media_for_fx
-        && uniform_border.is_some()
-        && rec.border_styles[0] == 0
+        && raster_draws_border(&rec.border)
         && !rec.opacity_group_has_ancestor_bg
         && crate::effects::has_box_effects(&rec.css_effects, rec.border_is_ring)
         && {
@@ -279,7 +306,7 @@ pub(super) fn paint_box_surface(
         left: px(rec.border_widths[3]),
     };
     let bstyle = match rec.border_styles[0] {
-        1 | 2 => BorderStyle::Dashed,
+        1 | 2 if !rec.border.solid => BorderStyle::Dashed,
         _ => BorderStyle::Solid,
     };
     let box_color = |argb: u32| -> Hsla { resolve_box_color(rec, argb) };
@@ -296,10 +323,15 @@ pub(super) fn paint_box_surface(
     } else {
         (bounds, 0, 0)
     };
-    let painted_box = (has_border || has_bg)
+    let sided = (has_border && !has_media_layer && !has_grad)
+        .then(|| rec.sided_box(if has_bg { rec.bg_argb } else { 0 }))
+        .flatten();
+    let painted_box = sided.is_some_and(|shape| {
+        let sub = [rounded_sx, rounded_sy];
+        paint_sided_box(rec, shape, rounded_bounds, sub, svg_cache, window, cx)
+    }) || (has_border || has_bg)
         && rec.radius_y.is_none()
-        && uniform_border.is_some()
-        && rec.border_styles[0] == 0
+        && raster_draws_border(&rec.border)
         && !general_xform
         && !has_media_layer
         && !has_grad
@@ -554,7 +586,7 @@ pub(super) fn paint_box_surface(
                         if uniform_border.is_some() {
                             window.paint_quad(quad(bounds, corners, border_only_quad_bg(bc), borders, bc, bstyle));
                         } else {
-                            paint_per_side_borders(bounds, rec.border_widths, rec.border_colors, rec.border_styles, &box_color, window);
+                            paint_own_side_borders(rec, bounds, &box_color, svg_cache, window, cx);
                         }
                     }
                 }
@@ -570,7 +602,7 @@ pub(super) fn paint_box_surface(
                                 bstyle,
                             ));
                         }
-                        paint_per_side_borders(bounds, rec.border_widths, rec.border_colors, rec.border_styles, &box_color, window);
+                        paint_own_side_borders(rec, bounds, &box_color, svg_cache, window, cx);
                     } else {
                         let fill_only = has_media_layer
                             || !has_border
@@ -643,7 +675,9 @@ pub(super) fn paint_box_overlays(
     bounds: Bounds<Pixels>,
     clamped_r: [f32; 4],
     corners: Corners<Pixels>,
+    svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
+    cx: &mut App,
 ) {
     let box_color = |argb: u32| -> Hsla { resolve_box_color(rec, argb) };
     // Re-stroke borders on top of media layers (<img> / CSS background-image) so rounded borders never get covered
@@ -663,7 +697,7 @@ pub(super) fn paint_box_overlays(
                 surface.bstyle,
             ));
         } else {
-            paint_per_side_borders(bounds, rec.border_widths, rec.border_colors, rec.border_styles, &box_color, window);
+            paint_own_side_borders(rec, bounds, &box_color, svg_cache, window, cx);
         }
     }
 
@@ -688,19 +722,48 @@ pub(super) fn paint_box_overlays(
         && !rec.border_is_ring
         && !matches!(rec.content, PaintContent::Control { .. })
     {
-        let snapped = snapped_box(bounds, window.scale_factor());
-        for (spread, width, color) in ua_focus_ring_strokes(cfg!(target_os = "windows"), rec.dark_mode) {
-            let focus = crate::radii::spread_radii(clamped_r, [spread; 4]);
-            let (outer, radii) = ring_quad_bounds_and_corners(snapped, focus, [spread; 4]);
-            let stroke = argb_to_hsla(color, rec.opacity);
+        let scale = window.scale_factor();
+        let (snapped, borders) = (snapped_box(bounds, scale), rec.drawn_border_widths());
+        let windows = cfg!(target_os = "windows");
+        let offset = rec.css_effects.outline_offset as f32;
+        for ring in focus_ring_quads(snapped, clamped_r, borders, offset, scale, windows, rec.dark_mode) {
+            let stroke = argb_to_hsla(ring.argb, rec.opacity);
             window.paint_quad(quad(
-                outer,
-                radii,
+                ring.bounds,
+                ring.corners,
                 border_only_quad_bg(stroke),
-                Edges::all(px(width)),
+                Edges::all(ring.width),
                 stroke,
                 BorderStyle::Solid,
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn drawn(widths: [f32; 4], color: u32, styles: [u8; 4]) -> bool {
+        let border = BorderPaint::resolve(widths, [color; 4], styles, false, false, [[10.0; 2]; 4], None);
+        raster_draws_border(&border)
+    }
+
+    #[test]
+    fn a_box_without_a_border_is_rasterized_whatever_its_border_style() {
+        // The core marks the sides of an inline box without a border as `none` (3).
+        for style in 0..=3 {
+            assert!(drawn([0.0; 4], 0, [style; 4]), "style {style}");
+        }
+    }
+
+    #[test]
+    fn a_visible_border_is_rasterized_only_when_it_is_solid() {
+        assert!(drawn([1.0; 4], 0xFF00_0000, [0; 4]));
+        assert!(!drawn([1.0; 4], 0xFF00_0000, [1; 4]));
+        assert!(!drawn([1.0; 4], 0xFF00_0000, [2; 4]));
+        // An inline box cut at a line end: its open side has no width and the style `none`.
+        assert!(drawn([0.0, 1.0, 1.0, 1.0], 0xFF00_0000, [3, 0, 0, 0]));
+        assert!(!drawn([0.0, 1.0, 1.0, 1.0], 0xFF00_0000, [3, 1, 1, 1]));
     }
 }

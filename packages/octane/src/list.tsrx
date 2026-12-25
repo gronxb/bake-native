@@ -26,6 +26,7 @@ function NativeSlotBox(p) @{
     ref={p.ref}
     data-bake-slot={p['data-bake-slot']}
     data-bake-recycle={p['data-bake-recycle']}
+    data-bake-row-change={p['data-bake-row-change']}
     style={p.style}
   >{p.children}</bake-container>
 }
@@ -95,6 +96,7 @@ function VirtualSlot(props) @{
     <SlotBox
       data-bake-slot={slot.id}
       data-bake-recycle={props.recycleViews ? undefined : 'off'}
+      data-bake-row-change={WEB ? undefined : props.view.rowChange(slot)}
       style={previous.current.style}
     >
       @if (keyedList) {
@@ -163,6 +165,7 @@ function NativeVirtualSlot(props) @{
   <bake-container
     data-bake-slot={slot.id}
     data-bake-recycle={props.recycleViews ? undefined : 'off'}
+    data-bake-row-change={props.view.rowChange(slot)}
     style={slotStyleRef.current}
   >
     @if (valid) {
@@ -237,7 +240,11 @@ function NativeSignalSlot(props) @{
   } finally {
     binder.draft = null;
   }
-  <bake-container data-bake-slot={slot.id} style={slotStyleRef.current}>{content}</bake-container>
+  <bake-container
+    data-bake-slot={slot.id}
+    data-bake-row-change={props.view.rowChange(slot)}
+    style={slotStyleRef.current}
+  >{content}</bake-container>
 }
 
 // Keep a distinct internal name so the native build checker can identify this component

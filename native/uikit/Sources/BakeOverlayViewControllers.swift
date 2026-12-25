@@ -82,11 +82,12 @@ final class BakeOverlayContainerView: UIView {
 // MARK: - Full-Screen Modal View Controller (`dialog.showModal()`)
 
 @MainActor
-final class BakeModalViewController: UIViewController {
+class BakeModalViewController: UIViewController {
   let container = BakeOverlayContainerView()
   let scrimView = UIView()
   var onViewportChange: (@MainActor (CGSize, UIEdgeInsets) -> Void)?
   var onEscapeKey: (@MainActor () -> Void)?
+  var onKeyDown: (@MainActor (Set<UIPress>) -> Void)?
   private var dismissKeyboardTap: BakeDismissKeyboardTapGesture?
   private var lastReportedSize: CGSize = .zero
   private var lastReportedInsets: UIEdgeInsets = .zero
@@ -153,6 +154,7 @@ final class BakeModalViewController: UIViewController {
   }
 
   override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    onKeyDown?(presses)
     if presses.contains(where: { $0.key?.keyCode == .keyboardEscape }) {
       onEscapeKey?()
       return
@@ -173,7 +175,7 @@ final class BakeModalViewController: UIViewController {
 @MainActor
 final class BakeSheetViewController: UIViewController, UISheetPresentationControllerDelegate {
   private static let contentDetentId = UISheetPresentationController.Detent.Identifier("bakeSheetContent")
-  private let scrollContainer = UIScrollView()
+  private let scrollContainer = BakeSheetScrollView()
   private weak var hostedView: UIView?
   private var lastOpenSnapshot: UIView?
   private var snapshotScheduled: Bool = false

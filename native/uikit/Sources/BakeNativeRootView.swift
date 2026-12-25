@@ -37,6 +37,7 @@ public struct BakeNativeMetrics: Sendable {
 @MainActor
 public final class BakeNativeRootView: UIView {
   let host = BakeUIKitHost()
+  var destroying = false
   var moduleSubscriptions = [String: BakeNativeSubscription]()
   let installedModules = InstalledModules { module, error in
     NSLog("[BakeNative] native module %@ failed to release: %@", module.name, String(describing: error))
@@ -75,8 +76,9 @@ public final class BakeNativeRootView: UIView {
   var usesPageScrollView: Bool {
     fitsContent || (scrollsPage && (hasExplicitScrollsPage || !host.hasSafeAreaSwiftUIScene))
   }
-  var doc: OpaquePointer?
-  var runtime: OpaquePointer?
+  var doc: BakeDocument?
+  let touchStream = BakeTouchStream()
+  var runtime: BakeRuntime?
   var viewportSize: CGSize = .zero
   var pendingBundle: Data?
   var pendingHostEvents: [(String, Any?)] = []
@@ -114,6 +116,8 @@ public final class BakeNativeRootView: UIView {
   var screenGroupDefaultsKey: String = "bakenative.screenGroup.default"
 
   var keyboardOverlap: CGFloat = 0
+  /// Where the keyboard is or moves to, in the window. `nil` after a hide.
+  var keyboardWindowRect: CGRect?
   var keyboardLink: BakeNativeDisplayLink?
   var keyboardFrameDriver: ((@escaping (TimeInterval) -> Void) -> Void)?
   let keyboardMotion = UIView()
@@ -145,6 +149,8 @@ public final class BakeNativeRootView: UIView {
     let isModal: Bool
     let explicit: Bool
     let trapFocus: Bool
+    /// The core's `in_window`: a modal or a layer above one. Its rect is in the window's coordinates.
+    let inWindow: Bool
   }
 
   struct HoistedOverlayRecord {
@@ -176,11 +182,8 @@ public final class BakeNativeRootView: UIView {
   var lastOverlayRootOrigin: CGPoint = .zero
   var lastOverlayViewportHeight: CGFloat = 0
   var lastOverlayContainerBounds: CGRect = .zero
-  var lastOverlayInlineRoot: ObjectIdentifier? = nil
   var lastModalBackdropArgb: UInt32 = 0
   var lastModalBackdropValid: Bool = false
-  var lastModalRootOrigin: CGPoint = .zero
-  var lastModalViewportHeight: CGFloat = 0
   var overlayReparentCount: Int = 0
   var overlayReorderCount: Int = 0
   var overlaySyncMutationCount: Int = 0
@@ -208,6 +211,8 @@ public final class BakeNativeRootView: UIView {
   var hoistedFixedForegroundViews: [HoistedFixedEntry] = []
 
   var presentedModalVC: BakeModalViewController?
+  /// Makes the controller that UIKit presents for a `<Modal>`. A test gives one that needs no scene.
+  var makeModalController: @MainActor () -> BakeModalViewController = { BakeModalViewController() }
   var hoistedModals: [HoistedOverlayRecord] = []
   var hoistedModalView: UIView? {
     get { hoistedModals.last?.view }
@@ -313,6 +318,17 @@ public final class BakeNativeRootView: UIView {
   public internal(set) var bundleDirectory: URL?
   public internal(set) var metrics = BakeNativeMetrics()
   public var initialProps: [String: Any]?
+  /// The language this app gives the root, for example `"ko"`. It comes before the choice the bundle
+  /// saved (`setLocale`) and the system's languages. Set it before the bundle opens; nil: those decide.
+  public var language: String? {
+    get { locale.given }
+    set {
+      let tag = newValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+      locale.given = (tag?.isEmpty ?? true) ? nil : tag
+      warnIfLanguageIsLate()
+    }
+  }
+  var locale = BakeRootLocale()
   /// Allow cleartext `http://` Frame-0 prefetches for non-loopback hosts (default false; E2E/dev opt-in).
   public var allowHttpPrefetch: Bool = false
   /// Optional text-size multiplier override (0.5...4.0). Nil follows iOS Dynamic Type (`preferredContentSizeCategory`).
@@ -335,13 +351,13 @@ public final class BakeNativeRootView: UIView {
   public var isSnapshotHeld: Bool { metrics.bakedLoaded && !hermesStarted }
 
   public static func setDefaultFontFamily(_ family: String?) {
-    BakeFontRegistry.setDefaultFamily(family)
+    if BakeFontRegistry.setDefaultFamily(family) { layOutOpenRootsWithNewFonts() }
   }
 
   public var fitsContent: Bool = false {
     didSet {
       if let doc {
-        bake_native_doc_set_external_chrome(doc, fitsContent ? 0 : 1, fitsContent ? 0 : 1)
+        doc.use { core in bake_native_doc_set_external_chrome(core, fitsContent ? 0 : 1, fitsContent ? 0 : 1) }
       }
       if fitsContent {
         backgroundColor = .clear
@@ -477,8 +493,8 @@ public final class BakeNativeRootView: UIView {
           pageScrollView.isScrollEnabled = false
         }
       } else {
-        let locked = bake_native_doc_root_scroll_locked(doc) != 0
-        let h = CGFloat(bake_native_node_content_height(doc))
+        let locked = doc.use { core in bake_native_doc_root_scroll_locked(core) } != 0
+        let h = CGFloat(doc.use { core in bake_native_node_content_height(core) })
         let safeFrame = effectiveSafeFrame()
         let vpH = safeFrame.height > 0 ? safeFrame.height : viewportSize.height
         let visVpH = max(1, vpH - pageScrollView.adjustedContentInset.top - pageScrollView.adjustedContentInset.bottom)
@@ -488,12 +504,13 @@ public final class BakeNativeRootView: UIView {
         }
       }
     }
-    return bakeHitTest(
+    let hit = bakeHitTest(
       container: self,
       point: point,
       with: event,
       passesPointerThrough: false
     )
+    return hit != nil && BakeCoasting.takesAround(self, event) ? self : hit
   }
 
   public override func layoutSubviews() {
@@ -511,6 +528,11 @@ public final class BakeNativeRootView: UIView {
     layoutUncaughtErrorPanel()
   }
 
+  override public func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    noteKeyDown(presses)
+    super.pressesBegan(presses, with: event)
+  }
+
   /// VoiceOver's escape (the two-finger scrub) is a close request, as Escape and Android's Back
   /// are. The hoisted overlay container (outside this view) forwards it here.
   override public func accessibilityPerformEscape() -> Bool {
@@ -525,7 +547,7 @@ public final class BakeNativeRootView: UIView {
     let raw = utf8.withUnsafeBufferPointer { buf -> UnsafeMutableRawPointer? in
       guard let base = buf.baseAddress else { return nil }
       return base.withMemoryRebound(to: CChar.self, capacity: buf.count) { cPtr in
-        bake_native_doc_view_by_id(doc, cPtr, buf.count)
+        doc.use { core in bake_native_doc_view_by_id(core, cPtr, buf.count) }
       }
     }
     guard let raw else { return nil }
@@ -533,8 +555,12 @@ public final class BakeNativeRootView: UIView {
   }
 
   /// Ends the mounted document: what it holds outside its own views (overlays, pinned chrome,
-  /// timers), the JS runtime, then the document, whose views leave `pageContentView`.
+  /// timers), the JS runtime, then the document, whose views leave `pageContentView`. Code that the
+  /// document or the runtime called can call this too: then both are freed when that code has returned.
   func releaseDocument() {
+    // First, so that a dismiss or blur callback of what closes below does not start JavaScript again.
+    runtime?.close()
+    touchStream.close()
     host.dismissDialogs()
     pendingDeferredHermes = false
     deferredHermesFallback?.cancel()
@@ -555,29 +581,21 @@ public final class BakeNativeRootView: UIView {
     moduleSubscriptions.removeAll()
     host.cancelAllTimers()
     host.clearPendingCustomEvents()
-    // Free Hermes runtime BEFORE doc so Hades GC finalizers push into live release_queue!
-    if let rt = runtime {
+    if runtime != nil {
       runtime = nil
       updateAppRootBinding()
       lastVisibilitySent = "visible"
-      bake_jsi_runtime_free(rt)
     }
-    if let d = doc {
-      doc = nil
-      host.docPtr = nil
-      _ = bake_native_doc_drain_release_queue(d)
-      withExtendedLifetime((host.nativeHost, pageContentView)) {
-        bake_native_doc_free(d)
-      }
-      bake_native_style_free(host.styleContext)
-      host.styleContext = nil
-      host.fonts.close()
-      host.pendingCommands.removeAll()
-      host.pendingBindings.removeAll()
-      host.handlerBindings.removeAll()
-      host.viewToNode.removeAll()
-    }
+    weak var ended = doc
+    host.docPtr = nil
+    doc = nil
     installedModules.releaseAll()
+    if let ended {
+      // Called from inside the document: the page leaves the screen now, the rest follows. `self` can be in its
+      // `deinit` here, so the closure must not take it.
+      pageContentView.removeFromSuperview()
+      ended.whenFreed = { [installedModules] in installedModules.releaseUsedSinceTheEnd() }
+    }
   }
 }
 #endif

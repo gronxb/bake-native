@@ -2,6 +2,8 @@
 // (guides/packaging.mdx, "Third-party libraries"). Reads the AAR directly (zip, ELF, manifest XML),
 // with no Android tools, so it runs anywhere `bake` does.
 import { inflateRawSync } from 'node:zlib';
+import { INTL_EXPORTS, intlLibraryName } from './intl-library-files.ts';
+import { intlInstead, missingIntlLibrary } from './missing-intl-library.ts';
 import {
   ANDROID_RUNTIME,
   type AndroidPackageIdentity,
@@ -171,6 +173,8 @@ export interface AarReport {
     namespace: string | null;
     authorities: string[];
     kotlinModules: string[];
+    /** The lowest Android version the package runs on, or 0 when its manifest names none. */
+    minSdk: number;
   };
 }
 
@@ -248,6 +252,7 @@ export function checkAar(aar: Buffer, pkg: AarCheckPackage, runtime: AndroidRunt
     namespace: null,
     authorities: [],
     kotlinModules: [],
+    minSdk: 0,
   };
 
   // ---- classes and Java resources (classes.jar, libs/*.jar)
@@ -336,6 +341,14 @@ export function checkAar(aar: Buffer, pkg: AarCheckPackage, runtime: AndroidRunt
       code: 'undeclared-classes',
       message: `${u.jar}: ${g}.* (${nFiles(u.count)}, e.g. ${u.sample}) is not ${pkg.name}'s code (${own.package}.*) and no thirdParty entry claims it`,
       fix: declare(pkg, 'its classes', `"packages": ["${g}"]`),
+    });
+
+  const intl = missingIntlLibrary(entries, 'jni/');
+  if (intl)
+    errors.push({
+      code: 'intl-library-missing',
+      message: `${intl.apis.map((api) => `Intl.${api}`).join(', ')} would throw at the first use on the phone: the package has no ${intl.library}`,
+      fix: intlInstead(intl.apis),
     });
 
   // ---- native libraries
@@ -427,6 +440,20 @@ export function checkAar(aar: Buffer, pkg: AarCheckPackage, runtime: AndroidRunt
         message: `${e.name}: SONAME is ${elf.soname}, not its file name; a library that needs ${elf.soname} would find another package's copy`,
         fix: `link it with -Wl,-soname,${file}`,
       });
+    const isIntl = file === intlLibraryName(own);
+    const lacks = isIntl ? INTL_EXPORTS.filter((name) => !elf.exports.includes(name)) : [];
+    if (lacks.length)
+      errors.push({
+        code: 'intl-library-exports',
+        message: `${e.name} does not export ${lacks.join(' and ')}, so the runtime cannot use it as the feature's Intl library`,
+        fix: 'build the package with `bake package android`, which writes this file',
+      });
+    if (isIntl && elf.needed.includes('libc++_shared.so'))
+      errors.push({
+        code: 'intl-library-cxx',
+        message: `${e.name} needs libc++_shared.so, which the runtime AAR does not have: it would not load`,
+        fix: 'link its C++ runtime statically (-static-libstdc++), as `bake package android` does',
+      });
     for (const need of elf.needed) {
       if (
         SYSTEM_SO.has(need) ||
@@ -449,7 +476,11 @@ export function checkAar(aar: Buffer, pkg: AarCheckPackage, runtime: AndroidRunt
       });
     }
     const foreign = elf.exports.filter(
-      (s) => !s.startsWith('Java_') && !/^JNI_On(Load|Unload)$/.test(s) && !s.toLowerCase().startsWith(stem),
+      (s) =>
+        !s.startsWith('Java_') &&
+        !/^JNI_On(Load|Unload)$/.test(s) &&
+        !s.toLowerCase().startsWith(stem) &&
+        !(isIntl && INTL_EXPORTS.includes(s)),
     );
     if (foreign.length && !linkedAgainst.has(file))
       warnings.push({
@@ -582,15 +613,8 @@ function checkManifest(
         message: `AndroidManifest.xml: <${t.tag}> uses tools:${/\btools:(replace|remove|node|selector)/.exec(t.attrs)![1]}; a package must not rewrite the host's or another package's manifest`,
         fix: 'remove the tools: merge rule; ask the host to make the change',
       });
-    if (t.tag === 'uses-sdk') {
-      const min = Number(attr(t.attrs, 'android:minSdkVersion') ?? 0);
-      if (min > runtime.minSdk)
-        errors.push({
-          code: 'min-sdk',
-          message: `AndroidManifest.xml: minSdkVersion ${min} is above the runtime's ${runtime.minSdk}; the manifest merger fails in every host on ${runtime.minSdk}`,
-          fix: `minSdk = ${runtime.minSdk} (check newer APIs with Build.VERSION.SDK_INT)`,
-        });
-    }
+    if (t.tag === 'uses-sdk')
+      contents.minSdk = Math.max(contents.minSdk, Number(attr(t.attrs, 'android:minSdkVersion') ?? 0));
     if (t.tag === 'application') {
       const set = APP_ATTRIBUTES.filter((a) => attr(t.attrs, `android:${a}`) !== null);
       if (set.length)

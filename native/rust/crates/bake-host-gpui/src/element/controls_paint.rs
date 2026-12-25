@@ -1,16 +1,20 @@
 //! Native form control painting (Progress, Meter, Toggle, Checkbox, Radio,
 //! TextInput, TextArea) for `BakeGpuiRootElement`.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use bake_core::controls::ControlKind;
 use gpui::{
-    App, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, Edges, FontWeight, Hsla,
-    PathBuilder, Pixels, SharedString, TextRun, Window, point, px, quad, rgba, size,
+    App, BorderStyle, Bounds, BoxShadow, Corners, Edges, PathBuilder, Pixels, Window, point,
+    px, quad, size,
 };
 
-use crate::host::field_lines;
 use crate::scene::PaintRecord;
 
-use super::geometry::{argb_to_hsla, font_weight_for_gpui_family, inset_bounds};
+use super::control_opacity::control_opacity;
+use super::geometry::argb_to_hsla;
+use super::text_field_paint::paint_text_control;
 
 pub(super) struct ControlPaintParams<'a> {
     pub rec: &'a PaintRecord,
@@ -20,11 +24,12 @@ pub(super) struct ControlPaintParams<'a> {
     pub has_bg: bool,
     pub has_border: bool,
     pub default_font: Option<&'a str>,
-    pub single_face_font: bool,
+    pub app_fonts: &'a Rc<RefCell<crate::fonts::AppFontRegistry>>,
     pub kind: ControlKind,
     pub fraction: f32,
     pub accent: Option<u32>,
     pub value: &'a str,
+    pub lines: Option<&'a [crate::text_field::FieldLine]>,
     pub placeholder: &'a str,
     pub checked: bool,
     pub disabled: bool,
@@ -34,45 +39,23 @@ pub(super) struct ControlPaintParams<'a> {
     pub selection_utf8: (usize, usize),
     pub marked_utf8: Option<(usize, usize)>,
     pub color_argb: u32,
-    pub placeholder_color_argb: Option<u32>,
+    /// The color of the placeholder; 0 for a control that has none.
+    pub placeholder_color_argb: u32,
     pub font_variant_numeric: u8,
     pub font_size: f32,
+    pub line_height: f32,
     pub font_weight: u16,
     pub text_align: u8,
     pub letter_spacing: f32,
     pub insets: [f32; 4],
+    pub scroll: crate::text_field::Scroll,
     pub dark_mode: bool,
-}
-
-/// Resolve placeholder text HSLA color: uses explicit `::placeholder` ARGB (with `ctrl_opacity`
-/// applied) when styled, otherwise falls back to `resolved_color` at half `ctrl_opacity`.
-pub(super) fn resolve_placeholder_hsla(
-    placeholder_color_argb: Option<u32>,
-    resolved_color: u32,
-    ctrl_opacity: f32,
-) -> Hsla {
-    match placeholder_color_argb {
-        Some(argb) => argb_to_hsla(argb, ctrl_opacity),
-        None => argb_to_hsla(resolved_color, ctrl_opacity * 0.5),
-    }
-}
-
-/// Map a UTF-8 byte offset in `raw_value` into the corresponding UTF-8 byte offset in the
-/// displayed text (converting to `•` bullet byte offsets when `secure` is true).
-pub(super) fn map_display_utf8_offset(raw_value: &str, display_full: &str, raw_off: usize, secure: bool) -> usize {
-    if !secure {
-        crate::text_edit::clamp_char_boundary(display_full, raw_off)
-    } else {
-        let clamped = crate::text_edit::clamp_char_boundary(raw_value, raw_off);
-        let n_chars = raw_value[..clamped].chars().count();
-        n_chars * "•".len()
-    }
 }
 
 /// Returns the lines of text drawn, 0 for a control that shows none.
 pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Window, cx: &mut App) -> u32 {
     let mut lines = 0;
-    let ctrl_opacity = if p.disabled { p.rec.opacity * 0.45 } else { p.rec.opacity };
+    let ctrl_opacity = control_opacity(p.kind, p.disabled, p.rec.opacity);
     let accent_color = p.accent.unwrap_or(if p.dark_mode { 0xFF99C8FF } else { 0xFF0075FF });
     match p.kind {
         ControlKind::Progress | ControlKind::Meter => {
@@ -238,286 +221,6 @@ pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Win
     lines
 }
 
-fn paint_text_control(
-    p: &ControlPaintParams<'_>,
-    ctrl_opacity: f32,
-    window: &mut Window,
-    cx: &mut App,
-) -> u32 {
-    let mut lines = 0;
-    let fs = if p.font_size > 0.0 { p.font_size } else { 14.0 };
-    let resolved_color = if ((p.color_argb >> 24) & 0xFF) > 0 {
-        p.color_argb
-    } else if p.dark_mode {
-        0xFFF4F4F5
-    } else {
-        0xFF111111
-    };
-    let eff_insets = if p.insets.iter().any(|&v| v > 0.0) {
-        p.insets
-    } else {
-        [6.0, 8.0, 6.0, 8.0]
-    };
-    let inner = inset_bounds(p.bounds, eff_insets);
-    let lh_val = (fs * 1.25).ceil();
-    let lh = px(lh_val);
-    let mut font = window.text_style().font();
-    if let Some(fam) = p.default_font {
-        font.family = SharedString::from(fam.to_owned());
-    }
-    font.weight = if p.single_face_font {
-        FontWeight::NORMAL
-    } else {
-        font_weight_for_gpui_family(p.font_weight, font.family.as_ref())
-    };
-    font.features = crate::fonts::font_variant_numeric_to_gpui_features(p.font_variant_numeric);
-    let align_x = |line_w: f32| -> Pixels {
-        let inner_w: f32 = inner.size.width.into();
-        let extra = (inner_w - line_w).max(0.0);
-        match p.text_align {
-            1 => inner.origin.x + px(extra * 0.5),
-            2 => inner.origin.x + px(extra),
-            _ => inner.origin.x,
-        }
-    };
-    let is_multiline = matches!(p.kind, ControlKind::TextArea);
-    let base_y = if is_multiline {
-        inner.origin.y
-    } else {
-        inner.origin.y + (inner.size.height - lh) * 0.5
-    };
-
-    let ls = p.letter_spacing;
-    let has_ls = ls.abs() > 0.01;
-    let measure_prefix = |s: &str, font: &gpui::Font, window: &Window| -> f32 {
-        if s.is_empty() {
-            return 0.0;
-        }
-        if !has_ls {
-            let run = TextRun {
-                len: s.len(),
-                font: font.clone(),
-                color: gpui::black(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            return f32::from(
-                window
-                    .text_system()
-                    .shape_line(SharedString::from(s.to_owned()), px(fs), &[run], None)
-                    .width,
-            );
-        }
-        let mut total = 0.0f32;
-        let mut buf = [0u8; 4];
-        for ch in s.chars() {
-            let cs = ch.encode_utf8(&mut buf);
-            let run = TextRun {
-                len: cs.len(),
-                font: font.clone(),
-                color: gpui::black(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let w = f32::from(
-                window
-                    .text_system()
-                    .shape_line(SharedString::from(cs.to_owned()), px(fs), &[run], None)
-                    .width,
-            );
-            total += w + ls;
-        }
-        total.max(0.0)
-    };
-    let paint_tracked = |s: &str,
-                         origin_x: Pixels,
-                         y_pos: Pixels,
-                         color: Hsla,
-                         font: &gpui::Font,
-                         window: &mut Window,
-                         cx: &mut App| {
-        if s.is_empty() {
-            return;
-        }
-        if !has_ls {
-            let run = TextRun {
-                len: s.len(),
-                font: font.clone(),
-                color,
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let shaped = window.text_system().shape_line(
-                SharedString::from(s.to_owned()),
-                px(fs),
-                &[run],
-                None,
-            );
-            let _ = shaped.paint(point(origin_x, y_pos), lh, window, cx);
-            return;
-        }
-        let mut cur_x: f32 = origin_x.into();
-        let mut buf = [0u8; 4];
-        for ch in s.chars() {
-            let cs = ch.encode_utf8(&mut buf);
-            let run = TextRun {
-                len: cs.len(),
-                font: font.clone(),
-                color,
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let shaped = window.text_system().shape_line(
-                SharedString::from(cs.to_owned()),
-                px(fs),
-                &[run],
-                None,
-            );
-            let w: f32 = shaped.width.into();
-            let _ = shaped.paint(point(px(cur_x), y_pos), lh, window, cx);
-            cur_x += w + ls;
-        }
-    };
-
-    window.with_content_mask(Some(ContentMask { bounds: inner }), |window| {
-        if p.value.is_empty() {
-            if !p.placeholder.is_empty() {
-                lines = 1;
-                let ph_w = measure_prefix(p.placeholder, &font, window);
-                let ph_x = align_x(ph_w);
-                paint_tracked(
-                    p.placeholder,
-                    ph_x,
-                    base_y,
-                    resolve_placeholder_hsla(p.placeholder_color_argb, resolved_color, ctrl_opacity),
-                    &font,
-                    window,
-                    cx,
-                );
-            }
-            if p.focused && !p.disabled {
-                let caret_x = align_x(0.0);
-                let caret_b = Bounds {
-                    origin: point(caret_x, base_y + px(1.0)),
-                    size: size(px(1.5), px((lh_val - 2.0).max(8.0))),
-                };
-                window.paint_quad(quad(
-                    caret_b,
-                    Corners::all(px(0.5)),
-                    argb_to_hsla(resolved_color, ctrl_opacity),
-                    Edges::all(px(0.0)),
-                    gpui::transparent_black(),
-                    BorderStyle::Solid,
-                ));
-            }
-        } else {
-            let display_full = if p.secure {
-                "•".repeat(p.value.chars().count())
-            } else {
-                p.value.to_owned()
-            };
-            let sel_start = map_display_utf8_offset(p.value, &display_full, p.selection_utf8.0, p.secure);
-            let sel_end = map_display_utf8_offset(p.value, &display_full, p.selection_utf8.1, p.secure);
-            let cur_off = map_display_utf8_offset(p.value, &display_full, p.cursor_utf8, p.secure);
-            let mk_range = p.marked_utf8.map(|(ms, me)| {
-                (
-                    map_display_utf8_offset(p.value, &display_full, ms, p.secure),
-                    map_display_utf8_offset(p.value, &display_full, me, p.secure),
-                )
-            });
-
-            let mut line_byte_start = 0usize;
-            for (line_idx, line_str) in field_lines(&display_full).enumerate() {
-                lines += 1;
-                let line_byte_end = line_byte_start + line_str.len();
-                let ly = base_y + px((line_idx as f32) * lh_val);
-                let line_w = measure_prefix(line_str, &font, window);
-                let line_origin_x = align_x(line_w);
-
-                if p.focused && sel_start < sel_end {
-                    let hs = sel_start.max(line_byte_start);
-                    let he = sel_end.min(line_byte_end);
-                    if hs < he {
-                        let x0 = measure_prefix(&line_str[..(hs - line_byte_start)], &font, window);
-                        let x1 = measure_prefix(&line_str[..(he - line_byte_start)], &font, window);
-                        let sel_b = Bounds {
-                            origin: point(line_origin_x + px(x0), ly),
-                            size: size(px((x1 - x0).max(2.0)), lh),
-                        };
-                        window.paint_quad(quad(
-                            sel_b,
-                            Corners::all(px(2.0)),
-                            rgba(0x3B82F64D),
-                            Edges::all(px(0.0)),
-                            gpui::transparent_black(),
-                            BorderStyle::Solid,
-                        ));
-                    }
-                }
-
-                if !line_str.is_empty() {
-                    paint_tracked(
-                        line_str,
-                        line_origin_x,
-                        ly,
-                        argb_to_hsla(resolved_color, ctrl_opacity),
-                        &font,
-                        window,
-                        cx,
-                    );
-                }
-
-                if let Some((ms, me)) = mk_range {
-                    let us = ms.max(line_byte_start);
-                    let ue = me.min(line_byte_end);
-                    if us < ue {
-                        let x0 = measure_prefix(&line_str[..(us - line_byte_start)], &font, window);
-                        let x1 = measure_prefix(&line_str[..(ue - line_byte_start)], &font, window);
-                        let ul_b = Bounds {
-                            origin: point(line_origin_x + px(x0), ly + lh - px(2.0)),
-                            size: size(px((x1 - x0).max(2.0)), px(2.0)),
-                        };
-                        window.paint_quad(quad(
-                            ul_b,
-                            Corners::all(px(0.0)),
-                            argb_to_hsla(0xFF3B82F6, ctrl_opacity),
-                            Edges::all(px(0.0)),
-                            gpui::transparent_black(),
-                            BorderStyle::Solid,
-                        ));
-                    }
-                }
-
-                if p.focused && !p.disabled && cur_off >= line_byte_start && cur_off <= line_byte_end {
-                    let cx_off = measure_prefix(&line_str[..(cur_off - line_byte_start)], &font, window);
-                    let caret_b = Bounds {
-                        origin: point(line_origin_x + px(cx_off), ly + px(1.0)),
-                        size: size(px(1.5), px((lh_val - 2.0).max(8.0))),
-                    };
-                    window.paint_quad(quad(
-                        caret_b,
-                        Corners::all(px(0.5)),
-                        argb_to_hsla(resolved_color, ctrl_opacity),
-                        Edges::all(px(0.0)),
-                        gpui::transparent_black(),
-                        BorderStyle::Solid,
-                    ));
-                }
-
-                line_byte_start = line_byte_end + 1;
-                if !is_multiline {
-                    break;
-                }
-            }
-        }
-    });
-    lines
-}
-
 /// One turn of a spinner, in seconds.
 const SPINNER_TURN_SECS: f64 = 0.8;
 
@@ -588,30 +291,5 @@ mod tests {
         assert!((quarter.0 - 10.0).abs() < 1e-3 && (quarter.1 - 19.0).abs() < 1e-3);
         assert_eq!(spinner_arc(20.0, SPINNER_TURN_SECS).0[0], arc[0]);
         assert_eq!(spinner_arc(36.0, 0.0).1, 3.6);
-    }
-
-    #[test]
-    fn map_display_utf8_offset_maps_plain_and_secure_bullets() {
-        let plain = "héllo";
-        assert_eq!(map_display_utf8_offset(plain, plain, 3, false), 3);
-        // Mid-character byte offset clamps to char boundary
-        assert_eq!(map_display_utf8_offset(plain, plain, 2, false), 1);
-
-        let bullets = "•".repeat(plain.chars().count());
-        // "hé" is 2 chars -> 2 * "•".len() = 6 bytes
-        assert_eq!(map_display_utf8_offset(plain, &bullets, "hé".len(), true), 2 * "•".len());
-        assert_eq!(map_display_utf8_offset(plain, &bullets, plain.len(), true), bullets.len());
-    }
-
-    #[test]
-    fn resolve_placeholder_hsla_uses_styled_argb_or_half_opacity_fallback() {
-        let styled = resolve_placeholder_hsla(Some(0x8020_4060), 0xFF11_1111, 1.0);
-        assert_eq!(styled, argb_to_hsla(0x8020_4060, 1.0));
-
-        let styled_disabled = resolve_placeholder_hsla(Some(0x8020_4060), 0xFF11_1111, 0.45);
-        assert_eq!(styled_disabled, argb_to_hsla(0x8020_4060, 0.45));
-
-        let fallback = resolve_placeholder_hsla(None, 0xFF11_1111, 1.0);
-        assert_eq!(fallback, argb_to_hsla(0xFF11_1111, 0.5));
     }
 }

@@ -18,6 +18,19 @@ use crate::types::{
 pub trait NativeHostConfig {
     type View: Copy + Eq + std::fmt::Debug;
 
+    /// Text is drawn from the frame of `set_frame`, not from the exact one. The core then adds the
+    /// distance between the two to the insets of a text.
+    const DRAWS_IN_SNAPPED_FRAMES: bool = true;
+
+    /// The host breaks the lines of a text itself. The core then tells it when it made the
+    /// box for unbroken lines ([`ResolvedTextRuns::unbroken`]). Every other host gets `false`
+    /// and no call for it.
+    const BREAKS_LINES: bool = false;
+
+    /// The operating system draws the switch, and dims a disabled one by itself. The core dims it for a host
+    /// that draws the switch itself.
+    const SYSTEM_DRAWS_SWITCH: bool = true;
+
     /// Handles round-trip through a node's opaque slot. The null handle maps to null.
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
     fn view_from_raw(raw: *mut std::ffi::c_void) -> Self::View;
@@ -78,6 +91,12 @@ pub trait NativeHostConfig {
     }
     fn set_transform(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32);
     fn set_text(&mut self, view: Self::View, runs: &ResolvedTextRuns);
+    /// New `[top, right, bottom, left]` insets for the text of the last `set_text`, and whether its lines
+    /// are [unbroken](ResolvedTextRuns::unbroken) there. In one commit a text gets this or `set_text`,
+    /// never both. A host that returns `false` gets `set_text` instead.
+    fn set_text_insets(&mut self, _view: Self::View, _insets: [f32; 4], _unbroken: bool) -> bool {
+        false
+    }
     fn set_image(&mut self, view: Self::View, img: &ResolvedImage);
     fn set_control(&mut self, view: Self::View, patch: &ControlPatch);
     fn set_custom(&mut self, view: Self::View, payload: &CustomPayload);

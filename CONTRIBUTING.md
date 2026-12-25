@@ -69,7 +69,7 @@ a pull request against `main`. Direct pushes to `main` are blocked, including fo
 Some Android tests need the real window manager and a real keyboard. No CI job runs them, so a person does,
 on the commit that is released:
 
-- [ ] Build the test APK once: `sh native/android/gradlew --project-dir native/android -I "$PWD/tools/android-device-tests/min-sdk-28.init.gradle" :bakenative:assembleDebugAndroidTest`
+- [ ] Build the test APK once: `sh native/android/gradlew --project-dir native/android :bakenative:assembleDebugAndroidTest`
 - [ ] Android 9, `arm64-v8a`: `node tools/android-device-tests/run.ts --serial <adb serial>`
 - [ ] Android 9, `armeabi-v7a`, on a device that allows it: the same command with `--abi armeabi-v7a`
 - [ ] One device with API 34 or newer: the same command

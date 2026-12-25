@@ -522,6 +522,29 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     )
   }
 
+  func testOnlyAWholePageCoversTheFreeArea() {
+    func covers(_ root: CGRect, keyboardTop: CGFloat = 810) -> Bool {
+      // 390 × 844 with a 59 pt bar above and 34 pt below.
+      BakeRootLayoutLogic.coversFreeArea(
+        root: root, free: CGRect(x: 0, y: 59, width: 390, height: 751), keyboardTop: keyboardTop
+      )
+    }
+    XCTAssertTrue(covers(CGRect(x: 0, y: 59, width: 390, height: 751)), "between the bars")
+    XCTAssertTrue(covers(CGRect(x: 0, y: 59, width: 390, height: 785)), "under the lower one")
+    XCTAssertTrue(covers(CGRect(x: 0, y: 0, width: 390, height: 844)), "under both")
+    XCTAssertTrue(covers(CGRect(x: 0.4, y: 59.4, width: 389.2, height: 750.2)), "rounding")
+
+    XCTAssertFalse(covers(CGRect(x: 20, y: 160, width: 350, height: 240)), "offset card")
+    XCTAssertFalse(covers(CGRect(x: 0, y: 160, width: 390, height: 240)), "full-width card")
+    XCTAssertFalse(covers(CGRect(x: 0, y: 59, width: 390, height: 240)), "card from the bar down")
+    XCTAssertFalse(covers(CGRect(x: 0, y: 160, width: 390, height: 684)), "card down to the bottom")
+    XCTAssertFalse(covers(CGRect(x: 20, y: 0, width: 350, height: 844)), "full-height card")
+
+    XCTAssertTrue(covers(CGRect(x: 0, y: 59, width: 390, height: 441), keyboardTop: 500), "page made shorter")
+    XCTAssertFalse(covers(CGRect(x: 0, y: 59, width: 390, height: 600), keyboardTop: 500), "card under the keyboard")
+    XCTAssertFalse(BakeRootLayoutLogic.coversFreeArea(root: .zero, free: .zero, keyboardTop: 0))
+  }
+
   // MARK: - Manifest Helpers & Nested Prop Scalar Extraction
 
   func testReadNestedPropScalarAndEncodeDecodeScreenParams() {

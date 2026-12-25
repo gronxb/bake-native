@@ -134,6 +134,7 @@ extension BakeNativeRootView {
   func currentSheetController() -> BakeSheetViewController {
     if let presentedSheetVC { return presentedSheetVC }
     let vc = BakeSheetViewController()
+    locale.applyDirection(to: vc)
     observeActivePress(in: vc.view, surface: .sheet)
     vc.onUserDismiss = { [weak self, weak vc] in
       guard let self, let vc, self.presentedSheetVC === vc else { return }
@@ -152,8 +153,8 @@ extension BakeNativeRootView {
 
   /// Fixed modals belong to the page overlay, not a draggable UIKit sheet.
   @discardableResult
-  func syncOpenSheet(doc: OpaquePointer) -> UIView? {
-    guard let sheetPtr = bake_native_doc_open_sheet_view(doc), window != nil else {
+  func syncOpenSheet(doc: BakeDocument) -> UIView? {
+    guard let sheetPtr = doc.use({ core in bake_native_doc_open_sheet_view(core) }), window != nil else {
       teardownOpenSheet(animated: UIView.areAnimationsEnabled)
       return nil
     }

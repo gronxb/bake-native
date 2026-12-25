@@ -115,7 +115,7 @@ fn bounding_client_rect_modal_ignores_ancestor_rotation_and_scroll() {
     parent.computed.has_transform = true;
     parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
 
-    // Top-layer modal stored relative to DOM parent (`taffy_frame_relative_to_parent` subtracts parent frame).
+    // Top-layer modal stored relative to DOM parent (`offset_in_parent` subtracts the offset of the parent).
     let mut modal = test_node(false);
     modal.parent = &mut parent as *mut Node;
     modal.element_state = ElementState::MODAL;
@@ -247,25 +247,26 @@ fn hit_test_subtree_local_applies_sheet_root_transform() {
 #[test]
 fn a_click_goes_to_the_nearest_common_ancestor_of_the_press_and_the_release() {
     // root > [button > [x, y], other]
-    let [mut root, mut button, mut x, mut y, mut other] = [true, false, false, false, false].map(test_node);
-    let [root, button, x, y, other] = [&mut root, &mut button, &mut x, &mut y, &mut other].map(|n| n as *mut Node);
+    let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::new(), bake_host::MockHostConfig::ROOT_ID);
+    let root = doc.root;
+    let [button, x, y, other] = [(); 4].map(|_| unsafe { doc.create_node(Tag::View) });
     unsafe {
-        for (node, parent) in [(button, root), (x, button), (y, button), (other, root)] {
-            (*node).parent = parent;
-        }
         let null = std::ptr::null_mut();
-        let mut input = InputState::default();
+        for (node, parent) in [(button, root), (x, button), (y, button), (other, root)] {
+            doc.insert_node(parent, node, null);
+        }
+        let id = |node: *mut Node| node.as_ref().map(|n| u64::from(n.layout_id));
         for (pressed, released, target) in [
             (x, x, x), (x, y, button), (x, button, button), (button, y, button),
             (x, other, root), (other, x, root), (x, null, null), (null, x, null),
         ] {
-            input.pressed = pressed;
-            assert_eq!(input.take_click_target(released), target);
-            assert!(input.pressed.is_null(), "one press, one click");
+            assert_eq!(doc.click_target(id(pressed), id(released)), target);
         }
         // The pressed node leaves the tree, and its parent does not inherit the press.
-        input.pressed = x;
-        input.clear_node(x);
-        assert!(input.take_click_target(y).is_null());
+        doc.input.press.down(id(x));
+        doc.remove_node(button, x);
+        doc.input.press.up(id(y));
+        assert_eq!(doc.input.press, crate::press::Press::Up { pressed: None, released: id(y) });
+        assert!(doc.click_target(None, id(y)).is_null());
     }
 }

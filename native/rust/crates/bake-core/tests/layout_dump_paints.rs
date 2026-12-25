@@ -218,6 +218,40 @@ fn what_the_host_draws_is_content_and_containers_draw_nothing() {
     }
 }
 
+/// A custom native view with elements of the app in it: each has its own node. Without elements it is a leaf.
+#[test]
+fn the_elements_inside_a_custom_native_view_are_in_the_dump() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(
+            ".host { width: 300px; height: 200px } .pane { height: 80px; background-color: #ff0000 } .leaf { height: 40px }",
+        );
+        let root = doc.root;
+        let host = doc.create_custom_node(CUSTOM_TYPE_FIRST_USER);
+        doc.set_class_list(host, "host");
+        doc.insert_node(root, host, std::ptr::null_mut());
+        let pane = add(&mut doc, host, Tag::View, "pane");
+        add(&mut doc, pane, Tag::View, "leaf");
+        add(&mut doc, host, Tag::View, "leaf");
+        let label = add(&mut doc, host, Tag::Text, "");
+        doc.set_text(label, "Label");
+        let empty = doc.create_custom_node(CUSTOM_TYPE_FIRST_USER);
+        doc.set_class_list(empty, "host");
+        doc.insert_node(root, empty, std::ptr::null_mut());
+
+        let dump: serde_json::Value = serde_json::from_str(&dump(&mut doc)).expect("valid layout_dump_json");
+        let nodes = dump["nodes"].as_array().expect("nodes");
+        let paths: Vec<&str> = nodes.iter().map(|n| n["path"].as_str().unwrap()).collect();
+        assert_eq!(paths, ["0", "0/0", "0/0/0", "0/1", "0/2", "1"]);
+        assert_eq!([&nodes[0]["role"], &nodes[5]["role"]], ["nativeView", "nativeView"]);
+        // The view's own node is the same as without nodes below it, its folded text included.
+        assert_eq!([&nodes[0]["text"], &nodes[4]["text"]], ["Label", "Label"]);
+        assert_eq!(nodes[1]["background"], "#ff0000ff");
+        let pane_height = nodes[1]["rect"][3].as_f64().unwrap();
+        assert_eq!(nodes[3]["rect"][1].as_f64().unwrap() - nodes[1]["rect"][1].as_f64().unwrap(), pane_height);
+    }
+}
+
 /// The hosts draw the `:focus-visible` ring; pointer focus has none.
 #[test]
 fn the_focus_visible_ring_is_an_outline() {

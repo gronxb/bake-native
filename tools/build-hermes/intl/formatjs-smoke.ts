@@ -72,7 +72,7 @@ codegen-units = 1
   );
   writeFileSync(join(work, 'lib.rs'), 'pub use formatjs_intl_pluralrules::ffi::*;\n');
   execFileSync('cargo', ['build', '--release'], { ...options, stdio: 'inherit' });
-  writeFileSync(join(work, 'install.cpp'), intlInstaller({ ...plan, sdk, packs }, true));
+  writeFileSync(join(work, 'install.cpp'), intlInstaller({ ...plan, sdk, packs }, { msvc: true }));
   execFileSync(
     'cl.exe',
     [
@@ -135,6 +135,8 @@ Intl.Locale = 'overridden';
 try { Intl.PluralRules; } catch (e) { events.push('retry'); }
 const P = Intl.PluralRules;
 globalThis.__bakeAppLocale = {tag:'en'};
+events.push(new P().select(1));
+globalThis.__bnIntlLocale = 'en-GB';
 events.push(new P().select(1), new P('ko').select(1), P.prototype.constructor === P,
   P === Intl.PluralRules, Intl.Locale, typeof Object.getOwnPropertyDescriptor(Intl, 'ListFormat').get);
 JSON.stringify(events);`,
@@ -143,6 +145,8 @@ JSON.stringify(events);`,
     'PluralRules',
     'retry',
     'PluralRules',
+    // The app's language is not the default of Intl; the system's is, with its region.
+    'other',
     'one',
     'other',
     true,

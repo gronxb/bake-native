@@ -8,6 +8,30 @@ extension BakeNativeRootView {
   // Each view has a separate Hermes runtime. Publish eligibility before
   // module evaluation and on sibling changes, never on the commit path.
   private static let runningRoots = NSHashTable<BakeNativeRootView>.weakObjects()
+  /// Every root since its document was made. One that was closed has no document and is skipped.
+  private static let openRoots = NSHashTable<BakeNativeRootView>.weakObjects()
+
+  func registerOpenRoot() { Self.openRoots.add(self) }
+
+  /// The default font is another one: the pages on screen are laid out again, as after a change of the text size.
+  static func layOutOpenRootsWithNewFonts() {
+    for root in openRoots.allObjects { root.layOutWithNewFonts() }
+  }
+
+  /// The core measures every text again and sends it, so its view takes the new font too.
+  private func layOutWithNewFonts() {
+    guard let doc else { return }
+    // The app can change the font from code that the core calls. The core has to be idle for this.
+    guard doc.uses == 0 else {
+      DispatchQueue.main.async { [weak self] in self?.layOutWithNewFonts() }
+      return
+    }
+    doc.use { core in bake_native_doc_invalidate_font_metrics(core) }
+    guard viewportSize.width > 0, viewportSize.height > 0 else { return }
+    _ = doc.use { core in bake_native_doc_commit(core, Float(viewportSize.width), Float(viewportSize.height)) }
+    _ = settlePendingLayoutUpdates(doc: doc)
+    syncPostCommitChrome()
+  }
 
   func updateAppRootBinding() {
     let roots = Self.runningRoots
@@ -17,7 +41,7 @@ extension BakeNativeRootView {
       guard let rt = root.runtime else { continue }
       let value = BakeJsiValueCodec.toRaw(root.isAppRoot && running.count == 1)
       defer { bake_jsi_value_free(value) }
-      "__bakeHasAppRoot".withCString { bake_jsi_set_global(rt, $0, value) }
+      "__bakeHasAppRoot".withCString { name in rt.use { js in bake_jsi_set_global(js, name, value) } }
     }
   }
 
@@ -173,7 +197,7 @@ extension BakeNativeRootView {
     createDocument()
     if hasExplicitSafeAreaInsets, let doc {
       let insets = lastReportedCssSafeInsets
-      bake_native_doc_set_root_insets(doc, Float(insets.top), Float(insets.right), Float(insets.bottom), Float(insets.left))
+      doc.use { core in bake_native_doc_set_root_insets(core, Float(insets.top), Float(insets.right), Float(insets.bottom), Float(insets.left)) }
     } else {
       lastReportedCssSafeInsets = .zero
     }
@@ -181,6 +205,10 @@ extension BakeNativeRootView {
   #endif
 
   public func destroy() {
+    // What ends here calls the app: a subscription, a module, a view that loses the focus. It can call `destroy()` again.
+    guard !destroying else { return }
+    destroying = true
+    defer { destroying = false }
     screenStack?.removeTabs()
     pendingMount = nil
     #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)

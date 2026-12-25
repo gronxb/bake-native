@@ -14,7 +14,6 @@ import com.bakenative.batch.DecodedTransform2D
 import java.io.File
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
-import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -41,10 +40,7 @@ class BakeViewHost(
     internal val density: Float = context.resources.displayMetrics.density
     internal val backdropBlurViews = LinkedHashSet<BakeView>()
     internal val touchSlopPx: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    internal val measurer = BakeTextMeasurer(
-        density,
-        context.resources.configuration.locales.let { if (!it.isEmpty) it[0] else null },
-    )
+    internal val measurer = BakeTextMeasurer(density, context)
     internal val mainHandler = Handler(Looper.getMainLooper())
     /** Those whose node lives. A root that ends does not release its nodes one by one. */
     internal val webViews = HashSet<BakeWebView>()
@@ -84,11 +80,13 @@ class BakeViewHost(
     /** A `<List>`'s virtualized content extent `(widthDp, heightDp)` in dp. */
     internal var onSetListContentSize: (listNodePtr: Long, widthDp: Float, heightDp: Float) -> Unit =
         { _, _, _ -> }
-    internal var onScrollLimit: ((nodePtr: Long, horizontal: Boolean) -> Float)? = null
+    internal var onScrollLimit: BakeScrollLimit? = null
     internal val listSlotParents = WeakHashMap<View, BakeRecyclerList>()
     internal var deferListSync: Boolean = false
-    internal val activeLists: MutableSet<BakeRecyclerList> =
-        Collections.newSetFromMap(WeakHashMap<BakeRecyclerList, Boolean>())
+
+    /** False while Rust holds the document, for a batch or another JNI call. */
+    internal fun canCallNative(): Boolean = !deferListSync && !batchRegistry.applying
+    internal val activeLists = BakeActiveLists()
     internal val pendingListSyncs = LinkedHashSet<BakeRecyclerList>()
     internal var flushingListUpdates: Boolean = false
 
@@ -100,6 +98,8 @@ class BakeViewHost(
     internal val wheelViews = WeakHashMap<View, Boolean>()
     // The eventTime of the last pointerdown whose default a listener prevented.
     internal var preventedDownTime = Long.MIN_VALUE
+    // The downTime of the last touch that stopped a coasting scroll (BakeTouchStream).
+    internal var stoppedScrollDownTime = Long.MIN_VALUE
     // The node with pointer handlers last reported under the hovering mouse (0: none).
     internal var hoverPointerNode = 0L
     internal val textRoleContainerMeta = WeakHashMap<View, Boolean>()
@@ -129,7 +129,9 @@ class BakeViewHost(
     internal var onKeyboardCommand: ((method: String, args: List<Any?>) -> Any?)? = null
     internal var onCloseTargetsChanged: ((Boolean) -> Unit)? = null
     internal var onSetScreenGroup: ((String?) -> Unit)? = null
+    internal var onSaveLocale: ((String) -> Unit)? = null
     internal var onConsoleLog: ((Int, String) -> Unit)? = null
+    internal var onDocumentEnded: (() -> Unit)? = null
 
     @Volatile
     var viewsCreated: Int = 0
@@ -325,12 +327,9 @@ class BakeViewHost(
     ) {
         val text = if (view is BakeControlView) view.authorLabel else view as? BakeText
         text?.applyTextExtras(fontFamilyCsv, fontSynthesis, textShadowSpec, fontVariantNumeric, underlineOffsetDp)
-        (view as? BakeTextInput)?.applyFontVariantNumeric(fontVariantNumeric)
-    }
-
-    @JvmName("applyPlaceholderColor")
-    internal fun applyPlaceholderColor(view: View, hasColor: Boolean, argb: Int) {
-        (view as? BakeTextInput)?.applyPlaceholderColor(hasColor, argb)
+        if (view !is BakeTextInput) return
+        view.applyFontFamily(fontFamilyCsv, fontSynthesis)
+        view.applyFontVariantNumeric(fontVariantNumeric)
     }
 
     fun setCustomPayload(view: View, customTypeId: Int, payload: String) {
@@ -384,6 +383,13 @@ class BakeViewHost(
         )
     }
 
+    /** The code that closed the root has returned, and the native document is gone. */
+    @Suppress("unused") // called through JNI
+    private fun onDocumentFreed() {
+        onDocumentEnded?.invoke()
+        onDocumentEnded = null
+    }
+
     fun onMotionEnd(nodePtr: Long, isAnimation: Boolean, name: String, elapsedMs: Double) {
         val ev = if (isAnimation) "animationend" else "transitionend"
         onDispatchEvent(nodePtr, ev, elapsedMs, name)
@@ -407,7 +413,8 @@ class BakeViewHost(
 
     private fun runAdvances(
         families: String, text: String, size: Float, weight: Int, italic: Boolean, rtl: Boolean, numeric: Int,
-    ): FloatArray = measurer.runAdvances(families, text, size, weight, italic, rtl, numeric)
+        parts: IntArray?,
+    ): FloatArray = measurer.runAdvances(families, text, size, weight, italic, rtl, numeric, parts)
 
     private fun measureStyledText(
         fontFamilyCsv: String, text: String, fontSizeDp: Float, weight: Int, italic: Boolean, maxLines: Int,
@@ -475,6 +482,12 @@ class BakeViewHost(
 
     fun setScreenGroup(group: String?) {
         onSetScreenGroup?.invoke(normalizeScreenGroup(group))
+    }
+
+    /** Called by the JS runtime for `setLocale`; empty: forget the choice. */
+    @Suppress("unused")
+    private fun saveLocale(tag: String) {
+        onSaveLocale?.invoke(tag)
     }
 
     /** Synchronously load a lazy bytecode/JS chunk (`chunks/<id>.hbc`) from bundleDir or APK assets. */

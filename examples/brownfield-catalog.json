@@ -1012,6 +1012,28 @@
       }
     },
     {
+      "id": "pressed-look",
+      "renderer": "react",
+      "category": "input",
+      "section": "screen",
+      "order": 76,
+      "title": "Pressed look",
+      "description": "Buttons whose pressed look changes the paint order: every tap is one press (tests/e2e/scenarios/pressed-look)",
+      "example": "tests/pressed-look/react",
+      "bundle": "pressed-look"
+    },
+    {
+      "id": "pressed-look",
+      "renderer": "octane",
+      "category": "input",
+      "section": "screen",
+      "order": 77,
+      "title": "Pressed look",
+      "description": "Buttons whose pressed look changes the paint order: every tap is one press (tests/e2e/scenarios/pressed-look)",
+      "example": "tests/pressed-look/octane",
+      "bundle": "pressed-look"
+    },
+    {
       "id": "heading-button",
       "renderer": "octane",
       "category": "a11y",
@@ -1272,11 +1294,143 @@
       "bundle": "effect-focus"
     },
     {
+      "id": "layer-focus",
+      "renderer": "octane",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 102,
+      "title": "Focus in layers",
+      "description": "Modals and overlays that close while a field above them has the focus (tests/e2e/scenarios/layer-focus)",
+      "example": "tests/layer-focus/octane",
+      "bundle": "layer-focus"
+    },
+    {
+      "id": "layer-focus",
+      "renderer": "react",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 103,
+      "title": "Focus in layers",
+      "description": "Modals and overlays that close while a field above them has the focus (tests/e2e/scenarios/layer-focus)",
+      "example": "tests/layer-focus/react",
+      "bundle": "layer-focus"
+    },
+    {
+      "id": "host-layout",
+      "renderer": "octane",
+      "category": "layout",
+      "section": "screen",
+      "order": 104,
+      "title": "Layout from the host",
+      "description": "onLayout after an image has loaded and after a full modal got the window's size (tests/e2e/scenarios/layout-events)",
+      "example": "tests/host-layout/octane",
+      "bundle": "host-layout"
+    },
+    {
+      "id": "host-layout",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 105,
+      "title": "Layout from the host",
+      "description": "onLayout after an image has loaded and after a full modal got the window's size (tests/e2e/scenarios/layout-events)",
+      "example": "tests/host-layout/react",
+      "bundle": "host-layout"
+    },
+    {
+      "id": "layout-loop",
+      "renderer": "octane",
+      "category": "layout",
+      "section": "screen",
+      "order": 106,
+      "title": "Layout that never settles",
+      "description": "An onLayout that changes its own box on every call: frames and presses go on (tests/e2e/scenarios/layout-loop)",
+      "example": "tests/layout-loop/octane",
+      "bundle": "layout-loop"
+    },
+    {
+      "id": "layout-loop",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 107,
+      "title": "Layout that never settles",
+      "description": "An onLayout that changes its own box on every call: frames and presses go on (tests/e2e/scenarios/layout-loop)",
+      "example": "tests/layout-loop/react",
+      "bundle": "layout-loop"
+    },
+    {
+      "id": "field-font",
+      "renderer": "octane",
+      "category": "input",
+      "section": "screen",
+      "order": 108,
+      "title": "Field font",
+      "description": "The value and the placeholder of a text field use its font-family (tests/e2e/scenarios/field-font)",
+      "example": "tests/field-font",
+      "bundle": "field-font"
+    },
+    {
+      "id": "focus-ring",
+      "renderer": "octane",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 109,
+      "title": "Focus ring in a dialog",
+      "description": "The first control of a dialog shows its ring after a key, not after a press (tests/e2e/scenarios/focus-ring)",
+      "example": "tests/focus-ring/octane",
+      "bundle": "focus-ring"
+    },
+    {
+      "id": "focus-ring",
+      "renderer": "react",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 110,
+      "title": "Focus ring in a dialog",
+      "description": "The first control of a dialog shows its ring after a key, not after a press (tests/e2e/scenarios/focus-ring)",
+      "example": "tests/focus-ring/react",
+      "bundle": "focus-ring"
+    },
+    {
+      "id": "fetch-redirect",
+      "renderer": "react",
+      "category": "apps",
+      "section": "screen",
+      "order": 111,
+      "title": "Fetch redirects",
+      "description": "Stop at a redirect or follow it to a second address, against two local HTTP servers",
+      "example": "examples/fetch-redirect",
+      "bundle": "fetch-redirect"
+    },
+    {
+      "id": "view-swap",
+      "renderer": "octane",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 112,
+      "title": "Swapped button",
+      "description": "An update puts a button in place of another one, and the screen shows it (tests/e2e/scenarios/view-swap)",
+      "example": "tests/view-swap/octane",
+      "bundle": "view-swap"
+    },
+    {
+      "id": "view-swap",
+      "renderer": "react",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 113,
+      "title": "Swapped button",
+      "description": "An update puts a button in place of another one, and the screen shows it (tests/e2e/scenarios/view-swap)",
+      "example": "tests/view-swap/react",
+      "bundle": "view-swap"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 102,
+      "order": 114,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

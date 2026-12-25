@@ -126,29 +126,31 @@ pub(super) fn normalize_optional_trimmed(raw: Option<String>) -> Option<String> 
 }
 
 /// Resolves screen routing and merges frame params into the 4-element tuple returned to Kotlin:
-/// `[screen, frame_rel_path, group, params_json]`.
+/// `[screen, frame_rel_path, group, params_json]`, and the app's language.
 pub(super) fn resolve_screen_quad(
     manifest: Option<&str>,
     explicit: Option<&str>,
     saved_group: Option<&str>,
     explicit_params_json: Option<&str>,
-) -> [Option<String>; 4] {
+    languages: bake_core::locale::Languages<'_>,
+) -> ([Option<String>; 4], bake_core::locale::AppLocale) {
     let raw_query = explicit_params_json
         .map(bake_core::screen::parse_screen_params_json)
         .unwrap_or_default();
-    let resolved = bake_core::screen::resolve_screen(explicit, saved_group, manifest);
+    let resolved = bake_core::screen::resolve_screen(explicit, saved_group, manifest, languages);
     let merged = bake_core::screen::build_frame_params(&resolved, &raw_query);
     let resolved_params_json = if merged.is_empty() {
         None
     } else {
         Some(bake_core::screen::params_to_json(&merged))
     };
-    [
+    let quad = [
         resolved.screen,
         resolved.frame_rel_path,
         resolved.group,
         resolved_params_json,
-    ]
+    ];
+    (quad, resolved.locale)
 }
 
 /// Decodes an Android ARGB integer into `SvgRgba`, defaulting `0` (unset) to opaque black
@@ -274,6 +276,7 @@ mod tests {
     use super::*;
     use crate::batch::{AndroidHostBridge, AndroidViewId, RecordingAndroidSink};
     use bake_core::doc::Doc;
+    use bake_core::locale::Languages;
 
     use bake_core::tags::Tag;
     use std::ffi::CStr;
@@ -445,8 +448,13 @@ mod tests {
 
     #[test]
     fn resolve_screen_quad_fails_closed_without_manifest_and_resolves_with_manifest() {
-        let fail_closed =
-            resolve_screen_quad(None, Some("profile"), None, Some(r#"{"tab":"posts"}"#));
+        let (fail_closed, _) = resolve_screen_quad(
+            None,
+            Some("profile"),
+            None,
+            Some(r#"{"tab":"posts"}"#),
+            Languages::default(),
+        );
         assert_eq!(fail_closed, [None, None, None, None]);
 
         let manifest = r#"{
@@ -456,12 +464,14 @@ mod tests {
                 "profile": { "file": "frames/profile.baked", "format": "baked", "params": ["tab"] }
             }
         }"#;
-        let [screen, frame_rel, group, params_json] = resolve_screen_quad(
+        let ([screen, frame_rel, group, params_json], locale) = resolve_screen_quad(
             Some(manifest),
             Some("profile"),
             None,
             Some(r#"{"tab":"posts"}"#),
+            Languages::default(),
         );
+        assert_eq!(locale.tag, "en");
         assert_eq!(screen.as_deref(), Some("profile"));
         assert_eq!(frame_rel.as_deref(), Some("frames/profile.baked"));
         assert!(group.is_none());

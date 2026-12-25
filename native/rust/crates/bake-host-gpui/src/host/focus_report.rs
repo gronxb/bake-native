@@ -5,6 +5,7 @@
 //! events (`bn.focus`, `bn.blur`, a focused node leaving the tree), so the host remembers the node
 //! it last reported and sends what a move owes before each host move and after each commit.
 
+use bake_core::controls::ControlKind;
 use bake_core::doc::Doc;
 use bake_core::node::Node;
 
@@ -114,6 +115,8 @@ impl BakeDesktopHost {
         let id = unsafe { u64::from((*prev).layout_id) };
         if let Some(ed) = self.text_edits.get_mut(&id) {
             ed.unmark_text();
+            let control = unsafe { (*prev).control.as_ref() };
+            ed.view.blurred(control.is_some_and(|c| c.kind == ControlKind::TextArea));
         }
         self.commit_field_on_blur(prev);
         let Some(prev) = self.live_node(id) else { return };
@@ -218,10 +221,10 @@ mod host_tests {
             var zip = make({input}, "zip");
             var next = make({button}, "next");
             __bn.attr(next, "role", "button");
-            __bn.handlers(next, {press});
+            __bn.handlers(next, {press} | {stands_for_button});
             globalThis.__bnDispatch = function(key, type, payload, extra) {{
                 if (type === "focus" || type === "blur" || type === "press") console.log("ev=" + type + "@" + names[key]);
-                if (type === "press") {{ __bn.focus(zip, false); __bn.commit(); }}
+                if (type === "press") {{ __bn.focus(zip); __bn.commit(); }}
                 return 1;
             }};
             __bn.commit();
@@ -229,6 +232,7 @@ mod host_tests {
             input = Tag::TextInput as u32,
             button = Tag::View as u32,
             press = HANDLER_PRESS,
+            stands_for_button = bake_core::style_keys::HANDLER_BUTTON,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "focus_report.js")
             .expect("eval");

@@ -64,6 +64,7 @@ test('JS only: no Rust tests and no Apple host tests; JS and signal-engine check
     'swift-api',
     'kotlin-api',
     'signal-engine',
+    'signal-js',
     'react',
     'licenses',
     'web-virtual',
@@ -166,6 +167,15 @@ test('Android public API inventory and checker changes run the kotlin-api stage'
   }
 });
 
+test('the app themes run the Android host tests', () => {
+  for (const app of ['examples/android-brownfield', 'packages/create-bake-app/templates/base/android']) {
+    for (const folder of ['values', 'values-night', 'values-v29', 'values-night-v29']) {
+      const file = `${app}/app/src/main/res/${folder}/themes.xml`;
+      assert.ok(ran([file]).includes('android-host'), file);
+    }
+  }
+});
+
 test('Kotlin, Android resources, the app template and the API list run the android-api stage', () => {
   for (const file of [
     'native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt',
@@ -185,7 +195,7 @@ test('Kotlin, Android resources, the app template and the API list run the andro
   }
 });
 
-test('Rust core: signal-engine, rust, apple-host, apple-text, licenses, web-virtual', () => {
+test('Rust core: signal-engine, signal-js, rust, apple-host, apple-text, licenses, web-virtual', () => {
   for (const crate of ['bake-core', 'bake-jsi', 'bake-host-gpui']) {
     assert.deepEqual(
       ran([`native/rust/crates/${crate}/src/lib.rs`]),
@@ -254,6 +264,7 @@ test('JS files the Rust or Swift tests read count for those too', () => {
   assert.ok(ran(['tests/fail-closed/markup-cases.json']).includes('rust'));
   assert.ok(ran(['tests/locale/cases.json']).includes('rust'));
   assert.ok(ran(['packages/react/src/primitives.css']).includes('rust'));
+  assert.ok(ran(['packages/core/src/ui/ui.css']).includes('rust'));
   assert.ok(ran(['tools/check-cargo-outputs.ts']).includes('rust'));
   assert.ok(ran(['tools/check-native-api.ts']).includes('rust'));
   assert.ok(ran(['native/native-public-api.txt']).includes('rust'));
@@ -309,6 +320,8 @@ test('classify', () => {
   assert.deepEqual(classify('native\\rust\\crates\\bake-css\\src\\lib.rs').areas, ['rust']);
   assert.deepEqual(classify('native/jsi/bake_jsi.cpp').areas, ['rust']);
   assert.deepEqual(classify('native/jsi/bake_console_format.h').areas, ['rust', 'js']);
+  for (const path of ['packages/cli/native/intl/bake_jsi_version.h', 'packages/cli/vendor/jsi/jsi/jsi.h'])
+    assert.deepEqual(classify(path).areas, ['rust', 'js']);
   assert.deepEqual(classify('Package.swift').areas, ['apple']);
   assert.deepEqual(classify('registry/modules/clipboard/Clipboard.kt').areas, [
     'js',

@@ -3,35 +3,53 @@ This oracle owns packages/core/src/style-order.js for a renderer on the web, whi
 element only the properties that changed.
 
 ```ts
-webSourceOrder({ paddingTop: 4, padding: 16 }) // → 16 on each of the four sides
-webSourceOrder({ border: 'var(--b)', borderTopWidth: 2 }) // → both values carry a comment with both
+webSourceOrder({ paddingTop: 4, padding: 16 }) // → both values carry a comment with both
 webSourceOrder({ paddingInline: 6, paddingBlock: 4 }) // → the style object itself
+webSourceOrder(webSourceOrder(style)) // → the texts of webSourceOrder(style)
+addWhole(style, 'padding', '5 2px') // → padding: '5 2px', as it is: the browser refuses it
+addWhole(style, 'paddingVertical', 8) // → its two sides; and flex: 2 is the text '2 1 0px'
 ```
 
 Why is a right first render not enough? The element keeps longhands, not declarations. After
 `{ padding: 16, paddingTop: 4 }`, a change of `padding` to 10 alone writes 10 over the top side as well,
 and removing `paddingTop` alone leaves that side empty.
 
-For every style, a later declaration wins over an earlier one that sets the same side, whether either is a
-shorthand or a longhand; an array counts as its entries one after another (CSS Cascade 5, order of
-appearance, and CSSOM; Decision by Audit on Issue #584, 2026-12-23). For an update this means that the
-element ends as a new element with the same style.
+For every sequence of style objects whose texts Chromium accepts, the element ends with the same computed
+style as a new element that receives only the last object's declarations, in the order our rule gives them. A
+text that Chromium refuses sets nothing: a value that the same key set before stays, as on a plain <div>. A
+key that is gone from the last object is gone from the element (Decision by Audit on PR #763, 2026-12-24).
+
+Our rule for the order: a later declaration wins over an earlier one that sets the same side, whether either
+is a shorthand or a longhand; an array counts as its entries one after another (CSS Cascade 5, order of
+appearance, and CSSOM; Decision by Audit on Issue #584, 2026-12-23).
 
 For every style in which no two names set the same side, the style object itself is returned, and for every
 style no input is changed (Decision by Audit on Issue #584, 2026-12-23). A renderer compares styles by
 identity, and a copy with comments costs time and bytes. The model lists what CSS says each name sets, in
 both text directions; the limit is horizontal writing.
 
-The element model keeps one value for each longhand, as CSSOM does, and expands what is written to it.
-The expected value is what the same element shows when it gets every declaration in source order. The
-driver runs the update as React and Octane do: names that are gone are removed, then each value that
-changed is written. It also counts a delete of a name that is not there, a cost that the work bound cannot see.
+For every style, ordering it twice gives the same text as ordering it once (Decision by Audit on PR #763,
+2026-12-24): the order is only a mark for the browser. A component can merge a style that has the comments
+already. If the old comment stayed, the browser would still read the right value, but the text would grow with
+every merge. So this law compares the names, their order and the texts with their comments, which the update law
+leaves out. The driver orders each style again, and also merges it into a new one.
 
-React's `style` takes only physical names, with numbers and percentages for lengths. The longhands of such
-a style are complete, so React writes the merged style as it is, without the comment. Octane takes every name.
+The model is a plain element that gets the same steps: at each step the keys that are gone are removed, and
+then every declaration is written in source order. The element keeps one value for each longhand and refuses an
+invalid text, as CSSOM does. The driver runs the update as React and Octane do: names that are gone are
+removed, then only each value that changed is written. It also counts a delete of a name that is not there, a
+cost that the work bound cannot see, and a comment on a style that needs none, which the browser has to parse.
 
-Limits: values that are set (the encoder's oracle covers blank and invalid ones), one family of
-properties at a time with an unrelated and a custom property, and up to 5 declarations before and after.
+Two names are not CSS, and a plain element has no name for them. A number for flex is a grow factor. An axis is
+its two sides, and a style object has one value for each side: an axis takes the place of a side before it,
+also when CSS then refuses its text.
+
+The form 'react' is the `style` prop of a React component, with the declarations that React takes. There a
+finite number for flex drops the flex longhands before it (style.oracle.test.ts). A component of either renderer
+can merge a style that has the comments already, so 'merge twice' orders the merged style once more.
+
+Limits: which text is valid is a list here (tests/style-order/text-web.test.ts asks Chromium), one family of
+properties at a time with an unrelated and a custom property, and up to 4 steps of up to 5 declarations.
 */
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
 import fc from 'fast-check';
@@ -48,6 +66,12 @@ else globals.__BAKE_TARGET__ = target;
 type Declaration = [name: string, value: string | number];
 type Element = Record<string, string>;
 
+/** The texts below that CSS refuses, whatever the property of their family. */
+const INVALID = new Set(['foo', '5 2px', 'var(--p))', '1px 2px 3px 4px 5px', '-1px', '7 foo']);
+const refuses = (name: string, value: unknown) =>
+  typeof value === 'string' &&
+  (INVALID.has(value) || (/^padding-?(top|left|bottom|right)$/i.test(name) && / /.test(value.trim())));
+
 const FAMILIES: Record<string, Declaration[]> = {
   padding: [
     ['padding', 16],
@@ -59,6 +83,36 @@ const FAMILIES: Record<string, Declaration[]> = {
     ['padding-left', '5px'],
     ['paddingInlineStart', 6],
     ['paddingBottom', 'var(--q)'],
+  ],
+  // Texts that CSS refuses, in place of a valid one, next to one, and over a side of a number.
+  invalid: [
+    ['padding', 16],
+    ['padding', '2px'],
+    ['padding', '5 2px'],
+    ['padding', '1px 2px 3px 4px 5px'],
+    ['paddingTop', 4],
+    ['paddingTop', '-1px'],
+    ['paddingVertical', 'foo'],
+    ['paddingVertical', '3px'],
+    ['padding-left', '6px'],
+    ['padding-left', 'foo'],
+  ],
+  'invalid flex': [
+    ['flex', 2],
+    ['flex', 0],
+    ['flex', '1 2 3px'],
+    ['flex', '7 foo'],
+    ['flexGrow', 5],
+    ['flexGrow', 'foo'],
+    ['flexShrink', '6'],
+    ['flexBasis', '-1px'],
+  ],
+  'invalid gap': [
+    ['gap', 3],
+    ['gap', 'var(--p))'],
+    ['rowGap', 1],
+    ['gridColumnGap', 'foo'],
+    ['gridColumnGap', 5],
   ],
   margin: [
     ['margin', 0],
@@ -169,6 +223,7 @@ const PAIRS: Record<string, string[]> = {
   gap: ['row-gap', 'column-gap'],
   overflow: ['overflow-x', 'overflow-y'],
   'grid-row-gap': ['row-gap'],
+  'grid-column-gap': ['column-gap'],
 };
 const PARTS: Record<string, string[]> = {
   border: ['width', 'style', 'color'].flatMap((part) => BOXES[`border-${part}`]),
@@ -204,8 +259,15 @@ function expand(written: string, value: unknown, rtl: boolean): [string, string]
   if (longhands === undefined) return [[name, text]];
   // The parts of a var() are known only to the element. A slash gives two radii to each corner.
   if (/var\(|env\(|\//.test(text)) return longhands.map((longhand, i) => [longhand, `${text} part ${i}`]);
-  if (name === 'flex') {
+  if (name === 'flex' && !text.includes(' ')) {
     const grow = Number(text);
+    // Text is CSS (Flexbox 7.1.1). A number is React Native's.
+    if (typeof value === 'string')
+      return [
+        ['flex-grow', `${grow}`],
+        ['flex-shrink', '1'],
+        ['flex-basis', '0%'],
+      ];
     return [
       ['flex-grow', `${grow}`],
       ['flex-shrink', grow > 0 ? '1' : '0'],
@@ -219,71 +281,130 @@ function expand(written: string, value: unknown, rtl: boolean): [string, string]
   return longhands.map((longhand, i) => [longhand, values[i] ?? values[i - 2] ?? values[0]]);
 }
 
+/** A refused text sets nothing, and what the element has stays (CSSOM 6.6.1). */
 const write = (element: Element, name: string, value: unknown, rtl: boolean) =>
-  Object.assign(element, Object.fromEntries(expand(name, value, rtl)));
+  refuses(name, typeof value === 'string' ? value.replace(/\/\*.*\*\/$/, '') : value)
+    ? element
+    : Object.assign(element, Object.fromEntries(expand(name, value, rtl)));
+
+const longhandsOf = (name: string, rtl: boolean) => expand(name, '0', rtl).map(([longhand]) => longhand);
+
+/** One step of a plain element: the keys that are gone are removed, then the declarations are written in order. */
+function step(element: Element, before: Declaration[], after: Declaration[], rtl: boolean) {
+  for (const [name] of before)
+    if (!after.some(([other]) => other === name))
+      for (const longhand of longhandsOf(name, rtl)) delete element[longhand];
+  for (const [name, value] of after) write(element, name, value, rtl);
+}
 
 /** The update of a renderer: remove the names that are gone, then write each value that changed. */
-function update(element: Element, before: Record<string, unknown>, after: Record<string, unknown>, rtl: boolean) {
-  for (const name in before)
-    if (!(name in after)) for (const [longhand] of expand(name, before[name], rtl)) delete element[longhand];
-  for (const name in after) if (before[name] !== after[name]) write(element, name, after[name], rtl);
-}
+const update = (element: Element, before: Record<string, any>, after: Record<string, any>, rtl: boolean) =>
+  step(
+    element,
+    Object.entries(before).filter(([name]) => !(name in after)),
+    Object.entries(after).filter(([name, value]) => before[name] !== value),
+    rtl,
+  );
 
 // A value of another family that only the element can read. It arrives as it was written.
 const NOT_READ: any = { toString: () => '9px' };
 
 type History = {
   family: string;
-  before: number[];
-  after: number[];
-  form: 'object' | 'array' | 'merge' | 'template';
+  /** The declarations of each render, as places in the list of the family. */
+  steps: number[][];
+  form: 'object' | 'array' | 'merge' | 'merge twice' | 'template' | 'react';
   rtl: boolean;
 };
-const declarations = ({ family }: History, ids: number[]): Declaration[] => {
+const declarations = ({ family, form }: History, ids: number[]): Declaration[] => {
   const pool = FAMILIES[family];
-  return [['opacity', 1], ['--row-gap', 3], ['scrollMarginTop', NOT_READ], ...ids.map((id) => pool[id % pool.length])];
+  const all: Declaration[] = [
+    ['opacity', 1],
+    ['--row-gap', 3],
+    ['scrollMarginTop', NOT_READ],
+  ];
+  all.push(...ids.map((id) => pool[id % pool.length]));
+  return form === 'react' ? all.filter(reactTakes) : all;
 };
 
 /**
- * Whether React's `style` takes the declarations of the family, before and after. It throws for any other
- * name or value. One renderer writes both styles of an element.
+ * Whether React's `style` takes the declaration. It throws for any other name. The size of a text is
+ * another number there (style.oracle.test.ts).
  */
-function reactTakes({ family, before, after }: History): boolean {
+function reactTakes([name, value]: Declaration): boolean {
   // A module that cannot load fails a law. It is not a name that React refuses.
   if ('error' in react) throw react.error;
-  const pool = FAMILIES[family];
   try {
-    for (const id of [...before, ...after]) react.validateStyleProperty(...pool[id % pool.length], 'View');
+    react.validateStyleProperty(name, value, 'View');
     return true;
   } catch {
     return false;
   }
 }
 
+let made: any;
+const engine = () => (made ??= react.createStyleEngine(true));
+const view = () => engine().styleKind('View');
+
 /** The style as the app writes it: a name that is written again in one object keeps its place there. */
 function parts(list: Declaration[], form: History['form']): Record<string, unknown>[] {
-  if (form === 'array' || form === 'merge') return list.map((declaration) => Object.fromEntries([declaration]));
+  if (form !== 'object' && form !== 'template') return list.map((declaration) => Object.fromEntries([declaration]));
   const names = list.map(([name]) => name);
   return [Object.fromEntries(list.filter(([name], i) => names.lastIndexOf(name) === i))];
 }
+const AXIS = /^(padding|margin)(Vertical|Horizontal)$/;
+const last = (list: Declaration[]) => list.filter(([name], i) => list.findLastIndex(([other]) => other === name) === i);
+
+/**
+ * The keys that the element gets, and their values. One object has a name once, at its first place. Entries of an
+ * array become one object, where a name stands at its last place. Then an axis is its two sides.
+ */
+function keysOf(h: History, ids: number[]): Declaration[] {
+  let list = declarations(h, ids);
+  if (h.form === 'object' || h.form === 'template') list = Object.entries(parts(list, h.form)[0]) as Declaration[];
+  if (h.form === 'react') {
+    const number = list.findLastIndex(([name, value]) => name === 'flex' && typeof value === 'number');
+    list = list.filter(([name], i) => i > number || !/^flex(Grow|Shrink|Basis)$/.test(name));
+  }
+  return last(
+    last(list).flatMap(([name, value]) => {
+      const axis = AXIS.exec(name);
+      const sides = axis?.[2] === 'Vertical' ? ['Top', 'Bottom'] : ['Right', 'Left'];
+      return axis ? sides.map((side): Declaration => [axis[1] + side, value]) : [[name, value]];
+    }),
+  );
+}
+
+/** A style as a component of Octane converts it, before it is put in order (packages/octane/src/style.js). */
+function converted(style: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  for (const name in style)
+    if (name === 'flex' || AXIS.test(name)) api.addWhole(out, name, style[name]);
+    else api.addDeclarations(out, { [name]: style[name] });
+  return out;
+}
+
 function styleOf(h: History, ids: number[]) {
   const { form } = h;
   const list = declarations(h, ids);
   const [first, ...rest] = parts(list, form);
-  // A style in a template: the build writes it as it is when no name sets a side of a name before it.
+  // A style in a template: the build writes it as it is when no name sets a side of a name before it, and no
+  // name is one that only a component converts (lower-views.ts).
   if (form === 'template') {
     const names: Record<string, number> = {};
     for (const name in first) {
-      if (api.overlapsStyle(names, name)) return api.webSourceOrder(first);
+      if (name === 'flex' || AXIS.test(name) || api.overlapsStyle(names, name))
+        return api.webSourceOrder(converted(first));
       names[name] = 1;
     }
     return first;
   }
-  if (form === 'merge') {
-    const merged = api.mergeStyle(first, ...rest, undefined, false);
-    return reactTakes(h) ? merged : api.webSourceOrder(merged);
+  if (form === 'react') return engine().hostStyle(view(), [first, ...rest]) ?? {};
+  if (form === 'merge' || form === 'merge twice') {
+    const merged = api.mergeStyle(converted(first), ...rest.map(converted), undefined, false);
+    return form === 'merge' ? merged : api.webSourceOrder(merged);
   }
-  return api.webSourceOrder(rest.reduce((style, part) => api.addDeclarations(style, part), { ...first }));
+  return api.webSourceOrder(converted(rest.reduce((style, part) => api.addDeclarations(style, part), { ...first })));
 }
 
 /**
@@ -302,16 +423,23 @@ function needlessDeletes(list: Declaration[]): string[] {
     },
   );
   for (const [name, value] of list)
-    if (/^(padding|margin|flex)/.test(name) && typeof value === 'number') api.addLonghands(style, name, value);
+    if (/^(padding|margin|flex)/.test(name) && typeof value === 'number')
+      for (const add of [api.addLonghands, api.addWhole]) add(style, name, value);
   return needless;
 }
+
+/** Whether a style got a comment though no two of its names set one side. */
+const needlessComments = (h: History, ids: number[], style: Record<string, unknown>) =>
+  [false, true].every((rtl) => {
+    const all = keysOf(h, ids).flatMap(([name]) => longhandsOf(name, rtl));
+    return new Set(all).size === all.length;
+  }) && Object.values(style).some((value) => String(value).includes('/*'));
 
 const ids = fc.array(fc.nat({ max: 9 }), { maxLength: 5 });
 const history = fc.record({
   family: fc.constantFrom(...Object.keys(FAMILIES)),
-  before: ids,
-  after: ids,
-  form: fc.constantFrom('object' as const, 'array' as const, 'merge' as const, 'template' as const),
+  steps: fc.array(ids, { minLength: 1, maxLength: 4 }),
+  form: fc.constantFrom<History['form']>('object', 'array', 'merge', 'merge twice', 'template', 'react'),
   rtl: fc.boolean(),
 });
 
@@ -326,8 +454,7 @@ const pairs = Object.entries(FAMILIES).flatMap(([family, pool]) =>
             enters: [family],
             build: (): History => ({
               family,
-              before,
-              after: [i, j],
+              steps: [before, [i, j]],
               form: before.length > 1 ? 'template' : 'object',
               rtl: i > j,
             }),
@@ -347,13 +474,13 @@ const changes = Object.entries(FAMILIES).flatMap(([family, pool]) =>
             b[0] === a[0]
               ? []
               : [true, false].flatMap((first) =>
-                  (['object', 'merge'] as const).map((form) => ({
-                    name: `${family}: ${a[0]} from ${from[1]} to ${a[1]} ${first ? 'before' : 'after'} ${b.join(' ')}${form === 'merge' ? ', merged' : ''}`,
+                  (['object', 'merge', 'react'] as const).map((form) => ({
+                    name: `${family}: ${a[0]} from ${from[1]} to ${a[1]} ${first ? 'before' : 'after'} ${b.join(' ')}${form === 'merge' ? ', merged' : form === 'react' ? ', in React' : ''}`,
                     enters: [family],
                     build: (): History => ({
                       family,
-                      before: first ? [k, j] : [j, k],
-                      after: first ? [i, j] : [j, i],
+                      // To the other value and back.
+                      steps: [first ? [k, j] : [j, k], first ? [i, j] : [j, i], first ? [k, j] : [j, k]],
                       form,
                       rtl: i > j,
                     }),
@@ -364,60 +491,128 @@ const changes = Object.entries(FAMILIES).flatMap(([family, pool]) =>
   ),
 );
 
-oracleProperty<History, Element>({
-  id: 'style-order-update',
+// One of two names is gone in the next style, and then the other one is alone or has a refused text.
+const removals = Object.entries(FAMILIES).flatMap(([family, pool]) =>
+  pool.flatMap((a, i) =>
+    pool.flatMap((b, j) =>
+      a[0] === b[0]
+        ? []
+        : pool.flatMap((next, k) =>
+            next[0] !== b[0] || pool.slice(k + 1).some(([name]) => name === b[0])
+              ? []
+              : [
+                  {
+                    name: `${family}: ${a.join(' ')} is gone from ${b.join(' ')}, then ${next[1]}`,
+                    enters: [family],
+                    build: (): History => ({ family, steps: [[i, j], [k]], form: 'object', rtl: i > j }),
+                  },
+                ],
+          ),
+    ),
+  ),
+);
+
+const UPDATE = 'style-order-update';
+/** A wrong answer: `change` of what the element shows after the last step. */
+const wrong = (name: string, constructed: string, change: Record<string, string | undefined>) => ({
+  name,
+  law: UPDATE,
+  history: { constructed },
+  corrupt: (trace: readonly Observation[]) =>
+    trace.map(({ checkpoint, value }) => {
+      if (checkpoint !== 'elements') return { checkpoint, value };
+      const elements = [...(value as Element[])];
+      const end: Record<string, string | undefined> = { ...elements.at(-1), ...change };
+      for (const side in end) if (end[side] === undefined) delete end[side];
+      return { checkpoint, value: [...elements.slice(0, -1), end] };
+    }),
+});
+
+oracleProperty<History, Element[]>({
+  id: UPDATE,
   owns: ['packages/core/src/style-order.js'],
   law: {
     statement:
-      'For every style, a later declaration wins over an earlier one that sets the same side, whether either is a shorthand or a longhand; an array counts as its entries one after another.',
-    authority: 'CSS Cascade 5, order of appearance, and CSSOM; Decision by Audit on Issue #584, 2026-12-23',
+      "For every sequence of style objects whose texts Chromium accepts, the element ends with the same computed style as a new element that receives only the last object's declarations, in the order our rule gives them. A text that Chromium refuses sets nothing: a value that the same key set before stays, as on a plain <div>. A key that is gone from the last object is gone from the element.",
+    authority:
+      'Decision by Audit on PR #763, 2026-12-24; the order: CSS Cascade 5, order of appearance, and CSSOM, Decision by Audit on Issue #584, 2026-12-23',
     limits:
-      'A renderer update on an element, with set values of one family of properties at a time. React takes only physical names, with numbers and percentages for lengths, so its style needs no family comment.',
+      'Set values of one family of properties at a time. React takes only physical names. An axis is its two sides, and takes the place of a side before it, also with a refused text.',
   },
   histories: {
     arbitrary: history,
     states: Object.keys(FAMILIES),
     runs: 200,
     fixedSeeds: [20261210],
-    constructed: [...pairs, ...changes],
+    constructed: [...pairs, ...changes, ...removals],
   },
   // The groups of sides are a fast path: without them each pair of names is compared.
   work: { ratio: 1 },
   reached: ({ family }) => [family],
   model(h) {
     const element: Element = {};
-    for (const [name, value] of declarations(h, h.after)) write(element, name, value, h.rtl);
-    return element;
+    const elements: Element[] = [];
+    let before: Declaration[] = [];
+    for (const ids of h.steps) {
+      const after = keysOf(h, ids);
+      step(element, before, after, h.rtl);
+      elements.push({ ...element });
+      before = after;
+    }
+    return elements;
   },
   driver(h, observe) {
     try {
-      const before = styleOf(h, h.before);
-      const after = styleOf(h, h.after);
       const element: Element = {};
-      update(element, {}, before, h.rtl);
-      update(element, before, after, h.rtl);
-      observe('element', element);
-      observe('needless deletes', needlessDeletes(declarations(h, h.after)));
+      const elements: Element[] = [];
+      let before = {};
+      let comments = false;
+      for (const ids of h.steps) {
+        const after = styleOf(h, ids);
+        update(element, before, after, h.rtl);
+        elements.push({ ...element });
+        comments ||= needlessComments(h, ids, after);
+        before = after;
+      }
+      observe('elements', elements);
+      observe('needless deletes', needlessDeletes(declarations(h, h.steps.at(-1)!)));
+      observe('needless comments', comments);
     } catch (error) {
-      observe('element', { error: String(error) });
+      observe('elements', { error: String(error) });
     }
   },
   check: (_, trace, expected) =>
-    differs('element', 'style-order-update', trace, [
-      { checkpoint: 'element', value: expected },
+    differs('elements', UPDATE, trace, [
+      { checkpoint: 'elements', value: expected },
       { checkpoint: 'needless deletes', value: [] },
+      { checkpoint: 'needless comments', value: false },
     ]) ?? pass,
   calibrations: [
-    {
-      name: 'a change of the shorthand alone covers the later longhand',
-      law: 'style-order-update',
-      history: { constructed: 'padding: padding 16, then paddingTop 4, from padding 16' },
-      corrupt: (trace: readonly Observation[]) =>
-        trace.map(({ checkpoint, value }) => ({
-          checkpoint,
-          value: checkpoint === 'element' ? { ...(value as Element), 'padding-top': '16px' } : value,
-        })),
-    },
+    wrong(
+      'a change of the shorthand alone covers the later longhand',
+      'padding: padding 16, then paddingTop 4, from padding 16',
+      { 'padding-top': '16px' },
+    ),
+    wrong(
+      'in React, a change of the var() alone loses the longhand after it',
+      'padding: padding from 16 to var(--p) before paddingTop 4, in React',
+      { 'padding-top': 'var(--p) part 0' },
+    ),
+    wrong('a refused text is split', 'invalid: padding 16, then padding 5 2px, from padding 16', {
+      'padding-right': '2px',
+      'padding-left': '2px',
+    }),
+    wrong(
+      'an earlier side is removed because of a refused text',
+      'invalid: paddingTop 4, then padding 5 2px, from paddingTop 4',
+      { 'padding-top': undefined },
+    ),
+    wrong('a value stays though its key is gone', 'invalid: padding 16 is gone from paddingTop 4, then -1px', {
+      'padding-left': '16px',
+    }),
+    wrong('a refused text blocks the next valid one', 'invalid: padding from 5 2px to 2px before paddingTop 4', {
+      'padding-left': '16px',
+    }),
   ],
 });
 
@@ -480,7 +675,8 @@ function sidesOf(name: string, rtl: boolean): string[] {
   ];
 }
 const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
-const isUnset = (value: unknown) => value === undefined || value === '' || Number.isNaN(value);
+const isUnset = (value: unknown) =>
+  value === undefined || Number.isNaN(value) || (typeof value === 'string' && value.trim() === '');
 /** Whether two names of the style set the same side, in either direction. */
 const meets = (style: Declaration[]) =>
   [false, true].some((rtl) => {
@@ -519,7 +715,7 @@ const NAMES: Record<string, string[]> = {
 };
 const names = Object.values(NAMES).flat();
 type Identity = { group: string; styles: Declaration[][] };
-const setValue = fc.constantFrom<any>(4, 5, 'var(--v)', '1px 2px', undefined, '');
+const setValue = fc.constantFrom<any>(4, 5, 'var(--v)', '1px 2px', undefined, '', ' ');
 const identities = fc.record({
   group: fc.constantFrom(...Object.keys(NAMES)),
   styles: fc.array(
@@ -527,6 +723,25 @@ const identities = fc.record({
     { minLength: 1, maxLength: 2000, size: 'xsmall' },
   ),
 });
+
+// Every two names of a group in both orders, with a value that can be split and one that cannot.
+const everyTwo = Object.entries(NAMES).map(([group, own]) => ({
+  name: `every two names of ${group}`,
+  enters: [group],
+  build: (): Identity => ({
+    group,
+    styles: own.flatMap((a) =>
+      own.flatMap((b) =>
+        a === b
+          ? []
+          : [4, 'var(--v)'].map((value): Declaration[] => [
+              [a, value],
+              [b, 5],
+            ]),
+      ),
+    ),
+  }),
+}));
 
 oracleProperty<Identity, Record<string, unknown>>({
   id: 'style-order-identity',
@@ -542,24 +757,7 @@ oracleProperty<Identity, Record<string, unknown>>({
     states: Object.keys(NAMES),
     runs: 200,
     fixedSeeds: [20261210],
-    // Every two names of a group in both orders, with a value that can be split and one that cannot.
-    constructed: Object.entries(NAMES).map(([group, own]) => ({
-      name: `every two names of ${group}`,
-      enters: [group],
-      build: (): Identity => ({
-        group,
-        styles: own.flatMap((a) =>
-          own.flatMap((b) =>
-            a === b
-              ? []
-              : [4, 'var(--v)'].map((value): Declaration[] => [
-                  [a, value],
-                  [b, 5],
-                ]),
-          ),
-        ),
-      }),
-    })),
+    constructed: everyTwo,
   },
   reached: ({ group }) => [group],
   model: ({ styles }) =>
@@ -589,4 +787,48 @@ oracleProperty<Identity, Record<string, unknown>>({
         value: { ...(value as object), '0 width,4 height,5': wrong },
       })),
   })),
+});
+
+const AGAIN = 'style-order-again';
+oracleProperty<Identity, Record<string, unknown>>({
+  id: AGAIN,
+  owns: ['packages/core/src/style-order.js'],
+  law: {
+    statement: 'For every style, ordering it twice gives the same text as ordering it once.',
+    authority: 'Decision by Audit on PR #763, 2026-12-24',
+    limits: 'The order for the web. The names and values are the ones of the law above.',
+  },
+  histories: {
+    arbitrary: identities,
+    states: Object.keys(NAMES),
+    runs: 200,
+    fixedSeeds: [20261210],
+    constructed: everyTwo,
+  },
+  reached: ({ group }) => [group],
+  model: ({ styles }) => Object.fromEntries(styles.map((style, i) => [`${i} ${style.join(' ')}`, 'the same'])),
+  driver({ styles }, observe) {
+    const seen: Record<string, unknown> = {};
+    for (const [i, list] of styles.entries()) {
+      const text = (style: object) => Object.entries(style).join('; ');
+      const once = api.webSourceOrder(Object.fromEntries(list));
+      // Ordered again as it is, and merged into a new style, as a component does with a style it is given.
+      const again = [api.webSourceOrder(once), api.mergeStyle({}, once)].map(text);
+      seen[`${i} ${list.join(' ')}`] = again.find((twice) => twice !== text(once)) ?? 'the same';
+    }
+    observe('styles', seen);
+  },
+  check: (_, trace, expected) => differs('styles', AGAIN, trace, [{ checkpoint: 'styles', value: expected }]) ?? pass,
+  calibrations: [
+    {
+      name: 'the comment of the first time stays in the text',
+      law: AGAIN,
+      history: { constructed: 'every two names of gap' },
+      corrupt: (trace: readonly Observation[]) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), '0 gap,4 rowGap,5': 'gap,4px/*gap:4px;rowGap:5px*//*gap:4px;rowGap:5px*/' },
+        })),
+    },
+  ],
 });

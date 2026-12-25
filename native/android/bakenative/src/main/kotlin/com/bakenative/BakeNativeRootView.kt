@@ -23,6 +23,8 @@ import com.bakenative.modules.BakeNativeSubscription
 import com.bakenative.modules.installGeneratedModule
 import com.bakenative.newer.Back33
 import java.io.File
+import java.util.Collections
+import java.util.WeakHashMap
 
 /**
  * BakeNative brownfield-first embeddable root View (`com.bakenative.BakeNativeRootView`).
@@ -72,13 +74,23 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             xml: String, widthPx: Int, heightPx: Int, viewportWidthCss: Float, viewportHeightCss: Float, currentColorArgb: Int,
         ): ByteArray?
 
-        /** Register a font file (.ttf/.otf) under a family name for text rendering and measurement. */
-        fun registerFont(family: String, file: File) { BakeTypefaceCache.registerFont(family, file) }
+        /**
+         * Register a font file (.ttf/.otf) under a family name for text rendering and measurement. A `font-family` finds
+         * it by this name, after the `@font-face` rules of the bundle. Text that is on screen is laid out again.
+         */
+        fun registerFont(family: String, file: File) { fontNotice.after { BakeTypefaceCache.registerFont(family, file) } }
 
         /** Override the process default font family (e.g., for deterministic parity runs). */
-        fun setDefaultFontFamily(family: String?) { BakeTypefaceCache.setDefaultFamily(family) }
+        fun setDefaultFontFamily(family: String?) { fontNotice.after { BakeTypefaceCache.setDefaultFamily(family) } }
 
-        private fun ensureLibsLoaded() {
+        /** The open roots. A root without a document is skipped. */
+        private val roots = Collections.synchronizedMap(WeakHashMap<BakeNativeRootView, Unit>())
+        private val fontNotice = BakeFontNotice(
+            post = { Handler(Looper.getMainLooper()).post(it) },
+            tell = { synchronized(roots) { roots.keys.toList() }.forEach { it.layOutWithNewFonts() } },
+        )
+
+        internal fun ensureLibsLoaded() {
             if (libsLoaded) return
             synchronized(this) {
                 if (!libsLoaded) {
@@ -104,8 +116,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     /** Set before loading only for the standalone application's root. */
     var isAppRoot: Boolean = false
     internal var isContainerMounted = false
-    internal var mountedInsets: WindowInsets? = null
-    internal var mountedWindowInsets: WindowInsets? = null
+    internal var windowBars: BakeWindowBars? = null
+    internal val placeWatch = BakeRootPlaceWatch(this)
     internal var pendingMount: MountLoader? = null
 
     internal var viewportWDp: Float = 0f
@@ -131,6 +143,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var imeBottomInsetPx: Int = 0
     internal val tapTouchSlopPx: Int = ViewConfiguration.get(context).scaledTouchSlop
     internal var measuredContentHeightDp: Float = 0f
+    internal var destroying = false
     internal val moduleSubscriptions = mutableMapOf<String, BakeNativeSubscription>()
     internal val installedModules = com.bakenative.modules.installedModules()
     internal val moduleConstants = HashMap<String, Map<String, Any?>>()
@@ -139,19 +152,22 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal val devState = RootDevState()
     internal val viewportRequests = BakeViewportRequests()
     internal val imeState = RootImeState(tapTouchSlopPx)
-    internal val activePress = BakeActivePress(tapTouchSlopPx, commit = {
-        val h = nativeHandle
-        if (h != 0L) {
-            jniCommit(h, viewportWDp, viewportHDp, density)
-            onAfterNativeMutation()
-        }
-    }) { x, y, surface ->
-        val h = nativeHandle
-        val result = if (h == 0L) 0L else nativeSetTouchActive(h, x, y, surface?.code ?: 0)
-        val outside = result ushr 1
-        if (outside != 0L) host.onDispatchEvent(outside, "pressoutside", 0.0, null)
-        result and 1L != 0L
+    internal val touchStream by lazy(LazyThreadSafetyMode.NONE) {
+        BakeTouchStream(
+            host, mainHandler,
+            step = { x, y, step, time -> nativeHandle.let { if (it == 0L) 0 else nativeTouch(it, x, y, step, time) } },
+            commitNow = {
+                val h = nativeHandle
+                if (h != 0L) {
+                    jniCommit(h, viewportWDp, viewportHDp, density)
+                    onAfterNativeMutation()
+                }
+            },
+        )
     }
+    internal val activePress = BakeActivePress(
+        tapTouchSlopPx, commit = { touchStream.commit() }, tell = { touchStream.tell() },
+    ) { x, y, surface -> touchStream.update(x, y, surface) }
     internal val modalState = ModalOverlayState()
     internal val sheetState = SheetOverlayState()
     internal var decorOuterScrimView: BakeDecorOuterScrimView? = null
@@ -220,6 +236,17 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     var onContentHeight: ((Float) -> Unit)? = null
     /** Optional map assigned to `globalThis.__bakeInitialProps` before evaluating `app.hbc`. Set it before loading. */
     var initialProps: Map<String, Any?>? = null
+    internal val locale = RootLocale()
+    /**
+     * The language this app gives the root, for example `"ko"`. It comes before the choice the bundle
+     * saved (`setLocale`) and the system's languages. Set it before the bundle opens; null: those decide.
+     */
+    var language: String?
+        get() = locale.given
+        set(value) {
+            locale.given = value?.trim()?.takeIf { it.isNotEmpty() }
+            warnIfLanguageIsLate()
+        }
     /** Allow cleartext `http://` Frame-0 prefetches for non-loopback hosts (default false; E2E/dev opt-in). */
     var allowHttpPrefetch: Boolean = false
     /** Optional Brownfield hook invoked before each Frame-0 prefetch request starts. Return false to skip. */
@@ -240,7 +267,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             val changed = syncEnvironmentFromContext()
             val h = nativeHandle
             if (changed && h != 0L && viewportWDp > 0f && viewportHDp > 0f) {
-                withDeferredListSync { nativeCommit(h, viewportWDp, viewportHDp, density) }
+                jniCommit(h, viewportWDp, viewportHDp, density)
                 onAfterNativeMutation()
             }
         }
@@ -282,6 +309,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     init {
         if (!skipNativeInitForTest) ensureLibsLoaded()
         bindViewHost()
+        roots[this] = Unit
+        syncLayoutDirection()
+        activePress.stream = touchStream
         if (!skipNativeInitForTest) {
             nativeHandle = nativeCreate(host)
             if (nativeHandle != 0L) {
@@ -427,7 +457,14 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         onConfigurationChangedImpl(newConfig)
     }
 
+    /** Core decides `:focus-visible` by the last input, so it hears of every hardware key. */
+    internal fun noteKeyDown(event: KeyEvent) {
+        if (event.action != KeyEvent.ACTION_DOWN || event.isSystem) return
+        jniNoteKeyDown(nativeHandle, event.isCtrlPressed || event.isAltPressed || event.isMetaPressed)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        noteKeyDown(event)
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
             if (handleBackPress()) return true
         }
@@ -463,10 +500,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         setMeasuredDimension(w, computeFitsContentMeasuredHeightPx(fitsContent, measuredContentHeightDp, density, hMode, MeasureSpec.getSize(heightMeasureSpec)))
     }
 
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { onLayoutImpl(r - l, b - t) }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        onLayoutImpl(r - l, b - t)
+        fieldInView.keep(this)
+    }
+
+    private val fieldInView = BakeFieldInView()
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        fieldInView.remember(this, h, oldh)
         onSizeChangedImpl(w, h)
     }
 
@@ -508,7 +551,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeFireRaf(handle: Long, rafId: Int, nowMs: Double)
     @PublishedApi internal external fun nativeResolveFetch(handle: Long, reqId: Int, status: Int, headers: Any?, body: ByteArray, err: String?)
     private external fun nativeTrimMemory(handle: Long)
-    @PublishedApi internal external fun nativeDestroy(handle: Long)
+    @PublishedApi internal external fun nativeClose(handle: Long)
+    @PublishedApi internal external fun nativeDestroy(handle: Long): Boolean
     @PublishedApi internal external fun nativeTickMotion(handle: Long, nowMs: Double): Int
     @PublishedApi internal external fun nativeHasActiveMotion(handle: Long): Boolean
     @PublishedApi internal external fun nativeContentHeight(handle: Long): Float
@@ -524,24 +568,22 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeSetListContentSize(handle: Long, listNodePtr: Long, widthDp: Float, heightDp: Float)
     @PublishedApi internal external fun nativeSetIntrinsicSize(handle: Long, nodePtr: Long, wDp: Float, hDp: Float)
     @PublishedApi internal external fun nativeSetViewIntrinsicSize(handle: Long, viewId: Long, wDp: Float, hDp: Float)
-    @PublishedApi internal external fun nativeKeyboardFrame(handle: Long, height: Double, target: Double, inset: Double, progress: Double, duration: Double, phase: Int, visible: Boolean): Boolean
+    @PublishedApi internal external fun nativeKeyboardFrame(handle: Long, height: Double, target: Double, pan: Double, inset: Double, progress: Double, duration: Double, phase: Int, visible: Boolean): Boolean
     @PublishedApi internal external fun nativeDispatchHostEvent(handle: Long, name: String, payload: Any?)
     private external fun nativeSettlePromise(handle: Long, promiseId: Long, ok: Boolean, value: Any?)
     @PublishedApi internal external fun nativeDrainWorkerEvents(handle: Long): Int
     @PublishedApi internal external fun nativeSetGlobal(handle: Long, name: String, value: Any?)
     @PublishedApi internal external fun nativeEvalScript(handle: Long, code: String, url: String)
-    @PublishedApi internal external fun nativeRootBgArgb(handle: Long): Int
-    @PublishedApi internal external fun nativeCanvasArgb(handle: Long): Int
+    @PublishedApi internal external fun nativePageBackgroundArgb(handle: Long): Int
     @PublishedApi internal external fun nativeRootScrollLocked(handle: Long): Boolean
     @PublishedApi internal external fun nativeOverlayBackdropArgb(handle: Long): Int
-    @PublishedApi internal external fun nativeHasModal(handle: Long): Boolean
-    @PublishedApi internal external fun nativeTopModalView(handle: Long): View?
     @PublishedApi internal external fun nativeOverlayCount(handle: Long): Int
     @PublishedApi internal external fun nativeOverlayViewAt(handle: Long, index: Int, outMeta: FloatArray): View?
     @PublishedApi internal external fun nativeOpenSheetView(handle: Long): View?
     @PublishedApi internal external fun nativeSetModalViewport(handle: Long, w: Float, h: Float, top: Float, right: Float, bottom: Float, left: Float)
     @PublishedApi internal external fun nativeClearModalViewport(handle: Long)
-    private external fun nativeSetTouchActive(handle: Long, xDp: Float, yDp: Float, surface: Int): Long
+    @PublishedApi internal external fun nativeNoteKeyDown(handle: Long, shortcut: Boolean)
+    private external fun nativeTouch(handle: Long, xDp: Float, yDp: Float, step: Int, timeMs: Long): Int
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?
     @PublishedApi internal external fun nativeSetExternalChrome(handle: Long, externalHeader: Boolean, externalTabBar: Boolean)
@@ -549,11 +591,14 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeSetScreen(handle: Long, screen: String?)
     @PublishedApi internal external fun nativeSetScreenGroup(handle: Long, group: String?)
     @PublishedApi internal external fun nativeSetScreenParams(handle: Long, params: Any?)
-    @PublishedApi internal external fun nativeResolveScreen(manifestJson: String?, explicitScreen: String?, savedGroup: String?, explicitParamsJson: String?): Array<String?>?
+    @PublishedApi internal external fun nativeResolveScreen(manifestJson: String?, explicitScreen: String?, savedGroup: String?, explicitParamsJson: String?, hostLanguage: String?, savedLanguage: String?, systemLanguages: String?): Array<String?>?
+    @PublishedApi internal external fun nativeSavedLocaleKey(manifestJson: String?): String?
+    @PublishedApi internal external fun nativeSetLocale(handle: Long, tag: String?, rtl: Boolean, intl: String?, hostUnmatched: String?, hostProperty: String?, canSave: Boolean)
     @PublishedApi internal external fun nativePrefetchInputKeys(manifestJson: String?, resolvedScreen: String?): String?
     @PublishedApi internal external fun nativeResolvePrefetches(manifestJson: String?, resolvedScreen: String?, frameParamsJson: String?, initialPropsJson: String?, storageJson: String?, allowHttp: Boolean): String?
     @PublishedApi internal external fun nativeSetEnvironment(handle: Long, dark: Boolean, dpr: Float, rtl: Boolean, locale: String)
     @PublishedApi internal external fun nativeSetFontScale(handle: Long, fontScale: Float): Boolean
+    @PublishedApi internal external fun nativeFontsChanged(handle: Long)
     @PublishedApi internal external fun nativeLayoutDumpJson(handle: Long): String?
     @PublishedApi internal external fun nativeViewForNode(handle: Long, nodePtr: Long): View?
 }

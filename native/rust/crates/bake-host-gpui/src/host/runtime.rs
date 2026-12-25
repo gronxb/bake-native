@@ -23,7 +23,7 @@ use crate::platform::platform_os_name;
 
 use super::BakeDesktopHost;
 use super::callbacks::{
-    clear_persisted_state, default_screen_group_store_path, dev_platform_name, read_persisted_screen_group,
+    clear_persisted_state, default_screen_group_store_path, dev_platform_name, read_persisted,
 };
 use super::handle::{BundleSource, SharedHostState, WakeSignal};
 use super::measurement::{
@@ -52,9 +52,11 @@ impl BakeDesktopHost {
             active_screen: None,
             active_screen_group: None,
             active_screen_params_json: None,
+            language: Default::default(),
             synced_images: HashMap::new(),
             bundle_image_sizes: None,
             decoded_image_notified: HashMap::new(),
+            early_images: Vec::new(),
             media_cache: SharedMediaCache::default(),
             text_edits: HashMap::new(),
             focused_value_on_entry: None,
@@ -62,7 +64,8 @@ impl BakeDesktopHost {
             sheet_focus: Default::default(),
             focus_report: Default::default(),
             pressed_at: None,
-            overlay_press: None,
+            press_told: None,
+            press_start: None,
             pointer_over: None,
             touch_action_lock: 0,
             visibility_sent: true,
@@ -106,11 +109,14 @@ impl BakeDesktopHost {
         if let Some(dir) = &src.bundle_dir {
             self.try_load_sibling_css(dir);
         }
+        // A frame the caller read itself is the one of the first language, as any other.
         if let Some(baked) = &src.baked_bytes {
             self.set_screen(src.screen.clone());
             self.set_screen_params(src.screen_params.as_deref());
-            if let Err(err) = self.load_baked_first_frame(baked, Some(&src.bundle_bytes)) {
-                eprintln!("baked frame refused (fail-closed): {err:?}; mounting from JS");
+            if self.open_locale_of(src.bundle_dir.as_deref()) {
+                if let Err(err) = self.load_baked_first_frame(baked, Some(&src.bundle_bytes)) {
+                    eprintln!("baked frame refused (fail-closed): {err:?}; mounting from JS");
+                }
             }
         } else if let Some(dir) = &src.bundle_dir {
             self.set_screen_params(src.screen_params.as_deref());
@@ -170,30 +176,31 @@ impl BakeDesktopHost {
             old.safe_insets,
             old.font_scale,
         );
-        let (external_header, external_tabbar) = (old.external_header, old.external_tabbar);
         let mut doc = Self::new_doc(st, old.viewport_w, old.viewport_h, old.dpr);
         unsafe {
             let dpr = doc.dpr;
             doc.set_environment(dark, dpr, rtl, &locale);
             doc.set_font_scale(font_scale);
             doc.set_root_insets(insets[0], insets[1], insets[2], insets[3]);
-            doc.set_external_chrome(external_header, external_tabbar);
         }
         self.doc = doc;
 
         self.active_screen = None;
         self.active_screen_group = None;
         self.active_screen_params_json = None;
+        self.language.forget_document();
         self.synced_images.clear();
         self.bundle_image_sizes = None;
         self.decoded_image_notified.clear();
+        self.early_images.clear();
         self.media_cache = SharedMediaCache::default();
         self.text_edits.clear();
         self.focused_value_on_entry = None;
         self.a11y_tracker = A11yLiveTracker::default();
         self.sheet_focus = Default::default();
         self.pressed_at = None;
-        self.overlay_press = None;
+        self.press_told = None;
+        self.press_start = None;
         self.pointer_over = None;
         self.touch_action_lock = 0;
         self.visibility_sent = true;
@@ -363,13 +370,16 @@ impl BakeDesktopHost {
             .state
             .screen_group_store_path
             .as_deref()
-            .and_then(read_persisted_screen_group);
+            .and_then(read_persisted);
         let manifest_json = std::fs::read_to_string(bundle_dir.join("manifest.json")).ok();
-        let resolved = bake_core::screen::resolve_screen(
-            explicit_screen,
-            saved_group.as_deref(),
-            manifest_json.as_deref(),
-        );
+        let resolved = self.resolve_with_languages(manifest_json.as_deref(), |languages| {
+            bake_core::screen::resolve_screen(
+                explicit_screen,
+                saved_group.as_deref(),
+                manifest_json.as_deref(),
+                languages,
+            )
+        });
         self.active_screen = resolved.screen.clone();
         self.active_screen_group = resolved.group.clone();
         let raw_query = self
@@ -485,7 +495,11 @@ impl BakeDesktopHost {
     }
 }
 
+#[cfg(test)]
+mod early_image_tests;
 mod hermes;
+#[cfg(test)]
+mod layout_report_tests;
 #[cfg(test)]
 mod regressions;
 #[cfg(test)]

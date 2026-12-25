@@ -1,8 +1,0 @@
-// Only to build the device tests (run.ts): an Android 9 device takes the test APK. The minSdk in the build files does not change.
-import org.gradle.api.Action
-
-gradle.beforeProject { project ->
-  project.pluginManager.withPlugin('com.android.library') {
-    project.extensions.getByName('androidComponents').finalizeDsl({ ext -> ext.defaultConfig.minSdk = 28 } as Action)
-  }
-}

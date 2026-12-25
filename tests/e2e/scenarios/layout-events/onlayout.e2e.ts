@@ -1,27 +1,45 @@
 import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { tapsAtPoint } from '../../support/platform.ts';
+import { isMobile } from '../../support/platform.ts';
 
 test(
   'a press activates the target and its ancestors until release',
   { tags: scenarioTags('layout-events-react') },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'layout-events-react');
-    await expect(screen.getByText('Press widths 0/0')).toBeVisible();
-    await screen.getByRole('button', 'Probe active').tap();
+    await expect(screen.getByTestId('press-order')).toHaveText('Press order');
+    // A finger holds for longer than the 100 ms a press waits in content that scrolls, so the button is active
+    // before the release. A quicker tap sends onPress at the release and onPressOut after it. A mouse never waits.
+    const probe = screen.getByRole('button', 'Probe active');
+    if (isMobile(platform)) await probe.longPress({ duration: 300 });
+    else await probe.tap();
+    await expect(screen.getByTestId('press-order')).toHaveText('Press order in out press');
     await expect(screen.getByText('Press widths 208/144')).toBeVisible();
     await expect(screen.getByText('Pointer up width 144')).toBeVisible();
     // A tap at the center starts outside the new :active box. The original target still
     // receives pointerdown, and its listener observes the smaller frame.
     await expect(screen.getByText('Shrunk width 0')).toBeVisible();
     const shrink = screen.getByRole('button', 'Shrink');
-    if (tapsAtPoint(platform)) {
-      const { x, y, width, height } = await shrink.boundingBox();
-      await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
-    } else {
-      await shrink.tap();
-    }
+    const { x, y, width, height } = await shrink.boundingBox();
+    await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
     await expect(screen.getByText('Shrunk width 64')).toBeVisible();
+  },
+);
+
+test(
+  'a quick tap shows the pressed look, and a touch presses before that look ends',
+  { tags: scenarioTags('layout-events-react') },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'layout-events-react');
+    await expect(screen.getByTestId('press-order')).toHaveText('Press order');
+    await screen.getByRole('button', 'Probe active').tap();
+    // #711: in content that scrolls, as this page does, a touch shows its press for at least 150 ms, and onPressOut
+    // marks the end of that. onPress does not wait for it, so on iOS and Android it comes first. A mouse press ends
+    // at the release, so on the web and on desktop onPressOut comes first.
+    const order = isMobile(platform) ? 'in press out' : 'in out press';
+    await expect(screen.getByTestId('press-order')).toHaveText(`Press order ${order}`);
+    await expect(screen.getByText(/^Press widths 208\//)).toBeVisible();
+    await expect(screen.getByText('Pointer up width 144')).toBeVisible();
   },
 );
 

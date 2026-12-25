@@ -203,11 +203,6 @@ pub fn ttf_cmap_glyph_id(ttf: &[u8], ch: char) -> Option<u32> {
     None
 }
 
-/// The lines a text field draws its value on. It breaks at line feeds only, and does not wrap.
-pub(crate) fn field_lines(value: &str) -> std::str::Split<'_, char> {
-    value.split('\n')
-}
-
 pub fn wrap_text_lines<F>(text: &str, max_w: f32, max_lines: u8, ellipsis: bool, measure: F) -> Vec<String>
 where
     F: Fn(&str) -> f32,

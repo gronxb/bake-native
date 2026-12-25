@@ -29,7 +29,7 @@
  */
 import { oracleProperty, differs, pass, type Observation } from '@tanstack/oracles';
 import * as policy from './overlay.js';
-import { hows, Page, type How, type Layer } from '../test/overlay-page-oracle.ts';
+import { hows, Page, type Hidden, type How, type Layer } from '../test/overlay-page-oracle.ts';
 
 function record(observe: (key: string, value: unknown) => void, read: () => unknown) {
   try {
@@ -316,11 +316,13 @@ oracleProperty<{ layers: Layer[]; auto: boolean; reverse: boolean }, unknown>({
     const all = [...page, ...layers.flatMap((_, i) => ['a', 'b', 'c'].map((name) => i + 1 + name))];
     const allowed = top ? ring : all;
     const tabs = top ? (reverse ? [...ring].reverse() : [...ring.slice(1), ring[0]]) : [];
+    const late = [0, ...layers.map((_, i) => i + 1)].filter((n) => n >= top).map((n) => n + 'd');
     return [
       auto && !layers.at(-1)!.trap ? layers.length + 'c' : null,
       all.filter((id) => allowed.includes(id)),
       true,
       tabs,
+      late,
     ];
   },
   driver({ layers, auto, reverse }, observe) {
@@ -345,7 +347,9 @@ oracleProperty<{ layers: Layer[]; auto: boolean; reverse: boolean }, unknown>({
             tabs.push(page.focused());
           }
         }
-        return [opened, ids.filter((id) => held.has(id)), landed.every((id) => held.has(id)), tabs];
+        // A control that mounts now with `autoFocus` asks for the focus before anything can stop it.
+        const late = page.layers.map((_, i) => i + 'd').filter((id) => page.mount(id));
+        return [opened, ids.filter((id) => held.has(id)), landed.every((id) => held.has(id)), tabs, late];
       } finally {
         page.close(
           layers.map((_, i) => i + 1),
@@ -356,7 +360,13 @@ oracleProperty<{ layers: Layer[]; auto: boolean; reverse: boolean }, unknown>({
   },
   check: check('O6'),
   calibrations: [
-    wrong('O6', 0, 'the page takes the focus', [null, ['0a', '0b', '0c', '1a', '1b', '1c'], true, ['1b', '1c', '1a']]),
+    wrong('O6', 0, 'the page takes the focus', [
+      null,
+      ['0a', '0b', '0c', '1a', '1b', '1c'],
+      true,
+      ['1b', '1c', '1a'],
+      ['1d'],
+    ]),
   ],
 });
 
@@ -364,7 +374,18 @@ oracleProperty<{ layers: Layer[]; auto: boolean; reverse: boolean }, unknown>({
 const isInside = (layers: Layer[], at: number, n: number): boolean =>
   at === n || (at > 0 && layers[at - 1].nested && isInside(layers, at - 1, n));
 
-type Closing = { layers: Layer[]; focus: number; order: number[]; how: How; auto: boolean; dead: boolean };
+type Closing = {
+  layers: Layer[];
+  focus: number;
+  order: number[];
+  how: How;
+  auto: boolean;
+  dead: boolean;
+  /** The user has clicked beside every control. */
+  nowhere?: boolean;
+  /** The app has hidden the layer that has the focus. */
+  hidden?: Hidden;
+};
 const orders = (rest: number[]): number[][] => [
   [],
   ...rest.flatMap((n) => orders(rest.filter((x) => x !== n)).map((tail) => [n, ...tail])),
@@ -389,7 +410,10 @@ const closings: Closing[] = layerStacks.flatMap((layers) =>
         ),
     ),
 );
-function closeLayers({ layers, focus, order, how, auto, dead }: Closing, observe: Parameters<typeof record>[0]) {
+function closeLayers(
+  { layers, focus, order, how, auto, dead, nowhere, hidden }: Closing,
+  observe: Parameters<typeof record>[0],
+) {
   record(observe, () => {
     const page = new Page(layers);
     try {
@@ -397,6 +421,8 @@ function closeLayers({ layers, focus, order, how, auto, dead }: Closing, observe
       // The top trap has had the focus on `c` before, so that is its last focus.
       if (dead && topTrap(layers)) page.control(topTrap(layers) + 'c').focus();
       page.control(focus + 'c').focus();
+      if (hidden) page.layers[focus].hidden = hidden;
+      if (nowhere || hidden) page.activeElement.blur();
       if (dead) for (let i = 0; i <= layers.length; i++) page.control(i + 'b').disabled = true;
       page.close(order, how);
       return page.focused();
@@ -409,6 +435,7 @@ function closeLayers({ layers, focus, order, how, auto, dead }: Closing, observe
   });
 }
 
+const inside = closings.filter(({ focus, order }) => order.includes(focus));
 oracleProperty<Closing, unknown>({
   id: 'O7',
   owns: ['packages/core/src/overlay.js', 'packages/core/src/web-overlay.js#syncOverlay'],
@@ -418,7 +445,12 @@ oracleProperty<Closing, unknown>({
     authority: 'HTML dialog close steps and hide popover algorithm; BakeNative #870 for several layers',
     limits: 'Up to three layers of one root. The first layer opens without autoFocus.',
   },
-  histories: closings.filter(({ focus, order }) => order.includes(focus)),
+  histories: [
+    ...inside,
+    ...inside
+      .filter(({ focus, dead }) => focus && !dead)
+      .flatMap((closing) => (['display', 'visibility'] as const).map((hidden) => ({ ...closing, hidden }))),
+  ],
   model({ layers, focus, order, dead }) {
     if (!dead) {
       let opener = focus - 1;
@@ -439,17 +471,28 @@ oracleProperty<Closing, unknown>({
   calibrations: [wrong('O7', 0, 'the first control of the page', '0a'), wrong('O7', 0, 'the focus is lost', 'body')],
 });
 
+const elsewhere = closings.filter(({ focus, order }) => focus > 0 && !order.includes(focus));
 oracleProperty<Closing, unknown>({
   id: 'O8',
   owns: ['packages/core/src/overlay.js', 'packages/core/src/web-overlay.js#syncOverlay'],
   law: {
-    statement: 'For every closing layer: if the focus is in another layer that stays open, it does not move.',
-    authority: 'HTML dialog focusing steps: an inert element takes no focus; BakeNative #870',
+    statement:
+      'For every closing layer: if the focus is in another layer that stays open, or if the user has taken it off every control and the layer does not trap it, it does not move. Focus that is on the body because its control was removed or hidden with the layer counts as still inside that layer.',
+    authority:
+      'HTML hide popover algorithm and dialog focusing steps: an inert element takes no focus; BakeNative #870',
     limits: 'Up to three layers of one root on the page of overlay-page-oracle.ts.',
   },
-  histories: closings.filter(({ focus, order }) => focus > 0 && !order.includes(focus)),
-  model: ({ focus }) => focus + 'c',
+  histories: [
+    ...elsewhere,
+    ...closings
+      .filter(({ layers, focus, order, dead }) => focus > 0 && !dead && order.every((n) => !layers[n - 1].trap))
+      .map((closing) => ({ ...closing, nowhere: true })),
+  ],
+  model: ({ focus, nowhere }) => (nowhere ? 'body' : focus + 'c'),
   driver: closeLayers,
   check: check('O8'),
-  calibrations: [wrong('O8', 0, 'the opener takes the focus', '0b')],
+  calibrations: [
+    wrong('O8', 0, 'the opener takes the focus', '0b'),
+    wrong('O8', elsewhere.length, 'the opener takes the focus from nowhere', '0b'),
+  ],
 });

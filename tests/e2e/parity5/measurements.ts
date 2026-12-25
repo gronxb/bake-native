@@ -5,10 +5,13 @@ type NodeFields = Record<string, unknown>;
 export interface FieldText {
   shows: 'value' | 'placeholder' | 'none';
   text: string;
+  /** Web: the colour of the placeholder it shows, with its opacity in the alpha. */
+  color?: string;
 }
 export interface MeasuredNode {
   path: string;
   tag: string;
+  role?: string;
   sel?: string;
   rect: number[];
   text?: string;
@@ -186,6 +189,22 @@ export function linesNotCompared(nodes: MeasuredNode[], platform?: string | null
       return !paragraph.coreLines && (!paragraph.lines || paragraph.drawnLines === undefined);
     })
     .map((n) => n.path);
+}
+
+/** Texts of Chromium's side whose weight the host does not report, by path: a header title without a node of
+ *  its own, an inline child folded into its paragraph. "weight not compared" is no pass of the weight check
+ *  and no failure of the cell. Under platform UI (`roles`) nothing is compared, so it is left out. */
+export function weightsNotCompared(native: MeasuredNode[], web: MeasuredNode[], roles: Set<string>) {
+  const byPath = new Map(native.map((n) => [n.path, n]));
+  const inPlatformUI = (path: string) => {
+    for (let p = path; p; p = p.slice(0, Math.max(0, p.lastIndexOf('/'))))
+      if (roles.has(byPath.get(p)?.role ?? '')) return true;
+    return false;
+  };
+  return web
+    .filter((w) => (w.text || w.ownText) && !w.unseen && w.rect[2] > 0 && w.rect[3] > 0)
+    .filter((w) => byPath.get(w.path)?.fontWeight == null && !inPlatformUI(w.path))
+    .map((w) => w.path);
 }
 
 /**

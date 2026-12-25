@@ -8,6 +8,7 @@ import {
   firstRenders,
   longhands,
   styleOf,
+  TEXT_FAMILIES,
   updates,
   VARIABLES,
   WHOLE_FAMILIES,
@@ -19,7 +20,7 @@ const { chromium } = createRequire(join(import.meta.dirname, '../e2e/package.jso
 
 const setup = `const roots = [];
 globalThis.mount = () => { const box = document.body.appendChild(document.createElement('div')); roots.push(makeRoot(box)); return roots.length - 1; };
-globalThis.show = (i, style, name, kind) => { roots[i](style, name, kind); return true; };`;
+globalThis.show = (i, style, name, kind) => { return roots[i](style, name, kind); };`;
 const APPS = {
   react: {
     source: `import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom'; import { KeyboardAwareScrollView, KeyboardToolbar, List, Modal, SafeAreaView, Text, View } from '@bake-native/react';
@@ -27,6 +28,7 @@ const App = (p) => p.kind === 'List' ? <List data={[1]} itemHeight={20} renderIt
   : p.kind === 'KeyboardAwareScrollView' ? <KeyboardAwareScrollView testID="t" style={p.style}/>
   : p.kind === 'KeyboardToolbar' ? <KeyboardToolbar testID="t" style={p.style}/>
   : p.kind === 'SafeAreaView' ? <SafeAreaView testID="t" style={p.style}/>
+  : p.kind === 'SafeAreaView without edges' ? <SafeAreaView testID="t" edges={[]} style={p.style}/>
   : p.kind === 'Text' ? <Text testID="t" style={p.style}>a</Text>
   : p.kind === 'Modal' ? <Modal visible testID="t" style={p.style}/>
   : <View testID="t" className={p.name} style={p.style}/>;
@@ -40,6 +42,7 @@ function App(p) @{
   @else if (p.kind === 'KeyboardAwareScrollView') { <KeyboardAwareScrollView testID="t" style={p.style}/> }
   @else if (p.kind === 'KeyboardToolbar') { <KeyboardToolbar testID="t" style={p.style}/> }
   @else if (p.kind === 'SafeAreaView') { <SafeAreaView testID="t" style={p.style}/> }
+  @else if (p.kind === 'SafeAreaView without edges') { <SafeAreaView testID="t" edges={[]} style={p.style}/> }
   @else if (p.kind === 'Text') { <Text testID="t" style={p.style}>a</Text> }
   @else if (p.kind === 'Modal') { <Modal visible={true} testID="t" style={p.style}/> }
   @else { <View testID="t" class={p.name} style={p.style}/> }
@@ -157,6 +160,64 @@ for (const name of ['react', 'octane'] as const) {
           assert.equal(used, expected);
         });
 
+      // Of an update that changes only the padding, the browser would also set the sides that stay.
+      test('SafeAreaView: an update of the padding keeps a side with a value of its own', async () => {
+        const session = await page.context().newCDPSession(page);
+        const insets = (top: number, bottom: number) =>
+          session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, bottom } });
+        await insets(20, 30);
+        const used = await page.evaluate(() => {
+          const { mount, show } = globalThis as any;
+          const index = mount();
+          const read = () => {
+            const all = document.querySelectorAll('[data-testid=t]');
+            const { paddingTop, paddingRight, paddingBottom, paddingLeft } = getComputedStyle(all[all.length - 1]);
+            return [paddingTop, paddingRight, paddingBottom, paddingLeft].join(' ');
+          };
+          return [5, 6].map((padding) => {
+            show(index, { padding, paddingBottom: 8 }, undefined, 'SafeAreaView');
+            return read();
+          });
+        });
+        await insets(0, 0);
+        assert.deepEqual(used, ['25px 5px 38px 5px', '26px 6px 38px 6px']);
+      });
+
+      test('SafeAreaView: no edges and no style', async () => {
+        const used = await page.evaluate(() => {
+          const { mount, show } = globalThis as any;
+          show(mount(), undefined, undefined, 'SafeAreaView without edges');
+          const all = document.querySelectorAll('[data-testid=t]');
+          return getComputedStyle(all[all.length - 1]).padding;
+        });
+        assert.equal(used, '0px');
+      });
+
+      test('a custom property reaches a grandchild, changes, and goes again', async () => {
+        const colors = await page.evaluate(() => {
+          const { mount, show } = globalThis as any;
+          const index = mount();
+          let leaf: Element | undefined;
+          return [{ '--accent': 'red', '--count': 2 }, { '--accent': 'blue', '--count': 3 }, { '--count': 3 }, {}].map(
+            (style) => {
+              const view = show(index, style).firstElementChild;
+              if (!leaf) {
+                view.innerHTML = '<p><b style="color:var(--accent,lime);opacity:calc(var(--count,1) / 10)"></b></p>';
+                leaf = view.querySelector('b')!;
+              }
+              const { color, opacity } = getComputedStyle(leaf);
+              return color + ' ' + opacity;
+            },
+          );
+        });
+        assert.deepEqual(colors, [
+          'rgb(255, 0, 0) 0.2',
+          'rgb(0, 0, 255) 0.3',
+          'rgb(0, 255, 0) 0.3',
+          'rgb(0, 255, 0) 0.1',
+        ]);
+      });
+
       for (const [title, family] of Object.entries(FAMILIES)) {
         if (name === 'react' && !family.react) continue;
         for (const [form, parts] of Object.entries(firstRenders(family)))
@@ -167,8 +228,8 @@ for (const name of ['react', 'octane'] as const) {
           for (const [form, renders] of Object.entries(updates(family)))
             test(`${title} over the class .${name}: ${form}`, () => check(renders, family, { name }));
       }
-      if (name === 'react') return;
-      for (const [title, family] of Object.entries(WHOLE_FAMILIES))
+      for (const [title, family] of Object.entries(WHOLE_FAMILIES)) {
+        if (name === 'react' && !family.react) continue;
         for (const rtl of title.includes('logical') ? [false, true] : [false]) {
           const all = { ...firstRenders(family), ...updates(family) } as Record<string, Part[] | [Part[], Part[]]>;
           for (const [form, value] of Object.entries(all)) {
@@ -176,6 +237,19 @@ for (const name of ['react', 'octane'] as const) {
             test(`${title}, ${rtl ? 'rtl' : 'ltr'}: ${form}`, () => check(renders, family, { rtl }));
           }
         }
+      }
+      for (const [title, { short, long, split }] of Object.entries(TEXT_FAMILIES)) {
+        const family = {
+          short: [...short, 0],
+          long: [...long, 0],
+          react: true,
+          read: split.map(([key]) => key),
+        } as any;
+        for (const parts of [[[short, long]], [[long, short]], [[short], [long]], [[long], [short]]] as Part[][])
+          test(`${title}: ${JSON.stringify(styleOf(parts))}`, () => check([parts], family));
+        test(`${title}: the longhand goes`, () => check([[[short, long]], [[short]]], family));
+        test(`${title}: only the longhand changes`, () => check([[[short, [long[0], 9]]], [[short, long]]], family));
+      }
     });
   }
 }

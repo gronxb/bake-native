@@ -90,20 +90,93 @@ The Octane example has no `Text`: the label is `Pressable`'s `children`, so its 
 </Tab>
 </Tabs>
 
-A `style` array merges from left to right, so later entries win. `false`, `null`, `undefined`, `0` and `''` are skipped. That is why `selected && styles.selected` adds the style only while `selected` is true.
+A `style` array merges from left to right: when two entries set the same property, the later one wins. `false`, `null`, `undefined`, `0` and `''` are skipped. That is why `selected && styles.selected` adds the style only while `selected` is true.
+
+## Values [#values]
+
+A style object, inline or in `StyleSheet.create`, takes the same values as a stylesheet. A length written as a number is in density-independent pixels, the same as `px`.
+
+In `fontSize` and `lineHeight`, a number also follows the system text size: `20` becomes `1.25rem`, which is 20 pixels at the default text size. Write `'20px'` for text that stays the same size.
+
+```tsx
+<View style={{ height: '100vh', padding: '8px 16px' }}>
+  <View style={{ width: '50%', aspectRatio: '16 / 9', marginTop: 'calc(1rem + 8px)' }} />
+  <Text style={{ fontSize: '1.5rem', lineHeight: 32, color: 'oklch(0.55 0.2 250)' }}>Title</Text>
+</View>
+```
+
+| Write | Meaning |
+| --- | --- |
+| `'1.5rem'`, `'50%'`, `'100vh'` | A CSS length with its unit. |
+| `padding: '8px 16px'` | One to four sides, clockwise from the top. Also in `margin` and `borderWidth`. |
+| `borderRadius: '8px 16px'` | One to four corners, clockwise from the top left. |
+| `gap: '8px 16px'` | The gap between rows, then between columns. |
+| `flex: 1` | Takes the free space of its container (`1 1 0px`). In a column without a height, an item with `overflow: 'hidden'` becomes 0 high. |
+| `flex: '1'` | The same as `flex: 1` in a stylesheet (`1 1 0%`). In that column, the item stays as high as its content. |
+| `'calc(100% - 16px)'`, `'var(--gap)'` | A CSS function. |
+
+A length written as text needs a unit: `width: '120'` and `width: '12foo'` are errors. Only `'0'` needs none.
+
+A plain number has no unit, such as `flex: '1'`, `opacity: '0.5'` or `lineHeight: '1.5'`, a multiple of the font size. An angle needs one: `transform: 'rotate(45deg)'`.
+
+### CSS variables [#css-variables]
+
+A style object can set CSS variables. Every element inside reads them with `var()`, in a class or a style, and follows when the value changes.
+
+```tsx
+<View style={{ '--accent': '#2563eb', '--gap': '12px' }}>
+  <View style={{ padding: 'var(--gap)' }}>
+    <Text style={{ color: 'var(--accent)' }}>Continue</Text>
+  </View>
+</View>
+```
+
+A number stays a number here: write `'12px'` for a length.
+
+### Unsupported values [#unsupported-values]
+
+Native supports a subset of CSS. It refuses `transform: 'skewX(10deg)'`, `borderStyle: 'dashed'` and `'dotted'`, `textAlign: 'justify'` and a negative `width`. The [support list](/docs/reference/support#css) has every CSS property native takes.
+
+Apart from CSS variables, a React style object and `StyleSheet.create` take React Native property names only. Put other properties, such as `box-shadow`, in a `className`.
+
+| Where the value comes from | What checks it |
+| --- | --- |
+| Written in your source | `bake build`, with the native rules for every target. A web build refuses `'skewX(10deg)'` too. |
+| Known only at run time, in a native development app | The app throws an error. |
+| Known only at run time, in a browser | Most CSS text is not checked, and the browser applies it if it knows it. In development, React and `StyleSheet.create` still throw for a value of the wrong type, such as `NaN`. |
+
+### A shorthand next to one side [#shorthand-order]
+
+When two names set the same side, the later one wins, as in a stylesheet. The entries of a `style` array count one after another. Write the shorthand first, then the sides that differ from it.
+
+| Style | Result |
+| --- | --- |
+| `{ padding: '4px 8px', paddingLeft: 2 }` | Left padding 2, top and bottom 4, right 8. |
+| `{ paddingLeft: 2, padding: '4px 8px' }` | Left and right padding 8, top and bottom 4. |
+| `[{ paddingTop: 4 }, { padding: 10 }]` | 10 on every side. |
+| `{ padding: 'var(--gap)', paddingTop: 4 }` | Top padding 4, the other sides from `--gap`. |
+| `{ flexGrow: 2, flex: 1 }` | `flexGrow` is 1. |
+
+`padding: 'wide'` is not valid CSS. In your source, `bake build` refuses it.
+
+When such a value is known only at run time, a native development app throws. In a browser it sets nothing, and a `paddingTop: 4` before it stays. A native release app loses that `paddingTop` too, so check such a value before you use it.
+
+A value cannot contain `!important`. Put such a declaration into a class.
 
 ## API [#api]
 
 | Member | What it does |
 | --- | --- |
-| `StyleSheet.create(styles)` | Returns the same object, with each style frozen. While you develop, an unsupported property throws an error that says what to write instead. |
+| `StyleSheet.create(styles)` | Returns the same object, with each style frozen. In development, it throws for a style it does not support. |
 | `StyleSheet.flatten(style)` | Merges a style or a nested array into one object. Returns `undefined` for `null`, `false` or another skipped value. |
 | `StyleSheet.compose(a, b)` | Returns `[a, b]`, or whichever one is set when the other is empty. |
 | `StyleSheet.hairlineWidth` | The width of one device pixel, `1 / PixelRatio.get()`. Use it for thin borders. |
 | `StyleSheet.absoluteFill` | A frozen `{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }` that covers the parent. |
 | `StyleSheet.absoluteFillObject` | The same object as `absoluteFill`. Spread it to change a side: `{ ...StyleSheet.absoluteFillObject, top: 40 }`. |
 
-`StyleSheet.create` checks styles in `bake dev` and while `bake build` renders the first screen. A release build on a device skips the runtime check and leaves out a property it cannot read. `bake build` still checks property names and literal values in your source, in release as in dev.
+In `bake dev`, `StyleSheet.create` checks property names and the type of each value on every target. It checks CSS text in full only on a native target, and while `bake build` renders the first screen of a native app.
+
+A release app skips these checks, so it does not report a wrong style. `bake build` still checks the property names and values written in your source, in release as in dev.
 
 To read the device pixel ratio yourself, see [PixelRatio](/docs/reference/api-pixel-ratio).
 

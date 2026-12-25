@@ -8,7 +8,6 @@ pub(crate) struct HostMethodIds {
     pub(crate) apply_effects_bitmap: JMethodID,
     pub(crate) clear_effects_bitmap: JMethodID,
     pub(crate) apply_text_extras: JMethodID,
-    pub(crate) apply_placeholder_color: JMethodID,
     pub(crate) run_advances: JMethodID,
     pub(crate) measure_styled_text: JMethodID,
     pub(crate) styled_font_metrics: JMethodID,
@@ -37,6 +36,8 @@ pub(crate) struct HostMethodIds {
     #[cfg(feature = "hermes")]
     pub(super) set_screen_group: JMethodID,
     #[cfg(feature = "hermes")]
+    pub(super) save_locale: JMethodID,
+    #[cfg(feature = "hermes")]
     pub(super) load_chunk: JMethodID,
     #[cfg(feature = "hermes")]
     pub(super) wake_main: JMethodID,
@@ -54,8 +55,7 @@ impl HostMethodIds {
             apply_effects_bitmap: env.get_method_id(cls, "applyEffectsBitmap", "(Landroid/view/View;FFFFIILjava/nio/ByteBuffer;)V")?,
             clear_effects_bitmap: env.get_method_id(cls, "clearEffectsBitmap", "(Landroid/view/View;)V")?,
             apply_text_extras: env.get_method_id(cls, "applyTextExtras", "(Landroid/view/View;Ljava/lang/String;ILjava/lang/String;IF)V")?,
-            apply_placeholder_color: env.get_method_id(cls, "applyPlaceholderColor", "(Landroid/view/View;ZI)V")?,
-            run_advances: env.get_method_id(cls, "runAdvances", "(Ljava/lang/String;Ljava/lang/String;FIZZI)[F")?,
+            run_advances: env.get_method_id(cls, "runAdvances", "(Ljava/lang/String;Ljava/lang/String;FIZZI[I)[F")?,
             measure_styled_text: env.get_method_id(cls, "measureStyledText", "(Ljava/lang/String;Ljava/lang/String;FIZIFII)J")?,
             styled_font_metrics: env.get_method_id(cls, "styledFontMetrics", "(Ljava/lang/String;FIZI)[F")?,
             apply_list_prepend: env.get_method_id(cls, "applyListPrepend", "(Landroid/view/View;II)V")?,
@@ -82,6 +82,8 @@ impl HostMethodIds {
             log_js: env.get_method_id(cls, "logJs", "(ILjava/lang/String;)V")?,
             #[cfg(feature = "hermes")]
             set_screen_group: env.get_method_id(cls, "setScreenGroup", "(Ljava/lang/String;)V")?,
+            #[cfg(feature = "hermes")]
+            save_locale: env.get_method_id(cls, "saveLocale", "(Ljava/lang/String;)V")?,
             #[cfg(feature = "hermes")]
             load_chunk: env.get_method_id(cls, "loadChunk", "(Ljava/lang/String;)[B")?,
             #[cfg(feature = "hermes")]

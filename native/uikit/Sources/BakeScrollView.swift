@@ -47,12 +47,13 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    bakeHitTest(
+    let hit = bakeHitTest(
       container: self,
       point: point,
       with: event,
       passesPointerThrough: bakePassesPointerThrough
     )
+    return hit != nil && BakeCoasting.takes(self, event) ? self : hit
   }
 
   override func willMove(toSuperview newSuperview: UIView?) {

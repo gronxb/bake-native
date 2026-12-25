@@ -6,6 +6,7 @@ import {
   NO_DIRECT,
   addDeclarations,
   addLonghands,
+  addWhole,
   createStyleEngine,
   passesThrough,
   validateStyleProperty,
@@ -25,9 +26,10 @@ const engine = createStyleEngine(checked);
 export const StyleSheet = engine.StyleSheet;
 export { passesThrough, validateStyleProperty };
 
-const WEB = typeof import.meta !== 'undefined' && import.meta.env?.BAKE_TARGET === 'web';
+const WEB = import.meta.env?.BAKE_TARGET === 'web';
 // On native the encoder does this once more, after all merges (core style-keys.js).
 export const inOrder = WEB ? webSourceOrder : encoderOrder;
+const write = WEB ? addWhole : addLonghands;
 const ROLE_NAMES = { header: 'heading', image: 'img', adjustable: 'slider' };
 
 function isPlainObject(v) {
@@ -43,7 +45,8 @@ function flattenLoose(style, out) {
     return;
   }
   if (typeof style === 'object') {
-    if (typeof style.flex === 'number' && Number.isFinite(style.flex)) {
+    // A text can be invalid, and then sets none of them.
+    if (Number.isFinite(style.flex)) {
       if (style.flexGrow === undefined) delete out.flexGrow;
       if (style.flexShrink === undefined) delete out.flexShrink;
       if (style.flexBasis === undefined) delete out.flexBasis;
@@ -135,11 +138,16 @@ export function looseStyle(style, defaults) {
     const v = flat[k];
     if (v === undefined || v === null) continue;
     if (k === 'paddingHorizontal' || k === 'paddingVertical' || k === 'marginHorizontal' || k === 'marginVertical') {
-      addLonghands(result, k, v);
+      write(result, k, v);
       continue;
     }
-    if (k === 'flex' && typeof v === 'number' && Number.isFinite(v)) {
-      addLonghands(result, k, v);
+    // The encoder refuses a negative size or factor, so it has to see the number as written.
+    if (checked && (k === 'flex' ? v < 0 && v !== -1 : (k === 'fontSize' || k === 'lineHeight') && v < 0)) {
+      result[k] = v;
+      continue;
+    }
+    if (k === 'flex' && (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)))) {
+      write(result, k, v);
       continue;
     }
     if ((k === 'fontSize' || k === 'lineHeight') && typeof v === 'number' && Number.isFinite(v)) {

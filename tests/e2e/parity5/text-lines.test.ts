@@ -144,6 +144,22 @@ test('the archived editor field has 8 lines', async () => {
   expect((await capture(html)).get('0')).toMatchObject({ lines: 8, field: { shows: 'value', text: EDITOR } });
 });
 
+test('a field that shows its placeholder has the color the placeholder is drawn with', async () => {
+  const nodes = await capture(
+    '<input class="set" placeholder="Mail" /><input placeholder="Mail" /><input class="set" placeholder="Mail" value="a" />' +
+      '<input class="set half" placeholder="Mail" />',
+    'input { color: #ff0000 } .set::placeholder { color: rgb(0 128 0 / 50%) } .half::placeholder { opacity: 0.5 }',
+  );
+  const field = (path: string) => nodes.get(path)!.field;
+  expect(nodes.get('0')!.color).toBe('#ff0000ff');
+  expect(field('0')).toEqual({ shows: 'placeholder', text: 'Mail', color: '#00800080' });
+  // The opacity of the pseudo-element is in the alpha, once.
+  expect(field('3')).toEqual({ shows: 'placeholder', text: 'Mail', color: '#00800040' });
+  // Chromium's own color for a placeholder, not the field's.
+  expect(field('1').color).toBe('#757575ff');
+  expect(field('2')).toEqual({ shows: 'value', text: 'a' });
+});
+
 // Chromium's own count: a field sized by its content (`field-sizing`) is as tall as its lines.
 test.each([
   ['wrapped text', LONG, '', ''],
@@ -199,4 +215,17 @@ test('an input has one line of its value or placeholder, and measuring leaves th
     ['none', '', null],
     [undefined, undefined, null],
   ]);
+});
+
+test('the dump stores what places a box, for alignment.ts', async () => {
+  const nodes = await capture(
+    '<div id="a">text<p></p></div><div id="b"><p style="margin-left: auto"></p></div><div id="c"></div><div id="d"></div>',
+    '#a { display: flex; justify-content: center } #c::before { content: "" } #d::before { content: ""; position: absolute }',
+  );
+  const layout = (path: string) => nodes.get(path)!.layout;
+  expect(layout('0')).toMatchObject({ display: 'flex', justifyContent: 'center', looseItems: true });
+  expect(layout('1/0').autoMargins).toEqual(['left']);
+  expect(layout('0/0')).not.toHaveProperty('autoMargins');
+  expect(layout('2').looseItems).toBe(true);
+  for (const path of ['1', '3']) expect(layout(path)).not.toHaveProperty('looseItems');
 });

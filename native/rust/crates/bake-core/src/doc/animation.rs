@@ -116,7 +116,10 @@ impl<H: NativeHostConfig> Doc<H> {
                         if self.host.supports(|h| h.set_text.is_some()) {
                             let raw = (*node).text.as_deref().unwrap_or("");
                             let s = apply_text_transform(raw, meta.text_transform);
-                            self.host.apply_text(view, &s, text_measure::family(&*node), meta);
+                            let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
+                            // Neither the text nor its size changes here, so its lines stay.
+                            let unbroken = (*node).applied.unbroken;
+                            self.host.apply_text(view, &s, text_measure::run_font(&*node), sent, unbroken);
                         }
                         (*node).applied.text_meta = Some(meta);
                         (*node).applied.text_applied = true;

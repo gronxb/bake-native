@@ -50,12 +50,12 @@ export const FAMILIES: Record<string, Family> = {
 const borders = ['-width', '-color', '-style'].flatMap((kind) => each('border-', kind));
 /** The variables that the values below read. */
 export const VARIABLES =
-  '--w:3px;--w2:6px;--c:#0000ff;--b:4px solid #00ff00;--b2:7px dotted #123456;--r:5px 9px;--r2:12px';
+  '--f:2 3 10px;--f2:4;--g:3px 7px;--w:3px;--w2:6px;--c:#0000ff;--b:4px solid #00ff00;--b2:7px dotted #123456;--r:5px 9px;--r2:12px';
 
 /**
  * What cannot be written as longhands: a shorthand of unlike values, a `var()`, whose parts only the
  * element knows, and a logical side, which is another physical side in right-to-left text. `read` is
- * what the test compares. React's `View` takes none of them.
+ * what the test compares. React's `View` takes a `var()`, and no `border` and no logical side.
  */
 export const WHOLE_FAMILIES: Record<string, Family & { read: string[] }> = {
   'border text': {
@@ -73,14 +73,38 @@ export const WHOLE_FAMILIES: Record<string, Family & { read: string[] }> = {
   'borderRadius var()': {
     short: ['borderRadius', 'var(--r)', 'var(--r2)'],
     long: ['borderTopLeftRadius', 0, 'var(--w)'],
-    react: false,
+    react: true,
     read: corners,
   },
   'padding var()': {
     short: ['padding', 'var(--r2)', 'var(--r)'],
     long: ['paddingTop', 4, 'var(--w)'],
-    react: false,
+    react: true,
     read: each('padding-'),
+  },
+  'padding var() and axis': {
+    short: ['padding', 'var(--r2)', 'var(--r)'],
+    long: ['paddingHorizontal', 4, 'var(--w)'],
+    react: true,
+    read: each('padding-'),
+  },
+  'margin var()': {
+    short: ['margin', 'var(--r2)', 'var(--r)'],
+    long: ['marginLeft', 4, 'var(--w)'],
+    react: true,
+    read: each('margin-'),
+  },
+  'flex var()': {
+    short: ['flex', 'var(--f)', 'var(--f2)'],
+    long: ['flexShrink', 2, 'var(--f2)'],
+    react: true,
+    read: ['flex-grow', 'flex-shrink', 'flex-basis'],
+  },
+  'gap var()': {
+    short: ['gap', 'var(--g)', 'var(--w)'],
+    long: ['rowGap', 2, 'var(--w2)'],
+    react: true,
+    read: ['row-gap', 'column-gap'],
   },
   'physical and logical side': {
     short: ['paddingInlineStart', 16, 10],
@@ -111,7 +135,7 @@ export const WHOLE_FAMILIES: Record<string, Family & { read: string[] }> = {
 
 /** One declaration as CSS text, as the app wrote it. */
 export const written = ([name, value]: Declaration): [string, string][] => {
-  const text = typeof value === 'number' ? `${value}px` : value;
+  const text = typeof value === 'number' && !name.startsWith('flex') ? `${value}px` : String(value);
   return name === 'paddingHorizontal'
     ? ['padding-left', 'padding-right'].map((side) => [side, text])
     : [[kebab(name), text]];
@@ -147,6 +171,42 @@ export function longhands([name, value]: Declaration): [string, string][] {
 }
 
 export const modelOf = (parts: Part[]) => Object.fromEntries(parts.flat().flatMap(longhands));
+
+/**
+ * Text values, which React and Octane both take (#746): the later declaration wins there too. `split` is
+ * what each side gets.
+ */
+export const TEXT_FAMILIES: Record<string, { short: Declaration; long: Declaration; split: [string, string][] }> = {
+  'padding of two values': {
+    short: ['padding', '4px 8px'],
+    long: ['paddingLeft', 2],
+    split: [
+      ['padding-top', '4px'],
+      ['padding-right', '8px'],
+      ['padding-bottom', '4px'],
+      ['padding-left', '8px'],
+    ],
+  },
+  'margin of three values': {
+    short: ['margin', '1rem auto 25%'],
+    long: ['marginTop', '3px'],
+    split: [
+      ['margin-top', '1rem'],
+      ['margin-right', 'auto'],
+      ['margin-bottom', '25%'],
+      ['margin-left', 'auto'],
+    ],
+  },
+  'flex of three values': {
+    short: ['flex', '2 3 10px'],
+    long: ['flexShrink', 5],
+    split: [
+      ['flex-grow', '2'],
+      ['flex-shrink', '3'],
+      ['flex-basis', '10px'],
+    ],
+  },
+};
 
 /** Every way to write the two properties once: the later declaration wins, also over the entries of an array. */
 export function firstRenders({ short, long }: Family): Record<string, Part[]> {

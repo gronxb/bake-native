@@ -37,11 +37,17 @@ internal data class BakeFontFaceRule(
     /** Names the font file. An asset cannot change while the app runs. */
     val sourceId: String? = file?.absolutePath ?: assetPath?.let { BakeFontBytes.assetSource(assetPackage, it) }
 
+    /** The characters of the file, without [unicodeRanges]. */
+    fun glyphs(): BakeGlyphs = when {
+        file != null -> BakeFontCoverages.of(file)
+        assets != null && assetPath != null -> BakeFontCoverages.of(assets, assetPackage, assetPath)
+        else -> BakeGlyphs { true }
+    }
+
     fun coversCodePoint(cp: Int): Boolean {
         if (unicodeRanges.isEmpty()) return true
-        for (r in unicodeRanges) {
-            if (cp in r) return true
-        }
+        // By index: every character of a text comes here, and an iterator would be made for each.
+        for (i in unicodeRanges.indices) if (cp in unicodeRanges[i]) return true
         return false
     }
 }
@@ -54,7 +60,9 @@ internal data class BakeFontRun(
 
 internal data class BakeResolvedFont(
     val family: String,
+    /** The first font of the list that can draw a space. It gives the line its height. */
     val primaryTypeface: Typeface,
+    /** The font of each part, for all that was asked for. Null when all of it is in [primaryTypeface]. */
     val runs: List<BakeFontRun>? = null,
 )
 
@@ -120,92 +128,53 @@ internal fun parseCssFamilyList(csv: String?): List<String> {
 }
 
 /**
- * CSS Fonts 4 §5.2 font-weight matching against a non-empty list of candidate faces of one family.
- * When multiple rules match equally (e.g. identical range), the later declaration wins.
- */
-internal fun matchCssFontWeight(candidates: List<BakeFontFaceRule>, targetWeight: Int): BakeFontFaceRule? {
-    if (candidates.isEmpty()) return null
-    val w = targetWeight.coerceIn(1, 1000)
-
-    // 1. Direct range hit (last declared wins).
-    for (i in candidates.size - 1 downTo 0) {
-        val c = candidates[i]
-        if (w in c.weightMin..c.weightMax) return c
-    }
-
-    fun closestAbove(from: Int, maxBound: Int): BakeFontFaceRule? {
-        var best: BakeFontFaceRule? = null
-        var bestDist = Int.MAX_VALUE
-        for (c in candidates) {
-            val dist = c.weightMin - from
-            if (c.weightMin >= from && c.weightMin <= maxBound && dist <= bestDist) {
-                bestDist = dist
-                best = c
-            }
-        }
-        return best
-    }
-
-    fun closestBelow(from: Int): BakeFontFaceRule? {
-        var best: BakeFontFaceRule? = null
-        var bestDist = Int.MAX_VALUE
-        for (c in candidates) {
-            val dist = from - c.weightMax
-            if (c.weightMax <= from && dist <= bestDist) {
-                bestDist = dist
-                best = c
-            }
-        }
-        return best
-    }
-
-    return when {
-        w in 400..500 -> {
-            closestAbove(w, 500) ?: closestBelow(w) ?: closestAbove(500, 1000)
-        }
-        w < 400 -> {
-            closestBelow(w) ?: closestAbove(w, 1000)
-        }
-        else -> {
-            closestAbove(w, 1000) ?: closestBelow(w)
-        }
-    }
-}
-
-/**
  * CSS Fonts 4 `@font-face` registry for Android (`BakeViews` + `BakeTextMeasurer`).
- * Handles static multi-weight families, variable `wght` axis instances, `unicode-range`
- * segmentation, family fallback stacks, and `font-synthesis: none`.
+ * The core puts the fonts of a style in order; this makes them and finds the font of each character ([BakeFontChain]).
  */
 internal object BakeFontRegistry {
     private const val GENERIC = "generic"
+    private const val MAX_STYLES = 256
     private val manifestRules = ArrayList<BakeFontFaceRule>()
-    private val rulesByFamily = HashMap<String, MutableList<BakeFontFaceRule>>()
+    private val chains = ArrayList<StyleFonts>()
+    /** The [BakeTextLines.fontGeneration] of [chains]. */
+    private var chainGeneration = -1L
     /** Stays when another bundle opens, see [BakeFontFileCache]. */
     private val typefaces = BakeFontFileCache<Typeface>()
     private var fallbackGeneration = 0
 
-    @Synchronized
-    fun replaceManifestFontFaces(rules: List<BakeFontFaceRule>) {
-        manifestRules.clear()
-        rulesByFamily.clear()
-        // A typeface holds the fallback fonts it was made with.
-        val generation = BakeTypefaceCache.fallbackGeneration
-        if (generation != fallbackGeneration) typefaces.clear()
-        fallbackGeneration = generation
-        typefaces.checkAll(rules.mapNotNull { it.file })
-        BakeFontBytes.dropMissingFiles()
-        BakeTextLines.fontsChanged()
-        for (r in rules) {
-            manifestRules.add(r)
-            rulesByFamily.getOrPut(r.familyLower) { ArrayList() }.add(r)
+    /** The fonts of one style, or null when it is drawn in the app's default font. */
+    private class StyleFonts(
+        val families: List<String>, val weight: Int, val italic: Boolean, val fontSynthesis: Int, val fonts: BakeFontChain?,
+    ) {
+        fun isFor(families: List<String>, weight: Int, italic: Boolean, fontSynthesis: Int): Boolean {
+            if (weight != this.weight || italic != this.italic || fontSynthesis != this.fontSynthesis) return false
+            if (families.size != this.families.size) return false
+            for (i in families.indices) if (families[i] != this.families[i]) return false
+            return true
         }
     }
 
+    @Synchronized
+    fun replaceManifestFontFaces(rules: List<BakeFontFaceRule>) {
+        manifestRules.clear()
+        manifestRules.addAll(rules)
+        dropTypefacesWithOldFallbacks()
+        typefaces.checkAll(rules.mapNotNull { it.file })
+        BakeFontBytes.dropMissingFiles()
+        BakeFontCoverages.dropMissingFiles()
+        BakeTextLines.fontsChanged()
+    }
+
+    /** A typeface holds the fallback fonts it was made with. */
+    private fun dropTypefacesWithOldFallbacks() {
+        val generation = BakeTypefaceCache.fallbackGeneration
+        if (generation != fallbackGeneration) typefaces.clear()
+        fallbackGeneration = generation
+    }
+
     /**
-     * Resolves a CSS `font-family` stack against registered `@font-face` rules.
-     * Returns `null` when no custom rule in the stack matches (letting callers fall back to
-     * [BakeTypefaceCache]).
+     * The fonts that draw [text], or its part from [from] to [to], in a style. Returns `null` when it is drawn in the app's default font
+     * ([BakeTypefaceCache]): also when no family of the list has a font.
      */
     @Synchronized
     fun resolve(
@@ -213,54 +182,78 @@ internal object BakeFontRegistry {
         weight: Int,
         italic: Boolean,
         fontSynthesis: Int,
-        text: String,
+        text: CharSequence,
+        from: Int = 0,
+        to: Int = text.length,
     ): BakeResolvedFont? {
         if (families.isEmpty()) return null
-        val clampedW = weight.coerceIn(100, 900)
+        val used = weight.coerceIn(100, 900)
+        val generation = BakeTextLines.fontGeneration
+        if (generation != chainGeneration) {
+            // A font was registered, or another one is the default.
+            chains.clear()
+            dropTypefacesWithOldFallbacks()
+            chainGeneration = generation
+        }
+        for (i in chains.indices) {
+            if (chains[i].isFor(families, used, italic, fontSynthesis)) return chains[i].fonts?.resolve(text, from, to)
+        }
+        // An animated weight makes a style for each step.
+        if (chains.size == MAX_STYLES) chains.clear()
+        val fonts = BakeFontChain.of(listedFonts(families, used, italic, fontSynthesis), used, italic, fontSynthesis)
+        chains.add(StyleFonts(families.toList(), used, italic, fontSynthesis, fonts))
+        return fonts?.resolve(text, from, to)
+    }
 
-        for (fam in families) {
-            val lower = fam.lowercase(Locale.US)
-            // Let the default parity family use BakeTypefaceCache so process-registered
-            // script fallbacks (Hebrew/Arabic) stay attached in CustomFallbackBuilder.
-            if (BakeTypefaceCache.isDefaultFont(lower)) return null
-            val allForFamily = rulesByFamily[lower]
-            if (allForFamily != null && allForFamily.isNotEmpty()) {
-                val styleFiltered = selectStyleCandidates(allForFamily, italic)
-                val hasScopedRanges = styleFiltered.size > 1 && styleFiltered.any { it.unicodeRanges.isNotEmpty() }
-
-                if (hasScopedRanges && text.isNotEmpty()) {
-                    val runs = buildUnicodeRangeRuns(styleFiltered, clampedW, italic, fontSynthesis, text)
-                    if (runs != null && runs.isNotEmpty()) {
-                        val distinct = runs.size > 1
-                        return BakeResolvedFont(
-                            family = allForFamily.first().family,
-                            primaryTypeface = runs.first().typeface,
-                            runs = if (distinct) runs else null,
-                        )
-                    }
-                }
-
-                val chosen = matchCssFontWeight(styleFiltered, clampedW)
-                if (chosen != null) {
-                    val tf = instantiateRule(chosen, clampedW, italic, fontSynthesis)
-                    if (tf != null) {
-                        return BakeResolvedFont(family = chosen.family, primaryTypeface = tf, runs = null)
-                    }
-                }
+    /** The fonts of the list in the core's order, without the families that this app has no font for. */
+    private fun listedFonts(families: List<String>, weight: Int, italic: Boolean, fontSynthesis: Int): List<BakeListedFont> {
+        val fonts = ArrayList<BakeListedFont>()
+        val order = BakeFontMatch.chain(manifestRules, families, weight, italic)
+        var at = 0
+        while (at < order.size) {
+            if (order[at] < 0) {
+                platformFont(families[-1 - order[at]], weight, italic, fontSynthesis)?.let(fonts::add)
+                at++
                 continue
             }
-            val genericBase = when (lower) {
-                "monospace", "ui-monospace" -> Typeface.MONOSPACE
-                "serif", "ui-serif" -> Typeface.SERIF
-                "sans-serif", "ui-sans-serif" -> Typeface.SANS_SERIF
-                else -> null
-            }
-            if (genericBase != null) {
-                val tf = resolveGenericTypeface(lower, genericBase, clampedW, italic)
-                return BakeResolvedFont(family = lower, primaryTypeface = tf, runs = null)
+            val family = manifestRules[order[at]].familyLower
+            val start = at
+            while (at < order.size && order[at] >= 0 && manifestRules[order[at]].familyLower == family) at++
+            if (at - start == 1 && BakeTypefaceCache.isDefaultFont(family)) {
+                fonts.add(defaultFont(family, weight, italic))
+            } else {
+                for (i in start until at) fonts.add(bundledFont(manifestRules[order[i]], weight, italic, fontSynthesis))
             }
         }
-        return null
+        return fonts
+    }
+
+    private fun bundledFont(rule: BakeFontFaceRule, weight: Int, italic: Boolean, fontSynthesis: Int): BakeListedFont {
+        val file by lazy(LazyThreadSafetyMode.NONE) { rule.glyphs() }
+        return BakeListedFont(
+            rule.family, { rule.coversCodePoint(it) && file.has(it) },
+            hasSpace = rule.coversCodePoint(0x20), isDefault = false,
+        ) { instantiateRule(rule, weight, italic, fontSynthesis) }
+    }
+
+    private fun defaultFont(family: String, weight: Int, italic: Boolean): BakeListedFont {
+        val glyphs by lazy(LazyThreadSafetyMode.NONE) { BakeTypefaceCache.glyphs(weight, italic) }
+        return BakeListedFont(family, { glyphs.has(it) }, hasSpace = true, isDefault = true) { null }
+    }
+
+    /** A font that the app registered itself, or a generic family. */
+    private fun platformFont(family: String, weight: Int, italic: Boolean, fontSynthesis: Int): BakeListedFont? {
+        val lower = family.lowercase(Locale.US)
+        if (BakeTypefaceCache.isDefaultFont(lower)) return defaultFont(lower, weight, italic)
+        val generic = lower.removePrefix("ui-")
+        val base = when (generic) {
+            "monospace" -> Typeface.MONOSPACE
+            "serif" -> Typeface.SERIF
+            "sans-serif" -> Typeface.SANS_SERIF
+            else -> return BakeTypefaceCache.registeredFont(lower, weight, italic, fontSynthesis)
+        }
+        val typeface = resolveGenericTypeface(lower, base, weight, italic)
+        return BakeListedFont(lower, BakeSystemGlyphs(generic, typeface), hasSpace = true, isDefault = false) { typeface }
     }
 
     private fun resolveGenericTypeface(
@@ -286,55 +279,6 @@ internal object BakeFontRegistry {
         return built
     }
 
-    private fun selectStyleCandidates(
-        rules: List<BakeFontFaceRule>,
-        italic: Boolean,
-    ): List<BakeFontFaceRule> {
-        val exact = rules.filter { it.italic == italic }
-        return if (exact.isNotEmpty()) exact else rules
-    }
-
-    private fun buildUnicodeRangeRuns(
-        candidates: List<BakeFontFaceRule>,
-        weight: Int,
-        italic: Boolean,
-        fontSynthesis: Int,
-        text: String,
-    ): List<BakeFontRun>? {
-        val runs = ArrayList<BakeFontRun>()
-        var runStart = 0
-        var curRule: BakeFontFaceRule? = null
-        var i = 0
-        val n = text.length
-        while (i < n) {
-            val cp = Character.codePointAt(text, i)
-            val step = Character.charCount(cp)
-            // CSS Fonts 4: among rules covering `cp`, match by weight; later rule wins on tie.
-            val covering = candidates.filter { it.coversCodePoint(cp) }
-            val matched = if (covering.isNotEmpty()) {
-                matchCssFontWeight(covering, weight)
-            } else {
-                matchCssFontWeight(candidates, weight)
-            }
-            if (i == 0) {
-                curRule = matched
-            } else if (matched !== curRule) {
-                val tf = curRule?.let { instantiateRule(it, weight, italic, fontSynthesis) }
-                    ?: BakeTypefaceCache.get(weight, italic, fontSynthesis)
-                runs.add(BakeFontRun(runStart, i, tf))
-                runStart = i
-                curRule = matched
-            }
-            i += step
-        }
-        if (n > runStart) {
-            val tf = curRule?.let { instantiateRule(it, weight, italic, fontSynthesis) }
-                ?: BakeTypefaceCache.get(weight, italic, fontSynthesis)
-            runs.add(BakeFontRun(runStart, n, tf))
-        }
-        return runs
-    }
-
     private fun instantiateRule(
         rule: BakeFontFaceRule,
         requestedWeight: Int,
@@ -354,85 +298,59 @@ internal object BakeFontRegistry {
         val key = "v=${rule.isVariable}|i=${rule.italic}|w=$targetWeight|fb=$needFakeBold|fi=$needFakeItalic"
         typefaces[source, key]?.let { return it }
 
-        val built = buildTypeface(rule, targetWeight, needFakeBold, needFakeItalic) ?: return null
+        val built = buildTypeface(rule, source, targetWeight, needFakeBold, needFakeItalic) ?: return null
         typefaces[source, key] = built
         return built
     }
 
     private fun buildTypeface(
         rule: BakeFontFaceRule,
+        source: String,
         targetWeight: Int,
         fakeBold: Boolean,
         fakeItalic: Boolean,
     ): Typeface? {
         val variation = if (rule.isVariable) "'wght' $targetWeight" else null
-        val base: Typeface? = if (Build.VERSION.SDK_INT >= 29) {
-            if (rule.file == null && (rule.assets == null || rule.assetPath == null)) return null
-            // With the fallback script faces (e.g. Hebrew/Arabic) that are registered.
-            runCatching {
-                Fonts29.typeface(rule, targetWeight.coerceIn(100, 900), variation, BakeTypefaceCache.fallbackFiles())
-            }.getOrNull() ?: runCatching {
-                when {
-                    rule.file != null -> Typeface.createFromFile(rule.file)
-                    rule.assets != null && rule.assetPath != null -> Typeface.createFromAsset(rule.assets, rule.assetPath)
-                    else -> null
-                }
-            }.getOrNull()
-        } else if (Build.VERSION.SDK_INT >= 26) {
-            runCatching {
-                val tb = when {
-                    rule.file != null -> Typeface.Builder(rule.file)
-                    rule.assets != null && rule.assetPath != null -> Typeface.Builder(rule.assets, rule.assetPath)
-                    else -> return null
-                }
-                if (variation != null) {
-                    tb.setFontVariationSettings(variation)
-                }
-                tb.build()
-            }.getOrNull()
-        } else {
-            runCatching {
-                when {
-                    rule.file != null -> Typeface.createFromFile(rule.file)
-                    rule.assets != null && rule.assetPath != null -> Typeface.createFromAsset(rule.assets, rule.assetPath)
-                    else -> null
-                }
-            }.getOrNull()
+        val fileWeight = targetWeight.coerceIn(100, 900)
+        // With the fallback script faces (e.g. Hebrew/Arabic) that are registered.
+        val direct = if (Build.VERSION.SDK_INT < 29) null else { weight: Int, italic: Boolean ->
+            Fonts29.typeface(rule, fileWeight, variation, BakeTypefaceCache.fallbackFiles(), weight, italic)
         }
-
-        if (base == null) return null
-        if (!fakeBold && !fakeItalic) return base
-        return if (Build.VERSION.SDK_INT >= 28) {
-            Typeface.create(base, if (fakeBold) 700 else targetWeight.coerceIn(100, 900), fakeItalic)
-        } else {
-            val style = when {
-                fakeBold && fakeItalic -> Typeface.BOLD_ITALIC
-                fakeBold -> Typeface.BOLD
-                else -> Typeface.ITALIC
-            }
-            Typeface.create(base, style)
+        if (fakeBold || fakeItalic) {
+            val base = BakeStyledFonts.Base(source, typefaces.stamp(source), variation)
+            return BakeStyledFonts.of(base, if (fakeBold) 700 else fileWeight, fakeItalic, direct) { typefaceBelow29(rule, variation) }
         }
+        return direct?.let { runCatching { it(400, false) }.getOrNull() } ?: typefaceBelow29(rule, variation)
     }
 
-    /**
-     * Wraps `text` into a [SpannableString] with per-run [Typeface] spans for mixed
-     * `unicode-range` measurement and `StaticLayout` line breaking.
-     */
-    fun toSpannable(text: String, runs: List<BakeFontRun>): CharSequence {
-        if (runs.size <= 1) return text
-        val sp = SpannableString(text)
+    /** The font as Android 9 reads it. Null when the file cannot be read. */
+    private fun typefaceBelow29(rule: BakeFontFaceRule, variation: String?): Typeface? = runCatching {
+        val builder = when {
+            rule.file != null -> Typeface.Builder(rule.file)
+            rule.assets != null && rule.assetPath != null -> Typeface.Builder(rule.assets, rule.assetPath)
+            else -> return null
+        }
+        if (variation != null) builder.setFontVariationSettings(variation)
+        builder.build()
+    }.getOrNull()
+
+    /** [text] with the font of each run, for `StaticLayout`, which breaks its lines. */
+    fun toSpannable(text: String, runs: List<BakeFontRun>): CharSequence =
+        SpannableString(text).also { addSpans(it, 0, runs) }
+
+    /** Sets the font of each run on the part of [text] that starts at [offset]. */
+    fun addSpans(text: SpannableString, offset: Int, runs: List<BakeFontRun>) {
         for (run in runs) {
-            val s = run.start.coerceIn(0, text.length)
-            val e = run.end.coerceIn(s, text.length)
+            val s = (offset + run.start).coerceIn(0, text.length)
+            val e = (offset + run.end).coerceIn(s, text.length)
             if (e <= s) continue
             val span: Any = if (Build.VERSION.SDK_INT >= 28) {
                 TypefaceSpan(run.typeface)
             } else {
                 CompatTypefaceSpan(run.typeface)
             }
-            sp.setSpan(span, s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(span, s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        return sp
     }
 }
 

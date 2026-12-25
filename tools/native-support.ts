@@ -289,7 +289,8 @@ export function supportMarkdown(css) {
   out.push('## Event handlers', '');
   const on = (e) =>
     (e.elements ? e.elements.map((t) => code(`<${t}>`)).join(', ') : 'any element') +
-    (e.targets ? `; only on ${names(e.targets)}` : '');
+    (e.targets ? `; only on ${names(e.targets)}` : '') +
+    (e.why ? `. On native targets: ${e.why}. Instead: ${e.instead}` : '');
   out.push(
     table(
       ['Handler', 'Event', 'On', 'Capture'],
@@ -397,11 +398,12 @@ export function supportMarkdown(css) {
 
   out.push('## Element APIs', '');
   out.push(
-    'Read [element handles](/docs/guides/styling-and-controls#element-apis) synchronously through a ref or an event target. Every element accepts `inert` and `autoFocus`.',
+    'Read [element handles](/docs/guides/styling-and-controls#element-apis) synchronously through a ref or an event target.',
     '',
     table(
       ['API', 'Supported members or values'],
       [
+        ['Attributes of every element', '`inert`, `autoFocus`'],
         [
           'Geometry',
           'getBoundingClientRect(), getClientRects(), offsetLeft, offsetTop, offsetWidth, offsetHeight, offsetParent, clientLeft, clientTop, clientWidth, clientHeight',
@@ -439,19 +441,20 @@ export function supportMarkdown(css) {
   );
 
   out.push('## CSS', '');
-  out.push(table(['CSS', 'Names'], [['Properties', css.properties.map(code).join(', ')]]), '');
   out.push(
-    code('filter') +
-      ' passes only while it changes nothing, such as ' +
-      code('none') +
-      ' or ' +
-      code('blur(0)') +
-      ': native hosts draw no CSS filter (' +
-      code('css-filter-function') +
-      ').',
+    table(
+      ['CSS', 'Names'],
+      [
+        ['Properties', css.properties.map(code).join(', ')],
+        [
+          code('filter'),
+          `Only a value that changes nothing, such as ${code('none')} or ${code('blur(0)')}: native hosts draw no CSS filter (${code('css-filter-function')})`,
+        ],
+        ['Accepted without effect (rendering hints)', css.ignoredHints.map(code).join(', ')],
+      ],
+    ),
     '',
   );
-  out.push('Accepted without effect (rendering hints): ' + css.ignoredHints.map(code).join(', ') + '.', '');
   out.push(
     'Keyword values each property accepts (values only some targets accept are in [Differences between targets](#differences-between-targets)):',
     '',
@@ -484,6 +487,46 @@ export function supportMarkdown(css) {
         r.instead,
         r.targets.length === NATIVE.length ? 'every target, the web included' : names(r.targets),
       ]),
+    ),
+    '',
+  );
+  out.push('### Overflow and absolutely positioned children [#overflow-children]', '');
+  out.push('An absolutely positioned child inside boxes without `position`:', '');
+  out.push(
+    table(
+      ['Box without `position`', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          '`ScrollView`, or a box with `overflow: hidden`',
+          'Does not scroll or cut the child',
+          'As in a browser',
+          'To hold the child, set `position: relative` on this box',
+        ],
+        [
+          'The same box, or one between it and the child, with `opacity` below 1, `isolation: isolate`, or a `z-index` other than `auto`',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+        [
+          'The same box, or one between it and the child, that is a native view of your app',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+        [
+          'For a child without `z-index`, or with `z-index: 0`: the same box, or one between it and the child, that is a link or a button, such as a `Pressable` by default',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+        [
+          'For a child with `visibility: visible`: the same box, one between it and the child, or one around both, with `visibility: hidden`',
+          'Does not hold the child',
+          'iOS and Android hold the child, and it takes no touch. macOS and Windows do not draw it',
+          'Move the child out of the hidden box',
+        ],
+      ],
     ),
     '',
   );

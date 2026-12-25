@@ -45,7 +45,7 @@ class BakeImeMotionTest {
             root.reportImeBelow30(it)
             true
         }
-        root.imeState.below30.animationsAreOn = { true }
+        root.imeState.movement.animationsAreOn = { true }
         root.imeState.below30.visibleBottom = VisibleBottom { visibleBottom }
         decor.addView(root)
         val field = EditText(activity)
@@ -191,11 +191,47 @@ class BakeImeMotionTest {
     @Test
     fun withAnimationsOffThereIsOnlyTheEnd() {
         val root = root()
-        root.imeState.below30.animationsAreOn = { false }
+        root.imeState.movement.animationsAreOn = { false }
         tell(500)
         tell(800)
         pass(400)
         assertEquals(listOf("didShow" to 300, "didHide" to 0), events)
+        root.destroy()
+    }
+
+    /** Something else moves the root up by 100 px, without a layout. A keyboard of 300 px covers 200 px of it there. */
+    private fun BakeNativeRootView.restsHigher() {
+        offsetTopAndBottom(-100)
+        reportKeyboardAtRest()
+    }
+
+    @Test
+    fun aRootThatRestsElsewhereHearsOnceHowMuchIsCoveredThere() {
+        val root = root()
+        root.restsHigher()
+        assertEquals("closed", emptyList<Any>(), events)
+        root.offsetTopAndBottom(100)
+        tell(500)
+        pass(400)
+        events.clear()
+        root.restsHigher()
+        // A layout that changes nothing has nothing to add.
+        tell(500)
+        pass(400)
+        assertEquals(listOf("didShow" to 200), events)
+        root.destroy()
+    }
+
+    @Test
+    fun aRootThatRestsElsewhereWhileTheKeyboardMovesHearsOneEnd() {
+        val root = root()
+        tell(500)
+        pass(48)
+        assertTrue("on the way: $events", events.last().first == "move" && events.last().second in 1..299)
+        root.restsHigher()
+        pass(400)
+        assertEquals(listOf("willShow" to 0, "didShow" to 200), events.filter { it.first != "move" })
+        assertEquals("didShow" to 200, events.last())
         root.destroy()
     }
 

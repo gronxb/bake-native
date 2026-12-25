@@ -1,5 +1,5 @@
 {
-  "_": "The app locale every host resolves (bake-core locale.rs, packages/core/src/locale.js): the user's preferred languages in order against the app's `locales`; the first that matches wins, else the first of `locales`. `dir` is the locale's writing direction. `saved`: the app's own choice (setLocale), which comes before the device's languages; empty: none.",
+  "_": "The app locale every host resolves (bake-core locale.rs for native hosts, packages/core/src/locale.js for the web): the user's preferred languages in order against the app's `locales`; the first that matches wins, else the first of `locales`. `dir` is the locale's writing direction. `saved`: the app's own choice (setLocale), which comes before the device's languages; empty: none. `host`: the language an embedding app gives its root, before the saved choice; `unmatched`: the app does not have it, so the next entry counts. `intl` (native): the language of an Intl call without one, the first system language with data in `supported`, with its region and in the same script; never the app's own.",
   "resolve": [
     {
       "preferred": [
@@ -289,6 +289,239 @@
         "ko"
       ],
       "locale": "ko"
+    }
+  ],
+  "host": [
+    {
+      "host": "ko",
+      "saved": "",
+      "preferred": [
+        "en-US"
+      ],
+      "supported": [
+        "en",
+        "ko"
+      ],
+      "locale": "ko"
+    },
+    {
+      "host": "ko",
+      "saved": "en",
+      "preferred": [
+        "en-US"
+      ],
+      "supported": [
+        "en",
+        "ko"
+      ],
+      "locale": "ko"
+    },
+    {
+      "host": "ar-EG",
+      "saved": "",
+      "preferred": [
+        "en-US"
+      ],
+      "supported": [
+        "en",
+        "ar"
+      ],
+      "locale": "ar"
+    },
+    {
+      "host": "fr",
+      "saved": "ko",
+      "preferred": [
+        "en-US"
+      ],
+      "supported": [
+        "en",
+        "ko"
+      ],
+      "locale": "ko",
+      "unmatched": true
+    },
+    {
+      "host": "fr",
+      "saved": "",
+      "preferred": [
+        "ko-KR"
+      ],
+      "supported": [
+        "en",
+        "ko"
+      ],
+      "locale": "ko",
+      "unmatched": true
+    },
+    {
+      "host": "fr",
+      "saved": "",
+      "preferred": [
+        "de"
+      ],
+      "supported": [
+        "en",
+        "ko"
+      ],
+      "locale": "en",
+      "unmatched": true
+    }
+  ],
+  "intl": [
+    {
+      "preferred": [
+        "en-GB"
+      ],
+      "supported": [
+        "en",
+        "ko"
+      ],
+      "intl": "en-GB"
+    },
+    {
+      "preferred": [
+        "en_GB"
+      ],
+      "supported": [
+        "ko",
+        "en"
+      ],
+      "intl": "en-GB"
+    },
+    {
+      "preferred": [
+        "pt-PT"
+      ],
+      "supported": [
+        "en",
+        "pt"
+      ],
+      "intl": "pt-PT"
+    },
+    {
+      "preferred": [
+        "zh-TW"
+      ],
+      "supported": [
+        "en",
+        "zh-Hans",
+        "zh-Hant"
+      ],
+      "intl": "zh-Hant-TW"
+    },
+    {
+      "preferred": [
+        "zh-HK",
+        "en-US"
+      ],
+      "supported": [
+        "ko",
+        "zh-Hans",
+        "en"
+      ],
+      "intl": "en-US"
+    },
+    {
+      "preferred": [
+        "zh-TW"
+      ],
+      "supported": [
+        "en",
+        "zh-Hans"
+      ],
+      "intl": "en"
+    },
+    {
+      "preferred": [
+        "sr-Latn-RS",
+        "ko-KR"
+      ],
+      "supported": [
+        "en",
+        "sr",
+        "ko"
+      ],
+      "intl": "ko-KR"
+    },
+    {
+      "preferred": [
+        "sr-Latn"
+      ],
+      "supported": [
+        "en",
+        "sr-Latn"
+      ],
+      "intl": "sr-Latn"
+    },
+    {
+      "preferred": [
+        "fr-FR",
+        "de-AT"
+      ],
+      "supported": [
+        "en",
+        "de"
+      ],
+      "intl": "de-AT"
+    },
+    {
+      "preferred": [
+        "fr-FR"
+      ],
+      "supported": [
+        "ko",
+        "en"
+      ],
+      "intl": "ko"
+    },
+    {
+      "preferred": [],
+      "supported": [
+        "ko",
+        "en"
+      ],
+      "intl": "ko"
+    },
+    {
+      "preferred": [
+        "zh-TW"
+      ],
+      "supported": [
+        "en",
+        "zh-TW"
+      ],
+      "intl": "zh-TW"
+    },
+    {
+      "preferred": [
+        "zh-HK"
+      ],
+      "supported": [
+        "en",
+        "zh-TW"
+      ],
+      "intl": "zh-TW"
+    },
+    {
+      "preferred": [
+        "en-GB"
+      ],
+      "supported": [
+        "ko",
+        "en-US"
+      ],
+      "intl": "en-US"
+    },
+    {
+      "preferred": [
+        "zh-Hant-HK"
+      ],
+      "supported": [
+        "ko",
+        "zh-Hant"
+      ],
+      "intl": "zh-Hant-HK"
     }
   ]
 }

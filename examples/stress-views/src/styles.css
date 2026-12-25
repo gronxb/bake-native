@@ -8,7 +8,9 @@ body { margin: 0; background: #050508; color: #e6e8ef; font-family: system-ui, s
 .hud-rate { flex-grow: 1.6; }
 .hud-rate .hud-value { font-size: 12px; text-align: center; }
 .hud-label { font-size: 9px; letter-spacing: 1px; color: #8a90a6; }
-.stage { position: relative; width: 360px; height: 520px; overflow: hidden; background: #08090e; border-radius: 8px; }
+/* The stage takes touches for itself on every target: no page scroll, zoom or back gesture
+   starts on it. */
+.stage { position: relative; width: 360px; height: 520px; overflow: hidden; background: #08090e; border-radius: 8px; touch-action: none; }
 .cell { position: absolute; left: 0; top: 0; }
 .touch { position: absolute; left: 0; top: 0; }
 .touch-ring { position: absolute; left: 0; top: 0; box-sizing: border-box; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 50%; }
@@ -22,9 +24,8 @@ body { margin: 0; background: #050508; color: #e6e8ef; font-family: system-ui, s
 .slider .bake-ui-slider, .slider .bake-ui-range { width: 100%; }
 .count { align-items: center; justify-content: center; padding: 5px 10px; border-radius: 6px; border: 1px solid #2a2f40; background: #141722; color: #c9cddb; font-size: 13px; }
 .count-on { background: #7cf0c2; border-color: #7cf0c2; color: #06070b; }
-/* The stage takes touches for itself on every target: no page scroll, zoom or back gesture
-   starts on it. Browsers: drags select nothing either. */
+/* Native has no text selection by dragging, and no such property. */
 @supports not (-bake-native: true) {
   :root { color-scheme: dark; }
-  .stage { display: flex; touch-action: none; user-select: none; }
+  .stage { display: flex; user-select: none; }
 }

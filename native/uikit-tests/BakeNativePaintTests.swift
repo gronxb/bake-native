@@ -49,7 +49,8 @@ final class BakePaintSpanTests: XCTestCase {
         let link = BakePaintSpan(record, count: 1)?.childLink?.slot
         XCTAssertEqual(link, tag >= 6 && tag <= 8 ? (2 << 32) + 77 : nil)
       }
-      let box = try XCTUnwrap(span.box())
+      XCTAssertTrue(span.isValid)
+      let box = span.box()
       XCTAssertEqual(box.style.bg_argb, 0xffabcdef)
       let style = box.style
       XCTAssertEqual([style.radius_tl, style.radius_tr, style.radius_br, style.radius_bl], [70, 2, 3, 4])
@@ -69,12 +70,12 @@ final class BakePaintSpanTests: XCTestCase {
       for size in 0..<(9 * 64) {
         XCTAssertNil(BakePaintSpan(UnsafeRawBufferPointer(rebasing: bytes.prefix(size)), count: 9))
       }
-      XCTAssertNil(BakePaintSpan(UnsafeRawBufferPointer(rebasing: bytes.dropLast(4)), count: 9)?.box())
+      XCTAssertEqual(BakePaintSpan(UnsafeRawBufferPointer(rebasing: bytes.dropLast(4)), count: 9)?.isValid, false)
     }
     for (offset, stops) in [(UInt32(1), UInt32(2)), (.max - 3, 2), (4, .max), (0, 1)] {
       words[92] = offset
       words[93] = stops
-      words.withUnsafeBytes { XCTAssertNil(BakePaintSpan($0, count: 9)?.box()) }
+      words.withUnsafeBytes { XCTAssertEqual(BakePaintSpan($0, count: 9)?.isValid, false) }
     }
   }
 
@@ -86,7 +87,7 @@ final class BakePaintSpanTests: XCTestCase {
     words[13] = 2
     func points(_ endpoints: [Float]) throws -> (CGPoint, CGPoint) {
       words[8..<12] = endpoints.map(\.bitPattern)[...]
-      return try words.withUnsafeBytes { try XCTUnwrap(BakePaintSpan($0, count: 1)?.box()?.gradient) }
+      return try words.withUnsafeBytes { try XCTUnwrap(XCTUnwrap(BakePaintSpan($0, count: 1)).box().gradient) }
     }
     let vertical = try points([50, 40, 50, 0])
     XCTAssertEqual(vertical.0, CGPoint(x: 0.5, y: 1))
@@ -105,6 +106,120 @@ final class BakePaintSpanTests: XCTestCase {
     path.applyWithBlock { if $0.pointee.type == .moveToPoint { start = $0.pointee.points[0] } }
     XCTAssertEqual(start, CGPoint(x: 70, y: 0))
   }
+
+  func testDecodedBoxNeedsNoReferenceCounting() {
+    XCTAssertTrue(_isPOD(BakeBoxPaint.self), "every painted view copies it")
+  }
+
+  func testInlineBoxAndInlineTextItemsDecodeExactGeometry() throws {
+    var words = [UInt32](repeating: 0, count: 3 * 16)
+    // Item 0: INLINE_BOX (tag 11) with split border flag (bit 18)
+    words[0] = 11
+    words[1] = (255 << 8) | (0x0F << 4) | (1 << 18)
+    words[4] = Float(14.5).bitPattern
+    words[5] = Float(3.0).bitPattern
+    words[6] = Float(37.0).bitPattern
+    words[7] = Float(30.0).bitPattern
+    words[8] = 0xffee_f0f4
+    words[9] = 0xffff_0000
+    words[10] = Float(6.0).bitPattern
+    words[11] = Float(6.0).bitPattern
+    words[12] = Float(6.0).bitPattern
+    words[13] = Float(6.0).bitPattern
+    words[14] = UInt32(64) | (UInt32(64) << 16) // top=1px, bottom=1px
+    words[15] = UInt32(96) | (UInt32(32) << 16) // right=1.5px, left=0.5px
+    // Item 1: INLINE_BOX_BORDER (tag 13) carrying 4 per-side colors, widths, styles
+    words[16] = 13
+    words[17] = 0 | (1 << 8) | (2 << 16) | (0 << 24)
+    words[24] = 0xffff_0000
+    words[25] = 0xff00_ff00
+    words[26] = 0xff00_00ff
+    words[27] = 0xffff_8800
+    words[28] = Float(1.0).bitPattern
+    words[29] = Float(1.5).bitPattern
+    words[30] = Float(1.0).bitPattern
+    words[31] = Float(0.5).bitPattern
+    // Item 2: INLINE_TEXT (tag 12) with rtl (bit 16) + appendEllipsis (bit 17)
+    words[32] = 12
+    words[33] = 1 | (1 << 16) | (1 << 17)
+    words[36] = Float(20.0).bitPattern
+    words[37] = Float(6.0).bitPattern
+    words[38] = Float(25.0).bitPattern
+    words[39] = Float(18.0).bitPattern
+    words[40] = Float(20.0).bitPattern // baseline
+    words[41] = Float(14.0).bitPattern // ascent
+    words[42] = Float(4.0).bitPattern  // descent
+    words[45] = 2 // utf16_start
+    words[46] = 5 // utf16_end
+    words[47] = 0 // line
+    try words.withUnsafeBytes { bytes in
+      let span = try XCTUnwrap(BakePaintSpan(bytes, count: 3))
+      let box = span.box()
+      XCTAssertTrue(box.hasInlinePaint)
+      let inline = span.inlinePaint()
+      XCTAssertEqual(inline.boxes.count, 1)
+      let ib = inline.boxes[0]
+      XCTAssertEqual(ib.rect, CGRect(x: 14.5, y: 3.0, width: 37.0, height: 30.0))
+      XCTAssertEqual(ib.bgArgb, 0xffee_f0f4)
+      XCTAssertEqual(ib.borderColors, SIMD4(0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_8800))
+      XCTAssertEqual(ib.borderWidths, SIMD4(1.0, 1.5, 1.0, 0.5))
+      XCTAssertEqual(ib.borderStyles, SIMD4(0, 1, 2, 0))
+      XCTAssertEqual(ib.radii, SIMD4(6.0, 6.0, 6.0, 6.0))
+      XCTAssertEqual(inline.fragments.count, 1)
+      let it = inline.fragments[0]
+      XCTAssertEqual(it.runIndex, 1)
+      XCTAssertTrue(it.rtl)
+      XCTAssertTrue(it.isEllipsis)
+      XCTAssertEqual(it.baseline, 20.0)
+      XCTAssertEqual(it.utf16Start, 2)
+      XCTAssertEqual(it.utf16End, 5)
+    }
+  }
+
+  /// The core's own test writes this file, so a field that moves on one side fails there or here.
+  func testInlineItemsAreReadInTheOrderTheCoreWrites() throws {
+    let file = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("native/rust/crates/bake-host/fixtures/inline-paint-items.txt")
+    let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").filter { !$0.hasPrefix("#") }
+    let words = try lines.flatMap { try $0.split(separator: " ").map { try XCTUnwrap(UInt32($0, radix: 16)) } }
+    XCTAssertEqual(words.count, 5 * 16)
+    let inline = try words.withUnsafeBytes { try XCTUnwrap(BakePaintSpan($0, count: 5)).inlinePaint() }
+    XCTAssertEqual(inline.boxes, [
+      BakeInlineBoxPaint(
+        rect: CGRect(x: 14.5, y: 3.25, width: 37, height: 30.5),
+        bgArgb: 0xffee_f0f4,
+        borderColors: SIMD4(0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_8800),
+        borderWidths: SIMD4(1, 1.5, 2, 0.5),
+        borderStyles: SIMD4(1, 2, 0, 1),
+        radii: SIMD4(6, 7, 8, 9),
+        opacity: Float(51) / 255,
+        backgroundClip: 1,
+        borderIsRing: true
+      ),
+      BakeInlineBoxPaint(
+        rect: CGRect(x: 60, y: 5, width: 48, height: 22),
+        bgArgb: 0x8011_2233,
+        borderColors: SIMD4(repeating: 0xff44_5566),
+        borderWidths: SIMD4(3, 4, 5, 6),
+        borderStyles: SIMD4(repeating: 2),
+        radii: SIMD4(1, 2, 3, 4),
+        opacity: 1,
+        backgroundClip: 0,
+        borderIsRing: false
+      ),
+    ])
+    XCTAssertEqual(inline.fragments, [
+      BakeInlineTextFragment(
+        rect: CGRect(x: 20, y: 6, width: 25, height: 18), runIndex: 3, rtl: true, isEllipsis: false,
+        baseline: 19, ascent: 14, descent: 4, utf16Start: 1, utf16End: 5, line: 7
+      ),
+      BakeInlineTextFragment(
+        rect: CGRect(x: 45, y: 30, width: 16, height: 24), runIndex: 4, rtl: false, isEllipsis: true,
+        baseline: 43, ascent: 13, descent: 3, utf16Start: 6, utf16End: 11, line: 8
+      ),
+    ])
+  }
 }
 
 #if canImport(UIKit)
@@ -114,7 +229,7 @@ import UIKit
 final class BakeNativePaintTests: XCTestCase {
   private func add(_ name: String, to root: BakeNativeRootView, parent: OpaquePointer? = nil,
                    before: OpaquePointer? = nil, text: String? = nil) throws -> OpaquePointer {
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let node = try XCTUnwrap(bake_native_node_create(doc, text == nil ? 0 : 1))
     bake_native_node_set_attr(node, "class", 5, name, name.utf8.count)
     if let text { bake_native_node_set_text(node, text, text.utf8.count) }
@@ -123,11 +238,11 @@ final class BakeNativePaintTests: XCTestCase {
   }
 
   private func commit(_ root: BakeNativeRootView, _ css: String) throws {
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
     _ = bake_native_doc_commit(doc, 320, 480)
     root.host.textScale = 1
-    root.host.applyEffects(doc: doc)
+    root.host.applyEffects(doc: try XCTUnwrap(root.doc))
   }
 
   private func view(_ node: OpaquePointer) throws -> UIView {
@@ -210,7 +325,7 @@ final class BakeNativePaintTests: XCTestCase {
     root.loadBundle(baked: baked, bundle: bundle, initialSize: root.bounds.size, deferHermes: true)
     XCTAssertTrue(root.isSnapshotHeld)
 
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let positioned = try XCTUnwrap(bake_native_node_first_child(bake_native_doc_root(doc)))
     let flow = try XCTUnwrap(bake_native_node_next_sibling(positioned))
     let negative = try XCTUnwrap(bake_native_node_next_sibling(flow))
@@ -240,7 +355,7 @@ final class BakeNativePaintTests: XCTestCase {
     XCTAssertEqual(raised.bounds.height, 0)
     XCTAssertEqual(page.subviews, [try view(card), try view(next), raised])
     XCTAssertEqual(raised.layer.zPosition, 1)
-    XCTAssertEqual(bake_native_doc_hit_test(root.doc, 50, 20), pop)
+    XCTAssertEqual(bake_native_doc_hit_test(root.core, 50, 20), pop)
     XCTAssertTrue(page.hitTest(CGPoint(x: 50, y: 20), with: nil) === popover)
     XCTAssertEqual(page.accessibilityElements as? [UIView], [popover, try view(card), try view(next)])
   }
@@ -261,7 +376,7 @@ final class BakeNativePaintTests: XCTestCase {
       let order = z == 1 ? [preview, editor] : [editor, preview]
       XCTAssertEqual(page.subviews, order)
       XCTAssertEqual(editor.layer.zPosition, CGFloat(z))
-      let coreHit = try XCTUnwrap(bake_native_doc_hit_test(root.doc, 50, 20))
+      let coreHit = try XCTUnwrap(bake_native_doc_hit_test(root.core, 50, 20))
       XCTAssertEqual(try view(coreHit), order.last)
       XCTAssertTrue(page.hitTest(CGPoint(x: 50, y: 20), with: nil) === order.last)
     }
@@ -269,11 +384,17 @@ final class BakeNativePaintTests: XCTestCase {
 
   func testFixedScrimKeepsCoreOrderWhenMiddleSiblingAppearsAndMoves() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 520))
+    let owner = UIViewController()
+    // The root is the whole page below a 40 pt bar, so its scrim dims the bar too.
+    owner.additionalSafeAreaInsets.top = 40
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    window.layoutIfNeeded()
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 40, width: 320, height: 480))
     // Match the 320×480 core viewport regardless of the simulator's top inset.
     root.ignoresSafeArea = true
-    window.addSubview(root)
-    defer { root.destroy() }
+    owner.view.addSubview(root)
+    defer { root.destroy(); window.isHidden = true }
     let scrim = try add("scrim", to: root)
     let high = try add("high", to: root)
     let low = try add("low", to: root)
@@ -315,10 +436,16 @@ final class BakeNativePaintTests: XCTestCase {
 
   func testFixedSiblingMovesBehindTheScrimAndInFrontAgain() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 520))
+    let owner = UIViewController()
+    // The root is the whole page below a 40 pt bar, so its scrim is hoisted.
+    owner.additionalSafeAreaInsets.top = 40
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    window.layoutIfNeeded()
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 40, width: 320, height: 480))
     root.ignoresSafeArea = true
-    window.addSubview(root)
-    defer { root.destroy() }
+    owner.view.addSubview(root)
+    defer { root.destroy(); window.isHidden = true }
     let scrim = try add("scrim", to: root)
     let still = try add("still", to: root)
     let moving = try add("moving", to: root)
@@ -359,7 +486,7 @@ final class BakeNativePaintTests: XCTestCase {
       root.destroy()
       BakeNativeCustomViewRegistry.shared.unregister(typeId: 4210)
     }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let bytes = UIKitBakedFixture.encodeBaked(roots: [.init(kind: 12, customTypeId: 4210)],
       bundleBytes: Data(), w: 320, h: 480)
     bytes.withUnsafeBytes { buffer in
@@ -610,7 +737,7 @@ final class BakeNativePaintTests: XCTestCase {
     XCTAssertFalse(root.host.backdropBlurViews.contains(glass))
     try style("backdrop-filter:blur(8px)")
     let restored = try XCTUnwrap(bakeBackdropBlurLayer(of: glass, create: false))
-    bake_native_node_remove(bake_native_doc_root(root.doc), box)
+    bake_native_node_remove(bake_native_doc_root(root.core), box)
     try commit(root, "")
     XCTAssertNil(restored.superlayer)
   }
