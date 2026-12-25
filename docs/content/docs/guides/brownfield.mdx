@@ -186,9 +186,12 @@ root.sendEvent("speed", "Express")
 Check that the button changes to **Express delivery**. Tap it and look for the tip amount in the host log.
 Use `registerAsyncModule` for slow operations and `registerModuleConstants` for read-only values.
 
-## See JavaScript errors on iOS [#javascript-errors]
+## See JavaScript errors in a debug build [#javascript-errors]
 
-Turn on the error panel in debug builds, before you load the bundle:
+A red panel can show an error that no code catches. Android shows it in debug builds by default. On iOS, turn it on before you load the bundle:
+
+<Tabs items={['UIKit', 'Android Views']}>
+<Tab value="UIKit">
 
 ```swift
 #if DEBUG
@@ -196,9 +199,24 @@ root.showsUncaughtErrors = true // [!code ++]
 #endif
 ```
 
-An error that no code catches then appears in a red panel over the screen. Without this line, a screen that fails while it starts can look fine: its saved first screen appears, but its JavaScript has stopped. The error is then only in the Xcode console.
+New starter apps have this line. Without it, the error is only in the Xcode console.
 
-New starter apps have this line. While `bake dev` is connected, its own error screen replaces the panel. To report errors from a release build, [use `onUncaughtError`](/docs/guides/crash-symbolication).
+</Tab>
+<Tab value="Android Views">
+
+```kotlin
+// Only if you do not want the panel over your screen:
+root.showsUncaughtErrors = false
+```
+
+The error is also in Logcat, with the tag `bn`.
+
+</Tab>
+</Tabs>
+
+Without the panel, a screen that fails while it starts can look fine: its saved first screen appears, but its JavaScript has stopped.
+
+While `bake dev` is connected, its own error screen replaces the panel. To report errors from a release build of an iOS app, [use `onUncaughtError`](/docs/guides/crash-symbolication).
 
 ## Fit a card inside a scrolling page [#embedded-views-height-from-content]
 
