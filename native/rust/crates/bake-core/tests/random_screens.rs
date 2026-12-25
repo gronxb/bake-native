@@ -27,7 +27,7 @@ mod screen_model;
 mod support;
 
 use bake_core::{doc::Doc, layout::host_node_id, node::Node, style_keys::HANDLER_PRESS};
-use bake_host::{MockViewId, MockViewState, OwnedA11y, ResolvedA11y, Transform2D};
+use bake_host::{HostNodeKind, MockViewId, MockViewState, OwnedA11y, ResolvedA11y, Transform2D};
 use screen_model::*;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -171,7 +171,9 @@ impl Screen {
             kind, custom_type, children, frame, visual, transform, opacity_direct, text_runs, image, control,
             custom, sticky, scroll_to, list_config, list_scroll_to, handlers, a11y, focused, released, ..
         } = &self.doc.host.views[&id];
-        // NEVER_SENT: each field whose first value a host has without being told, with that value.
+        // NEVER_SENT: the first value of a field, which a host has without being told. It is the exact value:
+        // no handler, the identity with any origin, a scroll view at (0, 0) that nothing scrolled, and
+        // accessibility with every field at its default. A host that is told these later must clear the old ones.
         let who = |id: u64| ids.get(&id).map_or(UNKNOWN.into(), |item| format!("item {item}"));
         let handlers = handlers.filter(|h| h.1 != 0).map(|(node, mask)| (who(node.bits()), mask));
         let order: Vec<_> = children.iter().map(|c| views.get(c)).collect();
@@ -186,6 +188,7 @@ impl Screen {
         line("image, control, custom", &(image, control, custom));
         line("sticky", sticky);
         line("list", &(list_config, list_scroll_to));
+        let scroll_to = scroll_to.filter(|&to| to != (0., 0., false) || !matches!(kind, HostNodeKind::Root | HostNodeKind::Scroll));
         line("scroll, focus, direct opacity", &(scroll_to, focused, opacity_direct));
         line("handlers", &handlers);
         line("accessibility", &a11y.as_ref().filter(|a| **a != unsafe { OwnedA11y::from_raw(&ResolvedA11y::default()) }));
@@ -321,33 +324,31 @@ fn check(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
     })
 }
 
-/// Takes out halves, then smaller parts, then single steps, then puts less into each step,
-/// as long as it fails in the same way.
+/// Takes out halves, then smaller parts, then single steps, then puts less into each step, again and
+/// again as long as it gets smaller and fails in the same way.
 fn shrink(mut history: Vec<Step>, kind: &str) -> Vec<Step> {
     let fails = |history: &[Step]| check(history, None).is_err_and(|error| class(&error) == kind);
-    let mut part = history.len().div_ceil(2);
+    let mut part = history.len();
     loop {
-        let (mut at, before) = (0, history.len());
+        let before = history.clone();
+        part = part.div_ceil(2);
+        let mut at = 0;
         while at < history.len() {
             let mut shorter = history.clone();
             shorter.drain(at..(at + part).min(shorter.len()));
             if fails(&shorter) { history = shorter } else { at += part }
         }
-        if part == 1 && history.len() == before {
-            break;
-        }
-        part = part.div_ceil(2);
-    }
-    for at in 0..history.len() {
-        for nth in 0..5 {
-            let mut simpler = history.clone();
-            if let Some(&step) = history[at].simpler().get(nth) {
+        for at in 0..if part == 1 { history.len() } else { 0 } {
+            for step in history[at].simpler() {
+                let mut simpler = history.clone();
                 simpler[at] = step;
-                if fails(&simpler) { history = simpler }
+                if step != history[at] && fails(&simpler) { history = simpler }
             }
         }
+        if part == 1 && history == before {
+            return history;
+        }
     }
-    history
 }
 
 /// What differs first, without numbers: failures with the same words count as one class.
@@ -367,9 +368,14 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
     let numbers: Vec<u64> = given.iter().flat_map(|s| s.split(',')).map(|n| n.parse().expect("<first seed>,<histories>")).collect();
     let (first, count) = if let [first, count] = numbers[..] { (first, count) } else { (1, 60) };
     let (mut seen, mut failed) = (Seen::new(), BTreeMap::<String, Vec<u64>>::new());
-    for seed in first..first + count {
-        let history = random(seed, 30);
-        match check(&history, None) {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8)) as u64;
+    let one = |thread| (first + thread..first + count).step_by(threads as usize).map(|seed| (seed, check(&random(seed, 30), None)));
+    let results: Vec<_> = std::thread::scope(|scope| {
+        let all: Vec<_> = (0..threads).map(|thread| scope.spawn(move || one(thread).collect::<Vec<_>>())).collect();
+        all.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
+    });
+    for (seed, result) in results {
+        match result {
             Ok(one) => one.into_iter().for_each(|(name, (alone, changed))| {
                 let all = seen.entry(name).or_default();
                 *all = (all.0 + alone, all.1 + changed);
@@ -383,7 +389,7 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
     for (class, seeds) in &failed {
         let short = shrink(random(seeds[0], 30), class);
         let error = check(&short, None).unwrap_err();
-        println!("\n{} of {count} histories: {class}, first in {:?}", seeds.len(), &seeds[..seeds.len().min(5)]);
+        println!("\n{} of {count} histories: {class}, in {:?}", seeds.len(), &seeds[..seeds.len().min(60)]);
         println!("seed {}, as short as it gets:", seeds[0]);
         short.iter().for_each(|step| println!("    {step:?}"));
         println!("{error}");
