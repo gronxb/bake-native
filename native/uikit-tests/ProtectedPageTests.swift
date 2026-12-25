@@ -191,6 +191,46 @@ final class ProtectedPageTests: XCTestCase {
     }
   }
 
+  /// What UIKit asks before it drags a zoomed page away. It has no public way to make one.
+  @available(iOS 18.0, *)
+  private final class ZoomDrag: UIViewController.Transition.ZoomOptions.InteractionContext {
+    let begins: Bool
+    init(begins: Bool) { self.begins = begins }
+    override var willBegin: Bool { begins }
+  }
+
+  /// `zoom` gives the page a swipe down, a pinch and an edge swipe that belong to UIKit.
+  func testTheGesturesOfAZoomedPageTellOnceForEachTouch() throws {
+    guard #available(iOS 18.0, *) else { return }
+    let stage = Stage()
+    defer { stage.close() }
+    let page = try XCTUnwrap(stage.page("note"))
+    let options = BakeScreenTemplate.zoomOptions(to: "note", on: page, in: stage.root)
+    let asks = try XCTUnwrap(options.interactiveDismissShouldBegin, "UIKit takes the page away without a question")
+    XCTAssertTrue(asks(ZoomDrag(begins: true)), "a free page goes")
+    XCTAssertFalse(asks(ZoomDrag(begins: false)), "a scroll in the page is no drag")
+    XCTAssertEqual(stage.events, [])
+
+    stage.root.sendEvent("protect", payload: "note")
+    let swipe = try XCTUnwrap(stage.swipe)
+    func touch(_ point: CGPoint) { swipe.touchesBegan([Touch(page.view, point)], with: Event()) }
+    touch(CGPoint(x: 200, y: 300))
+    XCTAssertFalse(asks(ZoomDrag(begins: false)))
+    XCTAssertEqual(stage.events, [], "a scroll in the page is no try to leave")
+    XCTAssertFalse(asks(ZoomDrag(begins: true)))
+    XCTAssertFalse(asks(ZoomDrag(begins: true)))
+    XCTAssertEqual(stage.events, ["prevented note"], "two gestures asked about one touch")
+    swipe.reset()
+
+    // An edge swipe reaches our recognizer too.
+    touch(CGPoint(x: 4, y: 300))
+    swipe.handleEdgePan(Swipe())
+    XCTAssertFalse(asks(ZoomDrag(begins: true)))
+    XCTAssertEqual(stage.events, ["prevented note", "prevented note"], "a new touch tells again, once")
+    swipe.reset()
+    XCTAssertTrue(stage.nav.topViewController === page)
+  }
+
   /// UIKit's own gestures must not take the touch that ours only tells of, and work for the next page.
   func testATouchOnAProtectedPageTurnsUIKitsGesturesOffUntilItEnds() throws {
     let stage = Stage()

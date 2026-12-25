@@ -2,6 +2,7 @@ import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { osMajor } from '../../support/os-version.ts';
 import { only } from '../../support/platform.ts';
+import { PAGE_SWIPE_MS, pageSwipe } from '../../support/scroll.ts';
 
 // The note of the Native screen stack example (examples/brownfield-embed/stack): the screen has `preventDismiss`
 // while it holds text. Each way back that the system has must leave the screen, its text and its focus alone.
@@ -63,3 +64,37 @@ for (const way of ['system back', 'header button'] as const) {
     },
   );
 }
+
+test(
+  'dragging a zoomed screen down asks before its unsaved text goes',
+  {
+    tags: scenarioTags('screen-stack'),
+    timeout: 120000,
+    ...only(['ios'], 'only UIKit lets the user drag a zoomed screen away'),
+  },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    expect(await osMajor(device!.unstable_raw), 'the drag came with iOS 18').toBeGreaterThanOrEqual(18);
+    await openScenario({ app, device, platform }, 'screen-stack');
+    await screen.getByText('Notes', { exact: true }).tap();
+    const field = screen.getByRole('textbox', 'Note text');
+    const write = screen.getByText('Write a note that zooms', { exact: true });
+    const drag = () => screen.swipe({ ...pageSwipe('up'), duration: PAGE_SWIPE_MS });
+
+    // Control: the drag takes a note without text away.
+    await write.tap();
+    await expect(field).toBeVisible();
+    await drag();
+    await expect(screen.getByText('Notes closed 1', { exact: true }), 'the drag works').toBeVisible();
+
+    await write.tap();
+    await field.tap();
+    await field.pressSequentially('draft');
+    await drag();
+    await expect(screen.getByText('Discard the text?', { exact: true }), 'the app asks').toBeVisible();
+    await expect(field, 'the text is still there').toHaveValue('draft');
+    await expect(screen.getByText('Tried to leave 1 times', { exact: true }), 'told once').toBeVisible();
+
+    await screen.getByText('Discard', { exact: true }).tap();
+    await expect(screen.getByText('Notes closed 2', { exact: true }), 'the app removed it, once').toBeVisible();
+  },
+);

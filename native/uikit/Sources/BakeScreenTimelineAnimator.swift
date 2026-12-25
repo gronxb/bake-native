@@ -196,6 +196,8 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
   private weak var touchDownView: UIView?
   /// UIKit's gestures that this touch turned off, because they would remove a protected page.
   private var turnedOff: [UIGestureRecognizer] = []
+  /// Whether the app has heard of this touch as a try to leave.
+  private var told = false
 
   init(navigationController: UINavigationController, root: BakeNativeRootView) {
     self.navigationController = navigationController
@@ -228,6 +230,7 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
       return
     }
     let startX = touch.location(in: hostView).x
+    if touchDownX == nil { told = false }
     touchDownX = startX
     touchDownView = touch.view
     if let page = protectedPage {
@@ -256,6 +259,14 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
     for gesture in turnedOff { gesture.isEnabled = true }
     turnedOff = []
     super.reset()
+  }
+
+  func handlesPage(_ page: BakePageController) -> Bool { root.map(page.isPage(of:)) ?? false }
+
+  /// True for the first gesture that asks to tell the app about the current touch.
+  func claimTouch() -> Bool {
+    defer { told = true }
+    return !told
   }
 
   /// The top page of this root's stack, when no native back may remove it. A page of the host above it is not asked.
@@ -347,7 +358,7 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
 
     switch gesture.state {
     case .began:
-      if protectedPage?.preventBack() == true { return }
+      if protectedPage?.preventGesture(in: nav) == true { return }
       guard nav.viewControllers.count > 1, nav.transitionCoordinator == nil else { return }
       let interactive = UIPercentDrivenInteractiveTransition()
       interactive.completionCurve = .easeOut

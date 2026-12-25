@@ -184,7 +184,11 @@ The topmost blocking layer receives the close request first. Without an active l
 
 ### Ask before a screen with unsaved text closes [#prevent-dismiss]
 
-On iOS and Android, a swipe or the back button removes the top screen of a `ScreenStack`, and `onDismiss` runs afterwards. Set `preventDismiss` on the screen while it holds unsaved text. The screen then stays, and each try calls `onDismissPrevented`.
+From the next release, on iOS and Android, a screen with unsaved text can stay when the user goes back. Rebuild the native app after you update.
+
+`ScreenStack` shows the last screen of a list that your app keeps. New apps can use it at once. In an existing app, first install the native stack for [iOS](/docs/guides/ios#native-stack) and [Android](/docs/guides/android#native-stack).
+
+A swipe or the back button removes the top screen, then `onDismiss` runs. With `preventDismiss` the screen stays, and each try calls `onDismissPrevented`.
 
 <FrameworkTabs label="Keep a note with unsaved text">
 <FrameworkTab value="React">
@@ -198,24 +202,42 @@ export function Notes() {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [asking, setAsking] = useState(false);
+  const unsaved = text !== '';
   const close = () => {
     setOpen(false);
     setText('');
     setAsking(false);
   };
 
+  const note = {
+    key: 'note',
+    preventDismiss: unsaved, // [!code ++]
+  };
+  const screens = open ? [{ key: 'notes' }, note] : [{ key: 'notes' }];
+
   return (
     <ScreenStack
-      screens={open ? [{ key: 'notes' }, { key: 'note', preventDismiss: text !== '' }] : [{ key: 'notes' }]} // [!code ++]
+      screens={screens}
       onDismiss={close}
       onDismissPrevented={() => setAsking(true)} // [!code ++]
       renderScreen={({ key }) =>
         key === 'note' ? (
           <View>
             <TextInput accessibilityLabel="Note" value={text} onChangeText={setText} />
-            <Pressable onPress={text !== '' && !asking ? () => setAsking(true) : close}>
-              <Text>{asking ? 'Discard the text' : 'Close'}</Text>
+            <Pressable onPress={() => (unsaved ? setAsking(true) : close())}>
+              <Text>Close</Text>
             </Pressable>
+            {asking && (
+              <View>
+                <Text>Discard the text?</Text>
+                <Pressable onPress={() => setAsking(false)}>
+                  <Text>Keep writing</Text>
+                </Pressable>
+                <Pressable onPress={close}>
+                  <Text>Discard</Text>
+                </Pressable>
+              </View>
+            )}
           </View>
         ) : (
           <Pressable onPress={() => setOpen(true)}>
@@ -240,23 +262,41 @@ export function Notes() @{
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [asking, setAsking] = useState(false);
+  const unsaved = text !== '';
   const close = () => {
     setOpen(false);
     setText('');
     setAsking(false);
   };
 
+  const note = {
+    key: 'note',
+    preventDismiss: unsaved, // [!code ++]
+  };
+  const screens = open ? [{ key: 'notes' }, note] : [{ key: 'notes' }];
+
   <ScreenStack
-    screens={open ? [{ key: 'notes' }, { key: 'note', preventDismiss: text !== '' }] : [{ key: 'notes' }]} // [!code ++]
+    screens={screens}
     onDismiss={close}
     onDismissPrevented={() => setAsking(true)} // [!code ++]
     renderScreen={({ key }) =>
       key === 'note' ? (
         <View>
           <TextInput accessibilityLabel="Note" value={text} onChangeText={setText} />
-          <Pressable onPress={text !== '' && !asking ? () => setAsking(true) : close}>
-            <Text>{asking ? 'Discard the text' : 'Close'}</Text>
+          <Pressable onPress={() => (unsaved ? setAsking(true) : close())}>
+            <Text>Close</Text>
           </Pressable>
+          {asking && (
+            <View>
+              <Text>Discard the text?</Text>
+              <Pressable onPress={() => setAsking(false)}>
+                <Text>Keep writing</Text>
+              </Pressable>
+              <Pressable onPress={close}>
+                <Text>Discard</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
       ) : (
         <Pressable onPress={() => setOpen(true)}>
@@ -273,10 +313,14 @@ export function Notes() @{
 
 To close the screen after the user answers, remove it from `screens`.
 
-`preventDismiss` covers the swipe, the system back, and the native header's back button. It has no effect in two places:
-
-- **The first screen:** back belongs to the host app there. On Android, `BackHandler` still works on it.
-- **The web and desktop:** they have no native stack. In a web page, use the browser's own [`beforeunload`](https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event) event.
+| The user leaves by | What happens |
+| --- | --- |
+| Swipe back, the system back, the native header's back button | The screen stays and `onDismissPrevented` runs. On Android, the first back closes an open keyboard, and the next one asks |
+| Dragging or pinching a screen opened with [`zoom`](/docs/guides/transitions#zoom) (iOS 18+) | The same. A [custom iOS template](/docs/guides/custom-transitions#ios-configure) with UIKit's `.zoom` is not covered |
+| Back on the first screen | It leaves the app, or goes to the screen of the app that embeds yours. On Android, `BackHandler` still works there |
+| Back in a `RouterProvider` | The screen closes. The router does not take `preventDismiss` yet, so use `ScreenStack` |
+| Closing, reloading or leaving a web page | Not covered. Use the browser's [`beforeunload`](https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event) |
+| The example's Close button | It asks on every platform, also on the web and desktop, which have no native stack |
 
 ## Draw SVG and measure views [#element-apis]
 
