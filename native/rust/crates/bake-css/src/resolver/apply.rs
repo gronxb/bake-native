@@ -83,10 +83,11 @@ impl StyleResolver {
                     FontSizeSpec::Len(ls) => {
                         let c = LenCtx { em: pfs, rem: rem_base, vw: env.viewport_width, vh: env.viewport_height };
                         s.font_size = smax(0.0, c.length(ls).resolve(Some(pfs)).unwrap_or(pfs));
-                        s.font_size_keyword_factor = match (ls, pf) {
-                            (LenSpec::Lin(l), Some(pf)) if l.is_pure_relative_font() => Some(pf * (l.em + l.pct / 100.0)),
+                        let relative = match ls {
+                            LenSpec::Lin(l) if l.is_pure_relative_font() => Some(l.em + l.pct / 100.0),
                             _ => None,
                         };
+                        s.font_size_keyword_factor = crate::properties::inherited_keyword_factor(pf, relative);
                     }
                 }
             }
