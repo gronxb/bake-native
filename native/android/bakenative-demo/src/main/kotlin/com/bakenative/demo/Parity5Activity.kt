@@ -17,7 +17,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsets
 import android.widget.FrameLayout
 import com.bakenative.BakeHeaderView
 import com.bakenative.BakeNativeRootView
@@ -105,9 +104,9 @@ class Parity5Activity : Activity() {
         window.decorView.setBackgroundColor(if (dark) 0xff000000.toInt() else 0xffffffff.toInt())
         val frame = FrameLayout(this)
         frame.setOnApplyWindowInsetsListener { v, insets ->
-            val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            v.setPadding(b.left, b.top, b.right, b.bottom)
-            WindowInsets.CONSUMED
+            val (left, top, right, bottom) = barInsets(insets)
+            v.setPadding(left, top, right, bottom)
+            allConsumed(insets)
         }
 
         val hbcFile = File(bundle, "app.hbc")
