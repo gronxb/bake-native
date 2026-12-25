@@ -1,0 +1,164 @@
+{
+  "redirect-green": {
+    "commit": "05ae5b1b475cd3442b2ca1e661f4ce4207d5cffe",
+    "rust": true,
+    "only": ["BakeStorageAndStreamLogicTests"],
+    "expected": {
+      "BakeStorageAndStreamLogicTests/testStorageKeyRouting": "passed",
+      "BakeStorageAndStreamLogicTests/testDecodeStorageDiskValuePrimitivesJSONAndMalformedFallback": "passed",
+      "BakeStorageAndStreamLogicTests/testStringifyDecodedStorageScalar": "passed",
+      "BakeStorageAndStreamLogicTests/testWriteCStringHandlesNilZeroCapEmptyAndAsciiTruncation": "passed",
+      "BakeStorageAndStreamLogicTests/testWriteCStringPreservesMultiByteUTF8ScalarBoundaries": "passed",
+      "BakeStorageAndStreamLogicTests/testFetchRequestParsingAndURLRequestConversion": "passed",
+      "BakeStorageAndStreamLogicTests/testARequestThatMayNotFollowNeverReachesTheSecondAddress": "passed",
+      "BakeStorageAndStreamLogicTests/testHttpStreamRequestParsingAndStreamingHelpers": "passed",
+      "BakeStorageAndStreamLogicTests/testEventFlagDecoder": "passed",
+      "BakeStorageAndStreamLogicTests/testViewCommandSpecParsingAndAlertSpecDeduplication": "passed"
+    }
+  },
+  "redirect-red": {
+    "commit": "9f35549e37b61a7957cbb3cdee25552cd25d6ebb",
+    "only": [
+      "BakeStorageAndStreamLogicTests/testARequestThatMayNotFollowNeverReachesTheSecondAddress"
+    ],
+    "expected": {
+      "BakeStorageAndStreamLogicTests/testARequestThatMayNotFollowNeverReachesTheSecondAddress": [
+        "201: (\"Optional(204)\") is not equal to (\"Optional(301)\")",
+        "202: (\"Optional(204)\") is not equal to (\"Optional(301)\")",
+        "203: (\"2\") is not equal to (\"0\")",
+        "210: (\"3\") is not equal to (\"1\")",
+        "201: (\"Optional(204)\") is not equal to (\"Optional(302)\")",
+        "202: (\"Optional(204)\") is not equal to (\"Optional(302)\")",
+        "203: (\"5\") is not equal to (\"3\")",
+        "210: (\"6\") is not equal to (\"4\")",
+        "201: (\"Optional(204)\") is not equal to (\"Optional(303)\")",
+        "202: (\"Optional(204)\") is not equal to (\"Optional(303)\")",
+        "203: (\"8\") is not equal to (\"6\")",
+        "210: (\"9\") is not equal to (\"7\")",
+        "201: (\"Optional(204)\") is not equal to (\"Optional(307)\")",
+        "202: (\"Optional(204)\") is not equal to (\"Optional(307)\")",
+        "203: (\"11\") is not equal to (\"9\")",
+        "210: (\"12\") is not equal to (\"10\")",
+        "201: (\"Optional(204)\") is not equal to (\"Optional(308)\")",
+        "202: (\"Optional(204)\") is not equal to (\"Optional(308)\")",
+        "203: (\"14\") is not equal to (\"12\")",
+        "210: (\"15\") is not equal to (\"13\")"
+      ]
+    }
+  },
+  "main-red": {
+    "commit": "b18ff28b043197b656b560ec77c7dd93c3c59a83",
+    "files": {
+      "native/uikit-tests/BakeBorderJoinsTests.swift": "b7c539ff4eca6129beff97c5c89eb6ad1894b431",
+      "native/uikit-tests/NestedTabularTextTests.swift": "640970313b871c99cf9de55265eae9a1107ca832"
+    },
+    "only": ["BakeBorderJoinsTests", "NestedTabularTextTests"],
+    "expected": {
+      "BakeBorderJoinsTests/testTheSidesOfAnInlineBoxReachTheInnerCurve": [
+        "96: pixel 14, 12",
+        "96: pixel 12, 14",
+        "96: pixel 14, 47",
+        "96: pixel 12, 45",
+        "96: pixel 85, 12",
+        "96: pixel 87, 14",
+        "96: pixel 85, 47",
+        "96: pixel 87, 45"
+      ],
+      "BakeBorderJoinsTests/testTheSidesOfAPieceOfABrokenLineReachTheInnerCurve": [
+        "100: pixel 14, 12",
+        "100: pixel 12, 14",
+        "100: pixel 14, 47",
+        "100: pixel 12, 45"
+      ],
+      "BakeBorderJoinsTests/testTheSidesOfAPlainBoxReachTheInnerCurve": [
+        "112: pixel 14, 12",
+        "112: pixel 12, 14",
+        "112: pixel 14, 47",
+        "112: pixel 12, 45",
+        "112: pixel 85, 12",
+        "112: pixel 87, 14",
+        "112: pixel 85, 47",
+        "112: pixel 87, 45"
+      ],
+      "NestedTabularTextTests/testABoldPartStaysBoldWithTabularDigits": [
+        "20: \" won\"], tabular-nums",
+        "20: \"], tabular-nums"
+      ],
+      "NestedTabularTextTests/testTabularDigitsKeepOneWidthAfterAPartGetsAnotherText": [
+        "32: the right end of |1111| and of |8888|, in device px"
+      ]
+    }
+  },
+  "right-to-left": {
+    "commit": "57f95009e59208cbf14553c7d0ab3ed0a20ef97f",
+    "rust": true,
+    "only": ["BakeInlinePaintTests/testRightToLeftPiecesDrawInsideTheirOwnFrames"],
+    "expected": {
+      "BakeInlinePaintTests/testRightToLeftPiecesDrawInsideTheirOwnFrames": "passed"
+    }
+  },
+  "images-red": {
+    "commit": "ae53a4ad38c42611fe942690d6df692d22b6ff86",
+    "rust": true,
+    "only": ["InlineImageTests", "FixedTextNameTests"],
+    "expected": {
+      "InlineImageTests/testTheLabelHoldsTheImageAndGivesItBack": "failed",
+      "InlineImageTests/testATouchFindsTheImageAlsoInATextThatTakesNone": "failed",
+      "InlineImageTests/testAPressOnTheImageOfALinkIsHeardByTheLabel": "failed",
+      "InlineImageTests/testTheImageStaysAboveATextThatIsDrawnInItsOwnView": "failed",
+      "InlineImageTests/testAnImageWithAPressIsAStopOfItsOwn": "failed",
+      "FixedTextNameTests/testAFreeBoxTellsItsNewText": "passed",
+      "FixedTextNameTests/testAFixedBoxTellsItsNewText": "passed",
+      "FixedTextNameTests/testAFixedBoxTellsItsNewTextWhenThatWraps": "passed",
+      "FixedTextNameTests/testAFreeClampedTextTellsAllOfIt": "passed",
+      "FixedTextNameTests/testAFixedClampedTextTellsAllOfIt": "passed",
+      "FixedTextNameTests/testATextKeepsTheLabelOfTheApp": "passed",
+      "FixedTextNameTests/testAButtonTellsTheNewTextInside": "passed",
+      "FixedTextNameTests/testAButtonAroundAGroupTellsTheNewTextInside": "passed",
+      "FixedTextNameTests/testAHeadingTellsItsNewTextAndKeepsItsLevel": "passed",
+      "FixedTextNameTests/testAHeadingThatBecomesPlainLosesItsLevel": "passed",
+      "FixedTextNameTests/testSpecialCharactersAreToldAsTheAppWroteThem": "passed",
+      "FixedTextNameTests/testAnUpperCaseTextIsToldAsShown": "passed",
+      "FixedTextNameTests/testAParagraphTellsAllItsWords": "passed",
+      "FixedTextNameTests/testAParagraphIsLeftToUIKit": "passed",
+      "FixedTextNameTests/testATextWithAnImageTellsOneNameWithTheNameOfTheImage": "failed",
+      "FixedTextNameTests/testANameThatGoesAwayLeavesTheText": "passed",
+      "FixedTextNameTests/testHiddenDisabledAndEmptyTextsAreAsBefore": "passed",
+      "FixedTextNameTests/testAddedLineBreaksAreNotTold": "passed",
+      "FixedTextNameTests/testATextWithAPressTellsItsNewText": "passed",
+      "FixedTextNameTests/testATextGoesEmptyAndComesBack": "passed"
+    }
+  },
+  "images-green": {
+    "commit": "b0ce9a50e0d0b93238f8b613f5d5dff45d1a303a",
+    "rust": true,
+    "only": ["InlineImageTests", "FixedTextNameTests"],
+    "expected": {
+      "InlineImageTests/testTheLabelHoldsTheImageAndGivesItBack": "passed",
+      "InlineImageTests/testATouchFindsTheImageAlsoInATextThatTakesNone": "passed",
+      "InlineImageTests/testAPressOnTheImageOfALinkIsHeardByTheLabel": "passed",
+      "InlineImageTests/testTheImageStaysAboveATextThatIsDrawnInItsOwnView": "passed",
+      "InlineImageTests/testAnImageWithAPressIsAStopOfItsOwn": "passed",
+      "FixedTextNameTests/testAFreeBoxTellsItsNewText": "passed",
+      "FixedTextNameTests/testAFixedBoxTellsItsNewText": "passed",
+      "FixedTextNameTests/testAFixedBoxTellsItsNewTextWhenThatWraps": "passed",
+      "FixedTextNameTests/testAFreeClampedTextTellsAllOfIt": "passed",
+      "FixedTextNameTests/testAFixedClampedTextTellsAllOfIt": "passed",
+      "FixedTextNameTests/testATextKeepsTheLabelOfTheApp": "passed",
+      "FixedTextNameTests/testAButtonTellsTheNewTextInside": "passed",
+      "FixedTextNameTests/testAButtonAroundAGroupTellsTheNewTextInside": "passed",
+      "FixedTextNameTests/testAHeadingTellsItsNewTextAndKeepsItsLevel": "passed",
+      "FixedTextNameTests/testAHeadingThatBecomesPlainLosesItsLevel": "passed",
+      "FixedTextNameTests/testSpecialCharactersAreToldAsTheAppWroteThem": "passed",
+      "FixedTextNameTests/testAnUpperCaseTextIsToldAsShown": "passed",
+      "FixedTextNameTests/testAParagraphTellsAllItsWords": "passed",
+      "FixedTextNameTests/testAParagraphIsLeftToUIKit": "passed",
+      "FixedTextNameTests/testATextWithAnImageTellsOneNameWithTheNameOfTheImage": "passed",
+      "FixedTextNameTests/testANameThatGoesAwayLeavesTheText": "passed",
+      "FixedTextNameTests/testHiddenDisabledAndEmptyTextsAreAsBefore": "passed",
+      "FixedTextNameTests/testAddedLineBreaksAreNotTold": "passed",
+      "FixedTextNameTests/testATextWithAPressTellsItsNewText": "passed",
+      "FixedTextNameTests/testATextGoesEmptyAndComesBack": "passed"
+    }
+  }
+}
