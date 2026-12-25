@@ -131,7 +131,9 @@ export default defineConfig({
 });
 ```
 
-The alias holds for every target. It can also name another file of the package, such as `./node_modules/pkg/browser.js`.
+Do not use `node-fetch/browser.js` here: the build adds the full `fetch()` only when your code names it.
+
+The alias holds for every target. To take another file of a package, put its path in `new URL()`, such as `./node_modules/pkg/browser.js`.
 Choose a file for browsers only if it works without a `document`.
 
 ## Serve files from a public folder
