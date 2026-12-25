@@ -107,3 +107,38 @@ test('the edits of a case are what the data says', () => {
     }
   }
 });
+
+type HoldCase = { name: string; edits: number[]; keep: [number, number]; holds: boolean; stays: [number, number] };
+const holdTable = new URL('../../../docs/design/list-place/hold.json', import.meta.url);
+const hold = JSON.parse(readFileSync(holdTable, 'utf8'));
+
+for (const c of hold.cases as HoldCase[]) {
+  test(`after a scroll of the app, ${c.name}: ${c.holds ? 'the hold goes on' : 'the hold ends'}`, () => {
+    const old = Array.from({ length: hold.rows }, (_, i) => ({ id: 'r' + i }));
+    const next: { id: string }[] = [];
+    let from = 0;
+    for (let e = 0; e < c.edits.length; e += 3) {
+      next.push(...old.slice(from, c.edits[e]));
+      for (let i = 0; i < c.edits[e + 2]; i++) next.push({ id: `n${e}-${i}` });
+      from = c.edits[e] + c.edits[e + 1];
+    }
+    next.push(...old.slice(from));
+    const layout = createTimelineLayout({ count: 0, estimatedHeight: hold.estimate, dynamic: true });
+    const show = (data: { id: string }[]) =>
+      layout.syncConfig({
+        data,
+        keyExtractor: (row: { id: string }) => row.id,
+        estimatedHeight: hold.estimate,
+        dynamic: true,
+        stickyToBottom: true,
+      });
+    layout.setViewport(hold.viewport);
+    show(old);
+    layout.scrollToIndex(hold.upper);
+    show(next);
+    const top = (row: number) => layout.rowTop(row) - layout.scrollY;
+    const visible = next.map((_, i) => i).filter((i) => top(i) + hold.estimate > 0 && top(i) < hold.viewport);
+    for (const row of visible) layout.measureRow(row, next[row].id, hold.height);
+    assert.equal(top(c.stays[1]) + (c.holds ? 0 : hold.height), c.holds ? 0 : hold.viewport);
+  });
+}

@@ -242,6 +242,52 @@ fn rows_that_get_their_height_after_scroll_to_index_leave_that_row_where_it_is()
     }
 }
 
+/// `docs/design/list-place/hold.json`: which change of the rows ends the hold after a scroll of the app.
+#[test]
+fn the_hold_ends_when_rows_come_or_go_between_the_upper_row_and_the_kept_one() {
+    let table: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../../../docs/design/list-place/hold.json")).unwrap();
+    let number = |name: &str| table[name].as_f64().unwrap() as f32;
+    let (viewport, estimate, height) = (number("viewport"), number("estimate"), number("height"));
+    let count = number("rows") as usize;
+    let mut wrong = Vec::new();
+    for case in table["cases"].as_array().unwrap() {
+        let numbers = |name: &str| -> Vec<u32> {
+            case[name].as_array().unwrap().iter().map(|n| n.as_u64().unwrap() as u32).collect()
+        };
+        let mut cfg = GpuiListConfig {
+            item_count: count,
+            item_height: estimate,
+            horizontal: false,
+            dynamic_height: true,
+            sticky_to_bottom: true,
+            align_to_end: false,
+            inverted: false,
+        };
+        let mut list = GpuiVirtualListState::new_with_config(cfg, 14);
+        let _ = list.sync_config_with_viewport(cfg, 14, viewport);
+        list.scroll_to_index(number("upper") as usize, viewport);
+        let edits: Vec<_> =
+            numbers("edits").chunks(3).map(|e| RowEdit { at: e[0], removed: e[1], added: e[2] }).collect();
+        let (removed, added) = edits.iter().fold((0, 0), |(r, a), e| (r + e.removed, a + e.added));
+        cfg.item_count = count + added as usize - removed as usize;
+        let keep = Keep::Row { old: numbers("keep")[0], new: numbers("keep")[1] };
+        list.apply_rows(&RowsCommand { seq: 1, edits, keep }, cfg.item_count, viewport);
+        let _ = list.sync_config_with_viewport(cfg, 14, viewport);
+        let top = |list: &GpuiVirtualListState, row: usize| list.row_content_offset(row, viewport) - list.scroll_offset;
+        let visible = |&row: &usize| top(&list, row) + estimate > 0.0 && top(&list, row) < viewport;
+        for row in (0..cfg.item_count).filter(visible).collect::<Vec<_>>() {
+            list.update_measured_size(row, height, viewport);
+        }
+        let want = if case["holds"] == true { 0.0 } else { viewport - height };
+        let got = top(&list, numbers("stays")[1] as usize);
+        if got != want {
+            wrong.push(format!("{}: {got}, not {want}", case["name"]));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// `docs/design/list-place/cases.json`: what Chromium does. The core chose the row in `keep`.
 #[test]
 fn the_list_is_where_chromium_has_it_after_rows_came_or_went() {

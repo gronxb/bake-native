@@ -38,11 +38,30 @@ final class BakeListPlaceTests: XCTestCase {
     }
   }
 
-  private func table() throws -> Table {
+  /// `docs/design/list-place/hold.json`.
+  private struct Hold: Decodable {
+    struct Case: Decodable {
+      let name: String
+      let edits: [Int]
+      let keep: [Int]
+      let holds: Bool
+      let stays: [Int]
+    }
+    let viewport: CGFloat
+    let estimate: CGFloat
+    let height: CGFloat
+    let rows: Int
+    let upper: Int
+    let cases: [Case]
+  }
+
+  private func table() throws -> Table { try decode("cases.json") }
+
+  private func decode<Value: Decodable>(_ name: String) throws -> Value {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent()
-    let file = repository.appendingPathComponent("docs/design/list-place/cases.json")
-    return try JSONDecoder().decode(Table.self, from: Data(contentsOf: file))
+    let file = repository.appendingPathComponent("docs/design/list-place/" + name)
+    return try JSONDecoder().decode(Value.self, from: Data(contentsOf: file))
   }
 
   private func offset(after c: Case, viewport: CGFloat, keep: [Int]) -> CGFloat {
@@ -99,6 +118,34 @@ final class BakeListPlaceTests: XCTestCase {
       // An `inverted` list holds the lower edge of the row at its own lower edge.
       let top = list.rowOrigin(at: target) - list.scrollOffset
       XCTAssertEqual(top, inverted ? 130 : 0, accuracy: 0.01, "inverted \(inverted), rows first \(rowsFirst)")
+    }
+  }
+
+  /// Which change of the rows ends the hold after a scroll of the app.
+  func testTheHoldEndsWhenRowsComeOrGoBetweenTheUpperRowAndTheKeptOne() throws {
+    let hold: Hold = try decode("hold.json")
+    XCTAssertEqual(hold.cases.count, 13)
+    for c in hold.cases {
+      var list = BakeListMetrics()
+      list.setViewport(size: CGSize(width: 300, height: hold.viewport), currentScrollOffset: 0)
+      func config(_ count: Int) {
+        list.syncConfig(
+          itemCount: count, itemHeight: hold.estimate, horizontal: false, flags: [.dynamicHeight, .stickyToBottom],
+          currentScrollOffset: list.scrollOffset
+        )
+      }
+      config(hold.rows)
+      list.onProgrammaticScroll(offset: list.scrollOffsetForIndex(hold.upper))
+      let rows = BakeListRows(edits: c.edits, oldRow: c.keep[0], newRow: c.keep[1])
+      let count = rows.countAfter(hold.rows)
+      list.apply(rows, count: count, currentScrollOffset: list.scrollOffset)
+      config(count)
+      func top(_ row: Int) -> CGFloat { list.rowOrigin(at: row) - list.scrollOffset }
+      let visible = (0..<count).filter { top($0) + hold.estimate > 0 && top($0) < hold.viewport }
+      for row in visible {
+        list.recordMeasuredExtent(row: row, extent: hold.height, currentScrollOffset: list.scrollOffset)
+      }
+      XCTAssertEqual(top(c.stays[1]), c.holds ? 0 : hold.viewport - hold.height, accuracy: 0.01, c.name)
     }
   }
 

@@ -97,6 +97,36 @@ class BakeListPlaceTest {
         }
     }
 
+    /** `docs/design/list-place/hold.json`: which change of the rows ends the hold after a scroll of the app. */
+    @Test
+    fun theHoldEndsWhenRowsComeOrGoBetweenTheUpperRowAndTheKeptOne() {
+        val hold = JSONObject(File("../../../docs/design/list-place/hold.json").readText())
+        fun number(name: String) = hold.getDouble(name).toFloat()
+        fun JSONObject.ints(name: String) = getJSONArray(name).floats().map { it.toInt() }
+        val all = hold.getJSONArray("cases")
+        val wrong = (0 until all.length()).map { all.getJSONObject(it) }.mapNotNull { case ->
+            val list = BakeListMetrics()
+            list.setFlags(LIST_FLAG_DYNAMIC_HEIGHT or LIST_FLAG_STICKY_BOTTOM)
+            list.setViewportExtent(number("viewport"))
+            list.setConfig(hold.getInt("rows"), number("estimate"))
+            list.onProgrammaticScroll(list.scrollOffsetForIndexDp(hold.getInt("upper")))
+            val (old, new) = case.ints("keep")
+            val rows = BakeListRows(1, case.ints("edits").toIntArray(), old, new)
+            val count = rows.countAfter(hold.getInt("rows"))
+            list.applyRows(rows, count)
+            list.setConfig(count, number("estimate"))
+            fun top(row: Int) = list.rowTopDp(row) - list.currentScrollOffsetDp
+            val visible = (0 until count).filter { top(it) + number("estimate") > 0f && top(it) < number("viewport") }
+            for (row in visible) list.recordMeasuredExtent(row, number("height"))
+            val holds = case.getBoolean("holds")
+            val want = if (holds) 0f else number("viewport") - number("height")
+            val got = top(case.ints("stays")[1])
+            if (kotlin.math.abs(got - want) < 0.01f) null else "${case.getString("name")}: $got, not $want"
+        }
+        assertEquals(emptyList<String>(), wrong)
+        assertEquals(13, all.length())
+    }
+
     @Test
     fun aRowThatIsNotHighKeepsTheEstimateAndAsksForNothing() {
         val list = BakeListMetrics()
