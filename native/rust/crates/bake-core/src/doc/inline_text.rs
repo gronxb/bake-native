@@ -14,6 +14,7 @@ mod ellipsis;
 mod ellipsis_doc_tests;
 mod fragments;
 mod geometry;
+mod known_widths;
 mod placement;
 #[cfg(test)]
 mod placement_doc_tests;
@@ -84,6 +85,10 @@ pub(crate) struct ParagraphState {
     pub(crate) plain: bool,
     /// The line limit of `layout`.
     limit: usize,
+    /// The text is a single word from left to right, in a block from left to right.
+    one_word: bool,
+    /// The advances of a word that will be cut, from the layout, while the host still has its shaped line, to the placing.
+    word_advances: Option<Vec<f32>>,
 }
 
 struct Atom {
@@ -498,6 +503,7 @@ unsafe fn prepare(
             .is_some_and(|p| p.block() == &block && p.boxes() == b.boxes)
     {
         b.state.shaped = previous.shaped.take();
+        b.state.one_word = previous.one_word;
         return b.state;
     }
     for r in &b.state.runs {
@@ -536,6 +542,10 @@ unsafe fn prepare(
                 }
                 InlineItem::Open(_) | InlineItem::Close(_) => {}
             }
+        }
+        b.state.one_word = backend.one_word && !block.rtl;
+        if b.state.one_word && root.computed.text_overflow == 1 {
+            b.state.word_advances = shaping::word_advances(root, &b.state.runs[0].text, metrics);
         }
         Arc::new(backend)
     });

@@ -7,6 +7,7 @@ pub(super) struct Measurement<'a, H> {
     pub host: &'a mut H,
     pub hooks: DocHooks,
     pub run_advances: Option<RunAdvancesFn>,
+    pub word_advances: Option<WordAdvancesFn>,
     pub cache: &'a mut TextMeasureCache,
     pub char_advances: Option<CharAdvancesFn>,
     pub field_fonts: &'a mut char_widths::CharWidthCache,
@@ -167,6 +168,7 @@ impl<H: NativeHostConfig> Doc<H> {
         Measurement {
             hooks: self.hooks,
             run_advances: self.run_advances,
+            word_advances: self.word_advances,
             host: &mut self.host,
             cache: &mut self.core.text_cache,
             char_advances: self.core.char_advances,
@@ -224,6 +226,7 @@ mod tests {
         let mut m = Measurement {
             hooks: DocHooks::default(),
             run_advances: None,
+            word_advances: None,
             host: &mut host,
             cache: &mut cache,
             char_advances: None,
