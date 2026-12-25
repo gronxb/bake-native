@@ -1,0 +1,63 @@
+import { expect, test } from 'vitest';
+import { differences } from './hosted-extra.ts';
+
+const line = (name: string, result: string) =>
+  `Test Case '-[BakeNativeKitTests.${name.replace('/', ' ')}]' ${result} (0.012 seconds).`;
+const error = (name: string, text: string) =>
+  `/x/A.swift:92: error: -[BakeNativeKitTests.${name.replace('/', ' ')}] : ${text}`;
+const expected = {
+  'A/testGreen': 'passed',
+  'A/testRed': ['92: pixel 14, 12', '92: pixel 4, 12'],
+} as const;
+const red = [
+  error('A/testRed', 'XCTAssertEqual failed: ("a") - pixel 14, 12'),
+  error('A/testRed', 'XCTAssertEqual failed: ("a") - pixel 4, 12'),
+];
+const good = [line('A/testGreen', 'passed'), ...red, line('A/testRed', 'failed')];
+
+test('the expected result is counted, in any order of the failures', () => {
+  expect(differences(good.join('\n'), expected)).toEqual([]);
+  expect(differences([red[1], red[0], good[3], good[0]].join('\n'), expected)).toEqual([]);
+});
+
+test.each([
+  ['a compile error', ['A.swift:1:1: error: cannot find x in scope']],
+  ['a lost test', good.slice(1)],
+  ['a red that is green', [good[0], line('A/testRed', 'passed')]],
+  ['a green that is red', [line('A/testGreen', 'failed'), ...good.slice(1)]],
+  ['a skipped test', [line('A/testGreen', 'skipped'), ...good.slice(1)]],
+  ['one failure less', [good[0], red[0], good[3]]],
+  ['one failure more', [...good, error('A/testRed', 'XCTAssertEqual failed: ("a") - pixel 50, 5')]],
+  ['the same failure twice', [good[0], red[0], red[0], good[3]]],
+  ['another failure', [good[0], red[0], error('A/testRed', 'XCTUnwrap failed: expected non-nil value'), good[3]]],
+  ['the failure in another line', [good[0]!, red[0]!, red[1]!.replace(':92:', ':93:'), good[3]!]],
+  ['a failure in a green test', [error('A/testGreen', 'XCTAssertTrue failed'), ...good]],
+  ['a test that nobody named', [...good, line('A/testNew', 'passed')]],
+  ['a second round', [...good, line('A/testGreen', 'passed')]],
+])('%s is told', (_, lines) => {
+  expect(differences(lines.join('\n'), expected)).not.toEqual([]);
+});
+
+test('a failure without named lines still needs a line that says why', () => {
+  const any = { 'A/testGreen': 'passed', 'A/testRed': 'failed' } as const;
+  expect(differences(good.join('\n'), any)).toEqual([]);
+  expect(differences([good[0], good[3]].join('\n'), any)).toHaveLength(1);
+  expect(differences(good[0]!, any)).not.toEqual([]);
+  expect(differences([good[0], line('A/testRed', 'passed')].join('\n'), any)).not.toEqual([]);
+});
+
+test('a failure counts only at its lines', () => {
+  const at = { 'A/testGreen': 'passed', 'A/testRed': { failed: [91, 92] } } as const;
+  expect(differences(good.join('\n'), at)).toEqual([]);
+  expect(differences([...good, red[0]!.replace(':92:', ':44:')].join('\n'), at)).toHaveLength(1);
+  expect(differences([good[0], good[3]].join('\n'), at)).toHaveLength(1);
+  expect(differences([good[0], line('A/testRed', 'passed')].join('\n'), at)).toHaveLength(1);
+});
+
+test('an open result may be red or green, but the test has to run, and its setup has to hold', () => {
+  const open = { 'A/testGreen': 'passed', 'A/testRed': { open: [92] } } as const;
+  expect(differences(good.join('\n'), open)).toEqual([]);
+  expect(differences([good[0], line('A/testRed', 'passed')].join('\n'), open)).toEqual([]);
+  expect(differences(good[0]!, open)).toHaveLength(1);
+  expect(differences([...good, red[0]!.replace(':92:', ':44:')].join('\n'), open)).toHaveLength(1);
+});
