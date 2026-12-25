@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-view-swap-octane",
+  "private": true,
+  "type": "module",
+  "description": "A button that an update puts in place of another one. tests/e2e/scenarios/view-swap checks its pixels on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}
