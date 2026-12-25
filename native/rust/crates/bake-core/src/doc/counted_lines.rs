@@ -85,7 +85,7 @@ impl<H: NativeHostConfig> Doc<H> {
             // The host gets these lines as the text's own. A word can be wider than the box.
             let spaced = (*node).computed.inherited.letter_spacing.abs() > 0.001;
             let fits = |line: &str| self.balanced_line_width(&*node, line) <= width + BALANCED_SLACK;
-            (spaced && lines.split('\n').all(fits)).then_some(false)
+            { let _ = fits; spaced.then_some(false) }
         } else if let Some(p) = &(*node).paragraph {
             p.has_broken_line(width + SAME_WIDTH)
         } else {
