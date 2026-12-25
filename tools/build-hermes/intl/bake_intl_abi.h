@@ -34,7 +34,8 @@ typedef struct bake_intl_provider {
   bake_intl_fn date_pattern;
   /// (locale, time zone, pattern, epoch milliseconds) -> parts
   bake_intl_fn date_format;
-  /// (locale, ICU number skeleton, value) -> parts
+  /// (locale, ICU number skeleton, value, 1 when only the text is needed) -> parts. For the text
+  /// a provider may give one part. It fails for a unit it does not have.
   bake_intl_fn number_format;
   /// (locale, sensitivity: base, accent, case or variant, ignore punctuation: "true" or
   /// empty, x, y) -> (number: negative, 0 or positive)

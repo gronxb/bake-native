@@ -4,31 +4,30 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 class BakeNativeIntlTest {
-    /** Robolectric does not enforce hidden APIs: a read of the hidden field shows as the type "compact". */
+    /** The field of a compact number is hidden there, so its word is found in the text. */
     @Test
-    @Config(sdk = [30])
-    fun compactSuffixIsALiteralBeforeItsFieldIsPublic() {
-        assertEquals(listOf("integer" to "2", "literal" to "K"), format("en-US", "compact-short", 2000.0))
+    @Config(sdk = [28, 30])
+    fun aCompactSuffixHasItsTypeBeforeItsFieldIsPublic() {
+        assertEquals(listOf("integer" to "2", "compact" to "K"), format("en-US", "compact-short", 2000.0))
     }
 
     /**
      * NumberFormatter.forSkeleton is public from API 37 and hidden before. Robolectric would run it there, so this
-     * looks at which formatter was made. Numbers37 makes one of android.icu.number.
+     * sends a token that only forSkeleton knows.
      */
     @Test
     @Config(sdk = [28, 29, 34, 35])
     fun theFormatterFromASkeletonIsNotReachedBeforeItIsPublic() {
         assertEquals(listOf("integer" to "7"), format("en-US", "precision-integer", 7.0))
-        val made = ReflectionHelpers.getField<Map<String, Any>>(BakeNativeIntl, "numberFormats").values
-        assertEquals(setOf("com.bakenative.BakeNativeIntl\$Api29\$Formatter"), made.map { it.javaClass.name }.toSet())
+        assertThrows(IllegalStateException::class.java) { format("en-US", "precision-integer latin", 7.0) }
     }
 
     private fun format(tag: String, skeleton: String, x: Double): List<Pair<String, String>> {

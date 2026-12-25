@@ -23,7 +23,11 @@ android {
                 .split(',').map { it.trim() }.filter { it.isNotEmpty() }
         }
     }
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions.unitTests {
+        isReturnDefaultValues = true
+        // A phone runs Android's ICU without its own assertions.
+        all { it.enableAssertions = false }
+    }
     // The font files and the Chromium record of DefaultFontWeightDeviceTest.
     sourceSets {
         getByName("androidTest").assets.directories +=
@@ -91,6 +95,8 @@ val testDebugAllocation = tasks.register<Test>("testDebugAllocation") {
     systemProperties(host.systemProperties)
     jvmArgs(host.jvmArgs.orEmpty() + "-XX:TieredStopAtLevel=1")
     jvmArgumentProviders.addAll(host.jvmArgumentProviders)
+    // Gradle keeps this one apart from jvmArgs.
+    enableAssertions = host.enableAssertions
     filter.includeTestsMatching(allocationTests)
 }
 // They follow every run of the host tests, except when --tests picks some of these. In doubt they run.

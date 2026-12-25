@@ -40,7 +40,7 @@ Any other result answers nothing: formatting yields `""`, and compare and case m
 | `locale_info` | locale | calendar, numbering system, default hour cycle |
 | `date_pattern` | locale, skeleton, dateStyle, timeStyle, hourCycle | ICU pattern |
 | `date_format` | locale, time zone, pattern, epoch ms | (type, value) parts |
-| `number_format` | locale, ICU number skeleton, value | (type, value) parts |
+| `number_format` | locale, ICU number skeleton, value, 1 for the text alone or 0 | (type, value) parts, or one part with the whole text |
 | `collate` | locale, sensitivity, ignorePunctuation (`"true"` or `""`), x, y | number |
 | `case_map` | locale, `"upper"` or `"lower"`, text | text |
 
