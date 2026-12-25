@@ -2,7 +2,7 @@
 # Rows (b) and (c) of #667 PR 2, API 28: bc.sh <serial> c-control|c-verdict|proof|b-control|b-verdict. Rules: RULES-BC.md.
 #   (c) each of numbers 2 to 100 in a new process, as installed.   (b) the same after Android compiled the app with the app's own profile.
 # control: main against itself. verdict: main against 97667d187; refuses to start without a complete control. (b) also needs the proof and Audit's rule.
-# proof: what `speed-profile` compiles of our code, in both APKs.
+# proof: what `speed-profile` compiles of our code, in both APKs. A dump that is empty ends it, with the error text of oatdump.
 # (b) has a boot for each part: OUT=bc bc.sh proof, b-control; new boot; OUT=bc-2 bc.sh proof, then b-verdict with OUT=bc. Its first start after the boot is thrown away.
 # REMOVES com.bakenative.examples.brownfield before and after, also after a stop. No pair is repeated or added.
 # Between two pairs it reads the load and the free space of the machine; below 31,000 MiB it stops with exit 76 and without a table.
@@ -30,7 +30,11 @@ one() { # one <label> <row>: a new process, its one line
 if [ $what = proof ]; then
   : > "$F"
   for v in old new; do fresh "${!v}"; for state in installed profile; do [ $state = profile ] && profile $v
-    $adb shell "su 0 oatdump --no-disassemble --no-dump:vmap --oat-file=\$(dirname \$(pm path $P | cut -d: -f2))/oat/arm64/base.odex" 2> /dev/null | tr -d '\r' | grep -E '^ *[0-9]+: .*dex_method_idx|^ *CODE: ' | gzip > $D/oat-$v-$state.gz; echo "$v $state" >> "$F"; ran=$((ran + 1)); done; done
+    # An empty dump is never an answer: the error text is kept, printed, and ends the proof.
+    O=$($adb shell pm path $P | tr -d '\r' | cut -d: -f2); O=$(dirname "$O")/oat/arm64/base.odex; E=$D/oat-$v-$state.err; : > "$E"
+    for ask in "su 0 oatdump" oatdump; do $adb shell "$ask --no-disassemble --no-dump:vmap --oat-file=$O 2>&1; echo EXIT \$?" | tr -d '\r' | tee >(grep -vE '^ |^$' | head -100 >> "$E") | grep -E '^ *[0-9]+: .*dex_method_idx|^ *CODE: ' | gzip > $D/oat-$v-$state.gz; [ "$(gunzip -c $D/oat-$v-$state.gz | head -1 | wc -l)" -gt 0 ] && break; done
+    [ "$(gunzip -c $D/oat-$v-$state.gz | head -1 | wc -l)" -gt 0 ] || { sleep 1; echo "no dump of $v, $state, from $O:"; cat "$E"; code=1; end; }
+    echo "$v $state" >> "$F"; ran=$((ran + 1)); done; done
   if python3 -I bc.py proof $D; then passed=$ran; else code=1; fi; end
 fi
 # The first start of the app after the boot: in a file of its own, never in the table.
