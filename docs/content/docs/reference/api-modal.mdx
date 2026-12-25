@@ -89,7 +89,7 @@ The Octane tab passes the label as the `children` of `Pressable`; a `Text` child
 | `backdropColor` | `string` | none | Sets the full-screen background on web and native. Takes precedence over `transparent`. |
 | `onPressOutside` | `() => void` | none | Runs once when a tap starts and ends outside the children of the same blocking layer. |
 | `onRequestClose` | `() => void` | none | Handles a system close request, such as Android Back or Escape. |
-| `level` | `number` | `0` | Puts the layer above every open layer with a lower level. At the same level, the layer that opened last is on top. |
+| `level` | `number` | `0` | Puts the layer above every open layer of the same app with a lower level. At the same level, the layer that opened last is on top. |
 | `onKeyDown` | `(event) => void` | none | Receives key presses while the modal is open. |
 
 `Modal` also takes `className`, `nativeID`, `testID` and the accessibility props of [View](/docs/reference/api-view#props). It has no `ref` or `onLayout`.
@@ -102,11 +102,27 @@ Use padding to inset the content. A margin moves the layer without making it sma
 
 `Overlay` is a `Modal` with a transparent background that lets taps through. Import it from the same package.
 
-An open `Modal` or `Overlay` is above the whole page. The `opacity`, `transform`, `overflow` and `zIndex` of its parent views do not change it.
+An open `Modal` or `Overlay` is above everything else in your app. The `opacity`, `transform`, `overflow` and `zIndex` of its parent views do not change it.
 
-On the web this needs Chrome 114, Firefox 125 or Safari 17.4. In an older Chrome or Firefox the layer still opens, but its parents can fade it, clip it or put it under other content. `Modal` and `Overlay` need Safari 17.4 or later.
+To show a message above an open `Modal`, use an `Overlay` with a higher `level`:
 
-When a web page around your app shows its own message, such as a toast, an open layer covers it. A high `z-index` does not lift the message above the layer. Show the message from your app instead, in an `Overlay` with a higher `level`.
+```tsx
+<Overlay visible={saved} level={1} style={{ paddingTop: 120, alignItems: 'center' }}> {/* [!code ++] */}
+  <Text>Saved</Text>
+</Overlay>
+```
+
+### When a web page surrounds your app [#layers-web]
+
+An open layer is also above the web page around your app. The background of a `Modal` hides a toast that the page draws, whatever the toast's `z-index` is. Show the message from your app instead.
+
+A `Modal` blocks only your app. The page around it is covered, but the keyboard and screen readers can still reach it. Set [`inert`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/inert) on that part of the page while the `Modal` is open.
+
+| Browser | What an open layer does |
+|---|---|
+| Chrome 114, Firefox 125, Safari 17.4 or later | It is above the whole page. |
+| Chrome 105 to 113, Firefox 112 to 124 | It opens, but its parents can fade it, clip it or put it under other content. |
+| Older versions | Not supported. |
 
 <Callout title="Always add a close button">
   The modal stays open until your state sets `visible` to `false`.
