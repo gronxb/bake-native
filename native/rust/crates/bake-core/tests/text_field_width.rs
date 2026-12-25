@@ -235,6 +235,28 @@ fn a_new_default_font_is_sent_to_a_field_whose_style_did_not_change() {
     }
 }
 
+#[test]
+fn a_field_gets_nothing_when_another_node_changes() {
+    unsafe {
+        let mut doc = document(".f { font-size: 15px; width: 100px; height: 20px } .big { height: 90px }");
+        let root = doc.root;
+        let col = add(&mut doc, root, Tag::View, "");
+        let field = add(&mut doc, col, Tag::TextInput, "f");
+        let after = add(&mut doc, col, Tag::View, "f");
+        doc.commit(390.0, 844.0);
+        let runs = doc.layout_runs;
+        doc.host.calls.clear();
+        doc.set_class_list(after, "f big");
+        doc.commit(390.0, 844.0);
+        assert!(doc.layout_runs > runs, "SETUP: a commit with a layout");
+        assert!(!doc.host.calls.is_empty(), "SETUP: the other node changed");
+        let view = bake_host::MockViewId((*field).view as usize);
+        let to_field: Vec<_> =
+            doc.host.calls.iter().filter(|c| format!("{c:?}").contains(&format!("{view:?}"))).collect();
+        assert!(to_field.is_empty(), "{to_field:?}");
+    }
+}
+
 const FONTS: &str = "
     .f { font-size: 15px } .size { font-size: 23px } .wide { font-family: Wide }
     .bold { font-weight: 700 } .italic { font-style: italic } .content { field-sizing: content }
