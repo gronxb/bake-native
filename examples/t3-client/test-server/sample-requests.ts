@@ -1,7 +1,7 @@
 // What an agent may ask in the test server.
 import type { ItemBody } from './timelines.ts';
 
-export type AskKind = 'command' | 'long' | 'options' | 'gone' | 'questions' | 'message';
+export type AskKind = 'command' | 'long' | 'options' | 'project' | 'gone' | 'questions' | 'message';
 type Ask = {
   readonly capability: 'live' | 'message' | 'not_resumable';
   readonly body: Extract<ItemBody, { type: 'approval_request' | 'user_input_request' }> extends infer Body
@@ -50,7 +50,20 @@ export const ASKS: Record<AskKind, Ask> = {
       options: [
         { decision: 'accept', label: 'Allow' },
         { decision: 'acceptAlways', label: 'Always allow', warning: 'Always covers every later thread.' },
-        { decision: 'acceptAlways', label: 'Always in this project', scope: 'project' },
+        { decision: 'decline', label: 'Do not allow' },
+      ],
+    },
+  },
+  // The real server offers one "always" at most: for its own tools it is the one for the project.
+  project: {
+    capability: 'live',
+    body: {
+      type: 'approval_request',
+      requestKind: 'mcp-elicitation',
+      prompt: 'Start a preview of the shop',
+      options: [
+        { decision: 'accept', label: 'Allow' },
+        { decision: 'acceptAlways', label: 'Always allow in this project', scope: 'project' },
         { decision: 'decline', label: 'Do not allow' },
       ],
     },

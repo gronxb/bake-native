@@ -88,6 +88,14 @@ test('names what a screen would not draw, and leaves out a choice for the whole 
     ['Allow', 'Always allow', 'Do not allow'],
   );
   assert.deepEqual(options.notes, ['Always covers every later thread.']);
+  await requests.decide(options.id, 'decline');
+  await settled();
+  // This client has no place to keep an approval for a project, so it does not offer it.
+  const project = await ask('project', 'approval');
+  assert.deepEqual(
+    project.choices.map((choice) => choice.label),
+    ['Allow', 'Do not allow'],
+  );
 });
 
 test('requests wait in turn; stopping the work takes all of them away', async (t) => {
