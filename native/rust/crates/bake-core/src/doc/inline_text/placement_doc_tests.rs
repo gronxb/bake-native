@@ -154,7 +154,7 @@ fn a_pill_that_moves_or_is_repainted_makes_one_paint_call() {
         assert!(decoded_paint(&m.doc, m.p).inline_boxes.is_empty());
         assert_eq!((*m.p).inline_items, 3, "the text stays");
         m.doc.set_class_list(m.span, "pill");
-        assert_eq!(m.commit(), (1, 1), "its padding lays the text out again");
+        assert_eq!(m.commit(), (1, 1), "another class sends the runs again");
         assert_eq!(decoded_paint(&m.doc, m.p).inline_boxes.len(), 1);
     }
 }
