@@ -114,12 +114,15 @@ fn an_offset_that_is_inside_does_not_move() {
 #[test]
 fn a_taller_window_or_a_shorter_page_moves_the_page_to_the_new_end() {
     unsafe {
-        for display in ["flex", "block"] {
+        // With a stylesheet the page is a block box of its content's height, without one a flex box of the window's.
+        for sheet in ["", "body { margin: 0 }"] {
             for (from, height, count) in [(150., 250., 6), (150., 150., 4), (150., 450., 6), (150., 100., 6), (60., 250., 6), (190., 250., 6)] {
-                let what = format!("{display}, from {from}: {height} px, {count} lines");
+                let what = format!("{sheet:?}, from {from}: {height} px, {count} lines");
                 let mut doc = mock_doc();
                 let root = doc.root;
-                set_style(&mut doc, root, &format!("display:{display}"));
+                if !sheet.is_empty() {
+                    doc.load_stylesheet(sheet);
+                }
                 let lines = [(); 6].map(|()| node(&mut doc, root, Tag::View, LINE));
                 doc.commit(W, 150.);
                 doc.set_scroll_offset(root, 0., from);
@@ -137,14 +140,14 @@ fn a_taller_window_or_a_shorter_page_moves_the_page_to_the_new_end() {
     }
 }
 
-/// The padding of the page counts too. Chromium 159.0.8154.6, a `body` with `padding-bottom: 20px`: 170 goes to 70.
+/// The margin of `body` is the padding of the page, and counts too. Chromium 159.0.8154.6 with 20 px below: 170 goes to 70.
 #[test]
-fn the_padding_of_the_page_counts() {
+fn the_margin_of_the_body_counts() {
     unsafe {
         for (height, count) in [(250., 6), (150., 4)] {
             let mut doc = mock_doc();
             let root = doc.root;
-            set_style(&mut doc, root, "display:block;padding-bottom:20px");
+            doc.load_stylesheet("body { margin: 0 0 20px }");
             let lines = [(); 6].map(|()| node(&mut doc, root, Tag::View, LINE));
             doc.commit(W, 150.);
             doc.set_scroll_offset(root, 0., 170.);
