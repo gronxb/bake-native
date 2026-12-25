@@ -404,6 +404,11 @@ fn a_second_text_in_the_same_font_measures_only_itself() {
             }
             doc.commit(320., 480.);
             assert_eq!(measured(&doc), ["W", "other", "same"], "commit between: {commit_between}");
+            // Another width measures the text again, and its font not.
+            let first = (&(*root).children)[0];
+            doc.set_style(first, StyleKey::Width, 100., UNIT_POINT);
+            doc.commit(320., 480.);
+            assert_eq!(measured(&doc), ["W", "other", "same", "same"], "commit between: {commit_between}");
         }
     }
 }
