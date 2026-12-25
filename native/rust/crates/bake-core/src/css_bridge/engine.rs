@@ -295,6 +295,11 @@ impl<B: CssBackend> CssEngine<B> {
         Some((index, std::mem::take(&mut self.relational_keys_stale)))
     }
 
+    /// The index of the last style pass. With new sheets every node restyles anyway.
+    pub(crate) fn invalidation(&self) -> Option<&bake_css::InvalidationIndex> {
+        Some(self.window.as_ref()?.resolver.invalidation())
+    }
+
     /// Do not claim a native touch merely because the UA sheet styles active links.
     pub(crate) unsafe fn tests_active(&self, mut node: *const Node) -> bool {
         while !node.is_null() {
