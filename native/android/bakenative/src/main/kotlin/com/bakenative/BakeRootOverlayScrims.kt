@@ -32,9 +32,10 @@ internal fun findFixedFullViewportScrim(
         val effAlphaMul = inheritedAlpha * child.alpha
         if (!allowZeroAlpha && effAlphaMul <= 0.01f) continue
         val isFixed = insideFixed || BakeStickyHelper.isFixed(child)
-        val bgArgb = (child as? BakeView)?.currentBackgroundArgb()
-            ?: (child.background as? ColorDrawable)?.color
-        if (bgArgb != null) {
+        val own = if (child is BakeView && child.hasBackground) child else null
+        val plain = if (own == null) child.background as? ColorDrawable else null
+        if (own != null || plain != null) {
+            val bgArgb = if (own != null) own.backgroundArgb else plain!!.color
             val matchedArgb = evaluateFixedScrimCandidate(
                 childWidth = child.width,
                 childHeight = child.height,
@@ -230,8 +231,9 @@ internal fun BakeNativeRootView.syncDecorOuterScrim(motionActive: Boolean? = nul
     }
     val h = nativeHandle
     val allowFadingZero = motionActive ?: (h != 0L && jniHasActiveMotion(h))
-    val vpW = pageScrollView.width.takeIf { it > 0 } ?: width
-    val vpH = pageScrollView.height.takeIf { it > 0 } ?: height
+    // Each commit comes here. `takeIf` on an Int would make an object of it.
+    val vpW = if (pageScrollView.width > 0) pageScrollView.width else width
+    val vpH = if (pageScrollView.height > 0) pageScrollView.height else height
     val fixedMatch = findFixedFullViewportScrim(
         pageScrollView,
         vpW,

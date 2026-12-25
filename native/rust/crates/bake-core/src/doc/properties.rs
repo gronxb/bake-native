@@ -133,6 +133,7 @@ impl DocCore {
             {
                 vis.bg_argb = next_bg;
                 (*node).applied.visual = Some(vis);
+                self.page_box_changed(node, page_background::Change::DirectColor);
                 return true;
             }
             return false;
@@ -354,7 +355,7 @@ impl<H: NativeHostConfig> Doc<H> {
         {
             let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
             let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
-            self.host.apply_text((*node).view, &s, text_measure::family(&*node), sent);
+            self.host.apply_text((*node).view, &s, text_measure::run_font(&*node), sent);
         }
     }
 

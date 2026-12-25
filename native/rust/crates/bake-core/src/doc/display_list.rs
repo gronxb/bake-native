@@ -8,7 +8,7 @@ use bake_host::{ResolvedVisual, paint::*};
 fn flatten(n: &Node, v: &ResolvedVisual) -> bool {
     n.kind == Tag::View
         && n.effective_view_kind() == crate::tags::VIEW_KIND_VIEW
-        && n.handlers == 0
+        && !n.hears_input()
         && n.tab_index.is_none()
         && n.control.is_none()
         && n.a11y == Default::default()
@@ -64,6 +64,9 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let n = &mut *node;
         let old = n.applied.visual.replace(vis);
+        if old.is_none_or(|old| (old.bg_argb, old.opacity) != (vis.bg_argb, vis.opacity)) {
+            self.page_box_changed(n, page_background::Change::Paint);
+        }
         let v: ResolvedVisual = vis.into();
         let flat = top_layer.is_none() && flatten(n, &v);
         let s = &n.computed;

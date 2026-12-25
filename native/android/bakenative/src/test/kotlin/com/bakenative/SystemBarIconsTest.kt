@@ -131,6 +131,24 @@ class SystemBarIconsTest {
         assertEquals("the host's own again", "status white, navigation dark", icons(window))
     }
 
+    /** The host asks the core for the colour after each commit. Which box gives it is tested there. */
+    @Test
+    fun theIconsFollowTheColourThatThePagePaints() {
+        root.syncsHostWindowChrome = true
+        fun seen(page: Long): String {
+            ShadowRootWithModal.pageBackground = page.toInt()
+            root.syncSystemBarsToPageBackground()
+            return "%08x, ".format(root.lastSyncedPageBg) + icons(activity.window)
+        }
+        // A view of the page has another colour: the host itself looks at no view.
+        (content as BakeView).applyVisual(Color.RED, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
+        assertEquals("a white page", "ffffffff, status dark, navigation dark", seen(0xFFFFFFFF))
+        assertEquals("a light page", "fff0f0f0, status dark, navigation dark", seen(0xFFF0F0F0))
+        assertEquals("a dark page", "ff101014, status white, navigation white", seen(0xFF101014))
+        assertEquals("a page that shows a little", "40000000, status white, navigation white", seen(0x40000000))
+        assertEquals("a white page again", "ffffffff, status dark, navigation dark", seen(0xFFFFFFFF))
+    }
+
     /** On Android 9 and 10 one number holds the icons and the layout behind the bars. */
     @Test
     @Config(sdk = [28, 29])

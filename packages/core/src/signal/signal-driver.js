@@ -784,7 +784,8 @@ export function createSignalSession(bn, opts = {}) {
     ...createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirectCommit }),
     registerRefListener(id, key, fn = null) {
       const base = key.endsWith('capture') ? key.slice(0, -7) : key;
-      if (!(base in EVENT_TO_MASK) && !MEDIA_EVENTS.has(base)) {
+      // The layout rounds call the listeners of props only.
+      if ((!(base in EVENT_TO_MASK) && !MEDIA_EVENTS.has(base)) || base === 'parentlayout') {
         throw new Error(`E_UNSUPPORTED: addEventListener("${base}") is not supported on native targets.`);
       }
       store.registerRefListener(id, key, fn);
