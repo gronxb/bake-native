@@ -32,8 +32,9 @@ if [ $what = proof ]; then
   for v in old new; do fresh "${!v}"; for state in installed profile; do [ $state = profile ] && profile $v
     # An empty dump is never an answer: the error text is kept, printed, and ends the proof.
     O=$($adb shell pm path $P | tr -d '\r' | cut -d: -f2); O=$(dirname "$O")/oat/arm64/base.odex; E=$D/oat-$v-$state.err; : > "$E"
-    for ask in "su 0 oatdump" oatdump; do $adb shell "$ask --no-disassemble --no-dump:vmap --oat-file=$O 2>&1; echo EXIT \$?" | tr -d '\r' | tee >(grep -vE '^ |^$' | head -100 >> "$E") | grep -E '^ *[0-9]+: .*dex_method_idx|^ *CODE: ' | gzip > $D/oat-$v-$state.gz; [ "$(gunzip -c $D/oat-$v-$state.gz | head -1 | wc -l)" -gt 0 ] && break; done
-    [ "$(gunzip -c $D/oat-$v-$state.gz | head -1 | wc -l)" -gt 0 ] || { sleep 1; echo "no dump of $v, $state, from $O:"; cat "$E"; code=1; end; }
+    # The odex names its dex file "base.apk", without a folder, so oatdump finds the methods only from the folder of the app.
+    $adb shell "su 0 sh -c 'cd $(dirname "$O")/../.. && oatdump --no-disassemble --no-dump:vmap --oat-file=$O' 2>&1; echo EXIT \$?" | tr -d '\r' | tee >(awk '!/^ |^$/ && (n++ < 100 || /^EXIT/)' >> "$E") | grep -E '^ *[0-9]+: .*dex_method_idx|^ *CODE: ' | gzip > $D/oat-$v-$state.gz
+    sleep 1; [ "$(gunzip -c $D/oat-$v-$state.gz | wc -l)" -gt 0 ] && grep -qx 'EXIT 0' "$E" || { echo "no dump of $v, $state, from $O:"; cat "$E"; code=1; end; }
     echo "$v $state" >> "$F"; ran=$((ran + 1)); done; done
   if python3 -I bc.py proof $D; then passed=$ran; else code=1; fi; end
 fi
