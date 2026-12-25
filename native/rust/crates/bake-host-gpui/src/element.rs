@@ -4,6 +4,7 @@
 mod box_paint;
 mod controls_paint;
 mod enlarged_paint;
+mod focus_ring;
 mod geometry;
 mod inline_paint;
 mod media_chrome_paint;

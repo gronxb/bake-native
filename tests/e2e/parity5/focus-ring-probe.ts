@@ -1,0 +1,68 @@
+// Chromium's focus ring (`outline: auto`), as the reference for the ring's unit tests:
+//   node tests/e2e/parity5/focus-ring-probe.ts [scale ...]
+// Draws the ring of a 32 px box over nothing at each scale, for border-radius 0, 2, 8 and a pill, without and with a
+// 1 px border, and prints two lines of pixels as rrggbbaa: `edge` goes down through the middle of the top side, from
+// 5 CSS px above the box to 5 CSS px in it; `corner` goes down the diagonal of the top left corner, from 3 CSS px
+// outside the box to 9 CSS px in it. A run of equal pixels is `count*color`.
+// Every scale has a browser of its own: Chromium takes the ring's width from the scale it is started with. The color is
+// given, because the one Chromium takes by itself depends on the system and the color scheme. Last run: Chromium
+// 159.0.8154.6 on Windows 11, into native/rust/crates/bake-core/src/paint_effects/focus_ring_chromium.txt.
+import { chromium } from 'playwright';
+
+const scales = process.argv.length > 2 ? process.argv.slice(2).map(Number) : [1, 1.25, 1.5, 2, 2.625, 3];
+const radii = [0, 2, 8, 9999];
+const cell = 64;
+const { PNG } = await import('pngjs');
+
+for (const scale of scales) {
+  const browser = await chromium.launch({
+    args: [`--force-device-scale-factor=${scale}`, '--disable-lcd-text'],
+  });
+  const context = await browser.newContext({
+    viewport: { width: 5 * cell, height: 3 * cell },
+    deviceScaleFactor: scale,
+  });
+  const page = await context.newPage();
+  await page.setContent(
+    `<!doctype html><style>
+      body { margin: 0; background: transparent }
+      i { position: absolute; box-sizing: border-box; width: 32px; height: 32px; border: 0 solid transparent;
+        outline: rgb(0, 95, 204) auto 1px }
+    </style>` +
+      [0, 1]
+        .flatMap((border) =>
+          radii.map(
+            (radius, k) =>
+              `<i style="left:${k * cell + 16}px;top:${border * cell + 16}px;border-width:${border}px;border-radius:${radius}px"></i>`,
+          ),
+        )
+        .join(''),
+  );
+  const image = PNG.sync.read(await page.screenshot({ omitBackground: true }));
+  await browser.close();
+  const at = (x: number, y: number) => {
+    const i = (y * image.width + x) * 4;
+    return image.data.subarray(i, i + 4).toString('hex');
+  };
+  const runs = (pixels: string[]) => {
+    const out: Array<[number, string]> = [];
+    for (const pixel of pixels) {
+      const last = out.at(-1);
+      if (last?.[1] === pixel) last[0]++;
+      else out.push([1, pixel]);
+    }
+    return out.map(([count, pixel]) => `${count}*${pixel}`).join(' ');
+  };
+  const line = (from: number, to: number, pixel: (d: number) => string) => {
+    const [start, end] = [Math.floor(from * scale), Math.floor(to * scale)];
+    return runs(Array.from({ length: end - start }, (_, i) => pixel(start + i)));
+  };
+  for (const border of [0, 1])
+    radii.forEach((radius, k) => {
+      const [left, top] = [(k * cell + 16) * scale, (border * cell + 16) * scale];
+      const middle = left + Math.floor(16 * scale);
+      console.log(`${scale} radius ${radius} border ${border}`);
+      console.log(`  edge   ${line(-5, 5, (d) => at(middle, top + d))}`);
+      console.log(`  corner ${line(-3, 9, (d) => at(left + d, top + d))}`);
+    });
+}

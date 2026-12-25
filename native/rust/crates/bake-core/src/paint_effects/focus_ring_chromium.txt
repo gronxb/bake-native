@@ -1,0 +1,144 @@
+1 radius 0 border 0
+  edge   3*00000000 1*ffffffff 2*005fccff 4*00000000
+  corner 2*00000000 1*ffffffff 1*005fccff 1*005eccab 7*00000000
+1 radius 2 border 0
+  edge   3*00000000 1*ffffffff 2*005fccff 4*00000000
+  corner 2*00000000 1*ffffffff 1*005fccff 1*005eccab 7*00000000
+1 radius 8 border 0
+  edge   3*00000000 1*ffffffff 2*005fccff 4*00000000
+  corner 3*00000000 1*ffffff28 1*d7e6f7ff 1*005fccff 6*00000000
+1 radius 9999 border 0
+  edge   3*00000000 1*ffffffff 1*0864cdff 1*005fccff 1*0060df08 3*00000000
+  corner 6*00000000 1*ffffffff 1*005fccff 1*005fcc69 3*00000000
+1 radius 0 border 1
+  edge   4*00000000 1*ffffffff 2*005fccff 3*00000000
+  corner 3*00000000 1*ffffffff 1*005fccff 1*005eccab 6*00000000
+1 radius 2 border 1
+  edge   4*00000000 1*ffffffff 2*005fccff 3*00000000
+  corner 3*00000000 1*ffffffff 1*005fccff 1*005eccab 6*00000000
+1 radius 8 border 1
+  edge   4*00000000 1*ffffffff 2*005fccff 3*00000000
+  corner 4*00000000 1*ffffff28 1*d7e6f7ff 1*005fccff 5*00000000
+1 radius 9999 border 1
+  edge   4*00000000 1*fffffff7 1*0964cdff 1*005fccff 1*0060df08 2*00000000
+  corner 7*00000000 1*dce9f8ff 1*005fccff 1*0000ff01 2*00000000
+1.25 radius 0 border 0
+  edge   5*00000000 1*ffffffff 2*005fccff 5*00000000
+  corner 3*00000000 1*ffffffff 1*005fccff 1*005eccab 9*00000000
+1.25 radius 2 border 0
+  edge   5*00000000 1*ffffffff 2*005fccff 5*00000000
+  corner 3*00000000 1*ffffffff 1*005fccff 1*005eccab 9*00000000
+1.25 radius 8 border 0
+  edge   5*00000000 1*ffffffff 2*005fccff 5*00000000
+  corner 5*00000000 1*ffffffe1 1*1a6fd1fb 1*005fccd7 7*00000000
+1.25 radius 9999 border 0
+  edge   5*00000000 1*ffffffff 1*0e67ceff 1*005fccff 1*0060df08 4*00000000
+  corner 8*00000000 1*ffffffeb 1*0c66cef7 1*005ecc9b 4*00000000
+1.25 radius 0 border 1
+  edge   6*00000000 1*ffffffff 2*005fccff 4*00000000
+  corner 4*00000000 1*ffffffff 1*005fccff 1*005eccab 8*00000000
+1.25 radius 2 border 1
+  edge   6*00000000 1*ffffffff 2*005fccff 4*00000000
+  corner 4*00000000 1*ffffffff 1*005fccff 1*005eccab 8*00000000
+1.25 radius 8 border 1
+  edge   6*00000000 1*ffffffff 2*005fccff 4*00000000
+  corner 6*00000000 1*ffffffe1 1*1a6fd1fb 1*005fccd7 6*00000000
+1.25 radius 9999 border 1
+  edge   6*00000000 1*fffffff1 2*005fccff 1*0060df08 3*00000000
+  corner 9*00000000 1*eef4fcec 1*005fccff 1*005ccd24 3*00000000
+1.5 radius 0 border 0
+  edge   4*00000000 1*ffffff40 1*ffffffff 1*bfd7f2ff 2*005fccff 1*0060cb40 5*00000000
+  corner 3*00000000 1*ffffffda 1*ffffffff 1*005fccda 1*005fccff 11*00000000
+1.5 radius 2 border 0
+  edge   4*00000000 1*ffffff40 1*ffffffff 1*bfd7f2ff 2*005fccff 1*0060cb40 5*00000000
+  corner 3*00000000 1*ffffffda 1*ffffffff 1*005fccda 1*005fccff 11*00000000
+1.5 radius 8 border 0
+  edge   4*00000000 1*ffffff40 1*ffffffff 1*bfd7f2ff 2*005fccff 1*0060cb40 5*00000000
+  corner 5*00000000 1*ffffff60 1*ffffffff 1*74a7e3b0 1*005fccff 1*005fcc81 8*00000000
+1.5 radius 9999 border 0
+  edge   4*00000000 1*ffffff40 1*ffffffff 1*cbdef5ff 2*005fccff 1*005ecd4c 5*00000000
+  corner 9*00000000 2*ffffffff 2*005fccff 5*00000000
+1.5 radius 0 border 1
+  edge   5*00000000 1*ffffff40 1*ffffffff 1*bfd7f2ff 2*005fccff 1*0060cb40 4*00000000
+  corner 4*00000000 1*ffffffda 1*ffffffff 1*005fccda 1*005fccff 10*00000000
+1.5 radius 2 border 1
+  edge   5*00000000 1*ffffff40 1*ffffffff 1*bfd7f2ff 2*005fccff 1*0060cb40 4*00000000
+  corner 4*00000000 1*ffffffda 1*ffffffff 1*005fccda 1*005fccff 10*00000000
+1.5 radius 8 border 1
+  edge   5*00000000 1*ffffff40 1*ffffffff 1*bfd7f2ff 2*005fccff 1*0060cb40 4*00000000
+  corner 6*00000000 1*ffffff60 1*ffffffff 1*74a7e3b0 1*005fccff 1*005fcc81 7*00000000
+1.5 radius 9999 border 1
+  edge   5*00000000 1*ffffff40 1*ffffffff 1*ccdff5ff 2*005fccff 1*005ecd4c 4*00000000
+  corner 10*00000000 1*ffffffff 1*e9f1fbff 1*005fccff 1*005fccda 4*00000000
+2 radius 0 border 0
+  edge   6*00000000 2*ffffffff 4*005fccff 8*00000000
+  corner 4*00000000 1*ffffffca 1*ffffffff 1*3580d6ff 2*005fccff 15*00000000
+2 radius 2 border 0
+  edge   6*00000000 2*ffffffff 4*005fccff 8*00000000
+  corner 4*00000000 1*ffffffca 1*ffffffff 1*3580d6ff 2*005fccff 15*00000000
+2 radius 8 border 0
+  edge   6*00000000 2*ffffffff 4*005fccff 8*00000000
+  corner 7*00000000 1*ffffffda 1*ffffffff 1*2576d3ff 2*005fccff 12*00000000
+2 radius 9999 border 0
+  edge   6*00000000 2*ffffffff 1*0864cdff 3*005fccff 1*0060df08 7*00000000
+  corner 12*00000000 2*ffffffff 2*005fccff 1*005fcbe7 7*00000000
+2 radius 0 border 1
+  edge   8*00000000 2*ffffffff 4*005fccff 6*00000000
+  corner 6*00000000 1*ffffffca 1*ffffffff 1*3580d6ff 2*005fccff 13*00000000
+2 radius 2 border 1
+  edge   8*00000000 2*ffffffff 4*005fccff 6*00000000
+  corner 6*00000000 1*ffffffca 1*ffffffff 1*3580d6ff 2*005fccff 13*00000000
+2 radius 8 border 1
+  edge   8*00000000 2*ffffffff 4*005fccff 6*00000000
+  corner 9*00000000 1*ffffffda 1*ffffffff 1*2576d3ff 2*005fccff 10*00000000
+2 radius 9999 border 1
+  edge   8*00000000 1*fffffff7 1*ffffffff 1*0964cdff 3*005fccff 1*0060df08 5*00000000
+  corner 14*00000000 1*ffffffff 1*3680d6ff 2*005fccff 1*0062ce1a 5*00000000
+2.625 radius 0 border 0
+  edge   8*00000000 1*ffffff40 2*ffffffff 1*bfd7f2ff 4*005fccff 1*0060cb40 10*00000000
+  corner 5*00000000 1*ffffff7f 2*ffffffff 1*77a9e4ee 2*005fccff 1*005fcbdd 19*00000000
+2.625 radius 2 border 0
+  edge   8*00000000 1*ffffff40 2*ffffffff 1*bfd7f2ff 4*005fccff 1*0060cb40 10*00000000
+  corner 5*00000000 1*ffffff7f 2*ffffffff 1*77a9e4ee 2*005fccff 1*005fcbdd 19*00000000
+2.625 radius 8 border 0
+  edge   8*00000000 1*ffffff40 2*ffffffff 1*bfd7f2ff 4*005fccff 1*0060cb40 10*00000000
+  corner 9*00000000 1*ffffff76 2*ffffffff 1*83b1e6f3 2*005fccff 1*005ecce9 15*00000000
+2.625 radius 9999 border 0
+  edge   8*00000000 1*ffffff40 2*ffffffff 1*c9ddf4ff 4*005fccff 1*005ecd4c 10*00000000
+  corner 15*00000000 1*ffffff29 2*ffffffff 1*d6e5f7ff 3*005fccff 9*00000000
+2.625 radius 0 border 1
+  edge   10*00000000 1*ffffff40 2*ffffffff 1*bfd7f2ff 4*005fccff 1*0060cb40 8*00000000
+  corner 7*00000000 1*ffffff7f 2*ffffffff 1*77a9e4ee 2*005fccff 1*005fcbdd 17*00000000
+2.625 radius 2 border 1
+  edge   10*00000000 1*ffffff40 2*ffffffff 1*bfd7f2ff 4*005fccff 1*0060cb40 8*00000000
+  corner 7*00000000 1*ffffff7f 2*ffffffff 1*77a9e4ee 2*005fccff 1*005fcbdd 17*00000000
+2.625 radius 8 border 1
+  edge   10*00000000 1*ffffff40 2*ffffffff 1*bfd7f2ff 4*005fccff 1*0060cb40 8*00000000
+  corner 11*00000000 1*ffffff76 2*ffffffff 1*83b1e6f3 2*005fccff 1*005ecce9 13*00000000
+2.625 radius 9999 border 1
+  edge   10*00000000 1*ffffff40 2*ffffffff 1*cadef5ff 4*005fccff 1*005ecd4c 8*00000000
+  corner 17*00000000 1*ffffff29 2*ffffffff 3*005fccff 1*005ccc32 7*00000000
+3 radius 0 border 0
+  edge   9*00000000 3*ffffffff 6*005fccff 12*00000000
+  corner 6*00000000 1*ffffff73 2*ffffffff 1*8cb7e8ff 3*005fccff 1*005fcbe7 22*00000000
+3 radius 2 border 0
+  edge   9*00000000 3*ffffffff 6*005fccff 12*00000000
+  corner 6*00000000 1*ffffff73 2*ffffffff 1*8cb7e8ff 3*005fccff 1*005fcbe7 22*00000000
+3 radius 8 border 0
+  edge   9*00000000 3*ffffffff 6*005fccff 12*00000000
+  corner 11*00000000 3*ffffffff 4*005fccff 1*0059cc14 17*00000000
+3 radius 9999 border 0
+  edge   9*00000000 3*ffffffff 6*005fccff 12*00000000
+  corner 18*00000000 3*ffffffff 4*005fccff 1*005dd116 10*00000000
+3 radius 0 border 1
+  edge   12*00000000 3*ffffffff 6*005fccff 9*00000000
+  corner 9*00000000 1*ffffff73 2*ffffffff 1*8cb7e8ff 3*005fccff 1*005fcbe7 19*00000000
+3 radius 2 border 1
+  edge   12*00000000 3*ffffffff 6*005fccff 9*00000000
+  corner 9*00000000 1*ffffff73 2*ffffffff 1*8cb7e8ff 3*005fccff 1*005fcbe7 19*00000000
+3 radius 8 border 1
+  edge   12*00000000 3*ffffffff 6*005fccff 9*00000000
+  corner 14*00000000 3*ffffffff 4*005fccff 1*0059cc14 14*00000000
+3 radius 9999 border 1
+  edge   12*00000000 3*ffffffff 6*005fccff 1*0055d40c 8*00000000
+  corner 21*00000000 2*ffffffff 4*005fccff 1*005ccb27 8*00000000

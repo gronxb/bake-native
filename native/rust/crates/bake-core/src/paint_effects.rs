@@ -12,6 +12,10 @@ pub mod border_sides;
 mod box_pipeline;
 pub mod display;
 mod filters;
+#[cfg(test)]
+mod focus_ring_chromium;
+#[cfg(test)]
+mod focus_ring_tests;
 mod geometry;
 mod gradient;
 #[cfg(test)]

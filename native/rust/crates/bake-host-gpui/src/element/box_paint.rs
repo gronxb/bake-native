@@ -13,10 +13,11 @@ use gpui::{
 use crate::images::SvgImageCache;
 use crate::scene::{PaintContent, PaintRecord};
 
+use super::focus_ring::focus_ring_quads;
 use super::geometry::{
     argb_to_hsla, border_only_quad_bg, build_transformed_ellipse_rect_path,
     build_transformed_rect_path, preblend_argb_over_backdrop, ring_quad_bounds_and_corners,
-    snapped_box, subpixel_rounded, ua_focus_ring_strokes,
+    snapped_box, subpixel_rounded,
 };
 use super::media_chrome_paint::paint_bg_image;
 use super::sided_box::paint_sided_box;
@@ -721,16 +722,16 @@ pub(super) fn paint_box_overlays(
         && !rec.border_is_ring
         && !matches!(rec.content, PaintContent::Control { .. })
     {
-        let snapped = snapped_box(bounds, window.scale_factor());
-        for (spread, width, color) in ua_focus_ring_strokes(cfg!(target_os = "windows"), rec.dark_mode) {
-            let focus = crate::radii::spread_radii(clamped_r, [spread; 4]);
-            let (outer, radii) = ring_quad_bounds_and_corners(snapped, focus, [spread; 4]);
-            let stroke = argb_to_hsla(color, rec.opacity);
+        let scale = window.scale_factor();
+        let (snapped, borders) = (snapped_box(bounds, scale), rec.drawn_border_widths());
+        let windows = cfg!(target_os = "windows");
+        for ring in focus_ring_quads(snapped, clamped_r, borders, scale, windows, rec.dark_mode) {
+            let stroke = argb_to_hsla(ring.argb, rec.opacity);
             window.paint_quad(quad(
-                outer,
-                radii,
+                ring.bounds,
+                ring.corners,
                 border_only_quad_bg(stroke),
-                Edges::all(px(width)),
+                Edges::all(ring.width),
                 stroke,
                 BorderStyle::Solid,
             ));
