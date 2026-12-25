@@ -88,3 +88,18 @@ For every row that has not started, of `rules-1008.md` and `rules-514.md`.
 - **Load and free space are read by `run.py` itself, between two pairs and never inside one.** It starts no program for that. The lines are in `<kind>-<mode>-host.txt`.
 - A row starts at 32,500 MiB of free space or more. Below 31,000 MiB (`MIN_FREE_MIB=31000`) `run.py` stops before the next pair and prints no table. Such a row is no result. It counts as "not started" only if nobody has seen a number of it.
 - The sizes of logs and databases are read once before the lease and once after it.
+
+## Changed on 2026-12-25: three leases, and the space that each one needs
+
+For the open rows of `rules-1008.md` and `rules-514.md`, before any of them has started. All on API 34, each row with its own control on its own boot.
+
+| Lease | Content | Length, estimated | Starts at |
+|---|---|---|---|
+| A, first | `mount` with 86 pairs, `update` with 40: control and comparison each | 1 h 20 | 32,500 MiB |
+| B | `text-label-remount` with 42 pairs: control, planted side, new against #1008, new against `main` | 2 h 05 | 34,000 MiB |
+| C | `text-wrapped-remount`: control of 12, then the same four with 34 to 40 pairs | up to 2 h 10 | 34,000 MiB |
+
+- The free space at the start is read before the lease opens. The stop stays at 31,000 MiB.
+- **After A, and before B or C starts, its free-space record decides the form.** Expected lowest space = the space before the lease - what A lost in its first 12 minutes - A's loss for a minute after that x (length of the lease - 12). At 31,500 MiB or more the lease runs as in the table. Below it, it is split.
+- **The split is the only other form:** lease 1 has the control, the planted side and new against #1008. Lease 2 has a control of its own and new against `main`. Both have the same number of pairs, and no comparison uses the control of another boot.
+- The form of a row is never chosen after a number of that row has been seen.
