@@ -6,7 +6,7 @@ import UIKit
 import XCTest
 
 /// A word in a box of exactly its own width stays on one line, with this host's own measure (#532). `own_width.rs` and
-/// `OwnWidthTest.kt` are the same check.
+/// `OwnWidthTest.kt` are the same check. The row of the app font is a guard: it is green without the repair of #532 too.
 @MainActor
 final class OwnWidthTests: XCTestCase {
   private static let words = ["Mina", "Kim", "extraordinary"]
