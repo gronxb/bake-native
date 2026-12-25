@@ -136,6 +136,8 @@ BakeNativeCustomViewRegistry.shared.register(name: "ReceiptBadge") {
 This registry is shared across roots. Match the name in the view specification.
 Use `BakeNativeCustomViewRegistry.typeId(for:)` for a numeric ID and `unregister(name:)` to remove a factory.
 
+On iOS, `pointer-events: none` on a direct child of your view has no effect for `Image`, `Svg`, `Chart`, `TextInput` and native views. Wrap such a child in a `View` and set `pointer-events: none` on that `View`.
+
 ### Recycled lists [#bakecollectionlist]
 
 `BakeCollectionList` uses `UICollectionView` to reuse rows. `registeredSlotCount` reports the size of the registered slot pool.
