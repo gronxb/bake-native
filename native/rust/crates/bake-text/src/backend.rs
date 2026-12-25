@@ -212,6 +212,13 @@ pub trait TextBackend: Send + Sync {
         true
     }
 
+    /// The family names of the faces a shaped paragraph draws with, one per run, for the parity layout
+    /// dump: only a build that records what it draws asks. The default knows none.
+    fn drawn_families(&self, paragraph: &Paragraph) -> Vec<String> {
+        let _ = paragraph;
+        Vec::new()
+    }
+
     /// The glyph outlines of a shaped paragraph set on one line (vector text: SVG `<text>`),
     /// its first glyph's origin at (0, 0) on the baseline, glyphs advancing by the shaped
     /// advances, synthetic bold / oblique included. None when the backend has no outlines (SVG
