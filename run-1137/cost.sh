@@ -4,7 +4,7 @@
 # Row 2: zh: head.apk alone, twice in each pair (sides a and b); the two against each other are its control.
 # beside.mjs looks once before the first pair and once after each pair, never inside one; a part that breaks off gets a last look. Its last line is the first line
 # of the result. When it saw something of ours, no table is printed: the line goes to the coordinator, and nobody opens the numbers before Audit decides.
-# After a yes, the decision goes into <folder>/<part>-audit.txt, and then the table can be printed. If a look fails, the part stops with exit 78.
+# After a yes, the decision goes into <folder>/<part>-audit.txt, and then the table can be printed. If a look fails, the part stops with exit 78. After an alarm the exit is 3, so that no next part starts.
 # REMOVES com.bakenative.examples.brownfield before and after, also after a stop. No pair is repeated or added.
 # One lease and one boot for each part. Between two pairs it reads the load and the free space of the machine; below 31,000 MiB it stops with exit 76 and without a table.
 # Exit 0: every line is there. It does not mean "within the limit", the table says that. The last line has the counts.
@@ -19,13 +19,14 @@ shasum -a 256 -c on667.sha256 > /dev/null || refuse "a file is not the one in on
 BESIDE=${BESIDE:-$HOME/bn-evidence/air-run-list/host/beside/beside.mjs}; LANES=${LANES:-$HOME/bn-evidence/air-run-list/host/lanes.txt}; B=$D/$what-beside; looking=
 look() { local l; l=$(node "$BESIDE" look "$B.json" "$LANES" 2>> "$B-error.txt") && [ -n "$l" ] && echo "$l" > "$B.txt"; }
 beside() { look || { echo "beside.mjs cannot look, the part stops: $(head -c 300 "$B-error.txt")"; code=78; looking=1; end; }; }
+[ "$(cd "$(dirname "$BESIDE")" && shasum -a 256 beside.mjs host-processes.mjs)" = "$(cat beside.sha256)" ] || refuse "beside.mjs or host-processes.mjs is not the one in beside.sha256"
 [ -e "$B.json" ] && refuse "$B.json is there already"
 [ $what != ko-verdict ] || python3 -I cost.py $D "$PAIRS" ko-control --quiet || refuse "no complete control"
 python3 -I machine.py start "${START:-31000}" || refuse "not started"
 mkdir -p $D; trap 'code=143; end' INT TERM; echo "API 28, cost $what, $(date '+%F %T')"
 one() { # one <label> <kind>: a new process, its one line
   $adb shell "before=\$(pidof -s $P); logcat -c; am start -S -n $P/$P.CatalogActivity --es open no-touch --es renderer octane --es BakeE2EProps %7B%22cost%22%3A%22$2%22%7D > /dev/null; t=0; until { pid=\$(pidof -s $P); [ -n \"\$pid\" ] && [ \"\$pid\" != \"\$before\" ] && logcat -d --pid=\$pid | grep -oE 'INTLCOST .*'; } || [ \$t = 200 ]; do sleep 0.1; t=\$((t+1)); done" | tr -d '\r' | sed "s/^/$1 /" >> "$F"; }
-echo "beside.mjs $(shasum -a 256 "$BESIDE" | cut -d' ' -f1), host-processes.mjs $(shasum -a 256 "$(dirname "$BESIDE")/host-processes.mjs" | cut -d' ' -f1)"; beside; looking=1
+echo "beside.mjs and host-processes.mjs as in beside.sha256, host-processes.txt $(shasum -a 256 "$(dirname "$BESIDE")/host-processes.txt" | cut -d' ' -f1)"; beside; looking=1
 for i in $(seq "$PAIRS"); do [ $((i % 2)) = 1 ] && order="a b" || order="b a"; kinds="ko ko ko"; [ $what != zh ] || { [ $(((i - 1) / 2 % 2)) = 0 ] && kinds="tw-1 tw-2" || kinds="tw-2 tw-1"; }
   for v in $order; do [ $v = a ] && apk=$one.apk || apk=$two.apk
     $adb uninstall $P > /dev/null 2>&1; $adb install $apk > /dev/null || { echo "install of $apk failed"; code=1; }
@@ -37,4 +38,4 @@ for i in $(seq "$PAIRS"); do [ $((i % 2)) = 1 ] && order="a b" || order="b a"; k
 done
 looking=; ran=$(wc -l < "$F" | tr -d ' ')
 passed=$(grep -cE '^[0-9]+ (a|b|first-start) INTLCOST (ko first [0-9]+ list [0-9]+ later [0-9]+ length [0-9]+|tw-[12] ko [0-9]+ zh [0-9]+ later ko [0-9]+ zh [0-9]+)$' "$F"); [ "$ran" = "$expected" ] && [ "$passed" = "$expected" ] || code=1
-python3 -I cost.py $D "$PAIRS" "$what" || code=1; end
+python3 -I cost.py $D "$PAIRS" "$what"; c=$?; [ $c = 0 ] || [ $code != 0 ] || { code=1; [ $c != 3 ] || code=3; }; end

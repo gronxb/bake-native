@@ -3,7 +3,7 @@
 # control: main against itself, 160 pairs. verdict: main against 97667d187, with the pairs that `d.py ad pairs` calculates from the control; refuses to start without it.
 # beside.mjs looks once before the first pair and once after each pair, never inside one; a part that breaks off gets a last look. Its last line is the first line
 # of the result. When it saw something of ours, no table is printed: the line goes to the coordinator, and nobody opens the numbers before Audit decides.
-# After a yes, the decision goes into <folder>/<part>-audit.txt, and then the table can be printed. If a look fails, the part stops with exit 78.
+# After a yes, the decision goes into <folder>/<part>-audit.txt, and then the table can be printed. If a look fails, the part stops with exit 78. After an alarm the exit is 3, so that no next part starts.
 # d-control ends with the counts of objects and bytes of four rows on both sides, d-counts.txt; the times of the new side are cut off unseen.
 # REMOVES com.bakenative.examples.brownfield before and after, also after a stop. No pair is repeated or added.
 # One lease and one boot for each part. Between two pairs it reads the load and the free space of the machine; below 31,000 MiB it stops with exit 76 and without a table.
@@ -20,6 +20,7 @@ shasum -a 256 -c d.sha256 > /dev/null || { echo "an APK or a script is not the o
 BESIDE=${BESIDE:-$HOME/bn-evidence/air-run-list/host/beside/beside.mjs}; LANES=${LANES:-$HOME/bn-evidence/air-run-list/host/lanes.txt}; B=$D/$what-beside; looking=
 look() { local l; l=$(node "$BESIDE" look "$B.json" "$LANES" 2>> "$B-error.txt") && [ -n "$l" ] && echo "$l" > "$B.txt"; }
 beside() { look || { echo "beside.mjs cannot look, the part stops: $(head -c 300 "$B-error.txt")"; code=78; looking=1; end; }; }
+[ "$(cd "$(dirname "$BESIDE")" && shasum -a 256 beside.mjs host-processes.mjs)" = "$(cat beside.sha256)" ] || { echo "beside.mjs or host-processes.mjs is not the one in beside.sha256"; exit 2; }
 [ -e "$B.json" ] && { echo "$B.json is there already"; exit 2; }
 # Nothing is timed before the load of this machine is at or below 8, and a part needs its space.
 python3 -I machine.py start "${START:-31000}" || exit 2
@@ -29,7 +30,7 @@ one() { # one <label> <row>: a new process, its one line
   $adb shell "before=\$(pidof -s $P); logcat -c; am start -S -n $P/$P.CatalogActivity --es open $OPEN --ei row $2 > /dev/null; t=0; until { pid=\$(pidof -s $P); [ -n \"\$pid\" ] && [ \"\$pid\" != \"\$before\" ] && logcat -d --pid=\$pid | grep -oE '(INTLFIRST|INTLBENCH [^E]).*'; } || [ \$t = 200 ]; do sleep 0.1; t=\$((t+1)); done" | tr -d '\r' | sed "s/^/$1 /" >> "${3:-$F}"; }
 # The first start of the app after the boot: in a file of its own, never in the table.
 fresh $old; (F=$D/$what-first-start.txt; one "0 old" 8); [ -s "$D/$what-first-start.txt" ] || { echo "no first start"; code=1; }
-echo "beside.mjs $(shasum -a 256 "$BESIDE" | cut -d' ' -f1), host-processes.mjs $(shasum -a 256 "$(dirname "$BESIDE")/host-processes.mjs" | cut -d' ' -f1)"; beside; looking=1
+echo "beside.mjs and host-processes.mjs as in beside.sha256, host-processes.txt $(shasum -a 256 "$(dirname "$BESIDE")/host-processes.txt" | cut -d' ' -f1)"; beside; looking=1
 for i in $(seq "$PAIRS"); do [ $((i % 2)) = 1 ] && order="old new" || order="new old"
   for v in $order; do [ $v = old ] && apk=$old || apk=$second
     fresh $apk; for r in $ROWS; do one "$i $v" "$r"; done
@@ -41,5 +42,5 @@ ran=$(wc -l < "$F" | tr -d ' '); looking=; passed=$(grep -cE '^[0-9]+ (old|new) 
 if [ $what = d-control ]; then C=$D/d-counts.txt # After the last pair. Counts only.
   for v in old new; do fresh $v.apk; for r in 8 0 1 7; do one "$v" "$r" "$C.part"; sed -E 's/format [0-9]+ ns, /warm /; s/first use of a formatter [0-9]+ ns, /first use of a formatter /; s/; list of 100.*//' "$C.part" >> "$C"; rm -f "$C.part"; done; done
   [ "$(grep -cE '^(old|new) INTLBENCH [^:]+: warm -?[0-9]+ bytes; first use of a formatter -?[0-9]+ bytes; [0-9]+ objects$' "$C")" = 8 ] || { echo "the counts are not complete"; code=1; }; fi
-python3 -I d.py $D "${what#*-}" || code=1 # Prints the line of beside.mjs first, and no table after an alarm.
+python3 -I d.py $D "${what#*-}"; c=$?; [ $c = 0 ] || [ $code != 0 ] || { code=1; [ $c != 3 ] || code=3; } # Prints the line of beside.mjs first, and no table after an alarm.
 [ $what != d-control ] || { echo "counts after the last pair, no times:"; cat "$C"; }; end

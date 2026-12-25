@@ -20,4 +20,4 @@ bash $N/pr2/repack.sh $S/head.apk $P/head.apk; bash $N/pr2/repack.sh $N/run4/new
 lib() { unzip -p $P/$1.apk lib/arm64-v8a/libhermesvm.so | shasum -a 256 | cut -d' ' -f1; }
 [ "$(lib head)" = "$(cut -d' ' -f1 $P/lib/sha256.txt)" ] && [ "$(lib base)" = "$(cut -d' ' -f1 $N/pr2/lib/sha256.txt | head -1)" ] || { echo 'an APK has another libhermesvm.so'; exit 1; }
 cd $P; cp ../locales.py ../locales-expected.json .; cp $N/pr2/rules.py $N/pr2/rules-expected.json $N/pr2/table.py $N/pr2/older-data.tsv .; cp $N/device/expected.json .
-shasum -a 256 base.apk head.apk main.apk rows.sh cost.sh cost.py machine.py locales.py locales-expected.json rules.py rules-expected.json table.py expected.json > on667.sha256; cat on667.sha256; echo "built 3 of 3"
+shasum -a 256 base.apk head.apk main.apk beside.sha256 rows.sh cost.sh cost.py machine.py locales.py locales-expected.json rules.py rules-expected.json table.py expected.json > on667.sha256; cat on667.sha256; echo "built 3 of 3"

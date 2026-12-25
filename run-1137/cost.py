@@ -20,7 +20,7 @@ def beside(part): # the line of beside.mjs for this part; after an alarm nobody 
     except FileNotFoundError: return line, False
 for part in ['ko-control'] * (kind == 'ko-verdict') + [kind]:
     line, open_ = beside(part)
-    if not open_: print(line + '\nNO TABLE: this line goes to the coordinator first'); sys.exit(5 if quiet else 0)
+    if not open_: print(line + '\nNO TABLE: this line goes to the coordinator first'); sys.exit(3)
 if not quiet: print(line)
 if kind == 'zh':
     t = read(f'{D}/zh.txt', n, r'tw-([12]) ko (\d+) zh (\d+) later ko (\d+) zh (\d+)', 2); print(f'== zh-TW above ko-KR in the same process, the merge, {n} pairs, each twice; limit +0.1 ms, control within 0.05 ms')

@@ -24,7 +24,7 @@ def beside(part): # the line of beside.mjs for this part; after an alarm nobody 
     except FileNotFoundError: return line, False
 for part in ['d-control'] + ['d-verdict'] * (what == 'verdict'):
     line, open_ = beside(part)
-    if not open_: print(line + '\nNO TABLE: this line goes to the coordinator first' if what != 'pairs' else line); sys.exit(5 if what == 'pairs' else 0)
+    if not open_: print(line + '\nNO TABLE: this line goes to the coordinator first' if what != 'pairs' else line); sys.exit(3)
 if what != 'pairs': print(line)
 base = table(f'{D}/d-control.txt', CONTROL)
 main = {r: med([a for a, _ in p]) for r, p in base.items()} # the `main` time that 1.5 % and 10 % are taken from: the side "old" of the control, never the verdict
