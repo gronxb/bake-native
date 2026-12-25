@@ -23,7 +23,7 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type Browser, type Page } from 'playwright';
-import { machine, roundNote, withLoad } from '../../../bench-mini/lib.mjs';
+import { beside, machine, roundNote, startMarks, withLoad } from '../../../bench-mini/lib.mjs';
 import { serve } from '../../parity/lib/serve.ts';
 import { renderers, type Renderer } from './app.ts';
 
@@ -253,7 +253,8 @@ async function run<T>(url: string, measure: (page: Page) => Promise<T>) {
 /** One run, with the share of one core of each named exception meanwhile. */
 async function loaded<T>(name: string, part: () => Promise<T>): Promise<T> {
   const { value, share } = await withLoad(part);
-  console.log(`  ${name}: ${share}`);
+  const mark = beside(name);
+  console.log(`  ${name}: ${share}${mark && `, ${mark}`}`);
   return value;
 }
 
@@ -305,6 +306,8 @@ async function serveSide(side: string) {
   return { url, close: () => Promise.all(servers.map((server) => server.close())) };
 }
 const where = machine();
+// Only a run that is kept counts.
+if (values.save && !values.try) startMarks();
 const base = await serveSide('base');
 const head = await serveSide('head');
 // One browser, one page at a time: nothing else shares the main thread's core.

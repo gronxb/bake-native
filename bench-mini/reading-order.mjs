@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { machine, withLoad } from './lib.mjs';
+import { beside, machine, startMarks, withLoad } from './lib.mjs';
 const dir = process.argv[2];
 if (!dir || dir.startsWith('--')) throw new Error('usage: node reading-order.mjs <folder> [--try]');
 const once = process.argv.includes('--try');
@@ -57,18 +57,23 @@ const hash = (exe) =>
     .digest('hex');
 const of = [machine(), ...['before', 'after', 'mark'].map(hash)].join(' ');
 const file = join(dir, 'mark-parts.json');
-const saved = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { of, parts: [], rounds: [], named: [] };
+const saved = existsSync(file)
+  ? JSON.parse(readFileSync(file, 'utf8'))
+  : { of, parts: [], rounds: [], named: [], marks: {} };
 if (saved.of !== of) throw new Error('the earlier parts are of other programs or another machine');
-const { parts, rounds, named } = saved;
+const { parts, rounds, named, marks } = saved;
 if (rounds.length >= ROUNDS) throw new Error('all pairs are there; their result counts');
 const from = rounds.length;
 const start = performance.now();
 parts.push(from);
+startMarks();
 while (rounds.length < ROUNDS && performance.now() - start < PART_MS) {
   for (const _ of sides) {
     const [round, shares] = await pair(rounds.length);
     rounds.push(round);
     named.push(shares);
+    const mark = beside(rounds.length);
+    if (mark) marks[rounds.length] = mark;
   }
   writeFileSync(`${file}.new`, JSON.stringify(saved));
   renameSync(`${file}.new`, file);
@@ -86,6 +91,8 @@ console.log(
 );
 console.log('the named exceptions during each run, in % of one core:');
 for (const [i, r] of named.entries()) for (const [n] of sides) console.log(`  ${i + 1} ${n}: ${r[n]}`);
+console.log(`marked pairs: ${Object.keys(marks).length} of ${ROUNDS}`);
+for (const text of Object.values(marks)) console.log(`  ${text}`);
 let seed = 7;
 const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
 const pc = (x) => `${x >= 0 ? '+' : ''}${x.toFixed(1)} %`;

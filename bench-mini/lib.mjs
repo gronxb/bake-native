@@ -1,7 +1,6 @@
 // What both measurements need on macOS: the quiet check and the CPU shares of the named exceptions. Only reads; stops nothing.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { statSync } from 'node:fs';
-import { cpus, freemem, homedir, version } from 'node:os';
+import { cpus, freemem, version } from 'node:os';
 import { join } from 'node:path';
 
 const onMac = process.platform === 'darwin';
@@ -82,15 +81,24 @@ export function parsePs(text) {
   return times;
 }
 
-/** When the owner's cleaning job last wrote its log, in ms, or null. Only the time of the file is read. */
-const cleaned = () => statSync(join(homedir(), 'Library/Logs/hu-load.log'), { throwIfNoEntry: false })?.mtimeMs ?? null;
-let lastCleaned = cleaned();
-
-/** Minutes to wait until `minutes` fit before the next run of the cleaning job, which comes every 30 minutes. */
-export function waitForCleaning(minutes, last = cleaned(), now = Date.now()) {
-  const next = last === null ? Infinity : (last + 30 * 60_000 - now) / 60_000;
-  // Overdue by more than 2 minutes: it does not come in time, and nobody can say when.
-  return next < -2 || next >= minutes ? 0 : Math.max(1, Math.ceil(next) + 1);
+/** The shared cleaned.py: the only thing that may look at the owner's cleaning job. Elsewhere only a trial runs. */
+const cleaning = (...args) =>
+  onMac
+    ? read('/usr/bin/python3', [join(import.meta.dirname, 'cleaned.py'), ...args])
+        .trim()
+        .split('\n')
+    : ['unknown'];
+let written;
+/** Before the first pair that counts. A trial does not call it, and then nothing is read. */
+export const startMarks = () => {
+  written = cleaning('changed')[0];
+};
+/** Between two pairs: what was beside `pair`, or an empty text. It drops no pair and changes no number. */
+export function beside(pair) {
+  if (written === undefined) return '';
+  const [now, mark = ''] = cleaning('beside', written, String(pair));
+  written = now;
+  return mark;
 }
 
 const ticks = () => {
@@ -126,8 +134,5 @@ export async function withLoad(part) {
   const after = [...ps()];
   const used = (e) =>
     after.filter(([, p]) => e.is(p.path)).reduce((sum, [pid, p]) => sum + p.time - (before.get(pid)?.time ?? 0), 0);
-  const wrote = cleaned();
-  const mark = wrote === lastCleaned ? '' : ', hu-load wrote its log';
-  lastCleaned = wrote;
-  return { value, share: shares(exceptions(), (e) => (100 * used(e)) / seconds) + mark };
+  return { value, share: shares(exceptions(), (e) => (100 * used(e)) / seconds) };
 }
