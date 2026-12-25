@@ -11,6 +11,7 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Scope from 'effect/Scope';
 import { WebSocketServer } from 'ws';
+import { serveAccess } from './access.ts';
 import { type Conversations, serveConversations } from './conversations.ts';
 import { type Commands, serveCommands } from './commands.ts';
 import { PROVIDERS } from './providers.ts';
@@ -51,6 +52,7 @@ export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<
   );
   const conversations = serveConversations(host);
   const commands = serveCommands(host, conversations);
+  serveAccess(host);
 
   /** What a tester can make happen with a request, such as `curl <url>/test/drop`. */
   const actions: Record<string, (query: URLSearchParams) => void> = {
