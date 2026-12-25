@@ -11,6 +11,7 @@ for (const flag of [
   'ELEMENT_API',
   'HOST_TEMPLATES',
   'CANVAS',
+  'MATCH_MEDIA',
   'MEDIA',
   'PAGE_ELEMENTS',
   'PHASE_TIMINGS',

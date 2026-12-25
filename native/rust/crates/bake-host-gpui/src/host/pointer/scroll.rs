@@ -129,18 +129,42 @@ impl BakeDesktopHost {
             let next_y = (cur_y + delta_y).clamp(0.0, max_y.max(0.0));
             if next_x != cur_x || next_y != cur_y {
                 unsafe { self.set_live_scroll(cur, next_x, next_y) };
-                if let Some(rt) = &self.runtime {
-                    let payload = JsiValue::Object(vec![
-                        ("x".to_owned(), JsiValue::Number(next_x as f64)),
-                        ("y".to_owned(), JsiValue::Number(next_y as f64)),
-                    ]);
-                    rt.dispatch_event(cur, "scroll", next_y as f64, Some(&payload));
-                }
+                self.notify_scroll(cur);
                 self.commit_current();
                 return true;
             }
         }
         false
+    }
+
+    /// Tell the app the offset of a `ScrollView`.
+    fn notify_scroll(&self, node: *mut Node) {
+        if let Some(rt) = &self.runtime {
+            let (x, y) = unsafe { ((*node).scroll_x, (*node).scroll_y) };
+            let payload = JsiValue::Object(vec![
+                ("x".to_owned(), JsiValue::Number(x as f64)),
+                ("y".to_owned(), JsiValue::Number(y as f64)),
+            ]);
+            rt.dispatch_event(node, "scroll", y as f64, Some(&payload));
+        }
+    }
+
+    /// Tell the app of each `ScrollView`, and of the page, that a layout moved to its new end. `true` when there was one.
+    pub(in crate::host) fn report_limited_scrolls(&mut self) -> bool {
+        // They wait for the runtime.
+        if self.runtime.is_none() {
+            return false;
+        }
+        let moved = self.doc.take_unreported_scrolls();
+        for &id in &moved {
+            let Some(node) = self.live_node(id) else { continue };
+            if node == self.doc.root {
+                self.notify_page_scroll(unsafe { (*node).scroll_y });
+            } else {
+                self.notify_scroll(node);
+            }
+        }
+        !moved.is_empty()
     }
 
     /// Scroll the page by a delta, within what it has. `true` when it moved.

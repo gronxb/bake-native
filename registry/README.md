@@ -14,8 +14,10 @@ The official registry `bake add` copies modules from. Each module is a folder in
 after changing a module, with a new `version` in its `module.json` (a published version never changes;
 the build refuses to rewrite one). Design: `docs/design/bake-add.md`.
 
-The docs build serves at https://bake-native.com/r/bake only the versions that work with the BakeNative on npm.
-That version is written in `published.json`: raise it after each npm release.
+The docs build serves at https://bake-native.com/r/bake the versions that work with the BakeNative on npm.
+`published.json` names that BakeNative and the version of each module that `bake add` takes. A new module needs a
+line there: a version, or `null` while it waits for a BakeNative release. A new version waits until its line is raised,
+and that takes a compile in an app on the published BakeNative, also after a release. Steps: `docs/design/bake-add/registry.md`.
 
 The docs build serves the frozen original registry at `/r` for installed clients.
 Its index is `legacy-index.json`. The immutable version files it names also

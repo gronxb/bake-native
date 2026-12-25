@@ -79,13 +79,6 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   /// Bit 3 (`0x08`) of `visual.border_curve` marks `pointer-events: none` / `box-none`.
   var bakePassesPointerThrough: Bool { ((lastVisual?.border_curve ?? 0) & 0x08) != 0 }
 
-  private func syncPointerInteraction(ignoring removed: UIView? = nil) {
-    // Preserve `isUserInteractionEnabled = false` on hidden portal roots (`BakeUIKitHost`).
-    if isHidden && accessibilityElementsHidden { return }
-    let hasContentChildren = subviews.contains { $0 !== removed && !$0.bakeIsDecoration }
-    isUserInteractionEnabled = !(bakePassesPointerThrough && !hasContentChildren)
-  }
-
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     bakeHitTest(
       container: self,
@@ -150,13 +143,11 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     if let bl = borderOverlayLayer {
       layer.addSublayer(bl)
     }
-    syncPointerInteraction()
   }
 
   override func willRemoveSubview(_ subview: UIView) {
     if let count = plainSubviewCount { plainSubviewCount = count - 1 }
     super.willRemoveSubview(subview)
-    syncPointerInteraction(ignoring: subview)
   }
 
   override func willMove(toSuperview newSuperview: UIView?) {
@@ -326,7 +317,6 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   func applyPaint(_ visual: bake_applied_visual, flat: Bool) {
     flatPaint = flat
     lastVisual = visual
-    syncPointerInteraction()
     bakeApplyLayers(self, visual, drawsGradient: true)
 
     gradientLayer = bakeGradientLayer(for: visual, on: self, reusing: gradientLayer, z: -1000)

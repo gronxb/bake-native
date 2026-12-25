@@ -48,6 +48,7 @@ function makeFullBakeDefines(): Record<string, string> {
     __BAKE_DEV__: 'false',
     __BAKE_CANVAS__: 'true',
     __BAKE_DIALOGS__: 'true',
+    __BAKE_MATCH_MEDIA__: 'true',
     __BAKE_ELEMENT_API__: 'true',
     __BAKE_FRAME_EXCLUDED__: 'false',
     __BAKE_HMR_RELOAD__: 'false',

@@ -173,6 +173,8 @@ export const SCENARIOS = {
   'web-standards': scenario('react/web-standards', english),
 
   'page-visibility': scenario('octane/page-visibility', english),
+  'color-scheme': scenario('octane/color-scheme', english),
+  'color-scheme-react': scenario('react/color-scheme', english),
   'pressed-look': scenario('octane/pressed-look', english),
   'pressed-look-react': scenario('react/pressed-look', english),
   'mount-listener-react': scenario('react/mount-listener'),
@@ -218,6 +220,8 @@ export type OpenScenarioOptions = {
    * (`-BakeE2EFontScale` on iOS, `--es BakeE2EFontScale` on Android, `--font-scale` on desktop).
    */
   fontScale?: number;
+  /** The color scheme of the desktop window. The other hosts take theirs from the device or the browser. */
+  colorScheme?: 'light' | 'dark';
   /**
    * Root props of the example: a test's knob the example reads at launch (examples/webgpu's `clock`).
    * The web passes them in the page's query, the Brownfield host as `-BakeE2EProps` (iOS) and

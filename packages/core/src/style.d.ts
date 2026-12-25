@@ -54,8 +54,6 @@ type Alignment = Position | 'self-start' | 'self-end' | 'stretch' | 'baseline' |
 type Distribution = Position | 'space-between' | 'space-around' | 'space-evenly';
 
 export interface ViewStyle {
-  /** A CSS variable, which `var(--name)` reads in this element and inside it. A number has no unit. */
-  [variable: `--${string}`]: string | number | undefined;
   display?: 'flex' | 'none' | 'block' | 'contents' | 'grid' | 'inline-flex' | 'inline-grid' | 'inline-block' | Global;
   position?: 'static' | 'relative' | 'absolute' | 'fixed' | 'sticky' | Global;
   /** The four sides at once. */
@@ -152,13 +150,24 @@ export interface TextStyle extends ViewStyle {
   whiteSpace?: 'normal' | 'nowrap' | 'pre' | 'pre-wrap' | 'pre-line' | 'break-spaces' | Global;
 }
 
-export type StyleProp<T> = T | false | '' | 0 | null | undefined | readonly StyleProp<T>[];
+/**
+ * CSS variables, which `var(--name)` reads in this element and inside it. A number has no unit.
+ *
+ * Not a part of `ViewStyle`: TypeScript lets no other interface fit a type with an index signature.
+ */
+interface StyleVariables {
+  [variable: `--${string}`]: string | number | undefined;
+}
+
+export type StyleProp<T> = T | (T & StyleVariables) | false | '' | 0 | null | undefined | readonly StyleProp<T>[];
 
 export interface StyleSheetStatic {
-  create<Styles extends Record<string, TextStyle>>(styles: Styles & Record<string, TextStyle>): Styles;
-  flatten<T extends TextStyle>(style: T): T;
-  flatten(style: readonly StyleProp<TextStyle>[]): TextStyle;
-  flatten(style: StyleProp<TextStyle>): TextStyle | undefined;
+  create<Styles extends Record<string, TextStyle | (TextStyle & StyleVariables)>>(
+    styles: Styles & Record<string, TextStyle | (TextStyle & StyleVariables)>,
+  ): Styles;
+  flatten<T extends TextStyle | (TextStyle & StyleVariables)>(style: T): T;
+  flatten(style: readonly StyleProp<TextStyle>[]): TextStyle & StyleVariables;
+  flatten(style: StyleProp<TextStyle>): (TextStyle & StyleVariables) | undefined;
   compose<A extends TextStyle, B extends TextStyle>(first: StyleProp<A>, second: StyleProp<B>): StyleProp<A | B>;
   readonly hairlineWidth: number;
   readonly absoluteFill: Readonly<{

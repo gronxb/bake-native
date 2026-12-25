@@ -141,3 +141,13 @@ export const frame = (args) => m('frame', args);
 export const lineLimit = (value, reservesSpace) => m('lineLimit', { value, reservesSpace });
 export const accessibilityLabel = (value) => m('accessibilityLabel', { value });
 export const textFieldStyle = (style) => m('textFieldStyle', { style });
+
+/**
+ * The content of a BottomSheet. SwiftUI builds the content anew, and its field loses the focus, when a modifier comes
+ * or goes. So `interactiveDismissDisabled` follows the presence of `preventDismiss`, and its value follows the prop.
+ */
+export const sheetModifiers = (props) => [
+  ...styleModifiers({ padding: 20 }),
+  ...('preventDismiss' in props ? [m('interactiveDismissDisabled', { value: !!props.preventDismiss })] : []),
+  ...(props.accessibilityLabel ? [accessibilityLabel(props.accessibilityLabel)] : []),
+];
