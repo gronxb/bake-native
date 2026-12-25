@@ -61,8 +61,10 @@ final class PushedPageTintTests: PageAppearanceTestCase {
     var description: String { ([bar] + action).map { String($0, radix: 16) }.joined(separator: " ") }
   }
 
-  private func open(_ key: String, tint: String?, page: String, on host: Host) async throws -> Screen {
-    let screen = Screen(systemDark: false, frame: nil) { vc, nav in
+  private func open(
+    _ key: String, tint: String?, page: String, on host: Host, frame: CGRect? = nil
+  ) async throws -> Screen {
+    let screen = Screen(systemDark: false, frame: frame) { vc, nav in
       nav.navigationBar.tintColor = host.tint
       let list = UIViewController()
       list.navigationItem.title = "List"
@@ -114,13 +116,17 @@ final class PushedPageTintTests: PageAppearanceTestCase {
     return bakeArgb(bar.tintColor.resolvedColor(with: bar.traitCollection))
   }
 
+  private func hostsTint(_ host: Host, on screen: Screen) -> UInt32 {
+    bakeArgb((host.tint ?? .systemBlue).resolvedColor(with: screen.nav.traitCollection))
+  }
+
   private func look(_ key: String, on screen: Screen, line: UInt = #line) throws -> Look {
     Look(bar: barTint(screen), action: try titleColors("Save \(key)", in: screen, line: line).map(bakeArgb))
   }
 
   /// `key` as the first page of the same host, never after another one.
-  private func lookAsFirstPage(_ key: String, page: String, on host: Host) async throws -> Look {
-    let screen = try await open(key, tint: nil, page: page, on: host)
+  private func lookAsFirstPage(_ key: String, page: String, on host: Host, frame: CGRect? = nil) async throws -> Look {
+    let screen = try await open(key, tint: nil, page: page, on: host, frame: frame)
     defer { screen.close() }
     return try look(key, on: screen)
   }
@@ -177,6 +183,26 @@ final class PushedPageTintTests: PageAppearanceTestCase {
     }
   }
 
+  /// The root is a card between other views of the host. The pages it pushes still fill the screen.
+  func testInARootThatIsOffsetAndSmallerThanTheWindow() async throws {
+    let card = CGRect(x: 16, y: 300, width: 358, height: 240)
+    try await forEachCase { host, page, what in
+      let plain = try await lookAsFirstPage("B", page: page, on: host, frame: card)
+      let screen = try await open("A", tint: "#ff0000", page: page, on: host, frame: card)
+      XCTAssertEqual(screen.root.frame, card, "calibration: \(what)")
+      XCTAssertEqual(barTint(screen), Self.red, "calibration: \(what)")
+      try await push("B", tint: nil, on: screen)
+      XCTAssertEqual(try look("B", on: screen), plain, "B after A: \(what)")
+      await pop(on: screen)
+      XCTAssertEqual(barTint(screen), Self.red, "back on A: \(what)")
+      try await push("C", tint: "#0000ff", on: screen)
+      screen.nav.popToRootViewController(animated: false)
+      await settle(screen)
+      XCTAssertEqual(barTint(screen), hostsTint(host, on: screen), "the host's list: \(what)")
+      screen.close()
+    }
+  }
+
   /// A page without a header has no `tintColor` either.
   func testAPushedPageWithoutAHeader() async throws {
     try await forEachCase { host, page, what in
@@ -211,9 +237,7 @@ final class PushedPageTintTests: PageAppearanceTestCase {
       screen.nav.popToRootViewController(animated: false)
       await settle(screen)
       XCTAssertEqual(screen.nav.topViewController?.navigationItem.title, "List", "calibration: \(what)")
-      let system = bakeArgb(UIColor.systemBlue.resolvedColor(with: screen.nav.traitCollection))
-      let expected = host.tint == nil ? system : Self.green
-      XCTAssertEqual(barTint(screen), expected, what)
+      XCTAssertEqual(barTint(screen), hostsTint(host, on: screen), what)
       screen.close()
     }
   }
