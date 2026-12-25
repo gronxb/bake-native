@@ -384,6 +384,42 @@ fn a_text_asks_its_font_for_no_line() {
     assert!(wrong.is_empty(), "told another value, or asked for a line: {wrong:?}");
 }
 
+/// The questions about the font in each commit that gives the box of the text another width. Both widths were laid out
+/// before the first commit that counts. On Android each question is a call into Java that makes objects.
+unsafe fn font_questions(spacing: &str) -> Vec<usize> {
+    thread_local!(static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+    let mut doc = mock();
+    doc.styled_measure = Some(|_, _, text, _, _, _, _, width, _, _| {
+        let w = text.chars().count() as f32 * 6.0;
+        Some((w.min(width), (w / width).ceil().max(1.0) * 12.0))
+    });
+    doc.styled_font_metrics = Some(|_, _, _, _, _| {
+        ASKED.set(ASKED.get() + 1);
+        Some(HostFontMetrics { ascent: 9.0, descent: 3.0, normal_line_height: 12.0, ..Default::default() })
+    });
+    let root = doc.root;
+    let holder = add(&mut doc, root, Tag::View, "width: 90px; height: 28px");
+    let node = text(&mut doc, holder, WORDS, &format!("font-family: Own; {spacing}"));
+    commit(&mut doc);
+    let mut asked = vec![];
+    for i in 0..8 {
+        let whole = i % 2 == 1;
+        doc.set_attr(holder, "style", Some(if whole { "width: 90px; height: 28px" } else { "width: 40px; height: 28px" }));
+        ASKED.set(0);
+        commit(&mut doc);
+        assert_eq!(told(&doc, node), whole && !spacing.is_empty(), "SETUP: commit {i}, {spacing:?}");
+        asked.push(ASKED.get());
+    }
+    asked.split_off(2)
+}
+
+#[test]
+fn a_text_with_letter_spacing_asks_for_its_font_as_often_as_one_without() {
+    let (spaced, plain) = unsafe { (font_questions(SPACED), font_questions("")) };
+    assert!(plain.iter().all(|&n| n > 0), "SETUP: the questions are counted, {plain:?}");
+    assert_eq!(spaced, plain, "questions of each commit, with spacing and without");
+}
+
 /// A box that takes its width from the text.
 #[test]
 fn a_box_as_wide_as_its_text_asks_the_host_for_no_line() {
