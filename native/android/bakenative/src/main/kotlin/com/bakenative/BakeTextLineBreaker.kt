@@ -28,6 +28,13 @@ internal object BakeTextLineBreaker {
      */
     const val MAX_LAYOUT_PX = 1 shl 24
 
+    /**
+     * A line can be this many steps of 1/64 device pixel wider than its box, as in Chromium, whose `AvailableWidthToFit`
+     * is the width of the box and one `LayoutUnit`. In the core this is `LAYOUT_UNIT` in `break_lines` (`bake-text`),
+     * which still counts it in CSS px (#1112).
+     */
+    const val FIT_STEPS = 1
+
     /** A text this much wider than its box still stays whole. */
     const val SLACK_DP = 0.05f
 
@@ -92,6 +99,7 @@ internal object BakeTextLineBreaker {
 
     /**
      * Breaks [text] into the lines of a box of [widthUnits], or only at its own line breaks when it stays [whole].
+     * The layout is wider than the box by [FIT_STEPS], for the lines that Chromium keeps.
      * [paint] has the size in device pixels. The layout's positions are in its own pixels, [LAYOUT_SCALE] for each
      * device pixel. The offsets need no change. Inline, so that [configure] is no object.
      */
@@ -102,7 +110,7 @@ internal object BakeTextLineBreaker {
         whole: Boolean,
         configure: StaticLayout.Builder.() -> Unit = {},
     ): StaticLayout = atLayoutSize(paint) {
-        val box = min(widthUnits, MAX_LAYOUT_PX)
+        val box = min(widthUnits, MAX_LAYOUT_PX - FIT_STEPS) + FIT_STEPS
         // Android adds up the letters once here and once to break the lines. For a very long text the sums differ.
         val width = if (whole) max(box, ceil(Q444Tally.desiredWidth(text, paint) * 1.001f).toInt()) else box
         Q444Tally.layout(text, 0, text.length, paint, width)
