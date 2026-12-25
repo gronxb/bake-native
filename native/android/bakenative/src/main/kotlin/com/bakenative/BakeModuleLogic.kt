@@ -220,6 +220,7 @@ internal data class ParsedHttpStreamOptions(
     val binary: Boolean,
     val streaming: Boolean,
     val credentials: String,
+    val followRedirects: Boolean,
 )
 
 internal fun parseHttpStreamOptions(args: List<Any?>): ParsedHttpStreamOptions? {
@@ -245,6 +246,7 @@ internal fun parseHttpStreamOptions(args: List<Any?>): ParsedHttpStreamOptions? 
         binary = binary,
         streaming = streaming,
         credentials = credentials,
+        followRedirects = (opts?.get("redirect") ?: "follow") == "follow",
     )
 }
 
