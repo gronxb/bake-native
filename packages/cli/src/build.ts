@@ -35,7 +35,7 @@ import { basename, extname, join, relative, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { loadBuildTools, loadRendererCompiler, selectRenderer } from './build-tools.js';
-import { appModules, parseModuleSpec, readLock, webSpec } from '@bake-native/codegen';
+import { appModules, readLock } from '@bake-native/codegen';
 import { coreSource as here, NATIVE_RENDERER } from './toolchain.js';
 import { resolveAppPackageConfig, RUNTIME_VERSION } from './package.js';
 import { COMPAT, assertCompatible, hermescBytecode, hermescPackage } from './compat.js';
@@ -48,6 +48,7 @@ import { printReport } from './build-report.ts';
 import { errorLines, failureResult } from './build-errors.ts';
 import { runAppTypecheck, type TypecheckResult } from './typecheck-pass.ts';
 import { buildWeb } from './build-web.ts';
+import { webModules } from './web-modules.ts';
 import { BUILD_FAVICON_FILE, withFavicon } from './web-favicon.ts';
 import { buildNative } from './build-native.ts';
 import { type NativeDevState, type NativeDevResult } from './build-hmr.ts';
@@ -227,25 +228,9 @@ export function prepare(
       `mount(C);`,
     ].join('\n'),
   );
-  // The web implementations of the app's modules (native/<name>/*.web.ts register themselves with
-  // registerWebModule) load before the app.
-  // Each one's spec glue (<Name>Spec.js) checks the arguments of its calls as the hosts do.
-  const webModules = appModules(root).flatMap((m: any) => {
-    if (m.kind === 'view') return [];
-    const impls = m.files.filter((f: any) => f.role === 'impl' && f.platforms.includes('web'));
-    const spec = m.files.find((f: any) => f.role === 'spec');
-    const glue: string[] = [];
-    if (impls.length && spec) {
-      const parsed = parseModuleSpec(readFileSync(join(m.dir, spec.path), 'utf8'), `native/${m.name}/${spec.path}`);
-      mkdirSync(join(gen, 'native/web'), { recursive: true });
-      writeEntry(
-        join(gen, `native/web/${parsed.name}Spec.js`),
-        webSpec(parsed, { source: `native/${m.name}/${spec.path}` }),
-      );
-      glue.push(`import ${JSON.stringify(`./native/web/${parsed.name}Spec.js`)};`);
-    }
-    return [...glue, ...impls.map((f: any) => `import ${JSON.stringify(`../native/${m.name}/${f.path}`)};`)];
-  });
+  const modules = webModules(root);
+  if (modules.some((m) => m.code !== undefined)) mkdirSync(join(gen, 'native/web'), { recursive: true });
+  for (const { path, code } of modules) if (code !== undefined) writeEntry(join(gen, path), code);
   const webDirection = locales.length
     ? [
         `import { dir } from ${JSON.stringify(join(here, 'locale.js'))};`,
@@ -256,7 +241,7 @@ export function prepare(
     join(gen, 'web-entry.js'),
     [
       css,
-      ...webModules,
+      ...modules.map((m) => `import ${JSON.stringify(m.path)};`),
       entryImports,
       react
         ? `import { createElement } from 'react'; import { createRoot } from 'react-dom/client';`
