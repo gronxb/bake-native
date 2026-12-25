@@ -47,6 +47,9 @@ pub trait CssElement: Clone {
     fn next_sibling(&self) -> Option<Self>;
     /// All *element* siblings on one side, the outermost first: they start at an end of the parent's list and stop at
     /// this node. So a look at the end is one read, and a whole pass never searches for a place in the list.
+    ///
+    /// The node must be in the list of its parent. For one that is not, the walk never meets it and gives the whole list.
+    /// A node without a parent has no siblings.
     fn siblings(&self, side: Side) -> impl Iterator<Item = Self>;
     /// All *element* children (what `:has()` searches; required so a host cannot leave it
     /// unmatched by default).
