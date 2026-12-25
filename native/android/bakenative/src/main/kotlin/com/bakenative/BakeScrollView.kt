@@ -155,11 +155,10 @@ class BakeScroll(context: Context) : BakeView(context) {
     fun scrollToDp(xDp: Float, yDp: Float, animated: Boolean) {
         val tx = clampScrollX((xDp * density).roundToInt())
         val ty = clampScrollY((yDp * density).roundToInt())
-        // The core moves the content to its end when a layout put that before the offset.
-        if (flinging && !animated && tx == clampScrollX(scrollX) && ty == clampScrollY(scrollY)) {
-            coastFromNewEnd(tx, ty)
-            return
-        }
+        // The core moves the content to its end when a layout put that before the offset. What moves it at that moment goes on.
+        val newEnd = !animated && (tx < scrollX || ty < scrollY) && tx == clampScrollX(scrollX) && ty == clampScrollY(scrollY)
+        if (newEnd && flinging) return coastFromNewEnd(tx, ty)
+        if (newEnd && animatesToAPlaceInside()) return jumpTo(tx, ty)
         flinging = false
         if (animated) {
             scroller.startScroll(scrollX, scrollY, tx - scrollX, ty - scrollY, 250)
@@ -176,6 +175,10 @@ class BakeScroll(context: Context) : BakeView(context) {
         updateStickyDescendants()
         dispatchScrollIfChanged()
     }
+
+    /** An animated scrollTo is under way, and its target still exists. */
+    private fun animatesToAPlaceInside(): Boolean = !flinging && !scroller.isFinished &&
+        clampScrollX(scroller.finalX) == scroller.finalX && clampScrollY(scroller.finalY) == scroller.finalY
 
     private fun coastFromNewEnd(x: Int, y: Int) {
         val speed = scroller.currVelocity
@@ -309,7 +312,8 @@ class BakeScroll(context: Context) : BakeView(context) {
                 scrollTo(nextX, nextY)
                 updateStickyDescendants()
             }
-            if (!scroller.isFinished && nextX == scroller.currX && nextY == scroller.currY) {
+            // Past a new end the content waits there until the animation comes back inside, as in Chromium.
+            if (!scroller.isFinished && (nextX == scroller.currX && nextY == scroller.currY || animatesToAPlaceInside())) {
                 scheduleFrameStep()
             } else if (nextX != scroller.currX || nextY != scroller.currY) {
                 scroller.abortAnimation()

@@ -181,6 +181,24 @@ class ScrollLimitDeviceTest {
         }
     }
 
+    /** From 5000 dp, and the limit goes to 1200 dp before the first frame of the animation. */
+    @Test
+    fun anAnimatedScrollGoesOnToATargetThatStillExists() = everyCase(listOf(0 to 0, 800 to 800, 3000 to 1200)) { (target, end) ->
+        show(LONG, "content(1500); __bn.commit();")
+        val scroll = scrollView()
+        main {
+            scroll.scrollToDp(0f, 5000f, animated = false)
+            scroll.scrollToDp(0f, target.toFloat(), animated = true)
+            press()
+            assertEquals("to $target dp, right after the commit", px(1200), scroll.scrollY)
+        }
+        SystemClock.sleep(600)
+        main {
+            assertEquals("to $target dp", px(end), scroll.scrollY)
+            root.destroy()
+        }
+    }
+
     private companion object {
         const val WIDTH = 240
         const val STICKY = 130
