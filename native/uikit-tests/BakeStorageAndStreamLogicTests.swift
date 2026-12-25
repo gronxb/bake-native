@@ -187,7 +187,17 @@ final class BakeStorageAndStreamLogicTests: XCTestCase {
     let base = try await first.start()
     defer { first.stop(); second.stop() }
 
-    for status in [301, 302, 303, 307, 308] {
+    // Compared once after the loop, so a failure names every status and not only the first one.
+    struct Outcome: Equatable {
+      let status: Int
+      let buffered, streamed: Int?
+      let reachedByStops: Int
+      let followed: Int?
+      let reachedByFollow: Int
+    }
+    let statuses = [301, 302, 303, 307, 308]
+    var outcomes: [Outcome] = []
+    for status in statuses {
       func request(_ redirect: String?) throws -> BakeHttpStreamRequest {
         var options: [String: Any] = ["method": "POST", "body": "NOTE"]
         options["redirect"] = redirect
@@ -198,17 +208,23 @@ final class BakeStorageAndStreamLogicTests: XCTestCase {
       let before = second.requests
       let (_, buffered) = try await URLSession.shared.data(for: stops.toURLRequest(), delegate: BakeRedirectStop())
       let (_, streamed) = try await URLSession.shared.bytes(for: stops.toURLRequest(), delegate: BakeRedirectStop())
-      XCTAssertEqual((buffered as? HTTPURLResponse)?.statusCode, status)
-      XCTAssertEqual((streamed as? HTTPURLResponse)?.statusCode, status)
-      XCTAssertEqual(second.requests, before)
+      let stopped = second.requests
 
       // The same address does answer a request that may follow.
       let follows = try request(nil)
       XCTAssertTrue(follows.followRedirects)
       let (_, followed) = try await URLSession.shared.data(for: follows.toURLRequest())
-      XCTAssertEqual((followed as? HTTPURLResponse)?.statusCode, 204)
-      XCTAssertEqual(second.requests, before + 1)
+      outcomes.append(Outcome(
+        status: status,
+        buffered: (buffered as? HTTPURLResponse)?.statusCode,
+        streamed: (streamed as? HTTPURLResponse)?.statusCode,
+        reachedByStops: stopped - before,
+        followed: (followed as? HTTPURLResponse)?.statusCode,
+        reachedByFollow: second.requests - stopped))
     }
+    XCTAssertEqual(outcomes, statuses.map {
+      Outcome(status: $0, buffered: $0, streamed: $0, reachedByStops: 0, followed: 204, reachedByFollow: 1)
+    })
   }
 
   func testHttpStreamRequestParsingAndStreamingHelpers() {
