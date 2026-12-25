@@ -12,7 +12,8 @@
 //!
 //! The final tree is the test's own description (`screen_model.rs`), never read from the document.
 //! Compared are every field that the mock host keeps of each shown view, its paint words, the order of
-//! the views, and what JavaScript and the layout dump read from the core. Floats are equal in all bits.
+//! the views, what JavaScript and the layout dump read from the core, and the lines and pieces of each shown
+//! paragraph. Floats are equal in all bits.
 //! At the end everything is removed, and no view and no node may be left.
 //!
 //! Limits, which only Audit may add to: ids and the order of creation; views kept for hidden nodes.
@@ -38,6 +39,8 @@ use support::{MockDoc, mock_doc};
 
 /// The first word of the lines that are read from the core, after all lines of the host.
 const RECT: &str = "rect of item ";
+/// The first word of the lines with the pieces of a paragraph, after all others.
+const PIECE: &str = "piece of item ";
 /// An id in the host that belongs to no node of the page.
 const UNKNOWN: &str = "an unknown node";
 
@@ -162,7 +165,24 @@ impl Screen {
             }
             lines.push(format!("dump {i}: {line}"));
         }
+        // The host gets the pieces only of a paragraph that the core paints. A hidden one keeps its old ones, and
+        // nobody reads them. These lines come last, so that a failure is still named after what the host shows.
+        for id in shown(&self.doc) {
+            let Some(item) = views.get(&id).filter(|item| page.items[*item].kind == Kind::Paragraph) else { continue };
+            for f in (*self.nodes[item]).text_fragments() {
+                lines.push(format!(
+                    "{PIECE}{item}: line {}, run {}, {:?} at {}..{}, frame {:?}, baseline {:?}, {:?}, {:?}",
+                    f.line, f.run, f.text, f.utf16_start, f.utf16_end, f.frame, f.baseline, f.ascent, f.descent,
+                ));
+            }
+        }
         lines
+    }
+
+    /// Whether some paragraph has more than one line.
+    unsafe fn wraps(&self, page: &Page) -> bool {
+        self.nodes.iter().filter(|(i, _)| page.items[*i].live && page.items[*i].kind == Kind::Paragraph)
+            .any(|(_, &node)| (*node).text_fragments().iter().any(|f| f.line > 0))
     }
 
     fn view_lines(&self, id: MockViewId, ids: &HashMap<u64, usize>, views: &BTreeMap<MockViewId, usize>, out: &mut Vec<String>) {
@@ -210,20 +230,26 @@ impl Screen {
     }
 }
 
+/// The views from the root on, each parent before its children.
+unsafe fn shown(doc: &MockDoc) -> Vec<MockViewId> {
+    let mut shown = vec![MockViewId((*doc.root).view as usize)];
+    let mut at = 0;
+    while at < shown.len() {
+        shown.extend(&doc.host.views[&shown[at]].children);
+        at += 1;
+    }
+    shown
+}
+
 /// A wrong answer that the check must reject.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Fault { Frame, Order, Color, OldPaint, Text, Handlers, StaysAfterRemoval, Leak, SkippedStep }
 
 /// Changes what the host was told, or false when the screen has nothing to change.
 unsafe fn plant(screen: &mut Screen, fault: Fault) -> bool {
-    let root = MockViewId((*screen.doc.root).view as usize);
+    let shown = shown(&screen.doc);
+    let root = shown[0];
     let host = &mut screen.doc.host;
-    let mut shown = vec![root];
-    let mut at = 0;
-    while at < shown.len() {
-        shown.extend(&host.views[&shown[at]].children);
-        at += 1;
-    }
     let first = |fits: &dyn Fn(&MockViewState) -> bool| shown[1..].iter().copied().find(|id| fits(&host.views[id]));
     match fault {
         Fault::Frame => first(&|v| v.frame.is_some()).map(|id| host.views.get_mut(&id).unwrap().frame.as_mut().unwrap().x += 1. / 64.),
@@ -255,12 +281,22 @@ fn name(step: Step) -> String {
     }
 }
 
+/// Which side of the window changed.
+fn changed_side(before: (f32, f32), now: (f32, f32)) -> &'static str {
+    match (before.0 == now.0, before.1 == now.1) {
+        (true, true) => " as before",
+        (true, false) => " height only",
+        (false, true) => " width only",
+        (false, false) => " both sides",
+    }
+}
+
 /// The first difference after some commit, or what each step did.
 unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
     let mut page = Page::new();
     let mut screen = Screen::new(&page);
     let (mut seen, mut last, mut steps) = (Seen::new(), Vec::new(), Vec::new());
-    let (mut planted, mut commits) = (false, 0);
+    let (mut planted, mut commits, mut window) = (false, 0, page.window);
     for &step in history.iter().chain([&Step::Commit]) {
         if step != Step::Commit {
             let change = page.change(step);
@@ -295,11 +331,16 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
         }
         if let [step] = steps[..] {
             let shown = |lines: &[String]| lines.iter().take_while(|l| !l.starts_with(RECT)).cloned().collect::<Vec<_>>();
-            let counts = seen.entry(name(step)).or_default();
+            let mut what = name(step);
+            if let Step::Window(_) = step {
+                what += changed_side(window, page.window);
+                if screen.wraps(&page) { what += ", a paragraph wraps" }
+            }
+            let counts = seen.entry(what).or_default();
             counts.0 += 1;
             counts.1 += u32::from(shown(&lines) != shown(&last));
         }
-        (last, steps) = (lines, Vec::new());
+        (last, steps, window) = (lines, Vec::new(), page.window);
     }
     for item in &page.items[&0].children {
         screen.doc.remove_node(screen.doc.root, screen.nodes[item]);
@@ -372,7 +413,7 @@ const KINDS: [&str; 13] = [
 /// Every step that `name` tells apart by its value.
 fn values() -> Vec<String> {
     let classes = (0..CLASSES.len()).flat_map(|class| [false, true].map(|leaf| Step::Class { node: 0, class, leaf }));
-    let styles = (0..STYLES.len()).map(|style| Step::Style { node: 0, style });
+    let styles = (0..RANDOM_STYLES).map(|style| Step::Style { node: 0, style });
     let numbers = (0..NUMBERS.len()).map(|number| Step::Number { node: 0, number });
     classes.chain(styles).chain(numbers).chain((0..SHEETS.len()).map(Step::Sheet)).map(name).collect()
 }
@@ -448,14 +489,12 @@ fn a_failure_does_not_hide_that_too_little_was_tried() {
     assert_eq!(problems(&seen, &failed, 60), [failure, "Move changed the screen 4 times"]);
 }
 
-#[test]
-fn a_changed_screen_shows_what_a_new_one_shows() {
-    let given = std::env::var("RANDOM_SCREENS").ok();
-    let numbers: Vec<u64> = given.iter().flat_map(|s| s.split(',')).map(|n| n.parse().expect("<first seed>,<histories>")).collect();
-    let (first, count) = if let [first, count] = numbers[..] { (first, count) } else { (1, 60) };
+/// Runs the histories of `count` seeds and prints what they did, and the shortest history of each class of failure.
+fn try_all(first: u64, count: u64, history: impl Fn(u64) -> Vec<Step> + Sync) -> (Seen, Failed) {
+    let history = &history;
     let (mut seen, mut failed) = (Seen::new(), Failed::new());
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8)) as u64;
-    let one = |thread| (first + thread..first + count).step_by(threads as usize).map(|seed| (seed, check(&random(seed, 30), None)));
+    let one = |thread| (first + thread..first + count).step_by(threads as usize).map(move |seed| (seed, check(&history(seed), None)));
     let mut results: Vec<_> = std::thread::scope(|scope| {
         let all: Vec<_> = (0..threads).map(|thread| scope.spawn(move || one(thread).collect::<Vec<_>>())).collect();
         all.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
@@ -474,14 +513,55 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
         println!("{changed:5} of {alone:5} changed the screen: {name}");
     }
     for (class, seeds) in &failed {
-        let short = shrink(random(seeds[0], 30), class);
+        let short = shrink(history(seeds[0]), class);
         let error = check(&short, None).unwrap_err();
         println!("\n{} of {count} histories: {class}, in {:?}", seeds.len(), &seeds[..seeds.len().min(60)]);
         println!("seed {}, as short as it gets:", seeds[0]);
         short.iter().for_each(|step| println!("    {step:?}"));
         println!("{error}");
     }
+    (seen, failed)
+}
+
+#[test]
+fn a_changed_screen_shows_what_a_new_one_shows() {
+    let given = std::env::var("RANDOM_SCREENS").ok();
+    let numbers: Vec<u64> = given.iter().flat_map(|s| s.split(',')).map(|n| n.parse().expect("<first seed>,<histories>")).collect();
+    let (first, count) = if let [first, count] = numbers[..] { (first, count) } else { (1, 60) };
+    let (seen, failed) = try_all(first, count, |seed| random(seed, 30));
     assert_eq!(problems(&seen, &failed, count), [""; 0]);
+}
+
+/// The same law for a paragraph whose room changes, most often only in its height. Always the same 60 seeds.
+#[test]
+fn a_paragraph_in_another_room_shows_what_a_new_one_shows() {
+    for row in [true, false] {
+        let around = if row { "row" } else { "column" };
+        println!("\nin a {around}:");
+        let (seen, failed) = try_all(1, 60, |seed| paragraph(seed, 30, row));
+        assert!(failed.is_empty(), "in a {around}, see above: {failed:?}");
+        for side in ["height", "width"] {
+            let tried = seen.get(&format!("Window {side} only, a paragraph wraps")).map_or(0, |n| n.0);
+            assert!(tried >= 60, "in a {around}: only the {side} changed {tried} times beside a paragraph that wraps");
+        }
+    }
+}
+
+/// A plain paragraph sends its host no pieces. Other lines have to be another answer all the same.
+#[test]
+fn the_pieces_of_a_plain_paragraph_are_compared() {
+    let pieces = |window| unsafe {
+        let mut page = Page::new();
+        for (id, kind, parent) in [(1, Kind::Paragraph, 0), (2, Kind::Text, 1), (3, Kind::Text, 1)] {
+            page.change(Step::Create { id, kind, parent, at: 9, class: 0, text: 3 });
+        }
+        page.change(Step::Window(window));
+        let screen = Screen::fresh(&page);
+        assert!(screen.wraps(&page));
+        screen.lines(&page).into_iter().filter(|line| line.starts_with(PIECE)).collect::<Vec<_>>()
+    };
+    let (wide, narrow) = (pieces(0), pieces(5));
+    assert!(wide.len() > 1 && wide != narrow, "{wide:#?}\n{narrow:#?}");
 }
 
 #[test]

@@ -36,12 +36,22 @@ pub const SHEETS: [(&str, &str); 7] = [
     ("late", "@media (max-height: 400px) { .leaf { margin-left: 13px } }"),
     ("late", ""),
 ];
-pub const STYLES: [&str; 15] = [
+/// `random` draws only the first ones, here and in `WINDOWS`, so a new one at the end changes no seed.
+pub const RANDOM_STYLES: usize = 15;
+pub const STYLES: [&str; 23] = [
     "", "width: 50%", "width: auto; height: 40px", "flex-grow: 2; min-width: 0",
     "color: blue; font-size: 1.5em", "background-color: var(--tone, #010203)", "--tone: #00ff00",
     "direction: rtl", "margin: auto", "line-height: 2", "display: none", "padding: 5%",
     "opacity: 0.25", "align-items: center; justify-content: space-between", "text-align: center",
+    // Around a paragraph: `ROWS`, then `COLUMNS`. Then for the paragraph itself, see `OWN`.
+    "flex-direction: row; height: 50%", "flex-direction: row; align-items: baseline",
+    "flex-direction: row; flex-grow: 1; align-items: center",
+    "height: 10%", "flex: 1 1 0; min-height: 0", "height: 10%; align-items: flex-start",
+    "flex: 1 1 auto; min-width: 0; min-height: 0", "overflow: hidden",
 ];
+const ROWS: [usize; 3] = [15, 16, 17];
+const COLUMNS: [usize; 3] = [18, 19, 20];
+const OWN: [usize; 4] = [0, 1, 21, 22];
 pub const NUMBERS: [(StyleKey, f64, u8); 9] = [
     (StyleKey::Width, 80., UNIT_POINT), (StyleKey::Width, 40., UNIT_PERCENT),
     (StyleKey::Width, 0., UNIT_UNSET), (StyleKey::Height, 33., UNIT_POINT),
@@ -52,7 +62,11 @@ pub const NUMBERS: [(StyleKey, f64, u8); 9] = [
 pub const TEXTS: [&str; 5] =
     ["", "a", "some words", "a longer text that has to wrap on a small screen", "한국어 text"];
 pub const LABELS: [Option<&str>; 3] = [None, Some("Close"), Some("Open")];
-pub const WINDOWS: [(f32, f32); 4] = [(400., 800.), (320., 480.), (800., 360.), (347.5, 240.)];
+const RANDOM_WINDOWS: usize = 4;
+pub const WINDOWS: [(f32, f32); 6] =
+    [(400., 800.), (320., 480.), (800., 360.), (347.5, 240.), (400., 480.), (320., 800.)];
+/// By `narrow`, then by `low`: from one to the other only the height or only the width changes.
+const ROOMS: [[usize; 2]; 2] = [[0, 4], [5, 1]];
 /// Dark, scale, right to left.
 pub const SETTINGS: [(bool, f32, bool); 5] =
     [(false, 1., false), (true, 1., false), (false, 2., false), (false, 1.5, true), (false, 2.625, false)];
@@ -303,15 +317,60 @@ impl Page {
     }
 }
 
-/// A history in which nearly every step fits: 8 new nodes, then commits with 0 to 4 steps.
-pub fn random(seed: u64, commits: usize) -> Vec<Step> {
+/// Gives a number below `n`, the same ones for the same seed.
+fn picker(seed: u64) -> impl FnMut(usize) -> usize {
     let mut state = seed.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    let mut pick = |n: usize| {
+    move |n| {
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;
         (state >> 11) as usize % n
-    };
+    }
+}
+
+/// A paragraph of three texts between two other children, in a row that does not wrap or in a low column.
+/// In half of the later steps only the height of the window changes, and then no text gets another width by itself.
+pub fn paragraph(seed: u64, commits: usize, row: bool) -> Vec<Step> {
+    let mut pick = picker(seed);
+    let around = if row { ROWS } else { COLUMNS };
+    // Nothing, padding, a background with a border, another size, only another color.
+    let classes = [0, 4, 6, 8, 9];
+    let create = |id, kind, parent, class, text| Step::Create { id, kind, parent, at: 9, class, text };
+    let mut history = vec![
+        create(1, Kind::View, 0, 0, 0),
+        Step::Style { node: 1, style: around[pick(3)] },
+        create(2, Kind::Text, 1, 0, 1 + pick(3)),
+        create(3, Kind::Paragraph, 1, 0, 0),
+        Step::Style { node: 3, style: OWN[pick(4)] },
+        create(4, Kind::Text, 3, classes[pick(5)], 3),
+        create(5, Kind::Text, 3, classes[pick(5)], 1 + pick(3)),
+        create(6, Kind::Text, 3, classes[pick(5)], 3),
+        create(7, Kind::Text, 1, 0, 1 + pick(3)),
+        Step::Commit,
+    ];
+    let (mut narrow, mut low) = (0, 0);
+    for _ in 1..commits {
+        for _ in 0..1 + pick(4) / 3 {
+            let text = 4 + pick(3);
+            history.push(match pick(8) {
+                what @ 0..=4 => {
+                    if what < 4 { low ^= 1 } else { narrow ^= 1 }
+                    Step::Window(ROOMS[narrow][low])
+                }
+                5 => Step::Text { node: text, text: 1 + pick(TEXTS.len() - 1) },
+                6 => Step::Class { node: text, class: classes[pick(5)], leaf: false },
+                _ if pick(2) == 0 => Step::Style { node: 1, style: around[pick(3)] },
+                _ => Step::Style { node: 3, style: OWN[pick(4)] },
+            });
+        }
+        history.push(Step::Commit);
+    }
+    history
+}
+
+/// A history in which nearly every step fits: 8 new nodes, then commits with 0 to 4 steps.
+pub fn random(seed: u64, commits: usize) -> Vec<Step> {
+    let mut pick = picker(seed);
     let (mut page, mut history, mut id) = (Page::new(), Vec::new(), 0);
     for commit in 0..commits {
         let steps = if commit == 0 { 8 } else { [0, 1, 1, 1, 2, 4][pick(6)] };
@@ -336,12 +395,12 @@ pub fn random(seed: u64, commits: usize) -> Vec<Step> {
                 13 => Step::PutBack { node: kept, parent },
                 14..=15 => Step::Text { node: text, text: pick(TEXTS.len()) },
                 16..=21 => Step::Class { node, class: pick(CLASSES.len()), leaf: pick(2) == 0 },
-                22..=24 => Step::Style { node, style: pick(STYLES.len()) },
+                22..=24 => Step::Style { node, style: pick(RANDOM_STYLES) },
                 25..=26 => Step::Number { node, number: pick(NUMBERS.len()) },
                 27 => Step::Label { node, label: pick(LABELS.len()) },
                 28 => Step::Press { node, on: pick(3) != 0 },
                 29 => Step::Sheet(pick(SHEETS.len())),
-                30 => Step::Window(pick(WINDOWS.len())),
+                30 => Step::Window(pick(RANDOM_WINDOWS)),
                 _ => Step::Settings(pick(SETTINGS.len())),
             };
             page.change(step);
