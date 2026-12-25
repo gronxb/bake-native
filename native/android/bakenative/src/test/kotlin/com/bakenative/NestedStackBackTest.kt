@@ -3,6 +3,7 @@ package com.bakenative
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.activity.OnBackPressedCallback
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -128,6 +129,12 @@ class NestedStackBackTest : StackTestBase() {
     /** `active` of the inner stack does not change while its tab is not selected, so nobody activates it again. */
     @Test
     fun anInnerStackInATabWaitsWhileAnotherTabIsSelected() {
+        var forHost = 0
+        // It was there before the stacks, so it hears only what they leave.
+        val host = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { forHost++ }
+        }
+        dispatcher.addCallback(host)
         home().innerIn("list").pushIn("sheet", "a").apply {
             val home = views.getValue("bn-tab-home")
             addTab("search")
@@ -137,8 +144,11 @@ class NestedStackBackTest : StackTestBase() {
             pushIn("search", "found")
             back()
             assertEquals("popped in the other tab", listOf("found"), popped.toList())
+            // This root has no tab bar that could go to its first tab, so nobody here has a use for the second Back.
             back()
             assertEquals("a tab that is not selected takes Back", listOf("found"), popped.toList())
+            assertEquals("the host does not get the second Back", 1, forHost)
+            host.remove()
             popped.clear()
             views.getValue("bn-tab-search").visibility = View.GONE
             home.visibility = View.VISIBLE
