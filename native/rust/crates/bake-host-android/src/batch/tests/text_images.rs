@@ -1,0 +1,167 @@
+//! An image in a line of text. An Android text view holds no children, so a text with an image gets a view of another
+//! type (`CUSTOM_TYPE_TEXT_WITH_IMAGES`), and a text without one keeps the view and the host calls it had.
+use super::*;
+use crate::batch::decode_packed_batch;
+use bake_core::{doc::Doc, node::Node, tags::Tag};
+use std::{collections::HashMap, ptr::null_mut};
+
+/// `CUSTOM_TYPE_TEXT_WITH_IMAGES`. A new number needs a new Kotlin host.
+const WITH_IMAGES: u32 = 19;
+
+struct Line {
+    line: *mut Node,
+    lead: *mut Node,
+    link: *mut Node,
+    label: *mut Node,
+}
+
+unsafe fn put<H: NativeHostConfig>(doc: &mut Doc<H>, parent: *mut Node, tag: Tag, style: &str) -> *mut Node {
+    unsafe {
+        let node = doc.create_node(tag);
+        doc.set_attr(node, "style", Some(style));
+        doc.insert_node(parent, node, null_mut());
+        node
+    }
+}
+
+/// "Paid " and a link "Visa card" in a row, which can be a row of a `List`.
+unsafe fn line<H: NativeHostConfig>(doc: &mut Doc<H>, in_list: bool) -> Line {
+    unsafe {
+        let mut parent = doc.root;
+        if in_list {
+            parent = put(doc, parent, Tag::List, "height:200px");
+            let cfg = ListConfig { item_count: 1, item_height: 40., ..Default::default() };
+            doc.set_list_config(parent, &cfg);
+        }
+        let row = put(doc, parent, Tag::View, "");
+        let line = put(doc, row, Tag::Text, "font-size:16px;line-height:24px");
+        let lead = put(doc, line, Tag::Text, "");
+        let link = put(doc, line, Tag::Text, "color:#0000ff");
+        let label = put(doc, link, Tag::Text, "");
+        doc.set_text(lead, "Paid ");
+        doc.set_text(label, "Visa card");
+        doc.commit(320., 480.);
+        Line { line, lead, link, label }
+    }
+}
+
+fn android() -> Box<Doc<Bridge>> {
+    Doc::new_with_host(Bridge::new(RecordingAndroidSink::default()), AndroidViewId::ROOT)
+}
+
+fn sent(doc: &mut Doc<Bridge>) -> Vec<HostCall> {
+    std::mem::take(&mut doc.host.sink.batches).iter().flat_map(decode_packed_batch).collect()
+}
+
+/// Who holds which view, as Kotlin has it after the calls.
+#[derive(Default)]
+struct Views {
+    types: HashMap<MockViewId, (HostNodeKind, u32)>,
+    parents: HashMap<MockViewId, MockViewId>,
+}
+
+impl Views {
+    fn apply(&mut self, calls: &[HostCall]) {
+        for call in calls {
+            match call {
+                HostCall::CreateView { kind, custom_type, returned } => {
+                    self.types.insert(*returned, (*kind, *custom_type));
+                }
+                HostCall::InsertChild { parent, child, .. } => {
+                    self.parents.insert(*child, *parent);
+                }
+                HostCall::RemoveChild { parent, child } => {
+                    assert_eq!(self.parents.remove(child), Some(*parent), "{child:?} is a child of its old view");
+                }
+                HostCall::ReleaseView { view } => {
+                    assert!(self.types.remove(view).is_some(), "{view:?} is released once");
+                    assert_eq!(self.parents.get(view), None, "{view:?} is still on the screen");
+                    assert!(!self.parents.values().any(|p| p == view), "{view:?} still holds a view");
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn texts(&self) -> Vec<(MockViewId, u32)> {
+        self.types.iter().filter(|(_, t)| t.0 == HostNodeKind::Text).map(|(v, t)| (*v, t.1)).collect()
+    }
+}
+
+unsafe fn id(node: *mut Node) -> MockViewId {
+    MockViewId(unsafe { (*node).view.addr() })
+}
+
+#[test]
+fn a_text_that_gets_or_loses_its_image_changes_its_view_and_frees_the_old_one() {
+    unsafe {
+        for (in_link, in_list) in [(false, false), (true, false), (false, true), (true, true)] {
+            let case = format!("in a link: {in_link}, in a list: {in_list}");
+            let mut doc = android();
+            let line = line(&mut doc, in_list);
+            let mut views = Views::default();
+            views.apply(&sent(&mut doc));
+            let plain = id(line.line);
+            assert_eq!(views.texts(), [(plain, 0)], "{case}: without an image");
+
+            let icon = doc.create_node(Tag::Image);
+            doc.set_attr(icon, "style", Some("width:16px;height:16px"));
+            let (parent, before) = if in_link { (line.link, line.label) } else { (line.line, line.link) };
+            doc.insert_node(parent, icon, before);
+            doc.commit(320., 480.);
+            views.apply(&sent(&mut doc));
+            let holder = id(line.line);
+            assert_ne!(holder, plain, "{case}: the view of a plain text holds no image");
+            assert_eq!(views.texts(), [(holder, WITH_IMAGES)], "{case}: with an image");
+            assert_eq!(views.parents.get(&id(icon)), Some(&holder), "{case}");
+            assert!(views.parents.contains_key(&holder), "{case}: the new view is on the screen");
+
+            // A second image and a hidden first one leave the view as it is.
+            let second = doc.create_node(Tag::Image);
+            doc.set_attr(second, "style", Some("width:16px;height:16px"));
+            doc.insert_node(line.line, second, null_mut());
+            doc.set_attr(icon, "style", Some("display:none"));
+            doc.commit(320., 480.);
+            views.apply(&sent(&mut doc));
+            assert_eq!(views.texts(), [(holder, WITH_IMAGES)], "{case}: with another image");
+
+            doc.remove_node(line.line, second);
+            doc.commit(320., 480.);
+            views.apply(&sent(&mut doc));
+            let last = id(line.line);
+            assert_eq!(views.texts(), [(last, 0)], "{case}: with no image on the screen");
+            assert!(views.parents.contains_key(&last), "{case}: the last view is on the screen");
+        }
+    }
+}
+
+/// The reference host has no view of its own for a text with images. A text without one gets the same calls there.
+#[test]
+fn a_text_without_an_image_costs_the_host_calls_it_did() {
+    unsafe {
+        let mut android = android();
+        let mut model = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+        let compare = |android: &mut Doc<Bridge>, model: &mut Doc<MockHostConfig>, change: &str| {
+            let mut expected = std::mem::take(&mut model.host.calls);
+            expected.retain(|op| !matches!(op, HostCall::MeasureText { .. } | HostCall::OnCommitEnd));
+            assert!(!expected.is_empty(), "{change}: nothing to compare");
+            assert_eq!(sent(android), expected, "{change}");
+        };
+        let a = line(&mut android, false);
+        let m = line(&mut model, false);
+        compare(&mut android, &mut model, "mount");
+        for (change, style, text) in [
+            ("color", "font-size:16px;line-height:24px;color:#ff0000", "Paid "),
+            ("text", "font-size:16px;line-height:24px;color:#ff0000", "Paid by "),
+            ("opacity", "font-size:16px;line-height:24px;color:#ff0000;opacity:0.5", "Paid by "),
+        ] {
+            android.set_attr(a.line, "style", Some(style));
+            model.set_attr(m.line, "style", Some(style));
+            android.set_text(a.lead, text);
+            model.set_text(m.lead, text);
+            android.commit(320., 480.);
+            model.commit(320., 480.);
+            compare(&mut android, &mut model, change);
+        }
+    }
+}
