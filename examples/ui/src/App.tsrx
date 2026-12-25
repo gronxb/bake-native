@@ -37,6 +37,7 @@ export function App() @{
   const [size, setSize] = useState(2);
   const [name, setName] = useState('Ada');
   const [sheet, setSheet] = useState(false);
+  const [openedWith, setOpenedWith] = useState(name);
   const [notes, setNotes] = useState('');
   const [presses, setPresses] = useState(0);
   const [contextAction, setContextAction] = useState('idle');
@@ -57,7 +58,7 @@ export function App() @{
             <Button label="Later" variant="text" onPress={() => setPresses(presses + 1)} />
           </Row>
           <Text textStyle={{ color: '#6e6e73' }}>{'Pressed ' + presses + ' times'}</Text>
-          <Button label="Edit name" onPress={() => setSheet(true)} />
+          <Button label="Edit name" onPress={() => { setOpenedWith(name); setSheet(true); }} />
           <Switch label="Notifications" value={notify} onValueChange={setNotify} />
           <Switch label="Sync over cellular" value={sync} onValueChange={setSync} />
           <Checkbox label="Remember me" value={remember} onValueChange={setRemember} />
@@ -87,7 +88,7 @@ export function App() @{
             <Text>{'Hello, ' + (name || 'nobody')}</Text>
           </Row>
         </Column>
-        <BottomSheet isPresented={sheet} onIsPresentedChange={setSheet} accessibilityLabel="Edit name">
+        <BottomSheet isPresented={sheet} onIsPresentedChange={setSheet} preventDismiss={name !== openedWith} accessibilityLabel="Edit name">
           <SheetBody>
             <Text>Display name</Text>
             <TextInput value={name} accessibilityLabel="Display name" onChangeText={setName} enterKeyHint="done" onSubmitEditing={() => setSheet(false)} />

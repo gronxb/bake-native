@@ -115,6 +115,7 @@ For a Cancel action, edit a separate draft and copy it to the greeting only on *
 | --- | --- | --- | --- |
 | `isPresented` | `boolean` | yes | Opens the sheet when `true`. Start with `false`. |
 | `onIsPresentedChange` | `(isPresented: boolean) => void` | yes | Receives `false` when the user dismisses the sheet. Store it so the open state stays in sync. |
+| `preventDismiss` | `boolean` | no | While `true`, the user can't close the sheet. See [Keep unsaved text](#prevent-dismiss). |
 | `accessibilityLabel` | `string` | no | Names the sheet. Label its fields separately. |
 | `children` | elements | no | The form and its actions. The sheet sizes itself to its content. |
 
@@ -126,6 +127,18 @@ For custom heights or a callback after the dismissal animation on iOS, use the [
 
   Press **Edit name** again to check that the sheet reopens.
 </Callout>
+
+## Keep unsaved text [#prevent-dismiss]
+
+Set `preventDismiss` while the sheet holds something the user could lose:
+
+```tsx
+<BottomSheet isPresented={open} onIsPresentedChange={setOpen} preventDismiss={draft !== saved}>
+```
+
+A swipe, Back, Escape and a press outside then do nothing, and `onIsPresentedChange` isn't called. Such a sheet needs its own Close button that sets `isPresented` to `false`.
+
+On Android, web, macOS and Windows you can ask the user instead. Leave `preventDismiss` off, open your question in `onIsPresentedChange` and keep `isPresented` at `true` until they answer.
 
 ## Platform differences [#platforms]
 
