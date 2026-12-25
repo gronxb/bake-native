@@ -796,4 +796,127 @@ mod tests {
 
         let _ = fs::remove_dir_all(&root);
     }
+
+    /// A folder of its own in the documents, and its URI with a slash at the end.
+    fn docs(fs_mod: &FileSystemModule) -> (PathBuf, String) {
+        (fs_mod.documents.clone(), fs_mod.document_directory())
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> =
+            fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_download_that_breaks_leaves_the_old_file() {
+        use std::io::{Read, Write};
+        let (root, fs_mod) = temp_fs("broken-download");
+        let (dir, uri) = docs(&fs_mod);
+        let dest = format!("{uri}dl.txt");
+        fs_mod.write_as_string(dest.clone(), "old".into(), None).unwrap();
+        // Promises 100 bytes, sends 5 and hangs up.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.txt", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for client in server.incoming() {
+                let mut client = client.unwrap();
+                let _ = client.read(&mut [0; 4096]);
+                let _ = client.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nhello");
+            }
+        });
+        assert_eq!(fs_mod.download_file(url, dest.clone(), None).unwrap_err().code, "E_FAILED");
+        assert_eq!(fs_mod.read_as_string(dest, None).unwrap(), "old");
+        assert_eq!(names(&dir), ["dl.txt"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_copy_or_move_that_fails_leaves_what_was_there() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (root, fs_mod) = temp_fs("failed-copy");
+        let (dir, uri) = docs(&fs_mod);
+        let (from, to) = (format!("{uri}from.txt"), format!("{uri}to.txt"));
+        fs_mod.write_as_string(from.clone(), "new".into(), None).unwrap();
+        fs_mod.write_as_string(to.clone(), "old".into(), None).unwrap();
+        // Nobody else may read or move the source.
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("from.txt")).unwrap();
+        assert_eq!(fs_mod.copy(from.clone(), to.clone()).unwrap_err().code, "E_FAILED");
+        assert_eq!(fs_mod.read_as_string(to.clone(), None).unwrap(), "old");
+        assert_eq!(fs_mod.r#move(from, to.clone()).unwrap_err().code, "E_FAILED");
+        assert_eq!(fs_mod.read_as_string(to, None).unwrap(), "old");
+        assert_eq!(names(&dir), ["from.txt", "to.txt"]);
+        drop(held);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_reader_sees_only_whole_files_while_others_replace_them() {
+        let (root, fs_mod) = temp_fs("shared");
+        let (dir, uri) = docs(&fs_mod);
+        let (fs_mod, uri) = (&fs_mod, uri.as_str());
+        let dest = format!("{uri}shared.txt");
+        let (a, b, c) = ("a".repeat(200_000), "b".repeat(300_000), "c".repeat(100_000));
+        fs_mod.write_as_string(dest.clone(), a.clone(), None).unwrap();
+        fs_mod.write_as_string(format!("{uri}b.txt"), b.clone(), None).unwrap();
+        std::thread::scope(|scope| {
+            let writers = [
+                scope.spawn(|| (0..60).for_each(|_| fs_mod.write_as_string(dest.clone(), a.clone(), None).unwrap())),
+                scope.spawn(|| (0..60).for_each(|_| fs_mod.copy(format!("{uri}b.txt"), dest.clone()).unwrap())),
+                scope.spawn(|| {
+                    for i in 0..60 {
+                        let own = format!("{uri}c{i}.txt");
+                        fs_mod.write_as_string(own.clone(), c.clone(), None).unwrap();
+                        fs_mod.r#move(own, dest.clone()).unwrap();
+                    }
+                }),
+            ];
+            let mut partial = 0;
+            while writers.iter().any(|w| !w.is_finished()) {
+                let text = fs_mod.read_as_string(dest.clone(), None).unwrap_or_default();
+                partial += u32::from(![&a, &b, &c].contains(&&text));
+            }
+            assert_eq!(partial, 0, "reads that found no whole file");
+        });
+        assert_eq!(names(&dir), ["b.txt", "shared.txt"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_directory_leaves_out_a_half_written_file() {
+        let (root, fs_mod) = temp_fs("half-written");
+        let (dir, uri) = docs(&fs_mod);
+        fs_mod.write_as_string(format!("{uri}a.txt"), "a".into(), None).unwrap();
+        fs::write(dir.join(".bake-part-1"), "left by an app that was killed").unwrap();
+        assert_eq!(fs_mod.read_directory(uri).unwrap(), ["a.txt"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copy_and_move_replace_a_folder_by_a_file_and_the_other_way_round() {
+        let (root, fs_mod) = temp_fs("swap");
+        let (dir, uri) = docs(&fs_mod);
+        for call in ["copy", "move"] {
+            let at = |name: &str| format!("{uri}{call}/{name}");
+            let run = |from: &str, to: &str| {
+                let done = if call == "copy" { fs_mod.copy(at(from), at(to)) } else { fs_mod.r#move(at(from), at(to)) };
+                done.unwrap();
+            };
+            for (name, text) in
+                [("file", "file"), ("dir/inner", "inner"), ("oldDir/old", "old"), ("oldFile", "old"), ("oldDir2/old", "old")]
+            {
+                fs_mod.write_as_string(at(name), text.into(), None).unwrap();
+            }
+            run("file", "oldDir");
+            run("dir", "oldFile");
+            assert_eq!(fs_mod.read_as_string(at("oldDir"), None).unwrap(), "file");
+            assert_eq!(fs_mod.read_as_string(at("oldFile/inner"), None).unwrap(), "inner");
+            run("oldFile", "oldDir2");
+            assert_eq!(fs_mod.read_directory(at("oldDir2")).unwrap(), ["inner"]);
+        }
+        assert_eq!(names(&dir.join("move")), ["oldDir", "oldDir2"]);
+        let _ = fs::remove_dir_all(&root);
+    }
 }
