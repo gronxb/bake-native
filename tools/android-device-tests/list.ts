@@ -121,6 +121,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
   },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
+  WordStartsDeviceTest: {
+    theWordsOfOneLineStandInTheirPlace: 'all',
+    theWordsOfAWrappedTextStandInTheirPlace: 'all',
+    drawnAt64TimesTheSizeTheyWould: 'all',
+  },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;
