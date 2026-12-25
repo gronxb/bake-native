@@ -14,7 +14,8 @@ fn flatten(n: &Node, v: &ResolvedVisual) -> bool {
         && n.attributes
             .iter()
             .all(|(key, _)| !key.starts_with("aria-") && key != "role" && key != "tabindex")
-        && n.direct_transform.is_none()
+        && !n.transforms_without_commit()
+        && n.keyboard_carries == crate::node::KeyboardCarries::Nothing
         && n.direct_opacity.is_none()
         && !n.computed.establishes_fixed_cb()
         && !v.overflow_clip
