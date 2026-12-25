@@ -1,0 +1,13 @@
+.demo.inline-image-demo { gap: 12px; }
+.inline-image-demo .line { width: 300px; font-size: 16px; line-height: 24px; color: #1d1d1f; background-color: #f2f2f7; }
+.inline-image-demo .narrow { width: 170px; }
+.inline-image-demo .cut { width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inline-image-demo .link { color: #0a66c2; }
+.inline-image-demo .chip { display: inline-block; padding: 2px 6px; border-radius: 6px; background-color: #d8e6f8; }
+/* The sheet of the web package still makes a block of an image. */
+.inline-image-demo .icon, .inline-image-demo .small, .inline-image-demo .photo, .inline-image-demo .framed { display: inline-block; }
+.inline-image-demo .icon { width: 16px; height: 16px; }
+.inline-image-demo .small { width: 18px; height: 12px; }
+.inline-image-demo .photo { width: 60px; height: 40px; }
+.inline-image-demo .lowered { position: relative; top: 3px; }
+.inline-image-demo .framed { width: 32px; height: 24px; padding: 2px; border: 1px solid #5e35b1; border-radius: 4px; background-color: #ffffff; }
