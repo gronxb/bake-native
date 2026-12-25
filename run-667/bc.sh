@@ -3,6 +3,7 @@
 #   (c) each of numbers 2 to 100 in a new process, as installed.   (b) the same after Android compiled the app with the app's own profile.
 # control: main against itself. verdict: main against 97667d187; refuses to start without a complete control. (b) also needs the proof and Audit's rule.
 # proof: what `speed-profile` compiles of our code, in both APKs.
+# (b) has a boot for each part: OUT=bc bc.sh proof, b-control; new boot; OUT=bc-2 bc.sh proof, then b-verdict with OUT=bc. Its first start after the boot is thrown away.
 # REMOVES com.bakenative.examples.brownfield before and after, also after a stop. No pair is repeated or added.
 # Exit 0: every line is there. It does not mean "within the limit", the table says that. The last line has the counts.
 cd "$(dirname "$0")" || exit 2; serial=${1:-$ANDROID_SERIAL}; what=$2; adb="adb -s $serial"; P=com.bakenative.examples.brownfield
@@ -15,7 +16,10 @@ end() { trap '' INT TERM; $adb uninstall $P > /dev/null 2>&1; $adb shell pm list
 shasum -a 256 -c bc.sha256 > /dev/null || { echo "an APK or a script is not the one in bc.sha256"; exit 2; }
 [ -e "$F" ] && { echo "$F is there already: a run never adds to another"; exit 2; }
 [ $part = b ] && { python3 -I bc.py may-run-b $D || exit 2; }
+[ $what = b-verdict ] && { python3 -I bc.py may-run-b ${PROOF:-bc-2} || { echo "no proof of this boot"; exit 2; }; }
 case $what in ?-verdict) python3 -I bc.py $part $D "$PAIRS" control > /dev/null || { echo "no complete control"; exit 2; };; esac
+# Nothing is timed before the load of this machine is at or below 8.
+[ $part = b ] && for t in $(seq 60); do load=$(sysctl -n vm.loadavg | tr ',' '.' | awk '{print $2}'); awk "BEGIN { exit !($load <= 8) }" && { echo "load $load"; break; }; [ "$t" = 60 ] && { echo "load $load after 10 minutes: not started"; exit 2; }; sleep 10; done
 mkdir -p $D; trap 'code=143; end' INT TERM; echo "API 28, $what, $(date '+%F %T')"
 fresh() { $adb uninstall $P > /dev/null 2>&1; $adb install "$1" > /dev/null || { echo "install of $1 failed"; code=1; }; }
 # The app's own profile, written by androidx.profileinstaller as in a user's app, then the compile that Android does when idle.
@@ -28,6 +32,8 @@ if [ $what = proof ]; then
     $adb shell "su 0 oatdump --no-disassemble --no-dump:vmap --oat-file=\$(dirname \$(pm path $P | cut -d: -f2))/oat/arm64/base.odex" 2> /dev/null | tr -d '\r' | grep -E '^ *[0-9]+: .*dex_method_idx|^ *CODE: ' | gzip > $D/oat-$v-$state.gz; echo "$v $state" >> "$F"; ran=$((ran + 1)); done; done
   if python3 -I bc.py proof $D; then passed=$ran; else code=1; fi; end
 fi
+# The first start of the app after the boot: in a file of its own, never in the table.
+[ $part = b ] && { fresh $old; profile old; (F=$D/$what-first-start.txt; one "0 old" 8); [ -s "$D/$what-first-start.txt" ] || { echo "no first start"; code=1; }; }
 for i in $(seq "$PAIRS"); do [ $((i % 2)) = 1 ] && order="old new" || order="new old"
   for v in $order; do [ $v = old ] && apk=$old || apk=$second
     fresh $apk; [ $part = b ] && profile $v; for r in $ROWS; do one "$i $v" "$r"; done

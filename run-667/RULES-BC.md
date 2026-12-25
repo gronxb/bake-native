@@ -32,8 +32,12 @@ Before it: the APKs carry the profile rules of the library, and our number code 
 On the device `bc.sh proof` counts what `speed-profile` compiled of our code on both sides, against the state as installed. (b) runs only if `numberFormat()` is compiled with the profile and not before, and more than 1,000 of our methods are, on both sides. Otherwise only (c) counts.
 
 ## The run
-- Order: `c-control`, `c-verdict`, `proof`, `b-control`, `b-verdict`. One try each, no pair repeated or added after a number was seen.
-- **Two leases and boots for (b), added after (c) was seen and before any line of (b) existed, because of the space on the machine:** `proof` and `b-control` in the first, `proof` again and `b-verdict` in the second, both on the same system image. The second proof goes into a folder of its own (`OUT=bc-2`) and must also end with "(b) can run"; otherwise there is no verdict for (b). The first part is complete before the second starts. No limit, row or number of pairs changes.
+- Order: `c-control`, `c-verdict`, `proof`, `b-control`, `proof` again, `b-verdict`. One try each, no pair repeated or added after a number was seen.
+- **(b) has one lease and one boot for each part. Added after the table of (c) had been seen and before any line of (b) existed; the reason is the space on the machine. No limit, row or number of pairs changes.**
+  1. Control and verdict run on two boots of the same system image. Each compares its pairs inside itself.
+  2. After each boot nothing is timed until the load of the machine is at or below 8. The first start of the app after the boot is thrown away, in both parts; it is kept in a file of its own (`b-control-first-start.txt`, `b-verdict-first-start.txt`) and is in no table.
+  3. A part that the disk stops counts as "not started" only if nobody has seen a number of it. Then its file is put aside unread. Otherwise it is final.
+  4. `proof` stands in each lease, before the part: first lease `proof`, `b-control`; second lease `proof` with `OUT=bc-2`, then `b-verdict`. Both proofs must end with "(b) can run"; `b-verdict` refuses to start without the second one.
 - A missing line makes the part incomplete: no verdict from it.
 - Exit 0 means complete, not "within the limit". The table has the verdict.
 - The package is uninstalled at the end, also after a stop.
