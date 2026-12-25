@@ -126,7 +126,7 @@ Choose **Large** again. The text now reads **Size large**.
 
 Inside `Host`, iOS draws a SwiftUI picker, which takes no CSS class. A `class` there throws an error when the picker draws.
 
-`bake build` draws the first frame of every [baked route](/docs/guides/screens#first-frame), so the error stops the build there. With `bake: false`, or when the picker appears later, the error happens in the running app.
+`bake build` draws the first frame of your app and of every other [baked route](/docs/guides/screens#first-frame), so the error stops the build there. With `bake: false`, or when the picker appears later, the error happens in the running app.
 
 Remove the class, or move the `Picker` outside the `Host`. There, iOS draws the same styled menu as the other targets, without the wheel.
 
