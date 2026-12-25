@@ -29,6 +29,25 @@ export function fling(times, liftNs) {
   return all.slice(1).map((t, i) => [t / 1e9, (t - all[i]) / 1e9, FRAME_S]);
 }
 
+/** Before a campaign: three flings, and a stop if none of them draws frames after the finger's lift. About 15 s with the install. */
+async function check(adb, sleep, x, height) {
+  if (!/mWakefulness=Awake/.test(adb('shell', 'dumpsys', 'power'))) throw new Error('CHECK: the screen is off');
+  if (!/topResumedActivity=.*\.ExampleActivity/.test(adb('shell', 'dumpsys', 'activity', 'activities')))
+    throw new Error('CHECK: the list is not in front');
+  const seen = [];
+  for (let n = 0; n < 3; n++) {
+    const lift = adb('shell', `input swipe ${x} ${Math.round(height * 0.75)} ${x} ${Math.round(height * 0.45)} 60; cat /proc/uptime`);
+    await sleep(700);
+    const at = Number(lift.trim().split(/\s+/)[0]) * 1e9;
+    const times = vsyncs(adb('shell', 'dumpsys', 'gfxinfo', APP, 'framestats'));
+    const drag = times.filter((t) => t < at && t >= at - 200e6).length;
+    seen.push(times.filter((t) => t >= at && t < at + WINDOW_NS).length);
+    console.log(`CHECK fling ${n}: ${drag} frames in the 200 ms before the lift, ${seen[n]} in the 500 ms after it`);
+    await sleep(900);
+  }
+  if (seen.every((count) => count < 10)) throw new Error('CHECK: no fling draws frames after the lift');
+}
+
 async function main([serial, apk, out]) {
   const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -43,6 +62,7 @@ async function main([serial, apk, out]) {
     .slice(1)
     .map(Number);
   const x = width >> 1;
+  if (out === '--check') return check(adb, sleep, x, height);
   const frames = [];
   for (let n = 0; n < 12; n++) {
     const [from, to] = n % 4 === 3 ? [0.35, 0.65] : [0.75, 0.45];

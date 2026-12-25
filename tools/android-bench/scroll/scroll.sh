@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scroll.sh <adb serial> <base.apk> <head.apk>   from the repository root. Real scrolling frames of react/coin-list (text rows
+# scroll.sh <adb serial> <base.apk> <head.apk> <base commit> <head commit>   from the repository root. Real scrolling frames of react/coin-list (text rows
 # with live prices) in the example app of two builds, judged by the scroll adapter of the shared kit (origin/test/553-scroll-adapter).
 # Both are release APKs of examples/android-brownfield with the same bundles: make.ts --no-run at the commit before the change and at the change.
 #
@@ -9,7 +9,7 @@
 # About 40 s for each observation with its install: 8 minutes for the control, 16 for the comparison.
 # Exit status: 0 no large loss, 1 PROFILE or a failed run, 2 CANNOT ANSWER.
 set -eu
-[ $# = 3 ] && [ -f "$2" ] && [ -f "$3" ] || { sed -n 2p "$0"; exit 1; }
+[ $# = 5 ] && git cat-file -e "$4^{commit}" && git cat-file -e "$5^{commit}" && [ -f "$2" ] && [ -f "$3" ] || { sed -n 2p "$0"; exit 1; }
 w() { command -v cygpath >/dev/null && cygpath -m "$1" || echo "$1"; }
 KIT=fadfc6794c5b00c1ca6db4c8e8f9071134a7f716; O=build/android-scroll/$(date +%Y%m%d-%H%M%S); mkdir -p "$O"
 for f in scroll-adapter paired-runs; do git show $KIT:benchmarks/$f.mjs >"$O/$f.mjs"; done
@@ -30,5 +30,7 @@ campaign() { # <name> <apk of base> <apk of head> <pairs> <design>...
 }
 SERIAL=$1
 echo "API $(adb -s "$SERIAL" shell getprop ro.build.version.sdk), $(adb -s "$SERIAL" shell getprop ro.product.model)"
+{ echo "base $(git rev-parse "$4") $(shasum -a 256 "$2")"; echo "head $(git rev-parse "$5") $(shasum -a 256 "$3")"; } | tee "$O/builds.txt"
+for apk in "$2" "$3"; do node "$HERE/frames.mjs" "$SERIAL" "$apk" --check; done
 campaign control "$2" "$2" 6 report
 campaign change "$2" "$3" 12 10 8
