@@ -112,6 +112,9 @@ impl<F: AndroidFlushSink, C: Clock> Drop for AndroidHostBridge<F, C> {
 
 impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C> {
     type View = AndroidViewId;
+    const INLINE_IMAGES: bool = true;
+    // An Android text view holds no children.
+    const TEXT_WITH_IMAGES: u32 = bake_core::custom_view::CUSTOM_TYPE_TEXT_WITH_IMAGES;
 
     fn view_to_raw(view: AndroidViewId) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)

@@ -57,6 +57,7 @@ internal const val CUSTOM_TYPE_DATE = 15
 internal const val CUSTOM_TYPE_TIME = 16
 internal const val CUSTOM_TYPE_DATETIME = 17
 internal const val CUSTOM_TYPE_COLOR = 18
+internal const val CUSTOM_TYPE_TEXT_WITH_IMAGES = 19
 internal const val A11Y_HIDDEN = 1 shl 0
 internal const val A11Y_DISABLED = 1 shl 1
 internal const val A11Y_CHECKED = 1 shl 2

@@ -47,7 +47,7 @@ internal fun BakeViewHost.setTextImpl(
         return
     }
     // A select whose box is the author's: its selected option's label, drawn as text.
-    ((view as? BakeControlView)?.authorLabel ?: view as? BakeText)?.let { tv ->
+    ((view as? BakeControlView)?.authorLabel ?: view.bakeText)?.let { tv ->
         tv.bundleAssetPrefix = bundleAssetPrefix
         tv.bundleDir = bundleDir
         tv.applyText(
@@ -72,7 +72,7 @@ internal fun BakeViewHost.setTextImpl(
 }
 
 internal fun BakeViewHost.setTextInsets(view: View, topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float) {
-    val text = (view as? BakeControlView)?.authorLabel ?: view as? BakeText ?: return
+    val text = (view as? BakeControlView)?.authorLabel ?: view.bakeText ?: return
     text.applyTextInsets(topDp * density, rightDp * density, bottomDp * density, leftDp * density)
 }
 
@@ -162,7 +162,7 @@ internal fun BakeViewHost.setCustomPayloadImpl(view: View, customTypeId: Int, pa
             view.bundleDir = bundleDir
             view.applyVideoPayload(payload)
         }
-        is BakeText -> view.setInlineAccessibility(payload)
+        is BakeText, is BakeTextBox -> view.setInlineAccessibility(payload)
         is BakeTextInput -> view.applyPayload(payload)
         is BakeNativeCustomView -> view.applyCustomPayload(payload)
     }

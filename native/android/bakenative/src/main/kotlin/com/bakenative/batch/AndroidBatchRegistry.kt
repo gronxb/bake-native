@@ -20,6 +20,7 @@ import com.bakenative.CUSTOM_TYPE_DATE
 import com.bakenative.CUSTOM_TYPE_TIME
 import com.bakenative.CUSTOM_TYPE_DATETIME
 import com.bakenative.CUSTOM_TYPE_COLOR
+import com.bakenative.CUSTOM_TYPE_TEXT_WITH_IMAGES
 import com.bakenative.VIEW_KIND_HEADER
 import com.bakenative.VIEW_KIND_TABBAR
 import com.bakenative.VIEW_KIND_VIDEO
@@ -32,6 +33,8 @@ import com.bakenative.BakeStickyHelper
 import com.bakenative.BakeText
 import com.bakenative.BakeTextInput
 import com.bakenative.applyInlinePaint
+import com.bakenative.bakeText
+import com.bakenative.createTextBox
 import com.bakenative.BakeViewHost
 import com.bakenative.BakeWebView
 import com.bakenative.VIEW_KIND_CONTROL
@@ -139,7 +142,8 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         require(view != 0L && view != 1L && views[view] == null) { "Invalid or duplicate Android view $view" }
         val target = when (kind) {
             HostNodeKind.Root, HostNodeKind.View -> host.createView(VIEW_KIND_VIEW)
-            HostNodeKind.Text -> host.createView(VIEW_KIND_TEXT)
+            HostNodeKind.Text ->
+                if (customType == CUSTOM_TYPE_TEXT_WITH_IMAGES) host.createTextBox() else host.createView(VIEW_KIND_TEXT)
             HostNodeKind.Image -> host.createView(VIEW_KIND_IMAGE)
             HostNodeKind.ScrollView -> host.createView(VIEW_KIND_SCROLL)
             HostNodeKind.List -> host.createView(VIEW_KIND_LIST)
@@ -251,15 +255,13 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
                 val (s0, s1, s2, s3) = stops
                 host.applyGradient(target, angleDeg, stopCount, c0, c1, c2, c3, s0, s1, s2, s3)
             }
+            target.bakeText?.applyInlinePaint(visual.inlineBoxes, visual.inlineFragments)
             val box = when (target) {
                 is BakeView -> {
                     target.flatPaint = flat
                     target.box
                 }
-                is BakeText -> {
-                    target.applyInlinePaint(visual.inlineBoxes, visual.inlineFragments)
-                    target.box
-                }
+                is BakeText -> target.box
                 is BakeImageView -> target.box
                 else -> (target.background as? BakeBoxDrawable)?.box
             }

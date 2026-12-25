@@ -325,7 +325,7 @@ class BakeViewHost(
         view: View, fontFamilyCsv: String, fontSynthesis: Int, textShadowSpec: String,
         fontVariantNumeric: Int, underlineOffsetDp: Float,
     ) {
-        val text = if (view is BakeControlView) view.authorLabel else view as? BakeText
+        val text = if (view is BakeControlView) view.authorLabel else view.bakeText
         text?.applyTextExtras(fontFamilyCsv, fontSynthesis, textShadowSpec, fontVariantNumeric, underlineOffsetDp)
         if (view !is BakeTextInput) return
         view.applyFontFamily(fontFamilyCsv, fontSynthesis)

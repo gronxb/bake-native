@@ -16,6 +16,7 @@ import com.bakenative.BakeTypefaceCache
 import com.bakenative.BakeViewHost
 import com.bakenative.applyInlineRuns
 import com.bakenative.applyRuns
+import com.bakenative.bakeText
 import com.bakenative.parseCssFamilyList
 import kotlin.math.roundToInt
 
@@ -34,20 +35,20 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
         first.lineHeight, first.letterSpacing, top, right, bottom, left,
     )
     if (view is BakeTextInput && text.runs.isNotEmpty()) view.applyRunFamily(first.fontFamily)
-    if (view !is BakeText) return
-    if (text.runs.isNotEmpty()) view.applyRunFamily(first.fontFamily)
+    val target = view.bakeText ?: return
+    if (text.runs.isNotEmpty()) target.applyRunFamily(first.fontFamily)
     // Only the pieces of inline paint are drawn from the runs. Core sends the paint first.
-    if (view.hasInlinePaint) {
-        view.applyRuns(text.runs) { take(it) }
-    } else if (view.inlineRuns.isNotEmpty()) {
-        view.applyInlineRuns(emptyList())
+    if (target.hasInlinePaint) {
+        target.applyRuns(text.runs) { take(it) }
+    } else if (target.inlineRuns.isNotEmpty()) {
+        target.applyInlineRuns(emptyList())
     }
     if (!mixed) return
-    view.styledTextPending = view.hasInlinePaint
-    if (!view.hasInlinePaint) view.styledText = styledText(value, text.runs, density)
-    view.layoutDirty = true
-    view.directMeasuredWidthPx = -1
-    view.invalidate()
+    target.styledTextPending = target.hasInlinePaint
+    if (!target.hasInlinePaint) target.styledText = styledText(value, text.runs, density)
+    target.layoutDirty = true
+    target.directMeasuredWidthPx = -1
+    target.invalidate()
 }
 
 /** Takes the values of a decoded run. False when they were equal. */

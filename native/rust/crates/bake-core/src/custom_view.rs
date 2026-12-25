@@ -30,6 +30,8 @@ pub const CUSTOM_TYPE_DATE: CustomViewTypeId = 15;
 pub const CUSTOM_TYPE_TIME: CustomViewTypeId = 16;
 pub const CUSTOM_TYPE_DATETIME: CustomViewTypeId = 17;
 pub const CUSTOM_TYPE_COLOR: CustomViewTypeId = 18;
+/// A text that holds the views of the images in its lines, for a host that needs another view for it.
+pub const CUSTOM_TYPE_TEXT_WITH_IMAGES: CustomViewTypeId = 19;
 pub const CUSTOM_TYPE_FIRST_USER: CustomViewTypeId = 100;
 
 /// Deterministic `CustomViewTypeId` from a view name (FNV-1a 32-bit over UTF-8 bytes, mapped into

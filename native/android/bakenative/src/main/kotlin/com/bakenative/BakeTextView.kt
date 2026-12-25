@@ -252,6 +252,10 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
+        tellWords(info)
+    }
+
+    internal fun tellWords(info: AccessibilityNodeInfo) {
         info.className = "android.widget.TextView"
         if (textValue.isNotEmpty()) {
             info.text = textValue

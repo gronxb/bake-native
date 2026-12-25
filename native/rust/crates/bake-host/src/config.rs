@@ -26,6 +26,10 @@ pub trait NativeHostConfig {
     /// parent. Without it a `<Text>` with an `<Image>` is a box with a view for each piece.
     const INLINE_IMAGES: bool = false;
 
+    /// The `custom_type` that `create_view` gets for a text with images. With 0 every text has the same view. With
+    /// another value a text that gets its first image or loses its last one gets a new view.
+    const TEXT_WITH_IMAGES: u32 = 0;
+
     /// Handles round-trip through a node's opaque slot. The null handle maps to null.
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
     fn view_from_raw(raw: *mut std::ffi::c_void) -> Self::View;

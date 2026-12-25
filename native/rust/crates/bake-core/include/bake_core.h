@@ -51,6 +51,7 @@ typedef struct bake_node bake_node;
 #define BAKE_CUSTOM_TYPE_TIME 16u
 #define BAKE_CUSTOM_TYPE_DATETIME 17u
 #define BAKE_CUSTOM_TYPE_COLOR 18u
+#define BAKE_CUSTOM_TYPE_TEXT_WITH_IMAGES 19u
 
 /* Style unit codes */
 #define BAKE_UNIT_POINT   0u

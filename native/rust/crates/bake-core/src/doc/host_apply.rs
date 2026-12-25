@@ -243,7 +243,11 @@ impl<H: NativeHostConfig> Doc<H> {
 
         // Recreate host view cleanly if effective view kind changed (e.g. `<input type="range">`
         // switching from INPUT -> CONTROL, or CSS `overflow: auto` switching VIEW -> SCROLL).
-        let args = host_values::view_args((*node).kind, vk, (*node).control.as_ref(), (*node).custom_type_id());
+        let custom = match &(*node).paragraph {
+            Some(p) if H::TEXT_WITH_IMAGES != 0 && p.has_images() => H::TEXT_WITH_IMAGES,
+            _ => (*node).custom_type_id(),
+        };
+        let args = host_values::view_args((*node).kind, vk, (*node).control.as_ref(), custom);
         let mut recreated_view = false;
         if !(*node).is_root
             && !(*node).view.is_null()

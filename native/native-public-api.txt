@@ -10,19 +10,20 @@ c bake_core.h 07 #define BAKE_VIEW_KIND_TEXT     1u
 c bake_core.h 08 #define BAKE_VIEW_KIND_SCROLL   2u
 c bake_core.h 09 #define BAKE_VIEW_KIND_LIST     3u
 c bake_core.h 10 #define BAKE_VIEW_KIND_IMAGE    4u
-c bake_core.h 100 #define BAKE_BAKED_ERR_HBC_MISMATCH      6
-c bake_core.h 101 #define BAKE_BAKED_ERR_BAD_ALIGNMENT     7
-c bake_core.h 102 #define BAKE_BAKED_ERR_OUT_OF_BOUNDS     8
-c bake_core.h 103 #define BAKE_BAKED_ERR_BAD_KIND          9
-c bake_core.h 104 #define BAKE_BAKED_ERR_BAD_PARENT_ORDER  10
-c bake_core.h 105 #define BAKE_BAKED_ERR_BAD_STYLE_KEY     11
-c bake_core.h 106 #define BAKE_BAKED_ERR_BAD_STYLE_UNIT    12
-c bake_core.h 107 #define BAKE_BAKED_ERR_BAD_UTF8          13
-c bake_core.h 108 #define BAKE_BAKED_ERR_NULL_ARG          14
-c bake_core.h 109 #ifdef __cplusplus
+c bake_core.h 100 #define BAKE_BAKED_ERR_BAD_KIND_TABLE    5
+c bake_core.h 101 #define BAKE_BAKED_ERR_HBC_MISMATCH      6
+c bake_core.h 102 #define BAKE_BAKED_ERR_BAD_ALIGNMENT     7
+c bake_core.h 103 #define BAKE_BAKED_ERR_OUT_OF_BOUNDS     8
+c bake_core.h 104 #define BAKE_BAKED_ERR_BAD_KIND          9
+c bake_core.h 105 #define BAKE_BAKED_ERR_BAD_PARENT_ORDER  10
+c bake_core.h 106 #define BAKE_BAKED_ERR_BAD_STYLE_KEY     11
+c bake_core.h 107 #define BAKE_BAKED_ERR_BAD_STYLE_UNIT    12
+c bake_core.h 108 #define BAKE_BAKED_ERR_BAD_UTF8          13
+c bake_core.h 109 #define BAKE_BAKED_ERR_NULL_ARG          14
 c bake_core.h 11 #define BAKE_VIEW_KIND_SVG      5u
-c bake_core.h 110 #endif
-c bake_core.h 111 #endif /* BAKE_CORE_H */
+c bake_core.h 110 #ifdef __cplusplus
+c bake_core.h 111 #endif
+c bake_core.h 112 #endif /* BAKE_CORE_H */
 c bake_core.h 12 #define BAKE_VIEW_KIND_INPUT    6u
 c bake_core.h 13 #define BAKE_VIEW_KIND_TEXTAREA 7u
 c bake_core.h 14 #define BAKE_VIEW_KIND_CONTROL  8u
@@ -50,67 +51,67 @@ c bake_core.h 35 #define BAKE_CUSTOM_TYPE_DATE 15u
 c bake_core.h 36 #define BAKE_CUSTOM_TYPE_TIME 16u
 c bake_core.h 37 #define BAKE_CUSTOM_TYPE_DATETIME 17u
 c bake_core.h 38 #define BAKE_CUSTOM_TYPE_COLOR 18u
-c bake_core.h 39 #define BAKE_UNIT_POINT   0u
-c bake_core.h 40 #define BAKE_UNIT_PERCENT 1u
-c bake_core.h 41 #define BAKE_UNIT_AUTO    2u
-c bake_core.h 42 #define BAKE_UNIT_UNSET   3u
-c bake_core.h 43 #define BAKE_UNIT_FR      4u
-c bake_core.h 44 #define BAKE_UNIT_VW      5u
-c bake_core.h 45 #define BAKE_UNIT_VH      6u
-c bake_core.h 46 #define BAKE_UNIT_EM      7u
-c bake_core.h 47 #define BAKE_UNIT_REM     8u
-c bake_core.h 48 #define BAKE_UNIT_DEG     9u
-c bake_core.h 49 #define BAKE_UNIT_RAD     10u
-c bake_core.h 50 #define BAKE_HANDLER_PRESS      (1u << 0)
-c bake_core.h 51 #define BAKE_HANDLER_SCROLL     (1u << 1)
-c bake_core.h 52 #define BAKE_HANDLER_INPUT      (1u << 2)
-c bake_core.h 53 #define BAKE_HANDLER_CHANGE     (1u << 3)
-c bake_core.h 54 #define BAKE_HANDLER_FOCUS      (1u << 4)
-c bake_core.h 55 #define BAKE_HANDLER_BLUR       (1u << 5)
-c bake_core.h 56 #define BAKE_HANDLER_KEY        (1u << 6)
-c bake_core.h 57 #define BAKE_HANDLER_POINTER    (1u << 7)
-c bake_core.h 58 #define BAKE_HANDLER_SUBMIT     (1u << 8)
-c bake_core.h 59 #define BAKE_HANDLER_LAYOUT     (1u << 9)
-c bake_core.h 60 #define BAKE_HANDLER_LOAD       (1u << 10)
-c bake_core.h 61 #define BAKE_HANDLER_ANIMATION         (1u << 11)
-c bake_core.h 62 #define BAKE_HANDLER_TRANSITION        (1u << 12)
-c bake_core.h 63 #define BAKE_HANDLER_DISMISS           (1u << 13)
-c bake_core.h 64 #define BAKE_HANDLER_TOUCH_ACTION_NONE (1u << 14)
-c bake_core.h 65 #define BAKE_HANDLER_TOUCH_ACTION_PAN_X (1u << 15)
-c bake_core.h 66 #define BAKE_HANDLER_TOUCH_ACTION_PAN_Y (1u << 16)
-c bake_core.h 67 #define BAKE_HANDLER_WHEEL             (1u << 17)
-c bake_core.h 68 #define BAKE_HANDLER_LIST_BIND_ONLY    (1u << 18)
-c bake_core.h 69 #define BAKE_HANDLER_SCROLL_BOX_NONE   (1u << 19)
-c bake_core.h 70 #define BAKE_HANDLER_PRESS_STATE       (1u << 20)
-c bake_core.h 71 #define BAKE_HANDLER_KEYBOARD_SCROLL   (1u << 21)
-c bake_core.h 72 #define BAKE_HANDLER_PARENT_LAYOUT     (1u << 22)
-c bake_core.h 73 #define BAKE_LIST_FLAG_DYNAMIC_HEIGHT  (1u << 0)
-c bake_core.h 74 #define BAKE_LIST_FLAG_STICKY_BOTTOM   (1u << 1)
-c bake_core.h 75 #define BAKE_LIST_FLAG_ALIGN_END       (1u << 2)
-c bake_core.h 76 #define BAKE_LIST_FLAG_INVERTED        (1u << 3)
-c bake_core.h 77 #define BAKE_A11Y_HIDDEN       (1u << 0)
-c bake_core.h 78 #define BAKE_A11Y_DISABLED     (1u << 1)
-c bake_core.h 79 #define BAKE_A11Y_CHECKED      (1u << 2)
-c bake_core.h 80 #define BAKE_A11Y_SELECTED     (1u << 3)
-c bake_core.h 81 #define BAKE_A11Y_EXPANDED     (1u << 4)
-c bake_core.h 82 #define BAKE_A11Y_MODAL        (1u << 5)
-c bake_core.h 83 #define BAKE_A11Y_CLICKABLE    (1u << 6)
-c bake_core.h 84 #define BAKE_A11Y_HEADING      (1u << 7)
-c bake_core.h 85 #define BAKE_A11Y_CHECKABLE    (1u << 8)
-c bake_core.h 86 #define BAKE_A11Y_HAS_EXPANDED (1u << 9)
-c bake_core.h 87 #define BAKE_BG_SIZE_AUTO    0u
-c bake_core.h 88 #define BAKE_BG_SIZE_COVER   1u
-c bake_core.h 89 #define BAKE_BG_SIZE_CONTAIN 2u
-c bake_core.h 90 #define BAKE_BG_REPEAT_NONE 0u
-c bake_core.h 91 #define BAKE_BG_REPEAT_X    1u
-c bake_core.h 92 #define BAKE_BG_REPEAT_Y    2u
-c bake_core.h 93 #define BAKE_BG_REPEAT_BOTH 3u
-c bake_core.h 94 #define BAKE_BAKED_OK                    0
-c bake_core.h 95 #define BAKE_BAKED_ERR_TOO_SHORT         1
-c bake_core.h 96 #define BAKE_BAKED_ERR_BAD_MAGIC         2
-c bake_core.h 97 #define BAKE_BAKED_ERR_BAD_VERSION       3
-c bake_core.h 98 #define BAKE_BAKED_ERR_BAD_STYLE_SCHEMA  4
-c bake_core.h 99 #define BAKE_BAKED_ERR_BAD_KIND_TABLE    5
+c bake_core.h 39 #define BAKE_CUSTOM_TYPE_TEXT_WITH_IMAGES 19u
+c bake_core.h 40 #define BAKE_UNIT_POINT   0u
+c bake_core.h 41 #define BAKE_UNIT_PERCENT 1u
+c bake_core.h 42 #define BAKE_UNIT_AUTO    2u
+c bake_core.h 43 #define BAKE_UNIT_UNSET   3u
+c bake_core.h 44 #define BAKE_UNIT_FR      4u
+c bake_core.h 45 #define BAKE_UNIT_VW      5u
+c bake_core.h 46 #define BAKE_UNIT_VH      6u
+c bake_core.h 47 #define BAKE_UNIT_EM      7u
+c bake_core.h 48 #define BAKE_UNIT_REM     8u
+c bake_core.h 49 #define BAKE_UNIT_DEG     9u
+c bake_core.h 50 #define BAKE_UNIT_RAD     10u
+c bake_core.h 51 #define BAKE_HANDLER_PRESS      (1u << 0)
+c bake_core.h 52 #define BAKE_HANDLER_SCROLL     (1u << 1)
+c bake_core.h 53 #define BAKE_HANDLER_INPUT      (1u << 2)
+c bake_core.h 54 #define BAKE_HANDLER_CHANGE     (1u << 3)
+c bake_core.h 55 #define BAKE_HANDLER_FOCUS      (1u << 4)
+c bake_core.h 56 #define BAKE_HANDLER_BLUR       (1u << 5)
+c bake_core.h 57 #define BAKE_HANDLER_KEY        (1u << 6)
+c bake_core.h 58 #define BAKE_HANDLER_POINTER    (1u << 7)
+c bake_core.h 59 #define BAKE_HANDLER_SUBMIT     (1u << 8)
+c bake_core.h 60 #define BAKE_HANDLER_LAYOUT     (1u << 9)
+c bake_core.h 61 #define BAKE_HANDLER_LOAD       (1u << 10)
+c bake_core.h 62 #define BAKE_HANDLER_ANIMATION         (1u << 11)
+c bake_core.h 63 #define BAKE_HANDLER_TRANSITION        (1u << 12)
+c bake_core.h 64 #define BAKE_HANDLER_DISMISS           (1u << 13)
+c bake_core.h 65 #define BAKE_HANDLER_TOUCH_ACTION_NONE (1u << 14)
+c bake_core.h 66 #define BAKE_HANDLER_TOUCH_ACTION_PAN_X (1u << 15)
+c bake_core.h 67 #define BAKE_HANDLER_TOUCH_ACTION_PAN_Y (1u << 16)
+c bake_core.h 68 #define BAKE_HANDLER_WHEEL             (1u << 17)
+c bake_core.h 69 #define BAKE_HANDLER_LIST_BIND_ONLY    (1u << 18)
+c bake_core.h 70 #define BAKE_HANDLER_SCROLL_BOX_NONE   (1u << 19)
+c bake_core.h 71 #define BAKE_HANDLER_PRESS_STATE       (1u << 20)
+c bake_core.h 72 #define BAKE_HANDLER_KEYBOARD_SCROLL   (1u << 21)
+c bake_core.h 73 #define BAKE_HANDLER_PARENT_LAYOUT     (1u << 22)
+c bake_core.h 74 #define BAKE_LIST_FLAG_DYNAMIC_HEIGHT  (1u << 0)
+c bake_core.h 75 #define BAKE_LIST_FLAG_STICKY_BOTTOM   (1u << 1)
+c bake_core.h 76 #define BAKE_LIST_FLAG_ALIGN_END       (1u << 2)
+c bake_core.h 77 #define BAKE_LIST_FLAG_INVERTED        (1u << 3)
+c bake_core.h 78 #define BAKE_A11Y_HIDDEN       (1u << 0)
+c bake_core.h 79 #define BAKE_A11Y_DISABLED     (1u << 1)
+c bake_core.h 80 #define BAKE_A11Y_CHECKED      (1u << 2)
+c bake_core.h 81 #define BAKE_A11Y_SELECTED     (1u << 3)
+c bake_core.h 82 #define BAKE_A11Y_EXPANDED     (1u << 4)
+c bake_core.h 83 #define BAKE_A11Y_MODAL        (1u << 5)
+c bake_core.h 84 #define BAKE_A11Y_CLICKABLE    (1u << 6)
+c bake_core.h 85 #define BAKE_A11Y_HEADING      (1u << 7)
+c bake_core.h 86 #define BAKE_A11Y_CHECKABLE    (1u << 8)
+c bake_core.h 87 #define BAKE_A11Y_HAS_EXPANDED (1u << 9)
+c bake_core.h 88 #define BAKE_BG_SIZE_AUTO    0u
+c bake_core.h 89 #define BAKE_BG_SIZE_COVER   1u
+c bake_core.h 90 #define BAKE_BG_SIZE_CONTAIN 2u
+c bake_core.h 91 #define BAKE_BG_REPEAT_NONE 0u
+c bake_core.h 92 #define BAKE_BG_REPEAT_X    1u
+c bake_core.h 93 #define BAKE_BG_REPEAT_Y    2u
+c bake_core.h 94 #define BAKE_BG_REPEAT_BOTH 3u
+c bake_core.h 95 #define BAKE_BAKED_OK                    0
+c bake_core.h 96 #define BAKE_BAKED_ERR_TOO_SHORT         1
+c bake_core.h 97 #define BAKE_BAKED_ERR_BAD_MAGIC         2
+c bake_core.h 98 #define BAKE_BAKED_ERR_BAD_VERSION       3
+c bake_core.h 99 #define BAKE_BAKED_ERR_BAD_STYLE_SCHEMA  4
 c bake_core.h bake_doc * bake_doc_new ( const bake_host * host , void * root_view )
 c bake_core.h bake_node * bake_doc_hit_test ( const bake_doc * doc , float x , float y )
 c bake_core.h bake_node * bake_doc_light_dismiss_target ( const bake_doc * doc , const bake_node * hit )

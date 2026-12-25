@@ -21,16 +21,17 @@ internal fun BakeViewHost.setA11yImpl(
     testId: String,
     hint: String = "",
 ) {
+    val text = view.bakeText
     val config = computeA11yViewConfig(
         role = role,
         headingLevel = headingLevel,
         flags = flags,
         label = label,
         testId = testId,
-        isBakeText = view is BakeText,
+        isBakeText = text != null,
         isViewGroup = view is ViewGroup,
         childCount = if (view is ViewGroup) view.childCount else 0,
-        bakeTextValue = if (view is BakeText) view.textValue else null,
+        bakeTextValue = text?.textValue,
     )
 
     if (config.trackTextRoleContainerMeta) {
@@ -48,9 +49,7 @@ internal fun BakeViewHost.setA11yImpl(
     if (testId.isNotEmpty()) {
         view.tag = testId
     }
-    if (view is BakeText) {
-        view.explicitA11yLabel = config.explicitTextLabel
-    }
+    text?.explicitA11yLabel = config.explicitTextLabel
     // A modal window announces its title on entry. Repeating it as a group
     // description competes with the visible title and the listbox it labels.
     val pane = view is BakeModalView && Build.VERSION.SDK_INT >= 28
@@ -61,7 +60,7 @@ internal fun BakeViewHost.setA11yImpl(
     val scrolling = (view as? BakeRecyclerList)?.compatAccessibilityDelegate
     view.accessibilityDelegate = object : View.AccessibilityDelegate() {
         override fun getAccessibilityNodeProvider(host: View) =
-            (host as? BakeText)?.inlineProvider ?: super.getAccessibilityNodeProvider(host)
+            host.bakeText?.inlineProvider ?: super.getAccessibilityNodeProvider(host)
 
         override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean =
             scrolling?.performAccessibilityAction(host, action, args)
@@ -83,11 +82,11 @@ internal fun BakeViewHost.setA11yImpl(
                 label = label,
                 value = value,
                 testId = testId,
-                isBakeText = host is BakeText,
+                isBakeText = text != null,
                 isViewGroup = host is ViewGroup,
                 childCountNow = if (host is ViewGroup) host.childCount else 0,
                 isEditText = host is EditText,
-                headingHoldsControlNow = config.isHeading && headingHoldsControl(host),
+                headingHoldsControlNow = config.isHeading && text == null && headingHoldsControl(host),
                 existingTextEmpty = info.text.isNullOrEmpty(),
                 existingStateDescriptionEmpty = if (Build.VERSION.SDK_INT >= 30) {
                     info.stateDescription.isNullOrEmpty()
@@ -153,12 +152,12 @@ internal fun BakeViewHost.setA11yImpl(
 }
 
 /** A listbox can share its name with an adjacent title, including a wrapped text node. */
-private fun precedingTitle(host: View, label: String): BakeText? {
+private fun precedingTitle(host: View, label: String): View? {
     val group = host.parent as? ViewGroup ?: return null
     for (i in group.indexOfChild(host) - 1 downTo 0) {
         var child = group.getChildAt(i)
-        while (child is BakeView && child.childCount == 1 && !child.isClickable) child = child.getChildAt(0)
-        if (child is BakeText && child.isShown && child.textValue == label) return child
+        while (child is BakeView && child.bakeText == null && child.childCount == 1 && !child.isClickable) child = child.getChildAt(0)
+        if (child.isShown && child.bakeText?.textValue == label) return child
     }
     return null
 }
