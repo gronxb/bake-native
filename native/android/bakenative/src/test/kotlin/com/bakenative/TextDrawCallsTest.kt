@@ -1,12 +1,16 @@
 package com.bakenative
 
 import android.os.Build
+import android.text.StaticLayout
+import android.text.TextPaint
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * A text is measured and drawn with letters of 64 times its size, so each drawing changes the size of the paint and scales the canvas.
@@ -81,6 +85,26 @@ class TextDrawCallsTest {
             val lines = checkNotNull(page.view.staticLayout).lineCount
             assertEquals("$at", Calls(layouts = 1, widths = 2 * again, paint = 8, texts = lines, canvas = 2), first)
             assertEquals("$at", Calls(layouts = 0, widths = 0, paint = 1, texts = lines, canvas = 2), second)
+        }
+    }
+
+    /** Android uses the builders of text layouts again. One that another test class left has no shadow of ours, and is counted too. */
+    @Test
+    fun aLayoutOfABuilderFromAnotherTestClassIsCounted() {
+        fun obtain() = StaticLayout.Builder.obtain("a", 0, 1, TextPaint(), 100)
+        val left = obtain()
+        left.build()
+        assertSame("SETUP: Android uses this builder again", left, obtain())
+        left.build()
+        // Where Robolectric keeps the shadow of an object. Without one it is a plain object.
+        val shadow = ReflectionHelpers.getField<Any>(left, "__robo_data__")
+        ReflectionHelpers.setField(left, "__robo_data__", Any())
+        try {
+            val (measured, first) = calls(TextOnAPage(host, CountedText.WRAPPED, 60))
+            assertEquals("measure and first drawing", listOf(1, 1), listOf(measured.layouts, first.layouts))
+        } finally {
+            // The next test class gets this builder too.
+            ReflectionHelpers.setField(left, "__robo_data__", shadow)
         }
     }
 }
