@@ -8,7 +8,7 @@ const MEMBER_TAG = new RegExp(String.raw`${TAG}[A-Za-z_$][\w$]*\.`);
 
 // Here a name binds nothing: in a path, a member, a string, a tag, the text after a tag or a type query,
 // or as the inner name of `const Row = memo(function Row`.
-const NO_BINDING = /(?:[/.'"`<>]|\btypeof\s+|\b(?:memo|forwardRef)\((?:async\s+)?function\s+)$/;
+const NO_BINDING = /(?:(?<!\*)\/|[.'"`<>]|\btypeof\s+|\b(?:memo|forwardRef)\((?:async\s+)?function\s+)$/;
 const DECLARED = /(?:\b(?:function\*?|class)\s+|(?:^|[\n;])\s*import\s[^;'"]*)$/;
 const REACT_WRAPPED = /^\s*=\s*(?:memo|forwardRef)\s*[(<]/;
 const REACT_IMPORT = /import\s[^;'"]*\{[^}]*\b(?:memo|forwardRef)\b[^}]*\}\s*from\s*['"]react['"]/;

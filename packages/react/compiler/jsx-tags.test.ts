@@ -37,6 +37,7 @@ describe('a file that has to be parsed', () => {
     'a prop that hides an import': `import { Row } from './Row'; export const A = ({ Row }) => <Row />;`,
     'a constant that hides a function': `function Row() {} export const A = () => { const Row = pick(); return <Row />; };`,
     'a memo that is not from React': `import { memo } from './memo'; const Row = memo(make()); export const A = () => <Row />;`,
+    'a binding right after a comment': `import { Row } from './Row'; export const A = () => { const /* own */Row = make(); return <Row />; };`,
     'a later assignment': `import { Row } from './Row'; let Cell; Cell = Row; export const A = () => <Cell />;`,
   }))
     test(name, () => assert.equal(namesEveryComponent(code), false));
