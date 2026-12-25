@@ -140,5 +140,5 @@
   edge   12*00000000 3*ffffffff 6*005fccff 9*00000000
   corner 14*00000000 3*ffffffff 4*005fccff 1*0059cc14 14*00000000
 3 radius 9999 border 1
-  edge   12*00000000 3*ffffffff 6*005fccff 1*0055d40c 8*00000000
-  corner 21*00000000 2*ffffffff 4*005fccff 1*005ccb27 8*00000000
+  edge   12*00000000 3*ffffffff 6*005fccff 1*0060df08 8*00000000
+  corner 21*00000000 2*ffffffff 4*005fccff 1*0060cc28 8*00000000
