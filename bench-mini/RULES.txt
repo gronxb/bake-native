@@ -1,0 +1,46 @@
+Names. 25 December 2026: the names of the owner's programs are taken out of this file. They stand in local lists on the machine. Words in square brackets inside a quotation replace a name. No rule, limit or number is changed.
+
+Written before the first pair (24 December 2026, exception for one program of the owner's on the PC added 25 December 2026). Applies to #1028's one measurement and #1019's missing rows.
+1. T3 Code and one program of the owner's on the PC are the two named exceptions to the quiet rule; the list ends there. Nobody stops them. Their CPU shares (in % of one core) are recorded with each single run, so with each control and each pair.
+2. No build, test run or emulator of ours on the PC meanwhile. 7f57, fdb5, f045, 37a7, d977 and Q444 are told the start and the end.
+3. Before each of the two measurements: three samples in a row with at least 75 % idle and no other process above 20 % of one core. Otherwise nothing starts.
+4. Control: its 95 % range lies within -3 % and +3 % and is at most 3 points wide. If not: "cannot answer". No second try the same evening with other rules.
+5. No pair is dropped by hand.
+6. The owner's input stops the measurement only if it needs a window. Otherwise it is written down.
+#1028: 30 pairs, core 2, high priority. PASS: upper end of the repair at most +3 % in all four rows.
+Order: #1019's rows first, then #1028.
+#1019: scroll 12 rounds (Octane only), Tab 5 rounds of 100 positions: upper end at most +3 %. Reorder and scrollend: p95 at most 8 ms at 62 rows.
+
+Change of the machine. Source: Audit, 24 Dec 16:09 UTC.
+#1019's missing rows and #1028 run on the Mac mini, in `slot bench`, with the same pairs, control and limits. Both sides are built there, and the machine is named in each row. #1019's React scroll row from the PC stands.
+Added by Lane JS, not by Audit: what macOS cannot do as written above: a process cannot be pinned to a core, and a higher priority needs root. #1028's programs run unpinned at normal priority. The owner's program in rule 1 runs on the PC only; the scripts make no exception for it. The bench slot takes the place of the messages to the PC lanes.
+
+Two more exceptions. Source: Audit, given through the coordinator, received 24 Dec 2026 16:22 UTC.
+"`dasd` and [the helper of the owner's virtual machine] are named exceptions, as in the #738 gate. Only these two, only on the Mac mini, both shares printed beside each result. Everything else above 20 % still stops the run. Limits, pairs and control unchanged, and nobody stops either process."
+
+Changed on 25 December 2026, before any number counted. Source: Audit, given through the coordinator.
+#1028: 600 pairs in place of 30, because 30 gave the control a chance of 0 to 3 % to be good. Limits unchanged. Accepted by Audit on 25 December 2026.
+#1028 runs in parts of at most 15 minutes with a pause between them for the merge queue. In every part the control and the comparison run in turns. The answer comes from all parts together, and nobody looks at a range before the last one. Source: the coordinator.
+#1019 scroll, React and Octane: counts decide, over the same 240 frames: moved, added and removed elements, layouts, style calculations. None may be higher than on the base. The time of the JavaScript is printed beside them and decides nothing. The old React row from the PC no longer stands.
+#1019 Tab: the work itself without the wait for the frame, upper end of (head - base) at most 1 ms.
+Every timed row: before it starts, the number of rounds or pairs its control needs is calculated. A row that cannot reach it does not start.
+Proposed by Lane JS, accepted by Audit on 25 December 2026 before the counted run: 12 rounds, because a trial of 6 on the PC gives the control a chance of 99 % (React) and 100 % (Octane) with them, and 61 % (React) with 5. the control of the Tab row is good within 1 ms of 0 and at most 1 ms wide. The Tab goes from a row to the next one, both in view, because after a jump the two sides go to different rows and scroll different distances. Where the slots start again the base goes to a wrong row; the time there is printed and decides nothing.
+
+Every timed row. Source: Audit, given through the coordinator, 25 December 2026.
+Before the first pair the row's own script lists our own processes on the host and stops if one is not on the written list. It never stops or closes a process itself. #1028 does this before each part, #1019 before its timed rows, which run first.
+The check is own.py, with its test own_test.py, both unchanged from benchmarks/host-check at f7994ea38e3aeb83d0cdfb89791d68484e000f24. Its test starts a real unknown process and expects no start.
+
+The owner's cleaning job. Source: Audit, given through the coordinator, 25 December 2026. It replaces the paragraph that stood here before.
+A row's own script may read one thing: the change time of the job's log, with cleaned.py, unchanged from benchmarks/host-check at fdabec19aaa4e1575b3588724964b9e798ee7da3 (cleaned_test.py too). The path stands in no branch; it comes from a local file on the machine. The log is never opened.
+Before the start the script waits until just after a run of the job, at most 35 minutes, then it starts anyway and says so. The wait is inside `slot bench`; the merge queue is stopped only after it and before the check of our processes. During the row a changed time marks the pair beside it. Not readable: "not known", no search and no wait.
+
+Alarms in a timed row. Source: Audit, given through the coordinator, 25 December 2026.
+Something of ours without load, or something that is not ours: named and marked, the pair stays. Something of ours with load: the row is void. A program that starts and stays marks the pair where it was first seen and the next one.
+Load that no lane of ours ran closes the row too and goes to Audit before anybody sees a number; then its pairs are marked and the row is judged twice.
+The verdict is given with all pairs and without the marked ones. When the two differ, or more than 15 % of the pairs are marked, the answer is "cannot answer". Our processes are looked at between the pairs too.
+The code for this paragraph is shared: beside.mjs and host-processes.mjs, both unchanged from benchmarks/text-mount at cb7317ecc75cc1c9d279cf9e4707ad26d4e7b2f9. marks.mjs joins the parts of #1028 and calls it once for each of the four rows. reorder and scrollend have two runs and no pairs, so one marked run closes the row.
+When a row is closed, nobody sees a number. Limit: a build that starts and ends inside one pair is not seen; its lane has to say it afterwards.
+
+#1019's Tab row on the PC, with the yes of Audit. Source: the coordinator, 25 December 2026. It starts only after the coordinator's "PC is quiet".
+run-tab-pc.mjs runs it, 16:40 to 16:58. Before the first round it lists our own processes with ours.mjs, unchanged from tools/field-bench-run at 0a8a8f1a6981eaf4f06d3c542f85680cef6d3a94 (input.ps1 too). Hard stop at 16:59; a row that is cut off counts as not run. Load, free memory and the time since the last input are read between the rounds and stand beside them. No watcher.
+It ran on 25 December 2026, 16:19 to 16:32, on the coordinator's word, and passed; Audit accepted it. It listed our processes once, before the first round. Only reorder and scrollend are left for the Mac mini.
