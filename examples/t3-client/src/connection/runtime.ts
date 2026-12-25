@@ -19,7 +19,7 @@ const loadersLayer = Layer.mergeAll(
   BoundedThreadSnapshotLoader.layer,
   ShellSnapshotLoader.layer,
   ThreadHistoryController.layer,
-  Layer.succeed(ClientCapabilities.TimelineHistoryGaps, true),
+  Layer.succeed(ClientCapabilities.TimelineHistoryGaps, false),
 );
 
 export function connectionLayer(host: Host, fetcher: typeof fetch = fetch) {

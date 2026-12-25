@@ -1,0 +1,315 @@
+// The messages of the test server's threads: the newest page, older pages, and live changes,
+// in the form T3 Code's own server sends them.
+import { EventId, MessageId, RunId, ThreadId, TurnItemId } from '@t3tools/contracts/baseSchemas';
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2DomainEvent,
+  OrchestrationV2GetTurnItemResult,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2Run,
+  OrchestrationV2ThreadBoundedSnapshot,
+  OrchestrationV2ThreadHistoryPage,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
+  OrchestrationV2ThreadStreamItem,
+  type OrchestrationV2TurnItem,
+} from '@t3tools/contracts/orchestrationV2';
+import * as DateTime from 'effect/DateTime';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import { v2Projection } from '../vendor/t3code/packages/client-runtime/src/state/orchestrationV2TestFixtures.ts';
+import type { FakeHost } from '../vendor/t3code/packages/client-runtime/testkit/FakeHost.ts';
+
+const encodeBounded = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot));
+const encodePage = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage));
+const encodeItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadStreamItem));
+const encodeOneItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
+const PAGE = 60;
+const LOG = 'test-log';
+const PATH = /^\/api\/orchestration\/threads\/([^/]+)\/(bounded|history)$/;
+
+type StreamItem = OrchestrationV2ThreadStreamItem;
+type Body<T> = T extends OrchestrationV2TurnItem
+  ? Omit<T, keyof typeof BASE | 'id' | 'threadId' | 'ordinal' | 'messageId'>
+  : never;
+/** What differs between items; the rest is filled in. */
+export type ItemBody = Body<OrchestrationV2TurnItem> & Partial<Pick<OrchestrationV2TurnItem, keyof typeof BASE>>;
+
+const BASE = {
+  runId: null as RunId | null,
+  nodeId: null,
+  providerThreadId: null,
+  providerTurnId: null,
+  nativeItemRef: null,
+  parentItemId: null,
+  status: 'completed' as OrchestrationV2TurnItem['status'],
+  title: null as string | null,
+  startedAt: null as DateTime.Utc | null,
+  completedAt: null as DateTime.Utc | null,
+  updatedAt: DateTime.makeUnsafe(0),
+};
+
+export interface Timeline {
+  readonly items: readonly OrchestrationV2TurnItem[];
+  /** Starts a run; the items added after it belong to it until the next one. */
+  startRun(at: DateTime.Utc): void;
+  endRun(at: DateTime.Utc, status?: OrchestrationV2Run['status']): void;
+  add(body: ItemBody): string;
+  change(id: string, fields: Partial<ItemBody>): void;
+  /** More text of an answer or a thought that is still being written. */
+  write(id: string, chunk: string, done?: boolean): void;
+}
+
+export interface Timelines {
+  of(threadId: string): Timeline;
+}
+
+export function serveTimelines(
+  host: FakeHost,
+  threads: ReadonlyMap<string, OrchestrationV2ThreadShell>,
+  nextSequence: () => number,
+): Timelines {
+  const timelines = new Map<string, ReturnType<typeof createTimeline>>();
+  const of = (id: string) => {
+    let timeline = timelines.get(id);
+    if (!timeline) timelines.set(id, (timeline = createTimeline(ThreadId.make(id), threads, nextSequence)));
+    return timeline;
+  };
+
+  host.setHttpPatternHandler(
+    'thread pages',
+    (path) => PATH.test(path),
+    ({ url }) =>
+      Effect.sync(() => {
+        const [, id = '', kind] = PATH.exec(url.pathname)!;
+        if (!threads.has(decodeURIComponent(id))) return new Response(null, { status: 404 });
+        const timeline = of(decodeURIComponent(id));
+        return Response.json(
+          kind === 'bounded' ? timeline.newest() : timeline.page(Number(url.searchParams.get('cursor'))),
+        );
+      }),
+  );
+  host.setRpcHandler(ORCHESTRATION_V2_WS_METHODS.subscribeThread, ({ socket, request, interrupted }) => {
+    const input = request.payload as { threadId: string; afterSequence?: number };
+    const send = (item: StreamItem) => socket.sendChunk(request.id, [encodeItem(item)]);
+    const stop = of(input.threadId).follow(input.afterSequence, send);
+    return Deferred.await(interrupted).pipe(Effect.ensuring(Effect.sync(stop)));
+  });
+  host.setRpcHandler(ORCHESTRATION_V2_WS_METHODS.getTurnItem, ({ socket, request }) =>
+    Effect.sync(() => {
+      const input = request.payload as { threadId: string; itemId: string };
+      const item = of(input.threadId).items.find(({ id }) => id === input.itemId) ?? null;
+      socket.sendExitSuccess(request.id, encodeOneItem({ item }));
+    }),
+  );
+  return { of };
+}
+
+function createTimeline(
+  threadId: ThreadId,
+  threads: ReadonlyMap<string, OrchestrationV2ThreadShell>,
+  nextSequence: () => number,
+) {
+  const items: OrchestrationV2TurnItem[] = [];
+  const messages = new Map<string, OrchestrationV2ConversationMessage>();
+  const runs: OrchestrationV2Run[] = [];
+  const log: Extract<StreamItem, { sequence: number }>[] = [];
+  const listeners = new Set<(item: StreamItem) => void>();
+  let sequence = nextSequence();
+
+  const publish = (item: (sequence: number) => (typeof log)[number]) => {
+    sequence = nextSequence();
+    log.push(item(sequence));
+    for (const listener of listeners) listener(log.at(-1)!);
+  };
+  const event = (type: 'turn-item.updated' | 'message.updated' | 'run.created' | 'run.updated', payload: unknown) =>
+    publish((next) => ({
+      kind: 'event',
+      sequence: next,
+      event: {
+        id: EventId.make(`${threadId}-event-${next}`),
+        threadId,
+        occurredAt: DateTime.nowUnsafe(),
+        type,
+        payload,
+      } as OrchestrationV2DomainEvent,
+    }));
+
+  const row = (item: OrchestrationV2TurnItem, position: number): OrchestrationV2ProjectedTurnItem => ({
+    position,
+    visibility: 'local',
+    sourceThreadId: threadId,
+    sourceItemId: item.id,
+    item,
+  });
+  const rows = (from: number, to: number) => items.slice(from, to).map((item, index) => row(item, from + index));
+  const messagesOf = (page: readonly OrchestrationV2ProjectedTurnItem[]) =>
+    page.flatMap(({ item }) => ('messageId' in item ? [messages.get(item.messageId)!] : []));
+  const projection = (from: number): OrchestrationV2ThreadProjection => {
+    const shell = threads.get(threadId)!;
+    const known = Object.fromEntries(
+      Object.keys(v2Projection.thread).map((key) => [key, shell[key as keyof OrchestrationV2ThreadShell]]),
+    ) as unknown as OrchestrationV2ThreadProjection['thread'];
+    const visibleTurnItems = rows(from, items.length);
+    return {
+      ...v2Projection,
+      thread: known,
+      runs: runs.filter((run) => visibleTurnItems.some(({ item }) => item.runId === run.id) || run === runs.at(-1)),
+      messages: messagesOf(visibleTurnItems),
+      turnItems: visibleTurnItems.map(({ item }) => item),
+      visibleTurnItems,
+      updatedAt: shell.updatedAt,
+    };
+  };
+  const cursor = (from: number) => ({ cursor: from > 0 ? String(from) : null, more: from > 0 });
+
+  const putMessage = (item: OrchestrationV2TurnItem) => {
+    if (item.type !== 'user_message' && item.type !== 'assistant_message') return;
+    const at = item.startedAt ?? item.updatedAt;
+    const message: OrchestrationV2ConversationMessage = {
+      createdBy: item.type === 'user_message' ? 'user' : 'agent',
+      creationSource: 'web',
+      id: item.messageId,
+      threadId,
+      runId: item.runId,
+      nodeId: null,
+      role: item.type === 'user_message' ? 'user' : 'assistant',
+      text: item.text,
+      attachments: [],
+      streaming: item.type === 'assistant_message' && item.streaming,
+      createdAt: at,
+      updatedAt: item.updatedAt,
+    };
+    messages.set(message.id, message);
+    if (listeners.size > 0) event('message.updated', message);
+  };
+  const putRun = (run: OrchestrationV2Run, isNew: boolean) => {
+    if (isNew) runs.push(run);
+    else runs[runs.length - 1] = run;
+    if (listeners.size > 0) event(isNew ? 'run.created' : 'run.updated', run);
+  };
+  const place = (id: string) => {
+    const index = items.findIndex((item) => item.id === id);
+    if (index < 0) throw new Error(`no item ${id}`);
+    return index;
+  };
+
+  return {
+    items,
+    startRun(at: DateTime.Utc) {
+      const shell = threads.get(threadId)!;
+      const ordinal = runs.length + 1;
+      putRun(
+        {
+          id: RunId.make(`${threadId}-run-${ordinal}`),
+          threadId,
+          ordinal,
+          providerInstanceId: shell.providerInstanceId,
+          modelSelection: shell.modelSelection,
+          providerThreadId: null,
+          userMessageId: MessageId.make(`${threadId}-item-${items.length}-message`),
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: 'running',
+          requestedAt: at,
+          startedAt: at,
+          completedAt: null,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+        true,
+      );
+    },
+    endRun(at: DateTime.Utc, status: OrchestrationV2Run['status'] = 'completed') {
+      putRun({ ...runs.at(-1)!, status, completedAt: at }, false);
+    },
+    add(body: ItemBody) {
+      const ordinal = items.length;
+      const id = TurnItemId.make(`${threadId}-item-${ordinal}`);
+      const isMessage = body.type === 'user_message' || body.type === 'assistant_message';
+      const item = {
+        ...BASE,
+        runId: runs.at(-1)?.id ?? null,
+        ...body,
+        ...(isMessage ? { messageId: MessageId.make(`${id}-message`) } : {}),
+        id,
+        threadId,
+        ordinal,
+      } as OrchestrationV2TurnItem;
+      items.push(item);
+      putMessage(item);
+      if (listeners.size > 0) event('turn-item.updated', item);
+      return id as string;
+    },
+    change(id: string, fields: Partial<ItemBody>) {
+      const index = place(id);
+      items[index] = { ...items[index]!, ...fields } as OrchestrationV2TurnItem;
+      putMessage(items[index]!);
+      event('turn-item.updated', items[index]);
+    },
+    write(id: string, chunk: string, done = false) {
+      const index = place(id);
+      const item = items[index]!;
+      if (item.type !== 'assistant_message' && item.type !== 'reasoning') throw new Error(`${item.type} has no text`);
+      const now = DateTime.nowUnsafe();
+      const ended = done ? { streaming: false, status: 'completed' as const, completedAt: now } : {};
+      items[index] = { ...item, text: item.text + chunk, updatedAt: now, ...ended };
+      const text = { offset: item.text.length, chunk, occurredAt: now, ...(done ? { done: true as const } : {}) };
+      if (item.type === 'assistant_message') {
+        const message = messages.get(item.messageId)!;
+        messages.set(message.id, { ...message, text: message.text + chunk, streaming: !done, updatedAt: now });
+        publish((next) => ({
+          kind: 'text-delta',
+          sequence: next,
+          target: 'message',
+          id: item.messageId,
+          mirrorItemId: item.id,
+          ...text,
+        }));
+      } else publish((next) => ({ kind: 'text-delta', sequence: next, target: 'turn-item', id: item.id, ...text }));
+    },
+    newest() {
+      const from = Math.max(0, items.length - PAGE);
+      const { cursor: historyCursor, more: hasMoreHistory } = cursor(from);
+      return encodeBounded({
+        snapshotSequence: sequence,
+        eventLogId: LOG,
+        projection: projection(from),
+        historyCursor,
+        hasMoreHistory,
+        latestLocalTurnOrdinal: items.at(-1)?.ordinal ?? null,
+      });
+    },
+    page(end: number) {
+      const from = Math.max(0, end - PAGE);
+      const page = rows(from, end);
+      const { cursor: nextCursor, more: hasMoreHistory } = cursor(from);
+      return encodePage({
+        snapshotSequence: sequence,
+        items: page,
+        messages: messagesOf(page),
+        nextCursor,
+        hasMoreHistory,
+      });
+    },
+    follow(after: number | undefined, send: (item: StreamItem) => void) {
+      if (after === undefined) {
+        const from = Math.max(0, items.length - PAGE);
+        const { cursor: historyCursor, more: hasMoreHistory } = cursor(from);
+        send({
+          kind: 'snapshot',
+          snapshotSequence: sequence,
+          projection: projection(from),
+          historyCursor,
+          hasMoreHistory,
+          latestLocalTurnOrdinal: items.at(-1)?.ordinal ?? null,
+        });
+      } else for (const item of log) if (item.sequence > after) send(item);
+      send({ kind: 'synchronized', eventLogId: LOG });
+      listeners.add(send);
+      return () => void listeners.delete(send);
+    },
+  };
+}

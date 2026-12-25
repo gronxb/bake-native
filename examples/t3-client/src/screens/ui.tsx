@@ -1,5 +1,6 @@
 import { type TextInput, useWindowDimensions } from '@bake-native/react';
-import type { ComponentProps, ReactNode } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useState } from 'react';
+import { Clipboard } from '../../native/clipboard/Clipboard.native';
 
 /** Room for the list beside the thread. Not for the first screen, which is drawn before the window is known. */
 export const useIsWide = () => useWindowDimensions().width >= 760;
@@ -50,5 +51,32 @@ export function Message({
       {detail ? <text className="text-center text-sm text-soft">{detail}</text> : null}
       {children}
     </view>
+  );
+}
+
+/** Copies a text and says so for a moment. Text on the screen cannot be selected yet, see #1159. */
+export function CopyButton({ label, text }: { label: string; text: string }) {
+  const [state, setState] = useState<'ready' | 'copied' | 'failed'>('ready');
+  useEffect(() => {
+    if (state === 'ready') return;
+    const timer = setTimeout(() => setState('ready'), 1500);
+    return () => clearTimeout(timer);
+  }, [state]);
+  const copy = () =>
+    Clipboard.writeText(text).then(
+      () => setState('copied'),
+      () => setState('failed'),
+    );
+  return (
+    <pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => void copy()}
+      className="min-h-9 justify-center rounded-md px-2 active:bg-raised"
+    >
+      <text className={`text-xs ${state === 'failed' ? 'text-bad' : 'text-soft'}`}>
+        {state === 'ready' ? 'Copy' : state === 'copied' ? 'Copied' : 'Not copied'}
+      </text>
+    </pressable>
   );
 }

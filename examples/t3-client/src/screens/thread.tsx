@@ -5,6 +5,7 @@ import type { Client } from '../connection/client.ts';
 import { useClient } from '../state/client-context.tsx';
 import { selection } from '../state/view-state.ts';
 import { useStore } from '../state/use-store.ts';
+import { Timeline } from './timeline.tsx';
 import { Message, useIsWide } from './ui.tsx';
 
 const useThread = (client: Client, key: string) =>
@@ -12,16 +13,20 @@ const useThread = (client: Client, key: string) =>
     .flatMap((section) => section.threads)
     .find((thread) => thread.key === key);
 
-/** One thread. Its messages come with the next step of the port. */
 export function ThreadPane({ client, threadKey }: { client: Client; threadKey: string }) {
   const thread = useThread(client, threadKey);
   if (!thread) return <Message title="This thread is no longer on the server" />;
   return (
-    <view className="flex-1 gap-1 p-6">
-      <text accessibilityRole="heading" aria-level={1} className="text-xl font-bold text-ink">
-        {thread.title}
-      </text>
-      <text className="text-sm text-soft">{thread.project}</text>
+    <view className="min-h-0 flex-1">
+      <view className="gap-0.5 border-0 border-b border-solid border-line px-4 py-3">
+        <text accessibilityRole="heading" aria-level={1} numberOfLines={1} className="text-base font-semibold text-ink">
+          {thread.title}
+        </text>
+        <text numberOfLines={1} className="text-sm text-soft">
+          {[thread.project, thread.status].filter(Boolean).join(' · ')}
+        </text>
+      </view>
+      <Timeline key={threadKey} view={client.thread(thread.serverId, thread.threadId)} />
     </view>
   );
 }

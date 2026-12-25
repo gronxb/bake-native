@@ -1,6 +1,7 @@
 import { type EnvironmentConnectionPresentation, connectionStatusText } from '@t3tools/client-runtime/connection';
 import { ConnectionOnboarding, EnvironmentRegistry } from '@t3tools/client-runtime/connection';
 import { EnvironmentId } from '@t3tools/contracts/baseSchemas';
+import { createThreadView, type ThreadView } from './thread-view.ts';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -30,6 +31,8 @@ export interface Client {
   /** Pairs with the server of a pairing link; rejects with an error whose message can be shown. */
   pair(pairingUrl: string): Promise<string>;
   removeServer(id: string): Promise<void>;
+  /** What is in a thread. It stays loaded while a screen follows it. */
+  thread(serverId: string, threadId: string): ThreadView;
   close(): Promise<void>;
 }
 
@@ -69,7 +72,18 @@ export async function startClient(host: Host): Promise<Client> {
     threadSections(get(atoms.threads.visibleThreadShellsAtom), get(atoms.projects.projectsAtom), get(minuteAtom)),
   );
 
+  const views = new Map<string, ThreadView>();
+
   return {
+    thread(serverId, threadId) {
+      const key = `${serverId}:${threadId}`;
+      let view = views.get(key);
+      if (!view) {
+        view = createThreadView({ atoms, runtime, store }, serverId, threadId);
+        views.set(key, view);
+      }
+      return view;
+    },
     servers: store(serversAtom),
     threads: store(threadsAtom),
     pair: (pairingUrl) =>

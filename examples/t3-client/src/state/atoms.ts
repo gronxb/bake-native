@@ -8,7 +8,9 @@ import { createServerEnvironmentAtoms } from '@t3tools/client-runtime/state/serv
 import { createEnvironmentSessionAtoms } from '@t3tools/client-runtime/state/session';
 import { createEnvironmentShellAtoms, createEnvironmentSnapshotAtom } from '@t3tools/client-runtime/state/shell';
 import {
+  createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
+  createEnvironmentThreadStateAtoms,
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
 } from '@t3tools/client-runtime/state/threads';
@@ -48,7 +50,9 @@ export function createAtoms(runtime: AtomRuntime) {
     hiddenThreadTagsAtom: servers.hiddenThreadTagsAtom,
     threadGroupsEnabledAtom: servers.threadGroupsEnabledAtom,
   });
-  return { catalog, presentation, shell, projects, commands, threads };
+  const threadState = createEnvironmentThreadStateAtoms(runtime);
+  const details = createEnvironmentThreadDetailAtoms(threadState.stateAtom);
+  return { catalog, presentation, shell, projects, commands, threads, threadState, details };
 }
 
 export type Atoms = ReturnType<typeof createAtoms>;

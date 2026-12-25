@@ -4,25 +4,12 @@ import { test } from 'node:test';
 import { CATALOG_KEY } from '../src/connection/catalog-store.ts';
 import { type ServerStatus, startClient } from '../src/connection/client.ts';
 import { wakeupAfter } from '../src/connection/wakeup.ts';
-import type { Store } from '../src/state/store.ts';
 import type { ThreadSection } from '../src/state/thread-list.ts';
 import { memoryHost } from './memory-host.ts';
 import { addSampleThreads } from './sample.ts';
 import { PAIRING_CODE, startTestServer } from './server.ts';
+import { until } from './until.ts';
 
-function until<A>(store: Store<A>, accept: (value: A) => boolean) {
-  return new Promise<A>((resolve, reject) => {
-    const check = () => {
-      if (!accept(store.get())) return;
-      clearTimeout(timer);
-      stop();
-      resolve(store.get());
-    };
-    const timer = setTimeout(() => reject(new Error(`last seen: ${JSON.stringify(store.get())}`)), 15_000);
-    const stop = store.subscribe(check);
-    check();
-  });
-}
 const connected = (servers: readonly ServerStatus[] | null) => servers?.[0]?.phase === 'connected';
 const titles = (sections: readonly ThreadSection[], id: ThreadSection['id']) =>
   sections.find((section) => section.id === id)?.threads.map((thread) => thread.title) ?? [];

@@ -12,6 +12,7 @@ import * as Exit from 'effect/Exit';
 import * as Scope from 'effect/Scope';
 import { WebSocketServer } from 'ws';
 import { type Conversations, serveConversations } from './conversations.ts';
+import { addSampleMessages, writeAnswer } from './sample-messages.ts';
 import { addSampleThreads } from './sample.ts';
 import { type FakeHost, makeFakeHost } from '../vendor/t3code/packages/client-runtime/testkit/FakeHost.ts';
 
@@ -49,6 +50,8 @@ export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<
   const actions: Record<string, (query: URLSearchParams) => void> = {
     drop: () => host.dropSockets(),
     rename: (query) => conversations.setThread(query.get('id')!, { title: query.get('title')! }),
+    write: (query) =>
+      void writeAnswer(conversations.timeline(query.get('id')!), { everyMs: Number(query.get('ms') ?? 40) }),
     remove: (query) => conversations.removeThread(query.get('id')!),
   };
 
@@ -123,5 +126,6 @@ export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const server = await startTestServer(Number(process.argv[2] ?? 0), process.argv[3]);
   addSampleThreads(server.conversations);
+  addSampleMessages(server.conversations);
   console.log(`Pair with ${server.pairingUrl}`);
 }

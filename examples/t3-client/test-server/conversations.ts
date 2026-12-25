@@ -16,6 +16,7 @@ import {
   v2Project,
   v2ThreadShell,
 } from '../vendor/t3code/packages/client-runtime/src/state/orchestrationV2TestFixtures.ts';
+import { type Timeline, serveTimelines } from './timelines.ts';
 import type { FakeHost } from '../vendor/t3code/packages/client-runtime/testkit/FakeHost.ts';
 
 const encodeSnapshot = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ShellHttpSnapshot));
@@ -29,6 +30,8 @@ export interface Conversations {
   /** Adds a thread or changes one, and tells every connected client. */
   setThread(id: string, fields: ThreadFields): void;
   removeThread(id: string): void;
+  /** The messages of a thread. */
+  timeline(id: string): Timeline;
 }
 
 export const minutesAgo = (minutes: number) => DateTime.makeUnsafe(Date.now() - minutes * 60_000);
@@ -41,6 +44,8 @@ export function serveConversations(host: FakeHost): Conversations {
   const threads = new Map<string, OrchestrationV2ThreadShell>();
   const listeners = new Set<(item: Item) => void>();
   let sequence = 1;
+
+  const timelines = serveTimelines(host, threads, () => (sequence += 1));
 
   const snapshot = (): OrchestrationV2ShellSnapshot => ({
     schemaVersion: 1,
@@ -67,6 +72,7 @@ export function serveConversations(host: FakeHost): Conversations {
 
   return {
     threads,
+    timeline: timelines.of,
     setThread(id, fields) {
       const threadId = ThreadId.make(id);
       const now = minutesAgo(0);
