@@ -402,6 +402,7 @@ impl DocCore {
         }
 
         if (*node).set_attr(name, value) {
+            self.note_scroll_index(node, name);
             if (*node).kind == Tag::Modal && matches!(name, "data-bake-level" | "data-bake-pass" | "aria-modal") {
                 self.configure_overlay(node, self.overlays.focus_scope());
             }

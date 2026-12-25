@@ -20,6 +20,7 @@ impl DocCore {
         } else if !self.layout_dirty()
             && (*self.root).dirty == 0
             && self.overlays.pending_focus.is_none()
+            && self.scroll_wishes.is_empty()
         {
             return false;
         }
@@ -149,7 +150,6 @@ impl<H: NativeHostConfig> Doc<H> {
             if let Some(field) = field {
                 self.keep_in_view(field);
             }
-            self.tell_scroll_moves();
         } else if (*root).dirty != 0 {
             self.apply_tree(
                 root,
@@ -161,6 +161,8 @@ impl<H: NativeHostConfig> Doc<H> {
             );
         }
 
+        self.settle_scroll_wishes();
+        self.tell_scroll_moves();
         self.finish_parked(&mut stats);
         self.sync_host_focus();
         self.host.on_commit_end();
