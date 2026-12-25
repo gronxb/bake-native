@@ -10,9 +10,9 @@ import { bundle } from './bundle.ts';
 const { chromium } = createRequire(join(import.meta.dirname, '../e2e/package.json'))('playwright');
 
 const INITIAL_COUNT = 24;
-// `p.closed` is state outside of the data: the rows of that name render nothing.
+// `p.closed` and `p.open` are state outside of the data: the rows of that name render nothing, but for these.
 const list = `<List {...p.list} data={p.data} keyExtractor={(row) => row.id} estimatedItemHeight={177}
-  style={{ height: 600, width: 300, flexShrink: 0 }} renderItem={({ item }) => item.height && item.id[0] !== p.closed
+  style={{ height: 600, width: 300, flexShrink: 0 }} renderItem={({ item }) => item.height && (item.id[0] !== p.closed || p.open?.includes(item.id))
     ? <View testID={item.id} style={{ height: item.height, flexShrink: 0 }}/> : null}/>`;
 const show = `globalThis.show = (first) => {
   const box = document.body.appendChild(document.createElement('div')), root = createRoot(box);
@@ -175,6 +175,43 @@ for (const name of ['react', 'octane'] as const)
       );
       assert.deepEqual(got.at, [['t1', 50], ['t1', 50], ['t1', 50]]); // prettier-ignore
       assert.deepEqual(got.again, all);
+    });
+
+    test('a few of 400 closed rows open without new data: all of them are found', async () => {
+      const open = ['r0', 'r100', 'r250', 'r399'];
+      const got = await run(
+        async (g, { data, open }) => {
+          const app = g.show({ data, closed: 'r' });
+          await g.settle(app.list);
+          const behind = app.list.querySelector('[data-testid=t0]');
+          app.set({ open });
+          await g.settle(app.list);
+          const kept = behind === app.list.querySelector('[data-testid=t0]');
+          const all = await g.readAll(app.list);
+          app.end();
+          return { kept, all: all.filter((id: string) => id[0] === 'r') };
+        },
+        { data: [...rows('h', 1, 50), ...rows('r', 400, 40), ...rows('t', 30, 100)], open },
+      );
+      assert.deepEqual(got, { kept: true, all: open });
+    });
+
+    test('one of 400 empty rows gets a height with new data, and all rows are new objects', async () => {
+      const data = [...rows('h', 1, 50), ...rows('r', 400, 0), ...rows('t', 30, 100)];
+      const got = await run(
+        async (g, [data, next]) => {
+          const app = g.show({ data });
+          await g.settle(app.list);
+          const behind = app.list.querySelector('[data-testid=t0]');
+          app.set({ data: next });
+          const { seen } = await g.settle(app.list);
+          const kept = behind === app.list.querySelector('[data-testid=t0]');
+          app.end();
+          return { kept, seen: seen.slice(0, 3) };
+        },
+        [data, data.map((row) => (row.id === 'r200' ? { ...row, height: 40 } : { ...row }))],
+      );
+      assert.deepEqual(got, { kept: true, seen: [['h0', 0], ['r200', 50], ['t0', 90]] }); // prettier-ignore
     });
 
     test('rows that open while none of them has an element are measured when the reader comes', async () => {

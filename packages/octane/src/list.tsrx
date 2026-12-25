@@ -120,11 +120,7 @@ function TimelineWebRow(props) @{
     if (!dynamic) return;
     const node = rowEl.current;
     if (!node) return;
-    const measure = () => {
-      const rectH = typeof node.getBoundingClientRect === 'function' ? node.getBoundingClientRect().height : 0;
-      const hVal = rectH > 0 ? rectH : node.offsetHeight || 0;
-      if (hVal > 0) props.onMeasure(index, itemKey, hVal);
-    };
+    const measure = () => props.onMeasure(index, itemKey, node);
     measure();
     if (typeof ResizeObserver === 'function') {
       const ro = new ResizeObserver(measure);
@@ -536,15 +532,9 @@ export function BakeList(props) @{
   if (useTimelineWeb && timelineRef.current) {
     const tl = timelineRef.current;
     timelineContentH = tl.contentHeight();
-    const range = tl.slotRange(initialPool);
-    const keys = tl.slotKeys(range, keyExtractor, recycleItems);
-    for (let i = range.start; i < range.end; i++) {
-      timelineRows.push({
-        index: i,
-        top: tl.rowTop(i),
-        key: keys[i - range.start],
-      });
-    }
+    const rows = tl.slotRows(initialPool);
+    const keys = tl.slotKeys(rows, keyExtractor, recycleItems);
+    rows.forEach((index, place) => timelineRows.push({ index, top: tl.rowTop(index), key: keys[place] }));
   }
 
   @if (useNativeList) {

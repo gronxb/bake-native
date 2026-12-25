@@ -2,6 +2,7 @@
 // Shared by @bake-native/react and @bake-native/octane on Web and pinned to the exact same
 // coordinate system & scroll-anchor invariants as GPUI (Rust), UIKit (Swift), and Android (Kotlin).
 
+import { createEmptyRows } from './list-empty-rows.js';
 import { rowsChangeBetween, rowThatStays } from './list-place.js';
 import { listRowEdits } from './list-row-edits.js';
 import { listRowKey } from './list-slot-pool.js';
@@ -16,6 +17,7 @@ export function createHeightIndex(count, defaultHeight) {
   let n = Math.max(0, count | 0);
   let deltas = new Float64Array(n);
   let bit = new Float64Array(n + 1);
+  let emptyRows = 0;
 
   function bitAdd(idx, delta) {
     for (let i = idx; i <= n; i += i & -i) bit[i] += delta;
@@ -39,7 +41,7 @@ export function createHeightIndex(count, defaultHeight) {
 
   function rowHeight(row) {
     if (row < 0 || row >= n) return dh;
-    return Math.max(1, dh + deltas[row]);
+    return dh + deltas[row];
   }
 
   function totalHeight() {
@@ -48,10 +50,11 @@ export function createHeightIndex(count, defaultHeight) {
 
   function setMeasured(row, height) {
     if (row < 0 || row >= n || !Number.isFinite(height)) return 0;
-    const nextH = Math.max(1, height);
+    const nextH = Math.max(0, height);
     const curH = rowHeight(row);
     const diff = nextH - curH;
     if (Math.abs(diff) <= 0.5) return 0;
+    emptyRows += (nextH === 0) - (curH === 0);
     deltas[row] = nextH - dh;
     bitAdd(row + 1, diff);
     return diff;
@@ -63,22 +66,28 @@ export function createHeightIndex(count, defaultHeight) {
     if (!dynamic || Math.abs(nextDh - dh) > 0.01) {
       dh = nextDh;
       n = nextN;
+      emptyRows = 0;
       deltas = new Float64Array(n);
       bit = new Float64Array(n + 1);
       return;
     }
     const nextDeltas = new Float64Array(nextN);
+    let nextEmpty = 0;
     if (typeof keyHeightsForIndex === 'function') {
       for (let i = 0; i < nextN; i++) {
         const cached = keyHeightsForIndex(i);
-        if (cached !== undefined) nextDeltas[i] = Math.max(1, cached) - dh;
+        if (cached === undefined) continue;
+        nextDeltas[i] = cached - dh;
+        if (cached === 0) nextEmpty++;
       }
     } else {
       const keep = Math.min(n, nextN);
       for (let i = 0; i < keep; i++) nextDeltas[i] = deltas[i];
+      if (emptyRows > 0) for (let i = 0; i < keep; i++) if (deltas[i] === -dh) nextEmpty++;
     }
     n = nextN;
     deltas = nextDeltas;
+    emptyRows = nextEmpty;
     rebuildBit();
   }
 
@@ -98,6 +107,10 @@ export function createHeightIndex(count, defaultHeight) {
   return {
     get count() {
       return n;
+    },
+    /** How many rows are measured with a height of 0. */
+    get emptyRows() {
+      return emptyRows;
     },
     get defaultHeight() {
       return dh;
@@ -134,6 +147,9 @@ export function createTimelineLayout({
 } = {}) {
   const heights = createHeightIndex(count, estimatedHeight);
   const keyedHeights = new Map();
+  const emptyRows = createEmptyRows();
+  // The rows that have an element, in their order.
+  let shownRows = [];
 
   let itemCount = Math.max(0, count | 0);
   let estH = Math.max(1, Number(estimatedHeight) || 1);
@@ -305,6 +321,7 @@ export function createTimelineLayout({
       scrollY = Math.max(0, Math.min(newMax, target));
     }
 
+    if (data !== lastDataRef) emptyRows.keepOnly(data);
     lastCount = nextCount;
     lastDataRef = data;
     lastKeyExtractor = keyExtractor;
@@ -316,6 +333,13 @@ export function createTimelineLayout({
   function pushesContent(row, isMeasured) {
     const top = rowTop(row);
     const bottom = top + rowHeight(row);
+    // A row without a height at the edge where the list starts is not in view, unless the list is at its start.
+    if (rowHeight(row) === 0) {
+      if (isInverted || (isSticky && !holdsTop)) {
+        return bottom < scrollY + viewportHeight - 0.5 || maxScroll() - scrollY <= 0.5;
+      }
+      return scrollY > 0 && top <= scrollY + 0.5;
+    }
     // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
     if (isInverted || (isSticky && !holdsTop)) return bottom <= scrollY + viewportHeight + 0.5;
     // The estimate of a row was never on the screen, so its first height moves nothing below it. A
@@ -328,15 +352,34 @@ export function createTimelineLayout({
     return row < itemCount && (!lastKeyExtractor || lastKeyExtractor(lastDataRef[row], row) === key);
   }
 
+  /** An empty row grew: the empty rows next to it that have no element may have grown with it. */
+  function guessRunAround(row) {
+    const shown = new Set(shownRows);
+    emptyRows.forget(lastDataRef?.[row]);
+    for (const step of [-1, 1]) {
+      for (let r = row + step; r >= 0 && r < itemCount && rowHeight(r) === 0; r += step) {
+        if (!shown.has(r)) emptyRows.forget(lastDataRef?.[r]);
+      }
+    }
+  }
+
+  /** Takes the height of a row. `changed` says that the List has to render again. */
   function measureRow(row, key, measuredHeight) {
-    if (!isDynamic || row < 0 || row >= itemCount || !Number.isFinite(measuredHeight) || measuredHeight <= 0) {
+    if (!isDynamic || row < 0 || row >= itemCount || !(measuredHeight >= 0 && measuredHeight < Infinity)) {
       return { changed: false, scrollY, delta: 0 };
     }
     const pushes = pushesContent(row, keyedHeights.has(key));
+    const wasEmpty = rowHeight(row) === 0;
     const delta = heights.setMeasured(row, measuredHeight);
+    let askedAgain = false;
+    if (rowHeight(row) === 0) {
+      const item = lastDataRef?.[row];
+      askedAgain = emptyRows.guessesWait && emptyRows.isGuess(item);
+      emptyRows.measure(item);
+    } else if (wasEmpty) guessRunAround(row);
     // Also a height equal to the estimate is a measured one.
     if (key !== undefined && (delta !== 0 || !keyedHeights.has(key))) keyedHeights.set(key, rowHeight(row));
-    if (delta === 0) return { changed: false, scrollY, delta: 0 };
+    if (delta === 0) return { changed: askedAgain, scrollY, delta: 0 };
     const newMax = maxScroll();
     if (isSticky && isPinnedToBottom) {
       scrollY = newMax;
@@ -414,6 +457,28 @@ export function createTimelineLayout({
     return { start, end };
   }
 
+  function emptyRowsToShow(start, end, limit) {
+    const runs = [];
+    for (let from = start; from < end; from++) {
+      if (rowHeight(from) > 0) continue;
+      let to = from + 1;
+      while (to < end && rowHeight(to) === 0) to++;
+      const top = rowTop(from);
+      // Between the viewport and the start of the list the last row of a run is the nearest one.
+      const fromEnd = isInverted
+        ? top >= scrollY + viewportHeight - 0.5 && maxScroll() - scrollY > 0.5
+        : top <= scrollY + 0.5 && scrollY > 0;
+      runs.push({
+        from,
+        to,
+        distance: Math.max(0, scrollY - top, top - scrollY - viewportHeight),
+        fromEnd,
+      });
+      from = to;
+    }
+    return emptyRows.choose(runs, lastDataRef, Math.max(1, limit));
+  }
+
   return {
     get count() {
       return itemCount;
@@ -446,23 +511,24 @@ export function createTimelineLayout({
     scrollToEnd,
     scrollToIndex,
     visibleRange,
-    // Timelines key the visible range by item, or by relative position
-    // when the caller opts into recycling component state.
-    slotRange(initialCount) {
-      return viewportHeight > 0 ? visibleRange() : { start: 0, end: Math.min(itemCount, initialCount) };
+    /** The rows that get an element, in their order: those near the viewport, but at most `initialCount` empty ones. */
+    slotRows(initialCount) {
+      const { start, end } = viewportHeight > 0 ? visibleRange() : { start: 0, end: Math.min(itemCount, initialCount) };
+      const chosen = heights.emptyRows > 0 ? emptyRowsToShow(start, end, initialCount) : null;
+      const rows = [];
+      for (let i = start; i < end; i++) if (!chosen || rowHeight(i) > 0 || chosen.has(i)) rows.push(i);
+      return (shownRows = rows);
     },
     /** One key per rendered row: the row's own, or its place with `recycleItems`. A renderer drops or
      * doubles siblings with equal keys, so each later row of a key gets a number as well. */
-    slotKeys({ start, end }, keyExtractor, recycleItems) {
+    slotKeys(rows, keyExtractor, recycleItems) {
       const seen = new Map();
-      const keys = [];
-      for (let i = start; i < end; i++) {
-        const key = recycleItems ? String(i - start) : listRowKey(keyExtractor, lastDataRef[i], i);
+      return rows.map((row, place) => {
+        const key = recycleItems ? String(place) : listRowKey(keyExtractor, lastDataRef[row], row);
         const twins = seen.get(key) ?? 0;
         seen.set(key, twins + 1);
-        keys.push(twins ? key + '\0' + twins : key);
-      }
-      return keys;
+        return twins ? key + '\0' + twins : key;
+      });
     },
   };
 }

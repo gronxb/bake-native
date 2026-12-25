@@ -168,16 +168,16 @@ test('timeline slots follow keys by default and relative positions when recycled
   const data = Array.from({ length: 20 }, (_, id) => ({ id: 'row-' + id }));
   const layout = createTimelineLayout({ count: data.length, estimatedHeight: 40 });
   layout.syncConfig({ data, keyExtractor: defaultListKey, estimatedHeight: 40, overscan: 0 });
-  assert.deepEqual(layout.slotRange(3), { start: 0, end: 3 });
+  assert.deepEqual(layout.slotRows(3), [0, 1, 2]);
   layout.setViewport(80);
   layout.onUserScroll(200);
-  const range = layout.slotRange(3);
-  assert.equal(range.start, 5);
-  assert.equal(layout.slotKeys(range, defaultListKey, false)[1], 'row-6');
-  assert.equal(layout.slotKeys(range, defaultListKey, true)[1], '1');
-  const twins = layout.slotKeys(range, () => 'same', false);
+  const rows = layout.slotRows(3);
+  assert.equal(rows[0], 5);
+  assert.equal(layout.slotKeys(rows, defaultListKey, false)[1], 'row-6');
+  assert.equal(layout.slotKeys(rows, defaultListKey, true)[1], '1');
+  const twins = layout.slotKeys(rows, () => 'same', false);
   assert.equal(twins[0], 'same');
-  assert.equal(new Set(twins).size, range.end - range.start);
+  assert.equal(new Set(twins).size, rows.length);
 });
 
 test('a host bind during first mount or regrowth reaches the new slot exactly once', () => {

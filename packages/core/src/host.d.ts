@@ -318,7 +318,7 @@ export declare function createMeasureRounds(list: {
   apply(row: number, key: string, height: number): boolean;
   hasRow(row: number, key: string): boolean;
 }): {
-  measure(row: number, key: string, height: number): void;
+  measure(row: number, key: string, node: Pick<Element, 'getBoundingClientRect' | 'getClientRects'>): void;
   rendered(): void;
   stop(): void;
 };
