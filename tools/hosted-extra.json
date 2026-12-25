@@ -1,0 +1,54 @@
+{
+  "list-end-red": {
+    "commit": "bbbe88671c0cd93aee9be7d210ddf9a3d47868c1",
+    "rust": true,
+    "only": [
+      "BakeListPlaceTests/testAListThatOpensAtItsEndHasTheHeightsOfItsRows",
+      "BakeListPlaceTests/testEqualRowsHaveTheirOwnHeightAfterAScroll"
+    ],
+    "expected": {
+      "BakeListPlaceTests/testAListThatOpensAtItsEndHasTheHeightsOfItsRows": {
+        "must": [424, 424]
+      },
+      "BakeListPlaceTests/testEqualRowsHaveTheirOwnHeightAfterAScroll": {
+        "must": [447]
+      }
+    }
+  },
+  "list-end-green": {
+    "commit": "cb1816d40628fefca8ee18345a5492a039cb895f",
+    "rust": false,
+    "only": ["BakeListPlaceTests", "BakeListSlotsTests"],
+    "expected": {
+      "BakeListPlaceTests/testRowsThatGetTheirHeightAfterScrollToIndexLeaveThatRowWhereItIs": "passed",
+      "BakeListPlaceTests/testTheHeightOfARowIsItsFirstOneUntilACommitConfirmsIt": "passed",
+      "BakeListPlaceTests/testTheHoldEndsWhenRowsComeOrGoBetweenTheUpperRowAndTheKeptOne": "passed",
+      "BakeListPlaceTests/testTheListIsWhereChromiumHasIt": "passed",
+      "BakeListPlaceTests/testAListThatOnlyKeepsItsOffsetFailsTheTable": "passed",
+      "BakeListPlaceTests/testValuesMoveWithTheirRows": "passed",
+      "BakeListPlaceTests/testRowsAndOffsetChangeBeforeTheNextFrame": "passed",
+      "BakeListPlaceTests/testAnAnimatedScrollToIndexReachesItsRow": {
+        "open": [258, 259]
+      },
+      "BakeListPlaceTests/testRowsBeforeTheFirstFrameOfAnAnimatedScrollToIndexDoNotStopIt": {
+        "open": [270]
+      },
+      "BakeListPlaceTests/testRowsThatComeAfterAScrollInOneEventDoNotChangeItsRow": {
+        "open": [286]
+      },
+      "BakeListPlaceTests/testAnAnimatedScrollToIndexGoesOnToItsRow": {
+        "open": [297, 298, 307, 308]
+      },
+      "BakeListPlaceTests/testTheFirstRowsHaveTheirOwnHeightWithoutAnotherCommit": "passed",
+      "BakeListPlaceTests/testAListThatOpensAtItsEndHasTheHeightsOfItsRows": "passed",
+      "BakeListPlaceTests/testEqualRowsHaveTheirOwnHeightAfterAScroll": "passed",
+      "BakeListPlaceTests/testACommitOneFrameAfterTheBindDoesNotMoveTheRowsInView": "passed",
+      "BakeListPlaceTests/testRowsMuchLowerThanTheEstimateSettleAndThenAskForNoLayout": "passed",
+      "BakeListPlaceTests/testTwoChangesInOneEventBothCount": "passed",
+      "BakeListPlaceTests/testAViewThatIsMadeAgainTakesNoOldChange": "passed",
+      "BakeListSlotsTests/testASlotWaitsUntilJavaScriptHearsOfItsLastBind": "passed",
+      "BakeListSlotsTests/testBakedSlotsKeepTheirIndicesUntilRecyclingStarts": "passed",
+      "BakeListSlotsTests/testRegistrationKeepsIndicesAndFreeSlotsInSync": "passed"
+    }
+  }
+}
