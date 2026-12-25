@@ -78,3 +78,15 @@ fn the_rule_that_every_measure_shares_is_chromiums() {
     });
     assert_eq!(crate::host::measure_lines("One\ntwo", 100., 0, 0, |_| None), None);
 }
+
+#[test]
+fn the_estimate_without_any_font_follows_the_same_rule() {
+    let space = 100.;
+    let size = |text, max_lines, max_w| crate::host::estimate_text_size(text, 16., 400, max_lines, max_w);
+    let (short, line) = size("One two", 0, f32::INFINITY);
+    assert!(short < space);
+    assert_eq!(size(LONG, 0, space).0, space);
+    assert_eq!(size(LONG, 1, space), (space, line));
+    assert_eq!(size("One\nOne two\ntwo", 0, space), (short, 3. * line));
+    assert_eq!(size("One\nOne two", 1, space), (short, line));
+}

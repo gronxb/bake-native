@@ -1,6 +1,6 @@
 //! The retained host owns the font context read by core's measurement hooks.
 #![allow(unsafe_op_in_unsafe_fn)]
-use super::text::{estimate_text_width, measure_lines, wrap_text_lines};
+use super::text::{estimate_text_size, measure_lines};
 use bake_core::doc::DocHooks;
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -268,23 +268,8 @@ impl DesktopFonts {
             return Size::new(w, h);
         }
 
-        let line_h = (font_size * 1.25).ceil().max(1.0);
-        if text.is_empty() {
-            return Size::new(0., line_h);
-        }
-        let lines = wrap_text_lines(text, max_w, max_lines, true, |s| {
-            estimate_text_width(s, font_size, weight)
-        });
-        let mut widest = 0.0f32;
-        for l in &lines {
-            widest = widest.max(estimate_text_width(l, font_size, weight));
-        }
-        let capped_w = if max_w.is_finite() && max_w > 0.0 {
-            widest.min(max_w)
-        } else {
-            widest
-        };
-        Size::new(capped_w.ceil(), lines.len().max(1) as f32 * line_h)
+        let (w, h) = estimate_text_size(text, font_size, weight, max_lines, max_w);
+        Size::new(w, h)
     }
 }
 

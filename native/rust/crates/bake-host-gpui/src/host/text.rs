@@ -22,6 +22,13 @@ pub fn estimate_text_width(text: &str, font_size: f32, weight: u16) -> f32 {
     if w > 0.0 { w + 2.0 } else { 0.0 }
 }
 
+/// The size of a text for a host that has no font: [`measure_lines`] with the estimate.
+pub(crate) fn estimate_text_size(text: &str, font_size: f32, weight: u16, max_lines: u8, max_w: f32) -> (f32, f32) {
+    let measured = measure_lines(text, max_w, max_lines, 0, |s| Some(estimate_text_width(s, font_size, weight)));
+    let (width, lines) = measured.unwrap_or_default();
+    (width.ceil(), lines as f32 * (font_size * 1.25).ceil().max(1.0))
+}
+
 /// Wrap `text` into lines and return `(line_text, has_ellipsis)` pairs.
 pub fn wrap_text_lines_ex<F>(
     text: &str,
