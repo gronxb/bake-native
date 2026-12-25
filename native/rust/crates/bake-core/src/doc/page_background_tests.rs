@@ -162,7 +162,7 @@ fn a_box_that_fills_the_page_goes_before_html_and_body() {
 fn a_stylesheet_and_the_mode_raise_the_number() {
     unsafe {
         let mut doc = new_doc();
-        build(&mut doc, doc.root, &view(FULL, ""));
+        on_root(&mut doc, &view(FULL, ""));
         doc.commit(PAGE.0, PAGE.1);
         let before = doc.page_background_changes();
         doc.load_stylesheet("body { background: #ff0000 }");
@@ -172,7 +172,7 @@ fn a_stylesheet_and_the_mode_raise_the_number() {
 
         let mut doc = new_doc();
         doc.load_stylesheet(":root { color-scheme: light dark }");
-        build(&mut doc, doc.root, &view(FULL, ""));
+        on_root(&mut doc, &view(FULL, ""));
         doc.commit(PAGE.0, PAGE.1);
         let (light, before) = (doc.page_background_argb(), doc.page_background_changes());
         doc.set_environment(true, 1.0, false, "en");
@@ -187,7 +187,7 @@ fn a_stylesheet_and_the_mode_raise_the_number() {
 fn a_text_that_gets_a_background_is_seen() {
     unsafe {
         let mut doc = new_doc();
-        let text = build(&mut doc, doc.root, &boxed(Tag::Text, ON_TOP, "", vec![]));
+        let text = on_root(&mut doc, &boxed(Tag::Text, ON_TOP, "", vec![]));
         doc.commit(PAGE.0, PAGE.1);
         assert_eq!(doc.page_background_argb(), WHITE, "SETUP");
         style(&mut doc, text, BG);
