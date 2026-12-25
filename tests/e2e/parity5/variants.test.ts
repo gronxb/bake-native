@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { build } from 'vite';
@@ -81,4 +81,25 @@ test('missing, package and non-CSS imports are left for the build to resolve', (
   const panel = readFileSync(join(root, 'src/Panel.tsrx'), 'utf8');
   const theme = panel.match(/['"]([^'"]+theme.css)['"]/)!;
   expect(readFileSync(resolve(root, 'src', theme[1]), 'utf8')).toContain('.theme');
+});
+
+test('no compared page asks the web for the browser control that no other target draws', () => {
+  // `appearance="native"` of Octane's Picker and slider is read on the web only. Every other target draws the
+  // shared CSS control, so such a page compares two different controls.
+  const files = new Set<string>();
+  const sources = new Map<string, string>();
+  for (const [name, variant] of Object.entries<any>(VARIANTS)) {
+    if (variant.gen) sources.set(name, variant.gen.markup);
+    for (const file of Object.values<string>(variant.files ?? {})) files.add(join('tests/e2e/parity5', file));
+    if (!variant.dir) continue;
+    for (const file of readdirSync(join(repo, variant.dir, 'src'), { recursive: true, encoding: 'utf8' }))
+      files.add(join(variant.dir, 'src', file));
+  }
+  for (const file of files)
+    if (/\.(tsrx|tsx|jsx)$/.test(file)) sources.set(file.replaceAll('\\', '/'), readFileSync(join(repo, file), 'utf8'));
+  for (const known of ['tests/e2e/parity5/screens/A11y.tsrx', 'tests/inbox/src/App.tsrx'])
+    expect([...sources.keys()]).toContain(known);
+  const native = /\bappearance=(\{\s*)?["'`]native\b/;
+  expect(native.test('<Picker appearance="native">')).toBe(true);
+  expect([...sources].filter(([, source]) => native.test(source)).map(([name]) => name)).toEqual([]);
 });
