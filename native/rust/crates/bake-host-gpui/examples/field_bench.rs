@@ -134,6 +134,8 @@ fn frame(window: WindowHandle<Page>, cx: &mut App, event: impl FnOnce()) -> f64 
 enum Mode {
     Short,
     Judge,
+    /// As `Judge`, without the clicks.
+    Plant,
     /// No times: the calls of the functions that paint letters and pictures, in frames after those of the row.
     Calls,
 }
@@ -141,94 +143,129 @@ enum Mode {
 const CALLS: usize = 2;
 
 fn print_calls(row: &str) {
-    for (function, n) in steps::take_calls() {
+    let (calls, all) = steps::take_calls();
+    println!("T\t{row}\t{}", all / CALLS as u64);
+    for (function, n) in calls {
         if ["paint_glyph", "paint_emoji", "paint_image", "insert_primitive", "bounds_tree"].iter().any(|part| function.contains(part)) {
             println!("C\t{row}\t{function}\t{:.1}", n as f64 / CALLS as f64);
         }
     }
 }
 
+/// The timed frames of each row, from all passes: us and CPU cycles.
+#[derive(Default)]
+struct Samples(Vec<(String, Vec<f64>, Vec<f64>)>);
+
+impl Samples {
+    /// Also takes the cycles of the same frames: the last ones that ran.
+    fn add(&mut self, row: String, us: Vec<f64>) {
+        let mut cycles = CYCLES.with_borrow_mut(std::mem::take);
+        let cycles = cycles.split_off(cycles.len() - us.len());
+        match self.0.iter_mut().find(|(name, ..)| *name == row) {
+            Some((_, all_us, all_cycles)) => {
+                all_us.extend(us);
+                all_cycles.extend(cycles);
+            }
+            None => self.0.push((row, us, cycles)),
+        }
+    }
+}
+
+fn median(all: &mut [f64]) -> f64 {
+    all.sort_by(f64::total_cmp);
+    all[all.len() / 2]
+}
+
 /// Median time in us of each row, as JSON. Every row has its own page, and 10 events before the first one that counts.
-/// With `judge` a sample has more frames: 1,600 for a repaint and a scroll, twice as many clicks. The typed letters stay.
+/// With `judge` a row's frames are taken in 4 passes over all rows, each on new pages, so that a slow spell of the PC meets
+/// only a part of them: 1,600 for a repaint and a scroll, 800, 400 or 160 clicks, and the letters of 4 pages for a press.
 fn rows(window: WindowHandle<Page>, cx: &mut App, mode: Mode) {
-    let judge = mode == Mode::Judge;
+    let mut samples = Samples::default();
+    let passes = if matches!(mode, Mode::Judge | Mode::Plant) { 4 } else { 1 };
+    (0..passes).for_each(|_| pass(window, cx, mode, &mut samples));
+    let (mut us, mut cycles) = (Vec::new(), Vec::new());
+    for (name, time, used) in &mut samples.0 {
+        us.push(format!("{name:?}:{:.2}", median(time)));
+        cycles.push(format!("{name:?}:{}", median(used)));
+    }
+    let calls = samples.0.iter().map(|(name, time, _)| format!("{name:?}:{}", time.len())).collect::<Vec<_>>().join(",");
+    println!("{{\"window\":[400,300],\"us\":{{{}}},\"cycles\":{{{}}},\"calls\":{{{calls}}}}}", us.join(","), cycles.join(","));
+}
+
+/// Once over all rows.
+fn pass(window: WindowHandle<Page>, cx: &mut App, mode: Mode, out: &mut Samples) {
+    let judge = matches!(mode, Mode::Judge | Mode::Plant);
     let take = |s: &str, n: usize| s.chars().cycle().take(n).collect::<String>();
     let latin = "The quick brown fox jumps over the lazy dog. ";
     let korean = "빠른 갈색 여우가 게으른 개를 뛰어넘는다. ";
     let url = "https://example.com/a?token=Zm9vYmFyYmF6";
-    let mut out = Vec::new();
-    let used = RefCell::new(Vec::new());
     for (kind, latin_font, korean_font) in [("default", "system-ui", "system-ui"), ("named", "Georgia", "'Malgun Gothic'")] {
-    for (name, area, value, count) in [
-        ("latin 20", false, take(latin, 20), 200),
-        ("latin 200", false, take(latin, 200), 200),
-        ("korean 20", false, take(korean, 20), 200),
-        ("area 50 lines", true, vec![take(latin, 40); 50].join("\n"), 100),
-        ("url 2000", false, take(url, 2000), 50),
-        ("latin 10000", false, take(latin, 10_000), 40),
-        ("korean 10000", false, take(korean, 10_000), 40),
-    ] {
-        let family = if name.starts_with("korean") { korean_font } else { latin_font };
-        // Also takes the median cycles of the same events: the last ones that ran.
-        let median = |all: &mut Vec<f64>| {
-            let mut last = CYCLES.with_borrow_mut(std::mem::take);
-            let mut last = last.split_off(last.len() - all.len());
-            last.sort_by(f64::total_cmp);
-            used.borrow_mut().push(last[last.len() / 2]);
-            all.sort_by(f64::total_cmp);
-            all[all.len() / 2]
-        };
-        let (many, clicks) = match mode {
-            Mode::Judge => (1600, 2 * count),
-            Mode::Short => (count, count),
-            Mode::Calls => (16, 1),
-        };
-        let shown = show(window, area, family, &value, cx);
-        let host = &shown.0;
-        let mut press: Vec<f64> = (0..count + 10)
-            .map(|i| {
-                frame(window, cx, || {
-                    assert!(host.borrow_mut().ime_replace_text_in_range(None, ["a", "e", "n", "t", "o"][i % 5]));
-                    host.borrow_mut().commit_current();
+        // The last number: the clicks of one judged pass.
+        for (name, area, value, count, clicks) in [
+            ("latin 20", false, take(latin, 20), 200, 200),
+            ("latin 200", false, take(latin, 200), 200, 200),
+            ("korean 20", false, take(korean, 20), 200, 200),
+            ("area 50 lines", true, vec![take(latin, 40); 50].join("\n"), 100, 100),
+            ("url 2000", false, take(url, 2000), 50, 200),
+            ("latin 10000", false, take(latin, 10_000), 40, 40),
+            ("korean 10000", false, take(korean, 10_000), 40, 40),
+        ] {
+            let family = if name.starts_with("korean") { korean_font } else { latin_font };
+            let (many, clicks) = match mode {
+                Mode::Judge => (400, clicks),
+                // The planted program answers for the repaint and scroll rows only.
+                Mode::Plant => (400, 1),
+                Mode::Short => (count, count),
+                Mode::Calls => (16, 1),
+            };
+            let shown = show(window, area, family, &value, cx);
+            let host = &shown.0;
+            let press: Vec<f64> = (0..count + 10)
+                .map(|i| {
+                    frame(window, cx, || {
+                        assert!(host.borrow_mut().ime_replace_text_in_range(None, ["a", "e", "n", "t", "o"][i % 5]));
+                        host.borrow_mut().commit_current();
+                    })
                 })
-            })
-            .skip(10)
-            .collect();
-        out.push((format!("press, {kind}, {name}"), median(&mut press)));
-        let letters = |host: &Rc<RefCell<BakeDesktopHost>>| host.borrow().focused_text_edit_state().expect("focus").0.chars().count();
-        assert_eq!(letters(host), value.chars().count() + 1 + count + 10, "{name}: the letters were not typed at the end");
-        // Nothing changes: what a caret that blinks, or any other repaint, costs.
-        let mut repaint: Vec<f64> = (0..many + 10).map(|_| frame(window, cx, || ())).skip(10).collect();
-        out.push((format!("repaint, {kind}, {name}"), median(&mut repaint)));
-        if mode == Mode::Calls {
-            (0..CALLS).for_each(|_| steps::count(|| drop(frame(window, cx, || ()))));
-            print_calls(&format!("repaint, {kind}, {name}"));
-            CYCLES.with_borrow_mut(Vec::clear);
-        }
-        let place = |i: usize| (10.0 + (i * 37 % 270) as f32, if area { 10.0 + (i * 53 % 260) as f32 } else { 20.0 });
-        let mut click: Vec<f64> = (0..clicks + 10)
-            .map(|i| {
-                let (x, y) = place(i);
-                frame(window, cx, || {
-                    host.borrow_mut().handle_click(x, y);
+                .skip(10)
+                .collect();
+            out.add(format!("press, {kind}, {name}"), press);
+            let letters = |host: &Rc<RefCell<BakeDesktopHost>>| host.borrow().focused_text_edit_state().expect("focus").0.chars().count();
+            assert_eq!(letters(host), value.chars().count() + 1 + count + 10, "{name}: the letters were not typed at the end");
+            // Nothing changes: what a caret that blinks, or any other repaint, costs.
+            let repaint: Vec<f64> = (0..many + 10).map(|_| frame(window, cx, || ())).skip(10).collect();
+            out.add(format!("repaint, {kind}, {name}"), repaint);
+            if mode == Mode::Calls {
+                (0..CALLS).for_each(|_| steps::count(|| drop(frame(window, cx, || ()))));
+                print_calls(&format!("repaint, {kind}, {name}"));
+                CYCLES.with_borrow_mut(Vec::clear);
+            }
+            let place = |i: usize| (10.0 + (i * 37 % 270) as f32, if area { 10.0 + (i * 53 % 260) as f32 } else { 20.0 });
+            let click: Vec<f64> = (0..clicks + 10)
+                .map(|i| {
+                    let (x, y) = place(i);
+                    frame(window, cx, || {
+                        host.borrow_mut().handle_click(x, y);
+                    })
                 })
-            })
-            .skip(10)
-            .collect();
-        out.push((format!("click, {kind}, {name}"), median(&mut click)));
-        // A page of its own, with the caret at the end: the clicks have moved the text.
-        let shown = show(window, area, family, &value, cx);
-        let host = &shown.0;
-        frame(window, cx, || {
-            assert!(host.borrow_mut().ime_replace_text_in_range(None, "a"));
-            host.borrow_mut().commit_current();
-        });
-        assert_eq!(letters(host), value.chars().count() + 2, "{name}");
-        // 20 letters have nothing to scroll. Longer lines scroll towards the start, a short one to and fro.
-        if !name.ends_with(" 20") {
+                .skip(10)
+                .collect();
+            out.add(format!("click, {kind}, {name}"), click);
+            // A page of its own, with the caret at the end: the clicks have moved the text.
+            let shown = show(window, area, family, &value, cx);
+            let host = &shown.0;
+            frame(window, cx, || {
+                assert!(host.borrow_mut().ime_replace_text_in_range(None, "a"));
+                host.borrow_mut().commit_current();
+            });
+            assert_eq!(letters(host), value.chars().count() + 2, "{name}");
+            // 20 letters have nothing to scroll. Longer lines scroll towards the start, a short one to and fro.
+            if name.ends_with(" 20") {
+                continue;
+            }
             let steps = if value.len() > 1000 && !area { if judge { 300 } else { usize::MAX } } else { 8 };
             let mut moved = 0;
-            let mut scroll: Vec<f64> = (0..many + 10)
+            let scroll: Vec<f64> = (0..many + 10)
                 .map(|i| {
                     let by = if i / steps % 2 == 0 { -40.0 } else { 40.0 };
                     let (dx, dy) = if area { (0.0, by) } else { (by, 0.0) };
@@ -237,7 +274,7 @@ fn rows(window: WindowHandle<Page>, cx: &mut App, mode: Mode) {
                 .skip(10)
                 .collect();
             assert!(moved * 4 >= many * 3, "{name}: only {moved} of {many} steps scrolled");
-            out.push((format!("scroll, {kind}, {name}"), median(&mut scroll)));
+            out.add(format!("scroll, {kind}, {name}"), scroll);
             if mode == Mode::Calls {
                 for by in [-40.0, 40.0] {
                     let (dx, dy) = if area { (0.0, by) } else { (by, 0.0) };
@@ -252,8 +289,8 @@ fn rows(window: WindowHandle<Page>, cx: &mut App, mode: Mode) {
             if area {
                 let left = host.borrow().ime_bounds_for_utf16_range(0..0).expect("a place").x;
                 assert!(left > -100.0, "{name}: the lines start at {left}, out of view");
-                let mut repaint: Vec<f64> = (0..many + 10).map(|_| frame(window, cx, || ())).skip(10).collect();
-                out.push((format!("repaint with the lines in view, {kind}, {name}"), median(&mut repaint)));
+                let repaint: Vec<f64> = (0..many + 10).map(|_| frame(window, cx, || ())).skip(10).collect();
+                out.add(format!("repaint with the lines in view, {kind}, {name}"), repaint);
                 if mode == Mode::Calls {
                     (0..CALLS).for_each(|_| steps::count(|| drop(frame(window, cx, || ()))));
                     print_calls(&format!("repaint with the lines in view, {kind}, {name}"));
@@ -262,12 +299,6 @@ fn rows(window: WindowHandle<Page>, cx: &mut App, mode: Mode) {
             }
         }
     }
-    }
-    let used = used.into_inner();
-    assert_eq!(used.len(), out.len());
-    let us = out.iter().map(|(name, us)| format!("{name:?}:{us:.2}")).collect::<Vec<_>>().join(",");
-    let cycles = out.iter().zip(&used).map(|((name, _), n)| format!("{name:?}:{n}")).collect::<Vec<_>>().join(",");
-    println!("{{\"window\":[400,300],\"us\":{{{us}}},\"cycles\":{{{cycles}}}}}");
 }
 
 /// The rows of a default field that cost more than on main, and one named row. `measure` gets the name and one frame of
@@ -409,13 +440,15 @@ mod steps {
         }
     }
 
-    /// How often each function of this program was entered since the last call: the steps at its first instruction.
-    pub fn take_calls() -> BTreeMap<String, u64> {
+    /// How often each function of this program was entered since the last call, by the steps at its first instruction, and
+    /// all steps in this program. A program without symbols has only the second.
+    pub fn take_calls() -> (BTreeMap<String, u64>, u64) {
         let (counts, size, base) = (COUNTS.load(Relaxed), SIZE.load(Relaxed), BASE.load(Relaxed));
-        let mut calls = BTreeMap::new();
+        let (mut calls, mut all) = (BTreeMap::new(), 0);
         for at in 0..size {
             let n = std::mem::take(unsafe { &mut *counts.add(at) });
             if n > 0 {
+                all += u64::from(n);
                 let mut symbol = [0u64; 300];
                 let (bytes, mut after) = (symbol.as_mut_ptr().cast::<u8>(), 0);
                 unsafe {
@@ -428,7 +461,7 @@ mod steps {
             }
         }
         (0..OTHERS_LEN).for_each(|i| unsafe { *OTHERS.load(Relaxed).add(i) = [0; 2] });
-        calls
+        (calls, all)
     }
 
     /// The counts of each function since the last call: outside of this program, and in it.
@@ -467,20 +500,25 @@ fn main() {
             })
             .expect("the window");
         cx.spawn(async move |cx| {
-            size_window(hwnd, (400.0 * scale).round() as i32, (300.0 * scale).round() as i32);
-            cx.update(|cx| work(window, cx)).expect("the app");
+            // Only for the proof: what the same rows cost when GPUI clips everything.
+            let no_size = std::env::args().any(|a| a == "no-size");
+            if !no_size {
+                size_window(hwnd, (400.0 * scale).round() as i32, (300.0 * scale).round() as i32);
+            }
+            cx.update(|cx| work(window, no_size, cx)).expect("the app");
         })
         .detach();
     });
 }
 
-fn work(window: WindowHandle<Page>, cx: &mut App) {
+fn work(window: WindowHandle<Page>, no_size: bool, cx: &mut App) {
         let given = window.update(cx, |_, window, _| window.viewport_size()).expect("the window");
-        if given != size(px(400.0), px(300.0)) {
+        let calls = std::env::args().any(|a| a == "calls");
+        if (given == size(px(400.0), px(300.0))) == no_size || (no_size && !calls) {
             eprintln!("STOPPED: GPUI reports a window of {given:?}, not 400 x 300");
             std::process::exit(8);
         }
-        if std::env::args().any(|a| a == "calls") {
+        if calls {
             steps::start();
             rows(window, cx, Mode::Calls);
             std::process::exit(0);
@@ -538,7 +576,8 @@ fn work(window: WindowHandle<Page>, cx: &mut App) {
             println!("PaintContent {} bytes, PaintRecord {} bytes", size_of::<bake_host_gpui::scene::PaintContent>(), size_of::<bake_host_gpui::scene::PaintRecord>());
             println!("scale {}", window.update(cx, |_, w, _| w.scale_factor()).unwrap());
         } else {
-            rows(window, cx, if std::env::args().any(|a| a == "judge") { Mode::Judge } else { Mode::Short });
+            let has = |word: &str| std::env::args().any(|a| a == word);
+            rows(window, cx, if has("plant") { Mode::Plant } else if has("judge") { Mode::Judge } else { Mode::Short });
             std::process::exit(0);
         }
         let words = "The quick brown fox jumps over the lazy dog. ";
