@@ -133,7 +133,7 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Apple SwiftPM package, UIKit host/tests, and Apple CI scripts.
   {
-    test: /^(?:Package\.swift|Package\.resolved|\.swiftpm\/|native\/uikit\/|native\/uikit-tests\/|tools\/build-rust-apple\.sh$|tools\/apple-boot-sim\.ts$|tools\/apple-host-tests\.ts$|packages\/cli\/test\/xcframework\.test\.ts$)/,
+    test: /^(?:Package\.swift|Package\.resolved|\.swiftpm\/|native\/uikit\/|native\/uikit-tests\/|registry\/modules\/enriched-markdown\/EnrichedMarkdown\.swift$|tools\/build-rust-apple\.sh$|tools\/apple-boot-sim\.ts$|tools\/apple-host-tests\.ts$|packages\/cli\/test\/xcframework\.test\.ts$)/,
     signalEngineAndRust: false,
     appleHost: true,
     reason: 'Apple host / SwiftPM / iOS Simulator tooling',
