@@ -1,6 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { BOX, FONT, ROW_HEIGHT, REMOUNT, ROWS, UPDATE, nameOf, remountedText, rowsOf, updatedText, type TextKind } from './rows.ts';
+import {
+  BOX,
+  FONT,
+  ROW_HEIGHT,
+  REMOUNT,
+  ROWS,
+  UPDATE,
+  nameOf,
+  remountedText,
+  rowsOf,
+  updatedText,
+  type TextKind,
+} from './rows.ts';
 
 const KINDS: TextKind[] = ['wrapped', 'fits', 'address'];
 /** Widths in em, near those of San Francisco and Roboto. Not measured: the pictures of the first pair show the real lines. */
@@ -56,7 +68,7 @@ test('no word comes twice on the update page, in the first texts and all updates
 test('no word comes twice on a remount page, and all rows fit in a root of 380 x 720 px', () => {
   for (const kind of ['label', 'wrapped'] as const) {
     const { rows, box, height } = REMOUNT[kind];
-    const texts = Array.from({ length: (UPDATE.times + 1) * rows }, (_, i) =>
+    const texts = Array.from({ length: (UPDATE.times * REMOUNT.blocks + 1) * rows }, (_, i) =>
       remountedText(kind, Math.floor(i / rows), i % rows),
     );
     const words = texts.flatMap((text) => text.split(' '));
@@ -67,6 +79,18 @@ test('no word comes twice on a remount page, and all rows fit in a root of 380 x
     const counts = new Set(texts.flatMap((text) => [0.95, 1, 1.05].map((wider) => lines(text, scale * wider, box))));
     if (kind === 'label') expect([...counts]).toEqual([1]);
     else expect([...counts].every((count) => count >= 2 && count * REMOUNT.lineHeight <= height)).toBe(true);
+  }
+});
+
+test('180 remounts are 18,100 labels and 4,344 wrapped texts, and none comes twice', () => {
+  expect(UPDATE.times * REMOUNT.blocks).toBe(180);
+  for (const [kind, count] of [
+    ['label', 18_100],
+    ['wrapped', 4344],
+  ] as const) {
+    const { rows } = REMOUNT[kind];
+    const texts = Array.from({ length: 181 * rows }, (_, i) => remountedText(kind, Math.floor(i / rows), i % rows));
+    expect(new Set(texts).size).toBe(count);
   }
 });
 

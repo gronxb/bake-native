@@ -92,3 +92,8 @@ No run of the new side `26ae9dbc068acb173c645da5674f0dbecef9d2d4` has started, a
 
 - **The split changes with it.** Lease 1: the control and the planted side. Lease 2: a control of its own, then the new side against `main`. When it is chosen stays as above.
 - **`N` of `text-wrapped-remount`:** it is what the control of 12 asks for, at least 34 and at most 40; above 40 the row stops. The script writes `N` and the time into its results before the new side starts. It is copied into this file after the lease, because nothing runs beside a row.
+
+## Changed on 2026-12-25, in the afternoon: rounds in place of pairs
+
+The last section of [rules-514.md](rules-514.md) goes before everything in this file for `mount`, `update` and `scroll`: other numbers of runs, the new and the planted side against `main`, and
+counts in place of the calculated limit when a time is missing. No run of the new side has started.

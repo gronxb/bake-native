@@ -5,6 +5,7 @@ import { BOX, FONT, REMOUNT, remountedText, ROW_HEIGHT, rowsOf, UPDATE, updatedT
 // VITE_BENCH_TEXT=wrapped|fits|address: the rows' text (rows.ts).
 // VITE_BENCH_LIST=virtual: the rows in a List, for scrolling. update: 100 rows whose texts change 60 times, for the text update.
 // remount: label|wrapped, all on the screen, 60 times with new views and texts, for the first mount with its first drawing (#514).
+// VITE_BENCH_BLOCKS=1|2|3: how often it does these 60, with a rest between them.
 // plain: all rows are in the first screen, for the first mount.
 const TEXT = import.meta.env.VITE_BENCH_TEXT as TextKind;
 const VIRTUAL = import.meta.env.VITE_BENCH_LIST === 'virtual';
@@ -12,6 +13,7 @@ const UPDATES = import.meta.env.VITE_BENCH_LIST === 'update';
 // The lists below write their row height as a number: the build does not take an entry of a table. rows.test.ts compares the two.
 const REMOUNTS = import.meta.env.VITE_BENCH_LIST === 'remount';
 const KIND = import.meta.env.VITE_BENCH_TEXT as RemountKind;
+const REMOUNT_TIMES = UPDATE.times * Number(import.meta.env.VITE_BENCH_BLOCKS);
 const HEIGHT = ROW_HEIGHT[TEXT];
 const rows = REMOUNTS ? [] : rowsOf(TEXT);
 const places = REMOUNTS ? Array.from({ length: REMOUNT[KIND].rows }, (_, id) => id) : [];
@@ -51,7 +53,7 @@ function RemountedRows() @{
     let done = 0;
     let timer = setTimeout(function next() {
       setTime(++done);
-      if (done < UPDATE.times) timer = setTimeout(next, UPDATE.everyMs);
+      if (done < REMOUNT_TIMES) timer = setTimeout(next, done % UPDATE.times === 0 ? REMOUNT.restMs : UPDATE.everyMs);
     }, UPDATE.startMs);
     return () => clearTimeout(timer);
   }, []);

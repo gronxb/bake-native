@@ -49,7 +49,7 @@ export function judge(pairs, names, count, limits = {}) {
 export const exitOf = (answers) =>
   answers.some((answer) => answer.startsWith('ABOVE')) ? 1 : answers.every((answer) => answer === 'ok') ? 0 : 2;
 
-/** After a first run, whose new side is the old one: the pairs every row needs for a range of 3 points. The same as needed() in gate.py. */
+/** After a first run, whose new side is the old one: the pairs every row needs for a range of 3 points. needed() in gate.py takes twice that number. */
 export const needed = (rows, count) =>
   Math.max(
     count,

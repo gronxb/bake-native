@@ -59,6 +59,10 @@ export const REMOUNT = {
   wrapped: { rows: 24, box: 185, height: 56 },
   font: 10,
   lineHeight: 14,
+  /** After each 60 remounts but the last, the page rests, so that the CPU time of one block can be read. */
+  restMs: 3000,
+  /** The most blocks a page can have. No word comes twice in all of them. */
+  blocks: 3,
 };
 export type RemountKind = 'label' | 'wrapped';
 

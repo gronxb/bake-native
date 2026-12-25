@@ -19,8 +19,9 @@ def steady(n):
 
 
 def needed(pairs, n):
-    """The pairs a control needs for a range of 3 points, half of it 1.5: the width falls with the root of the number. An even number, for the order."""
-    return max(pairs, 2 * math.ceil(pairs * ((n["high"] - n["low"]) / LIMIT) ** 2 / 2))
+    """The pairs for the next control. The width falls with the root of the number. With the number that gives 3 points, half of the controls would be
+    wider and fail by chance, so it is twice that number. It is even, for the order. A good control needs no other number."""
+    return pairs if steady(n) else max(pairs, 2 * math.ceil(pairs * ((n["high"] - n["low"]) / LIMIT) ** 2))
 
 
 def verdict(n, control):

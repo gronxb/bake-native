@@ -121,3 +121,63 @@ No run of the new side `26ae9dbc068acb173c645da5674f0dbecef9d2d4` has started, a
 
 - **The split changes with it.** Lease 1: the control and the planted side. Lease 2: a control of its own, then the new side against `main`. When it is chosen stays as above.
 - **`N` of `text-wrapped-remount`:** it is what the control of 12 asks for, at least 34 and at most 40; above 40 the row stops. The script writes `N` and the time into its results before the new side starts. It is copied into this file after the lease, because nothing runs beside a row.
+
+## Changed on 2026-12-25, in the afternoon: rounds in place of pairs, before any number of the new side
+
+This section goes before everything above it and before the parts of [rules-1008.md](rules-1008.md) about `mount`, `update` and `scroll`. The audit agreed to
+its conditions. No run of the new side has started.
+
+- **Why:** the numbers of pairs were too small. A control without a real difference would have passed in 70 to 74 % of the cases for `mount`, 88 % for `update`,
+  46 to 69 % for `label` and 44 to 57 % for `wrapped`. The control "asked for" the number at which half of the controls fail by chance. The control of 12 for
+  `wrapped`, with 34 to 40 pairs after it, is gone.
+- **Sides:** `main` `d297aa706dde10bbc7c98c0f55efe1f6cb1304fe`, new `26ae9dbc068acb173c645da5674f0dbecef9d2d4`, planted `4deee2e52b1f9981decacd922bfdfa7c8b98369c`:
+  `main` with about 10 % more time on each page. The planted side of #1008's head is no longer used.
+- **A round** is `main`, `main`, new, in changing order. Every second round has the planted side too. The control is the second `main` against the first.
+  The new and the planted side are compared with the mean of both `main` runs of their round. `rounds.mjs` does it.
+- **Fixed before the first lease, for the whole row:** the rounds and the leases. There is no other lease after a look, and no lease runs twice.
+
+| Row | Rounds | Leases | Rounds in one | Runs in one | Minutes, with 5 for the start | Space one lease uses | Chance of "ok" without a difference |
+|---|---|---|---|---|---|---|---|
+| `text-wrapped-mount firstCommitMs` | 120 | 1 | 120 | 420 | 27 | 2.2 GB | 96 % |
+| `text-wrapped-update updateMs` | 48 | 2 | 24 | 84 | 30 to 35 | 2.4 to 2.8 GB | 98 % |
+| `text-label-remount remountMs` | the trial decides, at most two leases | 2 | | | 37 at most | 3.0 GB at most | 90 % or more, else no time |
+| `text-wrapped-remount remountMs` | the same, and only if the machine has nothing else to do | 2 | | | 37 at most | 3.0 GB at most | 90 % or more, else no time |
+
+- The space is calculated with 80 MB a minute. A lease starts at 34,000 MiB or more and stops below 31,000 MiB.
+- **Nobody looks at a number before the last lease.** `rounds.mjs lease` prints only how many rounds are done. `rounds.mjs judge` refuses while a lease is missing.
+  Its answer has the result of each lease beside the whole. A lease alone decides nothing, but for its planted side.
+- **A lease that breaks off:** its whole finished rounds count, and it is not taken again. A round with one run missing does not count at all. If the row is short
+  by more than 10 % of its rounds, it is void.
+- **"ok" needs all of these:**
+  - The control's 95 % range over all rounds is at most 3 points wide and within -3 % and +3 %.
+  - The middle of the planted side is between +7 % and +13 % in each lease, and its whole range over all rounds is above +3 %.
+  - The whole range of the new side is at +3 % or below.
+- All rounds of a lease are on one boot. `rounds.mjs` reads the boot's id after each round and stops when it is another one.
+
+### The trial of the remount pages
+
+- `trial.mjs`, on `main` alone, built with `REMOUNT_BLOCKS=3`: 12 starts of each page. A page does 180 remounts in three blocks of 60 with a rest between them, and
+  the CPU time is read after each. No word comes twice in the 180. It takes about 15 minutes. It writes the free space before and after.
+- It says for 60, 120 and 180 remounts how far two runs are apart, how many rounds two leases hold, and the chance of an "ok" without a difference.
+- **A page gets a time only if that chance is 90 % or more in two leases.** The number of remounts with the best chance is taken. It goes into the plan and here, before
+  the first lease. The kit is then built with that `REMOUNT_BLOCKS` for all sides. None of the trial's times counts for a row.
+- **Otherwise the page gets counts, and the text says "no time could be measured".**
+
+### Counts for `label` and `wrapped`
+
+- For one new text and for all texts of one remount, on `main` and on the new side: layouts, shaped lines, widths, calls of paint and canvas, and bytes on the Java heap,
+  until the text is measured, mounted, drawn, and drawn again. `TextFirstDrawCountTest` and `TextFirstDrawAllocationTest`, API 28 and 34. The files are the same on both sides:
+  `562e4bb3162088379fcb43d4cc851d6e99776230` (`main`) and `0c08ff3f15b886f11a97b17f5ba7c6f49b0b5ed7` (new).
+- The Rust core is the same on both sides, so it asks the host for the same measures: `git diff d297aa706 26ae9dbc0 -- native/rust packages` names one file, a test.
+- **None may be higher.** A higher one goes to the audit with its cause, before any lease.
+
+### Scrolling
+
+- The limit of 39.6 us for a new row is calculated from the times of `label` and `wrapped`. Without both times there is no such number. Then the counts for a row that comes into
+  view decide (`aNewRowOfTheList`), and the text of the pull request says so.
+
+### Order
+
+1. The counts, and `OneLineLabelDeviceTest`. A red one ends it here: a time would say nothing.
+2. The trial.
+3. `mount`, `update`, then `label` if the trial allows it. `wrapped` comes last.

@@ -13,7 +13,9 @@ page=examples/bench-scroll; assets=benchmarks/ios-device/BenchAssets; android=ex
 log=native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBundleAndPrefetch.kt
 test ! -e $assets || { echo "$src/$assets exists, look at it first" >&2; exit 1; }
 trap 'cd "$src"; rm -rf $assets $page/dist $page/.bake; rm -f $page/src/rows.ts; git checkout -q -- $page native/uikit benchmarks/ios-device $log' EXIT
-git rev-parse HEAD | tee "$out/commit"
+export VITE_BENCH_BLOCKS=${REMOUNT_BLOCKS:-3} # the blocks of the remount pages. android.mjs has to get the same number
+case $VITE_BENCH_BLOCKS in 1 | 2 | 3) ;; *) echo "REMOUNT_BLOCKS=$VITE_BENCH_BLOCKS: only 1, 2 or 3" >&2; exit 2 ;; esac
+git rev-parse HEAD | tee "$out/commit"; echo $VITE_BENCH_BLOCKS >"$out/blocks"
 cp "$kit/page/App.tsrx" "$kit/page/rows.ts" $page/src/
 export BAKE_HERMES_ARTIFACTS=$PWD/native/hermes/artifacts BAKE_HERMESC=${BAKE_HERMESC:-$PWD/native/hermes/artifacts/bin/hermesc}
 

@@ -1,0 +1,252 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import { blocksOf, waiting } from './android.mjs';
+import { chance, changesOf, judge, median, orderOf, runsOf, summary } from './round-math.mjs';
+import { checkedPlan, finishedRounds, lease, report, timeOf } from './rounds.mjs';
+import { chosen, report as trialReport, spreadOf, startOf, table } from './trial.mjs';
+
+const PLAN = {
+  kind: 'remount',
+  page: 'text-label-remount',
+  rounds: 24,
+  leases: 2,
+  sides: { main: 'm', new: 'n', planted: 'p' },
+};
+/** Rounds without noise beyond a small wave, with the new side `slower` % and the planted one `planted` % over main. */
+const rounds = (count: number, slower: number, planted = 10, wave = 1) =>
+  Array.from({ length: count }, (_, n) => {
+    const main1 = 30;
+    const main2 = 30 * (1 + ((n % 5) - 2) * 0.01 * wave);
+    const middle = (main1 + main2) / 2;
+    return {
+      main1,
+      main2,
+      new: middle * (1 + slower / 100),
+      ...(n % 2 === 1 && { planted: middle * (1 + planted / 100) }),
+    };
+  });
+
+test('over six rounds each side runs as often first, second and third, and the planted side is in every second round', () => {
+  for (const place of [0, 1, 2])
+    for (const side of ['main1', 'main2', 'new'])
+      expect(
+        Array.from({ length: 6 }, (_, n) => orderOf(n).filter((run) => run !== 'planted')[place]).filter(
+          (run) => run === side,
+        ),
+      ).toHaveLength(2);
+  const planted = Array.from({ length: 24 }, (_, n) => orderOf(n).indexOf('planted'));
+  expect(planted.filter((place) => place >= 0)).toEqual([0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]);
+  expect(runsOf(24)).toBe(24 * 3 + 12);
+});
+
+test('the sides are compared with the mean of both runs of main', () => {
+  const {
+    control,
+    new: changed,
+    planted,
+  } = changesOf([
+    { main1: 10, main2: 20, new: 15, planted: 30 },
+    { main1: 10, main2: 10, new: 11 },
+  ]);
+  expect(control).toEqual([100, 0]);
+  expect(changed[0]).toBe(0);
+  expect(changed[1]).toBeCloseTo(10);
+  expect(planted).toEqual([100]);
+  expect(median([3, 1, 2, 10])).toBe(2.5);
+});
+
+test('the range of a constant is that constant, and that of a wave holds its median', () => {
+  expect(summary([2, 2, 2])).toEqual({ change: 2, low: 2, high: 2 });
+  const { change, low, high } = summary(Array.from({ length: 101 }, (_, i) => i));
+  expect(change).toBe(50);
+  expect(low).toBeGreaterThan(30);
+  expect(low).toBeLessThan(45);
+  expect(high).toBeGreaterThan(55);
+  expect(high).toBeLessThan(70);
+});
+
+test('the answer of a row', () => {
+  const answer = (...leases: ReturnType<typeof rounds>[]) => judge(leases, 48).answer;
+  expect(answer(rounds(24, 0), rounds(24, 0))).toBe('ok');
+  expect(answer(rounds(24, 6), rounds(24, 6))).toBe('ABOVE 3 %');
+  expect(answer(rounds(24, 1), rounds(24, 5))).toBe('CANNOT ANSWER (range crosses 3 %)');
+  expect(answer(rounds(24, 0, 10, 8), rounds(24, 0, 10, 8))).toBe('CANNOT ANSWER (control)');
+  expect(answer(rounds(24, 0), rounds(24, 0, 5))).toBe('CANNOT ANSWER (planted side in lease 2)');
+  expect(answer(rounds(24, 0, 14), rounds(24, 0))).toBe('CANNOT ANSWER (planted side in lease 1)');
+});
+
+test('whole rounds of a broken lease count, and a row that is short by more than 10 % is void', () => {
+  expect(judge([rounds(24, 0), rounds(20, 0)], 48).answer).toBe('ok');
+  expect(judge([rounds(24, 0), rounds(19, 0)], 48).answer).toBe('VOID (43 of 48 rounds)');
+});
+
+test('a plan has fixed rounds and leases', () => {
+  expect(checkedPlan(PLAN)).toBe(PLAN);
+  for (const wrong of [
+    { rounds: 26 },
+    { rounds: 12 },
+    { leases: 0 },
+    { page: 'text-label-mount' },
+    { kind: 'scroll' },
+    { sides: { main: 'm', new: 'n' } },
+  ])
+    expect(() => checkedPlan({ ...PLAN, ...wrong }), JSON.stringify(wrong)).toThrow();
+});
+
+test('the time of the page is read from its one line', () => {
+  expect(timeOf(PLAN, 'text-label-remount remountMs=31.5 blocks=31.5 tookMs=8000\n')).toBe(31.5);
+  expect(
+    timeOf({ kind: 'mount', page: 'text-wrapped-mount' }, 'text-wrapped-mount views=2003 firstCommitMs=85.25\n'),
+  ).toBe(85.25);
+  expect(() => timeOf(PLAN, 'text-wrapped-remount remountMs=31.5\n')).toThrow('0 times');
+});
+
+function runLease({
+  breaks = -1,
+  free = () => 40_000,
+  boot = () => 'a',
+}: { breaks?: number; free?: () => number; boot?: () => string } = {}) {
+  const lines: Record<string, unknown>[] = [];
+  const said: string[] = [];
+  let runs = 0;
+  const whole = lease(PLAN, {
+    free,
+    boot,
+    load: () => 1,
+    write: (line: Record<string, unknown>) => lines.push(line),
+    say: (line: string) => said.push(line),
+    run: (side: string) => {
+      if (runs++ === breaks) throw new Error('the last text is not on the screen');
+      return `text-label-remount remountMs=${side === 'planted' ? 33.77 : 30.77} blocks=1 tookMs=1\n`;
+    },
+  });
+  return { lines, said, whole, runs };
+}
+
+test('a lease writes each round and prints no time', () => {
+  const { lines, said, whole, runs } = runLease();
+  expect(whole).toBe(true);
+  expect(runs).toBe(runsOf(12));
+  expect(lines.filter((line) => line.times)).toHaveLength(12);
+  expect(lines.at(-1)).toMatchObject({ end: 'whole', finished: 12 });
+  expect(said.join('\n')).not.toContain('.77');
+});
+
+test('a lease that breaks off keeps its whole rounds only', () => {
+  const { lines, whole } = runLease({ breaks: 5 }); // inside the second round: 3 runs, then 4
+  expect(whole).toBe(false);
+  expect(lines.filter((line) => line.times)).toHaveLength(1);
+  expect(lines.at(-1)).toMatchObject({ end: 'broke off', finished: 1, reason: 'the last text is not on the screen' });
+});
+
+test('too little space or another boot ends the lease', () => {
+  expect(runLease({ free: () => 33_999 }).runs).toBe(0);
+  const space = [34_000, 34_000, 30_999, 30_999];
+  expect(runLease({ free: () => space.shift()! }).lines.at(-1)).toMatchObject({
+    finished: 1,
+    reason: '30999 MiB free, the limit is 31000',
+  });
+  const boots = ['a', 'a', 'b'];
+  expect(runLease({ boot: () => boots.shift()! }).lines.at(-1)).toMatchObject({ finished: 1, reason: 'another boot' });
+});
+
+test('there is no answer before the last lease has ended', () => {
+  const text = (lines: object[]) => lines.map((line) => JSON.stringify(line)).join('\n') + '\n';
+  const ended = text(runLease().lines);
+  expect(() => finishedRounds(PLAN, [ended, undefined])).toThrow('lease 2 of 2 has not ended');
+  expect(() => finishedRounds(PLAN, [ended, text(runLease().lines.slice(0, -1))])).toThrow(
+    'lease 2 of 2 has not ended',
+  );
+  const both = finishedRounds(PLAN, [ended, ended]);
+  expect(both.map((one) => one.length)).toEqual([12, 12]);
+  const said = report(PLAN, judge(both, 24));
+  expect(said).toContain('text-label-remount remountMs: ok');
+  expect(said.match(/decides nothing alone/g)).toHaveLength(2);
+});
+
+test('the chance grows with the rounds, and falls with the spread', () => {
+  const ok = (spread: number, count: number) => chance({ spread, rounds: count, leases: 2, tries: 200 }).ok;
+  expect(ok(2, 48)).toBeGreaterThan(0.95);
+  expect(ok(3.8, 24)).toBeLessThan(0.5);
+  expect(ok(3.8, 96)).toBeGreaterThan(ok(3.8, 48));
+  expect(ok(8, 48)).toBeLessThan(0.05);
+});
+
+test('the trial finds whether more remounts help', () => {
+  expect(startOf('text-label-remount remountMs=31 blocks=30,31,32 tookMs=27000')).toEqual({
+    page: 'text-label-remount',
+    blocks: [30, 31, 32],
+    tookMs: 27000,
+  });
+  expect(() => startOf('text-label-remount remountMs=31 blocks=30 tookMs=9000')).toThrow('not three blocks');
+  expect(spreadOf([99, 101])).toBeCloseTo(2);
+  const wave = (n: number, step: number) => Math.sin(n * step + 1);
+  const starts = (process: number, block: number) =>
+    Array.from({ length: 12 }, (_, n) => ({
+      page: 'text-label-remount',
+      blocks: [0, 1, 2].map((b) => 30 * (1 + process * wave(n, 2.1) + block * wave(n * 3 + b, 1.7))),
+      tookMs: 27_000,
+      seconds: 34,
+    }));
+  const inside = table(starts(0, 0.03));
+  expect(inside[2].spread).toBeLessThan(inside[0].spread * 0.75);
+  const outside = table(starts(0.05, 0.002));
+  expect(outside[2].spread).toBeGreaterThan(outside[0].spread * 0.9);
+  expect(chosen(outside)).toBeUndefined();
+  expect(inside.map(({ seconds }) => seconds)).toEqual([16, 25, 34]);
+  expect(chosen(table(starts(0.005, 0.005)))?.ok).toBeGreaterThan(0.9);
+  expect(trialReport(starts(0.05, 0.002))).toContain('no time: two leases are not enough');
+  expect(trialReport(starts(0.05, 0.002))).toContain('text-wrapped-remount: 0 of 12 starts, NO ANSWER');
+});
+
+/** Runs the device's program with a clock of the test: each `sleep` moves on to the next number of ms. */
+function watch(blocks: number, work: number[]) {
+  const folder = mkdtempSync(join(tmpdir(), 'bake-watch-'));
+  try {
+    let ms = 5000;
+    const looks = work.map((spent) => (ms += spent));
+    writeFileSync(join(folder, 'stat'), '5000000000 7 7\n');
+    const program = `i=0; sleep() { set -- ${looks.join(' ')}; [ $i -lt $# ] && shift $i; echo "$1\${1:+000000} 7 7" >stat; i=$((i+1)); }\n`;
+    const { stdout, status } = spawnSync('sh', ['-c', program + waiting('stat', blocks)], {
+      cwd: folder,
+      encoding: 'utf8',
+    });
+    return { said: stdout.trim().split('\n'), status };
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+}
+const busy = (looks: number, ms = 100) => Array<number>(looks).fill(ms);
+
+test('the device waits for the end of each block', () => {
+  const rest = [0, 1, 0, 0, 1, 0];
+  const { said, status } = watch(3, [
+    0,
+    0,
+    0,
+    ...busy(20),
+    ...rest,
+    ...busy(18, 110),
+    10,
+    ...rest,
+    ...busy(20),
+    ...rest,
+  ]);
+  expect(status).toBe(0);
+  expect(said).toEqual(['5000000000', '7001000000', '8993000000', '10995000000']);
+});
+
+test('work of the start is no block', () => {
+  const { said } = watch(1, [40, 40, 0, 0, 0, ...busy(20), 0, 0]);
+  expect(said).toEqual(['5000000000', '7080000000']);
+});
+
+test('blocks of the same work are read, others end the run', () => {
+  expect(blocksOf('5000000000\n6800000000\n8600000000\n', 2)).toEqual([30, 30]);
+  expect(() => blocksOf('5000000000\nlate\n', 1)).toThrow('not 1 blocks');
+  expect(() => blocksOf('5000000000\n6800000000\n', 2)).toThrow('not 2 blocks');
+  expect(() => blocksOf('5000000000\n6800000000\n12800000000\n', 2)).toThrow('other work');
+});
