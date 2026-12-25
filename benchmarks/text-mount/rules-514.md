@@ -21,8 +21,10 @@ Written before the first run. Nothing has been built or run yet. Results are add
 
 | Row | Pairs | Planted work for each text | SHA of the planted side |
 | --- | --- | --- | --- |
-| `text-label-remount` | not known yet | not known yet | not known yet |
-| `text-wrapped-remount` | not known yet | not known yet | not known yet |
+| `text-label-remount` | not known yet | 32,480 ns (trial: `remountMs` 32.480 x 0.10 / 100 labels) | `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce` |
+| `text-wrapped-remount` | not known yet | 110,896 ns (trial: `remountMs` 26.615 x 0.10 / 24 texts) | `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce` |
+
+`remountMs` of the trial is the mean of its four runs, two pairs of one APK: 32.877, 32.850, 31.520, 32.675 and 22.417, 27.649, 28.158, 28.236 ms.
 
 - **Second, the planted slowdown:** with the same number of pairs, before the new side runs. It must say "ABOVE 3 %". Otherwise the row says CANNOT ANSWER.
 - **A row goes on by itself:** a bad control of one row does not stop the other.
