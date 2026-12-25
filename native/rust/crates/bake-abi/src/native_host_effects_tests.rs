@@ -558,6 +558,44 @@ fn inline_accessibility_follows_the_paragraph_without_mounting_more_labels() {
     assert_eq!(updates[1], "");
 }
 
+/// Through the C table an image in a line is a child of the view of its text, and the text stays one stop for a screen
+/// reader.
+#[test]
+fn an_image_in_a_line_is_a_child_of_the_view_of_its_text() {
+    use crate::native_host::*;
+    use bake_core::tags::Tag;
+    use bake_host::{HostCall, HostNodeKind};
+    let mut host = bake_host::MockHostConfig::new();
+    let root = host.root_view().0 as Ptr;
+    let mut views = (0, 0);
+    host.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
+        let paragraph = (*doc).create_node(Tag::Text);
+        let run = (*doc).create_node(Tag::Text);
+        let image = (*doc).create_node(Tag::Image);
+        (*doc).insert_node((*doc).core.root, paragraph, std::ptr::null_mut());
+        (*doc).insert_node(paragraph, run, std::ptr::null_mut());
+        (*doc).insert_node(paragraph, image, std::ptr::null_mut());
+        (*doc).set_text(run, "Paid ");
+        (*doc).set_attr(image, "style", Some("width:16px;height:16px"));
+        (*doc).set_attr(image, "alt", Some("Visa"));
+        bake_native_doc_commit(doc, 320., 480.);
+        bake_native_doc_apply_effects(doc, state, 1., None, None, None);
+        views = ((*paragraph).view as usize, (*image).view as usize);
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+    let created: Vec<_> = host.calls.iter().filter_map(|c| match c {
+        HostCall::CreateView { kind, .. } => Some(*kind),
+        _ => None,
+    }).collect();
+    assert_eq!(created, [HostNodeKind::Text, HostNodeKind::Image]);
+    assert!(host.calls.iter().any(|c| matches!(c, HostCall::InsertChild { parent, child, .. }
+        if (parent.0, child.0) == views)), "{:?}", host.calls);
+    assert!(!host.calls.iter().any(|c| matches!(c, HostCall::SetCustom { .. })), "{:?}", host.calls);
+}
+
 /// A text field draws its value and its placeholder with the fonts of `font-family`, as a text does (#458). As in a
 /// browser it does not take the fonts of the box around it by itself. The core's user agent style gives it `system-ui`.
 #[test]

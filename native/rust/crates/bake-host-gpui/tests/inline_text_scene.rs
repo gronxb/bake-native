@@ -128,3 +128,84 @@ fn inline_ellipsis_uses_block_style_rather_than_cut_span_style() {
         assert_eq!(ell.run.argb, 0xff11_2233);
     }
 }
+
+/// Where the image lies in its line is checked against Chromium in `bake-core/tests/inline_image.rs`. Here: the scene
+/// paints it there, once, above the text and the box of its span, and no word of the paragraph is under it.
+#[test]
+fn an_image_in_a_line_is_painted_on_its_place_above_the_text() {
+    for holder in ["", "link", "chip"] {
+        unsafe {
+            let mut doc = document();
+            doc.styled_measure = Some(|_, _, text, _, _, _, _, _, _, _| Some((text.chars().count() as f32 * 10., 20.)));
+            doc.set_stylesheet("test", ".card { position: absolute; left: 33px; top: 57px; width: 200px }
+                .p { display: block; font-size: 16px; line-height: 20px }
+                .link { color: red }
+                .chip { display: inline-block; padding: 2px 6px; background-color: #eef0f4 }
+                .icon { width: 16px; height: 16px }");
+            let mut add = |parent: *mut Node, tag: Tag, class: &str, text: Option<&str>| {
+                let node = doc.create_node(tag);
+                doc.set_attr(node, "class", Some(class));
+                if let Some(text) = text { doc.set_text(node, text) }
+                doc.insert_node(parent, node, std::ptr::null_mut());
+                node
+            };
+            let detached = std::ptr::null_mut();
+            let card = add(detached, Tag::View, "card", None);
+            let p = add(card, Tag::Text, "p", None);
+            add(p, Tag::Text, "", Some("Paid "));
+            let around = if holder.is_empty() { p } else { add(p, Tag::Text, holder, None) };
+            let icon = add(around, Tag::Image, "icon", None);
+            add(around, Tag::Text, "", Some(" today"));
+            let root = doc.root;
+            doc.insert_node(root, card, std::ptr::null_mut());
+            doc.commit(320., 480.);
+
+            let (mut x, mut y, mut at) = (0., 0., icon);
+            while at != root {
+                let frame = (*at).applied.frame.unwrap();
+                x += frame.x;
+                y += frame.y;
+                at = (*at).parent;
+            }
+            let scene = build_scene_frame(&doc, &HashMap::new());
+            let records: Vec<_> = scene.records.iter().filter(|r| r.node_ptr == icon as usize).collect();
+            let [record] = records[..] else { panic!("{holder}: painted {} times", records.len()) };
+            let b = record.bounds;
+            let off = [b.x - x, b.y - y, b.w - 16., b.h - 16.];
+            assert!(off.iter().all(|v| v.abs() < 0.01), "{holder}: {b:?} is not at {x}, {y}");
+            assert!(matches!(record.content, PaintContent::Image { .. }), "{holder}");
+            let order: Vec<_> = scene.records.iter().map(|r| r.node_ptr).collect();
+            assert_eq!(order, [card as usize, p as usize, icon as usize], "{holder}: the paragraph is one record");
+
+            let PaintContent::Text { text, fragments, inline_boxes, .. } = content(&doc, p) else { panic!("{holder}") };
+            assert_eq!(text, "Paid  today", "{holder}");
+            assert_eq!(inline_boxes.len(), usize::from(holder == "chip"), "{holder}");
+            let words = fragments.iter().filter(|f| !f.run.text.trim().is_empty());
+            for word in words {
+                let (left, right) = (33. + word.frame.x, 33. + word.frame.x + word.frame.w);
+                assert!(right <= x || left >= x + 16., "{holder}: {:?} is under the image", word.run.text);
+            }
+        }
+    }
+}
+
+/// A chip with nothing but an image has no word, and still its background.
+#[test]
+fn a_box_with_only_an_image_keeps_its_background() {
+    unsafe {
+        let mut doc = document();
+        doc.set_stylesheet("test", ".chip { padding: 2px 6px; background-color: #eef0f4 } .icon { width: 16px; height: 16px }");
+        let p = doc.create_node(Tag::Text);
+        let chip = doc.create_node(Tag::Text);
+        let icon = doc.create_node(Tag::Image);
+        doc.set_attr(chip, "class", Some("chip"));
+        doc.set_attr(icon, "class", Some("icon"));
+        doc.insert_node(chip, icon, std::ptr::null_mut());
+        doc.insert_node(p, chip, std::ptr::null_mut());
+        doc.insert_node(doc.root, p, std::ptr::null_mut());
+        doc.commit(320., 480.);
+        let PaintContent::Text { text, inline_boxes, .. } = content(&doc, p) else { panic!("expected Text") };
+        assert_eq!((text.as_str(), inline_boxes.len()), ("", 1));
+        assert_eq!(inline_boxes[0].bg_argb, 0xffee_f0f4);
+    }
+}

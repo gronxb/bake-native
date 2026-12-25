@@ -123,9 +123,9 @@ final class FixedTextNameTests: XCTestCase {
     XCTAssertFalse(view.accessibilityElementsHidden)
   }
 
-  /// With an image inside, every piece of text is a view of its own. VoiceOver goes through them in
-  /// the order they are read, so together they tell all the words.
-  func testTextsAroundAnImageTellAllWordsInOrder() throws {
+  /// The name of a text comes from its content (accname 1.2, 2F), so the name of an image is a part of it, at its
+  /// place. An image with an empty `alt` adds nothing.
+  func testATextWithAnImageTellsOneNameWithTheNameOfTheImage() throws {
     let page = try Page("display: block; width: 300px", nil, attributes: ["id": "paragraph"])
     defer { page.root.destroy() }
     let first = try page.run("Paid ")
@@ -137,20 +137,24 @@ final class FixedTextNameTests: XCTestCase {
     _ = try page.run(" 30 EUR ")
     let last = try page.run("today")
     page.commit()
-    XCTAssertEqual(try page.read().map(\.words), ["Paid", "Visa", "30 EUR", "today"])
+    XCTAssertEqual(try page.read().map(\.words), ["Paid Visa 30 EUR today"])
+    XCTAssertEqual(try page.name(page.text), "Paid Visa 30 EUR today")
+    XCTAssertNil(try page.view(page.text).accessibilityElements)
     page.set("Got ", in: first)
-    XCTAssertEqual(try page.read().map(\.words), ["Got", "Visa", "30 EUR", "today"])
+    XCTAssertEqual(try page.name(page.text), "Got Visa 30 EUR today")
     page.set("yesterday", in: last)
-    let read = try page.read()
-    XCTAssertEqual(read.map(\.words), ["Got", "Visa", "30 EUR", "yesterday"])
-    for (one, next) in zip(read, read.dropFirst()) {
-      XCTAssertTrue(one.frame.maxY <= next.frame.minY || one.frame.maxX <= next.frame.minX, "\(one) then \(next)")
-    }
-    // Without the image it is one view with one name again.
+    XCTAssertEqual(try page.name(page.text), "Got Visa 30 EUR yesterday")
+    bake_native_node_set_attr(image, "alt", 3, "Card", 4)
+    page.commit()
+    XCTAssertEqual(try page.name(page.text), "Got Card 30 EUR yesterday")
+    bake_native_node_set_attr(image, "alt", 3, "", 0)
+    page.commit()
+    let words = try XCTUnwrap(page.name(page.text)).split(separator: " ").joined(separator: " ")
+    XCTAssertEqual(words, "Got 30 EUR yesterday")
+    // Without the image the words on the screen are the name again.
     bake_native_node_remove(page.text, image)
     page.commit()
     XCTAssertEqual(try page.read().map(\.words), ["Got 30 EUR yesterday"])
-    XCTAssertEqual(try page.name(page.text), "Got 30 EUR yesterday")
     page.set("Paid ", in: first)
     XCTAssertEqual(try page.name(page.text), "Paid 30 EUR yesterday")
   }
