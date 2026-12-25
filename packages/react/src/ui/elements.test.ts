@@ -293,6 +293,26 @@ test('a Host on macOS holds the shared elements, with their names and states, an
   }
 });
 
+test('A multiline TextInput gives its rows by the name of HTML on every target', async () => {
+  try {
+    for (const target of ['web', 'windows', 'mac', 'android', 'ios']) {
+      vi.stubGlobal('__BAKE_TARGET__', target);
+      vi.resetModules();
+      const { TextInput } = await import('./index.js');
+      const field = (props: object) => renderToStaticMarkup(h(TextInput, props));
+      const tag = target === 'web' ? 'textarea' : 'bake-textinput';
+      // The core sizes a text area by `rows`, as a browser does; no target reads another name.
+      assert.match(field({ multiline: true, rows: 3 }), new RegExp(`^<${tag} [^>]*\\brows="3"`), target);
+      for (const props of [{ multiline: true, rows: 3 }, { multiline: true }, {}])
+        assert.doesNotMatch(field(props), /numberoflines/i, target);
+      assert.doesNotMatch(field({ multiline: true }), /\brows=/, target);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
 test('KeyboardController reaches the text fields inside a Host on macOS', async () => {
   try {
     vi.stubGlobal('__BAKE_TARGET__', 'mac');

@@ -301,7 +301,7 @@ export function TextInput(props) @{
   } @else {
     <bake-textinput
       multiline={props.multiline === true}
-      numberOfLines={props.rows}
+      rows={props.rows}
       class="bake-ui-textinput"
       secureTextEntry={!props.multiline && props.secureTextEntry}
       value={props.value}

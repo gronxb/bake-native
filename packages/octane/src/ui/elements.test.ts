@@ -286,6 +286,25 @@ test('A shared Octane Text of two lines ends a word that is too wide in an ellip
   ]);
 });
 
+test('A multiline Octane TextInput gives its rows by the name of HTML on every target', async () => {
+  for (const target of ['web', 'windows', 'mac', 'android'] as const) {
+    const { TextInput } = await loadUi(target, 'elements.tsrx');
+    for (const rows of [3, undefined]) {
+      const { root, commands } = createTestRoot();
+      try {
+        root.render(TextInput, { multiline: true, rows });
+        const field = commands.find((c) => c.op === 'create');
+        assert.equal(field.type, target === 'web' ? 'textarea' : 'bake-textinput');
+        // The core sizes a text area by `rows`, as a browser does; no target reads another name.
+        assert.equal(field.props.rows, rows, target);
+        assert.ok(!('numberOfLines' in field.props), target);
+      } finally {
+        root.unmount();
+      }
+    }
+  }
+});
+
 test('KeyboardController reaches the text fields inside an Octane Host on macOS', async () => {
   const { Fields } = await loadUi('mac', '../../test/host-fields.tsrx');
   const { root, commands } = createTestRoot();
