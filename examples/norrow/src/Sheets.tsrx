@@ -86,7 +86,7 @@ export function ProductSheet(props) @{
           </View>
           <View class="opt">
             <View class="opt-label">Deliver on</View>
-            <TextInput value={date} accessibilityLabel="Delivery date" onChangeText={setDate} />
+            <TextInput class="opt-date" value={date} accessibilityLabel="Delivery date" onChangeText={setDate} />
           </View>
         </View>
         <View class="actions">
