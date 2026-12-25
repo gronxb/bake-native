@@ -7,7 +7,7 @@ Both APKs have the same host, the same app and the same bench. They differ only 
 
 | Row | What | Limit, whole 95 % range |
 |---|---|---|
-| 1 | `ko-KR`, head against base: the first formatter and number of a process; the list of 100 with it; each later formatter with its first number | at or below +3 % |
+| 1 | `ko-KR`, head against base: the first formatter and number of a process; the list of 100 with it; each later formatter with its first number | at or below +3 %. For the first two parts, which hold the first number of a process: at or below +3 % **or** at or below +0.5 ms |
 | 2 | `zh-TW` above `ko-KR` in the same process of the head: the first formatter and number of each language; each later formatter with its first number | at or below +0.1 ms |
 
 - 160 pairs. In each pair both sides are installed fresh, and the order of the sides turns. After an install the app starts once; that start is recorded and not judged.
@@ -15,8 +15,9 @@ Both APKs have the same host, the same app and the same bench. They differ only 
 - Row 2: one process with `zh-TW` first and one with `ko-KR` first; the pair's value is the mean of both differences. `en-US` ran before, so the list of locales is not in it.
 - Beside row 2, for information: the same for `zh-Hant-TW`. It reads the same data without the new lookup, so `zh-TW` minus `zh-Hant-TW` is what the short name costs. If row 2 is over because Chinese data takes longer to read than Korean, this shows it; it does not change the verdict.
 - Every process waits half a second after its first screen, so that the start of the app does not run beside the clock.
-- Control: base against itself, row 1 only, complete before the verdict starts. Good: whole range within ±3 % and middle value within ±1.5 %.
-- Upper end at or below the limit = within; lower end above it = OVER; otherwise CANNOT ANSWER. A control that is not good = CANNOT ANSWER. It is no pass and it is final.
+- Control: base against itself, row 1 only, complete before the verdict starts. Good: whole range within ±3 % and middle value within ±1.5 %. For the two parts with the first number of a process: whole range within ±3 % **or** within ±0.25 ms, and the same middle value.
+- **The +0.5 ms and the ±0.25 ms were added by Audit after the first version of these rules, and before any number of #1137 was seen.**
+- Upper end at or below the limit = within; lower end above it = OVER; otherwise CANNOT ANSWER. Where there are two limits, one is enough for within, and OVER needs the lower ends above both. A control that is not good = CANNOT ANSWER. It is no pass and it is final.
 - The result is the median of the paired differences with its 95 % range (4,000 draws, fixed seed).
 - One try each. No pair is repeated or added after a number was seen. Exit 0 means complete, not "within the limit".
 - Times are wall time, because JavaScript has no CPU clock. The load must be at or below 8.

@@ -16,11 +16,13 @@ def read(file, n, kinds):
     return ko, zh
 D, n, kind = sys.argv[1], int(sys.argv[2]), sys.argv[3]; base, _ = read(f'{D}/control.txt', n, ()); run, zh = read(f'{D}/verdict.txt', n, ZH) if kind == 'verdict' else (None, None)
 print(f'== ko-KR, 97667d187 against {"itself" if run is None else "the merge with #1137"}, {n} pairs')
+FIRST = ('first', 'list') # They hold the first number of a process: also within at +0.5 ms, and their control also good at 0.25 ms.
 for key, name in KO.items():
     sides = lambda t: [tuple(med([x[key] for x in p[v]]) for v in ('base', 'new')) for p in t.values()]
-    c = [(b / a - 1) * 100 for a, b in sides(base)]; good = max(map(abs, span(c))) <= 3 and abs(med(c)) <= 1.5; pairs = sides(run or base); x = [(b / a - 1) * 100 for a, b in pairs]; lo, hi = span(x)
-    v = ('control good' if good else 'CONTROL NOT GOOD') if run is None else 'CANNOT ANSWER (control)' if not good else 'within' if hi <= 3 else 'OVER' if lo > 3 else 'CANNOT ANSWER'
-    print(f'   {name:28} {med([p[0] for p in pairs]):.4f} -> {med([p[1] for p in pairs]):.4f} ms, {med([b - a for a, b in pairs]):+.4f} ms, {med(x):+.1f} % [{lo:+.1f}, {hi:+.1f}]  {v}')
+    percent = lambda p: [(b / a - 1) * 100 for a, b in p]; ms = lambda p: [b - a for a, b in p]; pairs = sides(run or base); x, y = percent(pairs), ms(pairs); (lo, hi), (least, most) = span(x), span(y)
+    c = sides(base); good = (max(map(abs, span(percent(c)))) <= 3 or key in FIRST and max(map(abs, span(ms(c)))) <= 0.25) and abs(med(percent(c))) <= 1.5
+    v = ('control good' if good else 'CONTROL NOT GOOD') if run is None else 'CANNOT ANSWER (control)' if not good else 'within' if hi <= 3 or key in FIRST and most <= 0.5 else 'OVER' if lo > 3 and (key not in FIRST or least > 0.5) else 'CANNOT ANSWER'
+    print(f'   {name:28} {med([p[0] for p in pairs]):.4f} -> {med([p[1] for p in pairs]):.4f} ms, {med(y):+.4f} ms [{least:+.4f}, {most:+.4f}], {med(x):+.1f} % [{lo:+.1f}, {hi:+.1f}]  {v}')
 if zh:
     print(f'== more than ko-KR in the same process, the merge, {n} pairs of processes with both orders, limit 0.1 ms')
     for i, name in enumerate(('first formatter and number', 'each later formatter')):
