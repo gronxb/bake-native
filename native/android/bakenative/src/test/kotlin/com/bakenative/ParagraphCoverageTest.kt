@@ -89,8 +89,7 @@ class ParagraphCoverageTest {
                 text = it.text, paint = it.paint,
                 fontRuns = listOf(BakeFontRun(0, 1, Typeface.SERIF), BakeFontRun(1, end, Typeface.SANS_SERIF)),
                 xPx = it.xPx, baselinePx = it.baselinePx, widthPx = it.widthPx, rtl = it.rtl, argb = it.argb,
-                hasUnderline = false, underlineTopPx = 0f, underlineBottomPx = 0f,
-                hasStrike = false, strikeTopPx = 0f, strikeBottomPx = 0f,
+                hasUnderline = false, hasStrike = false,
             )
         }
         view.drawBakeText(canvas)
