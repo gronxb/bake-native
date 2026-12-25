@@ -291,7 +291,7 @@ export function TextInput(p) {
   if (p.multiline)
     return web
       ? h('textarea', { ...props, rows: p.rows })
-      : h('bake-textinput', { ...props, multiline: true, numberOfLines: p.rows });
+      : h('bake-textinput', { ...props, multiline: true, rows: p.rows });
   const submit = p.onSubmitEditing;
   return h(web ? 'input' : 'bake-textinput', {
     ...props,
