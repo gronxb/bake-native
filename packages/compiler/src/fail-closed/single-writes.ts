@@ -5,11 +5,16 @@ import { blockNames, functionNames, loopNames, patternNames, switchNames } from 
 import { staticPropName, unwrapExpr } from './guards.ts';
 
 export interface SingleWrites {
+  /** By the node that opens a scope: the names it declares. */
+  names: Map<any, Set<string>>;
   /** By the node that opens a scope: what its variables hold. */
   writes: Map<any, Map<string, any>>;
   /** By the node that is read (`globalThis.X`, or the key `X` of a pattern): the expression in `writes`. */
   inits: Map<any, any>;
 }
+
+/** Nodes without a write, a scope or a child that could hold one. */
+const LEAVES = new Set(['Identifier', 'Literal', 'TemplateElement', 'ThisExpression', 'Super', 'PrivateIdentifier']);
 
 interface Scope {
   owner: any;
@@ -21,6 +26,7 @@ interface Scope {
 export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
   const scopes: Scope[] = [];
   const all: Scope[] = [];
+  const declared: SingleWrites['names'] = new Map();
   const write = (name: string, value: any): void => {
     for (let i = scopes.length - 1; i >= 0; i--) {
       const { names, values } = scopes[i];
@@ -51,6 +57,7 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
   };
   const open = (owner: any, names: string[]): void => {
     const scope = { owner, names: new Set(names), values: new Map() };
+    declared.set(owner, scope.names);
     scopes.push(scope);
     all.push(scope);
   };
@@ -59,8 +66,10 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
     const keys = VISITOR_KEYS[node.type] ?? Object.keys(node);
     for (const key of keys) {
       const child = node[key];
-      if (Array.isArray(child)) for (const c of child) visit(c, node);
-      else if (child && typeof child.type === 'string') visit(child, node);
+      if (!child) continue;
+      if (Array.isArray(child)) {
+        for (const c of child) if (c && !LEAVES.has(c.type)) visit(c, node);
+      } else if (typeof child.type === 'string' && !LEAVES.has(child.type)) visit(child, node);
     }
   };
   const inside = (node: any, names: string[]): void => {
@@ -90,7 +99,11 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
       case 'ClassDeclaration':
       case 'ClassExpression':
         if (node.type === 'ClassDeclaration' && node.id) write(node.id.name, null);
-        return inside(node, []);
+        open(node, node.id ? [node.id.name] : []);
+        if (node.id) write(node.id.name, null);
+        children(node);
+        scopes.pop();
+        return;
       case 'Program':
       case 'JSXCodeBlock':
       case 'BlockStatement':
@@ -152,5 +165,5 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
     }
     if (values.size) writes.set(owner, values);
   }
-  return { writes, inits };
+  return { names: declared, writes, inits };
 }

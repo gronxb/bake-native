@@ -35,6 +35,9 @@ describe('alwaysSets', () => {
     'globalThis[a] = {};',
     'other.a = {};',
     'while (x) globalThis.a = {};',
+    'for (const x of y) { globalThis.a = {}; }',
+    'do { globalThis.a = {}; } while (x);',
+    'try { globalThis.a = {}; } catch {}',
     'function f() { globalThis.a = {}; }',
     // A platform name in the support list: what the app puts there is not the platform's.
     'globalThis.document = {};',

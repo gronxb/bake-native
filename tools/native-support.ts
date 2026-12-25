@@ -351,7 +351,7 @@ export function supportMarkdown(css) {
       ],
     ),
     '',
-    'Anything else is an error, unless it is read as `typeof X` or tested as `globalThis.X` (feature detection):',
+    'Anything else is an error, unless your code asks first whether it exists. A test counts around the use: `typeof X`, or `globalThis.X` and a variable that holds it. So does a `try` around the use whose `catch` does not use the error:',
     '',
   );
   if (s.globals.members) {

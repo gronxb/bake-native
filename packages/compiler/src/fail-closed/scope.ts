@@ -1,7 +1,7 @@
 // Lexical scope analysis: pattern binding extraction, globalThis alias tracking,
 // and free global reference discovery. Polarity-aware guard extraction lives in `./guards.ts`.
 import { VISITOR_KEYS } from './ast-utils.ts';
-import { blockNames, functionNames, loopNames, patternNames, switchNames } from './bindings.ts';
+import { patternNames } from './bindings.ts';
 import { alwaysExits, conditionGuards, staticPropName, unwrapExpr, type GuardSets } from './guards.ts';
 
 import { alwaysSets, answersWithoutError, asksIfItExists, PROVED_BY, proves, throwsWhenMissing } from './questions.ts';
@@ -39,7 +39,7 @@ export function freeReferences(
   const found: FreeReference[] = [];
   const scopes: Set<string>[] = [];
   const scopeMaps: (Map<string, any> | undefined)[] = [];
-  const { writes, inits } = singleWrites(program, imported);
+  const { names, writes, inits } = singleWrites(program, imported);
   const unprotected = new Map<any, any[]>();
   const kept: { ref: FreeReference; init: any }[] = [];
   if (predeclared) {
@@ -125,9 +125,9 @@ export function freeReferences(
     return out;
   };
 
-  const push = (names: string[], owner: any): number => {
+  const push = (owner: any): number => {
     scopeMaps.push(writes.get(owner));
-    return scopes.push(new Set(names));
+    return scopes.push(names.get(owner)!);
   };
   const pop = (): Set<string> | undefined => {
     scopeMaps.pop();
@@ -179,7 +179,7 @@ export function freeReferences(
   const visitFunction = (fn: any): void => {
     const outer = caught;
     caught = false;
-    push(functionNames(fn, imported), fn);
+    push(fn);
     for (const p of fn.params) visitPattern(p, fn);
     if (fn.body.type === 'BlockStatement') visitStatements(fn.body.body, fn.body, 'body');
     else visit(fn.body, fn, 'body');
@@ -260,7 +260,7 @@ export function freeReferences(
         if (node.superClass) visit(node.superClass, node, 'superClass');
         const outer = caught;
         caught = false; // the fields and methods run later
-        push(node.id ? [node.id.name] : [], node);
+        push(node);
         for (const m of node.body.body) {
           if (m.computed) visit(m.key, m, 'key');
           if (m.value) visit(m.value, m, 'value');
@@ -283,7 +283,7 @@ export function freeReferences(
       case 'JSXCodeBlock':
       case 'BlockStatement':
       case 'StaticBlock': {
-        push(blockNames(node, imported), node);
+        push(node);
         visitStatements(node.body, node, 'body');
         if (node.type === 'JSXCodeBlock') visit(node.render, node, 'render');
         pop();
@@ -291,7 +291,7 @@ export function freeReferences(
       }
       case 'SwitchStatement': {
         visit(node.discriminant, node, 'discriminant');
-        push(switchNames(node), node);
+        push(node);
         for (const c of node.cases) {
           visit(c.test, c, 'test');
           visitStatements(c.consequent, c, 'consequent');
@@ -303,7 +303,7 @@ export function freeReferences(
       case 'ForInStatement':
       case 'ForOfStatement': {
         const init = node.init ?? node.left;
-        push(loopNames(node), node);
+        push(node);
         if (init?.type === 'VariableDeclaration')
           for (const d of init.declarations) {
             visitPattern(d.id, d);
@@ -319,7 +319,7 @@ export function freeReferences(
         return;
       }
       case 'CatchClause': {
-        push(patternNames(node.param), node);
+        push(node);
         visitPattern(node.param, node);
         visit(node.body, node, 'body');
         pop();

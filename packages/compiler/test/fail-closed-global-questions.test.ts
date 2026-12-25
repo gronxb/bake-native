@@ -169,6 +169,8 @@ describe('a use that no question protects stays refused', () => {
       '__registry',
     ],
     ['an object that is set to nothing', `globalThis.__registry = undefined; globalThis.__registry.a;`, '__registry'],
+    ['an object that is set in a loop', `for (const x of [1]) { globalThis.__r = { x }; } globalThis.__r.a;`, '__r'],
+    ['an object that is set in a try', `try { globalThis.__r = {}; } catch {} globalThis.__r.a;`, '__r'],
     [
       'an object that is set in one case',
       `if (Math.random() > 0.5) globalThis.__registry = {}; export const r = globalThis.__registry.a;`,
@@ -181,6 +183,20 @@ describe('a use that no question protects stays refused', () => {
     ],
   ])('%s', (_, code, name) => {
     expect(refused(code)).toContain(name);
+  });
+});
+
+// Known limits: the check does not see these, and they crash when they run.
+describe('what the check does not find', () => {
+  test.each([
+    ['a delete between the set and the use', `globalThis.__r = {}; delete globalThis.__r; globalThis.__r.a;`],
+    ['undefined between the set and the use', `globalThis.__r = {}; globalThis.__r = undefined; globalThis.__r.a;`],
+    [
+      'a call before the set of a function that is declared after it',
+      `f(); globalThis.__r = {}; function f() { return globalThis.__r.a; }`,
+    ],
+  ])('%s', (_, code) => {
+    expect(refused(code)).toEqual([]);
   });
 });
 
