@@ -127,10 +127,11 @@ pub struct PaintFragment {
 }
 
 impl ParagraphState {
-    /// Whether the last layout broke no line and each fits in `width`. A long word or a `nowrap` text can be wider.
+    /// Whether the last layout broke no line and each fits in `width`, by the rule that breaks them. A long word or a
+    /// `nowrap` text can be wider.
     pub(super) fn is_unbroken(&self, width: f32) -> bool {
         let ends = self.layout.lines.iter().map(|l| l.end);
-        self.layout.width as f32 <= width
+        bake_text::line_fits(self.layout.width, width.into())
             && self.shaped.as_ref().is_some_and(|text| !unbroken::soft_line_end(text.utf16(), ends, self.clamped))
     }
 }
