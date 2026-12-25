@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
+import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.TypefaceSpan
 import java.io.File
@@ -148,8 +149,8 @@ class TextEllipsisFontTest {
 
     /**
      * The contract of host and core: 0 means no sign, also when the host makes more lines than the clamp allows. Chromium
-     * has no such case, it draws a sign on every text that a clamp cuts. The core always sends its own lines for a
-     * paragraph with a clamp, so this case cannot come from our core.
+     * has no such case, it draws a sign on every text that a clamp cuts. The core sends 0 for a paragraph with a clamp
+     * only together with its own lines, so this case cannot come from our core.
      */
     @Test
     fun noSignWhenTheCoreSendsNone() {
@@ -157,6 +158,20 @@ class TextEllipsisFontTest {
         val view = view("Sans", text, 0, lines = 2)
         assertEquals("the two lines that are allowed", "HHHH HHHH", view.shown().toString().trimEnd())
         assertEquals("lines", 2, checkNotNull(view.staticLayout).lineCount)
+    }
+
+    /** A paragraph of several texts without lines of the core: Android breaks it, and cuts it with the sign it is sent. */
+    @Test
+    fun aParagraphThatAndroidBreaksKeepsItsSign() {
+        for (lines in 1..2) {
+            val view = view("Sans", "HHHH HHHH HHHH", 1, lines = lines)
+            view.styledText = SpannableString("HHHH HHHH HHHH")
+            view.layoutDirty = true
+            view.picture()
+            val layout = checkNotNull(view.staticLayout)
+            assertEquals("lines", lines, layout.lineCount)
+            assertTrue("a sign on line $lines", layout.getEllipsisCount(lines - 1) > 0)
+        }
     }
 
     /** The distances between the last three parts of the ink. */

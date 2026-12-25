@@ -24,33 +24,25 @@ final class ParagraphJoinedWordTests: XCTestCase {
     XCTAssertEqual(last.upperBound, plain[0].upperBound, accuracy: 1, "right end")
   }
 
+  /// The core measures each text alone, so a box that takes its width from this word is narrower than the joined word.
+  /// UILabel cuts it then, and has to draw the sign of the clamp although the core has cut nothing.
+  func testAWordThatUILabelCutsEndsInTheSignOfTheClamp() throws {
+    let css = "position: absolute; -webkit-line-clamp: 1; overflow: hidden"
+    let (root, label) = try mount(["\u{645}", "\u{62D}\u{645}", "\u{62F}"], css)
+    defer { root.destroy() }
+    XCTAssertNil(label.inlinePaint, "SETUP: no pieces from the core")
+    let text = try XCTUnwrap(label.attributedText)
+    XCTAssertGreaterThan(text.size().width, label.bounds.width, "SETUP: the joined word is wider than its box")
+    XCTAssertEqual(label.lineBreakMode, .byTruncatingTail)
+    text.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+      XCTAssertEqual((value as? NSParagraphStyle)?.lineBreakMode, .byTruncatingTail, "the text at \(range)")
+    }
+  }
+
   /// The device columns with ink, as ranges without a gap. The second part is red. One part is a plain text.
   private func columns(_ parts: [String]) throws -> [ClosedRange<Int>] {
-    // Smaller than a window and away from its corner.
-    let root = BakeNativeRootView(frame: CGRect(x: 40, y: 200, width: 300, height: 120))
+    let (root, label) = try mount(parts, "width: 300px")
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.core)
-    root.host.textScale = CGFloat(scale)
-    bake_native_doc_set_environment(doc, 0, Float(scale), 0, "en", 2)
-    let css = ".p { width: 300px; font-size: 44px; line-height: 76px; color: #111111 } .b { color: #cc0000 }"
-    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
-    let paragraph = try XCTUnwrap(bake_native_node_create(doc, 1))
-    bake_native_node_set_attr(paragraph, "class", 5, "p", 1)
-    if parts.count == 1 {
-      bake_native_node_set_text(paragraph, parts[0], parts[0].utf8.count)
-    }
-    bake_native_node_insert(bake_native_doc_root(doc), paragraph, nil)
-    for (i, text) in parts.enumerated() where parts.count > 1 {
-      let part = try XCTUnwrap(bake_native_node_create(doc, 1))
-      let name = i == 1 ? "b" : ""
-      bake_native_node_set_attr(part, "class", 5, name, name.utf8.count)
-      bake_native_node_set_text(part, text, text.utf8.count)
-      bake_native_node_insert(paragraph, part, nil)
-    }
-    _ = bake_native_doc_commit(doc, 300, 120)
-
-    let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(paragraph))) as? BakeText)
-    XCTAssertEqual(label.bounds.height, 76, accuracy: 0.01, "SETUP: one line")
     label.contentScaleFactor = CGFloat(scale)
     let format = UIGraphicsImageRendererFormat()
     format.scale = CGFloat(scale)
@@ -78,6 +70,34 @@ final class ParagraphJoinedWordTests: XCTestCase {
       }
     }
     return out
+  }
+
+  /// A paragraph of `parts` in a root that is smaller than a window and away from its corner.
+  private func mount(_ parts: [String], _ style: String) throws -> (BakeNativeRootView, BakeText) {
+    let root = BakeNativeRootView(frame: CGRect(x: 40, y: 200, width: 300, height: 120))
+    let doc = try XCTUnwrap(root.core)
+    root.host.textScale = CGFloat(scale)
+    bake_native_doc_set_environment(doc, 0, Float(scale), 0, "en", 2)
+    let css = ".p { font-size: 44px; line-height: 76px; color: #111111; \(style) } .b { color: #cc0000 }"
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    let paragraph = try XCTUnwrap(bake_native_node_create(doc, 1))
+    bake_native_node_set_attr(paragraph, "class", 5, "p", 1)
+    if parts.count == 1 {
+      bake_native_node_set_text(paragraph, parts[0], parts[0].utf8.count)
+    }
+    bake_native_node_insert(bake_native_doc_root(doc), paragraph, nil)
+    for (i, text) in parts.enumerated() where parts.count > 1 {
+      let part = try XCTUnwrap(bake_native_node_create(doc, 1))
+      let name = i == 1 ? "b" : ""
+      bake_native_node_set_attr(part, "class", 5, name, name.utf8.count)
+      bake_native_node_set_text(part, text, text.utf8.count)
+      bake_native_node_insert(paragraph, part, nil)
+    }
+    _ = bake_native_doc_commit(doc, 300, 120)
+
+    let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(paragraph))) as? BakeText)
+    XCTAssertEqual(label.bounds.height, 76, accuracy: 0.01, "SETUP: one line")
+    return (root, label)
   }
 }
 #endif

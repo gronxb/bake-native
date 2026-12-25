@@ -11,6 +11,8 @@ const CSS: &str = r#"
 .fill { background-color: #eef6ff; }
 .pad { padding: 0 6px; }
 .block { display: inline-block; }
+.clamp1 { -webkit-line-clamp: 1; overflow: hidden; }
+.clamp2 { -webkit-line-clamp: 2; overflow: hidden; }
 "#;
 
 // The word "محمد", in parts.
@@ -63,6 +65,12 @@ impl Word {
             calls.iter().filter(|c| matches!(c, HostCall::SetVisual { view, .. } if *view == id)).count(),
             calls.iter().filter(|c| matches!(c, HostCall::SetText { view, .. } if *view == id)).count(),
         )
+    }
+
+    /// The sign the host has to draw when it cuts the text itself. 0: none.
+    unsafe fn host_sign(&self) -> u8 {
+        let id = MockHostConfig::view_from_raw((*self.p).view);
+        self.doc.host.views[&id].text_runs.as_ref().unwrap().text_overflow
     }
 
     unsafe fn host_text(&self) -> String {
@@ -165,6 +173,30 @@ fn a_background_gives_the_pieces_and_takes_them_away() {
             assert_eq!(w.pieces(), 0);
         }
         assert_eq!(w.doc.layout_runs, layouts, "SETUP: only the style changed");
+    }
+}
+
+/// The host breaks a paragraph without pieces itself, and can get more lines than the core. It has to know the sign
+/// for the words that a clamp then cuts. With the pieces it draws the lines of the core, which are all there.
+#[test]
+fn a_host_that_breaks_the_lines_gets_the_sign_of_a_clamp() {
+    unsafe {
+        for clamp in ["p clamp1", "p clamp2"] {
+            let mut w = word(clamp, "", &[MEEM, HAH_MEEM, DAL]);
+            assert_eq!((w.pieces(), w.host_sign()), (0, 1), "{clamp}: the core cuts nothing");
+            assert_eq!(w.commit(), (0, 0), "{clamp}: a commit without a change");
+
+            w.doc.set_style(w.parts[1], StyleKey::BackgroundColor, f64::from(0xff00_aa00u32), UNIT_POINT);
+            w.commit();
+            assert_eq!((w.pieces(), w.host_sign()), (3, 0), "{clamp}: the background needs the pieces");
+            w.doc.set_style(w.parts[1], StyleKey::BackgroundColor, 0., crate::style_keys::UNIT_UNSET);
+            w.commit();
+            assert_eq!((w.pieces(), w.host_sign()), (0, 1), "{clamp}: the background goes");
+
+            let latin = word(clamp, "", &["one ", "two"]);
+            assert_eq!((latin.pieces(), latin.host_sign()), (2, 0), "{clamp}: a text in pieces");
+        }
+        assert_eq!(word("p", "", &[MEEM, HAH_MEEM, DAL]).host_sign(), 0, "nothing asks for a sign");
     }
 }
 
