@@ -138,8 +138,8 @@ fn text_overflow_pill_runs_under_the_ellipsis_to_the_padding_edge() {
             assert!((pill.xywh[2] - 110.0).abs() <= 0.05, "{rtl} width {}", pill.xywh[2]);
             assert_eq!(pill.border_widths[end_side], 0.0, "the end border is past the clip");
             assert_eq!(pill.border_widths[4 - end_side], 1.0, "the start border stays");
-            // Ten glyphs after the 7px start edge, then the ellipsis.
-            let ell = if rtl.is_empty() { 12.0 + 87.0 } else { 112.0 - 87.0 - 8.0 };
+            // Ten glyphs after the 7px start edge, then the ellipsis. Text is counted from the content box.
+            let ell = if rtl.is_empty() { 87.0 } else { 100.0 - 87.0 - 8.0 };
             assert!((ellipsis_x(&paint) - ell).abs() <= 0.05, "{rtl} ellipsis {}", ellipsis_x(&paint));
         }
     }
