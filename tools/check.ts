@@ -365,6 +365,7 @@ const STEPS = {
       'bake-host-gpui',
       '-p',
       'bake-wasm',
+      '--no-fail-fast',
     ]),
     // Build before timed tests to avoid cargo lock waits. Keep the CSS tool separate from Hermes.
     step('build the Hermes host for first-screen and lazy chunk tests', 'cargo', [
@@ -692,7 +693,7 @@ const STEPS = {
       '--profile',
       'unit-perf',
       '--workspace',
-      '-q',
+      '--no-fail-fast',
     ]),
   ],
   'rust-apple': () => [

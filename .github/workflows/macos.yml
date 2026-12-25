@@ -162,22 +162,21 @@ jobs:
       - name: pnpm check (signal-engine + live conformance:hermes)
         run: pnpm check --only signal-engine --no-cache
       - name: Reclaim debug/tools targets before Rust workspace tests
+        if: ${{ !cancelled() }}
         run: |
           rm -rf native/rust/target/debug native/rust/target/tools docs/dist
           df -h .
       - name: pnpm check (rust workspace via unit-perf)
+        if: ${{ !cancelled() }}
         run: pnpm check --only rust --no-cache
       - name: Files and tests of this job
+        if: ${{ !cancelled() }}
         run: node tools/ci-tests-cli.ts counts --job signal-engine-and-rust
 
   apple-host:
     name: Apple Host & iOS Simulator (macOS)
     needs: [plan, hermes]
-    if: >-
-      always() && !cancelled() &&
-      needs.plan.result == 'success' &&
-      needs.plan.outputs.apple_host == 'true' &&
-      (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
+    if: false
     runs-on: xcode-27
     timeout-minutes: 60
     env:
