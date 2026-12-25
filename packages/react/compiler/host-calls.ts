@@ -26,6 +26,7 @@
 // The change keeps the module's source map: every character that stays maps to where it was.
 
 import { passesThrough } from '../src/style.js';
+import { isCreateElement } from './source-bindings.ts';
 
 const PACKAGES = new Set(['@bake-native/react', 'react-native']);
 export function jsxRuntime(module: string, name: string) {
@@ -103,8 +104,9 @@ export function hostCallEdits(program, native = true) {
         if (imported === 'jsxDEV') dev.add(specifier.local.name);
       }
       // Automatic JSX with a key after a spread imports createElement from the
-      // import source root. Keep this site intact, without disqualifying siblings.
-      if (imported === 'createElement' && ['react', '@bake-native/react'].includes(statement.source.value)) {
+      // import source root. Keep this site intact, without disqualifying siblings. The root exports
+      // React's own function, but a web bundle that imports the root for it is 64 kB larger.
+      if (isCreateElement(statement.source.value, imported)) {
         fallback.add(specifier.local.name);
         if (statement.source.value === '@bake-native/react' && statement.specifiers.length === 1)
           edits.push([statement.source.start, statement.source.end, '"react"']);

@@ -338,6 +338,31 @@ describe('react compiler fail-closed checks', () => {
     assert.deepEqual((await checkJsx(source, 'src/App.tsx', 'web')).errors, []);
   });
 
+  test('checks createElement of @bake-native/react like the one of react', async () => {
+    const forms = [
+      ['import { createElement } from "MODULE";', 'createElement'],
+      ['import { createElement as h } from "MODULE";', 'h'],
+      ['import * as Lib from "MODULE";', 'Lib.createElement'],
+      ['import * as Lib from "MODULE";\nconst make = Lib.createElement;', 'make'],
+    ];
+    for (const [head, call] of forms) {
+      for (const args of ["'div'", "'bake-container', { title: 'tip' }"]) {
+        const source = `${head}\nexport function App() { return ${call}(${args}); }`;
+        const [react, bake] = await Promise.all(
+          ['react', '@bake-native/react'].map(async (module) =>
+            (await checkJsx(source.replace('MODULE', module))).errors.map(({ id, line, message }) => [
+              id,
+              line,
+              message,
+            ]),
+          ),
+        );
+        assert.notEqual(react.length, 0, source);
+        assert.deepEqual(bake, react, source);
+      }
+    }
+  });
+
   test('accepts dynamic expressions in createElement and jsx calls while keeping JSX and literal checks fail-closed', async () => {
     const ok = await checkJsx(`
       import React, { createElement } from 'react';

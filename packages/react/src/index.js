@@ -1,3 +1,5 @@
+// JSX calls this one of its import source for a `key` after a spread: `<View {...props} key={id} />`.
+export { createElement } from 'react';
 export * from '@bake-native/core';
 export { useAlert, useAppState } from './root-context.js';
 export {
