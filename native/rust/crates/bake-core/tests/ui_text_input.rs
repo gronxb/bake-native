@@ -24,7 +24,7 @@ unsafe fn look(doc: &support::MockDoc, node: *mut Node) -> ([String; 4], u32) {
     (look, (*node).applied.visual.expect("the field has a border").bg_argb)
 }
 
-/// The sheets in both orders: a class of the app wins also over a rule that comes later.
+/// The sheets in both orders: a rule of the app wins also over a rule that comes later.
 fn fields(check: impl Fn(&support::MockDoc, bool, *mut Node, *mut Node)) {
     for css in [format!("{CONTROLS}{UI}{APP}"), format!("{APP}{UI}{CONTROLS}")] {
         unsafe {
@@ -58,7 +58,7 @@ fn a_field_has_no_background_and_the_color_and_font_of_its_place() {
 }
 
 #[test]
-fn a_class_of_the_app_wins_over_the_look() {
+fn a_rule_of_the_app_wins_over_the_look() {
     fields(|doc, dark, _, chosen| {
         let wanted = ["rgb(4, 5, 6)", "Verdana", "20px", "3px"].map(str::to_owned);
         assert_eq!(unsafe { look(doc, chosen) }, (wanted, 0xff01_0203), "dark: {dark}");

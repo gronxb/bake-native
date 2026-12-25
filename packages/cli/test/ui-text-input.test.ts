@@ -1,5 +1,5 @@
-// The look of the universal `TextInput` (ui.css): no background, and the color and font of the place it is in,
-// on web and native. A class of the app wins over it.
+// The look of the universal `TextInput` (controls.css and ui.css): no background, and the color and font of the
+// place it is in, on web and native. A rule or a utility of the app wins over it.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

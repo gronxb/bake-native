@@ -57,8 +57,8 @@
 
 /* The universal TextInput. A browser and the core both give a field a background, a color and a font of its
    own; this one takes those of the place it is in. The rule is here and not in ui.css, because this sheet is
-   in the first cascade layer: a utility class of the app wins. The reset below leaves this field out. */
-:where(input.bake-ui-textinput, textarea.bake-ui-textinput) {
+   in the first cascade layer: a rule or a utility of the app wins. The reset below leaves this field out. */
+:where(.bake-ui-textinput) {
   margin: 0;
   border: 1px solid rgba(127, 127, 127, 0.32);
   background-color: transparent;
