@@ -144,6 +144,12 @@ impl FileSystemSpec for FileSystemModule {
                 format!("FileSystem.copy: cannot copy directory \"{from}\" into itself \"{to}\""),
             ));
         }
+        if is_descendant(&dst, &src) {
+            return Err(ModuleError::new(
+                "E_ARGUMENT",
+                format!("FileSystem.copy: cannot replace directory \"{to}\" by \"{from}\", which is in it"),
+            ));
+        }
         replace(&dst, |part| copy_recursive(&src, part))
             .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.copy: {e}")))
     }
@@ -161,6 +167,12 @@ impl FileSystemSpec for FileSystemModule {
             return Err(ModuleError::new(
                 "E_ARGUMENT",
                 format!("FileSystem.move: cannot move directory \"{from}\" into itself \"{to}\""),
+            ));
+        }
+        if is_descendant(&dst, &src) {
+            return Err(ModuleError::new(
+                "E_ARGUMENT",
+                format!("FileSystem.move: cannot replace directory \"{to}\" by \"{from}\", which is in it"),
             ));
         }
         move_in(&src, &dst).map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.move: {e}")))
@@ -228,19 +240,20 @@ impl FileSystemSpec for FileSystemModule {
 /// How the name of a file starts that is not complete yet. An app that is killed can leave one.
 const PART: &str = ".bake-part-";
 
-/// The places that a call of any module instance replaces now. A second call for the same one waits.
+/// The temporary files that calls of any module instance use now. Two places can share one, so the
+/// second call waits.
 static BUSY: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 static FREE: Condvar = Condvar::new();
 
 struct Alone<'a>(&'a Path);
 
 impl<'a> Alone<'a> {
-    fn at(place: &'a Path) -> Self {
+    fn with(part: &'a Path) -> Self {
         let mut busy = BUSY.lock().unwrap();
-        while !busy.insert(place.to_path_buf()) {
+        while !busy.insert(part.to_path_buf()) {
             busy = FREE.wait(busy).unwrap();
         }
-        Self(place)
+        Self(part)
     }
 }
 
@@ -265,8 +278,8 @@ fn place_of(path: &Path) -> io::Result<PathBuf> {
 /// Fills a file or folder beside `path` and then puts it there. A failure leaves what was there.
 fn replace(path: &Path, fill: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
     let place = place_of(path)?;
-    let _alone = Alone::at(&place);
     let part = beside(&place, "");
+    let _alone = Alone::with(&part);
     let _ = remove(&part);
     let done = fill(&part).and_then(|()| put(&part, &place));
     if done.is_err() {
@@ -278,15 +291,14 @@ fn replace(path: &Path, fill: impl FnOnce(&Path) -> io::Result<()>) -> io::Resul
 fn move_in(src: &Path, path: &Path) -> io::Result<()> {
     let place = place_of(path)?;
     let renamed = {
-        let _alone = Alone::at(&place);
+        let part = beside(&place, "");
+        let _alone = Alone::with(&part);
         put(src, &place)
     };
     if renamed.is_err() {
         // Another disk: no file can be renamed to there.
         replace(path, |part| copy_recursive(src, part))?;
-        if src.exists() {
-            remove(src)?;
-        }
+        remove(src)?;
     }
     Ok(())
 }
@@ -340,9 +352,9 @@ fn paths_equal(a: &Path, b: &Path) -> bool {
 }
 
 fn is_descendant(dir: &Path, candidate: &Path) -> bool {
-    // The candidate and some of its parents may not exist yet, so look for `dir` among all of them.
+    // The candidate and some of its parents may not exist yet, so look where those that do are.
     let Ok(dir) = fs::canonicalize(dir) else { return false };
-    normalize_lexical(candidate).ancestors().skip(1).any(|p| fs::canonicalize(p).is_ok_and(|p| p == dir))
+    normalize_lexical(candidate).ancestors().skip(1).any(|p| fs::canonicalize(p).is_ok_and(|p| p.starts_with(&dir)))
 }
 
 fn validate_http_url(url: &str) -> Result<(), ModuleError> {
@@ -579,8 +591,10 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, &'static str> {
 }
 
 /// WinInet can report a connection that broke as the end of the body, so the length is compared.
-fn is_cut_off(_status: u32, content_length: Option<&str>, received: usize) -> bool {
-    content_length.and_then(|v| v.parse::<usize>().ok()).is_some_and(|len| received < len)
+/// A 204 and a 304 have no body by the standard, but a 304 may name the length it would have. For
+/// all others both numbers count the same bytes, because this file does not turn on the decoding of WinInet.
+fn is_cut_off(status: u32, content_length: Option<&str>, received: usize) -> bool {
+    !matches!(status, 204 | 304) && content_length.and_then(|v| v.parse::<usize>().ok()).is_some_and(|len| received < len)
 }
 
 mod wininet {

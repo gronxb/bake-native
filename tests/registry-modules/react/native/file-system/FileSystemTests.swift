@@ -322,6 +322,44 @@ final class FileSystemTests: XCTestCase {
     XCTAssertEqual(text, "a")
   }
 
+  /// Both names have the same short hash, so their temporary files have the same name.
+  func testTwoFilesThatShareATemporaryNameKeepTheirOwnText() async throws {
+    let (_, uri) = try folder()
+    let m = self.m!
+    let faults = await withTaskGroup(of: Int.self) { group in
+      for (name, letter) in [("idEz.txt", "a"), ("idFY.txt", "b")] {
+        group.addTask {
+          let text = String(repeating: letter, count: 300_000)
+          var faults = 0
+          for _ in 0..<200 {
+            do {
+              _ = try await m.invokeAsync("writeAsString", [uri + name, text])
+              let back = try await m.invokeAsync("readAsString", [uri + name]) as? String
+              if back != text { faults += 1 }
+            } catch {
+              faults += 1
+            }
+          }
+          return faults
+        }
+      }
+      return await group.reduce(0, +)
+    }
+    XCTAssertEqual(faults, 0, "calls that failed or found another text")
+  }
+
+  func testAFolderIsNotReplacedByWhatIsInIt() async throws {
+    let (_, uri) = try folder()
+    _ = try await m.invokeAsync("writeAsString", ["\(uri)a/b/b/deep.txt", "deep"])
+    for call in ["copy", "move"] {
+      for source in ["a/b", "a/b/b/deep.txt"] {
+        await assertCode("E_ARGUMENT", "\(call) \(source)") { try await self.m.invokeAsync(call, [uri + source, "\(uri)a"]) }
+      }
+    }
+    let text = try await m.invokeAsync("readAsString", ["\(uri)a/b/b/deep.txt"]) as? String
+    XCTAssertEqual(text, "deep")
+  }
+
   func testBadUrisUrlsAndSpecArgumentsFailClosed() async throws {
     let docs = try XCTUnwrap(try m.invoke("documentDirectory") as? String)
     for bad in ["", "file://", "ftp://example.com/a", "data:text/plain,hi", "bad\0path"] {

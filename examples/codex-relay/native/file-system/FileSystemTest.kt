@@ -265,6 +265,40 @@ class FileSystemTest {
         assertEquals(listOf("oldDir", "oldDir2"), File(testSubdir, "move").list()!!.sorted())
     }
 
+    /** Both names have the same short hash, so their temporary files have the same name. */
+    @Test fun twoFilesThatShareATemporaryNameKeepTheirOwnText() {
+        val faults = ConcurrentLinkedQueue<String>()
+        listOf("idEz.txt" to "a", "idFY.txt" to "b").map { (name, letter) ->
+            thread {
+                val text = letter.repeat(300_000)
+                repeat(200) {
+                    runCatching {
+                        m.invokeAsync("writeAsString", subUri(name), text)
+                        if (m.invokeAsync("readAsString", subUri(name)) != text) faults += "$name has another text"
+                    }.onFailure { faults += "$name: $it" }
+                }
+            }
+        }.forEach { it.join() }
+        assertEquals(emptyList<String>(), faults.distinct())
+    }
+
+    @Test fun aFolderIsNotReplacedByWhatIsInIt() {
+        m.invokeAsync("writeAsString", subUri("a/b/b/deep.txt"), "deep")
+        for (call in listOf("copy", "move")) {
+            assertEquals("E_ARGUMENT", code { m.invokeAsync(call, subUri("a/b"), subUri("a")) })
+            assertEquals("E_ARGUMENT", code { m.invokeAsync(call, subUri("a/b/b/deep.txt"), subUri("a")) })
+        }
+        assertEquals("deep", m.invokeAsync("readAsString", subUri("a/b/b/deep.txt")))
+    }
+
+    /** Shared storage and a Mac take `case` and `Case` for one name. */
+    @Test fun aFolderThatOnlyChangesTheCaseOfItsNameKeepsItsFiles() {
+        m.invokeAsync("writeAsString", subUri("case/a.txt"), "a")
+        m.invokeAsync("move", subUri("case"), subUri("Case"))
+        assertEquals("a", m.invokeAsync("readAsString", subUri("Case/a.txt")))
+        assertEquals(1, testSubdir.list()!!.size)
+    }
+
     @Test fun badUrisUrlsAndSpecArgumentsFailClosed() {
         for (bad in listOf("", "file://", "ftp://example.com/a", "data:text/plain,hi", "bad\u0000path")) {
             assertEquals("E_ARGUMENT", code { m.invokeAsync("getInfo", bad) })

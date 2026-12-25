@@ -62,7 +62,8 @@ export interface DownloadResult {
 
 /**
  * Sandboxed local file system and file handoff primitives.
- * @throws E_ARGUMENT invalid URI, unsupported scheme, invalid base64 content, or non-directory passed to readDirectory
+ * @throws E_ARGUMENT invalid URI, unsupported scheme, invalid base64 content, non-directory passed to readDirectory,
+ *   or a directory copied or moved into itself or replaced by something in it
  * @throws E_NOT_FOUND the referenced file or directory does not exist
  * @throws E_FAILED I/O, directory creation, HTTP download, or network operation failed
  */

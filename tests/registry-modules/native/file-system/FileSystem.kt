@@ -180,6 +180,9 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
             throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot copy directory \"$from\" into itself \"$to\"")
         }
+        if (isIn(src, dst)) {
+            throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot replace directory \"$to\" by \"$from\", which is in it")
+        }
         try {
             replace(dst) { src.copyRecursively(it) }
         } catch (e: IOException) {
@@ -199,10 +202,13 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
             throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot move directory \"$from\" into itself \"$to\"")
         }
+        if (isIn(src, dst)) {
+            throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot replace directory \"$to\" by \"$from\", which is in it")
+        }
         try {
             val dest = placeOf(dst)
             try {
-                alone(dest) { put(src, dest) }
+                alone(beside(dest)) { put(src, dest) }
             } catch (_: IOException) {
                 // Another disk: no file can be renamed to there.
                 replace(dst) { src.copyRecursively(it) }
@@ -297,16 +303,16 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         private val lock = ReentrantLock()
         private val free = lock.newCondition()
 
-        /** The places that a call of any module instance replaces now. */
+        /** The temporary files that calls of any module instance use now. Two places can share one. */
         private val busy = HashSet<File>()
 
-        private inline fun alone(place: File, work: () -> Unit) {
-            lock.withLock { while (!busy.add(place)) free.awaitUninterruptibly() }
+        private inline fun alone(part: File, work: () -> Unit) {
+            lock.withLock { while (!busy.add(part)) free.awaitUninterruptibly() }
             try {
                 work()
             } finally {
                 lock.withLock {
-                    busy.remove(place)
+                    busy.remove(part)
                     free.signalAll()
                 }
             }
@@ -315,11 +321,17 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         /** Where [file] really is, with its parent folders made. */
         private fun placeOf(file: File): File = file.canonicalFile.also { it.parentFile?.mkdirs() }
 
+        /** Compares the files and not their paths, because storage can take `a` and `A` for one name. */
+        private fun isIn(file: File, folder: File): Boolean = folder.exists() &&
+            generateSequence(file.canonicalFile.parentFile) { it.parentFile }.any { it.exists() && isSame(it, folder) }
+
+        private fun isSame(a: File, b: File): Boolean = Files.isSameFile(a.toPath(), b.toPath())
+
         /** Fills a file or folder beside [file] and then puts it there. A failure leaves what was there. */
         private inline fun replace(file: File, fill: (File) -> Unit) {
             val place = placeOf(file)
-            alone(place) {
-                val part = beside(place)
+            val part = beside(place)
+            alone(part) {
                 part.deleteRecursively()
                 try {
                     fill(part)
@@ -337,7 +349,8 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         }
 
         private fun put(from: File, place: File) {
-            if (!place.exists() || (from.isFile && place.isFile)) return rename(from, place)
+            // A rename of `a` to `A` finds the source itself there, on storage that takes both for one name.
+            if (!place.exists() || isSame(from, place) || (from.isFile && place.isFile)) return rename(from, place)
             // No system call puts something in the place of a full folder.
             val old = beside(place, "-old")
             old.deleteRecursively()

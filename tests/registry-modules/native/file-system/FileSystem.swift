@@ -152,13 +152,14 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     guard fm.fileExists(atPath: src.path, isDirectory: &isDir) else {
       throw BakeNativeModuleError(code: "E_NOT_FOUND", "FileSystem.copy: \"\(from)\" does not exist")
     }
-    let srcStd = src.standardizedFileURL.path
-    let dstStd = dst.standardizedFileURL.path
-    if srcStd == dstStd {
+    if src.standardizedFileURL.path == dst.standardizedFileURL.path {
       return
     }
-    if isDir.boolValue && dstStd.hasPrefix(srcStd.hasSuffix("/") ? srcStd : "\(srcStd)/") {
+    if isDir.boolValue && Self.isIn(dst, src) {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.copy: cannot copy directory \"\(from)\" into itself \"\(to)\"")
+    }
+    if Self.isIn(src, dst) {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.copy: cannot replace directory \"\(to)\" by \"\(from)\", which is in it")
     }
     do {
       try replace(dst) { try fm.copyItem(at: src, to: $0) }
@@ -174,13 +175,14 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     guard fm.fileExists(atPath: src.path, isDirectory: &isDir) else {
       throw BakeNativeModuleError(code: "E_NOT_FOUND", "FileSystem.move: \"\(from)\" does not exist")
     }
-    let srcStd = src.standardizedFileURL.path
-    let dstStd = dst.standardizedFileURL.path
-    if srcStd == dstStd {
+    if src.standardizedFileURL.path == dst.standardizedFileURL.path {
       return
     }
-    if isDir.boolValue && dstStd.hasPrefix(srcStd.hasSuffix("/") ? srcStd : "\(srcStd)/") {
+    if isDir.boolValue && Self.isIn(dst, src) {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.move: cannot move directory \"\(from)\" into itself \"\(to)\"")
+    }
+    if Self.isIn(src, dst) {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.move: cannot replace directory \"\(to)\" by \"\(from)\", which is in it")
     }
     do {
       try moveIn(src, to: dst)
@@ -259,7 +261,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
 
   /// How the name of a file starts that is not complete yet. An app that is killed can leave one.
   private static let part = ".bake-part-"
-  private static let busy = BusyPlaces()
+  private static let busy = BusyFiles()
 
   /// Where `url` really is, with its parent folders made.
   private func place(of url: URL) throws -> URL {
@@ -271,11 +273,29 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     return parent.resolvingSymlinksInPath().appendingPathComponent(place.lastPathComponent)
   }
 
+  /// `url` and some of its parents may not exist yet, so this looks where the first one that does is.
+  private static func isIn(_ url: URL, _ folder: URL) -> Bool {
+    guard let folder = realPath(folder) else { return false }
+    var parent = url.standardizedFileURL.deletingLastPathComponent()
+    while parent.path != "/" {
+      if let path = realPath(parent) { return "\(path)/".hasPrefix("\(folder)/") }
+      parent.deleteLastPathComponent()
+    }
+    return false
+  }
+
+  /// Follows every link and gives each name the case that it has on the disk.
+  private static func realPath(_ url: URL) -> String? {
+    guard let path = realpath(url.path, nil) else { return nil }
+    defer { free(path) }
+    return String(cString: path)
+  }
+
   /// Fills a file or folder beside `url` and then puts it there. A failure leaves what was there.
   private func replace(_ url: URL, _ fill: (URL) throws -> Void) throws {
     let place = try self.place(of: url)
-    try Self.busy.alone(place.path) {
-      let part = Self.beside(place)
+    let part = Self.beside(place)
+    try Self.busy.alone(part.path) {
       try? fm.removeItem(at: part)
       defer { try? fm.removeItem(at: part) }
       try fill(part)
@@ -286,11 +306,11 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
   private func moveIn(_ source: URL, to url: URL) throws {
     let place = try self.place(of: url)
     do {
-      try Self.busy.alone(place.path) { try put(source, in: place) }
+      try Self.busy.alone(Self.beside(place).path) { try put(source, in: place) }
     } catch {
       // Another disk: no file can be renamed to there.
       try replace(url) { try fm.copyItem(at: source, to: $0) }
-      if fm.fileExists(atPath: source.path) { try fm.removeItem(at: source) }
+      try fm.removeItem(at: source)
     }
   }
 
@@ -382,18 +402,19 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
   }
 }
 
-/// The places that a call of any module instance replaces now. A second call for the same one waits.
-private final class BusyPlaces: @unchecked Sendable {
+/// The temporary files that calls of any module instance use now. Two places can share one, so the
+/// second call waits.
+private final class BusyFiles: @unchecked Sendable {
   private let condition = NSCondition()
-  private var places: Set<String> = []
+  private var files: Set<String> = []
 
-  func alone(_ place: String, _ work: () throws -> Void) rethrows {
+  func alone(_ file: String, _ work: () throws -> Void) rethrows {
     condition.withLock {
-      while !places.insert(place).inserted { condition.wait() }
+      while !files.insert(file).inserted { condition.wait() }
     }
     defer {
       condition.withLock {
-        places.remove(place)
+        files.remove(file)
         condition.broadcast()
       }
     }

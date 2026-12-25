@@ -8,5 +8,6 @@ Upgrade your copy of the `file-system` module: run `bake module upgrade file-sys
 
 - On Windows, a download whose connection breaks is now an error. Before, the incomplete file counted as a success.
 - On iOS and macOS, a move that changes only the case of a name keeps the files.
+- `copy` and `move` refuse to replace a folder by something in it, with `E_ARGUMENT`. Before, this deleted what was copied.
 - `readDirectory` leaves out names that start with `.bake-part-`. The module uses them for files that are not complete yet.
 - Replacing a folder takes two steps. An app that is killed between them leaves the old folder under such a name.
