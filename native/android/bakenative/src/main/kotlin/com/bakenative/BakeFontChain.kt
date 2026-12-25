@@ -90,6 +90,7 @@ internal class BakeFontChain private constructor(
         start, end,
         if (font.isDefault) BakeTypefaceCache.getForText(text.substring(start, end), weight, italic, fontSynthesis)
         else font.typeface!!,
+        font.family,
     )
 
     companion object {

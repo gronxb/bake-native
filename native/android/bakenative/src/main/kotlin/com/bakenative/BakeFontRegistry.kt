@@ -56,6 +56,8 @@ internal data class BakeFontRun(
     val start: Int,
     val end: Int,
     val typeface: Typeface,
+    /** Only the layout dump reads it. */
+    val family: String = "",
 )
 
 internal data class BakeResolvedFont(

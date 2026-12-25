@@ -470,7 +470,10 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         setMeasuredDimension(max(0, frameR - frameL), max(0, frameB - frameT))
     }
 
-    internal fun dumpFontFamily(): String = resolvedFamilyName ?: BakeTypefaceCache.currentDefaultFamily()
+    /** Every font of the text, in the order of its first use. */
+    internal fun dumpFontFamily(): String =
+        resolvedRuns?.map { it.family }?.distinct()?.joinToString(", ")
+            ?: resolvedFamilyName ?: BakeTypefaceCache.currentDefaultFamily()
 
     /**
      * The lines of the layout this text was last drawn with, for the parity dump. Null when the text
