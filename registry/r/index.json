@@ -10304,7 +10304,7 @@
       }
     },
     "sqlite": {
-      "latest": "1.1.4",
+      "latest": "1.2.0",
       "description": "Local SQLite database access with parameterized queries, executions, and transactional batches.",
       "versions": {
         "1.0.0": {
@@ -10629,7 +10629,7 @@
           ],
           "sha256": "c70f2b5db46b98a902995a736b9ff9225fb6a2762ff3d2d8890d8e64751726ef"
         },
-        "1.1.4": {
+        "1.2.0": {
           "module": "Sqlite",
           "description": "Local SQLite database access with parameterized queries, executions, and transactional batches.",
           "bake": ">=0.0.1",
@@ -10705,7 +10705,7 @@
               "sha256": "965d3d8f61c22e1fed3dcaed22619a0cdb16194b91d0f82ccd5f2f24e90a160c"
             }
           ],
-          "sha256": "621381d47757f9695e9c901bdd5d12779f03ae04bbad3db74a7b9fabb7b2738f"
+          "sha256": "0236b539f19374e17df8b1c27f2ba95c58e6b4b19f7c716de80c6d33e9e6b90d"
         }
       }
     },

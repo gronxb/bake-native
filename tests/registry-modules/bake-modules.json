@@ -311,8 +311,8 @@
     "sqlite": {
       "registry": "bakenative",
       "module": "Sqlite",
-      "version": "1.1.4",
-      "sha256": "621381d47757f9695e9c901bdd5d12779f03ae04bbad3db74a7b9fabb7b2738f",
+      "version": "1.2.0",
+      "sha256": "0236b539f19374e17df8b1c27f2ba95c58e6b4b19f7c716de80c6d33e9e6b90d",
       "files": {
         "Sqlite.kt": "08414c36b945c57eebcea06267a27c1aea8548922a421e24a12c72cf2897201c",
         "Sqlite.native.ts": "24925b3a6141068a68a43fa2fcffdf72d3a9858d698b275feab2c85e56d8050e",
