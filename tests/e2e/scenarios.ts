@@ -101,6 +101,7 @@ export const SCENARIOS = {
   'layer-focus-react': scenario('react/layer-focus'),
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
+  'field-font': scenario('octane/field-font'),
   'visual-viewport': scenario('react/visual-viewport', english),
   'keyboard-focus': scenario('octane/keyboard-focus', english),
 

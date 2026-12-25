@@ -287,7 +287,7 @@ fn paint_record(
                         selection_utf8: *selection_utf8,
                         marked_utf8: *marked_utf8,
                         color_argb: *color_argb,
-                        placeholder_color_argb: *placeholder_color_argb,
+                        placeholder_color_argb: placeholder_color_argb.unwrap_or_default(),
                         font_variant_numeric: *font_variant_numeric,
                         font_size: *font_size,
                         line_height: *line_height,

@@ -100,6 +100,10 @@
     padding: 4px 8px;
     margin: 0;
   }
+  /* `placeholderTextColor` of a TextInput. The prop wins over the app's own ::placeholder rules, as on native. */
+  .bake-textinput[style*='--bake-placeholder-color']::placeholder {
+    color: var(--bake-placeholder-color) !important;
+  }
   button:where(.native),
   input:where(.native) {
     margin: 0;
