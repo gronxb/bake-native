@@ -176,7 +176,7 @@ fn the_host_gets_the_height_of_the_page_only_when_it_changed() {
         doc.commit(W, 250.);
         set_style(&mut doc, lines[0], "height:50px;flex-shrink:0;width:20px");
         doc.commit(W, 250.);
-        assert_eq!(doc.host.page_heights, []);
+        assert!(doc.host.page_heights.is_empty());
         doc.remove_node(root, lines[5]);
         doc.commit(W, 250.);
         assert_eq!(doc.host.page_heights, [350.]);
