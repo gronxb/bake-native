@@ -84,7 +84,8 @@ rules:
   elements that do.
   The four cells whose page does (`full-window.ts`) run with the system's bars hidden, on iOS and
   Android: the root is then the window, and one viewport is right for both. The report says so
-  (`systemBars: hidden`). If the root is not exactly the window, or the window is not a whole number
+  (`systemBars: hidden`). Android fades the bars out for 1.5 s, so the runner captures once their part of
+  the display stands still, and the cell is red if that takes longer than 10 s. If the root is not exactly the window, or the window is not a whole number
   of CSS px, the cell is red with "not judged". A smaller root is tested on the devices
   (`tests/e2e/platform/catalog/offset-card.e2e.ts`).
   Android's `phone-native` size (2.625x) gets a display of 1029×2058 px for these cells only, which is

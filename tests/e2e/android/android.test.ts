@@ -49,6 +49,23 @@ test('the Android page and platform bar come from the same focused display frame
   }
 });
 
+test('parity5 host: a capture waits for the system bars to stand still, for a limited time', async () => {
+  let shots = 0;
+  let fades = 3;
+  const { adb } = fakeAdb(() => {
+    const img = new PNG({ width: 3, height: 4 });
+    img.data[0] = Math.min(shots++, fades); // in the top bar
+    img.data[(2 * 3 + 1) * 4] = shots; // on the page: never still
+    return PNG.sync.write(img);
+  });
+  const p5 = parity5Host(adb);
+  await p5.stillBars([0, 1, 0, 1]);
+  assert.equal(shots, 5);
+  fades = Infinity;
+  await assert.rejects(p5.stillBars([0, 1, 0, 1], 900), /not judged: the system bars still change after 900 ms/);
+  await assert.rejects(p5.stillBars(undefined), /does not say where the system bars are/);
+});
+
 // The Settings lines are copied from an emulator of each level, the others have the same form.
 // API 34 has mCurrentFocus in `dumpsys window displays` only, API 28 in `dumpsys window windows` only.
 const SETTINGS = {

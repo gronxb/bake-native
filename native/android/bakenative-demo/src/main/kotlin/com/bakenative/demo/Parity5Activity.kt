@@ -170,7 +170,7 @@ class Parity5Activity : Activity() {
                 return@post
             }
             if (hold && hasBaked) {
-                main.postDelayed({ snapshotPhase() }, 450)
+                main.postDelayed({ barsHiddenThen { snapshotPhase() } }, 450)
             } else {
                 waitHydrated()
             }
@@ -331,15 +331,22 @@ class Parity5Activity : Activity() {
         return (group.childCount - 1 downTo 0).firstNotNullOfOrNull { group.getChildAt(it).deepestViewAt(x, y) } ?: this
     }
 
-    /** In every window of the app: an open Modal has one, and the bars are those the front window asks for. */
+    /** Every window of the app: an open Modal has one, and the bars are those the front window asks for. */
+    private fun ownWindows(): Set<View> {
+        // In onCreate the activity's own window is not in the list yet, and takes the request all the same.
+        if (Build.VERSION.SDK_INT >= 30) return WindowInspector.getGlobalWindowViews().toSet() + window.decorView
+        return (if (view.isHydrated) view.presentedWindows() else emptySet()) + window.decorView
+    }
+
     private fun hideSystemBars() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            for (decor in WindowInspector.getGlobalWindowViews()) decor.windowInsetsController?.hide(WindowInsets.Type.systemBars())
-            return
+        for (decor in ownWindows()) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                decor.windowInsetsController?.hide(WindowInsets.Type.systemBars())
+            } else {
+                @Suppress("DEPRECATION")
+                decor.systemUiVisibility = decor.systemUiVisibility or BARS_HIDDEN
+            }
         }
-        val presented = if (view.isHydrated) view.presentedWindows() else emptySet()
-        @Suppress("DEPRECATION")
-        for (decor in presented + window.decorView) decor.systemUiVisibility = decor.systemUiVisibility or BARS_HIDDEN
     }
 
     /** All of the window, with what the system bars cover. The app has the whole display. */
@@ -350,10 +357,21 @@ class Parity5Activity : Activity() {
         return Rect(0, 0, size.x, size.y)
     }
 
+    /**
+     * Runs [then] once no window of the app has a system bar and each is laid out without them. Android says so when
+     * the bars begin to fade, which takes 1.5 s: before a capture the runner waits until their pixels stand still.
+     */
     private fun barsHiddenThen(then: () -> Unit) {
         if (!fullWindow) return then()
         hideSystemBars()
-        main.postDelayed(then, 600)
+        val end = SystemClock.uptimeMillis() + 10_000
+        fun poll() {
+            val waiting = ownWindows().filter { it.isLayoutRequested || it.rootWindowInsets?.let(::hasSystemBars) != false }
+            if (waiting.isEmpty()) return then()
+            if (SystemClock.uptimeMillis() > end) return fail("the system bars are not hidden after 10 s, in ${waiting.size} window(s)")
+            main.postDelayed(::poll, 50)
+        }
+        main.postDelayed(::poll, 50)
     }
 
     private fun scrollThenDump() {
@@ -429,6 +447,7 @@ class Parity5Activity : Activity() {
             .put("page", JSONArray(listOf(at[0], at[1] + topPx, view.width, pageH)))
             .put("pageInView", r3(topPx / d))
             .put("errors", errors)
+        if (fullWindow) window.decorView.rootWindowInsets?.let { o.put("barsPx", JSONArray(barSizes(it).toList())) }
         // Read the pinned view itself so the bar and page geometry are checked independently.
         for (i in 0 until view.childCount) {
             val header = view.getChildAt(i) as? BakeHeaderView ?: continue

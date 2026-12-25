@@ -31,3 +31,24 @@ export function windowFault({ viewport, window, viewportInWindow: at }: WindowDu
     return `not judged: the window is ${window.join('×')}, and Chromium takes whole CSS px only`;
   return null;
 }
+
+export interface Picture {
+  width: number;
+  height: number;
+  data: Uint8Array;
+}
+
+/** Whether two pictures of the display are equal where the system bars are: `bars` px from the left, top, right and bottom. */
+export function sameBars(a: Picture, b: Picture, [left, top, right, bottom]: number[]): boolean {
+  if (a.width !== b.width || a.height !== b.height) return false;
+  for (let y = 0; y < a.height; y++) {
+    const across = y < top || y >= a.height - bottom;
+    for (let x = 0; x < a.width; x++) {
+      if (!across && x === left) x = Math.max(left, a.width - right);
+      if (x >= a.width) break;
+      const i = (y * a.width + x) * 4;
+      if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2]) return false;
+    }
+  }
+  return true;
+}

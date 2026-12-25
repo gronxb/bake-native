@@ -20,6 +20,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { PNG } from 'pngjs';
 import { guardFocus } from '../android/focus.ts';
+import { sameBars } from './full-window.ts';
 import { FONT_FILES, out, repo } from './variants.ts';
 
 export const PKG = 'com.bakenative.demo';
@@ -193,6 +194,19 @@ export function parity5Host(adb, { log = () => {} } = {}) {
         if (screen.rect.every((n, i) => n === rect[i])) writeFileSync(screen.file, page);
         else crop(screen.file, screen.rect);
       }
+    },
+    /** Waits until two pictures, 400 ms apart, have the same pixels where the system bars are (`barsPx` of the dump). */
+    async stillBars(bars: number[] | undefined, ms = 10000) {
+      if (bars?.length !== 4) throw new Error('not judged: the host does not say where the system bars are');
+      const end = Date.now() + ms;
+      let last = PNG.sync.read(await adb.screencap());
+      while (Date.now() < end) {
+        await sleep(400);
+        const now = PNG.sync.read(await adb.screencap());
+        if (sameBars(last, now, bars)) return;
+        last = now;
+      }
+      throw new Error(`not judged: the system bars still change after ${ms} ms`);
     },
     /** system_server's pid ('' when it is not up): a change during a cell means a restart. */
     async systemServer() {

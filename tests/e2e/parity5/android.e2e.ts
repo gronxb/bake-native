@@ -195,12 +195,14 @@ async function runCell(p5: any, c: Cell, os: string) {
       const fault = fullWindow && windowFault(snap);
       if (fault) throw new Error(fault);
       await pause(200);
+      if (fullWindow) await timed('bars', () => p5.stillBars(snap.barsPx));
       await timed('capture', () => p5.capture(join(raw, 'snapshot.png'), snap.page));
       writeFileSync(join(raw, 'snapshot.json'), JSON.stringify(snap, null, 2));
       await p5.next();
       const h1 = await timed('hydrated', () => p5.waitFile(o, 'hydrated.json'));
       const hydratedFault = fullWindow && windowFault(h1);
       if (hydratedFault) throw new Error(hydratedFault);
+      if (fullWindow) await timed('bars', () => p5.stillBars(h1.barsPx));
       await timed('capture', () =>
         p5.capture(join(raw, 'hydrated.png'), h1.page, join(raw, 'display.png'), {
           file: join(raw, 'hydrated-screen.png'),
