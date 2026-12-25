@@ -13,3 +13,4 @@
 .overflow-parent-visible { position: absolute; left: 0; top: 44px; width: 100px; height: 28px; overflow: visible; background-color: #dbeafe; border-radius: 6px; }
 .overflow-parent-hidden { position: absolute; left: 0; top: 44px; width: 100px; height: 28px; overflow: hidden; background-color: #fee2e2; border-radius: 6px; }
 .overflow-child { position: absolute; left: 0; top: -44px; width: 130px; height: 36px; align-items: center; justify-content: center; border: none; border-radius: 8px; background-color: #2563eb; color: #ffffff; font-size: 14px; }
+.layer-mark { width: 120px; height: 36px; border: 2px solid #2563eb; border-radius: 8px; }

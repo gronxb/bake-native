@@ -89,6 +89,7 @@ By default, a valid snapshot can appear before Hermes starts. Without a usable s
 | `fitsContent`, `onContentHeight` | Size an inline screen to its content and watch height changes. |
 | `setSafeAreaInsets(_:)` | Supply explicit safe-area values. |
 | `onJsLog`, `onUncaughtError` | Receive console messages and uncaught errors. |
+| `showsUncaughtErrors` | Show uncaught errors in a red panel. Off by default in the published framework. Set it before loading, [in debug builds only](/docs/guides/brownfield#javascript-errors). |
 | `holdHydration` | Set before loading to hold a successful snapshot. Call `startHermesIfNeeded()` when ready. |
 | `trimMemory()` | Release detached views under memory pressure. |
 | `destroy()` | Dispose of the runtime and document when the view is retired. |
