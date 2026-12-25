@@ -91,10 +91,12 @@ class Files(unittest.TestCase):
             self.assertEqual(run("changed", "--log", log), ["unknown"])
             self.assertEqual(run("wait", "15"), ["the owner's cleaning job: not known, no wait"])  # no local file, no argument
             open(log, "w").close(); os.utime(log, (T, T))
-            before = run("changed", "--log", log); self.assertEqual(before, [repr(T * 1000)])
+            before = run("changed", "--log", log); self.assertEqual(before, [repr(T)])
             self.assertEqual(run("beside", before[0], "2", "--log", log), before)
             os.utime(log, (T + 7.25, T + 7.25)); after = run("beside", before[0], "2", "--log", log)
-            self.assertEqual(after[0], repr((T + 7.25) * 1000)); self.assertIn("beside pair 2", after[1])
+            self.assertEqual(after[0], repr(T + 7.25)); self.assertIn("beside pair 2", after[1])
+            os.utime(log, ns=(0, 1766727292_767807000)); odd = run("changed", "--log", log)  # a time that ms and back again would change
+            self.assertEqual(run("beside", odd[0], "2", "--log", log), odd); os.utime(log, (T + 7.25, T + 7.25))
             os.makedirs(os.path.join(folder, ".bench-host"))
             with open(os.path.join(folder, ".bench-host", "cleaning-log"), "w") as f: f.write(log + "\n")
             self.assertEqual(run("changed"), [after[0]])
