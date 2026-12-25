@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import androidx.fragment.app.FragmentActivity
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bakenative.elsewhere.ToolbarBars
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -130,7 +131,9 @@ class CommitAllocationDeviceTest {
         }
         val parts = List(if (quietFirst) 2 else 1) { IntArray(WARM_UP + BLOCKS) }
         val moved = IntArray(parts.size)
-        var values = emptyList<Boolean>()
+        var values = emptyList<Int>()
+        var costs = emptyList<String>()
+        var called = emptyList<String>()
         done = 0
         main {
             val button = checkNotNull(pressable(root))
@@ -149,10 +152,10 @@ class CommitAllocationDeviceTest {
                 }
                 return Debug.getThreadAllocSize()
             }
-            // After the presses that do nothing, two show both values. They are not counted.
+            // After the presses that do nothing, two show both heights of the text. They are not counted.
             val both = {
                 val text = checkNotNull(text(root))
-                List(2) { commit(root, button); text.unbroken }
+                List(2) { commit(root, button); text.height }
             }
             @Suppress("DEPRECATION")
             Debug.startAllocCounting()
@@ -162,12 +165,18 @@ class CommitAllocationDeviceTest {
                 @Suppress("DEPRECATION")
                 Debug.stopAllocCounting()
             }
-            if (page.words && quietFirst) values = both()
+            if (page.words && quietFirst) {
+                values = both()
+                called = methodsOf(activity) { repeat(2) { commit(root, button) } }
+                costs = costsByThemselves(root, checkNotNull(text(root)))
+            }
             root.destroy()
             activity.finish()
         }
+        for (cost in costs) Log.i("CommitAlloc", "$name, by itself: $cost")
+        for (method in called) Log.i("CommitAlloc", "$name, called in two commits: $method")
         if (page.words && quietFirst) {
-            assertEquals("SETUP, $name: each press breaks the lines or joins them", setOf(true, false), values.toSet())
+            assertEquals("SETUP, $name: each press breaks the text into two lines or joins them, heights $values", 2, Math.round(values.max() / values.min().toFloat()))
         }
         val all = COMMITS * (WARM_UP + BLOCKS)
         for (part in parts.indices) {
@@ -175,6 +184,48 @@ class CommitAllocationDeviceTest {
         }
         assertEquals("$name: how often the box changed", if (quietFirst) listOf(0, all) else listOf(all), moved.asList())
         return parts.map { it.drop(WARM_UP) }
+    }
+
+    /** Every Java method that ran while [work] did, as ART's own trace names it. An `<init>` is an object that was made. */
+    private fun methodsOf(activity: Activity, work: () -> Unit): List<String> {
+        val file = File(activity.cacheDir, "commit.trace")
+        Debug.startMethodTracing(file.path, 32 shl 20)
+        try {
+            work()
+        } finally {
+            Debug.stopMethodTracing()
+        }
+        val text = String(file.readBytes(), Charsets.ISO_8859_1)
+        file.delete()
+        return text.substringAfter("*methods\n", "no list of methods\n").substringBefore("*end").trim().lines()
+            .map { it.substringAfter('\t').replace('\t', ' ') }.sorted()
+    }
+
+    /** The bytes of [COMMITS] calls that the core can make for a text, each made here and not by a commit. */
+    @Suppress("DEPRECATION")
+    private fun costsByThemselves(root: BakeNativeRootView, text: BakeText): List<String> {
+        val host = root.host
+        val holder = text.parent as View
+        fun cost(what: String, call: () -> Unit): String {
+            repeat(COMMITS) { done++; call() }
+            Debug.resetThreadAllocSize()
+            repeat(COMMITS) { done++; call() }
+            return "$what ${Debug.getThreadAllocSize()} bytes for $COMMITS calls"
+        }
+        Debug.startAllocCounting()
+        try {
+            return listOf(
+                cost("nothing") {},
+                cost("fontMetrics") { host.fontMetrics(10f, 400) },
+                cost("measureText, one line") { host.measureText("abcd efgh", 10f, 400, 0, -1f) },
+                cost("measureText, two lines") { host.measureText("abcd efgh", 10f, 400, 0, 30f) },
+                cost("setFrame of the text") { host.setFrame(text, 0f, 0f, if (done % 2 == 0) 90f else 40f, 14f) },
+                cost("setFrame of its box") { host.setFrame(holder, 0f, 120f, if (done % 2 == 0) 90f else 40f, 28f) },
+                cost("invalidate of the text") { text.invalidate() },
+            )
+        } finally {
+            Debug.stopAllocCounting()
+        }
     }
 
     /** The blocks of quiet presses, and those of presses that commit. */
@@ -221,20 +272,28 @@ class CommitAllocationDeviceTest {
     }
 
     private fun aPageAddsNothing(name: String, page: Page, inApp: App? = null) {
-        assertEquals("bytes that the page adds to the presses", List(BLOCKS) { 0 }, morePerPress("press, $name", page, inApp))
-        assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, $name", page))
+        val none = List(BLOCKS) { 0 }
         val one = List(BLOCKS) { 16 * COMMITS }
+        val seen = LinkedHashMap<String, Result<List<Int>>>()
+        // Every step runs and is logged before the first one is judged.
+        fun step(what: String, bytes: () -> List<Int>) {
+            seen[what] = runCatching(bytes).also { Log.i("CommitAlloc", "$name, step \"$what\": $it") }
+        }
+        step("bytes that the page adds to the presses") { morePerPress("press, $name", page, inApp) }
+        step("bytes of the frames") { framesOfAnAnimation("animation, $name", page) }
         // The control on this page. Its plain side stays without the number.
         app = null
-        assertEquals("one number in each press", one, morePerPress("press, $name, planted", page, inApp, planted = true))
-        assertEquals("one number in each frame", one, framesOfAnAnimation("animation, $name, planted", page, planted = true))
+        step("one number in each press") { morePerPress("press, $name, planted", page, inApp, planted = true) }
+        step("one number in each frame") { framesOfAnAnimation("animation, $name, planted", page, planted = true) }
+        val wanted = seen.keys.zip(listOf(none, none, one, one)).toMap()
+        assertEquals("$name, all steps", wanted, seen.mapValues { (_, bytes) -> bytes.getOrElse { it.toString() } })
     }
 
     @Test fun aListAddsNothing() = aPageAddsNothing("one list", Page(rows = listOf(FIXED)))
 
     @Test fun twoListsAddNothing() = aPageAddsNothing("two lists", Page(rows = listOf(FIXED, FIXED)))
 
-    /** The core tells a text in several lines so without sending the text again. */
+    /** The box of the text changes, not the text itself. */
     @Test fun aTextThatBreaksAndJoinsAddsNothing() = aPageAddsNothing("a text that breaks and joins", Page(words = true))
 
     /** Limit: rows below 128. From there on the list still makes a key of 16 B for each row on the screen (#1070). */
