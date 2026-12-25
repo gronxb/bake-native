@@ -3,6 +3,7 @@ package com.bakenative
 import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Debug
 import android.text.TextPaint
 import android.text.TextUtils
 import kotlin.math.max
@@ -44,6 +45,7 @@ internal class BakeTextMeasurer(
         fontVariantNumeric: Int = 0,
         runs: List<BakeFontRun>? = null,
     ): Long {
+        plantedWork(text)
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(fontVariantNumeric)
         try {
             val naturalLineHDp = lineMetrics(face, fontSizeDp)[2]
@@ -77,6 +79,15 @@ internal class BakeTextMeasurer(
         } finally {
             paint.fontFeatureSettings = null
         }
+    }
+
+    private val seen = HashSet<String>()
+
+    /** PLANTED for rules-514.md, never to land: CPU time of this thread, once for each new text. A label has two words. */
+    private fun plantedWork(text: String) {
+        if (!seen.add(text)) return
+        val end = Debug.threadCpuTimeNanos() + if (text.count { it == ' ' } == 1) LABEL_NS else WRAPPED_NS
+        while (Debug.threadCpuTimeNanos() < end) Unit
     }
 
     private fun unbrokenLines(text: String, maxLines: Int): Int =
@@ -199,5 +210,10 @@ internal class BakeTextMeasurer(
         val ascent = round(-fm.ascent * density) / density
         val descent = round(fm.descent * density) / density
         return floatArrayOf(ascent, descent, (ascent + descent).coerceAtLeast(1f))
+    }
+
+    private companion object {
+        const val LABEL_NS = 32_480L // trial: remountMs 32.480 x 0.10 / 100 labels
+        const val WRAPPED_NS = 110_896L // trial: remountMs 26.615 x 0.10 / 24 texts
     }
 }
