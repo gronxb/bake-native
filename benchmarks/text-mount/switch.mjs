@@ -1,8 +1,11 @@
-// A question, not a row: where does the planted time of `text-wrapped-update` go? It reads the build that has Q444Switch.kt.
-//   switch.mjs <serial> <text.apk> <starts of each mode, a multiple of 3> <results.jsonl>
+// A question, not a row: where does the planted time of `text-wrapped-update` go? It reads the builds that have Q444Switch.kt.
+//   switch.mjs <serial> <switch.apk> <main.apk> <rounds of each way, a multiple of 3> <results.jsonl>
 //   switch.mjs --read <results.jsonl>
-// One build, installed once. The modes take turns, each as often first, second and third: `none` plants nothing, `every` plants in every
-// update, `even` in the even updates only. Each start is a new process that is read as `updateMs` is read in android.mjs.
+// `switch.apk` has the planted work and three modes: `none` plants nothing, `every` plants in every update, `even` in the even ones only.
+// `main.apk` is `main` with the same readings. There are two ways, one after the other, each with three starts in a round that take turns:
+//   alone: none, every, even. The build is installed once.
+//   lease: main, every, none. Before each start the build is installed and compiled, as in a lease, and another start ran just before.
+// Each start is a new process that is read as `updateMs` is read in android.mjs.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -11,13 +14,14 @@ import { firstCommit, waiting } from './android.mjs';
 import { UPDATE } from './page/rows.ts';
 import { median } from './round-math.mjs';
 
-const LEVEL = { none: 'INFO', every: 'DEBUG', even: 'VERBOSE' };
-const MODES = Object.keys(LEVEL);
+const LEVEL = { main: 'INFO', none: 'INFO', every: 'DEBUG', even: 'VERBOSE' };
+const WAYS = { alone: ['none', 'every', 'even'], lease: ['main', 'every', 'none'] };
 const PAGE = 'text-wrapped-update';
 const FROM = 11; // the first updates have the short planted time of the first mount
 
-export const turns = (starts) =>
-  Array.from({ length: starts }, (_, i) => MODES.map((_, k) => MODES[(i + k) % 3])).flat();
+/** The starts of a way in their order: each mode is as often first, second and third. */
+export const turns = (way, rounds) =>
+  Array.from({ length: rounds }, (_, i) => WAYS[way].map((_, k) => WAYS[way][(i + k) % 3])).flat();
 
 /** The app's line, in ms: { mode, updates: [{ start, planted, first, last }] }, update 1 first. */
 export function said(log) {
@@ -49,34 +53,51 @@ export function beside(updates) {
   return { shown: median(whole.map(([a]) => a)), planted: median(whole.map(([, b]) => b)) };
 }
 
+/** How much more an update from FROM on costs than one of the first nine, and how much more is planted in it. Medians. */
+export function step(updates) {
+  const rise = (values) => median(values.slice(FROM - 1)) - median(values.slice(0, 9));
+  return { shown: rise(spans(updates)), planted: rise(updates.map(({ planted }) => planted)) };
+}
+
 export function table(runs) {
-  const of = (mode) => runs.filter((run) => run.mode === mode);
   const n = (ms, digits = 2) => ms.toFixed(digits);
-  const lines = MODES.map((mode) => {
-    const all = of(mode);
-    const late = all.flatMap(({ updates }) => updates.slice(FROM - 1));
-    const speed = (key, planted) => late.filter((one) => one.planted > 1 === planted).map((one) => one[key] * 1000);
-    const speeds = [false, true]
-      .filter((planted) => speed('first', planted).length)
-      .map(
-        (planted) =>
-          `${planted ? 'planted' : 'other'} updates ${n(median(speed('first', planted)), 1)} -> ${n(median(speed('last', planted)), 1)} us`,
-      );
-    const total = all.map(({ updateMs }) => updateMs);
-    return (
-      `${mode}: ${all.length} starts, updateMs ${n(median(total))} [${n(Math.min(...total))}, ${n(Math.max(...total))}], ` +
-      `planted ${n(median(all.map(({ updates }) => updates.reduce((sum, { planted }) => sum + planted, 0) / UPDATE.times)))} per update, ` +
-      `median update ${n(median(all.map(({ updates }) => median(spans(updates).slice(FROM - 1)))))}; fixed work, first -> last text: ${speeds.join(', ')}`
-    );
-  });
-  const rounds = Math.min(...MODES.map((mode) => of(mode).length));
-  const added = Array.from({ length: rounds }, (_, i) => of('every')[i].updateMs - of('none')[i].updateMs);
-  const pairs = of('even').map(({ updates }) => beside(updates));
-  return [
-    ...lines,
-    `between processes, every - none, round by round: ${added.map((ms) => n(ms)).join(' ')}; median ${n(median(added))} ms`,
-    `inside a process, even - odd updates: ${pairs.map(({ shown, planted }) => `${n(shown)} of ${n(planted)}`).join(', ')}; median ${n(median(pairs.map(({ shown }) => shown)))} of ${n(median(pairs.map(({ planted }) => planted)))} ms`,
-  ].join('\n');
+  const pairs = (some, what) =>
+    `${some
+      .map((run) => what(run.updates))
+      .map(({ shown, planted }) => `${n(shown)} of ${n(planted)}`)
+      .join(', ')} ms`;
+  return Object.entries(WAYS)
+    .flatMap(([way, modes]) => {
+      const of = (mode) => runs.filter((run) => run.way === way && run.mode === mode);
+      const lines = modes.map((mode) => {
+        const all = of(mode);
+        const late = all.flatMap(({ updates }) => updates.slice(FROM - 1));
+        const speeds = [false, true].flatMap((planted) => {
+          const some = late.filter((one) => one.planted > 1 === planted);
+          const speed = (key) => n(median(some.map((one) => one[key] * 1000)), 1);
+          return some.length
+            ? [`${planted ? 'planted' : 'other'} updates ${speed('first')} -> ${speed('last')} us`]
+            : [];
+        });
+        const planted = all.map(({ updates }) => updates.reduce((sum, one) => sum + one.planted, 0) / UPDATE.times);
+        return (
+          `${way} ${mode}: updateMs ${all.map(({ updateMs }) => n(updateMs)).join(' ')}, median ${n(median(all.map(({ updateMs }) => updateMs)))}; ` +
+          `planted ${n(median(planted))} per update; step after update 10: ${pairs(all, step)}; fixed work, first -> last text: ${speeds.join(', ')}`
+        );
+      });
+      const more = (a, b) => {
+        const each = of(a).map(({ updateMs }, i) => updateMs - of(b)[i].updateMs);
+        return `${way}, ${a} - ${b}, round by round: ${each.map((ms) => n(ms)).join(' ')}; median ${n(median(each))} ms`;
+      };
+      return [
+        ...lines,
+        more('every', 'none'),
+        way === 'lease'
+          ? more('every', 'main')
+          : `alone, even - odd updates inside a process: ${pairs(of('even'), beside)}`,
+      ];
+    })
+    .join('\n');
 }
 
 const read = (file) =>
@@ -85,18 +106,23 @@ const read = (file) =>
     .split('\n')
     .map((line) => JSON.parse(line));
 
-async function main([serial, apk, starts, file]) {
+async function main([serial, apk, mainApk, rounds, file]) {
   if (serial === '--read') return console.log(table(read(apk)));
-  if (!file || !(Number(starts) > 0) || Number(starts) % 3)
-    throw new Error('switch.mjs <serial> <text.apk> <starts, a multiple of 3> <results.jsonl>');
+  if (!file || !(Number(rounds) > 0) || Number(rounds) % 3)
+    throw new Error('switch.mjs <serial> <switch.apk> <main.apk> <rounds, a multiple of 3> <results.jsonl>');
   if (existsSync(file)) throw new Error(`${file} exists`);
   const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
   const shell = (command) => adb('shell', command);
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  adb('install', '-r', apk);
-  if (!shell(`cmd package compile -m speed -f ${APP}`).includes('Success')) throw new Error('not compiled');
+  const install = (build) => {
+    adb('install', '-r', build);
+    if (!shell(`cmd package compile -m speed -f ${APP}`).includes('Success')) throw new Error('not compiled');
+  };
+  const order = Object.keys(WAYS).flatMap((way) => turns(way, Number(rounds)).map((mode) => ({ way, mode })));
   try {
-    for (const mode of turns(Number(starts))) {
+    install(apk);
+    for (const { way, mode } of order) {
+      if (way === 'lease') install(mode === 'main' ? mainApk : apk);
       shell(`am force-stop ${APP}`);
       shell(`setprop log.tag.Q444Mode ${LEVEL[mode]}`);
       adb('logcat', '-c');
@@ -116,7 +142,7 @@ async function main([serial, apk, starts, file]) {
       if (!(to > from)) throw new Error('no end of the updates');
       const line = said(adb('logcat', '-d', '-v', 'raw', '-s', 'Q444:I'));
       if (line.mode !== mode) throw new Error(`the app ran ${line.mode}, not ${mode}`);
-      appendFileSync(file, `${JSON.stringify({ ...line, updateMs: (to - from) / 1e6 / UPDATE.times })}\n`);
+      appendFileSync(file, `${JSON.stringify({ way, ...line, updateMs: (to - from) / 1e6 / UPDATE.times })}\n`);
     }
   } finally {
     shell(`am force-stop ${APP}`);
