@@ -96,22 +96,19 @@ class RootColorSchemeTest {
         assertEquals(Color.BLACK, behind(root))
     }
 
-    /** A view outside the window hears of no change. */
+    /** An app can make a root and load it before it adds it. Until then the root hears of no change. */
     @Test
-    fun aRootThatComesBackTakesTheSchemeOfNow() {
+    fun aRootMadeEarlyTakesTheSchemeOfTheMomentItIsAdded() {
         val parent = FrameLayout(activity).also(activity::setContentView)
-        val root = rootIn(activity)
-        parent.addView(root)
-        parent.removeView(root)
+        val (unchanged, changed) = rootIn(activity) to rootIn(activity)
         heard()
 
-        parent.addView(root)
+        parent.addView(unchanged)
         assertEquals("nothing changed", emptyList<Boolean>() to emptyList<Float>(), heard())
 
-        parent.removeView(root)
         setActivity(night = true)
-        parent.addView(root)
-        assertEquals("back in the window", listOf(true) to listOf(1f), heard())
-        assertEquals(Color.BLACK, behind(root))
+        parent.addView(changed)
+        assertEquals("the activity is dark now", listOf(true) to listOf(1f), heard())
+        assertEquals(Color.BLACK, behind(changed))
     }
 }
