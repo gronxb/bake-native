@@ -9,7 +9,10 @@ const now = DateTime.makeUnsafe('2026-01-02T03:04:05Z');
 const at = { commandId: CommandId.make('one'), threadId: ThreadId.make('cache') };
 
 test('pins and unpins a thread', () => {
-  assert.deepEqual(threadChange({ ...at, type: 'thread.pin', orderKey: 'a0' }, now), { pinnedAt: now, pinOrderKey: 'a0' });
+  assert.deepEqual(threadChange({ ...at, type: 'thread.pin', orderKey: 'a0' }, now), {
+    pinnedAt: now,
+    pinOrderKey: 'a0',
+  });
   assert.deepEqual(threadChange({ ...at, type: 'thread.unpin' }, now), { pinnedAt: null, pinOrderKey: null });
 });
 
