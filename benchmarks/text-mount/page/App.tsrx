@@ -41,6 +41,20 @@ function UpdatedRows() @{
   </>
 }
 
+// The same for a row of a List: the rules of App do not reach the markup in a renderItem. classes.mjs stops the build when they miss.
+function ListRow(props: { text: string }) @{
+  <>
+    <style>
+      .row { padding: 4px 12px; box-sizing: border-box; }
+      .text { line-height: 20px; color: #111111; }
+      .cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; text-overflow: ellipsis; }
+    </style>
+    <view class="row" style={{ height: HEIGHT + 'px' }}>
+      <text class={textClass} style={{ width: BOX + 'px', fontSize: FONT + 'px' }}>{props.text as string}</text>
+    </view>
+  </>
+}
+
 export function App() @{
   <>
     <style>
@@ -54,17 +68,9 @@ export function App() @{
     } @else if (VIRTUAL) {
       <view class="page">
         @if (TEXT === 'wrapped') {
-          <list style={{ flex: 1 }} data={rows} itemHeight={96} renderItem={({ item: r }) => (
-            <view class="row" style={{ height: HEIGHT + 'px' }}>
-              <text class={textClass} style={{ width: BOX + 'px', fontSize: FONT + 'px' }}>{r.text as string}</text>
-            </view>
-          )} />
+          <list style={{ flex: 1 }} data={rows} itemHeight={96} renderItem={({ item: r }) => <ListRow text={r.text} />} />
         } @else {
-          <list style={{ flex: 1 }} data={rows} itemHeight={48} renderItem={({ item: r }) => (
-            <view class="row" style={{ height: HEIGHT + 'px' }}>
-              <text class={textClass} style={{ width: BOX + 'px', fontSize: FONT + 'px' }}>{r.text as string}</text>
-            </view>
-          )} />
+          <list style={{ flex: 1 }} data={rows} itemHeight={48} renderItem={({ item: r }) => <ListRow text={r.text} />} />
         }
       </view>
     } @else {

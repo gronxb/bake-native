@@ -13,6 +13,7 @@
 `fits` and `address` are the two halves of the cut rows. They are reported apart. Every word is used once, so no size comes from a measure cache.
 The page of a list is `90vh` high: with `100vh` it was 8 px taller than its root, and then a `List` does not scroll on Android (#1107).
 `-mount` pages have all rows in the first screen. `-scroll` pages have them in a `List`, which mounts rows on the way.
+The build stops when a row in a first screen does not get the rules of its classes (`classes.mjs`). Up to 9aeaa5dcb the rows of the `-scroll` pages had none: no padding, no line height, and no cut texts.
 
 ## Sides
 

@@ -28,7 +28,8 @@ use() { # <name>: the two settings of App.tsrx, for the next build. Nothing of t
   case "${rest#*-}" in scroll) VITE_BENCH_LIST=virtual ;; update) VITE_BENCH_LIST=update ;; esac
   rm -rf $page/dist $page/.bake
 }
-checked() { # <folder of the pages>: no two pages are the same. The files are compared between the sides.
+checked() { # <folder of the pages>: each row has the rules of its classes, and no two pages are the same. The files are compared between the sides.
+  node "$kit/classes.mjs" "$src" "$1" "${names[@]}"
   # -screens: the first screen without bytes 17 to 24, the checksum of the page's code.
   (cd "$1" && for n in "${names[@]}"; do test -s "$n/frame.baked"; echo "$( { head -c 16 "$n/frame.baked"; tail -c +25 "$n/frame.baked"; } | shasum -a 256 | cut -d ' ' -f 1)  $n"; done) >"$out/$2-screens.sha256"
   (cd "$1" && for n in "${names[@]}"; do test -s "$n/app.hbc"; shasum -a 256 "$n/app.hbc"; done) >"$out/$2-pages.sha256"
