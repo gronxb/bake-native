@@ -18,9 +18,11 @@ final class BakePageController: UIViewController {
   private var appliedSpec: BakeHeaderSpec?
   private var originalTint: UIColor?
   private var originalLargeTitles = false
-  private var originalHidden = false
+  /// The bar this page has without a `<Header>`: hidden in a stack of ours, as the host gave it in the host's.
+  private(set) var hiddenWithoutHeader = false
+  private var hiddenBefore = false
 
-  func install(_ page: UIView, from root: BakeNativeRootView, in nav: UINavigationController) {
+  func install(_ page: UIView, from root: BakeNativeRootView, in nav: UINavigationController, hiddenWithoutHeader: Bool) {
     self.root = root
     root.locale.applyDirection(to: self)
     view.isMultipleTouchEnabled = true
@@ -31,7 +33,8 @@ final class BakePageController: UIViewController {
     viewport.addSubview(page)
     originalTint = nav.navigationBar.tintColor
     originalLargeTitles = nav.navigationBar.prefersLargeTitles
-    originalHidden = nav.isNavigationBarHidden
+    hiddenBefore = nav.isNavigationBarHidden
+    self.hiddenWithoutHeader = hiddenWithoutHeader
     syncHeader()
   }
 
@@ -58,15 +61,18 @@ final class BakePageController: UIViewController {
       navigationItem.compactAppearance = nil
     }
     if navigationController?.topViewController === self {
-      updateBar(appliedSpec, animated: false)
+      showBar(appliedSpec, animated: false)
     }
   }
 
-  private func updateBar(_ spec: BakeHeaderSpec?, animated: Bool) {
+  private func showBar(_ spec: BakeHeaderSpec?, animated: Bool) {
+    updateBar(spec, hidden: spec?.hidden ?? hiddenWithoutHeader, animated: animated)
+  }
+
+  private func updateBar(_ spec: BakeHeaderSpec?, hidden: Bool, animated: Bool) {
     guard let nav = navigationController else { return }
     nav.navigationBar.tintColor = spec?.tintColor ?? originalTint
     nav.navigationBar.prefersLargeTitles = originalLargeTitles || spec?.largeTitle == true
-    let hidden = spec?.hidden ?? originalHidden
     if nav.isNavigationBarHidden != hidden { nav.setNavigationBarHidden(hidden, animated: animated) }
   }
 
@@ -74,7 +80,7 @@ final class BakePageController: UIViewController {
     super.viewWillAppear(animated)
     view.accessibilityElementsHidden = false
     syncHeader()
-    updateBar(appliedSpec, animated: animated)
+    showBar(appliedSpec, animated: animated)
   }
 
   override func viewWillDisappear(_ animated: Bool) {
@@ -85,7 +91,7 @@ final class BakePageController: UIViewController {
         if ctx.isCancelled { self?.view.accessibilityElementsHidden = false }
       }
     }
-    if isMovingFromParent { updateBar(nil, animated: animated) }
+    if isMovingFromParent { updateBar(nil, hidden: hiddenBefore, animated: animated) }
   }
 
   override func viewSafeAreaInsetsDidChange() {
@@ -309,7 +315,10 @@ final class BakeScreenStack {
     let destination = BakePageController()
     destination.key = enter.key
     destination.hidesTabBar = enter.context["hideTabBar"] as? Bool == true
-    destination.install(page, from: root, in: nav)
+    // A header of the page below may show the bar right now, so its present state says nothing.
+    let below = nav.viewControllers.lazy.compactMap { $0 as? BakePageController }.first
+    let hidden = below?.hiddenWithoutHeader ?? root.savedNavBar?.hidden ?? nav.isNavigationBarHidden
+    destination.install(page, from: root, in: nav, hiddenWithoutHeader: hidden)
     destination.entered = { [weak root] in
       DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.entered", payload: enter.key) }
     }
