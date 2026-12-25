@@ -266,6 +266,26 @@ test('Octane controls of the shared elements keep their name, state and press ac
   }
 });
 
+test('A shared Octane Text of two lines ends a word that is too wide in an ellipsis, and a hidden one stays hidden', async () => {
+  const { Text } = await loadUi('mac', 'elements.tsrx');
+  const styles = [false, true].map((hidden) => {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(Text, { numberOfLines: 2, hidden, children: 'extraordinary' });
+      const { style } = commands.find((c) => c.op === 'create' && c.type === 'bake-text').props;
+      return [style?.WebkitLineClamp, style?.overflow, style?.textOverflow, style?.display];
+    } finally {
+      root.unmount();
+    }
+  });
+  // An inline `display` would show the hidden text.
+  const none = undefined;
+  assert.deepEqual(styles, [
+    [2, 'hidden', 'ellipsis', '-webkit-box'],
+    [none, none, none, none],
+  ]);
+});
+
 test('KeyboardController reaches the text fields inside an Octane Host on macOS', async () => {
   const { Fields } = await loadUi('mac', '../../test/host-fields.tsrx');
   const { root, commands } = createTestRoot();
