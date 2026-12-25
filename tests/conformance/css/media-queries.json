@@ -1,5 +1,5 @@
 {
-  "comment": "Written by tools/conformance/media-queries/record.ts. Each case: the query, then what matchMedia(query).matches is in each environment.",
+  "comment": "Written by tools/conformance/media-queries/record.ts. Each case: the query, what matchMedia(query).matches is in each environment, then matchMedia(query).media.",
   "chromium": "159.0.8154.6",
   "environments": [
     {
@@ -356,6 +356,34 @@
     ["not (min-aspect-ratio: 0/0)",true,true],
     ["(aspect-ratio > 1/0)",false,false],
     ["(aspect-ratio: 1//2)",false,false],
-    ["(min-aspect-ratio: -1)",false,false]
+    ["(min-aspect-ratio: -1)",false,false],
+    ["(MIN-WIDTH:600PX)",false,false],
+    ["screen AND (Color)",false,false],
+    ["  (width  >=  600px)  ",false,false],
+    ["(400px<=width<=700px)",false,false],
+    ["(FOO: Bar)",false,false],
+    ["foo( Bar )",false,false],
+    ["(width:calc(1px + 2px))",false,false],
+    ["(min-width:1E2px)",false,false],
+    ["(min-width:0.50em)",false,false],
+    ["(min-width:.5em)",false,false],
+    ["(min-width:+5px)",false,false],
+    ["(resolution:2X)",false,false],
+    ["( ( width ) )",false,false],
+    ["not (( width ))",false,false],
+    ["print,screen",false,false],
+    ["a,,b",false,false],
+    ["(aspect-ratio:16/9)",false,false],
+    ["(aspect-ratio:1.5)",false,false],
+    ["(color:08)",false,false],
+    ["(min-width:min(1px,2px))",false,false],
+    ["(resolution:96dpi)",false,false],
+    ["(width: 1px !important)",false,false],
+    ["( FOO )",false,false],
+    ["(Foo",false,false],
+    ["é, SCREEN",false,false],
+    ["/* é */(WIDTH)",false,false],
+    ["(Foo: \")\"",false,false],
+    ["(prefers-color-scheme:DARK), (Foo)",false,false]
   ]
 }
