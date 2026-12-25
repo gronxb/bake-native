@@ -240,6 +240,7 @@ pub(super) unsafe fn any_child_has_inline_box_paint(
 }
 
 /// Resolves inline box paint commands in cached DOM-preorder into `out`.
+/// Returns `true` when any inline child box has non-trivial box layout geometry.
 pub(super) unsafe fn collect_inline_box_paint_into(
     p: &super::ParagraphState,
     ptr: *const Node,
@@ -247,7 +248,8 @@ pub(super) unsafe fn collect_inline_box_paint_into(
     top: f32,
     left: f32,
     out: &mut super::placement::Rewrite<'_, InlineBoxPaint>,
-) {
+) -> bool {
+    let mut has_box_layout = false;
     // `text-overflow` needs a clipping block: its overflow ends at the padding edge.
     let root = &(*ptr).computed;
     let clip = (root.text_overflow == 1)
@@ -260,6 +262,9 @@ pub(super) unsafe fn collect_inline_box_paint_into(
         let child = &*p.boxes[f.inline_box].0;
         if super::is_text_run(child) {
             continue;
+        }
+        if has_inline_box_geometry(&child.computed) {
+            has_box_layout = true;
         }
         let paint_rect = Frame {
             x: left + f.x as f32,
@@ -292,6 +297,7 @@ pub(super) unsafe fn collect_inline_box_paint_into(
             out.push(cmd);
         }
     }
+    has_box_layout
 }
 
 /// Cuts `rect` at the block's overflow clip `(left, right)`. A cut side has no edge there: its

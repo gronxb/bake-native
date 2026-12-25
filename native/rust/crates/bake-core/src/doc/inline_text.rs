@@ -66,6 +66,8 @@ pub(crate) struct ParagraphState {
     box_order: Vec<usize>,
     /// The `layout.boxes` that the ellipsis hides: they keep their place and are not painted.
     hidden_boxes: Vec<usize>,
+    /// Two texts meet inside a word of a joined script (`InlineParagraph::joins_across_texts`).
+    joined_edge: bool,
     /// Placed `boxes`, by the same index.
     spans: Vec<placement::SpanBox>,
     /// What the host has of each run and of the ellipsis run.
@@ -490,6 +492,7 @@ unsafe fn prepare(
             .is_some_and(|p| p.block() == &block && p.boxes() == b.boxes)
     {
         b.state.shaped = previous.shaped.take();
+        b.state.joined_edge = previous.joined_edge;
         return b.state;
     }
     for r in &b.state.runs {
@@ -510,6 +513,7 @@ unsafe fn prepare(
         start = atom.item + 1;
     }
     let levels = InlineParagraph::levels(&b.items, block.rtl);
+    b.state.joined_edge = levels.is_some() && InlineParagraph::joins_across_texts(&b.items);
     let backend = bake_text::TextSystem::installed().unwrap_or_else(|| {
         let mut backend = Advances::default();
         backend.has_tabs = b.state.runs.iter().any(|r| r.text.contains('\t'));

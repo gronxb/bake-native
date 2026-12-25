@@ -147,7 +147,11 @@ impl ParagraphState {
 
     /// Writes the inline items of the paragraph. True when the host has other ones.
     /// The host draws the lines the core made room for and breaks none itself: it could make more of them.
+    /// But it shapes each piece on its own, so a word of a joined script with an edge of two texts in it
+    /// would fall apart. Such a paragraph has no items unless a box or a sign needs them: the host draws
+    /// its runs as one text then.
     unsafe fn sync_paint(&mut self, ptr: *mut Node, frame_w: f32, [top, _, _, left]: [f32; 4]) -> bool {
+        let mut needs_items = self.has_ellipsis || !self.joined_edge;
         let mut changed;
         if boxes::any_child_has_inline_box_paint(self, ptr) {
             if self.box_order.len() != self.layout.boxes.len() {
@@ -158,12 +162,17 @@ impl ParagraphState {
             }
             let mut box_paint = std::mem::take(&mut self.box_paint);
             let mut out = Rewrite::new(&mut box_paint);
-            boxes::collect_inline_box_paint_into(self, ptr, frame_w, top, left, &mut out);
+            let has_geometry = boxes::collect_inline_box_paint_into(self, ptr, frame_w, top, left, &mut out);
             changed = out.finish();
             self.box_paint = box_paint;
+            needs_items |= has_geometry || !self.box_paint.is_empty();
         } else {
             changed = !self.box_paint.is_empty();
             self.box_paint.clear();
+        }
+        if !needs_items {
+            self.text_paint.clear();
+            return std::mem::take(&mut (*ptr).inline_items) != 0;
         }
         let id = crate::layout::host_node_id((*ptr).layout_id).bits();
         let mut out = Rewrite::new(&mut self.text_paint);
