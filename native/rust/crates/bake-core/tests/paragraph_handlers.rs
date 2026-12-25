@@ -6,7 +6,7 @@
 
 mod support;
 
-use bake_core::{node::Node, style_keys::HANDLER_PRESS, tags::Tag};
+use bake_core::{node::Node, style_keys::{HANDLER_LAYOUT, HANDLER_PRESS}, tags::Tag};
 use bake_host::{HostCall, MockViewId};
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
@@ -84,5 +84,49 @@ fn a_new_handler_costs_no_text_measure_and_a_new_color_no_handler_call() {
         doc.set_attr(nodes[1], "style", Some("color: red"));
         doc.commit(400., 800.);
         assert_eq!(count(&doc, |c| matches!(c, HostCall::SetHandlers { .. })), 0);
+    }
+}
+
+/// An `inline-block` text lays out its own texts, inside the line of the paragraph.
+#[test]
+fn a_press_deep_in_an_inline_block_text_reaches_the_host_after_the_first_commit() {
+    unsafe {
+        let mut doc = mock_doc();
+        let [paragraph, block, _] = paragraph(&mut doc);
+        doc.set_attr(block, "style", Some("display: inline-block"));
+        let innermost = text(&mut doc, block, None);
+        text(&mut doc, innermost, Some("three"));
+        assert_eq!(sent(&mut doc, paragraph), 0);
+        for node in [innermost, block] {
+            doc.set_handlers(node, HANDLER_PRESS);
+            assert_eq!(sent(&mut doc, paragraph), HANDLER_PRESS);
+            doc.set_handlers(node, 0);
+            assert_eq!(sent(&mut doc, paragraph), 0);
+        }
+    }
+}
+
+/// JavaScript reads the box of a new listener after its own commit, so the core has nothing to note.
+#[test]
+fn a_later_layout_listener_is_as_quiet_on_an_inner_text_as_on_a_box() {
+    unsafe {
+        let mut doc = mock_doc();
+        let [_, inner, string] = paragraph(&mut doc);
+        let root = doc.root;
+        let boxed = doc.create_node(Tag::View);
+        doc.set_attr(boxed, "style", Some("height: 20px"));
+        doc.insert_node(root, boxed, null_mut());
+        doc.commit(400., 800.);
+        doc.take_layout_report();
+        for node in [inner, boxed] {
+            doc.set_handlers(node, HANDLER_LAYOUT);
+            doc.commit(400., 800.);
+            assert!(!doc.take_layout_report(), "no box changed");
+            assert!(doc.node_rect(node).w > 0., "and the box can be read");
+        }
+        doc.set_handlers(boxed, 0);
+        doc.set_text(string, "a longer text");
+        doc.commit(400., 800.);
+        assert!(doc.take_layout_report(), "a new size of the text is noted");
     }
 }
