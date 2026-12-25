@@ -190,7 +190,7 @@ jobs:
       needs.plan.outputs.apple_host == 'true' &&
       (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       BAKE_RUST_SLICES: macos ios-sim
     steps:
@@ -287,12 +287,13 @@ jobs:
             -configuration Release ENABLE_TESTABILITY=YES ARCHS=arm64 \
             -only-testing:BakeNativeKitTests/PaintPixelTests \
             -only-testing:BakeNativeKitTests/PaintSpanFieldsTests \
+            -only-testing:BakeNativeKitTests/FontSizeCacheTests \
             -only-testing:BakeNativeKitTests/BakeScreenAnimationTests/testAnAppsOwnOptionsReachTheTransition \
             'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG'
-          # Six pixel tests, the field test and the transition test: a lost test fails.
+          # Six pixel tests, the field test, the transition test and the 20 of FontSizeCacheTests: a lost test fails.
           xcrun xcresulttool get test-results tests --path "$result" |
             jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
-              (unique | length) >= 8'
+              (unique | length) >= 28'
       - name: Upload Apple host diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
@@ -323,7 +324,9 @@ jobs:
           LC_ALL: C
         run: |
           git fetch --no-tags --depth 1 origin c9f6c7f08e9b34db11a6a377fcc7ce609c5c50f0
-          git checkout FETCH_HEAD -- native/uikit native/uikit-tests
+          # Only the files that the repair changes, so that the rest of main stays (#979).
+          git checkout FETCH_HEAD -- native/uikit-tests/{FontSizeCacheTests,BakeViewGeometryLogicTests}.swift \
+            native/uikit/Sources/{BakeNativeRootView,BakeRootEngineSetup,BakeRootLifecycle,BakeTextView,BakeViewGeometryLogic,BakeViews}.swift
           git diff --cached --stat
           log="$RUNNER_TEMP/red-620.log"
           if node tools/apple-host-tests.ts "$DEVICE_UDID" "$RUNNER_TEMP/BakeNativeKitRed620.xcresult" \
