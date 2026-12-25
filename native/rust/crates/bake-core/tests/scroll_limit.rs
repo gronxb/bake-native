@@ -162,6 +162,27 @@ fn the_margin_of_the_body_counts() {
     }
 }
 
+/// A host that scrolls the page by itself gets its height once for each change, with the margin of `body`.
+#[test]
+fn the_host_gets_the_height_of_the_page_only_when_it_changed() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        doc.load_stylesheet("body { margin: 0 0 100px }");
+        let lines = [(); 6].map(|()| node(&mut doc, root, Tag::View, LINE));
+        doc.commit(W, 150.);
+        assert_eq!(std::mem::take(&mut doc.host.page_heights), [400.]);
+        // A taller window and a line of another width leave it alone.
+        doc.commit(W, 250.);
+        set_style(&mut doc, lines[0], "height:50px;flex-shrink:0;width:20px");
+        doc.commit(W, 250.);
+        assert_eq!(doc.host.page_heights, []);
+        doc.remove_node(root, lines[5]);
+        doc.commit(W, 250.);
+        assert_eq!(doc.host.page_heights, [350.]);
+    }
+}
+
 /// A right-to-left page keeps its distance from the right edge. For each step the left and right edge of the row and
 /// `scrollY`, all from Chromium 159.0.8154.6: at its start, and 500 px to the left of it.
 #[test]

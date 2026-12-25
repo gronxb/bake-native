@@ -208,6 +208,10 @@ internal class BakeCommitBatchDecoder(
                     val animated = flag()
                     sink?.setScrollTo(view, input.float(p), input.float(p + 1), animated)
                 }
+                OP_SET_PAGE_HEIGHT -> {
+                    val height = input.float(takeFloats(1))
+                    sink?.setPageHeight(view, height)
+                }
                 OP_SET_LIST_CONFIG -> {
                     val count = int()
                     val horizontal = byte()

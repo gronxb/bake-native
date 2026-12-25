@@ -195,6 +195,8 @@ pub struct DocCore {
     layout_changes: u32,
     layout_reported: u32,
     scroll_moves: Vec<*mut Node>,
+    /// What the host has. `NAN` before the first layout, so every document sends its own once.
+    page_height: f32,
     unreported_scrolls: Vec<u64>,
     page_background: page_background::PageBackground,
     pub dpr: f32,
@@ -270,6 +272,7 @@ impl DocCore {
             layout_changes: 0,
             layout_reported: 0,
             scroll_moves: Vec::new(),
+            page_height: f32::NAN,
             unreported_scrolls: Vec::new(),
             page_background: Default::default(),
             dpr: 1.0,

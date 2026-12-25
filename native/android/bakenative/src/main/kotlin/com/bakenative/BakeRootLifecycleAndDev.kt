@@ -145,9 +145,7 @@ internal fun BakeNativeRootView.scheduleIntrinsicCommit() {
 
 internal fun BakeNativeRootView.updateFitsContentIfNeeded() {
     if (!fitsContent && onContentHeight == null) return
-    val h = nativeHandle
-    if (h == 0L) return
-    val contentH = jniContentHeight(h)
+    val contentH = contentHeightDp()
     if (isContentHeightSignificantlyChanged(contentH, measuredContentHeightDp)) {
         measuredContentHeightDp = contentH
         if (fitsContent) {
@@ -451,6 +449,7 @@ private fun BakeNativeRootView.resetForReload(h: Long) {
     pendingFirstLoad = null
     devState.intrinsicCommitPending = false
     measuredContentHeightDp = 0f
+    pageScrollView.pageHeightDp = Float.NaN
     devState.devShown = null
     metrics = BakeNativeMetrics()
     pageScrollView.scrollTo(0, 0)

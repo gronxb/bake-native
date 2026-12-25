@@ -20,6 +20,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.ShadowViewGroup
 
 /** What crossed JNI. `sizeInJs` is what `innerHeight` reads: the size of the last native commit. */
@@ -76,6 +77,9 @@ internal object NativeCalls {
 /** Stands in for the JNI library; every other external function returns 0, false or null. */
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
 class ShadowNativeRoot : ShadowViewGroup() {
+    @RealObject
+    private lateinit var root: BakeNativeRootView
+
     /** No JavaScript runs in these tests, so the document is always freed at once. False takes the page out of the root. */
     @Implementation
     fun nativeDestroy(handle: Long): Boolean = true
@@ -88,9 +92,6 @@ class ShadowNativeRoot : ShadowViewGroup() {
     }
 
     @Implementation
-    fun nativeContentHeight(handle: Long): Float = if (NativeCalls.loaded) NativeCalls.contentHeight else 0f
-
-    @Implementation
     fun nativeStartHermesAndHydrate(handle: Long, hbc: ByteArray, wDp: Float, hDp: Float, dpr: Float): LongArray? {
         NativeCalls.loaded = true
         NativeCalls.enter("start $wDp x $hDp")
@@ -100,6 +101,7 @@ class ShadowNativeRoot : ShadowViewGroup() {
     @Implementation
     fun nativeCommit(handle: Long, wDp: Float, hDp: Float, dpr: Float): LongArray? {
         NativeCalls.sizeInJs = wDp to hDp
+        if (NativeCalls.loaded) root.pageScrollView.pageHeightDp = NativeCalls.contentHeight
         NativeCalls.enter("commit $wDp x $hDp") {
             NativeCalls.inNextCommit.also { NativeCalls.inNextCommit = null }?.invoke()
         }

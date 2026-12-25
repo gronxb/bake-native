@@ -233,6 +233,10 @@ impl Reader<'_> {
                 y: self.float(),
                 animated: self.flag(),
             },
+            tag::SET_PAGE_HEIGHT => Op::SetPageHeight {
+                view,
+                height: self.float(),
+            },
             tag::SET_LIST_CONFIG => Op::SetListConfig {
                 view,
                 cfg: ListConfig {
