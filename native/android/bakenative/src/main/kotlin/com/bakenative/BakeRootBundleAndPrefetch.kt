@@ -471,6 +471,7 @@ internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = 
     }
     flushPendingHostEvents()
     replayPendingPreHermesEvents()
+    host.earlyImages.tell()
     noteDevShown("hydrated")
 
     val pssSuffix = if (measureHermesPss) {
