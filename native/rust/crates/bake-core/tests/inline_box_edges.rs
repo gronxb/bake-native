@@ -335,7 +335,8 @@ fn a_paragraph_without_inline_items_gets_no_paint_when_it_moves() {
             doc.set_text(run, part);
         }
         commit(&mut doc);
-        assert!((*runs).paragraph.is_some() && paint(&doc, runs).inline_texts.is_empty());
+        let inline = (*runs).children.iter().all(|run| (**run).view.is_null());
+        assert!(inline && paint(&doc, runs).inline_texts.is_empty(), "one paragraph, drawn as plain text");
 
         doc.host.calls.clear();
         doc.set_attr(above, "style", Some("height: 156px"));
