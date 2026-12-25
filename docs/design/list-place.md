@@ -8,8 +8,6 @@ Status: Draft · Owner: List lane · Date: 2026-12-26 · Type: decision
 
 A `List` only noticed rows that came before its first row. A chat with a fixed first row jumped with every older message. The web `List` kept no place at all with equal row heights.
 
-A scroll box in Chromium keeps the reader's place in all of these cases.
-
 ## Decision
 
 **The law** holds for every `List` with its own scroll area and every change of its data:
@@ -54,8 +52,8 @@ A row that leaves its order counts as removed and added. When no visible row sta
 | E2 | the core picks Chromium's row, and the desktop list moves to it | `cargo test -p bake-core --test list_place`, `cargo test -p bake-host-gpui chromium_has_it` | all tests pass | ⏳ |
 | E3 | the Android list is where Chromium is, API 28 and 34 | `gradlew :bakenative:testDebugUnitTest --tests '*BakeListPlaceTest'` | 0 failed | ⏳ |
 | E4 | the iOS list is where Chromium is | `xcodebuild test` with `-only-testing:BakeNativeKitTests/BakeListPlaceTests` | 0 failures | ⏳ |
-| E5 | two changes in one event, a view that is made again, and no Java memory for a first look at a row | `ListRowsDeviceTest` on API 34 | `OK (3 tests)` | ⏳ |
-| E6 | rows and offset change in one frame, and a drag and a fling go on | `pnpm e2e:<platform> list-place` | 4 passed, on iOS and Android 8 | ⏳ |
+| E5 | two changes in one event, a view that is made again, and no Java memory for a first look at a row | `ListRowsDeviceTest` on API 34 | `OK (4 tests)` | ⏳ |
+| E6 | rows and offset change in one frame, and a drag and a fling go on | `pnpm e2e:<platform> list-place` | 6 passed, on iOS and Android 10 | ⏳ |
 | E7 | a streaming last row costs little in Hermes | [cost.js](list-place/cost.js) | at most 0.1 ms at 1,000 rows and 0.5 ms at 10,000 | ⏳ |
 | E8 | a search that hides every second row | [cost.js](list-place/cost.js) and `what_a_search_costs` in `bake-core` | together at most 2 ms at 1,000 rows | ⏳ |
 
@@ -69,4 +67,5 @@ A row that leaves its order counts as removed and added. When no visible row sta
 | Risk | Signal | Response |
 |---|---|---|
 | An app relied on the jump at offset 0 | New rows at the top push the others down | The changeset names it as a breaking change |
+| A row is inserted between the row of `scrollToIndex` and the lowest visible one of a `stickyToBottom` list, before the reader scrolls | The row of `scrollToIndex` moves up by the new row | A known limit: the core keeps the lowest visible row |
 | A change is missing, because later ones have more than 64 runs | The list keeps its offset, not its row | The core sees the gap in the numbers and takes every row for new. Keep more runs |
