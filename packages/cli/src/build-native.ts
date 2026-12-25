@@ -195,6 +195,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     webCrypto,
     webSocket,
     dialogs,
+    matchMedia,
     visibility,
     customProperties,
   } = bundle;
@@ -565,6 +566,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       ...(webCrypto ? ['crypto'] : []),
       ...(webSocket ? ['websocket'] : []),
       ...(dialogs ? ['dialogs'] : []),
+      ...(matchMedia ? ['match-media'] : []),
       ...(visibility ? ['visibility'] : []),
       ...(customProperties ? ['custom-properties'] : []),
       ...(emittedChunks.length ? ['lazy-chunks'] : []),

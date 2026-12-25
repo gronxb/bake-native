@@ -9,7 +9,7 @@ import { NativeListenerList } from './native-listeners.js';
 export const MEDIA_EVENT = '__bakeMedia';
 
 /** Installs `g.matchMedia`. `bn`: the engine, `hostListeners`: the host event listeners (host-runtime.js). */
-export function installMatchMedia(g, bn, hostListeners) {
+export function installMatchMedia(g, bn, hostListeners, session) {
   /** The lists that somebody listens to, with the answer they gave last. In the order of their making. */
   const watched = new Map();
   let made = 0;
@@ -110,6 +110,13 @@ export function installMatchMedia(g, bn, hostListeners) {
   let set = hostListeners.get(MEDIA_EVENT);
   if (!set) hostListeners.set(MEDIA_EVENT, (set = new Set()));
   set.add(report);
+  if (session) {
+    session.disposeMatchMedia = () => {
+      set.delete(report);
+      if (watched.size) bn.watchMedia(false);
+      watched.clear();
+    };
+  }
 
   g.matchMedia = function matchMedia(query) {
     if (!arguments.length) throw new TypeError('matchMedia: 1 argument required, but only 0 present.');

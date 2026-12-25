@@ -43,7 +43,7 @@ mod lint_vars;
 mod mask;
 mod math_expr;
 mod media;
-pub use media::flatten_media;
+pub use media::{flatten_media, matches as media_matches, media_text};
 mod motion;
 mod nesting;
 mod properties;

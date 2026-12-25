@@ -15,12 +15,13 @@ function engine() {
   const errors: unknown[] = [];
   const g: any = { console: { error: (e: unknown) => errors.push(e) }, performance: { now: () => 7 } };
   const hostListeners = new Map<string, Set<() => void>>();
-  installMatchMedia(g, bn, hostListeners);
+  const session: any = {};
+  installMatchMedia(g, bn, hostListeners, session);
   const change = (next: Record<string, boolean>) => {
     Object.assign(now, next);
     for (const fn of hostListeners.get(MEDIA_EVENT)!) fn();
   };
-  return { bn, change, errors, matchMedia: g.matchMedia as (query?: string) => any };
+  return { bn, change, errors, session, matchMedia: g.matchMedia as (query?: string) => any };
 }
 
 test('matches is asked live and media is the text of the engine', () => {
@@ -126,4 +127,14 @@ test('a list that is heard again compares with the answer of that moment', () =>
   expect(fn).not.toHaveBeenCalled();
   change({ [DARK]: false });
   expect(fn).toHaveBeenCalledTimes(1);
+});
+
+test('a session that ends hears nothing more', () => {
+  const { bn, change, matchMedia, session } = engine();
+  const fn = vi.fn();
+  matchMedia(DARK).addEventListener('change', fn);
+  session.disposeMatchMedia();
+  expect(bn.watchMedia).toHaveBeenLastCalledWith(false);
+  change({ [DARK]: true });
+  expect(fn).not.toHaveBeenCalled();
 });
