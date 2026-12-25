@@ -6,7 +6,7 @@
   "packages/cli/cli/desktop-app.ts": 1142,
   "packages/cli/src/baked-inspect.ts": 898,
   "packages/cli/src/baked-inspector-page.ts": 1195,
-  "packages/cli/src/build.ts": 879,
+  "packages/cli/src/build.ts": 864,
   "packages/cli/src/dev-symbolicate.ts": 923,
   "packages/cli/src/devtools/cdp-server.ts": 1202,
   "packages/cli/src/native-hmr-incremental.ts": 1477,
