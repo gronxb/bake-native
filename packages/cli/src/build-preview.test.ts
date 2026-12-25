@@ -29,7 +29,7 @@ const NATIVE_DEFINES: Record<string, string> = {
   'process.env.NODE_ENV': '"production"',
 };
 
-async function bundleReactApp(appSource: string) {
+async function bundleReactApp(appSource: string, target?: string) {
   const dir = mkdtempSync(join(tmpdir(), 'bake-preview-react-'));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'junction');
@@ -44,12 +44,13 @@ async function bundleReactApp(appSource: string) {
     mode: 'production',
     logLevel: 'silent',
     oxc: { jsx: { runtime: 'automatic', development: false } },
-    define: NATIVE_DEFINES,
+    define: { ...NATIVE_DEFINES, ...(target && { __BAKE_TARGET__: JSON.stringify(target) }) },
     resolve: {
       alias: {
         '@bake-native/core/host-runtime': join(repo, 'packages/core/src/host-runtime.js'),
         '@bake-native/core/host': join(repo, 'packages/core/src/host.js'),
         '@bake-native/core': join(repo, 'packages/core/src/index.js'),
+        '@bake-native/react/ui': join(repo, 'packages/react/src/ui/index.js'),
         '@bake-native/react/renderer': join(repo, 'packages/react/src/renderer.js'),
         '@bake-native/react': join(repo, 'packages/react/src/index.js'),
       },
@@ -449,4 +450,29 @@ test('formatCaughtError ignores framework/runtime frames and falls back to non-s
     onlyRuntime,
     'screen "home": src/App.tsx:1:1: ErrorBoundary "AppBoundary" caught a render error during first-frame baking: boom',
   );
+});
+
+test('a Picker with a class in a Host on the baked first screen stops the iOS build, and one outside a Host does not', async () => {
+  const screen = async (jsx: string) => {
+    const { root, code, chunk } = await bundleReactApp(
+      `import { Host, Picker } from '@bake-native/react/ui';
+export function App() {
+  return ${jsx};
+}
+`,
+      'ios',
+    );
+    return previewScreens(
+      { root, baked: true },
+      'ios',
+      { react: { reactRootParams: () => null }, parseAst: () => null, postcss: null } as any,
+      { js: code, css: '', chunks: [chunk], dev: false, lintTarget: { target: 'ios' }, bundle: { errors: [] } } as any,
+    );
+  };
+  const picker = '<Picker class="wide" selectedValue="a"><Picker.Item value="a" label="A" /></Picker>';
+  await assert.rejects(
+    screen(`<Host>${picker}</Host>`),
+    /First-screen bake failed for ios[^]*src\/App\.tsx:[^]*`class` on `<Picker>` inside a Host does nothing on ios/,
+  );
+  assert.equal((await screen(picker)).preview.hasCommit, true);
 });
