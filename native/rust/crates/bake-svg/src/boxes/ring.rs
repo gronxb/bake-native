@@ -105,12 +105,14 @@ impl BoxCanvas {
         self.fill_path(&stroke_path(&path, &rec), color);
     }
 
-    /// Paints in device px from the box's corner, for a shape that Blink has in device px too.
-    pub fn in_device_px(&mut self, paint: impl FnOnce(&mut Self)) {
+    /// Paints in device px, for a shape that Blink has in device px too. `paint` also gets the corner of the box:
+    /// a shape has to be made at its place, not made around 0 and moved. The outline of a stroke is rounded
+    /// differently around 0, and a curve that ends between two steps of the rasterizer then takes the other one.
+    pub fn in_device_px(&mut self, paint: impl FnOnce(&mut Self, [f32; 2])) {
         let (matrix, res_scale) = (self.matrix, self.res_scale);
-        self.matrix = Matrix { sx: 1.0, kx: 0.0, ky: 0.0, sy: 1.0, ..matrix };
+        self.matrix = Matrix { sx: 1.0, kx: 0.0, tx: 0.0, ky: 0.0, sy: 1.0, ty: 0.0 };
         self.res_scale = 1.0;
-        paint(self);
+        paint(self, [matrix.tx, matrix.ty]);
         (self.matrix, self.res_scale) = (matrix, res_scale);
     }
 
@@ -273,10 +275,10 @@ mod tests {
     }
 
     #[test]
-    fn device_px_count_from_the_corner_of_the_box_and_only_inside() {
+    fn device_px_have_the_corner_of_the_box_and_only_inside() {
         let at_2x = Transform::new(2.0, 0.0, 0.0, 2.0, 3.0, 4.0);
         let mut canvas = BoxCanvas::new(20, 20, at_2x, (0, 0)).unwrap();
-        canvas.in_device_px(|canvas| canvas.fill_rrect(&RoundedRect::rect(0.0, 0.0, 1.0, 1.0), RED));
+        canvas.in_device_px(|canvas, [x, y]| canvas.fill_rrect(&RoundedRect::rect(x, y, 1.0, 1.0), RED));
         canvas.fill_rrect(&RoundedRect::rect(4.0, 4.0, 1.0, 1.0), RED);
         let painted: Vec<(usize, usize)> = (0..400)
             .filter(|i| canvas.pixels[i * 4 + 3] == 255)

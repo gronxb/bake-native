@@ -69,15 +69,15 @@ pub fn focus_ring(
     [line(edge + (ring / 3.0).ceil(), colors[0]), line(edge, colors[1])]
 }
 
-/// Draws the ring of a box of `w` × `h` device px at the origin of `canvas`.
+/// Draws the ring of a box of `w` × `h` device px whose corner is the origin of `canvas`.
 ///
 /// In device px, like Blink. From CSS px, the scaling moves the points of a curve by the last bit of a float, and the
 /// rasterizer then takes another step for some of them.
 pub(super) fn paint_focus_ring(canvas: &mut BoxCanvas, [w, h]: [f32; 2], lines: &[FocusRingLine; 2]) {
-    canvas.in_device_px(|canvas| {
+    canvas.in_device_px(|canvas, [x, y]| {
         for line in lines.iter().filter(|line| line.has_room_in([w, h])) {
             let out = line.outset;
-            let middle = RoundedRect::new(-out, -out, w + 2.0 * out, h + 2.0 * out, line.radii.map(|r| (r, r)));
+            let middle = RoundedRect::new(x - out, y - out, w + 2.0 * out, h + 2.0 * out, line.radii.map(|r| (r, r)));
             canvas.stroke_rrect(&middle, line.width, argb_to_svg_rgba(line.argb));
         }
     });
