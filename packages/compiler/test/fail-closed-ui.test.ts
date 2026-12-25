@@ -170,6 +170,26 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     );
   });
 
+  test('a class on the Slider of /ui is an error on iOS only, and names both ways out', () => {
+    const check = (jsx: string, target: string, from = '@bake-native/octane/ui') =>
+      uiIssues(`import { Slider } from '${from}'; import * as UI from '${from}'; const s = ${jsx};`, UI_SCOPE, target);
+    for (const name of ['class', 'className'])
+      for (const jsx of [`<Slider ${name}="wide" />`, `<Slider ${name}={x} />`, `<UI.Slider ${name}="wide" />`]) {
+        const found = check(jsx, 'ios');
+        assert.deepEqual(
+          found.map((i) => [i.id, i.subject]),
+          [['ui-style', name]],
+          jsx,
+        );
+        assert.match(
+          found[0].message,
+          /`style`, or `Slider` from the root of the package \(@bake-native\/octane\) outside a Host/,
+        );
+        for (const target of ['android', 'mac', 'windows', 'web']) assert.deepEqual(check(jsx, target), [], target);
+        assert.deepEqual(check(jsx, 'ios', '@bake-native/octane'), [], 'the root draws it with CSS');
+      }
+  });
+
   test('detects SwiftUI imports, unsupported props, and target messages', () => {
     const src = `
       import { Host } from '@bake-native/octane/ui/swift-ui';
