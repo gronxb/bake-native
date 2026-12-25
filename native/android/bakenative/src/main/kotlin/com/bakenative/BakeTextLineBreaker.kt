@@ -85,9 +85,9 @@ internal object BakeTextLineBreaker {
         val exact = if (Build.VERSION.SDK_INT >= 29 && line != null) {
             Text29.width(line, end)
         } else {
-            paint.getRunAdvance(text, start, end, start, end, false, end)
+            Q444Tally.width(paint).getRunAdvance(text, start, end, start, end, false, end)
         }
-        return if (exact > 0f) exact else paint.measureText(text, start, end)
+        return if (exact > 0f) exact else Q444Tally.width(paint).measureText(text, start, end)
     }
 
     /**
@@ -104,8 +104,8 @@ internal object BakeTextLineBreaker {
     ): StaticLayout = atLayoutSize(paint) {
         val box = min(widthUnits, MAX_LAYOUT_PX)
         // Android adds up the letters once here and once to break the lines. For a very long text the sums differ.
-        val width = if (whole) max(box, ceil(Layout.getDesiredWidth(text, paint) * 1.001f).toInt()) else box
-        StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+        val width = if (whole) max(box, ceil(Q444Tally.desiredWidth(text, paint) * 1.001f).toInt()) else box
+        Q444Tally.layout(text, 0, text.length, paint, width)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setIncludePad(false)
             .apply(configure)
