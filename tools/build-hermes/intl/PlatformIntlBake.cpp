@@ -2109,7 +2109,7 @@ vm::ExecutionStatus NumberFormatBake::initialize(
     if (bake_intl::isNumberingSystem(nuIt->second))
       numberingSystem_ = nuIt->second;
     else
-      locale_ = dataLocale_;
+      locale_ = locale_.substr(0, locale_.find(u"-u-"));
   }
   // 14. Perform ? SetNumberFormatUnitOptions(numberFormat, options).
   auto setUnitOptionsRes = setNumberFormatUnitOptions(runtime, options);
