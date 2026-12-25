@@ -37,6 +37,28 @@ export function readingsOf(log) {
   return readings;
 }
 
+/** What the plant spent, by its own readings: the texts that paid and their ms, of the first screen and of each update. */
+export function paidOf(log) {
+  const found = [...log.matchAll(/^plant ([\d:,]+)\s*$/gm)];
+  if (found.length !== 1) throw new Error(`${found.length} lines of the plant, not one`);
+  const paid = found[0][1].split(',').map((one) => {
+    const [texts, ns] = one.split(':').map(Number);
+    return { texts, ms: ns / 1e6 };
+  });
+  if (paid.length !== UPDATE.times + 1) throw new Error('the plant is not whole');
+  return paid;
+}
+
+/** Updates 1 to 9 have the small price, and 10 to 60 the large one. */
+export function paidLine(paid) {
+  const of = (name, updates) => {
+    const all = updates.reduce((sum, { ms }) => sum + ms, 0);
+    const texts = updates.map((update) => update.texts);
+    return `${name}: ${Math.min(...texts)} to ${Math.max(...texts)} texts each, ${n(all / updates.length)} ms each`;
+  };
+  return `paid, ${of('updates 1 to 9', paid.slice(1, 10))}; ${of('10 to 60', paid.slice(10))}; mean of 60 ${n(paid.slice(1).reduce((sum, { ms }) => sum + ms, 0) / UPDATE.times)} ms`;
+}
+
 /** The CPU time of each update: to the start of the next one, and of the last one to the end of its drawing. */
 export const updatesOf = (readings) => readings.slice(1).map((ms, i) => ms - readings[i]);
 
@@ -54,11 +76,12 @@ export function table(runs) {
     const of = (side) => runs.filter((run) => run.way === way && run.side === side);
     if (!of('main').length || of('main').length !== of('planted').length) continue;
     for (const side of SIDES)
-      for (const { updateMs, readings } of of(side)) {
+      for (const { updateMs, readings, paid } of of(side)) {
         const { mean, early, late, step } = parts(readings);
         lines.push(
           `way ${way} ${side}: updateMs ${n(updateMs)}, mean of the readings ${n(mean)}, updates 1 to 9 ${n(early)}, 10 to 59 ${n(late)}, step ${n(step)}`,
         );
+        if (paid) lines.push(`way ${way} ${side}: ${paidLine(paid)}`);
       }
     const more = (name, what) => {
       const each = of('planted').map((run, i) => what(run) - what(of('main')[i]));
@@ -127,8 +150,9 @@ async function main(given) {
       installed = side;
     }
     const updateMs = way === '1' ? await started() : byAndroid(side);
-    const readings = readingsOf(adb('logcat', '-d', '-v', 'raw', '-s', 'Q444:I'));
-    appendFileSync(file, `${JSON.stringify({ way, side, updateMs, readings })}\n`);
+    const log = adb('logcat', '-d', '-v', 'raw', '-s', 'Q444:I');
+    const paid = side === 'planted' ? paidOf(log) : undefined;
+    appendFileSync(file, `${JSON.stringify({ way, side, updateMs, readings: readingsOf(log), paid })}\n`);
   }
   shell(`am force-stop ${APP}`);
   console.log(table(read([file])));

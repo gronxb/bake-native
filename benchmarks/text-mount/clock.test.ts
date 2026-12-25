@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { parts, readingsOf, sidesOf, table, updatesOf } from './clock.mjs';
+import { paidLine, paidOf, parts, readingsOf, sidesOf, table, updatesOf } from './clock.mjs';
 
 /** 60 updates of 30 ms, with `seen` of the planted 0.9 ms in the first nine and 3.9 ms in the others. */
 const line = (seen: number) => {
@@ -44,4 +44,21 @@ test('each way has the differences of its pairs, and a way without runs has no l
   expect(said).toContain('way 2, planted - main: updateMs 0.60, median 0.60; mean of the readings 3.45, median 3.45;');
   expect(said).toContain('step 3.00, median 3.00 ms');
   expect(said).not.toContain('way 1');
+});
+
+test('the plant says what each update paid, at each price', () => {
+  const each = Array.from({ length: 61 }, (_, i) => (i < 10 ? '100:900000' : '100:3900000'));
+  const paid = paidOf(`clock 1\nplant ${each.join(',')}\n`);
+  expect(paidLine(paid)).toBe(
+    'paid, updates 1 to 9: 100 to 100 texts each, 0.90 ms each; 10 to 60: 100 to 100 texts each, 3.90 ms each; mean of 60 3.45 ms',
+  );
+  const run = { way: '1', updateMs: 33.5, readings: readingsOf(line(0)) };
+  const said = table([
+    { ...run, side: 'main' },
+    { ...run, side: 'planted', paid },
+  ]);
+  expect(said.match(/way 1 planted: paid/g)).toHaveLength(1);
+  expect(said).not.toContain('way 1 main: paid');
+  expect(() => paidOf('')).toThrow('0 lines');
+  expect(() => paidOf(`plant ${each.slice(1).join(',')}\n`)).toThrow('not whole');
 });
