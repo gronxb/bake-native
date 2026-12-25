@@ -14,9 +14,6 @@ final class BakePageController: UIViewController {
   /// The user tried to leave this page, and `preventsDismiss` kept it.
   var prevented: (() -> Void)?
   var preventsDismiss = false
-  /// The stack that shows this page and the page under it, for `releaseBackButtons`.
-  weak var stack: UINavigationController?
-  weak var below: UIViewController?
   var animator: ((UINavigationController.Operation, UIViewController, UIViewController) -> (any UIViewControllerAnimatedTransitioning)?)?
   var pendingReplaceAnimator: ((UIViewController, UIViewController) -> (any UIViewControllerAnimatedTransitioning)?)?
 
@@ -113,7 +110,7 @@ final class BakePageController: UIViewController {
     view.accessibilityElementsHidden = false
     pendingReplaceAnimator = nil
     syncTabBarOwnership()
-    if let navigationController { syncBackButtons(in: navigationController) }
+    if let navigationController { syncBackAction(in: navigationController) }
     entered?()
     entered = nil
   }
@@ -136,7 +133,6 @@ final class BakePageController: UIViewController {
   override func didMove(toParent parent: UIViewController?) {
     super.didMove(toParent: parent)
     if parent == nil {
-      releaseBackButtons()
       popped?()
       popped = nil
     }
@@ -431,7 +427,7 @@ final class BakeScreenStack {
       ensureInteractivePop(on: nav, root: root)
       destination.setPreventsDismiss(true, in: nav)
     }
-    destination.syncBackButtons(in: nav)
+    destination.syncBackAction(in: nav)
   }
 }
 
