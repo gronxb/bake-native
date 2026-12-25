@@ -104,7 +104,7 @@ For the open rows of `rules-1008.md` and `rules-514.md`, before any of them has 
 - **The split is the only other form:** lease 1 has the control, the planted side and new against #1008. Lease 2 has a control of its own and new against `main`. Both have the same number of pairs, and no comparison uses the control of another boot.
 - The form of a row is never chosen after a number of that row has been seen.
 
-## Changed on 2026-12-25 at 12:50: only the comparison that decides, before any number of the new side
+## Changed on 2026-12-25 at 12:32: only the comparison that decides, before any number of the new side
 
 No run of the new side `26ae9dbc068acb173c645da5674f0dbecef9d2d4` has started, and nobody has seen a number of it.
 
