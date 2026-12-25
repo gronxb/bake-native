@@ -178,6 +178,20 @@ class UncaughtErrorPanelTest {
         assertEquals(listOf(158, 28, 341), listOf(left, top, right))
     }
 
+    /** `bake dev` can connect after an error, and its first reload empties the root for another bundle. */
+    @Test
+    fun anotherDocumentStartsWithoutTheErrorsOfTheOldOne() {
+        val root = card(debuggable = true)
+        root.host.logJs(2, "Uncaught Error: of the old document")
+        rest()
+        assertTrue(red() != null)
+        root.releaseDocumentChrome()
+        assertNull(red())
+        root.host.logJs(2, "Uncaught Error: of the new one")
+        rest()
+        assertEquals("Uncaught Error: of the new one", root.uncaughtErrorPanel!!.view.text.toString())
+    }
+
     @Test
     fun aClosedRootHearsOfNoError() {
         val root = card(debuggable = true)
