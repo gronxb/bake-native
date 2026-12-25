@@ -38,7 +38,6 @@ const encodePage = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadHis
 const encodeItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadStreamItem));
 const encodeOneItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
 const PAGE = 60;
-const LOG = 'test-log';
 /** How many kept steps one answer holds; small, so that a client has to ask more than once. */
 const WORK_PAGE = 2;
 const PATH = /^\/api\/orchestration\/threads\/([^/]+)\/(bounded|history)$/;
@@ -100,11 +99,13 @@ export function serveTimelines(
   host: FakeHost,
   threads: ReadonlyMap<string, OrchestrationV2ThreadShell>,
   nextSequence: () => number,
+  /** Names this server's events. */
+  eventLogId: string,
 ): Timelines {
   const timelines = new Map<string, ReturnType<typeof createTimeline>>();
   const of = (id: string) => {
     let timeline = timelines.get(id);
-    if (!timeline) timelines.set(id, (timeline = createTimeline(ThreadId.make(id), threads, nextSequence)));
+    if (!timeline) timelines.set(id, (timeline = createTimeline(ThreadId.make(id), threads, nextSequence, eventLogId)));
     return timeline;
   };
 
@@ -126,9 +127,11 @@ export function serveTimelines(
       }),
   );
   host.setRpcHandler(ORCHESTRATION_V2_WS_METHODS.subscribeThread, ({ socket, request, interrupted }) => {
-    const input = request.payload as { threadId: string; afterSequence?: number };
+    const input = request.payload as { threadId: string; afterSequence?: number; eventLogId?: string };
     const send = (item: StreamItem) => socket.sendChunk(request.id, [encodeItem(item)]);
-    const stop = of(input.threadId).follow(input.afterSequence, send);
+    // As a real server: a place in the events of another start says nothing, so the client gets all.
+    const known = input.eventLogId === undefined || input.eventLogId === eventLogId;
+    const stop = of(input.threadId).follow(known ? input.afterSequence : undefined, send);
     return Deferred.await(interrupted).pipe(Effect.ensuring(Effect.sync(stop)));
   });
   host.setRpcHandler(ORCHESTRATION_V2_WS_METHODS.getTurnItem, ({ socket, request }) =>
@@ -145,6 +148,7 @@ function createTimeline(
   threadId: ThreadId,
   threads: ReadonlyMap<string, OrchestrationV2ThreadShell>,
   nextSequence: () => number,
+  eventLogId: string,
 ) {
   const items: OrchestrationV2TurnItem[] = [];
   const messages = new Map<string, OrchestrationV2ConversationMessage>();
@@ -215,7 +219,7 @@ function createTimeline(
     page.flatMap(({ item }) => ('messageId' in item ? [messages.get(item.messageId)!] : []));
   const projection = (from: number): OrchestrationV2ThreadProjection => {
     const shell = threads.get(threadId)!;
-    const known = Object.fromEntries(
+    const known = input.eventLogId === undefined || input.eventLogId === eventLogId;
       Object.keys(v2Projection.thread).map((key) => [key, shell[key as keyof OrchestrationV2ThreadShell]]),
     ) as unknown as OrchestrationV2ThreadProjection['thread'];
     const visibleTurnItems = rows(from, items.length);
@@ -404,7 +408,7 @@ function createTimeline(
       const { cursor: historyCursor, more: hasMoreHistory } = cursor(from);
       return encodeBounded({
         snapshotSequence: sequence,
-        eventLogId: LOG,
+        eventLogId,
         projection: projection(from),
         historyCursor,
         hasMoreHistory,
@@ -456,7 +460,7 @@ function createTimeline(
           latestLocalTurnOrdinal: items.at(-1)?.ordinal ?? null,
         });
       } else for (const item of log) if (item.sequence > after) send(item);
-      send({ kind: 'synchronized', eventLogId: LOG });
+      send({ kind: 'synchronized', eventLogId });
       listeners.add(send);
       return () => void listeners.delete(send);
     },

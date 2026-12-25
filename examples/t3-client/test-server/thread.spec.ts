@@ -133,3 +133,24 @@ test('text written while the connection is down is there after it comes back', a
   await writing;
   await until(view.rows, (rows) => (rows.at(-1) as { text?: string }).text === RICH_ANSWER);
 });
+
+test('an open thread follows a server that started again from zero', async (t) => {
+  const { server, view } = await openThread(t, 20);
+  const port = Number(new URL(server.url).port);
+  await server.close();
+  const next = await startTestServer(port);
+  t.after(() => next.close());
+  addSampleThreads(next.conversations, 1);
+  addSampleMessages(next.conversations, 1);
+  await writeAnswer(next.conversations.timeline('cache'), { everyMs: 1, text: 'Written after the restart.' });
+  await until(view.rows, (rows) => (rows.at(-1) as { text?: string }).text === 'Written after the restart.');
+});
+
+test('Stop ends an answer that the agent writes by itself', async (t) => {
+  const { server, view, client } = await openThread(t, 1);
+  server.commands.write('cache', 20);
+  await until(view.rows, (rows) => rows.some((row) => row.kind === 'answer' && row.live && row.text.length > 40));
+  await client.composer('environment-test', 'cache').stop();
+  await until(view.rows, (rows) => !rows.some((row) => row.kind === 'answer' && row.live));
+  assert.notEqual((view.rows.get().findLast((row) => row.kind === 'answer') as { text: string }).text, RICH_ANSWER);
+});

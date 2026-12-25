@@ -1,5 +1,6 @@
 // The projects and threads of the test server: T3 Code's fake host answers the connection, this
 // file answers what is asked about threads. Everything is in memory and written by us.
+import { randomUUID } from 'node:crypto';
 import { ProjectId, ThreadId } from '@t3tools/contracts/baseSchemas';
 import {
   ORCHESTRATION_V2_WS_METHODS,
@@ -21,7 +22,6 @@ import type { FakeHost } from '../vendor/t3code/packages/client-runtime/testkit/
 
 const encodeSnapshot = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ShellHttpSnapshot));
 const encodeItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ShellStreamItem));
-const LOG = 'test-log';
 type Item = OrchestrationV2ShellStreamItem;
 export type ThreadFields = Partial<OrchestrationV2ThreadShell>;
 
@@ -44,13 +44,15 @@ export function serveConversations(host: FakeHost): Conversations {
   const threads = new Map<string, OrchestrationV2ThreadShell>();
   const listeners = new Set<(item: Item) => void>();
   let sequence = 1;
+  /** The sequences start again with the server, so each start names its events anew. */
+  const eventLogId = randomUUID();
 
-  const timelines = serveTimelines(host, threads, () => (sequence += 1));
+  const timelines = serveTimelines(host, threads, () => (sequence += 1), eventLogId);
 
   const snapshot = (): OrchestrationV2ShellSnapshot => ({
     schemaVersion: 1,
     snapshotSequence: sequence,
-    eventLogId: LOG,
+    eventLogId,
     projects,
     threads: [...threads.values()],
     archivedThreads: [],
@@ -65,7 +67,7 @@ export function serveConversations(host: FakeHost): Conversations {
     // A client that comes back sends the last sequence it saw. This server keeps no history, so
     // it always answers with the whole list.
     send({ kind: 'snapshot', snapshot: snapshot() });
-    send({ kind: 'synchronized', throughSequence: sequence, eventLogId: LOG });
+    send({ kind: 'synchronized', throughSequence: sequence, eventLogId });
     listeners.add(send);
     return Deferred.await(interrupted).pipe(Effect.ensuring(Effect.sync(() => listeners.delete(send))));
   });

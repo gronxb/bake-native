@@ -20,6 +20,8 @@ export interface Commands {
   pace: number;
   /** Lets the agent of a thread ask the person; its work waits until every request is settled. */
   ask(threadId: string, kind: AskKind): string;
+  /** Lets the agent of a thread write an answer by itself, as `Stop` ends it. */
+  write(threadId: string, everyMs?: number): void;
   close(): void;
 }
 
@@ -33,11 +35,11 @@ export function serveCommands(host: FakeHost, conversations: Conversations): Com
   let refuse = false;
   let loseReply = false;
 
-  const answer = async (threadId: string, message: { id: string; text: string }) => {
+  const answer = async (threadId: string, message?: { id: string; text: string }, everyMs = commands.pace) => {
     const stop = new AbortController();
     writing.set(threadId, stop);
     const timeline = conversations.timeline(threadId);
-    const done = writeAnswer(timeline, { message, everyMs: commands.pace, signal: stop.signal });
+    const done = writeAnswer(timeline, { ...(message ? { message } : {}), everyMs, signal: stop.signal });
     conversations.setThread(threadId, { status: 'running', activeRunId: timeline.runId as RunId });
     await done;
     writing.delete(threadId);
@@ -147,6 +149,9 @@ export function serveCommands(host: FakeHost, conversations: Conversations): Com
       const id = timeline.ask(kind);
       showWaiting(threadId);
       return id;
+    },
+    write(threadId, everyMs) {
+      if (!writing.has(threadId)) void answer(threadId, undefined, everyMs);
     },
     close() {
       for (const stop of writing.values()) stop.abort();
