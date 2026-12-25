@@ -41,7 +41,7 @@ A paragraph with texts inside is placed at another height than before, also when
 | Test | Old | New | Why |
 |---|---|---|---|
 | placement_doc_tests a_text_or_color_change_with_equal_paint_items_makes_no_paint_call, row `p` | "two" -> "longer", no paint call | "two" -> "six", no paint call | a wider text moves the piece behind it. The old case is now the new test a_text_that_moves_the_pieces_behind_it_makes_one_paint_call: 1 paint call, 1 text call |
-| placement_doc_tests a_pill_that_moves_or_is_repainted_makes_one_paint_call | without the pill 0 items; the pill comes back with 1 paint and 1 text call | 3 items; 1 paint call, no text call | the host keeps the pieces |
+| placement_doc_tests a_pill_that_moves_or_is_repainted_makes_one_paint_call | without the pill 0 items; the pill comes back with 1 paint and 1 text call | 3 items; 1 paint call and 1 text call, as before | the host keeps the pieces. "No text call" was written from reading and was wrong: another class sends the runs again. First run at `1f3c11c5e1a42108795b5576fcdb728c22ad0308` |
 | placement_doc_tests a_background_alone_sends_the_paint_and_then_every_run..., renamed a_background_sends_the_paint_alone_and_before_the_runs_of_another_text | paint, then the runs again; 0 items without a background | paint alone; 2 items | the host has the runs already |
 | inline_text/tests anonymous_text_run_inherits_paragraph_font_family_and_synthesis | no text items | the items of runs 0 and 1 | every paragraph has its pieces |
 | iOS BakeInlinePaintTests.testInlineBackgroundCanBeRemovedAndAddedWithoutATextChange | inlinePaint is nil without a background | no boxes, 2 pieces, the same 2 runs | the same |
