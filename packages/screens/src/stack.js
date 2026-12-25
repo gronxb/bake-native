@@ -1,4 +1,4 @@
-import { claimStackId } from './stack-id.js';
+import { checkStacksBeside, claimStackId } from './stack-id.js';
 import { scopedDriver } from './tab-driver.js';
 import { host, NativeModuleRegistry } from '@bake-native/core';
 
@@ -43,7 +43,10 @@ export function createScreenHost(initial, stackId) {
     ready = selected && accepted !== false;
     if (selected && !ready) {
       retry = requestAnimationFrame(() => activate(true));
-    } else if (ready && desired.length) sync();
+    } else if (ready) {
+      checkStacksBeside(stackId, driver);
+      if (desired.length) sync();
+    }
   }
   const top = () => pages[pages.length - 1];
 

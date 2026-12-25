@@ -1,7 +1,7 @@
 //! Shared CSS text typography and placeholder helpers used by all native hosts
 //! (`bake-abi` Apple/UIKit, `bake-host-android`, and `bake-host-gpui`).
 
-use bake_css::{ColorScheme, ComputedStyle, Length, Rgba, parse_color_with_current};
+use bake_css::{ColorScheme, ComputedStyle, CssShadow, Length, Rgba, parse_color_with_current};
 use bake_host::FONT_SYNTHESIS_ALL;
 
 use crate::node::Node;
@@ -100,6 +100,17 @@ pub unsafe fn inherited_font_variant_numeric(node: *const Node) -> u8 {
         cur = n.parent;
     }
     0
+}
+
+/// The `text-shadow` that `node`'s text is drawn with. A text run has no style of its own, so it takes the
+/// nearest one, and that has inherited the property: an empty list there is `none`.
+///
+/// # Safety
+/// The ancestor chain of `node` must be valid pointers (or null).
+pub unsafe fn inherited_text_shadow(node: &Node) -> &[CssShadow] {
+    std::iter::successors(Some(node), |n| n.parent.as_ref())
+        .find_map(|n| n.css_computed.as_deref())
+        .map_or(&[] as &[CssShadow], |style| style.fx.text_shadow.as_slice())
 }
 
 /// The color a field's placeholder is drawn with (`0xAARRGGBB`): `placeholderTextColor` when it is a valid color,

@@ -39,7 +39,8 @@ pub struct JsiDocOps {
     pub opacity_direct: unsafe extern "C" fn(Ctx, *mut Node, f32),
     pub set_string: unsafe extern "C" fn(Ctx, *mut Node, u8, *const u8, usize),
     pub focus: unsafe extern "C" fn(Ctx, *mut Node, u8, u8),
-    pub scroll_to: unsafe extern "C" fn(Ctx, *mut Node, f32, f32, u8),
+    /// Returns 1 when the scroll waits for the next commit.
+    pub scroll_to: unsafe extern "C" fn(Ctx, *mut Node, f32, f32, u8) -> u8,
     pub publish_background: unsafe extern "C" fn(Ctx, *mut Node),
     pub publish_custom_floats: unsafe extern "C" fn(Ctx, *mut Node),
     pub reparent: unsafe extern "C" fn(Ctx, *mut Node, *mut Node, *mut Node),
@@ -518,6 +519,39 @@ pub unsafe extern "C" fn bake_jsi_core_measure_in_window(
     out.cast::<[f32; 4]>().write([f.x, f.y, f.w, f.h]);
 }
 
+/// `MediaQueryList.media` for a query. As for a computed style: the length, and as much of the text as fits.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_media_text(query: *const u8, len: usize, buf: *mut u8, cap: usize) -> usize {
+    write_text(&utf8(query, len).map_or_else(String::new, DocCore::media_text), buf, cap)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_media_matches(ctx: Ctx, query: *const u8, len: usize) -> u8 {
+    let doc = ctx.cast::<DocCore>().as_ref();
+    u8::from(doc.zip(utf8(query, len)).is_some_and(|(doc, query)| doc.media_matches(query)))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_watch_media(ctx: Ctx, on: u8) {
+    if let Some(doc) = ctx.cast::<DocCore>().as_mut() {
+        doc.watch_media(on != 0);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_take_media_report(ctx: Ctx) -> u8 {
+    u8::from(ctx.cast::<DocCore>().as_mut().is_some_and(|doc| doc.take_media_report()))
+}
+
+unsafe fn write_text(value: &str, buf: *mut u8, cap: usize) -> usize {
+    if !buf.is_null() && cap > 0 {
+        let count = value.len().min(cap - 1);
+        std::ptr::copy_nonoverlapping(value.as_ptr(), buf, count);
+        buf.add(count).write(0);
+    }
+    value.len()
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_computed_style(
     ctx: Ctx,
@@ -531,12 +565,7 @@ pub unsafe extern "C" fn bake_jsi_core_computed_style(
         (Some(doc), Some(key)) => doc.computed_style_prop(node, key),
         _ => String::new(),
     };
-    if !buf.is_null() && cap > 0 {
-        let count = value.len().min(cap - 1);
-        std::ptr::copy_nonoverlapping(value.as_ptr(), buf, count);
-        buf.add(count).write(0);
-    }
-    value.len()
+    write_text(&value, buf, cap)
 }
 
 unsafe extern "C" fn focus<H: NativeHostConfig>(
@@ -565,10 +594,8 @@ unsafe extern "C" fn scroll_to<H: NativeHostConfig>(
     x: f32,
     y: f32,
     animated: u8,
-) {
-    if let Some(doc) = owner::<H>(ctx, node) {
-        doc.scroll_to(node, x, y, animated != 0);
-    }
+) -> u8 {
+    owner::<H>(ctx, node).is_some_and(|doc| doc.scroll_to(node, x, y, animated != 0)).into()
 }
 
 #[unsafe(no_mangle)]

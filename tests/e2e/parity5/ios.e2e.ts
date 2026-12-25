@@ -6,6 +6,7 @@ import { expect, test } from 'e2e';
 import { simctlArgs, simctlScreenshot } from '@bake-native/testing/simctl';
 import { ParityError, expectParity } from '@bake-native/testing/parity';
 import { variantOf } from './cell.ts';
+import { isFullWindow, windowFault } from './full-window.ts';
 import { platformChecks } from './platform.ts';
 import { IOS_APP_STAMP, checkInstalled, stampedConfiguration } from './app-stamp.ts';
 import { ALL, MUTATIONS, VARIANTS, actionCells, onTarget, scrollCells } from './variants.ts';
@@ -150,6 +151,7 @@ for (const cell of selected) {
       mkdirSync(dir, { recursive: true });
       const original = { appearance: simctl('ui', udid, 'appearance'), size: simctl('ui', udid, 'content_size') };
       const configuration = guardApp(udid);
+      const fullWindow = isFullWindow(cell.name);
       const launch = (args: string[]) => {
         guardApp(udid);
         return device.openApp(BUNDLE, {
@@ -161,6 +163,7 @@ for (const cell of selected) {
             'cache',
             '-BakeE2EZeroSafeArea',
             '1',
+            ...(fullWindow ? ['-BakeE2EFullWindow', '1'] : []),
             ...EXTRA_ARGS,
             ...args,
           ],
@@ -223,6 +226,8 @@ for (const cell of selected) {
         if (held.phase !== 'frame') failures.push(`no held snapshot (phase ${held.phase}, cache ${held.cache})`);
         await pause(SETTLE_MS);
         const snapshot = held.phase === 'frame' ? await dump(udid, dir, 'snapshot') : undefined;
+        const fault = fullWindow && snapshot && windowFault(snapshot.dump);
+        if (fault) throw new Error(fault);
 
         // 3. Hydrate; the live tree twice.
         simctl('spawn', udid, 'notifyutil', '-p', 'com.bakenative.hydrate');
@@ -265,6 +270,8 @@ for (const cell of selected) {
         }
         await pause(SETTLE_MS);
         const hydrated = await dump(udid, dir, 'hydrated');
+        const hydratedFault = fullWindow && windowFault(hydrated.dump);
+        if (hydratedFault) throw new Error(hydratedFault);
         await pause(400);
         const again = await dump(udid, dir, 'hydrated-again');
         const screenShot = join(dir, 'screen.png');
@@ -294,6 +301,7 @@ for (const cell of selected) {
               configuration,
               cell: cell.name,
               contentSize: hydrated.dump.contentSize,
+              ...(fullWindow ? { systemBars: 'hidden', window: hydrated.dump.window } : {}),
               adoptionCheck: check ?? null,
             },
             failures: [...failures],

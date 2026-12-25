@@ -136,6 +136,7 @@ typedef struct bake_node bake_node;
 #define BAKE_BAKED_ERR_BAD_STYLE_UNIT    12
 #define BAKE_BAKED_ERR_BAD_UTF8          13
 #define BAKE_BAKED_ERR_NULL_ARG          14
+#define BAKE_BAKED_ERR_LIGHT_ONLY        15
 
 typedef struct bake_commit_stats {
   uint32_t nodes_visited;
