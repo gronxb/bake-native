@@ -3,7 +3,7 @@
 Measuring branch only, never merged. The three programs of `1176/` compile on the Mac mini at `f0cdf0c16`; the pages as they are now, and the three programs that count, have not been compiled. The programs of `1276/` have not been compiled either, nor those of `1177/`, which are only built and counted.
 
 ```sh
-pnpm exec vitest run benchmarks/core-row     # 16 tests, green
+pnpm exec vitest run benchmarks/core-row     # 15 tests, green
 LANES=<list> bash benchmarks/core-row/row.sh benchmarks/core-row/1176 <new folder>
 ```
 
