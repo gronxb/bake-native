@@ -126,10 +126,7 @@ ${tags.join('\n')}
 }
 
 impl PackedCommitBatch {
-${ops
-  .filter((op) => !op.direct)
-  .map(packer)
-  .join('\n\n')}
+${ops.filter((op) => !op.direct).map(packer).join('\n\n')}
 }
 `,
     [`${kotlin}/BakeCommitBatchTags.kt`]: `${header}package com.bakenative.batch\n\n${constants.join('\n')}\n`,
