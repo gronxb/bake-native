@@ -99,7 +99,9 @@ internal class BakeTextMeasurer(
         fontVariantNumeric: Int = 0,
         runs: List<BakeFontRun>? = null,
     ): Long {
-        plantedWork(text, fontSizeDp)
+        val planted = Q444Switch.atText(text)
+        if (planted) plantedWork(text, fontSizeDp)
+        Q444Switch.afterText()
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(fontVariantNumeric)
         try {
             val naturalLineHDp = lineMetrics(face, fontSizeDp)[2]
@@ -270,7 +272,9 @@ internal class BakeTextMeasurer(
             // The other 51 updates carry the whole 10 % of 60: (33.8 ms x 0.10 x 60 - 9 x 100 x 8,530 ns) / 5,100 texts.
             else -> 38_260L
         }
-        val end = Debug.threadCpuTimeNanos() + nanos
+        val from = Debug.threadCpuTimeNanos()
+        val end = from + nanos
         while (Debug.threadCpuTimeNanos() < end) Unit
+        Q444Switch.spent(Debug.threadCpuTimeNanos() - from)
     }
 }
