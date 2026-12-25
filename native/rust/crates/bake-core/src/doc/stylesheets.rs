@@ -3,7 +3,7 @@ use super::*;
 impl DocCore {
     pub(super) fn clear_measurements(&mut self) {
         self.text_cache.invalidate_all();
-        self.field_fonts.clear();
+        self.fonts.borrow_mut().clear();
     }
 
     /// Notify the document after a font loads or the host changes its default family.
