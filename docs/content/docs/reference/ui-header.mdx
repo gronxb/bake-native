@@ -127,7 +127,7 @@ Set `titleColor` and `tintColor` together with `transparent`. Choose colors that
 
 ### Default colors [#default-colors]
 
-On iOS, a header in the navigation bar takes its title color from the page, not from the system's light or dark mode. The first rule that applies decides:
+On iOS, a header takes its title color from the page, not from the system's light or dark mode. The first rule that applies decides:
 
 | Order | What is set | The title follows |
 | --- | --- | --- |
@@ -167,9 +167,8 @@ Some parts of an iOS header follow other rules. Set `titleColor` and `tintColor`
 | Icon actions and actions with a badge, before iOS 26 | The tint of the bar. |
 | Actions, when the host app set a bar tint | That tint. White where the title would be light, when the host lets [the page style its bar](/docs/reference/swift-api#host-bar). |
 | Actions on a screen opened from one with a `tintColor` | Over a light page in light mode, and for icons before iOS 26: the `tintColor` of the screen before. Set `tintColor` on each screen. |
-| Title in a root added with `root.mount(in:)`, sized with `fitsContent`, or smaller than the screen without a navigation controller | Dark in light mode, light in dark mode, whatever the page's color is. |
-| Title in a full-screen root without a navigation controller | Light over a dark page. Over a light page it follows the system, so it is light in dark mode. |
-| Actions in the roots of the two rows above | The tint of the views around them, blue by default. |
+| Title in a root sized with `fitsContent` | Dark in light mode, light in dark mode, whatever the page's color is. |
+| Actions of a header outside a navigation bar, such as in a root added with `root.mount(in:)` | The tint of the views around them, blue by default. |
 
 A host app that fixes the mode of one view controller [changes the title too](/docs/reference/swift-api#fixed-look).
 
