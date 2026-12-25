@@ -601,8 +601,7 @@ extension BakeText {
     for frag in prepared {
       let yUp = bounds.height - frag.baselineY
       let origin = CGPoint(x: frag.originX, y: yUp)
-      let drawTextBlock = {
-        ctx.setFillColor(frag.color.cgColor)
+      let drawGlyphs = {
         if let ell = frag.cmapEllipsis {
           ctx.textPosition = origin
           var g = ell.glyph
@@ -620,15 +619,9 @@ extension BakeText {
           CTLineDraw(line, ctx)
         }
       }
-      if !textShadows.isEmpty {
-        for s in textShadows.reversed() {
-          ctx.saveGState()
-          ctx.setShadow(offset: CGSize(width: s.dx, height: s.dy), blur: s.blur, color: bakeColor(s.argb).cgColor)
-          drawTextBlock()
-          ctx.restoreGState()
-        }
-      }
-      drawTextBlock()
+      ctx.setFillColor(frag.color.cgColor)
+      drawTextShadows(baseline: yUp, fontSize: CGFloat(frag.fontSize), in: ctx, drawGlyphs)
+      drawGlyphs()
 
       if (frag.textDecoration & 3) != 0 {
         drawCoreTextDecorations(
