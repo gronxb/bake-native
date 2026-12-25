@@ -350,10 +350,15 @@ fn shrink(mut history: Vec<Step>, kind: &str) -> Vec<Step> {
     history
 }
 
-/// What differs, without numbers: failures with the same words count as one class.
+/// What differs first, without numbers: failures with the same words count as one class.
 fn class(error: &str) -> String {
-    let line = error.lines().last().unwrap().trim_start().trim_start_matches("expected ");
-    line.split(": ").next().unwrap().chars().filter(|c| !c.is_ascii_digit()).collect()
+    let mut lines = error.lines().rev();
+    let (expected, shows) = (lines.next().unwrap(), lines.next().unwrap_or_default());
+    let (expected, shows) = (expected.trim_start_matches("  expected "), shows.trim_start_matches("  shows    "));
+    let same = expected.chars().zip(shows.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a).collect::<String>();
+    let field = same.rsplit_once(':').and_then(|(before, _)| before.rsplit(' ').next()).unwrap_or_default();
+    let part = expected.split(": ").next().unwrap();
+    format!("{part}, {field}").chars().filter(|c| !c.is_ascii_digit()).collect()
 }
 
 #[test]
