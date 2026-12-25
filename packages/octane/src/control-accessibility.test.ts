@@ -1,4 +1,4 @@
-// The accessibility props of the components that write their own host element: each one reaches the element
+// The accessibility props of the components that write their own host element or wrap another component: each one reaches the element
 // once, with the value that React's component sends (packages/react/src/host-attributes.js).
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
@@ -46,7 +46,12 @@ const COMPONENTS: [file: string, name: string, props: Record<string, unknown>][]
   ['components', 'Chart', { points: [1, 2] }],
   ['components', 'CustomView', {}],
   ['view', 'Image', { source: { uri: 'https://example.com/a.png' } }],
+  // These pass their props on to another component.
+  ['components', 'ImageBackground', {}],
+  ['components', 'defineCustomView', {}],
 ];
+
+const TOUCHABLES = ['TouchableOpacity', 'TouchableHighlight'];
 
 /** The attributes that assistive technology and tests read, on the first element that `component` makes. */
 function sent(component: unknown, props: Record<string, unknown>) {
@@ -79,7 +84,8 @@ for (const target of ['web', 'ios', 'android', 'mac', 'windows'])
   describe(target, () => {
     for (const [file, name, own] of COMPONENTS)
       test(`${name}${own.multiline ? ' of several lines' : ''} sends every accessibility prop`, async () => {
-        const component = (await loadPrimitives(target, file))[name];
+        const loaded = (await loadPrimitives(target, file))[name];
+        const component = name === 'defineCustomView' ? loaded({ name: 'Badge' }) : loaded;
         const plain = sent(component, own);
         for (const [label, props] of PROPS) {
           const want: Record<string, unknown> = {};
@@ -90,5 +96,16 @@ for (const target of ['web', 'ios', 'android', 'mac', 'windows'])
           sent(component, { ...own, accessibilityRole: 'header' }).role,
           plain.role === 'progressbar' ? 'progressbar' : 'heading',
         );
+      });
+    // Pressable decides what a disabled press target sends, as in React.
+    for (const name of TOUCHABLES)
+      test(`${name} sends what a Pressable sends`, async () => {
+        const loaded = await loadPrimitives(target, 'components');
+        const plain = sent(loaded.Pressable, {});
+        for (const [label, props] of [...PROPS, ['role', { accessibilityRole: 'link' }] as const]) {
+          const want = sent(loaded.Pressable, props);
+          assert.deepEqual(sent(loaded[name], props), want, label);
+          if (label !== 'no live region') assert.notDeepEqual(want, plain, label);
+        }
       });
   });
