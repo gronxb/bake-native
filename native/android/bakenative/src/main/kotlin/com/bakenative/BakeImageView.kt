@@ -76,6 +76,8 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
     private var loadState: Int = 0 // 0 = idle, 1 = loaded, 2 = error
     private var lastErrorMessage: String = ""
     private var notifiedSource: String? = null
+    /** Keeps `load` and `error` until JavaScript can hear them. */
+    internal var earlyImages: BakeEarlyImages? = null
     private var matrixManaged: Boolean = true
 
     var sourceUri: String = ""
@@ -123,10 +125,12 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
             if (sourceUri != expectedSrc || notifiedSource == expectedSrc) return@post
             if (loadState == 1) {
                 val cb = onLoadListener ?: return@post
+                if (earlyImages?.holds(this) == true) return@post
                 notifiedSource = expectedSrc
                 cb.invoke()
             } else if (loadState == 2) {
                 val cb = onErrorListener ?: return@post
+                if (earlyImages?.holds(this) == true) return@post
                 notifiedSource = expectedSrc
                 cb.invoke(lastErrorMessage)
             }
@@ -138,12 +142,18 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
         onNaturalSize = null
     }
 
+    /** The payload of `load`: the size of the file in CSS px, whatever the box and the density are. */
+    internal fun naturalSizeJson(): String = "{\"naturalWidth\":$natWDp,\"naturalHeight\":$natHDp}"
+
     fun setLoadHandlers(onLoad: (() -> Unit)?, onError: ((String) -> Unit)?) {
         onLoadListener = onLoad
         onErrorListener = onError
-        if ((onLoad != null || onError != null) && loadState != 0 && sourceUri.isNotEmpty() && notifiedSource != sourceUri) {
-            scheduleLoadNotification(sourceUri)
-        }
+        if (onLoad != null || onError != null) tellLoadAgain()
+    }
+
+    /** Tells what became of the picture, if that is known and JavaScript has not heard it. */
+    internal fun tellLoadAgain() {
+        if (loadState != 0 && notifiedSource != sourceUri) scheduleLoadNotification(sourceUri)
     }
 
     override fun applyFrame(l: Int, t: Int, r: Int, b: Int) {

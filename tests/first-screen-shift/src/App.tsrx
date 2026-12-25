@@ -11,16 +11,16 @@ export function App({ title = 'Your orders' }) @{
   <>
     <style>
       .page { display: flex; flex-direction: column; gap: 8px; padding: 24px 16px; font-family: system-ui; }
-      h1 { margin: 0; font-size: 28px; }
+      .title { font-size: 28px; font-weight: 700; }
       .row { height: 44px; padding: 0 12px; border: 1px solid #ddd; border-radius: 10px; font-size: 17px; line-height: 44px; }
-      .footer { margin: 0; color: #555; font-size: 15px; }
+      .footer { color: #555; font-size: 15px; }
     </style>
-    <main class="page" data-testid="page">
-      <h1 data-testid="title">{title}</h1>
+    <view accessibilityRole="main" class="page" testID="page">
+      <text accessibilityRole="heading" class="title" testID="title">{title}</text>
       @for (const r of rows; key r) {
-        <div class="row" data-testid="row">{r}</div>
+        <text class="row" testID="row">{r}</text>
       }
-      <p class="footer" data-testid="footer">{'Delivered weekly'}</p>
-    </main>
+      <text class="footer" testID="footer">{'Delivered weekly'}</text>
+    </view>
   </>
 }

@@ -158,6 +158,16 @@ function NativeList({
   const view = pool.prepare(data, initialCount, keyExtractor, recycleItems);
   useLayoutEffect(() => pool.commit(view), [pool, view]);
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
+  // An index waits from the call to its render. A later offset drops it; without one an offset renders nothing.
+  const indexWaits = useRef(false);
+  useLayoutEffect(() => {
+    indexWaits.current = false;
+  }, [scrollIndexAttr]);
+  const dropWaitingIndex = () => {
+    if (!indexWaits.current) return;
+    indexWaits.current = false;
+    setScrollIndexAttr(undefined);
+  };
 
   const handleNativeScroll = useCallback(
     (e) => {
@@ -173,12 +183,14 @@ function NativeList({
         const node = listEl.current;
         if (!node || typeof node.scrollTo !== 'function') return;
         const offset = Math.max(0, Number(options?.offset ?? 0));
+        dropWaitingIndex();
         node.scrollTo({ left: 0, top: offset, behavior: options?.animated ? 'smooth' : 'auto' });
       },
       scrollToEnd(options) {
         const node = listEl.current;
         if (!node || typeof node.scrollTo !== 'function') return;
         const target = Math.max(Number(node.scrollHeight) || 0, count * resolvedHeight);
+        dropWaitingIndex();
         node.scrollTo({ left: 0, top: target, behavior: options?.animated ? 'smooth' : 'auto' });
       },
       scrollToIndex(options) {
@@ -186,6 +198,7 @@ function NativeList({
         const idx = Math.max(0, Math.min(count - 1, Number(options?.index ?? 0) | 0));
         // C4: Emit command attribute so native hosts compute the exact Fenwick-tree offset
         // and unified inverted alignment rather than multiplying by estimatedItemHeight.
+        indexWaits.current = true;
         setScrollIndexAttr(pool.scrollCommand(idx, options?.animated));
       },
     }),

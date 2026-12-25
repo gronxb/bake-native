@@ -200,10 +200,7 @@ export function BottomSheet(p) {
     h(
       'swiftui-vstack',
       {
-        modifiers: [
-          ...S.styleModifiers({ padding: 20 }),
-          ...(p.accessibilityLabel ? [S.accessibilityLabel(p.accessibilityLabel)] : []),
-        ],
+        modifiers: S.sheetModifiers(p),
       },
       p.children,
     ),

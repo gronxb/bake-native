@@ -327,6 +327,7 @@ function modelHost(t, { handles: tracksHandles = true, App = List } = {}) {
   const top = [];
   const commands = [];
   const handles = new Set();
+  const scrolls = [];
   function apply(c) {
     commands.push(c);
     const node = nodes.get(c.id);
@@ -357,7 +358,7 @@ function modelHost(t, { handles: tracksHandles = true, App = List } = {}) {
     events: { classify: (name) => ({ type: name.slice(2).toLowerCase(), priority: 'discrete' }) },
     getPublicInstance: (_, id) => {
       handles.add(id);
-      return { id };
+      return { id, scrollTo: (to) => scrolls.push(to.top) };
     },
     hasPublicInstance: tracksHandles ? (id) => handles.has(id) : undefined,
     updates: { classify: () => 'update' },
@@ -373,6 +374,7 @@ function modelHost(t, { handles: tracksHandles = true, App = List } = {}) {
     commands,
     nodes,
     handles,
+    scrolls,
     parent,
     render: (props) => within(() => root.render(App, props)),
     scroll: (y, height = 80) => within(() => root.runInput(() => screen.scroll({ y, height }))),
@@ -940,6 +942,46 @@ test('scrollToIndex counts in the rows that the list shows at the call', (t) => 
     list.current.scrollToIndex({ index: 11 });
   });
   assert.deepEqual(sent(), ['1:0:0:1', '1:9:0:0'], 'in the event itself the last old row is the limit');
+});
+
+test('the last scroll call of an event wins in a native List, and an offset alone renders nothing', (t) => {
+  const host = modelHost(t);
+  const listRef: { current: any } = { current: null };
+  let renders = 0;
+  const data = new Proxy(rows.slice(0, 4), {
+    get(target, key) {
+      if (key === 'length') renders += 1;
+      return Reflect.get(target, key);
+    },
+  });
+  host.render({
+    ref: listRef,
+    data,
+    itemHeight: 60,
+    style: { flex: 1 },
+    renderItem: ({ item }: any) => h('span', null, item.id),
+  });
+  const listNode = [...host.nodes.values()].find((n) => n.type === 'bake-list');
+  const offsets = host.scrolls;
+  host.run(() => {
+    listRef.current.scrollToIndex({ index: 3 });
+    listRef.current.scrollToOffset({ offset: 90 });
+  });
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], [undefined, [90]]);
+  host.run(() => {
+    listRef.current.scrollToIndex({ index: 3 });
+    listRef.current.scrollToEnd();
+  });
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], [undefined, [90, 240]]);
+  host.run(() => {
+    listRef.current.scrollToOffset({ offset: 90 });
+    listRef.current.scrollToIndex({ index: 3 });
+  });
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], ['3:3:0:0', [90, 240, 90]]);
+
+  renders = 0;
+  for (let i = 0; i < 3; i++) host.run(() => listRef.current.scrollToOffset({ offset: 90 }));
+  assert.deepEqual([renders, offsets.length], [0, 6], 'no index waits any more');
 });
 
 test('StrictMode preserves committed List slots across an abandoned empty render', (t) => {

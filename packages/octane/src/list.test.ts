@@ -379,3 +379,48 @@ test('an Octane onLayout handler under an offset root receives only the document
     root.unmount();
   }
 });
+
+test('the last scroll call of an event wins in a native Octane List, and an offset alone renders nothing', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const offsets = [];
+  const { root, commands } = createTestRoot((id) => ({ id, scrollTo: (to) => offsets.push(to.top) }));
+  const ref = { current: null };
+  let renders = 0;
+  const data = new Proxy(['a', 'b', 'c', 'd'], {
+    get(target, key) {
+      if (key === 'length') renders += 1;
+      return Reflect.get(target, key);
+    },
+  });
+  root.render(List, {
+    ref,
+    data,
+    itemHeight: 40,
+    style: { height: 80 },
+    renderItem: ({ item }) => item,
+  });
+  const list = commands.find((c) => c.op === 'create' && c.type === 'bake-list');
+  const index = () => commands.findLast((c) => c.id === list.id && c.props).props['data-bake-scroll-index'];
+  try {
+    flushUniversalSync(() => {
+      ref.current.scrollToIndex({ index: 3 });
+      ref.current.scrollToOffset({ offset: 30 });
+    });
+    assert.deepEqual([index(), offsets], [undefined, [30]]);
+    flushUniversalSync(() => {
+      ref.current.scrollToIndex({ index: 3 });
+      ref.current.scrollToEnd();
+    });
+    assert.deepEqual([index(), offsets], [undefined, [30, 160]]);
+    flushUniversalSync(() => {
+      ref.current.scrollToOffset({ offset: 30 });
+      ref.current.scrollToIndex({ index: 3 });
+    });
+    assert.deepEqual([index(), offsets], ['3:3:0:0', [30, 160, 30]]);
+    renders = 0;
+    for (let i = 0; i < 3; i++) flushUniversalSync(() => ref.current.scrollToOffset({ offset: 30 }));
+    assert.deepEqual([renders, offsets.length], [0, 6], 'no index waits any more');
+  } finally {
+    root.unmount();
+  }
+});

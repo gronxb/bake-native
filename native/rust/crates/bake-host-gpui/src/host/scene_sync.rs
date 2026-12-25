@@ -14,7 +14,6 @@ use crate::scene::{SceneFrame, build_modal_overlay_scene, build_scene_frame_spli
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState, SlotEvent};
 
 use super::BakeDesktopHost;
-use super::handle::ImageEvent;
 
 impl BakeDesktopHost {
     fn viewport_changed(&self, w: f32, h: f32, dpr: f32) -> bool {
@@ -41,38 +40,21 @@ impl BakeDesktopHost {
         let h = self.doc.viewport_h;
         let mut last_stats = CommitStats::default();
         for pass in 0..3 {
-            let img_events = self.sync_images();
+            // First what happened before there was a runtime to hear it.
+            let mut img_events = std::mem::take(&mut self.early_images);
+            img_events.append(&mut self.sync_images());
             last_stats = unsafe { self.doc.commit(w, h) };
             let list_mutated = self.sync_virtual_lists();
             if img_events.is_empty() && !list_mutated {
                 break;
             }
-            let Some(rt) = &self.runtime else {
+            if self.runtime.is_none() {
+                self.early_images = img_events;
                 break;
-            };
+            }
             let mut mutated = list_mutated;
-            for ev in img_events {
-                match ev {
-                    ImageEvent::Load { id, src, w: nw, h: nh } => {
-                        let Some(node) = self.live_image(id, &src) else { continue };
-                        let payload = JsiValue::Object(vec![
-                            ("naturalWidth".to_owned(), JsiValue::Number(nw as f64)),
-                            ("naturalHeight".to_owned(), JsiValue::Number(nh as f64)),
-                        ]);
-                        if rt.dispatch_event(node, "load", 0.0, Some(&payload)) {
-                            mutated = true;
-                        }
-                    }
-                    ImageEvent::Error { id, src, msg } => {
-                        let Some(node) = self.live_image(id, &src) else { continue };
-                        let payload = JsiValue::Object(vec![
-                            ("error".to_owned(), JsiValue::String(msg)),
-                        ]);
-                        if rt.dispatch_event(node, "error", 0.0, Some(&payload)) {
-                            mutated = true;
-                        }
-                    }
-                }
+            for event in img_events {
+                mutated |= self.send_image_event(event);
             }
             if !mutated || pass == 2 {
                 last_stats = unsafe { self.doc.commit(w, h) };
@@ -98,6 +80,11 @@ impl BakeDesktopHost {
             && self.doc.take_layout_report()
         {
             rt.dispatch_layout();
+            last_stats = unsafe { self.doc.commit(w, h) };
+            let _ = self.sync_virtual_lists();
+        }
+        // A handler that answers with a shorter content is heard at the next commit.
+        if self.report_limited_scrolls() {
             last_stats = unsafe { self.doc.commit(w, h) };
             let _ = self.sync_virtual_lists();
         }

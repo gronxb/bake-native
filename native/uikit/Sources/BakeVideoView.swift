@@ -59,6 +59,12 @@ final class BakeVideoView: BakeView {
     }
   }
 
+  /// The button is a part of the video, so `pointer-events: none` holds for it too.
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard let hit = super.hitTest(point, with: event) else { return nil }
+    return bakePassesPointerThrough && hit.isDescendant(of: playPauseButton) ? nil : hit
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     layoutVideoLayers()

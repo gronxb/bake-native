@@ -87,6 +87,8 @@ internal data class DecodedTextRuns(
     var textTransform: Int = 0,
     val insets: FloatQuad = FloatQuad(),
     val runs: List<DecodedTextRun>,
+    /** The core made the box for unbroken lines: only the text's own line breaks end them. */
+    var unbroken: Boolean = false,
 )
 
 internal data class DecodedImage(

@@ -146,6 +146,7 @@ fn retained_tree_tracks_child_order_payloads_focus_and_release() {
 
         doc.focus_node(input, true);
         doc.scroll_to(scroll, 0., 16., true);
+        doc.commit(360., 720.); // The focus has moved, so the scroll waits for the commit.
         let scene = build_scene(&doc.host);
         let find = |id| scene.nodes.iter().find(|node| node.id == id).unwrap();
         assert_eq!(scene.view(find(p)).a11y.as_ref().unwrap().label, "Settings");

@@ -10,6 +10,11 @@ final class BakeListSlotCell: UICollectionViewCell {
   /// The slot got `boundRow` and no height was read since.
   var isNewlyBound = false
 
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard let hit = super.hitTest(point, with: event) else { return nil }
+    return hostedSlotView?.bakeLeaves(hit) == true ? self : hit
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     guard let child = contentView.subviews.first else { return }
