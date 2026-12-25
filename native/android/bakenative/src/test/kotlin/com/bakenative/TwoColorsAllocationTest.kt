@@ -18,10 +18,15 @@ class TwoColorsAllocationTest {
     private val bean = allocationCounter()
     private var kept: Any? = null
 
-    private fun bytes(change: (Int) -> Unit): Double {
+    /** A function type would make an Integer for each number. */
+    private fun interface Change {
+        fun make(i: Int)
+    }
+
+    private fun bytes(change: Change): Double {
         fun run(count: Int) {
             var i = 0
-            while (i < count) change(i++)
+            while (i < count) change.make(i++)
         }
         repeat(10) { run(2_000) }
         return (0 until 5).minOf {
