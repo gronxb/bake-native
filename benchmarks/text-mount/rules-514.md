@@ -103,3 +103,21 @@ For the open rows of `rules-1008.md` and `rules-514.md`, before any of them has 
 - **After A, and before B or C starts, its free-space record decides the form.** Expected lowest space = the space before the lease - what A lost in its first 12 minutes - A's loss for a minute after that x (length of the lease - 12). At 31,500 MiB or more the lease runs as in the table. Below it, it is split.
 - **The split is the only other form:** lease 1 has the control, the planted side and new against #1008. Lease 2 has a control of its own and new against `main`. Both have the same number of pairs, and no comparison uses the control of another boot.
 - The form of a row is never chosen after a number of that row has been seen.
+
+## Changed on 2026-12-25 at 12:50: only the comparison that decides, before any number of the new side
+
+No run of the new side `26ae9dbc068acb173c645da5674f0dbecef9d2d4` has started, and nobody has seen a number of it.
+
+- **"New against #1008's head" is taken out of every timed row.** #1008 and #514 land together as one PR, so an app gets the new side against `main` and never #1008 alone. The comparison with `main` decides.
+- **What stays in a row:** the control, which is `main` against itself; the planted side against the old side that it was made from, `affb819bd3bf85bfc0c6b9285734723e971688e5`, where the row has one; and the new side against `main`. The numbers of pairs and all limits stay.
+- **#1008's head runs again only to look for a cause,** when the new side against `main` is over 3 % or cannot answer. It decides nothing.
+- The leases, in place of the table above:
+
+| Lease | Content | Length, estimated | Starts at |
+|---|---|---|---|
+| A, first | `mount` with 86 pairs, `update` with 40: control, then new against `main` | 1 h 20 | 32,500 MiB |
+| B | `text-label-remount` with 42 pairs: control, planted side, new against `main` | 1 h 35 | 34,000 MiB |
+| C | `text-wrapped-remount`: a control of 12, then control, planted side, new against `main` with 34 to 40 pairs | 1 h 25 to 1 h 40 | 34,000 MiB |
+
+- **The split changes with it.** Lease 1: the control and the planted side. Lease 2: a control of its own, then the new side against `main`. When it is chosen stays as above.
+- **`N` of `text-wrapped-remount`:** it is what the control of 12 asks for, at least 34 and at most 40; above 40 the row stops. The script writes `N` and the time into its results before the new side starts. It is copied into this file after the lease, because nothing runs beside a row.
