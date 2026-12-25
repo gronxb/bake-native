@@ -56,7 +56,7 @@ pub(super) struct PageBackground {
     walks: Cell<u32>,
 }
 
-unsafe fn paint_of(node: &Node, bg_argb: u32, opacity: f32) -> PagePaint {
+fn paint_of(node: &Node, bg_argb: u32, opacity: f32) -> PagePaint {
     let picture = node.computed.gradient.is_active()
         || node.css_computed.as_deref().is_some_and(|css| css.bg.background_image.is_some());
     let paints = node.is_root
