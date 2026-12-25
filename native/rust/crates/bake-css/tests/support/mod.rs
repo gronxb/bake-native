@@ -173,8 +173,14 @@ impl CssElement for NodeRef<'_> {
     fn next_sibling(&self) -> Option<Self> {
         self.d().next.map(|idx| NodeRef { tree: self.tree, idx })
     }
-    fn first_child(&self) -> Option<Self> {
-        self.d().children.first().map(|&idx| NodeRef { tree: self.tree, idx })
+    fn siblings(&self, side: Side) -> impl Iterator<Item = Self> {
+        let NodeRef { tree, idx: own } = *self;
+        let list: &[usize] = self.d().parent.map_or(&[], |parent| &tree.nodes[parent].children);
+        side.from_outside(list.iter()).take_while(move |&&idx| idx != own).map(move |&idx| NodeRef { tree, idx })
+    }
+    fn children(&self) -> impl Iterator<Item = Self> {
+        let tree = self.tree;
+        self.d().children.iter().map(move |&idx| NodeRef { tree, idx })
     }
 }
 

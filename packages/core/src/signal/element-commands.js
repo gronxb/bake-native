@@ -148,7 +148,10 @@ export function createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirec
         rec.scrollLeft = Number(x) || 0;
         rec.scrollTop = Number(y) || 0;
       }
-      if (rec?.handle && typeof bn.scrollTo === 'function') bn.scrollTo(rec.handle, x, y, !!animated);
+      if (rec?.handle && typeof bn.scrollTo === 'function') {
+        // `true`: other changes wait for a commit, and the scroll waits with them.
+        if (bn.scrollTo(rec.handle, x, y, !!animated) === true) scheduleDirectCommit();
+      }
     },
     scrollIntoView(id, arg) {
       const rec = nodes.get(id);

@@ -191,4 +191,40 @@ class ProtectedPageTest : StackTestBase() {
         back()
         assertEquals("popped", listOf("inTab"), screen.popped)
     }
+
+    /** A stack in the protected page, as in a sheet. Only its own pages go without a question. */
+    @Test
+    fun aStackInAProtectedPageGoesBackToItsFirstPageAndThenTells() {
+        val screen = card().tabWithAPage().protectInTab("inTab")
+        screen.addStack("sheet", "inTab")
+        assertEquals("SETUP: the inner stack does not start", Unit, screen.activateTab("sheet"))
+        frames(100)
+        screen.pushIn("sheet", "free")
+        back()
+        assertEquals("popped", listOf("free"), screen.popped)
+        assertEquals("a free page of the inner stack asked", emptyList<String>(), screen.prevented)
+        back()
+        screen.popByHeader()
+        frames(1000)
+        assertEquals("told", listOf("inTab", "inTab"), screen.prevented)
+        assertEquals("popped", listOf("free"), screen.popped)
+        screen.protectInTab("inTab", on = false)
+        back()
+        assertEquals("popped when it is free again", listOf("free", "inTab"), screen.popped)
+    }
+
+    /** The protected page is in the inner stack. The page around it stays too, and is not asked. */
+    @Test
+    fun aProtectedPageOfAnInnerStackTellsForItself() {
+        val screen = card().tabWithAPage()
+        screen.addStack("sheet", "inTab")
+        assertEquals("SETUP: the inner stack does not start", Unit, screen.activateTab("sheet"))
+        frames(100)
+        screen.pushIn("sheet", "draft").protectInTab("draft", id = "sheet")
+        back()
+        assertStays(screen, "draft", 1)
+        screen.popByHeader()
+        frames(1000)
+        assertStays(screen, "draft", 2)
+    }
 }

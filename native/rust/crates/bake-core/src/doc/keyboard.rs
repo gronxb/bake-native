@@ -3,6 +3,7 @@ use crate::node::KeyboardCarries;
 use crate::paint_order::scrolls_with;
 
 mod binding;
+mod field_in_view;
 mod focus_scroll;
 pub use binding::KeyboardFrame;
 pub use focus_scroll::SCROLL_FOCUS;
@@ -177,7 +178,7 @@ impl<H: NativeHostConfig> Doc<H> {
                     } else {
                         current + self.reveal(field, parent, next.height, plan.clearance)
                     };
-                    self.scroll_to(parent, (*parent).scroll_x, y, false);
+                    self.scroll_now(parent, (*parent).scroll_x, y, false);
                     settled = true;
                 }
             } else if !resized && b.y != old.y && !(*node).view.is_null() {
@@ -378,6 +379,7 @@ mod tests {
                 assert_eq!(doc.node_rect(field).h, 40.);
                 doc.focus_node(field, true);
                 doc.scroll_to(scroll, 0., 40., false);
+                doc.commit(390., 844.); // The focus has moved, so the scroll waits for the commit.
                 doc.keyboard.observers = 2;
                 let initial = doc.node_rect(field).y;
                 for opening in [true, false] {

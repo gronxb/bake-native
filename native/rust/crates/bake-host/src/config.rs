@@ -31,6 +31,10 @@ pub trait NativeHostConfig {
     /// that draws the switch itself.
     const SYSTEM_DRAWS_SWITCH: bool = true;
 
+    /// The native scroll view tells the app of each new offset, also of one that `set_scroll_to` gave it. For a
+    /// host without such a view the core notes the scroll views that it moved itself.
+    const REPORTS_SET_SCROLL: bool = true;
+
     /// Handles round-trip through a node's opaque slot. The null handle maps to null.
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
     fn view_from_raw(raw: *mut std::ffi::c_void) -> Self::View;

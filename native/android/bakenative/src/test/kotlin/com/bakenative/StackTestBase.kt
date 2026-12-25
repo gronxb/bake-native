@@ -109,6 +109,9 @@ abstract class StackTestBase {
         val entered = ArrayList<String>()
         val popped = ArrayList<String>()
         val prevented = ArrayList<String>()
+
+        /** The pages that the header followed, in this order. */
+        val headerPages = ArrayList<View?>()
         private var content: BakeView
         private val stack: BakeScreenStack
 
@@ -123,13 +126,34 @@ abstract class StackTestBase {
             content = newContent()
             stack = BakeScreenStack(
                 activity, root, views::get, popped::add, entered::add,
-                onPageChanged = root::showScreenHeader,
+                onPageChanged = {
+                    headerPages.add(it)
+                    root.showScreenHeader(it)
+                },
                 onTabBarHostChanged = root::setTabBarHostView,
                 onBackToFirstTab = root::selectFirstTab,
                 onSyncPageHeader = root::syncPageHeader,
                 prevented = prevented::add,
             )
             root.screenStack = stack
+        }
+
+        /** What JavaScript sends for a stack with this `stackId`. */
+        fun inStack(id: String, action: String, payload: Map<String, Any> = emptyMap()): Any =
+            stack.call("stack", listOf(id, action, payload))
+
+        /** The slot of a new stack inside [page], as `<ScreenStack stackId>` in a page makes it, and its first page. */
+        fun addStack(id: String, page: String): ViewGroup = addSlot(id, views.getValue(page) as ViewGroup)
+
+        /** The view of a page of the stack [id]. JavaScript puts it into the slot, and the stack takes it at the push. */
+        fun addPage(id: String, key: String) = addTo(views.getValue("bn-tab-$id") as ViewGroup).also { views[key] = it }
+
+        /** Pushes a page into the stack [id]. */
+        fun pushIn(id: String, key: String) = apply {
+            if (key !in views) addPage(id, key)
+            assertEquals("SETUP: push $key", true, inStack(id, "push", mapOf("key" to key, "template" to "default")))
+            frames(1000)
+            assertTrue("SETUP: $key never entered", key in entered)
         }
 
         private fun BakeView.sized() = apply { applyFrame(0, 0, 320, 470) }
@@ -195,7 +219,9 @@ abstract class StackTestBase {
             assertTrue("SETUP: the page in the tab never entered", "inTab" in entered)
         }
 
-        fun addTab(id: String = "home"): ViewGroup = addTo(content).also {
+        fun addTab(id: String = "home"): ViewGroup = addSlot(id, content)
+
+        private fun addSlot(id: String, parent: ViewGroup): ViewGroup = addTo(parent).also {
             views["bn-tab-$id"] = it
             views["bn-root-$id"] = addTo(it)
         }

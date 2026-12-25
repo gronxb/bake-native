@@ -120,3 +120,54 @@ test('without native screens an id can be used twice, as in two roots of one web
   settle();
   expect(error).not.toHaveBeenCalled();
 });
+
+/** The host's part: which stacks are active, and which of them it finds beside another one. */
+function activeStacks(answers: Record<string, string | false>) {
+  const active = new Set<string>();
+  registry.native = {
+    stack: (id: string, action: string) => {
+      if (action === 'activate') active.add(id);
+      if (action === 'deactivate' || action === 'reset') active.delete(id);
+      if (action !== 'beside') return undefined;
+      const other = answers[id];
+      return active.has(id) && other && active.has(other) ? other : false;
+    },
+  };
+  return (id: string) => {
+    const stack = createScreenHost([{ key: 'home' }], id);
+    mount(id, stack);
+    return stack;
+  };
+}
+const endOfCommit = () => Promise.resolve();
+
+test('two active stacks beside each other are one error at the end of the commit, with the way out', async () => {
+  const add = activeStacks({ list: 'detail', detail: 'list' });
+  add('list').activate(true);
+  add('detail').activate(true);
+  expect(error).not.toHaveBeenCalled();
+  await endOfCommit();
+  expect(error).toHaveBeenCalledTimes(1);
+  expect(error.mock.calls[0][0]).toContain('"list" and "detail"');
+  expect(error.mock.calls[0][0]).toContain('active={false}');
+  expect(error.mock.calls[0][0]).toContain('use one stack');
+});
+
+test('a tab that turns active before the last one is inactive says nothing', async () => {
+  const add = activeStacks({ first: 'second', second: 'first' });
+  const first = add('first');
+  first.activate(true);
+  await endOfCommit();
+  add('second').activate(true);
+  first.activate(false);
+  await endOfCommit();
+  expect(error).not.toHaveBeenCalled();
+});
+
+test('a stack in a page of another one says nothing', async () => {
+  const add = activeStacks({ outer: false, inner: false });
+  add('outer').activate(true);
+  add('inner').activate(true);
+  await endOfCommit();
+  expect(error).not.toHaveBeenCalled();
+});
