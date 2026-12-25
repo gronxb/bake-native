@@ -18,7 +18,17 @@ import {
 } from './beside.mjs';
 import { isLoad, LIST, patternsOf, processesOf, programOf, unknown } from './host-processes.mjs';
 import { chance, changesOf, judge, median, orderOf, runsOf, summary } from './round-math.mjs';
-import { answerOf, besideOf, checkedPlan, finishedRounds, lease, report, timeOf } from './rounds.mjs';
+import {
+  answerOf,
+  besideOf,
+  checkedPlan,
+  finishedRounds,
+  fixedOf,
+  lease,
+  report,
+  spaceRounds,
+  timeOf,
+} from './rounds.mjs';
 import {
   answerOf as trialAnswer,
   chosen,
@@ -706,4 +716,46 @@ test('blocks of the same work are read, others end the run', () => {
   expect(() => blocksOf('5000000000\nlate\n', 1)).toThrow('not 1 blocks');
   expect(() => blocksOf('5000000000\n6800000000\n', 2)).toThrow('not 2 blocks');
   expect(() => blocksOf('5000000000\n6800000000\n12800000000\n', 2)).toThrow('other work');
+});
+
+/** The file of a lease with these times and this free space before each round. */
+const spaceText = (times: object[], free: number[]) =>
+  asText([
+    { boot: 'a', free: 40_000 },
+    ...times.map((one, n) => ({ round: n, free: free[n] ?? 40_000, times: one })),
+    { end: 'whole', finished: times.length, free: free[times.length] ?? 40_000 },
+  ]);
+
+test('a fall of the free space by more than 3,000 MiB names the round before it and the one after it', () => {
+  const quiet = spaceText(rounds(12, 0), []);
+  expect(spaceRounds([quiet, quiet])).toEqual([]);
+  // In the second lease the reading before round 5 is lower: round 4 of it, counted on from 12, and round 5.
+  const fell = (to: number) => spaceText(rounds(12, 0), [...Array(4).fill(40_000), ...Array(9).fill(to)]);
+  expect(spaceRounds([quiet, fell(36_999)])).toEqual([16, 17]);
+  expect(spaceRounds([quiet, fell(37_000)])).toEqual([]);
+  // More space is no fall. After the last round there is one round only.
+  expect(spaceRounds([spaceText(rounds(12, 0), [36_000, 40_000]), quiet])).toEqual([]);
+  expect(spaceRounds([spaceText(rounds(12, 0), [...Array(12).fill(40_000), 36_000]), quiet])).toEqual([12]);
+  // What the audit named for a lease holds for that lease, and the reading for the others.
+  expect(spaceRounds([fell(30_000), fell(30_000)], fixedOf(['judge', '--space=1:8,9']))).toEqual([8, 9, 16, 17]);
+  expect(() => spaceRounds([quiet, quiet], { 1: [13] })).toThrow('no such round');
+  for (const wrong of ['--space=8,9', '--space=1:', '--space=1:8, 9'])
+    expect(() => fixedOf([wrong])).toThrow('not --space');
+});
+
+test('planted, the disk: the third verdict has to be the same as the other two', () => {
+  const same = [spaceText(rounds(12, 0), []), spaceText(rounds(12, 0), [])];
+  const found = answerOf(PLAN, same, [8, 9]);
+  expect(found.said).toBe('no pair is marked\nand without rounds 8, 9, where the free space fell, it is the same too');
+  expect([found.all?.answer, found.apart?.answer]).toEqual(['ok', 'ok']);
+  expect(answerOf(PLAN, same).apart).toBeUndefined();
+  // The new side is 9 % slower in 4 rounds of each lease. With them its range goes over the limit, and without them it is good.
+  const [slow, good] = [rounds(12, 9), rounds(12, 0)];
+  const text = spaceText([...good.slice(0, 4), ...slow.slice(4, 8), ...good.slice(8)], []);
+  const fell = [5, 6, 7, 8, 17, 18, 19, 20];
+  expect(answerOf(PLAN, [text, text]).all?.answer).not.toBe('ok');
+  expect(answerOf(PLAN, same, fell).apart?.answer).toBe('ok');
+  expect(answerOf(PLAN, [text, text], fell)).toEqual({
+    closed: `CANNOT ANSWER: without rounds ${fell.join(', ')}, where the free space fell, the verdict is not the same. To the audit`,
+  });
 });

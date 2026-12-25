@@ -1,7 +1,8 @@
 // One row of text-mount in several leases: rounds of main, main, new, and in every second round the planted side. See rules-514.md.
 //   rounds.mjs lease <plan.json> <number> <results>   one lease, on one boot. It prints how far it is and never a time
-//   rounds.mjs judge <plan.json> <results> [--decided]    the answer. It refuses while a lease is missing. What ran beside a lease comes
+//   rounds.mjs judge <plan.json> <results> [--space=<lease>:<round>,<round>] [--decided]    the answer. It refuses while a lease is missing. What ran beside a lease comes
 //                                                     first. The numbers come only when judgedTwice of beside.mjs lets them. --decided is for after the audit's decision
+//                                                     --space names the rounds of the disk that the audit fixed for a lease, see spaceRounds
 // The plan: { "kind": "remount", "page": "text-label-remount", "rounds": 48, "leases": 2, "sides": { "main": <out>, "new": <out>, "planted": <out> } },
 // with folders of build.sh. The rounds and the leases are fixed in it before the first lease: the first lease copies it, and later ones have to have the same.
 // lease needs SERIAL and FLING_JAR, as run.py does, and LANES: the list of the lanes on this machine, see beside.mjs.
@@ -147,14 +148,50 @@ export function marksOfAll(texts) {
   return marks;
 }
 
-/** The answer with all rounds, and without the marked ones. Fewer rounds than planned are void only when it is not the marks that take them away. */
-export function answerOf(plan, texts) {
+export const MOST_FALL_MIB = 3_000; // of the free space from one round to the next
+
+/**
+ * The rounds beside which something wrote much to the disk, counted on from lease to lease: the free space, read before each round, fell by more than
+ * 3,000 MiB. It is the round before the lower number and the one after it. `fixed`: { <lease>: [rounds] }, the ones that the audit named for a lease.
+ */
+export function spaceRounds(texts, fixed = {}) {
+  const found = new Set();
+  let before = 0;
+  texts.forEach((text, i) => {
+    const lines = text
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+      .filter((line) => line.times || line.end);
+    const whole = lines.filter((line) => line.times).length;
+    const own =
+      fixed[i + 1] ?? lines.flatMap(({ free }, n) => (n && lines[n - 1].free - free > MOST_FALL_MIB ? [n, n + 1] : []));
+    if (fixed[i + 1] && !own.every((round) => Number.isInteger(round) && round >= 1 && round <= whole))
+      throw new Error(`lease ${i + 1} has no such round: ${own}`);
+    for (const round of own) if (round <= whole) found.add(before + round);
+    before += whole;
+  });
+  return [...found].sort((a, b) => a - b);
+}
+
+/**
+ * The answer with all rounds, without the marked ones, and without `spaced`, the ones of `spaceRounds`. All have to be the same. Fewer rounds than
+ * planned are void only when it is not these that take them away.
+ */
+export function answerOf(plan, texts, spaced = []) {
   const leases = finishedRounds(plan, texts);
   const starts = leases.map((_, i) => leases.slice(0, i).flat().length);
-  return judgedTwice(marksOfAll(texts), leases.flat().length, (keep) => {
+  const judged = (keep) => {
     const kept = leases.map((rounds, i) => rounds.filter((_, n) => keep(starts[i] + n + 1)));
     return judge(kept, plan.rounds - (leases.flat().length - kept.flat().length));
-  });
+  };
+  const found = judgedTwice(marksOfAll(texts), leases.flat().length, judged);
+  if (found.closed || !spaced.length) return found;
+  const names = `without rounds ${spaced.join(', ')}, where the free space fell,`;
+  const apart = judged((round) => !spaced.includes(round));
+  return apart.answer === found.all.answer
+    ? { ...found, apart, said: `${found.said}\nand ${names} it is the same too` }
+    : { closed: `CANNOT ANSWER: ${names} the verdict is not the same. To the audit` };
 }
 
 const percent = (n) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}`;
@@ -173,9 +210,22 @@ export function report(plan, { answer, whole, parts }) {
 
 const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
+/** `--space=1:8,9`: the rounds that the audit named for a lease. */
+export function fixedOf(given) {
+  const words = given.filter((word) => word.startsWith('--space='));
+  return Object.fromEntries(
+    words.map((word) => {
+      const [, lease, rounds] = /^--space=(\d+):(\d+(?:,\d+)*)$/.exec(word) ?? [];
+      if (!lease) throw new Error(`not --space=<lease>:<round>,<round>: ${word}`);
+      return [lease, rounds.split(',').map(Number)];
+    }),
+  );
+}
+
 function main(given) {
   const decided = given.includes('--decided');
-  const [action, planFile, ...rest] = given.filter((word) => word !== '--decided');
+  const fixed = fixedOf(given);
+  const [action, planFile, ...rest] = given.filter((word) => word !== '--decided' && !word.startsWith('--space='));
   if (!(action === 'lease' && rest.length === 2) && !(action === 'judge' && rest.length === 1))
     throw new Error('see the first lines of this file');
   const plan = checkedPlan(JSON.parse(readFileSync(planFile, 'utf8')));
@@ -189,10 +239,16 @@ function main(given) {
     );
     finishedRounds(plan, texts); // it throws while a lease is missing
     const { line } = besideOf(texts);
-    const { closed, all, said } = decided
+    const { closed, all, without, apart, said } = decided
       ? { all: judge(finishedRounds(plan, texts), plan.rounds), said: 'opened by the decision of the audit' }
-      : answerOf(plan, texts);
-    const numbers = () => `${said}\n${report(plan, all)}`;
+      : answerOf(plan, texts, spaceRounds(texts, fixed));
+    const numbers = () =>
+      [
+        said,
+        report(plan, all),
+        ...(without && without !== all ? ['without the marked rounds:', report(plan, without)] : []),
+        ...(apart ? ['without the rounds where the free space fell:', report(plan, apart)] : []),
+      ].join('\n');
     console.log(
       printed({ line: closed ? `${line}\n${closed}` : line, alarm: !!closed, decided, file: results, numbers }),
     );

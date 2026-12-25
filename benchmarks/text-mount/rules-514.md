@@ -187,6 +187,16 @@ its conditions. No run of the new side has started.
     A program does not say whose it is, so a build of the owner closes the row too. The audit decides then, before anybody sees a number: if no lane of ours ran it,
     its pairs are marked and the row is judged twice like any other.
   - **A row that breaks off is looked at once more,** since the disturbed round has no line of its own. If that look fails, the line says "not known", and the row goes to the audit.
+- **When the free space falls beside a round** (the audit, 2026-12-25 at 18:19, after lease 1 of `update` and before anybody had seen a number of it):
+  - **Lease 1 of `update` holds.** Its first 8 readings were between 36,774 and 36,364 MiB. Before round 9 there were 31,326 MiB, and after that between 39,415 and 43,952.
+    The cause is not known. No program of ours was seen that could have done it. The check does not name programs of macOS.
+  - **One verdict more,** beside the two of the alarm rule: without rounds 8 and 9. All three are the same, or the row cannot answer and goes to the audit.
+    The jumps after round 9 are only named: `rounds.mjs judge update.json <results> --space=1:8,9`.
+  - **In lease 2 the same reading stands before each round.** When it falls by more than 3,000 MiB from one round to the next, both go into the same third verdict (`spaceRounds`).
+    The stop at 31,000 MiB stays.
+- **Lease 2 of `update` needs another boot id than lease 1.** The farm starts each emulator from a saved state, so the id was the same in each lease of that day. The device is started
+  again inside the lease (`adb reboot`), then it rests for 2 minutes before the first run. The lease does not start when the id is the one of lease 1. No setting of the farm changes.
+  A trial of it on 2026-12-25 at 18:21 gave a new id after 21 s, and its load was below 1 again after the 2 minutes. The row of `mount` has one lease and names its one boot.
 - **A lease that stopped before its first run is not started,** so it may start again. This holds only when its file has no line of a round, says `"finished":0`, and the
   reason is the process check or the free space at the start. The file is kept as `lease-<n>.not-started-<k>.jsonl`. If the same lease is stopped three times, it does not
   try again before the cause is known.
