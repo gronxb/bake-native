@@ -11,7 +11,7 @@
 
 First use of a formatter in a warm process, bytes, API 28: `unit` 15,956 -> 15,711, `KRW` 19,283 -> 9,730, `KRW name` 25,755 -> 15,219, `sign always` 13,434 -> 7,372. API 37: `unit` 23,920 -> 13,271, `KRW` 14,581 -> 4,834, `KRW name` 17,448 -> 7,045, `sign always` 13,680 -> 4,341. Objects of the first number were not counted.
 
-- API 28, objects and bytes: medians of 24 processes on the device (`../../pr2/warm/lines.txt`, m and b); `sign always`, both sides, from `../ad/d-counts.txt`, one process each: only the counts of that run were read, its times are void and stay closed. The other three rows of that file give the same objects as here, and bytes within 1 %, first use of a formatter within 1.1 %. API 37: `sim-old*.log`, `sim-new*.log`, one process each.
+- API 28, objects and bytes: medians of 24 processes on the device (`../../pr2/warm/lines.txt`, m and b); `sign always`, both sides, from `../ad/void-d-control-1518/d-counts.txt`, one process each: only the counts of that run were read, its times are void and stay closed. The other three rows of that file give the same objects as here, and bytes within 1 %, first use of a formatter within 1.1 %. API 37: `sim-old*.log`, `sim-new*.log`, one process each.
 - **`apksim` is API 37, where another formatter of ICU runs than on API 28.** So its counts do not explain a time on API 28.
 - JNI requests and ICU calls are read in the code, not counted: one request per `format()` on both sides, through a Rust file without a change. The new request is 8 bytes longer.
 - All calls inside ICU were counted for `unit` only, in a trace on API 28 (`../../pr2/trace/d/table.txt`): 172.5 -> 165.5 per number, ICU objects 8.3 -> 8.3, system calls 693 -> 622, **calls of our own Kotlin 5 -> 16**.
