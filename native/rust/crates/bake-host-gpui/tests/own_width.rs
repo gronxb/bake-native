@@ -1,5 +1,8 @@
 //! A word in a box of exactly its own width stays on one line, with this host's own measure (#532). `OwnWidthTests.swift`
 //! and `OwnWidthTest.kt` are the same check. A file of its own: the device scale belongs to the whole process.
+//!
+//! The row of the system font uses the measure without a window. It is no proof for a text in a window, which has another
+//! measure (#1132).
 
 use bake_core::tags::Tag;
 use bake_host_gpui::host::BakeDesktopHost;

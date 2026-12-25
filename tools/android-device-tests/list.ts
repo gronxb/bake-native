@@ -101,6 +101,16 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aWordInAnAppFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
     aWordInTheSystemFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
   },
+  PageColorDeviceTest: {
+    aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
+    soDoesOneInARootThatIsSmallerThanTheWindow: 'all',
+    soDoesOneInAScrollView: 'all',
+    aPageWithoutABackgroundLeavesTheWindowWhite: 'all',
+    theBarsOverTheRootAreNotPartOfThePage: 'all',
+    theFirstBoxThatFillsThePageGivesTheColour: 'all',
+    aListThatFillsThePageGivesItsColour: 'all',
+    aRowOfAListDoesNot: 'all',
+  },
   SecondFontFamilyDeviceTest: {
     theKoreanFontAlone: 'all',
     theKoreanFontNamedSecond: 'all',

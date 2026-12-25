@@ -358,7 +358,11 @@ for (const r of reports) {
 const md = [];
 md.push('# parity5: native vs Chromium', '');
 const engines = [...new Set(reports.map((r) => r.engine).filter(Boolean))];
-const oses = [...new Set(reports.map((r) => `${r.platform} ${r.device ?? ''} ${r.os ?? ''}`.trim()).filter(Boolean))];
+const oses = [
+  ...new Set(
+    reports.map((r) => `${r.platform} ${r.device ?? ''} ${r.os ?? ''} ${r.configuration ?? ''}`.trim()).filter(Boolean),
+  ),
+];
 md.push(`Reference: ${engines.join(', ')}. Native: ${oses.join('; ')}.`, '');
 md.push(
   '| target | cells | structure = Chromium | pixels = Chromium (hydrated) | snapshot frame pixels | font fallback | errors | failed | not compared, measure again | lines not compared | weight not compared | boxes off by more than 0.5 px / by less | texts not drawn: clipped / outside the picture | texts without pixels: outside the picture / hidden in Chromium | self-test cells caught | text ink vs a desktop raster (cells / nothing else) |',
