@@ -249,6 +249,7 @@ extension BakeNativeRootView {
     }
 
     registerEngineNotificationObservers()
+    registerOpenRoot()
     createDocument()
   }
 

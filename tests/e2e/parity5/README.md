@@ -324,7 +324,10 @@ of 0.5 (−0.36 passes, −0.52 fails). A 1 px shift either way fails.
 `rejudge.ts --out <dir> <cell dir>...` judges saved cells again with the current comparator
 (Chromium renders the reference again, with the no-glyph capture). Use it to calibrate a
 platform's bounds from captures of another run or machine (Chromium on the platform the reference
-is for), and to check that captures of a known difference still fail. The same as an e2e run,
+is for), and to check that captures of a known difference still fail. It gives the judge what the leg
+gave it: the scroll or action state from the cell's name, the first frame, the second capture and what
+the host reported (`saved-cell.ts`). `report.notStored` names what a pruned folder lacks, and a cell it
+cannot judge is `NOT JUDGED`, neither passed nor failed. The same as an e2e run,
 one test per cell through `expectParity` (`@bake-native/testing/parity`, the comparator and pass / fail
 rule of the legs): `PARITY5_SAVED=<cell dir or a directory of cells>,... pnpm --filter
 @bake-native/e2e-tests parity5:rejudge` (`rejudge.e2e.ts`; verdicts in `.e2e/parity5/rejudged/`).
@@ -443,7 +446,7 @@ configuration, so the measured launch's snapshot already uses them).
 | text size | default (L), accessibility L | — (no Dynamic Type) | — | — (font scale 1) | — (CSS text does not scale with Dynamic Type; the native cells at large text are compared with the same reference) |
 | width | phone (the simulator; the brownfield app is iPhone-only and no iPad simulator exists) | phone 390×844, tablet 820×1180, desktop 1280×800 windows | the same three client sizes, at the machine's DPI | the same three sizes at 2x (`wm size` / `wm density 320`), plus phone-native 392×784 at the AVD's 2.625x | the native viewport |
 | phase | snapshot frame, hydrated | hydrated | snapshot frame, hydrated | snapshot frame, hydrated | — |
-| variants | all | all | all but swift-ui (SwiftUI only exists on Apple: not applicable) | all but swift-ui (n/a) | — |
+| variants | all | all but swift-ui (SwiftUI is drawn on iOS only: not applicable) | all but swift-ui (n/a) | all but swift-ui (n/a) | — |
 
 `app-inline` opens `screens/Inline.tsrx` first in a copy of `examples/app`. It uses
 nested Text runs, an explicit newline and a wrapping row of tags. `screens/Inline.css`

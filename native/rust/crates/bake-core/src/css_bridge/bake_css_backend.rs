@@ -79,7 +79,7 @@ impl CssBackendResolver for StyleResolver {
         parent: &Arc<CssComputed>,
     ) -> (Arc<CssComputed>, bool) {
         let handle = NodeCssHandle(node);
-        StyleResolver::resolve_shared(self, &handle, parent)
+        StyleResolver::resolve_shared(self, &handle, unsafe { (*node).style.inline_font_size() }, parent)
     }
 
     fn resolve_node_style_attribute(
@@ -89,7 +89,7 @@ impl CssBackendResolver for StyleResolver {
         parent: Option<&CssComputed>,
     ) -> CssComputed {
         let handle = NodeCssHandle(node);
-        StyleResolver::resolve_style_attribute(self, &handle, style_attr, parent)
+        StyleResolver::resolve_style_attribute(self, &handle, style_attr, unsafe { (*node).style.inline_font_size() }, parent)
     }
 
     fn resolve_pseudo(
@@ -127,7 +127,7 @@ impl CssSvgSession for BakeCssSvgSession<'_> {
             Some(h) => Part::Host(h),
             None => Part::xml(svg, None),
         };
-        self.resolver.resolve_style_attribute(&part, combined_inline, Some(parent))
+        self.resolver.resolve_style_attribute(&part, combined_inline, None, Some(parent))
     }
 
     fn resolve_descendant(
@@ -137,9 +137,9 @@ impl CssSvgSession for BakeCssSvgSession<'_> {
     ) -> Arc<CssComputed> {
         let part = Part::xml(node, self.host_svg);
         if let Some(inline) = node.attribute("style") {
-            Arc::new(self.resolver.resolve_style_attribute(&part, inline, Some(parent)))
+            Arc::new(self.resolver.resolve_style_attribute(&part, inline, None, Some(parent)))
         } else {
-            self.resolver.resolve_shared(&part, parent).0
+            self.resolver.resolve_shared(&part, None, parent).0
         }
     }
 }
