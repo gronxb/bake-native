@@ -515,7 +515,11 @@ pub(crate) fn raster_line_with_backend(
         ]);
     }
     let sf = s as f32;
+    let fonts = crate::drawn_text::DrawnFonts::from_painter(|names| {
+        *names = cache.backend().drawn_families(shaped.paragraph());
+    });
     Some(RasterizedLine {
+        fonts,
         image: pixels,
         offset_x: (min_x as f32) / sf,
         offset_y: (min_y as f32) / sf,

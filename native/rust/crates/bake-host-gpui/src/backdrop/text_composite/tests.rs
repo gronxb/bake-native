@@ -80,6 +80,7 @@ fn bake_text_backend_glyph_mask_blits_onto_backdrop_canvas() {
         1.0,
         1.0,
         sc,
+        &mut Default::default(),
     );
     assert_eq!(lines, 2);
     // Baseline = y(6) + ascent(8) = 14 -> mask covers x=[4..8), y=[10..14).
@@ -175,6 +176,7 @@ fn bake_text_backend_backdrop_shapes_an_rtl_line_of_the_page_once() {
         1.0,
         1.0,
         sc,
+        &mut Default::default(),
     );
     let calls = backend.calls.lock().unwrap();
     assert_eq!(*calls, [("שלום".to_owned(), true)], "the page has broken, trimmed and placed the line");
@@ -191,7 +193,7 @@ fn hi(cache: &bake_text::TextCache, families: &[&str], paint: u32, ink: u32) -> 
     let families: Vec<_> = families.iter().map(|f| f.to_string()).collect();
     let lines = composite_text_with_bake_text(
         &mut canvas, cache, [line("Hi")].into_iter(), &families, 14.0, 400, false, false, false, 20.0, false, 0, 0.0, 4.0, 4.0,
-        paint, ink, 1.0, 1.0, scissor,
+        paint, ink, 1.0, 1.0, scissor, &mut Default::default(),
     );
     assert_eq!(lines, 1);
     canvas.rgba
@@ -271,7 +273,7 @@ fn lines_behind_a_blur(width: f32, spacing: f32) -> u32 {
     let count = composite_text_with_bake_text(
         &mut canvas, &bake_text::TextCache::new(backend.clone()), page.iter().map(|(text, _)| line(text)),
         &["system-ui".to_owned()], 10.0, 400, false, false, false, 10.0, false, 0, spacing, 0.0, 0.0, 0xFF00_0000,
-        0xFF00_0000, 1.0, 1.0, scissor,
+        0xFF00_0000, 1.0, 1.0, scissor, &mut Default::default(),
     );
     let drawn: Vec<_> = page.iter().map(|(text, _)| text.clone()).collect();
     assert_eq!(*backend.0.lock().unwrap(), drawn, "each line of the page is shaped once, and nothing else is");

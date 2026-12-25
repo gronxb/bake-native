@@ -435,7 +435,7 @@ impl BakeDesktopHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::drawn_text::NotDrawn;
+    use crate::drawn_text::{DrawnFonts, NotDrawn};
 
     #[test]
     fn the_layout_dump_keeps_the_error_of_a_failed_line_count() {
@@ -525,6 +525,39 @@ mod tests {
         assert_eq!(why("0/0/0"), Some("clipped".into()), "{dump}");
         assert_eq!(why("1/0"), Some("transparent".into()), "{dump}");
         assert_eq!(why("2/0"), None, "{dump}");
+    }
+
+    #[test]
+    fn the_layout_dump_names_the_faces_that_drew_and_not_the_default_font() {
+        let boxes: [(Tag, &str, &[&str]); 5] = [
+            (Tag::View, "a", &["aa"]),
+            (Tag::View, "a", &["bb"]),
+            (Tag::View, "a", &["cc"]),
+            (Tag::View, "a", &["dd"]),
+            (Tag::Text, "a", &["ee", "ff"]),
+        ];
+        let (mut host, nodes) = host_with("body { margin: 0 } .a { width: 200px }", &boxes);
+        host.set_default_font_family(Some("Wanted".into()));
+        let text = |i: usize| unsafe { (&(*nodes[i]).children)[0] as usize };
+        let mut drawn = DrawnText::default();
+        let drew = |drawn: &mut DrawnText, node, names: &[&str]| {
+            drawn.lines(node, 1);
+            drawn.fonts(node, &DrawnFonts::from_painter(|out| out.extend(names.iter().map(|&n| n.to_owned()))));
+        };
+        drew(&mut drawn, text(0), &["Helvetica"]);
+        drew(&mut drawn, text(1), &["Wanted", "Apple SD Gothic Neo"]);
+        drew(&mut drawn, text(2), &[]);
+        drew(&mut drawn, nodes[4] as usize, &["Geist"]);
+        let dump = dumped(&host, &drawn);
+        let font = |path: &str| {
+            let nodes = dump["nodes"].as_array().unwrap();
+            nodes.iter().find(|n| n["path"] == path).unwrap().get("font").cloned()
+        };
+        assert_eq!(font("0/0"), Some("Helvetica".into()), "{dump}");
+        assert_eq!(font("1/0"), Some("Wanted, Apple SD Gothic Neo".into()), "{dump}");
+        assert_eq!(font("2/0"), Some("not recorded".into()), "{dump}");
+        assert_eq!(font("3/0"), None, "nothing drew it: {dump}");
+        assert_eq!((font("4/0"), font("4/1")), (Some("Geist".into()), Some("Geist".into())), "{dump}");
     }
 
     /// Inline boxes are drawn with their paragraph, which has no text and so no count of its own.
