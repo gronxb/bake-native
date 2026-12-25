@@ -55,6 +55,7 @@ describe('Android JNI bindings', () => {
       expect(file('wire_ops.rs')).toContain(`pub const ${name}: u8 = ${i + 1};`);
       expect(file('BakeCommitBatchTags.kt')).toContain(`internal const val OP_${name} = ${i + 1}\n`);
     });
+    expect(file('BakeCommitBatchTags.kt')).toContain(`internal const val OP_LAST = ${names.length}\n`);
   });
 
   it('emits direct typed writes in matrix and origin order', () => {

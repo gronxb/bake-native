@@ -4,6 +4,7 @@ import com.bakenative.FONT_SYNTHESIS_ALL
 import com.bakenative.FONT_SYNTHESIS_WEIGHT
 import com.bakenative.batch.DecodedBatchOp.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -177,12 +178,21 @@ class BakeCommitBatchDecoderTest {
         assertTrue(decodeCommitBatchToList(byteArrayOf(), intArrayOf(), floatArrayOf(), emptyArray()).isEmpty())
     }
 
+    /** The generator writes `OP_LAST` from the list that Rust writes its commands from. 6 is paint, which comes in the prefix. */
+    @Test
+    fun knowsEveryCommandOfRust() {
+        for (tag in (1..OP_LAST) - 6) {
+            val error = runCatching {
+                decodeCommitBatchToList(byteArrayOf(tag.toByte()), intArrayOf(1, 0), floatArrayOf(), emptyArray())
+            }.exceptionOrNull()
+            assertFalse("command $tag: $error", error?.message.orEmpty().contains("unknown"))
+        }
+    }
+
     @Test
     fun rejectsInvalidEnumsFlagsCountsAndNarrowIntegers() {
-        for (tag in listOf(0, 6, 20, 255)) {
-            assertTrue(reject(tags = ops + tag.toByte()).contains("opcode $tag"))
-        }
         fun bad(tag: Int, vararg data: Int) = reject(byteArrayOf(tag.toByte()), intArrayOf(1, 0) + data)
+        for (tag in listOf(0, 6, OP_LAST + 1, 255)) assertTrue(bad(tag).contains("opcode $tag"))
         assertTrue(bad(1, 14, 0).contains("view kind"))
         assertTrue(bad(10, 6).contains("control kind"))
         for (tag in listOf(12, 13, 15, 18)) assertTrue(bad(tag, 2).contains("flag"))

@@ -70,6 +70,8 @@ internal class BakeCommitBatchDecoder(
         else -> throw IllegalArgumentException("op $op invalid flag $value")
     }
 
+    private fun unknown(tag: Int): Nothing = throw IllegalArgumentException("op $op unknown Android batch opcode $tag")
+
     private fun wide(): Long {
         val lo = int().toLong() and 0xffff_ffffL
         val hi = int().toLong() and 0xffff_ffffL
@@ -113,7 +115,7 @@ internal class BakeCommitBatchDecoder(
             if (index == input.ops) break
             op = index
             val tag = input.tag(index)
-            require(tag in OP_CREATE_VIEW..OP_SET_PAGE_HEIGHT && tag != OP_APPLY_PAINT) { "op $op unknown Android batch opcode $tag" }
+            if (tag !in OP_CREATE_VIEW..OP_LAST) unknown(tag)
             val view = wide()
             when (tag) {
                 OP_CREATE_VIEW -> {
@@ -253,6 +255,7 @@ internal class BakeCommitBatchDecoder(
                     val focused = flag()
                     sink?.setFocus(view, focused)
                 }
+                else -> unknown(tag)
             }
         }
         require(i == input.ints && f == input.floats && s == input.ids) {
