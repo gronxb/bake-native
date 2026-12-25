@@ -322,9 +322,9 @@ impl DocCore {
                 if hidden_changed {
                     // Inherited visibility can change without a style mutation on this node.
                     (*node).dirty |= DIRTY_A11Y;
-                    if touches_label((*node).parent, node, true) {
-                        self.labels_dirty = true;
-                    }
+                    self.rename_by_child(node, true);
+                } else if new_computed.inherited.text_transform != old_inherited.text_transform {
+                    self.rename_outer(node);
                 }
                 (*node).computed = new_computed;
                 if hidden_changed && !self.banners.is_empty() {
