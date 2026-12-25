@@ -1,0 +1,69 @@
+//! How wide each measure of this host says a text is: CSS fit-content, the smaller of the space there is
+//! and the text's own width without a soft line break. The cases are Chromium's: a `pre-line` text in a
+//! column with `align-self: flex-start`, with and without `-webkit-line-clamp: 1`.
+
+use super::*;
+
+const LONG: &str = "One two three four five six seven";
+
+fn check(name: &str, mut measure: impl FnMut(&str, u8, f32) -> (f32, f32)) {
+    let (long, line) = measure(LONG, 0, f32::INFINITY);
+    let (short, _) = measure("One two", 0, f32::INFINITY);
+    let (word, _) = measure("One", 0, f32::INFINITY);
+    let space = long * 0.6;
+    assert!(word < short && short < space);
+    let mut wrong = Vec::new();
+    for (text, max_lines, max_w, width, lines) in [
+        // It wraps.
+        (LONG, 0, space, space, None),
+        (LONG, 1, space, space, Some(1.)),
+        // It wraps, and the author broke lines too.
+        ("One\nOne two three four five six seven\ntwo", 0, space, space, None),
+        ("One\nOne two three four five six seven", 1, space, space, Some(1.)),
+        // It does not wrap.
+        ("One two", 0, space, short, Some(1.)),
+        ("One two", 1, space, short, Some(1.)),
+        (LONG, 0, long, long, Some(1.)),
+        // It does not wrap, but the author broke lines. A line that the limit cuts off counts too.
+        ("One\nOne two\ntwo", 0, space, short, Some(3.)),
+        ("One\nOne two\ntwo", 0, f32::INFINITY, short, Some(3.)),
+        ("One\nOne two", 1, space, short, Some(1.)),
+        // The space at the end of the line hangs.
+        ("One ", 0, word + 0.5, word, Some(1.)),
+    ] {
+        let (w, h) = measure(text, max_lines, max_w);
+        if w != width || lines.map_or(h < 2. * line, |n| h != n * line) {
+            wrong.push(format!("{text:?}, {max_lines} lines, {max_w}: {w} x {h}, not {width} x {lines:?} lines of {line}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{name}:\n{}", wrong.join("\n"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_app_font_on_macos_is_as_wide_as_in_chromium() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5");
+    let css = r#"font-family: "Sample"; src: url("fonts/BakeParitySans-Regular.ttf");"#;
+    let mut fonts = AppFontRegistry::from_manifest_css(&[css.into()], &dir);
+    check("macOS", |text, max_lines, max_w| {
+        fonts.measure_wrapped(text, &["Sample".into()], None, 16., 400, false, max_lines, max_w, 0, 0).unwrap()
+    });
+}
+
+#[test]
+fn an_app_font_on_windows_is_as_wide_as_in_chromium() {
+    let cache = bake_text::TextCache::new(std::sync::Arc::new(bake_text::FixedBackend));
+    check("Windows, app font", |text, max_lines, max_w| {
+        backend::measure_wrapped_with_backend(
+            &cache, text, &["Sample".into()], None, 16., 400, false, max_lines, max_w, 0, 0, 1.,
+        )
+    });
+}
+
+#[test]
+fn the_default_font_on_windows_is_as_wide_as_in_chromium() {
+    let cache = bake_text::TextCache::new(std::sync::Arc::new(bake_text::FixedBackend));
+    check("Windows, default font", |text, max_lines, max_w| {
+        crate::text_measure::measure_cached(&cache, text, None, 16., 400, max_lines, max_w, 1.)
+    });
+}

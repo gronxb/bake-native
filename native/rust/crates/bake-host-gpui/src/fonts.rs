@@ -664,6 +664,8 @@ impl AppFontRegistry {
 }
 
 #[cfg(test)]
+mod width_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use bake_text::FaceSource;
