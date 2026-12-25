@@ -1,7 +1,10 @@
 use super::{AxNodeSnapshot, AxRole, build_a11y_snapshot};
 use crate::node::Node;
+use crate::style_keys::HANDLER_PRESS;
+use crate::tags::Tag;
 
-/// Accessibility descendants without their own host views, relative to the paragraph.
+/// Accessibility descendants of a paragraph, relative to it, when they are stops of their own. Empty when the
+/// paragraph tells all of them with its name.
 ///
 /// # Safety
 /// Both pointers must refer to live nodes in the same document, or be null.
@@ -24,7 +27,7 @@ pub unsafe fn inline_accessibility(node: *const Node, focused: *const Node) -> S
         )
     };
     if let Some(tree) = tree
-        && tree.children.iter().any(has_accessible_run)
+        && (tree.children.iter().any(has_accessible_run) || unsafe { has_pressed_image(n) })
     {
         tree.write_json(&mut json);
     }
@@ -33,8 +36,21 @@ pub unsafe fn inline_accessibility(node: *const Node, focused: *const Node) -> S
 
 fn has_accessible_run(node: &AxNodeSnapshot) -> bool {
     !node.test_id.is_empty()
-        || !matches!(node.role, AxRole::Text | AxRole::Generic)
+        // The name of an image is a part of the name of its paragraph (accname 1.2, name from content).
+        || !matches!(node.role, AxRole::Text | AxRole::Generic | AxRole::Image)
         || node.children.iter().any(has_accessible_run)
+}
+
+/// Whether a screen reader must reach an image of the paragraph to press it.
+unsafe fn has_pressed_image(paragraph: &Node) -> bool {
+    unsafe fn find(n: &Node) -> bool {
+        n.children.iter().any(|&child| {
+            let child = unsafe { &*child };
+            let is_pressed = child.kind == Tag::Image && child.handlers & HANDLER_PRESS != 0;
+            is_pressed && !child.computed.is_hidden() || unsafe { find(child) }
+        })
+    }
+    paragraph.paragraph.as_ref().is_some_and(|p| p.has_images()) && unsafe { find(paragraph) }
 }
 
 #[test]

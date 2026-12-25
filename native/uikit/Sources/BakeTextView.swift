@@ -49,6 +49,8 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   /// Nil for a label without inline paint. `applyInlinePaint` alone creates and drops it.
   var inlinePaint: BakeInlinePaintState?
   var hasInlinePaint: Bool { inlinePaint != nil }
+  /// Whether it ever held the view of an image in one of its lines. Every other label skips the search for one.
+  private(set) var hasHeldImage = false
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -87,8 +89,19 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    if ((lastVisual?.border_curve ?? 0) & 0x08) != 0 { return nil }
-    return super.hitTest(point, with: event)
+    let passesThrough = ((lastVisual?.border_curve ?? 0) & 0x08) != 0
+    guard hasHeldImage else { return passesThrough ? nil : super.hitTest(point, with: event) }
+    // An image takes its touches also when the label itself takes none.
+    if isHidden || alpha <= 0.01 { return nil }
+    return BakeHitTestLogic.hitTest(
+      container: self, inside: self.point(inside: point, with: event), clips: clipsToBounds,
+      passesPointerThrough: passesThrough || !isUserInteractionEnabled, subviews: subviews
+    ) { $0.hitTest($0.convert(point, from: self), with: event) }
+  }
+
+  override func didAddSubview(_ subview: UIView) {
+    super.didAddSubview(subview)
+    if !hasHeldImage, !subview.bakeIsDecoration { hasHeldImage = true }
   }
 
   override func willMove(toSuperview newSuperview: UIView?) {
