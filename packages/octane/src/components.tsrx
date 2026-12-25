@@ -43,19 +43,8 @@ const DEV_WEB = WEB && (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__);
 
 export function ImageBackground(props) @{
   const cls = props.class ?? props.className;
-  <View
-    ref={props.ref}
-    class={cls ? 'bake-image-background ' + cls : 'bake-image-background'}
-    style={props.style}
-    nativeID={props.nativeID}
-    testID={props.testID}
-    accessibilityLabel={props.accessibilityLabel}
-    accessibilityHint={props.accessibilityHint}
-    accessibilityRole={props.accessibilityRole}
-    accessibilityState={props.accessibilityState}
-    aria-hidden={props['aria-hidden']}
-    onLayout={props.onLayout}
-  >
+  const input = { ...props, class: cls ? 'bake-image-background ' + cls : 'bake-image-background' };
+  <ForwardedView input={input} style={octaneStyle(props.style)}>
     <Image
       source={props.source}
       resizeMode={props.resizeMode ?? 'cover'}
@@ -63,7 +52,7 @@ export function ImageBackground(props) @{
       style={[IMAGE_BACKGROUND_STYLE, props.imageStyle]}
     />
     {props.children}
-  </View>
+  </ForwardedView>
 }
 
 export function Pressable(props) @{
@@ -209,24 +198,22 @@ export function Pressable(props) @{
   }
 }
 
+const TOUCHABLE_OWN = new Set([
+  'activeOpacity',
+  'underlayColor',
+  'style',
+  'children',
+  'onPress',
+  'onLongPress',
+  'ref',
+]);
 export function TouchableOpacity(props) @{
   const activeOpacity = props.activeOpacity ?? 0.2;
   const disabled = props.disabled === true;
   <Pressable
-    class={props.class ?? props.className}
-    nativeID={props.nativeID}
-    testID={props.testID}
-    accessibilityLabel={props.accessibilityLabel}
-    accessibilityHint={props.accessibilityHint}
-    accessibilityRole={props.accessibilityRole}
-    accessibilityState={props.accessibilityState}
-    disabled={props.disabled}
+    {...viewProps(props, TOUCHABLE_OWN)}
     onPress={disabled ? undefined : props.onPress}
     onLongPress={disabled ? undefined : props.onLongPress}
-    delayLongPress={props.delayLongPress}
-    onPressIn={props.onPressIn}
-    onPressOut={props.onPressOut}
-    onLayout={props.onLayout}
     style={({ pressed }) => [props.style, pressed && !disabled ? { opacity: activeOpacity } : null]}
   >{props.children}</Pressable>
 }
@@ -235,20 +222,9 @@ export function TouchableHighlight(props) @{
   const underlayColor = props.underlayColor ?? '#e5e7eb';
   const disabled = props.disabled === true;
   <Pressable
-    class={props.class ?? props.className}
-    nativeID={props.nativeID}
-    testID={props.testID}
-    accessibilityLabel={props.accessibilityLabel}
-    accessibilityHint={props.accessibilityHint}
-    accessibilityRole={props.accessibilityRole}
-    accessibilityState={props.accessibilityState}
-    disabled={props.disabled}
+    {...viewProps(props, TOUCHABLE_OWN)}
     onPress={disabled ? undefined : props.onPress}
     onLongPress={disabled ? undefined : props.onLongPress}
-    delayLongPress={props.delayLongPress}
-    onPressIn={props.onPressIn}
-    onPressOut={props.onPressOut}
-    onLayout={props.onLayout}
     style={({ pressed }) => [props.style, pressed && !disabled ? { backgroundColor: underlayColor } : null]}
   >{props.children}</Pressable>
 }
@@ -638,6 +614,8 @@ export function defineCustomView(spec) {
         <>{spec.renderWeb(props, props.ref)}</>
       } @else {
         <CustomView
+          {...extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+          accessibilityRole={props.accessibilityRole ?? props.role}
           style={props.style}
           class={props.class ?? props.className}
           nativeID={props.nativeID}
@@ -647,6 +625,8 @@ export function defineCustomView(spec) {
     } @else {
       const { customPayload, onCustomEvent } = bindings(props);
       <CustomView
+        {...extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+        accessibilityRole={props.accessibilityRole ?? props.role}
         style={props.style}
         class={props.class ?? props.className}
         nativeID={props.nativeID}
