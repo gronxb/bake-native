@@ -29,10 +29,6 @@ pub trait AndroidFlushSink {
     fn flush_batch(&mut self, batch: &PackedCommitBatch);
     /// Invalidate host-local resources without a JNI round trip.
     fn forget_view(&mut self, _view: AndroidViewId) {}
-    fn set_page_height(&mut self, view: AndroidViewId, height: f32) {
-        self.batch.set_page_height(view, height);
-    }
-
     fn set_transform_direct(&mut self, view: AndroidViewId, t: &Transform2D, ox: f32, oy: f32);
     fn set_opacity_direct(&mut self, view: AndroidViewId, opacity: f32);
     fn measure_text(&mut self, req: &TextMeasureReq) -> Size;
@@ -239,6 +235,10 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
     fn set_scroll_to(&mut self, view: AndroidViewId, x: f32, y: f32, animated: bool) {
         self.batch.set_scroll_to(view, x, y, animated);
         self.finish_command();
+    }
+
+    fn set_page_height(&mut self, view: AndroidViewId, height: f32) {
+        self.batch.set_page_height(view, height);
     }
 
     fn set_transform_direct(&mut self, view: AndroidViewId, t: &Transform2D, ox: f32, oy: f32) {
