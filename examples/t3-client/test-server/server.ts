@@ -13,6 +13,7 @@ import * as Scope from 'effect/Scope';
 import { WebSocketServer } from 'ws';
 import { serveAccess } from './access.ts';
 import { type Conversations, serveConversations } from './conversations.ts';
+import { serveCommandOutput } from './command-output.ts';
 import { type Commands, serveCommands } from './commands.ts';
 import { PROVIDERS } from './providers.ts';
 import { addSampleMessages } from './sample-messages.ts';
@@ -48,11 +49,13 @@ export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<
       httpBaseUrl: origin,
       pairingTokens: { [PAIRING_CODE]: {} },
       serverConfig: { providers: PROVIDERS },
+      capabilities: { repositoryIdentity: true, commandOutputStreaming: true },
     }).pipe(Scope.provide(scope)),
   );
   const conversations = serveConversations(host);
   const commands = serveCommands(host, conversations);
   serveAccess(host);
+  serveCommandOutput(host, conversations);
 
   /** What a tester can make happen with a request, such as `curl <url>/test/drop`. */
   const actions: Record<string, (query: URLSearchParams) => void> = {
