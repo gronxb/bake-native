@@ -5,11 +5,11 @@ import { createMockHost } from './mock-host.js';
 import { createSignalSession } from './signal-driver.js';
 
 const END = 350;
-const [button, field, scroller] = [1, 2, 3];
+const [button, field, scroller, sheet] = [1, 2, 3, 4];
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** A button, a text field and a scroll view that ends at 350. The host does what the core does with a scroll. */
-function page() {
+/** A button, a text field, a sheet and a scroll view that ends at 350. The host does what the core does with a scroll. */
+function page(platform = 'ios') {
   const host = createMockHost();
   let dirty = false;
   let offset = 0;
@@ -36,9 +36,15 @@ function page() {
   };
   const session: any = createSignalSession({
     ...host,
-    platform: 'ios',
+    platform,
     focus: () => {
       log.push('focus');
+      dirty = true;
+    },
+    focusReport: () => (dirty = true),
+    stylesheet: () => (dirty = true),
+    attr: (...args: any[]) => {
+      (host.attr as any)(...args);
       dirty = true;
     },
     scrollTo: (_: unknown, _x: number, y: number) => {
@@ -61,7 +67,8 @@ function page() {
         { op: 'create', id: button, type: 'View', props: { role: 'button' } },
         { op: 'create', id: field, type: 'TextInput', props: {} },
         { op: 'create', id: scroller, type: 'ScrollView', props: {} },
-        ...[button, field, scroller].map((id) => ({ op: 'insert', id })),
+        { op: 'create', id: sheet, type: 'Modal', props: { role: 'dialog', open: true } },
+        ...[button, field, scroller, sheet].map((id) => ({ op: 'insert', id })),
         { op: 'event', id: button, type: 'click', listener: { id: 10 } },
         { op: 'event', id: scroller, type: 'scroll', listener: { id: 11 } },
       ],
@@ -75,6 +82,7 @@ function page() {
     log,
     heard,
     offset: () => offset,
+    send,
     press: async (work: () => void) => {
       onClick = work;
       send(button, 'press');
@@ -113,4 +121,21 @@ test('a scroll with nothing waiting runs at once and needs no commit', async () 
     expect(offset()).toBe(100);
   });
   expect([log, heard]).toEqual([['scroll to 100'], [100]]);
+});
+
+// These three change the core and ask for no commit. An app sees nothing of it: its next scroll does.
+test.each([
+  ['the user drags a sheet away', 'ios', (at: any) => at.send(sheet, 'dismiss')],
+  ['a stylesheet comes', 'ios', (at: any) => at.session.addStylesheet('.a {}')],
+  ['a desktop reports the focus of a field', 'macos', (at: any) => at.send(field, 'focus')],
+])('a scroll after a write without a commit still arrives: %s', async (_, platform, write) => {
+  const at = page(platform);
+  write(at);
+  await settle();
+  expect(at.log, 'SETUP: the write itself commits nothing').toEqual([]);
+  at.session.scrollTo(scroller, 0, 9999);
+  expect(at.offset(), 'SETUP: the scroll waits').toBe(0);
+  await settle();
+  expect(at.log).toEqual(['scroll to 9999', 'commit']);
+  expect([at.offset(), at.heard]).toEqual([END, [END]]);
 });
