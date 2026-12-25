@@ -127,6 +127,7 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
 
 impl NativeHostConfig for MockHostConfig {
     type View = MockViewId;
+    const BREAKS_LINES: bool = true;
 
     #[inline(always)]
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void {
@@ -256,11 +257,12 @@ impl NativeHostConfig for MockHostConfig {
         self.calls.push(HostCall::SetText { view, runs: owned });
     }
 
-    fn set_text_insets(&mut self, view: Self::View, insets: [f32; 4]) -> bool {
+    fn set_text_insets(&mut self, view: Self::View, insets: [f32; 4], unbroken: bool) -> bool {
         if let Some(runs) = self.views.get_mut(&view).and_then(|state| state.text_runs.as_mut()) {
             runs.insets = insets;
+            runs.unbroken = unbroken;
         }
-        self.calls.push(HostCall::SetTextInsets { view, insets });
+        self.calls.push(HostCall::SetTextInsets { view, insets, unbroken });
         true
     }
 

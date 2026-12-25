@@ -60,7 +60,7 @@ internal class BakeTextMeasurer(
                 return BakeTextLayoutMath.packFloats(desiredDp, unbrokenLines(text, maxLines) * naturalLineHDp)
             }
             val widthUnits = BakeTextLineBreaker.widthUnits(maxWidthDp.toDouble() * density)
-            if (maxLines == 1 || BakeTextLineBreaker.staysWhole(widestPx, widthUnits, density)) {
+            if (maxLines == 1 || BakeTextLineBreaker.staysWhole(widestPx, widthUnits)) {
                 val width = min(desiredDp, maxWidthDp)
                 return BakeTextLayoutMath.packFloats(width, unbrokenLines(text, maxLines) * naturalLineHDp)
             }

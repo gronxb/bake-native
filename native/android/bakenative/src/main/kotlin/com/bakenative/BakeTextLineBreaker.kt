@@ -41,9 +41,9 @@ internal object BakeTextLineBreaker {
      */
     fun widthUnits(px: Double): Int = max(1, (px * 64.0).roundToInt())
 
-    /** True when only the text's own line breaks end its lines: the widest one fits, or is [slackDp] wider than that. */
-    fun staysWhole(widestPx: Float, widthUnits: Int, density: Float, slackDp: Float = 0f): Boolean =
-        ceil(widestPx.toDouble() * 64.0) <= widthUnits + FIT_STEPS + slackDp * density * 64.0
+    /** True when only the text's own line breaks end its lines: the widest one fits. */
+    fun staysWhole(widestPx: Float, widthUnits: Int): Boolean =
+        ceil(widestPx.toDouble() * 64.0) <= widthUnits + FIT_STEPS
 
     /**
      * The widest line of [text] in device pixels when only its own line breaks end its lines, for the size and font of

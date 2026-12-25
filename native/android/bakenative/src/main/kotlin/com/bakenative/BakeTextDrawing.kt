@@ -1,5 +1,6 @@
 package com.bakenative
 
+import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -38,13 +39,10 @@ internal fun BakeText.ensureLayout(widthPx: Float): StaticLayout {
 }
 
 /** A paragraph of several styles whose own line fragments cannot be drawn. */
+@SuppressLint("WrongConstant") // The constant of Layout has the same value in every version.
 private fun BakeText.styledLayout(styled: CharSequence, widthPx: Float): StaticLayout {
-    // The core measures without the spacing and adds it. With spacing Android draws no ligatures, which can be wider.
     val desired = Layout.getDesiredWidth(styled, paint)
-    // The line height of the first run. In a higher box the core has counted more lines.
-    val lineH = if (lineHeightPx > 0f) lineHeightPx else paint.fontMetrics.run { descent - ascent }
-    val oneLineBox = maxLines == 1 || height - insetTopPx - insetBottomPx < lineH * 1.5f
-    val whole = (maxLines == 1 && textOverflow == 0) || (oneLineBox && desired - widthPx <= 3f * density)
+    val whole = staysWhole(desired, BakeTextLineBreaker.widthUnits(widthPx.toDouble()))
     val width = ceil(if (whole) max(widthPx, desired) else widthPx).toInt()
     val builder = StaticLayout.Builder.obtain(styled, 0, styled.length, paint, max(1, width))
         .setAlignment(
@@ -72,25 +70,20 @@ private fun BakeText.clampLines(): Int = if (maxLines > 0) maxLines else if (tex
 /** A clamp to several lines always ends in `…`: `setMaxLines` alone keeps the lines after it. */
 private fun BakeText.endsInEllipsis(): Boolean = clampLines() > 0 && (textOverflow == 1 || clampLines() > 1)
 
-/** One line in any box, or a text that fits. */
-private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int, spacingSlackDp: Float = 3f): Boolean {
-    // The core measures without the spacing and adds it, so its width and the drawn one can differ (#611).
-    val slackDp = if (lastLetterSpacingPx == 0f) 0f else spacingSlackDp
-    return (maxLines == 1 && textOverflow == 0) ||
-        BakeTextLineBreaker.staysWhole(widestPx, widthUnits, density, slackDp)
-}
+/**
+ * True when only the text's own line breaks end its lines: one line in any box, a box that the core made
+ * for unbroken lines, or a text that fits. The core measures without the spacing and adds it. With spacing
+ * Android draws no ligatures, so the drawn text can be wider than the core's (#611).
+ */
+private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int): Boolean =
+    (maxLines == 1 && textOverflow == 0) || unbroken ||
+        BakeTextLineBreaker.staysWhole(widestPx, widthUnits)
 
+@SuppressLint("WrongConstant") // The constant of Layout has the same value in every version.
 private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val runs = resolvedRuns
     val fm = paint.fontMetrics
-    val lineH = if (lineHeightPx > 0f) lineHeightPx else fm.descent - fm.ascent
-    val oneLineBox = maxLines == 1 || ' ' !in textValue || height - insetTopPx - insetBottomPx < lineH * 1.5f
-    val whole = staysWhole(
-        BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines),
-        widthUnits,
-        // In a higher box the core has counted more lines.
-        if (oneLineBox) 3f else 0f,
-    )
+    val whole = staysWhole(BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines), widthUnits)
     // Lines drawn by the layout are cut out one by one, so they must not lie over each other.
     val extra = (lineHeightPx - (fm.descent - fm.ascent)).coerceAtLeast(0f) * BakeTextLineBreaker.LAYOUT_SCALE
     fun buildLayout(src: CharSequence, limitLines: Int): StaticLayout =
