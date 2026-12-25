@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::matches;
+use super::{matches, matches_container};
 use crate::types::{ColorScheme, MediaEnvironment};
 
 fn environment(of: &Value) -> MediaEnvironment {
@@ -34,4 +34,26 @@ fn every_query_gets_the_answer_of_chromium() {
         }
     }
     assert!(wrong.is_empty(), "{} answers differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Containers read lengths and ratios as `@media` does. The answers are those of Chromium 159.0.8154.6 for a
+/// container of 200 x 100 px with `container-type: size`.
+#[test]
+fn a_container_reads_lengths_and_ratios_as_chromium_does() {
+    let env = MediaEnvironment::new(ColorScheme::Light, 400.0, 800.0);
+    for (condition, chromium) in [
+        ("(min-width: min(10px, 20px))", true),
+        ("(max-width: clamp(1px, 2000px, 3000px))", true),
+        ("(aspect-ratio: 1//2)", false),
+        ("(min-aspect-ratio: -1)", false),
+        ("(min-aspect-ratio: -1/2)", false),
+        ("(min-aspect-ratio: 1/0)", false),
+        ("(max-aspect-ratio: 1/0)", true),
+        ("(min-aspect-ratio: 0/0)", false),
+        ("(max-aspect-ratio: 0/0)", true),
+        ("(aspect-ratio > 0/0)", false),
+        ("(aspect-ratio < 1/0)", true),
+    ] {
+        assert_eq!(matches_container(condition, 200.0, 100.0, true, &env), chromium, "{condition}");
+    }
 }

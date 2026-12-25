@@ -341,6 +341,21 @@
     ["(dynamic-range)",true,true],
     ["(dynamic-range: standard)",true,true],
     ["(dynamic-range: high)",false,false],
-    ["not (dynamic-range: foo)",false,false]
+    ["not (dynamic-range: foo)",false,false],
+    ["screen/**/and (width)",true,true],
+    ["not/**/(width)",false,false],
+    ["only/**/screen",true,true],
+    ["scr/**/een",false,false],
+    ["(wid/**/th)",false,false],
+    ["screen and (min-width: 1px",true,true],
+    ["(width) and ((min-width: 1px)",true,true],
+    ["(min-aspect-ratio: 0/0)",false,false],
+    ["(max-aspect-ratio: 0/0)",true,true],
+    ["(aspect-ratio: 0/0)",false,false],
+    ["(aspect-ratio < 0/0)",true,true],
+    ["not (min-aspect-ratio: 0/0)",true,true],
+    ["(aspect-ratio > 1/0)",false,false],
+    ["(aspect-ratio: 1//2)",false,false],
+    ["(min-aspect-ratio: -1)",false,false]
   ]
 }
