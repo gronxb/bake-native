@@ -57,6 +57,8 @@ struct BuildHermes: CommandPlugin {
       with: Data(contentsOf: src.appending(path: "npm/hermes-compiler/package.json"))) as! [String: Any]
     let version = pkg["version"] as! String
     print("==> Hermes \(sha) (\(version))")
+    // Intl's locales without their script, as on Android and Windows (tools/build-hermes/intl).
+    try run("node", [root.appending(path: "tools/build-hermes/intl/hermes-apple.ts").path, src.path])
 
     // 2. Host hermesc (also compiles Hermes' internal JS during the VM build)
     try run("cmake", ["-S", src.path, "-B", hostBuild.path,

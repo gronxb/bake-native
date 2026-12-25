@@ -48,7 +48,7 @@ tools/build-hermes/intl/PlatformIntlBake.cpp   ECMA-402 in C++, ported from Herm
 
 | Target | Backend | Formats today |
 |---|---|---|
-| iOS, macOS | Hermes' Foundation backend (`plugin.swift:134`) | yes |
+| iOS, macOS | Hermes' Foundation backend (`plugin.swift:136`); `hermes-apple.ts` adds the locales without their script to its list | yes |
 | Windows | `PlatformIntlBake.cpp` + `bake_intl_windows.cpp` over `icu.dll` | yes, on Windows 10 1903+ |
 | Android | `PlatformIntlBake.cpp`, waiting for a provider | no: `DateTimeFormat` and `NumberFormat` throw `RangeError` ([provider.md](hermes-intl/provider.md)) |
 | Web | the browser | not checked |
