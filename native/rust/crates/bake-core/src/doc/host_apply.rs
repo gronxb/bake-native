@@ -49,6 +49,8 @@ impl<H: NativeHostConfig> Doc<H> {
             stats.host_calls += self.detach_view(node);
         }
         (*node).applied.place = PagePlace::ORIGIN;
+        // The frame says "empty" from here on. The drawing does not: a box that comes back empty is drawn again.
+        (*node).applied.visual = None;
         self.sync_frame(node, Frame::default(), Frame::default(), lifted, stats);
         self.clear_skipped_children(node, true, stats);
     }
