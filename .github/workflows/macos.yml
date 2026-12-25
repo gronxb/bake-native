@@ -191,7 +191,7 @@ jobs:
       needs.plan.outputs.apple_host == 'true' &&
       (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       BAKE_RUST_SLICES: macos ios-sim
     steps:
@@ -258,6 +258,7 @@ jobs:
               any(.. | objects; .name == "testANormalBuildRecordsNothing()" and .result == "Passed")'
       # The parity build records the lines a text drew; the run above builds without that.
       - name: Drawn line tests of the parity build (iOS Simulator)
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         shell: bash
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
@@ -276,6 +277,7 @@ jobs:
       # other test files need the host's Debug-only members to compile. Release builds x86_64 too, which the Rust
       # library of this job does not have.
       - name: Paint tests, optimized with DEBUG defined (iOS Simulator)
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         shell: bash
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
