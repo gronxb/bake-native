@@ -1,5 +1,6 @@
 package com.bakenative.batch
 
+import com.sun.management.HotSpotDiagnosticMXBean
 import com.sun.management.ThreadMXBean
 import java.lang.management.CompilationMXBean
 import java.lang.management.ManagementFactory
@@ -66,9 +67,8 @@ class BatchAllocationTest {
     private fun drainCompilerQueue() {
         val comp = compilation ?: return
         if (!comp.isCompilationTimeMonitoringSupported) return
-        // Yield CPU briefly so background C1/C2 threads drain queued tasks (e.g.
-        // from prior Robolectric tests on 2-4 vCPU CI runners) and return
-        // HotSpot Tier4LoadFeedback scaling to 1x before measuring.
+        // Yield CPU briefly so the background C1 thread drains queued tasks (e.g.
+        // from prior Robolectric tests on 2-4 vCPU CI runners) before measuring.
         var prev = comp.totalCompilationTime
         var polls = 0
         while (polls < MAX_DRAIN_POLLS) {
@@ -81,7 +81,7 @@ class BatchAllocationTest {
     }
 
     private fun settleJit(op: CommitOp) {
-        // Warm ThreadMXBean's native binding and Tier-4 profile before measuring.
+        // Warm ThreadMXBean's native binding before measuring.
         var warmupReads = 0
         while (warmupReads < 20_000) {
             bean.currentThreadAllocatedBytes
@@ -109,7 +109,7 @@ class BatchAllocationTest {
     }
 
     // Non-inline so the measured 1,000-commit loop executes the exact same
-    // warmed, Tier-4-compiled loop body rather than a cold inlined loop site.
+    // warmed, C1-compiled loop body rather than a cold inlined loop site.
     // Warmup observes only JIT compilation time (never allocation bytes), and
     // the measured window runs exactly once with no retry.
     private fun measure(op: CommitOp): Long {
@@ -135,12 +135,20 @@ class BatchAllocationTest {
 
     @Volatile private var allocationSink: Any? = null
 
+    // C2 made this measurement red in 6 of 40 runs without an allocation in a commit. It could also
+    // remove an allocation that the source makes. The Test task in build.gradle.kts turns it off.
+    @Test fun measuresWithoutC2() {
+        val vm = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean::class.java)
+        assertEquals("1", vm.getVMOption("TieredStopAtLevel").value)
+    }
+
     @Test fun detectsOneAllocationPerCommit() {
         val bytes = measure {
             registry.total += it + 5f
             allocationSink = Any()
         }
-        org.junit.Assert.assertTrue("Expected an allocation on every commit", bytes > 0L)
+        // No JVM object is smaller than 8 bytes.
+        org.junit.Assert.assertTrue("Expected an allocation on every commit, got $bytes B", bytes >= 1_000 * 8L)
     }
 
     // With four fresh lane arrays and the original decoder this workload allocated

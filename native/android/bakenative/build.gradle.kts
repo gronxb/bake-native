@@ -49,7 +49,9 @@ dependencies {
 }
 
 // A failed test prints its message (expected and actual), not only its line.
+// No C2: BatchAllocationTest counts bytes, and with C2 running it saw bytes that no commit allocated.
 tasks.withType<Test>().configureEach {
+    jvmArgs("-XX:TieredStopAtLevel=1")
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
