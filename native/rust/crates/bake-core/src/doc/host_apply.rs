@@ -329,15 +329,21 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         };
 
+        // Each visit computes them, also one without a layout: the text may only have moved.
+        let snapped_insets = if H::DRAWS_IN_SNAPPED_FRAMES && vk == VIEW_KIND_TEXT {
+            snap::snapped_insets(my_place.css(grid), (my_frame.w, my_frame.h), self.dpr)
+        } else {
+            [0.0; 4]
+        };
         let mut inline_changed = false;
         if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
             self.settle_narrow_text(node, vk, my_frame, &mut dirty);
         }
         if (*node).paragraph.is_some() {
             let changes = if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
-                self.place_paragraph(node, my_frame, stats)
+                self.place_paragraph(node, my_frame, snapped_insets, stats)
             } else if dirty & (DIRTY_VISUAL | DIRTY_SUBTREE | DIRTY_STYLE) != 0 {
-                self.refresh_paragraph_visuals(node, my_frame)
+                self.refresh_paragraph_visuals(node, my_frame, snapped_insets)
             } else {
                 Default::default()
             };
@@ -433,12 +439,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.host_calls += 1;
             }
 
-            // Each visit computes them, also one without a layout: the text may only have moved.
-            let snapped_insets = if H::DRAWS_IN_SNAPPED_FRAMES && vk == VIEW_KIND_TEXT {
-                snap::snapped_insets(my_place.css(grid), (my_frame.w, my_frame.h), self.dpr)
-            } else {
-                [0.0; 4]
-            };
             self.apply_content(node, vk, dirty, my_in_scroll, snapped_insets, stats);
 
             // Install active constraints after the visual and frame have been applied.
