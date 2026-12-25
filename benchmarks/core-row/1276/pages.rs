@@ -14,7 +14,7 @@ use std::{ptr::null_mut, time::Instant};
 const COUNT: usize = 1000;
 
 pub const PAGES: &[Page] = &[
-    Page { name: "new-1000", items: COUNT, times: || unsafe { new_rows(2, 15) } },
+    Page { name: "new-1000", items: COUNT, times: || unsafe { new_rows(2, 60) } },
     Page { name: "color-1000", items: COUNT, times: || unsafe { color(4, 60) } },
     Page { name: "own-1000", items: COUNT, times: || unsafe { own(4, 80) } },
     Page { name: "inline-1000", items: COUNT, times: || unsafe { pointer_events(true, 4, 40) } },
