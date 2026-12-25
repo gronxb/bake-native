@@ -99,3 +99,46 @@ test('a visit in a tab that is not selected keeps its guard', () => {
   free();
   expect(held()).toEqual([[false, false], [false]]);
 });
+
+test('a guard that lets go while the others are told is not told, and one that comes then waits for the next try', () => {
+  const router = createRouter([home, note]);
+  router.push('/note');
+  const { key } = router.read()[1];
+  const heard: string[] = [];
+  let freeSecond = () => {};
+  const freeFirst = router.preventDismiss(key, () => {
+    heard.push('first');
+    freeFirst();
+    freeSecond();
+    router.preventDismiss(key, () => heard.push('new'));
+  });
+  freeSecond = router.preventDismiss(key, () => heard.push('second'));
+  router.dismissPrevented(key);
+  expect(heard).toEqual(['first']);
+  router.dismissPrevented(key);
+  expect(heard).toEqual(['first', 'new']);
+});
+
+test('a guard that goes back at once ends the try, and the other guards of the screen that left are not told', () => {
+  const router = createRouter([home, note]);
+  router.push('/note');
+  const { key } = router.read()[1];
+  const heard: string[] = [];
+  router.preventDismiss(key, () => {
+    heard.push('first');
+    router.back();
+  });
+  router.preventDismiss(key, () => heard.push('second'));
+  router.dismissPrevented(key);
+  expect(heard).toEqual(['first']);
+  expect(router.read()).toHaveLength(1);
+});
+
+test('what the router publishes about a held screen can be cloned and holds no guard', () => {
+  const router = createRouter([home, note]);
+  router.push('/note', { params: {}, search: { draft: '1' } });
+  router.preventDismiss(router.read()[1].key, () => {});
+  const state = router.select()();
+  assert.deepEqual(structuredClone(state), state);
+  expect(Object.keys(state.current).sort()).toEqual(['group', 'key', 'name', 'params', 'path', 'search']);
+});
