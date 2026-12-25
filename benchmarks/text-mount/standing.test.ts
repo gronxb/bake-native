@@ -85,10 +85,6 @@ test('a start of a standing service is counted and marks nothing', () => {
   assert.deepEqual(found([zsh, line(7, 30, SIM)]).find((one) => one.process === 'simctl')?.parents, ['zsh', 'launchd']);
   assert.deepEqual(found([line(7, 99, SIM)])[0].parents, ['gone (99)']);
   assert.equal('parents' in start[0], false);
-  const never = () => {
-    throw new Error('nobody asks for the names');
-  };
-  assert.equal(found([line(7, 20, SIM)], services, never).length, 1);
   // What is printed never has it: the program can be one of the owner's.
   assert.doesNotMatch(besideLine(found([line(31, 1, '/opt/secret'), line(7, 31, SIM)], services, () => '1 0 launchd\n31 1 /opt/secret').slice(1)), /secret/);
 });

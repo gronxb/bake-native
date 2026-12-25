@@ -77,7 +77,7 @@ export function newSince(before, now) {
 
 /**
  * The state of the machine now. It names no path, no session and no argument of a command. A process that would mark also says which programs started it,
- * see parentsOf. `names` is only asked when there is one. A parent can be a program of the owner's: the state stays on the machine, and no line that is printed has it.
+ * see parentsOf. `names` is asked once in a look, also for a program that ran before. A parent can be a program of the owner's: the state stays on the machine, and no line that is printed has it.
  */
 export function look({ lanes, patterns, services = [], ps, names, time = (file) => statSync(file).mtimeMs, user, self }) {
   const files = {};
