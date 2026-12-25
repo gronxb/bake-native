@@ -130,6 +130,10 @@ function buildBakeNativeIosApp(destAppPath, teamId) {
   buildBakeBundle('ios', 'examples/norrow/react', resolve(assetsDir, 'react-norrow'));
   buildBakeBundle('ios', 'benchmarks/apps/bake-native/coinlist-octane', resolve(assetsDir, 'octane-coinlist20hz'));
   buildBakeBundle('ios', 'benchmarks/apps/bake-native/coinlist-react', resolve(assetsDir, 'react-coinlist20hz'));
+  for (const renderer of ['octane', 'react']) {
+    const dest = resolve(assetsDir, `${renderer}-coinlist20hz-clip`);
+    buildBakeBundle('ios', `benchmarks/apps/bake-native/coinlist-${renderer}`, dest, { VITE_BAKE_COIN_ROW: 'clip' });
+  }
 
   const ballsEnv = { VITE_BAKE_VIEW_REF: '1', VITE_BAKE_BALLS_COUNT: '100' };
   buildBakeBundle('ios', 'examples/bouncing-balls', resolve(assetsDir, 'octane-balls-ref'), ballsEnv);
@@ -632,7 +636,10 @@ export async function prepareIosDevice({
   const cache = loadFingerprintCache();
   const workloads = selectedWorkloads(grep);
   prepareCoinData();
-  const specs = iosArtifactSpecs(teamId).filter((s) => s.workloads.some((w) => workloads.includes(w)));
+  // This branch compares two builds of our own app only.
+  const specs = iosArtifactSpecs(teamId)
+    .filter((s) => s.workloads.some((w) => workloads.includes(w)))
+    .filter((s) => s.armKey === 'ios:bakenative');
   const installedSet = skipInstall ? new Set() : listInstalledIosBundles(udid);
   const summary = [];
 
