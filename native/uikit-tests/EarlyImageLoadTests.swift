@@ -11,7 +11,7 @@ final class EarlyImageLoadTests: XCTestCase {
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
   /// A root that shows its first screen, and what its page wrote to the console.
-  private final class Page {
+  @MainActor private final class Page {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     var logs: [String] = []
   }
