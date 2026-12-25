@@ -235,10 +235,10 @@ fn a_text_that_fits_is_measured_as_before() {
 fn words_are_measured_once() {
     unsafe {
         for (widths, height, own_lines, at_first, in_all) in [
-            // The core breaks the lines here, and places "Mina" with the space after it.
-            ([23., 20., 18.], 24., true, &["Kim", "Mina", "Mina "][..], &["Kim", "Mina", "Mina "][..]),
             // No word of four characters is wider than 45px, so no word is measured. In 30px one could be.
             ([45., 30., 26.], 24., false, &["W"][..], &["Kim", "Mina", "W"][..]),
+            // The core breaks the lines here, and places "Mina" with the space after it.
+            ([23., 20., 18.], 24., true, &["Kim", "Mina", "Mina "][..], &["Kim", "Mina", "Mina "][..]),
         ] {
             let width = widths[0];
             let (mut doc, node) = text_in("", width, "Mina Kim");
