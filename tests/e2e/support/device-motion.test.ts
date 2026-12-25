@@ -5,6 +5,7 @@ import {
   androidMotionPlan,
   checkAndroidDevice,
   checkIosSimulator,
+  iosAppLines,
   readIosMotion,
   startsRun,
 } from './device-motion.ts';
@@ -136,4 +137,26 @@ test('a simulator with Reduce Motion or Slow Animations stops the run', () => {
   const calls: string[][] = [];
   checkIosSimulator('UDID', '/set', (_file, args) => (calls.push(args), '0'));
   assert.deepEqual(calls[0].slice(0, 5), ['simctl', '--set', '/set', 'spawn', 'UDID']);
+});
+
+test('the run names how the installed app was built, and stops on the other build', () => {
+  const env = { E2E_IOS_DEVICE: 'UDID' };
+  const calls: string[][] = [];
+  const says = (configuration: string | Error) => (file: string, args: string[]) => {
+    calls.push([file, ...args]);
+    if (file === 'xcrun') return '/apps/iOSBrownfield.app\n';
+    if (configuration instanceof Error) throw configuration;
+    return `${configuration}\n`;
+  };
+  assert.deepEqual(iosAppLines(env, says('Release DEBUG')), ['ios UDID: optimized, DEBUG defined']);
+  assert.equal(calls[0].slice(0, 4).join(' '), 'xcrun simctl get_app_container UDID');
+  assert.deepEqual(calls[1].slice(0, 4), ['plutil', '-extract', 'BakeBuildConfiguration', 'raw']);
+  assert.match(iosAppLines(env, says(new Error('no such key')))[0], /NOT READ/);
+  const release = { ...env, E2E_IOS_CONFIGURATION: 'Release' };
+  assert.throws(() => iosAppLines(release, says('Release DEBUG')), /simulator UDID has another build of the app/);
+  const none = () => {
+    throw new Error('no such app');
+  };
+  assert.match(iosAppLines(release, none)[0], /not installed yet/);
+  assert.match(iosAppLines({}, none)[0], /NOT READ, no E2E_IOS_DEVICE/);
 });
