@@ -369,8 +369,17 @@ const KINDS: [&str; 13] = [
     "Create", "Move", "Remove", "Renew", "Text", "class", "style", "number", "Label", "Press", "sheet", "Window", "Settings",
 ];
 
+/// Every step that `name` tells apart by its value.
+fn values() -> Vec<String> {
+    let classes = (0..CLASSES.len()).flat_map(|class| [false, true].map(|leaf| Step::Class { node: 0, class, leaf }));
+    let styles = (0..STYLES.len()).map(|style| Step::Style { node: 0, style });
+    let numbers = (0..NUMBERS.len()).map(|number| Step::Number { node: 0, number });
+    classes.chain(styles).chain(numbers).chain((0..SHEETS.len()).map(Step::Sheet)).map(name).collect()
+}
+
 /// What was tried too rarely to prove anything. The usual run has 60 histories, and each kind of step has to
-/// change the screen 5 times in it. In 1,000 histories each value of a step has to change it once.
+/// change the screen 5 times in it. In 1,000 histories each of the `values` has to change it once, also one
+/// that was never drawn.
 fn too_rare(seen: &Seen, histories: u64) -> Vec<String> {
     let mut rare = Vec::new();
     if histories >= 60 {
@@ -383,9 +392,25 @@ fn too_rare(seen: &Seen, histories: u64) -> Vec<String> {
         if refused < 5 { rare.push(format!("PutBack was tried {refused} times")) }
     }
     if histories >= 1000 {
-        rare.extend(seen.iter().filter(|(name, n)| *name != "PutBack" && n.1 == 0).map(|(name, _)| format!("{name} never changed the screen")));
+        let never = values().into_iter().filter(|name| seen.get(name).is_none_or(|n| n.1 == 0));
+        rare.extend(never.map(|name| format!("{name} never changed the screen")));
     }
     rare
+}
+
+/// The seeds that failed, by class.
+type Failed = BTreeMap<String, Vec<u64>>;
+
+/// Everything that is wrong with a run, so that a failure never hides that too little was tried.
+fn problems(seen: &Seen, failed: &Failed, histories: u64) -> Vec<String> {
+    let mut all = Vec::new();
+    if !failed.is_empty() {
+        let mut seeds: Vec<_> = failed.values().flatten().collect();
+        seeds.sort();
+        all.push(format!("{} of {histories} histories fail in {} classes, see above: seeds {seeds:?}", seeds.len(), failed.len()));
+    }
+    all.extend(too_rare(seen, histories));
+    all
 }
 
 #[test]
@@ -398,9 +423,29 @@ fn a_run_that_tries_too_little_is_rejected() {
         assert_eq!(too_rare(&less, 60).len(), 1, "{name}");
         assert_eq!(too_rare(&less, 59).len(), 0, "{name}");
     }
-    let mut one = full.clone();
-    one.insert("style \"\"".into(), (9, 0));
-    assert_eq!((too_rare(&one, 999).len(), too_rare(&one, 1000).len()), (0, 1));
+    let mut full = full;
+    full.extend(values().into_iter().map(|name| (name, (9, 1))));
+    assert_eq!(too_rare(&full, 1000), [""; 0]);
+    for name in values() {
+        let (mut unchanged, mut undrawn) = (full.clone(), full.clone());
+        unchanged.insert(name.clone(), (9, 0));
+        undrawn.remove(&name);
+        for less in [unchanged, undrawn] {
+            assert_eq!(too_rare(&less, 999), [""; 0], "{name}");
+            assert_eq!(too_rare(&less, 1000), [format!("{name} never changed the screen")]);
+        }
+    }
+}
+
+#[test]
+fn a_failure_does_not_hide_that_too_little_was_tried() {
+    let mut seen: Seen = KINDS.iter().map(|kind| (kind.to_string(), (9, 5))).chain([("PutBack".into(), (5, 0))]).collect();
+    let failed: Failed = [("a".into(), vec![404, 651]), ("b".into(), vec![77])].into();
+    let failure = "3 of 60 histories fail in 2 classes, see above: seeds [77, 404, 651]";
+    assert_eq!(problems(&seen, &Failed::new(), 60), [""; 0]);
+    assert_eq!(problems(&seen, &failed, 60), [failure]);
+    seen.insert("Move".into(), (9, 4));
+    assert_eq!(problems(&seen, &failed, 60), [failure, "Move changed the screen 4 times"]);
 }
 
 #[test]
@@ -408,13 +453,14 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
     let given = std::env::var("RANDOM_SCREENS").ok();
     let numbers: Vec<u64> = given.iter().flat_map(|s| s.split(',')).map(|n| n.parse().expect("<first seed>,<histories>")).collect();
     let (first, count) = if let [first, count] = numbers[..] { (first, count) } else { (1, 60) };
-    let (mut seen, mut failed) = (Seen::new(), BTreeMap::<String, Vec<u64>>::new());
+    let (mut seen, mut failed) = (Seen::new(), Failed::new());
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8)) as u64;
     let one = |thread| (first + thread..first + count).step_by(threads as usize).map(|seed| (seed, check(&random(seed, 30), None)));
-    let results: Vec<_> = std::thread::scope(|scope| {
+    let mut results: Vec<_> = std::thread::scope(|scope| {
         let all: Vec<_> = (0..threads).map(|thread| scope.spawn(move || one(thread).collect::<Vec<_>>())).collect();
         all.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
     });
+    results.sort_by_key(|(seed, _)| *seed);
     for (seed, result) in results {
         match result {
             Ok(one) => one.into_iter().for_each(|(name, (alone, changed))| {
@@ -435,8 +481,7 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
         short.iter().for_each(|step| println!("    {step:?}"));
         println!("{error}");
     }
-    assert!(failed.is_empty(), "{} classes of failures, see above", failed.len());
-    assert_eq!(too_rare(&seen, count), [""; 0]);
+    assert_eq!(problems(&seen, &failed, count), [""; 0]);
 }
 
 #[test]
