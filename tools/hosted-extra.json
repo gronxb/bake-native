@@ -1,0 +1,12 @@
+{
+  "latin-main": {
+    "commit": "908480b2b362ebdd729b1f7c6e708da40a4dfb91",
+    "rust": true,
+    "only": ["ParagraphJoinedWordTests/testALatinWordInTwoColorsBesideAJoinedWordIsAsWideAsItsBox"],
+    "expected": {
+      "ParagraphJoinedWordTests/testALatinWordInTwoColorsBesideAJoinedWordIsAsWideAsItsBox": {
+        "must": [55, 55, 55]
+      }
+    }
+  }
+}
