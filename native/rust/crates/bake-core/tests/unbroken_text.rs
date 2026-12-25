@@ -546,3 +546,20 @@ fn a_host_that_breaks_no_lines_hears_nothing() {
         assert!(!recorded.calls.iter().any(|c| matches!(c, HostCall::SetTextInsets { .. })));
     }
 }
+
+/// Chromium 159.0.8154.6 keeps a line that is 1/64 px wider than its box and breaks one that is 2/64 wider: 400 of 400
+/// and 0 of 400 lines (`src/test/chromium/line-fit.mjs` of the Android host). The core breaks a paragraph by that rule,
+/// so the host is told of the same boxes.
+#[test]
+fn a_paragraph_one_step_wider_than_its_box_is_told_as_unbroken() {
+    let seen = [0, 1, 2].map(|steps| unsafe {
+        let mut doc = mock();
+        let root = doc.root;
+        let width = 54.0 - f32::from(steps as u8) / 64.0;
+        let node = paragraph(&mut doc, root, ["abcd ", "efgh"], &format!("width: {width}px"));
+        commit(&mut doc);
+        ((*node).applied.frame.unwrap().h / 20.0, told(&doc, node))
+    });
+    assert_eq!(seen.map(|(lines, _)| lines), [1.0, 1.0, 2.0], "SETUP: the lines of the core");
+    assert_eq!(seen.map(|(_, told)| told), [true, true, false]);
+}
