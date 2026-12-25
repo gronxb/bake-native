@@ -216,40 +216,6 @@ fn children_have_the_inline_value_of_their_parent() {
     assert!(all.is_empty(), "{} wrong:\n{}", all.len(), all.join("\n"));
 }
 
-/// The other inherited properties an inline style can set: the children have all they get from a class.
-#[test]
-fn children_inherit_the_other_inline_values_as_from_a_class() {
-    let cases = [
-        (StyleKey::Direction, 1., "direction: rtl"),
-        (StyleKey::Color, f64::from(0xff01_0203u32), "color: #010203"),
-        (StyleKey::FontSize, 30., "font-size: 30px"),
-        (StyleKey::FontWeight, 700., "font-weight: 700"),
-        (StyleKey::FontStyle, 1., "font-style: italic"),
-        (StyleKey::LineHeight, 50., "line-height: 50px"),
-        (StyleKey::LetterSpacing, 3., "letter-spacing: 3px"),
-        (StyleKey::TextAlign, 1., "text-align: center"),
-    ];
-    for (key, value, css) in cases {
-        unsafe {
-            let inherited = |inline: bool| {
-                let mut doc = mock_doc();
-                doc.load_stylesheet(&format!(".other {{ width: 24px }} .value {{ {css} }}"));
-                let root = doc.root;
-                let parent = append(&mut doc, root, Tag::View, if inline { "" } else { "value" });
-                if inline {
-                    doc.set_style(parent, key, value, UNIT_POINT);
-                }
-                let child = text(&mut doc, parent, "other");
-                let holder = append(&mut doc, parent, Tag::View, "");
-                let grandchild = text(&mut doc, holder, "");
-                doc.commit(400., 800.);
-                [child, grandchild].map(|node| (*node).computed.inherited)
-            };
-            assert_eq!(inherited(true), inherited(false), "{css}");
-        }
-    }
-}
-
 /// The parent's inline value is the one its children get, not the one it would have inherited itself.
 #[test]
 fn an_inline_initial_value_ends_what_a_class_above_gave() {

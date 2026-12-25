@@ -451,6 +451,28 @@ mod tests {
         }
     }
 
+    /// Chromium 159: `text-shadow` is inherited, and `none` ends it.
+    #[test]
+    fn a_text_has_the_shadow_of_its_own_style() {
+        use bake_core::{doc::Doc, tags::Tag};
+        use bake_host::MockHostConfig;
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        unsafe {
+            doc.load_stylesheet(".outer { text-shadow: 1px 2px 3px black } .flat { text-shadow: none }");
+            let outer = doc.create_node(Tag::View);
+            doc.set_class_list(outer, "outer");
+            doc.insert_node(doc.root, outer, std::ptr::null_mut());
+            let texts = ["", "flat"].map(|class| {
+                let text = doc.create_node(Tag::Text);
+                doc.set_class_list(text, class);
+                doc.insert_node(outer, text, std::ptr::null_mut());
+                text
+            });
+            doc.commit(320., 480.);
+            assert_eq!(texts.map(|text| text_extras(text, false).shadows), ["1.000,2.000,3.000,4278190080", ""]);
+        }
+    }
+
     #[test]
     fn canonical_underline_offset_bits_distinguishes_auto_and_normalizes_zero() {
         assert_eq!(canonical_underline_offset_bits(None), f32::NAN.to_bits());

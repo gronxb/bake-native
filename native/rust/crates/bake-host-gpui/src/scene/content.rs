@@ -413,6 +413,36 @@ mod tests {
         }
     }
 
+    /// Chromium 159: `text-shadow` is inherited, and `none` ends it.
+    #[test]
+    fn a_text_draws_the_shadow_of_its_own_style() {
+        unsafe {
+            let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+            doc.styled_measure = Some(|_, _, text, size, _, _, _, _, _, _| {
+                Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
+            });
+            doc.set_stylesheet("test", ".outer { text-shadow: 1px 2px 3px red } .flat { text-shadow: none }");
+            let outer = doc.create_node(Tag::View);
+            doc.set_attr(outer, "class", Some("outer"));
+            doc.insert_node(doc.root, outer, std::ptr::null_mut());
+            let texts = ["", "flat"].map(|class| {
+                let text = doc.create_node(Tag::Text);
+                doc.set_attr(text, "class", Some(class));
+                doc.set_text(text, "Label");
+                doc.insert_node(outer, text, std::ptr::null_mut());
+                text
+            });
+            doc.commit(320., 480.);
+            let shadows = texts.map(|text| {
+                let view = doc.host.retained(&*text).unwrap();
+                let paint = view.paint_list().unwrap().box_paint().unwrap();
+                let content = build_text_content(&*text, view, &paint, PaintScale::new(1., 1.), 0);
+                paint_effects(&*text, &content).text_shadow.len()
+            });
+            assert_eq!(shadows, [1, 0]);
+        }
+    }
+
     #[test]
     fn inline_paragraph_preserves_text_shadow_underline_offset_tabular_nums_and_per_side_borders() {
         unsafe {
