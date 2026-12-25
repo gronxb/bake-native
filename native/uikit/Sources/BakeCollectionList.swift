@@ -11,24 +11,6 @@ import UIKit
 public final class BakeCollectionList: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, BakeFramedView {
   private static let cellReuseId = "bn-slot-cell"
 
-  private final class SlotCell: UICollectionViewCell {
-    weak var hostedSlotView: UIView?
-    var boundRow: Int = -1
-    var isDynamicHeight: Bool = false
-
-    override func layoutSubviews() {
-      super.layoutSubviews()
-      guard let child = contentView.subviews.first else { return }
-      if !isDynamicHeight {
-        if child.frame != contentView.bounds {
-          child.frame = contentView.bounds
-        }
-      } else if child.frame.origin != .zero {
-        child.frame.origin = .zero
-      }
-    }
-  }
-
   private let listLayout: BakeListCollectionLayout
   internal var metrics = BakeListMetrics()
   /// The last change of the rows that this view has, nil before the host looked.
@@ -55,7 +37,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private var hasBorder = false
 
   private var slots = BakeListSlots<UIView>()
-  private var slotOwners: [ObjectIdentifier: SlotCell] = [:]
+  private var slotOwners: [ObjectIdentifier: BakeListSlotCell] = [:]
 
   private var onBindSlot: (@MainActor (Int, Int) -> Void)?
   private var onUnbindSlot: (@MainActor (Int) -> Void)?
@@ -92,7 +74,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     panDismissAction = dismissAction
     panGestureRecognizer.addTarget(dismissAction, action: BakeNativeTargetAction.selector)
     isPrefetchingEnabled = false
-    register(SlotCell.self, forCellWithReuseIdentifier: Self.cellReuseId)
+    register(BakeListSlotCell.self, forCellWithReuseIdentifier: Self.cellReuseId)
     dataSource = self
     delegate = self
   }
@@ -201,7 +183,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
   }
 
-  private func unbindCell(_ cell: SlotCell, slotView: UIView) {
+  private func unbindCell(_ cell: BakeListSlotCell, slotView: UIView) {
     guard cell.boundRow >= 0 else { return }
     let sid = ObjectIdentifier(slotView)
     cell.boundRow = -1
@@ -354,6 +336,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
         super.layoutSubviews()
         isInLayoutPass = false
       }
+      if needsPostLayoutPass { setNeedsLayout() }
       sweepOffscreenBoundCells()
     }
 
@@ -704,7 +687,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   }
 
   public func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-    guard let cell = dequeueReusableCell(withReuseIdentifier: Self.cellReuseId, for: indexPath) as? SlotCell else {
+    guard let cell = dequeueReusableCell(withReuseIdentifier: Self.cellReuseId, for: indexPath) as? BakeListSlotCell else {
       return UICollectionViewCell()
     }
     bind(cell, row: indexPath.item)
@@ -718,12 +701,12 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     slots.finishAdoption { slotOwners[ObjectIdentifier($0)] != nil }
     // Scrolling beyond the baked pool left empty cells. UIKit already considers
     // them visible, so it won't ask the data source for them again.
-    for case let cell as SlotCell in visibleCells where cell.hostedSlotView == nil {
+    for case let cell as BakeListSlotCell in visibleCells where cell.hostedSlotView == nil {
       if let path = indexPath(for: cell) { bind(cell, row: path.item) }
     }
   }
 
-  private func bind(_ cell: SlotCell, row: Int) {
+  private func bind(_ cell: BakeListSlotCell, row: Int) {
     let wasInCellForItem = isInCellForItem
     isInCellForItem = true
     defer { isInCellForItem = wasInCellForItem }
@@ -764,9 +747,12 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
         slotView.frame = cell.contentView.bounds
       }
       let changed = cell.boundRow != row
+      let showsOwnRow = slotIdx == row && (slots.isBaked || reportedSlotLayouts[ObjectIdentifier(slotView)] == nil)
       cell.boundRow = row
       reportSlotLayout(slotView, row: row, origin: metrics.rowContentOriginPoint(at: row))
       if changed && !slots.isBaked { onBindSlot?(slotIdx, row) }
+      // JavaScript made the slot with this row, so no commit has to follow that would bring its height.
+      if showsOwnRow { onSlotMeasuredExtent(slotView, size: slotView.bakeLayoutFrame.size) }
     }
   }
 
@@ -775,7 +761,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     didEndDisplaying cell: UICollectionViewCell,
     forItemAt indexPath: IndexPath
   ) {
-    guard let sc = cell as? SlotCell,
+    guard let sc = cell as? BakeListSlotCell,
           sc.boundRow == indexPath.item,
           let slotView = sc.hostedSlotView
     else { return }
