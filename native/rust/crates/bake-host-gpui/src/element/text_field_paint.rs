@@ -14,7 +14,7 @@ use crate::text_field::{
     text_in_line,
 };
 
-use super::controls_paint::{ControlPaintParams, resolve_placeholder_hsla};
+use super::controls_paint::ControlPaintParams;
 use super::geometry::{argb_to_hsla, inset_bounds};
 
 /// The font of a field. Painting and finding a place in the text use the same one.
@@ -155,7 +155,7 @@ pub(super) fn paint_text_control(
 
     let shown = ShownText::new(p.value, p.secure);
     let (text, kept, text_color) = if p.value.is_empty() {
-        let color = resolve_placeholder_hsla(p.placeholder_color_argb, color_argb, ctrl_opacity);
+        let color = argb_to_hsla(p.placeholder_color_argb, ctrl_opacity);
         (p.placeholder, None, color)
     } else {
         (shown.as_str(), p.lines, color)

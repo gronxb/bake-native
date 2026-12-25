@@ -24,6 +24,13 @@ impl DocCore {
                 // Taffy also caches intrinsic sizes independently of the host LRU.
                 self.layout.mark_dirty(n.layout_id);
                 mark_dirty(node, DIRTY_LAYOUT | DIRTY_TEXT);
+                // A text field and a spinner get their text style only when it is another one, so the same one goes again.
+                (*node).applied.text_meta = None;
+            }
+            // A field is sent its style only when that differs. The style names the fonts and does not say
+            // which ones the app has by now, so it goes out once more. A text is sent for DIRTY_TEXT.
+            if n.kind == Tag::TextInput {
+                (*node).applied.text_meta = None;
             }
         }
     }

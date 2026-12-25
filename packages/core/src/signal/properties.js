@@ -17,7 +17,6 @@ import { applyInputPropsPayload } from './input-props.js';
 import { parseCssInlineString } from './style-values.js';
 import { parseCssStyleObject } from './svg.js';
 import { noticeSvgText } from './svg-text-notice.js';
-import { applySwiftUiProps, extractSwiftTag } from './swift-ui.js';
 
 function parseInlineStyleText(raw) {
   if (raw.includes('/*') || raw.includes('(') || raw.includes('"') || raw.includes("'")) {
@@ -62,6 +61,7 @@ const PASSTHROUGH_ATTRS = new Set([
   'value',
   'defaultValue',
   'placeholder',
+  'placeholderTextColor',
   'rows',
   'disabled',
   'checked',
@@ -240,14 +240,12 @@ export function resetHandleProps(rec) {
   rec.lastParentLayout = null;
   rec.scrollLeft = 0;
   rec.scrollTop = 0;
-  rec.buttonLabelHandle = null;
-  rec.toggleLabelHandle = null;
 }
 
 const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 
 /** `onModalOpen(rec, open)`: a `<bake-modal>` opened or closed (its close-request entry). */
-export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = null, activeHandle) {
+export function createPropertyWriter(bn, subtrees, onModalOpen = null, activeHandle) {
   const dirtySelects = new Set();
   const stylePropsBox = {
     style: null,
@@ -268,9 +266,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         const label =
           collectText(c) ||
           (c.props?.label != null ? String(c.props.label) : c.props?.text != null ? String(c.props.text) : '');
-        const tagVal = extractSwiftTag(c);
-        const value =
-          tagVal !== undefined ? tagVal : c.props?.value !== undefined ? c.props.value : c.props?.['data-value'];
+        const value = c.props?.value !== undefined ? c.props.value : c.props?.['data-value'];
         options.push({ value: value !== undefined ? String(value) : label, label });
       } else if (c.children && c.children.length > 0) {
         collectPickerOptions(c.children, options);
@@ -284,25 +280,8 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       if (!selRec.handle || selRec.destroyed) continue;
       const options = [];
       collectPickerOptions(selRec.children, options);
-      const rawValue = selRec.props?.value ?? selRec.props?.selection ?? options[0]?.value ?? '';
-      if (selRec.type === 'swiftui-picker') {
-        let appearance = selRec.props?.appearance;
-        if (!appearance && Array.isArray(selRec.props?.modifiers)) {
-          for (let i = 0; i < selRec.props.modifiers.length; i++) {
-            const m = selRec.props.modifiers[i];
-            if (m && (m.$type === 'pickerStyle' || m.type === 'pickerStyle') && m.style) {
-              appearance = m.style;
-              break;
-            }
-          }
-        }
-        bn.customPayload(
-          selRec.handle,
-          JSON.stringify({ options, value: String(rawValue), appearance: appearance || 'menu' }),
-        );
-      } else {
-        bn.customPayload(selRec.handle, JSON.stringify({ options, value: String(rawValue) }));
-      }
+      const rawValue = selRec.props?.value ?? options[0]?.value ?? '';
+      bn.customPayload(selRec.handle, JSON.stringify({ options, value: String(rawValue) }));
     }
     dirtySelects.clear();
   }
@@ -502,16 +481,46 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       }
     }
 
-    // SwiftUI Universal UI bridge (fallback layout on non-iOS platforms; iOS hosts native SwiftUI)
-    if (special && rec.type.startsWith('swiftui-') && !subtrees.useNativeSwiftUi) {
-      rec.styleMap = applySwiftUiProps(bn, rec, props, rec.styleMap, bindToggle, isInitial, adoption);
-    } else {
-      // Standard CSS / RN inline style
-      const rawStyle = props.style;
-      // Fast O(1) style skip when style reference & top-level style props are unchanged
-      const sameStyleInputs =
+    // Standard CSS / RN inline style
+    const rawStyle = props.style;
+    // Fast O(1) style skip when style reference & top-level style props are unchanged
+    const sameStyleInputs =
+      !isInitial &&
+      rawStyle === rec.lastStyleRef &&
+      props.numberOfLines === rec.lastNumLines &&
+      props.lineColor === rec.lastLineColor &&
+      props.resizeMode === rec.lastResizeMode &&
+      props.listItemCount === rec.lastListCount &&
+      props.listItemHeight === rec.lastListHeight &&
+      props.listHorizontal === rec.lastListHoriz &&
+      props.listFlags === rec.lastListFlags &&
+      props.width === rec.lastAttrW &&
+      props.height === rec.lastAttrH;
+    if (!sameStyleInputs) {
+      const onlyLineColorChanged =
         !isInitial &&
         rawStyle === rec.lastStyleRef &&
+        rec.lastLineColor != null &&
+        props.lineColor !== rec.lastLineColor &&
+        props.lineColor != null &&
+        props.numberOfLines === rec.lastNumLines &&
+        props.resizeMode === rec.lastResizeMode &&
+        props.listItemCount === rec.lastListCount &&
+        props.listItemHeight === rec.lastListHeight &&
+        props.listHorizontal === rec.lastListHoriz &&
+        props.listFlags === rec.lastListFlags &&
+        props.width === rec.lastAttrW &&
+        props.height === rec.lastAttrH;
+      const overlay = !isInitial && rawStyle && typeof rawStyle === 'object' ? getStyleOverlay(rawStyle) : undefined;
+      const fastLineColor = onlyLineColorChanged ? encodeColorEntry(props.lineColor, UNIT_POINT, UNIT_AUTO) : null;
+      if (fastLineColor !== null) {
+        rec.lastLineColor = props.lineColor;
+        bn.style(h, STYLE_KEY.lineColor, fastLineColor.value, fastLineColor.unit);
+        if (rec.styleMap) {
+          rec.styleMap.set(STYLE_KEY.lineColor, fastLineColor);
+        }
+      } else if (
+        overlay &&
         props.numberOfLines === rec.lastNumLines &&
         props.lineColor === rec.lastLineColor &&
         props.resizeMode === rec.lastResizeMode &&
@@ -520,138 +529,103 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         props.listHorizontal === rec.lastListHoriz &&
         props.listFlags === rec.lastListFlags &&
         props.width === rec.lastAttrW &&
-        props.height === rec.lastAttrH;
-      if (!sameStyleInputs) {
-        const onlyLineColorChanged =
-          !isInitial &&
-          rawStyle === rec.lastStyleRef &&
-          rec.lastLineColor != null &&
-          props.lineColor !== rec.lastLineColor &&
-          props.lineColor != null &&
-          props.numberOfLines === rec.lastNumLines &&
-          props.resizeMode === rec.lastResizeMode &&
-          props.listItemCount === rec.lastListCount &&
-          props.listItemHeight === rec.lastListHeight &&
-          props.listHorizontal === rec.lastListHoriz &&
-          props.listFlags === rec.lastListFlags &&
-          props.width === rec.lastAttrW &&
-          props.height === rec.lastAttrH;
-        const overlay = !isInitial && rawStyle && typeof rawStyle === 'object' ? getStyleOverlay(rawStyle) : undefined;
-        const fastLineColor = onlyLineColorChanged ? encodeColorEntry(props.lineColor, UNIT_POINT, UNIT_AUTO) : null;
-        if (fastLineColor !== null) {
-          rec.lastLineColor = props.lineColor;
-          bn.style(h, STYLE_KEY.lineColor, fastLineColor.value, fastLineColor.unit);
-          if (rec.styleMap) {
-            rec.styleMap.set(STYLE_KEY.lineColor, fastLineColor);
-          }
-        } else if (
-          overlay &&
-          props.numberOfLines === rec.lastNumLines &&
-          props.lineColor === rec.lastLineColor &&
-          props.resizeMode === rec.lastResizeMode &&
-          props.listItemCount === rec.lastListCount &&
-          props.listItemHeight === rec.lastListHeight &&
-          props.listHorizontal === rec.lastListHoriz &&
-          props.listFlags === rec.lastListFlags &&
-          props.width === rec.lastAttrW &&
-          props.height === rec.lastAttrH &&
-          tryApplyOverlayFast(h, rec, rawStyle, overlay)
-        ) {
-          // Single-property overlay updated in place
-        } else {
-          rec.lastStyleRef = rawStyle;
-          rec.lastNumLines = props.numberOfLines;
-          rec.lastLineColor = props.lineColor;
-          rec.lastResizeMode = props.resizeMode;
-          rec.lastListCount = props.listItemCount;
-          rec.lastListHeight = props.listItemHeight;
-          rec.lastListHoriz = props.listHorizontal;
-          rec.lastListFlags = props.listFlags;
-          rec.lastAttrW = props.width;
-          rec.lastAttrH = props.height;
+        props.height === rec.lastAttrH &&
+        tryApplyOverlayFast(h, rec, rawStyle, overlay)
+      ) {
+        // Single-property overlay updated in place
+      } else {
+        rec.lastStyleRef = rawStyle;
+        rec.lastNumLines = props.numberOfLines;
+        rec.lastLineColor = props.lineColor;
+        rec.lastResizeMode = props.resizeMode;
+        rec.lastListCount = props.listItemCount;
+        rec.lastListHeight = props.listItemHeight;
+        rec.lastListHoriz = props.listHorizontal;
+        rec.lastListFlags = props.listFlags;
+        rec.lastAttrW = props.width;
+        rec.lastAttrH = props.height;
 
-          let styleObj = null;
-          if (typeof rawStyle === 'string') {
-            styleObj = parseInlineStyleText(rawStyle);
-          } else if (rawStyle && typeof rawStyle === 'object') {
-            if (Array.isArray(rawStyle)) {
-              styleObj = {};
-              flattenInlineStyle(rawStyle, styleObj);
-            } else {
-              styleObj = rawStyle;
-            }
-          }
-          const hasStyleProps =
-            styleObj !== null ||
-            props.numberOfLines != null ||
-            props.lineColor != null ||
-            props.resizeMode != null ||
-            props.listItemCount != null ||
-            props.listItemHeight != null ||
-            props.listHorizontal != null ||
-            props.listFlags != null;
-          let nextMap = null;
-          let mayHaveExtra = false;
-          if (hasStyleProps) {
-            stylePropsBox.style = styleObj;
-            stylePropsBox.numberOfLines = props.numberOfLines;
-            stylePropsBox.lineColor = props.lineColor;
-            stylePropsBox.resizeMode = props.resizeMode;
-            stylePropsBox.listItemCount = props.listItemCount;
-            stylePropsBox.listItemHeight = props.listItemHeight;
-            stylePropsBox.listHorizontal = props.listHorizontal;
-            stylePropsBox.listFlags = props.listFlags;
-            styleMeta.mayHaveExtra = false;
-            styleMeta.checked = rec.kind === TAG_ID.Svg ? false : undefined;
-            nextMap = encodePropsStyles(stylePropsBox, styleMeta);
-            stylePropsBox.style = null;
-            mayHaveExtra = styleMeta.mayHaveExtra;
-          }
-
-          // Pass inline CSS functions (env/var/calc/max/min/clamp/anchor), gradient/url backgrounds,
-          // custom properties, transitions & animations through the `style` attribute for bake-css
-          const extraCss =
-            styleObj && mayHaveExtra
-              ? encodeExtraInlineCss(styleObj, rec.kind === TAG_ID.Svg ? { svg: true } : null)
-              : '';
-          if (extraCss !== (rec.lastExtraStyle || '')) {
-            if (IS_DEV && extraCss && rec.kind !== TAG_ID.Svg && typeof bn.lintInlineStyle === 'function') {
-              const lintErr = bn.lintInlineStyle(extraCss);
-              if (lintErr) {
-                throw new Error(`Invalid inline style \`${extraCss}\` on native targets: ${lintErr}`);
-              }
-            }
-            if (typeof bn.attr === 'function') bn.attr(h, 'style', extraCss || null);
-            rec.lastExtraStyle = extraCss;
-          }
-          const ov = styleObj ? getStyleOverlay(styleObj) : undefined;
-          const isSharedMap =
-            !ov &&
-            props.numberOfLines == null &&
-            props.lineColor == null &&
-            props.resizeMode == null &&
-            props.listItemCount == null &&
-            props.listItemHeight == null &&
-            props.listHorizontal == null &&
-            props.listFlags == null &&
-            styleObj != null &&
-            Object.isFrozen(styleObj);
-          applyStyleMapDiff(h, rec, nextMap, isSharedMap);
-          if (ov && !extraCss) {
-            rec.lastStyleBase = ov.base;
-            rec.lastOverlayKey = ov.key;
-            rec.lastOverlayVal = ov.val;
+        let styleObj = null;
+        if (typeof rawStyle === 'string') {
+          styleObj = parseInlineStyleText(rawStyle);
+        } else if (rawStyle && typeof rawStyle === 'object') {
+          if (Array.isArray(rawStyle)) {
+            styleObj = {};
+            flattenInlineStyle(rawStyle, styleObj);
           } else {
-            rec.lastStyleBase = null;
-            rec.lastOverlayKey = '';
-            rec.lastOverlayVal = undefined;
+            styleObj = rawStyle;
           }
         }
-      }
+        const hasStyleProps =
+          styleObj !== null ||
+          props.numberOfLines != null ||
+          props.lineColor != null ||
+          props.resizeMode != null ||
+          props.listItemCount != null ||
+          props.listItemHeight != null ||
+          props.listHorizontal != null ||
+          props.listFlags != null;
+        let nextMap = null;
+        let mayHaveExtra = false;
+        if (hasStyleProps) {
+          stylePropsBox.style = styleObj;
+          stylePropsBox.numberOfLines = props.numberOfLines;
+          stylePropsBox.lineColor = props.lineColor;
+          stylePropsBox.resizeMode = props.resizeMode;
+          stylePropsBox.listItemCount = props.listItemCount;
+          stylePropsBox.listItemHeight = props.listItemHeight;
+          stylePropsBox.listHorizontal = props.listHorizontal;
+          stylePropsBox.listFlags = props.listFlags;
+          styleMeta.mayHaveExtra = false;
+          styleMeta.checked = rec.kind === TAG_ID.Svg ? false : undefined;
+          nextMap = encodePropsStyles(stylePropsBox, styleMeta);
+          stylePropsBox.style = null;
+          mayHaveExtra = styleMeta.mayHaveExtra;
+        }
 
-      if (rec.kind === TAG_ID.Slider || rec.kind === TAG_ID.TextInput) {
-        applyInputPropsPayload(bn, rec, props, isInitial);
+        // Pass inline CSS functions (env/var/calc/max/min/clamp/anchor), gradient/url backgrounds,
+        // custom properties, transitions & animations through the `style` attribute for bake-css
+        const extraCss =
+          styleObj && mayHaveExtra
+            ? encodeExtraInlineCss(styleObj, rec.kind === TAG_ID.Svg ? { svg: true } : null)
+            : '';
+        if (extraCss !== (rec.lastExtraStyle || '')) {
+          if (IS_DEV && extraCss && rec.kind !== TAG_ID.Svg && typeof bn.lintInlineStyle === 'function') {
+            const lintErr = bn.lintInlineStyle(extraCss);
+            if (lintErr) {
+              throw new Error(`Invalid inline style \`${extraCss}\` on native targets: ${lintErr}`);
+            }
+          }
+          if (typeof bn.attr === 'function') bn.attr(h, 'style', extraCss || null);
+          rec.lastExtraStyle = extraCss;
+        }
+        const ov = styleObj ? getStyleOverlay(styleObj) : undefined;
+        const isSharedMap =
+          !ov &&
+          props.numberOfLines == null &&
+          props.lineColor == null &&
+          props.resizeMode == null &&
+          props.listItemCount == null &&
+          props.listItemHeight == null &&
+          props.listHorizontal == null &&
+          props.listFlags == null &&
+          styleObj != null &&
+          Object.isFrozen(styleObj);
+        applyStyleMapDiff(h, rec, nextMap, isSharedMap);
+        if (ov && !extraCss) {
+          rec.lastStyleBase = ov.base;
+          rec.lastOverlayKey = ov.key;
+          rec.lastOverlayVal = ov.val;
+        } else {
+          rec.lastStyleBase = null;
+          rec.lastOverlayKey = '';
+          rec.lastOverlayVal = undefined;
+        }
       }
+    }
+
+    if (rec.kind === TAG_ID.Slider || rec.kind === TAG_ID.TextInput) {
+      applyInputPropsPayload(bn, rec, props, isInitial);
     }
 
     // Passthrough attributes (value, placeholder, checked, disabled, min/max/step, aria-*, data-*, viewBox, etc.)

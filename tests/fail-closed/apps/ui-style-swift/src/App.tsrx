@@ -1,6 +1,6 @@
 // expect: ui-style
 // target: ios
-// On iOS and macOS a Host's tree is SwiftUI: `style` below the Host takes only the keys SwiftUI
+// On iOS a Host's tree is SwiftUI: `style` below the Host takes only the keys SwiftUI
 // draws (padding, size, opacity, background, corner radius; lengths in px).
 import { Host, Column, Text } from '@bake-native/octane/ui';
 

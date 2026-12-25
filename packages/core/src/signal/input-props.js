@@ -17,7 +17,7 @@ export function isValueControl(rec) {
 }
 
 export function isToggleableRec(rec) {
-  return isCheckableRec(rec) || rec?.kind === TAG_ID.Switch || rec?.type === 'swiftui-toggle';
+  return isCheckableRec(rec) || rec?.kind === TAG_ID.Switch;
 }
 
 /** Resolves pre-click and post-pre-activation `checked` state for a checkable/toggleable `press`/`click`. */
@@ -163,13 +163,13 @@ export function applyInputPropsPayload(bn, rec, props, isInitial) {
     rec.lastValue = String(props.text);
   }
 
-  const secure = Boolean(props.secureTextEntry || inputType === 'password' || rec.type === 'swiftui-securefield');
+  const secure = Boolean(props.secureTextEntry || inputType === 'password');
   if (secure && typeof bn.attr === 'function') {
     bn.attr(h, 'secureTextEntry', 'true');
   }
 
   const payload = {};
-  const multiline = Boolean(props.multiline ?? props.axis === 'vertical');
+  const multiline = Boolean(props.multiline);
   if (multiline || props.multiline != null || rec.multiline) payload.multiline = multiline;
   if (multiline !== Boolean(rec.multiline)) {
     bn.attr?.(h, 'multiline', multiline ? 'true' : null);
