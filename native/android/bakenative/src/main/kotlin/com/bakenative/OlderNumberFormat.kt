@@ -81,6 +81,7 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
     private var exponent: DecimalFormat? = null
     private var compact: CompactDecimalFormat? = null
     private var whole: NumberName? = null
+    private var measures: MeasureFormat? = null
     private var symbols: DecimalFormatSymbols? = null
     private var digits: Digits? = null
     private var money: MoneySeparators? = null
@@ -111,6 +112,8 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
         if (plain && o.sign == Sign.AUTO) return style().format(x)
         if (isQuick(x)) {
             val value = shown(x)
+            // Only the parts need the place of the digits.
+            if (unit != null && perUnit == null) return measures().format(Measure(value, unit))
             val text = whole(value)
             if (unit != null || hasMoneySeparators(text, value)) return text
         }
@@ -130,10 +133,8 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
 
     /** [value] with its unit or name, as one formatter writes it. */
     private fun whole(value: Number): String {
-        val write = whole ?: (if (unit != null) style() else nameFormat().also(::setDigits)).let { f ->
-            if (unit == null) symbols = f.decimalFormatSymbols
-            name(f)
-        }.also { whole = it }
+        val write = whole ?: (if (unit != null) unitName(measures()) else name(nameFormat().also(::setDigits).also { symbols = it.decimalFormatSymbols }))
+            .also { whole = it }
         return write(integer) { write(value, it) }
     }
 
@@ -297,18 +298,23 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
             if (v is BigDecimal && v.scale() > 0 && v.unscaledValue().mod(BigInteger.TEN).signum() == 0) f.minimumFractionDigits = v.scale()
             f.format(v, StringBuffer(), place)
         }
-        val width = when (o.width) {
-            Width.NARROW -> MeasureFormat.FormatWidth.NARROW
-            Width.FULL_NAME -> MeasureFormat.FormatWidth.WIDE
-            else -> MeasureFormat.FormatWidth.SHORT
-        }
-        val measures = MeasureFormat.getInstance(locale, width, f)
-        return { v, place ->
-            val measure = Measure(v, unit)
-            if (perUnit == null) measures.formatMeasures(StringBuilder(), place, measure)
-            else measures.formatMeasurePerUnit(measure, perUnit, StringBuilder(), place)
-        }
+        return unitName(measures(f))
     }
+
+    private fun unitName(measures: MeasureFormat): NumberName = { v, place ->
+        val measure = Measure(v, unit)
+        if (perUnit == null) measures.formatMeasures(StringBuilder(), place, measure)
+        else measures.formatMeasurePerUnit(measure, perUnit, StringBuilder(), place)
+    }
+
+    /** What writes a number of the [style] with its unit. */
+    private fun measures() = measures ?: measures(style()).also { measures = it }
+
+    private fun measures(f: DecimalFormat): MeasureFormat = MeasureFormat.getInstance(locale, when (o.width) {
+        Width.NARROW -> MeasureFormat.FormatWidth.NARROW
+        Width.FULL_NAME -> MeasureFormat.FormatWidth.WIDE
+        else -> MeasureFormat.FormatWidth.SHORT
+    }, f)
 
     /** The digits of [x] in the notation, without a sign. */
     private fun number(x: Double): NumberParts {
