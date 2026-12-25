@@ -493,6 +493,8 @@ impl BakeDesktopHost {
     }
 }
 
+#[cfg(test)]
+mod early_image_tests;
 mod hermes;
 #[cfg(test)]
 mod layout_report_tests;
