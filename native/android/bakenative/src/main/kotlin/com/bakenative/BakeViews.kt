@@ -150,25 +150,6 @@ internal fun restoreOverflowBounds(host: View, info: AccessibilityNodeInfo) {
     }
 }
 
-internal class BakePaintGroup(context: Context) : BakeView(context) {
-    override fun invalidate() {
-        super.invalidate()
-        // The nearest retained ancestor owns the recorded canvas.
-        if (flatPaint) (parent as? View)?.invalidate()
-    }
-
-    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
-        if (child !is BakeView || !child.flatPaint || !child.matrix.isIdentity ||
-            child.alpha != 1f || child.animation != null || child.visibility != VISIBLE
-        ) return super.drawChild(canvas, child, drawingTime)
-        val save = canvas.save()
-        canvas.translate((child.left - child.scrollX).toFloat(), (child.top - child.scrollY).toFloat())
-        child.draw(canvas)
-        canvas.restoreToCount(save)
-        return false
-    }
-}
-
 open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     // Moving an attached child must not clear focus or dispatch a window detach.
     internal fun move(child: View, index: Int) {
