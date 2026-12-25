@@ -904,6 +904,44 @@ test('native List clears stale slotPositions across empty->repopulate and emits 
   assert.equal(listNode.props['data-bake-scroll-index'], '1:2:1:1');
 });
 
+test('scrollToIndex counts in the rows that the list shows at the call', (t) => {
+  const list: { current: any } = { current: null };
+  let add;
+  function App({ inEffect }) {
+    const [data, setData] = useState(rows.slice(0, 10));
+    add = () => setData([{ id: 'older' }, ...data, { id: 'newer' }]);
+    useLayoutEffect(() => {
+      if (inEffect && data.length === 12) list.current.scrollToIndex({ index: 11 });
+    }, [data, inEffect]);
+    return h(List, {
+      ref: list,
+      data,
+      itemHeight: 60,
+      initialCount: 3,
+      style: { flex: 1 },
+      keyExtractor: (item: any) => item.id,
+      renderItem: ({ item }: any) => h('span', null, item.id),
+    });
+  }
+  let host;
+  const sent = () => {
+    const { props } = [...host.nodes.values()].find((n) => n.type === 'bake-list');
+    return [props['data-bake-list-rows'], props['data-bake-scroll-index']];
+  };
+  host = modelHost(t, { App: App as any });
+  host.render({ inEffect: true });
+  host.run(() => add());
+  assert.deepEqual(sent(), ['1:0:0:1', '1:11:0:1'], 'a layout effect after the render has the new rows');
+
+  host = modelHost(t, { App: App as any });
+  host.render({ inEffect: false });
+  host.run(() => {
+    add();
+    list.current.scrollToIndex({ index: 11 });
+  });
+  assert.deepEqual(sent(), ['1:0:0:1', '1:9:0:0'], 'in the event itself the last old row is the limit');
+});
+
 test('StrictMode preserves committed List slots across an abandoned empty render', (t) => {
   function run(interrupt) {
     const events = [];

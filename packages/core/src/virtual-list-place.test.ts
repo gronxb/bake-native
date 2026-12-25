@@ -162,14 +162,43 @@ test('a row that has no height keeps the estimate and asks for nothing', () => {
   assert.equal(layout.totalHeight(), 30 * ESTIMATE);
 });
 
-test('rows that come before the first frame of a scrollToIndex do not change its row', () => {
+/** The rows change after `scrollToIndex` and before the first frame. Answers the row that is then at the top, or at
+ * the bottom with `end`. */
+function rowAfterScroll(index: number, change: (rows: Row[]) => Row[], end = false) {
   const data = makeRows('row-', 30, sameHeight);
   const layout = createTimelineLayout({ count: 0, estimatedHeight: ESTIMATE, dynamic: true });
   const show = (rows: Row[]) =>
     layout.syncConfig({ data: rows, keyExtractor: (row: Row) => row.id, estimatedHeight: ESTIMATE, dynamic: true });
   layout.setViewport(VIEWPORT);
   show(data);
-  layout.scrollToIndex(20);
-  show([...older, ...data]);
-  assert.equal(layout.rowTop(22) - layout.scrollY, 0);
+  layout.scrollToIndex(index);
+  const next = change(data);
+  show(next);
+  const edge = layout.scrollY + (end ? VIEWPORT - ESTIMATE : 0);
+  return next.find((_, i) => layout.rowTop(i) === edge)?.id;
+}
+
+test('rows that come before the first frame of a scrollToIndex do not change its row', () => {
+  assert.equal(
+    rowAfterScroll(20, (rows) => [...older, ...rows]),
+    'row-20',
+  );
+});
+
+test('an index past the shown rows goes to the last of them, also when its row comes in the same event', () => {
+  assert.equal(
+    rowAfterScroll(30, (rows) => [...rows, ...older], true),
+    'row-29',
+  );
+});
+
+test('when the row of a scrollToIndex leaves in the same event, the rows after it keep their place', () => {
+  assert.equal(
+    rowAfterScroll(12, (rows) => rows.toSpliced(12, 1)),
+    'row-11',
+  );
+  assert.equal(
+    rowAfterScroll(12, (rows) => rows.toSpliced(12, 1, { id: 'other', height: ESTIMATE })),
+    'other',
+  );
 });
