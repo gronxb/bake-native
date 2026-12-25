@@ -35,18 +35,15 @@ internal object BakeTextLineBreaker {
      */
     const val FIT_STEPS = 1
 
-    /** A text this much wider than its box still stays whole. */
-    const val SLACK_DP = 0.05f
-
     /**
      * [px] in steps of 1/64 device pixel, Chromium's `LayoutUnit` and the grid the core puts boxes on. A box of no width
      * is one step: no letter is that narrow, so it gets the lines of a box of 0 px. Android cuts long words in both.
      */
     fun widthUnits(px: Double): Int = max(1, (px * 64.0).roundToInt())
 
-    /** True when only the text's own line breaks end its lines. */
-    fun staysWhole(widestPx: Float, widthUnits: Int, density: Float, slackDp: Float = SLACK_DP): Boolean =
-        ceil(widestPx.toDouble() * 64.0) <= widthUnits + slackDp * density * 64.0
+    /** True when only the text's own line breaks end its lines: the widest one fits, or is [slackDp] wider than that. */
+    fun staysWhole(widestPx: Float, widthUnits: Int, density: Float, slackDp: Float = 0f): Boolean =
+        ceil(widestPx.toDouble() * 64.0) <= widthUnits + FIT_STEPS + slackDp * density * 64.0
 
     /**
      * The widest line of [text] in device pixels when only its own line breaks end its lines, for the size and font of
