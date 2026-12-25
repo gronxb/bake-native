@@ -213,8 +213,8 @@ export function Notes() {
         key === 'note' ? (
           <View>
             <TextInput accessibilityLabel="Note" value={text} onChangeText={setText} />
-            <Pressable onPress={close}>
-              <Text>{asking ? 'Discard the text?' : 'Close'}</Text>
+            <Pressable onPress={text !== '' && !asking ? () => setAsking(true) : close}>
+              <Text>{asking ? 'Discard the text' : 'Close'}</Text>
             </Pressable>
           </View>
         ) : (
@@ -254,8 +254,8 @@ export function Notes() @{
       key === 'note' ? (
         <View>
           <TextInput accessibilityLabel="Note" value={text} onChangeText={setText} />
-          <Pressable onPress={close}>
-            <Text>{asking ? 'Discard the text?' : 'Close'}</Text>
+          <Pressable onPress={text !== '' && !asking ? () => setAsking(true) : close}>
+            <Text>{asking ? 'Discard the text' : 'Close'}</Text>
           </Pressable>
         </View>
       ) : (
