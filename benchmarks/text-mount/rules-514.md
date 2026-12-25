@@ -21,7 +21,7 @@ Written before the first run. Results are added as they come; the limits do not 
 
 | Row | Pairs | Planted work for each text | SHA of the planted side |
 | --- | --- | --- | --- |
-| `text-label-remount` | not known yet | 32,480 ns (trial: `remountMs` 32.480 x 0.10 / 100 labels) | `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce` |
+| `text-label-remount` | 42 | 32,480 ns (trial: `remountMs` 32.480 x 0.10 / 100 labels) | `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce` |
 | `text-wrapped-remount` | not known yet | 110,896 ns (trial: `remountMs` 26.615 x 0.10 / 24 texts) | `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce` |
 
 `remountMs` of the trial is the mean of its four runs, two pairs of one APK: 32.877, 32.850, 31.520, 32.675 and 22.417, 27.649, 28.158, 28.236 ms.
@@ -55,3 +55,13 @@ Written before the first run. Results are added as they come; the limits do not 
   - The control is then repeated once with that number, and the planted slowdown must be seen with it, as in the rules above.
   - The limit stays: the whole 95 % range at +3 % or below, against `main` and against `affb819bd`.
   - No pair may be dropped, and no one else may have a lease on the machine. There is no second run.
+
+## Changed on 2026-12-25 at 11:30, after the second control of `label` and before any run of the planted or the new side
+
+- **The second control of `label` is valid, and it asks for 42 pairs:** old side against itself, 12 of 12 pairs, -0.77 % [-3.10, +2.46], no other lease. The most was 26. That number was what fits in one lease of 3 hours when both pages run; the label page alone needs half the time.
+- **`text-label-remount` is decided by time with 42 pairs**, for the control, the planted slowdown and both comparisons, against `affb819bd` and against `main`. The two sides change places from pair to pair in each of them. The new boot starts with the control of 42.
+  - It is one run, on one boot and in one lease. No pair may be dropped, and no one else may have a lease on the machine.
+  - The limit stays: the whole 95 % range at +3 % or below in both comparisons.
+  - A control that is not good, or a planted slowdown that is not seen, ends the row as CANNOT ANSWER. There is no third try.
+- **If a row ends as CANNOT ANSWER,** the report has its ranges and what was counted on both sides: how many texts are measured, how often, and the allocations.
+- **Order:** `wrapped`, then `label`, each in a lease of its own.
