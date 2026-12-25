@@ -16,7 +16,7 @@ the build refuses to rewrite one). Design: `docs/design/bake-add.md`.
 
 The docs build serves at https://bake-native.com/r/bake the versions that work with the BakeNative on npm.
 `published.json` names that BakeNative and the version of each module that `bake add` takes. A new module needs a
-line there. A new version waits until its line is raised: to the module's `latest` at the release tag after
+line there: a version, or `null` while it waits for a BakeNative release. A new version waits until its line is raised: to the module's `latest` at the release tag after
 an npm release, or earlier after you compiled it in an app on the published BakeNative. Steps: `docs/design/bake-add/registry.md`.
 
 The docs build serves the frozen original registry at `/r` for installed clients.

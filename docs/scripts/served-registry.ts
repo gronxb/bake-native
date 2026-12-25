@@ -7,14 +7,17 @@ export type RegistryIndex<V extends Version = Version> = {
   modules: Record<string, { latest: string; description: string; versions: Record<string, V> }>;
 };
 
-/** `bake`: the newest BakeNative on npm. `modules`: for each module, the version that `bake add` takes. */
-export type Published = { bake: string; modules: Record<string, string> };
+/**
+ * `bake`: the newest BakeNative on npm. `modules`: for each module, the version that `bake add` takes, or null for
+ * one that waits for a BakeNative release.
+ */
+export type Published = { bake: string; modules: Record<string, string | null> };
 
 const FILE = 'registry/published.json';
 
 /** The text of registry/published.json (null: no file). The build never asks npm, and stops when it cannot tell. */
 export function readPublished(text: string | null): Published {
-  const help = '{ "bake": "<the newest BakeNative on npm>", "modules": { "<name>": "<version>" } }';
+  const help = '{ "bake": "<the newest BakeNative on npm>", "modules": { "<name>": "<version>" or null } }';
   if (text === null) throw new Error(`${FILE} is missing: add it with ${help}`);
   let value: { bake?: unknown; modules?: unknown } | null;
   try {
@@ -34,7 +37,7 @@ export function readPublished(text: string | null): Published {
 }
 
 /**
- * The index that the site serves: `latest` of each module is its line in `published`. Every version whose `bake`
+ * The index that the site serves: `latest` of each module is its line in `published`, and null leaves it out. Every version whose `bake`
  * range `fits` stays listed, also a newer one: an app may have it, and `bake module` reads it again.
  */
 export function servedIndex<I extends RegistryIndex>(
@@ -57,10 +60,14 @@ export function servedIndex<I extends RegistryIndex>(
     });
     if (!Object.hasOwn(published.modules, name)) {
       throw new Error(
-        `${FILE} has no line for ${name}: add "${name}": "<version>" to "modules", with a version that an app on BakeNative ${published.bake} was compiled with`,
+        `${FILE} has no line for ${name}: add "${name}": "<version>" to "modules", with a version that an app on BakeNative ${published.bake} was compiled with, or null when it waits for a release`,
       );
     }
-    const latest = published.modules[name]!;
+    const latest = published.modules[name];
+    if (latest === null) continue;
+    if (typeof latest !== 'string') {
+      throw new Error(`${FILE} names ${JSON.stringify(latest)} for ${name}: write a version like "1.0.0", or null`);
+    }
     if (!Object.hasOwn(module.versions, latest)) {
       throw new Error(
         `${FILE} names ${name}@${latest}, which does not exist: name one of ${Object.keys(module.versions).join(', ')}`,
@@ -72,6 +79,15 @@ export function servedIndex<I extends RegistryIndex>(
     }
     modules[name] = { ...module, latest, description, versions: Object.fromEntries(versions) };
   }
+  for (const [name, { latest, versions }] of Object.entries(modules)) {
+    for (const dependency of versions[latest]!.dependencies ?? []) {
+      if (!modules[dependency]) {
+        throw new Error(
+          `${FILE} offers ${name}@${latest}, but not ${dependency}, which it depends on: name a version of ${dependency}, or an older one of ${name}`,
+        );
+      }
+    }
+  }
   return { ...index, modules };
 }
 
@@ -79,5 +95,5 @@ export function servedIndex<I extends RegistryIndex>(
 export function waitingModules(index: RegistryIndex, published: Published): string[] {
   return Object.entries(index.modules)
     .filter(([name, { latest }]) => latest !== published.modules[name])
-    .map(([name, { latest }]) => `${name}@${latest} waits: the site offers ${published.modules[name]}`);
+    .map(([name, { latest }]) => `${name}@${latest} waits: the site offers ${published.modules[name] ?? 'no version'}`);
 }

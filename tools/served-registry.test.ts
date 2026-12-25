@@ -9,8 +9,11 @@ import core from '../packages/core/package.json' with { type: 'json' };
 import registry from '../registry/r/index.json' with { type: 'json' };
 
 /** What the site serves of `index` with these lines. */
-const serve = <I extends Parameters<typeof servedIndex>[0]>(index: I, bake: string, modules: Record<string, string>) =>
-  servedIndex(index, { bake, modules }, (range) => satisfies(bake, range));
+const serve = <I extends Parameters<typeof servedIndex>[0]>(
+  index: I,
+  bake: string,
+  modules: Record<string, string | null>,
+) => servedIndex(index, { bake, modules }, (range) => satisfies(bake, range));
 
 /** The real registry build, with one `recorder` version after the other. */
 function recorderRegistry(versions: { version: string; bake: string; dependencies?: string[] }[]) {
@@ -91,11 +94,37 @@ test('the build stops at a list that does not fit the modules', () => {
     () => serve(index, '0.12.0', { recorder: '1.1.2', player: '1.0.0' }),
     /names player, which is no module/,
   );
+  assert.throws(
+    () => serve(index, '0.12.0', { recorder: 1 as unknown as string }),
+    /names 1 for recorder: write a version like "1\.0\.0", or null/,
+  );
   assert.throws(() => serve(index, '0.12.0', { recorder: '1.1.9' }), /recorder@1\.1\.9, which does not exist/);
   assert.throws(
     () => serve(index, '0.12.0', { recorder: '1.1.3' }),
     /recorder@1\.1\.3, which needs BakeNative >=1\.0\.0/,
   );
+});
+
+test('a module that waits for a release is left out and named, and none that is offered may depend on it', () => {
+  const { index } = recorderRegistry([{ version: '1.0.0', bake: '>=1.0.0' }]);
+  assert.throws(() => serve(index, '0.12.0', { recorder: '1.0.0' }), /needs BakeNative >=1\.0\.0/);
+  assert.deepEqual(serve(index, '0.12.0', { recorder: null }).modules, {});
+  assert.deepEqual(waitingModules(index, { bake: '0.12.0', modules: { recorder: null } }), [
+    'recorder@1.0.0 waits: the site offers no version',
+  ]);
+
+  const player = {
+    latest: '1.0.0',
+    description: '',
+    versions: { '1.0.0': { description: '', bake: '>=0.0.1', dependencies: ['recorder'] } },
+  };
+  const both = { modules: { ...index.modules, player } };
+  assert.throws(
+    () => serve(both, '0.12.0', { recorder: null, player: '1.0.0' }),
+    /offers player@1\.0\.0, but not recorder, which it depends on/,
+  );
+  assert.deepEqual(serve(both, '0.12.0', { recorder: null, player: null }).modules, {});
+  assert.deepEqual(serve(both, '1.0.0', { recorder: '1.0.0', player: '1.0.0' }), both);
 });
 
 test('a newer version without a raised line does not stop the build, and is named', () => {
@@ -134,5 +163,6 @@ test('published.json has one good line for every official module', () => {
   const published = readPublished(text);
   assert.ok(compareVersions(published.bake, core.version) <= 0, 'registry/published.json is ahead of this checkout');
   const served = serve(registry, published.bake, published.modules);
-  assert.deepEqual(Object.keys(served.modules), Object.keys(registry.modules));
+  const offered = Object.keys(registry.modules).filter((name) => published.modules[name] !== null);
+  assert.deepEqual(Object.keys(served.modules), offered);
 });
