@@ -671,6 +671,9 @@ pub fn flatten_media(css: &str, env: &MediaEnvironment) -> String {
 }
 
 #[cfg(test)]
+mod chromium_tests;
+
+#[cfg(test)]
 mod flatten_tests {
     use super::flatten_media;
     use crate::types::{ColorScheme, MediaEnvironment};
