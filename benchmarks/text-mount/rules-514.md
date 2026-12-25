@@ -130,9 +130,11 @@ its conditions. No run of the new side has started.
 - **Why:** the numbers of pairs were too small. A control without a real difference would have passed in 70 to 74 % of the cases for `mount`, 88 % for `update`,
   46 to 69 % for `label` and 44 to 57 % for `wrapped`. The control "asked for" the number at which half of the controls fail by chance. The control of 12 for
   `wrapped`, with 34 to 40 pairs after it, is gone.
-- **Sides:** `main` `d297aa706dde10bbc7c98c0f55efe1f6cb1304fe`, new `63b3fcd6999e20b29077dfa931a96d7599208c52`, planted `4deee2e52b1f9981decacd922bfdfa7c8b98369c`:
+- **Sides:** `main` `d297aa706dde10bbc7c98c0f55efe1f6cb1304fe`, new `2fba55954720a6536bbd873a9d063161477b60d9`, planted `4deee2e52b1f9981decacd922bfdfa7c8b98369c`:
   `main` with about 10 % more time on each page. The planted side of #1008's head is no longer used.
-  - `63b3fcd69` is `26ae9dbc0` and one commit more: a line is looked up once when it is drawn, not twice. The head that lands has the same commit: `b5b4e97db25408e602194d43d7c56b02e2647835`.
+  - `2fba55954` is `26ae9dbc0` and two commits more: a line is looked up once when it is drawn, not twice, and the settings of a text layout are no object. The head that lands
+    has the same two: `fbd128757a28b0af15e75be0b8150d694e1e3cdb`. It also has two merges of `main`, so other Android files differ. One of them shows in the counts: mounting a text
+    makes 16 B less, because `main` no longer looks up a shader for each color.
 - **A round** is `main`, `main`, new, in changing order. Every second round has the planted side too. The control is the second `main` against the first.
   The new and the planted side are compared with the mean of both `main` runs of their round. `rounds.mjs` does it.
 - **Fixed before the first lease, for the whole row:** the rounds and the leases. There is no other lease after a look, and no lease runs twice.
@@ -154,6 +156,21 @@ its conditions. No run of the new side has started.
   - The middle of the planted side is between +7 % and +13 % in each lease, and its whole range over all rounds is above +3 %.
   - The whole range of the new side is at +3 % or below.
 - **Nothing of ours runs beside a row.** Before the first run, `rounds.mjs` and `trial.mjs` list our own processes on the machine and stop when one is not on `host-processes.txt`.
+  - **The filled list stays on the machine that measures.** It names private programs, so it goes into no branch, pull request, issue or message. The file in this folder stays empty.
+  - The SHA-256 of the filled list stands beside the result of the trial and of each lease. After a change of the list, both hashes and the reason stand there.
+- **Before each lease, the lane that times asks every lane on the machine to end its watches and timers.** Its start line names the lanes that answered.
+  A lane's own watch can wake it during a lease: a monitor, a timer, a watched pull request or a message.
+- **What starts during a lease is written down too.** `beside.mjs` looks between two rounds, or two pairs of `run.py`, and never inside one. It sees our processes that are new,
+  and the time of the last change of each lane's session file. A process that starts and ends inside a pair is only seen through that file.
+  - `LANES` names a list with a line for each lane: a short name and the path of its session file. Each lane names its own, and the lane that
+    times is on the list too, because its own agent can wake beside its row. No folder is searched and no file is opened.
+    The list stays on the machine that measures.
+  - **If something of ours ran, the first line of the result says so,** with the time and the lane's short name or the program's name. The numbers are not printed then,
+    only the name of their file. The line is sent alone, and the audit decides. After that, a second call with `--decided` prints them.
+  - **A row that breaks off is looked at once more,** since the disturbed round has no line of its own. If that look fails, the line says "not known", which counts as an alarm.
+- **A lease that stopped before its first run is not started,** so it may start again. This holds only when its file has no line of a round, says `"finished":0`, and the
+  reason is the process check or the free space at the start. The file is kept as `lease-<n>.not-started-<k>.jsonl`. If the same lease is stopped three times, it does not
+  try again before the cause is known.
 - If `mount` or `update` gives no answer, it goes back to the audit.
 - All rounds of a lease are on one boot. `rounds.mjs` reads the boot's id after each round and stops when it is another one.
 
@@ -170,13 +187,16 @@ its conditions. No run of the new side has started.
 
 - For one new text and for all texts of one remount, on `main` and on the new side: layouts, shaped lines, widths, calls of paint and canvas, and bytes on the Java heap,
   until the text is measured, mounted, drawn, and drawn again. `TextFirstDrawCountTest` and `TextFirstDrawAllocationTest`, API 28 and 34. The files are the same on both sides:
-  `dc5e40d812151bd032dda85e6d6abc6120c9e78d` (`main`), `9829f18706f845ae83f8d1781b7acc39a15c32f4` (new, the timed side) and
-  `d4906582e014e0e2dc4fc49b6ed9331d210bd543` (new, the head that lands).
-- The Rust core is the same on both sides, so it asks the host for the same measures: `git diff d297aa706 63b3fcd69 -- native/rust packages` names one file, a test.
+  `6c3ed9ff8d5d797e0b73d4226077088c1a9f1d83` (`main`), `9131773b4ae301e059a9e1bf2fb391208c43c083` (new, the timed side) and
+  `947e0cfab08c1d0be5e6958d5832168be515a191` (new, the head that lands).
+  - They ran once before (2026-12-25, 14:30), at `dc5e40d81`, `9829f1870` and `d4906582e`. Every count was as expected. Measuring a wrapped text made 16 B more than on `main`: the
+    object that held the settings of its layout. It is gone. The test of a list's row was red at its own check on all three sides, because it weighed the planted object on other texts.
+    Now it uses the same ones, and still asks for 16 B.
+- The Rust core is the same on both sides, so it asks the host for the same measures: `git diff d297aa706 2fba55954 -- native/rust packages` names one file, a test.
 - **None of these may be higher:** layouts, widths and shaped lines, texts drawn, bytes on the Java heap, kept lines. A higher one goes to the audit with its cause, before any lease.
 - **Two may be higher, with two bounds:** changes of the paint (its size is set for the large letters and put back) and calls of the canvas (save, move, scale, restore).
   - Their number is fixed for each text and each drawing. It does not grow with the length of the text or with the number of kept lines. `TextDrawCallsTest` asserts it and lands with the change.
-  - A drawing that changes nothing makes none of them: a view that is only moved or scrolled is not drawn again. `OneLineLabelDeviceTest` asserts it on a device: `11ee3cd6619547c3ef85b5d3b83bbafa11a20220`.
+  - A drawing that changes nothing makes none of them: a view that is only moved or scrolled is not drawn again. `OneLineLabelDeviceTest` asserts it on a device: `880deb9d9412406e4d539b3d1298cdb5364d3916`.
 
 ### Scrolling
 

@@ -1,12 +1,16 @@
-// The trial of the twelve Android pages of rules-ellipsis.md, before any lease of them: how much one start of the old side differs from the next.
-//   trial-pieces.mjs run <out-old> <results>    12 starts of each page. Needs SERIAL and FLING_JAR. About 35 minutes
-//   trial-pieces.mjs read <results>             the table again
-// It says how many rounds and leases each row needs, and how large the planted work is beside the page. None of its times counts for a row.
+// The trials of the twelve Android pages of rules-ellipsis.md, before any lease of them. None of their times counts for a row.
+//   trial-pieces.mjs run <out-old> <results>               12 starts of each page: how much one start differs from the next. About 35 minutes
+//   trial-pieces.mjs run <out-planted> <results> planted   12 starts of the three pages of `pieces`, about 9 minutes, in a lease of its own
+//   trial-pieces.mjs read <results> [--decided]            the rounds and leases that each row needs
+//   trial-pieces.mjs size <results> <results-planted> [--decided]   how large the planted work is, before the planted side is used in a row
+// run needs SERIAL, FLING_JAR and LANES, see beside.mjs. If something of ours ran beside a trial, only that is said;
+// --decided is for after the audit's decision: then the numbers come too.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { alarmed, besideLine, lastLook, printed, watcher } from './beside.mjs';
 import { onlyKnown } from './host-processes.mjs';
 import { chanceAfter, median, PLANTED, runsOf } from './round-math.mjs';
 import { freeMib, START_MIB, STOP_MIB, timeOf } from './rounds.mjs';
@@ -15,8 +19,8 @@ import { ENOUGH, LEASE_SECONDS, spreadOf, STARTS } from './trial.mjs';
 export const KINDS = ['mount', 'update', 'keep'];
 const TEXTS = ['wrapped', 'pieces', 'styles', 'clamped'];
 export const PAGES = KINDS.flatMap((kind) => TEXTS.map((text) => ({ kind, page: `text-${text}-${kind}` })));
-/** The planted side's work in ms for one time of a page: 1,000 texts mounted, or 100 placed again. `wrapped` has none. */
-const PLANTED_MS = { mount: 8.5, update: 3.4, keep: 3.4 };
+/** `styles` and `clamped` have the same texts and the same planted work. */
+export const PLANTED_PAGES = PAGES.filter(({ page }) => page.startsWith('text-pieces-'));
 
 /** The fewest rounds of one lease, then of two, with a chance of 90 % or more for an "ok" without a difference. Undefined: two are not enough. */
 export function needed({ spread, seconds, starts }, chance = chanceAfter) {
@@ -35,29 +39,24 @@ export function needed({ spread, seconds, starts }, chance = chanceAfter) {
   }
 }
 
-export function rowOf({ kind, page }, starts, chance) {
+export function rowOf({ page }, starts, chance) {
   const own = starts.filter((start) => start.page === page);
   if (own.length !== STARTS) return { page, count: own.length };
   const ms = median(own.map((start) => start.ms));
   const seconds = own.reduce((sum, start) => sum + start.seconds, 0) / own.length;
   const spread = spreadOf(own.map((start) => start.ms));
-  const planted = page.startsWith('text-wrapped-') ? undefined : (PLANTED_MS[kind] / ms) * 100;
-  return { page, ms, seconds, spread, planted, needs: needed({ spread, seconds, starts: STARTS }, chance) };
+  return { page, ms, seconds, spread, needs: needed({ spread, seconds, starts: STARTS }, chance) };
 }
 
 export function report(starts, chance) {
   const rows = PAGES.map((one) => rowOf(one, starts, chance));
   const said = rows.map((row) => {
     if (row.count !== undefined) return `${row.page}: ${row.count} of ${STARTS} starts, NO ANSWER`;
-    const { page, ms, seconds, spread, planted, needs } = row;
-    const size =
-      planted === undefined
-        ? 'no planted work'
-        : `planted +${planted.toFixed(1)} %${planted < PLANTED[0] || planted > PLANTED[1] ? ', WRONG SIZE' : ''}`;
+    const { page, ms, seconds, spread, needs } = row;
     const time = needs
       ? `${needs.rounds} rounds in ${needs.leases}, ${needs.minutes.toFixed(0)} minutes`
       : 'no time: two leases are not enough';
-    return `${page}: ${ms.toFixed(2)} ms, a pair spreads ${spread.toFixed(2)} %, ${seconds.toFixed(1)} s a run, ${size}, ${time}`;
+    return `${page}: ${ms.toFixed(2)} ms, a pair spreads ${spread.toFixed(2)} %, ${seconds.toFixed(1)} s a run, ${time}`;
   });
   const minutes = rows.reduce((sum, row) => sum + (row.needs?.minutes ?? 0), 0);
   return [
@@ -66,55 +65,96 @@ export function report(starts, chance) {
   ].join('\n');
 }
 
-/** Runs all pages, in the other order every second time, and stops when the space ends. A page's line is written after each run. */
-export function runAll({ run, free, now, note }) {
-  if (free() < START_MIB) throw new Error(`${free()} MiB free, the trial needs ${START_MIB}`);
-  for (let start = 0; start < STARTS; start++)
-    for (const plan of start % 2 ? PAGES.toReversed() : PAGES) {
-      const space = free();
-      if (space < STOP_MIB) throw new Error(`${space} MiB free, the limit is ${STOP_MIB}`);
-      const began = now();
-      const ms = timeOf(plan, run(plan, start));
-      note({ start, page: plan.page, ms, seconds: (now() - began) / 1000, freeMib: space });
-    }
+/** What the planted work adds to each page of `pieces`, in % of the old side. A row takes a planted side between the two numbers of PLANTED. */
+export function sizeOf(old, planted) {
+  return PLANTED_PAGES.map(({ page }) => {
+    const [before, after] = [old, planted].map((starts) => starts.filter((one) => one.page === page));
+    if (before.length !== STARTS || after.length !== STARTS)
+      return `${page}: ${before.length} and ${after.length} of ${STARTS} starts, NO ANSWER`;
+    const [from, to] = [before, after].map((starts) => median(starts.map((one) => one.ms)));
+    const added = (to / from - 1) * 100;
+    const wrong = added < PLANTED[0] || added > PLANTED[1];
+    return `${page}: ${from.toFixed(2)} -> ${to.toFixed(2)} ms, planted ${added.toFixed(1)} %${wrong ? ', WRONG SIZE' : ''}`;
+  }).join('\n');
 }
 
-function main([action, ...rest]) {
-  if (!(action === 'run' && rest.length === 2) && !(action === 'read' && rest.length === 1))
-    throw new Error('see the first lines of this file');
-  const results = rest.at(-1);
-  const file = join(results, 'trial-pieces.jsonl');
-  if (action === 'run') {
-    const { SERIAL, FLING_JAR } = process.env;
-    if (!SERIAL || !FLING_JAR) throw new Error('SERIAL or FLING_JAR is not set');
-    const commit = readFileSync(join(rest[0], 'commit'), 'utf8').trim();
-    onlyKnown();
-    mkdirSync(results, { recursive: true });
-    writeFileSync(file, '', { flag: 'wx' });
-    const note = (line) =>
-      appendFileSync(file, JSON.stringify({ ...line, load: loadavg()[0], at: new Date().toISOString() }) + '\n');
-    note({ commit, freeMib: freeMib() });
-    const android = fileURLToPath(new URL('./android.mjs', import.meta.url));
-    runAll({
-      free: freeMib,
-      now: Date.now,
-      note,
-      run: ({ kind, page }, start) =>
-        execFileSync('node', [android, kind, SERIAL, join(rest[0], 'text.apk'), FLING_JAR, page], {
-          encoding: 'utf8',
-          env: { ...process.env, ...(start === 0 && { GATE_PICTURE: join(results, 'trial') }) },
-          maxBuffer: 1 << 26,
-        }),
-    });
-    note({ freeMib: freeMib() });
+/** Runs the pages, in the other order every second time, and stops when the space ends. What breaks it off is written down. */
+export function runAll({ run, free, now, note, beside, pages = PAGES }) {
+  if (free() < START_MIB) throw new Error(`${free()} MiB free, the trial needs ${START_MIB}`);
+  beside(); // the first look only remembers
+  try {
+    for (let start = 0; start < STARTS; start++)
+      for (const plan of start % 2 ? pages.toReversed() : pages) {
+        const space = free();
+        if (space < STOP_MIB) throw new Error(`${space} MiB free, the limit is ${STOP_MIB}`);
+        const began = now();
+        const ms = timeOf(plan, run(plan, start));
+        note({ start, page: plan.page, ms, seconds: (now() - began) / 1000, freeMib: space, beside: beside() });
+      }
+  } catch (error) {
+    note({ end: 'broke off', reason: String(error.message).slice(-2000), freeMib: free(), beside: lastLook(beside) });
+    return false;
   }
-  const lines = readFileSync(file, 'utf8')
+  note({ freeMib: free() });
+  return true;
+}
+
+const fileIn = (results) => join(results, 'trial-pieces.jsonl');
+const linesOf = (results) =>
+  readFileSync(fileIn(results), 'utf8')
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line));
-  console.log(report(lines.filter((line) => line.page)));
-  const [first, last] = [lines[0], lines.at(-1)];
-  console.log(`free space: ${first.freeMib} MiB before, ${last.freeMib} MiB at the end, ${first.at} to ${last.at}`);
+
+function runTrial(out, results, pages) {
+  const { SERIAL, FLING_JAR, LANES } = process.env;
+  if (!SERIAL || !FLING_JAR || !LANES) throw new Error('SERIAL, FLING_JAR or LANES is not set');
+  const commit = readFileSync(join(out, 'commit'), 'utf8').trim();
+  onlyKnown();
+  mkdirSync(results, { recursive: true });
+  writeFileSync(fileIn(results), '', { flag: 'wx' });
+  const note = (line) =>
+    appendFileSync(
+      fileIn(results),
+      JSON.stringify({ ...line, load: loadavg()[0], at: new Date().toISOString() }) + '\n',
+    );
+  note({ commit, freeMib: freeMib() });
+  const android = fileURLToPath(new URL('./android.mjs', import.meta.url));
+  return runAll({
+    free: freeMib,
+    now: Date.now,
+    note,
+    pages,
+    beside: watcher(LANES),
+    run: ({ kind, page }, start) =>
+      execFileSync('node', [android, kind, SERIAL, join(out, 'text.apk'), FLING_JAR, page], {
+        encoding: 'utf8',
+        env: { ...process.env, ...(start === 0 && { GATE_PICTURE: join(results, 'trial') }) },
+        maxBuffer: 1 << 26,
+      }),
+  });
+}
+
+function main(given) {
+  const decided = given.includes('--decided');
+  const [action, ...rest] = given.filter((word) => word !== '--decided');
+  const planted = action === 'run' && rest[2] === 'planted';
+  if (rest.length !== { run: planted ? 3 : 2, read: 1, size: 2 }[action]) throw new Error('see the first lines of this file');
+  const results = action === 'run' ? [rest[1]] : rest;
+  if (action === 'run' && !runTrial(rest[0], rest[1], planted ? PLANTED_PAGES : PAGES)) process.exitCode = 1;
+  const trials = results.map(linesOf);
+  const found = trials.flat().flatMap((line) => line.beside ?? []);
+  const starts = trials.map((lines) => lines.filter((line) => line.page));
+  const numbers = () =>
+    [
+      ...trials.flatMap((lines) => (lines.at(-1).end ? [`BROKE OFF: ${lines.at(-1).reason}`] : [])),
+      ...(action === 'size' ? [sizeOf(...starts)] : planted ? ['done, see size'] : [report(starts[0])]),
+      ...trials.map(
+        ([first, ...more]) =>
+          `${first.commit}: free space ${first.freeMib} MiB before, ${more.at(-1).freeMib} MiB at the end, ${first.at} to ${more.at(-1).at}`,
+      ),
+    ].join('\n');
+  console.log(printed({ line: besideLine(found), alarm: alarmed(found), decided, file: results.map(fileIn).join(' '), numbers }));
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main(process.argv.slice(2));

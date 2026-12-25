@@ -25,20 +25,23 @@ export function patternsOf(text) {
     });
 }
 
-/** The lines of `ps -axo pid=,ppid=,user=,args=`. */
+/** The lines of `ps -axo pid=,ppid=,user=,args=`, or with `lstart=` before `args=`: then each one has the time of its start. */
 export function processesOf(said) {
   return said
     .split('\n')
     .filter((line) => line.trim())
     .map((line) => {
-      const found = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+      const found =
+        /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(?:([A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d \d{4})\s+)?(.*)$/.exec(
+          line,
+        );
       if (!found) throw new Error(`not a line of ps: ${line}`);
-      return { pid: Number(found[1]), parent: Number(found[2]), user: found[3], command: found[4] };
+      return { pid: Number(found[1]), parent: Number(found[2]), user: found[3], since: found[4], command: found[5] };
     });
 }
 
-/** Our processes that are on no line of the list. This script, the programs that started it and its own `ps` are left out. */
-export function unknown(processes, patterns, { user, self }) {
+/** Our processes, without the programs of macOS. This script, the programs that started it and its own `ps` are left out. */
+export function ours(processes, { user, self }) {
   const own = new Set();
   for (let pid = self; pid > 1 && !own.has(pid); pid = processes.find((one) => one.pid === pid)?.parent ?? 0)
     own.add(pid);
@@ -46,12 +49,13 @@ export function unknown(processes, patterns, { user, self }) {
     throw new Error('this script is not in the list of ps');
   return processes.filter(
     ({ pid, parent, user: of, command }) =>
-      of === user &&
-      !own.has(pid) &&
-      !(parent === self && /^(\/bin\/)?ps /.test(command)) &&
-      !SYSTEM.test(command) &&
-      !patterns.some((pattern) => pattern.test(command)),
+      of === user && !own.has(pid) && !(parent === self && /^(\/bin\/)?ps /.test(command)) && !SYSTEM.test(command),
   );
+}
+
+/** The ones that are on no line of the list. */
+export function unknown(processes, patterns, who) {
+  return ours(processes, who).filter(({ command }) => !patterns.some((pattern) => pattern.test(command)));
 }
 
 /** Throws when something of ours runs that is not on the list. */

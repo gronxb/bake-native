@@ -51,6 +51,7 @@ diff out/old/android-pages.sha256 out/new/android-pages.sha256  # expected: no o
 
 export SIM=<simulator id>                     # iOS
 export SERIAL=<adb serial> FLING_JAR=$PWD/fling/tools/android-fling/fling.jar    # Android
+export LANES=<file>    # Android: the lanes on this machine, see beside.mjs
 for kind in ios-mount ios-scroll android-mount android-scroll; do
   python3 $kit/run.py $kind control out/old out/old results 12
 done
