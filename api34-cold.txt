@@ -1,0 +1,165 @@
+--- API 34, round 1, coldDrawOnly
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, draw only: measures 815.5 us, draws 10504.5 us, total 11320.0 us
+.
+
+Time: 0.02
+
+OK (1 test)
+
+
+--- API 34, round 1, coldMeasureAllThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, measure all, then draw: measures 4947.3 us, draws 8248.8 us, total 13196.1 us
+.
+
+Time: 0.023
+
+OK (1 test)
+
+
+--- API 34, round 1, coldMeasureSeenThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, measure the seen rows, then draw: measures 4178.6 us, draws 8142.4 us, total 12321.0 us
+.
+
+Time: 0.023
+
+OK (1 test)
+
+
+--- API 34, round 2, coldDrawOnly
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, draw only: measures 805.1 us, draws 10954.6 us, total 11759.7 us
+.
+
+Time: 0.021
+
+OK (1 test)
+
+
+--- API 34, round 2, coldMeasureAllThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, measure all, then draw: measures 5155.2 us, draws 8344.6 us, total 13499.8 us
+.
+
+Time: 0.024
+
+OK (1 test)
+
+
+--- API 34, round 2, coldMeasureSeenThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, measure the seen rows, then draw: measures 4271.7 us, draws 8178.4 us, total 12450.1 us
+.
+
+Time: 0.022
+
+OK (1 test)
+
+
+--- API 34, round 3, coldDrawOnly
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, draw only: measures 845.3 us, draws 11635.0 us, total 12480.3 us
+.
+
+Time: 0.023
+
+OK (1 test)
+
+
+--- API 34, round 3, coldMeasureAllThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, measure all, then draw: measures 5024.8 us, draws 8253.5 us, total 13278.3 us
+.
+
+Time: 0.022
+
+OK (1 test)
+
+
+--- API 34, round 3, coldMeasureSeenThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, measure the seen rows, then draw: measures 4130.3 us, draws 8395.9 us, total 12526.2 us
+.
+
+Time: 0.022
+
+OK (1 test)
+
+
+--- API 34, round 4, coldDrawOnly
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, draw only: measures 835.5 us, draws 12000.0 us, total 12835.5 us
+.
+
+Time: 0.024
+
+OK (1 test)
+
+
+--- API 34, round 4, coldMeasureAllThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, measure all, then draw: measures 5236.7 us, draws 8839.3 us, total 14075.9 us
+.
+
+Time: 0.024
+
+OK (1 test)
+
+
+--- API 34, round 4, coldMeasureSeenThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, measure the seen rows, then draw: measures 4269.8 us, draws 8293.3 us, total 12563.1 us
+.
+
+Time: 0.023
+
+OK (1 test)
+
+
+--- API 34, round 5, coldDrawOnly
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, draw only: measures 842.4 us, draws 10835.8 us, total 11678.1 us
+.
+
+Time: 0.022
+
+OK (1 test)
+
+
+--- API 34, round 5, coldMeasureAllThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, measure all, then draw: measures 5141.0 us, draws 8174.0 us, total 13315.0 us
+.
+
+Time: 0.022
+
+OK (1 test)
+
+
+--- API 34, round 5, coldMeasureSeenThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on sdk_gphone64_arm64, API 34, measure the seen rows, then draw: measures 4142.0 us, draws 8061.7 us, total 12203.6 us
+.
+
+Time: 0.021
+
+OK (1 test)
+
+

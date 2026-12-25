@@ -1,0 +1,165 @@
+--- API 28, round 1, coldDrawOnly
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, draw only: measures 1275.3 us, draws 9753.1 us, total 11028.4 us
+.
+
+Time: 0.02
+
+OK (1 test)
+
+
+--- API 28, round 1, coldMeasureAllThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, measure all, then draw: measures 3478.4 us, draws 8156.4 us, total 11634.8 us
+.
+
+Time: 0.021
+
+OK (1 test)
+
+
+--- API 28, round 1, coldMeasureSeenThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, measure the seen rows, then draw: measures 3197.9 us, draws 8670.3 us, total 11868.2 us
+.
+
+Time: 0.022
+
+OK (1 test)
+
+
+--- API 28, round 2, coldDrawOnly
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, draw only: measures 1228.3 us, draws 9528.8 us, total 10757.2 us
+.
+
+Time: 0.019
+
+OK (1 test)
+
+
+--- API 28, round 2, coldMeasureAllThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, measure all, then draw: measures 3478.5 us, draws 8044.7 us, total 11523.2 us
+.
+
+Time: 0.02
+
+OK (1 test)
+
+
+--- API 28, round 2, coldMeasureSeenThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, measure the seen rows, then draw: measures 3113.0 us, draws 8024.7 us, total 11137.7 us
+.
+
+Time: 0.02
+
+OK (1 test)
+
+
+--- API 28, round 3, coldDrawOnly
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, draw only: measures 1357.4 us, draws 9513.3 us, total 10870.7 us
+.
+
+Time: 0.019
+
+OK (1 test)
+
+
+--- API 28, round 3, coldMeasureAllThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, measure all, then draw: measures 3508.5 us, draws 8202.5 us, total 11711.0 us
+.
+
+Time: 0.021
+
+OK (1 test)
+
+
+--- API 28, round 3, coldMeasureSeenThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, measure the seen rows, then draw: measures 3025.8 us, draws 8230.8 us, total 11256.6 us
+.
+
+Time: 0.02
+
+OK (1 test)
+
+
+--- API 28, round 4, coldDrawOnly
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, draw only: measures 1320.0 us, draws 9876.1 us, total 11196.0 us
+.
+
+Time: 0.02
+
+OK (1 test)
+
+
+--- API 28, round 4, coldMeasureAllThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, measure all, then draw: measures 3384.6 us, draws 8739.8 us, total 12124.3 us
+.
+
+Time: 0.021
+
+OK (1 test)
+
+
+--- API 28, round 4, coldMeasureSeenThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, measure the seen rows, then draw: measures 3202.5 us, draws 8625.5 us, total 11827.9 us
+.
+
+Time: 0.021
+
+OK (1 test)
+
+
+--- API 28, round 5, coldDrawOnly
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, draw only: measures 1253.6 us, draws 10832.0 us, total 12085.6 us
+.
+
+Time: 0.021
+
+OK (1 test)
+
+
+--- API 28, round 5, coldMeasureAllThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, measure all, then draw: measures 3884.5 us, draws 8233.1 us, total 12117.7 us
+.
+
+Time: 0.021
+
+OK (1 test)
+
+
+--- API 28, round 5, coldMeasureSeenThenDraw
+
+com.bakenative.AdvanceTableCostDeviceTest:
+ADVANCE COLD on Android SDK built for arm64, API 28, measure the seen rows, then draw: measures 3108.0 us, draws 7892.3 us, total 11000.4 us
+.
+
+Time: 0.02
+
+OK (1 test)
+
+
