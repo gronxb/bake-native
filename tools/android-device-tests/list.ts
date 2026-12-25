@@ -87,6 +87,8 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     anAppCompatAppThatColoursItsWindowAddsNothing: 'all',
     anAppWithAHiddenToolbarBarAddsNothing: 'all',
     anAppWithAToolbarBarKeepsItsWindowAndAddsNothing: 'all',
+    besideAParagraphWithAClampTheyAllocateNothingToo: 'all',
+    aCommitThatMovesAParagraphWithALinkAllocatesNothing: 'all',
     oneNumberInEachCommitIsSeen: 'all',
   },
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
@@ -105,6 +107,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     theFirstBoxThatFillsThePageGivesTheColour: 'all',
     aListThatFillsThePageGivesItsColour: 'all',
     aRowOfAListDoesNot: 'all',
+  },
+  ParagraphLinesDeviceTest: {
+    aClampOfTwoLinesLosesNoWord: 'all',
+    aParagraphWithoutAClampStaysInItsBox: 'all',
+    aShadowIsDrawnUnderTwoStylesWithoutAClamp: 'all',
   },
   SecondFontFamilyDeviceTest: {
     theKoreanFontAlone: 'all',
