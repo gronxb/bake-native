@@ -2,7 +2,10 @@
 // A measurement, not for `main`: how long the first screen of the benchmark CoinList (React) takes on Android, from
 // the stamps that the host writes to logcat. Release build, a new process for each start, from its snapshot.
 //
-//   node benchmarks/coinlist-mount.mjs build                      once: the bundle and the release APK
+// It ends at the first draw, before the app's own code starts, so the chunks of the bundle are not needed.
+//
+//   node benchmarks/coinlist-mount.mjs bundle <width>x<height>    the snapshot, for the size of the device in dp
+//   node benchmarks/coinlist-mount.mjs apk                        once: the release APK
 //   node benchmarks/coinlist-mount.mjs run <serial> [starts=20]
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -17,26 +20,29 @@ const apk = resolve(native, 'bakenative-demo/build/outputs/apk/release/bakenativ
 const PACKAGE = 'com.bakenative.demo';
 const DEVICE_DIR = '/data/local/tmp/bake_mount';
 const [mode, serial, count = '20'] = process.argv.slice(2);
+let lastCreated = 0;
 
 const run = (file, args, cwd) => execFileSync(file, args, { cwd, stdio: 'inherit' });
 const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', maxBuffer: 64 << 20 });
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
-if (mode === 'build') {
+if (mode === 'bundle' && serial) {
   prepareCoinData();
-  run(process.execPath, [resolve(REPO, 'packages/cli/dist/bake.js'), 'build', '--target', 'android'], app);
+  const cli = resolve(REPO, 'packages/cli/dist/bake.js');
+  run(process.execPath, [cli, 'build', '--target', 'android', '--viewport', serial], app);
+} else if (mode === 'apk') {
   run('sh', [resolve(native, 'bakenative/build-rust.sh')], REPO);
   run('sh', ['./gradlew', ':bakenative-demo:assembleRelease', '--console=plain'], native);
-  for (const file of [apk, `${dist}/app.hbc`, `${dist}/frame.baked`]) {
-    if (!existsSync(file)) throw new Error(`the build made no ${file}`);
-  }
 } else if (mode === 'run' && serial && Number(count) > 0) {
   await measure(Number(count));
 } else {
-  throw new Error('usage: coinlist-mount.mjs build | run <serial> [starts]');
+  throw new Error('usage: coinlist-mount.mjs bundle <width>x<height> | apk | run <serial> [starts]');
 }
 
 async function measure(starts) {
+  for (const file of [apk, `${dist}/app.hbc`, `${dist}/frame.baked`]) {
+    if (!existsSync(file)) throw new Error(`there is no ${file}`);
+  }
   adb('install', '-r', apk);
   adb('shell', `rm -rf ${DEVICE_DIR} && mkdir -p ${DEVICE_DIR}`);
   for (const file of ['app.hbc', 'frame.baked']) adb('push', `${dist}/${file}`, `${DEVICE_DIR}/${file}`);
@@ -71,8 +77,10 @@ async function start() {
   const answer = adb('shell', `am start -W -n ${PACKAGE}/.BenchActivity ${extras}`);
   let log = '';
   for (let look = 0; look < 100; look++) {
+    // Only the newest start: `logcat -c` can leave the lines of an older one.
     log = adb('logcat', '-d', '-v', 'raw', '-s', 'bn:*');
-    if (log.includes('hydrated=') && log.includes('firstDraw=')) break;
+    log = log.slice(Math.max(0, log.lastIndexOf('activityCreate=')));
+    if (log.includes('firstDraw=') && !log.startsWith(`activityCreate=${lastCreated}\n`)) break;
     await pause(100);
   }
   const stamp = (name) => {
@@ -80,9 +88,11 @@ async function start() {
     if (!found) throw new Error(`no "${name}" in\n${log}`);
     return Number(found[1]);
   };
-  // Without the pushed files the activity shows a list of its own.
-  if (log.includes('bakedUnavailable') || stamp('adoptedNodes') === 0) throw new Error(`the snapshot was not used\n${log}`);
   const created = stamp('activityCreate');
+  if (created === lastCreated) throw new Error(`no new start in\n${log}`);
+  lastCreated = created;
+  // Without the snapshot there is no first commit before the app's code.
+  if (log.includes('bakedUnavailable')) throw new Error(`the snapshot was not used\n${log}`);
   const total = Number(answer.match(/TotalTime: (\d+)/)?.[1]);
   if (!total) throw new Error(`no TotalTime in\n${answer}`);
   return {
@@ -91,7 +101,6 @@ async function start() {
     'activity to first draw ms': stamp('firstDraw') - created,
     'activity to first commit ms': stamp('firstCommit') - created,
     'layout of the first commit ms': stamp('layoutMs'),
-    'activity to hydrated ms': stamp('hydrated') - created,
     'views of the first commit': stamp('views'),
   };
 }
