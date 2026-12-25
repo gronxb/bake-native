@@ -173,5 +173,6 @@ export function App() @{
       <TextInput class="same-field" placeholder="MMMM" testID="placeholder-enabled" accessibilityLabel="Enabled placeholder" />
       <TextInput class="same-field" placeholder="MMMM" editable={false} testID="placeholder-disabled" accessibilityLabel="Disabled placeholder" />
     </View>
+    <Text>End of the controls</Text>
   </KeyboardAwareScrollView>
 }
