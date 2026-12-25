@@ -20,7 +20,10 @@ const LEAVES = new Set(['Identifier', 'Literal', 'TemplateElement', 'ThisExpress
 
 /** Kept apart from the values of variables, in `passed`. */
 class Passed {
-  constructor(readonly node: any) {}
+  node: any;
+  constructor(node: any) {
+    this.node = node;
+  }
 }
 
 /** The arguments of `(function (a) {})(x)` and `(function (a) {}).call(self, x)`. */
