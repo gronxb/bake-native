@@ -108,6 +108,7 @@ Choose **Large** again. The text now reads **Size large**.
 | `appearance` | `'menu' \| 'wheel'` | `'menu'` | `'wheel'` draws a wheel inside an iOS `Host`. Other targets keep the menu. |
 | `enabled` | `boolean` | `true` | Set `false` to prevent changes. |
 | `accessibilityLabel` | `string` | none | Names the field for assistive technology, such as `"Size"`. |
+| `class` | `string` | none | CSS classes for a `Picker` outside a `Host`. Inside one, iOS [refuses it](#platforms). `className` is a build error on every target. |
 | `testID` | `string` | none | Identifies the picker in a UI test. |
 
 ### Picker.Item [#item]
@@ -123,7 +124,11 @@ Choose **Large** again. The text now reads **Size large**.
 
 ## Platform differences [#platforms]
 
-Inside `Host`, iOS draws a SwiftUI picker, which takes no CSS class. A `class` there throws an error when the screen draws, not in the build. Remove the class, or move the `Picker` outside the `Host`.
+Inside `Host`, iOS draws a SwiftUI picker, which takes no CSS class. A `class` there throws an error when the picker draws.
+
+On a [baked first screen](/docs/concepts/instant-first-frame) that stops the build. On a later screen it happens in the running app.
+
+Remove the class, or move the `Picker` outside the `Host`. There, iOS draws the same styled menu as the other targets, without the wheel.
 
 Android, macOS, Windows and web share one styled `select` menu that shows the selected label. Only iOS draws the wheel.
 

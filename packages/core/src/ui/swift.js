@@ -10,7 +10,7 @@ export const ROW_ALIGN = { start: 'top', center: 'center', end: 'bottom' };
 export const BUTTON_STYLE = { filled: 'borderedProminent', outlined: 'bordered', text: 'borderless' };
 
 /**
- * Refuses a class on a Picker that SwiftUI draws. The build cannot: it does not see the Host, and outside one the
+ * Refuses a class on a Picker that SwiftUI draws. The compiler cannot: it does not see the Host, and outside one the
  * class is drawn with CSS.
  */
 export function refusePickerClass(props) {
