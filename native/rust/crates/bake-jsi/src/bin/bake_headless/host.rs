@@ -110,6 +110,8 @@ impl NativeHostConfig for HeadlessHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bake_core::doc::Doc;
+    use bake_core::tags::Tag;
 
     #[test]
     fn only_first_frame_content_is_recorded_but_view_counts_continue() {
@@ -138,5 +140,30 @@ mod tests {
         assert_eq!(host.views_created, 3);
         assert_eq!(host.frame0_texts, ["hello"]);
         assert_eq!(host.frame0_images, ["first.png"]);
+    }
+
+    /// As the hosts of the five targets: one view for the text, and the image in it.
+    #[test]
+    fn a_text_with_an_image_is_one_text() {
+        let mut doc = Doc::new_with_host(HeadlessHost::new(), HeadlessHost::ROOT);
+        unsafe {
+            doc.load_stylesheet(".icon { width: 16px; height: 16px }");
+            let line = doc.create_node(Tag::Text);
+            doc.insert_node(doc.root, line, std::ptr::null_mut());
+            for words in ["Paid ", "", " today"] {
+                let child = doc.create_node(if words.is_empty() { Tag::Image } else { Tag::Text });
+                if words.is_empty() {
+                    doc.set_class_list(child, "icon");
+                    doc.set_image_source(child, "visa.png");
+                } else {
+                    doc.set_text(child, words);
+                }
+                doc.insert_node(line, child, std::ptr::null_mut());
+            }
+            doc.commit(390., 844.);
+        }
+        assert_eq!(doc.host.frame0_texts, ["Paid  today"]);
+        assert_eq!(doc.host.frame0_images, ["visa.png"]);
+        assert_eq!(doc.host.finish_frame0(), 2);
     }
 }
