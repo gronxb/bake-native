@@ -1,5 +1,6 @@
-//! The universal `TextInput` (`.bake-ui-textinput` in `ui.css`) on a native target: no background, and the
-//! color and font of the place it is in, light and dark. The user-agent style gives an `<input>` its own.
+//! The universal `TextInput` (`.bake-ui-textinput` in `controls.css` and `ui.css`) on a native target: no
+//! background, and the color and font of the place it is in, light and dark. The user-agent style gives an
+//! `<input>` its own.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
@@ -8,6 +9,7 @@ use bake_core::tags::Tag;
 use std::ptr::null_mut;
 use support::mock_doc;
 
+const CONTROLS: &str = include_str!("../../../../../packages/core/src/controls.css");
 const UI: &str = include_str!("../../../../../packages/core/src/ui/ui.css");
 const APP: &str = "
     .place { color: #1c1c1e; font-family: Georgia }
@@ -24,7 +26,7 @@ unsafe fn look(doc: &support::MockDoc, node: *mut Node) -> ([String; 4], u32) {
 
 /// The sheets in both orders: a class of the app wins also over a rule that comes later.
 fn fields(check: impl Fn(&support::MockDoc, bool, *mut Node, *mut Node)) {
-    for css in [format!("{UI}{APP}"), format!("{APP}{UI}")] {
+    for css in [format!("{CONTROLS}{UI}{APP}"), format!("{APP}{UI}{CONTROLS}")] {
         unsafe {
             let mut doc = mock_doc();
             doc.load_stylesheet(&css);

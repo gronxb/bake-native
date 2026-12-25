@@ -468,20 +468,13 @@ bake-text:where(.bake-ui-badge) {
   line-height: 1.25rem;
 }
 
-/* TextInput: one look on every target. A browser and the core both give a field a font, a color and a
-   background of its own, so this rule takes the ones of the place it is in. It has the weight of one
-   element: a class or a prop of the app wins. controls.css leaves this field out. */
+/* TextInput: one size and shape on every target. Its background, color, font and border are in controls.css. */
 input:where(.bake-ui-textinput),
 textarea:where(.bake-ui-textinput) {
   align-self: stretch;
   box-sizing: border-box;
-  margin: 0;
   padding: 7px 10px;
-  border: 1px solid rgba(127, 127, 127, 0.32);
   border-radius: 8px;
-  background-color: transparent;
-  color: inherit;
-  font-family: inherit;
   font-size: 0.9375rem;
   line-height: 1.25rem;
 }

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'vitest';
-import { app, build, newPage, open, openNative, read, RENDERERS, type Renderer, repo } from './built-app.ts';
+import { app, build, newPage, open, openNative, read, RENDERERS, type Renderer, repo, TAILWIND } from './built-app.ts';
 
 const LOOK = [
   'background-color',
@@ -54,16 +54,18 @@ async function expectLooks(page: any, name: string) {
   }
 }
 
-const source = (renderer: Renderer) => {
-  const name = renderer === 'react' ? 'className' : 'class';
-  const body = `<View ${name}="place">
-    <TextInput testID="line" /><TextInput secureTextEntry testID="secret" /><TextInput multiline testID="notes" />
-  </View>`;
-  return `import { View } from '@bake-native/${renderer}';
+const component = (renderer: Renderer, body: string) => `import { View } from '@bake-native/${renderer}';
 import { TextInput } from '@bake-native/${renderer}/ui';
 export default function App() ${renderer === 'react' ? `{ return (${body}); }` : `@{ ${body} }`}
 `;
-};
+
+const source = (renderer: Renderer) =>
+  component(
+    renderer,
+    `<View ${renderer === 'react' ? 'className' : 'class'}="place">
+    <TextInput testID="line" /><TextInput secureTextEntry testID="secret" /><TextInput multiline testID="notes" />
+  </View>`,
+  );
 
 for (const renderer of RENDERERS) {
   test(`${renderer}: a built app shows it on web and native`, { timeout: 120_000 }, async () => {
@@ -77,6 +79,30 @@ for (const renderer of RENDERERS) {
       const look = inPlace(dark);
       assert.deepEqual(await read(web, wanted), { line: look, secret: look, notes: look }, `web, dark=${dark}`);
     }
+  });
+}
+
+/** The field takes no class of its own, so a utility reaches it from the element around it. */
+const UTILITIES = {
+  'bg-[#010203]': ['background-color', 'rgb(1, 2, 3)'],
+  'text-[#040506]': ['color', 'rgb(4, 5, 6)'],
+  'font-[Verdana]': ['font-family', 'Verdana'],
+  'border-4': ['border-top-width', '4px'],
+};
+for (const renderer of RENDERERS) {
+  test(`${renderer}: a utility in a layer wins on web and native`, { timeout: 120_000 }, async () => {
+    const around = Object.keys(UTILITIES)
+      .map((name) => `[&_input]:${name}`)
+      .join(' ');
+    const body = `<View ${renderer === 'react' ? 'className' : 'class'}="${around}"><TextInput testID="line" /></View>`;
+    const root = app(renderer, { 'src/styles.css': TAILWIND }, component(renderer, body));
+    const css = await build(root, renderer);
+    const native = `<div class="${around}"><input type="text" class="bake-ui-textinput" id="line"></div>`;
+    const rows = Object.values(UTILITIES);
+    const wanted = { line: rows.map(([property]) => property) };
+    const look = { line: rows.map(([, value]) => value).join(' ') };
+    assert.deepEqual(await read(await openNative(css, native), wanted), look, 'native');
+    assert.deepEqual(await read(await open(root), wanted), look, 'web');
   });
 }
 
