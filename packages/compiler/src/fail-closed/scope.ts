@@ -1,108 +1,30 @@
 // Lexical scope analysis: pattern binding extraction, globalThis alias tracking,
 // and free global reference discovery. Polarity-aware guard extraction lives in `./guards.ts`.
-import { VISITOR_KEYS, walkAst } from './ast-utils.ts';
+import { VISITOR_KEYS } from './ast-utils.ts';
+import { blockNames, functionNames, loopNames, patternNames, switchNames } from './bindings.ts';
 import { alwaysExits, conditionGuards, staticPropName, unwrapExpr, type GuardSets } from './guards.ts';
 
-export { alwaysExits, conditionGuards, staticPropName, type GuardSets };
+import { alwaysSets, answersWithoutError, asksIfItExists, PROVED_BY, proves, throwsWhenMissing } from './questions.ts';
+import { singleWrites } from './single-writes.ts';
 
-export function patternNames(p: any, out: string[] = []): string[] {
-  if (!p) return out;
-  switch (p.type) {
-    case 'Identifier':
-      out.push(p.name);
-      break;
-    case 'ObjectPattern':
-      for (const q of p.properties) patternNames(q.type === 'RestElement' ? q.argument : q.value, out);
-      break;
-    case 'ArrayPattern':
-      for (const q of p.elements) patternNames(q, out);
-      break;
-    case 'RestElement':
-      patternNames(p.argument, out);
-      break;
-    case 'AssignmentPattern':
-      patternNames(p.left, out);
-      break;
-  }
-  return out;
-}
-
-/** var declarations hoisted to a function body (only descends into statement containers, never expressions). */
-function hoistVars(node: any, vars: string[], imported?: Set<any>): void {
-  if (!node || typeof node.type !== 'string') return;
-  switch (node.type) {
-    case 'VariableDeclaration':
-      if (node.kind === 'var') {
-        for (const d of node.declarations) if (!imported?.has(d.id)) patternNames(d.id, vars);
-      }
-      return;
-    case 'Program':
-    case 'JSXCodeBlock':
-    case 'BlockStatement':
-    case 'StaticBlock':
-      for (const s of node.body) hoistVars(s, vars, imported);
-      return;
-    case 'IfStatement':
-      hoistVars(node.consequent, vars, imported);
-      hoistVars(node.alternate, vars, imported);
-      return;
-    case 'ForStatement':
-      hoistVars(node.init, vars, imported);
-      hoistVars(node.body, vars, imported);
-      return;
-    case 'ForInStatement':
-    case 'ForOfStatement':
-      hoistVars(node.left, vars, imported);
-      hoistVars(node.body, vars, imported);
-      return;
-    case 'WhileStatement':
-    case 'DoWhileStatement':
-    case 'LabeledStatement':
-    case 'WithStatement':
-      hoistVars(node.body, vars, imported);
-      return;
-    case 'SwitchStatement':
-      for (const c of node.cases) for (const s of c.consequent) hoistVars(s, vars, imported);
-      return;
-    case 'TryStatement':
-      hoistVars(node.block, vars, imported);
-      if (node.handler) hoistVars(node.handler.body, vars, imported);
-      hoistVars(node.finalizer, vars, imported);
-      return;
-    case 'ExportNamedDeclaration':
-      hoistVars(node.declaration, vars, imported);
-      return;
-    default:
-      return;
-  }
-}
-
-/** Lexical declarations directly in a statement list. */
-function lexical(body: any[] | null | undefined, names: string[], imported?: Set<any>): void {
-  for (const s of body ?? []) {
-    const d = s?.type === 'ExportNamedDeclaration' ? s.declaration : s;
-    if (!d) continue;
-    if (d.type === 'ImportDeclaration')
-      for (const spec of d.specifiers) if (!imported?.has(spec.local)) names.push(spec.local.name);
-    if (d.type === 'VariableDeclaration' && d.kind !== 'var')
-      for (const x of d.declarations) if (!imported?.has(x.id)) patternNames(x.id, names);
-    if ((d.type === 'FunctionDeclaration' || d.type === 'ClassDeclaration') && d.id && !imported?.has(d.id))
-      names.push(d.id.name);
-  }
-}
+export { alwaysExits, conditionGuards, patternNames, staticPropName, type GuardSets };
 
 export interface FreeReference {
   name: string;
   node: any;
   member?: boolean;
   guarded: boolean;
+  /** The value goes into a variable that is written once: the uses of it that no test protects. */
+  uses?: any[];
 }
 
 /**
  * Free references of a program: [{ name, node, member, guarded }] for identifiers no scope
- * declares (`guarded`: the operand of `typeof` or inside a positive polarity guard), and
+ * declares (`guarded`: a question whether it exists, or a use that such a question protects), and
  * `globalThis.X` (plus `const g = globalThis; g.X`) member reads as
  * `{ name: X, node, member: true, guarded }`.
+ *
+ * A read into a variable that is written once is guarded when every use of the variable is.
  *
  * Optionally records `guardedPaths`: a WeakMap from AST node -> Set of positively guarded feature
  * paths (such as `'performance.mark'`, `'Intl.PluralRules'`, `'window'`) active at that node.
@@ -116,12 +38,15 @@ export function freeReferences(
 ): FreeReference[] {
   const found: FreeReference[] = [];
   const scopes: Set<string>[] = [];
-  const scopeMaps: Map<string, any>[] = [];
+  const scopeMaps: (Map<string, any> | undefined)[] = [];
+  const { writes, inits } = singleWrites(program, imported);
+  const unprotected = new Map<any, any[]>();
+  const kept: { ref: FreeReference; init: any }[] = [];
   if (predeclared) {
     const pre = new Set(predeclared);
     if (pre.size) {
       scopes.push(pre);
-      scopeMaps.push(new Map());
+      scopeMaps.push(undefined);
     }
   }
   const scopeOf = (name: string): Set<string> | undefined =>
@@ -147,14 +72,17 @@ export function freeReferences(
     if (u.name === 'globalThis' && !scopeOf('globalThis')) return true;
     return isGlobalAlias(u.name);
   };
+  /** What a variable that is written once holds: `const b = globalThis.X`, also `const { X: b } = globalThis`. */
   const resolveConstAlias = (id: any): any => {
     if (id?.type !== 'Identifier') return undefined;
-    return bindingInitOf(id.name);
+    const init = bindingInitOf(id.name);
+    return init?.fromPattern && !globalObject(init.object) ? undefined : init;
   };
 
   // Positively guarded feature names/paths active at the current AST node.
-  const tested: Set<string>[] = [];
-  const isTested = (name: string): boolean => tested.some((s) => s.has(name));
+  const tested: ReadonlySet<string>[] = [];
+  const isTested = (name: string): boolean =>
+    tested.some((s) => proves(s, name)) || (PROVED_BY[name] !== undefined && isTested(PROVED_BY[name]));
   const snapshotGuards = (): Set<string> | null => {
     let out: Set<string> | null = null;
     for (const s of tested) {
@@ -165,55 +93,46 @@ export function freeReferences(
     return out;
   };
 
-  const push = (names: string[]): number => {
-    scopeMaps.push(new Map());
+  // Whether the `try` the current code runs in answers without the error; false in a function made inside it.
+  let caught = false;
+  const isProtected = (parent: any, key: string | null, inTest: boolean, name: string | undefined): boolean =>
+    asksIfItExists(parent, key, inTest) ||
+    (name !== undefined && isTested(name)) ||
+    (caught && throwsWhenMissing(parent, key));
+
+  /** The global a variable stands for, through other variables that are written once. */
+  const heldGlobal = (init: any, depth = 0): string | undefined => {
+    const n = unwrapExpr(init);
+    if (n?.type === 'MemberExpression') return staticPropName(n.property, n.computed);
+    return n?.type === 'Identifier' && depth < 4 ? heldGlobal(bindingInitOf(n.name), depth + 1) : undefined;
+  };
+  const recordUse = (node: any, parent: any, key: string | null, inTest: boolean): void => {
+    const init = unwrapExpr(bindingInitOf(node.name));
+    if (init?.type !== 'MemberExpression' && init?.type !== 'Identifier') return;
+    // `const c = b` hands the value on: what counts is what happens to `c`.
+    if (!inits.has(node) && isProtected(parent, key, inTest, heldGlobal(init))) return;
+    const uses = unprotected.get(init);
+    if (uses) uses.push(node);
+    else unprotected.set(init, [node]);
+  };
+  const usesOf = (init: any, out: any[] = [], seen = new Set<any>()): any[] => {
+    if (seen.has(init)) return out;
+    seen.add(init);
+    for (const use of unprotected.get(init) ?? []) {
+      if (inits.has(use)) usesOf(use, out, seen);
+      else out.push(use);
+    }
+    return out;
+  };
+
+  const push = (names: string[], owner: any): number => {
+    scopeMaps.push(writes.get(owner));
     return scopes.push(new Set(names));
   };
   const pop = (): Set<string> | undefined => {
     scopeMaps.pop();
     return scopes.pop();
   };
-  const recordConstInit = (id: any, init: any): void => {
-    if (id?.type !== 'Identifier' || !init) return;
-    const cur = scopeMaps.at(-1);
-    if (cur) cur.set(id.name, init);
-  };
-
-  // Statement lists being visited, innermost last: a local alias of a global (`const r = globalThis.reportError`)
-  // counts as a feature test when its own block tests it with `typeof r === ...`.
-  // Memoized per block so checking N aliases in a large bundle stays O(N) instead of O(N^2).
-  const blocks: any[] = [];
-  const blockTypeofNames = new WeakMap<object, Set<string>>();
-  const aliasTested = (name: string): boolean => {
-    const block = blocks.at(-1);
-    if (!block) return false;
-    let names = blockTypeofNames.get(block);
-    if (!names) {
-      names = new Set<string>();
-      const root = (n: any): any => {
-        while (n && (n.type === 'ChainExpression' || n.type === 'MemberExpression'))
-          n = n.type === 'ChainExpression' ? n.expression : n.object;
-        return n;
-      };
-      walkAst(block, (n) => {
-        if (n.type === 'UnaryExpression' && n.operator === 'typeof') {
-          const r = root(n.argument);
-          if (r?.type === 'Identifier') names!.add(r.name);
-        }
-      });
-      blockTypeofNames.set(block, names);
-    }
-    return names.has(name);
-  };
-
-  const isCondition = (parent: any, key: string | null, inTest: boolean): boolean =>
-    (parent?.type === 'LogicalExpression' && (key === 'left' || inTest)) ||
-    (parent?.type === 'ConditionalExpression' && key === 'test') ||
-    (parent?.type === 'IfStatement' && key === 'test') ||
-    (parent?.type === 'UnaryExpression' && parent.operator === '!') ||
-    (parent?.type === 'WhileStatement' && key === 'test') ||
-    (parent?.type === 'BinaryExpression' && /^[!=]==?$/.test(parent.operator));
-
   const visitPattern = (p: any, parent: any): void => {
     if (!p) return;
     if (p.type === 'AssignmentPattern') {
@@ -238,6 +157,11 @@ export function freeReferences(
     let pushedCount = 0;
     for (const s of stmts) {
       visit(s, parent, key);
+      const set = alwaysSets(s, globalObject, resolveConstAlias);
+      if (set.size) {
+        tested.push(set);
+        pushedCount++;
+      }
       if (s?.type === 'IfStatement') {
         const g = conditionGuards(s.test, globalObject, resolveConstAlias);
         if (alwaysExits(s.consequent) && g.whenFalse.size) {
@@ -253,20 +177,14 @@ export function freeReferences(
   };
 
   const visitFunction = (fn: any): void => {
-    const names = ['arguments'];
-    if (fn.type === 'FunctionExpression' && fn.id) names.push(fn.id.name);
-    for (const p of fn.params) patternNames(p, names);
-    if (fn.body.type === 'BlockStatement') {
-      hoistVars(fn.body, names, imported);
-      lexical(fn.body.body, names, imported);
-    }
-    push(names);
-    blocks.push(fn.body);
+    const outer = caught;
+    caught = false;
+    push(functionNames(fn, imported), fn);
     for (const p of fn.params) visitPattern(p, fn);
     if (fn.body.type === 'BlockStatement') visitStatements(fn.body.body, fn.body, 'body');
     else visit(fn.body, fn, 'body');
-    blocks.pop();
     pop();
+    caught = outer;
   };
 
   function visit(node: any, parent: any, key: string | null, inTest = false): void {
@@ -278,20 +196,22 @@ export function freeReferences(
     switch (node.type) {
       case 'Identifier': {
         const scope = scopeOf(node.name);
-        if (scope) bindingScopes?.set(node, scope);
+        if (scope) {
+          bindingScopes?.set(node, scope);
+          recordUse(node, parent, key, inTest);
+        }
         if (globalObject(node)) {
           const pattern = parent?.type === 'VariableDeclarator' ? parent.id : parent?.left;
           if (pattern?.type === 'ObjectPattern') {
             for (const prop of pattern.properties) {
               if (prop.type === 'RestElement') continue;
               const name = staticPropName(prop.key, prop.computed);
-              if (name)
-                found.push({
-                  name,
-                  node: prop.key,
-                  member: true,
-                  guarded: isTested(name) || prop.value.type === 'AssignmentPattern',
-                });
+              if (!name) continue;
+              const guarded = isTested(name) || prop.value.type === 'AssignmentPattern';
+              const ref = { name, node: prop.key, member: true, guarded };
+              found.push(ref);
+              const init = inits.get(prop.key);
+              if (init && !guarded) kept.push({ ref, init });
             }
           } else if (parent?.operator === 'in' && key === 'right') {
             const name = staticPropName(parent.left, true);
@@ -307,7 +227,8 @@ export function freeReferences(
           found.push({
             name: viewport ? 'visualViewport' : node.name,
             node,
-            guarded: (parent?.type === 'UnaryExpression' && parent.operator === 'typeof') || isTested(node.name),
+            guarded:
+              (parent?.type === 'UnaryExpression' && parent.operator === 'typeof') || isTested(node.name) || caught,
           });
         }
         return;
@@ -318,21 +239,13 @@ export function freeReferences(
         if (globalObject(node.object)) {
           const name = staticPropName(node.property, node.computed);
           if (!name) return;
-          const guarded =
-            (parent?.type === 'UnaryExpression' && (parent.operator === 'typeof' || parent.operator === 'delete')) ||
-            isCondition(parent, key, inTest) ||
-            isTested(name) ||
-            (parent?.type === 'MemberExpression' && parent.optional && key === 'object') ||
-            (parent?.type === 'CallExpression' && parent.optional && key === 'callee') ||
-            ((parent?.type === 'AssignmentExpression' || parent?.type === 'UpdateExpression') &&
-              (key === 'left' || key === 'argument')) ||
-            parent?.type === 'ChainExpression' ||
-            node.optional ||
-            (parent?.type === 'VariableDeclarator' &&
-              key === 'init' &&
-              parent.id.type === 'Identifier' &&
-              aliasTested(parent.id.name));
-          found.push({ name, node: node.property, member: true, guarded });
+          const init = inits.get(node);
+          const guarded = init
+            ? isTested(name)
+            : isProtected(parent, key, inTest, name) || parent?.type === 'ChainExpression' || node.optional;
+          const ref = { name, node: node.property, member: true, guarded };
+          found.push(ref);
+          if (init && !guarded) kept.push({ ref, init });
         }
         return;
       }
@@ -345,42 +258,40 @@ export function freeReferences(
       case 'ClassDeclaration':
       case 'ClassExpression': {
         if (node.superClass) visit(node.superClass, node, 'superClass');
-        push(node.id ? [node.id.name] : []);
+        const outer = caught;
+        caught = false; // the fields and methods run later
+        push(node.id ? [node.id.name] : [], node);
         for (const m of node.body.body) {
           if (m.computed) visit(m.key, m, 'key');
           if (m.value) visit(m.value, m, 'value');
-          if (m.type === 'StaticBlock') {
-            const names: string[] = [];
-            hoistVars(m, names);
-            lexical(m.body, names);
-            push(names);
-            visitStatements(m.body, m, 'body');
-            pop();
-          }
+          if (m.type === 'StaticBlock') visit(m, node.body, 'body');
         }
         pop();
+        caught = outer;
+        return;
+      }
+      case 'TryStatement': {
+        const outer = caught;
+        if (node.handler) caught = answersWithoutError(node.handler);
+        visit(node.block, node, 'block');
+        caught = outer;
+        visit(node.handler, node, 'handler');
+        visit(node.finalizer, node, 'finalizer');
         return;
       }
       case 'Program':
       case 'JSXCodeBlock':
       case 'BlockStatement':
       case 'StaticBlock': {
-        const names: string[] = [];
-        if (node.type === 'Program' || node.type === 'JSXCodeBlock') hoistVars(node, names, imported);
-        lexical(node.body, names, imported);
-        push(names);
-        blocks.push(node);
+        push(blockNames(node, imported), node);
         visitStatements(node.body, node, 'body');
         if (node.type === 'JSXCodeBlock') visit(node.render, node, 'render');
-        blocks.pop();
         pop();
         return;
       }
       case 'SwitchStatement': {
         visit(node.discriminant, node, 'discriminant');
-        const names: string[] = [];
-        for (const c of node.cases) lexical(c.consequent, names);
-        push(names);
+        push(switchNames(node), node);
         for (const c of node.cases) {
           visit(c.test, c, 'test');
           visitStatements(c.consequent, c, 'consequent');
@@ -391,11 +302,8 @@ export function freeReferences(
       case 'ForStatement':
       case 'ForInStatement':
       case 'ForOfStatement': {
-        const names: string[] = [];
         const init = node.init ?? node.left;
-        if (init?.type === 'VariableDeclaration' && init.kind !== 'var')
-          for (const d of init.declarations) patternNames(d.id, names);
-        push(names);
+        push(loopNames(node), node);
         if (init?.type === 'VariableDeclaration')
           for (const d of init.declarations) {
             visitPattern(d.id, d);
@@ -411,19 +319,14 @@ export function freeReferences(
         return;
       }
       case 'CatchClause': {
-        push(patternNames(node.param));
+        push(patternNames(node.param), node);
         visitPattern(node.param, node);
         visit(node.body, node, 'body');
         pop();
         return;
       }
       case 'VariableDeclaration': {
-        for (const d of node.declarations) {
-          if (node.kind === 'const' && d.id?.type === 'Identifier' && d.init) {
-            recordConstInit(d.id, d.init);
-          }
-          visit(d, node, 'declarations');
-        }
+        for (const d of node.declarations) visit(d, node, 'declarations');
         return;
       }
       case 'VariableDeclarator':
@@ -526,5 +429,9 @@ export function freeReferences(
     }
   }
   visit(program, null, null);
+  for (const { ref, init } of kept) {
+    ref.uses = usesOf(init);
+    ref.guarded = !ref.uses.length;
+  }
   return found;
 }

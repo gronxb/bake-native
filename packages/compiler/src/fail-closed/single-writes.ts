@@ -1,0 +1,156 @@
+// Variables that are written once, with the expression they hold. Only such a variable stands for that expression
+// everywhere: the finished bundle writes a module's `const` as `var`, so the keyword does not tell.
+import { VISITOR_KEYS } from './ast-utils.ts';
+import { blockNames, functionNames, loopNames, patternNames, switchNames } from './bindings.ts';
+import { staticPropName, unwrapExpr } from './guards.ts';
+
+export interface SingleWrites {
+  /** By the node that opens a scope: what its variables hold. */
+  writes: Map<any, Map<string, any>>;
+  /** By the node that is read (`globalThis.X`, or the key `X` of a pattern): the expression in `writes`. */
+  inits: Map<any, any>;
+}
+
+interface Scope {
+  owner: any;
+  names: Set<string>;
+  /** `null`: written more than once, or with a value nobody can read here. */
+  values: Map<string, any>;
+}
+
+export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
+  const scopes: Scope[] = [];
+  const all: Scope[] = [];
+  const write = (name: string, value: any): void => {
+    for (let i = scopes.length - 1; i >= 0; i--) {
+      const { names, values } = scopes[i];
+      if (!names.has(name)) continue;
+      values.set(name, values.has(name) ? null : value);
+      return;
+    }
+  };
+  const writeUnknown = (pattern: any): void => {
+    for (const name of patternNames(pattern)) write(name, null);
+  };
+  const writePattern = (pattern: any, value: any): void => {
+    if (pattern.type === 'Identifier') return write(pattern.name, value);
+    const object = unwrapExpr(value);
+    if (pattern.type !== 'ObjectPattern' || object?.type !== 'Identifier') return writeUnknown(pattern);
+    for (const p of pattern.properties) {
+      if (p.type === 'RestElement' || p.value.type !== 'Identifier' || !staticPropName(p.key, p.computed))
+        writeUnknown(p.type === 'RestElement' ? p.argument : p.value);
+      else
+        write(p.value.name, {
+          type: 'MemberExpression',
+          object,
+          property: p.key,
+          computed: p.computed,
+          fromPattern: true,
+        });
+    }
+  };
+  const open = (owner: any, names: string[]): void => {
+    const scope = { owner, names: new Set(names), values: new Map() };
+    scopes.push(scope);
+    all.push(scope);
+  };
+
+  const children = (node: any): void => {
+    const keys = VISITOR_KEYS[node.type] ?? Object.keys(node);
+    for (const key of keys) {
+      const child = node[key];
+      if (Array.isArray(child)) for (const c of child) visit(c, node);
+      else if (child && typeof child.type === 'string') visit(child, node);
+    }
+  };
+  const inside = (node: any, names: string[]): void => {
+    open(node, names);
+    children(node);
+    scopes.pop();
+  };
+
+  function visit(node: any, parent: any): void {
+    if (!node || typeof node.type !== 'string') return;
+    switch (node.type) {
+      case 'FunctionDeclaration':
+      case 'FunctionExpression':
+      case 'ArrowFunctionExpression':
+        if (node.type === 'FunctionDeclaration' && node.id) write(node.id.name, null);
+        open(node, functionNames(node, imported));
+        if (node.type === 'FunctionExpression' && node.id) write(node.id.name, null);
+        for (const p of node.params) {
+          writeUnknown(p);
+          visit(p, node);
+        }
+        // The body shares the scope of the parameters.
+        if (node.body.type === 'BlockStatement') children(node.body);
+        else visit(node.body, node);
+        scopes.pop();
+        return;
+      case 'ClassDeclaration':
+      case 'ClassExpression':
+        if (node.type === 'ClassDeclaration' && node.id) write(node.id.name, null);
+        return inside(node, []);
+      case 'Program':
+      case 'JSXCodeBlock':
+      case 'BlockStatement':
+      case 'StaticBlock':
+        return inside(node, blockNames(node, imported));
+      case 'SwitchStatement':
+        return inside(node, switchNames(node));
+      case 'CatchClause':
+        open(node, patternNames(node.param));
+        writeUnknown(node.param);
+        children(node);
+        scopes.pop();
+        return;
+      case 'ForStatement':
+        return inside(node, loopNames(node));
+      case 'ForInStatement':
+      case 'ForOfStatement':
+        open(node, loopNames(node));
+        writeUnknown(node.left.type === 'VariableDeclaration' ? node.left.declarations[0].id : node.left);
+        children(node);
+        scopes.pop();
+        return;
+      case 'ImportDeclaration':
+        for (const s of node.specifiers) write(s.local.name, null);
+        return;
+      case 'ExportNamedDeclaration':
+        // Another module reads what is exported.
+        if (node.source) return;
+        for (const s of node.specifiers) if (s.local.type === 'Identifier') write(s.local.name, null);
+        for (const d of node.declaration?.declarations ?? []) writeUnknown(d.id);
+        break;
+      case 'VariableDeclarator':
+        if (node.init) writePattern(node.id, node.init);
+        break;
+      case 'UpdateExpression':
+        writeUnknown(node.argument);
+        break;
+      case 'AssignmentExpression':
+        // `(b = globalThis.X).a` uses the value as well.
+        if (node.operator === '=' && parent?.type === 'ExpressionStatement') writePattern(node.left, node.right);
+        else writeUnknown(node.left);
+        break;
+    }
+    children(node);
+  }
+  visit(program, null);
+
+  const writes: SingleWrites['writes'] = new Map();
+  const inits: SingleWrites['inits'] = new Map();
+  for (const { owner, values } of all) {
+    for (const [name, value] of values) {
+      if (value === null) {
+        values.delete(name);
+        continue;
+      }
+      const init = unwrapExpr(value);
+      if (init.type === 'MemberExpression' || init.type === 'Identifier')
+        inits.set(init.fromPattern ? init.property : init, init);
+    }
+    if (values.size) writes.set(owner, values);
+  }
+  return { writes, inits };
+}

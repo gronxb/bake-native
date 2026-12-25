@@ -33,6 +33,34 @@ describe('a question about a global builds', () => {
     ],
     ['a const that is tested as it is', `const b = globalThis.Buffer; export const f = (x) => b ? b.from(x) : x;`],
     ['an early return', `const b = globalThis.Buffer; export function f(x) { if (!b) return x; return b.from(x); }`],
+    [
+      'a function that is created behind the test',
+      `var b = globalThis.Buffer; function f(on) { if (b) { on('x', () => b.from(1)); } } console.log(f);`,
+    ],
+    [
+      'a function that is created behind the test of the member',
+      `export function f(on) { if (globalThis.Buffer) { on('x', () => globalThis.Buffer.from(1)); } }`,
+    ],
+    [
+      'a test in another function than the read',
+      `var b = globalThis.Buffer; function f(x) { return b ? b.from(x) : x; } console.log(f);`,
+    ],
+    [
+      'a test that a variable keeps',
+      `var b = globalThis.Buffer; var has = typeof b === 'function'; var f = (x) => has ? b.from(x) : x; console.log(f);`,
+    ],
+    [
+      'a test of a member of the variable',
+      `function f() { const p = globalThis.process; if (typeof p?.cwd !== 'function') throw new Error(); return p; } f();`,
+    ],
+    [
+      'a variable that another one takes over',
+      `var b = globalThis.Buffer; var c = b; var f = (x) => c ? c.from(x) : x; console.log(f);`,
+    ],
+    [
+      'a variable that the bundle writes when the module runs',
+      `var b; var init = () => { b = globalThis.Buffer; }; var f = (x) => b ? b.from(x) : x; init(); console.log(f);`,
+    ],
     ['an optional call', `const b = globalThis.Buffer; export const f = (x) => b?.from(x);`],
     // @exodus/bytes 1.15.1, base64.js.
     ['a const from a pattern', `const { Buffer: b } = globalThis; export const f = (x) => b ? b.from(x) : x;`],
@@ -45,6 +73,10 @@ describe('a question about a global builds', () => {
          g.__registry[name] ??= {};
          return g.__registry[name];
        }`,
+    ],
+    [
+      'an object that is set behind an operator',
+      `globalThis.__r || (globalThis.__r = {}); console.log(globalThis.__r.a);`,
     ],
     [
       'an object that is set when it is missing',
@@ -79,6 +111,30 @@ describe('a use that no question protects stays refused', () => {
     ],
     ['a const that is passed on', `const b = globalThis.Buffer; export const f = (run) => run(b);`, 'Buffer'],
     ['a const that is exported', `export const b = globalThis.Buffer;`, 'Buffer'],
+    [
+      'a function before the write that asks nothing',
+      `function f() { return b.from('a'); } var b = globalThis.Buffer; console.log(f);`,
+      'Buffer',
+    ],
+    [
+      'a typeof in another place',
+      `var b = globalThis.Buffer; var has = typeof b === 'function'; var f = () => b.from('a'); console.log(has, f);`,
+      'Buffer',
+    ],
+    [
+      'a variable that holds globalThis',
+      `var g = globalThis; var f = () => g.Buffer.from('a'); console.log(f);`,
+      'Buffer',
+    ],
+    ['a variable that another one takes over', `var b = globalThis.Buffer; var c = b; c.from('a');`, 'Buffer'],
+    ['a shadowed variable that is tested', `var b = globalThis.Buffer; var f = (b) => b && 1; b.from(f);`, 'Buffer'],
+    ['a write whose value is used at once', `var b; (b = globalThis.Buffer).from('a');`, 'Buffer'],
+    [
+      'a value a catch lets through',
+      `var x; try { x = globalThis.Buffer; } catch {} export const f = () => x.from('a');`,
+      'Buffer',
+    ],
+    ['a pattern without a test', `var { Buffer: b } = globalThis; b.from('a');`, 'Buffer'],
     ['a value that is passed on', `export const f = (run) => run(globalThis.Buffer);`, 'Buffer'],
     [
       'the branch without it',
@@ -108,6 +164,12 @@ describe('a use that no question protects stays refused', () => {
       '__registry',
     ],
     [
+      'an object that a function declared earlier reads',
+      `function f() { return globalThis.__registry.a; } globalThis.__registry = {}; console.log(f);`,
+      '__registry',
+    ],
+    ['an object that is set to nothing', `globalThis.__registry = undefined; globalThis.__registry.a;`, '__registry'],
+    [
       'an object that is set in one case',
       `if (Math.random() > 0.5) globalThis.__registry = {}; export const r = globalThis.__registry.a;`,
       '__registry',
@@ -119,5 +181,19 @@ describe('a use that no question protects stays refused', () => {
     ],
   ])('%s', (_, code, name) => {
     expect(refused(code)).toContain(name);
+  });
+});
+
+describe('the message of a refusal names the question that would make it build', () => {
+  const message = (code: string): string => globalIssues(parseAst(code))[0].message;
+  test('a member', () => {
+    expect(message('globalThis.Buffer.from(1)')).toContain("test it first: `typeof globalThis.Buffer !== 'undefined'`");
+  });
+  test('a bare name that the support list does not know', () => {
+    expect(message('new ReadableStream()')).toContain("test it first: `typeof ReadableStream !== 'undefined'`");
+  });
+  test('a variable', () => {
+    const text = message('const b = globalThis.Buffer; b.from(1)');
+    expect(text).toContain("test it where the variable is used: `typeof globalThis.Buffer !== 'undefined'`");
   });
 });
