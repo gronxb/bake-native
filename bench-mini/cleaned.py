@@ -2,7 +2,7 @@
 """cleaned.py : when the owner's cleaning job last wrote its log. For the script of a timed row on the Mac mini, and for nobody by hand.
 
     cleaned.py wait <minutes of the part> [--log <path>]   before the start: may wait, prints what it did
-    cleaned.py changed [--log <path>]                      prints the change time in ms, or `unknown`
+    cleaned.py changed [--log <path>]                      prints the change time in s, or `unknown`
     cleaned.py beside <earlier> <pair> [--log <path>]      between two pairs: prints the new change time, then the mark for the pair, if any
 
 Rule of the audit (25 Dec 2026): a timed row's own script may read one thing, the change time of this one file, before the start and between
@@ -10,7 +10,7 @@ two pairs. The file is never opened, its size is not used, no folder is listed. 
 The path stands in no branch, pull request or issue, and nothing here prints it. It comes from --log or from the first line of PATH_FILE on the machine.
 
 The limit: the time says when the job last WROTE its log, not when it began. "Just after a run" means after its last line.
-A mark is only printed. It drops no pair and changes no verdict. Every command ends with 0, so a row never fails because of it."""
+A mark is only printed. It drops no pair and can only turn a verdict into "cannot answer". Every command ends with 0, so a row never fails because of it."""
 import os, sys, time
 
 PATH_FILE = "~/.bench-host/cleaning-log"
@@ -80,13 +80,13 @@ def main(args):
     if "--log" in args:
         at = args.index("--log")
         given, args = args[at + 1], args[:at] + args[at + 2:]
-    path, show = log_path(given), lambda t: "unknown" if t is None else repr(t * 1000)
+    path, show = log_path(given), lambda t: "unknown" if t is None else repr(t)  # as text and back it is the same number
     if args[0] == "wait":
         print(wait(float(args[1]) * 60, path), flush=True)
     elif args[0] == "changed":
         print(show(changed(path)))
     elif args[0] == "beside":
-        seen, mark = beside(None if args[1] == "unknown" else float(args[1]) / 1000, args[2], path)
+        seen, mark = beside(None if args[1] == "unknown" else float(args[1]), args[2], path)
         print(show(seen) + (f"\n{mark}" if mark else ""))
     else:
         sys.exit(__doc__)
