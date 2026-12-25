@@ -23,9 +23,10 @@ const ANDROID: f32 = 2.625;
 /// `[left, top, right, bottom]`
 type Edges = [f64; 4];
 
-/// The backgrounds of inline boxes in Chromium 159.0.8154.6, started with `--force-device-scale-factor`: the scale,
+/// Inline boxes in Chromium 159.0.8154.6, started with `--force-device-scale-factor`: the scale,
 /// the edges from `getBoundingClientRect` in CSS px, and the edges of the drawn pixels.
-const CHROMIUM: [(f64, Edges, Edges); 24] = [
+const CHROMIUM: [(f64, Edges, Edges); 60] = [
+    // A background.
     (1., [32.546875, 23.1875, 80.59375, 40.1875], [33., 23., 81., 40.]),
     (1., [55.9375, 63.4375, 103.984375, 80.4375], [56., 63., 104., 80.]),
     (1., [29.34375, 104.59375, 77.390625, 121.59375], [29., 105., 77., 122.]),
@@ -50,17 +51,61 @@ const CHROMIUM: [(f64, Edges, Edges); 24] = [
     (3., [55.942711, 63.447918, 103.984379, 81.114586], [168., 190., 312., 243.]),
     (3., [29.34375, 104.598961, 77.385418, 122.265629], [88., 314., 232., 367.]),
     (3., [74.140625, 147.796875, 122.182293, 165.463543], [222., 443., 367., 496.]),
+    // A border of 1px and no background.
+    (1., [32.546875, 22.1875, 82.59375, 41.1875], [33., 22., 83., 41.]),
+    (1.25, [32.549999, 22.6, 82.200001, 41.800001], [41., 28., 103., 52.]),
+    (1.5, [32.541668, 22.197918, 81.916668, 41.531252], [49., 33., 123., 62.]),
+    (2., [32.539063, 22.195313, 82.578125, 42.195313], [65., 44., 165., 84.]),
+    (2.625, [32.541668, 22.482143, 82.107143, 41.910715], [85., 59., 216., 110.]),
+    (3., [32.541668, 22.197918, 82.583336, 41.864586], [98., 67., 248., 126.]),
+    // A background with a radius of 4px, measured in the middle of each side.
+    (1., [55.9375, 63.4375, 103.984375, 80.4375], [56., 63., 104., 80.]),
+    (1.25, [55.950001, 63.650002, 104., 81.250002], [70., 80., 130., 102.]),
+    (1.5, [55.947918, 63.114586, 103.989586, 81.114586], [84., 95., 156., 122.]),
+    (2., [55.9375, 63.445313, 103.976563, 81.445313], [112., 127., 208., 163.]),
+    (2.625, [55.940475, 63.494049, 103.982143, 81.398811], [147., 167., 273., 214.]),
+    (3., [55.942711, 63.447918, 103.984379, 81.114586], [168., 190., 312., 243.]),
+    // A background over two lines, a box in each.
+    (1., [29.34375, 104.59375, 46.25, 121.59375], [29., 105., 46., 122.]),
+    (1., [7.09375, 128.59375, 29.34375, 145.59375], [7., 129., 29., 146.]),
+    (1.25, [29.35, 104.800003, 46.25, 122.400003], [37., 131., 58., 153.]),
+    (1.25, [7.1, 128.800003, 29.35, 146.400003], [9., 161., 37., 183.]),
+    (1.5, [29.34375, 104.260422, 46.25, 122.260422], [44., 156., 69., 183.]),
+    (1.5, [7.09375, 128.260422, 29.34375, 146.260422], [11., 192., 44., 219.]),
+    (2., [29.335938, 104.59375, 46.234375, 122.59375], [59., 209., 92., 245.]),
+    (2., [7.09375, 128.59375, 29.335938, 146.59375], [14., 257., 59., 293.]),
+    (2.625, [29.339287, 104.64286, 46.238096, 122.547623], [77., 275., 121., 322.]),
+    (2.625, [7.095238, 128.642853, 29.339285, 146.547615], [19., 338., 77., 385.]),
+    (3., [29.34375, 104.598961, 46.244793, 122.265629], [88., 314., 139., 367.]),
+    (3., [7.098958, 128.598969, 29.343751, 146.265636], [21., 386., 88., 439.]),
+    // A width or a height below one device pixel.
+    (1., [74.140625, 187.109375, 74.734375, 187.796875], [74., 187., 75., 188.]),
+    (1., [74.375, 207.90625, 74.671875, 217.296875], [74., 208., 75., 217.]),
+    (1.25, [74.150002, 187.699997, 74.750002, 188.399997], [93., 235., 94., 236.]),
+    (1.25, [74.375, 208.5, 74.675, 217.900001], [93., 261., 94., 272.]),
+    (1.5, [74.145836, 187.427094, 74.739586, 188.12501], [111., 281., 112., 282.]),
+    (1.5, [74.375, 208.229172, 74.666667, 217.625006], [112., 312., 113., 326.]),
+    (2., [74.140625, 187.601563, 74.734375, 188.296875], [148., 375., 149., 377.]),
+    (2., [74.367188, 208.398438, 74.664063, 217.796875], [149., 417., 150., 436.]),
+    (2.625, [74.14286, 187.625, 74.738099, 188.321429], [195., 493., 196., 494.]),
+    (2.625, [74.369049, 208.422623, 74.666668, 217.821432], [195., 547., 196., 572.]),
+    (3., [74.140625, 187.432297, 74.739583, 188.130213], [222., 562., 224., 564.]),
+    (3., [74.369797, 208.234375, 74.666672, 217.630209], [223., 625., 224., 653.]),
 ];
 
-/// Where Chromium draws an edge, in device pixels: its place is in steps of 1/64 pixel, and half a pixel goes up.
-fn drawn_edge(css: f64, scale: f64) -> f64 {
-    ((css * scale * 64.).round() / 64. + 0.5).floor()
+/// Where Chromium draws a box, in device pixels. The place of an edge is in steps of 1/64 pixel, and half a pixel goes
+/// up. A side of more than 4 steps does not disappear: it is one pixel long.
+fn drawn(exact: Edges, scale: f64) -> Edges {
+    let steps = |css: f64| (css * scale * 64.).round();
+    let [left, top, right, bottom] = exact.map(|edge| (steps(edge) / 64. + 0.5).floor());
+    let end = |first: f64, last: f64, size: f64| if last == first && steps(size) > 4. { first + 1. } else { last };
+    [left, top, end(left, right, exact[2] - exact[0]), end(top, bottom, exact[3] - exact[1])]
 }
 
 #[test]
 fn the_rule_of_these_tests_is_chromiums() {
-    for (scale, exact, drawn) in CHROMIUM {
-        assert_eq!(exact.map(|edge| drawn_edge(edge, scale)), drawn, "{exact:?} at {scale}");
+    for (scale, exact, chromium) in CHROMIUM {
+        assert_eq!(drawn(exact, scale), chromium, "{exact:?} at {scale}");
     }
 }
 
@@ -70,8 +115,7 @@ unsafe fn mock(scale: f32) -> Box<MockDoc> {
     doc.dpr = scale;
     doc.load_stylesheet(
         "body { margin: 0 }
-         .line { display: block; font: 16px/24px FixtureMono; width: 200px; flex-shrink: 0 }
-         .box { background-color: #00f; padding: 1.3px 2.7px }",
+         .line { display: block; font: 16px/24px FixtureMono; width: 200px; flex-shrink: 0 }",
     );
     doc
 }
@@ -83,15 +127,27 @@ unsafe fn add(doc: &mut MockDoc, parent: *mut Node, tag: Tag, style: &str) -> *m
     node
 }
 
+const BACKGROUND: (&str, &str) = ("background-color: #00f; padding: 1.3px 2.7px", "cdefgh");
+
 /// A paragraph with a text and an inline box, and the box.
 unsafe fn paragraph(doc: &mut MockDoc, parent: *mut Node, style: &str) -> (*mut Node, *mut Node) {
+    paragraph_with(doc, parent, style, BACKGROUND)
+}
+
+unsafe fn paragraph_with(
+    doc: &mut MockDoc,
+    parent: *mut Node,
+    style: &str,
+    (box_style, text): (&str, &str),
+) -> (*mut Node, *mut Node) {
     let line = add(doc, parent, Tag::Text, style);
     doc.set_class_list(line, "line");
     let lead = add(doc, line, Tag::Text, "");
     doc.set_text(lead, "ab ");
-    let boxed = add(doc, line, Tag::Text, "");
-    doc.set_class_list(boxed, "box");
-    doc.set_text(boxed, "cdefgh");
+    let boxed = add(doc, line, Tag::Text, box_style);
+    if !text.is_empty() {
+        doc.set_text(boxed, text);
+    }
     (line, boxed)
 }
 
@@ -120,18 +176,21 @@ unsafe fn corners(doc: &MockDoc, line: *mut Node) -> ([f64; 2], [f64; 2]) {
     (exact, snapped)
 }
 
-/// The box of a paragraph, as `(what the host draws, what Chromium draws)`, in device pixels.
+/// The box of a paragraph, as `(what the host draws, what Chromium draws)`, in device pixels. Of a box over two lines
+/// it is the area around both parts: the parts follow the same rule, so the outer edges are the rounded ones.
 unsafe fn edges(doc: &MockDoc, line: *mut Node, boxed: *mut Node) -> (Edges, Edges) {
     let scale = f64::from(doc.dpr);
     let (exact, snapped) = corners(doc, line);
-    let boxes = paint(doc, line).inline_boxes;
-    assert_eq!(boxes.len(), 1);
-    let [x, y, w, h] = boxes[0].xywh.map(f64::from);
-    let host = [snapped[0] + x, snapped[1] + y, snapped[0] + x + w, snapped[1] + y + h].map(|v| v * scale);
+    let mut host = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for part in paint(doc, line).inline_boxes {
+        let [x, y, w, h] = part.xywh.map(f64::from);
+        let part = [snapped[0] + x, snapped[1] + y, snapped[0] + x + w, snapped[1] + y + h].map(|v| v * scale);
+        host = [host[0].min(part[0]), host[1].min(part[1]), host[2].max(part[2]), host[3].max(part[3])];
+    }
     let own = (*boxed).applied.frame.unwrap();
     let [x, y, w, h] = [own.x, own.y, own.w, own.h].map(f64::from);
     let place = [exact[0] + x, exact[1] + y, exact[0] + x + w, exact[1] + y + h];
-    (host, place.map(|edge| drawn_edge(edge, scale)))
+    (host, drawn(place, scale))
 }
 
 fn near(got: &[f64], expected: &[f64]) -> bool {
@@ -150,20 +209,43 @@ fn sent(doc: &MockDoc, line: *mut Node) -> (usize, usize) {
 
 const PLACES: [(f32, f32); 5] = [(0., 0.), (10.3, 20.2), (33.7, 60.45), (7.1, 101.6), (51.9, 144.8)];
 
+/// `(name, width of the paragraph, the box, its parts)`
+const KINDS: [(&str, f32, (&str, &str), usize); 6] = [
+    ("background", 200., BACKGROUND, 1),
+    ("border only", 200., ("border: 1px solid #00f", "cdefgh"), 1),
+    ("radius", 200., ("background-color: #00f; border-radius: 4px", "cdefgh"), 1),
+    ("two lines", 70., ("background-color: #00f", "cd efg"), 2),
+    (
+        "a width below one pixel",
+        200.,
+        ("display: inline-block; width: 0.3px; height: 9.4px; background-color: #00f", ""),
+        1,
+    ),
+    (
+        "a size below one pixel",
+        200.,
+        ("display: inline-block; width: 0.6px; height: 0.7px; background-color: #00f", ""),
+        1,
+    ),
+];
+
 #[test]
 fn an_inline_box_is_drawn_between_whole_device_pixels() {
     let mut wrong = Vec::new();
     for scale in SCALES {
         for (left, top) in PLACES {
-            unsafe {
-                let mut doc = mock(scale);
-                let root = doc.root;
-                let (line, boxed) =
-                    paragraph(&mut doc, root, &format!("position: absolute; left: {left}px; top: {top}px"));
-                commit(&mut doc);
-                let (host, chromium) = edges(&doc, line, boxed);
-                if !near(&host, &chromium) {
-                    wrong.push(format!("{left}, {top} at {scale}: drawn {host:.3?}, Chromium {chromium:?}"));
+            for (kind, width, boxed, parts) in KINDS {
+                unsafe {
+                    let mut doc = mock(scale);
+                    let root = doc.root;
+                    let style = format!("position: absolute; left: {left}px; top: {top}px; width: {width}px");
+                    let (line, boxed) = paragraph_with(&mut doc, root, &style, boxed);
+                    commit(&mut doc);
+                    assert_eq!(paint(&doc, line).inline_boxes.len(), parts, "{kind}");
+                    let (host, chromium) = edges(&doc, line, boxed);
+                    if !near(&host, &chromium) {
+                        wrong.push(format!("{kind}, {left}, {top} at {scale}: drawn {host:.3?}, Chromium {chromium:?}"));
+                    }
                 }
             }
         }
