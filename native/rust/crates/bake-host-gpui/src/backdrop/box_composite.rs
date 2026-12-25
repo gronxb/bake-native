@@ -123,10 +123,12 @@ pub(super) fn fingerprint_backdrop(
         match &r.content {
             PaintContent::Text {
                 text,
+                fragments,
                 color_argb,
                 font_size,
                 font_variant_numeric,
                 underline_offset,
+                letter_spacing,
                 ..
             } => {
                 1u8.hash(&mut h);
@@ -135,6 +137,13 @@ pub(super) fn fingerprint_backdrop(
                 font_size.to_bits().hash(&mut h);
                 font_variant_numeric.hash(&mut h);
                 underline_offset.map(f32::to_bits).hash(&mut h);
+                letter_spacing.to_bits().hash(&mut h);
+                // Each piece is drawn in the place and the look of its own run.
+                for piece in fragments {
+                    let (f, run) = (piece.frame, &piece.run);
+                    [f.x, f.y, f.w, f.h, run.font_size, run.letter_spacing].map(f32::to_bits).hash(&mut h);
+                    (run.argb, run.weight, run.italic).hash(&mut h);
+                }
             }
             PaintContent::Svg { xml, color_argb } => {
                 2u8.hash(&mut h);
