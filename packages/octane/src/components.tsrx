@@ -12,6 +12,7 @@ import {
   webSpinnerStyle,
   writtenStyle,
   inSourceOrder,
+  withPlaceholderColor,
 } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import {
@@ -100,7 +101,10 @@ export function Pressable(props) @{
     }
   };
   const host = hostAttributes(props, WEB ? undefined : NATIVE_BOX_EXPLICIT_ATTRS);
-  if (!WEB) host.role ??= 'button';
+  if (!WEB) {
+    host['data-bake-button'] = true;
+    host.role ??= 'button';
+  }
   if (typeof disabled === 'boolean') host['aria-disabled'] = String(disabled);
   if (isDisabled) {
     delete host.onClick;
@@ -299,7 +303,8 @@ export function ScrollView(props) @{
 export function TextInput(props) @{
   const editable = props.editable !== false;
   const multiline = props.multiline === true;
-  const style = octaneStyle(props.style);
+  const ownStyle = octaneStyle(props.style);
+  const style = WEB ? keepMark(withPlaceholderColor(ownStyle, props.placeholderTextColor), props.style) : ownStyle;
   const cls = props.class ?? props.className;
   const inputCls = cls ? `bake-textinput ${cls}` : 'bake-textinput';
   // Host change means commit. TextInput reports both callbacks on the same edit.

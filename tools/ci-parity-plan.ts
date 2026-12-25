@@ -8,11 +8,11 @@
 //
 // Pure decision/matching helpers are exported so `tools/ci-parity-plan.test.ts` tests the exact
 // rules invoked by the workflow.
-import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { githubApi, type GitRunner, lines, repoRoot, runGit } from './ci-github.ts';
+import { hermesInputsHash } from './ci-hermes-inputs.ts';
 import { type LastResult, type MacosJob, readLastResults } from './ci-macos-green.ts';
 
 export interface PathRule {
@@ -63,17 +63,17 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Workflow, planner, and `pnpm check` harness shared by both macOS jobs.
   {
-    test: /^(?:\.github\/workflows\/macos\.yml|\.github\/actions\/.+|tools\/ci-(?:parity-plan|macos-green|github)\.ts|tools\/check(?:-plan|-process|-cache)?\.ts)$/,
+    test: /^(?:\.github\/workflows\/macos\.yml|\.github\/actions\/.+|tools\/ci-(?:parity-plan|hermes-inputs|macos-green|github)\.ts|tools\/check(?:-plan|-process|-cache)?\.ts)$/,
     signalEngineAndRust: true,
     appleHost: true,
     reason: 'macOS workflow or check harness',
   },
-  // Hermes build plugin & pinned SHA (affects cache key and static Apple VM linked by both jobs).
+  // Hermes build plugin, our Intl code & pinned SHA (affects cache key and static Apple VM linked by both jobs).
   {
-    test: /^tools\/build-hermes\/(?:Package\.swift|Plugins\/)/,
+    test: /^tools\/build-hermes\/(?:Package\.swift|(?:Plugins|intl)\/)/,
     signalEngineAndRust: true,
     appleHost: true,
-    reason: 'Hermes Apple build plugin / pin',
+    reason: 'Hermes Apple build plugin / Intl code / pin',
   },
   // Vendored sources, patches, workspace manifests, lockfile, and Rust toolchain config.
   {
@@ -133,7 +133,7 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Apple SwiftPM package, UIKit host/tests, and Apple CI scripts.
   {
-    test: /^(?:Package\.swift|Package\.resolved|\.swiftpm\/|native\/uikit\/|native\/uikit-tests\/|tools\/build-rust-apple\.sh$|tools\/apple-boot-sim\.ts$|tools\/apple-host-tests\.ts$|packages\/cli\/test\/xcframework\.test\.ts$)/,
+    test: /^(?:Package\.swift|Package\.resolved|\.swiftpm\/|native\/uikit\/|native\/uikit-tests\/|registry\/modules\/enriched-markdown\/EnrichedMarkdown\.swift$|tools\/build-rust-apple\.sh$|tools\/apple-boot-sim\.ts$|tools\/apple-host-tests\.ts$|packages\/cli\/test\/xcframework\.test\.ts$)/,
     signalEngineAndRust: false,
     appleHost: true,
     reason: 'Apple host / SwiftPM / iOS Simulator tooling',
@@ -279,42 +279,9 @@ export function extractHermesPinnedSha(pluginSwift: string): string {
   return match[1];
 }
 
-/**
- * Computes the exact `hashFiles('tools/build-hermes/Package.swift', 'tools/build-hermes/Plugins/**')`
- * digest (SHA-256 over the raw SHA-256 digests of sorted matched files).
- */
-export function computeHermesPluginHash(repoRoot: string): string {
-  const files: string[] = [];
-  const pkgSwift = join(repoRoot, 'tools/build-hermes/Package.swift');
-  if (existsSync(pkgSwift)) files.push('tools/build-hermes/Package.swift');
-
-  const pluginsDir = join(repoRoot, 'tools/build-hermes/Plugins');
-  const walk = (dir: string, relBase: string) => {
-    if (!existsSync(dir)) return;
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const rel = `${relBase}/${entry.name}`;
-      const abs = join(dir, entry.name);
-      if (entry.isDirectory()) walk(abs, rel);
-      else if (entry.isFile()) files.push(rel);
-    }
-  };
-  walk(pluginsDir, 'tools/build-hermes/Plugins');
-  files.sort();
-  if (files.length === 0) throw new Error('No Hermes plugin files found under tools/build-hermes');
-
-  const outer = createHash('sha256');
-  for (const rel of files) {
-    const fileDigest = createHash('sha256')
-      .update(readFileSync(join(repoRoot, rel)))
-      .digest();
-    outer.update(fileDigest);
-  }
-  return outer.digest('hex');
-}
-
 /** Builds the canonical macOS ARM64 static Hermes cache key shared across parity jobs. */
-export function computeHermesCacheKey(pinnedSha: string, pluginHash: string): string {
-  return `hermes-${pinnedSha}-${pluginHash}-macosx-iphoneos-iphonesimulator-static-macOS-ARM64`;
+export function computeHermesCacheKey(pinnedSha: string, inputsHash: string): string {
+  return `hermes-${pinnedSha}-${inputsHash}-macosx-iphoneos-iphonesimulator-static-macOS-ARM64`;
 }
 
 /** Git refs whose GitHub Actions caches are restorable by the current workflow run. */
@@ -398,10 +365,7 @@ async function main(): Promise<void> {
   const repository = process.env.GITHUB_REPOSITORY ?? '';
   const pluginSwiftPath = join(repoRoot, 'tools/build-hermes/Plugins/BuildHermes/plugin.swift');
   const pinnedSha = extractHermesPinnedSha(readFileSync(pluginSwiftPath, 'utf8'));
-  const hermesKey = computeHermesCacheKey(
-    pinnedSha,
-    process.env.HERMES_PLUGIN_HASH || computeHermesPluginHash(repoRoot),
-  );
+  const hermesKey = computeHermesCacheKey(pinnedSha, hermesInputsHash('apple'));
 
   const decide = async (): Promise<Record<MacosJob, JobDecision>> => {
     let bases: Record<MacosJob, JobBase>;

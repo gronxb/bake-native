@@ -88,6 +88,12 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
+  /// The payload of `load`: the size of the file in CSS px, whatever the box and the scale are.
+  var naturalSizeJson: String {
+    let size = currentDecoded?.naturalSize ?? .zero
+    return "{\"naturalWidth\":\(size.width),\"naturalHeight\":\(size.height)}"
+  }
+
   func setLoadHandlers(onLoad: (@MainActor () -> Void)?, onError: (@MainActor (String) -> Void)?) {
     onLoadListener = onLoad
     onErrorListener = onError

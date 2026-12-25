@@ -54,6 +54,8 @@ type Alignment = Position | 'self-start' | 'self-end' | 'stretch' | 'baseline' |
 type Distribution = Position | 'space-between' | 'space-around' | 'space-evenly';
 
 export interface ViewStyle {
+  /** A CSS variable, which `var(--name)` reads in this element and inside it. A number has no unit. */
+  [variable: `--${string}`]: string | number | undefined;
   display?: 'flex' | 'none' | 'block' | 'contents' | 'grid' | 'inline-flex' | 'inline-grid' | 'inline-block' | Global;
   position?: 'static' | 'relative' | 'absolute' | 'fixed' | 'sticky' | Global;
   /** The four sides at once. */

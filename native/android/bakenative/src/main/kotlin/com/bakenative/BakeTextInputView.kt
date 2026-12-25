@@ -1,7 +1,6 @@
 package com.bakenative
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -11,6 +10,7 @@ import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
 import android.text.Layout
+import android.text.Spanned
 import android.text.TextWatcher
 import android.text.method.KeyListener
 import android.text.method.PasswordTransformationMethod
@@ -32,7 +32,6 @@ import kotlin.math.roundToInt
 open class BakeTextInput(context: Context, multiline: Boolean = false) : EditText(context), BakeFramedView {
     /** The CSS box with `background-clip: padding-box` or unequal border sides (the shared painter). */
     private val boxBackground = BakeBoxDrawable()
-    private val defaultHintTextColors: ColorStateList? = hintTextColors
 
     /** Each side's border width, px, when they differ (after `applyVisual`): drawn as a ring. */
     internal fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) {
@@ -40,12 +39,9 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         if (boxBackground.box.hasDrawableContent) background = boxBackground
     }
 
-    internal fun applyPlaceholderColor(hasColor: Boolean, argb: Int) {
-        if (hasColor) {
-            setHintTextColor(argb)
-        } else if (defaultHintTextColors != null) {
-            setHintTextColor(defaultHintTextColors)
-        }
+    /** The core names the color of every placeholder; 0 is transparent. */
+    internal fun applyPlaceholderColor(argb: Int) {
+        if (currentHintTextColor != argb) setHintTextColor(argb)
     }
 
     internal fun applyFontVariantNumeric(bits: Int) {
@@ -70,7 +66,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         setTextColor(argb)
         isCursorVisible = !isReadOnly && Color.alpha(argb) != 0
         if (fontSizePx > 0f) setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSizePx)
-        typeface = BakeTypefaceCache.get(weight, italic)
+        val otherFonts = fonts.style(weight, italic)
         val hGrav = when (textAlign) {
             1 -> Gravity.CENTER_HORIZONTAL
             2 -> Gravity.END
@@ -80,8 +76,29 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         includeFontPadding = false
         insets.set(insetLeftPx.roundToInt(), insetTopPx.roundToInt(), insetRightPx.roundToInt(), insetBottomPx.roundToInt())
         cssLineHeight = lineHeightPx.roundToInt()
-        placeLines()
+        if (otherFonts) applyFonts() else placeLines()
     }
+
+    /** The core sends the first family with the style, see [BakeText.applyRunFamily]. */
+    internal fun applyRunFamily(family: String) {
+        if (fonts.firstFamily(family)) applyFonts()
+    }
+
+    internal fun applyFontFamily(families: String, fontSynthesis: Int) {
+        if (fonts.families(families, fontSynthesis)) applyFonts()
+    }
+
+    private fun applyFonts() {
+        typeface = fonts.typeface
+        placeLines()
+        text?.let { fonts.draw(it, 0, it.length) }
+        // Android lays a hint out by itself, so it needs the fonts too.
+        val drawn = fonts.drawn(hint?.toString() ?: return)
+        if (drawn is Spanned || hint is Spanned) hint = drawn
+    }
+
+    /** The fonts of the value and of the placeholder. */
+    private val fonts = BakeFieldFonts()
 
     /**
      * The lines of a field with several are their CSS line-height apart; 0 is `normal`, the font's own. Android adds
@@ -99,6 +116,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
             space = cssLineHeight - textHeight
             above = BakeTextInputLogic.halfLeading(cssLineHeight, textHeight)
         }
+        fonts.measureLine(paint)
         // `setLineHeight` keeps an old spacing when the new height is the font's own.
         setLineSpacing(space.toFloat(), 1f)
         // A character from another font must not make its line higher.
@@ -168,8 +186,10 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         }
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) =
+                fonts.changed(start, before, count)
             override fun afterTextChanged(s: Editable?) {
+                if (s != null) fonts.drawChanged(s)
                 if (suppressWatcher) return
                 revealsCaret = true
                 handleAfterTextChanged(s)
@@ -236,7 +256,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
 
     fun applyPlaceholder(placeholder: String) {
         if (hint?.toString() != placeholder) {
-            hint = placeholder
+            hint = fonts.drawn(placeholder)
         }
     }
 

@@ -141,13 +141,13 @@ test('missing per-device platform baseline fails closed unless PARITY5_UPDATE_BA
     const screenA = writeSolid('screen-a.png', [32, 48, 80]);
     const screenB = writeSolid('screen-b.png', [200, 40, 40]);
     const baselinesDir = join(dir, 'baselines');
-    const expectedBase = join(baselinesDir, 'mac-Test-Mac', 'swift-ui-light-phone.png');
+    const expectedBase = join(baselinesDir, 'ios-Test-Phone', 'swift-ui-light-phone.png');
     const common = {
-      platform: 'mac',
-      device: 'Test Mac',
+      platform: 'ios',
+      device: 'Test Phone',
       variant: 'swift-ui',
       cell: 'swift-ui-light-phone',
-      dump: { window: [w, h], viewportInWindow: [0, 0, w, h] },
+      dump: { os: '18.1', window: [w, h], viewportInWindow: [0, 0, w, h] },
       dir,
       baselinesDir,
     };

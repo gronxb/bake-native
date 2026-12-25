@@ -123,7 +123,7 @@ fn write_payloads<H: NativeHostConfig>(host: &mut H, view: H::View) {
     ];
     host.set_text(
         view,
-        &ResolvedTextRuns::from_slice(&runs, 4, 3, 2, 1, 0, [1., 2., 3., 4.]),
+        &ResolvedTextRuns::from_slice(&runs, 4, 3, 2, 1, 3, [1., 2., 3., 4.]).with_unbroken(true),
     );
     host.set_text(view, &ResolvedTextRuns::default());
     host.set_image(
@@ -259,7 +259,7 @@ fn wire_layout_for_tree_and_view_mutations() {
     write_payloads(&mut host, view);
     host.set_scroll_to(view, 15., 16., true);
     host.set_focus(view, false);
-    assert!(host.set_text_insets(view, [17., 18., 19., 20.]));
+    assert!(host.set_text_insets(view, [17., 18., 19., 20.], true));
     host.remove_child(root, view);
     host.release_view(view);
     host.on_commit_end();
@@ -272,7 +272,7 @@ fn wire_layout_for_tree_and_view_mutations() {
         &[2, 0, 12, 501][..],      // create
         &[1, 0, 2, 0, 7],          // insert
         &[2, 0],                   // frame
-        &[2, 0, 2, 4, 3, 2, 1, 0], // text
+        &[2, 0, 2, 4, 3, 2, 1, 3 | (1 << 4)], // text, text-transform with unbroken lines
         &[
             0xff00_0102u32 as i32,
             700,
@@ -302,7 +302,7 @@ fn wire_layout_for_tree_and_view_mutations() {
         &[2, 0, 1, 15, 2, 0, 0], // set and clear sticky
         &[2, 0],                 // transform
         &[2, 0, 1, 2, 0, 0],     // scroll and focus
-        &[2, 0],                 // text insets
+        &[2, 0, 1],              // text insets, unbroken lines
         &[1, 0, 2, 0, 2, 0],     // remove and release
     ]
     .concat();

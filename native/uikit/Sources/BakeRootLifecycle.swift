@@ -8,6 +8,30 @@ extension BakeNativeRootView {
   // Each view has a separate Hermes runtime. Publish eligibility before
   // module evaluation and on sibling changes, never on the commit path.
   private static let runningRoots = NSHashTable<BakeNativeRootView>.weakObjects()
+  /// Every root since its document was made. One that was closed has no document and is skipped.
+  private static let openRoots = NSHashTable<BakeNativeRootView>.weakObjects()
+
+  func registerOpenRoot() { Self.openRoots.add(self) }
+
+  /// The default font is another one: the pages on screen are laid out again, as after a change of the text size.
+  static func layOutOpenRootsWithNewFonts() {
+    for root in openRoots.allObjects { root.layOutWithNewFonts() }
+  }
+
+  /// The core measures every text again and sends it, so its view takes the new font too.
+  private func layOutWithNewFonts() {
+    guard let doc else { return }
+    // The app can change the font from code that the core calls. The core has to be idle for this.
+    guard doc.uses == 0 else {
+      DispatchQueue.main.async { [weak self] in self?.layOutWithNewFonts() }
+      return
+    }
+    doc.use { core in bake_native_doc_invalidate_font_metrics(core) }
+    guard viewportSize.width > 0, viewportSize.height > 0 else { return }
+    _ = doc.use { core in bake_native_doc_commit(core, Float(viewportSize.width), Float(viewportSize.height)) }
+    _ = settlePendingLayoutUpdates(doc: doc)
+    syncPostCommitChrome()
+  }
 
   func updateAppRootBinding() {
     let roots = Self.runningRoots

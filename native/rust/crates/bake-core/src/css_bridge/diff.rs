@@ -15,6 +15,7 @@ pub(crate) struct CssDiff {
     pub visual: bool,
     pub font_family: bool,
     pub font_synthesis: bool,
+    pub font_size_share: bool,
     pub svg: bool,
 }
 
@@ -22,7 +23,7 @@ impl CssDiff {
     /// True when any inherited CSS property tracked here changed and descendants must restyle.
     #[inline]
     pub(crate) fn propagates_to_children(self) -> bool {
-        self.custom_props || self.font_family || self.font_synthesis || self.svg
+        self.custom_props || self.font_family || self.font_synthesis || self.font_size_share || self.svg
     }
 }
 
@@ -38,6 +39,7 @@ pub(crate) fn diff_css_computed(
         visual: css_visual_changed(prev, next),
         font_family: css_font_family_changed(prev, next),
         font_synthesis: css_font_synthesis_changed(prev, next),
+        font_size_share: css_font_size_share_changed(prev, next),
         svg: css_svg_changed(prev, next),
     }
 }
@@ -119,6 +121,16 @@ pub(crate) fn css_font_synthesis_changed(
     bits(prev) != bits(next)
 }
 
+/// Whether the share of `medium` that the children count from changed. The size in px can stay the same.
+#[inline]
+pub(crate) fn css_font_size_share_changed(
+    prev: Option<&CssComputed>,
+    next: Option<&CssComputed>,
+) -> bool {
+    let share = |style: Option<&CssComputed>| style.map_or(Some(1.0), |s| s.font_size_keyword_factor);
+    share(prev) != share(next)
+}
+
 /// Whether inherited SVG paint properties (`fill`, `stroke`, opacities, `stroke-width`) changed.
 #[inline]
 pub(crate) fn css_svg_changed(
@@ -141,7 +153,7 @@ mod tests {
     use bake_css::{ComputedStyle, Rgba};
 
     use super::{
-        css_font_family_changed, css_font_synthesis_changed, css_grid_changed, css_svg_changed,
+        css_font_family_changed, css_font_size_share_changed, css_font_synthesis_changed, css_grid_changed, css_svg_changed,
         css_visual_changed, custom_props_changed,
     };
 
@@ -236,6 +248,14 @@ mod tests {
             assert!(css_font_synthesis_changed(Some(&other), None), "{weight} {style}");
             assert!(!css_font_synthesis_changed(Some(&other), Some(&other)), "{weight} {style}");
         }
+
+        // the share of `medium`: no style has the whole of it
+        assert!(!css_font_size_share_changed(None, Some(&def)));
+        let mut absolute = ComputedStyle::default();
+        absolute.font_size_keyword_factor = None;
+        assert!(css_font_size_share_changed(Some(&def), Some(&absolute)));
+        assert!(css_font_size_share_changed(Some(&absolute), None));
+        assert!(!css_font_size_share_changed(Some(&absolute), Some(&absolute)));
 
         // inherited SVG paint properties (including non-normalized Rare<SvgStyle>)
         assert!(!css_svg_changed(None, None));

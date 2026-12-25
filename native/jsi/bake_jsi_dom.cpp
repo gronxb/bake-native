@@ -487,13 +487,10 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         return jsi::String::createFromUtf8(rt, big.data(), need);
       });
 
-  bind("focus", 2,
+  bind("focus", 1,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count >= 1) {
-          if (bake_node *node = unwrapNode(rt, args[0])) {
-            uint8_t vis = (count >= 2 && args[1].isBool() && args[1].getBool()) ? 1 : 0;
-            doc.ops->focus(doc.ctx, node, JSI_FOCUS, vis);
-          }
+          if (bake_node *node = unwrapNode(rt, args[0])) doc.ops->focus(doc.ctx, node, JSI_FOCUS, 0);
         }
         return jsi::Value::undefined();
       });

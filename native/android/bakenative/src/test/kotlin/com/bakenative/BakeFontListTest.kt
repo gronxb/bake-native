@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.TextPaint
 import java.io.File
-import java.nio.ByteBuffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,17 +40,11 @@ class BakeFontListTest {
     private val turn = turns++
     private val latin = "Latin $turn"
     private val korean = "Korean $turn"
-    private val latinFile = repositoryFile("native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf")
-    private val koreanFile by lazy { smallKorean() }
-
-    /** The Korean font with a larger em. So its characters are narrower than those of every other font. */
-    private fun smallKorean(): File {
-        val bytes = repositoryFile("native/rust/crates/bake-text/corpus/fonts/BakeCorpusSans-Regular.ttf").readBytes()
-        val font = ByteBuffer.wrap(bytes)
-        val head = (0 until font.getShort(4)).map { 12 + 16 * it }.first { String(bytes, it, 4) == "head" }
-        font.putShort(font.getInt(head + 8) + 18, 4096)
-        return folder.newFile("korean.ttf").apply { writeBytes(bytes) }
+    // A copy, like the Korean font: a font whose file is gone is no fallback in the tests that run later.
+    private val latinFile by lazy {
+        repositoryFile("native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf").copyTo(folder.root.resolve("latin.ttf"))
     }
+    private val koreanFile by lazy { smallKoreanFont(folder.newFile("korean.ttf")) }
 
     private fun rule(family: String, file: File, ranges: List<IntRange> = emptyList()) = BakeFontFaceRule(
         family = family, familyLower = family.lowercase(), weightMin = 400, weightMax = 400, italic = false,
@@ -242,9 +235,9 @@ class BakeFontListTest {
         for (width in listOf(90, 120, 160, 220)) {
             val size = measurer.measureStyled("$latin, $korean", text, SIZE, 400, false, 0, width.toFloat(), FONT_SYNTHESIS_ALL)
             val lines = (Float.fromBits(size.toInt()) / natural).toInt()
-            assertEquals("lines at $width", lines, view(text, width).ensureLayout(width).lineCount)
+            assertEquals("lines at $width", lines, view(text, width).ensureLayout(width.toFloat()).lineCount)
         }
-        assertTrue("SETUP: the text breaks", view(text, 90).ensureLayout(90).lineCount > 1)
+        assertTrue("SETUP: the text breaks", view(text, 90).ensureLayout(90f).lineCount > 1)
     }
 
     /** A `line-height` of half the font's own height moves the lines together and changes nothing else. */
@@ -258,7 +251,7 @@ class BakeFontListTest {
             view.lineHeightPx = lineHeight
             view.maxLines = maxLines
             view.layoutDirty = true
-            val layout = view.ensureLayout(120)
+            val layout = view.ensureLayout(120f)
             val bitmap = Bitmap.createBitmap(120, 600, Bitmap.Config.ARGB_8888)
             view.drawBakeText(Canvas(bitmap))
             val rows = (0 until 600).filter { y -> (0 until 120).any { x -> Color.alpha(bitmap.getPixel(x, y)) > 64 } }
@@ -284,9 +277,14 @@ class BakeFontListTest {
         return view
     }
 
+    /**
+     * The view is higher than its line and has no `line-height`. The first line box starts at the top of the content
+     * box (CSS Inline 3, section 2) and is as high as the text, so nothing is above the ascent. `TextLineBoxTest` has
+     * a number of Chromium for this rule: ink down to 43 px below the top of the box, at 2.625x.
+     */
     private fun drawnBaseline(view: BakeText, fm: Paint.FontMetrics): Float {
-        val ascent = kotlin.math.round(-fm.ascent)
-        return chromiumBaseline(0f, view.height.toFloat(), ascent, ascent + kotlin.math.round(fm.descent))
+        assertEquals("SETUP: line-height is normal", 0f, view.lineHeightPx, 0f)
+        return kotlin.math.round(-fm.ascent)
     }
 
     /** The first and the last column with ink, and how many there are. */
