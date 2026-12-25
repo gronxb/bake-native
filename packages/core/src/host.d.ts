@@ -185,6 +185,10 @@ export declare function unsentEventIssue(
   handler: string,
   target: string,
 ): { id: string; subject: string; message: string } | undefined;
+export declare function unusedPropIssue(
+  component: string,
+  prop: string,
+): { id: string; subject: string; message: string } | undefined;
 export declare function svgTextIssue(
   tag: string,
   isText?: boolean,

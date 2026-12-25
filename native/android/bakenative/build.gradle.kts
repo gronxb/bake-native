@@ -32,6 +32,8 @@ android {
         if (!runtimeAar) getByName("main").kotlin.directories += file("src/parity/kotlin").path
         // ComposeBox, for the host tests and the device tests.
         for (tests in listOf("test", "androidTest")) getByName(tests).java.directories += file("src/sharedTest/java").path
+        // FlatPaintCases, for the same two.
+        for (tests in listOf("test", "androidTest")) getByName(tests).kotlin.directories += file("src/sharedTest/kotlin").path
     }
 }
 
