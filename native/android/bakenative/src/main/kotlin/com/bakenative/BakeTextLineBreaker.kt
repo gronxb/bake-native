@@ -43,7 +43,7 @@ internal object BakeTextLineBreaker {
 
     /** True when only the text's own line breaks end its lines: the widest one fits, or is [slackDp] wider than that. */
     fun staysWhole(widestPx: Float, widthUnits: Int, density: Float, slackDp: Float = 0f): Boolean =
-        ceil(widestPx.toDouble() * 64.0) <= widthUnits + FIT_STEPS + slackDp * density * 64.0
+        ceil(widestPx.toDouble() * 64.0) <= widthUnits - 1 + slackDp * density * 64.0
 
     /**
      * The widest line of [text] in device pixels when only its own line breaks end its lines, for the size and font of
@@ -107,7 +107,7 @@ internal object BakeTextLineBreaker {
         whole: Boolean,
         configure: StaticLayout.Builder.() -> Unit = {},
     ): StaticLayout = atLayoutSize(paint) {
-        val box = min(widthUnits, MAX_LAYOUT_PX - FIT_STEPS) + FIT_STEPS
+        val box = max(1, min(widthUnits, MAX_LAYOUT_PX) - 1)
         // Android adds up the letters once here and once to break the lines. For a very long text the sums differ.
         val width = if (whole) max(box, ceil(Layout.getDesiredWidth(text, paint) * 1.001f).toInt()) else box
         StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
