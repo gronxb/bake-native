@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Debug
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -98,6 +99,7 @@ internal class BakeTextMeasurer(
         fontVariantNumeric: Int = 0,
         runs: List<BakeFontRun>? = null,
     ): Long {
+        plantedWork(text)
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(fontVariantNumeric)
         try {
             val naturalLineHDp = lineMetrics(face, fontSizeDp)[2]
@@ -250,5 +252,19 @@ internal class BakeTextMeasurer(
         val ascent = round(-fm.ascent * density) / density
         val descent = round(fm.descent * density) / density
         return floatArrayOf(ascent, descent, (ascent + descent).coerceAtLeast(1f))
+    }
+
+    private val seen = HashSet<String>()
+
+    /** PLANTED for rules-1176.md, never to land: CPU time of this thread, once for each new text of `text-first-remount`. */
+    private fun plantedWork(text: String) {
+        if (PLANTED_NANOS == 0L || !seen.add(text)) return
+        val end = Debug.threadCpuTimeNanos() + PLANTED_NANOS
+        while (Debug.threadCpuTimeNanos() < end) Unit
+    }
+
+    private companion object {
+        /** The trial's `remountMs` x 0.10 / 1,000 rows, in ns. 0 until the trial has run: then this is no planted side. */
+        const val PLANTED_NANOS = 0L
     }
 }
