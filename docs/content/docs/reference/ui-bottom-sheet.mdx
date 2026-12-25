@@ -150,7 +150,7 @@ const save = () => {
 <BottomSheet
   isPresented={open}
   onIsPresentedChange={setOpen}
-  preventDismiss={draft !== saved} // [!code highlight]
+  preventDismiss={draft !== saved} // [!code ++]
   accessibilityLabel="Edit name"
 >
   <SheetBody>
@@ -166,7 +166,7 @@ A swipe, Back, Escape and a press outside then do nothing. No event tells you th
 
 Pass `preventDismiss` from the start and change only its value. On iOS, a sheet that gets the prop while it is open can take the focus from its field once.
 
-Give the sheet a **Close** button that asks with [confirm](/docs/reference/api-dialogs), then closes it. This works on every platform.
+**Close** asks with [confirm](/docs/reference/api-dialogs) only when the text changed, then closes the sheet. This works on every platform.
 
 ## Platform differences [#platforms]
 
