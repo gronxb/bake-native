@@ -35,7 +35,7 @@ Read integers and floats in little-endian order. Sections start on four-byte bou
 | ---: | --- | --- | --- |
 | `0` | `u32` | `magic` | `0x42324E42` (little-endian bytes `42 4E 32 42`) |
 | `4` | `u16` | `version` | Format version `2` |
-| `6` | `u16` | `flags` | Bit flags |
+| `6` | `u16` | `flags` | Bit `1`: light mode only. A dark document refuses the file |
 | `8` | `u32` | `node_count` | Number of 48-byte node rows |
 | `12` | `u16` | `style_schema` | `STYLE_SCHEMA_VERSION` (`3`) |
 | `14` | `u16` | `kind_table` | `KIND_TABLE_VERSION` (`4`) |

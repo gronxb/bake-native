@@ -180,6 +180,78 @@ fn bake_text_backend_backdrop_shapes_an_rtl_line_of_the_page_once() {
     assert_eq!(*calls, [("שלום".to_owned(), true)], "the page has broken, trimmed and placed the line");
 }
 
+/// CSS Inline 3: the first line starts at the top of the content. The page gives its lines, and no height of a box.
+#[test]
+fn the_first_line_starts_at_the_top_of_the_content() {
+    use std::sync::Mutex;
+
+    struct BaselineBackend(Mutex<Vec<f64>>);
+    impl bake_text::TextBackend for BaselineBackend {
+        fn font_metrics(&self, style: &bake_text::TextStyle) -> bake_text::FontMetrics {
+            bake_text::FontMetrics {
+                ascent: (0.8 * style.font_size).round(),
+                descent: (0.2 * style.font_size).round(),
+                leading: 0.0,
+                normal_line_height: style.font_size.round(),
+                space_advance: 4.0,
+            }
+        }
+        fn shape(&self, text: &[u16], _: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
+            bake_text::Shaped {
+                advances: vec![6.0; text.len()],
+                paragraph: bake_text::Paragraph::none(),
+            }
+        }
+        fn line_breaks(&self, _: &[u16]) -> Vec<usize> {
+            Vec::new()
+        }
+        fn draw(&self, _: &bake_text::Paragraph, _: &[bake_text::LineBox], _: (f64, f64), _: bake_text::PaintTarget) {}
+        fn glyph_mask(
+            &self,
+            _: &bake_text::Paragraph,
+            origin: (f64, f64),
+            _: f64,
+            _: [f64; 4],
+        ) -> Option<Vec<bake_text::GlyphMask>> {
+            self.0.lock().unwrap().push(origin.1);
+            Some(Vec::new())
+        }
+    }
+
+    // The line box is 20 high with 5 above the text: 6 + 5 + ascent 8. `normal` has nothing above it.
+    for (line_height, want) in [(20.0, 19.0), (0.0, 14.0)] {
+        for rtl in [false, true] {
+            let backend = Arc::new(BaselineBackend(Mutex::new(Vec::new())));
+            let mut canvas = BackdropCanvas::new(0, 0, 32, 80, 0xFFFF_FFFF);
+            let sc = canvas.full_scissor();
+            let lines = composite_text_with_bake_text(
+                &mut canvas,
+                &bake_text::TextCache::new(backend.clone()),
+                [line("Hi")].into_iter(),
+                &["system-ui".to_owned()],
+                10.0,
+                400,
+                false,
+                false,
+                false,
+                line_height,
+                rtl,
+                0,
+                0.0,
+                4.0,
+                6.0,
+                0xFF00_0000,
+                0xFF00_0000,
+                1.0,
+                1.0,
+                sc,
+            );
+            assert_eq!(lines, 1);
+            assert_eq!(*backend.0.lock().unwrap(), [want], "line-height {line_height}, rtl {rtl}");
+        }
+    }
+}
+
 /// Light text at 0.45 over a dark page: (its own color, the color it is painted in).
 const LIGHT: u32 = 0xFFF4_EEE8;
 const FADED: u32 = 0xFF84_8486;

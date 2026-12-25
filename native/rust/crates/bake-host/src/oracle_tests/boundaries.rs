@@ -48,6 +48,25 @@ fn send_payloads<H: NativeHostConfig>(host: &mut H, root: H::View, bytes: Option
     })
 }
 
+/// Chromium 159.0.8154.6: five letters are 2.52 to 2.53 times as wide as their size, from 100 px down to 1 px, at a device
+/// scale of 1, 2, 2.625 and 3.
+#[test]
+fn a_letter_of_the_mock_has_no_smallest_width() {
+    let mut host = MockHostConfig::new();
+    let widths = [100.0, 12.0, 1.5, 1.0, 0.5].map(|font_size| {
+        let text = "ab cd";
+        let size = host.measure_text(&TextMeasureReq {
+            text_ptr: text.as_ptr(),
+            text_len: text.len(),
+            font_size,
+            max_width: f32::INFINITY,
+            ..Default::default()
+        });
+        size.width / font_size
+    });
+    assert!(widths.iter().all(|width| (width - 3.0).abs() < 1e-5), "five letters of 0.6 em: {widths:?}");
+}
+
 #[test]
 fn null_views_and_payload_decoding_match_direct_dispatch() {
     let rtl = "🦀 مرحبا שלום";

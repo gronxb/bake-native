@@ -303,6 +303,17 @@ declare function alert(message?: unknown): Promise<void>;
 declare function confirm(message?: unknown): Promise<boolean>;
 declare function prompt(message?: unknown, defaultValue?: unknown): Promise<string | null>;
 
+// matchMedia (media-query.js): the engine that decides \`@media\` answers. The first screen of a build sees light mode.
+interface MediaQueryListEvent { readonly type: 'change'; readonly media: string; readonly matches: boolean; readonly target: MediaQueryList }
+interface MediaQueryList {
+  readonly media: string;
+  readonly matches: boolean;
+  onchange: ((event: MediaQueryListEvent) => void) | null;
+  addEventListener(type: 'change', listener: (event: MediaQueryListEvent) => void, options?: boolean | BakeEventListenerOptions): void;
+  removeEventListener(type: 'change', listener: (event: MediaQueryListEvent) => void, options?: boolean | { capture?: boolean }): void;
+}
+declare function matchMedia(query: string): MediaQueryList;
+
 // document.visibilityState / hidden / visibilitychange (visibility.js): the app in the foreground
 // or the background, as a tab is visible or hidden. The first render always sees "visible".
 interface BakeVisibilityChangeEvent { readonly type: 'visibilitychange'; readonly target: BakeDocument; readonly timeStamp: number }

@@ -51,7 +51,7 @@ for (const way of ['system back', 'header button'] as const) {
 
       await screen.getByText('Keep', { exact: true }).tap();
       await expect(asks).toBeHidden();
-      await field.tap();
+      // It taps the field itself. A tap of our own right before would make a double tap, which selects the word.
       await field.pressSequentially(' more');
       await expect(field, 'the user types on').toHaveValue('draft more');
       if (platform === 'android') await device!.dismissKeyboard();
@@ -96,6 +96,40 @@ test(
 
     await screen.getByText('Discard', { exact: true }).tap();
     await expect(screen.getByText('Notes closed 2', { exact: true }), 'the app removed it, once').toBeVisible();
+  },
+);
+
+test(
+  'a long press on the back button cannot pass a screen with unsaved text',
+  {
+    tags: scenarioTags('screen-stack'),
+    timeout: 120000,
+    ...only(['ios'], 'only the back button of UIKit has a menu of the screens below'),
+  },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'screen-stack');
+    await screen.getByText('Notes', { exact: true }).tap();
+    const field = screen.getByRole('textbox', 'Note text');
+    const write = screen.getByText('Write a note', { exact: true });
+    // The menu opens over the button, so the finger that lets go picks its first entry, the screen below.
+    const holdBack = () => screen.getByRole('navigation').getByRole('button').first().longPress({ duration: 1000 });
+
+    await write.tap();
+    await field.tap();
+    await field.pressSequentially('draft');
+    await holdBack();
+    await expect(screen.getByText('Discard the text?', { exact: true }), 'the app asks').toBeVisible();
+    await expect(field, 'the text is still there').toHaveValue('draft');
+    await expect(screen.getByText('Tried to leave 1 times', { exact: true }), 'told once').toBeVisible();
+    // An open menu would take this tap.
+    await screen.getByText('Discard', { exact: true }).tap();
+    await expect(screen.getByText('Notes closed 1', { exact: true })).toBeVisible();
+
+    // Control: over a note without text the same press leaves it.
+    await write.tap();
+    await expect(field).toBeVisible();
+    await holdBack();
+    await expect(screen.getByText('Notes closed 2', { exact: true }), 'a free screen goes').toBeVisible();
   },
 );
 

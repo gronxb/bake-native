@@ -84,6 +84,8 @@ body { font-size: 1rem; color: light-dark(#111, #f4f4f6); }
 @supports not (-bake-native: true) { .card:hover { cursor: pointer; } }
 ```
 
+To read the scheme in JavaScript, use [`matchMedia`](/docs/guides/web-apis#media-queries).
+
 | Animation category | Properties | Behavior |
 |---|---|---|
 | **Compositor** | `opacity`, `transform`, `background-color` | Host compositor; interrupted/reversed transitions match Chromium |
@@ -317,7 +319,7 @@ To close the screen after the user answers, remove it from `screens`.
 
 | The user leaves by | What happens |
 | --- | --- |
-| Swipe back, the system back, the native header's back button | The screen stays and `onDismissPrevented` runs. On Android, the first back closes an open keyboard, and the next one asks |
+| Swipe back, the system back, the native header's back button | The screen stays and `onDismissPrevented` runs. On iOS, a long press on the button opens no list of the screens below meanwhile. On Android, the first back closes an open keyboard, and the next one asks |
 | Dragging or pinching a screen opened with [`zoom`](/docs/guides/transitions#zoom) (iOS 18+) | The same. A [custom iOS template](/docs/guides/custom-transitions#ios-configure) with UIKit's `.zoom` is not covered |
 | Back on the first screen | On Android it leaves the app, and `BackHandler` still works there. On iOS nothing happens. In an embedded app, both go to the host's screen |
 | Back in a `RouterProvider` | Call [`usePreventDismiss`](/docs/guides/router#prevent-dismiss) in the screen. It covers the same ways back and calls your function instead of `onDismissPrevented`. Do not put a `ScreenStack` inside a route |

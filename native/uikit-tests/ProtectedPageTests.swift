@@ -56,8 +56,8 @@ final class ProtectedPageTests: XCTestCase {
           if (name === "protect") __bn.invokeModule("BakeNativeScreen", "preventDismiss", [payload, true]);
           else if (name === "free") __bn.invokeModule("BakeNativeScreen", "preventDismiss", [payload, false]);
           else if (name === "pop") __bn.invokeModule("BakeNativeScreen", "pop", []);
-          else if (name === "push") {
-            __bn.invokeModule("BakeNativeScreen", "push", [payload, "\(template)", {}]);
+          else if (name === "push" || name === "replace") {
+            __bn.invokeModule("BakeNativeScreen", name, [payload, "\(template)", {}]);
             const page = __bn.create(0);
             __bn.attr(page, "id", payload);
             __bn.style(page, 3, 300, 0);
@@ -125,9 +125,9 @@ final class ProtectedPageTests: XCTestCase {
     defer { stage.close() }
     XCTAssertNil(stage.page("photo")?.navigationItem.backAction)
     stage.root.sendEvent("protect", payload: "note")
-    XCTAssertNotNil(stage.page("photo")?.navigationItem.backAction, "the long-press menu can pass the protected page")
+    XCTAssertNotNil(stage.page("photo")?.navigationItem.backAction, "a tap would go without a question")
     stage.root.sendEvent("free", payload: "note")
-    XCTAssertNil(stage.page("photo")?.navigationItem.backAction, "the menu does not come back")
+    XCTAssertNil(stage.page("photo")?.navigationItem.backAction, "UIKit's own button does not come back")
     stage.root.sendEvent("protect", payload: "note")
     try press(stage.page("photo"))
     stage.settle { stage.page("photo") == nil }
@@ -137,32 +137,118 @@ final class ProtectedPageTests: XCTestCase {
     XCTAssertEqual(stage.events, ["popped photo", "prevented note"])
   }
 
-  /// The controls in the bar that open a menu after a long press.
-  private func menus(in view: UIView) -> [String] {
-    let own = (view as? UIControl).map { $0.isContextMenuInteractionEnabled } == true
-      || view.interactions.contains { $0 is UIContextMenuInteraction }
-    return (own ? ["\(type(of: view))"] : []) + view.subviews.flatMap { menus(in: $0) }
+  /// Whether the back button over this page shows the menu that UIKit makes. A page without an item of its own does.
+  private func givesAMenu(_ page: UIViewController?) throws -> Bool {
+    guard let item = try XCTUnwrap(page).navigationItem.backBarButtonItem else { return true }
+    let before = item.menu
+    defer { item.menu = before }
+    item.menu = UIMenu(children: [UIAction(title: "Host") { _ in }])
+    return item.menu != nil
   }
 
-  func testTheLongPressMenuOfTheBackButtonIsOffWhileAPageIsProtected() {
-    let stage = Stage(pages: ["note", "photo"])
+  /// The long-press menu lists each page below and goes to it without a question, whatever `backAction` is.
+  func testNoLongPressMenuCanPassAProtectedPage() throws {
+    let stage = Stage(pages: ["list", "note", "photo"])
     defer { stage.close() }
-    func shown() -> [String] {
-      stage.nav.navigationBar.setNeedsLayout()
-      stage.settle(for: 0.3)
-      return menus(in: stage.nav.navigationBar)
-    }
-    let free = shown()
-    print("PROBE menu free: \(free)")
+    let all: [UIViewController?] = [stage.owner, stage.page("list"), stage.page("note"), stage.page("photo")]
+    XCTAssertEqual(try all.map(givesAMenu), [true, true, true, true], "nothing is protected")
     stage.root.sendEvent("protect", payload: "note")
-    let held = shown()
-    print("PROBE menu protected: \(held)")
+    XCTAssertEqual(try all.prefix(3).map(givesAMenu), [true, false, false], "the buttons of list, note and photo")
     stage.root.sendEvent("free", payload: "note")
-    let again = shown()
-    print("PROBE menu free again: \(again)")
-    XCTAssertFalse(free.isEmpty, "calibration: the test does not find UIKit's menu")
-    XCTAssertEqual(held, [], "the menu can pass the protected page")
-    XCTAssertEqual(again, free, "the menu does not come back")
+    XCTAssertEqual(try all.map(givesAMenu), [true, true, true, true], "free again")
+  }
+
+  func testAPageOverAProtectedOneHasNoMenuFromItsPush() throws {
+    let stage = Stage()
+    defer { stage.close() }
+    stage.root.sendEvent("protect", payload: "note")
+    stage.push("photo")
+    XCTAssertEqual(try [stage.owner, stage.page("note")].map(givesAMenu), [false, false])
+  }
+
+  /// The page below can belong to the host app. It gets back the very item that it had.
+  func testTheBackButtonOfTheHostComesBack() throws {
+    let theirs = UIBarButtonItem(title: "Inbox", style: .plain, target: nil, action: nil)
+    let ways: [(String, (Stage) -> Void)] = [
+      ("free", { $0.root.sendEvent("free", payload: "note") }),
+      ("pop", { stage in
+        stage.root.sendEvent("pop")
+        stage.settle { stage.page("note") == nil }
+      }),
+      ("replace", { stage in
+        stage.root.sendEvent("replace", payload: "next")
+        stage.settle { stage.page("next") != nil && stage.page("note") == nil }
+      }),
+      ("pop to the first", { stage in
+        _ = stage.nav.popToRootViewController(animated: false)
+        stage.settle { stage.page("note") == nil }
+      }),
+    ]
+    for host in [theirs, nil] {
+      for (name, leave) in ways {
+        let stage = Stage()
+        defer { stage.close() }
+        stage.owner.navigationItem.backBarButtonItem = host
+        stage.root.sendEvent("protect", payload: "note")
+        XCTAssertFalse(try givesAMenu(stage.owner), "\(name): a menu")
+        // With the design of iOS 26 UIKit writes no page title into the button, so ours does not either.
+        let own: String? = if #available(iOS 26.0, *) { nil } else { "Host" }
+        XCTAssertEqual(stage.owner.navigationItem.backBarButtonItem?.title, host?.title ?? own, name)
+        leave(stage)
+        stage.settle(for: 0.2)
+        XCTAssertTrue(stage.owner.navigationItem.backBarButtonItem === host, "\(name): not the item of the host")
+      }
+    }
+  }
+
+  func testABackButtonThatTheHostSetsMeanwhileStays() {
+    let stage = Stage()
+    defer { stage.close() }
+    stage.root.sendEvent("protect", payload: "note")
+    let later = UIBarButtonItem(title: "Later", style: .plain, target: nil, action: nil)
+    stage.owner.navigationItem.backBarButtonItem = later
+    stage.root.sendEvent("free", payload: "note")
+    XCTAssertTrue(stage.owner.navigationItem.backBarButtonItem === later)
+  }
+
+  /// A page of the host between two of ours, which the host takes away together with ours.
+  func testAPageOfTheHostThatLeavesWithOursGetsItsButtonBack() throws {
+    let stage = Stage()
+    defer { stage.close() }
+    stage.root.sendEvent("protect", payload: "note")
+    let hosts = UIViewController()
+    stage.nav.pushViewController(hosts, animated: false)
+    stage.settle(for: 0.1)
+    XCTAssertFalse(try givesAMenu(stage.page("note")), "the button of the host's page can pass the note")
+    stage.push("photo")
+    XCTAssertFalse(try givesAMenu(hosts))
+    _ = stage.nav.popToRootViewController(animated: false)
+    stage.settle(for: 0.2)
+    XCTAssertNil(hosts.navigationItem.backBarButtonItem)
+    XCTAssertNil(stage.owner.navigationItem.backBarButtonItem)
+  }
+
+  /// Without `preventDismiss` the stack writes to no back button, not even the same value.
+  func testWithoutProtectionNoBackButtonChanges() {
+    final class Item: UINavigationItem {
+      var writes = 0
+      override var backBarButtonItem: UIBarButtonItem? { didSet { writes += 1 } }
+      override var backAction: UIAction? { didSet { writes += 1 } }
+    }
+    final class Host: UIViewController {
+      let item = Item(title: "Between")
+      override var navigationItem: UINavigationItem { item }
+    }
+    let stage = Stage()
+    defer { stage.close() }
+    let hosts = Host()
+    stage.nav.pushViewController(hosts, animated: false)
+    stage.settle(for: 0.1)
+    stage.push("photo")
+    stage.root.sendEvent("pop")
+    stage.settle { stage.page("photo") == nil }
+    XCTAssertEqual(hosts.item.writes, 0)
+    XCTAssertNil(stage.page("note")?.navigationItem.backBarButtonItem)
   }
 
   func testTheEscapeOfVoiceOverTells() throws {
