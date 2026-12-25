@@ -64,7 +64,7 @@ whether #1000 becomes a part of PR 1.
   - "ok" needs a control at most 3 points wide and within -3 % and +3 %, the middle of the planted side between +7 % and +13 % in each lease with its whole range above +3 % for the three kinds in pieces, and the whole range of the new side at +3 % or below.
   - Before the first run the script lists our own programs on the machine and stops when one is not on its written list.
   - Each page has a plan of its own for `rounds.mjs`, with its own rounds and results folder. Several rows may follow each other in one lease, on one boot. The plans of the `wrapped` pages say `"plantedCosts": false`: their planted side has to stay at +3 % or below.
-  - The four `-mount` and `-update` pages and the `-keep` pages are twelve rows. The trial has to run each page of the old side, and `trial.mjs` knows only the remount pages today: that part is written when the time of the lease is known.
+  - The four `-mount` and `-update` pages and the `-keep` pages are twelve rows. The trial is `trial-pieces.mjs`: 12 starts of each page, on the old side alone, about 35 minutes. It says for each page how far two runs are apart, the fewest rounds that are enough in one or two leases, and whether the planted work has the right size.
 - **Pictures of the first pair:** 2 to 4 lines in each row, no "…", the second part in green for `styles` and `clamped`. Lines of the old side may break at other places in the kinds in pieces: that is the fault PR 1 repairs. Name those rows.
 - Place: Android on an API 34 emulator on the MacBook Air, iOS on a simulator on the Mac mini. One boot, invalid runs and dropped pairs: as in [rules-1008.md](rules-1008.md).
 - `firstCommitMs` ends before the first frame is drawn. The time to draw is not in these numbers.
