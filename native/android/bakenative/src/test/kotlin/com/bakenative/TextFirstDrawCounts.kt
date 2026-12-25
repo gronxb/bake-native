@@ -10,7 +10,6 @@ import android.text.TextPaint
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
-import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
@@ -82,20 +81,29 @@ internal fun countedHost() = BakeViewHost(
     onResolveFetch = { _, _, _, _, _ -> },
 )
 
-/** Counts the text layouts that are built. */
+/**
+ * Counts the text layouts that are built, by their builders. `build` cannot be counted: Android uses builders again, and one that
+ * another test class left has no shadow of this class.
+ */
 @Implements(StaticLayout.Builder::class)
 class ShadowCountedLayouts {
-    @RealObject
-    private lateinit var builder: StaticLayout.Builder
-
-    @Implementation
-    fun build(): StaticLayout {
-        built++
-        return Shadow.directlyOn<StaticLayout, StaticLayout.Builder>(builder, StaticLayout.Builder::class.java, "build")
-    }
-
     companion object {
         var built = 0
+
+        @JvmStatic
+        @Implementation
+        fun obtain(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int): StaticLayout.Builder {
+            built++
+            return Shadow.directlyOn<StaticLayout.Builder, StaticLayout.Builder>(
+                StaticLayout.Builder::class.java,
+                "obtain",
+                ClassParameter.from(CharSequence::class.java, source),
+                ClassParameter.from(Int::class.javaPrimitiveType, start),
+                ClassParameter.from(Int::class.javaPrimitiveType, end),
+                ClassParameter.from(TextPaint::class.java, paint),
+                ClassParameter.from(Int::class.javaPrimitiveType, width),
+            )
+        }
     }
 }
 
