@@ -41,6 +41,24 @@ test('a native Octane List drops old bindings on empty and binds fresh slots aft
   }
 });
 
+test('a native Octane List sends the style of the app and no flex-shrink of its own', async () => {
+  // The layout of these styles is in bake-core/tests/list_shrinks.rs, the web's in tests/style-order/list-height.test.ts.
+  const { List } = await loadPrimitives('ios', 'list');
+  for (const style of [{ height: 108 }, { height: 108, flexShrink: 0 }]) {
+    const { root, commands } = createTestRoot();
+    root.render(List, {
+      data: ['a', 'b', 'c'],
+      itemHeight: 36,
+      initialCount: 3,
+      style,
+      renderItem: ({ item }) => item,
+    });
+    const list = commands.find((c) => c.op === 'create' && c.type === 'bake-list');
+    assert.deepEqual(list.props.style, style);
+    root.unmount();
+  }
+});
+
 test('a suspended Octane sibling cannot discard the active List window or its bindings', async () => {
   const source = `
     import { use } from 'bake:renderer';

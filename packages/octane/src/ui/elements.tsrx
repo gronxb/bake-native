@@ -4,8 +4,8 @@ import { createContext, useContext } from 'octane';
 import { CUSTOM_TYPE, submitOnKey } from '@bake-native/core/host';
 import '@bake-native/core/ui.css';
 
-// @bake-native/octane/ui as elements and CSS (ui.css): every component on web, Windows and Android, and
-// outside a Host on iOS and macOS (inside one, swift-host.tsrx draws it with SwiftUI). The
+// @bake-native/octane/ui as elements and CSS (ui.css): every component on web, macOS, Windows and Android, and
+// outside a Host on iOS (inside one, swift-host.tsrx draws it with SwiftUI). The
 // public module is ui/index.tsrx.
 
 /** Picker -> its items: where they render ('label': the field, 'option': the menu), the selected
@@ -170,7 +170,7 @@ export { Slider } from './slider.tsrx';
 /**
  * A choice among `Picker.Item`s (`label`, `value`: a string or a number). Controlled:
  * `selectedValue` + `onValueChange(value)`. `appearance` 'menu' (default) | 'wheel': both are a
- * drop-down menu on web and Windows (as @expo/ui on Android and the web). The field (the
+ * drop-down menu here (as @expo/ui on Android and the web). The field (the
  * selected item's label and a chevron) is drawn with CSS, so it is the same size everywhere; a
  * transparent <select> over it opens the platform's menu.
  */
@@ -301,7 +301,7 @@ export function TextInput(props) @{
   } @else {
     <bake-textinput
       multiline={props.multiline === true}
-      numberOfLines={props.rows}
+      rows={props.rows}
       class="bake-ui-textinput"
       secureTextEntry={!props.multiline && props.secureTextEntry}
       value={props.value}

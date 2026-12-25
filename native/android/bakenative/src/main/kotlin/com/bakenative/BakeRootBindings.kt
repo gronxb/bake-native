@@ -86,7 +86,7 @@ internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
         else host.batchRegistry.afterBatch { if (nativeHandle != 0L) onAfterNativeMutation() }
     },
 ).apply {
-    onScrollLimit = { nodePtr, horizontal ->
+    onScrollLimit = BakeScrollLimit { nodePtr, horizontal ->
         if (nativeHandle == 0L || batchRegistry.applying) 0f else nativeScrollLimit(nativeHandle, nodePtr, horizontal)
     }
     onSetListSlotRow = { listNodePtr, slotIndex, row -> if (listNodePtr != 0L) nativeSetListSlotRow(nativeHandle, listNodePtr, slotIndex, row) }
@@ -219,6 +219,7 @@ internal fun BakeNativeRootView.jniPreHermesInput(type: String, queued: Int, bak
 internal fun BakeNativeRootView.jniDispatchEventFlags(h: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Int = ifOpen(h, 0) { withDeferredListSync { nativeDispatchEventFlags(h, nodePtr, type, payload, extra) } }
 internal fun BakeNativeRootView.jniClose(h: Long) = nativeClose(h)
 internal fun BakeNativeRootView.jniDestroy(h: Long): Boolean = nativeDestroy(h)
+internal fun BakeNativeRootView.jniNoteKeyDown(h: Long, shortcut: Boolean) = ifOpen(h, Unit) { nativeNoteKeyDown(h, shortcut) }
 internal fun BakeNativeRootView.jniTickMotion(h: Long, nowMs: Double): Int = ifOpen(h, 0) { withDeferredListSync { nativeTickMotion(h, nowMs) } }
 internal fun BakeNativeRootView.jniHasActiveMotion(h: Long): Boolean = ifOpen(h, false) { nativeHasActiveMotion(h) }
 internal fun BakeNativeRootView.jniContentHeight(h: Long): Float = ifOpen(h, 0f) { nativeContentHeight(h) }

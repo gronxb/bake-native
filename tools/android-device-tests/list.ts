@@ -121,6 +121,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
   },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
+  TextFieldFontDeviceTest: {
+    theValueTakesTheFontsOfTheList: 'all',
+    thePlaceholderTakesTheFontsOfTheList: 'all',
+    aFontRegisteredLateReachesTheField: 'all',
+    anOpenSyllableStaysOpenWhenItsFontChanges: 'all',
+  },
   TextLineBreaksDeviceTest: {
     leftToRight: 'all',
     centered: 'all',
@@ -174,6 +180,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     theWidthAtTheLayoutSizeIsWithinAndroidsRoundingOfTheRealOne: 'all',
     aWordInABoxOfItsOwnWidthStaysWhole: 'all',
     theLongestWordIsDrawnWholeInItsOwnBox: 'all',
+  },
+  WordsInTwoStylesDeviceTest: {
+    theyStayOnOneLineInTheBoxOfTheCore: 'all',
+    aBoxThatIsReallyTooNarrowBreaksAtTheSpace: 'all',
+    aTextWithoutASpaceKeepsTheTwoLinesOfTheCore: 'all',
   },
 };
 

@@ -273,6 +273,24 @@ export const MEASURE = () => {
     }
     return false;
   };
+  // The colour of a layer whose own box does nothing but dim `under` (layer-paint.ts `dims`), else null: one
+  // plain translucent colour on a box with square corners, which nothing up to the parent they share fades,
+  // filters, blends, clips or moves. (A parent that holds the point is the layer itself, and paints more.)
+  const dimmingOf = (layer, under) => {
+    const cs = getComputedStyle(layer),
+      color = hex(cs.backgroundColor);
+    const square = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(
+      (corner) => !(parseFloat(cs[`border${corner}Radius`]) > 0),
+    );
+    if (allPaintsOf(layer).join() !== 'background' || !/^#.{6}(?!00|ff)..$/.test(color) || !square) return null;
+    if (transformed(layer)) return null;
+    for (let e = layer; e && !e.contains(under); e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (s.opacity !== '1' || s.mixBlendMode !== 'normal' || [s.filter, s.clipPath, s.maskImage].some(active))
+        return null;
+    }
+    return color;
+  };
   // `clip`: the part of the document the element's overflow ancestors leave visible (their
   // padding boxes intersected), when it cuts the element: a row scrolled out of a list is laid
   // out but not drawn, so compare.ts does not judge pixels by it.
@@ -511,7 +529,7 @@ export const MEASURE = () => {
             }
           }
         }
-        if (seen.size) layered.push([n, seen]);
+        if (seen.size) layered.push([n, seen, c]);
       }
       if (overlays.length) n.overlays = overlays;
       out.push(n);
@@ -556,10 +574,16 @@ export const MEASURE = () => {
       (c) => c !== root && !SKIP.has(c.tagName.toUpperCase()) && !c.hasAttribute('data-radix-focus-guard'),
     );
     walkChildren(bodyPortals, document.body, '', '', null, rootCount);
-    for (const [n, seen] of layered)
+    for (const [n, seen, c] of layered)
       n.layers = [...seen].map(([top, paints]) => {
         const q = top.getBoundingClientRect();
-        return { path: pathOf.get(top) ?? null, rect: [q.left + sx, q.top + sy, q.width, q.height], paints };
+        const dims = paints && dimmingOf(top, c);
+        return {
+          path: pathOf.get(top) ?? null,
+          rect: [q.left + sx, q.top + sy, q.width, q.height],
+          paints,
+          ...(dims ? { dims } : {}),
+        };
       });
   } finally {
     for (const { el, value, priority } of passThrough) {

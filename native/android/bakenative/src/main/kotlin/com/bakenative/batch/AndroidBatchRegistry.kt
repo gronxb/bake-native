@@ -304,7 +304,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
                     require(target is BakeTextInput) { "Expected TextInput at view $view" }
                     target.applyEditMode(multiline != 0, readOnly != 0)
                     target.applyPlaceholder(placeholder)
-                    target.applyPlaceholderColor(placeholderArgb != 0, placeholderArgb)
+                    target.applyPlaceholderColor(placeholderArgb)
                     target.applySecureTextEntry(secure != 0)
                     return target.applyControlValue(value, disabled != 0)
                 }
