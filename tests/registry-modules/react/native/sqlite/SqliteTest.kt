@@ -238,6 +238,39 @@ class SqliteTest {
         b.start { close(again) }.answer()
     }
 
+    /** How apps set a database up: settings with `query`, then the tables, each statement a call. */
+    @Test fun aSchemaIsMadeStepByStep() {
+        val setUp = listOf(
+            "BEGIN IMMEDIATE",
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)",
+            "CREATE INDEX t_name ON t (name)",
+            "CREATE TABLE u (id INTEGER REFERENCES t (id))",
+        )
+        for ((end, tables) in listOf("ROLLBACK" to 0.0, "COMMIT" to 3.0)) {
+            val handle = a.start { open(path("schema-$end.db")) }.answer()
+            fun value(from: ExecutorService, sql: String) = from.start { query(handle, sql, null) }.answer().rows[0][0]
+            assertEquals("wal", value(a, "PRAGMA journal_mode = WAL"))
+            value(b, "PRAGMA foreign_keys")
+            (setUp + end).forEachIndexed { i, sql -> callers[i % 2].run(handle, sql) }
+            assertEquals(0.0, value(b, "PRAGMA user_version"))
+            assertEquals(end, tables, value(a, "SELECT COUNT(*) FROM sqlite_master WHERE tbl_name IN ('t', 'u')"))
+            a.start { close(handle) }.answer()
+        }
+    }
+
+    @Test fun aCallFromElsewhereOnTheSameHandleJoinsTheTransaction() {
+        val handle = a.table(path("joined.db"))
+        a.run(handle, "BEGIN")
+        val inside = a.start { execute(handle, "INSERT INTO t VALUES (1)", null) }
+        val elsewhere = b.start { execute(handle, "INSERT INTO t VALUES (2)", null) }
+        inside.answer()
+        elsewhere.answer()
+        assertEquals(2.0, b.count(handle))
+        a.run(handle, "ROLLBACK")
+        assertEquals(0.0, b.count(handle))
+        a.start { close(handle) }.answer()
+    }
+
     @Test fun rollbackFromAnotherThreadTakesTheTransactionBack() {
         val handle = a.table(path("rollback.db"))
         a.run(handle, "BEGIN")

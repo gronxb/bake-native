@@ -10685,7 +10685,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "b2227f23e85a46029c6d617ee5e64c1c7284f76e25bf481d32396c10752811b2"
+              "sha256": "be346da0fc766aecf1cadf0036fa99d3384e7469afbfff59b1bed8a596ff1935"
             },
             {
               "path": "SqliteTests.swift",
@@ -10705,7 +10705,7 @@
               "sha256": "965d3d8f61c22e1fed3dcaed22619a0cdb16194b91d0f82ccd5f2f24e90a160c"
             }
           ],
-          "sha256": "822409be1c92ec2a54174fba74f7261116e0969a92536d9f152cf5dd669d318a"
+          "sha256": "ed756a579c53f08598b1b930707aea11b1e0b2123492ef23d8d0c4fdf181c6eb"
         }
       }
     },

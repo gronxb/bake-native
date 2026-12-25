@@ -126,11 +126,13 @@ Use `executeBatch(db, statements)` for a transaction that rolls back if a statem
 
 To decide between statements, start the transaction yourself: run `BEGIN`, then `COMMIT` or `ROLLBACK`, each with `execute`.
 
-- The transaction belongs to the handle, not to your function. Until it ends, every other call on that handle becomes part of it. Open a second handle for work that must stay apart.
+- The transaction belongs to the handle, not to your function. If another part of the app writes on the same handle meanwhile, its statement joins your transaction, and your `ROLLBACK` takes it back too, although its call had succeeded. Open a second handle for work that must stay apart.
 - A second `BEGIN` or an `executeBatch` inside it fails with `E_FAILED`. Use `SAVEPOINT` and `RELEASE` for a part that you may take back.
 - `close` rolls back a transaction that is still open.
 
 On Android this needs version 1.1.4 of this module; before it, a call after `BEGIN` could wait forever. Run `npx bake module upgrade sqlite` if yours is older.
+
+The module uses the SQLite of the system, so newer SQL functions can be missing on older devices. For example, `octet_length` needs SQLite 3.43, and Android has 3.42 at API level 34 and 3.44 at 35. Android lists [the version of each API level](https://developer.android.com/reference/android/database/sqlite/package-summary); a few manufacturers ship another one.
 
 Close every handle that you open. On Android an open database keeps a thread of its own until `close`.
 
