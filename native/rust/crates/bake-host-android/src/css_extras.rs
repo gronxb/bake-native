@@ -361,7 +361,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
     let view_key = view as usize;
     let m = METHODS.get().unwrap();
     let newest = bake_core::list_place::newest_rows_seq(node);
-    let (first, sent) = *inst.list_rows_seq_cache.borrow_mut().entry(view_key).or_insert((newest, newest));
+    let (first, sent) = *inst.list_rows_seq_cache.borrow_mut().entry(view_key).or_insert((0, 0));
     if newest > sent {
         let view_obj = inst.view(env, view);
         if view_obj.is_null() {
@@ -376,7 +376,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
             &[JValue::Object(&v).as_jni()],
         );
         let applied = applied.and_then(|seq| seq.i()).unwrap_or(0) as u32;
-        let Some(rows) = bake_core::list_place::list_rows_command(node, applied.max(first)) else { return };
+        let Some(rows) = bake_core::list_place::list_rows_command(node, sent.max(applied.min(first))) else { return };
         let numbers: Vec<jint> =
             rows.edits.iter().flat_map(|e| [e.at as jint, e.removed as jint, e.added as jint]).collect();
         let Ok(edits) = env.new_int_array(numbers.len() as jint) else { return };
