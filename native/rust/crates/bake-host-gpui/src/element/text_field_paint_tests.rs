@@ -47,10 +47,10 @@ fn a_part_of_the_text_is_measured_by_the_engine_chosen_for_the_whole() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_letter_of_the_second_font_moves_the_whole_text_to_our_engine() {
-    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/core");
+    let core = core_with_fonts();
     let css = |family: &str, file: &str| format!("font-family: {family}; src: url(fonts/{file}); font-weight: 100 900;");
     let bodies = [css("Default", "Geist-Variable.ttf"), css("Korean", "GeistMono-Variable.ttf")];
-    let fonts = Rc::new(RefCell::new(AppFontRegistry::from_manifest_css(&bodies, &fonts)));
+    let fonts = Rc::new(RefCell::new(AppFontRegistry::from_manifest_css(&bodies, &core)));
     let face = face(&["Default", "Korean"]);
     assert!(font(&face, &fonts, true).choose("abc", false, None).gpui.is_some());
     let chosen = font(&face, &fonts, true).choose("abc한", false, None);
@@ -62,7 +62,7 @@ fn a_letter_of_the_second_font_moves_the_whole_text_to_our_engine() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_font_of_the_system_before_the_first_font_face_leaves_the_field_to_gpui() {
-    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/core");
+    let core = core_with_fonts();
     let css = |family: &str| format!("font-family: {family}; src: url(fonts/GeistMono-Variable.ttf); font-weight: 100 900;");
     let fonts = Rc::new(RefCell::new(AppFontRegistry::from_manifest_css(&[css("Default"), css("Web")], &core)));
     let gpui = |families: &[&str], default_font: Option<&str>, text: &str| {
@@ -88,7 +88,7 @@ fn gpui_draws_a_field_in_the_default_font_and_our_engine_one_in_a_font_of_its_ow
     let _host = BakeDesktopHost::new(400.0, 300.0, 1.0);
     assert!(bake_text::TextSystem::installed().is_some());
     let css = |family: &str| format!("font-family: {family}; src: url(fonts/Geist-Variable.ttf); font-weight: 100 900;");
-    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/core");
+    let core = core_with_fonts();
     let registry = |bodies: &[String]| Rc::new(RefCell::new(AppFontRegistry::from_manifest_css(bodies, &core)));
     let gpui = |families: &[&str], fonts: &Rc<RefCell<AppFontRegistry>>, text: &str| {
         let face = face(families);
@@ -179,8 +179,17 @@ fn register_probe(host: &mut BakeDesktopHost) {
     }
 }
 
+/// The folder that a `url(fonts/…)` of these tests starts from. The two fonts are named as files, because CI runs the
+/// macOS jobs for each file that a test names (`tools/ci-macos-files.test.ts`), and for a folder that is every file in it.
+fn core_with_fonts() -> std::path::PathBuf {
+    let files = ["../../../../packages/core/fonts/Geist-Variable.ttf", "../../../../packages/core/fonts/GeistMono-Variable.ttf"];
+    let [sans, mono] = files.map(|file| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file));
+    assert!(sans.is_file() && mono.is_file());
+    sans.ancestors().nth(2).expect("the folder of the package").to_owned()
+}
+
 fn probe_fonts() -> AppFontRegistry {
-    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/core");
+    let core = core_with_fonts();
     let css = "font-family: RegistrationProbe; src: url(fonts/Geist-Variable.ttf); font-weight: 100 900;".to_owned();
     AppFontRegistry::from_manifest_css(&[css], &core)
 }
@@ -327,7 +336,7 @@ mod pictures {
         assert!((0..2).all(|i| !same(&of_the_app[i], &first[i])), "the fonts of the app");
         #[cfg(target_os = "windows")]
         {
-            let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/core");
+            let core = core_with_fonts();
             crate::text_measure::install(Some(&core));
             let of_the_process = pictures(&mut host, &cache);
             assert!(of_the_process.iter().all(Option::is_some));

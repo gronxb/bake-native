@@ -13,12 +13,17 @@ use bake_host_gpui::BakeDesktopHost;
 fn bundle() -> PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
-        let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/core/fonts");
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("text-field-font");
         std::fs::create_dir_all(dir.join("fonts")).expect("a folder");
         let mut faces = Vec::new();
-        for (family, file) in [("Even", "GeistMono-Variable.ttf"), ("Uneven", "Geist-Variable.ttf")] {
-            std::fs::copy(fonts.join(file), dir.join("fonts").join(file)).expect("the font");
+        // Files and not their folder: CI runs the macOS jobs for each file that a test names.
+        for (family, source) in [
+            ("Even", "../../../../packages/core/fonts/GeistMono-Variable.ttf"),
+            ("Uneven", "../../../../packages/core/fonts/Geist-Variable.ttf"),
+        ] {
+            let (_, file) = source.rsplit_once('/').expect("a file in a folder");
+            let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(source);
+            std::fs::copy(source, dir.join("fonts").join(file)).expect("the font");
             let css = format!("font-family: {family}; src: url(fonts/{file}); font-weight: 100 900;");
             faces.push(serde_json::json!({ "css": css }));
         }

@@ -11,7 +11,6 @@ use bake_host_gpui::BakeDesktopHost;
 
 /// A bundle with the font `Own`, from one of the files in the repository. Its italic is the other file.
 fn bundle(file: &str) -> PathBuf {
-    let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/core/fonts");
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("text-field-kept-{file}"));
     // Windows does not let a font be written again while a text engine has it open.
     static WRITTEN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
@@ -22,7 +21,9 @@ fn bundle(file: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join("fonts")).expect("a folder");
     let italic = if file == UNEVEN { EVEN } else { UNEVEN };
     let faces = [(file, "normal"), (italic, "italic")].map(|(file, style)| {
-        std::fs::copy(fonts.join(file), dir.join("fonts").join(file)).expect("the font");
+        let source = SOURCES.iter().find(|source| source.rsplit_once('/').is_some_and(|(_, name)| name == file));
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(source.expect("a font of the repository"));
+        std::fs::copy(source, dir.join("fonts").join(file)).expect("the font");
         let css = format!("font-family: Own; src: url(fonts/{file}); font-weight: 100 900; font-style: {style};");
         serde_json::json!({ "css": css })
     });
@@ -34,6 +35,9 @@ fn bundle(file: &str) -> PathBuf {
 
 const UNEVEN: &str = "Geist-Variable.ttf";
 const EVEN: &str = "GeistMono-Variable.ttf";
+/// Files and not their folder: CI runs the macOS jobs for each file that a test names.
+const SOURCES: [&str; 2] =
+    ["../../../../packages/core/fonts/Geist-Variable.ttf", "../../../../packages/core/fonts/GeistMono-Variable.ttf"];
 
 const CSS: &str = "
     body { margin: 0 }
