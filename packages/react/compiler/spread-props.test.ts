@@ -103,8 +103,9 @@ test('a style inside a spread choice is checked like a style prop', async () => 
 });
 
 test('a side for another target is not checked', async () => {
-  const element = '<View {...(Platform.OS === "web" ? { style: { touchAction: "pan-y" } } : {})} />';
-  assert.deepEqual(await jsx(element), []);
+  const on = (os: string) => jsx(`<View {...(Platform.OS === "${os}" ? { style: { touchAction: "pan-y" } } : {})} />`);
+  assert.deepEqual(await on('web'), []);
+  assert.equal((await on('ios')).length, 1);
 });
 
 test('ArrangementView takes the props of its type', async () => {
