@@ -1,0 +1,38 @@
+{
+  "drawn-lines": {
+    "commit": "c59239f95310cd804d73af694ada8fe6890a20ee",
+    "rust": true,
+    "only": ["BakeTextDrawnLinesTests"],
+    "expected": {
+      "BakeTextDrawnLinesTests/testCountsTheLinesItDrew": "passed",
+      "BakeTextDrawnLinesTests/testShowsOneLineWhereTheToleranceKeepsIt": "passed",
+      "BakeTextDrawnLinesTests/testAChangeDropsTheOldCount": "passed",
+      "BakeTextDrawnLinesTests/testTextThatUILabelPaintsHasNoCount": "passed",
+      "BakeTextDrawnLinesTests/testCountsInARootThatIsOffsetAndSmallerThanTheWindow": "passed",
+      "BakeTextDrawnLinesTests/testAParagraphSaysThatItDrawsTheLinesOfTheCore": "passed",
+      "BakeTextDrawnLinesTests/testAViewRoundedNarrowerThanItsTextKeepsTheLinesOfTheCore": "passed",
+      "BakeTextDrawnLinesTests/testTheDumpGetsTheCountOfTheNodeThatHasTheText": "passed"
+    },
+    "args": ["SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES"]
+  },
+  "drawn-lines-red": {
+    "commit": "82f7e51a03bd3a3aeb0a72ed4650bd738e8fc001",
+    "rust": true,
+    "only": ["BakeTextDrawnLinesTests"],
+    "expected": {
+      "BakeTextDrawnLinesTests/testCountsTheLinesItDrew": "passed",
+      "BakeTextDrawnLinesTests/testShowsOneLineWhereTheToleranceKeepsIt": "passed",
+      "BakeTextDrawnLinesTests/testAChangeDropsTheOldCount": "passed",
+      "BakeTextDrawnLinesTests/testTextThatUILabelPaintsHasNoCount": "passed",
+      "BakeTextDrawnLinesTests/testCountsInARootThatIsOffsetAndSmallerThanTheWindow": "passed",
+      "BakeTextDrawnLinesTests/testAParagraphSaysThatItDrawsTheLinesOfTheCore": {
+        "must": [169]
+      },
+      "BakeTextDrawnLinesTests/testAViewRoundedNarrowerThanItsTextKeepsTheLinesOfTheCore": "passed",
+      "BakeTextDrawnLinesTests/testTheDumpGetsTheCountOfTheNodeThatHasTheText": {
+        "must": [248]
+      }
+    },
+    "args": ["SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES"]
+  }
+}
