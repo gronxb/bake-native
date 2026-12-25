@@ -117,10 +117,10 @@ class Parity5Activity : Activity() {
         window.decorView.setBackgroundColor(if (dark) 0xff000000.toInt() else 0xffffffff.toInt())
         val frame = FrameLayout(this)
         frame.setOnApplyWindowInsetsListener { v, insets ->
-            if (fullWindow) return@setOnApplyWindowInsetsListener WindowInsets.CONSUMED
-            val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            v.setPadding(b.left, b.top, b.right, b.bottom)
-            WindowInsets.CONSUMED
+            if (fullWindow) return@setOnApplyWindowInsetsListener allConsumed(insets)
+            val (left, top, right, bottom) = barInsets(insets)
+            v.setPadding(left, top, right, bottom)
+            allConsumed(insets)
         }
 
         val hbcFile = File(bundle, "app.hbc")
