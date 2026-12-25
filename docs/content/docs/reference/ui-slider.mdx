@@ -80,11 +80,12 @@ Show the value in a nearby `Text`. The slider itself does not print a number.
 | `max` | `number` | `1` | The highest value. |
 | `step` | `number` | none | A positive increment. Without it, any value in the range is allowed. |
 | `disabled` | `boolean` | `false` | Dims the slider and ignores drags. |
+| `accessibilityLabel` | `string` | none | Names the slider for screen readers. |
 | `testID` | `string` | none | Finds the slider in [app tests](/docs/testing). |
 
 Set `min` and `max` for any other range.
 
-`Slider` does not accept `style` or `hidden`. To hide it, leave it out of the render.
+`Slider` also takes `style` and `className` (`class` in Octane). It does not accept `hidden`. To hide it, leave it out of the render.
 
 ## Platform differences [#platforms]
 
