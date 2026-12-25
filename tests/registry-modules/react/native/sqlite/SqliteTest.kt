@@ -374,6 +374,20 @@ class SqliteTest {
         a.start { close(handle) }.answer()
     }
 
+    /** Android reads the kind of a statement from its first letters. */
+    @Test fun aCommentBeforeAStatementChangesNothing() {
+        val handle = a.table(path("comment.db"))
+        a.run(handle, "/* one */ -- two\n BEGIN")
+        a.run(handle, "/* a -- b */ INSERT INTO t VALUES (1)")
+        assertEquals("E_FAILED", code { a.run(handle, "-- again\nBEGIN") })
+        b.run(handle, "/**/COMMIT")
+        assertEquals(1.0, a.start { query(handle, "/* all */ SELECT COUNT(*) FROM t", null) }.answer().rows[0][0])
+        assertEquals("E_FAILED", code { a.start { executeBatch(handle, listOf("/* x */ BEGIN")) }.answer() })
+        a.run(handle, "BEGIN")
+        a.run(handle, "/* back */ ROLLBACK")
+        a.start { close(handle) }.answer()
+    }
+
     @Test fun commitWithoutATransactionFails() {
         val handle = a.table(path("no-transaction.db"))
         assertEquals("E_FAILED", code { a.run(handle, "COMMIT") })

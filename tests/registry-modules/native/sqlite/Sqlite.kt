@@ -114,8 +114,9 @@ class SqliteModule(context: Context) : SqliteSpec() {
             throw BakeNativeModuleError("E_ARGUMENT", "Sqlite.execute: SQL contains NUL byte")
         }
         return requireEntry(handle).run(handle, "execute") { db ->
-            if (begins(sql)) requireNoTransaction(db)
-            db.compileStatement(sql).use { statement ->
+            val plain = withoutLeadingComments(sql)
+            if (begins(plain)) requireNoTransaction(db)
+            db.compileStatement(plain).use { statement ->
                 bindProgram(statement, params ?: emptyList())
                 statement.execute()
             }
@@ -135,12 +136,13 @@ class SqliteModule(context: Context) : SqliteSpec() {
         }
         val boundParams = params ?: emptyList()
         return requireEntry(handle).run(handle, "query") { db ->
-            if (begins(sql)) requireNoTransaction(db)
+            val plain = withoutLeadingComments(sql)
+            if (begins(plain)) requireNoTransaction(db)
             val factory = SQLiteDatabase.CursorFactory { _, masterQuery, editTable, query ->
                 bindProgram(query, boundParams)
                 SQLiteCursor(masterQuery, editTable, query)
             }
-            db.rawQueryWithFactory(factory, sql, null, "").use { cursor ->
+            db.rawQueryWithFactory(factory, plain, null, "").use { cursor ->
                 val columns = cursor.columnNames.toList()
                 val rows = ArrayList<List<Any?>>()
                 while (cursor.moveToNext()) rows.add(columns.indices.map { value(cursor, it) })
@@ -160,8 +162,9 @@ class SqliteModule(context: Context) : SqliteSpec() {
             db.beginTransaction()
             try {
                 for (sql in statements) {
-                    if (begins(sql)) requireNoTransaction(db)
-                    db.execSQL(sql)
+                    val plain = withoutLeadingComments(sql)
+                    if (begins(plain)) requireNoTransaction(db)
+                    db.execSQL(plain)
                 }
                 db.setTransactionSuccessful()
             } finally {
@@ -210,6 +213,11 @@ class SqliteModule(context: Context) : SqliteSpec() {
     companion object {
         private fun unknownHandle(handle: String) =
             BakeNativeModuleError("E_ARGUMENT", "Sqlite: unknown or closed database handle \"$handle\"")
+
+        private val LEADING_COMMENTS = Regex("""^(?:\s++|--[^\n]*+|/\*[\s\S]*?\*/)++""")
+
+        /** Android reads the kind of a statement from its first letters, and SQLite allows comments before them. */
+        private fun withoutLeadingComments(sql: String) = sql.replaceFirst(LEADING_COMMENTS, "").ifEmpty { sql }
 
         private fun begins(sql: String) =
             DatabaseUtils.getSqlStatementType(sql) == DatabaseUtils.STATEMENT_BEGIN

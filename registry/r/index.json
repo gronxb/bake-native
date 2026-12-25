@@ -10648,7 +10648,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "08414c36b945c57eebcea06267a27c1aea8548922a421e24a12c72cf2897201c"
+              "sha256": "c0063dcd31598fb8f3f2ce9f30a2ef3af6a4a614ef360926dbf04e59dd9d5676"
             },
             {
               "path": "Sqlite.native.ts",
@@ -10685,7 +10685,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "edaec5f038f6c1878d321e428fb6267a1efcefd38edd1a4ce460df639b19cb9d"
+              "sha256": "0a4b9bcf736cb10e26c7f15478fc7ee37f77a3d26f3b127ac5f99171b93266af"
             },
             {
               "path": "SqliteTests.swift",
@@ -10705,7 +10705,7 @@
               "sha256": "965d3d8f61c22e1fed3dcaed22619a0cdb16194b91d0f82ccd5f2f24e90a160c"
             }
           ],
-          "sha256": "e68ee5d6eed655d800fd17d1543febedae9ea8c47c476b7f9d30f896335779e2"
+          "sha256": "e893739a9fcd54beb8fbd5fe54335ddbe6a88bbcdf06f61a81988539ab0d5217"
         }
       }
     },
