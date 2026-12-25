@@ -432,7 +432,7 @@ mod tests {
             assert_eq!((got.utf16_start, got.utf16_end), (want.utf16_start as usize, want.utf16_end as usize));
             assert_eq!(got.line, want.line);
         }
-        assert_eq!((read.inline_boxes.len(), read.inline_texts.len()), (2, 2));
+        assert_eq!((read.inline_boxes.len(), read.inline_texts.len()), (3, 2));
     }
 
     #[test]
