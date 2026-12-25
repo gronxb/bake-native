@@ -1,7 +1,9 @@
 #!/bin/zsh
-# #1028's ONE measurement, in `slot bench`. No build. Rules and limits: RULES.txt beside this file.
+# The next part of #1028's ONE measurement, in `slot bench`: 15 minutes at most. No build. Rules and limits: RULES.txt beside this file.
 #   zsh bench-mini/run-reading-order.sh <out>      <out> is the folder of build-reading-order.sh
-# Exit 0: it ran, the last line is the answer (also "NOT PASSED" and "CANNOT ANSWER"). 3: not quiet, nothing ran.
+# Exit 5: this part is done, call it again after a pause (README.md). 0: that was the last part, the last line is
+# the answer (also "NOT PASSED" and "CANNOT ANSWER"). 3: not quiet, nothing ran, the earlier parts stay. 6: the same, own.py found a
+# process of ours that is not on its list.
 [[ -n "$1" ]] || { echo "usage: run-reading-order.sh <out>"; exit 2; }
 here=${0:A:h}; out=${1:A}
 for f in before after mark; do [[ -x $out/$f ]] || { echo "NOT STARTED: no $out/$f"; exit 1; }; done
@@ -9,7 +11,10 @@ for f in before after mark; do [[ -x $out/$f ]] || { echo "NOT STARTED: no $out/
 {
   date -u
   node $here/quiet.mjs || { echo "#1028 NOT STARTED: not quiet"; exit 3; }
-  node $here/reading-order.mjs $out || { echo "STOPPED: the script failed"; exit 1; }
+  /usr/bin/python3 $here/own.py || { echo "#1028 NOT STARTED: own.py"; exit 6; }
+  node $here/reading-order.mjs $out; code=$?
   date -u
+  (( code == 0 || code == 5 )) || { echo "STOPPED: the script failed"; exit 1; }
+  exit $code
 } 2>&1 | tee -a $out/reading-order-result.txt
 exit $pipestatus[1]

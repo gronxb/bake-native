@@ -1,17 +1,21 @@
 // What a web `List` costs in Chromium, at a commit compared with another one:
 //   node tests/e2e/list-order/time.ts --apps <folder> [--only scroll,reorder,scrollend,tab]
-// MEASURING BRANCH: the apps of both sides are built before (bench-mini/build-list-order.sh), and a control that
-// misses its limits makes the row CANNOT ANSWER. What is measured is unchanged. 1,000 rows of 40 px in a window of
-// 800 px: 62 slots. The rows, for each renderer:
-//   scroll     main-thread time of 240 frames that each scroll by 64 px, 12 rounds
+// MEASURING BRANCH: the apps of both sides are built before (bench-mini/build-list-order.sh). 1,000 rows of
+// 40 px in a window of 800 px: 62 slots. The rows, for each renderer:
+//   scroll     240 frames that each scroll by 64 px, 5 runs of each side in turns. COUNTS decide: slots moved, added
+//              and removed, layouts, style calculations. None may be higher than on the base, neither the middle
+//              nor the highest of the runs. The time of the JavaScript stands beside them and decides nothing
 //   reorder    rows were added or removed above while the list was scrolled, and it comes back to the top:
 //              from the scroll event until the rows have moved and the page is laid out, 100 times
 //   scrollend  from the event until the page is laid out, at 100 scroll positions
-//   tab        the same from a Tab keydown, 5 rounds (`--tab-rounds`)
-// `reorder` and `scrollend` pass with a p95 of at most 8 ms. `scroll` and `tab` compare: base runs twice in
-// each round (the control) and the order turns. The change is the median of the paired ratios. Its 95 % range
-// draws whole rounds and whole positions, because the values of one position are not independent. It passes
-// with an upper end of at most +3 %, fails when the whole range is above, and cannot answer otherwise.
+//   tab        the work of the main thread for one Tab press from a row to the next one, both in view, at 100
+//              scroll positions (`--tab-rounds`): all tasks from before the press until two frames later, without
+//              the waiting between them. Both sides go to the same row and nothing scrolls. Where the slots start
+//              again the base goes to a wrong row: there only the time of the other side is printed
+// `reorder` and `scrollend` pass with a p95 of at most 8 ms. `tab` runs the base twice in each round (the
+// control) and the order turns. For each position the middle of (other - base) over the rounds, then the mean of
+// the positions, so that a few expensive positions count. Its 95 % range draws whole rounds and whole positions.
+// It passes with an upper end of at most 1 ms. The control is good within 1 ms of 0 and at most 1 ms wide.
 // `--renderer react` measures one of them. `--save <folder>` keeps every value. `--try` shows with few
 // rounds that the script works.
 import { writeFileSync } from 'node:fs';
@@ -27,7 +31,7 @@ const { values } = parseArgs({
     apps: { type: 'string' },
     only: { type: 'string', default: 'scroll,reorder,scrollend,tab' },
     renderer: { type: 'string', default: renderers.join(',') },
-    'tab-rounds': { type: 'string', default: '5' },
+    'tab-rounds': { type: 'string', default: '12' },
     save: { type: 'string' },
     try: { type: 'boolean', default: false },
   },
@@ -36,7 +40,7 @@ if (!values.apps) throw new Error('--apps <folder> is required: the apps of benc
 const FRAMES = 240;
 // A trial goes through all positions once: a mistake in them shows only there.
 const POSITIONS = 100;
-const [SCROLL_ROUNDS, TAB_ROUNDS] = values.try ? [1, 1] : [12, Number(values['tab-rounds'])];
+const [SCROLL_RUNS, TAB_ROUNDS] = values.try ? [1, 1] : [5, Number(values['tab-rounds'])];
 const only = values.only.split(',');
 
 const sorted = (all: number[]) => [...all].sort((a, b) => a - b);
@@ -50,8 +54,8 @@ async function open(browser: Browser, url: string): Promise<Page> {
   // Before the app's own listeners. The message comes after them and after the renders they start.
   await page.addInitScript(() => {
     const w = window as any;
-    w.ends = { scrollend: [], keydown: [] };
-    for (const type of ['scrollend', 'keydown']) {
+    w.ends = { scrollend: [] };
+    for (const type of ['scrollend']) {
       window.addEventListener(
         type,
         () => {
@@ -76,25 +80,79 @@ async function open(browser: Browser, url: string): Promise<Page> {
   return page;
 }
 
-async function scrollTimes(page: Page): Promise<number[]> {
+/** The page's counters: main-thread work, layouts and style calculations since it opened. */
+async function counters(page: Page) {
   const client = await page.context().newCDPSession(page);
   await client.send('Performance.enable');
-  const busy = async () => {
+  return async () => {
     const { metrics } = await client.send('Performance.getMetrics');
-    return metrics.find((m) => m.name === 'TaskDuration')!.value * 1000;
+    const read = (name: string) => metrics.find((m) => m.name === name)!.value;
+    return {
+      layouts: read('LayoutCount'),
+      styles: read('RecalcStyleCount'),
+      script: read('ScriptDuration') * 1000,
+      tasks: read('TaskDuration') * 1000,
+    };
   };
-  const before = await busy();
+}
+
+const decide = ['moved', 'added', 'removed', 'layouts', 'styles'] as const;
+type Counts = Record<(typeof decide)[number] | 'script', number>;
+async function scrollCounts(page: Page): Promise<Counts> {
+  const read = await counters(page);
+  // Whole elements put in or taken out anywhere in the list. One that leaves and comes back has moved.
+  await page.evaluate(() => {
+    const list = document.querySelector('[data-bake-virtual]')!;
+    const seen = { moved: 0, added: 0, removed: 0 };
+    const count = (records: MutationRecord[]) => {
+      const gone = new Set<Node>();
+      for (const r of records) {
+        for (const node of r.removedNodes) gone.add(node);
+        for (const node of r.addedNodes)
+          if (gone.delete(node)) seen.moved++;
+          else seen.added++;
+      }
+      seen.removed += gone.size;
+    };
+    const observer = new MutationObserver(count);
+    observer.observe(list, { childList: true, subtree: true });
+    (window as any).slots = () => {
+      count(observer.takeRecords());
+      return { ...seen };
+    };
+  });
+  const before = await read();
   await page.evaluate(async (frames) => {
     for (let i = 0; i < frames; i++) {
       window.scrollBy(0, 64);
       await new Promise(requestAnimationFrame);
     }
   }, FRAMES);
-  return [(await busy()) - before];
+  const after = await read();
+  // The counter has to see one planted move, one new element and one that goes. It is not in the counts.
+  const [slots, planted] = await page.evaluate(() => {
+    const w = window as any;
+    const list = document.querySelector('[data-bake-virtual]')!;
+    const scrolled = w.slots();
+    if (window.scrollY !== 240 * 64) throw new Error(`scrolled to ${window.scrollY}`);
+    list.append(list.firstElementChild!);
+    const extra = list.appendChild(document.createElement('i'));
+    const first = w.slots();
+    extra.remove();
+    const last = w.slots();
+    return [scrolled, [first.moved - scrolled.moved, first.added - scrolled.added, last.removed - first.removed]];
+  });
+  if (planted.join() !== '1,1,1') throw new Error(`the counter saw ${planted} of the planted 1,1,1`);
+  return {
+    ...slots,
+    layouts: after.layouts - before.layouts,
+    styles: after.styles - before.styles,
+    script: after.script - before.script,
+  };
 }
 
 /** One value for each position, of the event that `act` causes there. */
-async function eventTimes(page: Page, type: 'scrollend' | 'keydown', act: (y: number) => Promise<void>) {
+async function eventTimes(page: Page, type: 'scrollend', act: (y: number) => Promise<void>) {
   const count = () => page.evaluate((t) => (window as any).ends[t].length as number, type);
   for (let i = 0; i < POSITIONS; i++) {
     const seen = await count();
@@ -109,15 +167,36 @@ async function eventTimes(page: Page, type: 'scrollend' | 'keydown', act: (y: nu
 const scrollendTimes = (page: Page) =>
   eventTimes(page, 'scrollend', (y) => page.evaluate((top) => window.scrollTo(0, top), y));
 
-const tabTimes = (page: Page) =>
-  eventTimes(page, 'keydown', async (y) => {
-    await page.evaluate(async (top) => {
-      (document.activeElement as HTMLElement | null)?.blur();
-      window.scrollTo(0, top);
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    }, y);
+/** `next`: from a row to the row below it, both in view, so nothing scrolls. `seam`: the same where the
+ * slots start again (the row after slot 61 is in slot 0). There the base goes to a wrong row. */
+type Tabs = { next: number[]; seam: number[]; wrong: string[] };
+async function tabWork(page: Page): Promise<Tabs> {
+  const read = await counters(page);
+  const twoFrames = () =>
+    page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  const rows = Array.from({ length: POSITIONS }, (_, i) => position(i) / 40 + 5);
+  const seams = Array.from({ length: 14 }, (_, i) => 61 + 62 * i);
+  const tabs: Tabs = { next: [], seam: [], wrong: [] };
+  const seen = () =>
+    page.evaluate(() => [document.activeElement?.getAttribute('aria-label') ?? '', window.scrollY] as const);
+  for (const [i, row] of [...rows.map((r) => (r % 62 === 61 ? r + 1 : r)), ...seams].entries()) {
+    await page.evaluate((top) => window.scrollTo(0, top), (row - 5) * 40);
+    await twoFrames();
+    await page.evaluate((name) => {
+      document.querySelector<HTMLElement>(`[aria-label="${name}"]`)!.focus({ preventScroll: true });
+    }, `Row ${row}`);
+    await twoFrames();
+    const [, top] = await seen();
+    const before = await read();
     await page.keyboard.press('Tab');
-  });
+    await twoFrames();
+    tabs[i < POSITIONS ? 'next' : 'seam'].push((await read()).tasks - before.tasks);
+    const [stop, now] = await seen();
+    if (stop !== `Row ${row + 1}` || now !== top) tabs.wrong.push(`${row} -> ${stop}, scrolled ${now - top}`);
+    if (i < POSITIONS && tabs.wrong.length) throw new Error(`Tab from row ${tabs.wrong}`);
+  }
+  return tabs;
+}
 
 /** Stops when the list is not turned before the top, or not in order there. */
 const reorderTimes = (page: Page) =>
@@ -161,7 +240,7 @@ const reorderTimes = (page: Page) =>
     return times;
   }, POSITIONS);
 
-async function run(url: string, measure: (page: Page) => Promise<number[]>) {
+async function run<T>(url: string, measure: (page: Page) => Promise<T>) {
   const page = await open(browser, url);
   try {
     return await measure(page);
@@ -171,7 +250,7 @@ async function run(url: string, measure: (page: Page) => Promise<number[]>) {
 }
 
 /** One run, with the share of one core of each named exception meanwhile. */
-async function loaded(name: string, part: () => Promise<number[]>): Promise<number[]> {
+async function loaded<T>(name: string, part: () => Promise<T>): Promise<T> {
   const { value, share } = await withLoad(part);
   console.log(`  ${name}: ${share}`);
   return value;
@@ -190,22 +269,33 @@ const p95s = (base: number[], head: number[]) =>
 let controlGood = false;
 function compare(row: string, name: string, base: number[][], other: number[][]) {
   const over = (rounds: number[], positions: number[]) =>
-    middle(rounds.flatMap((r) => positions.map((p) => (other[r]![p]! / base[r]![p]! - 1) * 100)));
+    positions.reduce((sum, p) => sum + middle(rounds.map((r) => other[r]![p]! - base[r]![p]!)), 0) / positions.length;
   const [rounds, positions] = [base.length, base[0]!.length];
   const range = sorted(Array.from({ length: 4000 }, () => over(draw(rounds), draw(positions))));
   const [low, high] = [range[100]!, range[3899]!];
-  let verdict = high <= 3 ? 'PASS' : low > 3 ? 'FAILED' : 'CANNOT ANSWER';
+  let verdict = high <= 1 ? 'PASS' : low > 1 ? 'FAILED' : 'CANNOT ANSWER';
   if (name === 'control') {
-    controlGood = high - low <= 3 && low >= -3 && high <= 3;
+    controlGood = high - low <= 1 && low >= -1 && high <= 1;
     verdict = controlGood ? 'control good' : 'control MISSES ITS LIMITS';
   } else {
     if (!controlGood) verdict = `CANNOT ANSWER: the control misses its limits (by itself: ${verdict})`;
     if (verdict !== 'PASS') process.exitCode = 1;
   }
-  const change = over([...base.keys()], [...base[0]!.keys()]).toFixed(1);
+  const change = over([...base.keys()], [...base[0]!.keys()]).toFixed(2);
   const medians = `${middle(base.flat()).toFixed(2)} -> ${middle(other.flat()).toFixed(2)} ms`;
-  const text = `${change} %, 95 % range ${low.toFixed(1)} to ${high.toFixed(1)} %, ${medians}`;
-  console.log(`${row} (Mac mini) ${name}: ${text}, ${p95s(base.flat(), other.flat())}: ${verdict}`);
+  const text = `${change} ms, 95 % range ${low.toFixed(2)} to ${high.toFixed(2)} ms, ${medians}`;
+  console.log(`${row} (${where}) ${name}: ${text}, ${p95s(base.flat(), other.flat())}: ${verdict}`);
+}
+
+function compareCounts(row: string, base: Counts[], head: Counts[]) {
+  for (const key of [...decide, 'script'] as const) {
+    const [old, now] = [base, head].map((runs) => runs.map((r) => r[key]));
+    const higher = middle(now!) > middle(old!) || Math.max(...now!) > Math.max(...old!);
+    const show = (all: number[]) => all.map((n) => (key === 'script' ? n.toFixed(1) : n)).join(' ');
+    const verdict = key === 'script' ? 'decides nothing' : higher ? 'HIGHER' : 'PASS';
+    if (verdict === 'HIGHER') process.exitCode = 1;
+    console.log(`${row} (${where}) ${key}${key === 'script' ? ' ms' : ''}: ${show(old!)} -> ${show(now!)}: ${verdict}`);
+  }
 }
 
 async function serveSide(side: string) {
@@ -213,36 +303,53 @@ async function serveSide(side: string) {
   const url = Object.fromEntries(renderers.map((r, i) => [r, servers[i]!.url])) as Record<Renderer, string>;
   return { url, close: () => Promise.all(servers.map((server) => server.close())) };
 }
+const where = machine();
 const base = await serveSide('base');
 const head = await serveSide('head');
 // One browser, one page at a time: nothing else shares the main thread's core.
 const browser = await chromium.launch();
 try {
-  console.log(`machine: ${machine()}`);
+  console.log(`machine: ${where}`);
   console.log(`chromium ${browser.version()}, 1,000 rows of 40 px, window 800 px${values.try ? ', A TRIAL' : ''}`);
   for (const renderer of renderers.filter((name) => values.renderer.split(',').includes(name))) {
     const keep = (row: string, times: unknown) => {
       if (values.save) writeFileSync(join(values.save, `${renderer}-${row}.json`), JSON.stringify(times));
     };
-    for (const [row, rounds, measure] of [
-      ['scroll', SCROLL_ROUNDS, scrollTimes],
-      ['tab', TAB_ROUNDS, tabTimes],
-    ] as const) {
-      if (!only.includes(row)) continue;
+    if (only.includes('scroll')) {
+      const counts = { base: [] as Counts[], head: [] as Counts[] };
+      for (let i = 0; i < SCROLL_RUNS; i++)
+        for (const side of i % 2 ? (['head', 'base'] as const) : (['base', 'head'] as const))
+          counts[side].push(await run((side === 'base' ? base : head).url[renderer], scrollCounts));
+      keep('scroll', counts);
+      compareCounts(`${renderer} scroll`, counts.base, counts.head);
+    }
+    if (only.includes('tab')) {
       const sides = [
         ['base', base],
         ['control', base],
         ['head', head],
       ] as const;
-      const times: Record<string, number[][]> = { base: [], control: [], head: [] };
-      for (let round = 0; round < rounds; round++) {
+      const times: Record<string, Tabs[]> = { base: [], control: [], head: [] };
+      for (let round = 0; round < TAB_ROUNDS; round++) {
         for (const [name, apps] of [...sides.slice(round % 3), ...sides.slice(0, round % 3)])
           times[name]!.push(
-            await loaded(`${renderer} ${row} ${round + 1} ${name}`, () => run(apps.url[renderer], measure)),
+            await loaded(`${renderer} tab ${round + 1} ${name}`, () => run(apps.url[renderer], tabWork)),
           );
-        keep(row, times);
+        keep('tab', times);
       }
-      for (const name of ['control', 'head']) compare(`${renderer} ${row}`, name, times.base!, times[name]!);
+      for (const name of ['control', 'head'])
+        compare(
+          `${renderer} tab`,
+          name,
+          times.base!.map((t) => t.next),
+          times[name]!.map((t) => t.next),
+        );
+      const seam = times.head!.flatMap((t) => t.seam);
+      const wrong = (side: string) => times[side]!.flatMap((t) => t.wrong).length;
+      console.log(
+        `${renderer} tab at the seam (${where}): head ${middle(seam).toFixed(2)} ms, p95 ${quantile(seam, 0.95).toFixed(2)} ms; went wrong ${wrong('base')} -> ${wrong('head')} of ${seam.length}: decides nothing`,
+      );
+      if (wrong('head')) throw new Error(`Tab from row ${times.head!.flatMap((t) => t.wrong)}`);
     }
     for (const [row, measure] of [
       ['reorder', reorderTimes],
@@ -255,7 +362,7 @@ try {
       };
       keep(row, times);
       const passed = quantile(times.head, 0.95) <= 8;
-      console.log(`${renderer} ${row} (Mac mini): ${p95s(times.base, times.head)}: ${passed ? 'PASS' : 'ABOVE 8 ms'}`);
+      console.log(`${renderer} ${row} (${where}): ${p95s(times.base, times.head)}: ${passed ? 'PASS' : 'ABOVE 8 ms'}`);
       if (!passed) process.exitCode = 1;
     }
   }

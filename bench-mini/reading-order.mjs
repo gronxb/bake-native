@@ -5,16 +5,21 @@
 //   The control is good when its 95 % range is at most 3 points wide and lies within -3 % and +3 %, in all rows.
 //   PASS when the upper end of the 95 % range of the repair ("mark") is at most +3 % in all rows and the
 //   control is good. A control that is not good means CANNOT ANSWER, whatever the repair shows. No pair is dropped.
+//   One call runs one part: whole groups of four rounds, so each program has each place in the order once. No group
+//   starts after 13 minutes. A part prints how many pairs there are and no range; the call that reaches 600 answers
+//   from all parts together. Saved after each group: a part that breaks off loses only the group it was in.
 //   A program ran "slow" in a round when its Tab time without attributes is over 1.35 times its smallest one.
-// `--try` runs one round to check the setup and judges nothing.
+// `--try` runs one round to check the setup and judges nothing. Exit code 5: this part is done, more to go.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { machine, withLoad } from './lib.mjs';
 const dir = process.argv[2];
 if (!dir || dir.startsWith('--')) throw new Error('usage: node reading-order.mjs <folder> [--try]');
 const once = process.argv.includes('--try');
-const ROUNDS = once ? 1 : 600;
+const ROUNDS = 600;
+const PART_MS = 13 * 60_000;
 const sides = [
   ['before', 'before'],
   ['control', 'before'],
@@ -27,27 +32,52 @@ const middle = (l) => {
     m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
-const rounds = [],
-  named = [];
-for (let i = 0; i < ROUNDS; i++) {
+/** One round: every program once, the order turned by its number. */
+async function pair(i) {
   const order = [...sides];
   for (let t = 0; t < i % sides.length; t++) order.push(order.shift());
-  const round = {};
-  named.push({});
+  const round = {},
+    shares = {};
   for (const [name, exe] of order) {
     const { value, share } = await withLoad(() => run(exe));
     round[name] = value;
-    named[i][name] = share;
+    shares[name] = share;
   }
-  rounds.push(round);
+  return [round, shares];
 }
-const rows = Object.keys(rounds[0].before);
 console.log(`machine: ${machine()}`);
 if (once) {
-  console.log(rounds[0], named[0]);
+  console.log(...(await pair(0)));
   process.exit();
 }
-writeFileSync(join(dir, 'mark-rounds.json'), JSON.stringify({ rounds, named }));
+// All parts are of the same programs on the same machine.
+const hash = (exe) =>
+  createHash('sha256')
+    .update(readFileSync(join(dir, exe)))
+    .digest('hex');
+const of = [machine(), ...['before', 'after', 'mark'].map(hash)].join(' ');
+const file = join(dir, 'mark-parts.json');
+const saved = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { of, parts: [], rounds: [], named: [] };
+if (saved.of !== of) throw new Error('the earlier parts are of other programs or another machine');
+const { parts, rounds, named } = saved;
+if (rounds.length >= ROUNDS) throw new Error('all pairs are there; their result counts');
+const from = rounds.length;
+const start = performance.now();
+parts.push(from);
+while (rounds.length < ROUNDS && performance.now() - start < PART_MS) {
+  for (const _ of sides) {
+    const [round, shares] = await pair(rounds.length);
+    rounds.push(round);
+    named.push(shares);
+  }
+  writeFileSync(`${file}.new`, JSON.stringify(saved));
+  renameSync(`${file}.new`, file);
+}
+const minutes = ((performance.now() - start) / 60_000).toFixed(1);
+console.log(`part ${parts.length}: pairs ${from + 1} to ${rounds.length} of ${ROUNDS} in ${minutes} minutes`);
+if (rounds.length < ROUNDS) process.exit(5);
+const rows = Object.keys(rounds[0].before);
+writeFileSync(join(dir, 'mark-rounds.json'), JSON.stringify(saved));
 const mark = rows.find((r) => r.startsWith('tab, 0'));
 const least = Object.fromEntries(sides.map(([n]) => [n, Math.min(...rounds.map((r) => r[n][mark]))]));
 console.log('speed of each round (before control after mark; f fast, S slow):');

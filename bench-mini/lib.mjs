@@ -1,5 +1,8 @@
 // What both measurements need on macOS: the quiet check and the CPU shares of the named exceptions. Only reads; stops nothing.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { cpus, version } from 'node:os';
+
+const onMac = process.platform === 'darwin';
 
 const read = (command, args) =>
   execFileSync(command, args, { encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, LC_ALL: 'C' } });
@@ -9,7 +12,9 @@ const model = () => /Model Name: (.+)/.exec(read('system_profiler', ['SPHardware
 
 /** The machine, to be named in each row. */
 export const machine = () =>
-  `${model()}, ${read('sysctl', ['-n', 'machdep.cpu.brand_string']).trim()}, ${read('sysctl', ['-n', 'hw.ncpu']).trim()} cores, macOS ${read('sw_vers', ['-productVersion']).trim()}`;
+  !onMac
+    ? `${cpus()[0].model.trim()}, ${cpus().length} cores, ${version()}`
+    : `${model()}, ${read('sysctl', ['-n', 'machdep.cpu.brand_string']).trim()}, ${read('sysctl', ['-n', 'hw.ncpu']).trim()} cores, macOS ${read('sw_vers', ['-productVersion']).trim()}`;
 
 /** The processes that may use more than 20 % of a core. The list ends here (RULES.txt). `top` gives a name, `ps` a path. */
 export const exceptionsOn = (name) => [
@@ -77,6 +82,8 @@ export function parsePs(text) {
 
 /** Runs `part`; returns its value and what each named exception used meanwhile, in % of ONE core. Reads only before and after. */
 export async function withLoad(part) {
+  // Elsewhere only a trial runs, and it judges nothing.
+  if (!onMac) return { value: await part(), share: 'load not read' };
   const ps = () => parsePs(read('ps', ['-Ao', 'pid=,time=,comm=']));
   const before = ps();
   const start = performance.now();
