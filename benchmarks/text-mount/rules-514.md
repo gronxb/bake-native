@@ -71,3 +71,11 @@ Written before the first run. Results are added as they come; the limits do not 
 - **The first planted side, `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce`, was wrong and did not run.** The core also measures each word of a text alone. Such a word has no space, and the planted work gave it the time of a whole wrapped text. By calculation the slowdown was about 78 % on the label page and 80 % on the wrapped page, not 10 %.
 - **The repaired side is `deb9d64b368da029b1511b782d1c02ca51edf09d`:** a text without a space costs nothing. The times for each text stay: 100 x 32,480 ns and 24 x 110,896 ns for one remount.
 - **The planted run is checked for its size too.** Its middle value has to be between +7 % and +13 %, and its whole 95 % range above +3 %. Otherwise the planted slowdown does not count, and the row stops as CANNOT ANSWER.
+
+## Changed on 2026-12-25, before any run of the new side: another commit is the new side
+
+- **The new side is `26ae9dbc068acb173c645da5674f0dbecef9d2d4`** in every row that is still open, of this file and of `rules-1008.md`. It takes the place of `17cd40cdb34393c982d95182c4aadfd88114fea0`, on which it stands, with two commits more: a text of one line is drawn with the letters that were measured, so its first drawing shapes no letters again.
+- **`mount` and `update` run again with it.** Their results of `17cd40cdb` and of the commits before it do not count for this side.
+- **The old side `affb819bd3bf85bfc0c6b9285734723e971688e5` and `main` at `d297aa706dde10bbc7c98c0f55efe1f6cb1304fe` stay.** So a valid control stays valid within its boot, and the planted side stays `deb9d64b368da029b1511b782d1c02ca51edf09d`: it is the old side with a fixed time of work, and it is compared with the old side.
+- **What the label page can show:** a host keeps 128 measured lines. The page has 100 labels, up to 300 entries with their words, so it is over that limit. It shows the saving on the words, not the one on the line.
+- The limits, the numbers of pairs and all other rules stay.
