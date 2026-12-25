@@ -42,6 +42,11 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
 
       // Control: each way closes a sheet without a change.
       await open('Ada');
+      // The sheet's text lies above the field, so a pull that starts above the field starts in the sheet. iOS also
+      // gives the field this text, as its name: if the first match were the field, the check would fail.
+      const top = (await atRest(field)).y;
+      const title = await atRest(screen.getByText('Display name', { exact: true }).first());
+      expect(title.y + title.height, 'the title ends above the field').toBeLessThanOrEqual(top);
       await systemWay();
       await expect(done, 'the way of the system closes a free sheet').toBeHidden();
       if (platform !== 'ios') {
