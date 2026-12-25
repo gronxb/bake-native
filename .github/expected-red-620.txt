@@ -1,0 +1,32 @@
+testATextIsDrawnInTheFontItWasMeasuredWithInTheDefaultFontOfAnApp: XCTAssertEqualWithAccuracy failed: ("410.6666666666667") is not equal to ("448.3333333333333") +/- ("0.7") - 13.3px, 13.2px came before 600 other fonts: the right edge of the ink
+testATextIsDrawnInTheFontItWasMeasuredWithInTheDefaultFontOfAnApp: XCTAssertEqualWithAccuracy failed: ("445.7135314941406") is not equal to ("449.0885314941406") +/- ("0.02") - 13.3px, 13.2px came before 600 other fonts: the width of the box
+testATextIsDrawnInTheFontItWasMeasuredWithInTheDefaultFontOfAnApp: XCTAssertEqualWithAccuracy failed: ("449.0885314941406") is not equal to ("445.7135314941406") +/- ("0.02") - 13.2px, 13.3px came before 600 other fonts: the width of the box
+testATextIsDrawnInTheFontItWasMeasuredWithInTheSystemFont: XCTAssertEqualWithAccuracy failed: ("414.3333333333333") is not equal to ("452.3333333333333") +/- ("0.7") - 13.3px, 13.2px came before 600 other fonts: the right edge of the ink
+testATextIsDrawnInTheFontItWasMeasuredWithInTheSystemFont: XCTAssertEqualWithAccuracy failed: ("450.3802185058594") is not equal to ("453.1822814941406") +/- ("0.02") - 13.3px, 13.2px came before 600 other fonts: the width of the box
+testATextIsDrawnInTheFontItWasMeasuredWithInTheSystemFont: XCTAssertEqualWithAccuracy failed: ("453.1822814941406") is not equal to ("450.3802185058594") +/- ("0.02") - 13.2px, 13.3px came before 600 other fonts: the width of the box
+testAWidthMeasuredBeforeTheCachesWereEmptiedFitsInTheDefaultFontOfAnApp: XCTAssertEqualWithAccuracy failed: ("410.6666666666667") is not equal to ("448.3333333333333") +/- ("0.7") - 13.3px again, after [13.2, 13.3] and empty caches: the right edge of the ink
+testAWidthMeasuredBeforeTheCachesWereEmptiedFitsInTheDefaultFontOfAnApp: XCTAssertEqualWithAccuracy failed: ("445.7135314941406") is not equal to ("449.0885314941406") +/- ("0.02") - 13.3px again, after [13.2, 13.3] and empty caches: the width of the box
+testAWidthMeasuredBeforeTheCachesWereEmptiedFitsInTheDefaultFontOfAnApp: XCTAssertEqualWithAccuracy failed: ("449.0885314941406") is not equal to ("445.7135314941406") +/- ("0.02") - 13.2px again, after [13.3, 13.2] and empty caches: the width of the box
+testAWidthMeasuredBeforeTheCachesWereEmptiedFitsInTheSystemFont: XCTAssertEqualWithAccuracy failed: ("414.3333333333333") is not equal to ("452.3333333333333") +/- ("0.7") - 13.3px again, after [13.2, 13.3] and empty caches: the right edge of the ink
+testAWidthMeasuredBeforeTheCachesWereEmptiedFitsInTheSystemFont: XCTAssertEqualWithAccuracy failed: ("450.3802185058594") is not equal to ("453.1822814941406") +/- ("0.02") - 13.3px again, after [13.2, 13.3] and empty caches: the width of the box
+testAWidthMeasuredBeforeTheCachesWereEmptiedFitsInTheSystemFont: XCTAssertEqualWithAccuracy failed: ("453.1822814941406") is not equal to ("450.3802185058594") +/- ("0.02") - 13.2px again, after [13.3, 13.2] and empty caches: the width of the box
+testEachSizeIsExactInAnyOrder: XCTAssertEqualWithAccuracy failed: ("16.125") is not equal to ("16.2") +/- ("0.001") - order [16.125, 16.2, 16.25, 16.3]
+testEachSizeIsExactInAnyOrder: XCTAssertEqualWithAccuracy failed: ("16.125") is not equal to ("16.25") +/- ("0.001") - order [16.125, 16.2, 16.25, 16.3]
+testEachSizeIsExactInAnyOrder: XCTAssertEqualWithAccuracy failed: ("16.125") is not equal to ("16.3") +/- ("0.001") - order [16.125, 16.2, 16.25, 16.3]
+testEachSizeIsExactInAnyOrder: XCTAssertEqualWithAccuracy failed: ("16.3") is not equal to ("16.125") +/- ("0.001") - order [16.3, 16.25, 16.2, 16.125]
+testEachSizeIsExactInAnyOrder: XCTAssertEqualWithAccuracy failed: ("16.3") is not equal to ("16.2") +/- ("0.001") - order [16.3, 16.25, 16.2, 16.125]
+testEachSizeIsExactInAnyOrder: XCTAssertEqualWithAccuracy failed: ("16.3") is not equal to ("16.25") +/- ("0.001") - order [16.3, 16.25, 16.2, 16.125]
+testMeasuringAttributesKeepTheirSize: XCTAssertEqualWithAccuracy failed: ("16.125") is not equal to ("16.2") +/- ("0.001") - order [16.125, 16.2, 16.25, 16.3]
+testMeasuringAttributesKeepTheirSize: XCTAssertEqualWithAccuracy failed: ("16.125") is not equal to ("16.25") +/- ("0.001") - order [16.125, 16.2, 16.25, 16.3]
+testMeasuringAttributesKeepTheirSize: XCTAssertEqualWithAccuracy failed: ("16.125") is not equal to ("16.3") +/- ("0.001") - order [16.125, 16.2, 16.25, 16.3]
+testMeasuringAttributesKeepTheirSize: XCTAssertEqualWithAccuracy failed: ("16.3") is not equal to ("16.125") +/- ("0.001") - order [16.3, 16.25, 16.2, 16.125]
+testMeasuringAttributesKeepTheirSize: XCTAssertEqualWithAccuracy failed: ("16.3") is not equal to ("16.2") +/- ("0.001") - order [16.3, 16.25, 16.2, 16.125]
+testMeasuringAttributesKeepTheirSize: XCTAssertEqualWithAccuracy failed: ("16.3") is not equal to ("16.25") +/- ("0.001") - order [16.3, 16.25, 16.2, 16.125]
+testTheOrderOfTwoSizesDoesNotChangeATextInTheDefaultFontOfAnApp: XCTAssertEqualWithAccuracy failed: ("445.0") is not equal to ("448.3333333333333") +/- ("0.7") - 13.3px of [13.2, 13.3]: the right edge of the ink
+testTheOrderOfTwoSizesDoesNotChangeATextInTheDefaultFontOfAnApp: XCTAssertEqualWithAccuracy failed: ("445.7135314941406") is not equal to ("449.0885314941406") +/- ("0.02") - 13.3px of [13.2, 13.3]: the width of the box
+testTheOrderOfTwoSizesDoesNotChangeATextInTheDefaultFontOfAnApp: XCTAssertEqualWithAccuracy failed: ("448.3333333333333") is not equal to ("445.0") +/- ("0.7") - 13.2px of [13.3, 13.2]: the right edge of the ink
+testTheOrderOfTwoSizesDoesNotChangeATextInTheDefaultFontOfAnApp: XCTAssertEqualWithAccuracy failed: ("449.0885314941406") is not equal to ("445.7135314941406") +/- ("0.02") - 13.2px of [13.3, 13.2]: the width of the box
+testTheOrderOfTwoSizesDoesNotChangeATextInTheSystemFont: XCTAssertEqualWithAccuracy failed: ("449.6666666666667") is not equal to ("452.3333333333333") +/- ("0.7") - 13.3px of [13.2, 13.3]: the right edge of the ink
+testTheOrderOfTwoSizesDoesNotChangeATextInTheSystemFont: XCTAssertEqualWithAccuracy failed: ("450.3802185058594") is not equal to ("453.1822814941406") +/- ("0.02") - 13.3px of [13.2, 13.3]: the width of the box
+testTheOrderOfTwoSizesDoesNotChangeATextInTheSystemFont: XCTAssertEqualWithAccuracy failed: ("452.3333333333333") is not equal to ("449.6666666666667") +/- ("0.7") - 13.2px of [13.3, 13.2]: the right edge of the ink
+testTheOrderOfTwoSizesDoesNotChangeATextInTheSystemFont: XCTAssertEqualWithAccuracy failed: ("453.1822814941406") is not equal to ("450.3802185058594") +/- ("0.02") - 13.2px of [13.3, 13.2]: the width of the box

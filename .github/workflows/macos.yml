@@ -257,6 +257,7 @@ jobs:
               any(.. | objects; .name == "testANormalBuildRecordsNothing()" and .result == "Passed")'
       # The parity build records the lines a text drew; the run above builds without that.
       - name: Drawn line tests of the parity build (iOS Simulator)
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         shell: bash
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
@@ -275,6 +276,7 @@ jobs:
       # other test files need the host's Debug-only members to compile. Release builds x86_64 too, which the Rust
       # library of this job does not have.
       - name: Paint tests, optimized with DEBUG defined (iOS Simulator)
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         shell: bash
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
@@ -311,3 +313,29 @@ jobs:
       - name: Every macOS Swift test by name
         if: ${{ !cancelled() }}
         run: node tools/ci-test-names.ts .bake-check/logs-apple/apple-host.log .bake-check/logs-apple/apple-text.log
+      # Never for main (#620): the Swift code and tests from before the repair. It changes the checkout, so it is the last step.
+      # Green only when exactly the failures of hosted run 5 (51703703455) come back, by test and value, and 3 tests pass.
+      - name: FontSizeCacheTests before the repair of 620, red as expected (iOS Simulator)
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        shell: bash
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+          LC_ALL: C
+        run: |
+          git fetch --no-tags --depth 1 origin c9f6c7f08e9b34db11a6a377fcc7ce609c5c50f0
+          git checkout FETCH_HEAD -- native/uikit native/uikit-tests
+          git diff --cached --stat
+          log="$RUNNER_TEMP/red-620.log"
+          if node tools/apple-host-tests.ts "$DEVICE_UDID" "$RUNNER_TEMP/BakeNativeKitRed620.xcresult" \
+            -derivedDataPath "$RUNNER_TEMP/red-620" \
+            -only-testing:BakeNativeKitTests/FontSizeCacheTests | tee "$log"; then
+            echo "::error::the tests are green on the code before the repair"
+            exit 1
+          fi
+          grep -oE "FontSizeCacheTests test[A-Za-z]+\] : .*" "$log" |
+            sed -E 's/^FontSizeCacheTests (test[A-Za-z]+)\] : /\1: /' | sort > "$RUNNER_TEMP/red-620.txt"
+          diff .github/expected-red-620.txt "$RUNNER_TEMP/red-620.txt"
+          failed=$(grep -cE "^Test Case .*FontSizeCacheTests test[A-Za-z]+\]' failed" "$log")
+          passed=$(grep -cE "^Test Case .*FontSizeCacheTests test[A-Za-z]+\]' passed" "$log")
+          echo "before the repair: $failed failed, $passed passed (expected 8 and 3)"
+          test "$failed" = 8 && test "$passed" = 3
