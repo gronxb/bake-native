@@ -107,12 +107,14 @@ pub fn effects_outsets(fx: &EffectsStyle, scale: f32) -> [f32; 4] {
 }
 
 /// Device-pixel-snapped ink outsets `[top, right, bottom, left]` for `spec`, expanding to include
-/// the 2 CSS px Chromium UA `:focus-visible` halo when `spec.ua_focus_ring` is set.
+/// the 2 CSS px Chromium UA `:focus-visible` halo, moved by `outline-offset`, when `spec.ua_focus_ring` is set.
 pub fn effects_outsets_for_spec(spec: &BoxEffectSpec, scale: f32) -> [f32; 4] {
     let mut out = effects_outsets(&spec.css_effects, scale);
     if spec.ua_focus_ring {
         let s = scale.max(1.0);
-        let min_pad = ((2.0 * s).ceil() + 1.0) / s;
+        // Rounded up by itself: an offset below 1 device px moves the ring by a whole one.
+        let offset = (spec.css_effects.outline_offset.max(0.0) as f32 * s).ceil();
+        let min_pad = ((2.0 * s).ceil() + offset + 1.0) / s;
         for v in &mut out {
             *v = v.max(min_pad);
         }

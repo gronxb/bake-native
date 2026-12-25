@@ -28,9 +28,10 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   private var explicitA11yLabel: String?
   private var suppressTextChange: Bool = false
   private var placeholderTextRaw: String?
-  private var placeholderColorArgb: UInt32?
+  private var placeholderColorArgb: UInt32 = 0
   internal var fontVariantNumeric: UInt8 = 0
   private var lastTextMeta: bake_text_meta?
+  private var fieldFont = BakeFieldFont()
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -128,21 +129,17 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
       placeholder = nil
       return
     }
-    if let argb = placeholderColorArgb {
-      var attrs: [NSAttributedString.Key: Any] = [
-        .foregroundColor: bakeColor(argb),
-      ]
-      if let f = font {
-        attrs[.font] = f
-      }
-      attributedPlaceholder = NSAttributedString(string: text, attributes: attrs)
-    } else {
-      attributedPlaceholder = nil
-      placeholder = text
+    var attrs: [NSAttributedString.Key: Any] = [
+      .foregroundColor: bakeColor(placeholderColorArgb),
+    ]
+    if let f = font {
+      attrs[.font] = f
     }
+    attributedPlaceholder = NSAttributedString(string: text, attributes: attrs)
   }
 
-  func applyPlaceholderColor(_ argb: UInt32?) {
+  /// The core names the color of every placeholder; 0 is transparent.
+  func applyPlaceholderColor(_ argb: UInt32) {
     if placeholderTextRaw == nil, let cur = placeholder {
       placeholderTextRaw = cur
     }
@@ -155,44 +152,31 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
     let numericBits = bits & BakeFontVariantNumeric.supportedMask
     guard fontVariantNumeric != numericBits else { return }
     fontVariantNumeric = numericBits
-    if let meta = lastTextMeta {
-      font = bakeFont(
-        size: CGFloat(meta.font_size),
-        weight: meta.weight,
-        italic: meta.italic != 0,
-        fontVariantNumeric: numericBits
-      )
-    } else if let curFont = font {
-      font = bakeFont(
-        size: curFont.pointSize,
-        weight: 400,
-        italic: false,
-        fontVariantNumeric: numericBits
+    syncFont()
+  }
+
+  /// The `font-family` list of the style, for the value and the placeholder.
+  func applyFontFamily(_ families: String, synthesis: UInt8) {
+    if fieldFont.use(families: families, synthesis: synthesis) { syncFont() }
+  }
+
+  private func syncFont() {
+    if let size = lastTextMeta.map({ CGFloat($0.font_size) }) ?? font?.pointSize {
+      font = fieldFont.font(
+        size: size, weight: lastTextMeta?.weight ?? 400, italic: (lastTextMeta?.italic ?? 0) != 0,
+        numeric: fontVariantNumeric
       )
     }
-    if placeholderColorArgb != nil {
-      if placeholderTextRaw == nil, let cur = placeholder {
-        placeholderTextRaw = cur
-      }
-      syncPlaceholderAppearance()
+    if placeholderTextRaw == nil, let cur = placeholder {
+      placeholderTextRaw = cur
     }
+    syncPlaceholderAppearance()
   }
 
   /// The field's text style and content-box insets from the core (set_text's meta).
   func applyTextStyle(_ meta: bake_text_meta) {
     lastTextMeta = meta
-    font = bakeFont(
-      size: CGFloat(meta.font_size),
-      weight: meta.weight,
-      italic: meta.italic != 0,
-      fontVariantNumeric: fontVariantNumeric
-    )
-    if placeholderColorArgb != nil {
-      if placeholderTextRaw == nil, let cur = placeholder {
-        placeholderTextRaw = cur
-      }
-      syncPlaceholderAppearance()
-    }
+    syncFont()
     textColor = bakeColor(meta.argb)
     // Transparent fields can delegate the visible caret to custom input slots.
     tintColor = meta.argb >> 24 == 0 ? .clear : nil
@@ -220,13 +204,17 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
     textEditing.reset(value: value)
   }
 
+  /// The core's control patch always has the placeholder, empty when the app has none. It names a field without a label.
+  private func applyPlaceholder(_ text: String) {
+    guard (placeholderTextRaw ?? "") != text else { return }
+    placeholderTextRaw = text.isEmpty ? nil : text
+    syncPlaceholderAppearance()
+    if explicitA11yLabel == nil { accessibilityLabel = placeholderTextRaw }
+  }
+
   func applyControl(value: String, disabled: Bool, placeholderText: String? = nil, secure: Bool? = nil) {
     isEnabled = !disabled
-    if let placeholderText {
-      placeholderTextRaw = placeholderText
-      syncPlaceholderAppearance()
-      if explicitA11yLabel == nil { accessibilityLabel = placeholderText }
-    }
+    if let placeholderText { applyPlaceholder(placeholderText) }
     if let secure {
       isSecureTextEntry = secure
     }
@@ -236,11 +224,6 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   func applyPayload(_ json: String) {
     guard let data = json.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-    if let ph = obj["placeholder"] as? String {
-      placeholderTextRaw = ph
-      syncPlaceholderAppearance()
-      if explicitA11yLabel == nil { accessibilityLabel = ph }
-    }
     if let val = obj["value"] as? String {
       applyProgrammaticText(val)
     }

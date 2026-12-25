@@ -55,6 +55,17 @@
   opacity: 0.4;
 }
 
+/* The universal TextInput. A browser and the core both give a field a background, a color and a font of its
+   own; this one takes those of the place it is in. The rule is here and not in ui.css, because this sheet is
+   in the first cascade layer: a rule or a utility of the app wins. The reset below leaves this field out. */
+:where(.bake-ui-textinput) {
+  margin: 0;
+  border: 1px solid rgba(127, 127, 127, 0.32);
+  background-color: transparent;
+  color: inherit;
+  font-family: inherit;
+}
+
 /* The box of an <ImageBackground>: its picture (IMAGE_BACKGROUND_STYLE, z-index -1) fills this box and stays
    above its background and below every child. A rule, not a style, so a class such as `absolute` wins. */
 :where(.bake-image-background) {
@@ -85,9 +96,9 @@
     border-radius: 6px;
     padding: 4px 12px;
   }
-  input:where(:not(.native):not(.bake-textinput)):where(:not([type]), [type='text'], [type='search'], [type='email'], [type='password'],
+  input:where(:not(.native):not(.bake-textinput):not(.bake-ui-textinput)):where(:not([type]), [type='text'], [type='search'], [type='email'], [type='password'],
     [type='number'], [type='tel'], [type='url']),
-  textarea:where(:not(.bake-textinput)) {
+  textarea:where(:not(.bake-textinput):not(.bake-ui-textinput)) {
     appearance: none;
     -webkit-appearance: none;
     font-family: inherit;
@@ -99,6 +110,14 @@
     border-radius: 6px;
     padding: 4px 8px;
     margin: 0;
+  }
+  /* No native text area has a handle to drag its size with. */
+  :where(textarea:is(.bake-textinput, .bake-ui-textinput):not(.native)) {
+    resize: none;
+  }
+  /* `placeholderTextColor` of a TextInput. The prop wins over the app's own ::placeholder rules, as on native. */
+  .bake-textinput[style*='--bake-placeholder-color']::placeholder {
+    color: var(--bake-placeholder-color) !important;
   }
   button:where(.native),
   input:where(.native) {

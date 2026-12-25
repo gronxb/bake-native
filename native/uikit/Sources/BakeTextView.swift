@@ -13,6 +13,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var borderOverlayLayer: CAShapeLayer?
   var lastVisual: bake_applied_visual?
   var lastMeta: bake_text_meta?
+  private var fontGeneration = 0
   private(set) var hasStyledRuns = false
   var rawText: String = ""
   var clampedPrefix: String?
@@ -374,7 +375,16 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     }
   }
 
+  /// Whether the app changed its default font since the last text: then the same text needs its fonts again.
+  private func takeFontChange() -> Bool {
+    guard fontGeneration != BakeFontRegistry.generation else { return false }
+    fontGeneration = BakeFontRegistry.generation
+    inlinePaint?.textDirty = true
+    return true
+  }
+
   func applyParagraph(_ value: NSAttributedString, meta: bake_text_meta) {
+    _ = takeFontChange()
     hasStyledRuns = true
     lastMeta = meta
     lastAttributedAttrs = nil
@@ -406,7 +416,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   func applyText(_ str: String, meta: bake_text_meta) {
-    if hasStyledRuns {
+    if takeFontChange() || hasStyledRuns {
       hasStyledRuns = false
       lastMeta = nil
     }

@@ -194,7 +194,7 @@ fn length(s: &str, env: &MediaEnvironment) -> Option<f64> {
     }
     // em / rem in a media query are the initial font size (Media Queries 4), which follows the
     // system text size as a browser's default font size setting does.
-    let c = LenCtx { em: env.root_font_size, rem: env.root_font_size, vw: env.viewport_width, vh: env.viewport_height };
+    let c = LenCtx::new(env.root_font_size, env.root_font_size, env.viewport_width, env.viewport_height);
     Some(c.px(&l))
 }
 
