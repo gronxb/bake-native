@@ -311,7 +311,8 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   /// A programmatic offset stops a coasting scroll view without `scrollViewDidEndDecelerating`.
   override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
     let interruptsDeceleration = isDecelerating
-    animatedTarget = animated ? contentOffset : nil
+    // UIKit tells no end of a scroll to the place where it is.
+    animatedTarget = animated && contentOffset != self.contentOffset ? contentOffset : nil
     super.setContentOffset(contentOffset, animated: animated)
     if interruptsDeceleration { settleWhenIdle() }
   }
