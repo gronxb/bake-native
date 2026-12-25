@@ -549,8 +549,7 @@ impl StyleResolver {
     }
 
     /// [`Self::resolve`], and whether the style copies a non-inherited property from `parent`
-    /// (an explicit `inherit`): then a parent change outside
-    /// [`ComputedStyle::same_for_children`] can change it.
+    /// (an explicit `inherit`): then a parent change outside the inherited properties can change it.
     pub fn resolve_reporting<E: CssElement, K: AsRef<str>>(
         &self,
         element: &E,

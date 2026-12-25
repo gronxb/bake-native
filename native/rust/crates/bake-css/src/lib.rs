@@ -58,6 +58,10 @@ pub fn parse_font_family_list(value: &str) -> Option<Vec<String>> {
 pub fn is_valid_property_value(name: &str, value: &str) -> bool {
     properties::Prop::by_name(name).is_some_and(|p| properties::parse(p, value).is_some())
 }
+/// The CSS names of the properties a child inherits.
+pub fn inherited_properties() -> impl Iterator<Item = &'static str> {
+    properties::Prop::ALL.iter().filter(|p| p.inherited()).map(|p| p.name())
+}
 mod rare;
 pub use rare::{Rare, RareGroup};
 mod registered_props;
