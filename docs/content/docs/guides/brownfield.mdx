@@ -198,7 +198,17 @@ root.showsUncaughtErrors = true // [!code ++]
 
 An error that no code catches then appears in a red panel over the screen. Without this line, a screen that fails while it starts can look fine: its saved first screen appears, but its JavaScript has stopped. The error is then only in the Xcode console.
 
-New starter apps have this line. While `bake dev` is connected, its own error screen replaces the panel. To report errors from a release build, [use `onUncaughtError`](/docs/guides/crash-symbolication).
+The BakeNative framework is published as a release build. So the panel is off by default, even in your app's debug build.
+
+New starter apps have this line. While `bake dev` is connected, its own error screen replaces the panel.
+
+To hear of errors in a release build, set this before you load the bundle:
+
+```swift
+root.onUncaughtError = { message in /* send it to your reporter */ }
+```
+
+Then [turn the message into source lines](/docs/guides/crash-symbolication#capture-stack).
 
 ## Fit a card inside a scrolling page [#embedded-views-height-from-content]
 
