@@ -10,6 +10,7 @@ mod prop;
 mod spec;
 
 pub use numeric::FontVariantNumeric;
+pub use font::inherited_keyword_factor;
 pub(crate) use font::{font_size, keyword_font_size};
 pub(crate) use grid::grid_resolve;
 pub(crate) use numeric::parse_font_variant_numeric;

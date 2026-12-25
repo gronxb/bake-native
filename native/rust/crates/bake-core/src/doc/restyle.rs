@@ -385,7 +385,13 @@ impl DocCore {
         let my_css = match (*node).css_computed.as_deref() {
             Some(css) => {
                 let with_inline = if !(*node).style.is_empty() {
-                    crate::css_bridge::inherit_inline_style(css, &(*node).style, &my_inherited, parent_css.map(Arc::as_ref))
+                    crate::css_bridge::inherit_inline_style(
+                        css,
+                        &(*node).style,
+                        &my_inherited,
+                        parent_css.map(Arc::as_ref),
+                        self.css.root_css(cx),
+                    )
                 } else {
                     None
                 };
