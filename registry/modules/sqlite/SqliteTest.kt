@@ -17,6 +17,14 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
 
 /**
  * Sqlite.kt's members as JS calls them (`invokeAsync`), over Robolectric's real SQLiteDatabase
@@ -29,6 +37,11 @@ class SqliteTest {
     private lateinit var m: SqliteModule
     private lateinit var tempDir: File
 
+    /** Two of the threads that module calls come from. Both live as long as the test. */
+    private val callers = List(2) { Executors.newSingleThreadExecutor { r -> Thread(r).apply { isDaemon = true } } }
+    private val a = callers[0]
+    private val b = callers[1]
+
     @Before fun setUp() {
         context = RuntimeEnvironment.getApplication()
         m = SqliteModule(context)
@@ -36,6 +49,7 @@ class SqliteTest {
     }
 
     @After fun tearDown() {
+        callers.forEach { it.shutdown() }
         tempDir.deleteRecursively()
     }
 
@@ -173,5 +187,119 @@ class SqliteTest {
         assertEquals("E_FAILED", code { m.invokeAsync("query", h, "NOT VALID SQL") })
         assertEquals("E_ARGUMENT", code { m.invokeAsync("open", 123) })
         m.invokeAsync("close", h)
+    }
+
+    private fun <T> ExecutorService.start(call: suspend SqliteModule.() -> T): CompletableFuture<T> {
+        val answer = CompletableFuture<T>()
+        execute {
+            val work: suspend () -> T = { m.call() }
+            work.startCoroutine(
+                Continuation(EmptyCoroutineContext) { result ->
+                    result.fold({ answer.complete(it) }, { answer.completeExceptionally(it) })
+                },
+            )
+        }
+        return answer
+    }
+
+    /** A call that never answers fails the test here. */
+    private fun <T> CompletableFuture<T>.answer(): T = try {
+        get(5, TimeUnit.SECONDS)
+    } catch (e: ExecutionException) {
+        throw e.cause ?: e
+    }
+
+    private fun ExecutorService.run(handle: String, sql: String) = start { execute(handle, sql, null) }.answer()
+
+    private fun ExecutorService.count(handle: String) =
+        start { query(handle, "SELECT COUNT(*) FROM t", null) }.answer().rows[0][0]
+
+    /** A file database with an empty table `t`. */
+    private fun ExecutorService.table(path: String): String {
+        val handle = start { open(path) }.answer()
+        run(handle, "CREATE TABLE t (id INTEGER PRIMARY KEY)")
+        return handle
+    }
+
+    private fun path(name: String) = File(tempDir, name).absolutePath
+
+    @Test fun aTransactionGoesOnFromAnotherThread() {
+        val path = path("commit.db")
+        val handle = a.start { open(path) }.answer()
+        a.run(handle, "BEGIN IMMEDIATE")
+        b.run(handle, "CREATE TABLE t (id INTEGER PRIMARY KEY)")
+        a.run(handle, "INSERT INTO t VALUES (1)")
+        assertEquals(1.0, b.count(handle))
+        b.run(handle, "COMMIT")
+        a.start { close(handle) }.answer()
+
+        val again = b.start { open(path) }.answer()
+        assertEquals(1.0, a.count(again))
+        b.start { close(again) }.answer()
+    }
+
+    @Test fun rollbackFromAnotherThreadTakesTheTransactionBack() {
+        val handle = a.table(path("rollback.db"))
+        a.run(handle, "BEGIN")
+        a.run(handle, "INSERT INTO t VALUES (1)")
+        b.run(handle, "ROLLBACK")
+        assertEquals(0.0, a.count(handle))
+        b.run(handle, "BEGIN")
+        a.run(handle, "INSERT INTO t VALUES (2)")
+        b.run(handle, "COMMIT")
+        assertEquals(1.0, a.count(handle))
+        a.start { close(handle) }.answer()
+    }
+
+    @Test fun closeRollsAnOpenTransactionBackAndFreesTheFile() {
+        val path = path("close.db")
+        val handle = a.table(path)
+        a.run(handle, "BEGIN IMMEDIATE")
+        a.run(handle, "INSERT INTO t VALUES (1)")
+        b.start { close(handle) }.answer()
+
+        val again = b.start { open(path) }.answer()
+        b.run(again, "INSERT INTO t VALUES (2)")
+        assertEquals(1.0, b.count(again))
+        b.start { close(again) }.answer()
+    }
+
+    @Test fun aTransactionLeavesOtherDatabasesAlone() {
+        val first = a.table(path("first.db"))
+        val second = b.table(path("second.db"))
+        a.run(first, "BEGIN IMMEDIATE")
+        b.run(second, "BEGIN IMMEDIATE")
+        b.run(first, "INSERT INTO t VALUES (1)")
+        a.run(second, "INSERT INTO t VALUES (1)")
+        a.run(second, "ROLLBACK")
+        b.run(first, "COMMIT")
+        assertEquals(listOf(1.0, 0.0), listOf(b.count(first), a.count(second)))
+        for (handle in listOf(first, second)) a.start { close(handle) }.answer()
+    }
+
+    @Test fun everyCallThatMeetsCloseGetsAnAnswer() {
+        val handle = a.table(path("race.db"))
+        val calls = List(200) { i ->
+            if (i == 100) b.start { close(handle) }
+            a.start { execute(handle, "INSERT INTO t (id) VALUES (NULL)", null) }
+        }
+        val codes = calls.map { call -> runCatching { call.answer() }.exceptionOrNull()?.let { (it as BakeNativeModuleError).code } }
+        assertEquals(emptySet<String>(), codes.filterNotNull().toSet() - "E_ARGUMENT")
+        assertEquals("E_ARGUMENT", code { a.run(handle, "SELECT 1") })
+    }
+
+    @Test fun aDatabaseHasAThreadOnlyWhileItIsOpen() {
+        fun threads() = Thread.getAllStackTraces().keys.count { it.isAlive && it.name == "bakenative-sqlite" }
+        val before = threads()
+        assertThrows(BakeNativeModuleError::class.java) { a.start { open(tempDir.absolutePath) }.answer() }
+        assertEquals("after an open that failed", before, threads())
+        val handles = List(2) { a.table(path("thread-$it.db")) }
+        assertEquals("while two are open", before + 2, threads())
+        assertEquals("E_FAILED", code { a.run(handles[0], "NOT SQL") })
+        a.run(handles[0], "BEGIN")
+        for (handle in handles) b.start { close(handle) }.answer()
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (threads() > before && System.nanoTime() < end) Thread.sleep(5)
+        assertEquals("after close", before, threads())
     }
 }
