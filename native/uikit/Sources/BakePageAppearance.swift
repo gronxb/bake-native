@@ -226,7 +226,7 @@ extension BakeNativeRootView {
   /// The tint of the bar when a pushed page leaves `nav` and the root's own page is the next one. Nil
   /// under any other screen: a pushed page sets its own when it appears, and the host's has the host's.
   func ownPageTint(in nav: UINavigationController, barVisible: Bool) -> UIColor? {
-    guard !fitsContent, let vc = hostViewController(), nav.topViewController === vc else { return nil }
+    guard doc != nil, !fitsContent, let vc = hostViewController(), nav.topViewController === vc else { return nil }
     let spec = isContainerMounted ? nil : findHeaderView(in: pageContentView)?.spec
     return barTint(spec, over: barStyle(spec: spec), barVisible: barVisible)
   }
