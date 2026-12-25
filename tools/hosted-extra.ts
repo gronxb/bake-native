@@ -113,6 +113,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = ['tools/apple-host-tests.ts', DEVICE_UDID!, join(RUNNER_TEMP!, `${name}.xcresult`)];
   for (const only of step.only) args.push(`-only-testing:BakeNativeKitTests/${only}`);
   if (step.module) {
+    // The module tool loads the built compiler. The one that is there belongs to the commit of the job, not to this tree.
+    run('sh', ['-c', 'cd packages/compiler && node_modules/.bin/tsdown']);
     const tool = 'tools/registry-module-tests.ts';
     writeFileSync(tool, loud(readFileSync(tool, 'utf8')));
     args.splice(0, args.length, tool, '--target', 'ios', '--device', DEVICE_UDID!, '--module', step.module);
