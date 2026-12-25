@@ -307,6 +307,41 @@ abstract class FlatPaintCases {
         }
     }
 
+    /** Diagnosis only: what each kind of view shows of an animation, frame by frame. */
+    @Test fun diagnosisOfAnAnimation() {
+        val lines = mutableListOf<String>()
+        fun look(name: String, view: View, start: (View) -> Unit) {
+            val before = picture()
+            main { start(view) }
+            val shown = List(3) { !picture().sameAs(before) }
+            main { redrawAll(page) }
+            lines += "$name: shown=$shown afterRedraw=${!picture().sameAs(before)} animation=${view.animation != null}"
+            main { view.clearAnimation() }
+            picture()
+        }
+        val moves = mapOf<String, (View) -> Unit>(
+            "duration 0" to { it.startAnimation(TranslateAnimation(20f, 20f, 0f, 0f).apply { fillAfter = true }) },
+            "duration 20" to { it.startAnimation(TranslateAnimation(20f, 20f, 0f, 0f).apply { fillAfter = true; duration = 20 }) },
+            "duration 1000" to { it.startAnimation(TranslateAnimation(20f, 20f, 0f, 0f).apply { fillAfter = true; duration = 1000 }) },
+        )
+        lateinit var frame: FrameLayout
+        lateinit var swatch: Swatch
+        main {
+            frame = FrameLayout(activity).also(page::addView).apply { layout(0, 100, 150, 200) }
+            swatch = Swatch(activity).also(frame::addView).apply { layout(0, 0, 40, 40) }
+        }
+        val own = group(owner, 0, 0, 40, 40, Color.RED, flat = false)
+        val flat = group(owner, 100, 0, 140, 40, Color.RED)
+        val deep = group(group(owner, 0, 50, 90, 90), 0, 0, 40, 40, Color.BLUE)
+        for ((name, start) in moves) {
+            look("plain Android view, $name", swatch, start)
+            look("BakeView with its own recording, $name", own, start)
+            look("flat in the owner, $name", flat, start)
+            look("flat in a flat group, $name", deep, start)
+        }
+        org.junit.Assert.fail("DIAGNOSIS\n" + lines.joinToString("\n"))
+    }
+
     @Test fun manyInsertsAskTheOwnerOnce() {
         val row = group(owner, 0, 0, 200, 200)
         picture()
