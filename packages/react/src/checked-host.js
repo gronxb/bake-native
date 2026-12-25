@@ -1,11 +1,12 @@
 // Host elements `bake build` cannot read are checked when they are created: props spread onto a
-// host, an element type chosen at run time, and cloneElement. The React compiler wraps those
-// sites in `host`, `create`, and `clone`. The check is the build's own (native-support.json through
+// host, an element type chosen at run time (JSX or createElement), and cloneElement. The React
+// compiler wraps those sites in `host`, `element`, `create`, and `clone`. The check is the build's own (native-support.json through
 // markup-support.js) on the real tag and props. During the build's first-frame bake (or when
 // opt-in strict host mode is enabled via `globalThis.__bakeStrictHost === true` or
 // `process.env.BAKE_STRICT_HOST === '1'`), unsupported markup fails with the site and supported
 // alternative. Otherwise on device, unsupported attributes from spread props are reported once
 // and omitted so the rest of the element can render.
+import { cloneElement as withProps } from 'react';
 import { checkElement, validateInlineCssVarValue, valueChecked } from '@bake-native/core/host';
 
 // Strict, value-validated dynamic inline style allowlist: ONLY CSS properties and values that
@@ -356,6 +357,16 @@ function check(at, target, tag, props, dropAttributes = false) {
 /** `props` on their way to an element of `type`: checked when `type` is a host tag. */
 export function host(at, target, type, props) {
   return typeof type === 'string' ? check(at, target, type, props, true) : props;
+}
+
+/** JSX whose type the build cannot resolve: a component passes, a host tag is checked with its props. */
+export function element(at, target, created) {
+  const { type, props } = created;
+  const kept = host(at, target, type, props);
+  if (kept === props) return created;
+  const dropped = {};
+  for (const name in props) if (!(name in kept)) dropped[name] = undefined;
+  return withProps(created, dropped);
 }
 
 /** createElement / jsx: evaluates `type` once and checks host tags and props. */
