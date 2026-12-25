@@ -219,7 +219,7 @@ function createTimeline(
     page.flatMap(({ item }) => ('messageId' in item ? [messages.get(item.messageId)!] : []));
   const projection = (from: number): OrchestrationV2ThreadProjection => {
     const shell = threads.get(threadId)!;
-    const known = input.eventLogId === undefined || input.eventLogId === eventLogId;
+    const known = Object.fromEntries(
       Object.keys(v2Projection.thread).map((key) => [key, shell[key as keyof OrchestrationV2ThreadShell]]),
     ) as unknown as OrchestrationV2ThreadProjection['thread'];
     const visibleTurnItems = rows(from, items.length);
