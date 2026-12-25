@@ -21,7 +21,8 @@ export function withLocaleNames(source: string): string {
     if (found !== 1) throw new Error(`found ${found} times, not once: ${JSON.stringify(place)}`);
   }
   const result = plain.replace(AFTER_INCLUDE, AFTER_INCLUDE + INCLUDE).replace(BEFORE_CALL, CALL + BEFORE_CALL);
-  if (source !== plain && source !== result) throw new Error('it has only a part of the edit, or has it in another place');
+  if (source !== plain && source !== result)
+    throw new Error('it has only a part of the edit, or has it in another place');
   return result;
 }
 

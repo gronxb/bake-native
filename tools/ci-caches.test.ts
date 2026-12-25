@@ -134,3 +134,17 @@ test('each cached Hermes has its key from ci-hermes-inputs.ts', () => {
   }
   assert.deepEqual([...new Set(found)].sort(), ['e2e.yml', 'macos.yml', 'release.yml']);
 });
+
+test('each job that builds Hermes sets up Node first, not the one that the runner happens to have', () => {
+  const found: string[] = [];
+  for (const name of readdirSync(join(github, 'workflows'))) {
+    for (const job of read(`workflows/${name}`).split(/\n(?= {2}[\w-]+:\n)/)) {
+      const build = job.search(/ build-hermes --platforms |build-hermes\/(?:windows\.ps1 |android\.sh )/);
+      if (build < 0) continue;
+      found.push(name);
+      const node = job.search(/uses: (?:actions\/setup-node@|\.\/\.github\/actions\/node-and-pnpm\n)/);
+      assert.ok(node >= 0 && node < build, `${name}: ${job.split('\n', 1)[0]}`);
+    }
+  }
+  assert.deepEqual([...new Set(found)].sort(), ['android-abis.yml', 'e2e.yml', 'macos.yml', 'release.yml']);
+});

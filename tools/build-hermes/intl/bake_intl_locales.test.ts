@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 // The names Android 9 (ICU 60) lists for languages with more than one script, and three without one.
-const ANDROID_9 = `az az_Cyrl az_Cyrl_AZ az_Latn az_Latn_AZ en en_US ko ko_KR pa pa_Arab pa_Arab_PK pa_Guru pa_Guru_IN sr sr_Cyrl
+const ANDROID_9 =
+  `az az_Cyrl az_Cyrl_AZ az_Latn az_Latn_AZ en en_US ko ko_KR pa pa_Arab pa_Arab_PK pa_Guru pa_Guru_IN sr sr_Cyrl
 sr_Cyrl_BA sr_Cyrl_ME sr_Cyrl_RS sr_Cyrl_XK sr_Latn sr_Latn_BA sr_Latn_ME sr_Latn_RS sr_Latn_XK uz uz_Arab uz_Arab_AF uz_Cyrl uz_Cyrl_UZ
 uz_Latn uz_Latn_UZ yue yue_Hans yue_Hans_CN yue_Hant yue_Hant_HK zh zh_Hans zh_Hans_CN zh_Hans_HK zh_Hans_MO zh_Hans_SG zh_Hant zh_Hant_HK
 zh_Hant_MO zh_Hant_TW`.split(/\s+/);
@@ -23,7 +24,11 @@ describe.skipIf(process.platform === 'win32')('the locales of Hermes’ Intl bac
     const input = [names.join(' '), likelyNames.join(' '), ...locales].join('\n');
     const [list, ...answers] = execFileSync(program, { input, encoding: 'utf8' }).split('\n');
     const pairs = answers.slice(0, locales.length).map((answer) => answer.split(' '));
-    return { list: list.trim().split(' '), seen: pairs.map((pair) => pair[0]), icu: pairs.map((pair) => pair[1]) };
+    return {
+      list: list.trim().split(' '),
+      seen: pairs.map((pair) => pair[0]),
+      icu: pairs.map((pair) => pair[1]),
+    };
   };
 
   beforeAll(() => {
@@ -35,7 +40,9 @@ describe.skipIf(process.platform === 'win32')('the locales of Hermes’ Intl bac
   // ECMA-402, Internal slots of Service Constructors: "each element with a language subtag and a script subtag and a region
   // subtag must be accompanied by another element consisting of only the same language subtag and region subtag".
   test('a locale with a script is there without it too, once, whatever the order of the list', () => {
-    expect(short).toEqual(expect.arrayContaining(['zh-CN', 'zh-TW', 'zh-HK', 'sr-RS', 'uz-UZ', 'uz-AF', 'az-AZ', 'pa-PK', 'pa-IN']));
+    expect(short).toEqual(
+      expect.arrayContaining(['zh-CN', 'zh-TW', 'zh-HK', 'sr-RS', 'uz-UZ', 'uz-AF', 'az-AZ', 'pa-PK', 'pa-IN']),
+    );
     for (const names of [ANDROID_9, ANDROID_9.toReversed()]) {
       const { list } = ask(names);
       // The device's own names stay first: no other locale is found later than before.
@@ -55,9 +62,15 @@ describe.skipIf(process.platform === 'win32')('the locales of Hermes’ Intl bac
     const same = ['ko-KR', 'en-US', 'zh', 'zh-Hant', 'zh-Hans-HK', 'sr-Latn', 'sr-Latn-RS', 'zh-Hant-TW-u-co-pinyin'];
     for (const names of [ANDROID_9, ANDROID_9.toReversed()]) {
       expect(ask(names, short).icu).toEqual(short.map(likely));
-      expect(ask(names, ['zh-TW', 'zh-HK', 'zh-CN', 'sr-RS', 'sr-ME', 'pa-PK', 'uz-AF']).icu).toEqual(
-        ['zh-Hant-TW', 'zh-Hant-HK', 'zh-Hans-CN', 'sr-Cyrl-RS', 'sr-Latn-ME', 'pa-Arab-PK', 'uz-Arab-AF'],
-      );
+      expect(ask(names, ['zh-TW', 'zh-HK', 'zh-CN', 'sr-RS', 'sr-ME', 'pa-PK', 'uz-AF']).icu).toEqual([
+        'zh-Hant-TW',
+        'zh-Hant-HK',
+        'zh-Hans-CN',
+        'sr-Cyrl-RS',
+        'sr-Latn-ME',
+        'pa-Arab-PK',
+        'uz-Arab-AF',
+      ]);
       expect(ask(names, ['zh-TW-u-co-pinyin', 'zh-TW-u-nu-hanidec', 'zh-HK-u-ca-roc-nu-latn'])).toMatchObject({
         seen: ['zh-TW-u-co-pinyin', 'zh-TW-u-nu-hanidec', 'zh-HK-u-ca-roc-nu-latn'],
         icu: ['zh-Hant-TW-u-co-pinyin', 'zh-Hant-TW-u-nu-hanidec', 'zh-Hant-HK-u-ca-roc-nu-latn'],
@@ -68,10 +81,19 @@ describe.skipIf(process.platform === 'win32')('the locales of Hermes’ Intl bac
 
   // Android 13 calls sd-Arab-IN likely and lists only sd-Deva-IN.
   test('a likely name that the device does not list, and no answer of the system', () => {
-    for (const names of [['sd', 'sd_Deva', 'sd_Deva_IN'], ['sd_Deva_IN', 'sd_Deva', 'sd']])
-      expect(ask(names, ['sd-IN'], ['sd_Arab_IN'])).toMatchObject({ seen: ['sd-IN'], icu: ['sd-Deva-IN'] });
+    for (const names of [
+      ['sd', 'sd_Deva', 'sd_Deva_IN'],
+      ['sd_Deva_IN', 'sd_Deva', 'sd'],
+    ])
+      expect(ask(names, ['sd-IN'], ['sd_Arab_IN'])).toMatchObject({
+        seen: ['sd-IN'],
+        icu: ['sd-Deva-IN'],
+      });
     // The first in the alphabet, not in the list.
-    for (const names of [['xx_Latn_IN', 'xx_Beng_IN'], ['xx_Beng_IN', 'xx_Latn_IN']])
+    for (const names of [
+      ['xx_Latn_IN', 'xx_Beng_IN'],
+      ['xx_Beng_IN', 'xx_Latn_IN'],
+    ])
       expect(ask(names, ['xx-IN'], ['xx_Arab_IN']).icu).toEqual(['xx-Beng-IN']);
     expect(ask(ANDROID_9, ['zh-TW'], ['en_US'])).toMatchObject({ seen: ['zh-TW'], icu: ['zh-TW'] });
   });

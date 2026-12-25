@@ -83,6 +83,11 @@ jobs:
           path: native/hermes/artifacts
           key: ${{ needs.plan.outputs.hermes_key }}
           lookup-only: true
+      # The build-hermes plugin runs tools/build-hermes/intl/hermes-apple.ts.
+      - uses: actions/setup-node@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          node-version: 24
       - name: Build Hermes (static Apple VM)
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
