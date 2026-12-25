@@ -308,6 +308,8 @@ export declare function createListSlotPool(
   scroll(y: number, top: number, height: number, itemHeight: number, overscan: number): boolean;
   bind(slot: number, index: number, endPress?: () => void): void;
   onBind(event: { slot: number; position: number; endPress?: () => void }): void;
+  /** `data-bake-scroll-index` for a row of the data that the list shows now. */
+  scrollCommand(index: number, animated?: boolean): string;
   dispose(): void;
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;

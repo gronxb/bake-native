@@ -169,12 +169,63 @@ final class BakeListPlaceTests: XCTestCase {
     XCTAssertEqual(list.indexPathsForVisibleItems.map(\.item).min(), 6)
   }
 
+  /// The offset after it stands still for 10 frames, or after 5 seconds.
+  @MainActor
+  private func offsetAtRest(of list: BakeCollectionList) -> CGFloat {
+    var (last, still) = (list.contentOffset.y, 0)
+    for _ in 0..<300 where still < 10 {
+      frames(1) {}
+      still = list.contentOffset.y == last ? still + 1 : 0
+      last = list.contentOffset.y
+    }
+    return last
+  }
+
+  /// The calibration of the two after it: does UIKit run an animated scroll here at all?
+  @MainActor
+  func testAnAnimatedScrollToIndexReachesItsRow() {
+    let (window, list) = makeList(at: 225)
+    defer { window.isHidden = true }
+    list.scrollToIndex(20, animated: true)
+    for _ in 0..<120 where list.contentOffset.y == 225 { frames(1) {} }
+    XCTAssertGreaterThan(list.contentOffset.y, 225, "it starts within two seconds")
+    XCTAssertEqual(offsetAtRest(of: list), 1000, accuracy: 0.5)
+  }
+
+  @MainActor
+  func testRowsBeforeTheFirstFrameOfAnAnimatedScrollToIndexDoNotStopIt() {
+    let (window, list) = makeList(at: 225)
+    defer { window.isHidden = true }
+    list.scrollToIndex(20, animated: true)
+    XCTAssertEqual(list.contentOffset.y, 225, "SETUP: it has not moved yet")
+    addTwoRowsAtTheFront(of: list)
+    for _ in 0..<120 where list.contentOffset.y == 325 { frames(1) {} }
+    XCTAssertEqual(offsetAtRest(of: list), 1100, accuracy: 0.5, "row 20 is row 22 now")
+  }
+
+  /// JavaScript scrolls and then adds two rows in one event, so the host sees both at once.
+  @MainActor
+  func testRowsThatComeAfterAScrollInOneEventDoNotChangeItsRow() throws {
+    for event in ["scrollThenAdd", "glideThenAdd"] {
+      let (window, root) = try makeRoot()
+      defer {
+        root.destroy()
+        window.isHidden = true
+      }
+      let list = try XCTUnwrap(list(in: root))
+      root.sendEvent(event)
+      list.layoutIfNeeded()
+      XCTAssertEqual(list.metrics.itemCount, 42)
+      XCTAssertEqual(offsetAtRest(of: list), list.metrics.rowOrigin(at: 22), accuracy: 0.5, event)
+    }
+  }
+
   @MainActor
   func testAnAnimatedScrollToIndexGoesOnToItsRow() {
     let (window, list) = makeList(at: 225)
     defer { window.isHidden = true }
     list.scrollToIndex(20, animated: true)
-    frames(5) {}
+    for _ in 0..<120 where list.contentOffset.y == 225 { frames(1) {} }
     let before = list.contentOffset.y
     XCTAssertGreaterThan(before, 225, "SETUP: the scroll runs")
     XCTAssertLessThan(before, 1000, "SETUP: the scroll runs")
@@ -246,6 +297,10 @@ final class BakeListPlaceTests: XCTestCase {
           change(3, "1:0:0:2;2:0:0:3");
         } else if (name === "addOne") {
           change(1, "1:0:0:2;2:0:0:3;3:0:0:1");
+        } else if (name === "scrollThenAdd" || name === "glideThenAdd") {
+          __bn.attr(list, "data-bake-scroll-index", name === "glideThenAdd" ? "1:20:1:0" : "1:20:0:0");
+          __bn.commit();
+          change(2, "1:0:0:2");
         } else if (name === "makeAgain") {
           high = 0;
           __bn.remove(page, list);

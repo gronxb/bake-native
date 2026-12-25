@@ -161,3 +161,15 @@ test('a row that has no height keeps the estimate and asks for nothing', () => {
   for (let i = 0; i < 3; i++) assert.equal(layout.measureRow(3, 'row-3', 0).changed, false);
   assert.equal(layout.totalHeight(), 30 * ESTIMATE);
 });
+
+test('rows that come before the first frame of a scrollToIndex do not change its row', () => {
+  const data = makeRows('row-', 30, sameHeight);
+  const layout = createTimelineLayout({ count: 0, estimatedHeight: ESTIMATE, dynamic: true });
+  const show = (rows: Row[]) =>
+    layout.syncConfig({ data: rows, keyExtractor: (row: Row) => row.id, estimatedHeight: ESTIMATE, dynamic: true });
+  layout.setViewport(VIEWPORT);
+  show(data);
+  layout.scrollToIndex(20);
+  show([...older, ...data]);
+  assert.equal(layout.rowTop(22) - layout.scrollY, 0);
+});

@@ -157,7 +157,6 @@ function NativeList({
   const [pool] = useState(() => createListSlotPool(initialCount, true));
   const view = pool.prepare(data, initialCount, keyExtractor, recycleItems);
   useLayoutEffect(() => pool.commit(view), [pool, view]);
-  const scrollIndexSeq = useRef(0);
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
 
   const handleNativeScroll = useCallback(
@@ -185,14 +184,12 @@ function NativeList({
       scrollToIndex(options) {
         if (count === 0) return;
         const idx = Math.max(0, Math.min(count - 1, Number(options?.index ?? 0) | 0));
-        const animated = options?.animated ? 1 : 0;
         // C4: Emit command attribute so native hosts compute the exact Fenwick-tree offset
         // and unified inverted alignment rather than multiplying by estimatedItemHeight.
-        scrollIndexSeq.current += 1;
-        setScrollIndexAttr(`${scrollIndexSeq.current}:${idx}:${animated}`);
+        setScrollIndexAttr(pool.scrollCommand(idx, options?.animated));
       },
     }),
-    [count, resolvedHeight],
+    [count, resolvedHeight, pool],
   );
   const slots = [];
   for (const slot of view.slots) {

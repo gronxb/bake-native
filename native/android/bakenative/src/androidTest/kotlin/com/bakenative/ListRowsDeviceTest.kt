@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
@@ -85,6 +86,21 @@ class ListRowsDeviceTest {
         root.send("addOne")
         assertEquals("a later change counts once", 265f + 288f, main { list.currentScrollOffsetDp().second }, 0.5f)
         assertEquals(88f, main { list.metrics.rowExtentDp(6) }, 0.5f)
+    }
+
+    /** JavaScript scrolls and then adds two rows in one event, before the first frame of the scroll. */
+    @Test
+    fun rowsThatComeAfterAScrollInOneEventDoNotChangeItsRow() {
+        for (event in listOf("scrollThenAdd", "glideThenAdd")) page(40) { root ->
+            val list = main { checkNotNull(list(root)) }
+            root.send(event)
+            assertEquals(42, main { list.metrics.itemCount })
+            fun left() = main { list.metrics.rowTopDp(22) - list.currentScrollOffsetDp().second }
+            val end = SystemClock.uptimeMillis() + 5000
+            while (abs(left()) > 0.5f && SystemClock.uptimeMillis() < end) SystemClock.sleep(16)
+            SystemClock.sleep(200)
+            assertEquals("$event: row 20 is row 22 now", 0f, left(), 0.5f)
+        }
     }
 
     @Test
@@ -179,6 +195,10 @@ class ListRowsDeviceTest {
                 change(3, "1:0:0:2;2:0:0:3");
               } else if (name === "addOne") {
                 change(1, "1:0:0:2;2:0:0:3;3:0:0:1");
+              } else if (name === "scrollThenAdd" || name === "glideThenAdd") {
+                __bn.attr(list, "data-bake-scroll-index", name === "glideThenAdd" ? "1:20:1:0" : "1:20:0:0");
+                __bn.commit();
+                change(2, "1:0:0:2");
               } else if (name === "makeAgain") {
                 high = 0;
                 __bn.remove(page, list);

@@ -270,7 +270,6 @@ export function BakeList(props) @{
   const [, renderWindow] = useState(0);
   const [, setTimelineTick] = useState(0);
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
-  const scrollIndexSeq = useRef(0);
   const style = octaneStyle(props.style);
   const useNativeList = !WEB && style != null;
   const win = useMemo(() => createListSlotPool(initialPool, useNativeList), [useNativeList]);
@@ -395,9 +394,7 @@ export function BakeList(props) @{
           scrollToIndex(options) {
             if (n === 0) return;
             const idx = Math.max(0, Math.min(n - 1, Number(options?.index ?? 0) | 0));
-            const animated = options?.animated ? 1 : 0;
-            scrollIndexSeq.current += 1;
-            setScrollIndexAttr(`${scrollIndexSeq.current}:${idx}:${animated}`);
+            setScrollIndexAttr(win.scrollCommand(idx, options?.animated));
           },
         };
     assignRef(props.ref, handle);

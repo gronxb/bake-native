@@ -133,6 +133,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   let capacity = initialCapacity;
   let slots = empty;
   let created = 0;
+  let scrolls = 0;
   // Native hosts can bind newly mounted children before layout effects run.
   // Reserve pairs of (sequence, row) once. A later render ignores events
   // preceding its own preparation, including those for discarded children.
@@ -265,7 +266,15 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     return start === 0 && (current.turn !== 0 || shown !== 0);
   }
 
+  /** `data-bake-scroll-index` of a native list, `number:index:animated:rows`. The index counts in the rows
+   * after change `rows`, which the list shows now. The host may see newer ones together with this. */
+  function scrollCommand(index, animated) {
+    const rows = state.current?.changes.at(-1)?.number ?? 0;
+    return `${++scrolls}:${index}:${animated ? 1 : 0}:${rows}`;
+  }
+
   return {
+    scrollCommand,
     get capacity() {
       return capacity;
     },

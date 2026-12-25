@@ -515,6 +515,17 @@ test('a native list hears which rows came or went, up to the last row with a slo
   assert.equal(pool.update(data).rows, '1:0:0:1;2:0:1:0:2:1:0');
 });
 
+test('a scroll command has its own number and says in which rows its index counts', () => {
+  const pool = createListSlotPool(3, true);
+  const data = [...'abcdef'].map((id) => ({ id }));
+  pool.update(data);
+  assert.equal(pool.scrollCommand(4, true), '1:4:1:0');
+  pool.prepare([{ id: 'x' }, ...data]);
+  assert.equal(pool.scrollCommand(4), '2:4:0:0', 'rows that are not shown yet do not count');
+  pool.update([{ id: 'x' }, ...data]);
+  assert.equal(pool.scrollCommand(4), '3:4:0:1');
+});
+
 test('the changes that a native list can still ask for have 64 runs at most, and the newest is always there', () => {
   const pool = createListSlotPool(3, true);
   let data = Array.from({ length: 400 }, (_, i) => ({ id: 'r' + i }));

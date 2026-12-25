@@ -179,6 +179,35 @@ pub unsafe fn list_rows_command(list: *const Node, last_seq: u32) -> Option<Rows
     Some(RowsCommand { seq, edits, keep })
 }
 
+/// The index that `row` has now, when it counted in the rows after change `last_seq`. For a row that went
+/// it is the one in its place, and with a change missing it stays as it is. It allocates nothing.
+///
+/// # Safety
+/// `list` must be live.
+pub unsafe fn row_now(list: *const Node, row: u32, last_seq: u32) -> u32 {
+    if newest_rows_seq(list) <= last_seq {
+        return row;
+    }
+    let Some(changes) = (*list).get_attr("data-bake-list-rows") else { return row };
+    if changes.split(';').next().and_then(number_of).is_none_or(|first| first > last_seq + 1) {
+        return row;
+    }
+    changes.split(';').filter(|change| number_of(change).is_some_and(|seq| seq > last_seq)).fold(row, |row, change| {
+        let mut numbers = change.split(':').skip(1).map_while(|part| part.parse::<i64>().ok());
+        let (old, mut moved) = (i64::from(row), 0);
+        while let (Some(at), Some(removed), Some(added)) = (numbers.next(), numbers.next(), numbers.next()) {
+            if old < at {
+                break;
+            }
+            if old < at + removed {
+                return u32::try_from(at + moved).unwrap_or(row);
+            }
+            moved += added - removed;
+        }
+        u32::try_from(old + moved).unwrap_or(row)
+    })
+}
+
 unsafe fn place_to_keep(list: &Node, edits: &[RowEdit]) -> Keep {
     let across = list.computed.list_horizontal;
     let along = |(x, y): (f32, f32)| if across { x } else { y };

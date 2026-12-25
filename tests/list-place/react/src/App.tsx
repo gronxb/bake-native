@@ -66,6 +66,11 @@ export default function App() {
     feed.current?.scrollToIndex({ index: more + 30, animated: true });
     setTimeout(() => setMore((n) => n + 2), 100);
   };
+  // The rows come in the same event, so before the first frame of the scroll.
+  const glideAndAdd = () => {
+    feed.current?.scrollToIndex({ index: more + 30, animated: true });
+    add();
+  };
   const button = (label: string, onPress: () => void) => (
     <Pressable className="btn" accessibilityLabel={label} onPress={onPress}>
       <Text>{label}</Text>
@@ -92,6 +97,7 @@ export default function App() {
       </View>
       <View className="buttons">
         {button('Glide', glide)}
+        {button('Glide, add', glideAndAdd)}
         {button('Add on drag', arm('now'))}
         {button('Add on fling', arm('later'))}
       </View>

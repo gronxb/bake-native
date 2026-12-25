@@ -899,9 +899,9 @@ test('native List clears stale slotPositions across empty->repopulate and emits 
   });
   assert.equal(listNode.props['data-bake-list-rows'], '1:0:0:2');
 
-  // scrollToIndex emits data-bake-scroll-index="1:2:1".
+  // scrollToIndex emits data-bake-scroll-index="1:2:1:1": the index counts in the rows after change 1.
   host.run(() => listRef.current.scrollToIndex({ index: 2, animated: true }));
-  assert.equal(listNode.props['data-bake-scroll-index'], '1:2:1');
+  assert.equal(listNode.props['data-bake-scroll-index'], '1:2:1:1');
 });
 
 test('StrictMode preserves committed List slots across an abandoned empty render', (t) => {

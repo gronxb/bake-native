@@ -48,19 +48,23 @@ for (const id of ['list-place', 'list-place-react'] as const) {
     },
   );
 
-  test(
-    `${id} ends an animated scrollToIndex at its row when rows come on the way`,
-    { tags: scenarioTags(id) },
-    async ({ app, device, platform, screen }: Fixtures) => {
-      await openScenario({ app, device, platform }, id);
-      const scale = await cssScale(platform, device);
-      await screen.getByRole('button', 'Glide').tap();
-      await expect(screen.getByTestId('more')).toHaveText('More 2');
-      const place = async () => {
-        const edge = await screen.getByTestId('feed-edge').boundingBox();
-        return Math.round(((await screen.getByTestId('feed-r30').boundingBox()).y - edge.y - edge.height) / scale);
-      };
-      await expect.poll(place).toBe(0);
-    },
-  );
+  for (const [button, when] of [
+    ['Glide', 'on the way'],
+    ['Glide, add', 'in the same event'],
+  ] as const)
+    test(
+      `${id} ends an animated scrollToIndex at its row when rows come ${when}`,
+      { tags: scenarioTags(id) },
+      async ({ app, device, platform, screen }: Fixtures) => {
+        await openScenario({ app, device, platform }, id);
+        const scale = await cssScale(platform, device);
+        await screen.getByRole('button', button).tap();
+        await expect(screen.getByTestId('more')).toHaveText('More 2');
+        const place = async () => {
+          const edge = await screen.getByTestId('feed-edge').boundingBox();
+          return Math.round(((await screen.getByTestId('feed-r30').boundingBox()).y - edge.y - edge.height) / scale);
+        };
+        await expect.poll(place).toBe(0);
+      },
+    );
 }

@@ -362,7 +362,8 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
     let m = METHODS.get().unwrap();
     let newest = bake_core::list_place::newest_rows_seq(node);
     let (first, sent) = *inst.list_rows_seq_cache.borrow_mut().entry(view_key).or_insert((newest, newest));
-    if newest > sent {
+    let new_rows = newest > sent;
+    if new_rows {
         let view_obj = inst.view(env, view);
         if view_obj.is_null() {
             return;
@@ -403,7 +404,9 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
             .borrow()
             .get(&view_key)
             .copied();
-        if prev != Some(seq) {
+        // With new rows also a command that the view has not taken yet: its row can have another index now.
+        // The view takes each number once.
+        if new_rows || prev != Some(seq) {
             let view_obj = inst.view(env, view);
             if view_obj.is_null() {
                 return;

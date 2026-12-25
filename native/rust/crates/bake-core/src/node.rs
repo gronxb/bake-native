@@ -422,7 +422,8 @@ pub unsafe fn is_in_unbound_list_slot(mut node: *const Node) -> bool {
     false
 }
 
-/// Parse `<bake-list data-bake-scroll-index="seq:index:animated">` into `(seq, index, animated)`.
+/// Parse `<bake-list data-bake-scroll-index="seq:index:animated:rows">` into `(seq, index, animated)`.
+/// JavaScript counted `index` in the rows after change `rows`. The one here counts in the rows of now.
 ///
 /// # Safety
 /// `list` must be live.
@@ -432,6 +433,8 @@ pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, u3
     let seq = parts.next()?.parse::<u32>().ok()?;
     let index = parts.next()?.parse::<u32>().ok()?;
     let animated = parts.next().is_some_and(|v| v == "1" || v == "true");
+    let rows = parts.next().and_then(|rows| rows.parse().ok());
+    let index = rows.map_or(index, |rows| crate::list_place::row_now(list, index, rows));
     if seq > 0 { Some((seq, index, animated)) } else { None }
 }
 

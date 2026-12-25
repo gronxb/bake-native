@@ -59,6 +59,10 @@ export function App() @{
     feed.current?.scrollToIndex({ index: more + 30, animated: true });
     setTimeout(() => setMore((n) => n + 2), 100);
   };
+  const glideAndAdd = () => {
+    feed.current?.scrollToIndex({ index: more + 30, animated: true });
+    add();
+  };
 
   <View class="page">
     <View class="buttons">
@@ -69,6 +73,7 @@ export function App() @{
     </View>
     <View class="buttons">
       <Button label="Glide" onPress={glide} />
+      <Button label="Glide, add" onPress={glideAndAdd} />
       <Button label="Add on drag" onPress={arm('now')} />
       <Button label="Add on fling" onPress={arm('later')} />
     </View>

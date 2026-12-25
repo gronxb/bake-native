@@ -4,7 +4,7 @@
 
 mod support;
 use bake_core::list_place::{Keep, RowsCommand, list_rows_command, move_with_rows, newest_rows_seq, row_after_edits};
-use bake_core::node::Node;
+use bake_core::node::{Node, parse_list_scroll_index_attr};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED, BAKE_LIST_FLAG_STICKY_BOTTOM, StyleKey, UNIT_POINT,
 };
@@ -161,6 +161,26 @@ fn two_changes_before_the_host_looks_keep_the_same_row() {
         // Chromium ends at 425 with "two loads in one task": 225 and four rows of 50.
         assert_eq!((rows.seq, rows.keep.as_pair()), (6, (4, 8)));
         assert_eq!(rows.edits.iter().map(|edit| (edit.at, edit.removed, edit.added)).collect::<Vec<_>>(), [(0, 0, 4)]);
+    }
+}
+
+#[test]
+fn the_index_of_a_scroll_counts_in_the_rows_that_javascript_had() {
+    let (viewport, cases) = table();
+    unsafe {
+        let mut doc = mock_doc();
+        let list = show(&mut doc, &cases[0], viewport, false);
+        doc.set_attr(list, "data-bake-list-rows", Some("4:0:3:3;5:0:0:2;6:1:1:0:30:0:2"));
+        let mut index = |command: &str| {
+            doc.set_attr(list, "data-bake-scroll-index", Some(command));
+            parse_list_scroll_index_attr(list).unwrap()
+        };
+        assert_eq!(index("1:20:1:6"), (1, 20, true), "nothing came after it");
+        assert_eq!(index("2:20:0:5"), (2, 19, false));
+        assert_eq!(index("3:20:1:4"), (3, 21, true), "two changes came after it");
+        assert_eq!(index("4:1:1:5"), (4, 1, true), "the row went, and another is in its place");
+        assert_eq!(index("5:20:1:2"), (5, 20, true), "a change is missing");
+        assert_eq!(index("6:20:1"), (6, 20, true), "it does not say which rows");
     }
 }
 
