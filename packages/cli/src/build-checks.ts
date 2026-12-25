@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { FIRST_PARTY_MODULES } from '@bake-native/compiler';
 import { linkNativeImports, nativeApiBindings, nativeBundleUses } from './native-bundle.ts';
@@ -25,6 +25,7 @@ import { execTool } from './tool-run.js';
 import { HERMES_TARGETS, intlMessage, intlUses } from '@bake-native/compiler';
 import { isExtension } from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
+import { createFileLookup } from './file-lookup.ts';
 import { CJS_FACTORY_HEAD, DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from './native-chunks.ts';
 import { validateWorkerProgram } from './native-workers.ts';
 
@@ -575,6 +576,7 @@ export function failClosed(errors: BuildFinding[], root: string): BuildFinding[]
   return keep;
 }
 
+const lookup = createFileLookup();
 const realpathCache = new Map<string, string>();
 const MAX_REALPATH_CACHE = 20_000;
 
@@ -584,13 +586,19 @@ export function realpathOr(p: string): string {
   if (hit !== undefined) return hit;
   let resolved: string;
   try {
-    resolved = realpathSync(p);
+    resolved = lookup.realpath(p);
   } catch {
     resolved = p;
   }
   if (realpathCache.size >= MAX_REALPATH_CACHE) realpathCache.clear();
   realpathCache.set(p, resolved);
   return resolved;
+}
+
+/** Before each round of a dev server: a link may lead elsewhere by now. */
+export function forgetRealpaths(): void {
+  lookup.forget();
+  realpathCache.clear();
 }
 
 export function throwErrors(errors: BuildFinding[], target: string): void {

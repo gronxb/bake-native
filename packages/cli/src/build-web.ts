@@ -116,8 +116,7 @@ export function webPlugins(
     },
   };
   // Screen.web.tsx before Screen.tsx (platform-files.ts).
-  // Disable FS caches on persistent Vite dev servers so created/deleted platform overrides take effect.
-  const platform = platformFiles(opts.root, 'web', { cache: !dev });
+  const platform = platformFiles(opts.root, 'web');
   const baseline = dev ? devBaselineLayer(postcss, adapterStyles) : null;
   const ledger = dev ? createFindingLedger<BuildFinding>([platform, removed, moved, ui, images]) : null;
   const own = <T extends Record<string, any> | null | undefined | false>(plugin: T): T =>
