@@ -5,6 +5,9 @@
 //! small one with a dark border, enlarged in several ways, in a real window. Each pixel on the
 //! screen is compared with a linear filter that stops at the picture's edge, as in Chromium.
 //!
+//! A second page has more enlarged pictures than a window makes copies for. It stands still, so
+//! after the first copies no further one may start.
+//!
 //! The window must be on screen: a hidden one draws nothing that can be read.
 //! It has its own `main`: AppKit wants the window on the main thread, which libtest does not give.
 //! `cargo test --test picture_edges`. A line with SETUP says that the test itself did not work.
@@ -36,6 +39,11 @@ const BORDER: [u8; 3] = [33; 3];
 const TILE: u32 = 16;
 /// The GPU's filter has steps of 1/256 between two pixels, and the result is rounded.
 const TOLERANCE: u8 = 3;
+
+/// The second page: pictures of 256 x 256 at 1.5 times. A copy has 768 x 768 pixels of four bytes
+/// and counts twice, and a window has 32 MiB for all.
+const MANY: usize = 12;
+const COPIES_THAT_FIT: usize = 7;
 
 struct Drawn {
     name: &'static str,
@@ -241,10 +249,47 @@ fn page(window: &Window) -> Page {
         style += " }";
     }
     script += "__bn.commit();";
+    start(window, &style, &script, shared)
+}
+
+/// More enlarged pictures than there is room for copies of, one over the other.
+fn page_of_many(window: &Window) -> Page {
+    let scale = window.scale_factor();
+    let shared = SharedMediaCache::default();
+    let mut style = format!(
+        ".many {{ position: absolute; left: 0px; top: 0px; width: {w}px; height: {w}px }}",
+        w = 384.0 / scale
+    );
+    style += " .page { width: 100%; height: 100% }";
+    let mut script = format!(
+        "var page = __bn.create({}); __bn.className(page, 'page'); \
+         __bn.insert(__bn.root(), page, null); var node;",
+        Tag::View as u32
+    );
+    for i in 0..MANY {
+        let source = format!("asset://many{i}.png");
+        let picture = RgbImage::from_pixel(256, 256, Rgb([i as u8 * 20, 90, 160]));
+        shared.set_ready(
+            &source,
+            decode_media_from_bytes(&png(&picture)).expect("a picture"),
+        );
+        script += &format!(
+            "node = __bn.create({}); __bn.className(node, 'many'); \
+             __bn.insert(page, node, null); __bn.image(node, '{source}');",
+            Tag::Image as u32
+        );
+    }
+    script += "__bn.commit();";
+    start(window, &style, &script, shared)
+}
+
+fn start(window: &Window, style: &str, script: &str, shared: SharedMediaCache) -> Page {
+    let scale = window.scale_factor();
+    let css = |device: u32| device as f32 / scale;
     let mut host = BakeDesktopHost::new(css(PAGE[0]), css(PAGE[1]), scale);
     host.ensure_text_system(window.text_system().clone());
     host.set_environment(false, scale, false, "en-US");
-    host.load_stylesheet(&style);
+    host.load_stylesheet(style);
     host.boot_hermes_and_eval(script.as_bytes(), "picture_edges.js")
         .expect("the script runs");
     host.commit_current();
@@ -306,10 +351,60 @@ fn read_screen() -> Result<RgbImage, String> {
     Ok(screen)
 }
 
-async fn settle(cx: &mut AsyncApp) {
+async fn wait(cx: &mut AsyncApp, ms: u64) {
     cx.background_executor()
-        .timer(Duration::from_millis(1000))
+        .timer(Duration::from_millis(ms))
         .await;
+}
+
+/// Until the page is drawn with all its copies. Returns how many were started.
+async fn settle(window: WindowHandle<Page>, cx: &mut AsyncApp) -> usize {
+    let mut copies = (0, 0);
+    for _ in 0..40 {
+        wait(cx, 250).await;
+        copies = window
+            .update(cx, |page, _, _| {
+                let images = page.images.borrow();
+                (images.copies_started(), images.copies_being_made())
+            })
+            .unwrap_or_else(|error| setup_failed(&error.to_string()));
+        if copies.0 > 0 && copies.1 == 0 {
+            // The last copy orders one more frame.
+            wait(cx, 1000).await;
+            return copies.0;
+        }
+    }
+    println!(
+        "FAIL copies: {} started, {} not ready after 10 seconds",
+        copies.0, copies.1
+    );
+    std::process::exit(1);
+}
+
+fn setup_failed(error: &str) -> ! {
+    println!("FAIL SETUP: {error}");
+    std::process::exit(1);
+}
+
+/// Draws the second page many times and counts the copies.
+async fn check_many(window: WindowHandle<Page>, cx: &mut AsyncApp) -> Result<String, String> {
+    let changed = window.update(cx, |page, window, _| {
+        *page = page_of_many(window);
+        window.refresh();
+    });
+    changed.unwrap_or_else(|error| setup_failed(&error.to_string()));
+    let first = settle(window, cx).await;
+    for _ in 0..10 {
+        let _ = window.update(cx, |_, window, _| window.refresh());
+        wait(cx, 100).await;
+    }
+    let after = settle(window, cx).await;
+    let result = format!("{first} copies for {MANY} pictures, {after} after 10 more frames");
+    if (first, after) == (COPIES_THAT_FIT, COPIES_THAT_FIT) {
+        Ok(result)
+    } else {
+        Err(format!("{result}, expected {COPIES_THAT_FIT} both times"))
+    }
 }
 
 fn main() {
@@ -319,22 +414,19 @@ fn main() {
     Application::new().run(|cx: &mut App| {
         let window = open(cx);
         cx.spawn(async move |cx| {
-            settle(cx).await;
+            settle(window, cx).await;
             let scale = window.update(cx, |_, window, _| window.scale_factor());
             println!("the window's scale: {scale:?}");
-            let screen = read_screen().unwrap_or_else(|error| {
-                println!("FAIL SETUP: {error}");
-                std::process::exit(1);
-            });
+            let screen = read_screen().unwrap_or_else(|error| setup_failed(&error));
+            let mut results: Vec<_> = DRAWN
+                .iter()
+                .map(|drawn| (drawn.name, check(&screen, drawn)))
+                .collect();
+            results.push(("more than fit", check_many(window, cx).await));
             let mut failed = false;
-            for drawn in DRAWN {
-                let result = check(&screen, drawn);
+            for (name, result) in results {
                 let word = if result.is_ok() { "ok  " } else { "FAIL" };
-                println!(
-                    "{word} {}: {}",
-                    drawn.name,
-                    result.as_ref().unwrap_or_else(|e| e)
-                );
+                println!("{word} {name}: {}", result.as_ref().unwrap_or_else(|e| e));
                 failed |= result.is_err();
             }
             std::process::exit(failed.into());

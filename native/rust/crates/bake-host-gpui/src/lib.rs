@@ -17,6 +17,8 @@ mod control_paint;
 mod decorations;
 pub mod drawn_text;
 mod effects;
+mod enlarged_copies;
+mod enlarged_pictures;
 pub mod font_scale;
 mod fonts;
 mod backdrop;
