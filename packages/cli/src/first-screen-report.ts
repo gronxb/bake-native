@@ -18,6 +18,8 @@ export interface SourceLocation {
 
 export interface StackFrame {
   name: string;
+  /** The file of the bundle: `app.js`, or `chunks/<id>.js` (NativeExtraChunk.sourceUrl). */
+  file: string;
   line: number;
   column: number;
 }
@@ -78,9 +80,9 @@ export function parseReads(text: unknown): any[] | null {
 export function stackFrames(stack: unknown): StackFrame[] {
   const frames: StackFrame[] = [];
   for (const m of String(stack).matchAll(
-    /at (?:([\w$.<>-]+)(?: \[as [^\]\s]+\])? )?\(?(?:address at )?[^\s()]*?(?:app|chunks\/app-main)\.js:(\d+):(\d+)\)?/g,
+    /at (?:([\w$.<>-]+)(?: \[as [^\]\s]+\])? )?\(?(?:address at )?[^\s()]*?\b(app|chunks\/[\w-]+)\.js:(\d+):(\d+)\)?/g,
   )) {
-    frames.push({ name: m[1] ?? '', line: Number(m[2]), column: Number(m[3]) });
+    frames.push({ name: m[1] ?? '', file: `${m[2]}.js`, line: Number(m[3]), column: Number(m[4]) });
   }
   return frames;
 }
@@ -90,13 +92,13 @@ const appSource = (file: string): boolean =>
 
 /**
  * `bakes`: [{ locale, text }] (a failed bake's output per locale; locale null without locales).
- * `where(line, column)`: an app.js position in the sources ({ file, line, column }).
+ * `where(line, column, file)`: a position in a file of the bundle, in the sources ({ file, line, column }).
  * `lineOf(file, line)`: that source line's text ('' when unknown).
  * Returns bake build errors ({ file, line, column, id, message }), in source order.
  */
 export function firstScreenErrors(
   bakes: { locale?: string | null; text: unknown }[],
-  where: (line: number, column: number) => SourceLocation | null | undefined,
+  where: (line: number, column: number, file?: string) => SourceLocation | null | undefined,
   lineOf: (file: string, line: number) => string,
   strong = false,
   fallback: SourceLocation = { file: 'app.js', line: 1, column: 1 },
@@ -105,7 +107,7 @@ export function firstScreenErrors(
   for (const { locale, text } of bakes) {
     for (const read of parseReads(text) ?? []) {
       const frames = stackFrames(read.stack)
-        .map((f) => ({ ...f, at: where(f.line, f.column) }))
+        .map((f) => ({ ...f, at: where(f.line, f.column, f.file) }))
         .filter((f): f is StackFrame & { at: SourceLocation } => Boolean(f.at && appSource(f.at.file)));
       const at = frames[0]?.at ?? fallback;
       // The components on the JS stack at the read, outermost first: the one that read it (a
@@ -154,7 +156,7 @@ export function rootPropErrors(
   propReads: { locale?: string | null; reads: { key: string; stack?: string }[] }[],
   lookups: {
     at: (offset: number) => SourceLocation | null | undefined;
-    where: (line: number, column: number) => SourceLocation | null | undefined;
+    where: (line: number, column: number, file?: string) => SourceLocation | null | undefined;
     lineOf: (file: string, line: number) => string;
   },
   strong = false,

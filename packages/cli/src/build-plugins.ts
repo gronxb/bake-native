@@ -18,6 +18,11 @@ import { nativeRuntimeTransform } from './octane-runtime.ts';
 import { failClosed, throwErrors, type BuildFinding, type SwiftImport, realpathOr } from './build-checks.ts';
 
 export const octaneRenderer = '@bake-native/octane/renderer';
+/**
+ * The module with the `mount` of the app's renderer. The entry imports it before the app: loading it installs
+ * the globals (host-runtime.js) that the modules of the app and its libraries may read while they load.
+ */
+export const rendererEntry = (react: boolean) => (react ? '@bake-native/react/renderer' : octaneRenderer);
 
 /**
  * The system modules that were @bake-native/octane subpaths (@bake-native/octane/clipboard, /linking, /share): they

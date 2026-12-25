@@ -17,7 +17,6 @@ import {
   normalizeBuildOutputs,
   OCTANE_PURE_FUNCTIONS,
   resolveConditionsForTarget,
-  VENDOR_CHUNK_PATTERN,
 } from '../src/native-build.ts';
 
 describe('devAppSources', () => {
@@ -42,6 +41,7 @@ describe('createNativeBuildConfig', () => {
     const cfg = createNativeBuildConfig({
       root: '/app',
       entryFile: '/app/.bake/native-entry.js',
+      rendererEntry: 'the-renderer',
       isReact: true,
       hmr: false,
       resumableVendorSplit: true,
@@ -56,15 +56,14 @@ describe('createNativeBuildConfig', () => {
     const rolldown = (cfg.build as any).rolldownOptions;
     assert.deepEqual(rolldown.treeshake.manualPureFunctions, [...OCTANE_PURE_FUNCTIONS]);
     assert.equal(rolldown.output.entryFileNames, 'app.js');
-    assert.equal(rolldown.output.codeSplitting.groups[0].minShareCount, 1);
-    assert.equal(VENDOR_CHUNK_PATTERN.test('/app/node_modules/react/index.js'), true);
-    assert.equal(VENDOR_CHUNK_PATTERN.test('/app/packages/core/src/host.js'), true);
+    assert.equal(rolldown.output.codeSplitting.groups[0].name, 'vendor');
   });
 
   test('builds HMR config with preserveModules, inlineConst: false, and optional refresh entry', () => {
     const withRefresh = createNativeBuildConfig({
       root: '/app',
       entryFile: '/app/.bake/native-entry.js',
+      rendererEntry: 'the-renderer',
       refreshEntryFile: '/pkg/react/refresh-native.js',
       isReact: true,
       hmr: true,
@@ -85,6 +84,7 @@ describe('createNativeBuildConfig', () => {
     const withoutRefresh = createNativeBuildConfig({
       root: '/app',
       entryFile: '/app/.bake/native-entry.js',
+      rendererEntry: 'the-renderer',
       isReact: true,
       hmr: true,
       plugins: [],
@@ -97,17 +97,16 @@ describe('createNativeBuildConfig', () => {
     });
   });
 
-  test('uses minShareCount 2 when resumable vendor split is off', () => {
+  test('dedupes the one Octane of an Octane app', () => {
     const cfg = createNativeBuildConfig({
       root: '/app',
       entryFile: '/app/.bake/native-entry.js',
+      rendererEntry: 'the-renderer',
       isReact: false,
       hmr: false,
-      resumableVendorSplit: false,
       plugins: [],
       define: {},
     });
-    assert.equal((cfg.build as any).rolldownOptions.output.codeSplitting.groups[0].minShareCount, 2);
     assert.deepEqual(cfg.resolve?.dedupe, ['octane']);
   });
 });
@@ -127,6 +126,7 @@ describe('normalizeBuildOutputs and buildNativeBundle', () => {
       {
         root: '/app',
         entryFile: '/app/.bake/native-entry.js',
+        rendererEntry: 'the-renderer',
         isReact: false,
         hmr: false,
         plugins: [],
@@ -162,6 +162,7 @@ describe('bake-native export condition resolution', () => {
       const cfg = createNativeBuildConfig({
         root: '/app',
         entryFile: '/app/.bake/native-entry.js',
+        rendererEntry: 'the-renderer',
         target,
         isReact: true,
         hmr: false,
@@ -174,6 +175,7 @@ describe('bake-native export condition resolution', () => {
     const webCfg = createNativeBuildConfig({
       root: '/app',
       entryFile: '/app/.bake/native-entry.js',
+      rendererEntry: 'the-renderer',
       target: 'web',
       isReact: true,
       hmr: false,

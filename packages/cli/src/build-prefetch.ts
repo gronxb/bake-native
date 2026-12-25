@@ -58,12 +58,12 @@ export interface PrefetchProbeResult {
 
 function locateFromStack(
   stack: string,
-  where?: (line: number, column: number) => { file: string; line: number; column: number } | null | undefined,
+  where?: (line: number, column: number, file?: string) => { file: string; line: number; column: number } | null | undefined,
   fallbackFile = 'src/App.tsx',
 ): { file: string; line: number; column: number } {
   if (where) {
     for (const frame of stackFrames(stack)) {
-      const pos = where(frame.line, frame.column);
+      const pos = where(frame.line, frame.column, frame.file);
       if (pos && !/(^|\/)(node_modules|\.bake|packages\/(?:core|octane|react))\//.test(pos.file)) {
         return pos;
       }
@@ -133,7 +133,7 @@ function fetchesEqual(a: CapturedFetch[], b: CapturedFetch[]): boolean {
  */
 export async function probeScreenPrefetches(
   input: PrefetchProbeInput,
-  where?: (line: number, column: number) => { file: string; line: number; column: number } | null | undefined,
+  where?: (line: number, column: number, file?: string) => { file: string; line: number; column: number } | null | undefined,
   fallbackFile = 'src/App.tsx',
 ): Promise<PrefetchProbeResult> {
   const viewport = input.viewport ?? [393, 852];
@@ -721,7 +721,7 @@ export async function probeNativePrefetches(
     return empty;
   }
 
-  const lookups = sourceLookups(inputs.chunks, opts.root);
+  const lookups = sourceLookups(inputs.chunks, opts.root, null, undefined, inputs.split);
   const lazyChunkCode = inputs.split?.lazyChunkCode;
   const fallbackEntry = tools.react ? 'src/App.tsx' : 'src/App.tsrx';
   const resolveRootParamNames = (entry: string): string[] => {

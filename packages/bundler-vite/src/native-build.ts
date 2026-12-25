@@ -1,14 +1,11 @@
 import { realpathSync } from 'node:fs';
 import type { InlineConfig } from 'vite';
+import { runtimeChunk } from './runtime-chunk.ts';
 import type { BundlerOutput, NativeBuildParams } from './types.ts';
 
 /** Entry names of a `bake dev` native bundle: the app and React's refresh runtime. */
 export const DEV_ENTRY = 'bake-entry';
 export const DEV_REFRESH = 'bake-refresh';
-
-/** Matches React/Octane framework runtime packages for immutable vendor chunk splitting. */
-export const VENDOR_CHUNK_PATTERN =
-  /[\\/]node_modules[\\/](?:react|react-dom|react-reconciler|scheduler|octane)[\\/]|[\\/]packages[\\/](?:react|octane|core)[\\/]/;
 
 /** Pure functions from Octane's compiled output that Rolldown may tree-shake when unused. */
 export const OCTANE_PURE_FUNCTIONS = ['defineUniversalComponent', 'universalPlan'] as const;
@@ -72,6 +69,10 @@ export function createNativeBuildConfig(params: NativeBuildParams): InlineConfig
         ...(params.isReact && params.refreshEntryFile ? { [DEV_REFRESH]: params.refreshEntryFile } : {}),
       }
     : { app: params.entryFile };
+  // `bake dev` keeps every module in its own file, in the order of the imports.
+  const runtime = params.hmr
+    ? null
+    : runtimeChunk(params.rendererEntry, params.entryFile, Boolean(params.resumableVendorSplit));
   return {
     root: params.root,
     configFile: false,
@@ -85,7 +86,7 @@ export function createNativeBuildConfig(params: NativeBuildParams): InlineConfig
         : { jsx: { runtime: 'automatic', development: false } },
     }),
     logLevel: 'silent',
-    plugins: params.plugins,
+    plugins: runtime ? [...params.plugins, runtime.plugin] : params.plugins,
     define: params.define,
     css: CHECKED_CSS,
     build: {
@@ -105,21 +106,14 @@ export function createNativeBuildConfig(params: NativeBuildParams): InlineConfig
       // (e.g., Apple-only SwiftUI blocks on Android) drop cleanly during tree-shaking.
       rolldownOptions: {
         treeshake: { manualPureFunctions: [...OCTANE_PURE_FUNCTIONS] },
-        ...(params.hmr
+        ...(!runtime
           ? { output: { preserveModules: true }, optimization: { inlineConst: false } }
           : {
               output: {
                 entryFileNames: 'app.js',
                 chunkFileNames: 'chunks/[name]-[hash].js',
                 codeSplitting: {
-                  groups: [
-                    {
-                      name: 'vendor',
-                      test: VENDOR_CHUNK_PATTERN,
-                      minShareCount: params.resumableVendorSplit ? 1 : 2,
-                      priority: 20,
-                    },
-                  ],
+                  groups: [runtime.group],
                 },
               },
             }),

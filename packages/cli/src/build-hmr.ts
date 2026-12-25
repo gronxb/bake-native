@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { stackFrames } from './first-screen-report.ts';
 import { lineStartsOf } from '@bake-native/compiler';
 import { coreSource as here } from './toolchain.js';
-import { DEV_FACTORY_HEAD, DEV_FACTORY_TAIL, sha256 } from './native-chunks.ts';
+import { DEV_FACTORY_HEAD, DEV_FACTORY_TAIL, type NativeExtraChunk, sha256 } from './native-chunks.ts';
 import { type SourcePos, sourcePosition, realpathOr } from './build-checks.ts';
 import { DEV_ENTRY, DEV_REFRESH, type NativeCapabilities } from './build-bundle.ts';
 import type { DevModulePlacement, HermesSourceMap } from './dev-symbolicate.ts';
@@ -166,6 +166,7 @@ export function sourceLookups(
   root: string,
   dev?: ReturnType<typeof devModules> | null,
   rootFile?: string,
+  split?: { extraChunks: NativeExtraChunk[] },
 ) {
   const texts = new Map<string, string[]>();
   const lineOf = (file: string, line: number) => {
@@ -213,13 +214,32 @@ export function sourceLookups(
     };
   }
   const chunk = chunks.find((c) => c.fileName === 'app.js') ?? chunks[0];
-  const where = chunk ? sourcePosition(chunk, root, resolve(root, 'dist')) : null;
-  const starts = chunk ? lineStartsOf(chunk.code) : [];
+  const extra = split?.extraChunks.filter((c) => c.sourceUrl && c.chunkFileName) ?? [];
+  // The bundler's file of each file of the bundle. The entry's is app.js, but a resumable app's app.js
+  // only starts it: the entry's code is then in a file of its own.
+  const fileOf = new Map<string, any>([
+    ['app.js', extra.some((c) => c.chunkFileName === chunk?.fileName) ? undefined : chunk],
+    ...extra.map((e): [string, any] => [e.sourceUrl!, chunks.find((c) => c.fileName === e.chunkFileName)]),
+  ]);
+  const positions = new Map<any, { where: (offset: number) => SourcePos; starts: number[] }>();
+  const position = (c: any) => {
+    if (!positions.has(c))
+      positions.set(c, {
+        where: sourcePosition(c, root, dirname(resolve(root, 'dist', c.fileName))),
+        starts: lineStartsOf(c.code),
+      });
+    return positions.get(c)!;
+  };
   return {
     chunk,
-    at: (offset: number) => (where ? where(offset) : null),
-    where: (line: number, column: number) =>
-      where && line >= 1 && line <= starts.length ? where(starts[line - 1] + Math.max(0, column - 1)) : null,
+    at: (offset: number) => (chunk ? position(chunk).where(offset) : null),
+    /** Without `file`: a position in the entry's code. */
+    where: (line: number, column: number, file?: string) => {
+      const c = file === undefined ? chunk : fileOf.get(file);
+      if (!c) return null;
+      const { where, starts } = position(c);
+      return line >= 1 && line <= starts.length ? where(starts[line - 1] + Math.max(0, column - 1)) : null;
+    },
     lineOf,
   };
 }

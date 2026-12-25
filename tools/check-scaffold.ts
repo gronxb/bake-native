@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildPackedIntlLibrary } from './packed-intl-library.ts';
+import { writeFirstImport, writeSharedImport } from './scaffold-runtime-first.ts';
 
 export interface ScaffoldCase {
   id: string;
@@ -384,12 +385,24 @@ export async function runScaffoldCheck(argv = process.argv.slice(2)) {
         label: `bake build --target web (${entry.id})`,
       });
 
+      // The app's first module needs the runtime's globals, in the bake of the build below.
+      const runtimeFirst = entry.template === 'blank';
+      if (runtimeFirst) writeFirstImport(appDir, entry.renderer);
+
       // Production native Android bundle (Rollup + AOT fail-closed + CSS lint + Frame-0 bake + Hermes .hbc)
       runCmd('npx', ['--no-install', 'bake', 'build', '--target', 'android'], {
         cwd: appDir,
         env: appEnv,
         label: `bake build --target android (${entry.id})`,
       });
+      if (runtimeFirst) {
+        writeSharedImport(appDir, entry.renderer);
+        runCmd('npx', ['--no-install', 'bake', 'build', '--target', 'android'], {
+          cwd: appDir,
+          env: appEnv,
+          label: `bake build --target android, a module shared with an import() (${entry.id})`,
+        });
+      }
 
       // Standalone `bake dev` native HMR round 1 (catches ~node_modules/... DEV_ONLY_MODULE regressions!)
       const tDev = performance.now();

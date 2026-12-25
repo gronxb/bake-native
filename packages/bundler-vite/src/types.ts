@@ -66,11 +66,14 @@ export interface WebBuildParams {
 export interface NativeBuildParams {
   root: string;
   entryFile: string;
+  /** The module with the renderer's `mount`, as the entry imports it: its packages are the runtime. */
+  rendererEntry: string;
   /** Target platform (`'ios' | 'android' | 'mac' | 'windows' | 'web'`). Non-web targets enable `'bake-native'`. */
   target?: string;
   isReact: boolean;
   hmr: boolean;
   refreshEntryFile?: string;
+  /** Whether the runtime gets a file of its own in every app, not only in one with an `import()`. */
   resumableVendorSplit?: boolean;
   plugins: any[];
   define: Record<string, string>;

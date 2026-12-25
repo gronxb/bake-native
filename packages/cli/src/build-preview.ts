@@ -186,11 +186,11 @@ export function formatCaughtError(
   err: CaughtRenderError,
   entry: string,
   label: string,
-  where?: (line: number, column: number) => { file: string; line: number; column: number } | null | undefined,
+  where?: (line: number, column: number, file?: string) => { file: string; line: number; column: number } | null | undefined,
 ): string {
   const mapped = where
     ? stackFrames(err.stack)
-        .map((f) => where(f.line, f.column))
+        .map((f) => where(f.line, f.column, f.file))
         .filter((pos): pos is { file: string; line: number; column: number } => Boolean(pos))
     : [];
   const at = mapped.find((pos) => pos.file.startsWith('src/')) ?? mapped.find((pos) => isAppFrame(pos.file));
@@ -254,7 +254,7 @@ export function previewScreens(
         const rootFile = relative(opts.root, resolve(opts.root, entry)).replaceAll('\\', '/');
         lookups = dev
           ? sourceLookups(chunks, opts.root, dev, rootFile)
-          : (lookups ??= sourceLookups(chunks, opts.root));
+          : (lookups ??= sourceLookups(chunks, opts.root, null, undefined, split));
         for (const err of p.caughtErrors) {
           warnings.push(`warning: ${formatCaughtError(err, entry, label, lookups.where)} (skipping baked first frame)`);
         }
@@ -265,7 +265,7 @@ export function previewScreens(
     // The root component is the screen's own entry module (screens: { name: { entry } }), else
     // src/App.tsx / src/App.tsrx.
     const rootFile = relative(opts.root, resolve(opts.root, entry)).replaceAll('\\', '/');
-    lookups = dev ? sourceLookups(chunks, opts.root, dev, rootFile) : (lookups ??= sourceLookups(chunks, opts.root));
+    lookups = dev ? sourceLookups(chunks, opts.root, dev, rootFile) : (lookups ??= sourceLookups(chunks, opts.root, null, undefined, split));
     // A bake dev bundle has React's development build, which reads the clock (its profiler) and
     // freezes the props of every element. Those are not the app's reads: no build that ships has them.
     const reads = dev ? p.reads?.filter((r) => !devOnlyRead(r.stack, lookups!)) : p.reads;
@@ -304,13 +304,13 @@ export function previewScreens(
       );
     }
     if (loadError || !p.hasCommit) {
-      const at = stackFrames(stack)
-        .map((f: any) => lookups!.where(f.line, f.column))
-        .find((pos: any) => pos?.file.startsWith('src/'));
+      const places = stackFrames(stack).flatMap((f) => lookups!.where(f.line, f.column, f.file) ?? []);
+      const at = places.find((place) => place.file.startsWith('src/')) ?? places[0];
+      const thrown = places[0] === at ? '' : ` (thrown at ${places[0].file}:${places[0].line}:${places[0].column})`;
       const what = label === '__notFound' ? 'The notFound screen' : label ? 'The screen' : 'The app';
       throw firstScreenBakeError(
         target,
-        `${label === '__notFound' ? 'notFound screen: ' : label ? `screen "${label}": ` : ''}${at?.file ?? entry}:${at?.line ?? 1}:${at?.column ?? 1}: ${loadError ?? `${what} produced no first commit.`}`,
+        `${label === '__notFound' ? 'notFound screen: ' : label ? `screen "${label}": ` : ''}${at?.file ?? entry}:${at?.line ?? 1}:${at?.column ?? 1}: ${loadError ?? `${what} produced no first commit.`}${thrown}`,
       );
     }
   };

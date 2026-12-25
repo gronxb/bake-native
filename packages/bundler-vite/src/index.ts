@@ -13,7 +13,6 @@ export {
   normalizeBuildOutputs,
   OCTANE_PURE_FUNCTIONS,
   resolveConditionsForTarget,
-  VENDOR_CHUNK_PATTERN,
 } from './native-build.ts';
 export { createFindingLedger } from './plugins/finding-ledger.ts';
 export {

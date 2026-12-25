@@ -42,7 +42,7 @@ import { COMPAT, assertCompatible, hermescBytecode, hermescPackage } from './com
 import { sha256 } from './native-chunks.ts';
 import { packageXCFramework, writeAppPackages, applePackageRuntime } from './build-package.ts';
 import { unavailableModules } from './build-checks.ts';
-import { octaneRenderer, type BuildTools } from './build-bundle.ts';
+import { rendererEntry, type BuildTools } from './build-bundle.ts';
 import { reporter, terminalColor } from './terminal.ts';
 import { printReport } from './build-report.ts';
 import { errorLines, failureResult } from './build-errors.ts';
@@ -221,8 +221,8 @@ export function prepare(
     join(gen, 'native-entry.js'),
     [
       css,
+      `import { mount } from ${JSON.stringify(rendererEntry(react))};`,
       entryImports,
-      `import { mount } from ${JSON.stringify(react ? '@bake-native/react/renderer' : octaneRenderer)};`,
       pickComponent,
       `mount(C);`,
     ].join('\n'),
