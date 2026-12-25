@@ -212,14 +212,31 @@ export function result(rounds, looks, row, byCount = '') {
 export const notOurs = (looks) =>
   looks.map((found) => found.map((one) => (one.load ? { ...one, listed: false, load: false } : one)));
 
-/** The programs that own.py does not know, without their arguments. A failed look is `unknown`. */
-export function foreign({ status, stdout }) {
+/** The names of a program's parents, the nearest first, without a path or an argument. `ps`: the lines of `ps -axo pid=,ppid=,comm=`. */
+export function parentsOf(parent, ps) {
+  const all = new Map([...ps.matchAll(/^ *(\d+) +(\d+) +(.+?) *$/gm)].map(([, pid, up, path]) => [pid, { up, name: basename(path) }]));
+  const names = [];
+  for (let pid = parent; pid !== '0' && names.length < 20; pid = all.get(pid).up) {
+    if (!all.has(pid)) return [...names, `gone (${pid})`];
+    names.push(all.get(pid).name);
+  }
+  return names;
+}
+
+/**
+ * The programs that own.py does not know, without their arguments, each with its parents. A failed look is `unknown`. `ps` is only called when
+ * there is one. The parents are for the files in <out>, which stay on the machine: a parent can be a program of the owner, so no report names it.
+ */
+export function foreign({ status, stdout }, ps) {
   if (status !== 0 && status !== 6) return [{ unknown: true }];
-  return [...stdout.matchAll(/^not on the list: (\d+), parent \d+, \d+ min old: (.*)$/gm)].map(([, pid, command]) => ({
+  const found = [...stdout.matchAll(/^not on the list: (\d+), parent (\d+), \d+ min old: (.*)$/gm)];
+  const processes = found.length ? ps() : '';
+  return found.map(([, pid, parent, command]) => ({
     pid,
     process: command.split(' ')[0].split('/').at(-1),
     listed: false,
     load: isLoad(command),
+    parents: parentsOf(parent, processes),
   }));
 }
 
@@ -227,6 +244,8 @@ const python = (file, ...args) =>
   spawnSync('/usr/bin/python3', [fileURLToPath(new URL(`../host-check/${file}`, import.meta.url)), ...args], {
     encoding: 'utf8',
   });
+/** Without an answer the parents are "gone", and the row goes on. */
+const running = () => spawnSync('/bin/ps', ['-axo', 'pid=,ppid=,comm='], { encoding: 'utf8' }).stdout ?? '';
 /** [the time now, the mark if there is one] */
 function cleaning(...args) {
   const { status, stdout } = python('cleaned.py', ...args);
@@ -275,7 +294,7 @@ function watcher() {
   let cleaned;
   return () => {
     const at = new Date().toTimeString().slice(0, 8);
-    const found = foreign(python('own.py')).filter((one) => one.unknown || !known.has(one.pid));
+    const found = foreign(python('own.py'), running).filter((one) => one.unknown || !known.has(one.pid));
     found.forEach(({ pid }) => known.add(pid));
     const marks = found.map(({ pid: _, ...one }) => ({ ...one, at }));
     const [now, mark] = cleaned === undefined ? cleaning('changed') : cleaning('beside', cleaned, '0');

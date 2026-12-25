@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { checkLimits, countAnswer, countLines, countsOf, exitOf, foreign, lanesNow, listsUsed, notOurs, orderOf, patched, planFor, result, STEP, timesOf, verdict } from './rows.mjs';
+import { checkLimits, countAnswer, countLines, countsOf, exitOf, foreign, lanesNow, listsUsed, notOurs, orderOf, parentsOf, patched, planFor, result, STEP, timesOf, verdict } from './rows.mjs';
 
 test.each([[['a']], [['a', 'b']]])('each run has each place, and follows each other run, equally often: %s', (sides) => {
   const orders = Array.from({ length: STEP }, (_, round) => orderOf(round, sides));
@@ -154,13 +154,17 @@ test('load beside a round closes the row without a number, until the audit decid
 
 test('what own.py does not know: a build is load, another program is not, a failed look is unknown', () => {
   const stdout =
-    'not on the list: 7, parent 1, 0 min old: /opt/bin/cargo build --token=1\nnot on the list: 8, parent 1, 3 min old: gh pr list\nOWN PROCESSES: 2 not on the list, NOT STARTED\n';
-  expect(foreign({ status: 6, stdout })).toEqual([
-    { pid: '7', process: 'cargo', listed: false, load: true },
-    { pid: '8', process: 'gh', listed: false, load: false },
+    'not on the list: 7, parent 1, 0 min old: /opt/bin/cargo build --token=1\nnot on the list: 8, parent 30, 3 min old: gh pr list\nOWN PROCESSES: 2 not on the list, NOT STARTED\n';
+  const ps = () => '    1     0 /sbin/launchd\n   20     1 /Applications/Some App.app/Contents/MacOS/Some App\n   30    20 -zsh\n';
+  expect(foreign({ status: 6, stdout }, ps)).toEqual([
+    { pid: '7', process: 'cargo', listed: false, load: true, parents: ['launchd'] },
+    { pid: '8', process: 'gh', listed: false, load: false, parents: ['-zsh', 'Some App', 'launchd'] },
   ]);
-  expect(foreign({ status: 0, stdout: 'OWN PROCESSES: ok, 300 seen\n' })).toEqual([]);
-  expect(foreign({ status: 1, stdout: '' })).toEqual([{ unknown: true }]);
+  expect(parentsOf('40', ps())).toEqual(['gone (40)']);
+  expect(foreign({ status: 6, stdout }, () => '').map(({ parents }) => parents)).toEqual([['gone (1)'], ['gone (30)']]);
+  const never = () => { throw new Error('ps is not needed'); };
+  expect(foreign({ status: 0, stdout: 'OWN PROCESSES: ok, 300 seen\n' }, never)).toEqual([]);
+  expect(foreign({ status: 1, stdout: '' }, never)).toEqual([{ unknown: true }]);
 });
 
 test.each(['1176', '1276'])('the row %s: full commits, limits, and each page that decides is a page', async (name) => {

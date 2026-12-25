@@ -67,4 +67,4 @@ Each side is compared with the mean of both `main` runs of its round. The contro
 | `../host-check/cleaned.py` and its test | `fdabec19aaa4e1575b3588724964b9e798ee7da3` |
 | `../host-check/hold-merges.sh`, `quiet.mjs` | `8dc17a6424e4a7d7f5485344d9526261fdc41c48`, `bench-mini/` |
 
-`<folder>/report.txt` is the report. Every single time is in `trial.jsonl` and `rounds.jsonl`.
+`<folder>/report.txt` is the report. Every single time is in `trial.jsonl` and `rounds.jsonl`. There each mark of a program also has `parents`: the names of what started it, the nearest first, at the moment it was seen. The report leaves them out, because one can be a program of the owner.
