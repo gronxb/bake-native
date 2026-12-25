@@ -195,7 +195,7 @@ impl<H: NativeHostConfig> Doc<H> {
             let applied = &mut (*node).applied;
             let unbroken_before = std::mem::replace(&mut applied.unbroken, unbroken);
             if !need_text && (applied.snapped_insets != snapped_insets || unbroken_before != unbroken) {
-                need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets(), unbroken);
+                need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets(), unbroken_before);
                 stats.host_calls += u32::from(!need_text);
             }
             applied.snapped_insets = snapped_insets;
