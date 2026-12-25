@@ -106,6 +106,44 @@ class BakeTextShapeTest {
         assertEquals(3, field.drawnLines())
     }
 
+    /** A label of one line, in each box in which it stays whole: the box of its own width, and a wider one. */
+    @Test
+    fun drawingAMeasuredLabelShapesNothing() {
+        val host = BakeViewHost(
+            context = RuntimeEnvironment.getApplication(),
+            onDispatchEvent = { _, _, _, _ -> },
+            onFireTimer = {},
+            onFireRaf = { _, _ -> },
+            onResolveFetch = { _, _, _, _, _ -> },
+        )
+        val lines = host.measurer.lines
+        val shaped = mutableListOf<String>()
+        for ((name, maxLines, maxWidthDp) in listOf(
+            Triple("in a row", 0, -1f), Triple("in a column", 0, 300f), Triple("numberOfLines 1", 1, 300f),
+        )) {
+            val label = "Label $name"
+            val sizePx = 16f * host.density
+            val before = lines.shapeCount
+            val size = host.measureText(label, 16f, 400, maxLines, maxWidthDp)
+            val widthDp = if (maxWidthDp > 0f) maxWidthDp else Float.fromBits((size ushr 32).toInt())
+            val measured = lines.shapeCount
+            val view = host.createViewImpl(VIEW_KIND_TEXT) as BakeText
+            view.applyText(label, Color.BLACK, sizePx, 400, maxLines, 0)
+            view.layout(0, 0, kotlin.math.ceil(widthDp * host.density).toInt(), 80)
+            val canvas = Canvas(Bitmap.createBitmap(1000, 80, Bitmap.Config.ARGB_8888))
+            view.drawBakeText(canvas)
+            assertTrue("SETUP: $name is drawn as one line", view.canUseDirectSingleLine && view.directLine != null)
+            val drawn = lines.shapeCount
+            view.drawBakeText(canvas)
+            shaped += "$name: measured ${measured - before}, drawn ${drawn - measured}, " +
+                "drawn again ${lines.shapeCount - drawn}"
+        }
+        assertEquals(
+            listOf("in a row", "in a column", "numberOfLines 1").map { "$it: measured 1, drawn 0, drawn again 0" },
+            shaped,
+        )
+    }
+
     @Test
     fun measureThenDraw() {
         val host = BakeViewHost(
