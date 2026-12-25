@@ -20,6 +20,7 @@ const NATIVE_DEFINES: Record<string, string> = {
   __BAKE_WEB_SOCKET__: 'false',
   __BAKE_WEB_CRYPTO__: 'false',
   __BAKE_DIALOGS__: 'false',
+  __BAKE_MATCH_MEDIA__: 'false',
   __BAKE_VISIBILITY__: 'false',
   __BAKE_VIEW_REF__: 'false',
   __BAKE_ELEMENT_API__: 'false',
@@ -29,7 +30,7 @@ const NATIVE_DEFINES: Record<string, string> = {
   'process.env.NODE_ENV': '"production"',
 };
 
-async function bundleReactApp(appSource: string, target?: string) {
+async function bundleReactApp(appSource: string, defines: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'bake-preview-react-'));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'junction');
@@ -44,7 +45,7 @@ async function bundleReactApp(appSource: string, target?: string) {
     mode: 'production',
     logLevel: 'silent',
     oxc: { jsx: { runtime: 'automatic', development: false } },
-    define: { ...NATIVE_DEFINES, ...(target && { __BAKE_TARGET__: JSON.stringify(target) }) },
+    define: { ...NATIVE_DEFINES, ...defines },
     resolve: {
       alias: {
         '@bake-native/core/host-runtime': join(repo, 'packages/core/src/host-runtime.js'),
@@ -454,9 +455,44 @@ test('formatCaughtError ignores framework/runtime frames and falls back to non-s
   );
 });
 
+test('a first render may read the color scheme, which it sees as light, and no other media query', async () => {
+  const app = (body: string) =>
+    bundleReactApp(`import { useColorScheme } from '@bake-native/react';\nexport function App() {\n  ${body}\n}\n`, {
+      __BAKE_MATCH_MEDIA__: 'true',
+    });
+  const [hook, plain, wide, none] = await Promise.all([
+    app('return <bake-container>{useColorScheme()}</bake-container>;'),
+    app("return <bake-container>{String(matchMedia('( PREFERS-color-scheme:DARK )').matches)}</bake-container>;"),
+    app("return <bake-container>{String(matchMedia('(min-width: 600px)').matches)}</bake-container>;"),
+    app('return <bake-container>{String(typeof useColorScheme)}</bake-container>;'),
+  ]);
+  const text = (p: any): string => {
+    const texts: string[] = [];
+    const walk = (node: any) => (node.text && texts.push(node.text), node.children.forEach(walk));
+    walk(p.mockBn._root);
+    return texts.join('');
+  };
+  const bake = ({ code }: { code: string }) => previewCommit(code, 'src/App.tsx', '', 'ios', true);
+
+  for (const [bundle, shown] of [
+    [hook, 'light'],
+    [plain, 'false'],
+  ] as const) {
+    const preview = bake(bundle);
+    assert.equal(preview.reads, undefined, JSON.stringify(preview.reads));
+    assert.equal(text(preview), shown);
+    assert.equal(preview.mockBn._stats.readsColorScheme, true);
+  }
+  assert.deepEqual(
+    bake(wide).reads?.map((read) => read.what),
+    ["matchMedia('(min-width: 600px)').matches"],
+  );
+  assert.equal(bake(none).mockBn._stats.readsColorScheme, false);
+});
+
 /** The iOS bake of a React app, given the source of `src/App.tsx`. */
 async function bakeReactApp(appSource: string) {
-  const { root, code, chunk } = await bundleReactApp(appSource, 'ios');
+  const { root, code, chunk } = await bundleReactApp(appSource, { __BAKE_TARGET__: '"ios"' });
   return previewScreens(
     { root, baked: true },
     'ios',

@@ -11,7 +11,16 @@ import { createMockHost } from '../../core/src/signal/mock-host.js';
 test('the screen stays, without the elements that are not drawn', async () => {
   globalThis.__BAKE_DEV__ = false;
   globalThis.__BAKE_DIRECT__ = true;
-  for (const flag of ['DIALOGS', 'ELEMENT_API', 'HOST_TEMPLATES', 'CANVAS', 'MEDIA', 'PAGE_ELEMENTS', 'PHASE_TIMINGS'])
+  for (const flag of [
+    'DIALOGS',
+    'ELEMENT_API',
+    'HOST_TEMPLATES',
+    'CANVAS',
+    'MATCH_MEDIA',
+    'MEDIA',
+    'PAGE_ELEMENTS',
+    'PHASE_TIMINGS',
+  ])
     globalThis[`__BAKE_${flag}__`] = false;
   for (const flag of ['POPOVER', 'VIEW_REF', 'VISIBILITY', 'WEB_CRYPTO', 'WEB_FETCH'])
     globalThis[`__BAKE_${flag}__`] = false;

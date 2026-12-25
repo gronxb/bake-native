@@ -102,6 +102,7 @@ export const NOT_RUN: { page: string; first: string; reason: string }[] = [
   { page: 'guides/shadcn.mdx', first: '<Button', reason: 'needs the installed shadcn button' },
   { page: 'guides/styling-and-controls.mdx', first: 'useEffect(', reason: 'lines of a component body' },
   { page: 'guides/web-apis.mdx', first: 'useEffect(', reason: 'lines of a component body' },
+  { page: 'guides/web-apis.mdx', first: 'import { watchTheme }', reason: 'lines of a component body' },
   { page: 'reference/api-locale.mdx', first: 'import { dir', reason: 'one import line' },
   { page: 'reference/api-measure-text.mdx', first: 'import { measureText }', reason: 'lines to change in the example' },
   { page: 'reference/ui-bottom-sheet.mdx', first: 'const [saved', reason: 'lines to change in the example' },
