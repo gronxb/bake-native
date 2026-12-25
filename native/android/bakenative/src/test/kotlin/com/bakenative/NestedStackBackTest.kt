@@ -193,6 +193,18 @@ class NestedStackBackTest : StackTestBase() {
         assertEquals("an unknown one", false, beside("other"))
     }
 
+    /** In one commit the new tab can turn active before the old one is inactive. */
+    @Test
+    fun theHeaderNeverGoesBackToTheTabThatTheUserLeaves() {
+        home()
+        screen.addTab("search")
+        screen.headerPages.clear()
+        screen.activateTab("search")
+        screen.inStack("home", "deactivate")
+        frames(100)
+        assertEquals(setOf(screen.views.getValue("bn-root-search")), screen.headerPages.toSet())
+    }
+
     @Test
     fun theBackButtonOfTheHeaderTakesTheSameWay() {
         home().innerIn("list").pushIn("sheet", "a")

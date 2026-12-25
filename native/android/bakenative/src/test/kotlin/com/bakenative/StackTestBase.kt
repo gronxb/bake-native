@@ -108,6 +108,9 @@ abstract class StackTestBase {
         val views = HashMap<String, View>()
         val entered = ArrayList<String>()
         val popped = ArrayList<String>()
+
+        /** The pages that the header followed, in this order. */
+        val headerPages = ArrayList<View?>()
         private var content: BakeView
         private val stack: BakeScreenStack
 
@@ -122,7 +125,10 @@ abstract class StackTestBase {
             content = newContent()
             stack = BakeScreenStack(
                 activity, root, views::get, popped::add, entered::add,
-                onPageChanged = root::showScreenHeader,
+                onPageChanged = {
+                    headerPages.add(it)
+                    root.showScreenHeader(it)
+                },
                 onTabBarHostChanged = root::setTabBarHostView,
                 onBackToFirstTab = root::selectFirstTab,
                 onSyncPageHeader = root::syncPageHeader,
