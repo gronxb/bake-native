@@ -1,0 +1,392 @@
+//! For every scroll that an app asks for, the offset after the next commit is the wanted one. It is limited by the
+//! content at the call when nothing was waiting for a layout, and otherwise by the content of that commit. A later change
+//! of the content limits it again. The last wish wins, and the host moves the content once, to the final offset.
+//! The numbers are Chromium 159's for the same steps in one task, where setting `scrollTop` first brings the layout up to
+//! date. The one difference: with something waiting, what changes after the call counts too.
+#![allow(unsafe_op_in_unsafe_fn)]
+
+mod support;
+use bake_core::node::Node;
+use bake_core::style_keys::StyleKey;
+use bake_core::tags::Tag;
+use bake_host::{HostCall, ListConfig, MockHostConfig, NativeHostConfig};
+use std::ptr::null_mut;
+use support::{mock_doc, MockDoc as Doc};
+
+const W: f32 = 390.;
+const H: f32 = 800.;
+const BOX: &str = "height:150px;flex-shrink:0";
+const ROW: &str = "height:50px;flex-shrink:0";
+
+unsafe fn node(doc: &mut Doc, parent: *mut Node, tag: Tag, style: &str) -> *mut Node {
+    let n = doc.create_node(tag);
+    set_style(doc, n, style);
+    doc.insert_node(parent, n, null_mut());
+    n
+}
+
+/// `ScrollView` of React and Octane always has `overflow: scroll`.
+unsafe fn set_style(doc: &mut Doc, n: *mut Node, style: &str) {
+    let overflow = if (*n).kind == Tag::ScrollView { "overflow:scroll;" } else { "" };
+    doc.set_attr(n, "style", Some(&format!("{overflow}{style}")));
+}
+
+/// Scroll views in one document. `rows` belong to the last box that `show` made.
+struct Page { doc: Box<Doc>, scroll: *mut Node, rows: Vec<*mut Node> }
+
+impl Page {
+    /// A box of 150 px with `rows` of 50 px, not committed yet.
+    unsafe fn new(rows: usize) -> Self {
+        let mut page = Page { doc: mock_doc(), scroll: null_mut(), rows: vec![] };
+        page.show(rows);
+        page
+    }
+
+    /// The same after its first commit.
+    unsafe fn committed(rows: usize) -> Self {
+        let mut page = Self::new(rows);
+        page.commit();
+        page
+    }
+
+    unsafe fn show(&mut self, rows: usize) {
+        let root = self.doc.root;
+        self.scroll = node(&mut self.doc, root, Tag::ScrollView, BOX);
+        self.rows.clear();
+        self.add(rows);
+    }
+
+    unsafe fn add(&mut self, rows: usize) {
+        for _ in 0..rows {
+            self.rows.push(node(&mut self.doc, self.scroll, Tag::View, ROW));
+        }
+    }
+
+    unsafe fn cut(&mut self, rows: usize) {
+        for row in self.rows.split_off(self.rows.len() - rows) {
+            self.doc.remove_node(self.scroll, row);
+        }
+    }
+
+    unsafe fn style(&mut self, style: &str) {
+        set_style(&mut self.doc, self.scroll, style);
+    }
+
+    unsafe fn to(&mut self, y: f32) {
+        self.doc.scroll_to(self.scroll, 0., y, false);
+    }
+
+    unsafe fn smooth(&mut self, y: f32) {
+        self.doc.scroll_to(self.scroll, 0., y, true);
+    }
+
+    /// Commits, and returns the offset with all scroll commands that the host got since the last commit.
+    unsafe fn commit(&mut self) -> (f32, Vec<(f32, bool)>) {
+        self.doc.commit(W, H);
+        ((*self.scroll).scroll_y, told(&mut self.doc, self.scroll))
+    }
+}
+
+/// The scroll commands for `n`: the offset, and whether it is animated.
+unsafe fn told(doc: &mut Doc, n: *mut Node) -> Vec<(f32, bool)> {
+    let id = MockHostConfig::view_from_raw((*n).view);
+    std::mem::take(&mut doc.host.calls).into_iter().filter_map(|call| match call {
+        HostCall::SetScrollTo { view, y, animated, .. } if view == id => Some((y, animated)),
+        _ => None,
+    }).collect()
+}
+
+const AT_ONCE: bool = false;
+const SMOOTH: bool = true;
+
+/// What changed before the call counts.
+#[test]
+fn a_scroll_after_a_change_ends_where_the_new_content_lets_it() {
+    unsafe {
+        let mut page = Page::new(6);
+        page.to(100.);
+        assert_eq!(page.commit(), (100., vec![(100., AT_ONCE)]), "a new box");
+
+        let mut page = Page::committed(6);
+        page.add(4);
+        page.to(9999.);
+        assert_eq!(page.commit(), (350., vec![(350., AT_ONCE)]), "4 rows added, then to the end");
+
+        let mut page = Page::committed(6);
+        page.style("height:250px;flex-shrink:0");
+        page.to(9999.);
+        assert_eq!(page.commit(), (50., vec![(50., AT_ONCE)]), "a taller box, then to the end");
+
+        let mut page = Page::committed(6);
+        page.cut(4);
+        page.to(150.);
+        assert_eq!(page.commit(), (0., vec![]), "4 rows removed, then to 150: nothing moves");
+
+        let mut page = Page::committed(6);
+        page.add(4);
+        page.to(-40.);
+        assert_eq!(page.commit(), (0., vec![]), "a negative wish is the start");
+    }
+}
+
+#[test]
+fn a_scroll_with_nothing_waiting_is_limited_by_the_content_at_the_call() {
+    unsafe {
+        let mut page = Page::committed(6);
+        page.to(9999.);
+        assert_eq!((*page.scroll).scroll_y, 150., "at once, without a commit");
+        page.add(4);
+        assert_eq!(page.commit(), (150., vec![(150., AT_ONCE)]), "4 rows added after it");
+
+        let mut page = Page::committed(6);
+        page.to(150.);
+        page.cut(4);
+        let (end, told) = page.commit();
+        assert_eq!((end, told.last()), (0., Some(&(0., AT_ONCE))), "4 rows removed after it");
+
+        let mut page = Page::committed(6);
+        page.to(150.);
+        page.cut(2);
+        page.add(2);
+        assert_eq!(page.commit(), (150., vec![(150., AT_ONCE)]), "2 rows removed and 2 added after it");
+    }
+}
+
+#[test]
+fn a_later_change_of_the_content_limits_the_wish_again() {
+    unsafe {
+        let mut page = Page::committed(6);
+        page.add(4);
+        page.to(350.);
+        page.cut(5);
+        assert_eq!(page.commit(), (100., vec![(100., AT_ONCE)]), "in the same commit");
+        page.cut(2);
+        assert_eq!(page.commit(), (0., vec![(0., AT_ONCE)]), "in the next one");
+        page.add(8);
+        assert_eq!(page.commit(), (0., vec![]), "an old wish does not come back");
+    }
+}
+
+#[test]
+fn the_last_wish_wins() {
+    unsafe {
+        let mut page = Page::new(6);
+        page.to(100.);
+        page.to(40.);
+        assert_eq!(page.commit(), (40., vec![(40., AT_ONCE)]));
+
+        let mut page = Page::new(6);
+        page.smooth(100.);
+        page.to(40.);
+        assert_eq!(page.commit(), (40., vec![(40., AT_ONCE)]), "smooth, then at once");
+
+        let mut page = Page::committed(6);
+        page.to(100.);
+        page.add(4);
+        page.to(9999.);
+        let (end, told) = page.commit();
+        assert_eq!((end, told.last()), (350., Some(&(350., AT_ONCE))), "one before the change and one after it");
+
+        let mut page = Page::committed(6);
+        page.add(4);
+        page.to(100.);
+        page.to(0.);
+        assert_eq!(page.commit(), (0., vec![]), "back to where it is");
+    }
+}
+
+#[test]
+fn a_smooth_scroll_leaves_as_one_animated_command() {
+    unsafe {
+        let mut page = Page::committed(6);
+        page.add(4);
+        page.smooth(9999.);
+        assert_eq!(page.commit().1, [(350., SMOOTH)]);
+
+        // The commit first moves the content to its new end. The scroll starts there.
+        let mut page = Page::committed(10);
+        page.doc.set_scroll_offset(page.scroll, 0., 350.);
+        page.cut(4);
+        page.smooth(20.);
+        assert_eq!(page.commit().1, [(150., AT_ONCE), (20., SMOOTH)]);
+    }
+}
+
+/// Something waits, but it changes no box: an opacity. (A new `style` attribute always asks for a layout.)
+#[test]
+fn a_wish_does_not_need_a_layout() {
+    unsafe {
+        let mut page = Page::committed(6);
+        let runs = page.doc.layout_runs;
+        page.doc.set_style(page.scroll, StyleKey::Opacity, 0.5, bake_core::style_keys::UNIT_POINT);
+        assert!((*page.doc.root).dirty != 0 && !page.doc.layout_dirty(), "SETUP: a commit without a layout waits");
+        page.to(100.);
+        assert_eq!(page.commit(), (100., vec![(100., AT_ONCE)]));
+        assert_eq!(page.doc.layout_runs, runs, "SETUP: no layout ran");
+    }
+}
+
+#[test]
+fn a_box_that_is_shown_again_takes_a_wish() {
+    unsafe {
+        let mut page = Page::committed(6);
+        page.style("display:none");
+        page.commit();
+        page.style(BOX);
+        page.to(100.);
+        assert_eq!(page.commit(), (100., vec![(100., AT_ONCE)]));
+    }
+}
+
+/// The page itself is a scroll view, with a stylesheet as a block box and without one as a flex box.
+#[test]
+fn the_page_takes_a_wish_too() {
+    unsafe {
+        for sheet in ["", "body { margin: 0 }"] {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            if !sheet.is_empty() {
+                doc.load_stylesheet(sheet);
+            }
+            let rows = [(); 6].map(|()| node(&mut doc, root, Tag::View, ROW));
+            doc.commit(W, 150.);
+            doc.host.calls.clear();
+            (0..4).for_each(|_| { node(&mut doc, root, Tag::View, ROW); });
+            doc.scroll_to(root, 0., 9999., false);
+            doc.commit(W, 150.);
+            assert_eq!(((*root).scroll_y, told(&mut doc, root)), (350., vec![(350., AT_ONCE)]), "{sheet:?}: 4 rows added");
+            rows.iter().for_each(|&row| doc.remove_node(root, row));
+            doc.scroll_to(root, 0., 9999., false);
+            doc.commit(W, 150.);
+            assert_eq!(((*root).scroll_y, told(&mut doc, root)), (50., vec![(50., AT_ONCE)]), "{sheet:?}: 6 rows removed");
+        }
+    }
+}
+
+#[test]
+fn the_page_with_nothing_waiting_is_limited_at_the_call() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        (0..6).for_each(|_| { node(&mut doc, root, Tag::View, ROW); });
+        doc.commit(W, 150.);
+        doc.host.calls.clear();
+        doc.scroll_to(root, 0., 9999., false);
+        assert_eq!(((*root).scroll_y, told(&mut doc, root)), (150., vec![(150., AT_ONCE)]));
+    }
+}
+
+/// A node that was removed never comes back: the same content is a new node, at its start. A move keeps the node.
+#[test]
+fn a_wish_goes_with_its_node() {
+    unsafe {
+        let mut page = Page::committed(6);
+        let root = page.doc.root;
+        page.add(4);
+        page.to(200.);
+        page.doc.remove_node(root, page.scroll);
+        page.show(10);
+        assert_eq!(page.commit(), (0., vec![]), "the box leaves, and another one comes");
+
+        let mut page = Page::committed(6);
+        let root = page.doc.root;
+        let around = node(&mut page.doc, root, Tag::View, "flex-shrink:0");
+        page.add(4);
+        page.to(200.);
+        page.doc.insert_node(around, page.scroll, null_mut());
+        let (end, told) = page.commit();
+        assert_eq!((end, told.last()), (200., Some(&(200., AT_ONCE))), "the box moves to another parent");
+    }
+}
+
+#[test]
+fn a_wish_in_one_root_leaves_another_root_alone() {
+    unsafe {
+        let (mut one, mut two) = (Page::committed(6), Page::committed(6));
+        one.add(4);
+        two.add(4);
+        one.to(9999.);
+        assert_eq!(two.commit(), (0., vec![]));
+        assert_eq!(one.commit(), (350., vec![(350., AT_ONCE)]));
+    }
+}
+
+#[test]
+fn a_wish_sideways_works_as_one_down() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let scroll = node(&mut doc, root, Tag::ScrollView, "width:150px;height:60px;flex-direction:row;flex-shrink:0");
+        (0..6).for_each(|_| { node(&mut doc, scroll, Tag::View, "width:50px;height:50px;flex-shrink:0"); });
+        doc.scroll_to(scroll, 9999., 0., false);
+        doc.commit(W, H);
+        assert_eq!(((*scroll).scroll_x, (*scroll).scroll_y), (150., 0.));
+    }
+}
+
+unsafe fn list(doc: &mut Doc, rows: u32) -> *mut Node {
+    let root = doc.root;
+    let list = doc.create_node(Tag::List);
+    doc.set_attr(list, "style", Some("width:200px;height:200px;flex-shrink:0"));
+    doc.set_list_config(list, &ListConfig { item_count: rows, item_height: 48., horizontal: 0, flags: 1 });
+    doc.insert_node(root, list, null_mut());
+    list
+}
+
+/// 45 rows of 48 in a box of 200: the end is 1960. With a commit before the scroll nothing waits any more, and the core
+/// knows the box already.
+#[test]
+fn a_new_list_takes_a_scroll_in_the_event_that_creates_it() {
+    unsafe {
+        for (wanted, end) in [(265., 265.), (9999., 1960.)] {
+            for commit_first in [false, true] {
+                let mut doc = mock_doc();
+                let list = list(&mut doc, 45);
+                if commit_first {
+                    doc.commit(W, H);
+                }
+                doc.scroll_to(list, 0., wanted, false);
+                doc.commit(W, H);
+                let what = format!("to {wanted}, a commit first: {commit_first}");
+                assert_eq!(((*list).scroll_y, told(&mut doc, list)), (end, vec![(end, AT_ONCE)]), "{what}");
+            }
+        }
+    }
+}
+
+/// The host has reported 45 rows. Its next report comes after the commit.
+#[test]
+fn a_list_with_new_rows_scrolls_to_its_new_end() {
+    unsafe {
+        let mut doc = mock_doc();
+        let list = list(&mut doc, 45);
+        doc.commit(W, H);
+        doc.set_list_content_size(list, 200., 2160.);
+        doc.host.calls.clear();
+        doc.set_style(list, StyleKey::ListItemCount, 50., bake_core::style_keys::UNIT_POINT);
+        doc.scroll_to(list, 0., 9999., false);
+        doc.commit(W, H);
+        assert_eq!(((*list).scroll_y, told(&mut doc, list)), (2200., vec![(2200., AT_ONCE)]));
+    }
+}
+
+/// `scrollToIndex` is an attribute, and the host turns it into an offset. It is a wish like the others: one that comes
+/// after a `scrollTo` replaces it, and one that comes before is replaced.
+#[test]
+fn the_last_of_scroll_to_and_scroll_to_index_wins() {
+    unsafe {
+        let mut doc = mock_doc();
+        let first = list(&mut doc, 45);
+        doc.scroll_to(first, 0., 265., false);
+        doc.set_attr(first, "data-bake-scroll-index", Some("1:20:0"));
+        doc.commit(W, H);
+        assert_eq!(told(&mut doc, first), vec![], "to 265, then to row 20: no command for 265");
+
+        let mut doc = mock_doc();
+        let second = list(&mut doc, 45);
+        doc.set_attr(second, "data-bake-scroll-index", Some("1:20:0"));
+        doc.scroll_to(second, 0., 265., false);
+        doc.commit(W, H);
+        assert_eq!(told(&mut doc, second), vec![(265., AT_ONCE)], "to row 20, then to 265");
+    }
+}

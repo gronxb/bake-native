@@ -534,6 +534,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         return jsi::Value::undefined();
       });
 
+  // Returns true when the scroll waits for the next commit.
   bind("scrollTo", 4,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count >= 3) {
@@ -541,7 +542,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
             float x = static_cast<float>(args[1].getNumber());
             float y = static_cast<float>(args[2].getNumber());
             uint8_t anim = (count >= 4 && args[3].isBool() && args[3].getBool()) ? 1 : 0;
-            doc.ops->scroll_to(doc.ctx, node, x, y, anim);
+            if (doc.ops->scroll_to(doc.ctx, node, x, y, anim)) return jsi::Value(true);
           }
         }
         return jsi::Value::undefined();
