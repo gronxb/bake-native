@@ -20,6 +20,7 @@ fn check(name: &str, mut measure: impl FnMut(&str, u8, f32) -> (f32, f32)) {
         // It wraps, and the author broke lines too.
         ("One\nOne two three four five six seven\ntwo", 0, space, space, None),
         ("One\nOne two three four five six seven", 1, space, space, Some(1.)),
+        ("One two three four five six seven\n", 0, space, space, None),
         // It does not wrap.
         ("One two", 0, space, short, Some(1.)),
         ("One two", 1, space, short, Some(1.)),

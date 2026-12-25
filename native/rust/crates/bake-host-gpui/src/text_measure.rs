@@ -72,18 +72,21 @@ pub(crate) fn measure_cached(
     }
     let wrap = (max_w.is_finite() && max_w > 0.0).then_some(f64::from(max_w));
     let lines = shaped.lines(wrap);
-    // One line: the text's whole advance, trailing spaces included. The core lays a paragraph's
-    // text runs side by side, so a run's space before the next run is part of the line (Chromium
-    // puts "accent" in `Outer bold <Text>accent</Text>` after the space); `Line::width` leaves
-    // out the whitespace that hangs at a line's end.
-    let mut own = if text.contains('\n') {
-        shaped.lines(None).iter().map(|l| l.width).fold(0.0, f64::max)
+    let units = layout.utf16();
+    let soft_break = |l: &bake_text::Line| l.end < units.len() && units[l.end - 1] != 0x0A;
+    let own = if let (Some(space), true) = (wrap, lines.iter().any(soft_break)) {
+        // A part of the text is wider than the space.
+        space
     } else {
-        layout.piece_width(0, layout.utf16().len())
+        let widest = lines.iter().map(|l| l.width).fold(0.0, f64::max);
+        // One line: the text's whole advance, trailing spaces included. The core lays a paragraph's
+        // text runs side by side, so a run's space before the next run is part of the line (Chromium
+        // puts "accent" in `Outer bold <Text>accent</Text>` after the space); `Line::width` leaves
+        // out the whitespace that hangs at a line's end.
+        let whole = if text.contains('\n') { widest } else { layout.piece_width(0, units.len()) };
+        // Only the space at its end, which hangs, did not fit.
+        if wrap.is_some_and(|space| whole > space) { widest } else { whole }
     };
-    if lines.len() == 1 && wrap.is_some_and(|w| own > w) {
-        own = lines[0].width;
-    }
     let count = if max_lines > 0 { lines.len().min(usize::from(max_lines)) } else { lines.len() };
     let width = crate::host::fit_content(bake_text::ceil_px(own) as f32, max_w);
     (width, (count.max(1) as f64 * line_h) as f32)
