@@ -118,6 +118,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
   },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
+  TextCutWidthDeviceTest: {
+    lettersThatFillTheBoxWithTheSignStay: 'all',
+    oneStepLessDropsOneLetter: 'all',
+    theSignOfTheParityFontIsLogged: 'all',
+  },
   WordInItsOwnBoxDeviceTest: {
     theWidthAtTheLayoutSizeIsWithinAndroidsRoundingOfTheRealOne: 'all',
     aWordInABoxOfItsOwnWidthStaysWhole: 'all',
