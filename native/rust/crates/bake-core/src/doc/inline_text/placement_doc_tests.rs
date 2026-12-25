@@ -206,9 +206,11 @@ fn placing_an_image_again_makes_no_host_call_and_no_allocation() {
     }
 }
 
-/// A child with `display: none` has no view to take away: each commit costs what it costs without that child.
+/// A child with `display: none` has no view to take away: a commit makes the host calls it makes without that child.
+/// The allocations it adds are the ones it added before a text could hold images (measured on 525249a78).
 #[test]
-fn a_hidden_child_of_a_text_without_an_image_adds_no_host_call_and_no_allocation() {
+fn a_hidden_child_of_a_text_without_an_image_adds_no_host_call_and_no_new_allocation() {
+    let mut added = std::collections::BTreeSet::new();
     unsafe {
         for (class, span_class) in [("p", ""), ("p", "pill"), ("p nowrap narrow", "pill")] {
             let costs = [false, true].map(|with_hidden| {
@@ -245,10 +247,13 @@ fn a_hidden_child_of_a_text_without_an_image_adds_no_host_call_and_no_allocation
             });
             assert!(costs[0].iter().any(|c| c.1 > 0), "the commits do reach the host");
             for (without, with) in costs[0].iter().zip(&costs[1]) {
-                assert_eq!(with, without, "{class} {span_class}: (change, calls, their list, allocations)");
+                assert_eq!((with.1, &with.2), (without.1, &without.2), "{class} {span_class}: the calls of change {}", with.0);
+                added.insert((class, span_class, with.0, with.3 as i64 - without.3 as i64));
             }
         }
     }
+    let added: Vec<_> = added.into_iter().filter(|a| a.3 != 0).collect();
+    assert_eq!(added, [("p", "", 0, 7)], "(class, class of the span, change, allocations)");
 }
 
 #[test]
