@@ -71,6 +71,8 @@ fn table() -> Table {
 thread_local! {
     static TABLE: Table = table();
     static SCALE: Cell<f32> = const { Cell::new(1.) };
+    /// How much wider each character is than in the table: another font.
+    static WIDER: Cell<f64> = const { Cell::new(1.) };
     /// The texts whose size and whose advances the host was asked for.
     static MEASURED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static ADVANCES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -100,7 +102,7 @@ fn units(text: &str, tabular: bool) -> Vec<f64> {
 /// Rounded up to a layout unit, as the hosts do.
 fn width(text: &str, size: f32, tabular: bool) -> f32 {
     let scale = f64::from(SCALE.get());
-    let width: f64 = units(text, tabular).iter().sum::<f64>() * f64::from(size);
+    let width: f64 = units(text, tabular).iter().sum::<f64>() * f64::from(size) * WIDER.get();
     ((width * scale * 64. - 0.001).ceil() / (scale * 64.)) as f32
 }
 
@@ -119,7 +121,7 @@ fn document(scale: f32, css: &str, advances: bool) -> Box<Doc<MockHostConfig>> {
     if advances {
         doc.run_advances = Some(|_, text, size, _, _, _, numeric| {
             ADVANCES.with_borrow_mut(|asked| asked.push(text.to_owned()));
-            Some(units(text, numeric != 0).iter().map(|em| (em * f64::from(size)) as f32).collect())
+            Some(units(text, numeric != 0).iter().map(|em| (em * f64::from(size) * WIDER.get()) as f32).collect())
         });
     }
     let sheet = format!(
@@ -282,7 +284,36 @@ fn a_cut_word_asks_for_its_advances_once() {
     }
 }
 
-/// The same for a text with inline boxes: its colors and lines are painted, they are no part of what is shaped. The host
+/// A font that loads, or another default font, changes no text and no box. The kept cut is of the old font.
+#[test]
+fn a_new_font_cuts_the_word_again() {
+    unsafe {
+        let text = address(1);
+        let fresh = |wider| {
+            WIDER.set(wider);
+            let mut doc = document(3., "", true);
+            let node = add(&mut doc, "280", &text);
+            doc.commit(390., 844.);
+            (doc, node)
+        };
+        let wide = {
+            let (_doc, node) = fresh(1.25);
+            cut(node)
+        };
+        let (mut doc, node) = fresh(1.);
+        let narrow = cut(node);
+        assert!(wide.0.len() < narrow.0.len(), "SETUP: the other font cuts elsewhere");
+
+        for (wider, want) in [(1.25, &wide), (1., &narrow)] {
+            WIDER.set(wider);
+            let (_, advances) = asks(&mut doc, |doc| doc.invalidate_font_metrics());
+            assert_eq!(advances, [text.clone()], "{wider}: one call for the new font");
+            assert_eq!(cut(node), *want, "{wider}");
+        }
+    }
+}
+
+/// A new color of a text with inline boxes: its colors and lines are painted, they are no part of what is shaped. The host
 /// still gets each new one.
 #[test]
 fn a_new_color_shapes_no_paragraph_again() {
