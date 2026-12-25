@@ -118,6 +118,7 @@ impl DocCore {
     }
 
     unsafe fn mark_all_dirty_reset_css(&mut self) {
+        self.child_changes.clear();
         self.layout_state.invalidate();
         unsafe fn walk(n: *mut Node) {
             if n.is_null() {
@@ -133,6 +134,8 @@ impl DocCore {
     }
 
     pub(super) unsafe fn mark_all_dirty(&mut self) {
+        // Until the next commit there may be no index to ask, so later changes would be missing.
+        self.child_changes.clear();
         self.layout_state.invalidate();
         unsafe fn walk(n: *mut Node) {
             if n.is_null() {

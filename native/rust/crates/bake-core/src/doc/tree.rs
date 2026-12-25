@@ -58,6 +58,7 @@ impl DocCore {
             self.parked.retain(|&(moved, _)| moved != node);
         }
         self.keyboard.remove(node);
+        self.child_changes.forget(node);
     }
 
     /// Link a new child or finish a move after detaching its old view.

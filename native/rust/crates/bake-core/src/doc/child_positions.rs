@@ -27,8 +27,8 @@ unsafe fn ends(children: &[*mut Node]) -> [*const Node; 2] {
 impl DocCore {
     /// Call before a child comes or goes. `before` and `after`: the other children on each side of it.
     pub(super) unsafe fn note_child_change(&mut self, parent: *mut Node, before: usize, after: usize) {
-        // The children of a new parent are new to the style pass too.
-        let styled = (*parent).is_root || (*parent).relational_key.is_some();
+        // The children of a new parent are new to the style pass too. A removed one can be freed.
+        let styled = !(*parent).removed && ((*parent).is_root || (*parent).relational_key.is_some());
         if !styled || !self.css.invalidation().is_some_and(|index| index.reads_child_list) {
             return;
         }
@@ -49,6 +49,13 @@ impl DocCore {
 }
 
 impl ChildChanges {
+    /// Before a node is removed or freed: its address can come back.
+    pub(super) fn forget(&mut self, parent: *mut Node) {
+        if !self.0.is_empty() {
+            self.0.remove(&parent);
+        }
+    }
+
     pub(super) fn clear(&mut self) {
         self.0.clear();
     }
