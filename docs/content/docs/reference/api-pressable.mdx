@@ -165,6 +165,8 @@ A press goes to the inner button, then to the one around it. `event.stopPropagat
 
 The outer button still gets `onPressIn` and its pressed style. After a long press with `onLongPress`, neither button gets `onPress`.
 
+A press on a disabled inner button runs neither button.
+
 On iOS, VoiceOver takes both as one element and cannot reach the inner button. Offer its action elsewhere too, or put the buttons side by side in a `View`.
 
 ## Presses and scrolling [#presses-and-scrolling]
@@ -205,13 +207,20 @@ Your own Android `ScrollView` around a BakeNative view keeps the touch that stop
 
 ## Layout and display [#layout-and-display]
 
-On web, `Pressable` renders as an HTML `<button>` so focus, keyboard activation, and `:disabled` styles work natively. It defaults to `display: flex` with `flex-direction: column`.
+On the web, focus, keyboard and `:disabled` styles of a `Pressable` are those of an HTML button:
+
+| `Pressable` | Element on the web |
+| --- | --- |
+| Alone | `<button>` |
+| Inside another one, where HTML allows no `<button>` | `<bakenative-button role="button">` |
+
+In CSS and tests, find an inner one by its class or role. The default is `display: flex` with `flex-direction: column`.
 
 Browsers always vertically center `<button>` contents for any non-flex, non-grid `display` value such as `block`, `inline-block`, or `flow-root`. Native targets do not.
 
 Keep `Pressable` on one of the six supported layout values in CSS stylesheets: `flex`, `inline-flex`, `grid`, `inline-grid`, `none`, or `contents`. An inline `style` on React takes these six too.
 
-Static `display` values outside that set written directly on `Pressable` emit a build warning. On web, CSS classes and computed styles warn once per normalized class string (or display value when unclassed) in development. Production builds skip the runtime check completely.
+A static `display` outside that set gives a build warning. In development, the web also warns once for each class that sets one.
 
 ```css title="src/styles.css"
 .save-button {
