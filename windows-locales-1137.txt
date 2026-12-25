@@ -1,0 +1,86 @@
+ok        	zh-TW number	zh-TW	1235萬 | 12億	with script: 1235萬 | 12億	Chromium: 1235萬 | 12億
+ok        	zh-TW number long		1235萬	with script: 1235萬	Chromium: 1235萬
+ok        	zh-TW date long	zh-TW	2026年1月5日 星期一	with script: 2026年1月5日 星期一	Chromium: 2026年1月5日 星期一
+other data	zh-TW date weekday		1月5日 週一	with script: 1月5日 週一	Chromium: 1月5日週一
+ok        	zh-TW collator	zh-TW	一丁八中阿龜azабдђ	with script: 一丁八中阿龜azабдђ	Chromium: 一丁八中阿龜azабдђ
+ok        	zh-TW supported		zh-TW,zh-TW,zh-TW	with script: zh-Hant-TW,zh-Hant-TW,zh-Hant-TW	Chromium: zh-TW,zh-TW,zh-TW
+ok        	zh-HK number	zh-HK	12M | 1.2B	with script: 12M | 1.2B	Chromium: 12M | 1.2B
+other data	zh-HK number long		1235萬	with script: 1235萬	Chromium: 12M
+ok        	zh-HK date long	zh-HK	2026年1月5日星期一	with script: 2026年1月5日星期一	Chromium: 2026年1月5日星期一
+ok        	zh-HK date weekday		1月5日週一	with script: 1月5日週一	Chromium: 1月5日週一
+ok        	zh-HK collator	zh-HK	一丁八中阿龜azабдђ	with script: 一丁八中阿龜azабдђ	Chromium: 一丁八中阿龜azабдђ
+ok        	zh-HK supported		zh-HK,zh-HK,zh-HK	with script: zh-Hant-HK,zh-Hant-HK,zh-Hant-HK	Chromium: zh-HK,zh-HK,zh-HK
+ok        	zh-CN number	zh-CN	1235万 | 12亿	with script: 1235万 | 12亿	Chromium: 1235万 | 12亿
+ok        	zh-CN number long		1235万	with script: 1235万	Chromium: 1235万
+ok        	zh-CN date long	zh-CN	2026年1月5日星期一	with script: 2026年1月5日星期一	Chromium: 2026年1月5日星期一
+ok        	zh-CN date weekday		1月5日周一	with script: 1月5日周一	Chromium: 1月5日周一
+ok        	zh-CN collator	zh-CN	阿八丁龜一中azабдђ	with script: 阿八丁龜一中azабдђ	Chromium: 阿八丁龜一中azабдђ
+ok        	zh-CN supported		zh-CN,zh-CN,zh-CN	with script: zh-Hans-CN,zh-Hans-CN,zh-Hans-CN	Chromium: zh-CN,zh-CN,zh-CN
+ok        	sr-RS number	sr-RS	12 мил. | 1,2 млрд.	with script: 12 мил. | 1,2 млрд.	Chromium: 12 мил. | 1,2 млрд.
+ok        	sr-RS number long		12 милиона	with script: 12 милиона	Chromium: 12 милиона
+other data	sr-RS date long	sr-RS	понедељак, 05. јануар 2026.	with script: понедељак, 05. јануар 2026.	Chromium: понедељак, 5. јануар 2026.
+ok        	sr-RS date weekday		пон 5. јан	with script: пон 5. јан	Chromium: пон 5. јан
+ok        	sr-RS collator	sr-RS	абдђaz一丁中八阿龜	with script: абдђaz一丁中八阿龜	Chromium: абдђaz一丁中八阿龜
+ok        	sr-RS supported		sr-RS,sr-RS,sr-RS	with script: sr-Cyrl-RS,sr-Cyrl-RS,sr-Cyrl-RS	Chromium: sr-RS,sr-RS,sr-RS
+ok        	sr-ME number	sr-ME	12 mil. | 1,2 mlrd.	with script: 12 mil. | 1,2 mlrd.	Chromium: 12 mil. | 1,2 mlrd.
+ok        	sr-ME number long		12 miliona	with script: 12 miliona	Chromium: 12 miliona
+other data	sr-ME date long	sr-ME	ponedeljak, 05. januar 2026.	with script: ponedeljak, 05. januar 2026.	Chromium: ponedeljak, 5. januar 2026.
+ok        	sr-ME date weekday		pon 5. jan	with script: pon 5. jan	Chromium: pon 5. jan
+other data	sr-ME collator	sr-ME	azабдђ一丁中八阿龜	with script: azабдђ一丁中八阿龜	Chromium: абдђaz一丁中八阿龜
+ok        	sr-ME supported		sr-ME,sr-ME,sr-ME	with script: sr-Latn-ME,sr-Latn-ME,sr-Latn-ME	Chromium: sr-ME,sr-ME,sr-ME
+ok        	uz-AF number	uz-AF	۱۲M | ۱٫۲G	with script: ۱۲M | ۱٫۲G	Chromium: ۱۲M | ۱٫۲G
+ok        	uz-AF number long		۱۲M	with script: ۱۲M	Chromium: ۱۲M
+ok        	uz-AF date long	uz-AF	AP ۱۴۰۴ Dey ۱۵, دوشنبه	with script: AP ۱۴۰۴ Dey ۱۵, دوشنبه	Chromium: AP ۱۴۰۴ Dey ۱۵, دوشنبه
+ok        	uz-AF date weekday		Dey ۱۵, د.	with script: Dey ۱۵, د.	Chromium: Dey ۱۵, د.
+ok        	uz-AF collator	uz-AF	azабдђ一丁中八阿龜	with script: azабдђ一丁中八阿龜	Chromium: azабдђ一丁中八阿龜
+ok        	uz-AF supported		uz-AF,uz-AF,uz-AF	with script: uz-Arab-AF,uz-Arab-AF,uz-Arab-AF	Chromium: uz-AF,uz-AF,uz-AF
+ok        	zh-Hant-TW number	zh-Hant-TW	1235萬 | 12億	with script: -	Chromium: 1235萬 | 12億
+ok        	zh-Hant-TW number long		1235萬	with script: -	Chromium: 1235萬
+ok        	zh-Hant-TW date long	zh-Hant-TW	2026年1月5日 星期一	with script: -	Chromium: 2026年1月5日 星期一
+other data	zh-Hant-TW date weekday		1月5日 週一	with script: -	Chromium: 1月5日週一
+ok        	zh-Hant-TW collator	zh-Hant-TW	一丁八中阿龜azабдђ	with script: -	Chromium: 一丁八中阿龜azабдђ
+ok        	zh-Hant-TW supported		zh-Hant-TW,zh-Hant-TW,zh-Hant-TW	with script: -	Chromium: zh-Hant-TW,zh-Hant-TW,zh-Hant-TW
+ok        	zh-Hant-HK number	zh-Hant-HK	12M | 1.2B	with script: -	Chromium: 12M | 1.2B
+other data	zh-Hant-HK number long		1235萬	with script: -	Chromium: 12M
+ok        	zh-Hant-HK date long	zh-Hant-HK	2026年1月5日星期一	with script: -	Chromium: 2026年1月5日星期一
+ok        	zh-Hant-HK date weekday		1月5日週一	with script: -	Chromium: 1月5日週一
+ok        	zh-Hant-HK collator	zh-Hant-HK	一丁八中阿龜azабдђ	with script: -	Chromium: 一丁八中阿龜azабдђ
+ok        	zh-Hant-HK supported		zh-Hant-HK,zh-Hant-HK,zh-Hant-HK	with script: -	Chromium: zh-Hant-HK,zh-Hant-HK,zh-Hant-HK
+ok        	zh-Hans-CN number	zh-Hans-CN	1235万 | 12亿	with script: -	Chromium: 1235万 | 12亿
+ok        	zh-Hans-CN number long		1235万	with script: -	Chromium: 1235万
+ok        	zh-Hans-CN date long	zh-Hans-CN	2026年1月5日星期一	with script: -	Chromium: 2026年1月5日星期一
+ok        	zh-Hans-CN date weekday		1月5日周一	with script: -	Chromium: 1月5日周一
+ok        	zh-Hans-CN collator	zh-Hans-CN	阿八丁龜一中azабдђ	with script: -	Chromium: 阿八丁龜一中azабдђ
+ok        	zh-Hans-CN supported		zh-Hans-CN,zh-Hans-CN,zh-Hans-CN	with script: -	Chromium: zh-Hans-CN,zh-Hans-CN,zh-Hans-CN
+ok        	sr-Cyrl-RS number	sr-Cyrl-RS	12 мил. | 1,2 млрд.	with script: -	Chromium: 12 мил. | 1,2 млрд.
+ok        	sr-Cyrl-RS number long		12 милиона	with script: -	Chromium: 12 милиона
+other data	sr-Cyrl-RS date long	sr-Cyrl-RS	понедељак, 05. јануар 2026.	with script: -	Chromium: понедељак, 5. јануар 2026.
+ok        	sr-Cyrl-RS date weekday		пон 5. јан	with script: -	Chromium: пон 5. јан
+ok        	sr-Cyrl-RS collator	sr-Cyrl-RS	абдђaz一丁中八阿龜	with script: -	Chromium: абдђaz一丁中八阿龜
+ok        	sr-Cyrl-RS supported		sr-Cyrl-RS,sr-Cyrl-RS,sr-Cyrl-RS	with script: -	Chromium: sr-Cyrl-RS,sr-Cyrl-RS,sr-Cyrl-RS
+ok        	sr-Latn-RS number	sr-Latn-RS	12 mil. | 1,2 mlrd.	with script: -	Chromium: 12 mil. | 1,2 mlrd.
+ok        	sr-Latn-RS number long		12 miliona	with script: -	Chromium: 12 miliona
+other data	sr-Latn-RS date long	sr-Latn-RS	ponedeljak, 05. januar 2026.	with script: -	Chromium: ponedeljak, 5. januar 2026.
+ok        	sr-Latn-RS date weekday		pon 5. jan	with script: -	Chromium: pon 5. jan
+ok        	sr-Latn-RS collator	sr-Latn-RS	azабдђ一丁中八阿龜	with script: -	Chromium: azабдђ一丁中八阿龜
+ok        	sr-Latn-RS supported		sr-Latn-RS,sr-Latn-RS,sr-Latn-RS	with script: -	Chromium: sr-Latn-RS,sr-Latn-RS,sr-Latn-RS
+ok        	sr-Latn-ME number	sr-Latn-ME	12 mil. | 1,2 mlrd.	with script: -	Chromium: 12 mil. | 1,2 mlrd.
+ok        	sr-Latn-ME number long		12 miliona	with script: -	Chromium: 12 miliona
+other data	sr-Latn-ME date long	sr-Latn-ME	ponedeljak, 05. januar 2026.	with script: -	Chromium: ponedeljak, 5. januar 2026.
+ok        	sr-Latn-ME date weekday		pon 5. jan	with script: -	Chromium: pon 5. jan
+ok        	sr-Latn-ME collator	sr-Latn-ME	azабдђ一丁中八阿龜	with script: -	Chromium: azабдђ一丁中八阿龜
+ok        	sr-Latn-ME supported		sr-Latn-ME,sr-Latn-ME,sr-Latn-ME	with script: -	Chromium: sr-Latn-ME,sr-Latn-ME,sr-Latn-ME
+ok        	uz-Arab-AF number	uz-Arab-AF	۱۲M | ۱٫۲G	with script: -	Chromium: ۱۲M | ۱٫۲G
+ok        	uz-Arab-AF number long		۱۲M	with script: -	Chromium: ۱۲M
+ok        	uz-Arab-AF date long	uz-Arab-AF	AP ۱۴۰۴ Dey ۱۵, دوشنبه	with script: -	Chromium: AP ۱۴۰۴ Dey ۱۵, دوشنبه
+ok        	uz-Arab-AF date weekday		Dey ۱۵, د.	with script: -	Chromium: Dey ۱۵, د.
+ok        	uz-Arab-AF collator	uz-Arab-AF	azабдђ一丁中八阿龜	with script: -	Chromium: azабдђ一丁中八阿龜
+ok        	uz-Arab-AF supported		uz-Arab-AF,uz-Arab-AF,uz-Arab-AF	with script: -	Chromium: uz-Arab-AF,uz-Arab-AF,uz-Arab-AF
+ok        	ko-KR number	ko-KR	1235만 | 12억	with script: -	Chromium: 1235만 | 12억
+ok        	ko-KR number long		1235만	with script: -	Chromium: 1235만
+ok        	ko-KR date long	ko-KR	2026년 1월 5일 월요일	with script: -	Chromium: 2026년 1월 5일 월요일
+ok        	ko-KR date weekday		1월 5일 (월)	with script: -	Chromium: 1월 5일 (월)
+ok        	ko-KR collator	ko-KR	龜阿一丁中八azабдђ	with script: -	Chromium: 龜阿一丁中八azабдђ
+ok        	ko-KR supported		ko-KR,ko-KR,ko-KR	with script: -	Chromium: ko-KR,ko-KR,ko-KR
+Windows 10.0.22631, hermesvm.dll bc0c7b1fd3f76c6c, bakenative_hermes.dll f529ed32d1a3d94a
+locales: 84 rows read, expected 84; {"ok":74,"other data":10}
