@@ -64,7 +64,7 @@ pub(crate) use handle::WakeSignal;
 pub use handle::{
     DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult, KeyDownOutcome, PendingTimer,
 };
-pub(crate) use text::wrap_paragraph_pub;
+pub(crate) use text::{fit_content, measure_lines};
 pub use text::{
     estimate_text_width, ttf_cmap_glyph_id, wrap_text_lines, wrap_text_lines_ex,
     wrap_text_lines_styled,

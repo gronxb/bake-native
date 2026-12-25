@@ -1,6 +1,6 @@
 //! The retained host owns the font context read by core's measurement hooks.
 #![allow(unsafe_op_in_unsafe_fn)]
-use super::text::{estimate_text_width, wrap_text_lines, wrap_text_lines_styled};
+use super::text::{estimate_text_width, measure_lines, wrap_text_lines};
 use bake_core::doc::DocHooks;
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -186,31 +186,9 @@ fn gpui_measure_wrapped_with_text_system(
                 .width,
         )
     };
-    let lines = wrap_text_lines_styled(
-        text,
-        max_w,
-        max_lines,
-        true,
-        false,
-        false,
-        word_break,
-        measure_run,
-    );
-    let has_max_w = max_w.is_finite() && max_w > 0.0;
-    let w = if lines.len() > 1 && has_max_w {
-        max_w
-    } else {
-        let mut widest = 0.0f32;
-        for (l, has_ell) in &lines {
-            let mut lw = measure_run(l);
-            if *has_ell {
-                lw += measure_run("…");
-            }
-            widest = widest.max(lw);
-        }
-        if has_max_w { widest.min(max_w) } else { widest }
-    };
-    (w, (lines.len().max(1) as f32) * line_h)
+    let measured = measure_lines(text, max_w, max_lines, word_break, |s| Some(measure_run(s)));
+    let (width, lines) = measured.unwrap_or_default();
+    (width, lines as f32 * line_h)
 }
 
 fn gpui_measure_font(st: Option<&DesktopFonts>, weight: u16) -> Font {
@@ -286,39 +264,8 @@ impl DesktopFonts {
 
         if let Some(ts) = st.and_then(|s| s.text_system.as_ref()) {
             let font = gpui_measure_font(st, weight);
-            let (_, _, line_h) = gpui_line_metrics(ts, &font, font_size);
-            if text.is_empty() {
-                return Size::new(0., line_h);
-            }
-            let measure_run = |s: &str| -> f32 {
-                if s.is_empty() {
-                    return 0.0;
-                }
-                let run = TextRun {
-                    len: s.len(),
-                    font: font.clone(),
-                    color: gpui::black(),
-                    background_color: None,
-                    underline: None,
-                    strikethrough: None,
-                };
-                f32::from(
-                    ts.shape_line(SharedString::from(s.to_owned()), px(font_size), &[run], None)
-                        .width,
-                )
-            };
-            let lines = wrap_text_lines(text, max_w, max_lines, true, measure_run);
-            let has_max_w = max_w.is_finite() && max_w > 0.0;
-            let w = if lines.len() > 1 && has_max_w {
-                max_w
-            } else {
-                let mut widest = 0.0f32;
-                for l in &lines {
-                    widest = widest.max(measure_run(l));
-                }
-                if has_max_w { widest.min(max_w) } else { widest }
-            };
-            return Size::new(w, lines.len().max(1) as f32 * line_h);
+            let (w, h) = gpui_measure_wrapped_with_text_system(ts, &font, text, font_size, max_lines, max_w, 0);
+            return Size::new(w, h);
         }
 
         let line_h = (font_size * 1.25).ceil().max(1.0);

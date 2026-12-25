@@ -67,3 +67,14 @@ fn the_default_font_on_windows_is_as_wide_as_in_chromium() {
         crate::text_measure::measure_cached(&cache, text, None, 16., 400, max_lines, max_w, 1.)
     });
 }
+
+/// GPUI's own fonts go through [`crate::host::measure_lines`] too; a shaper needs a window.
+#[test]
+fn the_rule_that_every_measure_shares_is_chromiums() {
+    check("shared rule", |text, max_lines, max_w| {
+        let width = |s: &str| Some(s.chars().count() as f32 * 10.);
+        let (w, lines) = crate::host::measure_lines(text, max_w, max_lines, 0, width).unwrap();
+        (w, lines as f32 * 20.)
+    });
+    assert_eq!(crate::host::measure_lines("One\ntwo", 100., 0, 0, |_| None), None);
+}
