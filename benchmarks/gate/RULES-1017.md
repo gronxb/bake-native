@@ -35,3 +35,10 @@ Neither side of the first pair has #1096's repair. In a Release build both lose 
 - **Bench:** as in `1448501ce55d65701b18976793671e1701c6103a`. Rows, limits and the 20 pairs of the first control stay.
 - **Trial:** both sides must print `marked=40 times=[440]` for `inline` and `inline-plain`, and the same `DRAWN` lines and host calls. Otherwise nothing is measured.
 - **One job on one boot:** control, its one repeat and comparison. Another boot voids them before the numbers are read.
+
+## Added on 2026-12-25 12:25, before the first timed row
+
+- **Nothing else of ours runs from the start of a timed row to its end** (audit): no fetch, no `du`, no dry run, no watcher, and nobody looks by hand.
+- The row's own script reads the load and the free space, before each pair and never during one, without starting a program. Below 110 GB free the row ends and does not count. The load beside a start is the one read before its pair.
+- **Lock:** `slot bench`, `~/.merge-keeper/quiet` and `~/.disk-keeper/lock`. `quiet.sh` takes the two files before the row and gives them back after it, also after an error.
+- Known rest, because it belongs to the queue: each command that waits in `slot` looks at the queue now and then, together about 3 % of one core. It is the same for both sides.
