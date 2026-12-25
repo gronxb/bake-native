@@ -42,7 +42,7 @@ public final class LinesOfTheCore {
         new LinesOfTheCore("Korean, two lines", KOREAN, 0, 1f, 2, 2, 1f),
         new LinesOfTheCore("words, two lines", WORDS, 0, 1f, 2, 2, 1f),
         new LinesOfTheCore("two styles, one line in a high box", Arrays.asList("our of", "fice"), 0, 1f, 1, 2, 0f),
-        new LinesOfTheCore("justified, one line in a high box", Arrays.asList("our office office"), 3, 1f, 1, 2, 0f)
+        new LinesOfTheCore("justified, one line in a high box", WORDS, 3, 1f, 1, 2, 0f)
     );
 
     /** The same kinds of text where the guess is right. */
