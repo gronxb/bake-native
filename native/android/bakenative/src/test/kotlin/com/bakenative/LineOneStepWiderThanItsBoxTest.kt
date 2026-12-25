@@ -3,6 +3,8 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -19,7 +21,7 @@ import org.robolectric.annotation.GraphicsMode
  * with Chromium 159.0.8154.6 on Windows and the font file of this test, at `--force-device-scale-factor` 1, 2, 2.625
  * and 3: 400 of 400 lines are kept with one step and 0 of 400 with two, as the last line and inside a text.
  *
- * Every text here has more lines after its first one. [BakeTextLineBreaker.SLACK_DP] is about a text that is one line.
+ * The rule is the same for a line with more lines after it and for a text that is one line.
  * The step is one of the device. With 1/64 CSS px a line could be 2 steps wider at density 2 and up to 3 at density 3:
  * [aLineTwoStepsWiderThanItsBoxBreaks] rejects that. The 6,000 texts do not, none of them is that close.
  *
@@ -60,16 +62,24 @@ class LineOneStepWiderThanItsBoxTest {
     private fun measuredLines(density: Float, text: String, widthDp: Float): Int =
         (measured(density, text, widthDp).second / measured(density, text, -1f).second).roundToInt()
 
-    /** The lines that a view draws in a content box of [boxPx]. */
-    private fun drawnLines(density: Float, text: String, boxPx: Float): List<String> {
+    /** A view that has drawn [text] in a content box of [boxPx]. */
+    private fun drawn(
+        density: Float, text: String, boxPx: Float, textAlign: Int = 0, canvas: (Bitmap) -> Canvas = ::Canvas,
+    ): BakeText {
         val frame = boxPx.toInt() + 1
         val view = BakeText(RuntimeEnvironment.getApplication())
         view.applyText(
-            str = text, argb = Color.BLACK, fontSizePx = 15f * density, weight = 400, maxLines = 0, textAlign = 0,
+            str = text, argb = Color.BLACK, fontSizePx = 15f * density, weight = 400, maxLines = 0, textAlign = textAlign,
             insetRightPx = frame - boxPx,
         )
         view.applyFrame(0, 0, frame, (120 * density).toInt())
-        view.drawBakeText(Canvas(Bitmap.createBitmap(frame, view.height, Bitmap.Config.ARGB_8888)))
+        view.drawBakeText(canvas(Bitmap.createBitmap(frame, view.height, Bitmap.Config.ARGB_8888)))
+        return view
+    }
+
+    /** The lines that a view draws in a content box of [boxPx]. */
+    private fun drawnLines(density: Float, text: String, boxPx: Float): List<String> {
+        val view = drawn(density, text, boxPx)
         val layout = checkNotNull(view.staticLayout) { "SETUP: $text at $density has no layout of its own" }
         return (0 until layout.lineCount).map { text.substring(layout.getLineStart(it), layout.getLineEnd(it)).trim() }
     }
@@ -157,4 +167,56 @@ class LineOneStepWiderThanItsBoxTest {
 
     @Test
     fun aLineTwoStepsWiderThanItsBoxBreaks() = assertEquals(emptyList<String>(), rows(2))
+
+    /** Nothing comes after the line, so another check decides whether the text is drawn without a layout. */
+    @Test
+    fun aTextOfOneLineHasTheSameRule() {
+        val wrong = atEachDensity { density ->
+            listOf("Mina Kim", "some words", "R1088 madavepa kezavapen kasavasans").flatMap { text ->
+                val units = (measured(density, text, -1f).first * density * 64f).roundToInt()
+                (0..3).mapNotNull { steps ->
+                    val boxPx = (units - steps) / 64f
+                    val expected = if (steps < 2) 1 else 2
+                    val measured = measuredLines(density, text, boxPx / density)
+                    val drawn = drawn(density, text, boxPx).staticLayout?.lineCount ?: 1
+                    if (measured == expected && drawn == expected) null
+                    else "$text at $density, $steps steps: $measured lines measured, $drawn drawn"
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** Keeps the middle and the right edge of each line that a view draws itself. */
+    private class PlacesCanvas(bitmap: Bitmap) : Canvas(bitmap) {
+        val places = ArrayList<Pair<Float, Float>>()
+
+        override fun drawText(text: CharSequence, start: Int, end: Int, x: Float, y: Float, paint: Paint) {
+            val visible = text.subSequence(start, end).trimEnd().length + start
+            val advance = paint.getRunAdvance(text, start, visible, start, visible, false, visible)
+            places += x + advance / 2 to x + advance
+            super.drawText(text, start, end, x, y, paint)
+        }
+    }
+
+    /** The layout is one step wider than the box. A line at the right edge or in the middle still stands by the box. */
+    @Test
+    fun theStepMovesNoLine() {
+        val wrong = atEachDensity { density ->
+            (oneStepOver + moreStepsOver).flatMap { (text, _) ->
+                listOf(1, 2).flatMap { align ->
+                    val boxPx = 280f * density
+                    lateinit var canvas: PlacesCanvas
+                    drawn(density, text, boxPx, align) { PlacesCanvas(it).also { made -> canvas = made } }
+                    check(canvas.places.size > 1) { "SETUP: ${canvas.places.size} lines of $text at $density" }
+                    canvas.places.mapNotNull { (middle, right) ->
+                        val off = if (align == 1) middle - boxPx / 2 else right - boxPx
+                        // Half a step.
+                        if (abs(off) < 1 / 128f) null else "${text.take(5)} at $density, align $align: $off px off"
+                    }
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
 }
