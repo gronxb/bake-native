@@ -305,10 +305,8 @@ typedef void (*BakeNativePaint)(
 typedef void (*BakeNativeClearPaint)(void *ctx, void *view);
 
 /// Called for each text/control/input/textarea view whose `font-family`, `font-synthesis`,
-/// `text-shadow`, `font-variant-numeric`, `text-underline-offset`, or `::placeholder` color
-/// changed since the last sync.
+/// `text-shadow`, `font-variant-numeric`, or `text-underline-offset` changed since the last sync.
 /// `underline_offset_px` is `NAN` when `auto`, or finite CSS px otherwise.
-/// `placeholder_color_argb` is packed `0xAARRGGBB` when `has_placeholder_color != 0`.
 typedef void (*BakeNativeTypography)(
     void *ctx,
     void *view,
@@ -318,9 +316,7 @@ typedef void (*BakeNativeTypography)(
     const char *text_shadow_spec,
     size_t text_shadow_len,
     uint8_t font_variant_numeric,
-    float underline_offset_px,
-    uint32_t placeholder_color_argb,
-    uint8_t has_placeholder_color);
+    float underline_offset_px);
 
 /* Own one style context per document. Install after set_hooks. Ordinary hooks
  * receive the style handle and recover their original context with style_context.

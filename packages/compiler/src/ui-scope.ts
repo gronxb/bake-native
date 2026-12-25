@@ -121,10 +121,10 @@ export const UI_COMPONENTS: Record<string, UiComponentSpec> = {
   },
 };
 
-/** `style` keys a component inside a Host takes on iOS and macOS, where SwiftUI draws the Host's
+/** `style` keys a component inside a Host takes on iOS, where SwiftUI draws the Host's
  *  tree (ui/swift.js maps them to modifiers): padding, size, opacity, background and corner
  *  radius, lengths in px. Another key, or a style that is not an object literal, is a build error
- *  on ios / mac (ui-style). The Host's own `style` is CSS (it places the Host). */
+ *  on ios (ui-style). The Host's own `style` is CSS (it places the Host). */
 export const UI_SWIFT_STYLE_KEYS: string[] = [
   'padding',
   'paddingTop',
@@ -178,13 +178,13 @@ export const SWIFT_UI_MODULES: string[] = ['@bake-native/octane/ui/swift-ui'];
 
 /** Targets SwiftUI draws on. On the web the components render HTML approximations; on every
  *  other target a SwiftUI component left in the bundle is a build error (ui-swift-ui-target). */
-export const SWIFT_UI_TARGETS: string[] = ['ios', 'mac'];
+export const SWIFT_UI_TARGETS: string[] = ['ios'];
 
 /** What to use instead of @bake-native/octane/swift-ui on a target SwiftUI does not draw on. */
 export const SWIFT_UI_INSTEAD =
-  "the Universal components of `@bake-native/octane/ui` (every target), or render the SwiftUI screen only in a branch on import.meta.env.BAKE_TARGET ('ios' / 'mac') and something else on the other targets";
+  "the Universal components of `@bake-native/octane/ui` (every target), or render the SwiftUI screen only in a branch on import.meta.env.BAKE_TARGET ('ios') and something else on the other targets";
 
-/** Props of @bake-native/octane/swift-ui components that are not drawn on iOS / macOS (@expo/ui has
+/** Props of @bake-native/octane/swift-ui components that are not drawn on iOS (@expo/ui has
  *  them), with what to use instead: a build error (ui-swift-ui-prop) on every target. */
 export const SWIFT_UI_PROPS_LATER: Record<string, Record<string, string>> = {
   Host: {

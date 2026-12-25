@@ -9,13 +9,16 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   private var onFocusHandler: (@MainActor () -> Void)?
   private var onBlurHandler: (@MainActor () -> Void)?
   private let placeholderLabel = UILabel()
-  private var placeholderColorArgb: UInt32?
+  private var placeholderColorArgb: UInt32 = 0
   internal var fontVariantNumeric: UInt8 = 0
   private var lastTextMeta: bake_text_meta?
+  private var fieldFont = BakeFieldFont()
   /// The CSS line-height of the text; 0 is `normal`, the font's own.
   private var lineHeight: CGFloat = 0
   /// The lines got another style while a syllable was open. They take it when the composition ends.
   private var linesWaitForComposition = false
+  /// The same for another font.
+  private var waitingFont: UIFont?
   private var valueAtFocus: String = ""
   private var isReadOnly: Bool = false
   private var maxLength: Int?
@@ -29,7 +32,7 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
     backgroundColor = .clear
     font = UIFont.systemFont(ofSize: 15)
 
-    placeholderLabel.textColor = .placeholderText
+    placeholderLabel.textColor = .clear
     placeholderLabel.font = font
     placeholderLabel.numberOfLines = 0
     placeholderLabel.isUserInteractionEnabled = false
@@ -87,49 +90,50 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
     set { super.accessibilityHint = newValue }
   }
 
-  func applyPlaceholderColor(_ argb: UInt32?) {
+  /// The core names the color of every placeholder; 0 is transparent.
+  func applyPlaceholderColor(_ argb: UInt32) {
     guard placeholderColorArgb != argb else { return }
     placeholderColorArgb = argb
-    placeholderLabel.textColor = argb.map { bakeColor($0) } ?? .placeholderText
+    placeholderLabel.textColor = bakeColor(argb)
   }
 
   internal func applyFontVariantNumeric(_ bits: UInt8) {
     let numericBits = bits & BakeFontVariantNumeric.supportedMask
     guard fontVariantNumeric != numericBits else { return }
     fontVariantNumeric = numericBits
-    let updatedFont: UIFont
-    if let meta = lastTextMeta {
-      updatedFont = bakeFont(
-        size: CGFloat(meta.font_size),
-        weight: meta.weight,
-        italic: meta.italic != 0,
-        fontVariantNumeric: numericBits
-      )
-    } else {
-      updatedFont = bakeFont(
-        size: font?.pointSize ?? 15,
-        weight: 400,
-        italic: false,
-        fontVariantNumeric: numericBits
-      )
-    }
-    font = updatedFont
-    placeholderLabel.font = updatedFont
+    applyFont()
     setNeedsLayout()
+  }
+
+  /// The `font-family` list of the style, for the value and the placeholder.
+  func applyFontFamily(_ families: String, synthesis: UInt8) {
+    guard fieldFont.use(families: families, synthesis: synthesis) else { return }
+    let font = applyFont()
+    placeText(font)
+    if lineHeight > 0 { stylePlaceholderLines(lineStyle) }
+    setNeedsLayout()
+  }
+
+  @discardableResult
+  private func applyFont() -> UIFont {
+    let next = fieldFont.font(
+      size: lastTextMeta.map { CGFloat($0.font_size) } ?? font?.pointSize ?? 15,
+      weight: lastTextMeta?.weight ?? 400,
+      italic: (lastTextMeta?.italic ?? 0) != 0,
+      numeric: fontVariantNumeric
+    )
+    let isComposing = markedTextRange != nil
+    waitingFont = isComposing ? next : nil
+    if !isComposing { font = next }
+    placeholderLabel.font = next
+    return next
   }
 
   /// The field's text style and content-box insets from the core (set_text's meta): the text,
   /// placeholder and caret start at the content box's edge, as Chromium's do.
   func applyTextStyle(_ meta: bake_text_meta) {
     lastTextMeta = meta
-    let f = bakeFont(
-      size: CGFloat(meta.font_size),
-      weight: meta.weight,
-      italic: meta.italic != 0,
-      fontVariantNumeric: fontVariantNumeric
-    )
-    font = f
-    placeholderLabel.font = f
+    let f = applyFont()
     textColor = bakeColor(meta.argb)
     // Transparent fields can delegate the visible caret to custom input slots.
     tintColor = meta.argb >> 24 == 0 ? .clear : nil
@@ -147,8 +151,14 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
       stylePlaceholderLines(lineStyle)
       setNeedsLayout()
     }
+    placeText(f)
+  }
+
+  /// Insets the text to the content box and to the middle of its lines.
+  private func placeText(_ font: UIFont) {
+    guard let meta = lastTextMeta else { return }
     let shift = BakeTextLayoutLogic.fieldLineShift(
-      lineHeight: lineHeight, fontLineHeight: f.lineHeight, scale: traitCollection.displayScale
+      lineHeight: lineHeight, fontLineHeight: font.lineHeight, scale: traitCollection.displayScale
     )
     var insets = bakeTextMetaInsets(meta)
     insets.top -= shift
@@ -178,6 +188,10 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   }
 
   private func styleLinesAfterComposition() {
+    if let waitingFont, markedTextRange == nil {
+      font = waitingFont
+      self.waitingFont = nil
+    }
     if linesWaitForComposition { styleLines() }
   }
 
@@ -229,9 +243,19 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
     syncPlaceholderVisibility()
   }
 
-  func applyControl(value: String, disabled: Bool) {
+  /// The core's control patch always has the placeholder, empty when the app has none. It names a field without a label.
+  private func applyPlaceholder(_ text: String) {
+    guard (placeholderLabel.text ?? "") != text else { return }
+    placeholderLabel.text = text.isEmpty ? nil : text
+    if lineHeight > 0 { stylePlaceholderLines(lineStyle) }
+    if explicitA11yLabel == nil { accessibilityLabel = placeholderLabel.text }
+    setNeedsLayout()
+  }
+
+  func applyControl(value: String, disabled: Bool, placeholderText: String? = nil) {
     isEditable = !disabled && !isReadOnly
     isSelectable = !disabled
+    if let placeholderText { applyPlaceholder(placeholderText) }
     applyProgrammaticText(value)
     syncPlaceholderVisibility()
   }
@@ -239,13 +263,6 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   func applyPayload(_ json: String) {
     guard let data = json.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-    if let ph = obj["placeholder"] as? String {
-      placeholderLabel.text = ph
-      if lineHeight > 0 { stylePlaceholderLines(lineStyle) }
-      if explicitA11yLabel == nil { accessibilityLabel = ph }
-      syncPlaceholderVisibility()
-      setNeedsLayout()
-    }
     if let val = obj["value"] as? String {
       applyProgrammaticText(val)
     }

@@ -360,7 +360,7 @@ public final class BakeNativeRootView: UIView {
   public var isSnapshotHeld: Bool { metrics.bakedLoaded && !hermesStarted }
 
   public static func setDefaultFontFamily(_ family: String?) {
-    BakeFontRegistry.setDefaultFamily(family)
+    if BakeFontRegistry.setDefaultFamily(family) { layOutOpenRootsWithNewFonts() }
   }
 
   public var fitsContent: Bool = false {

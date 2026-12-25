@@ -398,6 +398,11 @@ impl<B: CssBackend> CssEngine<B> {
         Some(arc)
     }
 
+    /// The style that the top of the tree of `cx` inherits from.
+    pub(crate) fn root_css(&self, cx: StyleContext) -> Option<&CssComputed> {
+        self.pick(cx).map(|(_, root)| root.as_ref())
+    }
+
     pub fn root_style(&self) -> Option<&CssComputed> {
         self.window.as_ref().map(|b| &*b.root)
     }
