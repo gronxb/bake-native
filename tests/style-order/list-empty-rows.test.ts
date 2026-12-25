@@ -11,8 +11,10 @@ const { chromium } = createRequire(join(import.meta.dirname, '../e2e/package.jso
 
 const INITIAL_COUNT = 24;
 // `p.closed` and `p.open` are state outside of the data: the rows of that name render nothing, but for these.
+// `p.sections` too: it names the open sections, and the rows of all others (`s2-r5`) render nothing.
 const list = `<List {...p.list} data={p.data} keyExtractor={(row) => row.id} estimatedItemHeight={177}
   style={{ height: 600, width: 300, flexShrink: 0 }} renderItem={({ item }) => item.height && (item.id[0] !== p.closed || p.open?.includes(item.id))
+    && (!p.sections || item.id[0] !== 's' || p.sections.includes(item.id.split('-')[0]))
     ? <View testID={item.id} style={{ height: item.height, flexShrink: 0 }}/> : null}/>`;
 const show = `globalThis.show = (first) => {
   const box = document.body.appendChild(document.createElement('div')), root = createRoot(box);
@@ -213,6 +215,49 @@ for (const name of ['react', 'octane'] as const)
       );
       assert.deepEqual(got, { kept: true, seen: [['h0', 0], ['r200', 50], ['t0', 90]] }); // prettier-ignore
     });
+
+    // Sections with a header and 100 rows. Which ones are open is state outside of `data`.
+    for (const [count, header, then] of [
+      [5, 60, ['s1', 's4']],
+      [30, 20, ['s29']],
+      [30, 20, ['s0', 's29']],
+    ] as const)
+      test(`${count} closed sections: ${then.join(', then ')} opens and closes again`, async () => {
+        const data = Array.from({ length: count }, (_, i) => [
+          { id: 'h' + i, height: header },
+          ...rows(`s${i}-r`, 100, 40),
+        ]).flat();
+        const got = await run(
+          async (g, { data, size, then }) => {
+            const app = g.show({ data, sections: [] });
+            const closed = await g.settle(app.list);
+            const opened = [];
+            for (const section of then) {
+              app.set({ sections: [section] });
+              const { height } = await g.settle(app.list);
+              // The header goes to the top, and the first row of its section is right below.
+              const { seen } = await g.scroll(app.list, Number(section.slice(1)) * size);
+              opened.push([height > closed.height, ...seen.slice(0, 2).map(([id]: any) => id)]);
+              await g.scroll(app.list, 0);
+              app.set({ sections: [] });
+              await g.settle(app.list);
+            }
+            const again = await g.settle(app.list);
+            app.end();
+            return { closed, opened, again };
+          },
+          { data, size: header, then },
+        );
+        assert.deepEqual(
+          got.opened,
+          then.map((section) => [true, 'h' + section.slice(1), section + '-r0']),
+        );
+        assert.equal(got.closed.height, Math.max(600, count * header));
+        assert.deepEqual([got.again.height, got.again.seen], [got.closed.height, got.closed.seen]);
+        // The headers, one empty row of each section, and no more than the limit when that is higher.
+        const limit = count + Math.max(INITIAL_COUNT, count);
+        for (const { elements } of [got.closed, got.again]) assert.ok(elements <= limit, `${elements} elements`);
+      });
 
     test('rows that open while none of them has an element are measured when the reader comes', async () => {
       const data = [...rows('h', 3, 100), ...rows('r', 400, 40), ...rows('t', 40, 100)];

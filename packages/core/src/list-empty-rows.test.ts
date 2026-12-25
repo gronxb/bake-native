@@ -15,7 +15,7 @@ function allMeasured() {
 test('the rows nearest to the viewport get the elements, no more than the limit', () => {
   const empty = allMeasured();
   const runs = () => [run(0, 10, 300, true), run(12, 15), run(20, 40, 100)];
-  assert.deepEqual(chosen(empty.choose(runs(), data, 5)), [12, 13, 14, 20, 21]);
+  assert.deepEqual(chosen(empty.choose(runs(), data, 5)), [9, 12, 13, 14, 20]);
   assert.deepEqual(chosen(empty.choose([run(0, 10, 0, true)], data, 3)), [7, 8, 9]);
   assert.deepEqual(chosen(empty.choose([run(0, 10)], data, 24)), data.slice(0, 10).map((_, i) => i)); // prettier-ignore
   assert.equal(empty.guessesWait, false);
@@ -36,4 +36,17 @@ test('with new data only the same items are still measured', () => {
   for (const item of items) empty.measure(item);
   empty.keepOnly([items[0], { id: 'b' }]);
   assert.deepEqual(items.map(empty.isGuess), [false, true]);
+});
+
+test('every run gets an element, also when there are more runs than the limit', () => {
+  const empty = allMeasured();
+  const runs = () => [run(0, 10, 300, true), run(12, 15), run(20, 40, 100)];
+  assert.deepEqual(chosen(empty.choose(runs(), data, 2)), [9, 12, 20]);
+  assert.deepEqual(chosen(empty.choose(runs(), data, 5)), [9, 12, 13, 14, 20]);
+  // A guess speaks for its run, and only a guess without an element waits.
+  for (const row of [2, 14, 30, 31]) empty.forget(data[row]);
+  assert.deepEqual(chosen(empty.choose(runs(), data, 2)), [2, 14, 30]);
+  assert.equal(empty.guessesWait, true);
+  assert.deepEqual(chosen(empty.choose(runs(), data, 5)), [2, 12, 14, 30, 31]);
+  assert.equal(empty.guessesWait, false);
 });
