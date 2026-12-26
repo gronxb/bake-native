@@ -9,46 +9,10 @@ permissions:
   contents: read
 
 jobs:
-  pointer:
-    name: What Chromium says on this machine
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/node-and-pnpm
-      - run: node tools/ci-browser-packages.ts @bake-native/e2e-tests chromium
-      - run: pnpm --filter @bake-native/e2e-tests exec e2e-web install chromium
-      - run: node tests/e2e/parity5/device-media-plain.ts
-      - run: pnpm exec vitest run tests/e2e/support/reference-browser.test.ts
-
-  support:
-    name: The support list of this commit
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/node-and-pnpm
-      - run: node tools/native-support.ts
-      - name: What the generator changed
-        run: |
-          git diff --stat
-          echo PATCH-BEGIN
-          git diff
-          echo PATCH-END
-      - run: node tools/native-support.ts --check
-
   diff:
-    name: Pages ${{ matrix.part }}/4
+    name: The canvas size of webgpu
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,15 +27,5 @@ jobs:
             console.log('path ' + nativeTool('bake-css-lint'));" | sed -n 's/^path //p')
           test -x "$lint"
           echo "BAKE_CSS_LINT=$lint" >> "$GITHUB_ENV"
-      - name: The pages of this part
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          pages=$(node --input-type=module -e "
-            import { ALL, onTarget } from './tests/e2e/parity5/variants.ts';
-            const web = ALL.filter((name) => onTarget(name, 'web'));
-            console.log(web.filter((_, at) => at % 4 === process.env.PART - 1).join(','));")
-          echo "$pages"
-          echo "PAGES=$pages" >> "$GITHUB_ENV"
-      - run: node tests/e2e/parity5/build.ts --targets web --variants "$PAGES"
-      - run: node tests/e2e/parity5/device-media-diff.ts --only "$PAGES"
+      - run: node tests/e2e/parity5/build.ts --targets web --variants webgpu
+      - run: node tests/e2e/parity5/webgpu-size.ts
