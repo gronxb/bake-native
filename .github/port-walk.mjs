@@ -210,7 +210,9 @@ async function look(title) {
   try {
     if (mac) {
       const [window] = (await ask({ do: 'windows' })).windows;
-      execFileSync('screencapture', ['-x', '-o', '-l', String(window.id), file], { timeout: 30_000 });
+      execFileSync('screencapture', ['-x', '-o', '-l', String(window.id), file], {
+        timeout: 30_000,
+      });
     }
     seen = await ask({ do: 'read', file });
   } finally {
@@ -247,14 +249,31 @@ const check = (is, what) => {
 // The app's own places.
 
 /** Brings a row of the list on the screen. A thread that works lies in the group "1 working thread". */
+// A list tells rows that lie under the bar above it, too.
+const clear = (node) => inList(node) && node.y > frame.y + 100 && node.y + node.h < frame.y + frame.h - 10;
 const row = async (title) => {
-  const there = () => has(`${title}*`, inList);
+  const there = () => has(`${title}*`, clear);
   for (let turn = 0; turn < 2 && !(await there()); turn++) {
     await wheel(150, mac ? 4000 : 4800, 2);
     if (!(await there()) && (await has('*working thread*', inList))) await click('*working thread*', inList);
     await wheel(150, mac ? -200 : -240, 12, there);
   }
-  await see(`${title}*`, inList);
+  await see(`${title}*`, clear);
+};
+/** Turns the wheel until something is there, and lets each turn come to rest: on a slow machine turns pile up. */
+const reach = async (by, times, there) => {
+  const place = async () => JSON.stringify((await all()).map((node) => [node.name, Math.round(node.y)]));
+  for (let turn = 0; turn < times && !(await there()); turn++) {
+    await ask({ do: 'wheel', x: frame.x + 700, y: frame.y + frame.h / 2, by });
+    let last = '';
+    for (let look = 0; look < 12; look++) {
+      await sleep(120);
+      const now = await place();
+      if (now === last) break;
+      last = now;
+    }
+  }
+  return there();
 };
 /** Presses "Scroll to end" and says what is left when the button stays. */
 const toEnd = async (ms) => {
@@ -272,14 +291,19 @@ const toEnd = async (ms) => {
     await wheel(700, mac ? -400 : -480, 4);
     await sleep(1500);
     const [after, still] = [await lowest(), await has('Scroll to end')];
+    // At the end a wheel moves nothing. Up and down again does, and the list tells of that.
+    await wheel(700, mac ? 200 : 240, 1);
+    await sleep(500);
+    await wheel(700, mac ? -400 : -480, 4);
+    await sleep(1500);
     throw new Error(
-      `${error.message}; lowest text at ${before}, after the wheel at ${after}, the button is there: ${still}`,
+      `${error.message}; lowest text at ${before}, after the wheel at ${after}, the button is there: ${still}; after a wheel up and down: ${await has('Scroll to end')}`,
     );
   }
 };
 const thread = async (title) => {
   await row(title);
-  await click(`${title}*`, inList);
+  await click(`${title}*`, clear);
   await see(`${title}*`, (node) => !inList(node));
   await sleep(1200);
 };
@@ -397,12 +421,16 @@ async function walk() {
     // Its first turn has the commands; the newest ones of the long thread have none.
     await thread('Fix the login');
     const asked = () => has(/Can you find out why\?$/, (node) => !inList(node));
-    await wheel(700, mac ? 400 : 480, 80, asked);
-    check(await asked(), 'the first message is not reached');
-    const row = await see('Worked for*');
-    await click('Worked for*');
+    check(await reach(mac ? 200 : 240, 120, asked), 'the first message is not reached');
+    // The one of the first message: the next below it.
+    const worked = async () => {
+      const top = pick(await all(), /Can you find out why\?$/, (node) => !inList(node))[0]?.y ?? 0;
+      return pick(await all(), 'Worked for*', (node) => !inList(node) && node.y > top).sort((a, b) => a.y - b.y)[0];
+    };
+    const row = await until('Worked for*', worked);
+    await ask({ do: 'click', x: row.x + row.w / 2, y: row.y + row.h / 2 });
     await sleep(900);
-    const now = await see('Worked for*');
+    const now = await until('Worked for*', worked);
     // Steps of one kind may lie in one line, for example "Ran 2 commands, edited 1 file".
     if (!(await has(/pnpm test/))) await click(/^(Ran|Edited|Searched|Read)\b/, (node) => !inList(node));
     const command = await see(/pnpm test/);
@@ -436,7 +464,7 @@ async function walk() {
     await until('the end of the work', async () => !(await running()), 60_000);
     // The answer is longer than the window: the message stands above it.
     const sent = (node) => !inList(node) && !node.field;
-    await wheel(700, mac ? 200 : 240, 40, () => has('*Hello from the runner*', sent));
+    await reach(mac ? 200 : 240, 40, () => has('*Hello from the runner*', sent));
     await see('*Hello from the runner*', sent);
     const mine = pick(
       await all(),
@@ -480,6 +508,8 @@ async function walk() {
     );
     await see(/turned this down/);
     await type('Ask anything', '');
+    // Its notice takes room from the cards of the later parts.
+    await click('Dismiss error');
   });
   await part(19, 'another model', async () => {
     await thread('Upgrade the');
@@ -552,7 +582,9 @@ async function walk() {
   await part(27, 'a request whose agent is gone', async () => {
     await thread('Upgrade the');
     await call('ask?id=failed&kind=gone');
-    await click('Allow once');
+    await see('Allow once');
+    // The card may say it at once, and then its buttons do not work.
+    if (!(await has(/longer|answered|expired/i))) await click('Allow once');
     await see(/longer|answered|expired/i);
     return names();
   });
@@ -670,6 +702,9 @@ async function walk() {
       await sleep(1000);
       if (!(await has(/^Manage (Test|Second) server$/))) await click('Environments*');
       await click(/^Manage (Test|Second) server$/);
+      await reach(mac ? -200 : -240, 20, () =>
+        has('Remove environment', (node) => node.y + node.h < frame.y + frame.h - 10),
+      );
       await click('Remove environment');
       await click('Remove', (node) => node.button);
       await sleep(1500);
