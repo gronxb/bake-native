@@ -204,8 +204,12 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
     override fun setFrame(view: Long, x: Float, y: Float, w: Float, h: Float) =
         host.setFrame(resolve(view), x, y, w, h)
 
-    override fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean) =
-        command(view) { host.setScrollTo(it, x, y, animated) }
+    override fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean) {
+        // A list queues it with its rows. After the batch, a row that is bound first would run it before the list has its place.
+        val target = resolve(view)
+        if (target is BakeRecyclerList) host.setScrollTo(target, x, y, animated)
+        else command(view) { host.setScrollTo(it, x, y, animated) }
+    }
 
     override fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) =
         setTransformDirect(view, transform, ox, oy)
