@@ -91,7 +91,7 @@ By default, a valid snapshot can appear before Hermes starts. Without a usable s
 | `onJsLog`, `onUncaughtError` | Receive console messages and uncaught errors. |
 | `showsUncaughtErrors` | Show uncaught errors in a red panel. Off by default in the published framework. Set it before loading, [in debug builds only](/docs/guides/brownfield#javascript-errors). |
 | `holdHydration` | Set before loading to hold a successful snapshot. Call `startHermesIfNeeded()` when ready. |
-| `trimMemory()` | Free the memory of removed views. In 0.13.0, only of those JavaScript has let go of. From the next release, the root frees them all itself [on a memory warning and in the background](/docs/guides/ios#memory-warnings). |
+| `trimMemory()` | Free the memory of removed views. In 0.13.0, only of those JavaScript has let go of. From the next release it collects garbage first, and the root does this itself [on a memory warning and in the background](/docs/guides/ios#memory-warnings). |
 | `destroy()` | Dispose of the runtime and document when the view is retired. |
 
 ## Read startup metrics [#bakenativemetrics]
