@@ -215,9 +215,9 @@ internal class BakeListMetrics {
         markedRows = 0
     }
 
-    /** Whether [dataRow] has shown its own height already, which can be equal to the estimate. */
     fun isEmpty(dataRow: Int): Boolean = emptyRows > 0 && dataRow in 0 until itemCount && rowExtentDp(dataRow) <= 0f
 
+    /** Whether [dataRow] has shown its own height already, which can be equal to the estimate. */
     fun isMeasured(dataRow: Int): Boolean = hasOwnExtent(dataRow) && measured[dataRow] != MARKED
 
     private fun hasOwnExtent(dataRow: Int) = dataRow < measured.size && measured[dataRow] != 0f
@@ -246,9 +246,18 @@ internal class BakeListMetrics {
     fun hasHeightsAt(offsetDp: Float): Boolean {
         if (!dynamicHeight || itemCount == 0) return true
         if (viewportExtentDp <= 0f) return false
-        var position = positionForScrollOffset(offsetDp)?.adapterPosition ?: return true
-        while (position < itemCount && adapterPosTopDp(position) < offsetDp + viewportExtentDp) {
-            if (!isMeasured(adapterPosToDataRow(position++))) return false
+        val first = adapterPosToDataRow(positionForScrollOffset(offsetDp)?.adapterPosition ?: return true)
+        val step = if (inverted) -1 else 1
+        // By rows and not by items: an empty row can be no item, and one at the upper edge counts too.
+        var row = first - step
+        while (row in 0 until itemCount && rowExtentDp(row) <= 0f) {
+            if (!isMeasured(row)) return false
+            row -= step
+        }
+        row = first
+        while (row in 0 until itemCount && rowTopDp(row) < offsetDp + viewportExtentDp) {
+            if (!isMeasured(row)) return false
+            row += step
         }
         return true
     }
