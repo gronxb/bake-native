@@ -64,14 +64,16 @@ fn desktop_loop_drains_frames_timers_and_owned_requests() {
     assert!(requests.next().is_none());
 }
 
-/// A desktop has no keyboard on the screen, so both ways to give the focus are one here.
+/// A desktop has no keyboard on the screen, so every way to give the focus is one here, also on a focused field.
 #[test]
 fn a_focus_without_the_keyboard_is_a_focus() {
     let mut host = GpuiNativeHost::new();
     let field = host.create_view(HostNodeKind::TextInput, 0);
-    for change in [FocusChange::Focus, FocusChange::FocusWithoutKeyboard] {
-        host.set_focus(field, change);
-        assert!(host.view(field).unwrap().focused, "{change:?}");
+    for change in [FocusChange::Focus, FocusChange::FocusWithoutKeyboard, FocusChange::ShowKeyboard] {
+        for _ in 0..2 {
+            host.set_focus(field, change);
+            assert!(host.view(field).unwrap().focused, "{change:?}");
+        }
         host.set_focus(field, FocusChange::Blur);
         assert!(!host.view(field).unwrap().focused);
     }

@@ -496,7 +496,8 @@ fn synchronous_calls_leave_pending_mutations_alone() {
 
 #[test]
 fn each_focus_change_has_its_own_value_on_the_wire() {
-    for (value, change) in [FocusChange::Blur, FocusChange::Focus, FocusChange::FocusWithoutKeyboard].into_iter().enumerate() {
+    use FocusChange::*;
+    for (value, change) in [Blur, Focus, FocusWithoutKeyboard, ShowKeyboard].into_iter().enumerate() {
         let mut host = Bridge::new(RecordingAndroidSink::default());
         host.set_focus(AndroidViewId(7), change);
         host.on_commit_end();

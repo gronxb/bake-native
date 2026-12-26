@@ -204,7 +204,7 @@ typedef struct BakeCHostVTable {
   void (*list_scroll_to)(void *, void *, float offset, uint8_t animated);
   void (*set_handlers)(void *, void *, uint64_t node_id, uint32_t mask);
   void (*set_a11y)(void *, void *, const BakeResolvedA11y *);
-  /* 0 blur, 1 focus, 2 focus with the keyboard left closed. Treat every other value as 1. */
+  /* 0 blur, 1 focus, 2 focus with the keyboard left closed, 3 focused already, open the keyboard. Treat every other value as 1. */
   void (*set_focus)(void *, void *, uint8_t focused);
   void (*on_commit_end)(void *);
   BakeHostSize (*measure_text)(void *, const BakeTextMeasureReq *);

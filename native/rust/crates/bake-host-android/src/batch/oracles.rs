@@ -389,6 +389,11 @@ fn idle_commands_reach_the_sink_without_another_renderer_commit() {
         a.focus_node(input, true);
         m.focus_node(input_ref, true);
         check(&mut a, &mut m);
+        // The field has the focus and the keyboard is closed.
+        a.focus_node_from_script(input);
+        m.focus_node_from_script(input_ref);
+        assert!(matches!(m.host.calls[..], [Op::SetFocus { focused: FocusChange::ShowKeyboard, .. }]));
+        check(&mut a, &mut m);
         a.focus_node(std::ptr::null_mut(), false);
         m.focus_node(std::ptr::null_mut(), false);
         check(&mut a, &mut m);

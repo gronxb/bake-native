@@ -92,7 +92,8 @@ class BakeCommitBatchDecoderTest {
         assertEquals(listOf(SetFocus(2, false)), decoded(0))
         assertEquals(listOf(SetFocus(2, true)), decoded(1))
         assertEquals(listOf(SetFocus(2, true, keyboard = false)), decoded(2))
-        assertThrows(IllegalArgumentException::class.java) { decoded(3) }
+        assertEquals(listOf(ShowKeyboard(2)), decoded(3))
+        assertThrows(IllegalArgumentException::class.java) { decoded(4) }
     }
 
     @Test

@@ -581,6 +581,7 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
         return;
     }
     match action {
+        0 if flag != 0 => _ = doc.give_focus_back(node),
         0 => _ = doc.focus_node_from_script(node),
         1 if doc.input.focused == node => _ = doc.focus_node(null_mut(), false),
         2 => doc.focus_reported(node, flag != 0),

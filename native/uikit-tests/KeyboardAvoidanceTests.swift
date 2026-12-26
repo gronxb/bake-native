@@ -146,6 +146,13 @@ final class KeyboardAvoidanceTests: XCTestCase {
     focus(callbacks.ctx, ptr, 2)
     await drainMainQueue()
     XCTAssertTrue(notes.isFirstResponder)
+    // The app calls `focus()` again (3). The field has the focus already, so the app hears nothing new.
+    var events: [String] = []
+    notes.setHandlers(onChange: nil, onFocus: { events.append("focus") }, onBlur: { events.append("blur") }, onSubmit: nil)
+    focus(callbacks.ctx, ptr, 3)
+    await drainMainQueue()
+    XCTAssertTrue(notes.isFirstResponder)
+    XCTAssertEqual(events, [])
   }
 
   func testReopeningKeyboardScrollsIntoNewPaddingBeforeTheNextLayoutPass() throws {

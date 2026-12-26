@@ -167,6 +167,53 @@ fn a_focus_call_of_the_app_opens_the_keyboard() {
     assert_eq!(page.told(field), [FocusChange::Focus]);
 }
 
+/// After a quiet give-back and after Back alike: the field has the focus, and the keyboard is closed.
+#[test]
+fn a_focus_call_on_the_focused_field_opens_a_closed_keyboard() {
+    for after_a_modal in [true, false] {
+        for keyboard in [CLOSED, LEAVES, OPEN] {
+            let wanted = if keyboard == OPEN { vec![] } else { vec![FocusChange::ShowKeyboard] };
+            let mut page = Page::new(CLOSED);
+            let field = page.field;
+            if after_a_modal {
+                let (modal, _) = page.open(Tag::View, None);
+                assert_eq!(page.comes_back(modal, field), [FocusChange::FocusWithoutKeyboard], "SETUP");
+            }
+            unsafe {
+                page.doc.keyboard_frame(OPEN);
+                page.doc.keyboard_frame(keyboard);
+                page.doc.commit(300., 240.);
+                page.doc.host.calls.clear();
+                assert_eq!(page.doc.focus_node_from_script(field), (field, field), "the focus moves");
+                assert_eq!((*field).dirty, 0, "a style is dirty");
+            }
+            assert_eq!(page.told(field), wanted, "after a Modal: {after_a_modal}, {keyboard:?}");
+        }
+    }
+}
+
+/// Only the app asks for the keyboard: not a tap that the host reports, not the runtime that gives the focus back, and
+/// not a button.
+#[test]
+fn nothing_else_opens_the_keyboard_of_a_focused_field() {
+    unsafe {
+        let mut page = Page::new(CLOSED);
+        let field = page.field;
+        page.doc.focus_reported(field, true);
+        page.doc.give_focus_back(field);
+        page.doc.focus_node(field, true);
+        assert!(page.told(field).is_empty());
+
+        let button = page.doc.create_node(Tag::View);
+        page.doc.set_attr(button, "tabindex", Some("0"));
+        page.doc.insert_node(page.doc.root, button, null_mut());
+        page.doc.commit(300., 240.);
+        page.doc.focus_node_from_script(button);
+        page.doc.focus_node_from_script(button);
+        assert_eq!(page.told(button), [FocusChange::Focus]);
+    }
+}
+
 /// The keyboard is no matter of a button, so the host hears an ordinary focus.
 #[test]
 fn a_button_gets_an_ordinary_focus_back() {

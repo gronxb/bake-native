@@ -28,6 +28,8 @@ pub enum FocusChange {
     Focus = 1,
     /// A layer that closes gives the focus back, and the keyboard was closed when it opened. It stays closed.
     FocusWithoutKeyboard = 2,
+    /// The view has the focus already. The app calls `focus()` on it again while the keyboard is closed.
+    ShowKeyboard = 3,
 }
 
 impl FocusChange {
@@ -40,6 +42,7 @@ impl FocusChange {
         match v {
             0 => Self::Blur,
             2 => Self::FocusWithoutKeyboard,
+            3 => Self::ShowKeyboard,
             _ => Self::Focus,
         }
     }

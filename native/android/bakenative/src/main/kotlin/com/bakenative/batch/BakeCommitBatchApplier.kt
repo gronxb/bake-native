@@ -25,6 +25,8 @@ internal interface BakeViewMutations {
     fun setA11y(view: Long, a11y: DecodedA11y)
     /** [keyboard] is false when a layer gives the focus back that opened while the keyboard was closed. */
     fun setFocus(view: Long, focused: Boolean, keyboard: Boolean = true)
+    /** The field has the focus, and the app calls `focus()` on it again while the keyboard is closed. */
+    fun showKeyboard(view: Long)
 
     // ViewRef calls never enter the packed lanes or start a commit.
     fun setTransformDirect(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float)

@@ -354,4 +354,6 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
 
     override fun setFocus(view: Long, focused: Boolean, keyboard: Boolean) =
         command(view) { host.setFocusImpl(it, focused, keyboard) }
+
+    override fun showKeyboard(view: Long) = command(view) { showKeyboardSoon(it) }
 }

@@ -164,6 +164,8 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     internal var onChangeListener: ((String) -> Unit)? = null
     private var onFocusListener: (() -> Unit)? = null
     private var onBlurListener: (() -> Unit)? = null
+    /** Counts what was asked of the keyboard for this field (see [showKeyboardSoon]). */
+    internal var keyboardWishes = 0
     internal var onKeyDownListener: ((Map<String, Any?>) -> Unit)? = null
     internal var onSubmitListener: ((String) -> Unit)? = null
 

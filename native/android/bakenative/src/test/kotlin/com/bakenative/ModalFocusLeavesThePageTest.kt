@@ -1,5 +1,6 @@
 package com.bakenative
 
+import android.os.IBinder
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
@@ -20,8 +21,26 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
+
+/** Android also refuses to close the keyboard for a window without the focus. A test says when that is so. */
+@Implements(InputMethodManager::class)
+class ShadowKeyboardThatRefuses : ShadowKeyboardOfTheFocusedWindow() {
+    @Implementation
+    public override fun hideSoftInputFromWindow(windowToken: IBinder?, flags: Int): Boolean {
+        if (!refuses) return super.hideSoftInputFromWindow(windowToken, flags)
+        refused++
+        return false
+    }
+
+    companion object {
+        var refuses = false
+        var refused = 0
+    }
+}
 
 /**
  * A page of 300 x 240 px at (24, 100) in its window has a text field and opens a `Modal` with a button. The core gives
@@ -30,7 +49,7 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [28, 34],
-    shadows = [ShadowRootWithLayers::class, ShadowKeyboardOfTheFocusedWindow::class],
+    shadows = [ShadowRootWithLayers::class, ShadowKeyboardThatRefuses::class],
     instrumentedPackages = ["com.bakenative"],
 )
 class ModalFocusLeavesThePageTest {
@@ -77,6 +96,8 @@ class ModalFocusLeavesThePageTest {
 
     @After
     fun reset() {
+        ShadowKeyboardThatRefuses.refuses = false
+        ShadowKeyboardThatRefuses.refused = 0
         ShadowRootWithLayers.layers = emptyList()
         root.syncOverlayAndScrollLock()
         root.nativeHandle = 0L
@@ -213,6 +234,48 @@ class ModalFocusLeavesThePageTest {
         assertFalse("the user had closed it", keyboardIsOpen())
         tap(field)
         assertTrue("a tap on the field that has the focus", keyboardIsOpen())
+    }
+
+    /** `ref.focus()` on the focused field, after Back and after a `Modal` that gave the focus back. */
+    @Test
+    fun theAppOpensTheKeyboardOfTheFocusedFieldAgain() {
+        closedModalGivesTheFocusBack(keyboardIsOpen = false, focus = null)
+        repeat(2) {
+            views.showKeyboard(FIELD)
+            rest()
+            assertTrue("the app asked for it", keyboardIsOpen())
+            closeKeyboard(field)
+        }
+        assertEquals("what the app hears", listOf("focus"), fieldEvents)
+    }
+
+    /** The core tells the host of a focus that a tap has brought already. The tap itself has asked for the keyboard. */
+    @Test
+    fun theEchoOfATapAsksForNoKeyboard() {
+        assertTrue(field.requestFocus())
+        views.setFocus(FIELD, true)
+        rest()
+        assertFalse("a second show", keyboardIsOpen())
+    }
+
+    /** The page's window has no focus yet, so the wish to close the keyboard still waits when the app asks for it. */
+    @Test
+    fun theLastWishForTheKeyboardCounts() {
+        tellWindowFocus(root, false)
+        ShadowKeyboardThatRefuses.refuses = true
+        views.setFocus(FIELD, true, keyboard = false)
+        rest()
+        assertEquals("SETUP: the wish to close it waits", 1, ShadowKeyboardThatRefuses.refused)
+        ShadowKeyboardThatRefuses.refuses = false
+        views.showKeyboard(FIELD)
+        assertFalse("SETUP: Android refuses it without the window's focus", keyboardIsOpen())
+        // The window gets the focus before the app's wish has had its turn.
+        ReflectionHelpers.setField(ReflectionHelpers.getField<Any>(root, "mAttachInfo"), "mHasWindowFocus", true)
+        ReflectionHelpers.callInstanceMethod<Any>(
+            root.viewTreeObserver, "dispatchOnWindowFocusChange", ClassParameter.from(Boolean::class.javaPrimitiveType!!, true),
+        )
+        rest()
+        assertTrue("the app asked last", keyboardIsOpen())
     }
 
     private companion object {

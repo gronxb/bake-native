@@ -508,10 +508,14 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         return jsi::Value::undefined();
       });
 
-  bind("focus", 1,
+  // focus(node, givesBack = false): true when a dialog closed. The app did not ask, so a focused field opens no keyboard.
+  bind("focus", 2,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count >= 1) {
-          if (bake_node *node = unwrapNode(rt, args[0])) doc.ops->focus(doc.ctx, node, JSI_FOCUS, 0);
+          if (bake_node *node = unwrapNode(rt, args[0])) {
+            bool gives_back = count >= 2 && args[1].isBool() && args[1].getBool();
+            doc.ops->focus(doc.ctx, node, JSI_FOCUS, gives_back ? 1 : 0);
+          }
         }
         return jsi::Value::undefined();
       });

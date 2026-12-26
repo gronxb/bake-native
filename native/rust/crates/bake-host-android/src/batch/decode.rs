@@ -128,7 +128,7 @@ impl Reader<'_> {
 
     fn focus_change(&mut self) -> FocusChange {
         match self.int() {
-            v @ 0..=2 => FocusChange::from_u8(v as u8),
+            v @ 0..=3 => FocusChange::from_u8(v as u8),
             _ => panic!("invalid focus change"),
         }
     }

@@ -64,14 +64,18 @@ internal fun showKeyboardSoon(field: View) = askSoon(field, ::askForKeyboard)
 /** As [showKeyboardSoon], for a keyboard that a field of the closed layer has left open. Below API 30 it would stay. */
 internal fun hideKeyboardSoon(field: View) = askSoon(field, ::askForNoKeyboard)
 
-private fun askSoon(field: View, ask: (View) -> Boolean) {
+/** The last wish for a field counts: an older one that still waits for the window must not undo it. */
+private fun askSoon(field: View, wish: (View) -> Boolean) {
+    val input = field as? BakeTextInput
+    val turn = if (input == null) 0 else ++input.keyboardWishes
+    val ask = { if (input != null && input.keyboardWishes != turn) true else wish(field) }
     field.post {
-        if (ask(field) || field.hasWindowFocus()) return@post
+        if (ask() || field.hasWindowFocus()) return@post
         field.viewTreeObserver.addOnWindowFocusChangeListener(object : ViewTreeObserver.OnWindowFocusChangeListener {
             override fun onWindowFocusChanged(hasFocus: Boolean) {
                 if (!hasFocus) return
                 field.viewTreeObserver.removeOnWindowFocusChangeListener(this)
-                field.post { ask(field) }
+                field.post { ask() }
             }
         })
     }
