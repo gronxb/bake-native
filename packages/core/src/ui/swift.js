@@ -9,6 +9,18 @@ export const ROW_ALIGN = { start: 'top', center: 'center', end: 'bottom' };
 /** Button `variant` -> `buttonStyle`. */
 export const BUTTON_STYLE = { filled: 'borderedProminent', outlined: 'bordered', text: 'borderless' };
 
+/**
+ * Refuses a class on a Picker that SwiftUI draws. The compiler cannot: it does not see the Host, and outside one the
+ * class is drawn with CSS.
+ */
+export function refusePickerClass(props) {
+  const name = props.class ? 'class' : props.className ? 'className' : undefined;
+  if (name)
+    throw new Error(
+      `BakeNative: \`${name}\` on \`<Picker>\` inside a Host does nothing on ios: SwiftUI draws the Picker there. Instead: remove the ${name}, or take the Picker outside the Host.`,
+    );
+}
+
 const WEIGHT = {
   normal: 'regular',
   bold: 'bold',

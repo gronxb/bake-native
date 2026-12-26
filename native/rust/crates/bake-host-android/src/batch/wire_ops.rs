@@ -20,6 +20,7 @@ pub(super) mod tag {
     pub const SET_A11Y: u8 = 17;
     pub const SET_FOCUS: u8 = 18;
     pub const SET_TEXT_INSETS: u8 = 19;
+    pub const SET_PAGE_HEIGHT: u8 = 20;
 }
 
 impl PackedCommitBatch {
@@ -77,7 +78,7 @@ impl PackedCommitBatch {
             self.ints.extend([
                 run.argb as i32,
                 run.weight.into(),
-                (run.italic | (run.synthesis << 1)).into(),
+                (run.italic | (run.synthesis << 1) | (u8::from(run.joins_previous) << 3)).into(),
                 run.text_decoration.into(),
             ]);
             self.floats.extend([run.font_size, run.letter_spacing, run.line_height]);
@@ -208,5 +209,11 @@ impl PackedCommitBatch {
         self.begin(tag::SET_TEXT_INSETS, view);
         self.floats.extend(insets);
         self.ints.push(unbroken.into());
+    }
+
+    #[inline(always)]
+    pub(super) fn set_page_height(&mut self, view: AndroidViewId, height: f32) {
+        self.begin(tag::SET_PAGE_HEIGHT, view);
+        self.floats.push(height);
     }
 }

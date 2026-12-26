@@ -13,6 +13,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.ProviderException
 import java.util.Base64
+import java.util.concurrent.BrokenBarrierException
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -27,8 +34,8 @@ import javax.crypto.spec.GCMParameterSpec
 class SecureStorageTest {
     class MemoryFiles : SecureStorageModule.Files {
         val files = mutableMapOf<String, MutableMap<String, String>>()
-        override fun get(file: String, key: String) = files[file]?.get(key)
-        override fun edit(file: String, put: Map<String, String>, remove: Collection<String>) {
+        @Synchronized override fun get(file: String, key: String) = files[file]?.get(key)
+        @Synchronized override fun edit(file: String, put: Map<String, String>, remove: Collection<String>) {
             val f = files.getOrPut(file) { mutableMapOf() }
             remove.forEach { f.remove(it) }
             f.putAll(put)
@@ -38,6 +45,22 @@ class SecureStorageTest {
     class MemoryKeys : SecureStorageModule.Keys {
         val keys = mutableMapOf<String, SecretKey>()
         override fun get(alias: String) = keys[alias]
+        override fun create(alias: String) = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { keys[alias] = it }
+    }
+
+    /** Two calls that ask for a missing key hear at the same moment that there is none, unless one has to wait. */
+    private class SlowKeys : SecureStorageModule.Keys {
+        private val keys = ConcurrentHashMap<String, SecretKey>()
+        private val bothFoundNone = CyclicBarrier(2)
+        override fun get(alias: String): SecretKey? {
+            keys[alias]?.let { return it }
+            try {
+                bothFoundNone.await(1, TimeUnit.SECONDS)
+            } catch (_: TimeoutException) {
+            } catch (_: BrokenBarrierException) {
+            }
+            return null
+        }
         override fun create(alias: String) = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { keys[alias] = it }
     }
 
@@ -71,6 +94,34 @@ class SecureStorageTest {
         m.invokeAsync("deleteItem", "token")
         assertNull(m.invoke("getItemSync", "token"))
         m.invokeAsync("deleteItem", "token")
+    }
+
+    /** An app that stores its two tokens after the first login, without waiting for the first write. */
+    private fun assertTwoFirstWritesCanBeRead(one: SecureStorageModule, other: SecureStorageModule) {
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            pool.invokeAll(
+                listOf(
+                    Callable { one.invokeAsync("setItem", "access", "a") },
+                    Callable { other.invokeAsync("setItem", "refresh", "r") },
+                ),
+            ).forEach { it.get() }
+        } finally {
+            pool.shutdownNow()
+        }
+        assertEquals("a", one.invoke("getItemSync", "access"))
+        assertEquals("r", one.invoke("getItemSync", "refresh"))
+    }
+
+    @Test fun twoFirstWritesAtOnceCanBothBeRead() {
+        val module = SecureStorageModule(null, files, SlowKeys())
+        assertTwoFirstWritesCanBeRead(module, module)
+    }
+
+    /** Each root has its own module, but the store and its key belong to the app. */
+    @Test fun twoFirstWritesFromTwoScreensCanBothBeRead() {
+        val keys = SlowKeys()
+        assertTwoFirstWritesCanBeRead(SecureStorageModule(null, files, keys), SecureStorageModule(null, files, keys))
     }
 
     @Test fun servicesAreSeparate() {

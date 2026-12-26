@@ -145,9 +145,7 @@ internal fun BakeNativeRootView.scheduleIntrinsicCommit() {
 
 internal fun BakeNativeRootView.updateFitsContentIfNeeded() {
     if (!fitsContent && onContentHeight == null) return
-    val h = nativeHandle
-    if (h == 0L) return
-    val contentH = jniContentHeight(h)
+    val contentH = contentHeightDp()
     if (isContentHeightSignificantlyChanged(contentH, measuredContentHeightDp)) {
         measuredContentHeightDp = contentH
         if (fitsContent) {
@@ -450,6 +448,7 @@ private fun BakeNativeRootView.resetForReload(h: Long) {
     pendingFirstLoad = null
     devState.intrinsicCommitPending = false
     measuredContentHeightDp = 0f
+    pageScrollView.pageHeightDp = Float.NaN
     devState.devShown = null
     metrics = BakeNativeMetrics()
     pageScrollView.scrollTo(0, 0)
@@ -475,6 +474,8 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
         devState.motionCallbackPosted = false
     }
     removeDecorOuterScrim()
+    uncaughtErrorPanel?.remove()
+    uncaughtErrorPanel = null
     hostHeaderBar?.restore()
     hostHeaderBar = null
     hostHeaderLooked = false
@@ -553,6 +554,7 @@ private fun BakeNativeRootView.endDocumentAndObservers() {
     // First, so that a dismiss or blur callback of what closes below does not start JavaScript again.
     if (h != 0L) jniClose(h)
     host.onConsoleLog = null
+    host.onUncaughtError = null
     devState.devClient?.close()
     devState.devClient = null
     mainHandler.removeCallbacksAndMessages(null)
