@@ -283,8 +283,12 @@ override fun com.bakenative.BakeRecyclerList.applyFrame(l: Int, t: Int, r: Int, 
 override fun com.bakenative.BakeRecyclerList.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeRecyclerList.draw(canvas: Canvas): Unit
 override fun com.bakenative.BakeRecyclerList.onAttachedToWindow(): Unit
+override fun com.bakenative.BakeRecyclerList.onGenericMotionEvent(event: MotionEvent): Boolean
 override fun com.bakenative.BakeRecyclerList.onInterceptTouchEvent(e: MotionEvent): Boolean
+override fun com.bakenative.BakeRecyclerList.performAccessibilityAction(action: Int, arguments: Bundle?): Boolean
 override fun com.bakenative.BakeRecyclerList.requestLayout(): Unit
+override fun com.bakenative.BakeRecyclerList.scrollBy(x: Int, y: Int): Unit
+override fun com.bakenative.BakeRecyclerList.smoothScrollBy(dx: Int, dy: Int): Unit
 override fun com.bakenative.BakeRecyclerList.stopScroll(): Unit
 override fun com.bakenative.BakeScroll.computeHorizontalScrollExtent(): Int
 override fun com.bakenative.BakeScroll.computeHorizontalScrollOffset(): Int
