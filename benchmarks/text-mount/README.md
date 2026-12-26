@@ -70,6 +70,9 @@ For #1008, run the kinds `android-mount`, `android-update` and `android-scroll` 
 
 Hold the Android display at 60 Hz: the run stops at another rate.
 
+**No agent runs beside an Android row.** The row waits up to 10 minutes for the last one to end, and does not start otherwise. So start it detached, and end the turn that
+started it. An agent that comes later marks its pair. `beside.mjs` looks before each side, so an agent that comes and goes between two looks can be missed.
+
 ### A row in several leases of a device, for #514
 
 `rounds.mjs` runs rounds of `main`, `main` and new, and in every second round a planted slowdown. `REMOUNT_BLOCKS` in `build.sh` is 1, 2 or 3 for 60, 120 or 180 remounts, the same for all sides.
