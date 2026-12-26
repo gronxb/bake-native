@@ -209,7 +209,7 @@ export function globalIssues(
   const out: any[] = keyboardIssues(program);
   const scopes = new WeakMap<any, Set<string> | undefined>();
   const guardedPaths = new WeakMap<any, Set<string>>();
-  const refs = freeReferences(program, undefined, scopes, guardedPaths, predeclared);
+  const refs = freeReferences(program, undefined, scopes, guardedPaths, predeclared, true);
   if (outRefs) outRefs.push(...refs);
   const dead = new Set([...deadBranches(program), ...unreachableBranches(program, scopes)]);
   const deadRanges: [number, number][] = [...dead].map((d) => [d.start, d.end]);

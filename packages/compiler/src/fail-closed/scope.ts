@@ -30,6 +30,7 @@ const HANDED_ON = { type: 'HandedOn' };
  *
  * A read into a variable that is written once is guarded when every use of the variable is. The same holds for a read
  * that a function hands on, when all uses of the function can be followed: for its result and for its parameters.
+ * That costs time, so it is only done with `followFunctions`, for a caller that reads `guarded`.
  *
  * Optionally records `guardedPaths`: a WeakMap from AST node -> Set of positively guarded feature
  * paths (such as `'performance.mark'`, `'Intl.PluralRules'`, `'window'`) active at that node.
@@ -40,11 +41,17 @@ export function freeReferences(
   bindingScopes?: WeakMap<any, Set<string> | undefined>,
   guardedPaths?: WeakMap<any, Set<string>>,
   predeclared?: Iterable<string>,
+  followFunctions = false,
 ): FreeReference[] {
   const found: FreeReference[] = [];
   const scopes: Set<string>[] = [];
   const scopeMaps: (Map<string, any> | undefined)[] = [];
-  const { names, writes, inits, passed, params, bound } = singleWrites(program, imported);
+  const { names, writes, inits, passed, params, bound, handsOnGlobal } = singleWrites(
+    program,
+    imported,
+    followFunctions,
+  );
+  const follow = followFunctions && handsOnGlobal;
   const owners: any[] = [];
   const flow = new ValueFlow();
   const kept: { ref: FreeReference; keeper: Keeper }[] = [];
@@ -56,35 +63,29 @@ export function freeReferences(
       owners.push(undefined);
     }
   }
-  const scopeOf = (name: string): Set<string> | undefined =>
-    (scopes as Set<string>[] & { findLast(p: (s: Set<string>) => boolean): Set<string> | undefined }).findLast((s) =>
-      s.has(name),
-    );
-  const bindingInitOf = (name: string): any => {
-    for (let i = scopes.length - 1; i >= 0; i--) {
-      if (scopes[i].has(name)) return scopeMaps[i]?.get(name);
-    }
-    return undefined;
+  /** The place in `scopes` of the scope that declares a name; -1 for a global. */
+  const placeOf = (name: string): number => {
+    let i = scopes.length - 1;
+    while (i >= 0 && !scopes[i].has(name)) i--;
+    return i;
   };
+  const scopeOf = (name: string): Set<string> | undefined => scopes[placeOf(name)];
+  const bindingInitOf = (name: string): any => scopeMaps[placeOf(name)]?.get(name);
   /** The function a name stands for, when it is its only name. */
-  const functionOf = (id: any): any => {
-    if (!bound.size || id?.type !== 'Identifier') return undefined;
-    for (let i = scopes.length - 1; i >= 0; i--) {
-      if (!scopes[i].has(id.name)) continue;
-      const fn = unwrapExpr(scopeMaps[i]?.get(id.name)) ?? passed.get(owners[i])?.get(id.name);
-      return bound.has(fn) ? fn : undefined;
-    }
-    return undefined;
+  const functionOf = (id: any, place?: number): any => {
+    if (!follow || id?.type !== 'Identifier') return undefined;
+    const i = place ?? placeOf(id.name);
+    if (i < 0) return undefined;
+    const fn = unwrapExpr(scopeMaps[i]?.get(id.name)) ?? passed.get(owners[i])?.get(id.name);
+    return fn && bound.has(fn) ? fn : undefined;
   };
   /** What keeps the value of a variable: the expression it holds, or its parameter. */
-  const keeperOf = (name: string): Keeper | undefined => {
-    for (let i = scopes.length - 1; i >= 0; i--) {
-      if (!scopes[i].has(name)) continue;
-      const init = unwrapExpr(scopeMaps[i]?.get(name));
-      if (init) return init;
-      return bound.has(owners[i]) ? params.get(owners[i])?.get(name) : undefined;
-    }
-    return undefined;
+  const keeperOf = (name: string, i = placeOf(name)): Keeper | undefined => {
+    if (i < 0) return undefined;
+    const init = unwrapExpr(scopeMaps[i]?.get(name));
+    if (init || !follow) return init;
+    const param = params.get(owners[i])?.get(name);
+    return param && bound.has(owners[i]) ? param : undefined;
   };
   const isGlobalAlias = (name: string, depth = 0): boolean => {
     if (depth > 4) return false;
@@ -109,6 +110,7 @@ export function freeReferences(
   let asksHandedOn = false;
   /** The name of a value that a function handed on: its key, as nobody knows here which global it is. */
   const handedOnKey = (name: string): string | undefined => {
+    if (!follow) return undefined;
     const keeper = keeperOf(name);
     const handedOn = keeper?.type === 'CallExpression' ? functionOf(keeper.callee) : flow.isParameter(keeper);
     return handedOn ? flow.key(keeper) : undefined;
@@ -124,7 +126,7 @@ export function freeReferences(
   };
   const guardsOf = (test: any): GuardSets => {
     asksHandedOn = false;
-    const guards = conditionGuards(test, globalObject, resolveNoticing);
+    const guards = conditionGuards(test, globalObject, follow ? resolveNoticing : resolveConstAlias);
     if (!asksHandedOn) return guards;
     const more = conditionGuards(test, globalObject, resolveHandedOn);
     return {
@@ -135,20 +137,18 @@ export function freeReferences(
 
   // Positively guarded feature names/paths active at the current AST node.
   let tests: Tests | undefined;
-  const enter = (features: ReadonlySet<string>): void => {
-    tests = { features, outer: tests };
-  };
-  const leave = (): void => {
-    tests = tests!.outer;
+  /** Returns the tests to go back to. */
+  const enter = (features: ReadonlySet<string>): Tests | undefined => {
+    const outer = tests;
+    if (features.size) tests = { features, outer };
+    return outer;
   };
   const isTested = (name: string): boolean => isTestedAt(tests, name);
   const snapshotGuards = (): Set<string> | null => {
     let out: Set<string> | null = null;
     for (let t = tests; t; t = t.outer) {
-      const s = t.features;
-      if (!s.size) continue;
       if (!out) out = new Set();
-      for (const x of s) out.add(x);
+      for (const x of t.features) out.add(x);
     }
     return out;
   };
@@ -167,15 +167,16 @@ export function freeReferences(
     const key = handedOnKey(name);
     return key ?? (n?.type === 'Identifier' && depth < 4 ? heldGlobal(n.name, depth + 1) : undefined);
   };
-  const recordUse = (node: any, parent: any, key: string | null, inTest: boolean): void => {
-    const keeper = keeperOf(node.name);
+  const recordUse = (node: any, parent: any, key: string | null, inTest: boolean, place: number): void => {
+    const keeper = keeperOf(node.name, place);
+    if (!keeper) return;
     const kept =
-      keeper?.type === 'CallExpression'
+      keeper.type === 'CallExpression'
         ? functionOf(keeper.callee)
-        : keeper?.type === 'MemberExpression' || keeper?.type === 'Identifier';
+        : keeper.type === 'MemberExpression' || keeper.type === 'Identifier';
     if (!kept) return;
     // `const c = b` hands the value on: what counts is what happens to `c`.
-    if (!inits.has(node) && isProtected(parent, key, inTest, heldGlobal(node.name))) return;
+    if (!inits.has(node) && isProtected(parent, key, inTest, tests && heldGlobal(node.name))) return;
     flow.add(keeper, { node, parent, tests, to: inits.get(node) ?? flow.target(node) });
   };
   /** A call of a function that can be followed: its arguments become parameters, and its result has a use here. */
@@ -222,26 +223,18 @@ export function freeReferences(
 
   /** Visit a list of statements, propagating early-exit guards (`if (typeof X === 'undefined') return; X();`). */
   const visitStatements = (stmts: any[], parent: any, key: string): void => {
-    let pushedCount = 0;
+    const outer = tests;
     for (const s of stmts) {
       visit(s, parent, key);
       const set = alwaysSets(s, globalObject, resolveConstAlias);
-      if (set.size) {
-        enter(set);
-        pushedCount++;
-      }
+      enter(set);
       if (s?.type === 'IfStatement') {
         const g = guardsOf(s.test);
-        if (alwaysExits(s.consequent) && g.whenFalse.size) {
-          enter(g.whenFalse);
-          pushedCount++;
-        } else if (s.alternate && alwaysExits(s.alternate) && g.whenTrue.size) {
-          enter(g.whenTrue);
-          pushedCount++;
-        }
+        if (alwaysExits(s.consequent) && g.whenFalse.size) enter(g.whenFalse);
+        else if (s.alternate && alwaysExits(s.alternate)) enter(g.whenTrue);
       }
     }
-    while (pushedCount-- > 0) leave();
+    tests = outer;
   };
 
   const visitFunction = (fn: any): void => {
@@ -250,12 +243,14 @@ export function freeReferences(
     inFunction = fn;
     if (fn.type !== 'ArrowFunctionExpression') hasArguments = fn;
     push(fn);
-    if (bound.has(fn)) flow.addParameters(fn);
-    else flow.escape(fn, fn);
+    if (follow) {
+      if (bound.has(fn)) flow.addParameters(fn);
+      else flow.escape(fn, fn);
+    }
     for (const p of fn.params) visitPattern(p, fn);
     if (fn.body.type === 'BlockStatement') visitStatements(fn.body.body, fn.body, 'body');
     else {
-      flow.handOn(fn.body, fn);
+      if (follow) flow.handOn(fn.body, fn);
       visit(fn.body, fn, 'body');
     }
     pop();
@@ -270,12 +265,15 @@ export function freeReferences(
     }
     switch (node.type) {
       case 'Identifier': {
-        const scope = scopeOf(node.name);
+        const place = placeOf(node.name);
+        const scope = scopes[place];
         if (scope) {
           bindingScopes?.set(node, scope);
-          recordUse(node, parent, key, inTest);
-          if (parent?.type !== 'CallExpression' || key !== 'callee') flow.escape(functionOf(node), node);
-          if (node.name === 'arguments') flow.escape(hasArguments, node);
+          recordUse(node, parent, key, inTest, place);
+          if (follow) {
+            if (parent?.type !== 'CallExpression' || key !== 'callee') flow.escape(functionOf(node, place), node);
+            if (node.name === 'arguments') flow.escape(hasArguments, node);
+          }
         }
         if (globalObject(node)) {
           const pattern = parent?.type === 'VariableDeclarator' ? parent.id : parent?.left;
@@ -328,10 +326,10 @@ export function freeReferences(
         return;
       }
       case 'CallExpression':
-        recordCall(node, parent, key, inTest);
+        if (follow) recordCall(node, parent, key, inTest);
         break;
       case 'ReturnStatement':
-        if (inFunction) flow.handOn(node.argument, inFunction);
+        if (follow && inFunction) flow.handOn(node.argument, inFunction);
         break;
       case 'JSXIdentifier':
         flow.escape(functionOf({ type: 'Identifier', name: node.name }), node);
@@ -424,24 +422,24 @@ export function freeReferences(
       case 'ConditionalExpression': {
         visit(node.test, node, 'test', true);
         const g = guardsOf(node.test);
-        enter(g.whenTrue);
+        const outer = enter(g.whenTrue);
         visit(node.consequent, node, 'consequent');
-        leave();
+        tests = outer;
         enter(g.whenFalse);
         visit(node.alternate, node, 'alternate');
-        leave();
+        tests = outer;
         return;
       }
       case 'IfStatement': {
         visit(node.test, node, 'test', true);
         const g = guardsOf(node.test);
-        enter(g.whenTrue);
+        const outer = enter(g.whenTrue);
         visit(node.consequent, node, 'consequent');
-        leave();
+        tests = outer;
         if (node.alternate) {
           enter(g.whenFalse);
           visit(node.alternate, node, 'alternate');
-          leave();
+          tests = outer;
         }
         return;
       }
@@ -449,17 +447,17 @@ export function freeReferences(
         visit(node.left, node, 'left', true);
         const g = guardsOf(node.left);
         const branchGuard = node.operator === '&&' ? g.whenTrue : g.whenFalse;
-        enter(branchGuard);
+        const outer = enter(branchGuard);
         visit(node.right, node, 'right', inTest);
-        leave();
+        tests = outer;
         return;
       }
       case 'WhileStatement': {
         visit(node.test, node, 'test', true);
         const g = guardsOf(node.test);
-        enter(g.whenTrue);
+        const outer = enter(g.whenTrue);
         visit(node.body, node, 'body');
-        leave();
+        tests = outer;
         return;
       }
       case 'UnaryExpression': {

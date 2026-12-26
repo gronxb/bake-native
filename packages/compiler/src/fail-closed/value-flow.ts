@@ -38,13 +38,13 @@ interface Step {
   to: Keeper | undefined;
 }
 
-/** The expressions whose value an expression can have. */
+/** The expressions with a value that can be followed, out of those that an expression can have. */
 function outcomes(expr: any, out: any[] = []): any[] {
   const n = unwrapExpr(expr);
   if (n?.type === 'ConditionalExpression') outcomes(n.alternate, outcomes(n.consequent, out));
   else if (n?.type === 'LogicalExpression') outcomes(n.right, out);
   else if (n?.type === 'SequenceExpression') outcomes(n.expressions.at(-1), out);
-  else if (n) out.push(n);
+  else if (n?.type === 'MemberExpression' || n?.type === 'Identifier' || n?.type === 'CallExpression') out.push(n);
   return out;
 }
 
@@ -73,9 +73,11 @@ export class ValueFlow {
   }
   /** The arguments of a plain call go to the parameters. `keeps`: whether a parameter holds nothing else. */
   handOnArguments(call: any, fn: any, keeps: (param: any) => boolean): void {
-    for (const [i, argument] of call.arguments.entries()) {
+    const count = Math.min(call.arguments.length, fn.params.length);
+    for (let i = 0; i < count; i++) {
+      const argument = call.arguments[i];
       const param = fn.params[i];
-      if (argument.type === 'SpreadElement' || !param) return;
+      if (argument.type === 'SpreadElement') return;
       if (param.type !== 'Identifier' || !keeps(param)) continue;
       this.functionOf.set(param, fn);
       this.calledAs.set(param, call.callee.name);

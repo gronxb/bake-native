@@ -17,7 +17,25 @@ export interface SingleWrites {
   params: Map<any, Map<string, any>>;
   /** The functions with one name that is written once, whose calls return what they return. */
   bound: Set<any>;
+  /** Whether a property of the global object may go into a variable, out of a function or into a call. */
+  handsOnGlobal: boolean;
 }
+
+/** The places where a value is handed on. In all others the read is used, or asked for, on the spot. */
+const HANDS_ON = new Set([
+  'ReturnStatement',
+  'ArrowFunctionExpression',
+  'CallExpression',
+  'LogicalExpression',
+  'ConditionalExpression',
+  'SequenceExpression',
+  'VariableDeclarator',
+  'AssignmentExpression',
+  'ParenthesizedExpression',
+  'TSAsExpression',
+  'TSNonNullExpression',
+  'TSSatisfiesExpression',
+]);
 
 /** Nodes without a write, a scope or a child that could hold one. */
 const LEAVES = new Set(['Identifier', 'Literal', 'TemplateElement', 'ThisExpression', 'Super', 'PrivateIdentifier']);
@@ -56,7 +74,8 @@ interface Scope {
   values: Map<string, any>;
 }
 
-export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
+/** `functions`: also find `params`, `bound` and `handsOnGlobal`, which costs time. */
+export function singleWrites(program: any, imported?: Set<any>, functions = false): SingleWrites {
   const scopes: Scope[] = [];
   const all: Scope[] = [];
   const calledWith = new Map<any, any[]>();
@@ -64,6 +83,8 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
   const exported = new Set<any>();
   // `eval` and `with` can reach a function in ways nobody can see here.
   let dynamic = false;
+  /** Names of variables with a property that is handed on. */
+  const handedFrom = new Set<string>();
   const write = (name: string, value: any): void => {
     for (let i = scopes.length - 1; i >= 0; i--) {
       const { names, values } = scopes[i];
@@ -79,6 +100,7 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
     if (pattern.type === 'Identifier') return write(pattern.name, value);
     const object = unwrapExpr(value);
     if (pattern.type !== 'ObjectPattern' || object?.type !== 'Identifier') return writeUnknown(pattern);
+    handedFrom.add(object.name);
     for (const p of pattern.properties) {
       if (p.type === 'RestElement' || p.value.type !== 'Identifier' || !staticPropName(p.key, p.computed))
         writeUnknown(p.type === 'RestElement' ? p.argument : p.value);
@@ -127,7 +149,7 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
         for (const [i, p] of node.params.entries()) {
           const argument = p.type === 'Identifier' && calledWith.get(node)?.[i];
           if (argument) write(p.name, new Passed(argument));
-          else if (p.type === 'Identifier') write(p.name, new Parameter(p));
+          else if (functions && p.type === 'Identifier') write(p.name, new Parameter(p));
           else writeUnknown(p);
           visit(p, node);
         }
@@ -185,6 +207,10 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
       case 'VariableDeclarator':
         if (node.init) writePattern(node.id, node.init);
         break;
+      case 'MemberExpression':
+        if (functions && node.object.type === 'Identifier' && HANDS_ON.has(parent?.type))
+          handedFrom.add(node.object.name);
+        break;
       case 'CallExpression': {
         const call = argumentsOf(node);
         if (call) calledWith.set(call.fn, call.args);
@@ -212,8 +238,9 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
   const bind = (fn: any): void => {
     // The name of a function expression is a second way to it.
     const second = fn.type === 'FunctionExpression' && fn.id;
-    if (!dynamic && !fn.async && !fn.generator && !second && !exported.has(fn)) bound.add(fn);
+    if (functions && !dynamic && !fn.async && !fn.generator && !second && !exported.has(fn)) bound.add(fn);
   };
+  const copies: [name: string, of: string][] = [];
   for (const { owner, values } of all) {
     for (const [name, value] of values) {
       if (value === null) {
@@ -235,10 +262,18 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
       }
       const init = unwrapExpr(value);
       if (FUNCTION_TYPES.has(init.type)) bind(init);
+      if (functions && init.type === 'Identifier') copies.push([name, init.name]);
       if (init.type === 'MemberExpression' || init.type === 'Identifier' || init.type === 'CallExpression')
         inits.set(init.fromPattern ? init.property : init, init);
     }
     if (values.size) writes.set(owner, values);
   }
-  return { names: declared, writes, inits, passed, params, bound };
+  // By name only, without scopes: this may say yes too often, and never no too often.
+  const globals = new Set(['globalThis']);
+  for (let size = 0; size < globals.size;) {
+    size = globals.size;
+    for (const [name, of] of copies) if (globals.has(of)) globals.add(name);
+  }
+  const handsOnGlobal = [...globals].some((name) => handedFrom.has(name));
+  return { names: declared, writes, inits, passed, params, bound, handsOnGlobal };
 }
