@@ -331,7 +331,7 @@ class ListScrollGoalTest {
         draws = false
         val all = JSONObject(File("../../../docs/design/list-place/goals.json").readText()).getJSONArray("histories")
         val histories = (0 until all.length()).map(all::getJSONObject).filter { it.optDouble("pixels", 1.0) == 1.0 }
-        assertEquals(18, histories.size)
+        assertEquals(23, histories.size)
         val wrong = histories.mapNotNull { history ->
             fun has(name: String) = history.optBoolean(name)
             assertEquals("SETUP", 40, history.getInt("estimate"))
