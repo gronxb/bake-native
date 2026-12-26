@@ -5,7 +5,7 @@
 
 mod support;
 use bake_core::{node::Node, tags::Tag};
-use bake_host::{HostCall, MockViewId};
+use bake_host::{FocusChange, HostCall, MockViewId};
 use std::{collections::HashMap, ptr::null_mut};
 use support::{MockDoc, mock_doc};
 
@@ -138,7 +138,7 @@ fn a_focused_field_that_leaves_its_list_slot_or_custom_view_is_never_asked_to_fo
             doc.commit(320., 480.);
             let asked = |doc: &MockDoc, field| {
                 let wanted = view(field);
-                doc.host.calls.iter().any(|c| matches!(c, HostCall::SetFocus { view, focused: true } if *view == wanted))
+                doc.host.calls.iter().any(|c| matches!(c, HostCall::SetFocus { view, focused: FocusChange::Focus } if *view == wanted))
             };
             assert!(!asked(&doc, fields[0]), "{tag:?}, same parent {same}");
             // What a platform reports then: the old field lost the focus, and another one has it.

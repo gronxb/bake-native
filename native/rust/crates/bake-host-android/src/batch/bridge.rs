@@ -2,7 +2,7 @@
 //! bypasses the lanes, but its target must be created on the platform first.
 use super::wire::{PackedCommitBatch, tag};
 use bake_host::{
-    ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
+    ControlPatch, CustomPayload, FocusChange, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
     NodeId, ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
@@ -272,8 +272,8 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
         unsafe { self.batch.set_a11y(view, a11y) }
     }
 
-    fn set_focus(&mut self, view: AndroidViewId, focused: bool) {
-        self.batch.set_focus(view, focused);
+    fn set_focus(&mut self, view: AndroidViewId, change: FocusChange) {
+        self.batch.set_focus(view, change);
         self.finish_command();
     }
 

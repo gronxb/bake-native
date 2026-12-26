@@ -1,4 +1,5 @@
 use super::*;
+use bake_host::FocusChange;
 
 impl DocCore {
     /// Apply all list settings through the same style path as declarative updates.
@@ -233,8 +234,20 @@ impl<H: NativeHostConfig> Doc<H> {
         change
     }
 
-    /// Focus moved by the page (`element.focus()`): the last input decides whether it shows.
+    /// Focus moved by the page (`element.focus()`): the last input decides whether it shows. A text field that has
+    /// the focus already opens its keyboard again when it is closed, as in Chromium. Nothing else changes then.
     pub unsafe fn focus_node_from_script(&mut self, node: *mut Node) -> (*mut Node, *mut Node) {
+        let has_focus = !node.is_null() && self.input.focused == node && self.input.host_focused == node;
+        let change = self.give_focus_back(node);
+        if has_focus && crate::events::is_text_entry(node) && !(*node).view.is_null() && !self.keyboard.is_open() {
+            self.host.set_focus(H::view_from_raw((*node).view), FocusChange::ShowKeyboard);
+        }
+        change
+    }
+
+    /// The JavaScript runtime gives the focus back from a dialog. The app did not ask for the keyboard, so a field
+    /// that has the focus already gets no call.
+    pub unsafe fn give_focus_back(&mut self, node: *mut Node) -> (*mut Node, *mut Node) {
         let visible = self.shows_script_focus();
         self.focus_node(node, visible)
     }
@@ -272,11 +285,18 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         self.input.host_focused = new;
+        let stays_closed = std::mem::take(&mut self.input.keyboard_stays_closed);
         if !old.is_null() && !(*old).view.is_null() {
-            self.host.set_focus(H::view_from_raw((*old).view), false);
+            self.host.set_focus(H::view_from_raw((*old).view), FocusChange::Blur);
         }
         if !new.is_null() {
-            self.host.set_focus(H::view_from_raw((*new).view), true);
+            // Only a text field has something to do with the keyboard.
+            let change = if stays_closed && crate::events::is_text_entry(new) {
+                FocusChange::FocusWithoutKeyboard
+            } else {
+                FocusChange::Focus
+            };
+            self.host.set_focus(H::view_from_raw((*new).view), change);
         }
     }
 }

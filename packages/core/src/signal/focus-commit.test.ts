@@ -17,13 +17,15 @@ function pageOn(platform, ...commands) {
   const host = createMockHost();
   // What the core has focused at each commit, by node id.
   const shown = [];
+  // Each focus command: the node id, and whether the runtime gives the focus back.
+  const asked = [];
   let focused = null;
   let onAttr = null;
   let next;
   const session = createSignalSession({
     ...host,
     platform,
-    focus: (h) => (focused = session.byKey.get(h._key).id),
+    focus: (h, givesBack = false) => asked.push([(focused = session.byKey.get(h._key).id), givesBack]),
     blur: (h) => (focused = session.byKey.get(h._key).id === focused ? null : focused),
     // What the host did, as `focus_reported` in the core takes it.
     focusReport: (h, has) => {
@@ -49,6 +51,7 @@ function pageOn(platform, ...commands) {
   return {
     session,
     shown,
+    asked,
     apply,
     send: (id, type, on = null) => {
       onEvent = on;
@@ -244,6 +247,30 @@ test('focus that opening an aria-modal View moves is committed once', async () =
   );
   await settle();
   expect(shown).toEqual([null, 4]);
+});
+
+// The core opens the keyboard of a focused field again when the app asks. A dialog that closes does not ask.
+test('a focus() of the app and the focus that a closing dialog gives back differ for the core', async () => {
+  const { session, asked, apply } = page(
+    { op: 'create', id: 5, type: 'bake-textinput', props: {} },
+    { op: 'insert', id: 5 },
+  );
+  session.focus(5);
+  session.focus(5);
+  apply(
+    { op: 'create', id: 3, type: 'View', props: { role: 'dialog', 'aria-modal': 'true' } },
+    { op: 'insert', id: 3 },
+    ...button(4).map((command) => (command.op === 'insert' ? { ...command, parent: 3 } : command)),
+  );
+  await settle();
+  apply({ op: 'remove', id: 3 });
+  await settle();
+  expect(asked).toEqual([
+    [5, false],
+    [5, false],
+    [4, false],
+    [5, true],
+  ]);
 });
 
 test('focus a tap moves on a native text field is committed once each way', async () => {

@@ -8,7 +8,7 @@ mod boundaries;
 use crate::config::NativeHostConfig;
 use crate::mock::MockHostConfig;
 use crate::types::{
-    ControlKind, ControlPatch, CustomPayload, GradientSpec, HostNodeKind, HttpReq, ListConfig,
+    ControlKind, ControlPatch, CustomPayload, FocusChange, GradientSpec, HostNodeKind, HttpReq, ListConfig,
     ModuleCall, NodeId, ResolvedA11y, ResolvedImage, ResolvedTextRun, ResolvedTextRuns,
     ResolvedVisual, ShadowSpec, Size, StickyConstraint, TextMeasureReq, Transform2D,
 };
@@ -190,8 +190,10 @@ fn run_scripted_sequence<H: NativeHostConfig>(
         hint_len: hint.len(),
     };
     host.set_a11y(primary, &a11y);
-    host.set_focus(views[6], true);
-    host.set_focus(views[6], false);
+    host.set_focus(views[6], FocusChange::Focus);
+    host.set_focus(views[6], FocusChange::ShowKeyboard);
+    host.set_focus(views[6], FocusChange::FocusWithoutKeyboard);
+    host.set_focus(views[6], FocusChange::Blur);
 
     let measure_req = TextMeasureReq {
         text_ptr: text_a.as_ptr(),
@@ -453,7 +455,7 @@ fn run_prng_step<H: NativeHostConfig>(
             };
             host.set_a11y(view, &a11y);
         }
-        19 => host.set_focus(view, rng.next_bool()),
+        19 => host.set_focus(view, FocusChange::from_u8(rng.next_usize(4) as u8)),
         20 => host.on_commit_end(),
         21 => {
             let text = WORDS[rng.next_usize(WORDS.len())];

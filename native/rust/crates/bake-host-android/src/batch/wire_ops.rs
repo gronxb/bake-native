@@ -199,9 +199,9 @@ impl PackedCommitBatch {
     }
 
     #[inline(always)]
-    pub(super) fn set_focus(&mut self, view: AndroidViewId, focused: bool) {
+    pub(super) fn set_focus(&mut self, view: AndroidViewId, change: FocusChange) {
         self.begin(tag::SET_FOCUS, view);
-        self.ints.push(focused.into());
+        self.ints.push((change as u8).into());
     }
 
     #[inline(always)]

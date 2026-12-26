@@ -7,7 +7,7 @@ use crate::config::NativeHostConfig;
 use crate::mock_trampolines;
 use crate::paint::PaintSpan;
 use crate::types::{
-    ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ControlPatch, CustomPayload, FocusChange, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
@@ -389,9 +389,9 @@ impl NativeHostConfig for MockHostConfig {
         self.calls.push(HostCall::SetA11y { view, a11y: owned });
     }
 
-    fn set_focus(&mut self, view: Self::View, focused: bool) {
+    fn set_focus(&mut self, view: Self::View, focused: FocusChange) {
         if let Some(state) = self.views.get_mut(&view) {
-            state.focused = focused;
+            state.focused = focused.has_focus();
         }
         self.calls.push(HostCall::SetFocus { view, focused });
     }

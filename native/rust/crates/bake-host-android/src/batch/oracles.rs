@@ -38,7 +38,7 @@ use bake_core::{
     tags::Tag,
 };
 use bake_host::{
-    HostCall as Op, HostNodeKind, ListConfig, MockHostConfig, MockViewId, NativeHostConfig,
+    FocusChange, HostCall as Op, HostNodeKind, ListConfig, MockHostConfig, MockViewId, NativeHostConfig,
     Transform2D as HostTransform,
 };
 
@@ -211,7 +211,7 @@ fn single_flush_reconstructs_all_mutations_in_order() {
             interact(&mut a, live);
             interact(&mut m, original);
             let changes = compare_commit(&mut a, &mut m);
-            saw!(changes, Op::SetFocus { focused: true, .. });
+            saw!(changes, Op::SetFocus { focused: FocusChange::Focus, .. });
             saw!(
                 changes,
                 Op::SetScrollTo {
@@ -246,7 +246,7 @@ fn single_flush_reconstructs_all_mutations_in_order() {
                             offset: 0.,
                             animated: false
                         },
-                        Op::SetFocus { focused: false, .. },
+                        Op::SetFocus { focused: FocusChange::Blur, .. },
                         Op::SetScrollTo {
                             x: 0.,
                             y: 0.,
@@ -389,6 +389,11 @@ fn idle_commands_reach_the_sink_without_another_renderer_commit() {
         a.focus_node(input, true);
         m.focus_node(input_ref, true);
         check(&mut a, &mut m);
+        // The field has the focus and the keyboard is closed.
+        a.focus_node_from_script(input);
+        m.focus_node_from_script(input_ref);
+        assert!(matches!(m.host.calls[..], [Op::SetFocus { focused: FocusChange::ShowKeyboard, .. }]));
+        check(&mut a, &mut m);
         a.focus_node(std::ptr::null_mut(), false);
         m.focus_node(std::ptr::null_mut(), false);
         check(&mut a, &mut m);
@@ -522,7 +527,7 @@ fn bridge_drop_delivers_only_outstanding_mutations() {
         let mut batches = vec![];
         let mut host = AndroidHostBridge::new(Capture(&mut batches));
         host.begin_commit();
-        host.set_focus(AndroidViewId::ROOT, true);
+        host.set_focus(AndroidViewId::ROOT, FocusChange::Focus);
         if committed {
             host.on_commit_end();
         }
@@ -531,7 +536,7 @@ fn bridge_drop_delivers_only_outstanding_mutations() {
             batches,
             [vec![Op::SetFocus {
                 view: MockViewId(1),
-                focused: true
+                focused: FocusChange::Focus
             }]]
         );
     }
@@ -596,7 +601,7 @@ fn direct_writes_wait_only_for_creation_of_their_target() {
         }
         assert!(!host.has_pending_commit());
         host.begin_commit();
-        host.set_focus(first, true);
+        host.set_focus(first, FocusChange::Focus);
         host.set_opacity_direct(last, 0.5);
         host.on_commit_end();
         let mut writes = [DirectOpacity(first, 0.3), DirectTransform(last, t, 3., 4.)];

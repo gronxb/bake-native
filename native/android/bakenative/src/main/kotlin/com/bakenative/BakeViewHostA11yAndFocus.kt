@@ -204,7 +204,11 @@ internal fun keepTapsAfterFocus(view: View, took: Boolean) {
     view.onFocusChangeListener = TouchFocusCleanupListener(view.onFocusChangeListener)
 }
 
-internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean) {
+/**
+ * With [keyboard] a text field also opens the keyboard. Without it the keyboard stays closed: the core gives the focus
+ * back from a layer that opened while the user had no keyboard.
+ */
+internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean, keyboard: Boolean = true) {
     if (focused) {
         // A tapped EditText already started its IME request. The focus echo
         // from the document must not start another show during that animation.
@@ -213,7 +217,9 @@ internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean) {
         view.isFocusableInTouchMode = true
         val took = view.requestFocus()
         if (view !is EditText) keepTapsAfterFocus(view, took)
-        if (view is EditText && took) showKeyboardSoon(view)
+        if (view is EditText && took) {
+            if (keyboard) showKeyboardSoon(view) else hideKeyboardSoon(view)
+        }
     } else {
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         val root = view.rootView

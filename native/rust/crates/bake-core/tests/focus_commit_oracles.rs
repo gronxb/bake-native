@@ -13,7 +13,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 mod support;
 use bake_core::{node::Node, overlay::CloseAction, tags::Tag};
-use bake_host::{HostCall, MockViewId};
+use bake_host::{FocusChange, HostCall, MockViewId};
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
 
@@ -91,6 +91,7 @@ unsafe fn check(doc: &MockDoc, old: *mut Node, new: *mut Node, layout: bool, dir
             })
             .collect();
         assert_eq!(colors, [expected], "one patch, focused={focused}");
+        let focused = if focused { FocusChange::Focus } else { FocusChange::Blur };
         focus.push(HostCall::SetFocus { view, focused });
     }
     assert_eq!(calls.last(), Some(&HostCall::OnCommitEnd));

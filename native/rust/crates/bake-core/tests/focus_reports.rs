@@ -4,7 +4,7 @@ use bake_core::doc::Doc;
 use bake_core::node::{Node, DIRTY_STYLE};
 use bake_core::tags::Tag;
 use bake_css::ElementState;
-use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
+use bake_host::{FocusChange, HostCall, MockHostConfig, NativeHostConfig};
 use std::ptr::null_mut;
 
 type TestDoc = Box<Doc<MockHostConfig>>;
@@ -26,7 +26,7 @@ unsafe fn commands(doc: &mut TestDoc, a: *mut Node) -> Vec<(char, bool)> {
     std::mem::take(&mut doc.host.calls)
         .into_iter()
         .filter_map(|call| match call {
-            HostCall::SetFocus { view, focused } => Some((if view == view_a { 'a' } else { 'b' }, focused)),
+            HostCall::SetFocus { view, focused } => Some((if view == view_a { 'a' } else { 'b' }, focused.has_focus())),
             _ => None,
         })
         .collect()
@@ -146,7 +146,7 @@ fn a_hidden_field_loses_the_focus_before_its_view_leaves() {
             assert!(doc.input.focused.is_null(), "{case}");
             assert!(!(*a).element_state.contains(ElementState::FOCUS), "{case}");
             let at = |wanted: fn(&HostCall) -> bool| doc.host.calls.iter().position(wanted);
-            let blur = at(|c| matches!(c, HostCall::SetFocus { focused: false, .. }));
+            let blur = at(|c| matches!(c, HostCall::SetFocus { focused: FocusChange::Blur, .. }));
             assert!(blur.is_some(), "{case}");
             if class == "gone" {
                 let leaves = at(|c| matches!(c, HostCall::RemoveChild { .. }));

@@ -8,7 +8,7 @@ use crate::{
 fn send_payloads<H: NativeHostConfig>(host: &mut H, root: H::View, bytes: Option<&[u8]>) -> Size {
     let (ptr, len) = bytes.map_or((std::ptr::null(), 0), |b| (b.as_ptr(), b.len()));
     let null = H::null_view();
-    host.set_focus(null, true);
+    host.set_focus(null, crate::FocusChange::Focus);
     host.insert_child(root, null, 0);
     host.remove_child(root, null);
     host.set_control(
