@@ -15,6 +15,7 @@ import {
   webAppFindings,
   webPlugins,
 } from '../build.ts';
+import { forgetRealpaths } from '../build-checks.ts';
 import { errorLines, failureResult } from '../build-errors.ts';
 import type { DevTiming, EmitFn } from '../dev-native-session.ts';
 import {
@@ -429,6 +430,9 @@ export async function createWebRunner(
         if (refused.length) return findings(refused);
         await devServer(pre);
         const web = plugins!;
+        // Files may have come or gone since the last round.
+        web.platform.forget();
+        forgetRealpaths();
         // The generated entry is no watched file: a round that wrote another one (the app gained
         // src/styles.css, a native module's web side) is one the page loads again for.
         const generated = readFileSync(join(pre.gen, 'web-entry.js'), 'utf8');
