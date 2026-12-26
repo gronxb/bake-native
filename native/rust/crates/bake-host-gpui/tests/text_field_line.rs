@@ -34,7 +34,7 @@ const CSS: &str = "
 ";
 
 /// The top of the caret's line in the window and the height of that line, for a focused field with the value `value`.
-fn line(tag: Tag, parent: &str, field: &str, value: &str) -> (f32, f32) {
+fn line(multiline: bool, parent: &str, field: &str, value: &str) -> (f32, f32) {
     let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
     host.set_bundle_dir(Some(bundle()));
     host.load_stylesheet(&format!(
@@ -42,11 +42,12 @@ fn line(tag: Tag, parent: &str, field: &str, value: &str) -> (f32, f32) {
     ));
     let js = format!(
         "var p = __bn.create({view}); __bn.className(p, 'parent');
-         var f = __bn.create({tag}); __bn.className(f, 'field'); __bn.attr(f, 'value', {value:?});
+         var f = __bn.create({tag}); __bn.className(f, 'field'); {multiline} __bn.attr(f, 'value', {value:?});
          __bn.insert(p, f, null); __bn.insert(__bn.root(), p, null); __bn.commit();
          globalThis.__bnDispatch = function() {{ return 0; }};",
         view = Tag::View as u32,
-        tag = tag as u32,
+        multiline = if multiline { "__bn.attr(f, 'multiline', 'true');" } else { "" },
+        tag = Tag::TextInput as u32,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "text-field-line.js")
         .expect("eval the page");
@@ -63,7 +64,7 @@ fn line(tag: Tag, parent: &str, field: &str, value: &str) -> (f32, f32) {
 /// An empty field has the same line, so that its caret does not move with the first letter.
 fn check(parent: &str, field: &str, chromium: (f32, f32)) {
     for value in ["H", ""] {
-        let got = line(Tag::TextInput, parent, field, value);
+        let got = line(false, parent, field, value);
         let near = (got.0 - chromium.0).abs() < 0.05 && (got.1 - chromium.1).abs() < 0.05;
         assert!(
             near,
@@ -114,13 +115,13 @@ fn a_line_height_of_the_font_size_is_too_low_and_one_px_more_is_not() {
     check("", "line-height: 16px", (8.0, 16.0));
 }
 
-/// A `<textarea>` keeps its lines at the CSS `line-height`, whatever its height. This is what we do today and no
-/// measured number.
+/// A `<textarea>` keeps its lines at the CSS `line-height`, whatever its height (Chromium: 4 rows of
+/// 14px lines are 56px high).
 #[test]
 fn a_field_with_several_lines_keeps_its_line_height() {
     for height in ["", "height: 60px"] {
         let (_, h) = line(
-            Tag::TextArea,
+            true,
             "",
             &format!("font-size: 16px; line-height: 14px; {height}"),
             "H",
