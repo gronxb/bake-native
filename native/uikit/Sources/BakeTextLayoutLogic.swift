@@ -303,7 +303,7 @@ enum BakeTextLayoutLogic {
 
   /// Where a line starts. A line that is `cut` at a letter was too long, so it stands at the start edge.
   static func alignment(_ alignment: BakeTextAlignmentKind, cut: Bool, rightToLeft: Bool) -> BakeTextAlignmentKind {
-    cut ? (rightToLeft ? .right : .left) : alignment
+    alignment
   }
 
   /// Computes horizontal drawing origin for a line of width `lineWidth` inside `availWidth`.
@@ -355,6 +355,7 @@ enum BakeTextLayoutLogic {
     shapedLine: (NSAttributedString) -> CTLine = { CTLineCreateWithAttributedString($0) },
     makeAttributed: (String) -> NSAttributedString
   ) -> (displayed: String, clampedPrefix: String?) {
+    let cutAtLetter = false
     guard rawMaxLines > 0, ellipsis, !str.isEmpty, availWidth.isFinite, availWidth > 1 else {
       return (str, nil)
     }

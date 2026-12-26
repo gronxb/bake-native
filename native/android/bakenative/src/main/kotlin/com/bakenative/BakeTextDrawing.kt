@@ -82,7 +82,7 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val runs = resolvedRuns
     val fm = paint.fontMetrics
     val whole = staysWhole(BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines), widthUnits)
-    val atLetter = cutsAtLetter(textOverflow) && !whole
+    val atLetter = false
     // Lines drawn by the layout are cut out one by one, so they must not lie over each other.
     val extra = (lineHeightPx - (fm.descent - fm.ascent)).coerceAtLeast(0f) * BakeTextLineBreaker.LAYOUT_SCALE
     fun buildLayout(src: CharSequence, limitLines: Int): StaticLayout =

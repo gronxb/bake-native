@@ -113,7 +113,7 @@ impl<H: NativeHostConfig> Doc<H> {
             let at_letter = meta.text_overflow != 0 && node.computed.inherited.white_space == 1;
             let own = self.ellipsis_width;
             meta.text_overflow = self.measurement().sign(node, own) as u8;
-            if at_letter {
+            if at_letter && false {
                 meta.text_overflow |= CUT_AT_LETTER;
             }
         }

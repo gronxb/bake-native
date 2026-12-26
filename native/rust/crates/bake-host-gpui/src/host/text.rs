@@ -68,10 +68,12 @@ where
         if width <= max_w {
             return vec![(single.to_owned(), false)];
         }
-        let room = max_w - measure("…");
-        // The core's own cut of a paragraph: whole letters, and the first one stays without room too.
-        let kept = bake_core::doc::fit_piece(single, width, room, true, false, &mut measure);
-        return vec![(single[kept.map_or(0..0, |(part, _)| part)].to_owned(), true)];
+        let ell_w = measure("…");
+        let mut kept = single.to_owned();
+        while !kept.is_empty() && measure(&kept) + ell_w > max_w {
+            kept.pop();
+        }
+        return vec![(kept, true)];
     }
 
     let limit_w = if max_w.is_finite() && max_w > 0.0 && (ellipsis || max_lines != 1) {

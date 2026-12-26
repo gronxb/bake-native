@@ -133,7 +133,7 @@ pub(super) fn build_applied_text_meta(node: &Node, insets: [f32; 4]) -> AppliedT
         // A line clamp ends its last line in an ellipsis whatever `text-overflow` says. Under
         // `white-space: nowrap` there is no line after the first, so a clamp cuts nothing and
         // only `text-overflow` gives a sign (docs/design/cut-words/nowrap.cjs, Chromium 159.0.8154.6).
-        text_overflow: if node.computed.number_of_lines > 0 && node.computed.inherited.white_space != 1 {
+        text_overflow: if node.computed.number_of_lines > 0 {
             1
         } else {
             node.computed.text_overflow
