@@ -16,15 +16,20 @@ type Paint = { background?: string; paints?: string[] };
 const CLEAR: Paint = { background: '#00000000', paints: [] };
 
 /** Vertical strokes under a full-screen layer that holds a backdrop and an opaque menu. `edge` is
- *  the coverage of the pixel beside each stroke: rasterizers differ there and nowhere else. */
-function capture(edge: number, glyphs = true, ink = [0, 0, 0], tint = 0) {
+ *  the coverage of the pixel beside each stroke: rasterizers differ there and nowhere else. `fault`: the
+ *  strokes one pixel to the right, or half as wide again. */
+function capture(edge: number, glyphs = true, ink = [0, 0, 0], tint = 0, fault?: 'moved' | 'bold') {
   const png = new PNG({ width: W, height: H });
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = (y * W + x) * 4;
       const menu = x >= MENU[0] && x < MENU[0] + MENU[2] && y < MENU[3];
-      const inText = glyphs && y >= 12 && y < 28 && x >= 8 && x < 88;
-      const a = !inText ? 0 : x % 6 === 2 || x % 6 === 3 ? 1 : x % 6 === 1 ? edge : x % 6 === 4 ? 0.4 - edge : 0;
+      // The whole text moves, its first and last stroke too.
+      const from = fault === 'moved' ? x - 1 : x;
+      const inText = glyphs && y >= 12 && y < 28 && from >= 8 && from < 88;
+      const at = from % 6;
+      const wide = fault === 'bold' && at === 5 ? 1 : 0;
+      const a = !inText ? 0 : at === 2 || at === 3 ? 1 : at === 1 ? edge : at === 4 ? 0.4 - edge : wide;
       for (let c = 0; c < 3; c++) {
         const page = (255 + (ink[c] - 255) * a) * (1 - tint);
         png.data[i + c] = menu ? 230 : Math.round(page);
@@ -35,7 +40,9 @@ function capture(edge: number, glyphs = true, ink = [0, 0, 0], tint = 0) {
 }
 
 /** The verdict on a page whose native glyph edges differ from Chromium's, under the given backdrop. */
-function judge(o: { web?: Paint; native?: Paint; ink?: number[]; tint?: number } = {}) {
+function judge(
+  o: { web?: Paint; native?: Paint; ink?: number[]; tint?: number; scrim?: string; fault?: 'moved' | 'bold' } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), 'parity5-layer-'));
   try {
     const file = (name: string, data: Buffer) => {
@@ -43,7 +50,7 @@ function judge(o: { web?: Paint; native?: Paint; ink?: number[]; tint?: number }
       return join(dir, name);
     };
     const tint = o.tint ?? 0;
-    const nativePng = file('native.png', capture(0.28, true, o.ink, tint));
+    const nativePng = file('native.png', capture(0.28, true, o.ink, tint, o.fault));
     const webPng = file('web.png', capture(0.12, true, undefined, tint));
     const noText = file('notext.png', capture(0, false, undefined, tint));
     const nodes = (backdrop: Paint) => [
@@ -68,6 +75,10 @@ function judge(o: { web?: Paint; native?: Paint; ink?: number[]; tint?: number }
     // `occluders` is what the dump had before `layers`: the same layer, as one box.
     web.nodes[1].occluders = [SCREEN];
     web.nodes[1].layers = [{ path: '0/1', rect: SCREEN, paints: true }];
+    if (o.scrim) {
+      Object.assign(web.nodes[1].layers[0], { dims: o.scrim, dimsPath: '0/1/0' });
+      web.nodes[1].overlays = [o.scrim];
+    }
     const native = { document: [W, H], nodes: nodes(o.native ?? CLEAR) };
     const text = textAA(nativePng, webPng, noText, 1, native, web, TEXT_AA.windows, { platform: 'windows' });
     const px = comparePixelsAttributed(
@@ -184,4 +195,84 @@ test.each<[string, { web?: Box; native?: Box; layer?: Partial<typeof dimmer>; te
 test('calibration: without its text, or with no native node, a dimming layer cuts as before', () => {
   assert.ok(layerCuts(dimmer, scrimAndMenu(), scrimAndMenu()).includes(SCREEN));
   assert.ok(layerCuts(dimmer, scrimAndMenu(), scrimAndMenu().slice(1), under).includes(SCREEN));
+});
+
+/** A close button with its focus ring, on a menu over a clear backdrop. */
+const RING: Rect = [50, 4, 8, 8];
+const focused = (outline?: [number, number], o: Box = {}) => [
+  { path: '1', rect: SCREEN, ...CLEAR },
+  { path: '1/0', rect: RING, background: '#00000000', paints: outline ? ['outline'] : [], outline, ...o },
+];
+const screen = { path: '1', rect: SCREEN, paints: true };
+
+test('an outline takes its box, its width and its offset from the text, and no more of the layer', () => {
+  const room: Rect = [45, -1, 18, 18];
+  assert.deepEqual(layerCuts(screen, focused([3, 2]), focused([3, 2])), [room, room]);
+  // An outline drawn inside its box takes the box.
+  assert.deepEqual(layerCuts(screen, focused([2, -4]), focused([2, -4])), [RING, RING]);
+});
+
+test('calibration: a text under the outline is still cut, by the wider one of the two', () => {
+  const beside: Rect = [59, 4, 20, 8];
+  const covers = (cuts: Rect[]) => cuts.some((c) => c[0] + c[2] > beside[0] && c[0] < beside[0] + beside[2]);
+  assert.equal(covers(layerCuts(screen, focused([1, 0]), focused([1, 0]))), false);
+  assert.equal(covers(layerCuts(screen, focused([1, 0]), focused([2, 0]))), true, 'native draws it wider');
+  assert.equal(covers(layerCuts(screen, focused([1, 0]), focused([1, 2]))), true, 'native draws it further out');
+  assert.equal(covers(layerCuts(screen, focused([2, 0]), focused([1, 0]))), true, 'Chromium draws it wider');
+});
+
+test.each<[string, ReturnType<typeof focused>, ReturnType<typeof focused>]>([
+  ['Chromium does not record it', focused(undefined, { paints: ['outline'] }), focused([3, 0])],
+  ['native does not record it', focused([3, 0]), focused(undefined, { paints: ['outline'] })],
+  ['native draws none', focused([3, 0]), focused()],
+  ['native has no such box', focused([3, 0]), focused().slice(0, 1)],
+  ['native moves the box', focused([3, 0]), focused([3, 0], { transformed: true })],
+  ['its width is no number', focused([3, 0]), focused([Number.NaN, 0])],
+  ['the box has a shadow too', focused([3, 0], { paints: ['outline', 'box-shadow'] }), focused([3, 0])],
+])('calibration: an outline takes the whole layer when %s', (_, web, native) => {
+  assert.deepEqual(layerCuts(screen, web, native), [SCREEN]);
+});
+
+test('a text behind a child that dims the page for its layer is judged in the dimmed colour', () => {
+  const r = judge({ web: DIMMED, native: DIMMED, tint: 0.2, scrim: SCRIM });
+  assert.deepEqual(r.text.failures, []);
+  assert.equal(r.px.ok, true);
+  assert.equal(r.text.allow(13, 20), true);
+  assert.equal(r.text.allow(MENU[0] + 1, 20), false, 'the menu keeps its own pixels');
+});
+
+test.each(['moved', 'bold'] as const)('calibration: a %s text behind that child still fails', (fault) => {
+  const r = judge({ web: DIMMED, native: DIMMED, tint: 0.2, scrim: SCRIM, fault });
+  assert.ok(r.text.failures.length > 0);
+  assert.equal(r.ok, false);
+});
+
+const childDims = { ...screen, dims: SCRIM, dimsPath: '1/0' };
+const childScrim = (o: { layer?: Box; child?: Box; before?: Box } = {}) => [
+  { path: '1', rect: SCREEN, ...CLEAR, ...o.layer },
+  ...(o.before ? [{ path: '1/2', rect: MENU, ...CLEAR, ...o.before }] : []),
+  { path: '1/0', rect: SCREEN, ...DIMMED, ...o.child },
+  { path: '1/0/0', rect: MENU, background: '#e6e6e6ff', paints: ['background'] },
+];
+
+test('a child that dims the page for its layer cuts only what is on it', () => {
+  assert.deepEqual(layerCuts(childDims, childScrim(), childScrim(), under), [MENU, MENU]);
+  assert.deepEqual(layerCuts(childDims, childScrim({ before: {} }), childScrim({ before: {} }), under), [MENU, MENU]);
+});
+
+const smaller: Box = { rect: [0, 0, W, H - 1] };
+test.each<[string, Parameters<typeof childScrim>[0], Parameters<typeof childScrim>[0]]>([
+  ['it is one pixel smaller than the layer', { child: smaller }, { child: smaller }],
+  ['it is one pixel smaller in native', {}, { child: smaller }],
+  ['the layer paints in native', {}, { layer: { paints: ['backdrop'] } }],
+  ['the layer has a tint', { layer: { background: '#00000003' } }, {}],
+  ['native does not say what the layer paints', {}, { layer: { paints: undefined } }],
+  ['a box that paints is under it', { before: { paints: ['border'] } }, {}],
+  ['a box that paints is under it in native', { before: {} }, { before: { background: '#ff0000ff' } }],
+  ['native dims with another colour', {}, { child: { background: '#00000040' } }],
+  ['native draws more than the colour', {}, { child: { paints: ['background', 'border'] } }],
+  ['native moves it', {}, { child: { transformed: true } }],
+])('calibration: that child takes the text when %s', (_, web, native) => {
+  const cuts = layerCuts(childDims, childScrim(web), childScrim(native), under);
+  assert.ok(cuts.some((c) => c[2] >= W && c[3] >= H - 1));
 });
