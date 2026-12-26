@@ -392,7 +392,7 @@ Not supported (a build error; any other handler is `event-unknown`):
     ["System dialogs (return promises)","`alert`, `confirm`, `prompt`"],
     ["Media queries","`matchMedia`: every query of `@media`"],
     ["Logging","`console.{log, debug, info, warn, error, assert, count, countReset, group, groupCollapsed, groupEnd, table, time, timeEnd, timeLog, trace, dir, clear}`"],
-    ["`Intl`","Every native target. Intl.Collator, Intl.DateTimeFormat, Intl.NumberFormat and Intl.getCanonicalLocales, over the platform's ICU (Foundation on iOS and macOS). Hermes has no Intl.PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat or supportedValuesOf, and the Intl lint names what to use instead"],
+    ["`Intl`","Every native target. Intl.Collator, Intl.DateTimeFormat, Intl.NumberFormat and Intl.getCanonicalLocales, over the platform's ICU (Foundation on iOS and macOS). An older Android has older language data, so a word, a space, the place of a symbol or a separator can differ from the web: an amount in en-DE is 1.234,50 on Android 9 and 1,234.50 in Chromium. Do not read a number back from its formatted text. On Android 9 the unit petabyte is wrong: 5 petabytes show as 5, and 5 grams per petabyte as 5g. In a few locales such as tr-TR, Chromium writes a currency's symbol and its name for currencyDisplay: 'name'; Android writes only the name. Hermes has no Intl.PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat or supportedValuesOf, and the Intl lint names what to use instead"],
   ]}
 />
 

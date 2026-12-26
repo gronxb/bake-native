@@ -1,25 +1,18 @@
 package com.bakenative
 
-import android.icu.text.CompactDecimalFormat
 import android.icu.text.DateFormat
 import android.icu.text.DateTimePatternGenerator
-import android.icu.text.DecimalFormat
-import android.icu.text.MeasureFormat
-import android.icu.text.NumberFormat
 import android.icu.text.NumberingSystem
 import android.icu.text.RuleBasedCollator
 import android.icu.text.SimpleDateFormat
 import android.icu.lang.UCharacter
 import android.icu.util.Calendar
-import android.icu.util.Currency
-import android.icu.util.Measure
 import android.icu.util.MeasureUnit
 import android.icu.util.TimeZone
 import android.icu.util.ULocale
 import android.os.Build
+import com.bakenative.newer.Numbers31
 import com.bakenative.newer.Numbers37
-import java.io.ByteArrayOutputStream
-import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.text.AttributedCharacterIterator
@@ -43,24 +36,41 @@ internal object BakeNativeIntl {
     }
 
     private class Answer {
-        private val out = ByteArrayOutputStream()
-        private val word = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+        private var out = ByteArray(128)
+        private var size = 0
+
+        private fun need(count: Int) {
+            if (size + count > out.size) out = out.copyOf(maxOf(out.size * 2, size + count))
+        }
+
+        private fun int(x: Int) {
+            need(4)
+            for (shift in 0..24 step 8) out[size++] = (x shr shift).toByte()
+        }
+
+        /** Names of parts and most digits are ASCII: they go into the answer without an array of their own. */
         fun str(s: String): Answer {
-            val b = s.toByteArray(Charsets.UTF_8)
-            word.clear()
-            word.putInt(b.size)
-            out.write(word.array(), 0, 4)
-            out.write(b)
+            if (s.all { it.code < 128 }) {
+                int(s.length)
+                need(s.length)
+                for (c in s) out[size++] = c.code.toByte()
+            } else {
+                val b = s.toByteArray(Charsets.UTF_8)
+                int(b.size)
+                need(b.size)
+                b.copyInto(out, size)
+                size += b.size
+            }
             return this
         }
         fun num(x: Double): Answer {
-            word.clear()
-            word.putDouble(x)
-            out.write(word.array(), 0, 8)
+            val bits = x.toRawBits()
+            int(bits.toInt())
+            int((bits ushr 32).toInt())
             return this
         }
         fun part(type: String, value: String): Answer = str(type).str(value)
-        fun bytes(): ByteArray = out.toByteArray()
+        fun bytes(): ByteArray = out.copyOf(size)
     }
 
     private inline fun answer(block: () -> Answer): ByteArray? =
@@ -227,7 +237,12 @@ internal object BakeNativeIntl {
 
     // ---- Numbers
 
-    private val numberFormats = object : LinkedHashMap<String, Any>(16, 0.75f, true) {
+    /**
+     * Shared by all JavaScript threads: the root's and each worker's.
+     * Lock order: never take this lock while holding an OlderNumberFormat's. No number is written under this one, so no
+     * thread has both.
+     */
+    internal val numberFormats: MutableMap<String, Any> = object : LinkedHashMap<String, Any>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any>) = size > 32
     }
 
@@ -235,117 +250,54 @@ internal object BakeNativeIntl {
         val r = Request(request)
         val tag = r.str()
         val skeleton = r.str()
-        val x = r.num()
-        val out = Answer()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-            val f = synchronized(numberFormats) {
-                numberFormats.getOrPut("$tag\u0000$skeleton") { Numbers37.formatter(skeleton, locale(tag)) }
-            }
-            parts(Numbers37.format(f, x), out) { attrs -> numberType(attrs, x) }
-        } else {
-            synchronized(numberFormats) {
-                val f = numberFormats.getOrPut("$tag\u0000$skeleton") { Api29.formatter(locale(tag), skeleton) } as Api29.Formatter
-                Api29.format(f, x, out)
-            }
+        // ICU shows the sign bit of a NaN: "-NaN".
+        val x = r.num().let { if (it.isNaN()) Double.NaN else it }
+        val key = "$tag\u0000$skeleton"
+        val f = synchronized(numberFormats) { numberFormats.getOrPut(key) { numberFormatter(skeleton, numberLocale(tag)) } }
+        val number = if (f is OlderNumberFormat) null else textUnlessIcuCannotName(skeleton) {
+            // An if, not check(): Android Lint does not read an API level from check().
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Numbers31.format(f, x) else error("no newer formatter on API ${Build.VERSION.SDK_INT}")
         }
+        val parts = if (number != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Numbers31.parts(number, x)
+        } else {
+            // The older formatter stays for the next numbers. Another thread can have put it there already.
+            val older = f as? OlderNumberFormat ?: synchronized(numberFormats) {
+                numberFormats[key] as? OlderNumberFormat ?: olderFormat(skeleton, numberLocale(tag)).also { numberFormats[key] = it }
+            }
+            older.format(x)
+        }
+        val percentUnit = number != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN && "measure-unit/concentr-percent" in skeleton
+        val out = Answer()
+        for (i in parts.types.indices)
+            out.part(parts.types[i].let { if (percentUnit && it == "percentSign") "unit" else it }, parts.texts[i])
         out
     }
 
-    private fun numberType(attrs: Set<AttributedCharacterIterator.Attribute>, x: Double): String {
-        // The most specific field wins: a group separator is also inside the integer.
-        val order = listOf(
-            NumberFormat.Field.GROUPING_SEPARATOR to "group",
-            NumberFormat.Field.DECIMAL_SEPARATOR to "decimal",
-            NumberFormat.Field.EXPONENT_SYMBOL to "exponentSeparator",
-            NumberFormat.Field.EXPONENT_SIGN to "exponentMinusSign",
-            NumberFormat.Field.EXPONENT to "exponentInteger",
-            NumberFormat.Field.SIGN to (if (x < 0 || (x == 0.0 && 1.0 / x < 0)) "minusSign" else "plusSign"),
-            NumberFormat.Field.PERCENT to "percentSign",
-            NumberFormat.Field.PERMILLE to "permilleSign",
-            NumberFormat.Field.CURRENCY to "currency",
-            NumberFormat.Field.FRACTION to "fraction",
-            NumberFormat.Field.INTEGER to (if (x.isNaN()) "nan" else if (x.isInfinite()) "infinity" else "integer"),
-        )
-        for ((field, type) in order) if (field in attrs) return type
-        // Both fields are public from API 31. API 30 has them hidden, so an app must not read them there.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (NumberFormat.Field.COMPACT in attrs) return "compact"
-            if (NumberFormat.Field.MEASURE_UNIT in attrs) return "unit"
-        }
-        return "literal"
+    /**
+     * ECMA-402 has only numbering systems of ten digits. For another one, such as "roman" or "native", Chromium takes the
+     * locale's own digits.
+     */
+    private fun numberLocale(tag: String): ULocale {
+        val asked = locale(tag)
+        val name = asked.getKeywordValue("numbers") ?: return asked
+        val simple = name !in setOf("native", "traditional", "traditio", "finance") && NumberingSystem.getInstanceByName(name)?.isAlgorithmic == false
+        return if (simple) asked else asked.setKeywordValue("numbers", null)
     }
 
-    /**
-     * Before API 37, NumberFormatter.forSkeleton is unavailable. Its tokens configure the older
-     * formatters (DecimalFormat, CompactDecimalFormat, MeasureFormat). Sign display and the
-     * unit-width variants of currencies are not available there.
-     */
-    private object Api29 {
-        class Formatter(val number: NumberFormat, val unit: MeasureUnit?, val per: MeasureUnit?, val measure: MeasureFormat?)
+    private fun numberFormatter(skeleton: String, locale: ULocale): Any = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN -> Numbers37.formatter(skeleton, locale)
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            Numbers31.formatter(NumberOptions.read(skeleton), locale) { checkNotNull(unitOf(it)) }
+        else -> olderFormat(skeleton, locale)
+    }
 
-        fun formatter(loc: ULocale, skeleton: String): Formatter {
-            val tokens = skeleton.split(' ').filter { it.isNotEmpty() }
-            val currency = tokens.firstOrNull { it.startsWith("currency/") }?.removePrefix("currency/")
-            val compact = tokens.firstOrNull { it.startsWith("compact-") }
-            val nf: NumberFormat = when {
-                compact != null -> CompactDecimalFormat.getInstance(loc, if (compact == "compact-long") CompactDecimalFormat.CompactStyle.LONG else CompactDecimalFormat.CompactStyle.SHORT)
-                currency != null -> NumberFormat.getInstance(loc, when {
-                    "unit-width-iso-code" in tokens -> NumberFormat.ISOCURRENCYSTYLE
-                    "unit-width-full-name" in tokens -> NumberFormat.PLURALCURRENCYSTYLE
-                    "sign-accounting" in tokens -> NumberFormat.ACCOUNTINGCURRENCYSTYLE
-                    else -> NumberFormat.CURRENCYSTYLE
-                }).apply { this.currency = Currency.getInstance(currency) }
-                "percent" in tokens -> NumberFormat.getPercentInstance(loc)
-                "scientific" in tokens || "engineering" in tokens -> NumberFormat.getScientificInstance(loc)
-                else -> NumberFormat.getNumberInstance(loc)
-            }
-            for (t in tokens) {
-                when {
-                    t == "group-off" -> nf.isGroupingUsed = false
-                    t == "precision-integer" -> { nf.minimumFractionDigits = 0; nf.maximumFractionDigits = 0 }
-                    t.startsWith(".") -> {
-                        nf.minimumFractionDigits = t.count { it == '0' }
-                        nf.maximumFractionDigits = t.length - 1
-                    }
-                    t.startsWith("@") -> (nf as? DecimalFormat)?.apply {
-                        setSignificantDigitsUsed(true)
-                        minimumSignificantDigits = t.count { it == '@' }
-                        maximumSignificantDigits = t.length
-                    }
-                    t.startsWith("integer-width/+") -> nf.minimumIntegerDigits = t.length - "integer-width/+".length
-                    t == "rounding-mode-half-up" -> nf.roundingMode = BigDecimal.ROUND_HALF_UP
-                }
-            }
-            val unit = tokens.firstOrNull { it.startsWith("measure-unit/") }?.let { unitOf(it.removePrefix("measure-unit/")) }
-            val per = tokens.firstOrNull { it.startsWith("per-measure-unit/") }?.let { unitOf(it.removePrefix("per-measure-unit/")) }
-            val measure = unit?.let {
-                val width = when {
-                    "unit-width-narrow" in tokens -> MeasureFormat.FormatWidth.NARROW
-                    "unit-width-full-name" in tokens -> MeasureFormat.FormatWidth.WIDE
-                    else -> MeasureFormat.FormatWidth.SHORT
-                }
-                MeasureFormat.getInstance(loc, width, nf)
-            }
-            return Formatter(nf, unit, per, measure)
-        }
+    private fun olderFormat(skeleton: String, locale: ULocale) = OlderNumberFormat(locale, NumberOptions.read(skeleton), ::unitOf)
 
-        /** `type-subtype` (the skeleton's measure unit) as a MeasureUnit. */
-        private fun unitOf(id: String): MeasureUnit? {
-            val type = id.substringBefore('-')
-            val subtype = id.substringAfter('-')
-            return MeasureUnit.getAvailable(type).firstOrNull { it.subtype == subtype }
-        }
-
-        fun format(f: Formatter, x: Double, out: Answer) {
-            val m = f.measure
-            if (m != null && f.unit != null) {
-                val text = if (f.per != null) m.formatMeasurePerUnit(Measure(x, f.unit), f.per, StringBuilder(), java.text.FieldPosition(0)).toString()
-                    else m.format(Measure(x, f.unit))
-                out.part("literal", text)
-                return
-            }
-            parts(f.number.formatToCharacterIterator(x), out) { attrs -> numberType(attrs, x) }
-        }
+    /** `type-subtype` (the skeleton's measure unit) as a MeasureUnit; null when this Android version has no such unit. */
+    private fun unitOf(id: String): MeasureUnit? {
+        val subtype = id.substringAfter('-')
+        return MeasureUnit.getAvailable(id.substringBefore('-')).firstOrNull { it.subtype == subtype }
     }
 
     // ---- Collation and case mapping
