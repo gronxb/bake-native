@@ -308,6 +308,9 @@ pub struct ResolvedTextRuns {
     /// The core made the box for unbroken lines: only the text's own line breaks end them. When `false`, a host with
     /// [`BREAKS_LINES`](crate::NativeHostConfig::BREAKS_LINES) decides by the width of the text.
     pub unbroken: bool,
+    /// The text may have lines below its box, and `overflow` shows them. The core does not measure a text for this, so
+    /// a host with [`CUTS_TEXT_AT_ITS_FRAME`](crate::NativeHostConfig::CUTS_TEXT_AT_ITS_FRAME) counts the lines.
+    pub runs_out_below: bool,
     pub insets: [f32; 4],
 }
 
@@ -322,6 +325,7 @@ impl Default for ResolvedTextRuns {
             direction: 0,
             text_transform: 0,
             unbroken: false,
+            runs_out_below: false,
             insets: [0.0; 4],
         }
     }
@@ -348,6 +352,7 @@ impl ResolvedTextRuns {
             direction,
             text_transform,
             unbroken: false,
+            runs_out_below: false,
             insets,
         }
     }
@@ -355,6 +360,11 @@ impl ResolvedTextRuns {
     #[inline]
     pub fn with_unbroken(self, unbroken: bool) -> Self {
         Self { unbroken, ..self }
+    }
+
+    #[inline]
+    pub fn with_runs_out_below(self, runs_out_below: bool) -> Self {
+        Self { runs_out_below, ..self }
     }
 
     /// # Safety

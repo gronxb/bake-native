@@ -71,6 +71,7 @@ impl<H: NativeHostConfig> Doc<H> {
         node: *mut Node,
         vk: u32,
         dirty: u16,
+        layout_ran: bool,
         my_in_scroll: Frame,
         insets_moved: bool,
         stats: &mut CommitStats,
@@ -189,32 +190,42 @@ impl<H: NativeHostConfig> Doc<H> {
             let meta = self.text_meta(&*node, insets);
             let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
             let unbroken = H::BREAKS_LINES && unbroken::is_unbroken(&*node, my_in_scroll.w - insets[1] - insets[3], self.dpr);
-            let unbroken_moved = std::mem::replace(&mut (*node).applied.unbroken, unbroken) != unbroken;
-            let mut need_text = (dirty & DIRTY_TEXT) != 0
-                || !(*node).applied.text_applied
-                || (*node).applied.text_meta != Some(meta);
+            let unbroken_moved = std::mem::replace(&mut (*node).applied.lines.unbroken, unbroken) != unbroken;
+            let text_moved = (dirty & DIRTY_TEXT) != 0 || !(*node).applied.text_applied;
+            let run_out_below = if layout_ran {
+                H::CUTS_TEXT_AT_ITS_FRAME && self.runs_out_below(node)
+            } else if text_moved {
+                self.may_run_out_below(node)
+            } else {
+                (*node).applied.lines.run_out_below
+            };
+            // The host has the text of a "may" already, so a text that fits after all is no reason for a call.
+            let starts_to_run_out = run_out_below && !(*node).applied.lines.run_out_below;
+            let mut need_text = text_moved || starts_to_run_out || (*node).applied.text_meta != Some(meta);
             if !need_text && (insets_moved || unbroken_moved) {
                 need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets(), unbroken);
                 stats.host_calls += u32::from(!need_text);
             }
             if need_text {
+                (*node).applied.lines.run_out_below = run_out_below;
+                let lines = (*node).applied.lines;
                 if self.host.supports(|h| h.set_text.is_some()) {
                     if let Some(p) = &(*node).paragraph {
                         let runs = p.resolved_runs(node as *const Node);
                         if runs.is_empty() {
-                            self.host.apply_text(view, "", text_measure::run_font(&*node), sent, unbroken);
+                            self.host.apply_text(view, "", text_measure::run_font(&*node), sent, lines);
                         } else {
-                            self.host.apply_runs(view, &runs, sent, unbroken);
+                            self.host.apply_runs(view, &runs, sent, lines);
                         }
                     } else if let Some(bal) = (*node).balanced_text.as_deref() {
                         self.host
-                            .apply_text(view, bal, text_measure::run_font(&*node), sent, unbroken);
+                            .apply_text(view, bal, text_measure::run_font(&*node), sent, lines);
                     } else {
                         let raw = (*node).text.as_deref().unwrap_or("");
                         let s =
                             text_breaks::format_host_display_text(&*node, raw, meta.text_transform);
                         self.host
-                            .apply_text(view, &s, text_measure::run_font(&*node), sent, unbroken);
+                            .apply_text(view, &s, text_measure::run_font(&*node), sent, lines);
                     }
                     stats.host_calls += 1;
                 }
@@ -233,7 +244,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if (*node).applied.text_meta != Some(meta) {
                 if self.host.supports(|h| h.set_text.is_some()) {
                     self.host
-                        .apply_text(view, "", text_measure::run_font(&*node), meta, false);
+                        .apply_text(view, "", text_measure::run_font(&*node), meta, TextLines::default());
                     stats.host_calls += 1;
                 }
                 (*node).applied.text_meta = Some(meta);

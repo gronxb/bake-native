@@ -131,7 +131,7 @@ extension BakeText {
   }
 
   func updateOverflowTextLayer() {
-    let pad = computeTextOverflowPadding()
+    let pad = computeTextOverflowPadding().cappedBelow(boxHeight: bounds.height, scale: textScale)
     if pad.needsOverlay {
       let ov = overflowTextView ?? {
         let v = BakeOverflowTextView(frame: .zero)

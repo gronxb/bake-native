@@ -91,6 +91,8 @@ typedef struct BakeResolvedTextRuns {
   uint8_t max_lines, text_align, text_overflow, direction, text_transform;
   // Always 0 here: only a host that breaks the lines itself hears when its box is made for unbroken lines.
   uint8_t unbroken;
+  // The text may have lines below its box, and shows them. The label counts them and makes room.
+  uint8_t runs_out_below;
   float insets[4];
 } BakeResolvedTextRuns;
 

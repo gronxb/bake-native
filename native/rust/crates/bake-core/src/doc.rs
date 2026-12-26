@@ -118,7 +118,7 @@ use crate::sticky::{
 };
 use crate::style::{
     Applied, AppliedImageSpec, AspectRatio, Dim, Frame,
-    InheritedStyle, StyleComputed, Transform2D,
+    InheritedStyle, StyleComputed, Transform2D, TextLines,
 };
 use crate::style_keys::{StyleKey, HANDLER_PRESS, UNIT_POINT};
 use crate::tags::{

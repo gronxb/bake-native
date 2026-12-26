@@ -84,6 +84,14 @@ impl TaffyLayout {
         })
     }
 
+    /// The height that the last layout left for the content of `id`.
+    pub(crate) fn leaf_height(&self, id: LayoutNodeId) -> f32 {
+        self.tree.layout(id).map_or(0.0, |l| {
+            let bottom = l.padding.bottom + l.border.bottom + l.scrollbar_size.height;
+            self.grid.css((l.size.height - (l.padding.top + l.border.top) - bottom).max(0.0))
+        })
+    }
+
     pub(crate) fn has_no_size(&self, id: LayoutNodeId) -> bool {
         self.tree.layout(id).is_ok_and(|l| l.size.width == 0.0 && l.size.height == 0.0)
     }
@@ -93,6 +101,14 @@ impl TaffyLayout {
         self.tree.layout(id).map_or(0.0, |l| {
             let end = if self.scrolls(id) { l.padding.bottom } else { 0.0 };
             self.grid.css((l.scrollable_overflow_rect.bottom() - l.padding.top - end).max(0.0))
+        })
+    }
+
+    /// Whether the content of `id` ended below its box in the last layout.
+    pub(crate) fn ends_below(&self, id: LayoutNodeId) -> bool {
+        self.tree.layout(id).is_ok_and(|l| {
+            let height = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
+            l.scrollable_overflow_rect.bottom() > height.max(0.0) + NOISE
         })
     }
 
@@ -175,9 +191,7 @@ impl TaffyLayout {
         if out_beside && !self.ends_beside(id, own.border.left + content.right()) {
             return None;
         }
-        let height = own.size.height - own.border.top - own.border.bottom - own.scrollbar_size.height;
-        let out_below = content.bottom() > height.max(0.0) + NOISE;
-        Some(self.room_around(id, !out_below, false)? - (own.border.top + own.padding.top))
+        Some(self.room_around(id, !self.ends_below(id), false)? - (own.border.top + own.padding.top))
     }
 
     /// How far it is from the top of the box of `id`, or from its left side when `beside`, to the end of the next box around it

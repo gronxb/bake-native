@@ -164,6 +164,7 @@ impl Default for CHostVTable {
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 impl NativeHostConfig for CHostVTable {
     type View = *mut c_void;
+    const CUTS_TEXT_AT_ITS_FRAME: bool = true;
 
     fn with_link(
         &mut self, parent: Self::View, child: Self::View, index: u32,

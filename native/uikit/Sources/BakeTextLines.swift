@@ -36,6 +36,8 @@ final class BakeTextLines {
 
   private var entries: [Key: Paragraph] = [:]
   private(set) var shapeCount = 0
+  /// How often the lines of a text were counted for the room below its box.
+  var countedTexts = 0
 
   func clear() {
     entries.removeAll(keepingCapacity: true)

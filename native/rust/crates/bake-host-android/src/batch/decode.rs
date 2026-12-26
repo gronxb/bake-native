@@ -306,6 +306,7 @@ impl Reader<'_> {
             // Bits 0 to 3: text-transform. Bit 4: unbroken lines.
             text_transform: transform & 15,
             unbroken: transform & 16 != 0,
+            runs_out_below: false,
             insets: self.quad(),
             runs: (0..count)
                 .map(|_| {

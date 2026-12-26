@@ -5,7 +5,7 @@ use crate::{
     doc::{DocHooks, HostCallbacks},
     host_values,
     node::Node,
-    style::{AppliedImageSpec, AppliedTextMeta},
+    style::{AppliedImageSpec, AppliedTextMeta, TextLines},
     tags::VIEW_KIND_CUSTOM,
 };
 use bake_host::*;
@@ -47,7 +47,7 @@ pub(crate) trait HostExtras: NativeHostConfig {
         text: &str,
         (family, synthesis): (&str, u8),
         m: AppliedTextMeta,
-        unbroken: bool,
+        lines: TextLines,
     ) {
         let run = ResolvedTextRun::from_str(
             text,
@@ -61,10 +61,10 @@ pub(crate) trait HostExtras: NativeHostConfig {
             m.line_height,
         )
         .with_synthesis(synthesis);
-        self.apply_runs(view, std::slice::from_ref(&run), m, unbroken);
+        self.apply_runs(view, std::slice::from_ref(&run), m, lines);
     }
 
-    fn apply_runs(&mut self, view: *mut c_void, runs: &[ResolvedTextRun], m: AppliedTextMeta, unbroken: bool) {
+    fn apply_runs(&mut self, view: *mut c_void, runs: &[ResolvedTextRun], m: AppliedTextMeta, lines: TextLines) {
         let runs = ResolvedTextRuns::from_slice(
             runs,
             m.max_lines,
@@ -74,7 +74,8 @@ pub(crate) trait HostExtras: NativeHostConfig {
             m.text_transform,
             [m.inset_top, m.inset_right, m.inset_bottom, m.inset_left],
         )
-        .with_unbroken(unbroken);
+        .with_unbroken(lines.unbroken)
+        .with_runs_out_below(lines.run_out_below);
         self.set_text(Self::view_from_raw(view), &runs);
     }
 

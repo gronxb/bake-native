@@ -45,6 +45,17 @@ struct BakeTextOverflowPadding: Equatable, Sendable {
                 forceOverlay: forceOverlay)
   }
 
+  /// The height in device pixels up to which a view is sure to draw. A higher one can stay empty.
+  static let highestView: CGFloat = 8192
+
+  /// Without the room below that would make a view with these outsets higher than `highestView`. The lines there are
+  /// not drawn, but the first ones are. A box that is higher by itself keeps its outsets.
+  func cappedBelow(boxHeight: CGFloat, scale: Double) -> Self {
+    let most = (Self.highestView / CGFloat(scale) - boxHeight - top).rounded(.down)
+    guard most >= 0, bottom > most else { return self }
+    return Self(left: left, top: top, right: right, bottom: most, forceOverlay: forceOverlay)
+  }
+
   var needsOverlay: Bool {
     left > 0 || top > 0 || right > 0 || bottom > 0 || forceOverlay
   }
@@ -293,6 +304,28 @@ enum BakeTextLayoutLogic {
   static func lineLength(_ typesetter: CTTypesetter, of text: NSString, from start: Int, width: Double) -> Int {
     let count = CTTypesetterSuggestLineBreak(typesetter, start, width)
     return count > 0 ? count : NSMaxRange(text.rangeOfComposedCharacterSequence(at: start)) - start
+  }
+
+  /// Breaks `text` into lines no wider than `width`: at its own line breaks, and where a line is full. `body` gets the
+  /// typesetter of a paragraph and the range of a line in it, nil for an empty paragraph, and says whether to go on.
+  static func eachLine(
+    of text: String, width: Double, typesetter: (String) -> CTTypesetter,
+    body: (_ line: (paragraph: String, typesetter: CTTypesetter, range: NSRange)?) -> Bool
+  ) {
+    for paragraph in text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
+      guard !paragraph.isEmpty else {
+        guard body(nil) else { return }
+        continue
+      }
+      let setter = typesetter(paragraph)
+      let value = paragraph as NSString
+      var start = 0
+      while start < value.length {
+        let length = lineLength(setter, of: value, from: start, width: width)
+        guard body((paragraph, setter, NSRange(location: start, length: length))) else { return }
+        start += length
+      }
+    }
   }
 
   /// How far the pieces of text that the core placed stick out of the sides of a box `width` wide, whose content

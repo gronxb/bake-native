@@ -54,6 +54,7 @@ pub struct OwnedTextRuns {
     pub direction: u8,
     pub text_transform: u8,
     pub unbroken: bool,
+    pub runs_out_below: bool,
     pub insets: [f32; 4],
 }
 
@@ -74,6 +75,7 @@ impl OwnedTextRuns {
             direction: runs.direction,
             text_transform: runs.text_transform,
             unbroken: runs.unbroken,
+            runs_out_below: runs.runs_out_below,
             insets: runs.insets,
         }
     }

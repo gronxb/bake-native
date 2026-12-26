@@ -139,6 +139,7 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
 impl NativeHostConfig for MockHostConfig {
     type View = MockViewId;
     const BREAKS_LINES: bool = true;
+    const CUTS_TEXT_AT_ITS_FRAME: bool = true;
 
     #[inline(always)]
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void {

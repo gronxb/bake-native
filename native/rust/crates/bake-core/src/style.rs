@@ -714,6 +714,13 @@ impl AppliedTextMeta {
     }
 }
 
+/// What the core knows of the lines that the host breaks. See the fields of `ResolvedTextRuns`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TextLines {
+    pub unbroken: bool,
+    pub run_out_below: bool,
+}
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AppliedImageSpec {
@@ -755,7 +762,7 @@ pub struct Applied {
     /// The text with the insets of its box. The host got them with `snapped_insets` added.
     pub text_meta: Option<AppliedTextMeta>,
     pub snapped_insets: [f32; 4],
-    pub unbroken: bool,
+    pub lines: TextLines,
     pub text_applied: bool,
     pub image_spec: Option<(String, AppliedImageSpec)>,
     pub custom_floats_applied: bool,

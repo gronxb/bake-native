@@ -468,7 +468,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.host_calls += 1;
             }
 
-            self.apply_content(node, vk, dirty, my_in_scroll, insets_moved, stats);
+            self.apply_content(node, vk, dirty, layout_ran, my_in_scroll, insets_moved, stats);
 
             // Install active constraints after the visual and frame have been applied.
             if let Some(sc) = &sticky {

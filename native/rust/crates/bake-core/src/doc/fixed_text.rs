@@ -179,6 +179,30 @@ unsafe fn is_not_shown(mut node: *const Node) -> bool {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
+    /// Whether `node` has a text whose lines the host breaks and shows below the box too.
+    unsafe fn shows_lines_below(&self, node: *const Node) -> bool {
+        let n = &*node;
+        H::CUTS_TEXT_AT_ITS_FRAME && n.computed.overflow_y == 0 && n.paragraph.is_none()
+    }
+
+    /// Whether the text of the last layout ends below its box, where it shows.
+    pub(super) unsafe fn runs_out_below(&self, node: *const Node) -> bool {
+        self.shows_lines_below(node) && self.layout.ends_below((*node).layout_id)
+    }
+
+    /// The same for a text that ran no layout: `false` only when it surely fits. Nothing is measured, so a price costs
+    /// no more than before, and the host counts the lines of a text that is wider than its box.
+    pub(super) unsafe fn may_run_out_below(&self, node: *const Node) -> bool {
+        if !self.shows_lines_below(node) {
+            return false;
+        }
+        let n = &*node;
+        let (text, line) = (n.text.as_deref().unwrap_or(""), n.computed.inherited.line_height);
+        let limit = n.shared_line_limit.unwrap_or(n.computed.number_of_lines);
+        let lines = if line > 0.0 { most_lines(text.len(), Letters::of(text), limit) } else { None };
+        !text.is_empty() && lines.is_none_or(|lines| line * lines as f32 > self.layout.leaf_height(n.layout_id))
+    }
+
     /// Whether no layout has to run for the text that `node` has now, instead of `old`. Most texts end where nobody can
     /// scroll to them, which the last layout tells once for all texts until the next one. The others are measured once,
     /// for the cache that a layout asks too.

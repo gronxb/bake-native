@@ -28,6 +28,11 @@ pub trait NativeHostConfig {
     /// and no call for it.
     const BREAKS_LINES: bool = false;
 
+    /// The view of a text draws nothing outside of its frame, unless the host makes room there first. The core then
+    /// tells it which text needs a look ([`ResolvedTextRuns::runs_out_below`]). Every other host gets `false`
+    /// and no call for it.
+    const CUTS_TEXT_AT_ITS_FRAME: bool = false;
+
     /// The operating system draws the switch, and dims a disabled one by itself. The core dims it for a host
     /// that draws the switch itself.
     const SYSTEM_DRAWS_SWITCH: bool = true;

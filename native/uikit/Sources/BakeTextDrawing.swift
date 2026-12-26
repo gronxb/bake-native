@@ -130,13 +130,25 @@ extension BakeText {
         forceOverlay: padding.forceOverlay
       )
     }
+    var contentHeight = bounds.height - contentInsets.top - contentInsets.bottom
+    var insetBelow = contentInsets.bottom
+    // How far the lines go below the box. Letters, shadow and underline of the last line stick out from there.
+    var below: CGFloat = 0
+    if runsOutBelow, lineH > 0 {
+      let lines = countLines(meta: meta, font: f, width: availW, lineHeight: lineH, scale: scale)
+      contentHeight = max(contentHeight, CGFloat(Double(lines) * lineH))
+      let free = bounds.height - contentInsets.top - contentHeight
+      insetBelow = max(0, free)
+      // Half a point is a box that rounding to device pixels made lower than its lines.
+      below = free < -0.5 ? ceil(-free) : 0
+    }
     let rows = BakeTextLayoutLogic.rowOverflow(
       firstBaseline: firstBaselineY, ascent: ascent, descent: descent, lineHeight: lineH,
-      contentHeight: bounds.height - contentInsets.top - contentInsets.bottom, height: bounds.height
+      contentHeight: contentHeight, height: bounds.height + below
     )
     padding = BakeTextOverflowPadding(
       left: padding.left, top: max(padding.top, rows.top),
-      right: padding.right, bottom: max(padding.bottom, rows.bottom),
+      right: padding.right, bottom: below + max(padding.bottom, rows.bottom),
       forceOverlay: padding.forceOverlay
     )
     guard let underline else { return padding }
@@ -145,14 +157,61 @@ extension BakeText {
     let extraBelowBaseline = underline.bottom - firstBaselineY + 1
     // Less than nothing when the line is so low that its baseline is below it.
     let lineClearance = min(CGFloat(descent), CGFloat(lineH) - (firstBaselineY - contentInsets.top))
-    let clearance = lineClearance + contentInsets.bottom
+    let clearance = lineClearance + insetBelow
     return BakeTextOverflowPadding(
       left: padding.left,
       top: topEdge < 0 ? max(padding.top, ceil(-topEdge)) : padding.top,
       right: padding.right,
-      bottom: extraBelowBaseline > clearance ? max(padding.bottom, ceil(extraBelowBaseline - clearance)) : padding.bottom,
+      bottom: extraBelowBaseline > clearance
+        ? max(padding.bottom, below + ceil(extraBelowBaseline - clearance)) : padding.bottom,
       forceOverlay: padding.forceOverlay
     )
+  }
+
+  /// How many lines `drawCoreText` draws, but no more than a view can show.
+  private func countLines(meta: bake_text_meta, font: UIFont, width: CGFloat, lineHeight: Double, scale: Double) -> Int {
+    BakeTextLines.shared.countedTexts &+= 1
+    let shown = Int((Double(BakeTextOverflowPadding.highestView) / scale / lineHeight).rounded(.up))
+    let most = lastMaxLines > 0 ? min(shown, Int(lastMaxLines)) : shown
+    let attrs = baseAttributes(meta: meta, font: font)
+    let isCustom = makeCoreTextAttributedString(rawText, meta: meta, fallbackFont: font, baseAttrs: attrs).isCustom
+    var lines = 0
+    eachLine(meta: meta, font: font, baseAttrs: attrs, isCustom: isCustom, width: width, scale: scale) { _ in
+      lines += 1
+      return lines < most
+    }
+    return lines
+  }
+
+  private func baseAttributes(meta: bake_text_meta, font: UIFont) -> [NSAttributedString.Key: Any] {
+    guard meta.direction == 1 else { return [.font: font] }
+    let ps = NSMutableParagraphStyle()
+    ps.baseWritingDirection = .rightToLeft
+    return [.font: font, .paragraphStyle: ps]
+  }
+
+  /// The lines of the text in a box with `width` for them. Drawing and counting both break them here.
+  private func eachLine(
+    meta: bake_text_meta, font: UIFont, baseAttrs: [NSAttributedString.Key: Any], isCustom: Bool,
+    width: CGFloat, scale: Double,
+    body: (_ line: (paragraph: String, typesetter: CTTypesetter, range: NSRange)?) -> Bool
+  ) {
+    let tracking = abs(meta.letter_spacing) > 0.01 ? CGFloat(meta.letter_spacing) : nil
+    BakeTextLayoutLogic.eachLine(of: rawText, width: Double(width) + 0.05, typesetter: { paragraph in
+      var attrs = baseAttrs
+      if let tracking { attrs[.tracking] = tracking }
+      var value = NSAttributedString(string: paragraph, attributes: attrs)
+      if isCustom {
+        let custom = NSMutableAttributedString(attributedString: makeCoreTextAttributedString(
+          paragraph, meta: meta, fallbackFont: font, baseAttrs: baseAttrs
+        ).attr)
+        if let tracking {
+          custom.addAttribute(.tracking, value: tracking, range: NSRange(location: 0, length: custom.length))
+        }
+        value = custom
+      }
+      return BakeTextLines.shared.paragraph(value, scale: scale).typesetter
+    }, body: body)
   }
 
   func singleLineToleranceWidth(for availWidth: CGFloat) -> CGFloat {
@@ -322,12 +381,7 @@ extension BakeText {
     else { return false }
 
     let color = resolvedTextColor
-    var baseAttrs: [NSAttributedString.Key: Any] = [.font: f]
-    if meta.direction == 1 {
-      let ps = NSMutableParagraphStyle()
-      ps.baseWritingDirection = .rightToLeft
-      baseAttrs[.paragraphStyle] = ps
-    }
+    let baseAttrs = baseAttributes(meta: meta, font: f)
     let hasTracking = abs(meta.letter_spacing) > 0.01
 
     let availW = max(0, rect.width - contentInsets.left - contentInsets.right)
@@ -402,45 +456,23 @@ extension BakeText {
       }
     }
 
-    var wrapAttrs = baseAttrs
-    if hasTracking { wrapAttrs[.tracking] = CGFloat(meta.letter_spacing) }
     let maxLinesLimit = lastMaxLines > 0 ? Int(lastMaxLines) : Int.max
     var lines: [CTLine] = []
-    let paragraphs = rawText.split(separator: "\n", omittingEmptySubsequences: false)
-    outer: for para in paragraphs {
-      if lines.count >= maxLinesLimit { break }
-      let paraStr = String(para)
-      if paraStr.isEmpty {
-        lines.append(CTLineCreateWithAttributedString(NSAttributedString(string: "", attributes: baseAttrs)))
-        continue
-      }
-      let attrStr: NSAttributedString
-      if fullBuilt.isCustom {
-        let mut = NSMutableAttributedString(attributedString: makeCoreTextAttributedString(paraStr, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr)
+    eachLine(
+      meta: meta, font: f, baseAttrs: baseAttrs, isCustom: fullBuilt.isCustom, width: availW, scale: scale
+    ) { line in
+      if let (paragraph, typesetter, range) = line {
         if hasTracking {
-          mut.addAttribute(.tracking, value: CGFloat(meta.letter_spacing), range: NSRange(location: 0, length: mut.length))
-        }
-        attrStr = mut
-      } else {
-        attrStr = NSAttributedString(string: paraStr, attributes: wrapAttrs)
-      }
-      let typesetter = BakeTextLines.shared.paragraph(attrStr, scale: scale).typesetter
-      let totalLen = (paraStr as NSString).length
-      var start = 0
-      while start < totalLen {
-        if lines.count >= maxLinesLimit { break outer }
-        let count = BakeTextLayoutLogic.lineLength(
-          typesetter, of: paraStr as NSString, from: start, width: Double(availW) + 0.05
-        )
-        if hasTracking {
-          let sub = (paraStr as NSString).substring(with: NSRange(location: start, length: count))
-          let subAttr = makeCoreTextAttributedString(sub, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr
-          lines.append(BakeTextLines.shared.paragraph(subAttr, scale: scale).line)
+          let part = (paragraph as NSString).substring(with: range)
+          let attr = makeCoreTextAttributedString(part, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr
+          lines.append(BakeTextLines.shared.paragraph(attr, scale: scale).line)
         } else {
-          lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
+          lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: range.location, length: range.length)))
         }
-        start += count
+      } else {
+        lines.append(CTLineCreateWithAttributedString(NSAttributedString(string: "", attributes: baseAttrs)))
       }
+      return lines.count < maxLinesLimit
     }
     guard !lines.isEmpty else { return false }
 
