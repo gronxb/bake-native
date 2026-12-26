@@ -21,6 +21,9 @@ struct bake_jsi_runtime {
   bool refusal_logged = false;
   void (*freed)(void *ctx) = nullptr;
   void *freed_ctx = nullptr;
+#ifdef BAKE_JSI_CHECKS
+  void *doc = nullptr;
+#endif
 };
 
 namespace {
@@ -99,6 +102,9 @@ public:
   explicit Call(bake_jsi_runtime *rt) : rt_(rt && rt->bridge && rt->gate.enter() ? rt : nullptr) {
     // Outside a call the page is simply gone: nobody waits for an answer.
     if (!rt_ && rt && rt->gate.inCall()) refused(rt);
+#ifdef BAKE_JSI_CHECKS
+    if (rt_) bake_jsi_core_check_entry(rt_->doc);
+#endif
   }
   ~Call() {
     if (rt_ && rt_->gate.leave()) freeRuntime(rt_);
@@ -428,6 +434,9 @@ bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi
   try {
     auto rt = std::make_unique<bake_jsi_runtime>();
     if (env) rt->env_c = *env;
+#ifdef BAKE_JSI_CHECKS
+    rt->doc = doc.ctx;
+#endif
     auto cfg = hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build();
     rt->hermes = facebook::hermes::makeHermesRuntime(cfg);
 

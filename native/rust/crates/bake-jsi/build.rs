@@ -152,6 +152,9 @@ fn main() {
     }
     println!("cargo:rerun-if-changed={}", bake_core_inc.join("bake_core.h").display());
 
+    // As `cfg(debug_assertions)` of the Rust side: `bake_jsi_core_check_entry` is not in a release build.
+    let checks = env::var("PROFILE").is_ok_and(|profile| profile != "release");
+
     let artifacts = find_hermes_artifacts(&native_dir);
     let target = env::var("TARGET").unwrap();
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
@@ -195,6 +198,9 @@ fn main() {
         for src in sources {
             let obj_path = out.join(src.file_name().unwrap()).with_extension("obj");
             let mut cmd = Command::new("cl");
+            if checks {
+                cmd.arg("/DBAKE_JSI_CHECKS");
+            }
             if let Some(plan) = &intl {
                 cmd.args(["/DBAKE_APP_INTL", "/bigobj", "/Gy"])
                     .arg(format!("/I{}", plan.sdk.join("include").display()))
@@ -327,6 +333,9 @@ fn main() {
         for src in JSI_CPP_SOURCES {
             let obj_path = out.join(src).with_extension("o");
             let mut cmd = Command::new(&cxx);
+            if checks {
+                cmd.arg("-DBAKE_JSI_CHECKS");
+            }
             cmd.args(&extra_cxxflags);
             cmd.args(["-c", "-std=c++17", "-O2", "-fPIC", "-fexceptions", "-frtti"]);
             for inc in &candidate_incs {
@@ -399,6 +408,9 @@ fn main() {
             .arg(&jsi_dir)
             .arg("-I")
             .arg(&bake_core_inc);
+        if checks {
+            cmd.arg("-DBAKE_JSI_CHECKS");
+        }
         if let Some(plan) = &intl {
             cmd.arg("-DBAKE_APP_INTL")
                 .arg("-I")
