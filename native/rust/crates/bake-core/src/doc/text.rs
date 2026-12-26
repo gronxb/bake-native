@@ -58,39 +58,41 @@ fn is_cjk_closing_punctuation(ch: char) -> bool {
 ///   punctuation).
 pub(super) fn min_content_tokens(text: &str, break_all: bool, keep_all: bool) -> Vec<&str> {
     let mut out = Vec::new();
-    if text.is_empty() {
-        return out;
-    }
+    each_token(text, break_all, keep_all, |token| out.push(token));
+    out
+}
+
+/// Gives `found` each token of `min_content_tokens`, in order, without an allocation.
+pub(super) fn each_token<'a>(text: &'a str, break_all: bool, keep_all: bool, mut found: impl FnMut(&'a str)) {
     if break_all {
         for (idx, ch) in text.char_indices() {
             if !is_breakable_whitespace(ch) && ch != '\u{200B}' {
-                out.push(&text[idx..idx + ch.len_utf8()]);
+                found(&text[idx..idx + ch.len_utf8()]);
             }
         }
-        return out;
+        return;
     }
     let mut seg_start: Option<usize> = None;
     for (idx, ch) in text.char_indices() {
         if is_breakable_whitespace(ch) || ch == '\u{200B}' {
             if let Some(s) = seg_start.take() {
-                out.push(&text[s..idx]);
+                found(&text[s..idx]);
             }
         } else if !keep_all && is_cjk_breakable(ch) {
             if let Some(s) = seg_start.take() {
-                out.push(&text[s..idx]);
+                found(&text[s..idx]);
             }
-            out.push(&text[idx..idx + ch.len_utf8()]);
+            found(&text[idx..idx + ch.len_utf8()]);
         } else if ch == '-' || ch == '\u{2010}' || (keep_all && is_cjk_closing_punctuation(ch)) {
             let start = seg_start.take().unwrap_or(idx);
-            out.push(&text[start..idx + ch.len_utf8()]);
+            found(&text[start..idx + ch.len_utf8()]);
         } else if seg_start.is_none() {
             seg_start = Some(idx);
         }
     }
     if let Some(s) = seg_start {
-        out.push(&text[s..]);
+        found(&text[s..]);
     }
-    out
 }
 
 /// Approximate relative width weight of a `min-content` candidate token so wide CJK/Hangul words

@@ -157,7 +157,7 @@ class StackHostTest : StackTestBase() {
         manager.beginTransaction().add(primary, "primary").setPrimaryNavigationFragment(primary).commitNow()
         Screen().show().pushed("a")
         val saved = stage.stopAndSaveState()
-        stage.controller.destroy()
+        stage.destroy()
         val next = Stage(saved)
         next.start()
         frames(100)
