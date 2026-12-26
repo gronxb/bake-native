@@ -123,7 +123,9 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     BakeTextLineBreaker.atLayoutSize(paint) {
         val limit = widthUnits - ceil(signAdvance(sign, signFace))
         if (atLetter) {
-            last = last.substring(0, lettersThatFit(last) { end ->
+            // The letter whose end is nearest to the limit, when all of the text runs one way in the first font.
+            val guess = paint.getOffsetForAdvance(last, 0, last.length, 0, last.length, false, limit)
+            last = last.substring(0, lettersThatFit(last, guess) { end ->
                 val advance = if (clampedRuns == null) paint.drawnAdvance(last, 0, end)
                 else measureMixedRunsAdvance(last, 0, end, clampedRuns)
                 ceil(advance) <= limit

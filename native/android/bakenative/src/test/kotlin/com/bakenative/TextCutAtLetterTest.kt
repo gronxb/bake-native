@@ -168,16 +168,17 @@ class TextCutAtLetterTest {
         }
     }
 
-    /** Every length of room, against a search from the start. */
+    /** Every length of room and every guess, against a search from the start. */
     @Test
     fun theLongestPartThatFitsIsFound() {
         val text = "ab e\u0301\u0302\ud83d\udc4d\ud83c\udffdcd \ud55c\uae00z"
         val ends = listOf(1, 2, 3, 6, 10, 11, 12, 13, 14, 15, 16)
         assertEquals("SETUP: the last letter ends the text", text.length, ends.last())
-        for (room in 0..text.length + 1) {
-            assertEquals("room $room", ends.lastOrNull { it <= room } ?: ends.first(), lettersThatFit(text) { it <= room })
+        for (room in 0..text.length + 1) for (guess in 0..text.length + 1) {
+            val expected = ends.lastOrNull { it <= room } ?: ends.first()
+            assertEquals("room $room, guess $guess", expected, lettersThatFit(text, guess) { it <= room })
         }
-        assertEquals("no text", 0, lettersThatFit("") { true })
+        assertEquals("no text", 0, lettersThatFit("", 0) { true })
     }
 
     private companion object {
