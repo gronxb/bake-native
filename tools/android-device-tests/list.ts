@@ -222,6 +222,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   SeamKerningDeviceTest: {
     aColorAloneMovesNoLetter: 'all',
+    aColorInsideAJoinedWordMovesNoLetter: 'all',
     aTextHasTheSameAdvancesWithANewPairAndWithAKnownOne: 'all',
   },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
