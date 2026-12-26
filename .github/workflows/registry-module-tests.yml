@@ -23,6 +23,24 @@ jobs:
       - run: node tests/e2e/parity5/device-media-plain.ts
       - run: pnpm exec vitest run tests/e2e/support/reference-browser.test.ts
 
+  support:
+    name: The support list of this commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/node-and-pnpm
+      - run: node tools/native-support.ts
+      - name: What the generator changed
+        run: |
+          git diff --stat
+          echo PATCH-BEGIN
+          git diff
+          echo PATCH-END
+      - run: node tools/native-support.ts --check
+
   diff:
     name: Pages ${{ matrix.part }}/4
     runs-on: ubuntu-latest
