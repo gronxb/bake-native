@@ -701,7 +701,7 @@
       }
     },
     "arrangement-view": {
-      "latest": "1.0.3",
+      "latest": "1.0.4",
       "description": "Two native panes that follow system folds, reserved regions and window size, with a portable split and overlay layout.",
       "versions": {
         "1.0.0": {
@@ -1195,6 +1195,135 @@
             }
           ],
           "sha256": "1264f52de69ce4275e64c98ebbf1ea09a30b2673c98872818362fac75b44afa5"
+        },
+        "1.0.4": {
+          "module": "ArrangementView",
+          "kind": "view",
+          "description": "Two native panes that follow system folds, reserved regions and window size, with a portable split and overlay layout.",
+          "bake": ">=0.0.1",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "ArrangementView.ios.swift",
+              "role": "impl",
+              "platforms": [
+                "ios"
+              ],
+              "sha256": "deb2b2ad67d5e78b1141bb2e9420c9def42d50d083e1a76a29776f69405aec22"
+            },
+            {
+              "path": "ArrangementView.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "305a1c2dedaf992ada46ae9c134e1b6b7aea1fc34e6b3ec8c886f25df5091798"
+            },
+            {
+              "path": "ArrangementView.native.json",
+              "role": "doc",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "c3c7902c535f2cf07293042af369cbdbbe401bd79c74683ee57d36915a141700"
+            },
+            {
+              "path": "ArrangementView.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "5a19a4420c9ac14ac095ce659906bf9adc3e2236d1d1de3a653608eac91b01e9"
+            },
+            {
+              "path": "ArrangementViewTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "5c5a9af0b26ca890a7de99d678fd3bdd2337722a67fbb601f3611d2a8bdd8e94"
+            },
+            {
+              "path": "FoldGeometry.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "4b96fce8242cf7c5151bd9d050f7b2915e87f6c73ea416bb542bc2fadae6ceb6"
+            },
+            {
+              "path": "SystemLayout.ios.swift",
+              "role": "impl",
+              "platforms": [
+                "ios"
+              ],
+              "sha256": "0027af1d7ec22d7437d24ec66f434ebdca52014cad681c87d8066d74cd031e93"
+            },
+            {
+              "path": "index.tsrx",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "cb6c4fa174f67ac8af3d432efea5e8465694ba318504e4aebe8c064c0f664a1d"
+            },
+            {
+              "path": "index.tsx",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "c06dadddb53e1811156cf6e5836347d152020866e2f32d6567d1f255a0c4df1f"
+            },
+            {
+              "path": "layout.portable.ts",
+              "role": "impl",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "791001c32305015322ab89ebf45dac002015f4a813dbff2a00387c13bc3df2ed"
+            },
+            {
+              "path": "types.ts",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "3fa90b37accc591974bd6a0f27ec150ba324daa96c72a2122ca1b6346b8e84df"
+            }
+          ],
+          "sha256": "3aaa539a218ece07bced972456e4d59557a431a6a63771eee788ff7894e1ae70"
         }
       }
     },
