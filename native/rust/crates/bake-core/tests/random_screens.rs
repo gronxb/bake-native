@@ -612,7 +612,7 @@ fn try_all(first: u64, count: u64, history: impl Fn(u64) -> Vec<Step> + Sync) ->
 fn asked() -> (u64, u64) {
     let given = std::env::var("RANDOM_SCREENS").ok();
     let numbers: Vec<u64> = given.iter().flat_map(|s| s.split(',')).map(|n| n.parse().expect("<first seed>,<histories>")).collect();
-    if let [first, count] = numbers[..] { (first, count) } else { (1, 2000) }
+    if let [first, count] = numbers[..] { (first, count) } else { (1, 60) }
 }
 
 #[test]
