@@ -246,12 +246,9 @@ test('a StyleSheet.create style is frozen and converted once for each primitive'
     flexBasis: 0,
   });
   assert.equal(hostStyle(view, styles.card), card);
-  // Another primitive checks the style for itself: a Text-only property on a View still fails.
+  // The text inside a View inherits its font size.
   assert.deepEqual(hostStyle(text, styles.title), { fontSize: '1.125rem' });
-  assert.throws(
-    () => hostStyle(view, styles.title),
-    /Unsupported View style "fontSize". Apply this property to a Text child\./,
-  );
+  assert.deepEqual(hostStyle(view, styles.title), { fontSize: '1.125rem' });
   // A style the sheet did not make is converted on each render, with what it holds then.
   const inline = { width: 10 };
   assert.notEqual(hostStyle(view, inline), hostStyle(view, inline));
@@ -293,8 +290,8 @@ test('unsupported input fails on a native target as on the web', (t) => {
   t.onTestFinished(() => vi.unstubAllGlobals());
   const { root } = nativeRoot();
   assert.throws(
-    () => root.render(() => h(View, { style: { fontSize: 22 } }), {}),
-    /Unsupported View style "fontSize". Apply this property to a Text child\./,
+    () => root.render(() => h(View, { style: { backfaceVisibility: 'hidden' } }), {}),
+    /Unsupported React Native style "backfaceVisibility"/,
   );
   assert.throws(
     () => root.render(() => h(Text, { style: { margin: 'wide' } }, 'x'), {}),
@@ -305,7 +302,10 @@ test('unsupported input fails on a native target as on the web', (t) => {
   root.dispose();
   // `bake build` calls these in the place of the components (host-calls.ts). A view it read in
   // full is checked first, by the same function, and then hands React its props.
-  assert.throws(() => View.$$bakeHost({ style: { fontSize: 22 } }), /Unsupported View style "fontSize"/);
+  assert.throws(
+    () => View.$$bakeHost({ style: { backfaceVisibility: 'hidden' } }),
+    /Unsupported React Native style "backfaceVisibility"/,
+  );
   assert.throws(
     () => View.$$bakeAsWritten({ style: { width: 'wide' } }),
     /Invalid inline style `width: "wide"`: `width: wide` is refused/,

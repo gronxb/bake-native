@@ -1,0 +1,47 @@
+// Which names a style object takes besides those that style.js has a rule for: every property that the CSS
+// engine draws. The engine says so itself. A development bundle and the build have its list
+// (bake-css-props.js), and a release app asks once for each name it uses.
+import { RN_ONLY_NON_CSS_KEYS, styleKey, toCssPropName } from './extra-css.js';
+import { validateInlineStyleKey } from './inline-style-contract.js';
+
+const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
+const NATIVE = typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ !== 'web';
+
+const A_NAME = /^-?[a-z][a-z-]*$/i;
+// The parser reads `container-type` and the engine has no container queries.
+const NOT_IN_A_STYLE = /^container/;
+
+/** What is wrong with the CSS property `prop`, or a falsy value. The answer is about the name, so no value is in it. */
+function refusal(prop) {
+  if (!A_NAME.test(prop) || NOT_IN_A_STYLE.test(prop)) return 'it is not a property of a style';
+  if (!NATIVE) return globalThis.CSS?.supports?.(prop, 'unset') === false && 'the browser does not know it';
+  // The engine has a list of what a transition can name, and a word for every property is not in it.
+  return globalThis.__bn.lintInlineStyle(`${prop}: ${prop === 'transition-property' ? 'none' : 'unset'}`);
+}
+
+function warn(name, reason) {
+  const message = `The style property "${name}" is dropped: ${reason}`;
+  if (globalThis.__bakeReportWarning)
+    globalThis.__bakeReportWarning({ kind: 'warning', message, stack: '', code: 'style-property' });
+  else console.warn(message);
+}
+
+const asked = new Map();
+
+/** Whether an element's style takes `name`. A release app says once for each name that it does not. */
+export function takesStyleName(name) {
+  let takes = asked.get(name);
+  if (takes === undefined) {
+    const key = styleKey(name);
+    if (IS_DEV) takes = !RN_ONLY_NON_CSS_KEYS.has(key) && validateInlineStyleKey(name) === null;
+    else {
+      // Nothing to ask yet, so nothing to remember: the engine itself ignores a name it does not know.
+      if (NATIVE && typeof globalThis.__bn?.lintInlineStyle !== 'function') return !RN_ONLY_NON_CSS_KEYS.has(key);
+      const reason = RN_ONLY_NON_CSS_KEYS.has(key) ? 'CSS has no such property' : refusal(toCssPropName(key));
+      takes = !reason;
+      if (reason) warn(name, reason);
+    }
+    asked.set(name, takes);
+  }
+  return takes;
+}

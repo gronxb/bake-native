@@ -284,7 +284,7 @@ describe('react compiler fail-closed checks', () => {
       import { View } from '@bake-native/react';
       export function App({ active }: { active: boolean }) {
         const badStyle = useMemo(() => {
-          if (active) return { backdropFilter: 'blur(4px)' };
+          if (active) return { backfaceVisibility: 'hidden' };
           return { opacity: 1 };
         }, [active]);
         return <View style={badStyle} />;

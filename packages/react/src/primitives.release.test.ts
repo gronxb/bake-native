@@ -13,6 +13,11 @@ import { transform } from '../../core/src/transform.js';
 // A `bake build` release bundle defines both; neither bake flag is set on a device.
 globalThis.__BAKE_TARGET__ = 'ios';
 globalThis.__BAKE_DEV__ = false;
+// The CSS engine knows the names. The adapter asks it once for each one that is not in its own table.
+const refused = ['backface-visibility', 'writing-direction', 'constructor', 'to-string', '-gap'];
+globalThis.__bn = {
+  lintInlineStyle: (css) => (refused.includes(css.split(':')[0]) ? 'the engine does not support it' : null),
+};
 const { createElement: h, createRef, useState } = await import('react');
 const { reactRenderer } = await import('./native-reconciler.js');
 const { checked } = await import('./checked.js');
@@ -189,7 +194,10 @@ test('a style property a view does not have and a value that is not a number or 
     {},
   );
   assert.deepEqual(created(batches[0]), [
-    ['bake-container', { style: { width: 120, paddingRight: 8, paddingLeft: 8, flex: 'x' } }],
+    [
+      'bake-container',
+      { style: { width: 120, fontSize: '1.375rem', color: 'red', paddingRight: 8, paddingLeft: 8, flex: 'x' } },
+    ],
     ['bake-text', { style: { fontSize: '1.375rem', color: 'red', flexGrow: 1, flexShrink: 1, flexBasis: 0 } }],
     ['bake-container', { style: { width: 10 } }],
   ]);
@@ -301,7 +309,7 @@ test('an update with unsupported input changes only what the view has', async ()
     [
       // The Text first: its style has nothing left. Then the View, without the class.
       ['update', { style: {} }],
-      ['update', { style: { height: 20 } }],
+      ['update', { style: { height: 20, fontSize: '1.875rem' } }],
     ],
   );
   root.dispose();
@@ -500,11 +508,8 @@ test('every property that passes through is one the conversion writes as it is',
       'fontFamily',
     ],
   );
-  // A View has no text property.
-  assert.deepEqual(
-    passing.Text.filter((name) => !passing.View.includes(name)),
-    ['letterSpacing', 'fontStyle', 'fontWeight', 'whiteSpace', 'color'],
-  );
+  // The text inside a View inherits what the View has.
+  assert.deepEqual(passing.View, passing.Text);
 });
 
 test('one inline value over a StyleSheet style reaches the host, and goes again', async () => {

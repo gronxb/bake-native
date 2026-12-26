@@ -269,7 +269,10 @@ test('unsupported runtime input fails with a supported rewrite', (t) => {
   vi.stubGlobal('__bn', { lintInlineStyle: (css) => (REFUSED.includes(css) ? `\`${css}\` is refused` : null) });
   t.onTestFinished(() => vi.unstubAllGlobals());
   assert.throws(() => renderToStaticMarkup(h(Pressable, { onHoverIn() {} })), /onHoverIn.*onPress/);
-  assert.throws(() => renderToStaticMarkup(h(View, { style: [{}, { fontSize: 22 }] })), /fontSize.*Text/);
+  assert.throws(
+    () => renderToStaticMarkup(h(View, { style: [{}, { backfaceVisibility: 'hidden' }] })),
+    /backfaceVisibility.*className/,
+  );
   assert.throws(
     () => StyleSheet.create({ title: { fontWeight: 'heavy' } }),
     /Invalid inline style `fontWeight: "heavy"`: `font-weight: heavy` is refused/,
