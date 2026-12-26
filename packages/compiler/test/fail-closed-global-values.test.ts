@@ -36,8 +36,7 @@ describe('a global read from a variable that may be the global object', () => {
     ['node-fetch/browser.js', NODE_FETCH, ['Headers', 'Request', 'Response', 'fetch']],
     ['a chain of questions', `const g = ${CHAIN}; use(g.fetch);`, ['fetch']],
     ['a chain without a variable', `use((${CHAIN}).fetch);`, ['fetch']],
-    ['`self`', 'const g = self; use(g.fetch);', ['fetch']],
-    ['`window`', 'const g = window; use(g.fetch);', ['fetch']],
+    ['`globalThis`', 'const g = globalThis; use(g.fetch);', ['fetch']],
     ['`||`', "const g = (typeof self === 'object' && self) || globalThis; use(g.fetch);", ['fetch']],
     ['`??`', 'const g = globalThis.self ?? globalThis; use(g.fetch);', ['fetch']],
     ['a declared function', `function get() { return ${CHAIN}; } const g = get(); use(g.fetch);`, ['fetch']],
@@ -59,6 +58,8 @@ describe('a global read from a variable that may be the global object', () => {
   });
 
   test.each([
+    ['`self`, which native does not have', "if (typeof self !== 'undefined') { const g = self; use(g.fetch); }"],
+    ['`window`, which native does not have', "typeof window !== 'undefined' && use(window.matchMedia);"],
     ['another object', 'const api = { fetch: 1 }; use(api.fetch);'],
     ['an object from elsewhere', 'const api = make(); use(api.fetch);'],
     ['a parameter named `self`', 'function run(self) { use(self.fetch); } run(client); run(other);'],
@@ -66,7 +67,7 @@ describe('a global read from a variable that may be the global object', () => {
     ['a variable that is written again', `let g = ${CHAIN}; g = client; use(g.fetch);`],
     ['a parameter that is written again', `(function (g) { g = client; use(g.fetch); })(${CHAIN});`],
     ['a function that returns something else', 'function get() { return client; } use(get().fetch);'],
-    ['what an inner function returns', 'function get() { use(() => self); return client; } use(get().fetch);'],
+    ['what an inner function returns', 'function get() { use(() => globalThis); return client; } use(get().fetch);'],
     ['an inner variable of the same name', `const g = ${CHAIN}; use(g); { const g = client(); use(g.fetch); }`],
     ['another member of the global object', `const g = ${CHAIN}; use(g.app.fetch);`],
     ['a global that the app sets', `const g = ${CHAIN}; g.fetch = client;`],

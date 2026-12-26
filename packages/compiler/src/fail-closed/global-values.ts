@@ -13,8 +13,6 @@ export interface MemberRead {
   object: any;
 }
 
-const GLOBAL_OBJECTS = new Set(['globalThis', 'self', 'window']);
-
 /** Collects the reads of the names `wanted`: call it with every node of a program. */
 export function collectMemberRead(node: any, parent: any, wanted: (name: string) => boolean, out: MemberRead[]): void {
   const add = (key: any, computed: boolean, object: any): void => {
@@ -36,7 +34,10 @@ export function collectMemberRead(node: any, parent: any, wanted: (name: string)
     for (const p of pattern.properties) if (p.type !== 'RestElement') add(p.key, p.computed, object);
 }
 
-/** Those of `reads` whose object may be the global object. */
+/**
+ * Those of `reads` whose object may be the global object. `self` and `window` do not exist on native targets, so what is
+ * read from them there never runs.
+ */
 export function readsOfGlobalObject(program: any, reads: MemberRead[]): FreeReference[] {
   if (!reads.length) return [];
   const mayBeGlobal = globalObjectTest(singleWrites(program));
@@ -66,7 +67,7 @@ function globalObjectTest({ names, writes, passed }: SingleWrites): (expr: any) 
     switch (n.type) {
       case 'Identifier': {
         const value = held(n);
-        return value === undefined ? GLOBAL_OBJECTS.has(n.name) : value !== null && test(value);
+        return value === undefined ? n.name === 'globalThis' : value !== null && test(value);
       }
       case 'ConditionalExpression':
         return test(n.consequent) || test(n.alternate);
