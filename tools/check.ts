@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // The regression gate: run before every commit that touches native/, packages/ or tools/.
-//   node tools/check.ts [--quick] [--full] [--base <ref>] [--jobs N] [--keep-going] [--plan] [--only a,b] [--no-cache]
-//   (pnpm check)
+//   node tools/check.ts --help   (pnpm check --help: the options and the stages, tools/check-options.ts)
 //
 // tools/check-plan.ts lists each stage and the areas it checks.
 //
@@ -53,6 +52,7 @@ import {
 } from './check-cache.ts';
 import { androidStages } from './check-android-stages.ts';
 import { cargoDirs } from './check-cargo-dirs.ts';
+import { readOptions } from './check-options.ts';
 import { e2eStages } from './check-e2e-stages.ts';
 import { signalJsStage } from './check-signal-js-stage.ts';
 import { webStages } from './check-web-stages.ts';
@@ -62,6 +62,7 @@ import { niceAvailable, niceCommand, noNiceNote } from './check-process.ts';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const vitest = join(repo, 'node_modules/vitest/vitest.mjs');
 const argv = process.argv.slice(2);
+readOptions(argv, STAGES);
 const flag = (name) => argv.includes(name);
 const opt = (name, fallback?: any) => {
   const i = argv.indexOf(name);
@@ -647,7 +648,9 @@ const STEPS = {
   licenses: () => [
     step('third-party notices: license rules, crate sources, the DevTools list (tools/release)', vitest, [
       'run',
-      ...['third-party', 'crates', 'rust-std', 'devtools-frontend', 'studio-notices', 'site-notices'].map((name) => `tools/release/${name}.test.ts`),
+      ...['third-party', 'crates', 'rust-std', 'devtools-frontend', 'studio-notices', 'site-notices'].map(
+        (name) => `tools/release/${name}.test.ts`,
+      ),
     ]),
     // What bake build writes into an app's outputs: the bundle's packages, the app's entries, each
     // output's layout and the check that its notices list what it contains (packages/cli/test/notices.test.ts);
