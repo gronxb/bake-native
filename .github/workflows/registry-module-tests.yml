@@ -1,49 +1,110 @@
-# The own tests of registry modules on Windows itself: started by hand, one run for the modules you name.
-#
-# Everywhere else these tests are only compiled for Windows. Some reach a store of the user, such as Credential
-# Manager. A hosted runner has no user, so BAKE_TEST_USER_SECRETS is set here and in no other file: a test that needs
-# such a store says SKIPPED without it. The run has no secret and keeps no file; its log is the result.
-#
-#   gh workflow run registry-module-tests.yml --ref <branch> -f modules="secure-storage file-system"
+# Not for main. Rust tests that need no Mac, for up to six commits, started by hand:
+#   gh workflow run registry-module-tests.yml --ref keep/hosted-rust-linux \
+#     -f commits="<sha> <sha>" -f run="-p bake-core --features url-ffi --no-fail-fast"
+# Nothing secret, nothing uploaded, no cache. The inputs reach the scripts through `env` only.
 name: Registry module tests (Windows)
 
 on:
   workflow_dispatch:
     inputs:
-      modules:
-        description: Names of modules in registry/modules, with spaces between them
-        type: string
+      commits:
+        description: One to six full commit SHAs, separated by spaces
         required: true
-        default: secure-storage
+        type: string
+      run:
+        description: The arguments after "cargo test"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
-  windows:
-    runs-on: windows-2022
-    timeout-minutes: 30
+  plan:
+    name: Check the inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commits: ${{ steps.check.outputs.commits }}
+    steps:
+      - id: check
+        env:
+          COMMITS: ${{ inputs.commits }}
+          RUN: ${{ inputs.run }}
+          LC_ALL: C
+        run: |
+          [[ $COMMITS =~ ^[0-9a-f\ ]+$ ]] || { echo "commits: only full lower-case SHAs and spaces"; exit 1; }
+          [[ $RUN =~ ^[A-Za-z0-9\ _=.:,/-]+$ ]] || { echo "run: a sign that is not allowed"; exit 1; }
+          read -ra commits <<< "$COMMITS"
+          (( ${#commits[@]} >= 1 && ${#commits[@]} <= 6 )) || { echo "commits: one to six, not ${#commits[@]}"; exit 1; }
+          for sha in "${commits[@]}"; do
+            [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "commits: $sha is no full SHA"; exit 1; }
+          done
+          [[ -z $(printf '%s\n' "${commits[@]}" | sort | uniq -d) ]] || { echo "commits: one is there twice"; exit 1; }
+          echo "commits=$(jq -cn '$ARGS.positional' --args "${commits[@]}")" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: ${{ matrix.commit }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: ${{ fromJSON(needs.plan.outputs.commits) }}
+    env:
+      COMMIT: ${{ matrix.commit }}
+      RUN: ${{ inputs.run }}
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: 0
+      # Without debug information the many test programs fit on the disk. A panic still names its file and line.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/rust
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ matrix.commit }}
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile # builds @bake-native/compiler, which the test tool loads
-      - name: Rust
-        shell: bash
-        run: rustup toolchain install stable --profile minimal && rustup default stable && cargo --version
-      - name: The modules' own tests
-        shell: bash
-        env:
-          MODULES: ${{ inputs.modules }}
-          BAKE_TEST_USER_SECRETS: '1'
+      - name: The commit and the compiler
         run: |
-          set -f
-          args=()
-          for name in $MODULES; do args+=(--module "$name"); done
-          [ ${#args[@]} -gt 0 ] || { echo "name at least one module"; exit 1; }
-          node tools/registry-module-tests.ts --target windows "${args[@]}"
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustc --version
+      - name: Compile
+        run: |
+          read -ra args <<< "$RUN"
+          cargo test --locked --no-run "${args[@]}"
+      - name: Test
+        run: |
+          read -ra args <<< "$RUN"
+          cargo test --locked "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Result
+        if: ${{ always() }}
+        run: |
+          log="$RUNNER_TEMP/test.log"
+          test -f "$log" || { echo "the tests did not start: see the steps before"; touch "$log"; }
+          echo "== red tests"
+          grep -E '^test .*FAILED$' "$log" || echo "none"
+          echo "== their output"
+          awk '/^---- .* ----$/ { on = 1 } /^failures:$/ { on = 0 } on' "$log"
+          # A test that prints directly (--nocapture) has its panic between the other lines.
+          if [[ $RUN == *--nocapture* ]]; then grep -A 3 "panicked at" "$log" || true; fi
+          echo "== each program"
+          grep -E '^ +(Running|Doc-tests) |^test result:|^error: |signal: ' "$log" || true
+          awk -v sha="$COMMIT" '
+            /^test result:/ {
+              for (i = 2; i <= NF; i++) {
+                if ($i == "passed;") passed += $(i - 1)
+                if ($i == "failed;") failed += $(i - 1)
+                if ($i == "ignored;") ignored += $(i - 1)
+              }
+            }
+            END {
+              printf "ignored %d\n", ignored
+              printf "RESULT %s passed %d failed %d\n", sha, passed, failed
+              if (failed || !(passed + failed)) exit 1
+            }' "$log"
