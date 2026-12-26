@@ -435,6 +435,17 @@ fn a_header_on_the_screen_has_a_slot_before_any_closed_section() {
     assert_eq!(enough.news_of_empty_rows().collect::<Vec<_>>(), [0]);
 }
 
+/// What JavaScript heard is state of the view: when the host makes the view again, the new one asks again.
+#[test]
+fn a_new_view_of_a_list_asks_for_the_items_again() {
+    for view in 0..2 {
+        let mut list = list_of(405, 24);
+        settle(&mut list, 200.0, &|row| if row < 400 { 0.0 } else { 100.0 });
+        assert_eq!(list.news_of_empty_rows().collect::<Vec<_>>(), [0], "view {view}");
+        assert_eq!(list.news_of_empty_rows().count(), 0, "once");
+    }
+}
+
 /// The cases of a table that end at another offset than in Chromium.
 fn not_as_chromium(table: &str) -> Vec<String> {
     let table: serde_json::Value = serde_json::from_str(table).unwrap();

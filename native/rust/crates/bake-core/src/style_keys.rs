@@ -94,6 +94,11 @@ pub const BAKE_LIST_FLAG_STICKY_BOTTOM: u32 = 1 << 1;
 pub const BAKE_LIST_FLAG_ALIGN_END: u32 = 1 << 2;
 pub const BAKE_LIST_FLAG_INVERTED: u32 = 1 << 3;
 
+/// A slot that no `<List>` has: `initialCount` is less. A host binds it to row 0 when a list has an empty row without
+/// a slot, and to row 1 when the list has no empty row any more. In between JavaScript says in
+/// `data-bake-list-changed` which rows get another item. Row 2, once: [`crate::list_empty_rows::EmptyRows::short`].
+pub const LIST_ASKS_FOR_ITEMS: u32 = 0xffff;
+
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StyleKey {

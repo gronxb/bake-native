@@ -1,7 +1,7 @@
 import { changedItems } from './list-changed-items.js';
-import { LIST_ASKS_FOR_ITEMS } from './list-contract.js';
 import { listRowEdits } from './list-row-edits.js';
 import { keepSlots } from './list-slot-order.js';
+import { LIST_ASKS_FOR_ITEMS } from './signal/schema.js';
 import { virtualFirst, virtualPool, virtualSlotRow } from './virtual-window.js';
 
 export function defaultListKey(item, index) {

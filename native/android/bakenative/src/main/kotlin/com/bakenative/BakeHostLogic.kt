@@ -8,9 +8,6 @@ import kotlin.math.roundToInt
 internal const val BORDER_STYLE_PASSES_POINTER_FLAG: Int = 1 shl 11
 internal const val BORDER_STYLE_MASK: Int = 0x3ff
 internal const val LIST_BIND_SLOT_MULTIPLIER: Double = 16777216.0
-
-/** `LIST_ASKS_FOR_ITEMS` of the core: no slot has this number. */
-internal const val LIST_ASKS_FOR_ITEMS: Int = 0xffff
 internal const val EVENT_FLAG_PREVENT_DEFAULT: Int = 2
 
 internal data class FrameBoundsPx(

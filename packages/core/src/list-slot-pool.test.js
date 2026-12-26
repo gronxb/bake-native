@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createListSlotPool, createTimelineLayout, defaultListKey, listRowKey } from '@bake-native/core/host';
-import { LIST_ASKS_FOR_ITEMS } from './list-contract.js';
+import { LIST_ASKS_FOR_ITEMS } from './signal/schema.js';
 
 test('plain JS mounts, scrolls and edits a keyed window without replacing physical slots', () => {
   const pool = createListSlotPool(3);
@@ -595,6 +595,29 @@ test('a native list without empty rows never hears of items, and one that has no
   assert.equal(change(30), '2:39:1', 'nothing new');
   pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 0 });
   assert.equal(change(5), '3:5:1');
+});
+
+test('a list that is made again, or gets a new host view, hears of items when it is asked again', () => {
+  const ask = { slot: LIST_ASKS_FOR_ITEMS, position: 0 };
+  let data = Array.from({ length: 40 }, (_, id) => ({ id }));
+  const change = (pool) => pool.update((data = data.map((row, i) => (i === 30 ? { ...row } : row)))).items;
+  for (let made = 0; made < 2; made++) {
+    const pool = createListSlotPool(3, true);
+    pool.update(data);
+    assert.equal(change(pool), undefined, 'a new list was not asked yet');
+    pool.onBind(ask);
+    assert.equal(change(pool), '1:30:1');
+    // A new view of the same list asks too. The numbers go on, so it sees which change is new.
+    pool.onBind(ask);
+    assert.equal(change(pool), '2:30:1');
+    // React takes the effects away and runs them again. The view is the same and does not ask twice.
+    pool.dispose();
+    pool.update(data);
+    assert.match(change(pool), /^\d+:30:1$/);
+    pool.onBind({ ...ask, position: 1 });
+    const last = pool.update(data).items;
+    assert.equal(change(pool), last, 'one end is enough');
+  }
 });
 
 test('a closed section without a slot is a warning, and changes nothing', () => {

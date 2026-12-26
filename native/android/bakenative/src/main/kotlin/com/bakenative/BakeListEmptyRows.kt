@@ -56,6 +56,10 @@ internal class BakeListEmptyRows(
         if (slots.refused || moves) postLook()
     }
 
+    /** JavaScript took over a first screen that was there before it, and heard nothing until now. */
+    fun jsListens() {
+    }
+
     private fun postLook() {
         if (posted) return
         posted = true

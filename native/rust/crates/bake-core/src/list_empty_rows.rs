@@ -8,11 +8,6 @@
 use crate::node::Node;
 use std::ops::Range;
 
-/// A slot that does not exist. A host binds it to row 0 when a list has an empty row without a slot, and to row 1
-/// when the list has no empty row any more. Row 2, once: [`EmptyRows::short`]. Between the first two
-/// JavaScript says in `data-bake-list-changed` which rows get another item (`LIST_ASKS_FOR_ITEMS` there).
-pub const LIST_ASKS_FOR_ITEMS: u32 = 0xffff;
-
 /// Empty rows `from..to` that follow each other.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EmptyRun {

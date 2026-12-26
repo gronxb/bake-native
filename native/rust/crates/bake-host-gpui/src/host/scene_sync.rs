@@ -4,9 +4,9 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use bake_core::doc::CommitStats;
-use bake_core::list_empty_rows::{LIST_ASKS_FOR_ITEMS, changed_items, newest_items_seq};
+use bake_core::list_empty_rows::{changed_items, newest_items_seq};
 use bake_core::node::Node;
-use bake_core::style_keys::HANDLER_LIST_BIND_ONLY;
+use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, LIST_ASKS_FOR_ITEMS};
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use bake_host::NativeHostConfig;
 use bake_jsi::JsiValue;

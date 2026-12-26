@@ -156,6 +156,26 @@ class ListEmptyRowsTest {
         assertEquals(null, list.metrics.shownRows)
     }
 
+    @Test
+    fun aNewViewAsksAgainAndSoDoesOneThatWasThereBeforeJavaScript() {
+        repeat(2) { made ->
+            asked = 0
+            short = 0
+            // 15 headers and 15 closed sections on the screen: a run has no slot either.
+            val list = list(15 * 101) { if (it % 101 == 0) 13f else 0f }
+            assertEquals("view $made", listOf(1, 1), listOf(asked, short))
+            commit()
+            assertEquals("a view asks once", listOf(1, 1), listOf(asked, short))
+            list.emptyRows.jsListens()
+            settle()
+            assertEquals("JavaScript heard nothing before", listOf(2, 2), listOf(asked, short))
+        }
+        asked = 0
+        list(400) { 100f }.emptyRows.jsListens()
+        settle()
+        assertEquals("a list without empty rows", 0, asked)
+    }
+
     /** Which section is open is state of the app: no row gets another item. */
     @Test
     fun aClosedSectionOpensAndCloses() {

@@ -8,11 +8,6 @@ export const LIST_FLAG_INVERTED = 1 << 3;
 
 export const STICKY_BOTTOM_THRESHOLD = 24;
 
-/** A slot that does not exist. A native list binds it to row 0 when an empty row has no slot, and to row 1 when it
- * has no empty row any more. In between it hears which rows get another item: `data-bake-list-changed`. Row 2: a
- * run of empty rows near the screen has no slot. */
-export const LIST_ASKS_FOR_ITEMS = 0xffff;
-
 export const SHARED_LIST_PROPS = [
   'data',
   'itemHeight',

@@ -29,12 +29,12 @@ const source = [styles, tags, rust('custom_view.rs'), rust('a11y.rs')].join('\n'
 const constants = new Map<string, string>();
 const values: Record<string, number> = {};
 for (const [, name, expr] of source.matchAll(
-  /^pub const (STYLE_SCHEMA_VERSION|KIND_TABLE_VERSION|UNIT_\w+|HANDLER_\w+|VIEW_KIND_\w+|CUSTOM_TYPE_\w+|BAKE_A11Y_\w+): \w+ = (.+);/gm,
+  /^pub const (STYLE_SCHEMA_VERSION|KIND_TABLE_VERSION|UNIT_\w+|HANDLER_\w+|VIEW_KIND_\w+|CUSTOM_TYPE_\w+|BAKE_A11Y_\w+|LIST_ASKS_FOR_ITEMS): \w+ = (.+);/gm,
 )) {
   if (name === 'UNIT_MAX') continue;
   const key = name.replace(/^BAKE_/, '');
   const bit = expr.match(/^1 << (\d+)$/);
-  if (!bit && !/^\d+$/.test(expr)) throw new Error(`Unsupported value for ${name}: ${expr}`);
+  if (!bit && !/^(\d+|0x[\da-f]+)$/.test(expr)) throw new Error(`Unsupported value for ${name}: ${expr}`);
   if (name !== 'CUSTOM_TYPE_FIRST_USER') constants.set(key, expr);
   values[key] = bit ? 2 ** Number(bit[1]) : Number(expr);
 }
@@ -85,7 +85,7 @@ const js =
   [
     generated,
     [...constants]
-      .filter(([name]) => /_VERSION$|^(UNIT|HANDLER)_/.test(name))
+      .filter(([name]) => /_VERSION$|^(UNIT|HANDLER|LIST)_/.test(name))
       .map(([name, expr]) => `export const ${name} = ${expr};`)
       .join('\n'),
     jsTable('TAG_NAMES', abi.Tag),
@@ -104,7 +104,7 @@ const kt =
 // Keep the reviewed public macro names, order, padding and documentation in the header.
 const macros = new Map([...constants].filter(([name]) => !name.endsWith('_VERSION')));
 const c = readFileSync(new URL(header, root), 'utf8').replace(
-  /^(#define BAKE_((?:VIEW_KIND|CUSTOM_TYPE|UNIT|HANDLER|A11Y)_\w+)[ \t]+).*$/gm,
+  /^(#define BAKE_((?:VIEW_KIND|CUSTOM_TYPE|UNIT|HANDLER|A11Y|LIST_ASKS)_\w+)[ \t]+).*$/gm,
   (_, prefix, name) => {
     const expr = macros.get(name);
     if (!expr) throw new Error(`Unknown or duplicate BAKE_${name} in ${header}`);
