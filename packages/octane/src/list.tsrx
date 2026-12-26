@@ -326,9 +326,7 @@ export function BakeList(props) @{
       if (!node) return;
       // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
       if (smoothTargetRef.current !== null) {
-        if (Math.abs(smoothTargetRef.current - targetY) <= 0.5) return;
-        smoothTargetRef.current = Math.abs((node.scrollTop || 0) - targetY) > 1 ? targetY : null;
-        node.scrollTo({ top: targetY, behavior: 'smooth' });
+        smoothTargetRef.current = timelineRef.current.moveSmoothScroll(node, smoothTargetRef.current, targetY);
         return;
       }
       if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
@@ -439,9 +437,13 @@ export function BakeList(props) @{
     const node = el.current;
     const tl = timelineRef.current;
     if (!node || !tl) return;
-    const cancelSmoothOnUserInput = () => {
+    // The scroll of the app ends where the browser has it now.
+    const stopReaderInput = tl.onReaderInput(node, () => {
+      if (smoothTargetRef.current === null) return;
       smoothTargetRef.current = null;
-    };
+      tl.onUserScroll(node.scrollTop || 0);
+      setTimelineTick((t) => t + 1);
+    });
     const onScroll = () => {
       const curTop = node.scrollTop || 0;
       const smoothTarget = smoothTargetRef.current;
@@ -475,15 +477,10 @@ export function BakeList(props) @{
     };
     onResize();
     node.addEventListener('scroll', onScroll, { passive: true });
-    node.addEventListener('wheel', cancelSmoothOnUserInput, { passive: true });
-    node.addEventListener('pointerdown', cancelSmoothOnUserInput, { passive: true });
-    node.addEventListener('touchstart', cancelSmoothOnUserInput, { passive: true });
     window.addEventListener('resize', onResize);
     return () => {
       node.removeEventListener('scroll', onScroll);
-      node.removeEventListener('wheel', cancelSmoothOnUserInput);
-      node.removeEventListener('pointerdown', cancelSmoothOnUserInput);
-      node.removeEventListener('touchstart', cancelSmoothOnUserInput);
+      stopReaderInput();
       window.removeEventListener('resize', onResize);
     };
   }, [useTimelineWeb]);
