@@ -19,6 +19,7 @@ final class ViewportFitTests: XCTestCase {
     __bn.commit();
   """
   private static let css = """
+    body { margin: 0 }
     .bar { width: 100%; padding-top: env(safe-area-inset-top); background-color: #2563eb }
     .text { width: 100px; height: 40px; margin-bottom: env(safe-area-inset-bottom); background-color: #ffffff }
   """
