@@ -49,13 +49,6 @@ impl DocCore {
 }
 
 impl ChildChanges {
-    /// Before a node is removed or freed: its address can come back.
-    pub(super) fn forget(&mut self, parent: *mut Node) {
-        if !self.0.is_empty() {
-            self.0.remove(&parent);
-        }
-    }
-
     pub(super) fn clear(&mut self) {
         self.0.clear();
     }

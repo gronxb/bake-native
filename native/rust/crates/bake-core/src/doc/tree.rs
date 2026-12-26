@@ -59,7 +59,6 @@ impl DocCore {
         }
         self.keyboard.remove(node);
         self.forget_scroll_wish(node);
-        self.child_changes.forget(node);
     }
 
     /// Link a new child or finish a move after detaching its old view.
