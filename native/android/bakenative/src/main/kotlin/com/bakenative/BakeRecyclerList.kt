@@ -61,6 +61,10 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         override fun animateBy(distanceDp: Float) = this@BakeRecyclerList.animateBy(distanceDp)
     })
     private var settlePosted = false
+    private val settle = Runnable {
+        settlePosted = false
+        glide.settle()
+    }
 
     internal var lastSmoothScrollDeltaPxForTest: Pair<Int, Int>? = null
     internal val isProgrammaticSmoothScrollForTest: Boolean
@@ -365,10 +369,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private fun postSettle() {
         if (settlePosted) return
         settlePosted = true
-        post {
-            settlePosted = false
-            glide.settle()
-        }
+        post(settle)
     }
 
     private fun jumpTo(targetDp: Float) {
