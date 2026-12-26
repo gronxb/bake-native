@@ -22,6 +22,8 @@
 //! With scrolling, the new document has in each scroller the offset of the model (`scroll_model.rs`): an offset
 //! within the range of the box stays there and never passes a new end, one outside is the overscroll of the host, and
 //! a box that is hidden, moved, or no scroller for a while keeps its own (CSSOM View, measured in Chromium 159).
+//! A scrolled box that gets `overflow: hidden` looks like a scroller at its offset, marked for the host as held.
+//! Limits: no scroll of the app moves a hidden box (Chromium does that), and none comes in the event that hides or shows it.
 //! Limits: no animated scroll, and nothing changes after an app scroll in the same event. The shift of a sticky box is
 //! not seen: the hosts compute it, the core only sends its limits. Undecided, so not tried: a scrolled page whose
 //! direction turns between left-to-right and right-to-left. It waits for a measurement in Chromium.
@@ -36,12 +38,12 @@ mod screen_model;
 mod scroll_model;
 mod support;
 
-use bake_core::{doc::Doc, layout::host_node_id, node::Node, style_keys::HANDLER_PRESS};
+use bake_core::{doc::Doc, layout::host_node_id, node::Node, style_keys::{HANDLER_PRESS, HOST_SCROLL_HELD}};
 use bake_host::{HostNodeKind, MockViewId, MockViewState, OwnedA11y, ResolvedA11y, Transform2D};
 use screen_model::*;
-use scroll_model::{Offsets, scrollers, settled, with_scrolls};
+use scroll_model::{HIDDEN, Offsets, scrollers, settled, with_scrollers, with_scrolls};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     panic::{AssertUnwindSafe, catch_unwind},
     ptr::null_mut,
 };
@@ -177,6 +179,15 @@ impl Screen {
         ranges
     }
 
+    /// The boxes on the screen that the host has to hold where they are.
+    unsafe fn held(&self, page: &Page) -> BTreeSet<usize> {
+        let shown: HashSet<_> = shown(&self.doc).into_iter().collect();
+        self.nodes.iter().filter(|(i, _)| page.items[i].live).filter(|(_, node)| {
+            let id = MockViewId((***node).view as usize);
+            shown.contains(&id) && self.doc.host.views[&id].handlers.is_some_and(|h| h.1 & HOST_SCROLL_HELD != 0)
+        }).map(|(&item, _)| item).collect()
+    }
+
     unsafe fn release(&mut self, item: usize) {
         Doc::release_node_async(self.nodes.remove(&item).unwrap());
     }
@@ -236,7 +247,8 @@ impl Screen {
         // no handler, the identity with any origin, a scroll view at (0, 0) that nothing scrolled, and
         // accessibility with every field at its default. A host that is told these later must clear the old ones.
         let who = |id: u64| ids.get(&id).map_or(UNKNOWN.into(), |item| format!("item {item}"));
-        let handlers = handlers.filter(|h| h.1 != 0).map(|(node, mask)| (who(node.bits()), mask));
+        // What is held is compared on its own, see `Screen::held`.
+        let handlers = handlers.map(|(node, mask)| (node, mask & !HOST_SCROLL_HELD)).filter(|h| h.1 != 0).map(|(node, mask)| (who(node.bits()), mask));
         let order: Vec<_> = children.iter().map(|c| views.get(c)).collect();
         // A line for each part, so that the first difference names it.
         let mut line = |what: &str, value: &dyn std::fmt::Debug| out.push(format!("{name} {what}: {value:?}"));
@@ -285,7 +297,7 @@ unsafe fn shown(doc: &MockDoc) -> Vec<MockViewId> {
 
 /// A wrong answer that the check must reject.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Fault { Frame, Order, Color, OldPaint, OldLines, Text, Handlers, PageHeight, StaysAfterRemoval, Leak, SkippedStep, PastTheEnd, OverscrollEnds, OldOffsetInHost, OffsetLost }
+enum Fault { Frame, Order, Color, OldPaint, OldLines, Text, Handlers, PageHeight, StaysAfterRemoval, Leak, SkippedStep, PastTheEnd, OverscrollEnds, OldOffsetInHost, OffsetLost, FreeToScroll }
 
 /// Changes what the host was told, or false when the screen has nothing to change.
 unsafe fn plant(screen: &mut Screen, fault: Fault) -> bool {
@@ -305,6 +317,8 @@ unsafe fn plant(screen: &mut Screen, fault: Fault) -> bool {
             let old = host.views.iter().find(|(_, v)| v.released).map(|(&id, _)| id);
             old.map(|id| host.views.get_mut(&root).unwrap().children.push(id))
         }
+        Fault::FreeToScroll => first(&|v| v.handlers.is_some_and(|h| h.1 & HOST_SCROLL_HELD != 0))
+            .map(|id| host.views.get_mut(&id).unwrap().handlers.as_mut().unwrap().1 ^= HOST_SCROLL_HELD),
         _ => None,
     }
     .is_some()
@@ -398,9 +412,18 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
             lines.retain(|line| !line.starts_with(PIECE));
             lines.extend(last.iter().filter(|line| line.starts_with(PIECE)).cloned());
         }
-        let mut fresh = Screen::fresh(&page);
+        // A hidden box at an offset has to look like a scroller there, and only the mark for the host tells them apart.
+        let marked = screen.held(&page);
+        let may = offsets.may_hold(&page, &marked);
+        let mut fresh = Screen::fresh(&with_scrollers(&page, &may));
         let ranges = fresh.ranges(&page);
         offsets.commit(&page, &ranges, |item| screen.offset(item));
+        let held = offsets.held(&may, &marked);
+        if held != may { fresh = Screen::fresh(&with_scrollers(&page, &held)) }
+        let on_screen: BTreeSet<_> = held.into_iter().filter(|item| ranges.contains_key(item)).collect();
+        if marked != on_screen {
+            return Err(format!("after commit {commits}\n  shows    held boxes: {marked:?}\n  expected held boxes: {on_screen:?}"));
+        }
         for &item in ranges.keys().filter(|item| offsets.get(**item) != fresh.offset(**item)).collect::<Vec<_>>() {
             fresh.host_scrolls(item, offsets.get(item));
         }
@@ -625,9 +648,10 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
 /// The law with scrolling, on pages made for it and on the random ones.
 #[test]
 fn a_scrolled_screen_shows_what_a_new_one_shows_at_the_offsets_of_the_model() {
-    const WANTED: [&str; 9] = [
+    const WANTED: [&str; 10] = [
         "scroll by the app", "scroll by the user", "Move", "class", "style", "Window",
         "an offset limited", "an offset kept away from the screen", "an offset back on the screen",
+        "a hidden box at its offset",
     ];
     let (first, count) = asked();
     println!("\npages with scrollers:");
@@ -691,6 +715,7 @@ fn wrong_answers_are_rejected() {
         (Handlers, " handlers: "), (StaysAfterRemoval, " order: "), (Leak, "after everything is removed: "),
         (SkippedStep, " frame: "), (PageHeight, "page height: "), (OldLines, PIECE),
         (PastTheEnd, SCROLL), (OverscrollEnds, SCROLL), (OldOffsetInHost, SCROLL), (OffsetLost, SCROLL),
+        (FreeToScroll, "held boxes: {}"),
     ] {
         let page = [
             Step::Create { id: 1, kind: Kind::View, parent: 0, at: 0, class: 0, text: 0 },
@@ -722,6 +747,12 @@ fn wrong_answers_are_rejected() {
         let history = match fault {
             PastTheEnd | OldOffsetInHost | OffsetLost => scrolled(2).to_vec(),
             OverscrollEnds => scrolled(5).to_vec(),
+            FreeToScroll => {
+                let mut history = scrolled(2).to_vec();
+                history[0] = Step::Create { id: 2, kind: Kind::View, parent: 0, at: 0, class: 0, text: 0 };
+                *history.last_mut().unwrap() = Step::Style { node: 2, style: HIDDEN };
+                history
+            }
             StaysAfterRemoval => page.to_vec(),
             OldLines => paragraph.to_vec(),
             _ => page[..6].to_vec(),

@@ -1,10 +1,13 @@
 //! Where the offsets of a page stand (CSSOM View): the model of the scrolling steps, and histories with many of them.
 //! It gets the scroll range of each box from a new document, and never the offset that it has to have.
-use crate::screen_model::{Kind, Page, Step, picker};
-use std::collections::BTreeMap;
+use crate::screen_model::{Kind, Page, STYLES, Step, picker};
+use std::collections::{BTreeMap, BTreeSet};
 
-/// Boxes and contents, as places in `STYLES`. The last box is no scroller when it is a view.
-const BOXES: [usize; 4] = [26, 27, 28, 29];
+/// Boxes and contents, as places in `STYLES`. The last two are no scroller when they are a view: `visible` and `hidden`.
+const BOXES: [usize; 5] = [26, 27, 28, 29, HIDDEN];
+const AUTO: usize = 26;
+/// As `AUTO`, but nobody scrolls it.
+pub const HIDDEN: usize = 34;
 const CONTENTS: [usize; 4] = [30, 31, 32, 33];
 /// The right-to-left one of `SETTINGS`.
 const RTL: usize = 3;
@@ -17,6 +20,15 @@ struct Offset {
     /// The range when it was last shown as a scroller.
     range: Option<(f32, f32)>,
     away: bool,
+    /// It is hidden, so neither the user nor the app scrolls it.
+    still: bool,
+}
+
+/// The page with the boxes `held` as scrollers: what they have to look like, as they stand at an offset.
+pub fn with_scrollers(page: &Page, held: &BTreeSet<usize>) -> Page {
+    let mut page = page.clone();
+    held.iter().for_each(|item| page.items.get_mut(item).unwrap().style = STYLES[AUTO]);
+    page
 }
 
 /// The offsets of all scrollers. A box that is hidden, or that does not scroll for a while, keeps its own.
@@ -49,10 +61,26 @@ impl Offsets {
         self.all.get(&item).map_or((0., 0.), |offset| offset.at)
     }
 
+    fn is_hidden(page: &Page, item: usize) -> bool {
+        page.items.get(&item).is_some_and(|item| item.live && item.kind == Kind::View && item.style == STYLES[HIDDEN])
+    }
+
+    /// The hidden boxes that may stand at an offset now. `marked` are the ones that the document holds already.
+    pub fn may_hold(&self, page: &Page, marked: &BTreeSet<usize>) -> BTreeSet<usize> {
+        let at_offset = self.all.iter().filter(|(_, offset)| offset.at != (0., 0.)).map(|(&item, _)| item);
+        at_offset.chain(marked.iter().copied()).filter(|&item| Self::is_hidden(page, item)).collect()
+    }
+
+    /// The ones of them that have to be held after the commit. At the start a box may still be held, or be a plain one: the
+    /// document has the choice, and `held_scroll.rs` says what it does.
+    pub fn held(&self, may: &BTreeSet<usize>, marked: &BTreeSet<usize>) -> BTreeSet<usize> {
+        may.iter().copied().filter(|item| self.get(*item) != (0., 0.) || marked.contains(item)).collect()
+    }
+
     /// The offsets that a step names: the start, a bit further, the end, the end in device pixels, before the start
     /// and past the end. The user only reaches a scroller on the screen, the app any that was there once.
     pub fn place(&self, item: usize, app: bool, x: usize, y: usize) -> Option<(f32, f32)> {
-        let range = self.all.get(&item).filter(|offset| app || !offset.away)?.range?;
+        let range = self.all.get(&item).filter(|offset| app || !(offset.away || offset.still))?.range?;
         let place = |place, end: f32| match place {
             0 => 0.,
             1 => 37f32.min(end),
@@ -72,7 +100,7 @@ impl Offsets {
 
     /// The app asks for it, as the last thing before the next commit.
     pub fn ask(&mut self, item: usize, to: (f32, f32)) {
-        self.asked = Some((item, to));
+        self.asked = Some((item, to)).filter(|_| !self.all[&item].still);
     }
 
     /// `ranges` are those of a new document, only for the scrollers on the screen. `now` is what the document has.
@@ -85,6 +113,7 @@ impl Offsets {
         for (item, offset) in &mut self.all {
             let away = !ranges.contains_key(item);
             offset.away |= away;
+            offset.still = Self::is_hidden(page, *item);
             if away && offset.at != (0., 0.) { seen.push("an offset kept away from the screen") }
         }
         for (&item, &new) in ranges {
@@ -105,6 +134,10 @@ impl Offsets {
                 offset.at = (to.0.max(0.).min(new.0), to.1.max(0.).min(new.1));
             }
             if was_away && from != (0., 0.) { seen.push("an offset back on the screen") }
+            if Self::is_hidden(page, item) && offset.at != (0., 0.) {
+                offset.still = true;
+                seen.push("a hidden box at its offset");
+            }
             (offset.range, offset.away) = (Some(new), false);
         }
         seen.into_iter().for_each(|what| self.note(what));
@@ -113,7 +146,8 @@ impl Offsets {
 }
 
 /// An app scroll is the last thing of its event (limit: what the app changes after it in the same event is not tried).
-/// The document hears of a new window size in the commit, so a scroll after that comes after the commit too.
+/// The document hears of a new window size in the commit, so a scroll after that comes after the commit too, as does one of
+/// a box that gets another style before it (limit: a box that is hidden or shown again in the event of its scroll).
 pub fn settled(history: &[Step]) -> Vec<Step> {
     let mut all = Vec::new();
     for &step in history {
@@ -121,7 +155,9 @@ pub fn settled(history: &[Step]) -> Vec<Step> {
             all.push(Step::Commit);
         }
         let resized = all.iter().rev().take_while(|&&step| step != Step::Commit).any(|step| matches!(step, Step::Window(_)));
-        if resized && matches!(step, Step::Scroll { app: true, .. }) {
+        let styled = matches!(step, Step::Scroll { app: true, node, .. } if all.iter().rev().take_while(|&&step| step != Step::Commit)
+            .any(|step| matches!(step, Step::Style { node: styled, .. } if *styled == node)));
+        if styled || resized && matches!(step, Step::Scroll { app: true, .. }) {
             all.push(Step::Commit);
         }
         all.push(step);
@@ -186,7 +222,7 @@ pub fn scrollers(seed: u64, commits: usize) -> Vec<Step> {
                     Step::Scroll { node, app: what < 5, x: pick(PLACES), y: pick(PLACES) }
                 }
                 10..=12 => Step::Style { node: content, style: CONTENTS[pick(4)] },
-                13..=14 => Step::Style { node: scroller, style: BOXES[pick(4)] },
+                13..=14 => Step::Style { node: scroller, style: BOXES[pick(5)] },
                 15..=17 => {
                     let node = [1, scroller, scroller, content][pick(4)];
                     gone[node] = !gone[node];

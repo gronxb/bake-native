@@ -38,7 +38,7 @@ pub const SHEETS: [(&str, &str); 7] = [
 ];
 /// `random` draws only the first ones, here and in `WINDOWS`, so a new one at the end changes no seed.
 pub const RANDOM_STYLES: usize = 15;
-pub const STYLES: [&str; 34] = [
+pub const STYLES: [&str; 35] = [
     "", "width: 50%", "width: auto; height: 40px", "flex-grow: 2; min-width: 0",
     "color: blue; font-size: 1.5em", "background-color: var(--tone, #010203)", "--tone: #00ff00",
     "direction: rtl", "margin: auto", "line-height: 2", "display: none", "padding: 5%",
@@ -55,6 +55,8 @@ pub const STYLES: [&str; 34] = [
     "width: 60%; height: 25vh; flex-shrink: 0; overflow: auto", "width: 200px; height: 100px; flex-shrink: 0",
     "width: 500px; height: 400px; flex-shrink: 0", "width: 300px; height: 180.3px; flex-shrink: 0",
     "width: 150px; height: 60px; flex-shrink: 0", "width: 150%; height: 950px; flex-shrink: 0",
+    // The first box, hidden.
+    "width: 200px; height: 100px; flex-shrink: 0; overflow: hidden",
 ];
 const ROWS: [usize; 3] = [15, 16, 17];
 const COLUMNS: [usize; 3] = [18, 19, 20];
@@ -173,6 +175,7 @@ impl Item {
     }
 }
 
+#[derive(Clone)]
 pub struct Page {
     pub items: BTreeMap<usize, Item>,
     pub sheets: Vec<(&'static str, &'static str)>,
