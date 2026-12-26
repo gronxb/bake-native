@@ -237,12 +237,7 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Focus moved by the page (`element.focus()`): the last input decides whether it shows. A text field that has
     /// the focus already opens its keyboard again when it is closed, as in Chromium. Nothing else changes then.
     pub unsafe fn focus_node_from_script(&mut self, node: *mut Node) -> (*mut Node, *mut Node) {
-        let has_focus = !node.is_null() && self.input.focused == node && self.input.host_focused == node;
-        let change = self.give_focus_back(node);
-        if has_focus && crate::events::is_text_entry(node) && !(*node).view.is_null() && !self.keyboard.is_open() {
-            self.host.set_focus(H::view_from_raw((*node).view), FocusChange::ShowKeyboard);
-        }
-        change
+        self.give_focus_back(node)
     }
 
     /// The JavaScript runtime gives the focus back from a dialog. The app did not ask for the keyboard, so a field

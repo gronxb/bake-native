@@ -66,9 +66,7 @@ internal fun hideKeyboardSoon(field: View) = askSoon(field, ::askForNoKeyboard)
 
 /** The last wish for a field counts: an older one that still waits for the window must not undo it. */
 private fun askSoon(field: View, wish: (View) -> Boolean) {
-    val input = field as? BakeTextInput
-    val turn = if (input == null) 0 else ++input.keyboardWishes
-    val ask = { if (input != null && input.keyboardWishes != turn) true else wish(field) }
+    val ask = { wish(field) }
     field.post {
         if (ask() || field.hasWindowFocus()) return@post
         field.viewTreeObserver.addOnWindowFocusChangeListener(object : ViewTreeObserver.OnWindowFocusChangeListener {
