@@ -21,11 +21,15 @@ struct Chat {
 impl Chat {
     /// Five rows that no frame has shown yet.
     fn new() -> Self {
+        Self::with(BAKE_LIST_FLAG_STICKY_BOTTOM)
+    }
+
+    fn with(flags: u32) -> Self {
         let mut host = BakeDesktopHost::new(300.0, 800.0, 1.0);
         let list = unsafe {
             let doc = host.document_mut();
             let list = doc.create_node(Tag::List);
-            let flags = BAKE_LIST_FLAG_DYNAMIC_HEIGHT | BAKE_LIST_FLAG_STICKY_BOTTOM;
+            let flags = flags | BAKE_LIST_FLAG_DYNAMIC_HEIGHT;
             for (key, value) in [
                 (StyleKey::Width, 300.0),
                 (StyleKey::Height, f64::from(VIEW)),
@@ -126,6 +130,24 @@ fn a_chat_that_opens_with_a_scroll_to_its_end_follows_new_rows() {
             chat.rest();
             assert_eq!(chat.place().1, 0.0, "{name} after {frames_before} frames: three rows came");
         }
+    }
+}
+
+/// The same offset in a list that is not `stickyToBottom`: new rows do not move it.
+#[test]
+fn a_list_that_opens_with_a_scroll_to_the_offset_of_its_end_does_not_follow() {
+    for frames_before in 0..3 {
+        let mut chat = Chat::with(0);
+        for _ in 0..frames_before {
+            let _ = chat.host.build_scene(300.0, 800.0, 1.0);
+        }
+        chat.scroll_to_end_by_offset();
+        chat.rest();
+        let (opened, below) = chat.place();
+        assert!((0.0..=5.0 * ROW - VIEW).contains(&opened), "after {frames_before} frames: {opened}, {below} below it");
+        chat.add(3);
+        chat.rest();
+        assert_eq!(chat.place().0, opened, "after {frames_before} frames: three rows came");
     }
 }
 
