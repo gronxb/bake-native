@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
+import { buildFlags } from '../test/build-flags.ts';
 import { DOMExceptionPolyfill } from './dom-exception.js';
 import { installHostTimers } from './host-timers.js';
 import { installIdleCallback } from './idle-callback.js';
@@ -1488,19 +1489,7 @@ describe('host-runtime.js: live-Hermes wiring & timer/microtask semantics', () =
 
   function runIsolatedModule(body: string): any {
     const script = `
-      globalThis.__BAKE_WEB_FETCH__ = true;
-      globalThis.__BAKE_WEB_SOCKET__ = false;
-      globalThis.__BAKE_WEB_CRYPTO__ = false;
-      globalThis.__BAKE_DIALOGS__ = false;
-      globalThis.__BAKE_MATCH_MEDIA__ = false;
-      globalThis.__BAKE_VISIBILITY__ = false;
-      globalThis.__BAKE_VIEW_REF__ = false;
-      globalThis.__BAKE_ELEMENT_API__ = false;
-      globalThis.__BAKE_CANVAS__ = false;
-      globalThis.__BAKE_MEDIA__ = false;
-      globalThis.__BAKE_PHASE_TIMINGS__ = false;
-      globalThis.__BAKE_DEV__ = false;
-      globalThis.__BAKE_FRAME_EXCLUDED__ = false;
+      Object.assign(globalThis, ${JSON.stringify({ ...buildFlags(['__BAKE_WEB_FETCH__']), __BAKE_DEV__: false })});
       const HOST_RUNTIME_URL = ${JSON.stringify(hostRuntimeUrl)};
       const result = await (async () => {
         ${body}

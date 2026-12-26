@@ -26,6 +26,7 @@ fn title() -> PaintRecord {
             letter_spacing: 0.0,
             line_height: 20.0,
             synthesis: 0,
+            joins_previous: false,
         },
         families: families.clone(),
     };

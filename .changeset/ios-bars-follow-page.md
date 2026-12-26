@@ -14,6 +14,8 @@ For light bar text, put `color-scheme: dark` on `html` or paint the page dark: a
 
 On iOS and Android, the color around the page, such as under the status bar, comes from the same box as the text color of the bars. It is the opaque color of a box that fills the page, an inner box before the one around it, else that of `html` or `body`, else the canvas. A page painted on a full-size wrapper now colors it over a `body` with another color. A partly transparent color, on a box, `html` or `body`, no longer does. A box with a gradient or an image over its color gives no color any more, where Android used the color under the picture. An iOS page with `color-scheme: dark` and no color now has a dark canvas instead of a white one.
 
+On iOS, a page pushed onto the stack that has no color of its own no longer shows the color of the page it was pushed from. It shows the canvas, which is white. If only your first page is dark, light text on the next one is then on white. Put `color-scheme: dark` on `html`, or give `html`, `body` or that page a color.
+
 A navigation bar the host app styled keeps its look over light and dark pages. A bar with only a `tintColor` keeps its button color. Before, a dark page replaced both while it was open. Set `syncsHostSystemChrome` to let the page style the bar.
 
 A dark page no longer makes the host app's view controller dark, only its own root view. Alerts, sheets and the built-in share sheet follow the page.

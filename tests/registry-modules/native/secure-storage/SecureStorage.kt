@@ -71,7 +71,7 @@ class SecureStorageModule(
     override suspend fun setItem(key: String, value: String, options: SecureStorageOptions?) {
         val layout = Layout.of(key, options)
         val envelope = try {
-            val secret = keys.get(layout.alias) ?: keys.create(layout.alias)
+            val secret = keyFor(layout.alias)
             val cipher = Cipher.getInstance(AES_GCM)
             cipher.init(Cipher.ENCRYPT_MODE, secret)
             val ct = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
@@ -84,6 +84,9 @@ class SecureStorageModule(
         }
         files.edit(layout.file, mapOf(layout.prefKey to Json.write(envelope)), layout.legacyKeys)
     }
+
+    /** A second key under one alias replaces the first, and what the first one encrypted is lost. */
+    private fun keyFor(alias: String): SecretKey = synchronized(KEY_CREATION) { keys.get(alias) ?: keys.create(alias) }
 
     override suspend fun deleteItem(key: String, options: SecureStorageOptions?) {
         val layout = Layout.of(key, options)
@@ -278,6 +281,8 @@ class SecureStorageModule(
         const val EXPO_SUFFIX = "keystoreUnauthenticated"
         const val AES_GCM = "AES/GCM/NoPadding"
         private const val KEYSTORE = "AndroidKeyStore"
+        /** One for the process: each root has its own module, but they share the store. */
+        private val KEY_CREATION = Any()
 
         /** expo-secure-store writes NO_WRAP; the MIME decoder also takes wrapped base64. */
         private fun base64(s: String): ByteArray? = try { Base64.getMimeDecoder().decode(s) } catch (e: IllegalArgumentException) { null }

@@ -2,10 +2,16 @@ import { useNativeHost } from './host-target.js';
 import { createContext, createElement, useContext, useEffect, useRef, useState } from 'react';
 import {
   checkWebPressableDisplay,
+  defineInnerButton,
   imageFit,
   imageSource,
+  INNER_BUTTON,
+  lineClampStyle,
   mergeStyle,
+  pressEvent,
   safeAreaStyle,
+  pressIsTaken,
+  startLongPress,
   viewRefCallback,
 } from '@bake-native/core/host';
 import { checked } from './checked.js';
@@ -17,6 +23,7 @@ import { hostStyle, styleKind } from './style.js';
 export { applyA11yProps };
 
 const insideText = createContext(false);
+const insideButton = createContext(false);
 const native = typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ !== 'web';
 // primitives.css carries the defaults of View and Text on every target, with no specificity (as a
 // browser's defaults): a class that sets the same property wins. An element sends only its own
@@ -122,33 +129,12 @@ function safeAreaHost({ edges, ...props }) {
   return host;
 }
 
+// Native targets only: the host clamps by `numberOfLines`.
 function applyLineClamp(host, numberOfLines) {
   if (typeof numberOfLines === 'number' && Number.isInteger(numberOfLines) && numberOfLines >= 0) {
     host.numberOfLines = numberOfLines;
-    if (numberOfLines > 0) {
-      host.style = {
-        ...(host.style || {}),
-        overflow: 'hidden',
-        display: '-webkit-box',
-        WebkitLineClamp: numberOfLines,
-        WebkitBoxOrient: 'vertical',
-      };
-    }
+    host.style = lineClampStyle(host.style, numberOfLines, true);
   }
-}
-
-function makePressEvent(event) {
-  const nativeEv = event?.nativeEvent ?? event;
-  return {
-    type: 'press',
-    nativeEvent: {
-      locationX: nativeEv?.offsetX,
-      locationY: nativeEv?.offsetY,
-      pageX: nativeEv?.pageX,
-      pageY: nativeEv?.pageY,
-      timestamp: nativeEv?.timeStamp,
-    },
-  };
 }
 
 function compose(first, second) {
@@ -157,6 +143,13 @@ function compose(first, second) {
   return (event) => {
     first(event);
     second(event);
+  };
+}
+
+// On the web, a disabled button inside this one takes the press.
+function ownPress(handler) {
+  return (event) => {
+    if (!pressIsTaken(event)) handler(event);
   };
 }
 
@@ -170,7 +163,7 @@ function keepsEnd(end, begin) {
 
 function applyPress(host, onPress) {
   if (typeof onPress === 'function') {
-    host.onClick = compose(host.onClick, (event) => onPress(makePressEvent(event)));
+    host.onClick = compose(host.onClick, (event) => onPress(pressEvent(event)));
   }
 }
 
@@ -248,10 +241,10 @@ function pressableAttributes(props, direct = false, written = false) {
     applyPress(host, props.onPress);
     if (typeof props.onPressIn === 'function') {
       if (direct) host.onPressIn = props.onPressIn;
-      else host.onPointerDown = compose(host.onPointerDown, props.onPressIn);
+      else host.onPointerDown = compose(host.onPointerDown, ownPress(props.onPressIn));
     }
     if (!direct && typeof props.onPressOut === 'function') {
-      host.onPointerUp = compose(host.onPointerUp, props.onPressOut);
+      host.onPointerUp = compose(host.onPointerUp, ownPress(props.onPressOut));
     }
   }
   // Also while disabled: a press that began before still ends.
@@ -350,15 +343,7 @@ function useTextElement(props, writer) {
   if (host.role == null && /^[1-6]$/.test(host['aria-level'])) host.role = 'heading';
   if (written) host.ref = viewRefCallback(ref);
   applyPress(host, props.onPress);
-  if (typeof props.numberOfLines === 'number' && props.numberOfLines > 0) {
-    host.style = {
-      ...(host.style || {}),
-      overflow: 'hidden',
-      display: '-webkit-box',
-      WebkitLineClamp: props.numberOfLines,
-      WebkitBoxOrient: 'vertical',
-    };
-  }
+  host.style = lineClampStyle(host.style, props.numberOfLines);
   const child = props.children;
   return createElement(
     textTag,
@@ -416,15 +401,37 @@ const webPressableCheck =
 
 const usePressableDisplayCheck = webPressableCheck ? useWebPressableDisplayCheck : () => {};
 
+// Whether a Pressable can be in `children`. Text, images and plain views show what is in them, and most buttons
+// hold no more than those. The context for a button inside costs each of them time only where it can have a reader.
+function mayHoldButton(children) {
+  if (children == null || typeof children !== 'object') return false;
+  if (Array.isArray(children)) return children.some(mayHoldButton);
+  const type = children.type;
+  if (type === Image) return false;
+  if (type === Text || type === View || typeof type === 'string') return mayHoldButton(children.props.children);
+  return true;
+}
+
+// HTML allows no <button> in a <button>, so one inside another is an element of our own (core's inner-button.js).
+function useWebButton(host) {
+  const inner = useContext(insideButton);
+  if (inner) {
+    defineInnerButton();
+    delete host.type;
+    host.role ??= 'button';
+    if (host.disabled !== true) host.tabIndex ??= 0;
+  } else if (mayHoldButton(host.children)) {
+    host.children = createElement(insideButton.Provider, { value: true }, host.children);
+  }
+  return createElement(inner ? INNER_BUTTON : 'button', host);
+}
+
 function PressableDynamic(props) {
   const [pressed, setPressed] = useState(false);
-  const longPressTimerRef = useRef(null);
-  const longPressFiredRef = useRef(false);
+  const longPressRef = useRef(null);
   const clearLongPress = () => {
-    if (longPressTimerRef.current !== null) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
+    longPressRef.current?.();
+    longPressRef.current = null;
   };
   useEffect(() => clearLongPress, []);
   const resolvedStyle = typeof props.style === 'function' ? props.style({ pressed }) : props.style;
@@ -437,35 +444,17 @@ function PressableDynamic(props) {
   const disabled = host.disabled === true;
   const origClick = host.onClick;
   const onLongPress = !disabled && typeof props.onLongPress === 'function' ? props.onLongPress : null;
-  const delayLongPress =
-    typeof props.delayLongPress === 'number' && props.delayLongPress >= 0 ? props.delayLongPress : 500;
   if (origClick || onLongPress) {
     host.onClick = (e) => {
       // The finger is gone, also where the pressed look stays a moment longer.
       clearLongPress();
-      if (longPressFiredRef.current) {
-        longPressFiredRef.current = false;
-        return;
-      }
-      if (origClick) origClick(e);
+      origClick?.(e);
     };
   }
-  // `heldMs`: how long the finger was down before the press showed.
-  const begin = (e, heldMs) => {
+  const begin = (e) => {
     if (!disabled) setPressed(true);
-    longPressFiredRef.current = false;
     clearLongPress();
-    if (onLongPress) {
-      const pressEv = makePressEvent(e);
-      longPressTimerRef.current = setTimeout(
-        () => {
-          longPressTimerRef.current = null;
-          longPressFiredRef.current = true;
-          onLongPress(pressEv);
-        },
-        Math.max(0, delayLongPress - heldMs),
-      );
-    }
+    if (onLongPress) longPressRef.current = startLongPress(e, onLongPress, props.delayLongPress);
   };
   const end = () => {
     setPressed(false);
@@ -473,9 +462,9 @@ function PressableDynamic(props) {
   };
   if (direct) {
     host.onPressOut = compose(end, host.onPressOut);
-    if (!disabled) host.onPressIn = keepsEnd(host.onPressOut, compose((e) => begin(e, e.heldMs), host.onPressIn));
+    if (!disabled) host.onPressIn = keepsEnd(host.onPressOut, compose(begin, host.onPressIn));
   } else {
-    host.onPointerDown = compose((e) => begin(e, 0), host.onPointerDown);
+    host.onPointerDown = compose(ownPress(begin), host.onPointerDown);
     host.onPointerUp = compose(end, host.onPointerUp);
     host.onPointerCancel = compose(end, host.onPointerCancel);
     host.onPointerLeave = compose(end, host.onPointerLeave);
@@ -485,7 +474,7 @@ function PressableDynamic(props) {
     usePressableDisplayCheck(host, props.className);
     if (written) host.ref = hostRef(ref, host.ref);
   }
-  return createElement(direct ? 'bake-container' : 'button', host);
+  return direct ? createElement('bake-container', host) : useWebButton(host);
 }
 
 export const Pressable = /* @__PURE__ */ primitive(function Pressable(props) {
@@ -503,5 +492,5 @@ export const Pressable = /* @__PURE__ */ primitive(function Pressable(props) {
   useHostLayout(host, props.onLayout);
   usePressableDisplayCheck(host, props.className);
   if (written) host.ref = hostRef(ref, host.ref);
-  return createElement('button', host);
+  return useWebButton(host);
 }, pressableHost);

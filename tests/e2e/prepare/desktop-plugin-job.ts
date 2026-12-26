@@ -67,6 +67,10 @@ try {
   const codegenPackage = '@bake-native/codegen';
   const codegen = await import(codegenPackage);
 
+  const { loadBakeConfig } = await import(pathToFileURL(join(repo, 'packages/cli/cli/config/loader.ts')).href);
+  const { desktopAppId } = await import(pathToFileURL(join(cliSrc, 'app-id.ts')).href);
+  const appId = desktopAppId(desktopTarget, (await loadBakeConfig(root!))?.config.app, root!);
+
   const cli: PluginCli = {
     resolveDesktopPluginUnits: build.resolveDesktopPluginUnits,
     inspectDesktopCustomRequirements: plan.inspectDesktopCustomRequirements,
@@ -78,7 +82,8 @@ try {
   const decision = decidePlugin(cli, root!, desktopTarget, manifest);
   finish(
     installPlugin(decision, join(bundle!, PLUGIN_FILE[desktopTarget]), {
-      build: (modules) => build.buildDesktopModulePlugin({ root, target: desktopTarget, selectedModules: modules }),
+      build: (modules) =>
+        build.buildDesktopModulePlugin({ root, target: desktopTarget, appId, selectedModules: modules }),
       exists: existsSync,
       same: (a, b) => readFileSync(a).equals(readFileSync(b)),
       copy: (from, to) => {

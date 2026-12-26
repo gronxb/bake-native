@@ -16,7 +16,7 @@ use std::sync::Arc;
 use bake_core::paint_effects::blur_premul_rgba_mirror;
 use gpui::{App, Bounds, Corners, Pixels, RenderImage, Window, point, px, size};
 
-use crate::drawn_text::DrawnText;
+use crate::drawn_text::{DrawnFonts, DrawnText};
 use crate::element::{clip_mask, compute_object_fit_box, paint_with_opacity, snapped_box};
 use crate::fonts::AppFontRegistry;
 use crate::images::{DecodedMedia, SvgImageCache};
@@ -129,6 +129,7 @@ pub(crate) fn paint_backdrop_blur(
                 .unwrap_or(scissor);
             match &bg.content {
                 PaintContent::Text { .. } => {
+                    let mut fonts = DrawnFonts::default();
                     let lines = composite_record_text(
                         &mut canvas,
                         bg,
@@ -141,7 +142,9 @@ pub(crate) fn paint_backdrop_blur(
                         app_fonts,
                         svg_cache,
                         window,
+                        &mut fonts,
                     );
+                    drawn_text.fonts(bg.node_ptr, &fonts);
                     if lines > 0 {
                         drawn_text.lines(bg.node_ptr, lines);
                     }

@@ -28,6 +28,8 @@ mod runtime;
 mod image_sync;
 mod measurement;
 mod module_calls;
+#[cfg(test)]
+mod narrow_text_tests;
 pub(crate) use measurement::DesktopFonts;
 mod scene_sync;
 mod select_activation;
@@ -64,7 +66,7 @@ pub(crate) use handle::WakeSignal;
 pub use handle::{
     DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult, KeyDownOutcome, PendingTimer,
 };
-pub(crate) use text::wrap_paragraph_pub;
+pub(crate) use text::{estimate_text_size, fit_content, measure_lines};
 pub use text::{
     estimate_text_width, ttf_cmap_glyph_id, wrap_text_lines, wrap_text_lines_ex,
     wrap_text_lines_styled,

@@ -1,3 +1,4 @@
+import { withoutArticleBox } from './article-box.ts';
 import { paintTree } from './cell.ts';
 import { compareTrees, platformRolesFor } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
@@ -11,6 +12,7 @@ export function judgeStoredBoxes(
   web: { nodes: any[] },
   o: { scale: number; platform: string; fonts?: string[] },
 ) {
+  tree = { ...tree, nodes: withoutArticleBox(tree.nodes, web.nodes) };
   const native = paintTree(tree, o.scale);
   return {
     native,

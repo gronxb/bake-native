@@ -30,6 +30,8 @@ class BakeScroll(context: Context) : BakeView(context) {
     internal var scrollsForKeyboard = false
     internal var scrollLimit: BakeScrollLimit? = null
     internal var scrollLimitNode = 0L
+    /** The height of the page as the core counts it. Only in the scroll view of the root; `NaN` before its first layout. */
+    internal var pageHeightDp = Float.NaN
     /** False while Rust holds the document: a scroll reports its offset to it. */
     internal var canReport: (() -> Boolean)? = null
     private val scroller = OverScroller(context)
@@ -223,6 +225,7 @@ class BakeScroll(context: Context) : BakeView(context) {
 
     private fun maxScrollY(): Int {
         scrollLimit?.let { return (it.dp(scrollLimitNode, false) * density).roundToInt() }
+        if (!pageHeightDp.isNaN()) return max(0, (pageHeightDp * density).roundToInt() - height)
         if (childCount == 0) return 0
         var maxBottom = 0
         for (i in 0 until childCount) {

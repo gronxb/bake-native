@@ -107,6 +107,9 @@ final class ActivityResultTests: XCTestCase {
     XCTAssertTrue(copied.uri.hasPrefix("file://"))
     XCTAssertNotEqual(copied.uri, src.absoluteString)
     XCTAssertEqual(copied.size, 5)
+    #if os(macOS)
+    XCTAssertTrue(copied.uri.hasPrefix(AppDirectories.current.temporary.absoluteString), copied.uri)
+    #endif
     if let copiedURL = URL(string: copied.uri) { try? FileManager.default.removeItem(at: copiedURL) }
 
     let missing = FileManager.default.temporaryDirectory.appendingPathComponent("does-not-exist-\(UUID().uuidString).txt")

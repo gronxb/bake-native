@@ -138,6 +138,8 @@ On iOS, a header takes its title color from the page, not from the system's ligh
 
 The canvas is white. It is dark when `html` has `color-scheme: dark`, or `light dark` in a dark system.
 
+From the next release, a page you push does not take the color of the page it was pushed from. In version 0.13.0, a page without a color shows that color. Give each page its own color, or set one on `html` or `body`.
+
 For light text, paint the page dark or put `color-scheme: dark` on `html`. A dark system alone does not do it, unless rule 4 gives a color that changes with the mode. To follow the system, give the page a color for each mode:
 
 ```css title="src/styles.css"

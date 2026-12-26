@@ -178,12 +178,15 @@ export function resolveDesktopPluginUnits(
 export function computeDesktopPluginFingerprint({
   root,
   target,
+  appId,
   selectedModules,
   minOs = '14.0',
   arch = process.arch,
 }: {
   root: string;
   target: DesktopTarget;
+  /** Names the folders the modules store files in: `desktopAppId`. */
+  appId: string;
   selectedModules?: readonly string[];
   minOs?: string;
   arch?: string;
@@ -191,7 +194,7 @@ export function computeDesktopPluginFingerprint({
   const { units, specs, frameworks, crates } = resolveDesktopPluginUnits(root, target, selectedModules);
   if (!units.length) return null;
   const crateDir = join(root, '.bake/native', target, 'plugin', 'crate');
-  const files = desktopPluginFiles(target, units, specs, crates, target === 'windows' ? crateDir : undefined);
+  const files = desktopPluginFiles(target, units, specs, crates, target === 'windows' ? crateDir : undefined, appId);
   return pluginFingerprint(
     target,
     files,
@@ -241,6 +244,7 @@ export function writeCleanTree(
 export function buildDesktopModulePlugin({
   root,
   target,
+  appId,
   selectedModules,
   minOs = '14.0',
   arch = process.arch,
@@ -249,6 +253,8 @@ export function buildDesktopModulePlugin({
 }: {
   root: string;
   target: DesktopTarget;
+  /** Names the folders the modules store files in: `desktopAppId`. */
+  appId: string;
   selectedModules?: readonly string[];
   minOs?: string;
   arch?: string;
@@ -261,7 +267,7 @@ export function buildDesktopModulePlugin({
   const fileName = target === 'mac' ? MAC_DESKTOP_PLUGIN_FILE : WINDOWS_DESKTOP_PLUGIN_FILE;
   const pluginDir = join(root, '.bake/native', target, 'plugin');
   const crateDir = join(pluginDir, 'crate');
-  const files = desktopPluginFiles(target, units, specs, crates, target === 'windows' ? crateDir : undefined);
+  const files = desktopPluginFiles(target, units, specs, crates, target === 'windows' ? crateDir : undefined, appId);
   const pluginPath = join(pluginDir, fileName);
   const stampPath = join(pluginDir, '.fingerprint');
   const modules = units.map((u) => u.module);

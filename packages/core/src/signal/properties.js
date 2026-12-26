@@ -107,7 +107,7 @@ const PASSTHROUGH_ATTRS = new Set([
   'data-bake-slot',
   'data-bake-recycle',
   'data-bake-row-change',
-  'data-bake-list-prepend',
+  'data-bake-list-rows',
   'data-bake-scroll-index',
   'data-state',
   'data-side',

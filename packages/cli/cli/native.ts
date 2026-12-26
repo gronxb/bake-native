@@ -44,6 +44,7 @@ import {
   type ResolvedPermissions,
   type ViewCatalogEntry,
 } from '@bake-native/codegen';
+import { desktopAppId, type AppIds } from '../src/app-id.ts';
 import { loadRendererCompiler } from '../src/build-tools.js';
 import { coreSource as packageRoot, repo } from '../src/toolchain.js';
 import { materializeAppleRuntime } from '../src/apple-runtime.js';
@@ -332,9 +333,10 @@ export async function nativeLink(
   o: Extract<InferValue<typeof native>, { command: 'native link' }>,
   minSdk?: number,
   log = console.log,
-  extra?: { iosMinimumOSVersion?: string; permissions?: ResolvedPermissions },
+  extra?: { iosMinimumOSVersion?: string; permissions?: ResolvedPermissions; app?: AppIds },
 ) {
   const root = resolve(o.root);
+  const appId = o.target === 'mac' || o.target === 'windows' ? desktopAppId(o.target, extra?.app, root) : undefined;
   const bundles = (o.bundle.length ? o.bundle : [join('dist', o.target)]).map((b) => resolve(root, b));
   const manifests = bundles.map((b) => {
     const file = join(b, 'manifest.json');
@@ -485,7 +487,7 @@ export async function nativeLink(
     const units = appUnits('windows', pluginApp);
     const crates = targetNativeDeps('windows', units, []).all.windows?.crates ?? [];
     const pluginOut = join(out, 'plugin/crate');
-    const pluginFiles = desktopPluginFiles('windows', units, specs, crates, pluginOut);
+    const pluginFiles = desktopPluginFiles('windows', units, specs, crates, pluginOut, appId);
     if (pluginFiles.length) {
       writeCleanTree(pluginOut, pluginFiles, ['Cargo.lock']);
     } else if (existsSync(pluginOut)) {
@@ -513,6 +515,7 @@ export async function nativeLink(
       appModules: appModuleCalls,
       specs,
       out,
+      appId,
     }),
   );
   if (host === 'mobile' || host === 'prebuilt-ios') {

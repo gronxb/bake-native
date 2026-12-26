@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-list-modal-octane",
+  "private": true,
+  "type": "module",
+  "description": "A menu in a Modal, opened from the page and from a row of a List. tests/e2e/scenarios/list-modal drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

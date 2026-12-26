@@ -130,6 +130,33 @@ final class SqliteTests: XCTestCase {
     _ = try await m.invokeAsync("close", [hRo])
   }
 
+  #if os(macOS)
+  /// Only compares paths: the folder of a real app is neither made nor read.
+  func testAMacAppGetsAFolderOfItsOwn() {
+    XCTAssertEqual(SqliteModule().databaseDirectory, AppDirectories.current.databases)
+  }
+
+  func testADatabaseInAFolderOfTheAppOpensBeforeTheFolderIsThere() async throws {
+    let docs = dir.appendingPathComponent("docs", isDirectory: true)
+    let app = SqliteModule(ownFolders: [docs])
+    let handle = try await app.open(name: docs.appendingPathComponent("app.db").path)
+    try await app.close(handle: handle)
+    await assertCode("E_FAILED", "a folder that is not the app's is not made") {
+      try await app.open(name: self.dir.appendingPathComponent("other/app.db").path)
+    }
+  }
+
+  func testADatabaseInTheOldFolderIsNamedWhileTheNewOneIsMissing() {
+    let old = dir.appendingPathComponent("shared/app.db")
+    let new = dir.appendingPathComponent("own/app.db")
+    let note = { (there: [URL]) in SqliteModule.noteOfMove(from: old, to: new) { there.contains($0) } }
+    XCTAssertNil(note([]))
+    XCTAssertNil(note([new]))
+    XCTAssertNil(note([old, new]))
+    XCTAssertEqual(note([old])?.hasSuffix("by its path: \(old.path)"), true)
+  }
+  #endif
+
   func testExecuteBatchCommitsAndRollsBackAtomically() async throws {
     let handleRaw = try await m.invokeAsync("open", [":memory:"])
     let handle = try XCTUnwrap(handleRaw as? String)

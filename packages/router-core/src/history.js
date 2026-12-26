@@ -130,6 +130,36 @@ export function createRouter(entries, options = {}) {
     } else dispatch({ type, screen });
   }
 
+  // The visit itself holds its guards, so they go with it, whichever way it leaves the history.
+  const stacksNow = () => (read(), tabs ? tabs.layout().stacks.map((stack) => stack.screens) : [screens]);
+  const findVisit = (key) =>
+    stacksNow()
+      .flat()
+      .find((screen) => screen.key === key);
+  function setGuards(key, change) {
+    const visit = findVisit(key);
+    if (!visit) return;
+    const guards = change(visit.guards ?? []);
+    const held = { ...visit, guards, preventDismiss: guards.length > 0 };
+    const swap = (list) => (list.includes(visit) ? list.map((screen) => (screen === visit ? held : screen)) : list);
+    tabs?.mapStacks(swap);
+    screens = tabs ? tabs.screens : swap(screens);
+    publish?.([...screens]);
+  }
+
+  /** Keeps the visit `key` when the user goes back natively, until the returned call. The app's own `pop` still works. */
+  function preventDismiss(key, onPrevented) {
+    const guard = { onPrevented };
+    setGuards(key, (guards) => [...guards, guard]);
+    return () => setGuards(key, (guards) => guards.filter((other) => other !== guard));
+  }
+
+  function dismissPrevented(key) {
+    const guards = () => findVisit(key)?.guards ?? [];
+    // One guard can end another, or take the screen away.
+    for (const guard of guards()) if (guards().includes(guard)) guard.onPrevented();
+  }
+
   const pop = (count = 1) => dispatch({ type: 'pop', count });
 
   return {
@@ -140,6 +170,8 @@ export function createRouter(entries, options = {}) {
     subscribe: state.subscribe,
     select: state.select,
     dismiss: (key) => dispatch({ type: 'dismiss', key }),
+    preventDismiss,
+    dismissPrevented,
     push: (path, options) => navigate('push', path, options),
     replace: (path, options) => navigate('replace', path, options),
     reset: (path, options) => navigate('reset', path, options),

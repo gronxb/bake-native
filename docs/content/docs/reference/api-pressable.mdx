@@ -96,7 +96,11 @@ export function App() @{
 <TypeTable id="pressable-props" type={{
   onPress: {
     type: '(event: PressEvent) => void',
-    description: 'Runs when a press ends on the button. event.nativeEvent has locationX, locationY, pageX, pageY and timestamp where the host reports them.',
+    description: 'Runs when a press ends on the button. event.nativeEvent has locationX, locationY, pageX, pageY and timestamp where the host reports them. event.stopPropagation() keeps the press from a button around this one.',
+  },
+  onLongPress: {
+    type: '(event: PressEvent) => void',
+    description: 'Runs when the press has lasted 500 ms, or delayLongPress ms. No onPress follows at the lift. A button around this one then runs its own onLongPress, unless you call event.stopPropagation().',
   },
   onPressIn: {
     type: '(event) => void',
@@ -108,7 +112,7 @@ export function App() @{
   },
   disabled: {
     type: 'boolean',
-    description: 'Stops onPress, onPressIn, onPressOut and onKeyDown, and marks the button disabled for assistive technology. On native targets, a press that already began still runs onPressOut.',
+    description: 'Stops onPress, onLongPress, onPressIn, onPressOut and onKeyDown, and marks the button disabled for assistive technology. On native targets, a press that already began still runs onPressOut.',
   },
   style: {
     type: 'StyleProp<ViewStyle> | ({ pressed }) => StyleProp<ViewStyle>',
@@ -140,19 +144,44 @@ export function App() @{
 
 Setting `accessibilityState={{ disabled: true }}` disables the button too, unless `disabled` says otherwise.
 
+## A button inside a button [#a-button-inside-a-button]
+
+A press goes to the inner button, then to the one around it. `event.stopPropagation()` keeps it inside:
+
+```tsx title="src/App.tsx"
+<Pressable onPress={openMessage}>
+  <Text>Hello</Text>
+  <Pressable
+    accessibilityLabel="Message menu"
+    onPress={(event) => {
+      event.stopPropagation(); // [!code ++]
+      openMenu();
+    }}
+  >
+    <Text>…</Text>
+  </Pressable>
+</Pressable>
+```
+
+The outer button still gets `onPressIn` and its pressed style. After a long press with `onLongPress`, neither button gets `onPress`.
+
+If either button is disabled, a press on the inner one runs neither. If it must work while the outer one is disabled, put them side by side in a `View`. On the web, the inner one [is no `<button>`](#layout-and-display).
+
+On iOS, VoiceOver takes both as one element and cannot reach the inner button. Offer its action elsewhere too, or put them side by side.
+
 ## Presses and scrolling [#presses-and-scrolling]
 
-On iOS and Android, a finger on a button in a list may be about to scroll. `Pressable` treats both cases the way a system list does:
+On iOS and Android, a finger on a button in a list may be about to scroll. `Pressable` does what a system list does:
 
 - **A drag never looks like a press.** The pressed style, `onPressIn` and `:active` wait 100 ms, and do not come at all if the content scrolls first. Where nothing can scroll, they come at once.
 - **A quick tap still shows.** `onPress` runs when the finger lifts, and the pressed style shows for at least 150 ms.
 - **A touch that stops a moving list only stops it.** It presses nothing, moves no focus and leaves the keyboard open. On iOS this is also true while the list bounces back at its end, where a plain `UIButton` does press.
 
-On the web, macOS and Windows nothing waits: `onPressIn` comes when the pointer goes down, and `onPressOut` when it goes up. On the web, `onPressOut` does not run if the browser starts to scroll or the mouse button is released outside the button. Use `onPointerCancel` and `onPointerLeave` there.
+On the web, macOS and Windows nothing waits: `onPressIn` comes at pointer down, `onPressOut` at pointer up. On the web, `onPressOut` does not run if the browser starts to scroll or the mouse button is released outside the button. Use `onPointerCancel` and `onPointerLeave` there.
 
 The order of the last two events differs too:
 
-- **iOS and Android:** `onPress` comes before `onPressOut` if the content can scroll and the finger lifts in less than about 250 ms. That is the 100 ms wait plus 150 ms of pressed style.
+- **iOS and Android:** `onPress` comes before `onPressOut` if the content can scroll and the finger lifts in less than about 250 ms.
 - **Everywhere else, and after a longer hold:** `onPressOut` comes first.
 
 Do not read in `onPress` what `onPressOut` stores:
@@ -178,13 +207,22 @@ Your own Android `ScrollView` around a BakeNative view keeps the touch that stop
 
 ## Layout and display [#layout-and-display]
 
-On web, `Pressable` renders as an HTML `<button>` so focus, keyboard activation, and `:disabled` styles work natively. It defaults to `display: flex` with `flex-direction: column`.
+On the web, a `Pressable` takes focus, Enter, Space and `:disabled` styles as an HTML button does:
 
-Browsers always vertically center `<button>` contents for any non-flex, non-grid `display` value such as `block`, `inline-block`, or `flow-root`. Native targets do not.
+| `Pressable` | Element on the web |
+| --- | --- |
+| Alone, or around another one | `<button>` |
+| Inside another one, where HTML allows no `<button>` | `<bakenative-button role="button">` |
 
-Keep `Pressable` on one of the six supported layout values in CSS stylesheets: `flex`, `inline-flex`, `grid`, `inline-grid`, `none`, or `contents`. An inline `style` on React takes these six too.
+The selector `button` does not find an inner one. In CSS use its class, in tests its `testID` or its role and name.
 
-Static `display` values outside that set written directly on `Pressable` emit a build warning. On web, CSS classes and computed styles warn once per normalized class string (or display value when unclassed) in development. Production builds skip the runtime check completely.
+The default is `display: flex` with `flex-direction: column`.
+
+With `block`, `inline-block` or `flow-root`, browsers center `<button>` contents vertically, native targets do not.
+
+Use one of six supported values, in CSS and in a React `style`: `flex`, `inline-flex`, `grid`, `inline-grid`, `none`, or `contents`.
+
+Another static `display` in the `style` of a `Pressable` gives a build warning. For classes or computed values, only the web warns: once, in development.
 
 ```css title="src/styles.css"
 .save-button {
@@ -196,7 +234,7 @@ Static `display` values outside that set written directly on `Pressable` emit a 
 }
 ```
 
-When using inline `style` in React, keep `display: 'flex'` (the default) and set explicit alignment:
+In a React `style`, keep the default `flex` and set the alignment:
 
 ```tsx title="src/App.tsx"
 <Pressable

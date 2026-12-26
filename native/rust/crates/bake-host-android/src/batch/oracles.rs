@@ -74,8 +74,17 @@ fn compare_commit(actual: &mut Doc<Android>, model: &mut Doc<MockHostConfig>) ->
     expected.retain(|op| !matches!(op, Op::MeasureText { .. }));
     let batches = std::mem::take(&mut actual.host.sink.batches);
     assert_eq!(batches.len(), 1);
-    let decoded = decode_packed_batch(&batches[0]);
+    let mut decoded = decode_packed_batch(&batches[0]);
+    let mut heights = vec![];
+    decoded.retain(|op| match op {
+        Op::SetPageHeight { height, .. } => {
+            heights.push(*height);
+            false
+        }
+        _ => true,
+    });
     assert_eq!(decoded, expected);
+    assert_eq!(heights, std::mem::take(&mut model.host.page_heights));
     assert_eq!(actual.layout_runs, model.layout_runs);
     actual.host.on_commit_end();
     assert!(actual.host.sink.batches.is_empty(), "empty commit flushed");

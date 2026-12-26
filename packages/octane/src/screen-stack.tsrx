@@ -16,14 +16,14 @@ function ScreenBox(p) @{
   }
 }
 
-export function ScreenStack({ screens, renderScreen, onDismiss, stackId, active = true }) @{
+export function ScreenStack({ screens, renderScreen, onDismiss, onDismissPrevented, stackId, active = true }) @{
   const containerRef = useRef(null);
   const [webHeight, setWebHeight] = useState('100%');
   const [host] = useState(() => createScreenHost(screens, stackId));
   const [pages, setPages] = useState(host.initial);
   useLayoutEffect(() => host.connect(setPages), [host]);
   useLayoutEffect(() => { if (stackId) host.activate(active); }, [host, stackId, active]);
-  useLayoutEffect(() => host.update(screens, onDismiss), [host, screens, onDismiss]);
+  useLayoutEffect(() => host.update(screens, onDismiss, onDismissPrevented), [host, screens, onDismiss, onDismissPrevented]);
   useLayoutEffect(() => {
     if (!WEB || !active) return;
     return observeWebScreenStackHeight(containerRef.current, setWebHeight);

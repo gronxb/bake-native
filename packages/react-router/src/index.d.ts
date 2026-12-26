@@ -56,3 +56,9 @@ export declare function useRouterState(): RouterState;
 export declare function useRouterState<T>(selector: (state: RouterState) => T): T;
 /** True only for the current visit, including when the same route appears twice. */
 export declare function useIsFocused(): boolean;
+/**
+ * While `when` is true, a native back (swipe, system back, the back button of the bar) leaves this screen alone and calls
+ * `onPrevented` for each try. `router.back()` and the other calls of the app still work. iOS and Android only. It has no
+ * effect on the first screen, where back belongs to the host.
+ */
+export declare function usePreventDismiss(when: boolean, onPrevented: () => void): void;

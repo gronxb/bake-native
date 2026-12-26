@@ -186,6 +186,27 @@ internal class BakeTextMeasurer(
         )
     }
 
+    /**
+     * The width of [sign], which a cut text in this style ends in, as [BakeText] draws it: in the first listed font
+     * that has it, and without letter spacing. NaN for a "…" that the first available font has no glyph for: the
+     * core then asks for three full stops.
+     */
+    fun signWidth(
+        fontFamilyCsv: String, sign: String, fontSizeDp: Float, weight: Int, italic: Boolean, fontVariantNumeric: Int,
+    ): Float {
+        val families = parseCssFamilyList(fontFamilyCsv)
+        if (sign == ELLIPSIS && !BakeFontRegistry.hasEllipsis(families, weight, italic, FONT_SYNTHESIS_ALL)) return Float.NaN
+        paint.typeface = BakeFontRegistry.signTypeface(families, weight, italic, FONT_SYNTHESIS_ALL, sign)
+            ?: BakeTypefaceCache.get(weight, italic)
+        paint.textSize = fontSizeDp * density
+        paint.fontFeatureSettings = fontFeatureSettingsForNumeric(fontVariantNumeric)
+        try {
+            return BakeTextLayoutMath.ceilDeviceLayoutUnitDp(paint.drawnAdvance(sign, 0, sign.length), density)
+        } finally {
+            paint.fontFeatureSettings = null
+        }
+    }
+
     fun lineMetricsStyled(
         fontFamilyCsv: String,
         fontSizeDp: Float,

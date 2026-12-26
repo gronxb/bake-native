@@ -1,55 +1,6 @@
-//! Pure CPU raster resampling, affine transform hashing, opacity modulation, and rounded-rect
-//! alpha masking for BGRA8 image buffers.
+//! Pure CPU raster resampling, and rounded-rect alpha masking for BGRA8 image buffers.
 
 use bake_core::style::Transform2D;
-
-pub(super) fn transform_cache_hash(t: Option<Transform2D>) -> u64 {
-    let Some(tr) = t else {
-        return 0;
-    };
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for v in [tr.a, tr.b, tr.c, tr.d, tr.tx, tr.ty] {
-        // Quantize slightly to keep animation cache bounded
-        let q = (v * 1000.0).round() as i64 as u64;
-        h ^= q;
-        h = h.wrapping_mul(0x100_0000_01b3);
-    }
-    h
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn crop_rounded_hash(
-    cw: f32,
-    ch: f32,
-    dx: f32,
-    dy: f32,
-    dw: f32,
-    dh: f32,
-    radii_px: [f32; 4],
-    rep_x: bool,
-    rep_y: bool,
-) -> u64 {
-    let mut h: u64 = 0x9e37_79b9_7f4a_7c15;
-    for v in [
-        cw,
-        ch,
-        dx,
-        dy,
-        dw,
-        dh,
-        radii_px[0],
-        radii_px[1],
-        radii_px[2],
-        radii_px[3],
-    ] {
-        let bits = ((v * 100.0).round() as i64) as u64;
-        h ^= bits;
-        h = h.wrapping_mul(0x100_0000_01b3);
-    }
-    h ^= ((rep_x as u64) << 1) | (rep_y as u64);
-    h = h.wrapping_mul(0x100_0000_01b3);
-    h
-}
 
 pub(super) fn resample_transformed_bgra(
     bgra_src: &[u8],
@@ -244,14 +195,6 @@ pub(crate) fn crop_rounded_tiled_bgra(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn transform_cache_hash_distinguishes_transforms() {
-        assert_eq!(transform_cache_hash(None), 0);
-        let id = Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 };
-        let rot = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
-        assert_ne!(transform_cache_hash(Some(id)), transform_cache_hash(Some(rot)));
-    }
 
     #[test]
     fn resample_transformed_bgra_identity_and_singular() {

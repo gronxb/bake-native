@@ -81,8 +81,8 @@ Show the value in a nearby `Text`. The slider itself does not print a number.
 | `step` | `number` | none | A positive increment. Without it, any value in the range is allowed. |
 | `disabled` | `boolean` | `false` | Dims the slider and ignores drags. |
 | `accessibilityLabel` | `string` | none | Names the slider for screen readers. |
-| `style` | style object | none | Sizes and places the slider. Inside a `Host` on iOS it takes [fewer keys](/docs/reference/ui-host#children). |
-| `className` | `string` | none | CSS classes. `class` works too. On iOS the build refuses it, because `Host` draws the slider with SwiftUI: use `style`, or `Slider` from `@bake-native/react` or `@bake-native/octane` outside a `Host`. |
+| `style` | style object | none | Sizes the slider. Android, macOS, Windows and web also take keys that place it. iOS takes [fewer keys](/docs/reference/ui-host#children). |
+| `className` | `string` | none | CSS classes. `class` works too. The iOS build refuses both, because `Host` draws the slider with SwiftUI: use `style`, or `Slider` from `@bake-native/react` or `@bake-native/octane` outside a `Host`. |
 | `testID` | `string` | none | Finds the slider in [app tests](/docs/testing). |
 
 Set `min` and `max` for any other range.

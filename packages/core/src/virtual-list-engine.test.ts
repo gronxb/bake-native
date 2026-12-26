@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { createHeightIndex, createTimelineLayout, detectPrependDelta } from './virtual-list-engine.js';
+import { createHeightIndex, createTimelineLayout } from './virtual-list-engine.js';
 
 test('createHeightIndex maintains exact O(log N) prefix sums, updates, and offset lookups', () => {
   const idx = createHeightIndex(6, 50);
@@ -194,9 +194,7 @@ test('alignToEnd and inverted place short and dynamic timelines at the bottom an
   assert.equal(inv.rowHeight(1), 40);
   assert.equal(inv.rowHeight(2), 60);
 
-  // detectPrependDelta & idempotent syncConfig (StrictMode double-call safety).
-  assert.equal(detectPrependDelta(updated, 2, 'newest', keyOf), 1);
-  assert.equal(detectPrependDelta([...data, { id: 'tail' }], 2, 'newest', keyOf), 0);
+  // syncConfig twice with the same data (StrictMode) changes nothing.
   const yBefore = inv.scrollY;
   inv.syncConfig({
     data: updated,
