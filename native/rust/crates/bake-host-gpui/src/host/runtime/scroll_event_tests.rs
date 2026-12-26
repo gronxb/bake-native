@@ -219,3 +219,53 @@ fn a_scroll_before_the_runtime_is_told_when_it_is_there() {
     assert_eq!(frame(&mut host), ["told 100"]);
     assert_eq!(frame(&mut host), [""; 0]);
 }
+
+/// The window reads the page for a screen reader before it draws, and the app hears of a scroll while it draws. So what
+/// the app changes then needs another look, or a screen reader has the page of before until something else changes.
+#[test]
+fn a_change_that_the_app_makes_when_it_hears_of_a_scroll_is_read_again() {
+    // What the window does for one frame, and what its tree has. Then whether it takes another turn.
+    let turn = |host: &mut BakeDesktopHost| {
+        host.flush_rafs();
+        host.take_visual_dirty();
+        let tree = host.a11y_tree_json();
+        host.build_scene(400., 600., 1.);
+        (tree.contains("At 100"), host.take_visual_dirty())
+    };
+    for kind in KINDS {
+        let mut host = boot(kind, 0);
+        eval(
+            &host,
+            &format!(
+                "var label = __bn.create({}); __bn.text(label, 'At 0'); __bn.insert(page, label, null); __bn.commit();
+                onScroll = function (y) {{ __bn.text(label, 'At ' + y); }};",
+                Tag::Text as u32
+            ),
+        );
+        assert_eq!(turn(&mut host), (false, false), "SETUP: {kind:?}: nothing scrolls");
+        eval(&host, "__bn.scrollTo(scroll, 0, 100, false)");
+        assert_eq!(turn(&mut host), (false, true), "{kind:?}: the frame that tells the app");
+        assert_eq!(turn(&mut host), (true, false), "{kind:?}: the one after it, and no more");
+    }
+}
+
+#[test]
+fn a_scroll_of_the_page_is_read_again_too() {
+    let mut host = boot(Tag::ScrollView, 0);
+    eval(&host, "__bn.attr(page, 'style', 'width: 200px; height: 2000px; flex-shrink: 0'); __bn.commit()");
+    frame(&mut host);
+    assert!(!host.take_visual_dirty(), "SETUP: nothing scrolls");
+    eval(&host, "__bn.scrollTo(root, 0, 100, false)");
+    frame(&mut host);
+    assert!(host.take_visual_dirty());
+}
+
+#[test]
+fn a_scroll_that_nobody_hears_needs_no_other_look() {
+    for kind in KINDS {
+        let mut host = boot(kind, 0);
+        eval(&host, "__bnDispatch = function () { return 0; }; __bn.scrollTo(scroll, 0, 100, false)");
+        frame(&mut host);
+        assert!(!host.take_visual_dirty(), "{kind:?}");
+    }
+}
