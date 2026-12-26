@@ -5,6 +5,8 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.ListUpdateCallback
+import com.bakenative.batch.DecodedListConfig
+import com.bakenative.batch.HostNodeKind
 import java.io.File
 import java.time.Duration
 import kotlin.random.Random
@@ -61,6 +63,7 @@ class ListEmptyRowsTest {
     private var binds = 0
     private var asked = 0
     private var short = 0
+    private var nextView = 2L
     private var height: (Int) -> Float = { 0f }
 
     private fun draw(slot: Int) {
@@ -70,7 +73,7 @@ class ListEmptyRowsTest {
         root.host.setFrame(slots[slot], 0f, 0f, 300f, now)
     }
 
-    private fun list(count: Int, flags: Int = 0, choice: BakeEmptyRowChoice? = core, height: (Int) -> Float): BakeRecyclerList {
+    private fun openPage(height: (Int) -> Float) {
         shown?.let {
             it.setBindHandlers(null, null)
             (it.parent as ViewGroup).removeView(it)
@@ -82,11 +85,49 @@ class ListEmptyRowsTest {
         activity.setContentView(root, ViewGroup.LayoutParams(600, 800))
         main.idleFor(Duration.ofMillis(50))
         root.pageScrollView.applyFrame(0, 0, 600, 800)
+    }
+
+    private fun list(count: Int, flags: Int = 0, choice: BakeEmptyRowChoice? = core, height: (Int) -> Float): BakeRecyclerList {
+        openPage(height)
         val host = root.host
         val list = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
         root.pageScrollView.addView(list)
-        shown = list
         for (i in 0 until SLOTS) slots += host.createView(VIEW_KIND_VIEW).also { host.insertChild(list, it, i) }
+        listen(list, choice)
+        host.setListFlags(list, LIST_FLAG_DYNAMIC_HEIGHT or flags)
+        host.setListConfig(list, count, 50f, false)
+        host.setFrame(list, 40f, 120f, 300f, 200f)
+        settle()
+        return list
+    }
+
+    /** The first commit as the core sends it: JavaScript has drawn a row in each slot, and a slot has its frame before the list has the slot. */
+    private fun listOfTheFirstCommit(count: Int, height: (Int) -> Float): BakeRecyclerList {
+        openPage(height)
+        val batch = root.host.batchRegistry
+        val first = nextView
+        nextView += 1 + SLOTS
+        batch.commit {
+            batch.createView(first, HostNodeKind.List, 0)
+            batch.lists.setListConfig(first, DecodedListConfig(count, 0, LIST_FLAG_DYNAMIC_HEIGHT, 40f))
+            batch.setFrame(first, 40f, 120f, 300f, 200f)
+            for (i in 0 until SLOTS) {
+                batch.createView(first + 1 + i, HostNodeKind.View, 0)
+                slots += checkNotNull(batch.lookup(first + 1 + i))
+                rows[i] = i
+                draw(i)
+            }
+            for (i in 0 until SLOTS) batch.insertChild(first, first + 1 + i, i)
+        }
+        val list = batch.lookup(first) as BakeRecyclerList
+        root.pageScrollView.addView(list)
+        listen(list, core)
+        settle()
+        return list
+    }
+
+    private fun listen(list: BakeRecyclerList, choice: BakeEmptyRowChoice?) {
+        shown = list
         list.emptyRows.choice = choice
         list.setBindHandlers(
             onBind = { slot, row ->
@@ -98,11 +139,6 @@ class ListEmptyRowsTest {
             },
             onUnbind = null,
         )
-        host.setListFlags(list, LIST_FLAG_DYNAMIC_HEIGHT or flags)
-        host.setListConfig(list, count, 50f, false)
-        host.setFrame(list, 40f, 120f, 300f, 200f)
-        settle()
-        return list
     }
 
     private fun settle() = main.idleFor(Duration.ofSeconds(5))
@@ -133,6 +169,18 @@ class ListEmptyRowsTest {
             assertTrue("${list.childCount} views for $empty empty rows", list.childCount <= SLOTS)
             println("$empty empty rows: $binds binds")
         }
+    }
+
+    /** The page of the E2E test `list-sections`: three headers, each before 100 closed rows. No frame comes for a row that stays 0 high. */
+    @Test
+    fun rowsThatAreEmptyInTheFirstCommitTakeNoPlace() {
+        var open = -1
+        val list = listOfTheFirstCommit(3 * 101) { if (it % 101 == 0) 40f else if (it / 101 == open) 30f else 0f }
+        assertEquals(listOf(0 to 0, 101 to 40, 202 to 80), onScreen(list))
+        assertEquals(120f, list.metrics.totalExtentDp(), 0.1f)
+        open = 1
+        commit()
+        assertEquals("the second section is open", listOf(0 to 0, 101 to 40, 102 to 80, 103 to 110), onScreen(list).take(4))
     }
 
     @Test
