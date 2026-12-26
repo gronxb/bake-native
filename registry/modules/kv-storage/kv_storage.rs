@@ -1,8 +1,8 @@
 // KvStorage on Windows: one JSON file per store id, "<id>.json" (an object of strings) in
-// %LOCALAPPDATA%\BakeNative\kv-storage\<app>\, <app> being the executable's name, so two apps
-// never share a store. Plain std, so it also runs on the GPUI desktop host elsewhere (macOS:
-// ~/Library/Application Support/BakeNative/kv-storage/<app>/). Kept across launches; removed
-// with the user's app data. Spec: KvStorage.native.ts next to this file. Copied into the app by
+// %LOCALAPPDATA%\BakeNative\apps\<app id>\kv-storage\, so two apps never share a store. An earlier version
+// used BakeNative\kv-storage\<name of the program>\: a packaged app copies its stores from there once and
+// changes nothing there. Kept across launches; removed with the user's app data. Plain std, so its tests
+// run everywhere. Spec: KvStorage.native.ts next to this file. Copied into the app by
 // `bake add kv-storage` (registry/modules/kv-storage); the app owns it.
 //
 // Every member is synchronous and runs on the JS thread. Each file is read once per process into
@@ -12,6 +12,7 @@
 // of strings fails with E_FAILED rather than being replaced.
 
 use crate::kv_storage_spec::*;
+use bake_runtime::app_directories::{is_development, AppDirectories};
 use bake_runtime::modules::ModuleError;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -40,28 +41,13 @@ impl KvStorageModule {
     }
 }
 
-/// The user's app data folder: %LOCALAPPDATA% on Windows, ~/Library/Application Support on
-/// macOS (the GPUI desktop host), $XDG_DATA_HOME or ~/.local/share elsewhere.
-fn app_data() -> PathBuf {
-    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let found = if cfg!(windows) {
-        var("LOCALAPPDATA").or_else(|| var("USERPROFILE").map(|h| h.join("AppData").join("Local")))
-    } else if cfg!(target_os = "macos") {
-        var("HOME").map(|h| h.join("Library").join("Application Support"))
-    } else {
-        var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local").join("share")))
-    };
-    found.unwrap_or_else(std::env::temp_dir)
-}
-
 impl Default for KvStorageModule {
     fn default() -> Self {
-        let base = app_data();
-        let app = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
-            .unwrap_or_else(|| "app".to_string());
-        Self::with_dir(base.join("BakeNative").join("kv-storage").join(app))
+        let own = AppDirectories::current();
+        // The name of a packaged program was the name of its folder. A program of `bake dev` has a new name each time.
+        let program = std::env::current_exe().ok().and_then(|p| p.file_stem().map(PathBuf::from));
+        let old = own.old_key_values.as_ref().filter(|_| !is_development()).zip(program);
+        Self { dir: own.key_values.clone(), old: old.map(|(folder, name)| folder.join(name)) }
     }
 }
 
@@ -87,11 +73,36 @@ impl KvStorageModule {
         Ok(self.dir.join(format!("{id}.json")))
     }
 
+    /// Once: afterwards `dir` is there, so a store that the app removed does not come back.
+    fn copy_old_stores(&self) -> Result<(), ModuleError> {
+        let Some(old) = self.old.as_ref().filter(|old| !self.dir.exists() && old.is_dir()) else { return Ok(()) };
+        // All or nothing: the folder gets its name when every store is in it.
+        let part = self.dir.with_extension(format!("{}.tmp", std::process::id()));
+        let copy = || {
+            fs::create_dir_all(&part)?;
+            for entry in fs::read_dir(old)? {
+                let from = entry?.path();
+                if from.extension().is_some_and(|e| e == "json") {
+                    fs::copy(&from, part.join(from.file_name().unwrap_or_default()))?;
+                }
+            }
+            fs::rename(&part, &self.dir)
+        };
+        copy().or_else(|e: std::io::Error| {
+            let _ = fs::remove_dir_all(&part);
+            if self.dir.exists() {
+                return Ok(()); // another process of this app was faster
+            }
+            Err(ModuleError::new("E_FAILED", format!("could not copy the stores in {}: {e}", old.display())))
+        })
+    }
+
     /// Runs `f` on the store at `path` (read from disk the first time); `f` returns whether it
     /// changed the store, which is then written back.
     fn with_store<R>(&self, path: PathBuf, f: impl FnOnce(&mut Store) -> (R, bool)) -> Result<R, ModuleError> {
         let mut all = cache().lock().unwrap_or_else(|e| e.into_inner());
         if !all.contains_key(&path) {
+            self.copy_old_stores()?;
             let store = read(&path)?;
             all.insert(path.clone(), store);
         }

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::audio_spec::*;
+use bake_runtime::app_directories::AppDirectories;
 use bake_runtime::modules::{ModuleError, Subscription};
 
 trait MciBackend: Send + Sync {
@@ -225,7 +226,10 @@ impl AudioSpec for AudioModule {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0);
-        let path = std::env::temp_dir()
+        let folder = &AppDirectories::current().temporary;
+        // When this fails, saving the recording says why.
+        let _ = std::fs::create_dir_all(folder);
+        let path = folder
             .join(format!("bakenative-recording-{ts}.wav"))
             .to_string_lossy()
             .into_owned();
