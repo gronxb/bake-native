@@ -673,7 +673,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     private fun computeCurrentScrollOffsetDp(): Float? {
         if (configuredItemCount <= 0) return 0f
-        val first = linearLayoutManager.firstInView() ?: return null
+        val first = getChildAt(0) ?: return null
         val adapterPos = getChildAdapterPosition(first)
         if (adapterPos == NO_POSITION) return null
         val childStartDp = (if (horizontal) first.left else first.top).toFloat() / density
