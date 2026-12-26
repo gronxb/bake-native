@@ -4,6 +4,7 @@
 
 use crate::activity_result_spec::*;
 use bake_runtime::app_directories::AppDirectories;
+use bake_runtime::file_address::file_address;
 use bake_runtime::modules::ModuleError;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -71,7 +72,7 @@ impl ActivityResultSpec for ActivityResultModule {
         if let Some(max) = limit {
             paths.truncate(max as usize);
         }
-        let assets = paths.iter().map(|p| asset_from_path(p)).collect();
+        let assets = paths.iter().map(|p| asset_from_path(p)).collect::<Result<_, _>>()?;
         Ok(PickerResult { canceled: false, assets })
     }
 
@@ -210,17 +211,9 @@ fn validate_redirect_url(raw: &str, context: &str) -> Result<(), ModuleError> {
     Ok(())
 }
 
-fn path_to_file_uri(path: &Path) -> String {
-    let normalized = path.to_string_lossy().replace('\\', "/");
-    if normalized.starts_with('/') {
-        format!("file://{normalized}")
-    } else {
-        format!("file:///{normalized}")
-    }
-}
-
+/// A network path has no address. The readers take the path too.
 fn uri_of(path: &Path) -> Result<String, ModuleError> {
-    Ok(path_to_file_uri(path))
+    file_address(path).or_else(|why| path.to_str().map(String::from).ok_or_else(|| ModuleError::new("E_ARGUMENT", why)))
 }
 
 fn mime_for_extension(ext: &str) -> Option<String> {
@@ -250,7 +243,7 @@ fn asset_from_path(path: &Path) -> Result<PickedAsset, ModuleError> {
     let mime_type = path.extension().and_then(|e| mime_for_extension(&e.to_string_lossy()));
     let size = std::fs::metadata(path).ok().map(|m| m.len() as i64);
     Ok(PickedAsset {
-        uri: path_to_file_uri(path),
+        uri: uri_of(path)?,
         name,
         mimeType: mime_type,
         width: None,
@@ -283,7 +276,7 @@ fn document_from_path(path: &Path, copy_to_cache: bool) -> Result<PickedDocument
     };
     let size = std::fs::metadata(&target).ok().map(|m| m.len() as i64);
     Ok(PickedDocument {
-        uri: path_to_file_uri(&target),
+        uri: uri_of(&target)?,
         name,
         mimeType: mime_type,
         size,
@@ -337,7 +330,8 @@ fn document_filter(mimes: &[String]) -> Vec<u16> {
 }
 
 mod win32 {
-    use bake_runtime::modules::ModuleError;
+    use bake_runtime::file_address::file_address;
+use bake_runtime::modules::ModuleError;
     use std::ffi::c_void;
     use std::path::PathBuf;
 

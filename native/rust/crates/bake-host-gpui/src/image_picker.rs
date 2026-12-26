@@ -4,6 +4,7 @@ use std::io::{Cursor, Read};
 use std::path::PathBuf;
 
 use bake_jsi::JsiValue;
+use bake_services::file_address::file_address;
 use gpui::{App, PathPromptOptions, Task};
 use image::{ImageFormat, ImageReader};
 
@@ -124,10 +125,11 @@ fn read_images(paths: Vec<PathBuf>, count: usize, mut remaining: u64) -> Result<
             .into_dimensions()
             .map_err(|_| "E_ARGUMENT: invalid image header")?;
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let uri = if cfg!(windows) {
-            format!("file:///{}", path.to_string_lossy().replace('\\', "/"))
-        } else {
-            format!("file://{}", path.display())
+        // A network path of Windows has no address, and an image takes the path too.
+        let uri = match (file_address(&path), path.to_str()) {
+            (Ok(address), _) => address,
+            (_, Some(path)) => path.into(),
+            (Err(why), None) => return Err(format!("E_ARGUMENT: {why}: {}", path.display())),
         };
         images.push(JsiValue::Object(vec![
             ("name".into(), JsiValue::String(name.into_owned())),

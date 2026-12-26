@@ -143,6 +143,21 @@ export async function saveNote(body: string) {
 Call `saveNote('Hello')` from an event handler. The result should be `Hello`.
 On the web, files live in memory for the current page.
 
+A `file://` URI is a URL on every target. Encode a file name before you add it to a folder:
+
+```ts title="src/reports.ts"
+import { FileSystem } from '../native/file-system/FileSystem.native';
+
+export async function readReports() {
+  const folder = FileSystem.documentDirectory;
+  await FileSystem.writeAsString(folder + encodeURIComponent('Report #4.txt'), 'Done');
+  const names = await FileSystem.readDirectory(folder);
+  return Promise.all(names.map((name) => FileSystem.readAsString(folder + encodeURIComponent(name))));
+}
+```
+
+`readDirectory` returns names that are not encoded. A URI with `#` or `?` in it fails with `E_ARGUMENT`, because a URL ends its path there.
+
 From version 2.0.0 of this module, each app has its own folders on a desktop. The constants hold them as `file://` URIs:
 
 | | macOS | Windows |

@@ -4,6 +4,7 @@
 
 use crate::file_system_spec::*;
 use bake_runtime::app_directories::{create_folders, AppDirectories};
+use bake_runtime::file_address::{file_address, file_path, is_file_address};
 use bake_runtime::modules::ModuleError;
 use std::collections::BTreeSet;
 use std::fs;
@@ -77,7 +78,7 @@ impl FileSystemSpec for FileSystemModule {
             let ext = url_extension(&uri);
             let name = if ext.is_empty() { stamp } else { format!("{stamp}.{ext}") };
             let dest = handoff.join(name);
-            let result = self.download_file(uri, path_to_uri(&dest), None)?;
+            let result = self.download_file(uri, uri_of(&dest)?, None)?;
             if result.status < 200 || result.status >= 300 {
                 let _ = fs::remove_file(&dest);
                 return Err(ModuleError::new(
@@ -85,7 +86,7 @@ impl FileSystemSpec for FileSystemModule {
                     format!("FileSystem.toTempFile: HTTP {}", result.status),
                 ));
             }
-            return Ok(file_info(&dest));
+            return file_info(&dest);
         }
         let source = self.path(&uri)?;
         if !source.exists() {
@@ -99,12 +100,12 @@ impl FileSystemSpec for FileSystemModule {
         let dest = handoff.join(name);
         fs::copy(&source, &dest)
             .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.toTempFile: {e}")))?;
-        Ok(file_info(&dest))
+        file_info(&dest)
     }
 
     fn get_info(&self, uri: String) -> Result<FileInfo, ModuleError> {
         let path = self.path(&uri)?;
-        Ok(file_info(&path))
+        file_info(&path)
     }
 
     fn read_as_string(&self, uri: String, options: Option<ReadOptions>) -> Result<String, ModuleError> {
@@ -250,7 +251,7 @@ impl FileSystemSpec for FileSystemModule {
         replace(&dest, |part| fs::write(part, &body))
             .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.downloadFile: {e}")))?;
         Ok(DownloadResult {
-            uri: path_to_uri(&dest),
+            uri: uri_of(&dest)?,
             status,
             headers: resp_headers,
         })
@@ -467,21 +468,14 @@ fn url_extension(url: &str) -> &str {
     last.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("")
 }
 
-fn path_to_uri(path: &Path) -> String {
-    let norm = path.to_string_lossy().replace('\\', "/");
-    if norm.starts_with('/') {
-        format!("file://{norm}")
-    } else {
-        format!("file:///{norm}")
-    }
-}
-
+/// A network path has no address. The readers take the path too.
 fn uri_of(path: &Path) -> Result<String, ModuleError> {
-    Ok(path_to_uri(path))
+    file_address(path).or_else(|why| path.to_str().map(String::from).ok_or_else(|| ModuleError::new("E_ARGUMENT", why)))
 }
 
 fn dir_uri(path: &Path) -> String {
-    let u = path_to_uri(path);
+    // A folder of the system that is no text cannot be named in JS, so its name here leads nowhere.
+    let u = uri_of(path).unwrap_or_else(|_| path.to_string_lossy().into_owned());
     if u.ends_with('/') { u } else { format!("{u}/") }
 }
 
@@ -507,25 +501,11 @@ fn resolve_path(raw: &str) -> Result<PathBuf, ModuleError> {
     if raw.contains('\0') {
         return Err(ModuleError::new("E_ARGUMENT", "FileSystem: URI must not contain NUL byte"));
     }
-    let lower = raw.to_ascii_lowercase();
-    if lower.starts_with("file:///") {
-        let rest = &raw[8..];
-        if rest.is_empty() {
-            return Err(ModuleError::new("E_ARGUMENT", format!("FileSystem: invalid file URI \"{raw}\"")));
-        }
-        // Windows drive path (file:///C:/...) vs Unix path (file:///tmp/...)
-        let bytes = rest.as_bytes();
-        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-            return Ok(PathBuf::from(rest.replace('/', "\\")));
-        }
-        return Ok(PathBuf::from(format!("/{rest}")));
-    }
-    if lower.starts_with("file://") {
-        let rest = &raw[7..];
-        if rest.is_empty() {
-            return Err(ModuleError::new("E_ARGUMENT", format!("FileSystem: invalid file URI \"{raw}\"")));
-        }
-        return Ok(PathBuf::from(rest));
+    if is_file_address(raw) {
+        return match file_path(raw) {
+            Ok(path) => Ok(PathBuf::from(&*path)),
+            Err(why) => Err(ModuleError::new("E_ARGUMENT", format!("FileSystem: {why}: \"{raw}\""))),
+        };
     }
     if raw.contains("://") || has_uri_scheme(raw) {
         return Err(ModuleError::new("E_ARGUMENT", format!("FileSystem: unsupported URI scheme in \"{raw}\"")));
@@ -554,11 +534,11 @@ fn mime_for_ext(ext: &str) -> Option<String> {
     Some(m.to_string())
 }
 
-fn file_info(path: &Path) -> FileInfo {
-    match fs::metadata(path) {
+fn file_info(path: &Path) -> Result<FileInfo, ModuleError> {
+    Ok(match fs::metadata(path) {
         Err(_) => FileInfo {
             exists: false,
-            uri: path_to_uri(path),
+            uri: uri_of(path)?,
             isDirectory: false,
             size: None,
             modificationTime: None,
@@ -579,14 +559,14 @@ fn file_info(path: &Path) -> FileInfo {
             };
             FileInfo {
                 exists: true,
-                uri: path_to_uri(path),
+                uri: uri_of(path)?,
                 isDirectory: is_dir,
                 size,
                 modificationTime: mtime,
                 mimeType: mime,
             }
         }
-    }
+    })
 }
 
 const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -813,8 +793,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("bakenative-fs-test-fresh-{}", unique_stamp()));
         let fs_mod = FileSystemModule::with_dirs(root.join("docs"), root.join("cache"), root.join("tmp"));
         let (docs, cache) = (fs_mod.document_directory(), fs_mod.cache_directory());
-        assert!(!fs_mod.get_info(path_to_uri(&root)).unwrap().exists);
-        assert!(!fs_mod.get_info(path_to_uri(&root.join("other"))).unwrap().exists);
+        assert!(!fs_mod.get_info(uri_of(&root).unwrap()).unwrap().exists);
+        assert!(!fs_mod.get_info(uri_of(&root.join("other")).unwrap()).unwrap().exists);
         assert!(!root.exists(), "neither a constant nor a path outside makes a folder");
 
         assert!(fs_mod.read_directory(docs.clone()).unwrap().is_empty());

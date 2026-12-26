@@ -88,7 +88,7 @@ class ActivityResultTest {
         assertEquals(false, doc["canceled"])
         @Suppress("UNCHECKED_CAST")
         val firstDoc = (doc["assets"] as List<Map<String, Any?>>).first()
-        assertTrue((firstDoc["uri"] as String).startsWith("file:"))
+        assertTrue((firstDoc["uri"] as String).startsWith("file://${activity.cacheDir}/"))
         assertEquals(9.0, firstDoc["size"])
 
         // Canceled picker returns canceled = true

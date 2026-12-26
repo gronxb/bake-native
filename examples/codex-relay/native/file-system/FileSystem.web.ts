@@ -24,20 +24,50 @@ const dirs = new Set<string>(['file:///', DOC_DIR, CACHE_DIR, TEMP_DIR]);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+/** Where a `file:` address is refused on every host, because it could mean another file than the one it was made for. */
+const REFUSED: [RegExp, string][] = [
+  [/[#?]/, 'write # as %23, ? as %3F'],
+  [/\\/, 'write \\ as %5C'],
+  [/\t/, 'write a tab as %09'],
+  [/\n/, 'write a line break as %0A'],
+  [/\r/, 'write a line break as %0D'],
+  [/%00/, 'a name cannot have a NUL (%00)'],
+  [/%2f/i, 'a name cannot have a / (%2F)'],
+  // oxlint-disable-next-line no-control-regex -- the URL parser drops them
+  [/[\0-\x20]$/, 'write a space at the end as %20'],
+  [/^file:(?!\/(?!\/)|\/\/[^/]*\/)/i, 'write file:/// and an absolute path'],
+];
+
+/** The names of a `file:` address: the URL parser of the browser reads it, so dots and `C|` are done. */
+function addressNames(uri: string): string[] {
+  const refused = (why: string) => failure('E_ARGUMENT', `FileSystem: ${why}: "${uri}"`);
+  // oxlint-disable-next-line no-control-regex -- the URL parser drops them
+  const address = uri.replace(/^[\0-\x20]+/, '');
+  const url = URL.canParse(address) ? new URL(address) : null;
+  if (!url || url.host) throw refused('a file: address cannot name another host');
+  const problem = REFUSED.find(([found]) => found.test(address));
+  if (problem) throw refused(problem[1]);
+  try {
+    // A % without two hex digits stays.
+    return url.pathname.split('/').map((name) => name.replace(/(?:%[0-9a-f]{2})+/gi, decodeURIComponent));
+  } catch {
+    throw refused('the % signs are not UTF-8 text');
+  }
+}
+
+/** The same letters stay as they are on every host. */
+const encodeName = (name: string) =>
+  encodeURIComponent(name).replace(/%(?:24|26|2B|2C|3A|3B|3D|40|5B|5D)/g, decodeURIComponent);
+
 function normalizeUri(uri: string, asDir = false): string {
   if (!uri) throw failure('E_ARGUMENT', 'FileSystem: URI must not be empty');
-  if (uri.includes('\0')) throw failure('E_ARGUMENT', 'FileSystem: URI must not contain NUL byte');
-  let rawPath: string;
-  if (/^file:\/\//i.test(uri)) {
-    rawPath = uri.slice('file://'.length);
-    if (!rawPath) throw failure('E_ARGUMENT', `FileSystem: invalid file URI "${uri}"`);
-  } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(uri)) {
+  if (uri.includes('\0')) throw failure('E_ARGUMENT', 'FileSystem: a name cannot have a NUL');
+  // oxlint-disable-next-line no-control-regex -- the URL parser drops them
+  const isAddress = /^[\0-\x20]*file:/i.test(uri);
+  if (!isAddress && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(uri))
     throw failure('E_ARGUMENT', `FileSystem: unsupported URI scheme in "${uri}"`);
-  } else {
-    rawPath = uri;
-  }
   const parts: string[] = [];
-  for (const seg of rawPath.split('/')) {
+  for (const seg of isAddress ? addressNames(uri) : uri.split('/')) {
     if (!seg || seg === '.') continue;
     if (seg === '..') {
       parts.pop();
@@ -45,10 +75,14 @@ function normalizeUri(uri: string, asDir = false): string {
       parts.push(seg);
     }
   }
-  let path = `/${parts.join('/')}`;
-  if (asDir && !path.endsWith('/')) path += '/';
-  if (!asDir && path.endsWith('/') && path !== '/') path = path.slice(0, -1);
-  return `file://${path}`;
+  const names = parts.map((name) => {
+    try {
+      return encodeName(name);
+    } catch {
+      throw failure('E_ARGUMENT', `FileSystem: the path is not UTF-8 text: "${uri}"`);
+    }
+  });
+  return `file:///${names.join('/')}${asDir && names.length ? '/' : ''}`;
 }
 
 /** An app never loses a folder that it has from the start, nor one above it. */
@@ -301,13 +335,13 @@ const web: FileSystem = {
     for (const k of files.keys()) {
       if (k.startsWith(dirKey)) {
         const rest = k.slice(dirKey.length);
-        if (rest && !rest.includes('/')) names.add(rest);
+        if (rest && !rest.includes('/')) names.add(decodeURIComponent(rest));
       }
     }
     for (const d of dirs) {
       if (d !== dirKey && d.startsWith(dirKey)) {
         const rest = d.slice(dirKey.length).replace(/\/$/, '');
-        if (rest && !rest.includes('/')) names.add(rest);
+        if (rest && !rest.includes('/')) names.add(decodeURIComponent(rest));
       }
     }
     return [...names].sort();

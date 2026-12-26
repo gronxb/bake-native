@@ -129,7 +129,7 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
       if seconds.isFinite && seconds >= 0 { duration = seconds }
     }
     return PickedAsset(
-      uri: fileURL.absoluteString,
+      uri: uri(of: fileURL),
       name: values?.name ?? fileURL.lastPathComponent,
       mimeType: mime,
       width: width,
@@ -137,6 +137,12 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
       size: values?.fileSize,
       duration: duration
     )
+  }
+
+  /// A path with `..` has no address, because a link can lead elsewhere. The path itself names the file then.
+  private static func uri(of file: URL) -> String {
+    let uri = (try? BakeFileAddress.address(of: file.path)) ?? file.path
+    return file.hasDirectoryPath && !uri.hasSuffix("/") ? uri + "/" : uri
   }
 
   /// Copies a file URL into a temporary cache folder when `copyToCache` is requested.
@@ -156,7 +162,7 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
     let values = try? target.resourceValues(forKeys: [.fileSizeKey, .nameKey])
     let mime = UTType(filenameExtension: target.pathExtension)?.preferredMIMEType
     return PickedDocument(
-      uri: target.absoluteString,
+      uri: uri(of: target),
       name: values?.name ?? fileURL.lastPathComponent,
       mimeType: mime,
       size: values?.fileSize

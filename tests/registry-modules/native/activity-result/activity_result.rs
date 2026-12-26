@@ -4,6 +4,7 @@
 
 use crate::activity_result_spec::*;
 use bake_runtime::app_directories::AppDirectories;
+use bake_runtime::file_address::file_address;
 use bake_runtime::modules::ModuleError;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -71,7 +72,7 @@ impl ActivityResultSpec for ActivityResultModule {
         if let Some(max) = limit {
             paths.truncate(max as usize);
         }
-        let assets = paths.iter().map(|p| asset_from_path(p)).collect();
+        let assets = paths.iter().map(|p| asset_from_path(p)).collect::<Result<_, _>>()?;
         Ok(PickerResult { canceled: false, assets })
     }
 
@@ -210,13 +211,9 @@ fn validate_redirect_url(raw: &str, context: &str) -> Result<(), ModuleError> {
     Ok(())
 }
 
-fn path_to_file_uri(path: &Path) -> String {
-    let normalized = path.to_string_lossy().replace('\\', "/");
-    if normalized.starts_with('/') {
-        format!("file://{normalized}")
-    } else {
-        format!("file:///{normalized}")
-    }
+/// A network path has no address. The readers take the path too.
+fn uri_of(path: &Path) -> Result<String, ModuleError> {
+    file_address(path).or_else(|why| path.to_str().map(String::from).ok_or_else(|| ModuleError::new("E_ARGUMENT", why)))
 }
 
 fn mime_for_extension(ext: &str) -> Option<String> {
@@ -241,19 +238,19 @@ fn mime_for_extension(ext: &str) -> Option<String> {
     Some(m.to_string())
 }
 
-fn asset_from_path(path: &Path) -> PickedAsset {
+fn asset_from_path(path: &Path) -> Result<PickedAsset, ModuleError> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
     let mime_type = path.extension().and_then(|e| mime_for_extension(&e.to_string_lossy()));
     let size = std::fs::metadata(path).ok().map(|m| m.len() as i64);
-    PickedAsset {
-        uri: path_to_file_uri(path),
+    Ok(PickedAsset {
+        uri: uri_of(path)?,
         name,
         mimeType: mime_type,
         width: None,
         height: None,
         size,
         duration: None,
-    }
+    })
 }
 
 fn document_from_path(path: &Path, copy_to_cache: bool) -> Result<PickedDocument, ModuleError> {
@@ -279,7 +276,7 @@ fn document_from_path(path: &Path, copy_to_cache: bool) -> Result<PickedDocument
     };
     let size = std::fs::metadata(&target).ok().map(|m| m.len() as i64);
     Ok(PickedDocument {
-        uri: path_to_file_uri(&target),
+        uri: uri_of(&target)?,
         name,
         mimeType: mime_type,
         size,
@@ -333,7 +330,8 @@ fn document_filter(mimes: &[String]) -> Vec<u16> {
 }
 
 mod win32 {
-    use bake_runtime::modules::ModuleError;
+    use bake_runtime::file_address::file_address;
+use bake_runtime::modules::ModuleError;
     use std::ffi::c_void;
     use std::path::PathBuf;
 
@@ -562,6 +560,15 @@ mod tests {
         assert_eq!(res.get("url"), Some(&Any::from("myapp://cb?code=xyz")));
     }
 
+    /// Nothing is opened: only the text of the path is looked at.
+    #[test]
+    fn a_picked_file_has_its_address_and_one_on_the_network_its_path() {
+        let asset = asset_from_path(Path::new(r"C:\r\a#b%20c é.png")).unwrap();
+        assert_eq!(asset.uri, "file:///C:/r/a%23b%2520c%20%C3%A9.png");
+        let network = r"\\nas\photos\a#b.png";
+        assert_eq!(uri_of(Path::new(network)).unwrap(), network);
+    }
+
     #[test]
     fn pickers_browser_capture_and_option_validation() {
         let tmp = std::env::temp_dir().join("bakenative-ar-test.pdf");
@@ -620,7 +627,7 @@ mod tests {
         assert_eq!(doc_res.get("canceled"), Some(&Any::from(false)));
         let copy = document_from_path(&tmp, true).unwrap().uri;
         let own = &bake_runtime::app_directories::AppDirectories::current().temporary;
-        assert!(copy.starts_with(&path_to_file_uri(own)), "{copy}");
+        assert!(copy.starts_with(&uri_of(own).unwrap()), "{copy}");
 
         // Cancel path when dialog returns empty
         *backend.files.lock().unwrap() = Vec::new();

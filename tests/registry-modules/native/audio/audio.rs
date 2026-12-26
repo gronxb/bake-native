@@ -1,12 +1,14 @@
 // Audio on Windows: Win32 winmm MCI playback and recording. Spec: Audio.native.ts next to this
 // file. Copied into the app by `bake add audio` (registry/modules/audio); the app owns it.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::audio_spec::*;
 use bake_runtime::app_directories::AppDirectories;
+use bake_runtime::file_address::{file_address, file_path, is_file_address};
 use bake_runtime::modules::{ModuleError, Subscription};
 
 trait MciBackend: Send + Sync {
@@ -76,10 +78,7 @@ impl AudioModule {
 
 impl AudioSpec for AudioModule {
     fn load(&self, uri: String, options: Option<AudioPlayOptions>) -> Result<AudioStatus, ModuleError> {
-        let trimmed = uri.trim();
-        if trimmed.is_empty() || trimmed.chars().any(|c| matches!(c, '\r' | '\n' | '\0' | '"')) {
-            return Err(ModuleError::new("E_ARGUMENT", "Audio.load: invalid uri"));
-        }
+        let path = mci_source(&uri)?;
         if let Some(requested_vol) = options.as_ref().and_then(|o| o.volume) {
             if !requested_vol.is_finite() || !(0.0..=1.0).contains(&requested_vol) {
                 return Err(ModuleError::new(
@@ -93,7 +92,6 @@ impl AudioSpec for AudioModule {
         let looping = options.as_ref().and_then(|o| o.isLooping).unwrap_or(false);
 
         let _ = self.mci.send("close bn_audio");
-        let path = resolve_mci_path(trimmed);
         self.mci
             .send(&format!("open \"{path}\" alias bn_audio"))
             .map_err(|e| ModuleError::new("E_FAILED", format!("Audio.load failed: {e}")))?;
@@ -251,7 +249,7 @@ impl AudioSpec for AudioModule {
         let _ = self.mci.send("close bn_rec");
         save_res.map_err(|e| ModuleError::new("E_FAILED", format!("Audio.stopRecording save failed: {e}")))?;
         Ok(AudioRecordingResult {
-            uri: path_to_file_uri(&path),
+            uri: file_address(Path::new(&path)).unwrap_or(path),
             durationSeconds: duration,
         })
     }
@@ -276,54 +274,15 @@ impl AudioSpec for AudioModule {
     }
 }
 
-fn resolve_mci_path(uri: &str) -> String {
-    match uri.strip_prefix("file:///") {
-        Some(rest) => percent_decode(rest),
-        None => uri.to_string(),
+/// What MCI opens. A quote would end the name in its command.
+fn mci_source(uri: &str) -> Result<String, ModuleError> {
+    let refused = |why: &str| ModuleError::new("E_ARGUMENT", format!("Audio.load: {why}: {uri:?}"));
+    // Before the trim: the reader refuses a space at the end instead of reading another file.
+    let source = if is_file_address(uri) { file_path(uri).map_err(refused)? } else { uri.trim().into() };
+    if source.is_empty() || source.contains(['\r', '\n', '\0', '"']) {
+        return Err(refused("invalid uri"));
     }
-}
-
-fn percent_decode(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
-                out.push((hi << 4) | lo);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn hex_val(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
-
-fn path_to_file_uri(path: &str) -> String {
-    let normalized = path.replace('\\', "/");
-    let mut encoded = String::with_capacity(normalized.len() + 8);
-    encoded.push_str("file:///");
-    for ch in normalized.trim_start_matches('/').chars() {
-        match ch {
-            '%' => encoded.push_str("%25"),
-            ' ' => encoded.push_str("%20"),
-            '#' => encoded.push_str("%23"),
-            '?' => encoded.push_str("%3F"),
-            _ => encoded.push(ch),
-        }
-    }
-    encoded
+    Ok(source.into_owned())
 }
 
 mod winmm {
@@ -479,7 +438,7 @@ mod tests {
         assert_eq!(loaded.get("volume"), Some(&Any::from(0.5)));
         assert_eq!(loaded.get("positionSeconds"), Some(&Any::from(1.5)));
         assert_eq!(loaded.get("durationSeconds"), Some(&Any::from(12.0)));
-        assert!(mci.cmds().iter().any(|c| c == "open \"C:/Users/John Doe/song.mp3\" alias bn_audio"));
+        assert!(mci.cmds().iter().any(|c| c == r#"open "C:\Users\John Doe\song.mp3" alias bn_audio"#));
 
         m.invoke_async("play", &[]).unwrap();
         assert!(mci.cmds().iter().any(|c| c == "play bn_audio repeat"));
@@ -520,9 +479,16 @@ mod tests {
     }
 
     #[test]
-    fn file_uri_encoding_and_decoding_round_trip() {
-        let uri = path_to_file_uri(r"C:\Users\Ada Lovelace\track #1?.wav");
-        assert_eq!(uri, "file:///C:/Users/Ada%20Lovelace/track%20%231%3F.wav");
-        assert_eq!(resolve_mci_path(&uri), "C:/Users/Ada Lovelace/track #1?.wav");
+    fn a_file_address_is_read_as_a_path_and_every_other_source_stays() {
+        for (uri, source) in [
+            ("file:///C:/Users/Ada%20Lovelace/track%20%231%25.wav", r"C:\Users\Ada Lovelace\track #1%.wav"),
+            (r"C:\a#b.wav", r"C:\a#b.wav"),
+            (" https://example.com/a#b.mp3 ", "https://example.com/a#b.mp3"),
+        ] {
+            assert_eq!(mci_source(uri).unwrap(), source);
+        }
+        for bad in ["", "file:///C:/a#b.wav", "file:///C:/a.wav ", "file://nas/a.wav", "C:\\a\"b"] {
+            assert_eq!(mci_source(bad).unwrap_err().code, "E_ARGUMENT", "{bad}");
+        }
     }
 }

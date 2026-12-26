@@ -10,6 +10,7 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import com.bakenative.BakeFileAddress
 import com.bakenative.generated.AudioPlayOptions
 import com.bakenative.generated.AudioRecordingResult
 import com.bakenative.generated.AudioSpec
@@ -84,6 +85,12 @@ class AudioModule(
         if (trimmed.isEmpty()) {
             throw BakeNativeModuleError("E_ARGUMENT", "Audio.load: uri must not be empty")
         }
+        // Before the trim: the reader refuses a space at the end instead of reading another file.
+        val source = if (!BakeFileAddress.isOne(uri)) trimmed else try {
+            BakeFileAddress.path(uri)
+        } catch (e: IllegalArgumentException) {
+            throw BakeNativeModuleError("E_ARGUMENT", "Audio.load: ${e.message}: \"$uri\"")
+        }
         val requestedVolume = options?.volume
         if (requestedVolume != null && (!requestedVolume.isFinite() || requestedVolume < 0.0 || requestedVolume > 1.0)) {
             throw BakeNativeModuleError("E_ARGUMENT", "Audio.load: volume must be finite and in [0, 1]")
@@ -92,7 +99,7 @@ class AudioModule(
         val loop = options?.isLooping ?: false
 
         val mp = try {
-            playerFactory.create(trimmed, vol, loop)
+            playerFactory.create(source, vol, loop)
         } catch (e: BakeNativeModuleError) {
             throw e
         } catch (e: Exception) {
@@ -225,7 +232,7 @@ class AudioModule(
             rec.release()
         }
         return AudioRecordingResult(
-            uri = file.toURI().toString(),
+            uri = BakeFileAddress.address(file.absolutePath),
             durationSeconds = durationSec,
         )
     }
@@ -320,7 +327,7 @@ class AudioModule(
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .build()
                 )
-                if (uri.startsWith("content://") || uri.startsWith("file://")) {
+                if (uri.startsWith("content://")) {
                     mp.setDataSource(appContext, Uri.parse(uri))
                 } else {
                     mp.setDataSource(uri)

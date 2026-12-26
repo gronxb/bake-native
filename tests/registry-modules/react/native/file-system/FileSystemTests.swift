@@ -394,6 +394,30 @@ final class FileSystemTests: XCTestCase {
     XCTAssertEqual(text, "deep")
   }
 
+  func testANameWithSignsOfAURLStaysOneFile() async throws {
+    let (folder, _) = try folder()
+    let name = "a#b?c%d é 한.txt"
+    let uri = "file://\(folder.path)/", written = "a%23b%3Fc%25d%20%C3%A9%20%ED%95%9C.txt"
+    _ = try await m.invokeAsync("writeAsString", [uri + written, "text"])
+    XCTAssertEqual(try String(contentsOfFile: "\(folder.path)/\(name)", encoding: .utf8), "text")
+    for given in [uri + written, "\(folder.path)/\(name)"] {
+      let info = try await m.invokeAsync("getInfo", [given]) as? [String: Any]
+      XCTAssertEqual(info?["uri"] as? String, uri + written)
+    }
+    // Raw spaces and letters are taken, on iOS 16 too. A raw # is not: the URL standard ends the path there.
+    _ = try await m.invokeAsync("writeAsString", [uri + "b é.txt", "text"])
+    XCTAssertTrue(FileManager.default.fileExists(atPath: "\(folder.path)/b é.txt"))
+    await assertCode("E_ARGUMENT") { try await self.m.invokeAsync("delete", [uri + "a#b"]) }
+    let names = try await m.invokeAsync("readDirectory", [uri]) as? [String]
+    XCTAssertEqual(names, [name, "b é.txt"])
+  }
+
+  func testAPathWithoutAnAddressIsGivenBackAsItIs() async throws {
+    let path = "\(root.path)/docs/../docs/a.txt"
+    let info = try await m.invokeAsync("getInfo", [path]) as? [String: Any]
+    XCTAssertEqual(info?["uri"] as? String, path)
+  }
+
   /// The folders an app starts with stay, and so does what is in them. `root` has all three.
   /// Every call here gets a path inside `root`: a call that is not refused deletes what it is given.
   func testNoCallTakesAwayAFolderOfTheApp() async throws {

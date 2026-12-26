@@ -49,9 +49,9 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     self.folders = [docs, cache, temp]
     self.tempURL = temp
     self.downloader = downloader ?? { request in try await URLSession.shared.download(for: request) }
-    self.documentDirectory = Self.ensureTrailingSlash(docs.absoluteString)
-    self.cacheDirectory = Self.ensureTrailingSlash(cache.absoluteString)
-    self.tempDirectory = Self.ensureTrailingSlash(temp.absoluteString)
+    self.documentDirectory = Self.ensureTrailingSlash(Self.uri(of: docs))
+    self.cacheDirectory = Self.ensureTrailingSlash(Self.uri(of: cache))
+    self.tempDirectory = Self.ensureTrailingSlash(Self.uri(of: temp))
   }
 
   public func toTempFile(uri: String) async throws -> FileInfo {
@@ -69,7 +69,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       let ext = remote.pathExtension
       let name = ext.isEmpty ? UUID().uuidString : "\(UUID().uuidString).\(ext)"
       let dest = handoffDir.appendingPathComponent(name)
-      let result = try await downloadFile(url: uri, to: dest.absoluteString, options: nil)
+      let result = try await downloadFile(url: uri, to: Self.uri(of: dest), options: nil)
       guard (200..<300).contains(result.status) else {
         try? fm.removeItem(at: dest)
         throw BakeNativeModuleError(code: "E_FAILED", "FileSystem.toTempFile: HTTP \(result.status)")
@@ -271,7 +271,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     } catch {
       throw BakeNativeModuleError(code: "E_FAILED", "FileSystem.downloadFile: \(error.localizedDescription)")
     }
-    return DownloadResult(uri: dest.absoluteString, status: status, headers: outHeaders)
+    return DownloadResult(uri: Self.uri(of: dest), status: status, headers: outHeaders)
   }
 
   /// Where `uri` is. An app finds its folders there from the start, so on macOS a call that names something in
@@ -389,6 +389,12 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     guard rename(from.path, to.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
   }
 
+  /// A path with `..` has no address, because a link can lead elsewhere. The calls here take the path too.
+  private static func uri(of url: URL) -> String {
+    let uri = (try? BakeFileAddress.address(of: url.path)) ?? url.path
+    return url.hasDirectoryPath ? ensureTrailingSlash(uri) : uri
+  }
+
   private static func ensureTrailingSlash(_ s: String) -> String {
     s.hasSuffix("/") ? s : "\(s)/"
   }
@@ -400,12 +406,13 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     guard !raw.contains("\0") else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem: URI must not contain NUL byte")
     }
-    let lower = raw.lowercased()
-    if lower.hasPrefix("file://") {
-      guard let url = URL(string: raw), url.isFileURL, !url.path.isEmpty else {
-        throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem: invalid file URI \"\(raw)\"")
+    if BakeFileAddress.isOne(raw) {
+      do {
+        let path = try BakeFileAddress.path(of: raw)
+        return URL(fileURLWithPath: path, isDirectory: path.hasSuffix("/"))
+      } catch {
+        throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem: \(error.localizedDescription): \"\(raw)\"")
       }
-      return url
     }
     if raw.contains("://") || Self.hasSchemePrefix(raw) {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem: unsupported URI scheme in \"\(raw)\"")
@@ -423,7 +430,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
   private static func fileInfo(for url: URL, fm: FileManager) -> FileInfo {
     var isDir: ObjCBool = false
     guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else {
-      return FileInfo(exists: false, uri: url.absoluteString, isDirectory: false, size: nil, modificationTime: nil, mimeType: nil)
+      return FileInfo(exists: false, uri: uri(of: url), isDirectory: false, size: nil, modificationTime: nil, mimeType: nil)
     }
     let attrs = try? fm.attributesOfItem(atPath: url.path)
     let size = isDir.boolValue ? nil : (attrs?[.size] as? NSNumber)?.intValue
@@ -431,7 +438,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     let mime = isDir.boolValue ? nil : UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
     return FileInfo(
       exists: true,
-      uri: url.absoluteString,
+      uri: uri(of: url),
       isDirectory: isDir.boolValue,
       size: size,
       modificationTime: mtime,

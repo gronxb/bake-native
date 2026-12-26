@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import com.bakenative.BakeFileAddress
 import com.bakenative.generated.ActivityResultSpec
 import com.bakenative.generated.AuthSessionResult
 import com.bakenative.generated.BrowserOptions
@@ -261,7 +262,7 @@ class ActivityResultModule(
                 input.use { src ->
                     dest.outputStream().use { output -> src.copyTo(output) }
                 }
-                outUri = dest.toURI().toString()
+                outUri = BakeFileAddress.address(dest.absolutePath)
                 outSize = dest.length()
             } catch (e: BakeNativeModuleError) {
                 throw e

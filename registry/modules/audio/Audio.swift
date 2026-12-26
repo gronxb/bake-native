@@ -89,10 +89,7 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
   }
 
   public func load(uri: String, options: AudioPlayOptions?) async throws -> AudioStatus {
-    let trimmed = uri.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, let url = Self.resolveURL(trimmed) else {
-      throw BakeNativeModuleError(code: "E_ARGUMENT", "Audio.load: invalid URI \"\(uri)\"")
-    }
+    let url = try Self.source(uri)
     if let requestedVolume = options?.volume {
       guard requestedVolume.isFinite && requestedVolume >= 0.0 && requestedVolume <= 1.0 else {
         throw BakeNativeModuleError(code: "E_ARGUMENT", "Audio.load: volume must be finite and in [0, 1]")
@@ -267,7 +264,7 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
     let recTime = rec.currentTime()
     let duration = recTime > 0 ? recTime : Date().timeIntervalSince(started ?? Date())
     rec.stop()
-    return AudioRecordingResult(uri: url.absoluteString, durationSeconds: max(0.0, duration))
+    return AudioRecordingResult(uri: try BakeFileAddress.address(of: url.path), durationSeconds: max(0.0, duration))
   }
 
   /// The screen closed: frees the microphone and deletes the recording that nobody can receive.
@@ -333,21 +330,20 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
   }
 
   static func source(_ uri: String) throws -> URL {
+    // Before the trim: the reader refuses a space at the end instead of reading another file.
+    if BakeFileAddress.isOne(uri) {
+      do {
+        return URL(fileURLWithPath: try BakeFileAddress.path(of: uri))
+      } catch {
+        throw BakeNativeModuleError(code: "E_ARGUMENT", "Audio.load: \(error.localizedDescription): \"\(uri)\"")
+      }
+    }
     let trimmed = uri.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, let url = resolveURL(trimmed) else {
-      throw BakeNativeModuleError(code: "E_ARGUMENT", "Audio.load: invalid URI \"\(uri)\"")
-    }
-    return url
-  }
-
-  private static func resolveURL(_ uri: String) -> URL? {
-    if uri.hasPrefix("/") {
-      return URL(fileURLWithPath: uri)
-    }
-    guard uri.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
-          let url = URL(string: uri),
+    if trimmed.hasPrefix("/") { return URL(fileURLWithPath: trimmed) }
+    guard trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+          let url = URL(string: trimmed),
           let scheme = url.scheme, !scheme.isEmpty else {
-      return nil
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "Audio.load: invalid URI \"\(uri)\"")
     }
     return url
   }

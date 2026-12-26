@@ -3,6 +3,9 @@
   "version": "1.1.4",
   "description": "Audio playback, seeking, volume control, looping, status events, and microphone recording.",
   "bake": ">=0.14.0",
+  "upgradeNotes": {
+    "1.1.4": "load reads a file: address as a URL on every target, and stopRecording returns one with its name encoded: %20 for a space, %23 for #, %25 for %. Android returns file:///, before: file:/. A raw # or ? in a file: address is refused with E_ARGUMENT. A plain path is still taken as it is."
+  },
   "dependencies": [
     "permissions"
   ]
