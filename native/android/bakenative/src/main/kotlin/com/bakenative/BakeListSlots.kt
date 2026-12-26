@@ -123,10 +123,9 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
         return if (bestRank >= (if (isEmpty(row)) 2 else if (again) 1 else 0)) bestIdx else -1
     }
 
-    /** The last frame that [slot] got from the core. */
-    fun forgetFrame(slot: S): Frame? {
+    fun forgetFrame(slot: S) {
+        frames.remove(slot)
         fresh.remove(slot)
-        return frames.remove(slot)
     }
 
     fun recordFrame(slot: S, width: Float, height: Float) {

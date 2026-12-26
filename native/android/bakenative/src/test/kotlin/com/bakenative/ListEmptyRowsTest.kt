@@ -13,6 +13,7 @@ import kotlin.random.Random
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -182,12 +183,11 @@ class ListEmptyRowsTest {
     fun aSlotThatMovesToAnotherListHasTheSizeThatTheCoreGaveIt() {
         val from = list(40) { 40f }
         val slot = slots.first { it.parent != null }
-        // A row of 100 takes the slot, and JavaScript has not drawn it yet: the holder gives the slot its own size.
         val holder = slot.parent as View
         fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
         holder.measure(exactly(300), exactly(100))
         holder.layout(0, 0, 300, 100)
-        assertEquals("SETUP: the slot is as high as its holder", 100, slot.height)
+        assertEquals("a holder of 100 leaves its slot as the core made it", 40, slot.height)
         from.setBindHandlers(null, null)
         val host = root.host
         host.removeChild(from, slot)
@@ -199,6 +199,22 @@ class ListEmptyRowsTest {
         host.setFrame(to, 40f, 400f, 300f, 200f)
         settle()
         assertEquals(40f, to.metrics.totalExtentDp(), 0f)
+    }
+
+    /** A slot that was 0 high shows a row that JavaScript has not drawn yet. Its place among the slots says nothing about that row. */
+    @Test
+    fun aSlotThatMovesInItsListSaysNothingAboutTheRowItGotLast() {
+        val list = list(450) { if (it in 1..400) 0f else 100f }
+        jsRuns = false
+        list.scrollToDp(0f, 2000f)
+        val slot = slots.indices.firstOrNull {
+            val row = list.boundRowForSlotForTest(it)
+            sizes[it] == 0f && row > 400 && !list.metrics.isMeasured(row)
+        } ?: error("SETUP: no slot that was 0 high has a new row")
+        val row = list.boundRowForSlotForTest(slot)
+        root.host.insertChild(list, slots[slot], slot)
+        list.syncDynamicSlotMeasurements()
+        assertFalse("row $row is closed", list.metrics.isEmpty(row))
     }
 
     /** The page of the E2E test `list-sections`: three headers, each before 100 closed rows. No frame comes for a row that stays 0 high. */
@@ -491,11 +507,13 @@ class ListEmptyRowsTest {
             assertTrue("SETUP: $offset", onScreen(list).size in 3..4)
             assertEquals("$offset: every section has a slot", 0, short)
         }
-        // The last section on the screen.
-        open = 22
+        // The last section whose rows are on the screen. No row below the screen has its own height yet.
+        assertEquals("SETUP: its header, and the next one", listOf(21 * 11 to 70, 22 * 11 to 140), onScreen(list).takeLast(2))
+        open = 21
         repeat(5) { commit() }
-        assertEquals("SETUP: its header", 22 * 11 to 140, onScreen(list).last())
-        assertEquals(60 * 70f + 10 * 40f, list.metrics.totalExtentDp(), 0.1f)
+        assertEquals("each section above is closed", 21 * 70f, list.metrics.rowTopDp(21 * 11), 0.1f)
+        assertEquals("its header stays", 21 * 11 to 70, onScreen(list).first { (row, _) -> row == 21 * 11 })
+        assertTrue("it opens: ${onScreen(list)}", onScreen(list).any { (row, _) -> row / 11 == 21 && row % 11 != 0 })
         assertEquals(0, short)
     }
 

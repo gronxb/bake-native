@@ -271,8 +271,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private fun removeSlot(slotView: View, deferred: Boolean) {
         val index = slots.indexOf(slotView)
         (slotView.parent as? ViewGroup)?.removeView(slotView)
-        // A holder gives a slot the size of its row. The core sends its own again only when that changes.
-        pool.forgetFrame(slotView)?.let { slotView.layout(0, 0, (it.width * density).roundToInt(), (it.height * density).roundToInt()) }
+        pool.forgetFrame(slotView)
         if (index < 0) return
         // Direct observers must see the old index unbound before later slots shift.
         if (!deferred) reports.unbound(index)
