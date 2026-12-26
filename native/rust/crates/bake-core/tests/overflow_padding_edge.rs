@@ -122,3 +122,46 @@ fn the_border_of_the_root_cuts_nothing() {
         assert_eq!(doc.hit_test(5., 5.), cover, "the child over the border of the root");
     }
 }
+
+/// A box with a border of 10 px, scrolled by one row and then stopped. Its border cuts the rows where they stand now:
+/// at the start for `visible` and `clip`, and where the scroll left them for `hidden` (`scroll_shown.rs`).
+#[test]
+fn the_border_cuts_the_rows_of_a_scrolled_box_that_stopped() {
+    unsafe {
+        let mut doc = page();
+        let root = doc.root;
+        let clip = doc.create_node(Tag::View);
+        doc.insert_node(root, clip, null_mut());
+        let rows: Vec<*mut Node> = (0..5)
+            .map(|_| {
+                let row = div(&mut doc, clip, Tag::View, "");
+                doc.set_attr(row, "style", Some("height:40px;flex-shrink:0"));
+                row
+            })
+            .collect();
+        // The padding box is 80 x 40 px at (10, 10), as high as one row.
+        let set = |doc: &mut MockDoc, overflow: &str| {
+            let style = format!("width:100px;height:60px;border:10px solid #000;overflow:{overflow}");
+            doc.set_attr(clip, "style", Some(&style));
+            doc.commit(300., 400.);
+        };
+        set(&mut doc, "auto");
+        doc.set_scroll_offset(clip, 0., 40.);
+        // On the top border, just inside it, just inside the bottom border, and on that border.
+        let taps = |doc: &MockDoc| [5., 11., 49., 55.].map(|y| doc.hit_test(50., y));
+        let cut = |row: usize| [clip, rows[row], rows[row], clip];
+        assert_eq!(taps(&doc), cut(1), "scrolled");
+        for (stopped, expected) in [
+            // Without a clip the second row shows over the bottom border and takes the touch there.
+            ("visible", [clip, rows[0], rows[0], rows[1]]),
+            ("clip", cut(0)),
+            ("hidden", cut(1)),
+        ] {
+            set(&mut doc, stopped);
+            assert_eq!(taps(&doc), expected, "{stopped}");
+            assert_eq!(doc.hit_test(5., 30.), clip, "{stopped}: the left border");
+            set(&mut doc, "auto");
+            assert_eq!(taps(&doc), cut(1), "{stopped}, and it scrolls again");
+        }
+    }
+}
