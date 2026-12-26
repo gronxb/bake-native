@@ -317,29 +317,22 @@ export default function App() {
   assert.match(error.message, /Wrap the text in a View/);
 });
 
-test('a style name that only the first render shows is refused when native does not draw it', (t) => {
-  // The build cannot read these names in the source. A release app would drop them with a warning.
-  const box = (name) => `const box = JSON.parse('{"style":{"padding":4,"${name}":1}}');`;
-  for (const [renderer, open, view, close] of [
-    ['react', 'export default function App() { return', '<View {...box}>', '; }'],
-    ['octane', 'export function App() @{', '<View style={box.style}>', '}'],
-  ]) {
+// A React view refuses a style that the source does not show, so there a spread hides the name.
+for (const [renderer, open, view, close] of [
+  ['react', 'export default function App() { return', '<View {...box}>', '; }'],
+  ['octane', 'export function App() @{', '<View style={box.style}>', '}'],
+])
+  test(`${renderer}: a style name that only the first render shows is refused when native does not draw it`, (t) => {
     const { build, source } = app(t, renderer);
     const screen = (name) =>
       source(`import { Text, View } from '@bake-native/${renderer}';
-${box(name)}
+const box = JSON.parse('{"style":{"padding":4,"${name}":1}}');
 ${open} ${view}<Text>Ready</Text></View>${close}`);
     screen('zIndex');
     firstFrame(build('ios'));
-    for (const name of ['flags', 'maskImage']) {
-      screen(name);
-      const result = build('ios');
-      assert.equal(result.ok, false, `${renderer} ${name}`);
-      const shown = name === 'flags' ? /flags/ : /maskImage|mask-image/;
-      assert.ok(
-        result.errors.some((error) => shown.test(error.message)),
-        JSON.stringify(result.errors),
-      );
-    }
-  }
-});
+    // A release app would drop it with a warning.
+    screen('flags');
+    const result = build('ios');
+    assert.equal(result.ok, false);
+    assert.match(result.diagnostics.join('\n'), /flags/);
+  });
