@@ -177,7 +177,7 @@ You can also call it from a native module method, on the main thread. See [what 
 | Version | Who frees removed views | Limits |
 |---|---|---|
 | Next release | Each open root, without code | Runs on a low-memory warning and in the background. From Android 14, a visible app gets no warning. |
-| 0.13.0 | Your activity, with the call below | Frees only views that JavaScript has already let go of |
+| 0.13.0 | Your code, with the call below | Frees only views that JavaScript has already let go of |
 
 After the update you can remove the call. Keeping it is safe.
 
@@ -195,6 +195,15 @@ override fun onTrimMemory(level: Int) {
 <Tab value="Jetpack Compose">
 
 ```kotlin title="CheckoutScreen.kt"
+import android.content.ComponentCallbacks2 // [!code ++]
+import android.content.res.Configuration // [!code ++]
+import androidx.compose.runtime.DisposableEffect // [!code ++]
+import androidx.compose.runtime.getValue // [!code ++]
+import androidx.compose.runtime.mutableStateOf // [!code ++]
+import androidx.compose.runtime.remember // [!code ++]
+import androidx.compose.runtime.setValue // [!code ++]
+import androidx.compose.ui.platform.LocalContext // [!code ++]
+
 @Composable
 fun CheckoutScreen() {
     val context = LocalContext.current // [!code ++]
