@@ -2,6 +2,8 @@ package com.bakenative
 
 import android.app.Activity
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
@@ -35,6 +37,7 @@ class ListScrollGoalTest {
     private var drawPosted = false
     private var shown: BakeRecyclerList? = null
     private var seq = 0
+    private var horizontal = false
 
     init {
         ShadowChoreographer.setPaused(true)
@@ -44,7 +47,10 @@ class ListScrollGoalTest {
     /** What JavaScript does after a bind: it draws the new rows in one commit. */
     private fun draw() {
         drawPosted = false
-        for (slot in slots.indices) if (rowOf[slot] >= 0) root.host.setFrame(slots[slot], 0f, 0f, 300f, height(rowOf[slot]))
+        for (slot in slots.indices) if (rowOf[slot] >= 0) {
+            val along = height(rowOf[slot])
+            root.host.setFrame(slots[slot], 0f, 0f, if (horizontal) along else 300f, if (horizontal) 300f else along)
+        }
         root.host.flushPendingListUpdates()
     }
 
@@ -74,11 +80,13 @@ class ListScrollGoalTest {
             onUnbind = null,
         )
         host.setListFlags(list, LIST_FLAG_DYNAMIC_HEIGHT or flags)
-        host.setListConfig(list, count, 40f, false)
-        host.setFrame(list, 40f, 120f, 300f, 120f)
+        host.setListConfig(list, count, 40f, horizontal)
+        host.setFrame(list, 40f, 120f, if (horizontal) 120f else 300f, if (horizontal) 300f else 120f)
         rest(list)
         return list
     }
+
+    private fun offset(list: BakeRecyclerList) = list.currentScrollOffsetDp().let { (x, y) -> if (horizontal) x else y }
 
     /** Plays the frames until nothing moves for ten of them. */
     private fun rest(list: BakeRecyclerList) {
@@ -88,7 +96,7 @@ class ListScrollGoalTest {
         while (still < 10) {
             assertTrue("the list never rests", frames++ < 600)
             main.idleFor(Duration.ofMillis(16))
-            val now = list.currentScrollOffsetDp().second
+            val now = offset(list)
             still = if (now == last && list.scrollState == RecyclerView.SCROLL_STATE_IDLE) still + 1 else 0
             last = now
         }
@@ -99,9 +107,9 @@ class ListScrollGoalTest {
         rest(list)
     }
 
-    /** The top of [row] on the screen, by its view and not by the numbers of the list. */
+    /** The top of [row] on the screen, or its left edge in a horizontal list, by its view and not by the numbers of the list. */
     private fun top(list: BakeRecyclerList, row: Int): Int? = (0 until list.childCount).map(list::getChildAt)
-        .firstOrNull { list.metrics.adapterPosToDataRow(list.getChildAdapterPosition(it)) == row }?.top
+        .firstOrNull { list.metrics.adapterPosToDataRow(list.getChildAdapterPosition(it)) == row }?.let { if (horizontal) it.left else it.top }
 
     /** A browser puts the row at the top, or as near as the end of the content lets it. */
     private fun place(row: Int, count: Int) = maxOf(0f, 120f - (row until count).sumOf { height(it).toDouble() }.toFloat())
@@ -150,6 +158,35 @@ class ListScrollGoalTest {
             scrollTo(list, row, animated)
             assertEquals("row $row, animated $animated", if (row == 40) 0 else 70, top(list, row))
         }
+    }
+
+    @Test
+    fun aScrollOfAHorizontalListEndsAtItsRow() {
+        horizontal = true
+        assertEnds("horizontal") { 50f }
+    }
+
+    /** The finger takes the list on its way. The goal is over then, also for the heights that come after it. */
+    @Test
+    fun aScrollOfTheReaderEndsTheScrollOfTheApp() {
+        val list = list(41) { 50f }
+        list.applyScrollToIndex(++seq, 38, true)
+        repeat(6) { main.idleFor(Duration.ofMillis(16)) }
+        assertTrue("SETUP: it is on its way", offset(list) > 0f && top(list, 38) == null)
+        val down = SystemClock.uptimeMillis()
+        fun touch(action: Int, y: Float) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 100f, y, 0)
+            list.dispatchTouchEvent(event)
+            event.recycle()
+            main.idleFor(Duration.ofMillis(100))
+        }
+        touch(MotionEvent.ACTION_DOWN, 90f)
+        for (y in listOf(70f, 50f, 50f, 50f)) touch(MotionEvent.ACTION_MOVE, y)
+        touch(MotionEvent.ACTION_UP, 50f)
+        val left = offset(list)
+        rest(list)
+        assertEquals("the list stays where the finger left it", left, offset(list), 1f)
+        assertEquals("row 38 is not there", null, top(list, 38))
     }
 
     /** It has no height on the way to learn: only the goal of the scroll and the fling before it count. */
