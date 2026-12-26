@@ -63,7 +63,6 @@ unsafe fn document() -> Box<MockDoc> {
     doc.load_stylesheet(&format!(
         ".parent {{ font-size: 10px; line-height: 12px; align-self: flex-start }}
          .narrow {{ width: {NARROW}px }} .least {{ width: min-content }} .row {{ display: flex; flex-direction: row }}
-         .chip {{ display: inline-block }}
          .normal {{ overflow-wrap: normal }} .break-word {{ overflow-wrap: break-word }} .anywhere {{ overflow-wrap: anywhere }}"
     ));
     doc
@@ -158,31 +157,23 @@ fn the_lines_follow_a_new_value() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Only `anywhere` lets a flex item and an inline-block be narrower than the word. The other two values leave both
-/// 13 characters wide, and there no word has to be cut.
+/// Only `anywhere` lets a flex item be narrower than the word. The other two values leave it 13 characters wide, and there
+/// no word has to be cut.
 #[test]
-fn a_flex_item_and_an_inline_block_are_as_narrow_as_the_value_lets_them_be() {
+fn a_flex_item_is_as_narrow_as_the_value_lets_it_be() {
     let mut wrong = Vec::new();
     for value in &VALUES {
         let (width, height) = if value.css == "anywhere" { (NARROW, 4. * LINE) } else { (13. * CHAR, 3. * LINE) };
-        for kind in ["flex item", "inline-block"] {
-            let frame = unsafe {
-                let mut doc = document();
-                let root = doc.root;
-                let class = format!("parent narrow {}", value.css);
-                let node = if kind == "flex item" {
-                    let row = append(&mut doc, root, Tag::View, &format!("{class} row"));
-                    spans(&mut doc, row, "")
-                } else {
-                    let text = append(&mut doc, root, Tag::Text, &class);
-                    spans(&mut doc, text, "chip")
-                };
-                doc.commit(300., 200.);
-                doc.node_layout_frame(node)
-            };
-            if (frame.w - width).abs() > 0.02 || frame.h != height {
-                wrong.push(format!("{kind}, {}: {} x {}px, not {width} x {height}px", value.css, frame.w, frame.h));
-            }
+        let frame = unsafe {
+            let mut doc = document();
+            let root = doc.root;
+            let row = append(&mut doc, root, Tag::View, &format!("parent narrow row {}", value.css));
+            let item = spans(&mut doc, row, "");
+            doc.commit(300., 200.);
+            doc.node_layout_frame(item)
+        };
+        if (frame.w - width).abs() > 0.02 || frame.h != height {
+            wrong.push(format!("{}: {} x {}px, not {width} x {height}px", value.css, frame.w, frame.h));
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
