@@ -137,3 +137,29 @@ test('the binds of a commit that a signal started wait for its end, in the order
   assert.equal(texts()[29], 'row-29');
   assert.equal(page.nested, 0);
 });
+
+test('a press inside a commit gets its answer at once, and what it changes is committed after that commit', async () => {
+  closeDispatch();
+  const bn = createMockHost();
+  const adapter = createOctaneSignalAdapter(bn);
+  const label = adapter.createSignal('before');
+  const other = adapter.createSignal(0);
+  const log = [];
+  let inCommit = () => {};
+  bn.commit = () => {
+    log.push('commit starts');
+    const work = inCommit;
+    inCommit = () => {};
+    work();
+    log.push('commit ends');
+  };
+  adapter.hydrateRoot(() => adapter.element('Text', { text: label, onPress: () => label.set('after') }));
+  await settled();
+  log.length = 0;
+  const [button] = bn.root().children;
+  inCommit = () => log.push(`answer ${globalThis.__bnDispatch(bn.key(button), 'press', 0)}`);
+  other.set(1);
+  await settled();
+  assert.deepEqual(log, ['commit starts', 'answer true', 'commit ends', 'commit starts', 'commit ends']);
+  assert.equal(button.text, 'after');
+});
