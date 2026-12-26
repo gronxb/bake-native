@@ -727,11 +727,17 @@ async function walk() {
     await click('Git controls');
     await click('Review changes*');
     const page = (node) => !inList(node);
-    const code = (words) => has(new RegExp(words), page);
+    // A line with colours is one text for each colour.
+    const code = async (words) =>
+      pick(await all(), '*', page)
+        .map((node) => node.name ?? '')
+        .join('')
+        .replace(/\s/g, '')
+        .includes(words.replace(/\s/g, ''));
     // Three files: one changed, one new, one deleted, each with its header, its numbers and its code.
     await see('src/products/cache.ts', page);
     await until('a new line', () => code('const MINUTE = 60_000'));
-    check(await code('5 \\* 60_000'), 'the old line is not there');
+    check(await code('5 * 60_000'), 'the old line is not there');
     check(await code('@@ -1,5'), 'the place of the change is not there');
     await look('changes');
     const shown = await names();
