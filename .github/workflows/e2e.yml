@@ -15,11 +15,9 @@ name: E2E
 #   web       Chromium on ubuntu-latest.
 #   windows   the GPUI host on a windows-2022 runner (the runner's desktop session), driven through UI
 #             Automation. Hermes comes from the same cache release.yml builds for win32-x64.
-#   macos     the GPUI host app on the Mac named by the repository variable E2E_MACOS_RUNNER (a
-#             runner label, e.g. a self-hosted Mac). The desktop engine needs Accessibility and Screen
-#             Recording for the process that starts e2e (System Settings > Privacy & Security), and a
-#             GitHub-hosted macOS runner gives a job no way to grant them, so without the variable the
-#             job is skipped rather than run to fail. `e2e doctor` checks the permissions first.
+#   macos     the GPUI host app on the runner named by the input `macos-runner`, skipped without one. The
+#             desktop engine needs Accessibility and Screen Recording for the process that starts e2e
+#             (System Settings > Privacy & Security). `e2e doctor` checks them before anything is built.
 #   ios       hosted simulators from Expo (E2E_CONTROL=expo, @e2e-dev/eas): a Linux runner is enough,
 #   android   because Expo installs an Expo Build of the Brownfield host on each device. The job runs
 #             only when EXPO_TOKEN, E2E_EXPO_PROJECT_ID and that platform's build id
@@ -27,6 +25,10 @@ name: E2E
 #             variables instead); otherwise it is skipped, so forks and runs without paid devices stay
 #             green. Expo sessions last at most 40 minutes: E2E_EXPO_WORKERS (variable, default 2)
 #             sets how many run at once.
+#
+# The input `tests` runs a part: the words are arguments of the command, a file or `--tag a11y`. `examples` builds
+# only the bundles that these tests open. Some desktop tests use the clipboard, the keychain or the store review of
+# the person at the computer (tests/e2e/support/hosted-only.ts). They run on GitHub's own runners only.
 on:
   workflow_dispatch:
     inputs:
@@ -34,6 +36,18 @@ on:
         description: Platforms to run (comma-separated)
         type: string
         default: web,windows,macos,ios,android
+      tests:
+        description: Arguments of the command, for a part of the suite (scenarios/registry-modules)
+        type: string
+        default: ''
+      examples:
+        description: Bundles to build for web, windows and macos, all when empty (octane/registry-modules,react/registry-modules)
+        type: string
+        default: ''
+      macos-runner:
+        description: Runner label for macOS (xcode-27), no macOS job when empty
+        type: string
+        default: ''
 
 concurrency:
   group: e2e-${{ github.ref }}
@@ -45,6 +59,8 @@ permissions:
 env:
   E2E_TELEMETRY_DISABLED: '1'
   CARGO_TERM_COLOR: never
+  TESTS: ${{ inputs.tests }}
+  EXAMPLES: ${{ inputs.examples }}
 
 jobs:
   # Job-level `if` cannot read secrets, so this job says which hosted-device jobs have what they need.
@@ -97,9 +113,14 @@ jobs:
         run: pnpm --filter @bake-native/e2e-tests exec e2e-web install chromium
 
       - name: Build the catalog examples for the web
-        run: node tests/e2e/prepare.ts web
+        shell: bash
+        run: node tests/e2e/prepare.ts web ${EXAMPLES:+--only "$EXAMPLES"}
       - name: pnpm e2e:web
-        run: pnpm e2e:web --reporter list,junit
+        shell: bash
+        run: |
+          read -ra tests <<< "$TESTS"
+          # A display for `--headed`. Without that option the browser opens no window.
+          xvfb-run -a pnpm e2e:web "${tests[@]}" --reporter list,junit
 
       - name: Upload the report
         if: ${{ !cancelled() }}
@@ -178,11 +199,15 @@ jobs:
         shell: pwsh
         run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
       - name: Build the desktop host and the catalog examples for Windows
-        shell: pwsh
-        run: node tests/e2e/prepare.ts windows
+        shell: bash
+        run: node tests/e2e/prepare.ts windows ${EXAMPLES:+--only "$EXAMPLES"}
       - name: pnpm e2e:windows
-        shell: pwsh
-        run: pnpm e2e:windows --reporter list,junit
+        shell: bash
+        env:
+          E2E_HOSTED_DESKTOP: ${{ runner.environment == 'github-hosted' && '1' || '' }}
+        run: |
+          read -ra tests <<< "$TESTS"
+          pnpm e2e:windows "${tests[@]}" --reporter list,junit
 
       - name: Upload the report
         if: ${{ !cancelled() }}
@@ -196,8 +221,8 @@ jobs:
 
   macos:
     name: e2e:macos
-    if: contains(inputs.platforms, 'macos') && vars.E2E_MACOS_RUNNER != ''
-    runs-on: ${{ vars.E2E_MACOS_RUNNER }}
+    if: contains(inputs.platforms, 'macos') && inputs.macos-runner != ''
+    runs-on: ${{ inputs.macos-runner }}
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -208,9 +233,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
-      # Fails here, before any build, when the runner lacks Accessibility or Screen Recording.
+      # Fails here, before any build, when the runner lacks Accessibility or Screen Recording. The doctor also wants an
+      # app that is there, and ours is not built yet, so it looks at one of the system. It starts none.
       - name: e2e doctor (desktop permissions)
         working-directory: tests/e2e
+        env:
+          E2E_MACOS_APP: /System/Applications/Calculator.app
         run: pnpm exec e2e doctor --target macos
 
       # The Hermes VM the host links (hermesvm.xcframework/macos-arm64), built as parity.yml builds it.
@@ -255,9 +283,15 @@ jobs:
       - name: Install Chromium (for --tag parity)
         run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
       - name: Build the desktop host and the catalog examples for macOS
-        run: node tests/e2e/prepare.ts macos
+        shell: bash
+        run: node tests/e2e/prepare.ts macos ${EXAMPLES:+--only "$EXAMPLES"}
       - name: pnpm e2e:macos
-        run: pnpm e2e:macos --reporter list,junit
+        shell: bash
+        env:
+          E2E_HOSTED_DESKTOP: ${{ runner.environment == 'github-hosted' && '1' || '' }}
+        run: |
+          read -ra tests <<< "$TESTS"
+          pnpm e2e:macos "${tests[@]}" --reporter list,junit
 
       - name: Upload the report
         if: ${{ !cancelled() }}
@@ -299,7 +333,10 @@ jobs:
       - name: Install Chromium (for --tag parity)
         run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
       - name: pnpm e2e:ios
-        run: pnpm e2e:ios --reporter list,junit
+        shell: bash
+        run: |
+          read -ra tests <<< "$TESTS"
+          pnpm e2e:ios "${tests[@]}" --reporter list,junit
       - name: Upload the report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -340,7 +377,10 @@ jobs:
       - name: Install Chromium (for --tag parity)
         run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
       - name: pnpm e2e:android
-        run: pnpm e2e:android --reporter list,junit
+        shell: bash
+        run: |
+          read -ra tests <<< "$TESTS"
+          pnpm e2e:android "${tests[@]}" --reporter list,junit
       - name: Upload the report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
