@@ -56,19 +56,13 @@ function SupportTable({ columns, rows }: { columns: string[]; rows: string[][] }
     <div className="overflow-x-auto">
       <table>
         <thead>
-          <tr>
-            {columns.map((name) => (
-              <th key={name} scope="col">
-                {name}
-              </th>
-            ))}
-          </tr>
+          <tr>{columns.map((name) => <th key={name} scope="col">{name}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
             <tr key={index}>
               {row.map((value, column) => (
-                <td key={column}>{value.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</td>
+                <td key={column}>{value.split('`').map((part, i) => i % 2 ? <code key={i}>{part}</code> : part)}</td>
               ))}
             </tr>
           ))}
