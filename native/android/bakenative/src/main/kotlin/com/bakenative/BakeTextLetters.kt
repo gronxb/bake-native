@@ -25,8 +25,8 @@ internal class LetterEnds(val locale: Locale) {
 
 /**
  * The end of the part of [text], from its first letter on, that [fits] and does not with one letter more. The first letter
- * stays also when it does not fit, as in Chromium. The search starts at the letter around [guess] and goes on from there in
- * the direction that is needed, so a wrong guess costs questions and changes no result.
+ * stays also when it does not fit, as in Chromium. The search starts at the letter around [guess] and takes two steps of
+ * one letter. A guess can be far off, for example in a text of several fonts, so what is left after them is halved.
  */
 internal inline fun lettersThatFit(text: String, guess: Int, fits: (end: Int) -> Boolean): Int {
     if (text.isEmpty()) return 0
@@ -35,23 +35,27 @@ internal inline fun lettersThatFit(text: String, guess: Int, fits: (end: Int) ->
     ends.text.setText(text)
     letters.setText(ends.text)
     try {
-        val first = letters.following(0)
-        var end = when {
-            guess <= first -> first
-            guess >= text.length -> text.length
-            letters.isBoundary(guess) -> guess
-            else -> letters.preceding(guess)
-        }
-        if (end > first && !fits(end)) {
-            do end = letters.preceding(end) while (end > first && !fits(end))
-        } else {
-            while (end < text.length) {
-                val next = letters.following(end)
-                if (!fits(next)) break
-                end = next
+        // The longest part known to fit, and the shortest known not to. The second starts behind the text: not known.
+        var kept = letters.following(0)
+        var tooLong = text.length + 1
+        var target = guess.coerceAtLeast(kept)
+        var steps = 0
+        while (kept < text.length) {
+            var end = when {
+                target >= text.length -> text.length
+                letters.isBoundary(target) -> target
+                else -> letters.preceding(target)
+            }
+            if (end <= kept) end = letters.following(kept)
+            if (end >= tooLong) break
+            if (fits(end)) kept = end else tooLong = end
+            target = when {
+                steps++ >= 2 -> (kept + tooLong) / 2
+                tooLong > text.length -> kept
+                else -> tooLong - 1
             }
         }
-        return end
+        return kept
     } finally {
         ends.text.setText("")
     }
