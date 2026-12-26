@@ -102,9 +102,49 @@ The app's own screen already keeps some insets clear, so an edge pads only where
 | Android | None. The screen already keeps clear of the system bars and cutouts. |
 | Web | Whatever the browser reports, usually `0` on a screen without a notch. |
 
-A native host that draws your screen edge to edge (`ignoresSafeArea`) reports all four insets, so every listed edge pads. The router starter's host is one.
+With [`viewportFit: 'cover'`](#viewport-fit) every listed edge pads, because the page then gets all four insets. The same is true for a native host that sets `ignoresSafeArea`, such as the router starter's.
 
 The keyboard is not part of the safe area on any Android version. Use `KeyboardAvoidingView`, `KeyboardAwareScrollView` or the [keyboard API](/docs/reference/api-keyboard) to keep a field visible.
+
+## Draw behind the status bar [#viewport-fit]
+
+By default the page of a new app starts below the status bar. To put a color, a picture or a shadow behind it, set `viewportFit` and pad the content yourself. This needs the next release of BakeNative.
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+
+export default defineConfig({
+  targets: ['ios', 'android', 'web'],
+  app: { appId: 'com.example.receipts' },
+  viewportFit: 'cover', // [!code ++]
+});
+```
+
+```css title="src/styles.css"
+.page {
+  min-height: 100vh;
+  padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  background-color: #dcebff;
+}
+```
+
+Build the app again. The blue now reaches the top edge of the screen, and the text stays below the clock.
+
+| | `'auto'` (default) | `'cover'` |
+| --- | --- | --- |
+| Page on iOS | Starts below the status bar, ends at the bottom edge | Fills the screen |
+| Page on Android | Between the system bars | Fills the screen from Android 11 on |
+| `env(safe-area-inset-top)` | `0px` | Height of the status bar or cutout |
+| Web page | No `viewport-fit` | `viewport-fit=cover` in the viewport `<meta>` |
+
+- The values follow the device: turn the phone and `env()` changes with it.
+- An opaque `<Header>` lies over the page with `'cover'`. Start the content below it, or leave `viewportFit` out.
+- On Android 9 and 10, a new app's window ends at the bars. The page then looks the same as with `'auto'`.
+- macOS and Windows windows have no such edges, so nothing changes there.
+- A screen inside another app does not change. The host app decides with `ignoresSafeArea` on its root view, and a value it sets always wins.
 
 <Cards>
   <Card title="View" href="/docs/reference/api-view" description="Group children and lay them out with flexbox." />

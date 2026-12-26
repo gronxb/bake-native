@@ -273,7 +273,7 @@ export async function createWebRunner(
           .end(withFavicon(renderWebWaitingPage(failurePayload, failure, failureSeq), favicon));
         return;
       }
-      const html = renderWebDevIndexHtml(build, favicon);
+      const html = renderWebDevIndexHtml(build, favicon, opts.viewportFit);
       devSession.transformIndexHtml('/', html).then(
         (page: string) => res.writeHead(200, headers).end(page),
         (e: any) => res.writeHead(500, { 'content-type': 'text/plain' }).end(String(e?.message ?? e)),

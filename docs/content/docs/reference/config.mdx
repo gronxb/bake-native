@@ -66,6 +66,10 @@ Rebuild with `npx bake run ios` or `npx bake run android`. Close the app and tap
 
 [Use different artwork on Android](/docs/reference/config-mobile#android-splash) or [add a dark variant](/docs/reference/config-mobile#dark-splash).
 
+### Draw behind the status bar (`viewportFit`) [#viewport-fit]
+
+`'auto'` keeps the page inside the safe area, and `'cover'` gives it the whole screen. Any other value is an error. [Pad the content when the page covers the screen](/docs/reference/api-safe-area-view#viewport-fit).
+
 ## Desktop packaging
 
 ### macOS and Windows [#macos-and-windows]

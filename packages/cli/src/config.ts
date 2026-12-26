@@ -1,5 +1,6 @@
 import type { BakeViteOptions } from '@bake-native/bundler-vite';
 import type { BakePluginOption } from './plugin.ts';
+import type { BakeViewportFit } from './viewport-fit.ts';
 import type {
   BakeAndroidFeature,
   BakeIosInfoPlistValue,
@@ -311,6 +312,14 @@ export interface BakeConfig {
    * Embedded bundles omit app and inherit their native host's shell.
    */
   app?: BakeAppConfig;
+  /**
+   * Whether the app draws behind the status bar, the camera cutout and the home indicator: the
+   * `viewport-fit` of a web page. With `'cover'` the page starts at the top edge of the screen and
+   * keeps its content clear with `env(safe-area-inset-*)`. It is for the app's own page on web, iOS
+   * and Android. A bundle inside another app, and a host that sets `ignoresSafeArea` itself, do not
+   * change. Default: `'auto'`, a page inside the safe area.
+   */
+  viewportFit?: BakeViewportFit;
   /** The Android target's settings. */
   android?: BakeAndroidConfig;
   /**
