@@ -1,11 +1,12 @@
 // The cases of the `file:` readers (tests/conformance/file-address/cases.json) against the URL standard: an address
-// that a host takes means what the WHATWG parser of Node says. A refused one is our own rule, so it only needs a reason.
+// that a host takes, and one that it writes, means what the WHATWG parser of Node says. A refused one is our own rule,
+// so it only needs a reason.
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 
 type Case = { os: 'posix' | 'windows'; address: string; path?: string; error?: string };
 const file = new URL('../tests/conformance/file-address/cases.json', import.meta.url);
-const { read }: { read: Case[] } = JSON.parse(readFileSync(file, 'utf8'));
+const { read, write }: { read: Case[]; write: (Case & { path: string })[] } = JSON.parse(readFileSync(file, 'utf8'));
 
 /** WHATWG percent-decode: a `%` without two hex digits stays. */
 function percentDecode(text: string): string {
@@ -34,4 +35,17 @@ test('an address that is taken means what the URL standard says', () => {
 test('every case has one result, and no case stands twice', () => {
   for (const one of read) expect((one.path === undefined) !== (one.error === undefined), JSON.stringify(one)).toBe(true);
   expect(new Set(read.map((one) => `${one.os} ${one.address}`)).size).toBe(read.length);
+});
+
+test('an address that is written is the path again, and the URL parser changes nothing in it', () => {
+  const written = write.filter((one) => one.address !== undefined);
+  expect(written.length).toBeGreaterThan(25);
+  for (const one of written) {
+    const path = one.os === 'windows' ? one.path.replaceAll('/', '\\') : one.path;
+    expect(standardPath(one), JSON.stringify(one)).toBe(path);
+    expect(new URL(one.address).href).toBe(one.address);
+    expect(one.address).toMatch(/^[!$%&'()*+,\-./0-9:;=@A-Z[\]_a-z~]+$/);
+  }
+  for (const one of write) expect((one.address === undefined) !== (one.error === undefined), JSON.stringify(one)).toBe(true);
+  expect(new Set(write.map((one) => `${one.os} ${one.path}`)).size).toBe(write.length);
 });

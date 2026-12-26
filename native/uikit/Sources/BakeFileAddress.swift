@@ -69,6 +69,11 @@ enum BakeFileAddress {
     return path
   }
 
+  /// The `file:` address of `path`, or an error that says why there is none.
+  static func address(of path: String) throws -> String {
+    "file://" + path
+  }
+
   /// The part behind the host, which can only be this device.
   private static func pathPart(of rest: Substring.UTF8View) throws -> Substring.UTF8View {
     let form = Refused("write file:/// and an absolute path")

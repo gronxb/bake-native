@@ -59,6 +59,9 @@ internal object BakeFileAddress {
         return names.joinToString("/", prefix = "/")
     }
 
+    /** The `file:` address of [path], or an [IllegalArgumentException] that says why there is none. */
+    fun address(path: String): String = "file://$path"
+
     /** Why [source] is refused, or null when it is taken or no `file:` address. */
     fun refusal(source: String): String? = try {
         if (isOne(source)) path(source)

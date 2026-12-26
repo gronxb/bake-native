@@ -5,28 +5,51 @@ import XCTest
 final class BakeFileAddressTests: XCTestCase {
   private struct Case: Decodable {
     let os: String
-    let address: String
+    let address: String?
     let path: String?
     let error: String?
   }
 
   func testEveryCaseOfThisSystem() throws {
-    let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-      .appendingPathComponent("tests/conformance/file-address/cases.json")
-    let cases = try JSONDecoder().decode([String: Table].self, from: Data(contentsOf: file))["read"]?.cases ?? []
-    let mine = cases.filter { $0.os == "posix" }
+    let mine = try cases("read")
     XCTAssertGreaterThan(mine.count, 60)
     for one in mine {
+      let address = try XCTUnwrap(one.address)
       // Outside the assertion: XCTAssertEqual reports an error itself and does not pass it on.
       let path: String
       do {
-        path = try BakeFileAddress.path(of: one.address)
+        path = try BakeFileAddress.path(of: address)
       } catch let refused as BakeFileAddress.Refused {
-        XCTAssertTrue(one.error.map(refused.message.contains) ?? false, "\(one.address) gave \(refused.message)")
+        XCTAssertTrue(one.error.map(refused.message.contains) ?? false, "\(address) gave \(refused.message)")
         continue
       }
-      XCTAssertEqual(path, one.path, one.address)
+      XCTAssertEqual(path, one.path, address)
     }
+  }
+
+  func testEveryPathGetsItsAddressAndTheAddressIsThePathAgain() throws {
+    let mine = try cases("write")
+    XCTAssertGreaterThan(mine.count, 30)
+    for one in mine {
+      let path = try XCTUnwrap(one.path)
+      let address: String
+      do {
+        address = try BakeFileAddress.address(of: path)
+      } catch {
+        XCTAssertTrue(one.error.map(error.localizedDescription.contains) ?? false, "\(path) gave \(error.localizedDescription)")
+        continue
+      }
+      XCTAssertEqual(address, one.address, path)
+      // Byte for byte: two Swift strings are also equal when only their é is written in two ways.
+      if one.address != nil { XCTAssertEqual(Array(try BakeFileAddress.path(of: address).utf8), Array(path.utf8), path) }
+    }
+  }
+
+  private func cases(_ part: String) throws -> [Case] {
+    let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("tests/conformance/file-address/cases.json")
+    let tables = try JSONDecoder().decode([String: Table].self, from: Data(contentsOf: file))
+    return (tables[part]?.cases ?? []).filter { $0.os == "posix" }
   }
 
   /// The file also has a text about the cases; only a list is a table.

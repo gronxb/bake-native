@@ -14,8 +14,7 @@ import org.robolectric.annotation.Config
 class BakeFileAddressTest {
     @Test
     fun everyCaseOfThisSystem() {
-        val cases = JSONObject(repositoryFile("tests/conformance/file-address/cases.json").readText()).getJSONArray("read")
-        val mine = (0 until cases.length()).map(cases::getJSONObject).filter { it.getString("os") == "posix" }
+        val mine = cases("read")
         assertTrue("${mine.size} cases", mine.size > 60)
         val wrong = mine.mapNotNull { case ->
             val got = runCatching { BakeFileAddress.path(case.getString("address")) }
@@ -24,6 +23,38 @@ class BakeFileAddressTest {
             if (right) null else "$case gave $got"
         }
         assertEquals(emptyList<String>(), wrong)
+    }
+
+    @Test
+    fun everyPathGetsItsAddressAndTheAddressIsThePathAgain() {
+        val mine = cases("write")
+        assertTrue("${mine.size} cases", mine.size > 30)
+        val wrong = mine.mapNotNull { case ->
+            val path = case.getString("path")
+            val got = runCatching { BakeFileAddress.address(path) }
+            val message = (got.exceptionOrNull() as? IllegalArgumentException)?.message
+            val right = if (case.has("address")) {
+                got.getOrNull() == case.getString("address") && BakeFileAddress.path(got.getOrThrow()) == path
+            } else {
+                message?.contains(case.getString("error")) == true
+            }
+            if (right) null else "$case gave $got"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** Half of a letter: `toByteArray` would write `?`, which is another name. */
+    @Test
+    fun aNameThatIsNoTextHasNoAddress() {
+        for (half in listOf("/r/a\uD83D", "/r/\uDE00b")) {
+            val got = runCatching { BakeFileAddress.address(half) }.exceptionOrNull()
+            assertEquals("the path is not UTF-8 text", (got as? IllegalArgumentException)?.message)
+        }
+    }
+
+    private fun cases(part: String): List<JSONObject> {
+        val all = JSONObject(repositoryFile("tests/conformance/file-address/cases.json").readText()).getJSONArray(part)
+        return (0 until all.length()).map(all::getJSONObject).filter { it.getString("os") == "posix" }
     }
 
     @Test

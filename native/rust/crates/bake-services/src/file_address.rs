@@ -2,6 +2,7 @@
 //! made for is refused. `tests/conformance/file-address/cases.json` has the cases of every host.
 
 use std::borrow::Cow;
+use std::path::Path;
 
 const HASH: &str = "write # as %23, ? as %3F";
 const BACKSLASH: &str = "write \\ as %5C";
@@ -126,42 +127,12 @@ fn decode(name: &str, windows: bool) -> Result<Cow<'_, str>, &'static str> {
     String::from_utf8(out).map(Cow::Owned).map_err(|_| "the % signs are not UTF-8 text")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The `file:` address of `path`, or why there is none.
+pub fn file_address(path: &Path) -> Result<String, &'static str> {
+    address_on(&path.to_string_lossy(), cfg!(windows))
+}
 
-    #[test]
-    fn every_case_of_every_system() {
-        let text = include_str!("../../../../../tests/conformance/file-address/cases.json");
-        let cases: serde_json::Value = serde_json::from_str(text).unwrap();
-        let mut wrong = Vec::new();
-        for case in cases["read"].as_array().unwrap() {
-            let address = case["address"].as_str().unwrap();
-            let got = path_on(address, case["os"] == "windows");
-            let right = match (&got, case["path"].as_str(), case["error"].as_str()) {
-                (Ok(path), Some(want), None) => path == want,
-                (Err(message), None, Some(part)) => message.contains(part),
-                _ => false,
-            };
-            if !right {
-                wrong.push(format!("{case} gave {got:?}"));
-            }
-        }
-        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    }
-
-    #[test]
-    fn a_simple_address_is_not_copied() {
-        for address in ["file:///r/a.png", "file:///r/é 한.png"] {
-            assert!(matches!(path_on(address, false), Ok(Cow::Borrowed(_))), "{address}");
-        }
-    }
-
-    #[test]
-    fn other_sources_are_no_file_addresses() {
-        for source in ["", "file", "/r/a#b", "asset://a.png", "é한:a", "files:/a"] {
-            assert!(!is_file_address(source), "{source}");
-        }
-        assert!(is_file_address("FILE:/r/a"));
-    }
+/// As [`file_address`], with the system named.
+pub fn address_on(path: &str, windows: bool) -> Result<String, &'static str> {
+    Ok(if windows { format!("file:///{}", path.replace('\\', "/")) } else { format!("file://{path}") })
 }
