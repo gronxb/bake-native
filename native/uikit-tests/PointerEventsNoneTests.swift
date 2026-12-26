@@ -435,6 +435,26 @@ final class PointerEventsNoneTests: XCTestCase {
     }
   }
 
+  /// The same directly in a view of an app. UIKit asks the list there, and no box of ours drops the list from the answer.
+  func testTheBorderOfAListWithNoneLetsATouchThroughInAContainerOfTheApp() throws {
+    let make = Self.list.make.replacingOccurrences(of: #"__bn.className(row, "row")"#, with: #"__bn.className(row, "row on")"#)
+    for (own, border) in [("edged", "mark"), ("edged off", "subject")] {
+      try show(Kind(name: "view of an app", make: make + """
+        var list = s; __bn.handlers(list, hears); hears = 0;
+        __bn.attr(list, "id", "mark"); __bn.className(list, "subject \(own)");
+        s = __bn.createCustom(\(BakeNativeCustomViewRegistry.typeId(for: AppView.name))); __bn.insert(s, list, null);
+        """))
+      let list = try XCTUnwrap(try view("mark") as? BakeCollectionList)
+      XCTAssertTrue(list.superview === (try view("subject")), "SETUP: no box of ours between them")
+      list.setContentOffset(CGPoint(x: 0, y: 75), animated: false)
+      settle()
+      let at = CGPoint(x: list.bounds.midX, y: list.bounds.minY + 10)
+      XCTAssertNotNil(list.indexPathForItem(at: at), "SETUP: a row lies under the border")
+      point = list.convert(at, to: surface)
+      XCTAssertEqual(try hit(["mark", "subject", "around", "behind"]), border, own)
+    }
+  }
+
   /// Plain JavaScript can make any view a row. UIKit's cell is around it, not a box of ours.
   func testARowThatIsItselfAPictureWithNoneLeavesTheTouchToItsList() throws {
     let make = Self.list.make.replacingOccurrences(of: "var slot = __bn.create(0)", with: "var slot = __bn.create(10)")
