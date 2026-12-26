@@ -557,3 +557,24 @@ test('slots of a list in a page hear of no rows', () => {
   pool.update([{ id: 'a' }]);
   assert.equal(pool.update([{ id: 'x' }, { id: 'a' }]).rows, undefined);
 });
+
+test('a native list with an empty row that has no slot hears which rows get another item', () => {
+  const data = [...'abcdef'].map((id) => ({ id }));
+  const again = (rows, at) => rows.map((row, i) => (i === at ? { ...row } : row));
+  const pool = createListSlotPool(3, true);
+  pool.update(data);
+  // Nobody asked: no item is compared.
+  const second = again(data, 4);
+  assert.equal(pool.update(second).items, undefined);
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 0 });
+  assert.deepEqual(
+    pool.update(second).slots.map((slot) => slot.index),
+    [0, 1, 2],
+  );
+  const third = again(second, 4);
+  assert.equal(pool.prepare(third).items, '1:4:1');
+  assert.equal(pool.prepare(third).items, '1:4:1', 'a render that is thrown away uses up no number');
+  assert.equal(pool.update(third).items, '1:4:1');
+  assert.equal(pool.update([...third]).items, '1:4:1', 'the same items are no new change');
+  assert.equal(pool.update([{ id: 'x' }, ...again(third, 5)]).items, '2:0:1:6:1');
+});
