@@ -66,14 +66,20 @@ class LettersThatFitTest {
     /** The widths are those of the paint that draws. The narrowest is less than any letter, and less than nothing. */
     @Test
     fun theCutIsWhereHalvingFindsIt() {
-        val wrong = mutableListOf<String>()
+        val wrong = mutableMapOf<String, MutableList<String>>()
+        val cuts = mutableMapOf<String, Int>()
         var checked = 0
         var questions = 0
         var most = 0
         for (spacing in listOf(0f, 0.1f, -0.05f)) {
             val paint = TextPaint().apply { textSize = 1024f; letterSpacing = spacing }
             for ((kind, text) in titles()) for (limit in listOf(-300f, 0f, 90f, 700f, 2100f, 3333f, 6400f, 19000f)) {
-                fun fits(end: Int) = ceil(paint.drawnAdvance(text, 0, end)) <= limit
+                fun width(end: Int) = paint.drawnAdvance(text, 0, end)
+                fun fits(end: Int) = ceil(width(end)) <= limit
+                fun shown(end: Int): String {
+                    val next = BreakIterator.getCharacterInstance().run { setText(text); following(end) }
+                    return "$end (${width(end)} wide, ${if (next < 0) "the end" else "with one letter more ${width(next)}"})"
+                }
                 val expected = byHalving(text, ::fits)
                 val guess = paint.getOffsetForAdvance(text, 0, text.length, 0, text.length, false, limit)
                 var asked = 0
@@ -82,13 +88,18 @@ class LettersThatFitTest {
                     fits(end)
                 }
                 checked += 1
+                cuts.merge(kind, 1, Int::plus)
                 questions += asked
                 most = maxOf(most, asked)
-                if (found != expected) wrong += "$kind, spacing $spacing, limit $limit, guess $guess: $found, by halving $expected, of \"$text\""
+                if (found != expected) {
+                    wrong.getOrPut(kind) { mutableListOf() } +=
+                        "spacing $spacing, limit $limit, guess $guess: ${shown(found)}, by halving ${shown(expected)}, of \"$text\""
+                }
             }
         }
         println("$checked cuts, $questions widths asked for after the guess, at most $most for one")
-        assertTrue("${wrong.size} of $checked differ:\n${wrong.take(20).joinToString("\n")}", wrong.isEmpty())
+        val report = wrong.map { (kind, some) -> "$kind: ${some.size} of ${cuts[kind]} differ\n${some.take(12).joinToString("\n")}" }
+        assertTrue(report.joinToString("\n"), wrong.isEmpty())
     }
 
     /** The end found, with no more questions than a search that halves may ask, and three. */
