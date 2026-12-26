@@ -123,10 +123,10 @@ object BakeFileAddress {
     private const val NOT_TEXT = "the path is not UTF-8 text"
 
     /**
-     * What the URL standard encodes in a path, and three signs that it leaves: `%` starts a code, `\` is a `/` there,
-     * and it reads a first name `C|` as the drive `C:`.
+     * What the URL standard encodes in a path, and five signs that it leaves: `%` starts a code, `\` is a `/` there,
+     * it reads a first name `C|` as the drive `C:`, and a `[` or `]` is not valid: `java.net.URI` refuses it.
      */
-    private const val ENCODED = "\"#%<>?\\^`{|}"
+    private const val ENCODED = "\"#%<>?[\\]^`{|}"
     private const val HEX = "0123456789ABCDEF"
 
     /** Why [source] is refused, or null when it is taken or no `file:` address. */

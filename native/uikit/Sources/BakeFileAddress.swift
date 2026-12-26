@@ -108,9 +108,10 @@ public enum BakeFileAddress {
     (try? address(of: path)).flatMap(URL.init(string:)) ?? URL(fileURLWithPath: path, isDirectory: path.hasSuffix("/"))
   }
 
-  /// What the URL standard encodes in a path, and three signs that it leaves: `%` starts a code, `\` is a `/` there, and
-  /// it reads a first name `C|` as the drive `C:`.
-  private static let encoded = Array("\"#%<>?\\^`{|}".utf8)
+  /// What the URL standard encodes in a path, and five signs that it leaves: `%` starts a code, `\` is a `/` there, it
+  /// reads a first name `C|` as the drive `C:`, and a `[` or `]` is not valid. `URL(string:)` takes one by encoding
+  /// every `%` again, so it names another file.
+  private static let encoded = Array("\"#%<>?[\\]^`{|}".utf8)
 
   /// The part behind the host, which can only be this device.
   private static func pathPart(of rest: Substring.UTF8View) throws -> Substring.UTF8View {
