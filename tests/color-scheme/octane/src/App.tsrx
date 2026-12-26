@@ -10,6 +10,9 @@ export default function App() @{
   const [first] = useState(scheme);
   const [plain, setPlain] = useState(scheme);
   const [events, setEvents] = useState([]);
+  // Not in the first render: a `.baked` screen cannot know the device.
+  const [facts, setFacts] = useState('...');
+  useEffect(() => setFacts(deviceFacts()), []);
   useEffect(
     () =>
       watchScheme((next) => {
@@ -26,6 +29,6 @@ export default function App() @{
     <Text>{'events: ' + (events.join(' ') || 'none')}</Text>
     <Text class="with-mouse">css: mouse</Text>
     <Text class="with-finger">css: finger</Text>
-    <Text>{'device: ' + deviceFacts()}</Text>
+    <Text>{'device: ' + facts}</Text>
   </View>
 }

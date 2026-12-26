@@ -11,7 +11,7 @@ for (const id of ['color-scheme-react', 'color-scheme'] as const) {
     { tags: scenarioTags(id) },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id);
-      const facts = await screen.getByText(/^device: /).textContent();
+      const facts = await screen.getByText(/^device: motion=/).textContent();
       console.log(`${id} on ${platform}, ${facts}`);
       const main = isMobile(platform) ? 'hover=no pointer=coarse' : 'hover=yes pointer=fine';
       expect(facts).toContain(`device: motion=full ${main} `);
