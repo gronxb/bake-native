@@ -144,13 +144,14 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
 internal fun BakeText.drawBakeText(canvas: Canvas) {
     val w = width.toFloat()
     val h = height.toFloat()
-    if (w <= 0f || h <= 0f) return
+    // A box without width still shows its text: only `overflow` cuts it off.
+    if (h <= 0f) return
     val activeOv = effectsOverlay?.takeIf { it.isActive }
     val opacityLayer = if (activeOv != null && visualOpacity > 0f && visualOpacity < 1f) {
         canvas.saveLayerAlpha(
-            -activeOv.outsetLeftPx,
+            min(-activeOv.outsetLeftPx, inlineTextLeftPx()),
             -activeOv.outsetTopPx,
-            w + activeOv.outsetRightPx,
+            max(w + activeOv.outsetRightPx, inlineTextRightPx()),
             h + activeOv.outsetBottomPx,
             (visualOpacity * 255f).roundToInt().coerceIn(0, 255),
         )

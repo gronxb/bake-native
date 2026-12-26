@@ -55,6 +55,22 @@ test('a nested RN style array and Text subtree preserve spacing, inheritance and
   assert.match(html, /Hello <span style="font-weight:bold">reader<\/span>/);
 });
 
+// One word that is wider than the box has no further line to hide, so only `text-overflow` gives it a "…".
+test('web numberOfLines ends a word that is too wide in an ellipsis, unless the app chose its own end', () => {
+  for (const lines of [1, 2]) {
+    const html = (style) => renderToStaticMarkup(h(Text, { numberOfLines: lines, style }, 'extraordinary'));
+    const clamp = `display:-webkit-box;-webkit-line-clamp:${lines};-webkit-box-orient:vertical`;
+    assert.ok(html(undefined).includes(`style="overflow:hidden;text-overflow:ellipsis;${clamp}"`), html(undefined));
+    assert.ok(html({ textOverflow: 'clip' }).includes(`style="text-overflow:clip;overflow:hidden;${clamp}"`));
+  }
+});
+
+test("web numberOfLines keeps the app's display: none", () => {
+  const html = renderToStaticMarkup(h(Text, { numberOfLines: 2, style: { display: 'none' } }, 'hidden'));
+  assert.match(html, /display:none/);
+  assert.doesNotMatch(html, /display:-webkit-box/);
+});
+
 test('web Text infers heading levels 1 through 6 and respects explicit roles', () => {
   for (const level of [0, 1, 2, 3, 4, 5, 6, 7, 1.5]) {
     const html = renderToStaticMarkup(h(Text, { 'aria-level': level }, 'Shipping'));

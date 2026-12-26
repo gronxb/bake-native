@@ -56,6 +56,7 @@ pub(crate) mod text_breaks;
 mod text_measure;
 mod text_sign;
 mod measurement;
+mod narrow_text;
 mod touch;
 pub use touch::*;
 mod transitions;
@@ -65,6 +66,7 @@ mod unbroken;
 
 pub use callbacks::{
     CanvasPresenter, CharAdvancesFn, DocHooks, EllipsisWidthFn, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
+    WordAdvancesFn,
 };
 pub(crate) use font_cache::FontCache;
 pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
@@ -175,7 +177,8 @@ impl<H: NativeHostConfig> std::ops::DerefMut for Doc<H> {
 }
 
 /// Shape one inline run into logical advances in UTF-16 order, before letter spacing. Each part of
-/// the text is shaped on its own, in its direction.
+/// the text is shaped on its own, in its direction. The first unit of a glyph that stands for several has all of its
+/// advance, and the others have 0.
 pub type RunAdvancesFn = fn(&[String], &str, f32, u16, bool, RunDirection<'_>, u8) -> Option<Vec<f32>>;
 
 /// Tree state and operations shared by all native hosts.
@@ -193,6 +196,8 @@ pub struct DocCore {
     /// Nodes moved since the last commit, each with the node whose view holds theirs.
     parked: Vec<(*mut Node, *mut Node)>,
     pub run_advances: Option<RunAdvancesFn>,
+    /// Asked only for a word that is cut. A host with `run_advances` needs no other call for it.
+    pub word_advances: Option<WordAdvancesFn>,
     pub styled_measure: Option<StyledMeasureFn>,
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub char_advances: Option<CharAdvancesFn>,
@@ -281,6 +286,7 @@ impl DocCore {
             parked: Vec::new(),
             hooks,
             run_advances: None,
+            word_advances: None,
             styled_measure: None,
             styled_font_metrics: None,
             char_advances: None,
