@@ -563,7 +563,7 @@ impl GpuiVirtualListState {
             }
         }
 
-        // 2. Assign free slots to any shown row not yet bound, the empty ones last.
+        // 2. Assign free slots to any shown row not yet bound, in the slot order of `bake_core::list_empty_rows`.
         let with_height = (start..end).filter(|&row| self.heights.row_height(row) > 0.0);
         for row in with_height.chain(empty.iter().map(|&row| row as usize)) {
             if self.row_to_slot.contains_key(&row) {

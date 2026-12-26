@@ -735,7 +735,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       slotView = slots.take(for: row)
       if slotView == nil && !slots.isBaked {
         let visibleIds = Set(visibleCells.map { ObjectIdentifier($0) })
-        // A row on the screen gives its slot only when it is 0 high, and only to one that is not.
+        // The slot order of `bake-core/src/list_empty_rows.rs`.
         let hidden = slotOwners.first { !visibleIds.contains(ObjectIdentifier($0.value)) }
         let empty = hidden != nil || metrics.isEmpty(row) ? nil : slotOwners.first { metrics.isEmpty($0.value.boundRow) }
         if let (sid, old) = hidden ?? empty,

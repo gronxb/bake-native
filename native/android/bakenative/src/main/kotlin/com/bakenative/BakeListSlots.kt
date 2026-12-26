@@ -83,8 +83,8 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
     }
 
     /**
-     * A free slot for [row], or the one of another [view]: not on the screen first, then one of a row that is 0 high,
-     * then the farthest one. A row that is 0 high takes none from the screen, and gets -1.
+     * A free slot for [row], or the one of another [view], in the slot order of `bake-core/src/list_empty_rows.rs`.
+     * The farthest row comes first. -1 when an empty row finds none.
      */
     inline fun slotFor(row: Int, view: H, isEmpty: (Int) -> Boolean, isOffscreen: (H) -> Boolean): Int {
         val free = free()
