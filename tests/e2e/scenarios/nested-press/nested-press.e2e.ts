@@ -1,10 +1,20 @@
-import { expect, test } from 'e2e';
+import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { isDesktop, isWeb } from '../../support/platform.ts';
+import { expectTouchIn, type Point, touchLine } from '../../support/touch-point.ts';
 
 // tests/nested-press: a row that is a button, with the button "Menu" in its middle. A finger presses by place
 // here, because a screen reader of iOS and Android may take the row and its button for one element. That includes
 // the long press: `longPress` of the row holds a place of the row beside its button on Android.
+
+/** Prints the box of the inner button and the touch point, and fails when the touch would land beside the button. */
+async function expectTouchOn(screen: Screen, platform: string, name: string, at: Point) {
+  // iOS gives the row and its button as one element. There the tap at the same point shows what the point hits.
+  if (platform === 'ios') return console.log(`${name}: one element with its row, touch at ${at.x}, ${at.y}`);
+  const box = await screen.getByRole('button', new RegExp(`^${name}$`)).boundingBox();
+  console.log(touchLine(name, box, at));
+  expectTouchIn(name, box, at);
+}
 
 for (const id of ['nested-press', 'nested-press-react'] as const) {
   test(
@@ -17,6 +27,7 @@ for (const id of ['nested-press', 'nested-press-react'] as const) {
       const { x, y, width, height } = await row.boundingBox();
       const middle = { x: x + width / 2, y: y + height / 2 };
       const edge = { x: x + 20, y: middle.y };
+      await expectTouchOn(screen, platform, 'Menu', middle);
 
       await screen.tapAt(edge);
       await expect(state, 'beside the inner button').toHaveText('row 1 menu 0 held 0 row held 0');
@@ -65,8 +76,10 @@ for (const id of ['nested-press', 'nested-press-react'] as const) {
       await expect(screen.getByTestId('off-row')).toBeDisabled();
       await expect(screen.getByTestId('row-of-off')).toBeEnabled();
 
-      for (const testId of ['row-of-off', 'off-row', 'off']) {
+      const inTheMiddle = { 'row-of-off': 'Disabled button', 'off-row': 'Button in it', off: 'Off' };
+      for (const [testId, name] of Object.entries(inTheMiddle)) {
         const at = await middle(testId);
+        await expectTouchOn(screen, platform, name, at);
         await screen.tapAt(at);
         await expect(state, testId + ' takes the tap').toHaveText('pressed 0 at rest');
         // Held long enough for a long press. The browser's longPress waits until its element is enabled.
