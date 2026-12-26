@@ -126,7 +126,15 @@ impl ParagraphState {
 fn style(n: &Node, dpr: f32) -> BlockStyle {
     let i = &n.computed.inherited;
     let mut s = n.css_computed.as_deref().map(BlockStyle::from).unwrap_or_default();
+    // A plain string has no CSS of its own. Its font is that of the text around it.
+    let families = text_measure::node_font_families(n);
+    let font_family = if !families.is_empty() && s.text.font_family.as_slice() != families {
+        Arc::new(families.to_vec())
+    } else {
+        s.text.font_family
+    };
     s.text = TextStyle {
+        font_family,
         font_size: i.font_size.into(),
         font_weight: i.font_weight.into(),
         italic: i.font_style != 0,
