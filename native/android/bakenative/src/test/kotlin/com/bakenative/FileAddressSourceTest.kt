@@ -20,7 +20,7 @@ import java.io.File
 
 /** A `file:` source of a view is a URL: an encoded name finds its file, and a raw `#` says what to write. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [28, 34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FileAddressSourceTest {
     @get:Rule
