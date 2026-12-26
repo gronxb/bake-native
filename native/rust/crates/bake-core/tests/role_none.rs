@@ -6,7 +6,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 mod support;
 
-use bake_core::a11y::{AxNodeSnapshot, AxRole, BAKE_A11Y_CLICKABLE, compute_applied_a11y};
+use bake_core::a11y::{AppliedA11y, AxNodeSnapshot, AxRole, BAKE_A11Y_CLICKABLE, compute_applied_a11y};
 use bake_core::events::is_focusable;
 use bake_core::focus_visible::press_focus_target;
 use bake_core::{node::Node, style_keys::HANDLER_PRESS, tags::Tag};
@@ -21,14 +21,14 @@ struct Row {
     field: *mut Node,
 }
 
-unsafe fn row(role: &str) -> Row {
+unsafe fn row(role: impl Into<Option<&'static str>>) -> Row {
     let mut doc = mock_doc();
     doc.load_stylesheet(".box { width: 200px; height: 100px } .field { width: 100px; height: 20px }");
     let root = doc.root;
     let pressable = doc.create_node(Tag::View);
     doc.set_class_list(pressable, "box");
     doc.set_handlers(pressable, HANDLER_PRESS);
-    doc.set_attr(pressable, "role", Some(role));
+    doc.set_attr(pressable, "role", role.into());
     doc.set_attr(pressable, "data-testid", Some("name-row"));
     let text = doc.create_node(Tag::Text);
     doc.set_text(text, "Name");
@@ -115,6 +115,48 @@ fn a_finger_still_presses_a_box_with_the_role_none_and_moves_no_focus() {
             assert_eq!(r.doc.hit_test(frame.x + 150., frame.y + 90.), r.pressable, "{role}");
             assert_ne!((*r.pressable).handlers & HANDLER_PRESS, 0, "{role}");
             assert_eq!(press_focus_target(r.text, &r.doc.overlays), null_mut(), "{role}");
+        }
+    }
+}
+
+/// `<View onClick>` without a role: what it was before a role could take the stop away.
+#[test]
+fn a_box_with_a_press_and_no_role_is_a_named_stop() {
+    unsafe {
+        let mut r = row(None::<&str>);
+        let a11y = compute_applied_a11y(r.pressable);
+        assert_eq!(a11y.role, AxRole::Button as u8);
+        assert_eq!(a11y.label, "Name");
+        assert!(is_clickable(r.pressable));
+        assert!(is_focusable(r.pressable));
+        assert_eq!(r.doc.focus_next(false), r.pressable);
+        assert_eq!(press_focus_target(r.text, &r.doc.overlays), null_mut());
+    }
+}
+
+/// `accessible` that changes at run time: a Pressable goes between the roles `button` and `none`, a View between
+/// none written and `none`.
+#[test]
+fn a_role_that_changes_gives_what_a_new_box_with_it_gives() {
+    /// The key of a node is its address.
+    fn without_keys(node: &mut AxNodeSnapshot) {
+        node.node_key = 0;
+        node.children.iter_mut().for_each(without_keys);
+    }
+    /// What the host was told last, whether Tab stops there, and the tree.
+    unsafe fn seen(r: &Row) -> (Option<AppliedA11y>, bool, AxNodeSnapshot) {
+        let mut tree = r.doc.a11y_snapshot().expect("a tree");
+        without_keys(&mut tree);
+        ((*r.pressable).applied.a11y.clone(), is_focusable(r.pressable), tree)
+    }
+    unsafe {
+        for (from, to) in [(Some("button"), "none"), (None, "none")] {
+            let mut r = row(from);
+            for role in [Some(to), from, Some(to)] {
+                r.doc.set_attr(r.pressable, "role", role);
+                r.doc.commit(320., 400.);
+                assert_eq!(seen(&r), seen(&row(role)), "{from:?} to {role:?}");
+            }
         }
     }
 }

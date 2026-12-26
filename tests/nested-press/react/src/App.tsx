@@ -1,10 +1,19 @@
 /** @jsxImportSource @bake-native/react */
-import { Pressable, type PressEvent, ScrollView, Text, View } from '@bake-native/react';
-import { useState } from 'react';
+import {
+  Pressable,
+  type PressEvent,
+  ScrollView,
+  Text,
+  TextInput,
+  type TextInputHandle,
+  View,
+} from '@bake-native/react';
+import { useRef, useState } from 'react';
 
 // "Menu" is in the middle of the row. Its press opens the menu and not the row, because onPress stops it.
 // A long press on it does the same, and no press follows at the lift.
 // Nothing in the list below is pressed by its middle: a disabled button is there each time. The list scrolls from it.
+// The last row is no button for a screen reader, so the field in it is one of its own. A press on the row focuses it.
 export default function App() {
   const [row, setRow] = useState(0);
   const [menu, setMenu] = useState(0);
@@ -12,6 +21,7 @@ export default function App() {
   const [rowHeld, setRowHeld] = useState(0);
   const [pressed, setPressed] = useState(0);
   const [scrolled, setScrolled] = useState(false);
+  const field = useRef<TextInputHandle>(null);
   const count = () => setPressed((n) => n + 1);
   const openMenu = (event: PressEvent) => {
     event.stopPropagation();
@@ -52,6 +62,10 @@ export default function App() {
         </Pressable>
         <View className="rest" />
       </ScrollView>
+      <Pressable testID="name-row" className="name-row" accessible={false} onPress={() => field.current?.focus()}>
+        <Text>Name</Text>
+        <TextInput ref={field} className="name-field" aria-label="Display name" />
+      </Pressable>
     </View>
   );
 }
