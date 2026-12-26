@@ -139,6 +139,10 @@ class BakeListPlaceTest {
             list.setViewportExtent(number("viewport"))
             list.setConfig(hold.getInt("rows"), number("estimate"))
             list.onProgrammaticScroll(list.scrollOffsetForIndexDp(hold.getInt("upper")))
+            // The scroll is over when each row in view has its height. Before that `goals.json` holds.
+            val upper = hold.getInt("upper")
+            val inView = (number("viewport") / number("estimate")).toInt()
+            for (row in upper until upper + inView) assertTrue(list.recordSameExtent(row, number("estimate")))
             val (old, new) = case.ints("keep")
             val rows = BakeListRows(1, case.ints("edits").toIntArray(), old, new)
             val count = rows.countAfter(hold.getInt("rows"))

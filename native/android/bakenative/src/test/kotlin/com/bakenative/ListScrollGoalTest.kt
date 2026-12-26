@@ -3,11 +3,17 @@ package com.bakenative
 import android.app.Activity
 import android.os.Looper
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.recyclerview.widget.RecyclerView
+import java.io.File
 import java.time.Duration
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +45,9 @@ class ListScrollGoalTest {
     private var seq = 0
     private var horizontal = false
 
+    /** Off: a row keeps the estimate until the test gives it a height. */
+    private var draws = true
+
     init {
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
@@ -54,7 +63,9 @@ class ListScrollGoalTest {
         root.host.flushPendingListUpdates()
     }
 
-    private fun list(count: Int, flags: Int = 0, sized: Boolean = true, extent: (Int) -> Float): BakeRecyclerList {
+    private fun list(
+        count: Int, flags: Int = 0, sized: Boolean = true, dynamic: Boolean = true, extent: (Int) -> Float = { 40f },
+    ): BakeRecyclerList {
         shown?.let { old ->
             old.setBindHandlers(null, null)
             (old.parent as ViewGroup).removeView(old)
@@ -72,15 +83,17 @@ class ListScrollGoalTest {
         list.setBindHandlers(
             onBind = { slot, row ->
                 rowOf[slot] = row
-                if (!drawPosted) {
+                if (draws && !drawPosted) {
                     drawPosted = true
                     list.post(::draw)
                 }
             },
             onUnbind = null,
         )
-        host.setListFlags(list, LIST_FLAG_DYNAMIC_HEIGHT or flags)
+        host.setListFlags(list, if (dynamic) LIST_FLAG_DYNAMIC_HEIGHT or flags else flags)
         host.setListConfig(list, count, 40f, horizontal)
+        // Without the core a list with a row of 0 has all its rows as items.
+        if (!draws) list.emptyRows.choice = null
         if (sized) size(list)
         return list
     }
@@ -278,6 +291,142 @@ class ListScrollGoalTest {
         draw()
         rest(list)
         assertEquals("the row grows", 70, top(list, 40))
+    }
+
+    private fun toTheEnd(list: BakeRecyclerList, animated: Boolean = false) = list.scrollToDp(0f, 1e6f, animated)
+
+    /** The rows on the screen that have a height in [heights] get it, one after the other as in a commit. */
+    private fun measure(list: BakeRecyclerList, heights: (Int) -> Float?) {
+        val onScreen = (0 until list.childCount).map { list.metrics.adapterPosToDataRow(list.getChildAdapterPosition(list.getChildAt(it))) }
+        for (slot in slots.indices) {
+            val row = list.boundRowForSlotForTest(slot)
+            if (row in onScreen) heights(row)?.let { root.host.setFrame(slots[slot], 0f, 0f, 300f, it) }
+        }
+        rest(list)
+    }
+
+    private fun take(step: JSONObject, list: BakeRecyclerList) {
+        fun ints(name: String) = step.getJSONArray(name).let { all -> IntArray(all.length()) { all.getInt(it) } }
+        fun number(name: String) = step.getDouble(name).toFloat()
+        if (step.has("edits")) {
+            val (old, new) = ints("keep")
+            list.applyRows(BakeListRows(++seq, ints("edits"), old, new), step.getInt("count"))
+        }
+        if (step.has("count")) root.host.setListConfig(list, step.getInt("count"), 40f, false)
+        if (step.has("view")) root.host.setFrame(list, 40f, 120f, 300f, number("view"))
+        if (step.has("row")) list.applyScrollToIndex(++seq, step.getInt("row"), false)
+        if (step.has("end")) toTheEnd(list)
+        if (step.has("offset")) list.scrollToDp(0f, number("offset"), false)
+        if (step.has("reader")) list.scrollBy(0, (number("reader") - offset(list)).roundToInt())
+        rest(list)
+        if (step.has("measure")) repeat(5) { measure(list) { number("measure") } }
+        step.optJSONObject("heights")?.let { all ->
+            measure(list) { row -> if (all.has("$row")) all.getDouble("$row").toFloat() else null }
+        }
+    }
+
+    /** `docs/design/list-place/goals.json` on a screen of one pixel for each dp. [BakeListGlideTest] has the other screens. */
+    @Test
+    fun aScrollEndsWhereTheHistoriesSay() {
+        draws = false
+        val all = JSONObject(File("../../../docs/design/list-place/goals.json").readText()).getJSONArray("histories")
+        val histories = (0 until all.length()).map(all::getJSONObject).filter { it.optDouble("pixels", 1.0) == 1.0 }
+        assertEquals(18, histories.size)
+        val wrong = histories.mapNotNull { history ->
+            fun has(name: String) = history.optBoolean(name)
+            assertEquals("SETUP", 40, history.getInt("estimate"))
+            val flags = (if (has("sticky")) LIST_FLAG_STICKY_BOTTOM else 0) or (if (has("inverted")) LIST_FLAG_INVERTED else 0)
+            val list = list(history.getInt("count"), flags, sized = false, dynamic = !has("fixed"))
+            val steps = history.getJSONArray("steps")
+            for (i in 0 until steps.length()) take(steps.getJSONObject(i), list)
+            val want = history.getDouble("expected").toFloat()
+            if (abs(offset(list) - want) <= 0.5f) null else "${history.getString("name")}: ${offset(list)}, not $want"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    private fun wheel(list: BakeRecyclerList) {
+        val pointer = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
+        val at = MotionEvent.PointerCoords().apply { x = 100f; y = 60f; setAxisValue(MotionEvent.AXIS_VSCROLL, 1f) }
+        val now = SystemClock.uptimeMillis()
+        val event = MotionEvent.obtain(
+            now, now, MotionEvent.ACTION_SCROLL, 1, arrayOf(pointer), arrayOf(at), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0,
+        )
+        assertTrue("SETUP: the list takes the wheel", list.dispatchGenericMotionEvent(event))
+        event.recycle()
+    }
+
+    private val readers = listOf<Pair<String, (BakeRecyclerList) -> Unit>>(
+        "a wheel" to ::wheel,
+        "a screen reader" to { it.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, null) },
+        "a call of Android" to { it.scrollBy(0, -30) },
+    )
+
+    /** The rows at the goal have no height yet, so the scroll of the app is not over when the reader scrolls. */
+    @Test
+    fun eachScrollOfTheReaderEndsAJumpThatWaitsForHeights() {
+        draws = false
+        val wrong = readers.mapNotNull { (name, scroll) ->
+            val list = list(41)
+            list.applyScrollToIndex(++seq, 20, false)
+            rest(list)
+            assertEquals("SETUP: $name", 800f, offset(list), 0f)
+            scroll(list)
+            rest(list)
+            val left = offset(list)
+            measure(list) { 40f }
+            if (left < 799f && abs(offset(list) - left) <= 1f) null else "$name: from $left to ${offset(list)}"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    @Test
+    fun eachScrollOfTheReaderEndsAnAnimation() {
+        val wrong = readers.mapNotNull { (name, scroll) ->
+            val list = list(41) { 40f }
+            list.applyScrollToIndex(++seq, 5, true)
+            repeat(6) { main.idleFor(Duration.ofMillis(16)) }
+            assertTrue("SETUP: $name comes on the way", offset(list) in 1f..199f)
+            scroll(list)
+            rest(list)
+            if (offset(list) < 199f) null else "$name: the list went on to ${offset(list)}"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** The finger only stops the list and does not move it. A row above gets higher after that. */
+    @Test
+    fun aTouchEndsAnAnimationWhereItIs() {
+        val list = list(41) { 40f }
+        list.applyScrollToIndex(++seq, 5, true)
+        repeat(6) { main.idleFor(Duration.ofMillis(16)) }
+        val left = offset(list)
+        assertTrue("SETUP: it is on its way", left in 1f..199f)
+        val down = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 100f, 60f, 0)
+            list.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        rest(list)
+        assertEquals(left, offset(list), 1f)
+    }
+
+    /** A `stickyToBottom` list follows its end from the call on, also while the scroll is on its way. */
+    @Test
+    fun anAnimatedScrollOfAStickyListToItsLastRowGoesToTheNewEnd() {
+        for (toRow in listOf(true, false)) {
+            val list = list(41, LIST_FLAG_STICKY_BOTTOM) { 40f }
+            list.scrollBy(0, -200)
+            rest(list)
+            assertEquals("SETUP", 1320f, offset(list), 0f)
+            if (toRow) list.applyScrollToIndex(++seq, 40, true) else toTheEnd(list, animated = true)
+            repeat(6) { main.idleFor(Duration.ofMillis(16)) }
+            assertTrue("SETUP: it is on its way", offset(list) in 1321f..1519f)
+            root.host.setListConfig(list, 47, 40f, false)
+            rest(list)
+            assertEquals("to the row $toRow", 47 * 40f - 120f, offset(list), 1f)
+        }
     }
 
     private companion object {

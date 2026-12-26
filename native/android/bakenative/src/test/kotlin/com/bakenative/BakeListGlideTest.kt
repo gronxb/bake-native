@@ -272,6 +272,31 @@ class BakeListGlideTest {
         assertEquals(14, all.length())
     }
 
+    /** The histories of the same table for a screen with this many pixels for each dp. Each row gets its height. */
+    @Test
+    fun aRowWithLessThanAPixelInViewIsNotInView() {
+        val all = JSONObject(File("../../../docs/design/list-place/goals.json").readText()).getJSONArray("histories")
+        val histories = (0 until all.length()).map(all::getJSONObject).filter { it.has("pixels") }
+        assertEquals(20, histories.size)
+        val wrong = histories.mapNotNull { history ->
+            val screen = BakeListMetrics(pixelDp = 1f / history.getDouble("pixels").toFloat())
+            screen.setFlags(LIST_FLAG_DYNAMIC_HEIGHT or if (history.optBoolean("inverted")) LIST_FLAG_INVERTED else 0)
+            screen.setConfig(history.getInt("count"), 40f)
+            val steps = history.getJSONArray("steps")
+            for (step in (0 until steps.length()).map(steps::getJSONObject)) {
+                if (step.has("view")) screen.setViewportExtent(step.getDouble("view").toFloat())
+                if (step.has("offset")) screen.onProgrammaticScroll(step.getDouble("offset").toFloat())
+                step.optJSONObject("heights")?.let { heights ->
+                    for (row in heights.keys()) screen.recordMeasuredExtent(row.toInt(), heights.getDouble(row).toFloat())
+                }
+            }
+            val want = history.getDouble("expected").toFloat()
+            val got = screen.currentScrollOffsetDp
+            if (kotlin.math.abs(got - want) < 0.01f) null else "${history.getString("name")}: $got, not $want"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
     @Test
     fun theGoalEndsWithItsRow() {
         for (animated in listOf(false, true)) {
