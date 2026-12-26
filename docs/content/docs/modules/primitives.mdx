@@ -130,6 +130,15 @@ Use `photos`, `microphone`, `location`, `locationAlways`, `notifications`, `biom
 
 <Availability module="file-system" />
 
+<Callout type="warn" title="Version 1 on macOS and Windows">
+  BakeNative 0.13 gives you version 1 of this module. Its folders are not your app's own:
+
+  - macOS, without a sandbox: `~/Documents/`, `~/Library/Caches/` and `$TMPDIR/`, with the files of the user and of other programs.
+  - Windows: one folder for all BakeNative apps.
+
+  Never empty one of these three folders there. Give each file a name that only your app uses, because writing replaces a file with the same name.
+</Callout>
+
 ```ts title="src/notes.ts"
 import { FileSystem } from '../native/file-system/FileSystem.native';
 
@@ -165,7 +174,15 @@ From version 2.0.0 of this module, each app has its own folders on a desktop. Th
 | Manage folders | `makeDirectory(uri, { intermediates: true })`, `readDirectory(uri)` |
 | Save an HTTP response | `downloadFile(url, to)` returns `uri`, `status` and `headers` |
 
-From version 2.1.0 of this module (`npx bake module upgrade file-system`), an app cannot lose its three directories. A call that would delete, move or replace one of them, or a folder above one, fails with `E_ARGUMENT`. Empty a directory like this:
+From version 2.1.0 of this module, an app cannot lose its three directories. A call that would delete, move or replace one of them, or a folder above one, fails with `E_ARGUMENT`.
+
+**The next example needs version 2.1.0**, which needs BakeNative 0.14.0. That release is not out yet. Check your version in `bake-modules.json`.
+
+With version 1 on macOS and Windows, this loop deletes the files of other programs. Never run it there.
+
+For version 1, keep your files in a folder with a name that only your app uses. Delete only that folder: `delete(FileSystem.cacheDirectory + 'com.example.receipts')`.
+
+With version 2.1.0, empty a directory like this:
 
 ```ts title="src/clear-cache.ts"
 import { FileSystem } from '../native/file-system/FileSystem.native';
@@ -178,7 +195,7 @@ export async function clearCache() {
 }
 ```
 
-This works for names of English letters, digits, `.`, `_` and `-`. Other characters, such as a space, `#`, `?` or `%`, can make the call fail or point to a different file. Keep such files in a folder of their own, and delete that folder: `delete(directory + 'images')`.
+This works for names of English letters, digits, `.`, `_` and `-`. Other characters, such as a space, `#`, `?` or `%`, can make the call fail or point to a different file. Keep such files in a folder of their own, and delete that folder: `delete(directory + 'com.example.images')`.
 
 ## Refresh when the app returns [#lifecycle]
 
