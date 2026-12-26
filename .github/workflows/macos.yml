@@ -103,11 +103,7 @@ jobs:
   signal-engine-and-rust:
     name: Signal Engine, Hermes Conformance & Rust Workspace (macOS)
     needs: [plan, hermes]
-    if: >-
-      always() && !cancelled() &&
-      needs.plan.result == 'success' &&
-      needs.plan.outputs.signal_engine_and_rust == 'true' &&
-      (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
+    if: false # Only for one hosted run, not for main.
     runs-on: xcode-27
     timeout-minutes: 60
     env:
@@ -226,71 +222,41 @@ jobs:
         run: |
           rm -rf native/rust/target/apple-xcframework
           df -h .
-      - name: pnpm check (apple-host, apple-text)
-        run: pnpm check --only apple-host,apple-text --no-cache
-      - name: Files and tests of this job
-        run: node tools/ci-tests-cli.ts counts --job apple-host
       - name: Boot iOS Simulator
         id: boot-sim
         timeout-minutes: 10
         run: node tools/apple-boot-sim.ts
-      - name: Apple host tests (iOS Simulator)
+      # Only for one hosted run, not for main: one class at five commits, which differ in Swift files only. A red one
+      # does not hide the next. The step passes when each commit has the cases and the failures that are expected.
+      - name: NarrowTextTests at five commits (iOS Simulator)
         shell: bash
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: |
-          result="$RUNNER_TEMP/BakeNativeKitTests.xcresult"
-          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result"
-          # A green build with UIKit compiled out must fail this gate.
-          xcrun xcresulttool get test-results tests --path "$result" |
-            jq -e 'any(.. | objects; .name == "BakeUIKitTests" and .result == "Passed" and (.children | length) > 0) and
-              any(.. | objects; .name == "testANormalBuildRecordsNothing()" and .result == "Passed")'
-      # The parity build records the lines a text drew; the run above builds without that.
-      - name: Drawn line tests of the parity build (iOS Simulator)
-        shell: bash
-        env:
-          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
-        run: |
-          result="$RUNNER_TEMP/BakeNativeKitDrawnLines.xcresult"
-          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result" \
-            -derivedDataPath "$RUNNER_TEMP/drawn-lines" \
-            -only-testing:BakeNativeKitTests/BakeTextDrawnLinesTests \
-            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES'
-          # At least the six tests of the parity half: a lost test fails. Without the flag the class has
-          # one other test, which would pass here too.
-          xcrun xcresulttool get test-results tests --path "$result" |
-            jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
-              (unique | length) >= 6 and (any(startswith("testANormalBuild")) | not)'
-      # Swift's optimizer dropped borders and gradients that a Debug build draws (#1093). DEBUG stays defined, because
-      # other test files need the host's Debug-only members to compile. Release builds x86_64 too, which the Rust
-      # library of this job does not have.
-      - name: Paint tests, optimized with DEBUG defined (iOS Simulator)
-        shell: bash
-        env:
-          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
-        run: |
-          result="$RUNNER_TEMP/BakeNativeKitOptimized.xcresult"
-          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result" \
-            -derivedDataPath "$RUNNER_TEMP/optimized" \
-            -configuration Release ENABLE_TESTABILITY=YES ARCHS=arm64 \
-            -only-testing:BakeNativeKitTests/PaintPixelTests \
-            -only-testing:BakeNativeKitTests/PaintSpanFieldsTests \
-            -only-testing:BakeNativeKitTests/BakeScreenAnimationTests/testAnAppsOwnOptionsReachTheTransition \
-            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG'
-          # Six pixel tests, the field test and the transition test: a lost test fails.
-          xcrun xcresulttool get test-results tests --path "$result" |
-            jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
-              (unique | length) >= 8'
-      - name: Upload Apple host diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: apple-host-diagnostics
-          path: |
-            ${{ runner.temp }}/apple-host-diagnostics/
-            ${{ runner.temp }}/BakeNativeKitTests.xcresult/
-            ${{ runner.temp }}/BakeNativeKitDrawnLines.xcresult/
-          retention-days: 14
+          wrong=0
+          while read -r sha cases red; do
+            git fetch -q --depth 1 origin "$sha"
+            git checkout -q "$sha" -- native/uikit native/uikit-tests
+            result="$RUNNER_TEMP/$sha.xcresult"
+            echo "::group::xcodebuild at $sha"
+            node tools/apple-host-tests.ts "$DEVICE_UDID" "$result" \
+              -only-testing:BakeNativeKitTests/NarrowTextTests < /dev/null || true
+            echo "::endgroup::"
+            tests="$RUNNER_TEMP/$sha.json"
+            xcrun xcresulttool get test-results tests --path "$result" > "$tests" || echo '{}' > "$tests"
+            got=$(jq -r '[.. | objects | select(.nodeType == "Test Case")] | "\(length) \(map(select(.result != "Passed")) | length)"' "$tests")
+            echo "RESULT $sha: cases and red: $got, expected $cases $red"
+            jq -r '[.. | objects | select(.nodeType == "Test Case")][] | "  \(.result): \(.nodeIdentifier)",
+              (.. | objects | select(.nodeType == "Failure Message") | "    \(.name)")' "$tests"
+            [ "$got" = "$cases $red" ] || wrong=1
+          done <<'COMMITS'
+          ced2fae6342b863a6b8f3f322c986a91b396307a 13 1
+          fa7a7eaaefd31d256a2b24e4890089ffc7889397 17 1
+          54c0ccd81da48123fa7064a96d3168a04a1deec4 19 1
+          e6e9dfaea0a100487904996abe398e36637ae538 19 2
+          5b440bfcbb938e31618d12dc12f41e95389dc0e8 19 0
+          COMMITS
+          exit "$wrong"
       - name: Save SwiftPM builds
         if: env.SAVE_CACHES == 'true' && steps.swiftpm.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
