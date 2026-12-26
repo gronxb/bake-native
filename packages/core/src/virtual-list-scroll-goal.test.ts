@@ -146,6 +146,19 @@ test('a scrollToIndex that is there is over: later rows and heights keep the pla
   assert.equal(list.top('n40'), 70, 'the row grows');
 });
 
+test('a scrollToIndex is over when a row in view is measured and 0 high', () => {
+  const list = openList(makeRows(41, (i) => (i === 21 ? 0 : 50)));
+  list.layout.scrollToIndex(20);
+  list.settle();
+  assert.equal(list.top('n20'), 0);
+  assert.equal(list.top('n22'), 50, 'SETUP: row 21 is 0 high');
+  list.grow('n19', 90);
+  assert.equal(list.top('n20'), 0, 'rows above push');
+  list.layout.onUserScroll(list.layout.scrollY + 1);
+  list.grow('n22', 90);
+  assert.equal(list.top('n20'), -1, 'no goal pulls the list back');
+});
+
 test('a scrollToOffset has no row to go to', () => {
   const list = openList(notes);
   list.layout.scrollToIndex(40);

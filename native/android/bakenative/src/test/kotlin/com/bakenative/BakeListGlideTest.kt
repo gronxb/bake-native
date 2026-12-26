@@ -40,11 +40,13 @@ class BakeListGlideTest {
     }
 
     /** The rows in view get their heights. */
-    private fun draw(height: Float) {
+    private fun draw(height: Float) = draw { height }
+
+    private fun draw(height: (Int) -> Float) {
         for (row in 0 until metrics.itemCount) {
             val top = metrics.rowTopDp(row)
             if (top >= list.offsetDp + 120f || top + metrics.rowExtentDp(row) <= list.offsetDp) continue
-            list.offsetDp = metrics.recordMeasuredExtent(row, height, list.offsetDp).newScrollOffsetDp
+            list.offsetDp = metrics.recordMeasuredExtent(row, height(row), list.offsetDp).newScrollOffsetDp
         }
         glide.settle()
     }
@@ -72,6 +74,37 @@ class BakeListGlideTest {
         repeat(4) { draw(50f) }
         assertEquals(metrics.maxScrollDp(), list.offsetDp, 0.5f)
         assertFalse(glide.hasGoal)
+    }
+
+    /** A row that is 0 high is measured too. One whose item changed is not, also when it is no item of the RecyclerView. */
+    @Test
+    fun aGoalIsOverWithAnEmptyRowInViewThatIsMeasured() {
+        for (flags in listOf(0, LIST_FLAG_INVERTED)) {
+            rows(flags)
+            scrollTo(20, animated = false)
+            repeat(4) { draw { if (it == 21) 0f else 40f } }
+            assertFalse("flags $flags", glide.hasGoal)
+            metrics.shownRows = (0 until COUNT).filter { it != 21 }.toIntArray()
+            assertTrue("no item", metrics.hasHeightsAt(list.offsetDp))
+            metrics.measureAgain(21, 22)
+            assertFalse("it waits for its height", metrics.hasHeightsAt(list.offsetDp))
+            metrics.shownRows = null
+            metrics.setConfig(0, 40f)
+            list.offsetDp = 0f
+        }
+    }
+
+    /** With fewer items than rows the last item in view is the last one. */
+    @Test
+    fun aGoalNearTheEndIsOverWhenEmptyRowsAreNoItems() {
+        rows()
+        metrics.recordMeasuredExtent(0, 0f, 0f)
+        metrics.recordMeasuredExtent(1, 0f, 0f)
+        metrics.shownRows = (2 until COUNT).toList().toIntArray()
+        scrollTo(40, animated = false)
+        repeat(4) { draw(40f) }
+        assertFalse(glide.hasGoal)
+        assertEquals(metrics.maxScrollDp(), list.offsetDp, 0.5f)
     }
 
     @Test
