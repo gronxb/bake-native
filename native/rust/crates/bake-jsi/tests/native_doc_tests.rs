@@ -38,18 +38,21 @@ fn eval(rt: &BakeRuntime, source: &str) {
     rt.eval_bundle(source.as_bytes(), "history.js").unwrap();
 }
 
-fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
+/// JavaScript changes the document through a pointer of its own. So this holds no reference to it over a call into
+/// JavaScript: beside one, the compiler can take an old value for the current one. `now` reads from memory each time.
+fn history<H: NativeHostConfig>(doc: *mut Doc<H>) {
     assert_eq!(std::mem::offset_of!(Doc<H>, core), 0);
     assert_eq!(
         JsiDocHandle::new(doc).ctx,
-        std::ptr::from_mut(&mut doc.core).cast()
+        unsafe { &raw mut (*doc).core }.cast()
     );
-    load_baked(doc, &snapshot(), Some(42)).unwrap();
+    load_baked(unsafe { &mut *doc }, &snapshot(), Some(42)).unwrap();
     unsafe {
-        doc.set_font_scale(1.25);
-        doc.commit(320., 480.);
+        (*doc).set_font_scale(1.25);
+        (*doc).commit(320., 480.);
     }
-    let adopted = unsafe { (&(*doc.root).children)[0] };
+    let now = || unsafe { &*doc };
+    let adopted = unsafe { (&(*now().root).children)[0] };
     let original_view = unsafe { (*adopted).view };
     assert!(!original_view.is_null());
 
@@ -72,8 +75,8 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
     "#,
     );
     assert_eq!(unsafe { (*adopted).view }, original_view);
-    assert_eq!(doc.live_nodes, 2);
-    let layouts = doc.layout_runs;
+    assert_eq!(now().live_nodes, 2);
+    let layouts = now().layout_runs;
     eval(
         &rt,
         r#"
@@ -85,7 +88,7 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
         check(b.commit().layoutMs === 0, "GPU relayout");
     "#,
     );
-    assert_eq!(doc.layout_runs, layouts);
+    assert_eq!(now().layout_runs, layouts);
     let matrix = unsafe { (*adopted).direct_transform.unwrap() };
     assert_eq!((matrix.tx, matrix.ty), (11., -9.));
     assert_eq!(unsafe { (*adopted).direct_opacity }, Some(0.5));
@@ -118,10 +121,10 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
         check(__bakeMeasureText("16px Arial", "test") > 0, "measurement");
     "#,
     );
-    let scroll = unsafe { (&(*doc.root).children)[0] };
+    let scroll = unsafe { (&(*now().root).children)[0] };
     let tile = unsafe { (&(*scroll).children)[0] };
     assert_eq!(unsafe { (*scroll).scroll_y }, 17.);
-    assert_eq!(doc.input.focused, tile);
+    assert_eq!(now().input.focused, tile);
     assert_eq!(unsafe { (*tile).handlers }, 5);
     assert_eq!(unsafe { (*tile).get_attr("data-empty") }, Some(""));
 
@@ -140,17 +143,17 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
         check(b.customFloats(custom, new Float32Array([0, 7, 9]).subarray(1)), "floats");
     "#,
     );
-    assert!(doc.input.focused.is_null());
+    assert!(now().input.focused.is_null());
     assert_eq!(unsafe { (*tile).get_attr("data-empty") }, None);
 
     // What the host did (#638), told by JavaScript through the C++ binding.
     eval(&rt, "b.focusReport(tile, true);");
-    assert_eq!(doc.input.focused, tile);
+    assert_eq!(now().input.focused, tile);
     eval(&rt, "b.focusReport(tile);"); // No answer is not a blur.
-    assert_eq!(doc.input.focused, tile);
+    assert_eq!(now().input.focused, tile);
     eval(&rt, "b.focusReport(tile, false);");
-    assert!(doc.input.focused.is_null());
-    let custom = unsafe { (&(*doc.root).children)[2] };
+    assert!(now().input.focused.is_null());
+    let custom = unsafe { (&(*now().root).children)[2] };
     let data = unsafe { (*custom).custom.as_ref().unwrap() };
     assert_eq!(data.floats.as_deref(), Some([7., 9.].as_slice()));
     assert_eq!(data.payload.as_deref(), Some("demo"));
@@ -174,15 +177,15 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
     eval(&rt, "b.commit();");
     assert!(commits.is_empty(), "idle commits must stay silent");
     eval(&rt, "b.style(mover, opacity, 0.9, unit); b.commit();");
-    assert!(!doc.motion.is_empty());
+    assert!(!now().motion.is_empty());
     assert_eq!(commits.len(), 1);
     assert_eq!(commits[0].layout_ms, 0.);
     assert_eq!(commits[0].host_calls, 0);
 
     eval(&rt, "if (b.showPopover !== undefined) throw Error('unexpected popover API'); b.showModal(custom);");
-    assert_eq!(doc.overlays.top_modal(), Some(custom));
+    assert_eq!(now().overlays.top_modal(), Some(custom));
     eval(&rt, "b.hideOverlay(custom);");
-    assert!(!doc.overlays.is_open(custom));
+    assert!(!now().overlays.is_open(custom));
 
     eval(
         &rt,
@@ -197,19 +200,19 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
         box = scroll = tile = custom = mover = null;
     "#,
     );
-    assert!(doc.input.focused.is_null());
-    assert!(unsafe { (*doc.root).children.is_empty() });
+    assert!(now().input.focused.is_null());
+    assert!(unsafe { (*now().root).children.is_empty() });
     assert!(unsafe { (*adopted).removed });
     assert_eq!(unsafe { (*adopted).direct_transform.unwrap() }, matrix);
     let deadline = Instant::now() + Duration::from_secs(3);
     // Hades may finish finalizers on another thread. The bound function retains box.
     let mut freed = 0;
     for remaining in [2, 1] {
-        while doc.live_nodes > remaining && Instant::now() < deadline {
+        while now().live_nodes > remaining && Instant::now() < deadline {
             rt.collect_garbage();
-            freed += unsafe { doc.drain_release_queue() };
+            freed += unsafe { (*doc).drain_release_queue() };
         }
-        assert_eq!(doc.live_nodes, remaining);
+        assert_eq!(now().live_nodes, remaining);
         if remaining == 2 {
             eval(&rt, "check(!move(8, 9), 'detached setter'); move = null;");
         }
@@ -254,7 +257,7 @@ fn legacy_history() {
         create_view: Some(create),
         ..Default::default()
     };
-    history(&mut Doc::new(host, ROOT));
+    history(&raw mut *Doc::new(host, ROOT));
     assert_eq!(created, 5, "one view per node including the adopted view");
 }
 
@@ -291,14 +294,14 @@ fn check_native(host: &MockHostConfig) {
 #[test]
 fn mock_history() {
     let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
-    history(&mut doc);
+    history(&raw mut *doc);
     check_native(&doc.host);
 }
 
 #[test]
 fn c_vtable_history() {
     let mut host = MockHostConfig::new();
-    host.with_c_vtable(|table| history(&mut Doc::new_with_host(*table, ROOT)));
+    host.with_c_vtable(|table| history(&raw mut *Doc::new_with_host(*table, ROOT)));
     check_native(&host);
 }
 
@@ -406,13 +409,14 @@ fn reject_foreign_nodes_including_secondary_arguments() {
     }
 }
 
-fn collect_until(rt: &BakeRuntime, doc: &mut Doc<MockHostConfig>, count: u32) {
+fn collect_until(rt: &BakeRuntime, doc: *mut Doc<MockHostConfig>, count: u32) {
+    let live = || unsafe { (*doc).live_nodes };
     let deadline = Instant::now() + Duration::from_secs(3);
-    while doc.live_nodes > count && Instant::now() < deadline {
+    while live() > count && Instant::now() < deadline {
         rt.collect_garbage();
-        unsafe { doc.drain_release_queue() };
+        unsafe { (*doc).drain_release_queue() };
     }
-    assert_eq!(doc.live_nodes, count);
+    assert_eq!(live(), count);
 }
 
 fn runtime(doc: &mut Doc<MockHostConfig>) -> BakeRuntime {
@@ -466,7 +470,7 @@ fn repeated_style_writes_keep_handles_weak_and_publish_live_backgrounds() {
         n = null;
     "#,
     );
-    collect_until(&rt, &mut doc, 1);
+    collect_until(&rt, &raw mut *doc, 1);
     eval(
         &rt,
         r#"
@@ -517,7 +521,7 @@ fn snapshot_index_handles_and_bound_setters_have_independent_lifetimes() {
                 &rt,
                 "if (move(5, 6)) throw Error('detached setter'); move = null;",
             );
-            collect_until(&rt, &mut doc, 1);
+            collect_until(&rt, &raw mut *doc, 1);
         } else {
             eval(&rt, "move = null;");
             rt.collect_garbage();
@@ -551,7 +555,7 @@ fn disconnected_nodes_cannot_take_focus_or_open_overlays() {
     );
     assert!(doc.input.focused.is_null());
     assert!(doc.overlays.entries.is_empty());
-    collect_until(&rt, &mut doc, 1);
+    collect_until(&rt, &raw mut *doc, 1);
     eval(
         &rt,
         "var next = b.create(0); b.insert(b.root(), next); b.focus(next, true);",
@@ -573,7 +577,7 @@ fn overlay_dismissal_forgets_collected_focus_target() {
             b.remove(root, n); n = null;
         "#,
         );
-        collect_until(&rt, &mut doc, 2);
+        collect_until(&rt, &raw mut *doc, 2);
         assert!(doc.overlays.entries[0].prev_focus.is_null());
         if close {
             unsafe { doc.request_close() };
