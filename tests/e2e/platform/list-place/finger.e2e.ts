@@ -42,4 +42,25 @@ for (const id of ['list-place', 'list-place-react'] as const) {
       },
     );
   }
+
+  test(
+    `${id} ends a fling when the app scrolls to a row`,
+    { tags: scenarioTags(id), ...FINGER },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      const scale = await cssScale(platform, device);
+      await screen.getByRole('button', 'Row 8').tap();
+      await screen.getByRole('button', 'Row 2 on fling').tap();
+      await expect(screen.getByTestId('seen')).toHaveText('Armed at 400');
+      const edge = await screen.getByTestId('feed-edge').boundingBox();
+      const x = edge.x + edge.width / 2;
+      const bottom = edge.y + edge.height + 220 * scale;
+      await screen.swipe({ from: { x, y: bottom }, to: { x, y: bottom - 100 * scale }, duration: 100 });
+      await expect(screen.getByTestId('seen')).toHaveText(/^Called at \d+, rests at \d+$/);
+      const text = await screen.getByTestId('seen').textContent();
+      const [called, rests] = text!.match(/\d+/g)!.map(Number);
+      expect(called, `${text}: the feed was on its way down`).toBeGreaterThan(430);
+      expect(rests, `${text}: row 2 is at 100`).toBe(100);
+    },
+  );
 }

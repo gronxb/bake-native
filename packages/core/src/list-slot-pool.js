@@ -124,6 +124,7 @@ function rowChanges(slots, prev, next) {
 }
 
 const empty = [];
+const never = () => false;
 
 /** The slots of one List. Without `hostBinds` the list is in a scrolling page: `scroll` picks the
  * rows, and a key that stays in the window keeps its slot. With it a native list picks the row of
@@ -139,6 +140,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   // preceding its own preparation, including those for discarded children.
   const early = new Array(hostBinds ? 2 * initialCapacity : 0);
   const create = () => new ListSlot(created++);
+  let inUse = never;
 
   // The slots stay in their places: a native list addresses them by number, and with
   // `recycleItems` the next row reuses the views of the place.
@@ -149,7 +151,8 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     return next;
   }
 
-  const outOfOrder = (view) => view.turn !== 0 && view.first === 0;
+  // To be put in order by the next render. While a row is in use that waits.
+  const outOfOrder = (view) => view.turn !== 0 && view.first === 0 && !inUse();
 
   // Data often changes without touching the rows on the screen.
   function sameRows(view, length) {
@@ -172,7 +175,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
       view.turn = current.turn;
     } else {
       const oldKey = (index) => current.key(index);
-      const kept = keepSlots(slots, oldKey, (index) => view.key(index), view.first, length, create);
+      const kept = keepSlots(slots, oldKey, (index) => view.key(index), view.first, length, create, inUse);
       view.slots = kept.slots;
       view.turn = kept.turn;
     }
@@ -263,7 +266,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
       const id = virtualSlotRow(0, row - current.turn, slots.length);
       show(slots[id], virtualSlotRow(start, id + current.turn, slots.length));
     }
-    return start === 0 && (current.turn !== 0 || shown !== 0);
+    return start === 0 && (shown !== 0 || outOfOrder(current));
   }
 
   /** `data-bake-scroll-index` of a native list, `number:index:animated:rows`. The index counts in the rows
@@ -282,6 +285,10 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     commit,
     update,
     scroll,
+    /** While `read` says that the user is busy in a row, a turned list is not put in order at the top. */
+    waitWhile(read = never) {
+      inUse = read;
+    },
     bind,
     onBind(event) {
       bind(event.slot, event.position, event.endPress);

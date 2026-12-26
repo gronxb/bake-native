@@ -42,6 +42,7 @@ object BakeNativeScreen {
             onBackToFirstTab = root::selectFirstTab,
             onSyncPageHeader = root::syncPageHeader,
             findWithin = root::transitionSourceWithin,
+            prevented = { root.sendEvent("BakeNativeScreen.prevented", it) },
         )
         root.screenStack = stack
         root.registerModule("BakeNativeScreen", stack::call)

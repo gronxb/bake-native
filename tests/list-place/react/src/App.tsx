@@ -6,40 +6,52 @@ import { useRef, useState } from 'react';
 // Issue 1170: a List keeps the row that the reader looks at in its place when rows come or go above it.
 // The chat starts at its last row, its first row is always the same, and older rows come behind that.
 // The feed starts at its first row, and newer rows come before that one.
+// The rows of the notes are higher than their estimate, so a scroll learns their height on its way.
 const rows = Array.from({ length: 40 }, (_, i) => 'r' + i);
 const FEED_ROW = 50;
 const HEIGHT = rows.length * FEED_ROW;
+const NOTE_ROW = 50;
 const chatRow = (row: string) => (Number(row.slice(1)) % 2 ? 40 : 56);
 
 /** What the feed does while it scrolls. `place` is its offset without the rows above r0, `height` the height of
- * its content in the same event, and `from` the last place before new rows were there. */
+ * its content in the same event, `from` the last place before new rows were there, and `called` the place where the
+ * app called the list back. */
 type Motion = {
-  arms: 'now' | 'later' | null;
+  arms: 'now' | 'later' | 'back' | null;
   place: number;
   height: number;
   start: number;
   from: number | null;
+  called: number | null;
   back: number;
 };
 
 export default function App() {
   const chat = useRef<ListHandle>(null);
   const feed = useRef<ListHandle>(null);
+  const notes = useRef<ListHandle>(null);
+  const [noteCount, setNoteCount] = useState(40);
   const [more, setMore] = useState(0);
   const [seen, setSeen] = useState('Still');
-  const motion = useRef<Motion>({ arms: null, place: 0, height: HEIGHT, start: 0, from: null, back: 0 });
+  const motion = useRef<Motion>({ arms: null, place: 0, height: HEIGHT, start: 0, from: null, called: null, back: 0 });
   const quiet = useRef<ReturnType<typeof setTimeout>>(undefined);
   const extra = Array.from({ length: more }, (_, i) => 'm' + (more - 1 - i));
 
   const add = () => setMore((n) => n + 2);
-  const arm = (arms: 'now' | 'later') => () => {
+  const arm = (arms: 'now' | 'later' | 'back') => () => {
     const { place, height } = motion.current;
-    motion.current = { arms, place, height, start: place, from: null, back: 0 };
+    motion.current = { arms, place, height, start: place, from: null, called: null, back: 0 };
     setSeen('Armed at ' + Math.round(place));
   };
   const report = () => {
-    const { place, start, from, back } = motion.current;
+    const { place, start, from, called, back } = motion.current;
+    if (called !== null) return setSeen(`Called at ${Math.round(called)}, rests at ${Math.round(place)}`);
     setSeen(`Went ${Math.round(place - start)}, on ${Math.round(place - from!)}, back ${Math.round(back)}`);
+  };
+  // The reader flings the feed down, and the app calls it up to row 2 before it stands still.
+  const goBack = () => {
+    motion.current.called = motion.current.place;
+    feed.current?.scrollToIndex({ index: more + 2, animated: true });
   };
   const onScroll = ({ scrollOffset, contentHeight }: { scrollOffset: number; contentHeight: number }) => {
     const m = motion.current;
@@ -51,10 +63,10 @@ export default function App() {
     m.place = place;
     if (m.arms && Math.abs(place - m.start) > 30) {
       if (m.arms === 'now') add();
-      else setTimeout(add, 150);
+      else setTimeout(m.arms === 'later' ? add : goBack, 150);
       m.arms = null;
     }
-    if (m.from === null) return;
+    if (m.from === null && m.called === null) return;
     clearTimeout(quiet.current);
     quiet.current = setTimeout(report, 500);
   };
@@ -71,6 +83,7 @@ export default function App() {
     feed.current?.scrollToIndex({ index: more + 30, animated: true });
     add();
   };
+  const toNote = (index: number, animated: boolean) => () => notes.current?.scrollToIndex({ index, animated });
   const button = (label: string, onPress: () => void) => (
     <Pressable className="btn" accessibilityLabel={label} onPress={onPress}>
       <Text>{label}</Text>
@@ -94,6 +107,7 @@ export default function App() {
         )}
         {button('Add', () => setMore((n) => n + 2))}
         {button('Remove', () => setMore((n) => Math.max(0, n - 2)))}
+        {button('Row 2 on fling', arm('back'))}
       </View>
       <View className="buttons">
         {button('Glide', glide)}
@@ -134,6 +148,28 @@ export default function App() {
             onScroll={onScroll}
             renderItem={row('feed', () => FEED_ROW)}
           />
+        </View>
+      </View>
+      <View className="lists">
+        <View>
+          <Text className="edge" testID="note-edge">
+            Notes
+          </Text>
+          <List
+            ref={notes}
+            className="notes"
+            style={{}}
+            data={Array.from({ length: noteCount }, (_, i) => 'n' + i)}
+            keyExtractor={(item) => item}
+            estimatedItemHeight={40}
+            renderItem={row('note', () => NOTE_ROW)}
+          />
+        </View>
+        <View className="beside">
+          {button('Note 20', toNote(20, true))}
+          {button('Add note', () => setNoteCount((n) => n + 1))}
+          {button('Last note', toNote(noteCount - 1, true))}
+          {button('Last note now', toNote(noteCount - 1, false))}
         </View>
       </View>
     </View>

@@ -128,3 +128,59 @@ fn inline_ellipsis_uses_block_style_rather_than_cut_span_style() {
         assert_eq!(ell.run.argb, 0xff11_2233);
     }
 }
+
+/// The core sends 2 for a cut text whose font has no "…". The host cuts the text for that value too.
+#[test]
+fn a_text_whose_font_has_no_ellipsis_still_ends_in_a_sign() {
+    unsafe {
+        let mut doc = document();
+        doc.styled_measure = Some(|_, _, text, _, _, _, _, _, _, _| Some((text.chars().count() as f32 * 10., 20.)));
+        doc.ellipsis_width = Some(|_, _, sign, _, _, _, _| (sign == "...").then_some(12.));
+        doc.set_stylesheet("test", ".p { width: 100px; font-family: No Sign; -webkit-line-clamp: 1; overflow: hidden }");
+        let p = doc.create_node(Tag::Text);
+        doc.set_attr(p, "class", Some("p"));
+        doc.set_text(p, "a text that is too long");
+        doc.insert_node(doc.root, p, std::ptr::null_mut());
+        doc.commit(320., 480.);
+        let sent = doc.host.render_state().iter().flatten().filter_map(|v| v.text_runs.as_ref()).any(|r| r.text_overflow == 2);
+        assert!(sent, "SETUP: the core asks for three full stops");
+        let PaintContent::Text { ellipsis, .. } = content(&doc, p) else { panic!("expected Text") };
+        assert!(ellipsis);
+    }
+}
+
+/// A clamp that cuts nothing must not be seen: same places, same runs, no sign.
+#[test]
+fn a_clamp_that_cuts_nothing_paints_the_same_scene() {
+    unsafe {
+        for look in ["", "letter-spacing: 2px", "text-shadow: 2px 2px 0 red", "direction: rtl"] {
+            let scene = |clamp: &str| {
+                let mut doc = document();
+                doc.styled_measure = Some(|_, _, text, size, _, _, _, _, _, _| {
+                    Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
+                });
+                doc.set_stylesheet("test", &format!(
+                    ".p {{ width: 100px; font-size: 16px; line-height: 24px; overflow: hidden; {look}; {clamp} }}
+                    .link {{ color: red; text-decoration: underline; font-weight: 700 }}"
+                ));
+                let p = doc.create_node(Tag::Text);
+                doc.set_attr(p, "class", Some("p"));
+                doc.insert_node(doc.root, p, std::ptr::null_mut());
+                for (class, text) in [("", "one two "), ("link", "three four"), ("", " five")] {
+                    let part = doc.create_node(Tag::Text);
+                    doc.set_attr(part, "class", Some(class));
+                    doc.set_text(part, text);
+                    doc.insert_node(p, part, std::ptr::null_mut());
+                }
+                doc.commit(320., 480.);
+                let PaintContent::Text { fragments, ellipsis, .. } = content(&doc, p) else { panic!("expected Text") };
+                (fragments, ellipsis)
+            };
+            let (free, free_sign) = scene("");
+            let (clamped, clamped_sign) = scene("-webkit-line-clamp: 6");
+            assert!(free.iter().any(|f| f.frame.y > 20.), "SETUP: more than one line, {look}");
+            assert_eq!(format!("{clamped:?}"), format!("{free:?}"), "{look}");
+            assert_eq!((clamped_sign, free_sign), (false, false), "{look}");
+        }
+    }
+}

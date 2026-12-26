@@ -9,3 +9,7 @@
 The index of `scrollToIndex` now counts in the rows that the list shows at the call, on every target. Before, on iOS, Android, macOS and Windows it counted in rows that the app added in the same event. To go to such a row, call `scrollToIndex` in a layout effect.
 
 On iOS, each row of a `List` with `estimatedItemHeight` now has its own height at once. The first rows, and rows that look like the ones before them, kept the estimate until the page changed again.
+
+In such a list `scrollToIndex` now ends at its row on every target, also when rows become higher or lower than the estimate on the way. Before, it could stop some rows before it, or above the end of the list. That also holds when rows are added before the rows there have their heights, as in a chat that opens at its last message. `scrollToEnd` ends at the real end in the same way on the web, iOS and Android.
+
+A `scrollToIndex` ends a fling that still runs. When the reader scrolls, the scroll of the app is over.

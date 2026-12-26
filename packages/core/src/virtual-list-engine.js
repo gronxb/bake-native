@@ -2,10 +2,11 @@
 // Shared by @bake-native/react and @bake-native/octane on Web and pinned to the exact same
 // coordinate system & scroll-anchor invariants as GPUI (Rust), UIKit (Swift), and Android (Kotlin).
 
-import { rowsChangeBetween, rowThatStays } from './list-place.js';
+import { rowAfterEdits, rowsChangeBetween, rowThatStays } from './list-place.js';
 import { listRowEdits } from './list-row-edits.js';
 import { listRowKey } from './list-slot-pool.js';
 import { STICKY_BOTTOM_THRESHOLD } from './list-contract.js';
+import { onReaderInput } from './web-list-reader.js';
 
 /**
  * Fenwick tree (Binary Indexed Tree) storing per-row height deltas from `defaultHeight`.
@@ -111,7 +112,16 @@ export function createHeightIndex(count, defaultHeight) {
   };
 }
 
+/** Gives the smooth scroll of `node` to `goal` its new goal `top`. Returns the goal it has now, or null when it is
+ * there. The browser cuts a goal off where the content ends, so one that needs the content of the next render waits. */
+export function moveSmoothScroll(node, goal, top) {
+  if (Math.abs(goal - top) <= 0.5 || top > node.scrollHeight - node.clientHeight + 1) return goal;
+  node.scrollTo({ top, behavior: 'smooth' });
+  return Math.abs((node.scrollTop || 0) - top) > 1 ? top : null;
+}
+
 const AT_START = 'start';
+const AT_END = 'end';
 
 /**
  * Pure dynamic-height & chat-timeline layout engine.
@@ -144,6 +154,9 @@ export function createTimelineLayout({
   // The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list. That ends
   // when the reader scrolls, and when rows came or went between the row there and the one that keeps its place.
   let holdsTop = false;
+  // The row that the app scrolls to, or `AT_END`, until the rows there have their real heights. Before that the
+  // offset is only as good as the estimates.
+  let goal = null;
   let overscanVp = Math.max(0, Number(overscan) || 0);
   let viewportHeight = 0;
   let scrollY = 0;
@@ -151,7 +164,7 @@ export function createTimelineLayout({
   let initializedSticky = false;
   let lastCount = itemCount;
   let lastDataRef = null;
-  let lastKeyExtractor = null;
+  let keyOf;
   let lastConfigSig = '';
 
   function totalHeight() {
@@ -185,6 +198,25 @@ export function createTimelineLayout({
     return heights.rowHeight(row);
   }
 
+  function offsetOf(place) {
+    if (place === AT_END) return maxScroll();
+    const top = rowTop(place);
+    const target = isInverted ? top + rowHeight(place) - viewportHeight : top;
+    return Math.max(0, Math.min(maxScroll(), target));
+  }
+
+  const isMeasured = (row) => keyOf !== undefined && keyedHeights.has(keyOf(lastDataRef[row], row));
+
+  /** Goes on to the goal with the heights known now. It is over when each row in view there is measured. */
+  function followGoal() {
+    scrollY = offsetOf(goal);
+    if (isSticky) isPinnedToBottom = isAtEnd(scrollY);
+    if (!(viewportHeight > 0)) return;
+    const { first, last } = rowsInView();
+    for (let row = first; row <= last; row++) if (!isMeasured(row)) return;
+    goal = null;
+  }
+
   function scrollEvent() {
     return {
       scrollOffset: scrollY,
@@ -208,7 +240,17 @@ export function createTimelineLayout({
     } else if (scrollY > nextMax || (prevMax > 0 && scrollY < 0)) {
       scrollY = Math.max(0, Math.min(nextMax, scrollY));
     }
+    if (goal !== null) followGoal();
     return scrollY;
+  }
+
+  /** The goal in new data. A list at its start stays there, one that went to its end has another end now, and in a
+   * `stickyToBottom` list the goal ends with the hold of the upper edge. */
+  function goalIn(data, keyExtractor, stays) {
+    if (goal === AT_END || stays === AT_START || isPinnedToBottom || (isSticky && !holdsTop)) return null;
+    if (!lastDataRef || !keyExtractor) return null;
+    const row = rowAfterEdits(listRowEdits(lastDataRef, data, keyExtractor, goal + 1), goal);
+    return row < 0 ? null : row;
   }
 
   /** What holds its place through new data: the start of the list, or a visible row as
@@ -262,6 +304,7 @@ export function createTimelineLayout({
     }
     const nextCount = data.length;
     const stays = data === lastDataRef ? null : placeToKeep(data, keyExtractor);
+    if (goal !== null && data !== lastDataRef) goal = goalIn(data, keyExtractor, stays);
     const wasSticky = isSticky;
     const wasInverted = isInverted;
     estH = Math.max(1, Number(nextEst) || 1);
@@ -307,7 +350,7 @@ export function createTimelineLayout({
 
     lastCount = nextCount;
     lastDataRef = data;
-    lastKeyExtractor = keyExtractor;
+    keyOf = keyExtractor;
     lastConfigSig = sig;
     return { scrollY, contentHeight: newContent, maxScroll: newMax };
   }
@@ -325,7 +368,7 @@ export function createTimelineLayout({
 
   /** Whether `row` still is the one with `key`. */
   function hasRow(row, key) {
-    return row < itemCount && (!lastKeyExtractor || lastKeyExtractor(lastDataRef[row], row) === key);
+    return row < itemCount && (!keyOf || keyOf(lastDataRef[row], row) === key);
   }
 
   function measureRow(row, key, measuredHeight) {
@@ -336,6 +379,10 @@ export function createTimelineLayout({
     const delta = heights.setMeasured(row, measuredHeight);
     // Also a height equal to the estimate is a measured one.
     if (key !== undefined && (delta !== 0 || !keyedHeights.has(key))) keyedHeights.set(key, rowHeight(row));
+    if (goal !== null) {
+      followGoal();
+      return { changed: delta !== 0, scrollY, delta };
+    }
     if (delta === 0) return { changed: false, scrollY, delta: 0 };
     const newMax = maxScroll();
     if (isSticky && isPinnedToBottom) {
@@ -353,7 +400,10 @@ export function createTimelineLayout({
     const from = scrollY;
     scrollY = Math.max(0, Math.min(ms, Number(nextScrollY) || 0));
     // The browser rounds the offset that it was given, and reports that one too.
-    if (Math.abs(scrollY - from) > 1) holdsTop = false;
+    if (Math.abs(scrollY - from) > 1) {
+      holdsTop = false;
+      goal = null;
+    }
     if (isSticky) {
       isPinnedToBottom = isAtEnd(scrollY);
       initializedSticky = true;
@@ -366,6 +416,7 @@ export function createTimelineLayout({
   function scrollToOffset(offset) {
     const ms = maxScroll();
     scrollY = Math.max(0, Math.min(ms, Number(offset) || 0));
+    goal = null;
     holdsTop = true;
     if (isSticky) {
       isPinnedToBottom = isAtEnd(scrollY);
@@ -382,15 +433,21 @@ export function createTimelineLayout({
       isPinnedToBottom = true;
       initializedSticky = true;
     }
+    return goTo(AT_END);
+  }
+
+  function goTo(place) {
+    if (!isDynamic) return scrollY;
+    goal = place;
+    followGoal();
     return scrollY;
   }
 
   function scrollToIndex(index) {
     if (itemCount === 0) return 0;
     const clampedIdx = Math.max(0, Math.min(itemCount - 1, index | 0));
-    const top = rowTop(clampedIdx);
-    const target = isInverted ? Math.max(0, top + rowHeight(clampedIdx) - viewportHeight) : top;
-    return scrollToOffset(target);
+    scrollToOffset(offsetOf(clampedIdx));
+    return goTo(clampedIdx);
   }
 
   function visibleRange() {
@@ -446,6 +503,8 @@ export function createTimelineLayout({
     scrollToEnd,
     scrollToIndex,
     visibleRange,
+    moveSmoothScroll,
+    onReaderInput,
     // Timelines key the visible range by item, or by relative position
     // when the caller opts into recycling component state.
     slotRange(initialCount) {

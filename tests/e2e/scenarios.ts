@@ -100,6 +100,8 @@ export const SCENARIOS = {
   'focus-loop': scenario('react/focus-loop'),
   'press-target': scenario('octane/press-target'),
   'press-target-react': scenario('react/press-target'),
+  'nested-press': scenario('octane/nested-press'),
+  'nested-press-react': scenario('react/nested-press'),
   'effect-focus': scenario('octane/effect-focus'),
   'effect-focus-react': scenario('react/effect-focus'),
   'layer-focus': scenario('octane/layer-focus'),

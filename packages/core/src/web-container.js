@@ -1,3 +1,6 @@
+import { watchListUse } from './web-list-use.js';
+import { keepTabOrder } from './web-tab-order.js';
+
 // Browser container helpers shared by web renderers (@bake-native/react, @bake-native/octane).
 // Uses only node.ownerDocument / defaultView (never globalThis.window/document) so native
 // fail-closed builds stay clean and iframe realms work accurately.
@@ -95,9 +98,10 @@ export function readWebScrollViewport(node, scroller, winArg) {
 /**
  * Observe a web `<List>`'s active vertical scroll container and re-resolve it whenever the list's
  * total height or an enclosing scroll candidate resizes. Moves the `scroll` listener only when the
- * resolved scroll container actually changes.
+ * resolved scroll container actually changes. Until `disconnect`, Tab also meets the rows in their order,
+ * and the slots of `pool` are not put in order while a row is in use.
  */
-export function createWebListViewportObserver(node, scrollInside, onChange) {
+export function createWebListViewportObserver(node, scrollInside, onChange, pool) {
   const noop = { sync() {}, showRows() {}, disconnect() {} };
   if (!node) return noop;
   const doc = node.ownerDocument;
@@ -110,6 +114,9 @@ export function createWebListViewportObserver(node, scrollInside, onChange) {
   let rows = null;
   let seen = null;
   const observed = new Set();
+  const releaseTab = keepTabOrder(node);
+  const use = pool && watchListUse(node);
+  pool?.waitWhile(use.inUse);
 
   const read = () => {
     if (disconnected || !currentScroller) return;
@@ -175,6 +182,9 @@ export function createWebListViewportObserver(node, scrollInside, onChange) {
     disconnect() {
       if (disconnected) return;
       disconnected = true;
+      releaseTab();
+      use?.release();
+      pool?.waitWhile();
       currentScroller?.removeEventListener('scroll', read);
       currentScroller = null;
       win.removeEventListener('resize', sync);

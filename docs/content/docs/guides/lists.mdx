@@ -96,7 +96,7 @@ Scroll again and the title moves offscreen with the first contact.
   Put page spacing on a wrapper instead.
 </Callout>
 
-`List` renders a small set of rows near the visible area and reuses them as you scroll. This is called virtualization.
+`List` renders a small set of rows near the visible area and reuses them as you scroll. This is called virtualization. On the web, Tab still goes through the controls in the rows from top to bottom.
 
 <Callout type="warn" title="Keep the row height constant">
   Include padding, borders and separators in `itemHeight`. Use a single column with equal-height rows.
@@ -141,7 +141,7 @@ Rows can come, go or change above the screen. A list with its own height then ke
   itemHeight={64}
   keyExtractor={(message) => message.id}
   stickyToBottom // [!code ++]
-  renderItem={({ item }) => <Message message={item} />}
+  renderItem={({ item }) => <Text>{item.text}</Text>}
 />
 ```
 
