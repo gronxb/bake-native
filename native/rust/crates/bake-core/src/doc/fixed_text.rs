@@ -275,53 +275,63 @@ mod tests {
         }
     }
 
+    /// The document, the scroll container and the text in it.
+    type Page = (Box<Doc<MockHostConfig>>, *mut Node, *mut Node);
+
+    /// Boxes as wide as one letter, and the scale of the device.
+    const ONE_LETTER: [(&str, f32); 5] = [
+        ("width: 10px; font-size: 16px; line-height: 20px", 1.0),
+        ("width: 10px; font-size: 16px", 1.0),
+        ("width: 8px; font-size: 13px; line-height: 17.3px; padding: 3px 5px", 3.0),
+        ("width: 12px; font-size: 13px; letter-spacing: 4px; word-spacing: 9px; text-transform: uppercase", 2.625),
+        ("width: 10px; font-size: 16px; line-height: 20px; border: 2px solid red; margin-top: 7px", 1.5),
+    ];
+
+    unsafe fn page(style: &str, scale: f32, words: &str) -> Page {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.dpr = scale;
+        let root = doc.root;
+        let mut add = |parent, tag, style: &str| {
+            let node = doc.create_node(tag);
+            doc.insert_node(parent, node, std::ptr::null_mut());
+            doc.set_attr(node, "style", Some(style));
+            node
+        };
+        let list = add(root, Tag::ScrollView, "overflow: scroll; width: 390px; height: 333px");
+        let text = add(list, Tag::Text, &format!("{style}; box-sizing: content-box; height: 40px; flex-shrink: 0"));
+        doc.set_text(text, words);
+        doc.commit(390., 844.);
+        (doc, list, text)
+    }
+
+    /// The number of letters that a text kept, after its first update.
+    unsafe fn kept_number(style: &str, scale: f32) -> usize {
+        let (mut doc, _, text) = page(style, scale, "a");
+        doc.set_text(text, "b");
+        let number = doc.layout.kept_room((*text).layout_id).expect("SETUP: it asked").letters as usize;
+        assert!((5..100).contains(&number), "SETUP: {style}: {number}");
+        number
+    }
+
     /// The longest text that the kept number lets through, one letter more, and many more: each scrolls as far as in a
-    /// new document. The boxes are as wide as one letter and a word may break, so each letter is a line.
+    /// new document. A word may break in these boxes, so each letter is a line.
     #[test]
     fn a_text_around_the_kept_number_scrolls_as_in_a_new_document() {
-        type Page = (Box<Doc<MockHostConfig>>, *mut Node, *mut Node);
         unsafe {
-            for (style, scale) in [
-                ("width: 10px; font-size: 16px; line-height: 20px", 1.0),
-                ("width: 10px; font-size: 16px", 1.0),
-                ("width: 8px; font-size: 13px; line-height: 17.3px; padding: 3px 5px", 3.0),
-                ("width: 12px; font-size: 13px; letter-spacing: 4px; word-spacing: 9px; text-transform: uppercase", 2.625),
-                ("width: 10px; font-size: 16px; line-height: 20px; border: 2px solid red; margin-top: 7px", 1.5),
-            ] {
-                let page = |words: &str| -> Page {
-                    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-                    doc.dpr = scale;
-                    let root = doc.root;
-                    let mut add = |parent, tag, style: &str| {
-                        let node = doc.create_node(tag);
-                        doc.insert_node(parent, node, std::ptr::null_mut());
-                        doc.set_attr(node, "style", Some(style));
-                        node
-                    };
-                    let list = add(root, Tag::ScrollView, "overflow: scroll; width: 390px; height: 333px");
-                    let more = "box-sizing: content-box; height: 40px; flex-shrink: 0; overflow-wrap: anywhere";
-                    let text = add(list, Tag::Text, &format!("{style}; {more}"));
-                    doc.set_text(text, words);
-                    doc.commit(390., 844.);
-                    (doc, list, text)
-                };
-                let number = {
-                    let (mut doc, _, text) = page("a");
-                    doc.set_text(text, "b");
-                    doc.layout.kept_room((*text).layout_id).expect("SETUP: it asked").letters as usize
-                };
-                assert!((5..100).contains(&number), "SETUP: {style}: {number}");
-                let nothing = page("a").0.layout_runs;
+            for (style, scale) in ONE_LETTER {
+                let style = &format!("{style}; overflow-wrap: anywhere");
+                let number = kept_number(style, scale);
+                let nothing = page(style, scale, "a").0.layout_runs;
                 for letters in [number - 1, number, number + 1, 3 * number] {
                     let words = "w".repeat(letters);
-                    let (mut doc, list, text) = page("a");
+                    let (mut doc, list, text) = page(style, scale, "a");
                     doc.set_text(text, "b");
                     doc.commit(390., 844.);
                     assert_eq!(doc.surely_fits(text, &words), letters < number, "{style}: {letters}");
                     let before = doc.node_scroll_metrics(list).1;
                     doc.set_text(text, &words);
                     doc.commit(390., 844.);
-                    let (new, new_list, _) = page(&words);
+                    let (new, new_list, _) = page(style, scale, &words);
                     let want = new.node_scroll_metrics(new_list).1;
                     assert_eq!(doc.node_scroll_metrics(list).1, want, "{style}: {letters} of {number} letters");
                     if letters < number {
@@ -330,6 +340,36 @@ mod tests {
                     if letters == 3 * number {
                         assert_ne!(before, want, "SETUP: {style}: so many run out");
                     }
+                }
+            }
+        }
+    }
+
+    /// The same boxes when a word may not break: it runs out to the side on one line. A layout runs only for a word that
+    /// changes how far one can scroll, also when the kept number lets it through.
+    #[test]
+    fn a_word_around_the_kept_number_runs_a_layout_only_when_the_range_changes() {
+        unsafe {
+            for (style, scale) in ONE_LETTER {
+                let number = kept_number(style, scale);
+                for letters in [number - 1, number, number + 1, 3 * number] {
+                    let word = "w".repeat(letters);
+                    let (mut doc, list, text) = page(style, scale, "a");
+                    doc.set_text(text, "b");
+                    doc.commit(390., 844.);
+                    let (before, runs) = (doc.node_scroll_metrics(list).1, doc.layout_runs);
+                    doc.set_text(text, &word);
+                    doc.commit(390., 844.);
+                    let (new, new_list, new_text) = page(style, scale, &word);
+                    let want = new.node_scroll_metrics(new_list).1;
+                    assert_eq!(doc.node_scroll_metrics(list).1, want, "{style}: {letters} letters");
+                    assert_eq!(doc.layout_runs - runs, u64::from(before != want), "{style}: {letters} letters");
+                    let lines = |text: *mut Node| -> Vec<String> {
+                        (*text).text_fragments().iter().map(|piece| piece.text.clone()).collect()
+                    };
+                    assert_eq!((lines(text), lines(new_text).len()), (lines(new_text), 1), "{style}: {letters} letters");
+                    // The scroll container is 390px wide, so the longest word is wider than it.
+                    assert_eq!(before != want, letters == 3 * number, "SETUP: {style}: {letters} letters");
                 }
             }
         }
