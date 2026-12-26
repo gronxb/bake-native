@@ -83,7 +83,7 @@ fn baseline(rec: &crate::scene::PaintRecord, p: &ControlPaintParams<'_>, scale: 
     let line = FieldLines::of(shown, style, |_| 10.0).line_box(0);
     let (ascent, descent, _) = field_font(p, shown, scale).line_metrics().expect("the font");
     let above = bake_core::doc::half_leading_above(line_height - (ascent + descent), scale);
-    let y = f32::from(inner.origin.y) + line.y + above + ascent;
+    let y = f32::from(text_origin(inner, style, scale).y) + line.y + above + ascent;
     ((bake_text::round_device(f64::from(y), f64::from(scale)) - f64::from(rec.bounds.y)) * f64::from(scale)).round() as i32
 }
 
@@ -115,7 +115,7 @@ fn letters_of_a_field_with_a_height_stand_where_chromium_puts_them() {
     check(&["20px", "normal"], "height: 36px", |m| m.set);
 }
 
-/// The text of `ui`, which must not move.
+/// The text of `ui`. At scale 1.5 its line starts between two device px.
 #[test]
 fn letters_of_a_field_without_a_height_stand_where_chromium_puts_them() {
     check(&["20px"], "", |m| m.automatic);

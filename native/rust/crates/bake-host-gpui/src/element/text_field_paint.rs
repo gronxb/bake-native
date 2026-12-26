@@ -16,8 +16,8 @@ use crate::fonts::{AnotherFont, AppFontRegistry};
 use crate::host::estimate_text_width;
 use crate::images::SvgImageCache;
 use crate::text_field::{
-    FieldLine, FieldLines, FieldStyle, KeptPieces, Longest, PieceFont, Rect, ShownText, TextPieces, longest_piece,
-    quarter_px, text_in_line,
+    FieldLine, FieldLines, FieldStyle, KeptPieces, Longest, PieceFont, Rect, ShownText, TextPieces, line_on_device,
+    longest_piece, quarter_px, text_in_line,
 };
 use crate::text_lines::spaced_width;
 
@@ -299,6 +299,16 @@ fn piece_params<'a>(
     }
 }
 
+/// Where the places of the lines count from in the window. The line of a one-line field starts on a whole device px;
+/// its letters, caret and selection move there together.
+fn text_origin(inner: Bounds<Pixels>, style: FieldStyle, scale: f32) -> gpui::Point<Pixels> {
+    if style.multiline {
+        return inner.origin;
+    }
+    let line = (style.height - style.line_height) * 0.5;
+    point(inner.origin.x, px(line_on_device(f32::from(inner.origin.y) + line, scale) - line))
+}
+
 /// Returns the lines of the text it drew with, also those that are scrolled out of the field.
 pub(super) fn paint_text_control(
     p: &ControlPaintParams<'_>,
@@ -331,8 +341,9 @@ pub(super) fn paint_text_control(
     let in_line = |line: Rect| text_in_line(line, p.line.text, window_scale);
     let ts = window.text_system().clone();
     let measure = |s: &str| font.measure(Some(&ts), s);
+    let origin = text_origin(inner, style, window_scale);
     let place = |r: Rect| Bounds {
-        origin: inner.origin + point(px(r.x - p.scroll.x), px(r.y - p.scroll.y)),
+        origin: origin + point(px(r.x - p.scroll.x), px(r.y - p.scroll.y)),
         size: size(px(r.w), px(r.h)),
     };
 
