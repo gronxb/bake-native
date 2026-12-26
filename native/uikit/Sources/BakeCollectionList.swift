@@ -30,6 +30,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   let appScroll = BakeListAppScroll()
   /// A slot has another row since the last pass, and its height is not read yet.
   private var hasNewlyBoundSlots = false
+  /// A cell on the screen has no slot. It gets one when another cell needs its slot no more.
+  private var cellsWait = false
   private var reports = BakeListReports()
   let coreReports = BakeListCoreReports()
   private let emptyCells = BakeListEmptyCells()
@@ -115,13 +117,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     return metrics.contentSize
   }
 
-  internal func visibleRowRange(in rect: CGRect) -> Range<Int> {
-    guard !slots.isEmpty, configuredItemCount > 0 else { return 0..<0 }
-    return metrics.visibleRowRange(in: rect)
-  }
-
-  internal func itemFrame(at row: Int) -> CGRect {
-    metrics.rowFrame(at: row)
+  internal func forEachCell(in rect: CGRect, _ body: (Int) -> Void) {
+    if !slots.isEmpty && configuredItemCount > 0 { metrics.forEachCell(in: rect, body) }
   }
 
   internal func syncMetricsViewportIfNeeded() {
@@ -142,10 +139,12 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   /// Before a layout: which rows that are 0 high have a cell. One without a cell cannot say that it grew, so
   /// JavaScript is asked to name the rows that get another item, until no row is 0 high.
-  internal func chooseEmptyRows() {
-    guard metrics.emptyRowsChanged else { return }
-    metrics.chooseEmptyRows(offset: effectiveAlongAxisOffset, slots: slots.count)
-    emptyCells.tell(metrics, slots.isBaked ? nil : onBindSlot)
+  @discardableResult
+  internal func chooseEmptyRows() -> Bool {
+    let offset = effectiveAlongAxisOffset
+    guard metrics.mustChooseEmptyRows(at: offset) else { return false }
+    defer { emptyCells.tell(metrics, slots.isBaked ? nil : onBindSlot) }
+    return metrics.chooseEmptyRows(offset: offset, slots: slots.count)
   }
 
   /// The rows got another item.
@@ -195,14 +194,17 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private func sweepOffscreenBoundCells() {
     guard hasPerformedInitialLoad, bounds.width > 0, bounds.height > 0 else { return }
     let visibleIds = Set(visibleCells.map { ObjectIdentifier($0) })
-    for (sid, cell) in slotOwners {
-      if cell.boundRow >= 0,
-         !visibleIds.contains(ObjectIdentifier(cell)),
-         let slotView = cell.hostedSlotView,
-         ObjectIdentifier(slotView) == sid
-      {
-        unbindCell(cell, slotView: slotView)
-      }
+    for cell in slotOwners.values where cell.boundRow >= 0 && !visibleIds.contains(ObjectIdentifier(cell)) {
+      if let slotView = cell.hostedSlotView { unbindCell(cell, slotView: slotView) }
+    }
+    if cellsWait && !slots.isBaked && slotOwners.values.contains(where: { $0.boundRow < 0 }) { bindCellsWithoutSlot() }
+  }
+
+  /// UIKit asks the data source only once for the cell of a row on the screen.
+  private func bindCellsWithoutSlot() {
+    cellsWait = false
+    for case let cell as BakeListSlotCell in visibleCells where cell.hostedSlotView == nil {
+      if let path = indexPath(for: cell) { bind(cell, row: path.item) }
     }
   }
 
@@ -306,6 +308,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     } else if let target = pendingScrollOffset, !isInLayoutPass, bounds.width > 0, bounds.height > 0 {
       applyPendingOffset(target)
     }
+
+    if chooseEmptyRows() { listLayout.invalidateLayout() }
 
     let previousPassState = isInLayoutPass
     isInLayoutPass = true
@@ -714,11 +718,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     guard slots.isBaked else { return }
     slots.finishAdoption { slotOwners[ObjectIdentifier($0)] != nil }
     emptyCells.tell(metrics, onBindSlot)
-    // Scrolling beyond the baked pool left empty cells. UIKit already considers
-    // them visible, so it won't ask the data source for them again.
-    for case let cell as BakeListSlotCell in visibleCells where cell.hostedSlotView == nil {
-      if let path = indexPath(for: cell) { bind(cell, row: path.item) }
-    }
+    // Scrolling beyond the baked pool left empty cells.
+    bindCellsWithoutSlot()
   }
 
   private func bind(_ cell: BakeListSlotCell, row: Int) {
@@ -735,17 +736,15 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       slotView = slots.take(for: row)
       if slotView == nil && !slots.isBaked {
         let visibleIds = Set(visibleCells.map { ObjectIdentifier($0) })
-        // The slot order of `bake-core/src/list_empty_rows.rs`.
-        let hidden = slotOwners.first { !visibleIds.contains(ObjectIdentifier($0.value)) }
-        let empty = hidden != nil || metrics.isEmpty(row) ? nil : slotOwners.first { metrics.isEmpty($0.value.boundRow) }
-        if let (sid, old) = hidden ?? empty,
-           let reclaimed = old.hostedSlotView {
+        if let old = slotOwners.toTakeOver(for: row, in: metrics, visible: visibleIds), let reclaimed = old.hostedSlotView {
           unbindCell(old, slotView: reclaimed)
           old.hostedSlotView = nil
-          slotOwners.removeValue(forKey: sid)
+          slotOwners.removeValue(forKey: ObjectIdentifier(reclaimed))
           slotView = reclaimed
+          if visibleIds.contains(ObjectIdentifier(old)) { cellsWait = true }
         }
       }
+      if slotView == nil { cellsWait = true }
       if let slotView {
         let sid = ObjectIdentifier(slotView)
         if let old = slotOwners[sid] { unbindCell(old, slotView: slotView) }

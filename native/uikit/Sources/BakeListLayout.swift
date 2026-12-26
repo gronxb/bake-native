@@ -345,6 +345,9 @@ internal struct BakeListMetrics: Sendable {
 
   mutating func measureAgain(_ rows: Range<Int>) { heights.measureAgain(rows) }
 
+  /// The offset goes along with what grows below the viewport's upper edge, so that its lower edge stays.
+  var holdsLowerEdge: Bool { inverted || (stickyToBottom && !holdsTop) }
+
   var dynamicHeight: Bool { flags.contains(.dynamicHeight) }
   var stickyToBottom: Bool { flags.contains(.stickyToBottom) }
   var alignToEnd: Bool { flags.contains(.alignToEnd) }
@@ -623,11 +626,11 @@ internal struct BakeListMetrics: Sendable {
     let bottom = top + rowExtent(at: row)
     // A row without a height at the edge where the list starts is not in view, unless the list is at its start.
     if heights.isEmpty(row) {
-      if !inverted && (!stickyToBottom || holdsTop) { return scrollOffset > 0 && top <= scrollOffset + 0.5 }
+      if !holdsLowerEdge { return scrollOffset > 0 && top <= scrollOffset + 0.5 }
       return maxScroll - scrollOffset <= 0.5 || bottom < scrollOffset + viewportExtent - 0.5
     }
     // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
-    if inverted || (stickyToBottom && !holdsTop) { return bottom <= scrollOffset + viewportExtent + 0.5 }
+    if holdsLowerEdge { return bottom <= scrollOffset + viewportExtent + 0.5 }
     // The estimate of a row was never on the screen, so its first height moves nothing below it.
     // A row that grows later keeps its own top, where it is the first one in view.
     return top < scrollOffset && !(heights.isMeasured(row) && bottom > scrollOffset)
@@ -713,26 +716,23 @@ internal final class BakeListCollectionLayout: UICollectionViewLayout {
 
   override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
     guard let list else { return [] }
-    let range = list.visibleRowRange(in: rect)
-    if range.isEmpty { return [] }
     var attrs: [UICollectionViewLayoutAttributes] = []
-    attrs.reserveCapacity(range.count)
-    for row in range where list.metrics.hasCell(at: row) {
-      let indexPath = IndexPath(item: row, section: 0)
-      let attr = UICollectionViewLayoutAttributes(forCellWith: indexPath)
-      attr.frame = list.itemFrame(at: row)
-      attrs.append(attr)
-    }
+    list.forEachCell(in: rect) { attrs.append(attributes(of: $0, in: list)) }
     return attrs
+  }
+
+  private func attributes(of row: Int, in list: BakeCollectionList) -> UICollectionViewLayoutAttributes {
+    let attr = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: row, section: 0))
+    attr.frame = list.metrics.cellFrame(at: row)
+    attr.zIndex = list.metrics.cellIndex(at: row)
+    return attr
   }
 
   override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
     guard let list, indexPath.section == 0 else { return nil }
     let count = list.collectionView(list, numberOfItemsInSection: 0)
     guard indexPath.item >= 0 && indexPath.item < count else { return nil }
-    let attr = UICollectionViewLayoutAttributes(forCellWith: indexPath)
-    attr.frame = list.itemFrame(at: indexPath.item)
-    return attr
+    return attributes(of: indexPath.item, in: list)
   }
 
   override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {

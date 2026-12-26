@@ -16,13 +16,26 @@ struct BakeListEmptyRuns {
   fileprivate var chosen: [UInt32] = []
   /// A run near the screen has no slot.
   fileprivate(set) var isShort = false
+  /// Closed runs inside the viewport.
+  private(set) var runsInView = 0
+  /// The empty rows whose cell reaches a viewport far, to tell that they grew before the reader is there.
+  private(set) var reaching = 0..<0
+  /// They do that upwards, from below the viewport.
+  private(set) var reachUp = false
+  /// The slots may not go round, so which rows reach that far changes with the offset.
+  private(set) var isCrowded = false
+  fileprivate var chosenAt = CGFloat.nan
+
+  /// Only the row that tells when a run grows needs a cell: no height is open, and no run is inside the viewport.
+  var rests: Bool { marked.isEmpty && runsInView == 0 }
 
   mutating func find(in list: BakeListMetrics, offset: CGFloat) {
     runs.removeAll(keepingCapacity: true)
     tops.removeAll(keepingCapacity: true)
     marked.removeAll(keepingCapacity: true)
-    (inView, knowsHeights, isShort) = (0, true, false)
+    (inView, runsInView, knowsHeights, isShort) = (0, 0, true, false)
     let end = offset + list.viewportExtent
+    let (atStart, atEnd) = (offset <= 0.5, list.maxScroll - offset <= 0.5)
     for row in 0..<list.itemCount {
       let extent = list.rowExtent(at: row)
       if extent > 0 {
@@ -36,11 +49,84 @@ struct BakeListEmptyRuns {
       if list.isMarked(row) { marked.append(UInt32(row)) }
       if runs.last != UInt32(row) {
         runs += [UInt32(row), UInt32(row)]
-        tops.append(Float(list.rowOrigin(at: row)))
+        let top = list.rowOrigin(at: row)
+        tops.append(Float(top))
+        if (atStart || top > offset + 0.5) && (atEnd || top < end - 0.5) && top <= end + 0.5 { runsInView += 1 }
       }
       runs[runs.count - 1] = UInt32(row + 1)
     }
   }
+
+  /// Which runs reach out for the reader, after `find`: the nearest ones that `slots` are left for.
+  mutating func findReach(in list: BakeListMetrics, offset: CGFloat, slots: Int) {
+    isCrowded = inView + tops.count > slots
+    let lower = list.holdsLowerEdge
+    reachUp = lower
+    guard isCrowded else {
+      reaching = 0..<list.itemCount
+      return
+    }
+    var room = slots - inView - runsInView
+    let end = offset + list.viewportExtent
+    // The rows of an inverted list go up.
+    let step = lower && !list.inverted ? 1 : -1
+    var run = step > 0 ? 0 : tops.count - 1
+    var (from, until) = (Int.max, 0)
+    while tops.indices.contains(run) {
+      let top = CGFloat(tops[run])
+      let distance = lower ? top - end : offset - top
+      if distance > list.viewportExtent { break }
+      if distance >= -0.5 {
+        room -= 1
+        if room < 0 { break }
+        (from, until) = (min(from, Int(runs[2 * run])), max(until, Int(runs[2 * run + 1])))
+      }
+      run += step
+    }
+    reaching = from < until ? from..<until : 0..<0
+  }
+}
+
+/// Where the cells are. A closed row on the side where the offset goes along with a new height has to grow before the
+/// reader scrolls over it, or its content is never seen. So its cell, which shows nothing, reaches one viewport from
+/// there towards the reader: UIKit makes it as soon as the row is that near, and no scroll has to move it.
+extension BakeListMetrics {
+  private func reaches(_ row: Int) -> Bool { isEmpty(row) && emptyRuns.reaching.contains(row) }
+
+  func cellFrame(at row: Int) -> CGRect {
+    let frame = rowFrame(at: row)
+    return reaches(row) ? stretched(frame, up: emptyRuns.reachUp) : frame
+  }
+
+  /// Under the rows, and without touches. The slot of a cell that reaches up is at its lower end.
+  func cellIndex(at row: Int) -> Int {
+    reaches(row) ? (emptyRuns.reachUp ? BakeListCellIndex.reachesUp : BakeListCellIndex.reachesDown) : 0
+  }
+
+  /// Calls `body` for each row with a cell in `rect`.
+  func forEachCell(in rect: CGRect, _ body: (Int) -> Void) {
+    let rows = visibleRowRange(in: rect)
+    let near = emptyRows > 0 ? visibleRowRange(in: stretched(rect, up: !emptyRuns.reachUp)) : rows
+    for row in near where hasCell(at: row) && (rows.contains(row) || cellFrame(at: row).intersects(rect)) { body(row) }
+  }
+
+  private func stretched(_ rect: CGRect, up: Bool) -> CGRect {
+    let more = viewportExtent
+    var rect = rect
+    if horizontal {
+      rect.size.width += more
+      if up { rect.origin.x -= more }
+    } else {
+      rect.size.height += more
+      if up { rect.origin.y -= more }
+    }
+    return rect
+  }
+}
+
+enum BakeListCellIndex {
+  static let reachesDown = -1
+  static let reachesUp = -2
 }
 
 /// What JavaScript hears of the empty rows, each thing once: the `listNews…` to bind `listAsksForItems` to.
@@ -66,20 +152,30 @@ import CBakeNativeRust
 import UIKit
 
 extension BakeListMetrics {
-  /// The empty rows that get a cell. The core chooses for the whole list, so a scroll does not ask again.
-  mutating func chooseEmptyRows(offset: CGFloat, slots: Int) {
-    guard emptyRowsChanged else { return }
+  /// Whether to choose for `offset`. The core chooses for the whole list, so a scroll asks again only in a crowded one.
+  func mustChooseEmptyRows(at offset: CGFloat) -> Bool {
+    if emptyRowsChanged { return true }
+    guard emptyRows > 0 else { return false }
+    return emptyRuns.reachUp != holdsLowerEdge || (emptyRuns.isCrowded && emptyRuns.chosenAt != offset)
+  }
+
+  /// The empty rows that get a cell. False when the cells stay as they are.
+  mutating func chooseEmptyRows(offset: CGFloat, slots: Int) -> Bool {
+    guard mustChooseEmptyRows(at: offset) else { return false }
     emptyRowsChanged = false
     guard emptyRows > 0 else {
       shownEmptyRows.removeAll(keepingCapacity: true)
       emptyRuns = BakeListEmptyRuns()
-      return
+      return true
     }
+    let (reached, reachedUp) = (emptyRuns.reaching, emptyRuns.reachUp)
     // Taken out while it reads the rows, or its arrays would be copied.
     var empty = BakeListEmptyRuns()
     swap(&empty, &emptyRuns)
     empty.find(in: self, offset: offset)
-    let limit = max(0, slots - empty.inView)
+    empty.findReach(in: self, offset: offset, slots: slots)
+    empty.chosenAt = offset
+    let limit = empty.rests ? 0 : max(0, slots - empty.inView)
     let room = empty.tops.count + limit
     if empty.chosen.count < room { empty.chosen = Array(repeating: 0, count: room * 3 / 2) }
     var isShort = false
@@ -87,10 +183,15 @@ extension BakeListMetrics {
       empty.runs, empty.tops, empty.tops.count, empty.marked, empty.marked.count,
       Float(offset), Float(viewportExtent), Float(maxScroll), inverted, limit, &empty.chosen, &isShort
     )
-    empty.isShort = isShort && empty.knowsHeights
-    shownEmptyRows.removeAll(keepingCapacity: true)
-    for row in empty.chosen[..<count] { shownEmptyRows.append(Int(row)) }
+    empty.isShort = isShort && empty.knowsHeights && !empty.rests
+    let isSame = reached == empty.reaching && reachedUp == empty.reachUp
+      && shownEmptyRows.elementsEqual(empty.chosen[..<count]) { $0 == Int($1) }
+    if !isSame {
+      shownEmptyRows.removeAll(keepingCapacity: true)
+      for row in empty.chosen[..<count] { shownEmptyRows.append(Int(row)) }
+    }
     swap(&empty, &emptyRuns)
+    return !isSame
   }
 }
 

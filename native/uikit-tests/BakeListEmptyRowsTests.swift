@@ -67,6 +67,37 @@ final class BakeListEmptyRowsTests: XCTestCase {
     XCTAssertEqual(empty.inView, 2)
   }
 
+  /// Rows 2 and 3 are closed, the others 100 high. The reader is 150 past them.
+  func testTheCellOfAClosedRowReachesForTheReaderWhereTheOffsetGoesAlong() {
+    for flags in [BakeListFlags(), .inverted] {
+      var list = metrics([100, 100, 0, 0, 100, 100, 100, 100], flags: flags)
+      let up = flags.contains(.inverted)
+      let offset: CGFloat = up ? 50 : 350
+      func cells(_ y: CGFloat) -> [Int] {
+        var rows: [Int] = []
+        list.forEachCell(in: CGRect(x: 0, y: y, width: 300, height: 200)) { rows.append($0) }
+        return rows
+      }
+      func choose(slots: Int) {
+        var empty = BakeListEmptyRuns()
+        empty.find(in: list, offset: offset)
+        empty.findReach(in: list, offset: offset, slots: slots)
+        XCTAssertTrue(empty.rests)
+        list.emptyRuns = empty
+        list.shownEmptyRows = [3]
+      }
+      choose(slots: 24)
+      XCTAssertEqual(list.cellFrame(at: 3), CGRect(x: 0, y: 200, width: 300, height: 200), "\(flags)")
+      XCTAssertEqual(list.cellIndex(at: 3), up ? BakeListCellIndex.reachesUp : BakeListCellIndex.reachesDown)
+      XCTAssertEqual(list.rowFrame(at: 3).height, 0, "the row has its height")
+      XCTAssertEqual(cells(offset), [3, 5, 6, 7], "\(flags)")
+      XCTAssertEqual(cells(up ? 0 : 400), [6, 7], "\(flags): more than a viewport away")
+      choose(slots: 3)
+      XCTAssertEqual(cells(offset), [5, 6, 7], "\(flags): each slot has a row with a height")
+      XCTAssertEqual(list.cellIndex(at: 3), 0)
+    }
+  }
+
 #if canImport(UIKit)
   /// 400 rows that render nothing, then 5 of 100, in 24 slots. JavaScript commits after a bind only when the slot looks
   /// other than before. `open` gives row 200 another item, which is 50 high; `openUntold` says nothing of it.
