@@ -28,4 +28,4 @@ jobs:
           test -x "$lint"
           echo "BAKE_CSS_LINT=$lint" >> "$GITHUB_ENV"
       - run: node tests/e2e/prepare.ts web --only react/color-scheme,octane/color-scheme
-      - run: pnpm e2e:web scenarios/color-scheme/device-facts --reporter list
+      - run: pnpm e2e:web scenarios/color-scheme/device-facts.e2e.ts --reporter list
