@@ -115,7 +115,7 @@ final class PageTraitsTests: PageAppearanceTestCase {
     let page = try screen.addPage(className: "next")
     page.removeFromSuperview()
     let destination = BakePageController()
-    destination.install(page, from: screen.root, in: screen.nav)
+    destination.install(page, from: screen.root, in: screen.nav, barWithoutHeader: BakeBarState(of: screen.nav))
     screen.nav.pushViewController(destination, animated: false)
     await screen.settle()
     XCTAssertEqual(

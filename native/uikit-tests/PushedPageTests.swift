@@ -23,7 +23,7 @@ final class PushedPageTests: PageAppearanceTestCase {
     page.addSubview(header)
     page.removeFromSuperview()
     let destination = BakePageController()
-    destination.install(page, from: screen.root, in: screen.nav)
+    destination.install(page, from: screen.root, in: screen.nav, barWithoutHeader: BakeBarState(of: screen.nav))
     if checked { assertBehind(destination, isDark: className.contains("dark"), "before the push of \(className)") }
     screen.nav.pushViewController(destination, animated: animated)
     if !animated { await screen.settle() }
@@ -70,7 +70,7 @@ final class PushedPageTests: PageAppearanceTestCase {
     let page = try screen.addPage(className: "page clear")
     page.removeFromSuperview()
     let destination = BakePageController()
-    destination.install(page, from: screen.root, in: screen.nav)
+    destination.install(page, from: screen.root, in: screen.nav, barWithoutHeader: BakeBarState(of: screen.nav))
     XCTAssertEqual(destination.view.backgroundColor, .purple)
   }
 
