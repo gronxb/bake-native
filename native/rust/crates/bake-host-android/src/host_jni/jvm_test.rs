@@ -368,11 +368,30 @@ fn check_holds(env: &mut JNIEnv, host: &JObject) {
     use super::{
         Java_com_bakenative_BakeNativeRootView_nativeDestroy as destroy,
         Java_com_bakenative_BakeNativeRootView_nativeReset as reset,
+        Java_com_bakenative_BakeNativeRootView_nativeTrimMemory as trim,
     };
     let freed = |env: &mut JNIEnv| env.get_field(host, "freed", "I").unwrap().i().unwrap();
     let end = |env: &mut JNIEnv, handle| unsafe {
         destroy(env.unsafe_clone(), JObject::null().into(), handle) != 0
     };
+
+    // A trim frees nodes that a function further out can still use, so it waits. The other root does not.
+    let (used, other) = (create_instance(env, host), create_instance(env, host));
+    unsafe {
+        let trimmed = |handle| trim(env.unsafe_clone(), JObject::null().into(), handle, 0) != 0;
+        let (outer, instance) = hold_mut(used);
+        let node = instance.doc.create_node(Tag::View);
+        bake_core::doc::Doc::release_node_async(node);
+        let nodes = instance.doc.live_nodes;
+        assert!(!trimmed(used));
+        assert_eq!(instance.doc.live_nodes, nodes);
+        assert!(trimmed(other));
+        drop(outer);
+        assert!(trimmed(used));
+        assert_eq!(hold_mut(used).1.doc.live_nodes, nodes - 1);
+        assert!(trimmed(0), "a closed root has nothing to wait for");
+    }
+    assert!(end(env, used) && end(env, other));
 
     let alone = create_instance(env, host);
     assert!(end(env, alone), "nothing uses it");

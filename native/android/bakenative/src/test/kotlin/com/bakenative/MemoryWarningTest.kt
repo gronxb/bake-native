@@ -1,0 +1,195 @@
+package com.bakenative
+
+import android.app.Activity
+import android.app.Application
+import android.content.ComponentCallbacks2
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.widget.FrameLayout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
+import java.lang.ref.WeakReference
+import java.time.Duration
+
+/** The system's memory warning reaches every open root. The app calls nothing (#547). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 34], shadows = [ShadowNativeRoot::class], instrumentedPackages = ["com.bakenative"])
+@Suppress("DEPRECATION")
+class MemoryWarningTest {
+    private val controller = Robolectric.buildActivity(Activity::class.java).setup()
+    private val activity = controller.get()
+    private val app: Application = RuntimeEnvironment.getApplication()
+    private val window = FrameLayout(activity)
+    private val opened = ArrayList<BakeNativeRootView>()
+
+    @Before
+    fun setUp() {
+        NativeCalls.reset()
+        // A root that waits asks again in every frame. By default one idle call plays all of them.
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        activity.setContentView(window)
+    }
+
+    @After
+    fun tearDown() {
+        opened.forEach { it.destroy() }
+        NativeCalls.reset()
+    }
+
+    /** A card: smaller than the window and not at its corner. */
+    private fun open(handle: Long): BakeNativeRootView {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try { BakeNativeRootView(activity) } finally { BakeNativeRootView.skipNativeInitForTest = false }
+        root.nativeHandle = handle
+        window.addView(root, FrameLayout.LayoutParams(200, 120).apply { setMargins(40, 90, 0, 0) })
+        idle()
+        opened += root
+        return root
+    }
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    /** What was asked for since the last call, without roots that another test class left open. */
+    private fun trims() =
+        NativeCalls.trims.filter { it.first in A..C }.sortedBy { it.first }.also { NativeCalls.trims.clear() }
+
+    private fun warn(level: Int): List<Pair<Long, Int>> {
+        app.onTrimMemory(level)
+        idle()
+        return trims()
+    }
+
+    private fun frame() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+
+    private val hidden = ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+    private val critical = ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+
+    @Test
+    fun everyOpenRootIsTrimmedOnceAndAClosedOneIsNot() {
+        val closed = open(A)
+        open(B)
+        open(C)
+        closed.destroy()
+        assertEquals(listOf(B to 1, C to 1), warn(critical))
+        // The app forwards it as well, as the guide of 0.13.0 says.
+        app.onTrimMemory(critical)
+        opened.forEach { it.onTrimMemory() }
+        idle()
+        assertEquals(listOf(B to 1, C to 1), trims())
+    }
+
+    @Test
+    fun aVisibleAppIsNotStoppedForAnEarlyLevel() {
+        open(A)
+        assertEquals(emptyList<Any>(), warn(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE))
+        assertEquals(emptyList<Any>(), warn(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW))
+        app.onLowMemory()
+        idle()
+        assertEquals(listOf(A to 1), trims())
+    }
+
+    @Test
+    fun aRootOfAStoppedActivityIsHiddenAndOneThatIsBackInTimeIsLeftAlone() {
+        open(A)
+        controller.pause().stop()
+        assertEquals(listOf(A to 0), warn(hidden))
+        app.onTrimMemory(hidden)
+        controller.start().resume()
+        opened.single().updateVisibility("visible")
+        idle()
+        assertEquals(emptyList<Any>(), trims())
+    }
+
+    /** Its activity is gone, but nobody called `destroy()`. */
+    @Test
+    fun aRootOfADestroyedActivityIsStillTrimmed() {
+        open(A)
+        controller.pause().stop().destroy()
+        assertEquals(listOf(A to 0), warn(hidden))
+    }
+
+    @Test
+    fun aHeldRootDoesNotKeepTheOtherWaiting() {
+        open(A)
+        open(B)
+        NativeCalls.heldRoot = A
+        assertEquals(1, warn(critical).count { it.first == B })
+        frame()
+        assertEquals(listOf(A to 1), trims())
+        NativeCalls.heldRoot = 0L
+        frame()
+        assertEquals(listOf(A to 1), trims())
+        repeat(3) { frame() }
+        assertEquals(emptyList<Any>(), trims())
+    }
+
+    @Test
+    fun aFingerIsToldUntilItLeavesAlsoWhenNobodyTookIt() {
+        val root = open(A)
+        val now = SystemClock.uptimeMillis()
+        fun send(action: Int) = MotionEvent.obtain(now, now, action, 20f, 20f, 0).let { root.dispatchTouchEvent(it); it.recycle() }
+        root.setOnTouchListener { _, _ -> true }
+        send(MotionEvent.ACTION_DOWN)
+        assertTrue(root.touchStream.touching)
+        assertEquals(listOf(A to 2), warn(critical))
+        send(MotionEvent.ACTION_UP)
+        assertFalse(root.touchStream.touching)
+        assertEquals(listOf(A to 1), warn(critical))
+        // Android sends nothing more after a first event that no view took.
+        root.touchStream.after(root, MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 20f, 20f, 0), taken = false)
+        assertFalse(root.touchStream.touching)
+    }
+
+    /** The process opens BakeNative once and never again: nothing of it stays behind in the application. */
+    @Test
+    fun theListenerLeavesWithTheLastRoot() {
+        val listening = ArrayList<Boolean>()
+        val stub = object : android.content.ContextWrapper(app) {
+            override fun getApplicationContext() = this
+            override fun registerComponentCallbacks(callback: android.content.ComponentCallbacks) { listening += true }
+            override fun unregisterComponentCallbacks(callback: android.content.ComponentCallbacks) { listening += false }
+        }
+        var open = 0
+        val warnings = BakeMemoryWarnings(roots = { open > 0 }, warn = {})
+        repeat(2) { open++; warnings.start(stub) }
+        open--
+        warnings.stopIfUnused()
+        assertEquals(listOf(true), listening)
+        open--
+        warnings.stopIfUnused()
+        assertEquals(listOf(true, false), listening)
+        // It opens again, is forgotten without `destroy()`, and the next warning ends it.
+        open++
+        warnings.start(stub)
+        open--
+        warnings.onTrimMemory(hidden)
+        assertEquals(listOf(true, false, true, false), listening)
+    }
+
+    @Test
+    fun theListenerKeepsNoRootAlive() {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val forgotten = try { WeakReference(BakeNativeRootView(app)) } finally { BakeNativeRootView.skipNativeInitForTest = false }
+        app.onTrimMemory(hidden)
+        idle()
+        assertEquals(emptyList<String>(), stillHeld(mapOf("root" to forgotten)))
+    }
+}
+
+// Handles that no other test uses.
+private const val A = 54701L
+private const val B = 54702L
+private const val C = 54703L

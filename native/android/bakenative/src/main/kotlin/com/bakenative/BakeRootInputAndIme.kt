@@ -323,7 +323,7 @@ internal inline fun BakeActivePress.dispatchPress(
     var activated = false
     if (ev.actionMasked != MotionEvent.ACTION_DOWN && !owns(surface)) {
         val handled = dispatch()
-        stream?.after(container, ev)
+        stream?.after(container, ev, handled)
         return handled
     }
     stream?.before(container, ev)
@@ -346,7 +346,7 @@ internal inline fun BakeActivePress.dispatchPress(
     val handled = dispatch()
     if (activated) flushDown()
     if (ev.actionMasked == MotionEvent.ACTION_DOWN) tellDown()
-    stream?.after(container, ev)
+    stream?.after(container, ev, handled || activated)
     // Android delivers no terminal event if neither the target nor CSS took this down.
     if (ev.actionMasked == MotionEvent.ACTION_DOWN && !handled && !activated && owns(surface)) clear()
     return handled || activated
