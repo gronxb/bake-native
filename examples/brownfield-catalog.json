@@ -1272,11 +1272,22 @@
       "bundle": "view-swap"
     },
     {
+      "id": "fetch-redirect",
+      "renderer": "react",
+      "category": "apps",
+      "section": "screen",
+      "order": 102,
+      "title": "Fetch redirects",
+      "description": "Stop at a redirect or follow it to a second address, against two local HTTP servers",
+      "example": "examples/fetch-redirect",
+      "bundle": "fetch-redirect"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 102,
+      "order": 103,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

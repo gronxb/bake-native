@@ -170,6 +170,9 @@ void installHostBridgeBindings(jsi::Runtime &rt, jsi::Object &bnObj, HostBridgeC
             return valueToJsi(rt, &sync_val);
           }));
 
+  // Every host in this binary stops at a redirect when HttpStream.open says `redirect: 'error'`.
+  bnObj.setProperty(rt, "fetchRedirect", true);
+
   // Host fetch transport hook (direct headers object, zero JSON)
   bnObj.setProperty(
       rt,
