@@ -74,7 +74,7 @@ final class BakePageController: UIViewController {
     let style = look.style
     // iOS 26 blurs the page under the bar into this color, and the title stands on it.
     if look.pageArgb == 0 {
-      let hosts = root.backgroundColor ?? .systemBackground
+      let hosts = root.hostsBackground ?? .systemBackground
       if view.backgroundColor != hosts { view.backgroundColor = hosts }
     } else if look.pageArgb != backgroundArgb {
       view.backgroundColor = bakeColor(look.pageArgb)

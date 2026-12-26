@@ -122,23 +122,28 @@ Set `titleColor` and `tintColor` together with `transparent`. Choose colors that
 
 `titleColor` colors the title and `tintColor` colors the actions. Without them:
 
-- **iOS:** the title follows [the page's color](#default-colors), which can differ from the picture behind the bar.
+- **iOS:** the title gets its [default color](#default-colors), which can differ from the picture behind the bar.
 - **Other platforms:** the title is dark in light mode and light in dark mode, whatever is behind it.
 
 ### Default colors [#default-colors]
 
-On iOS, a header takes its title color from the page, not from the system's light or dark mode. The first rule that applies decides:
+From the next release, an iOS header takes its title color from the page:
+
+| On iOS | In version 0.13.0 | From the next release |
+| --- | --- | --- |
+| Title color | Follows the system's light or dark mode. A light page in a dark system gets a white title, and `color-scheme: dark` alone does not change it. | The first rule below that applies. |
+| Behind a pushed page without a color | The color of the first page. | The color of rule 4. |
 
 | Order | What is set | The title follows |
 | --- | --- | --- |
 | 1 | `titleColor` | That color, always. |
 | 2 | `backgroundColor`, without `transparent` | That color. A partly transparent one is laid over the page's color first. |
-| 3 | A color on the page | The box that fills the page, else `html`, else `body`. |
+| 3 | A color on the page | The box that fills the page, else a box around the page, else `html`, else `body`. |
 | 4 | None of these | The color the host app gave the root view, else the canvas. |
 
 The canvas is white. It is dark when `html` has `color-scheme: dark`, or `light dark` in a dark system.
 
-From the next release, a page you push does not take the color of the page it was pushed from. In version 0.13.0, a page without a color shows that color. Give each page its own color, or set one on `html` or `body`.
+With a dark first page, light text on a pushed page can stand on white after the update. Put `color-scheme: dark` on `html`, or give `html`, `body` or that page a color.
 
 For light text, paint the page dark or put `color-scheme: dark` on `html`. A dark system alone does not do it, unless rule 4 gives a color that changes with the mode. To follow the system, give the page a color for each mode:
 

@@ -126,6 +126,42 @@ struct BakePageLooks {
   }
 }
 
+/// Whose color the root view's background is: this view's, which paints its page's color or the
+/// canvas there, or the host app's. The host's is kept while a painted one is over it.
+struct BakeRootBackground {
+  private var painted: UIColor?
+  private var isPainted = false
+  /// `.some(nil)`: the host took the color away.
+  private var covered: UIColor??
+
+  init() {}
+
+  /// A new view, which paints `color` before the host gave one.
+  init(painted color: UIColor?) {
+    painted = color
+    isPainted = true
+  }
+
+  /// The color the host gave, while the view has `now`. `.none`: it gave none. `.some(nil)`: it took it away.
+  func hosts(_ now: UIColor?) -> UIColor?? {
+    isPainted && now == painted ? covered : .some(now)
+  }
+
+  /// The view paints `color` in place of `before`.
+  mutating func painted(_ color: UIColor?, over before: UIColor?) {
+    covered = hosts(before)
+    painted = color
+    isPainted = true
+  }
+
+  /// The host's color shows again. The answer is the color for the view, `now` where the host gave none.
+  mutating func uncovered(from now: UIColor?) -> UIColor? {
+    guard let given = hosts(now) else { return now }
+    self = BakeRootBackground()
+    return given
+  }
+}
+
 /// How the bars over one page look.
 struct BakeBarLook {
   var style: BakeBarStyle
@@ -151,10 +187,16 @@ extension BakeNativeRootView {
 
   /// The color the host app gave this view, which shows where a page has none. 0: it gave none, and the canvas does.
   private var hostsArgb: UInt32 {
-    guard backgroundColor != paintedBackground else { return 0 }
+    guard let hosts = hostsBackground else { return 0 }
     // In the host's mode: a dark page gives this view dark traits of its own.
     let traits = UITraitCollection(userInterfaceStyle: systemIsDark ? .dark : .light)
-    return bakeArgb((backgroundColor ?? .systemBackground).resolvedColor(with: traits))
+    return bakeArgb(hosts.resolvedColor(with: traits))
+  }
+
+  /// The color the host app gave this view, also while the page's own is painted over it. nil: it gave
+  /// none. One that took it away gets the system's: without any, the page below shows through in a push.
+  var hostsBackground: UIColor? {
+    background.hosts(backgroundColor).map { $0 ?? .systemBackground }
   }
 
   /// Whether text over `page` (nil: the root's own page) needs light colors. Core decides; `bar` is
@@ -208,7 +250,7 @@ extension BakeNativeRootView {
   /// The page's own color. A page without one shows the document's canvas, never the root's page.
   func argbBehind(_ look: bake_page_look) -> UInt32 {
     if look.page_argb != 0 { return look.page_argb }
-    guard backgroundColor == paintedBackground, let doc else { return 0 }
+    guard hostsBackground == nil, let doc else { return 0 }
     return doc.use { core in bake_native_doc_canvas_argb(core) }
   }
 
