@@ -1,7 +1,7 @@
 //! `scroll` tells the app of each offset that changed, whoever changed it, once per drawn frame.
 //! The root is smaller than the window and does not start at its corner.
 use super::*;
-use bake_core::style_keys::{BAKE_LIST_FLAG_STICKY_BOTTOM, HANDLER_SCROLL, StyleKey};
+use bake_core::style_keys::{BAKE_LIST_FLAG_STICKY_BOTTOM, HANDLER_LAYOUT, HANDLER_SCROLL, StyleKey};
 use bake_core::tags::Tag;
 
 const KINDS: [Tag; 2] = [Tag::ScrollView, Tag::List];
@@ -218,4 +218,80 @@ fn a_scroll_before_the_runtime_is_told_when_it_is_there() {
     assert!(host.has_pending_rafs());
     assert_eq!(frame(&mut host), ["told 100"]);
     assert_eq!(frame(&mut host), [""; 0]);
+}
+
+/// One turn of the window: its tick, what it reads for a screen reader, and its frame after that. Gives what it read, and
+/// whether it takes another turn by itself.
+fn turn(host: &mut BakeDesktopHost, width: f32) -> (String, bool) {
+    if host.flush_rafs() > 0 {
+        host.commit_current();
+    }
+    host.take_visual_dirty();
+    let read = host.a11y_tree_json();
+    host.build_scene(width, 600., 1.);
+    (read, host.take_visual_dirty())
+}
+
+/// A page whose text says what the app heard. `onLayout` runs when the page has another width.
+fn boot_with_text(kind: Tag) -> BakeDesktopHost {
+    let mut host = boot(kind, 0);
+    eval(
+        &host,
+        &format!(
+            "var label = __bn.create({}), others = __bnDispatch, onLayout = function () {{}};
+            __bn.text(label, 'Start'); __bn.insert(page, label, null);
+            __bn.attr(page, 'style', 'width: 50%'); __bn.handlers(page, {HANDLER_LAYOUT});
+            __bnDispatch = function (key, type, n, extra) {{
+                if (type !== 'layout' || key !== 0) return others(key, type, n, extra);
+                onLayout(__bn.localRect(page).width);
+                return 1;
+            }};
+            __bn.commit();",
+            Tag::Text as u32
+        ),
+    );
+    frame(&mut host);
+    assert!(!turn(&mut host, 400.).1, "SETUP: {kind:?}: the page is still");
+    host
+}
+
+/// The app hears of a scroll while the window draws. What it changes then needs another look, or a screen reader has the
+/// page of before until something else changes.
+#[test]
+fn a_change_that_the_app_makes_when_it_hears_of_a_scroll_is_read_again() {
+    for kind in KINDS {
+        let mut host = boot_with_text(kind);
+        eval(&host, "onScroll = function (y) { __bn.text(label, 'At ' + y); }; __bn.scrollTo(scroll, 0, 100, false)");
+        let (read, again) = turn(&mut host, 400.);
+        assert!(read.contains("Start") && again, "{kind:?}: the frame that tells the app, again: {again}");
+        let (read, again) = turn(&mut host, 400.);
+        assert!(read.contains("At 100") && !again, "{kind:?}: the one after it, again: {again}: {read}");
+    }
+}
+
+/// The frame has the new size of the window, so its layout is the first one with that.
+#[test]
+fn a_change_that_the_app_makes_when_it_hears_of_a_new_size_is_read_again() {
+    let mut host = boot_with_text(Tag::ScrollView);
+    eval(&host, "onLayout = function (width) { __bn.text(label, 'Width ' + width); }");
+    let (read, again) = turn(&mut host, 300.);
+    assert!(read.contains("Start") && again, "the frame with the new size, again: {again}");
+    let (read, again) = turn(&mut host, 300.);
+    assert!(read.contains("Width 150") && !again, "the one after it, again: {again}: {read}");
+}
+
+/// Else a page with `onScroll` draws two frames for each step of a scroll.
+#[test]
+fn an_app_that_hears_of_a_scroll_and_changes_nothing_costs_no_other_frame() {
+    for kind in KINDS {
+        let mut host = boot_with_text(kind);
+        eval(&host, "var heard = 0; onScroll = function () { heard++; __bn.text(label, 'Start'); __bn.commit(); }");
+        for step in 1..=5 {
+            eval(&host, &format!("__bn.scrollTo(scroll, 0, {}, false)", step * 10));
+            assert!(!turn(&mut host, 400.).1, "{kind:?}: step {step}");
+        }
+        let before = host.logs().len();
+        eval(&host, "console.log('heard ' + heard)");
+        assert_eq!(host.logs()[before].1, "heard 5", "SETUP: {kind:?}");
+    }
 }
