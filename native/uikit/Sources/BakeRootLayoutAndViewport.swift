@@ -346,8 +346,6 @@ extension BakeNativeRootView {
   }
 
   func handleEnvironmentColorAppearanceChange() {
-    let newDark: UInt8 = environmentUserInterfaceStyle() == .dark ? 1 : 0
-    guard lastEnvDark != newDark else { return }
     invalidateSystemBarCache()
     syncEnvironment()
     if let doc, viewportSize.width > 0 && viewportSize.height > 0 {
