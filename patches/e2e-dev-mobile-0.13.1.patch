@@ -1,0 +1,25 @@
+diff --git a/dist/pool.js b/dist/pool.js
+--- a/dist/pool.js
++++ b/dist/pool.js
+@@ -376,5 +376,5 @@
+             }
+             try {
+-                await timed(took, `open ${app}`, () => runCommand(`open ${app}`, () => client.apps.open({ app, ...where }), info.signal, at));
++                await timed(took, `open ${app}`, () => runCommand(`open ${app}`, () => client.apps.open({ app, ...where, ...(where.platform === 'android' ? { testIme: false } : {}) }), info.signal, at));
+             }
+             catch (cause) {
+diff --git a/dist/surface.js b/dist/surface.js
+--- a/dist/surface.js
++++ b/dist/surface.js
+@@ -690,4 +690,5 @@
+             app,
+             ...this.selection(),
++            ...(this.options.platform === 'android' ? { testIme: false } : {}),
+             ...(relaunch ? { relaunch: true } : {}),
+             ...(launchArgs === undefined ? {} : { launchArgs: [...launchArgs] }),
+@@ -745,4 +746,5 @@
+             const open = () => client.apps.open({
+                 ...this.selection(),
++                ...(this.options.platform === 'android' ? { testIme: false } : {}),
+                 ...(target === undefined ? { app: url.href } : { app: target, url: url.href }),
+             });
