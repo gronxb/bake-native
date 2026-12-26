@@ -11,19 +11,26 @@ import { isDesktop } from './platform.ts';
  */
 export const HOSTED_ONLY = {
   clipboard: {
-    test: 'Clipboard round-trips text or reports permission/availability gate',
+    tests: [
+      'Clipboard round-trips text or reports permission/availability gate',
+      'Octane System modules copies and reads clipboard text without module errors',
+      'React System modules copies and reads clipboard text without module errors',
+    ],
     why: 'it replaces what the person has copied',
   },
   keychain: {
-    test: 'SecureStorage keeps a value across a relaunch, in both layouts',
+    tests: ['SecureStorage keeps a value across a relaunch, in both layouts'],
     why: "it writes and deletes values in the person's keychain or Credential Manager",
   },
   'store review': {
-    test: 'StoreReview settles where it is available and refuses where it is not',
+    tests: ['StoreReview settles where it is available and refuses where it is not'],
     why: 'it can open a rating prompt in front of the person',
   },
   'clipboard, keychain and store review': {
-    test: 'all 20 first-party modules pass together via Run All',
+    tests: [
+      'all 20 first-party modules pass together via Run All',
+      'React verifier runs all 20 modules and reports the aggregate',
+    ],
     why: 'it calls every module, also the three above',
   },
 } as const;

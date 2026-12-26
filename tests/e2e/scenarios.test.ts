@@ -152,19 +152,22 @@ test('a common spec declares no platform, a bound spec declares it through only(
   }
 });
 
-test('each test of HOSTED_ONLY exists once and asks hostedOnly before anything else', async () => {
-  const { pairs } = await collect();
-  const sources = [...specSources('scenarios'), ...specSources('platform')];
-  for (const [what, { test, why }] of Object.entries(HOSTED_ONLY)) {
-    assert.ok(why.trim(), what);
-    const found = new Set(pairs.filter((pair) => pair.titlePath.at(-1) === test).map(label));
-    assert.equal(found.size, 1, `${what}: no one test is named ${JSON.stringify(test)}`);
-    const { source } = sources.find(({ source }) => source.includes(`test('${test}'`))!;
-    const body = source.slice(source.indexOf(`test('${test}'`)).split('=> {')[1]!;
-    assert.ok(body.trimStart().startsWith(`hostedOnly(platform, '${what}');`), `${test}: hostedOnly is its first line`);
+test('each test of HOSTED_ONLY exists once and asks hostedOnly before anything else', () => {
+  const sources = ['scenarios', 'platform', 'agent-qa'].flatMap((dir) => specSources(dir).map(({ source }) => source));
+  const entries = Object.entries(HOSTED_ONLY).flatMap(([what, { tests }]) => tests.map((title) => ({ what, title })));
+  for (const { what, title } of entries) {
+    const found = sources.flatMap((source) =>
+      source.split(/\btest\(\s*/).filter((rest) => rest.startsWith(`'${title}',`)),
+    );
+    assert.equal(found.length, 1, `${what}: no one test is named ${JSON.stringify(title)}`);
+    const body = found[0]!.split('=> {')[1]!;
+    assert.ok(
+      body.trimStart().startsWith(`hostedOnly(platform, '${what}');`),
+      `${title}: hostedOnly is its first line`,
+    );
   }
-  const calls = sources.flatMap(({ source }) => source.match(/hostedOnly\(/g) ?? []);
-  assert.equal(calls.length, Object.keys(HOSTED_ONLY).length, 'each call belongs to one entry');
+  const calls = sources.flatMap((source) => source.match(/hostedOnly\(/g) ?? []);
+  assert.equal(calls.length, entries.length, 'each call belongs to one entry');
 });
 
 test('every runnable test belongs to one catalog screen, with no model steps', async () => {
