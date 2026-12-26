@@ -145,7 +145,7 @@ async function main([action, serial, apk, jar, ...pages]) {
         );
         picture(page);
         const last = {
-          update: () => updatedText(UPDATE.times, 0),
+          update: () => updatedText(UPDATE.times, 0, page.split('-')[1]),
           keep: () => keptText(UPDATE.times, 0),
           remount: () => remountedText(page.split('-')[1], UPDATE.times * blocks, 0),
         }[action]();

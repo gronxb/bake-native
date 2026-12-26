@@ -3,6 +3,7 @@
 //   trial-pieces.mjs run <out-planted> <results> planted   12 starts of the three pages of `pieces`, about 9 minutes, in a lease of its own
 //   trial-pieces.mjs read <results> [--decided]            the rounds and leases that each row needs
 //   trial-pieces.mjs size <results> <results-planted> [--decided]   how large the planted work is, before the planted side is used in a row
+// TRIAL=kerning does all of it for the four pages of rules-kerning.md: about 12 minutes for each side.
 // run needs SERIAL, FLING_JAR and LANES, see beside.mjs. If something of ours ran beside a trial, only that is said;
 // --decided is for after the audit's decision: then the numbers come too.
 import { execFileSync } from 'node:child_process';
@@ -18,9 +19,16 @@ import { ENOUGH, LEASE_SECONDS, spreadOf, STARTS } from './trial.mjs';
 
 export const KINDS = ['mount', 'update', 'keep'];
 const TEXTS = ['wrapped', 'pieces', 'styles', 'clamped'];
-export const PAGES = KINDS.flatMap((kind) => TEXTS.map((text) => ({ kind, page: `text-${text}-${kind}` })));
+/** TRIAL=kerning: the four pages of rules-kerning.md. All of them have the planted work. */
+export const KERNING = ['mount', 'update'].flatMap((kind) =>
+  ['kerned', 'repeated'].map((text) => ({ kind, page: `text-${text}-${kind}` })),
+);
+const kerning = process.env.TRIAL === 'kerning';
+export const PAGES = kerning
+  ? KERNING
+  : KINDS.flatMap((kind) => TEXTS.map((text) => ({ kind, page: `text-${text}-${kind}` })));
 /** `styles` and `clamped` have the same texts and the same planted work. */
-export const PLANTED_PAGES = PAGES.filter(({ page }) => page.startsWith('text-pieces-'));
+export const PLANTED_PAGES = PAGES.filter(({ page }) => kerning || page.startsWith('text-pieces-'));
 
 /** The fewest rounds of one lease, then of two, with a chance of 90 % or more for an "ok" without a difference. Undefined: two are not enough. */
 export function needed({ spread, seconds, starts }, chance = chanceAfter) {

@@ -7,8 +7,10 @@ import {
   REMOUNT,
   ROWS,
   UPDATE,
+  isKorean,
   keptText,
   nameOf,
+  pairOf,
   piecesOf,
   remountedText,
   rowsOf,
@@ -29,7 +31,8 @@ const EM: Record<string, number> = {
   '/': 0.35,
   R: 0.64,
 };
-const width = (text: string, scale = 1) => [...text].reduce((sum, c) => sum + (EM[c] ?? 0.56), 0) * FONT * scale;
+const HANGUL_EM = 0.92;
+const width = (text: string, scale = 1) => [...text].reduce((sum, c) => sum + (EM[c] ?? (c >= '가' ? HANGUL_EM : 0.56)), 0) * FONT * scale;
 
 function lines(text: string, scale: number, box = BOX) {
   let count = 1;
@@ -132,6 +135,36 @@ test('the kinds in pieces have the texts of wrapped, and no piece is empty', () 
     expect(first.split(' ')).toHaveLength(3);
     expect(second).toMatch(/^ \w/);
   }
+});
+
+test('the color changes between two other letters in each text of the kerned pages, in Latin and in Korean', () => {
+  const all = Array.from({ length: (UPDATE.times + 1) * UPDATE.rows }, (_, row) => row);
+  for (const kind of ['kerned', 'repeated'] as const) {
+    expect(rowsOf(kind)).toHaveLength(1000);
+    const seams = all.map((row) => {
+      const text = updatedText(Math.floor(row / UPDATE.rows), row % UPDATE.rows, kind);
+      const [first, second] = piecesOf(text, kind);
+      expect(first + second).toBe(text);
+      expect(first.at(-1)! + second[0]).toBe(pairOf(kind, row));
+      expect(/[가-힣]$/.test(first) && /^[가-힣]/.test(second)).toBe(isKorean(row));
+      return pairOf(kind, row);
+    });
+    // The core keeps 512 pairs: `kerned` finds none of its pairs there, `repeated` all but the first eight.
+    expect(new Set(seams).size).toBe(kind === 'kerned' ? all.length : 8);
+    const words = all
+      .flatMap((row) => updatedText(Math.floor(row / UPDATE.rows), row % UPDATE.rows, kind).split(' '))
+      .filter((word) => !/[가-힣]/.test(word));
+    expect(new Set(words).size).toBe(words.length);
+  }
+});
+
+test('the kerned texts have 2 to 4 lines too, and no word wider than the box', () => {
+  for (const kind of ['kerned', 'repeated'] as const)
+    for (const scale of [0.95, 1, 1.05]) {
+      const texts = Array.from({ length: 6100 }, (_, row) => updatedText(0, row, kind));
+      expect([...new Set(texts.map((text) => lines(text, scale)))].toSorted()).toEqual([2, 3, 4]);
+      for (const text of texts) for (const word of text.split(' ')) expect(width(word, scale)).toBeLessThan(BOX);
+    }
 });
 
 test('the page of a list fits in its root with the margin of body, so a swipe moves the list', () => {

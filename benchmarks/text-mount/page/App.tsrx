@@ -6,6 +6,7 @@ import {
 // The variants of bench-scroll for #532. build.sh puts this over examples/bench-scroll/src.
 // VITE_BENCH_TEXT=wrapped|fits|address: the rows' text (rows.ts). pieces: that of wrapped as two texts of one style in a text.
 // styles: the second one has another color. clamped: styles with a line clamp that cuts nothing.
+// kerned, repeated: two colors that change inside a word, for the kerning over a color (rules-kerning.md).
 // VITE_BENCH_LIST=virtual: the rows in a List, for scrolling. update: 100 rows whose texts change 60 times, for the text update.
 // keep: the same, but only the number at the start of each text changes, so that no piece moves.
 // remount: label|wrapped, all on the screen, 60 times with new views and texts, for the first mount with its first drawing (#514).
@@ -23,13 +24,13 @@ const HEIGHT = ROW_HEIGHT[TEXT];
 const rows = REMOUNTS ? [] : rowsOf(TEXT);
 const places = REMOUNTS ? Array.from({ length: REMOUNT[KIND].rows }, (_, id) => id) : [];
 // `.page` leaves room for the 8px margin of body. With 100vh the page was taller than its root: it scrolled by 8 px and took the first swipe.
-const IN_PIECES = TEXT === 'pieces' || TEXT === 'styles' || TEXT === 'clamped';
+const IN_PIECES = TEXT === 'pieces' || TEXT === 'styles' || TEXT === 'clamped' || TEXT === 'kerned' || TEXT === 'repeated';
 const textClass = TEXT === 'fits' || TEXT === 'address' ? 'text cut' : TEXT === 'clamped' ? 'text clamp' : 'text';
 const secondClass = TEXT === 'pieces' ? 'same' : 'other';
 
 // A style belongs to its own component: the rules of App reach neither these texts nor the rows of the update page.
 function RowText(props: { text: string }) @{
-  const [first, second] = piecesOf(props.text);
+  const [first, second] = piecesOf(props.text, TEXT);
 
   <>
     <style>
@@ -68,7 +69,7 @@ function UpdatedRows() @{
     <view>
       @for (const r of rows.slice(0, UPDATE.rows); key r.id) {
         <view class="row" style={{ height: HEIGHT + 'px' }}>
-          <RowText text={KEEP ? keptText(time, r.id) : updatedText(time, r.id)} />
+          <RowText text={KEEP ? keptText(time, r.id) : updatedText(time, r.id, TEXT)} />
         </view>
       }
     </view>

@@ -29,6 +29,9 @@ done
 for text in pieces styles clamped; do for list in mount update keep; do
   names+=("text-$text-$list"); extras+=(--extra "text-$text-$list|$page|text $text $list|#1067")
 done; done
+for text in kerned repeated; do for list in mount update; do
+  names+=("text-$text-$list"); extras+=(--extra "text-$text-$list|$page|text $text $list|#1159")
+done; done
 for text in label wrapped; do names+=("text-$text-remount"); extras+=(--extra "text-$text-remount|$page|text $text remount|#514"); done
 use() { # <name>: the two settings of App.tsrx, for the next build. Nothing of the page before may stay.
   local rest=${1#text-}; export VITE_BENCH_TEXT=${rest%-*} VITE_BENCH_LIST=plain

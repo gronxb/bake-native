@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { runsOf } from './round-math.mjs';
-import { needed, PAGES, PLANTED_PAGES, report, runAll, sizeOf } from './trial-pieces.mjs';
+import { KERNING, needed, PAGES, PLANTED_PAGES, report, runAll, sizeOf } from './trial-pieces.mjs';
 import { LEASE_SECONDS, STARTS } from './trial.mjs';
 
 const said = ({ kind, page }: { kind: string; page: string }) =>
@@ -22,6 +22,15 @@ test('each of the twelve pages of the rules starts twelve times, and every secon
   expect(notes[0]).toEqual({ start: 0, page: 'text-wrapped-mount', ms: 90, seconds: 3, freeMib: 40_000, beside: [] });
   expect(notes[12]).toMatchObject({ start: 1, page: 'text-clamped-keep', ms: 34 });
   for (const { page } of PAGES) expect(notes.filter((note) => note.page === page)).toHaveLength(STARTS);
+});
+
+test('the four pages of the kerning are pages that android.mjs and rounds.mjs know', () => {
+  expect(KERNING).toEqual([
+    { kind: 'mount', page: 'text-kerned-mount' },
+    { kind: 'mount', page: 'text-repeated-mount' },
+    { kind: 'update', page: 'text-kerned-update' },
+    { kind: 'update', page: 'text-repeated-update' },
+  ]);
 });
 
 test('too little space stops the trial, before it and in it, and the reason is kept', () => {

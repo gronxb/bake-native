@@ -8,6 +8,7 @@ The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py
 ios needs SIM, the simulator's id. android needs SERIAL and FLING_JAR (tools/android-fling of keep/738-fling at d94d09280).
 TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it wrapped, fits and address run.
 "wrapped pieces styles clamped" are the four kinds of rules-ellipsis.md. They have mount, update and keep pages; only wrapped can scroll.
+"kerned repeated" are the two of rules-kerning.md, with mount and update pages.
 REMOUNT_PAGES, for example "text-label-remount", does the same for the two pages of android-remount.
 android needs LANES too: the list of the lanes on this machine, see beside.mjs. What of ours ran beside the row is the first line of the result.
 If something did, a run and `read` print only that line and end with 3. --decided is for after the audit's decision: then the numbers come too.
@@ -22,15 +23,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "gate"))
 import gate
 
-ROWS = {"wrapped": 1000, "fits": 500, "address": 500, "pieces": 1000, "styles": 1000, "clamped": 1000}
-IN_PIECES = ("pieces", "styles", "clamped")
+ROWS = {"wrapped": 1000, "fits": 500, "address": 500, "pieces": 1000, "styles": 1000, "clamped": 1000, "kerned": 1000, "repeated": 1000}
+IN_PIECES = ("pieces", "styles", "clamped", "kerned", "repeated")
 TEXTS = os.environ.get("TEXT_KINDS", "").split() or [kind for kind in ROWS if kind not in IN_PIECES]
 if not set(TEXTS) <= set(ROWS):
     sys.exit(f"TEXT_KINDS={os.environ['TEXT_KINDS']}: only {' '.join(ROWS)}")
 MOUNT = tuple(f"text-{kind}-mount" for kind in TEXTS)
 SCROLL = tuple(f"text-{kind}-scroll" for kind in TEXTS if kind not in IN_PIECES)
 UPDATE = tuple(f"text-{kind}-update" for kind in TEXTS if kind == "wrapped" or kind in IN_PIECES)
-KEEP = tuple(page.replace("-update", "-keep") for page in UPDATE)
+KEEP = tuple(page.replace("-update", "-keep") for page in UPDATE if page.split("-")[1] not in ("kerned", "repeated"))
 REMOUNT = tuple(os.environ.get("REMOUNT_PAGES", "text-label-remount text-wrapped-remount").split())
 if not REMOUNT or not set(REMOUNT) <= {"text-label-remount", "text-wrapped-remount"}:
     sys.exit(f"REMOUNT_PAGES={os.environ['REMOUNT_PAGES']}: only text-label-remount text-wrapped-remount")
