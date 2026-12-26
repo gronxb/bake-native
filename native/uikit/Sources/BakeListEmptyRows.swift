@@ -35,6 +35,7 @@ struct BakeListEmptyRuns {
     runs.removeAll(keepingCapacity: true)
     tops.removeAll(keepingCapacity: true)
     marked.removeAll(keepingCapacity: true)
+    reaching = 0..<0
     for row in 0..<list.itemCount where list.isEmpty(row) {
       if !list.isMeasured(row) { marked.append(UInt32(row)) }
       if runs.last != UInt32(row) {
@@ -68,24 +69,48 @@ struct BakeListEmptyRuns {
     if last < count && isInView(last, in: list, offset) { runsInView += 1 }
 
     reachUp = list.holdsLowerEdge
-    guard inView + count > slots else {
-      reaching = 0..<list.itemCount
-      return
-    }
     // The rows of an inverted list go up.
     let step = reachUp && !list.inverted ? 1 : -1
     let end = offset + list.viewportExtent
     var room = slots - inView - runsInView
     var next = step > 0 ? last : first - 1
-    reaching = 0..<0
-    while next >= 0 && next < count && room > 0 {
+    var near = 0..<0
+    // How many runs are near and get no slot. More than three do not matter.
+    var missing = 0
+    while next >= 0 && next < count && missing < 3 {
       let run = Int(runs[2 * next])..<Int(runs[2 * next + 1])
       let top = list.rowOrigin(at: run.lowerBound)
       if (reachUp ? top - end : offset - top) > list.viewportExtent { break }
-      reaching = reaching.isEmpty ? run : min(reaching.lowerBound, run.lowerBound)..<max(reaching.upperBound, run.upperBound)
-      room -= 1
       next += step
+      if room > 0 {
+        near = near.isEmpty ? run : min(near.lowerBound, run.lowerBound)..<max(near.upperBound, run.upperBound)
+        room -= 1
+      } else {
+        missing += 1
+      }
     }
+    // The room changes by two runs while one section scrolls by, and each change of `reaching` is a layout.
+    let all = 0..<list.itemCount
+    if room >= 0 && missing == 0 {
+      reaching = all
+    } else if !(reaching == all && room >= 0 && missing < 3) && !holds(near) {
+      reaching = near
+    }
+  }
+
+  /// Whether `reaching` has the runs of `near` and at most two more.
+  private func holds(_ near: Range<Int>) -> Bool {
+    func count(_ rows: Range<Int>) -> Int { firstRun(from: rows.upperBound) - firstRun(from: rows.lowerBound) }
+    return (near.isEmpty || (reaching.lowerBound <= near.lowerBound && reaching.upperBound >= near.upperBound))
+      && count(reaching) <= count(near) + 2
+  }
+
+  /// The row of the run of `row` that is nearest to the viewport.
+  fileprivate func nearest(to row: Int, in list: BakeListMetrics, offset: CGFloat) -> (run: Int, row: Int) {
+    let run = firstRun(from: row + 1) - 1
+    let top = list.rowOrigin(at: row)
+    let fromEnd = list.inverted ? top >= offset + list.viewportExtent - 0.5 : top <= offset + 0.5
+    return (run, Int(fromEnd ? runs[2 * run + 1] - 1 : runs[2 * run]))
   }
 
   private func isInView(_ run: Int, in list: BakeListMetrics, _ offset: CGFloat) -> Bool {
@@ -116,6 +141,12 @@ struct BakeListEmptyRuns {
 extension BakeListMetrics {
   /// How many empty rows have a cell.
   var emptyRowsWithCell: Int { shownEmptyRows.count + extraEmptyRows.count }
+
+  /// Whether the cell of `row` is one more than its run needs to tell that it grew.
+  func isExtra(_ row: Int) -> Bool {
+    let place = extraEmptyRows.firstPlace(from: row)
+    return place < extraEmptyRows.count && extraEmptyRows[place] == row
+  }
 
   func hasCell(at row: Int) -> Bool {
     !isEmpty(row) || shownEmptyRows.contains(row) || extraEmptyRows.contains(row)
@@ -262,6 +293,10 @@ extension BakeListMetrics {
     empty.look(at: rows, in: self, offset: offset, slots: slots)
     guard empty.marked.isEmpty, !extraEmptyRows.isEmpty else { return false }
     if extraEmptyRows.contains(where: { isInView(rowOrigin(at: $0), offset: offset) }) { return false }
+    for row in extraEmptyRows {
+      let nearest = empty.nearest(to: row, in: self, offset: offset)
+      shownEmptyRows[nearest.run] = nearest.row
+    }
     extraEmptyRows.removeAll(keepingCapacity: true)
     return true
   }
@@ -293,8 +328,8 @@ extension BakeListMetrics {
       let from = place
       while place < count, empty.chosen[place] < empty.runs[2 * run + 1] { place += 1 }
       if from == place { continue }
-      // The row that stays when the run leaves the screen: the one at the nearer end.
-      let speaker = CGFloat(empty.tops[run]) <= offset + 0.5 ? place - 1 : from
+      let nearest = empty.nearest(to: Int(empty.runs[2 * run]), in: self, offset: offset).row
+      let speaker = empty.chosen[place - 1] == nearest ? place - 1 : from
       empty.speakers.append(Int(empty.chosen[speaker]))
       for other in from..<place where other != speaker { empty.extra.append(Int(empty.chosen[other])) }
     }
