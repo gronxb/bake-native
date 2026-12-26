@@ -177,6 +177,19 @@ class TabBarPlacementTest {
         assertTrue("the bar came back and takes no press", home.interactive)
     }
 
+    @Test
+    fun aRootAsHighAsItsContentKeepsNoBar() {
+        val home = bar("home")
+        val search = bar("search", hidden = true)
+        commit {
+            home.set("home", hidden = true)
+            search.set("search")
+        }
+        root.fitsContent = true
+        commit { home.set("home") }
+        assertEquals(emptyList<Any>(), shown())
+    }
+
     private companion object {
         const val WIDTH = 300
         const val HEIGHT = 400

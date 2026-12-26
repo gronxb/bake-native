@@ -427,21 +427,6 @@ private fun BakeNativeRootView.arrangeHeaderChrome() {
     }
 }
 
-private fun findVisibleTabBar(group: ViewGroup): BakeTabBarView? {
-    for (i in 0 until group.childCount) {
-        val c = group.getChildAt(i)
-        if (c is BakeTabBarView) {
-            if (c.visibility == View.VISIBLE) return c
-            continue
-        }
-        if (c is ViewGroup) {
-            val found = findVisibleTabBar(c)
-            if (found != null) return found
-        }
-    }
-    return null
-}
-
 internal fun BakeNativeRootView.setTabBarHostViewImpl(hostView: ViewGroup?) {
     val target = hostView?.takeIf { it !== this }
     val bar = pinnedTabBar
@@ -498,14 +483,17 @@ internal fun BakeNativeRootView.syncPinnedTabBar() {
     if (fitsContent) {
         (tabBarHostView as? BakePageContainer)?.hostedTabBar = null
         tabBarHostView = null
-        pinnedTabBar?.let { bar ->
+        // Also a hidden one that gave its place to another.
+        for (i in host.tabBarViews.indices) {
+            val bar = host.tabBarViews[i]
+            if (!bar.pinnedToRoot) continue
             bar.interactive = true
             bar.pinnedToRoot = false
             restoreUnpinnedTabBarAppearance(bar)
             (bar.parent as? BakePageContainer)?.hostedTabBar = null
             (bar.parent as? ViewGroup)?.removeView(bar)
-            pinnedTabBar = null
         }
+        pinnedTabBar = null
         layoutRootChildren(width, height)
         return
     }
@@ -522,13 +510,7 @@ internal fun BakeNativeRootView.syncPinnedTabBar() {
         restoreUnpinnedTabBarAppearance(current)
         pinnedTabBar = null
     }
-    if (pinnedTabBar == null) {
-        val found = findVisibleTabBar(pageScrollView)
-        if (found != null) {
-            found.pinnedToRoot = true
-            pinnedTabBar = found
-        }
-    }
+    pinnedTabBar = activeTabBar(pinnedTabBar, host.tabBarViews, pageScrollView)
     var hostedReparented = false
     pinnedTabBar?.let { bar ->
         bar.pinnedToRoot = true
