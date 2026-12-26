@@ -83,13 +83,20 @@ internal class BakeListEmptyRows(
         val old = metrics.shownRows
         short = false
         val size = if (metrics.emptyRows > 0) findShownRows(slots.items.size, offset) else -1
-        val same = if (size < 0) old == null else old != null && old.size == size && (0 until size).all { old[it] == shown[it] }
+        val same = if (size < 0) old == null else old != null && isShown(old, size)
         val next = if (same) old else if (size < 0) null else shown.copyOf(size)
         metrics.shownRows = next
         if (onBind != null) tellNews(onBind)
         if (same) return false
         val count = metrics.itemCount
         tellShownRows(old ?: IntArray(count) { it }, next ?: IntArray(count) { it }, metrics.inverted, changes)
+        return true
+    }
+
+    /** Whether [rows] are the [size] rows in [shown]. A loop, because a range makes an object for each row. */
+    private fun isShown(rows: IntArray, size: Int): Boolean {
+        if (rows.size != size) return false
+        for (i in 0 until size) if (rows[i] != shown[i]) return false
         return true
     }
 
