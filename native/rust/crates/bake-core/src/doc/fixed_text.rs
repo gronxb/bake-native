@@ -1,5 +1,6 @@
 //! A new text in a box of fixed width and height keeps the last layout, unless it runs out of the box by another amount
-//! than the text before it: what runs out is in the scroll range, the sticky limit and the height of what is around it.
+//! than the text before it and one of the two ends below everything else in the scroll box or the page around it: that
+//! end is in the scroll range, the sticky limit and the height of the page.
 use super::narrow_text::{self, keeps_words_whole};
 use super::text_measure::measurer;
 use super::*;
@@ -194,20 +195,18 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let text = n.text.as_deref().unwrap_or("");
         let letters = Letters::of(text);
-        // The last layout measured a text of the same kind, so its height has at least one line of this font.
-        let known = room.ascii == letters.ascii && (room.content > 0.0 || text.is_empty());
-        if room.shrunk == Shrunk::No && ends_inside(n, room, letters, (known && letters.ascii).then_some(room.content)) {
+        // The last layout measured letters of the same font, so its height has at least one line of it.
+        let known = room.ascii && letters.ascii && (room.content > 0.0 || text.is_empty());
+        if room.shrunk == Shrunk::No && ends_inside(n, room, letters, known.then_some(room.content)) {
             return true;
-        }
-        if !known && n.computed.inherited.line_height <= 0.0 {
-            return false;
         }
         let width = MeasureWidth::Definite(self.layout.leaf_width(id));
         // Pieces that the core made are of the old text.
         narrow_text::refresh(node);
         let (styled, fonts) = (self.styled_measure, self.styled_font_metrics);
         let content = measurer(&mut self.measurement(), styled, fonts, &RefCell::default())(node, width);
-        (room.shrunk == Shrunk::No || self.layout.is_as_high(id, content.1)) && self.layout.runs_out_alike(id, content)
+        (room.shrunk == Shrunk::No || self.layout.is_as_high(id, content.1))
+            && (self.layout.ends_in_room(id, content, room.height) || self.layout.runs_out_alike(id, content))
     }
 }
 

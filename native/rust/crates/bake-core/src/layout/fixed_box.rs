@@ -184,14 +184,21 @@ impl TaffyLayout {
             if is_page || self.scrolls(outer) {
                 // When the old content ran out, what the box holds can end where that one did.
                 let held = if fitted { l.scrollable_overflow_rect.bottom() } else { 0.0 };
-                // What a scroll box holds never ends above its own end. The page ends with all that runs out of it, see
+                // What a scroll box holds never ends above its own end, and a page with a height of its own counts only
+                // what ends below the window. A page as high as its content ends with all that runs out of it, see
                 // [`Self::page_end`]. The boxes that hang on the window are not in what the window holds.
                 let own_end = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
-                let end = if is_page { held } else { held.max(own_end) };
+                let end = if is_page && !self.page_fills(outer) { held } else { held.max(own_end) };
                 return Some(end - (start - l.border.top));
             }
             inner = outer;
         }
+    }
+
+    /// Whether content of the size `(w, h)`, measured at [`Self::leaf_width`], is no wider than the box of `id` and ends
+    /// inside `room`, the answer of [`Self::room_inside`]. That one looks at the old content.
+    pub(crate) fn ends_in_room(&self, id: LayoutNodeId, (w, h): (f32, f32), room: f32) -> bool {
+        w <= self.leaf_width(id) && self.grid.css(self.grid.measured(h)) <= room
     }
 
     /// Whether content of the size `(w, h)`, measured at [`Self::leaf_width`], runs out of the box of `id` just as far

@@ -114,6 +114,11 @@ impl TaffyLayout {
         self.page.as_ref().is_some_and(|page| page.hidden)
     }
 
+    /// Whether `id` is the window and holds a page with a height of its own.
+    pub(super) fn page_fills(&self, id: LayoutNodeId) -> bool {
+        self.page.as_ref().is_some_and(|page| page.window == id && !page.grows)
+    }
+
     /// The box of the page that a child with this position is placed from. None: the window.
     fn page_box_of(&self, page: &PageBoxes, from: PlacedFrom, before: usize) -> Option<usize> {
         if from == PlacedFrom::Flow {
