@@ -2,6 +2,7 @@
 //! than the text before it: what runs out is in the scroll range, the sticky limit and the height of what is around it.
 use super::text_measure::measurer;
 use super::*;
+use crate::tags::VIEW_KIND_VIEW;
 use std::cell::RefCell;
 
 /// The most lines that `text` can get in any font: each has a character, and one more can follow a line break. `None`
