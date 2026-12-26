@@ -5,8 +5,9 @@
 //! a flat list of [`InlineItem`]s in document order (text, the start and end of non-atomic inline
 //! boxes, atomic inlines, forced breaks) and the styles of its inline boxes. It is shaped once,
 //! as one paragraph: text, U+FFFC for each atomic inline and U+000A for each forced break, so
-//! soft wrap opportunities come from the same shared rules as [`TextLayout`] (an atomic inline has
-//! the Unicode line-breaking class CB: a break before and after it).
+//! soft wrap opportunities come from the same shared rules as [`TextLayout`]. Known gap: those rules
+//! take an atomic inline for a letter, so a line does not break between it and a word that touches
+//! it. Chromium breaks there.
 //!
 //! [`InlineParagraph::layout`] lays it out at a content-box width with the atomic inlines' margin
 //! boxes and baselines (the caller lays those out first):
