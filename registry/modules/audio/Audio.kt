@@ -86,7 +86,7 @@ class AudioModule(
             throw BakeNativeModuleError("E_ARGUMENT", "Audio.load: uri must not be empty")
         }
         // Before the trim: the reader refuses a space at the end instead of reading another file.
-        val source = if (!BakeFileAddress.isOne(uri)) trimmed else try {
+        val source = if (!BakeFileAddress.isAddress(uri)) trimmed else try {
             BakeFileAddress.path(uri)
         } catch (e: IllegalArgumentException) {
             throw BakeNativeModuleError("E_ARGUMENT", "Audio.load: ${e.message}: \"$uri\"")

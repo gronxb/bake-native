@@ -16,15 +16,15 @@ public enum BakeFileAddress {
     address.utf8.drop { $0 <= 0x20 }
   }
 
-  /// Whether `address` is for `path(of:)`. Everything else is a plain path or has another scheme.
-  public static func isOne(_ address: String) -> Bool {
-    let scheme = trimmed(address).prefix(5)
+  /// Whether `text` starts with the scheme `file:`. `path(of:)` says whether it is a good address.
+  public static func isAddress(_ text: String) -> Bool {
+    let scheme = trimmed(text).prefix(5)
     return scheme.count == 5 && zip(scheme, "file:".utf8).allSatisfy { ($0 | 0x20) == $1 || $0 == $1 }
   }
 
   /// Why `source` is refused, or nil when it is taken or no `file:` address.
   static func refusal(of source: String) -> String? {
-    guard isOne(source) else { return nil }
+    guard isAddress(source) else { return nil }
     do {
       _ = try path(of: source)
       return nil
@@ -35,7 +35,7 @@ public enum BakeFileAddress {
 
   /// The path that a `file:` address names.
   public static func path(of address: String) throws -> String {
-    guard isOne(address) else { throw Refused("not a file: address") }
+    guard isAddress(address) else { throw Refused("not a file: address") }
     let rest = trimmed(address).dropFirst(5)
     for byte in rest {
       switch byte {
@@ -92,7 +92,8 @@ public enum BakeFileAddress {
     return String(decoding: address, as: UTF8.self)
   }
 
-  /// What the URL standard encodes in a path, and `%`, `\` and `|`, which would have a meaning there.
+  /// What the URL standard encodes in a path, and three signs that it leaves: `%` starts a code, `\` is a `/` there, and
+  /// it reads a first name `C|` as the drive `C:`.
   private static let encoded = Array("\"#%<>?\\^`{|}".utf8)
 
   /// The part behind the host, which can only be this device.

@@ -60,8 +60,8 @@ class BakeFileAddressTest {
     @Test
     fun otherSourcesAreNoFileAddresses() {
         for (source in listOf("", "file", "/r/a#b", "asset://a.png", "é한:a", "files:/a")) {
-            assertFalse(source, BakeFileAddress.isOne(source))
+            assertFalse(source, BakeFileAddress.isAddress(source))
         }
-        assertTrue(BakeFileAddress.isOne("FILE:/r/a"))
+        assertTrue(BakeFileAddress.isAddress("FILE:/r/a"))
     }
 }

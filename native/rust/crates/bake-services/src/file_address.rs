@@ -12,7 +12,7 @@ fn trimmed(address: &str) -> &str {
     address.trim_start_matches(|first: char| first <= ' ')
 }
 
-/// Whether `address` is for [`file_path`]. Everything else is a plain path or has another scheme.
+/// Whether `address` starts with the scheme `file:`. [`file_path`] says whether it is a good address.
 pub fn is_file_address(address: &str) -> bool {
     trimmed(address).get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
 }
@@ -133,7 +133,8 @@ pub fn file_address(path: &Path) -> Result<String, &'static str> {
 }
 
 /// As [`file_address`], with the system named. Every host writes the same address: it encodes what the URL standard
-/// encodes in a path, and `%`, `\` and `|`, which would have a meaning there.
+/// encodes in a path, and three signs that it leaves: `%` starts a code, `\` is a `/` there, and it reads a first name
+/// `C|` as the drive `C:`.
 pub fn address_on(path: &str, windows: bool) -> Result<String, &'static str> {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let path = if windows { Cow::Owned(path.replace('\\', "/")) } else { Cow::Borrowed(path) };

@@ -19,15 +19,15 @@ public enum BakeFileAddress {
     address.utf8.drop { $0 <= 0x20 }
   }
 
-  /// Whether \`address\` is for \`path(of:)\`. Everything else is a plain path or has another scheme.
-  public static func isOne(_ address: String) -> Bool {
-    let scheme = trimmed(address).prefix(5)
+  /// Whether \`text\` starts with the scheme \`file:\`. \`path(of:)\` says whether it is a good address.
+  public static func isAddress(_ text: String) -> Bool {
+    let scheme = trimmed(text).prefix(5)
     return scheme.count == 5 && zip(scheme, "file:".utf8).allSatisfy { ($0 | 0x20) == $1 || $0 == $1 }
   }
 
   /// Why \`source\` is refused, or nil when it is taken or no \`file:\` address.
   static func refusal(of source: String) -> String? {
-    guard isOne(source) else { return nil }
+    guard isAddress(source) else { return nil }
     do {
       _ = try path(of: source)
       return nil
@@ -38,7 +38,7 @@ public enum BakeFileAddress {
 
   /// The path that a \`file:\` address names.
   public static func path(of address: String) throws -> String {
-    guard isOne(address) else { throw Refused("not a file: address") }
+    guard isAddress(address) else { throw Refused("not a file: address") }
     let rest = trimmed(address).dropFirst(5)
     for byte in rest {
       switch byte {
@@ -95,7 +95,8 @@ public enum BakeFileAddress {
     return String(decoding: address, as: UTF8.self)
   }
 
-  /// What the URL standard encodes in a path, and \`%\`, \`\\\` and \`|\`, which would have a meaning there.
+  /// What the URL standard encodes in a path, and three signs that it leaves: \`%\` starts a code, \`\\\` is a \`/\` there, and
+  /// it reads a first name \`C|\` as the drive \`C:\`.
   private static let encoded = Array("\\"#%<>?\\\\^\`{|}".utf8)
 
   /// The part behind the host, which can only be this device.
@@ -168,7 +169,7 @@ fn trimmed(address: &str) -> &str {
     address.trim_start_matches(|first: char| first <= ' ')
 }
 
-/// Whether \`address\` is for [\`file_path\`]. Everything else is a plain path or has another scheme.
+/// Whether \`address\` starts with the scheme \`file:\`. [\`file_path\`] says whether it is a good address.
 pub fn is_file_address(address: &str) -> bool {
     trimmed(address).get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
 }
@@ -289,7 +290,8 @@ pub fn file_address(path: &Path) -> Result<String, &'static str> {
 }
 
 /// As [\`file_address\`], with the system named. Every host writes the same address: it encodes what the URL standard
-/// encodes in a path, and \`%\`, \`\\\` and \`|\`, which would have a meaning there.
+/// encodes in a path, and three signs that it leaves: \`%\` starts a code, \`\\\` is a \`/\` there, and it reads a first name
+/// \`C|\` as the drive \`C:\`.
 pub fn address_on(path: &str, windows: bool) -> Result<String, &'static str> {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let path = if windows { Cow::Owned(path.replace('\\\\', "/")) } else { Cow::Borrowed(path) };

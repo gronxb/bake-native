@@ -422,7 +422,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         private fun resolveFile(raw: String): File {
             if (raw.isEmpty()) throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: URI must not be empty")
             if (raw.indexOf('\u0000') >= 0) throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: URI must not contain NUL byte")
-            if (BakeFileAddress.isOne(raw)) {
+            if (BakeFileAddress.isAddress(raw)) {
                 return try {
                     File(BakeFileAddress.path(raw))
                 } catch (e: IllegalArgumentException) {

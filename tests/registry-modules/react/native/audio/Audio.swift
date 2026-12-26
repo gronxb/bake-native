@@ -331,7 +331,7 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
 
   static func source(_ uri: String) throws -> URL {
     // Before the trim: the reader refuses a space at the end instead of reading another file.
-    if BakeFileAddress.isOne(uri) {
+    if BakeFileAddress.isAddress(uri) {
       do {
         return URL(fileURLWithPath: try BakeFileAddress.path(of: uri))
       } catch {

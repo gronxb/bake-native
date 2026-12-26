@@ -14,8 +14,8 @@ import java.nio.charset.CharacterCodingException
 object BakeFileAddress {
     internal class Refused(override val message: String) : IllegalArgumentException(message)
 
-    /** Whether [address] is for [path]. Everything else is a plain path or has another scheme. */
-    fun isOne(address: String): Boolean = address.startsWith("file:", start(address), ignoreCase = true)
+    /** Whether [text] starts with the scheme `file:`. [path] says whether it is a good address. */
+    fun isAddress(text: String): Boolean = text.startsWith("file:", start(text), ignoreCase = true)
 
     /** The URL parser drops spaces and control characters before an address. No other file can be meant by them. */
     private fun start(address: String): Int {
@@ -26,7 +26,7 @@ object BakeFileAddress {
 
     /** The path that the `file:` address [source] names. One without `%` and dot segments is only cut. */
     fun path(source: String): String {
-        if (!isOne(source)) throw Refused("not a file: address")
+        if (!isAddress(source)) throw Refused("not a file: address")
         val address = source.substring(start(source))
         for (i in 5 until address.length) {
             when (address[i]) {
@@ -85,13 +85,16 @@ object BakeFileAddress {
         return address.toString()
     }
 
-    /** What the URL standard encodes in a path, and `%`, `\` and `|`, which would have a meaning there. */
+    /**
+     * What the URL standard encodes in a path, and three signs that it leaves: `%` starts a code, `\` is a `/` there,
+     * and it reads a first name `C|` as the drive `C:`.
+     */
     private const val ENCODED = "\"#%<>?\\^`{|}"
     private const val HEX = "0123456789ABCDEF"
 
     /** Why [source] is refused, or null when it is taken or no `file:` address. */
     internal fun refusal(source: String): String? = try {
-        if (isOne(source)) path(source)
+        if (isAddress(source)) path(source)
         null
     } catch (refused: Refused) {
         "${refused.message}: $source"

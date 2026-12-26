@@ -406,7 +406,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     guard !raw.contains("\0") else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem: URI must not contain NUL byte")
     }
-    if BakeFileAddress.isOne(raw) {
+    if BakeFileAddress.isAddress(raw) {
       do {
         let path = try BakeFileAddress.path(of: raw)
         return URL(fileURLWithPath: path, isDirectory: path.hasSuffix("/"))

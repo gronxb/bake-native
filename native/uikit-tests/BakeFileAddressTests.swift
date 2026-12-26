@@ -60,8 +60,8 @@ final class BakeFileAddressTests: XCTestCase {
 
   func testOtherSourcesAreNoFileAddresses() {
     for source in ["", "file", "/r/a#b", "asset://a.png", "é한:a", "files:/a"] {
-      XCTAssertFalse(BakeFileAddress.isOne(source), source)
+      XCTAssertFalse(BakeFileAddress.isAddress(source), source)
     }
-    XCTAssertTrue(BakeFileAddress.isOne("FILE:/r/a"))
+    XCTAssertTrue(BakeFileAddress.isAddress("FILE:/r/a"))
   }
 }

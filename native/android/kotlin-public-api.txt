@@ -87,7 +87,7 @@ fun com.bakenative.BakeControlView.setSelectHandler(listener: ((Int, String) -> 
 fun com.bakenative.BakeControlView.setSliderHandlers(onInput: ((Double) -> Unit)?, onChange: ((Double) -> Unit)?): Unit
 fun com.bakenative.BakeControlView.setToggleHandler(listener: ((Boolean) -> Unit)?): Unit
 fun com.bakenative.BakeFileAddress.address(path: String): String
-fun com.bakenative.BakeFileAddress.isOne(address: String): Boolean
+fun com.bakenative.BakeFileAddress.isAddress(text: String): Boolean
 fun com.bakenative.BakeFileAddress.path(source: String): String
 fun com.bakenative.BakeFramedView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 fun com.bakenative.BakeFramedView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int = default, borderStyle: Int = default): Unit
