@@ -51,6 +51,7 @@ pub(crate) struct MadeCopy {
 
 impl CopyJob {
     pub fn run(self) -> Option<MadeCopy> {
+        std::thread::sleep(std::time::Duration::from_secs(5));
         let image = new_image(enlarge(&self.pixels, self.size, self.factor)?);
         Some(MadeCopy {
             id: self.id,
