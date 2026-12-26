@@ -197,9 +197,33 @@ final class BakeListEmptyRowsTests: XCTestCase {
   func testAListAsksForItemsWhenJavaScriptTookOver() throws {
     let host = BakeUIKitHost()
     host.isRuntimeReady = false
-    let list = try XCTUnwrap(host.createView(kind: BAKE_VIEW_KIND_LIST) as? BakeCollectionList)
     var asked: [Int] = []
-    list.setBindHandlers(onBind: { slot, row in if slot == 0xffff { asked.append(row) } }, onUnbind: nil)
+    let list = try closedSection(in: host) { asked.append($0) }
+    XCTAssertEqual(asked, [], "before JavaScript")
+    host.flushPendingCustomEvents()
+    list.layoutIfNeeded()
+    XCTAssertEqual(asked, [0])
+  }
+
+  /// What JavaScript heard is state of the view: when the host makes the view again, the new one asks again.
+  @MainActor
+  func testANewViewOfAListAsksForTheItemsAgain() throws {
+    let host = BakeUIKitHost()
+    for view in 0..<2 {
+      var asked: [Int] = []
+      let list = try closedSection(in: host) { asked.append($0) }
+      XCTAssertEqual(asked, [0], "view \(view)")
+      list.setNeedsLayout()
+      list.layoutIfNeeded()
+      XCTAssertEqual(asked, [0], "a view asks once")
+    }
+  }
+
+  /// A new List of 405 rows that are 0 high, more than its 24 slots can show. `ask` hears what it asks JavaScript.
+  @MainActor
+  private func closedSection(in host: BakeUIKitHost, ask: @escaping @MainActor (Int) -> Void) throws -> BakeCollectionList {
+    let list = try XCTUnwrap(host.createView(kind: BAKE_VIEW_KIND_LIST) as? BakeCollectionList)
+    list.setBindHandlers(onBind: { slot, row in if slot == 0xffff { ask(row) } }, onUnbind: nil)
     let slots = (0..<24).map { _ in UIView() }
     for (index, slot) in slots.enumerated() { list.registerSlot(slot, at: index) }
     list.applyFrame(CGRect(x: 0, y: 0, width: 280, height: 200))
@@ -209,10 +233,7 @@ final class BakeListEmptyRowsTests: XCTestCase {
       for slot in slots { list.onSlotMeasuredExtent(slot, size: CGSize(width: 280, height: 0)) }
     }
     XCTAssertGreaterThan(list.metrics.emptyRows, list.metrics.shownEmptyRows.count, "SETUP: empty rows without a cell")
-    XCTAssertEqual(asked, [], "before JavaScript")
-    host.flushPendingCustomEvents()
-    list.layoutIfNeeded()
-    XCTAssertEqual(asked, [0])
+    return list
   }
 
   /// A fling can move the list by almost its own height in one frame.
