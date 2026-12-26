@@ -174,7 +174,8 @@ internal fun BakeNativeRootView.updateVisibilityImpl(state: String) {
     val visible = state == "visible" && !devState.activityStopped
     devState.visibilityTracker.transition(if (visible) "visible" else "hidden") { next ->
         sendHostEventValue("__bakeVisibility", next)
-        if (visible) BakeNativeRootView.memoryTrim.shown(this)
+        val memory = BakeNativeRootView.memoryTrim
+        if (visible) memory.shown(this) else memory.hidden(this)
     }
 }
 

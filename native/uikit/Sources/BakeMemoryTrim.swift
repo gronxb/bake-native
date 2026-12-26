@@ -19,7 +19,10 @@ final class BakeMemoryTrim {
   static let shared = BakeMemoryTrim()
 
   private var waiting: [Request] = []
+  /// Counts the steps. One that was replaced does nothing.
+  private var turn = 0
   private var posted = false
+  private var waitsForFrame = false
   private var frame: BakeNativeDisplayLink?
 
   /// False when the moment is bad. Replaceable, as the two below, for tests.
@@ -28,14 +31,15 @@ final class BakeMemoryTrim {
   /// Nil: the next frame of the screen.
   var nextFrame: (@MainActor (@escaping @MainActor () -> Void) -> Void)?
 
-  /// A second request before the trim changes nothing, except that a real warning also trims a root that is shown again.
+  /// A second request before the trim changes nothing, except that a real warning also trims a root that is shown again,
+  /// and that nothing waits for a frame any more: in the background none comes.
   func want(_ root: BakeNativeRootView, onlyWhileHidden: Bool) {
     if let request = waiting.first(where: { $0.root === root }) {
       request.onlyWhileHidden = request.onlyWhileHidden && onlyWhileHidden
     } else {
       waiting.append(Request(root, onlyWhileHidden))
     }
-    post(inNextFrame: false)
+    if !posted || waitsForFrame { post(inNextFrame: false) }
   }
 
   /// The user is back: a pause would be seen now, and nothing is short.
@@ -43,28 +47,36 @@ final class BakeMemoryTrim {
     waiting.removeAll { $0.root === root && $0.onlyWhileHidden }
   }
 
-  private func step() {
+  private func step(_ asked: Int) {
+    guard posted, asked == turn else { return }
     posted = false
-    frame?.invalidate()
-    frame = nil
+    endFrame()
     waiting.removeAll { $0.root == nil }
     let done = waiting.first { request in request.root.map(trim) ?? true }
     if let done { waiting.removeAll { $0 === done } }
-    if !waiting.isEmpty { post(inNextFrame: done == nil) }
+    if !waiting.isEmpty, !posted { post(inNextFrame: done == nil) }
   }
 
   private func post(inNextFrame: Bool) {
-    guard !posted else { return }
+    endFrame()
     posted = true
+    waitsForFrame = inNextFrame
+    turn += 1
+    let turn = turn
     if !inNextFrame {
-      soon { [weak self] in self?.step() }
+      soon { [weak self] in self?.step(turn) }
     } else if let nextFrame {
-      nextFrame { [weak self] in self?.step() }
+      nextFrame { [weak self] in self?.step(turn) }
     } else {
-      let link = BakeNativeDisplayLink { [weak self] _ in self?.step() }
+      let link = BakeNativeDisplayLink { [weak self] _ in self?.step(turn) }
       link.add()
       frame = link
     }
+  }
+
+  private func endFrame() {
+    frame?.invalidate()
+    frame = nil
   }
 }
 

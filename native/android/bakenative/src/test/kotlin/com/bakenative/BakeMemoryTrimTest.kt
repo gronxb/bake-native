@@ -83,6 +83,23 @@ class BakeMemoryTrimTest {
         assertEquals("and the root waits for one frame, not two", 1, frames.size)
     }
 
+    /** The screen goes off, and no warning comes with that. */
+    @Test
+    fun aWaitingRootThatGetsHiddenIsAskedAtOnce() {
+        memory.hidden("other")
+        assertEquals("hiding alone asks for nothing", 0, tasks.size + frames.size)
+        bad += "card"
+        memory.want("card", onlyWhileHidden = false)
+        run(tasks)
+        take()
+        bad.clear()
+        memory.hidden("card")
+        run(tasks)
+        assertEquals(listOf("card"), take())
+        run(frames)
+        assertEquals(emptyList<String>(), take())
+    }
+
     @Test
     fun aRootThatIsShownAgainNeedsNoneUnlessTheWarningWasReal() {
         memory.want("card", onlyWhileHidden = true)

@@ -9,7 +9,11 @@ pub struct ReleaseWake {
     pub call: unsafe extern "C" fn(*mut c_void),
     pub ctx: *mut c_void,
 }
-// SAFETY: The owner of `ctx` accepts the call on any thread until `end_trim`.
+// SAFETY: `ctx` accepts the call on any thread until the runtime is freed. `release_node_async` calls a copy after it let
+// go of the lock, so `end_trim` alone would not do: a call can still be on its way then. `freeRuntime` (bake_jsi_c.cpp)
+// destroys Hermes between `end_trim` and the end of `ctx`. `Runtime::~Runtime` runs `HadesGC::finalizeAll`, which waits
+// for `gcMutex_`, and Hermes' thread holds that while it runs finalizers. Then `~Executor` joins the thread. What gives
+// a node back later finds no wake.
 unsafe impl Send for ReleaseWake {}
 
 /// What the user does with the root. `bake_jsi_c.h` has the same numbers.

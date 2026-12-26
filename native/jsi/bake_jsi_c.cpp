@@ -87,6 +87,7 @@ void freeRuntime(bake_jsi_runtime *rt) {
   // nothing that code calls can free the runtime again, and the app's modules still answer.
   void (*freed)(void *) = rt->freed;
   void *freed_ctx = rt->freed_ctx;
+  // Every owner frees the document after the runtime, also when this free waited for a call to return.
   bake_jsi_core_end_trim(rt->doc);
   rt->bridge.reset();
   rt->hermes.reset();

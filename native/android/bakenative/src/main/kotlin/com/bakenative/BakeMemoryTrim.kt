@@ -19,19 +19,17 @@ internal class BakeMemoryTrim<R : Any>(
 ) {
     /** The roots that wait. True: only as long as nobody sees the root. */
     private val waiting = WeakHashMap<R, Boolean>()
-    private var posted = false
+    /** The step that comes next. A step that was replaced does nothing. */
+    private var next: Runnable? = null
+    private var waitsForFrame = false
 
-    private val step = Runnable {
-        posted = false
-        val done = waiting.keys.toList().firstOrNull { trim(it) }
-        done?.let { waiting.remove(it) }
-        if (waiting.isNotEmpty()) post(if (done != null) soon else nextFrame)
-    }
-
-    /** A second request before the trim changes nothing, except that a real warning also trims a root that is shown again. */
+    /**
+     * A second request before the trim changes nothing, except that a real warning also trims a root that is shown
+     * again, and that nothing waits for a frame any more: in the background, or with the screen off, none may come.
+     */
     fun want(root: R, onlyWhileHidden: Boolean) {
         waiting[root] = onlyWhileHidden && waiting[root] != false
-        post(soon)
+        askNow()
     }
 
     /** The user is back: a pause would be seen now, and nothing is short. */
@@ -39,10 +37,31 @@ internal class BakeMemoryTrim<R : Any>(
         if (waiting[root] == true) waiting.remove(root)
     }
 
-    private fun post(how: (Runnable) -> Unit) {
-        if (posted) return
-        posted = true
-        how(step)
+    /** Nobody sees a pause now, so a root that waits is asked at once. */
+    fun hidden(root: R) {
+        if (root in waiting) askNow()
+    }
+
+    private fun askNow() {
+        if (next == null || waitsForFrame) post(inNextFrame = false)
+    }
+
+    private fun post(inNextFrame: Boolean) {
+        val step = object : Runnable {
+            override fun run() {
+                if (next === this) step()
+            }
+        }
+        next = step
+        waitsForFrame = inNextFrame
+        if (inNextFrame) nextFrame(step) else soon(step)
+    }
+
+    private fun step() {
+        next = null
+        val done = waiting.keys.toList().firstOrNull { trim(it) }
+        done?.let { waiting.remove(it) }
+        if (waiting.isNotEmpty() && next == null) post(inNextFrame = done == null)
     }
 }
 
