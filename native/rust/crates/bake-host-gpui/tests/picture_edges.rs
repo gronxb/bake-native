@@ -10,7 +10,8 @@
 //!
 //! The window must be on screen: a hidden one draws nothing that can be read.
 //! It has its own `main`: AppKit wants the window on the main thread, which libtest does not give.
-//! `cargo test --test picture_edges`. A line with SETUP says that the test itself did not work.
+//! `BAKE_CHECK_DESKTOP_TESTS=1 cargo test --test picture_edges`; without the variable it does nothing, because the
+//! computer belongs to a person. A line with SETUP says that the test itself did not work.
 
 #[path = "../src/bin/bakenative_parity5/capture.rs"]
 mod capture;
@@ -410,6 +411,9 @@ async fn check_many(window: WindowHandle<Page>, cx: &mut AsyncApp) -> Result<Str
 fn main() {
     if !cfg!(any(target_os = "macos", target_os = "windows")) {
         return println!("BakeNative has desktop apps on macOS and Windows only");
+    }
+    if std::env::var("BAKE_CHECK_DESKTOP_TESTS").as_deref() != Ok("1") {
+        return println!("not run: it opens a window and reads the screen (BAKE_CHECK_DESKTOP_TESTS=1 runs it)");
     }
     Application::new().run(|cx: &mut App| {
         let window = open(cx);

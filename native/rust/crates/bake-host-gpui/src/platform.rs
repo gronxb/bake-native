@@ -195,12 +195,34 @@ fn os_clipboard_read() -> Result<String, String> {
     }
 }
 
-pub fn read_os_clipboard() -> Option<String> {
-    os_clipboard_read().ok()
+/// The clipboard that an app reads and writes: the computer's, or one of its own, so that a test leaves the
+/// computer's alone. It keeps the last text for when the computer's cannot be read.
+#[derive(Default)]
+pub struct Clipboard {
+    text: String,
+    in_memory: bool,
 }
 
-pub fn write_os_clipboard(text: &str) {
-    let _ = os_clipboard_write(text);
+impl Clipboard {
+    pub fn in_memory() -> Self {
+        Self { in_memory: true, ..Self::default() }
+    }
+
+    pub fn write(&mut self, text: String) {
+        if !self.in_memory {
+            let _ = os_clipboard_write(&text);
+        }
+        self.text = text;
+    }
+
+    pub fn read(&mut self) -> String {
+        if !self.in_memory {
+            if let Ok(text) = os_clipboard_read() {
+                self.text = text;
+            }
+        }
+        self.text.clone()
+    }
 }
 
 pub fn open_url(url: &str) -> Result<(), String> {
@@ -282,7 +304,7 @@ pub fn invoke_builtin_module(
     method: &str,
     args: &[JsiValue],
     storage: &mut std::collections::HashMap<String, JsiValue>,
-    clipboard: &mut String,
+    clipboard: &mut Clipboard,
 ) -> Result<JsiValue, String> {
     match (module, method) {
         ("Platform", "info") => Ok(JsiValue::Object(vec![
@@ -293,20 +315,11 @@ pub fn invoke_builtin_module(
         ])),
         ("Platform", "getOS") => Ok(JsiValue::String(platform_os_name().to_owned())),
         ("Clipboard", "writeText") | ("Clipboard", "setString") => {
-            let txt = first_string_arg(args);
-            let _ = os_clipboard_write(&txt);
-            *clipboard = txt;
+            clipboard.write(first_string_arg(args));
             Ok(JsiValue::Null)
         }
         ("Clipboard", "readText") | ("Clipboard", "getString") => {
-            let txt = match os_clipboard_read() {
-                Ok(s) => {
-                    *clipboard = s.clone();
-                    s
-                }
-                Err(_) => clipboard.clone(),
-            };
-            Ok(JsiValue::String(txt))
+            Ok(JsiValue::String(clipboard.read()))
         }
         ("Linking", "canOpenURL") => {
             let url = first_string_arg(args);
@@ -368,7 +381,18 @@ mod tests {
     }
 
     fn call_share(args: &[JsiValue]) -> Result<JsiValue, String> {
-        invoke_builtin_module("Share", "share", args, &mut Default::default(), &mut String::new())
+        invoke_builtin_module("Share", "share", args, &mut Default::default(), &mut Clipboard::in_memory())
+    }
+
+    /// The only test that touches the computer's clipboard: CI asks for it, nobody's own computer does by itself.
+    #[test]
+    fn the_computers_clipboard_keeps_a_text() {
+        if std::env::var("BAKE_CHECK_DESKTOP_TESTS").as_deref() != Ok("1") {
+            return println!("not run: it writes to this computer's clipboard (BAKE_CHECK_DESKTOP_TESTS=1 runs it)");
+        }
+        Clipboard::default().write("é 한 \u{1F600}".to_owned());
+        // Another value has no text of its own to fall back to.
+        assert_eq!(Clipboard::default().read(), "é 한 \u{1F600}");
     }
 
     #[test]
