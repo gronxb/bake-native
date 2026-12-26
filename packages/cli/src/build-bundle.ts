@@ -337,7 +337,7 @@ export async function bundleNative(
   }
   const canvas = startCaps.canvas || renderedViews.has('canvas');
   const media = startCaps.media || renderedViews.has('bake-view-video');
-  const scanned = scanBundleCapabilities(programs);
+  const scanned = scanBundleCapabilities(programs, canvas);
   const elementApi = startCaps.elementApi || canvas || scanned.elementApi;
   const viewRef = startCaps.viewRef || scanned.viewRef;
   const usage = scanned.usage;

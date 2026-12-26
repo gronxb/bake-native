@@ -48,13 +48,14 @@ function usageCollector() {
   };
 }
 
-export function globalUsage(programs: any[]) {
+/** `canvas`: whether the app has a canvas, where `self` is the global object. */
+export function globalUsage(programs: any[], canvas = false) {
   const { usage, wanted, add } = usageCollector();
   for (const program of programs) {
     for (const ref of freeReferences(program)) add(ref);
     const reads: MemberRead[] = [];
     walkAst(program, (n, parent) => collectMemberRead(n, parent, wanted, reads));
-    for (const ref of readsOfGlobalObject(program, reads)) add(ref);
+    for (const ref of readsOfGlobalObject(program, reads, canvas)) add(ref);
   }
   return usage;
 }
@@ -64,7 +65,7 @@ export function globalUsage(programs: any[]) {
  * `viewRef`, `visibility`, `customProperties`, and `globalUsage` in one `freeReferences`
  * + one `walkAst` per chunk instead of six separate full-bundle AST traversals.
  */
-export function scanBundleCapabilities(programs: any[]) {
+export function scanBundleCapabilities(programs: any[], canvas = false) {
   const { usage, wanted, add } = usageCollector();
   let elementApi = false;
   let viewRef = false;
@@ -103,7 +104,7 @@ export function scanBundleCapabilities(programs: any[]) {
         if (s === undefined || s.startsWith('--')) customProperties = true;
       }
     });
-    for (const ref of readsOfGlobalObject(program, reads)) add(ref);
+    for (const ref of readsOfGlobalObject(program, reads, canvas)) add(ref);
   }
 
   return {

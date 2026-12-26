@@ -1209,7 +1209,7 @@ export async function tryIncrementalNativeHmr(
   ) {
     return fallback('new-dom-capability');
   }
-  const usage = globalUsage(programs);
+  const usage = globalUsage(programs, caps.canvas);
   if (
     (!caps.webSocket && usage.bundles.has('webSocket')) ||
     (!caps.webFetch && (usage.bundles.has('webFetch') || usage.bundles.has('webSocket'))) ||
