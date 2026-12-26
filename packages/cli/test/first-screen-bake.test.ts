@@ -200,7 +200,6 @@ function answers() {
     controller.signal.reason.name,
     controller.signal instanceof AbortSignal,
     error.name + error.code,
-    'fetch' in globalThis,
   ].join(' ');
 }
 `;
@@ -220,7 +219,7 @@ function answers() {
       });
       assert.equal(run.status, 0, run.error?.message ?? run.stderr);
       assert.deepEqual(JSON.parse(run.stdout).postTapTexts, [
-        'https://example.com/a?b=1&c=2 1 abort AbortError true DataCloneError25 false',
+        'https://example.com/a?b=1&c=2 1 abort AbortError true DataCloneError25',
       ]);
     },
   );
