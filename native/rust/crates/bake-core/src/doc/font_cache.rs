@@ -37,7 +37,7 @@ struct Entry {
 
 impl Entry {
     fn is(&self, font: Font) -> bool {
-        self.size == font.size
+        true
             && self.weight == font.weight
             && self.italic == font.italic
             && self.dpr == font.dpr
