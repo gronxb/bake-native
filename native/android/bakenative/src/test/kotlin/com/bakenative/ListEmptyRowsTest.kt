@@ -283,6 +283,24 @@ class ListEmptyRowsTest {
         }
     }
 
+    /**
+     * The end of the list is at 39.81 dp when the scroll starts, because most rows of B have no height yet, and
+     * at 104 pixels. Then more rows open, and row 101 can stand at the edge: at 105 pixels.
+     */
+    @Test
+    @Config(qualifiers = "w800dp-h1200dp-420dpi")
+    fun aRowThatTheAppScrollsToStandsAtTheEdgeToThePixel() {
+        inOneCommit = true
+        var open = false
+        val list = listOfTheFirstCommit(3 * 101, high = 260f) { if (it % 101 == 0) 40f else if (open && it / 101 == 1) 30f else 0f }
+        open = true
+        root.withDeferredListSync { root.host.batchRegistry.commit { for (slot in slots.indices) if (rows[slot] >= 0) draw(slot) } }
+        settle()
+        root.withDeferredListSync { root.host.applyListScrollToIndex(list, 1, 101, false) }
+        settle()
+        assertEquals("the pixels above row 101", 0, onScreen(list).toMap()[101])
+    }
+
     @Test
     fun aSectionAboveTheReaderOpensAndClosesOnAScreenOfOnePixelForEachDp() = aSectionAboveTheReaderOpensAndCloses()
 
@@ -290,8 +308,18 @@ class ListEmptyRowsTest {
     @Config(qualifiers = "w800dp-h1200dp-420dpi")
     fun aSectionAboveTheReaderOpensAndClosesWhereAPixelIsNoWholeDp() = aSectionAboveTheReaderOpensAndCloses()
 
-    /** The third test of the E2E test `list-sections`, with its sizes. */
-    private fun aSectionAboveTheReaderOpensAndCloses() {
+    /** A list rarely stands at the edge of a row: here one pixel of the row above B is on the screen, 0.38 dp. */
+    @Test
+    @Config(qualifiers = "w800dp-h1200dp-420dpi")
+    fun aSectionWithOnePixelOnTheScreenOpensAndClosesAboveTheReader() = aSectionAboveTheReaderOpensAndCloses(pixels = 1)
+
+    /** The pixel is 0.67 dp. */
+    @Test
+    @Config(qualifiers = "w800dp-h1200dp-hdpi")
+    fun aSectionWithOnePixelOnAScreenOfFewPixelsOpensAndClosesAboveTheReader() = aSectionAboveTheReaderOpensAndCloses(pixels = 1)
+
+    /** The third test of the E2E test `list-sections`, with its sizes. B begins [pixels] below the upper edge. */
+    private fun aSectionAboveTheReaderOpensAndCloses(pixels: Int = 0) {
         inOneCommit = true
         var open = setOf<Int>()
         val list = listOfTheFirstCommit(3 * 101, high = 260f) { if (it % 101 == 0) 40f else if (it / 101 in open) 30f else 0f }
@@ -307,11 +335,16 @@ class ListEmptyRowsTest {
             }
             val high = (1..100).count { !list.metrics.isEmpty(it) }
             println("$density, $what: offset ${list.currentScrollOffsetDp().second}, $high rows of A with a height, tops $tops")
-            for ((row, top) in listOf(101 to 0f, 102 to 40f, 103 to 70f)) assertEquals("$density, $what: row $row", top, tops[row] ?: Float.NaN, 1f)
+            assertEquals("$density, $what: the pixels above B", pixels, onScreen(list).toMap()[101])
+            for ((row, top) in listOf(102 to 40f, 103 to 70f)) assertEquals("$density, $what: row $row", top, tops[row] ?: Float.NaN, 1f)
         }
         show(setOf(1))
         root.withDeferredListSync { root.host.applyListScrollToIndex(list, 1, 101, false) }
         settle()
+        if (pixels > 0) {
+            list.scrollToDp(0f, 40f - pixels / density)
+            settle()
+        }
         check("at B")
         repeat(3) { round ->
             show(setOf(0, 1))
