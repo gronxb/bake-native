@@ -57,6 +57,7 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
     // The core knows the page from its first commit on, before Android has given a view its size.
     val h = nativeHandle
     val bg = overrideBg ?: if (h != 0L) jniPageBackgroundArgb(h) else return
+    if (bg == 0) return // A viewport without a page, also between bundles on reload.
     if (bg != lastSyncedPageBg) {
         lastSyncedPageBg = bg
         setBackgroundColor(bg)

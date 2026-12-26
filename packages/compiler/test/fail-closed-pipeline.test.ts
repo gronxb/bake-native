@@ -39,6 +39,30 @@ describe('fail-closed rule registry and diagnostic pipeline', () => {
     assert.ok(explanationJson.allowlist.includes('parse'));
   });
 
+  test('allows a global where it is read, when the finding stands at a use in another file', () => {
+    const texts: Record<string, string> = {
+      'lib.js': '// bake-allow global-unknown\nexport const f = () => globalThis.fonts;',
+      'app.js': 'f().add(1);',
+    };
+    const run = (line: number) =>
+      runDiagnosticPipeline(
+        [
+          {
+            file: 'app.js',
+            line: 1,
+            column: 1,
+            id: 'global-unknown',
+            message: 'used without a check',
+            readAt: { file: 'lib.js', line },
+          },
+        ],
+        { root: '/', target: 'ios', readFile: (p) => texts[p.replaceAll('\\', '/').split('/').at(-1)!] },
+      );
+    assert.equal(run(2).suppressed.length, 1);
+    assert.equal(run(2).ok, true);
+    assert.equal(run(4).ok, false);
+  });
+
   test('normalizes, deduplicates, audits bake-allow suppressions, and formats code frames', () => {
     const appSource = [
       'export function App() {',
