@@ -406,12 +406,8 @@ impl<H: NativeHostConfig> Doc<H> {
                     &(*node).computed, in_port(my_in_scroll), in_port(sticky_limit), size, insets,
                 )
             };
-            if sticky.is_none() && (*node).applied.sticky.is_some() {
-                if self.host.supports(|h| h.set_sticky.is_some()) {
-                    self.host.set_sticky(H::view_from_raw(view), None);
-                    stats.host_calls += 1;
-                }
-                (*node).applied.sticky = None;
+            if sticky.is_none() {
+                stats.host_calls += self.clear_sticky(node);
             }
 
             if dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_INHERIT | DIRTY_A11Y |

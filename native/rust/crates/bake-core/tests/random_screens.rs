@@ -17,21 +17,31 @@
 //! At the end everything is removed, and no view and no node may be left.
 //!
 //! Limits, which only Audit may add to: ids and the order of creation; views kept for hidden nodes.
-//! No step yet scrolls, focuses, types, animates or writes through a `ViewRef`, and there is no List,
-//! control or Modal. `NEVER_SENT` lists the values that a host has before it is told any.
+//! No step focuses, types, animates or writes through a `ViewRef`, and there is no List, control or Modal.
+//!
+//! With scrolling, the new document has in each scroller the offset of the model (`scroll_model.rs`): an offset
+//! within the range of the box stays there and never passes a new end, one outside is the overscroll of the host, and
+//! a box that is hidden, moved, or no scroller for a while keeps its own (CSSOM View, measured in Chromium 159).
+//! Limits: no animated scroll, and nothing changes after an app scroll in the same event. The shift of a sticky box is
+//! not seen: the hosts compute it, the core only sends its limits. Undecided, so not tried: a scrolled page whose
+//! direction turns between left-to-right and right-to-left. It waits for a measurement in Chromium.
+//! `NEVER_SENT` lists the values that a host has before it is told any.
 //!
 //! `RANDOM_SCREENS=<first seed>,<histories>` runs others, for example `RANDOM_SCREENS=5000,1000`.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 #[path = "support/screen_model.rs"]
 mod screen_model;
+#[path = "support/scroll_model.rs"]
+mod scroll_model;
 mod support;
 
 use bake_core::{doc::Doc, layout::host_node_id, node::Node, style_keys::HANDLER_PRESS};
 use bake_host::{HostNodeKind, MockViewId, MockViewState, OwnedA11y, ResolvedA11y, Transform2D};
 use screen_model::*;
+use scroll_model::{Offsets, scrollers, settled, with_scrolls};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     panic::{AssertUnwindSafe, catch_unwind},
     ptr::null_mut,
 };
@@ -137,6 +147,36 @@ impl Screen {
         }
     }
 
+    unsafe fn offset(&self, item: usize) -> (f32, f32) {
+        ((*self.nodes[&item]).scroll_x, (*self.nodes[&item]).scroll_y)
+    }
+
+    /// The host has scrolled its view, and reports it.
+    unsafe fn host_scrolls(&mut self, item: usize, (x, y): (f32, f32)) {
+        let node = self.nodes[&item];
+        self.doc.host.views.get_mut(&MockViewId((*node).view as usize)).unwrap().scroll_to = Some((x, y, false));
+        self.doc.set_scroll_offset(node, x, y);
+    }
+
+    /// The scroll range of each scroller that the host shows.
+    unsafe fn ranges(&self, page: &Page) -> BTreeMap<usize, (f32, f32)> {
+        let shown: HashSet<_> = shown(&self.doc).into_iter().collect();
+        let mut ranges = BTreeMap::new();
+        for (&item, &node) in self.nodes.iter().filter(|(i, _)| page.items[i].live) {
+            let id = MockViewId((*node).view as usize);
+            let mut range = self.doc.node_scroll_metrics(node).1;
+            if item == 0 {
+                range.1 = (self.doc.host.page_heights.last().copied().unwrap_or(0.) - page.window.1).max(0.);
+                if page.settings.2 { range.0 = self.doc.root_rtl_shift }
+            } else if !shown.contains(&id) || self.doc.host.views[&id].kind != HostNodeKind::ScrollView {
+                continue;
+            }
+            // A range can be -0, and an offset is not.
+            ranges.insert(item, (range.0 + 0., range.1 + 0.));
+        }
+        ranges
+    }
+
     unsafe fn release(&mut self, item: usize) {
         Doc::release_node_async(self.nodes.remove(&item).unwrap());
     }
@@ -209,7 +249,8 @@ impl Screen {
         line("image, control, custom", &(image, control, custom));
         line("sticky", sticky);
         line("list", &(list_config, list_scroll_to));
-        let scroll_to = scroll_to.filter(|&to| to != (0., 0., false) || !matches!(kind, HostNodeKind::Root | HostNodeKind::ScrollView));
+        // -0 is the same place as 0.
+        let scroll_to = scroll_to.map(|(x, y, animated)| (x + 0., y + 0., animated)).filter(|&to| to != (0., 0., false) || !matches!(kind, HostNodeKind::Root | HostNodeKind::ScrollView));
         line("scroll, focus, direct opacity", &(scroll_to, focused, opacity_direct));
         line("handlers", &handlers);
         line("accessibility", &a11y.as_ref().filter(|a| **a != unsafe { OwnedA11y::from_raw(&ResolvedA11y::default()) }));
@@ -244,7 +285,7 @@ unsafe fn shown(doc: &MockDoc) -> Vec<MockViewId> {
 
 /// A wrong answer that the check must reject.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Fault { Frame, Order, Color, OldPaint, OldLines, Text, Handlers, PageHeight, StaysAfterRemoval, Leak, SkippedStep }
+enum Fault { Frame, Order, Color, OldPaint, OldLines, Text, Handlers, PageHeight, StaysAfterRemoval, Leak, SkippedStep, PastTheEnd, OverscrollEnds, OldOffsetInHost, OffsetLost }
 
 /// Changes what the host was told, or false when the screen has nothing to change.
 unsafe fn plant(screen: &mut Screen, fault: Fault) -> bool {
@@ -264,7 +305,7 @@ unsafe fn plant(screen: &mut Screen, fault: Fault) -> bool {
             let old = host.views.iter().find(|(_, v)| v.released).map(|(&id, _)| id);
             old.map(|id| host.views.get_mut(&root).unwrap().children.push(id))
         }
-        Fault::Leak | Fault::SkippedStep | Fault::OldPaint | Fault::OldLines => None,
+        _ => None,
     }
     .is_some()
 }
@@ -279,6 +320,7 @@ fn name(step: Step) -> String {
         Step::Style { style, .. } => format!("style {:?}", STYLES[style]),
         Step::Number { number, .. } => format!("number {:?}", NUMBERS[number]),
         Step::Sheet(sheet) => format!("sheet {:?}", SHEETS[sheet]),
+        Step::Scroll { app, .. } => format!("scroll by the {}", if app { "app" } else { "user" }),
         _ => format!("{step:?}").split([' ', '(']).next().unwrap().to_owned(),
     }
 }
@@ -299,7 +341,21 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
     let mut screen = Screen::new(&page);
     let (mut seen, mut last, mut steps) = (Seen::new(), Vec::<String>::new(), Vec::new());
     let (mut planted, mut commits, mut window) = (false, 0, page.window);
-    for &step in history.iter().chain([&Step::Commit]) {
+    let mut offsets = Offsets::new();
+    for step in settled(history) {
+        if let Step::Scroll { node, app, x, y } = step {
+            if let Some(to) = offsets.place(node, app, x, y).filter(|_| page.items[&node].live) {
+                if app {
+                    screen.doc.scroll_to(screen.nodes[&node], to.0, to.1, false);
+                    offsets.ask(node, to);
+                } else {
+                    screen.host_scrolls(node, to);
+                    offsets.moved(node, to);
+                }
+            }
+            steps.push(step);
+            continue;
+        }
         if step != Step::Commit {
             let change = page.change(step);
             if fault == Some(Fault::SkippedStep) && !planted && commits > 0 && matches!(step, Step::Class { class: 6, .. }) {
@@ -313,6 +369,7 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
         // The new properties without the new paint, as if the core had sent a span without items.
         let old = (fault == Some(Fault::OldPaint) && commits > 0)
             .then(|| (screen.doc.host.paint.clone(), screen.doc.host.paint_spans.clone()));
+        let before = screen.nodes.contains_key(&2).then(|| screen.offset(2));
         screen.commit(&page);
         if let Some(old) = old {
             (screen.doc.host.paint, screen.doc.host.paint_spans) = old;
@@ -321,13 +378,33 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
         if let Some(fault) = fault.filter(|_| !planted) {
             planted = plant(&mut screen, fault);
         }
+        if let Some(from) = before.filter(|_| commits > 2) {
+            // The scroller is item 2, and its content ends at about 80.
+            match fault {
+                Some(Fault::PastTheEnd) => screen.host_scrolls(2, from),
+                Some(Fault::OverscrollEnds) => screen.host_scrolls(2, (from.0, 80.)),
+                Some(Fault::OffsetLost) => screen.host_scrolls(2, (0., 0.)),
+                Some(Fault::OldOffsetInHost) => {
+                    let now = screen.offset(2);
+                    screen.host_scrolls(2, from);
+                    screen.doc.set_scroll_offset(screen.nodes[&2], now.0, now.1);
+                }
+                _ => {}
+            }
+        }
         let mut lines = screen.lines(&page);
         // A box of the new width around the lines of the old one, as if a cached box had kept them.
         if fault == Some(Fault::OldLines) && commits > 1 {
             lines.retain(|line| !line.starts_with(PIECE));
             lines.extend(last.iter().filter(|line| line.starts_with(PIECE)).cloned());
         }
-        let expected = Screen::fresh(&page).lines(&page);
+        let mut fresh = Screen::fresh(&page);
+        let ranges = fresh.ranges(&page);
+        offsets.commit(&page, &ranges, |item| screen.offset(item));
+        for &item in ranges.keys().filter(|item| offsets.get(**item) != fresh.offset(**item)).collect::<Vec<_>>() {
+            fresh.host_scrolls(item, offsets.get(item));
+        }
+        let expected = fresh.lines(&page);
         if lines != expected {
             let at = lines.iter().zip(&expected).position(|(a, b)| a != b).unwrap_or(lines.len().min(expected.len()));
             let line = |lines: &[String]| lines.get(at).cloned().unwrap_or("nothing".into());
@@ -361,6 +438,7 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
     if left != (0, empty) {
         return Err(format!("after everything is removed: {left:?} views and nodes are left, expected (0, {empty})"));
     }
+    seen.extend(offsets.seen.into_iter().map(|(what, n)| (what.to_owned(), (n, n))));
     Ok(seen)
 }
 
@@ -530,13 +608,40 @@ fn try_all(first: u64, count: u64, history: impl Fn(u64) -> Vec<Step> + Sync) ->
     (seen, failed)
 }
 
-#[test]
-fn a_changed_screen_shows_what_a_new_one_shows() {
+/// The first seed and the number of histories.
+fn asked() -> (u64, u64) {
     let given = std::env::var("RANDOM_SCREENS").ok();
     let numbers: Vec<u64> = given.iter().flat_map(|s| s.split(',')).map(|n| n.parse().expect("<first seed>,<histories>")).collect();
-    let (first, count) = if let [first, count] = numbers[..] { (first, count) } else { (1, 60) };
+    if let [first, count] = numbers[..] { (first, count) } else { (1, 2000) }
+}
+
+#[test]
+fn a_changed_screen_shows_what_a_new_one_shows() {
+    let (first, count) = asked();
     let (seen, failed) = try_all(first, count, |seed| random(seed, 30));
     assert_eq!(problems(&seen, &failed, count), [""; 0]);
+}
+
+/// The law with scrolling, on pages made for it and on the random ones.
+#[test]
+fn a_scrolled_screen_shows_what_a_new_one_shows_at_the_offsets_of_the_model() {
+    const WANTED: [&str; 9] = [
+        "scroll by the app", "scroll by the user", "Move", "class", "style", "Window",
+        "an offset limited", "an offset kept away from the screen", "an offset back on the screen",
+    ];
+    let (first, count) = asked();
+    println!("\npages with scrollers:");
+    let (seen, made) = try_all(first, count, |seed| scrollers(seed, 30));
+    println!("\nrandom pages:");
+    let (_, mixed) = try_all(first, count, |seed| with_scrolls(seed, random(seed, 30)));
+    let mut red = Vec::new();
+    if !made.is_empty() { red.push(format!("pages with scrollers, see above: {made:?}")) }
+    if !mixed.is_empty() { red.push(format!("random pages, see above: {mixed:?}")) }
+    for wanted in WANTED {
+        let changed: u32 = seen.iter().filter(|(name, _)| name.starts_with(wanted)).map(|(_, n)| n.1).sum();
+        if count >= 60 && changed < 5 { red.push(format!("{wanted}: only {changed} times")) }
+    }
+    assert_eq!(red, [""; 0]);
 }
 
 /// The same law for a paragraph whose room changes, most often only in its height. Always the same 60 seeds.
@@ -580,10 +685,12 @@ fn the_pieces_of_a_plain_paragraph_are_compared() {
 #[test]
 fn wrong_answers_are_rejected() {
     use Fault::*;
+    const SCROLL: &str = "item 2 scroll, focus, direct opacity: ";
     for (fault, expected) in [
         (Frame, " frame: "), (Order, " order: "), (Color, " paint item 1: "), (OldPaint, " paint item "), (Text, " text: "),
         (Handlers, " handlers: "), (StaysAfterRemoval, " order: "), (Leak, "after everything is removed: "),
         (SkippedStep, " frame: "), (PageHeight, "page height: "), (OldLines, PIECE),
+        (PastTheEnd, SCROLL), (OverscrollEnds, SCROLL), (OldOffsetInHost, SCROLL), (OffsetLost, SCROLL),
     ] {
         let page = [
             Step::Create { id: 1, kind: Kind::View, parent: 0, at: 0, class: 0, text: 0 },
@@ -601,7 +708,20 @@ fn wrong_answers_are_rejected() {
             Step::Commit,
             Step::Window(5),
         ];
+        // Its end is at 300, then at about 80. The user stands before it or past it.
+        let scrolled = |y| [
+            Step::Create { id: 2, kind: Kind::Scroll, parent: 0, at: 0, class: 0, text: 0 },
+            Step::Style { node: 2, style: 26 },
+            Step::Create { id: 3, kind: Kind::View, parent: 2, at: 0, class: 0, text: 0 },
+            Step::Style { node: 3, style: 30 },
+            Step::Commit,
+            Step::Scroll { node: 2, app: false, x: 1, y },
+            Step::Commit,
+            Step::Style { node: 3, style: 31 },
+        ];
         let history = match fault {
+            PastTheEnd | OldOffsetInHost | OffsetLost => scrolled(2).to_vec(),
+            OverscrollEnds => scrolled(5).to_vec(),
             StaysAfterRemoval => page.to_vec(),
             OldLines => paragraph.to_vec(),
             _ => page[..6].to_vec(),
