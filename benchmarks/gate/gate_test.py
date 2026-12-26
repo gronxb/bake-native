@@ -63,6 +63,11 @@ class Verdict(unittest.TestCase):
         self.assertEqual(gate.parse("text", text), {"repaint": 900, "relayout": 7000})
         self.assertEqual(gate.calls(text), {"repaint": 40, "relayout": 120})
 
+    def test_reads_the_rows_of_the_kerning(self):
+        text = "CALLS kerned=80\nCALLS repeated=80\nBENCH kerned=900 [800 950] repeated=700 [600 750] END"
+        self.assertEqual(gate.parse("kerning", text), {"kerned": 900, "repeated": 700})
+        self.assertEqual(gate.calls(text), {"kerned": 80, "repeated": 80})
+
     def test_planted_work_is_seen_only_near_its_size(self):
         for low, high, answer in ((9, 11, True), (7, 13, True), (6.9, 10, False), (10, 13.1, False), (0, 1, False)):
             self.assertEqual(gate.seen(row(low, high)), answer, (low, high))

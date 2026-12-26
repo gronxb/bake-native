@@ -1,13 +1,13 @@
 """Compares two builds of build.sh. See README.md.
 
-  gate.py scale|perf|ios|boxes|text|start|scroll control <base-out> <base-out> <results-dir> <pairs>
-  gate.py scroll|text prove <base-out> <base-out> <results-dir> <pairs>
-  gate.py scale|perf|ios|boxes|text|start|scroll compare <base-out> <head-out> <results-dir> <pairs>
+  gate.py scale|perf|ios|boxes|text|kerning|start|scroll control <base-out> <base-out> <results-dir> <pairs>
+  gate.py scroll|text|kerning prove <base-out> <base-out> <results-dir> <pairs>
+  gate.py scale|perf|ios|boxes|text|kerning|start|scroll compare <base-out> <head-out> <results-dir> <pairs>
 
 The control runs first: base against itself. compare needs its result and the same number of pairs.
 prove is a control whose second side does 1 ms of extra work in each of the 480 steps: the program must see it.
-For text it is 10 % of the time of a sample, and compare starts only after a prove that saw it in each row.
-ios, boxes, text, start and scroll need SIM, the simulator's id.
+For text and kerning it is 10 % of the time of a sample, and compare starts only after a prove that saw it in each row.
+ios, boxes, text, kerning, start and scroll need SIM, the simulator's id.
 """
 import filecmp, glob, json, math, os, random, re, statistics as st, subprocess, sys, tempfile, time
 
@@ -100,7 +100,8 @@ def mounted(text):
 PERF = ("following_siblings", "preceding_siblings", "sparse_update", "balanced_heading")
 
 
-TESTS = {"ios": "FullCommitBench", "boxes": "PlainBoxBench", "text": "TextCommitBench"}
+TESTS = {"ios": "FullCommitBench", "boxes": "PlainBoxBench", "text": "TextCommitBench", "kerning": "KerningCommitBench"}
+PROVED = ("text", "kerning")  # they prove their planted work before compare, and say their host calls
 
 
 def command(kind, out):
@@ -218,7 +219,7 @@ def main(kind, mode, base, other, results, pairs):
         if before["pairs"] != pairs:
             sys.exit(f"the control had {before['pairs']} pairs")
         control = before["rows"]
-        if kind == "text":
+        if kind in PROVED:
             try:
                 with open(name.format("prove.json")) as f:
                     planted = json.load(f)["rows"]
@@ -239,7 +240,7 @@ def main(kind, mode, base, other, results, pairs):
             raw.flush()
             rows = rows or set(values) or None
             got[side] = values if values and set(values) == rows else None
-            if got[side] and kind == "text":
+            if got[side] and kind in PROVED:
                 if set(calls(r.stdout)) != rows:
                     sys.exit(f"{side} does not say its host calls")
                 made[side].add(tuple(sorted(calls(r.stdout).items())))
@@ -261,7 +262,7 @@ def main(kind, mode, base, other, results, pairs):
         json.dump({"pairs": pairs, "dropped": dropped, "rows": found}, f, indent=1)
     lines = [f"== {kind} {mode}: {len(good)} of {pairs} pairs, dropped {dropped or 'none'}"]
     lines += [line(r, n, control[r] if mode == "compare" else None, mode) for r, n in found.items()]
-    if kind == "text" and good:
+    if kind in PROVED and good:
         if any(len(m) != 1 for m in made.values()):
             sys.exit(f"CANNOT ANSWER (a side made other host calls in another run): {made}")
         first, second = (dict(*made[side]) for side in ("base", "other"))
@@ -281,6 +282,6 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["launch"] and len(a) == 3:
         sys.exit(launch(*a[1:]))
-    if len(a) != 6 or a[0] not in ("scale", "perf", *TESTS, *APPS) or a[1] not in ("control", "compare", "prove") or (a[1] == "prove" and a[0] not in ("scroll", "text")):
+    if len(a) != 6 or a[0] not in ("scale", "perf", *TESTS, *APPS) or a[1] not in ("control", "compare", "prove") or (a[1] == "prove" and a[0] not in ("scroll", *PROVED)):
         sys.exit(__doc__)
     sys.exit(main(*a))
