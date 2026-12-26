@@ -289,7 +289,7 @@ fn truncate_ellipsis_propagates_through_nested_inline_spans() {
 
         assert_eq!((*b).computed.text_overflow, 1, "nested <b> must receive text-overflow: ellipsis");
         let meta = (*b).applied.text_meta.expect("b text_meta");
-        assert_eq!(meta.text_overflow, 1);
+        assert_eq!(meta.text_overflow, 1 | bake_host::CUT_AT_LETTER);
         assert_eq!(meta.max_lines, 1);
         let f = (*b).applied.frame.expect("b frame");
         assert!(f.w <= 100.5, "nested truncated inline must clamp width to 100px, got {f:?}");

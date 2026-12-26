@@ -26,6 +26,8 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var drawnLinesRecord: BakeDrawnLines?
   #endif
   var lastEllipsis: Bool = false
+  /// A text that does not fit is cut behind its last letter that has room, and not where its last line ends.
+  var lastCutAtLetter = false
   var contentInsets = UIEdgeInsets.zero
   private var isDrawingText: Bool = false
   private var hasAppliedLineHeight: Bool = false
@@ -394,6 +396,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     contentInsets = BakeTextLayoutLogic.textMetaEdgeInsets(meta).uiEdgeInsets
     lastMaxLines = meta.max_lines
     lastEllipsis = meta.text_overflow != 0
+    lastCutAtLetter = meta.text_overflow & bakeCutAtLetter != 0
     numberOfLines = Int(meta.max_lines)
     syncLineBreakMode()
     updateOverflowTextLayer()
@@ -518,6 +521,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     textColor = resolvedColor
     lastMaxLines = meta.max_lines
     lastEllipsis = meta.text_overflow != 0
+    lastCutAtLetter = meta.text_overflow & bakeCutAtLetter != 0
     numberOfLines = Int(meta.max_lines)
     syncLineBreakMode()
 

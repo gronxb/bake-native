@@ -3,6 +3,9 @@ import CoreGraphics
 import CoreText
 import Foundation
 
+/// Added to `text_overflow` for a text that is one line and is cut at a letter: `CUT_AT_LETTER` in bake-host.
+let bakeCutAtLetter: UInt8 = 4
+
 /// Platform-independent text alignment mapped from `bake_text_meta`.
 enum BakeTextAlignmentKind: Equatable, Sendable {
   case left
@@ -298,6 +301,11 @@ enum BakeTextLayoutLogic {
     return lineWidth <= availWidth + 0.05 || (availHeight < CGFloat(lineHeight) * 1.5 && lineWidth <= availWidth + 2.5)
   }
 
+  /// Where a line starts. A line that is `cut` at a letter was too long, so it stands at the start edge.
+  static func alignment(_ alignment: BakeTextAlignmentKind, cut: Bool, rightToLeft: Bool) -> BakeTextAlignmentKind {
+    cut ? (rightToLeft ? .right : .left) : alignment
+  }
+
   /// Computes horizontal drawing origin for a line of width `lineWidth` inside `availWidth`.
   static func alignedLineX(
     alignment: BakeTextAlignmentKind,
@@ -332,10 +340,14 @@ enum BakeTextLayoutLogic {
   /// wraps at word boundaries first via CoreText, then appends `…` to the final clamped line.
   /// Returns `(displayedText, clampedPrefixWithoutEllipsis)`. `clampedPrefix` is non-nil only when
   /// truncation occurred and an ellipsis was inserted.
+  ///
+  /// With `cutAtLetter` (`CUT_AT_LETTER` in bake-host, `white-space: nowrap`) the text is one line, cut
+  /// behind the last letter that has room beside the sign. The first letter stays also without room.
   static func clampDisplayString(
     text str: String,
     maxLines rawMaxLines: UInt8,
     ellipsis: Bool,
+    cutAtLetter: Bool = false,
     availWidth: CGFloat,
     primaryFont: CTFont,
     fullAttributed: NSAttributedString? = nil,
@@ -362,7 +374,7 @@ enum BakeTextLayoutLogic {
     var lastStart = 0
     var lastEnd = 0
     var lineCount = 0
-    while lineStart < totalLen && lineCount < maxLines {
+    while !cutAtLetter && lineStart < totalLen && lineCount < maxLines {
       if lineCount + 1 == maxLines && maxLines > 1 {
         let remLen = totalLen - lineStart
         let remStr = nsStr.substring(with: NSRange(location: lineStart, length: remLen))
@@ -380,8 +392,15 @@ enum BakeTextLayoutLogic {
       lineStart = lastEnd
       lineCount += 1
     }
-    if lineStart >= totalLen {
+    if !cutAtLetter && lineStart >= totalLen {
       return (str, nil)
+    }
+    if cutAtLetter {
+      // The letters that have room without the sign, and one more. The loop below measures them as they are drawn.
+      lastEnd = max(1, CTTypesetterSuggestClusterBreak(typesetter, 0, Double(availWidth)))
+      if lastEnd < totalLen { lastEnd = NSMaxRange(nsStr.rangeOfComposedCharacterSequence(at: lastEnd)) }
+      let lineBreak = nsStr.rangeOfCharacter(from: .newlines).location
+      lastEnd = min(lastEnd, totalLen, lineBreak == NSNotFound ? totalLen : lineBreak)
     }
     let prefix = nsStr.substring(to: lastStart)
     var last = nsStr.substring(with: NSRange(location: lastStart, length: lastEnd - lastStart))
@@ -398,7 +417,7 @@ enum BakeTextLayoutLogic {
         nil
       )
     let limit = Double(availWidth) + 0.01
-    while !last.isEmpty {
+    while cutAtLetter ? last.count > 1 : !last.isEmpty {
       let line = shapedLine(makeAttributed(last))
       let w = CTLineGetTypographicBounds(line, nil, nil, nil) + ellAdv
       if w <= limit { break }

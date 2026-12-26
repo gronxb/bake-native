@@ -5,10 +5,10 @@ use super::paint::build_applied_text_meta;
 use super::{Doc, DocCore, EllipsisWidthFn, text_measure};
 use crate::node::Node;
 use crate::style::AppliedTextMeta;
-use bake_host::NativeHostConfig;
+use bake_host::{CUT_AT_LETTER, NativeHostConfig};
 use bake_text::{TextStyle, TextSystem};
 
-/// The value is what the host gets as `text_overflow`. 0 there says that the text gets no sign.
+/// The value is what the host gets as `text_overflow`, beside `CUT_AT_LETTER`. 0 there says that the text gets no sign.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(super) enum Sign {
@@ -101,13 +101,21 @@ impl<H: NativeHostConfig> Doc<H> {
     /// What the host gets with the text of `node`. The core cuts a paragraph itself and knows
     /// whether it needs a sign. Any other text is cut by the host, which draws this sign then: also a
     /// paragraph whose pieces the host does not have (`inline_items`), because it breaks the lines again.
+    /// Where the host cuts is said here too (`CUT_AT_LETTER`): it does not read `white-space`.
     pub(super) unsafe fn text_meta(&mut self, node: &Node, insets: [f32; 4]) -> AppliedTextMeta {
         let mut meta = build_applied_text_meta(node, insets);
-        if node.paragraph.as_ref().is_some_and(|p| !p.has_ellipsis()) && node.inline_items != 0 {
+        let cut_here = node.paragraph.as_ref().map(|p| p.has_ellipsis());
+        if cut_here == Some(false) && node.inline_items != 0 {
             meta.text_overflow = 0;
-        } else if meta.text_overflow != 0 {
+        } else if meta.text_overflow != 0 || cut_here == Some(true) {
+            // A clamp can still cut a `nowrap` paragraph: a part of it with `white-space: normal` has its own lines.
+            // Then the sign follows a word, as under any clamp (Chromium 159.0.8154.6, nowrap.cjs, "wrapping part").
+            let at_letter = meta.text_overflow != 0 && node.computed.inherited.white_space == 1;
             let own = self.ellipsis_width;
             meta.text_overflow = self.measurement().sign(node, own) as u8;
+            if at_letter {
+                meta.text_overflow |= CUT_AT_LETTER;
+            }
         }
         meta
     }

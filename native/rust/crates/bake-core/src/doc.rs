@@ -22,7 +22,7 @@ mod child_positions;
 mod host_lift;
 mod interaction;
 pub(crate) mod inline_text;
-pub use inline_text::{PaintFragment, RunDirection};
+pub use inline_text::{PaintFragment, RunDirection, fit_piece};
 mod keyboard;
 pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;

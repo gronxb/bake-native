@@ -32,6 +32,7 @@ mod shaping;
 #[cfg(test)]
 mod tests;
 pub use boxes::InlineBoxPaint;
+pub use ellipsis::fit_piece;
 use shaping::Advances;
 pub use shaping::RunDirection;
 

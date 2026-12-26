@@ -79,6 +79,7 @@ typedef struct BakeResolvedTextRun {
 typedef struct BakeResolvedTextRuns {
   const BakeResolvedTextRun *runs_ptr;
   size_t runs_len;
+  // text_overflow: 0 no sign, 1 "…", 2 "..."; +4: one line, cut at a letter (CUT_AT_LETTER in bake-host).
   uint8_t max_lines, text_align, text_overflow, direction, text_transform;
   // Always 0 here: only a host that breaks the lines itself hears when its box is made for unbroken lines.
   uint8_t unbroken;

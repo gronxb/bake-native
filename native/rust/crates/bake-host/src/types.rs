@@ -321,6 +321,12 @@ impl ResolvedTextRun {
     }
 }
 
+/// The bit of [`ResolvedTextRuns::text_overflow`] that says where a text that does not fit is cut. Set (`white-space:
+/// nowrap`): the text is one line, cut behind the last letter that has room beside the sign, and that line starts at
+/// the start edge whatever `text-align` says. Not set (a line clamp): the last line ends where it would have ended
+/// without a clamp, and the sign follows. The first letter stays in both, also when the sign has no room then.
+pub const CUT_AT_LETTER: u8 = 4;
+
 /// Collection of styled text runs plus paragraph-level layout metadata.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -330,7 +336,8 @@ pub struct ResolvedTextRuns {
     pub max_lines: u8,
     pub text_align: u8,
     /// The sign a cut text ends in: 0 none, 1 "…", 2 "..." (the font has no "…"). A paragraph the core
-    /// lays out has one only when it is cut. The host cuts any other text and draws this sign then.
+    /// lays out has one only when it is cut. The host cuts any other text and draws this sign then. With a sign,
+    /// [`CUT_AT_LETTER`] can be added.
     pub text_overflow: u8,
     pub direction: u8,
     pub text_transform: u8,
