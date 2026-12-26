@@ -47,7 +47,8 @@ fn characters_missing_from_the_face_use_system_fallback() {
 /// the last ASCII text in a box of fixed size for the next one (`doc/fixed_text.rs`).
 #[test]
 fn letters_of_a_taller_font_leave_the_line_as_high_as_the_first_font_says() {
-    let css = r#"@font-face { font-family: "Digits"; src: url("BakeParitySans-Regular.ttf"); unicode-range: U+20, U+30-39; }"#;
+    let css = r#"@font-face { font-family: "Digits"; src: url("BakeParitySans-Regular.ttf"); unicode-range: U+20, U+30-39; }
+        @font-face { font-family: "Tall"; src: url("../../../../native/rust/crates/bake-text/corpus/fonts/BakeCorpusSans-Regular.ttf"); }"#;
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5/fonts");
     let sheet = bake_css::StyleSheet::new(css);
     let b = Arc::new(DirectWriteBackend::with_faces(FontFaceSet::from_rules(&sheet.font_faces, &dir)).unwrap());
@@ -55,10 +56,10 @@ fn letters_of_a_taller_font_leave_the_line_as_high_as_the_first_font_says() {
         let style = style(families);
         TextLayout::new(b.clone(), vec![TextRun::new(text, style.clone())], BlockStyle { text: style, ..Default::default() })
     };
-    let both = ["Digits", "Cambria Math"];
+    let both = ["Digits", "Tall"];
     let line = layout("1", &both).measure(None).1;
-    let tall = layout("1", &["Cambria Math"]).measure(None).1;
-    assert!(tall > 2.0 * line, "SETUP: a line of the second font is {tall}, of the first {line}");
+    let tall = layout("1", &["Tall"]).measure(None).1;
+    assert!(tall > 1.3 * line, "SETUP: a line of the second font is {tall}, of the first {line}");
     for text in ["words", "12 words", "12 words 34 and more of them"] {
         let (width, height) = layout(text, &both).measure(None);
         assert_eq!(height, line, "{text}");
@@ -66,8 +67,8 @@ fn letters_of_a_taller_font_leave_the_line_as_high_as_the_first_font_says() {
         assert_eq!(wrapped, layout(text, &both).lines(Some(width / 2.0)).len() as f64 * line, "{text}");
     }
     // The letters are those of the second font.
-    assert_eq!(layout("words", &both).measure(None).0, layout("words", &["Cambria Math"]).measure(None).0);
-    assert_ne!(layout("12", &both).measure(None).0, layout("12", &["Cambria Math"]).measure(None).0);
+    assert_eq!(layout("words", &both).measure(None).0, layout("words", &["Tall"]).measure(None).0);
+    assert_ne!(layout("12", &both).measure(None).0, layout("12", &["Tall"]).measure(None).0);
 }
 
 /// The app's own font files take the face Chromium draws for the weight, not the nearest one.
