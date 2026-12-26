@@ -452,6 +452,8 @@ interface BakeMobileBranding {
     image?: string;
     /** Opaque #RRGGBB. */
     backgroundColor?: string;
+    /** Shown while the system is in dark mode. A field left out has its light value. */
+    dark?: { image?: string; backgroundColor?: string };
   };
 }
 

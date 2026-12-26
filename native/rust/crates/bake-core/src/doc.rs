@@ -9,6 +9,7 @@ mod char_widths;
 mod commit;
 mod restyle;
 mod scroll_limit;
+mod scroll_wish;
 mod computed_style;
 mod dump_paints;
 mod font_metrics;
@@ -51,6 +52,7 @@ pub use switch_size::SwitchSizeFn;
 mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
+mod text_sign;
 mod measurement;
 mod touch;
 pub use touch::*;
@@ -175,6 +177,7 @@ pub struct DocCore {
     hooks: DocHooks,
     pub text_cache: bake_services::TextMeasureCache,
     field_fonts: char_widths::CharWidthCache,
+    signs: text_sign::SignCache,
     pub keyboard: keyboard::KeyboardSignal,
     pub layout_runs: u64,
     pub paint_records: u64,
@@ -201,6 +204,9 @@ pub struct DocCore {
     /// While a `MediaQueryList` has a listener: the changes of the environment that JS was told of.
     media_watch: Option<u32>,
     scroll_moves: Vec<*mut Node>,
+    /// What the host has. `NAN` before the first layout, so every document sends its own once.
+    page_height: f32,
+    scroll_wishes: Vec<scroll_wish::ScrollWish>,
     unreported_scrolls: Vec<u64>,
     page_background: page_background::PageBackground,
     pub dpr: f32,
@@ -254,6 +260,7 @@ impl DocCore {
         Self {
             text_cache: bake_services::TextMeasureCache::new(2048),
             field_fonts: Default::default(),
+            signs: Default::default(),
             keyboard: Default::default(),
             layout_runs: 0,
             paint_records: 0,
@@ -278,6 +285,8 @@ impl DocCore {
             layout_reported: 0,
             media_watch: None,
             scroll_moves: Vec::new(),
+            page_height: f32::NAN,
+            scroll_wishes: Vec::new(),
             unreported_scrolls: Vec::new(),
             page_background: Default::default(),
             dpr: 1.0,

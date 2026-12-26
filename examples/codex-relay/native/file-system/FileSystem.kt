@@ -21,8 +21,12 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /** `native.FileSystem` on Android. */
 class FileSystemModule(private val context: Context) : FileSystemSpec() {
@@ -146,8 +150,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             }
         }
         try {
-            file.parentFile?.let { if (!it.exists()) it.mkdirs() }
-            file.writeBytes(bytes)
+            replace(file) { it.writeBytes(bytes) }
         } catch (e: IOException) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.writeAsString: ${e.message ?: e}")
         }
@@ -171,23 +174,17 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         if (!src.exists()) {
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.copy: \"$from\" does not exist")
         }
-        val srcCanon = src.canonicalPath
-        val dstCanon = dst.canonicalPath
-        if (srcCanon == dstCanon) return
-        if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
-            throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot copy directory \"$from\" into itself \"$to\"")
-        }
         try {
-            dst.parentFile?.let { if (!it.exists()) it.mkdirs() }
-            if (src.isDirectory) {
-                if (dst.exists()) {
-                    if (dst.isDirectory) dst.deleteRecursively() else dst.delete()
-                }
-                src.copyRecursively(dst, overwrite = true)
-            } else {
-                if (dst.exists() && dst.isDirectory) dst.deleteRecursively()
-                src.copyTo(dst, overwrite = true)
+            val srcCanon = src.canonicalPath
+            val dstCanon = dst.canonicalPath
+            if (srcCanon == dstCanon) return
+            if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
+                throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot copy directory \"$from\" into itself \"$to\"")
             }
+            if (isIn(src, dst)) {
+                throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot replace directory \"$to\" by \"$from\", which is in it")
+            }
+            replace(dst) { src.copyRecursively(it) }
         } catch (e: IOException) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.copy: ${e.message ?: e}")
         }
@@ -199,25 +196,23 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         if (!src.exists()) {
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.move: \"$from\" does not exist")
         }
-        val srcCanon = src.canonicalPath
-        val dstCanon = dst.canonicalPath
-        if (srcCanon == dstCanon) return
-        if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
-            throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot move directory \"$from\" into itself \"$to\"")
-        }
         try {
-            dst.parentFile?.let { if (!it.exists()) it.mkdirs() }
-            if (dst.exists()) {
-                if (dst.isDirectory) dst.deleteRecursively() else dst.delete()
+            val srcCanon = src.canonicalPath
+            val dstCanon = dst.canonicalPath
+            if (srcCanon == dstCanon) return
+            if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
+                throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot move directory \"$from\" into itself \"$to\"")
             }
-            if (!src.renameTo(dst)) {
-                if (src.isDirectory) {
-                    src.copyRecursively(dst, overwrite = true)
-                    src.deleteRecursively()
-                } else {
-                    src.copyTo(dst, overwrite = true)
-                    src.delete()
-                }
+            if (isIn(src, dst)) {
+                throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot replace directory \"$to\" by \"$from\", which is in it")
+            }
+            val dest = placeOf(dst)
+            try {
+                alone(beside(dest)) { put(src, dest) }
+            } catch (_: IOException) {
+                // Another disk: no file can be renamed to there.
+                replace(dst) { src.copyRecursively(it) }
+                if (!src.deleteRecursively()) throw IOException("could not delete \"$from\"")
             }
         } catch (e: IOException) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.move: ${e.message ?: e}")
@@ -244,7 +239,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         if (!dir.isDirectory) {
             throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.readDirectory: \"$uri\" is not a directory")
         }
-        return (dir.list() ?: emptyArray()).sorted()
+        return (dir.list() ?: emptyArray()).filterNot { it.startsWith(PART) }.sorted()
     }
 
     override suspend fun downloadFile(url: String, to: String, options: DownloadOptions?): DownloadResult {
@@ -268,11 +263,11 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             }
             val status = conn.responseCode
             val stream = if (status in 200..399) conn.inputStream else conn.errorStream
-            dest.parentFile?.let { if (!it.exists()) it.mkdirs() }
-            if (stream != null) {
-                stream.use { input -> dest.outputStream().use { output -> input.copyTo(output) } }
-            } else {
-                dest.writeBytes(ByteArray(0))
+            replace(dest) { part ->
+                val received = part.outputStream().use { output -> stream?.use { it.copyTo(output) } }
+                if (received != null && isCutOff(status, conn.contentLengthLong, conn.contentEncoding, received)) {
+                    throw IOException("the connection broke after $received of ${conn.contentLengthLong} bytes")
+                }
             }
             val headers = buildMap {
                 conn.headerFields.forEach { (k, values) ->
@@ -305,6 +300,86 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
     }
 
     companion object {
+        /** How the name of a file starts that is not complete yet. An app that is killed can leave one. */
+        private const val PART = ".bake-part-"
+
+        private val lock = ReentrantLock()
+        private val free = lock.newCondition()
+
+        /** The temporary files that calls of any module instance use now. Two places can share one. */
+        private val busy = HashSet<File>()
+
+        private inline fun alone(part: File, work: () -> Unit) {
+            lock.withLock { while (!busy.add(part)) free.awaitUninterruptibly() }
+            try {
+                work()
+            } finally {
+                lock.withLock {
+                    busy.remove(part)
+                    free.signalAll()
+                }
+            }
+        }
+
+        /** Where [file] really is, with its parent folders made. */
+        private fun placeOf(file: File): File = file.canonicalFile.also { it.parentFile?.mkdirs() }
+
+        /** Compares the files and not their paths, because storage can take `a` and `A` for one name. */
+        private fun isIn(file: File, folder: File): Boolean = folder.exists() &&
+            generateSequence(file.canonicalFile.parentFile) { it.parentFile }.any { it.exists() && isSame(it, folder) }
+
+        private fun isSame(a: File, b: File): Boolean = Files.isSameFile(a.toPath(), b.toPath())
+
+        /** Fills a file or folder beside [file] and then puts it there. A failure leaves what was there. */
+        private inline fun replace(file: File, fill: (File) -> Unit) {
+            val place = placeOf(file)
+            val part = beside(place)
+            alone(part) {
+                part.deleteRecursively()
+                try {
+                    fill(part)
+                    put(part, place)
+                } finally {
+                    part.deleteRecursively()
+                }
+            }
+        }
+
+        /** The name has a fixed length, because the name of [place] can be as long as the disk allows. */
+        private fun beside(place: File, suffix: String = ""): File {
+            val hash = place.name.toByteArray().fold(5381L) { sum, byte -> sum * 33 + byte }
+            return File(place.parentFile, PART + java.lang.Long.toHexString(hash) + suffix)
+        }
+
+        private fun put(from: File, place: File) {
+            // A rename of `a` to `A` finds the source itself there, on storage that takes both for one name.
+            if (!place.exists() || isSame(from, place) || (from.isFile && place.isFile)) return rename(from, place)
+            // No system call puts something in the place of a full folder.
+            val old = beside(place, "-old")
+            old.deleteRecursively()
+            rename(place, old)
+            try {
+                rename(from, place)
+            } catch (e: IOException) {
+                rename(old, place)
+                throw e
+            }
+            old.deleteRecursively()
+        }
+
+        private fun rename(from: File, to: File) {
+            Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        }
+
+        /**
+         * Not every HTTP stack reports a connection that broke before the end of the body, so the length is compared.
+         * A 204 and a 304 have no body by the standard, but a 304 may name the length it would have. The length of a
+         * compressed answer can count other bytes than the ones that arrive here. [length] is -1 when the server names none.
+         */
+        internal fun isCutOff(status: Int, length: Long, encoding: String?, received: Long): Boolean =
+            status != 204 && status != 304 && (encoding == null || encoding.equals("identity", ignoreCase = true)) &&
+                received < length
+
         private fun ensureSlash(uri: String): String = if (uri.endsWith("/")) uri else "$uri/"
 
         private val SCHEME_RE = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")

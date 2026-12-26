@@ -58,6 +58,7 @@ impl DocCore {
             self.parked.retain(|&(moved, _)| moved != node);
         }
         self.keyboard.remove(node);
+        self.forget_scroll_wish(node);
         self.child_changes.forget(node);
     }
 

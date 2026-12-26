@@ -186,6 +186,48 @@ root.sendEvent("speed", "Express")
 Check that the button changes to **Express delivery**. Tap it and look for the tip amount in the host log.
 Use `registerAsyncModule` for slow operations and `registerModuleConstants` for read-only values.
 
+## See JavaScript errors in a debug build [#javascript-errors]
+
+<Availability scope="core" targets="ios android" />
+
+A red panel can show an error that no code catches. From the next release, Android shows it in debug builds by default. Version 0.13.0 has no panel on Android.
+
+On iOS, turn it on before you load the bundle:
+
+<Tabs items={['UIKit', 'Android Views']}>
+<Tab value="UIKit">
+
+```swift
+#if DEBUG
+root.showsUncaughtErrors = true // [!code ++]
+#endif
+```
+
+The BakeNative framework is published as a release build. So the panel is off by default, even in your app's debug build. New starter apps have this line.
+
+To hear of errors in a release build, set this before you load the bundle:
+
+```swift
+root.onUncaughtError = { message in /* send it to your reporter */ }
+```
+
+Then [turn the message into source lines](/docs/guides/crash-symbolication#bake-symbolicate).
+
+</Tab>
+<Tab value="Android Views">
+
+```kotlin
+// Before you load the bundle, only if you do not want the panel:
+root.showsUncaughtErrors = false
+```
+
+The error is also [in Logcat](/docs/guides/crash-symbolication#capture-stack), with the tag `bn`, in release builds too. Android has no `onUncaughtError` callback.
+
+</Tab>
+</Tabs>
+
+Without the panel, a screen that fails while it starts can look fine: its saved first screen appears, but its JavaScript has stopped. While `bake dev` is connected, its own error screen replaces the panel.
+
 ## Fit a card inside a scrolling page [#embedded-views-height-from-content]
 
 Set `fitsContent` before loading the bundle. Give the card a starting width and height.

@@ -18,6 +18,19 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     );
   });
 
+  test('Picker takes class, and not className, on every target', () => {
+    for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+      const check = (attrs: string) =>
+        uiIssues(`import { Picker } from '@bake-native/octane/ui'; const p = <Picker ${attrs} />;`, UI_SCOPE, target);
+      assert.deepEqual(check('selectedValue="a" class="wide"'), [], target);
+      assert.deepEqual(
+        check('selectedValue="a" className="wide"').map((i) => [i.id, i.subject]),
+        [['ui-prop', 'className']],
+        target,
+      );
+    }
+  });
+
   test('a Slider from the root of the package takes the same props as from /ui', () => {
     const imports = {
       "import { View, Slider } from '@bake-native/octane';": 'Slider',

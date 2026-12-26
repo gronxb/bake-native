@@ -11,6 +11,12 @@ final class BakePageController: UIViewController {
   var suppressesAnimation = false
   var entered: (() -> Void)?
   var popped: (() -> Void)?
+  /// The user tried to leave this page, and `preventsDismiss` kept it.
+  var prevented: (() -> Void)?
+  var preventsDismiss = false
+  /// The stack that shows this page and the page under it, for `releaseBackButtons`.
+  weak var stack: UINavigationController?
+  weak var below: UIViewController?
   var animator: ((UINavigationController.Operation, UIViewController, UIViewController) -> (any UIViewControllerAnimatedTransitioning)?)?
   var pendingReplaceAnimator: ((UIViewController, UIViewController) -> (any UIViewControllerAnimatedTransitioning)?)?
 
@@ -107,9 +113,15 @@ final class BakePageController: UIViewController {
     view.accessibilityElementsHidden = false
     pendingReplaceAnimator = nil
     syncTabBarOwnership()
+    if let navigationController { syncBackButtons(in: navigationController) }
     entered?()
     entered = nil
   }
+
+  /// The two-finger Z of VoiceOver.
+  override func accessibilityPerformEscape() -> Bool { preventBack() || super.accessibilityPerformEscape() }
+
+  func isPage(of root: BakeNativeRootView) -> Bool { self.root === root }
 
   func syncTabBarOwnership() {
     guard let root, let nav = navigationController, nav.topViewController === self, root.isActiveTabNavigation(nav) else { return }
@@ -124,6 +136,7 @@ final class BakePageController: UIViewController {
   override func didMove(toParent parent: UIViewController?) {
     super.didMove(toParent: parent)
     if parent == nil {
+      releaseBackButtons()
       popped?()
       popped = nil
     }
@@ -135,7 +148,9 @@ final class BakeScreenStack {
   private weak var root: BakeNativeRootView?
   private weak var owner: UIViewController?
   private var pending: Enter?
-  private var pendingPop = false
+  /// The page that a `pop` of the app waits to remove, while another transition runs.
+  private weak var pendingPop: UIViewController?
+  private var protectedKeys = Set<String>()
   private var waitingForTransition = false
   private var tabs: BakeTabStacks?
   private var interactivePop: BakeScreenInteractivePop?
@@ -182,7 +197,7 @@ final class BakeScreenStack {
   }
 
   private func ensureInteractivePop(on nav: UINavigationController, root: BakeNativeRootView) {
-    guard interactivePop == nil, nav.delegate === root else { return }
+    guard interactivePop == nil else { return }
     interactivePop = BakeScreenInteractivePop(navigationController: nav, root: root)
   }
 
@@ -196,7 +211,7 @@ final class BakeScreenStack {
     case "push", "replace":
       guard pending == nil, args.count == 3,
             let key = args[0] as? String else { return false }
-      pendingPop = false
+      pendingPop = nil
       let context = (args[2] as? [String: Any])?["context"] as? [String: Any]
       let name = args[1] as? String ?? "default"
       let enter = Enter(
@@ -223,16 +238,26 @@ final class BakeScreenStack {
       else {
         guard nav.topViewController !== owner else { return false }
         if nav.transitionCoordinator != nil {
-          pendingPop = true
+          // The user can be taking this page away at the same moment. Then it goes once, and not the one below too.
+          pendingPop = leavingPage(of: nav) ?? nav.topViewController
           scheduleAfterTransition(nav)
           return true
         }
         let animated = !((nav.topViewController as? BakePageController)?.suppressesAnimation ?? false)
         return nav.popViewController(animated: animated) != nil
       }
+    case "preventDismiss":
+      guard args.count > 1, let key = args[0] as? String, let on = args[1] as? Bool else { return false }
+      if on { protectedKeys.insert(key) } else { protectedKeys.remove(key) }
+      let pages = nav.viewControllers + [leavingPage(of: nav)].compactMap { $0 }
+      guard let root, let page = pages.lazy.compactMap({ $0 as? BakePageController }).first(where: { $0.key == key })
+      else { return nil }
+      if on { ensureInteractivePop(on: nav, root: root) }
+      page.setPreventsDismiss(on, in: nav)
     case "reset":
+      protectedKeys = []
       pending = nil
-      pendingPop = false
+      pendingPop = nil
       nav.popToViewController(owner, animated: false)
       (nav.topViewController as? BakePageController)?.syncTabBarOwnership()
     default: break
@@ -266,6 +291,13 @@ final class BakeScreenStack {
     root?.transitionSource(id: enter.key)?.removeFromSuperview()
   }
 
+  /// The page that a running pop takes away. UIKit has it out of the list from the start of the transition.
+  private func leavingPage(of nav: UINavigationController) -> UIViewController? {
+    guard let from = nav.transitionCoordinator?.viewController(forKey: .from),
+          !nav.viewControllers.contains(from) else { return nil }
+    return from
+  }
+
   private func scheduleAfterTransition(_ nav: UINavigationController) {
     guard !waitingForTransition, let tc = nav.transitionCoordinator else { return }
     waitingForTransition = true
@@ -277,16 +309,16 @@ final class BakeScreenStack {
   private func resumeAfterTransition() {
     waitingForTransition = false
     guard let owner, let nav = owner.navigationController else {
-      pendingPop = false
+      pendingPop = nil
       return
     }
     if nav.transitionCoordinator != nil {
       scheduleAfterTransition(nav)
       return
     }
-    if pendingPop {
-      pendingPop = false
-      guard nav.topViewController !== owner else { return }
+    if let page = pendingPop {
+      pendingPop = nil
+      guard nav.topViewController !== owner, nav.topViewController === page else { return }
       let animated = !((nav.topViewController as? BakePageController)?.suppressesAnimation ?? false)
       _ = nav.popViewController(animated: animated)
       return
@@ -313,7 +345,11 @@ final class BakeScreenStack {
     destination.entered = { [weak root] in
       DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.entered", payload: enter.key) }
     }
-    destination.popped = { [weak nav, weak root] in
+    destination.prevented = { [weak root] in
+      DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.prevented", payload: enter.key) }
+    }
+    destination.popped = { [weak nav, weak root, weak self] in
+      self?.protectedKeys.remove(enter.key)
       if let nav, nav.transitionCoordinator == nil {
         (nav.topViewController as? BakePageController)?.syncTabBarOwnership()
       }
@@ -332,7 +368,7 @@ final class BakeScreenStack {
       if resolves {
         destination.animator = { operation, from, to in make(operation, from, to, enter.context) }
         if nav.delegate == nil { nav.delegate = root }
-        ensureInteractivePop(on: nav, root: root)
+        if nav.delegate === root { ensureInteractivePop(on: nav, root: root) }
       }
     }
     let atomicReplace = enter.isReplace && nav.viewControllers.count > 1 && nav.topViewController !== owner
@@ -353,7 +389,8 @@ final class BakeScreenStack {
       let outgoing = nav.topViewController as? BakePageController
       let replaceAnimation = enter.context["replaceAnimation"] as? String ?? "pop"
       if let outgoingKey = outgoing?.key {
-        outgoing?.popped = { [weak root] in
+        outgoing?.popped = { [weak root, weak self] in
+          self?.protectedKeys.remove(outgoingKey)
           DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.popped", payload: outgoingKey) }
         }
       } else {
@@ -390,6 +427,11 @@ final class BakeScreenStack {
     } else {
       nav.pushViewController(destination, animated: !destination.suppressesAnimation)
     }
+    if protectedKeys.contains(enter.key) {
+      ensureInteractivePop(on: nav, root: root)
+      destination.setPreventsDismiss(true, in: nav)
+    }
+    destination.syncBackButtons(in: nav)
   }
 }
 

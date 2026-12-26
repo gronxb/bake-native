@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.os.Build
@@ -258,6 +259,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             field = value
             host.onPrepareRequest = value
         }
+    /**
+     * Show a JavaScript error that no code catches in a red panel over the page. The default is on in a
+     * debuggable app only. Set it before loading.
+     */
+    var showsUncaughtErrors: Boolean = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    internal var uncaughtErrorPanel: BakeUncaughtErrorPanel? = null
     /** When true, holds the baked snapshot frame until [hydrate] is called explicitly. */
     var holdHydration: Boolean = false
     /** Optional text-size multiplier override (0.5..4.0). Null or non-positive follows Android `Configuration.fontScale`. */
@@ -420,7 +427,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     }
 
     /** Current intrinsic document content height in dp. */
-    fun contentHeightDp(): Float = nativeHandle.let { if (it != 0L) nativeContentHeight(it) else 0f }
+    fun contentHeightDp(): Float = pageScrollView.pageHeightDp.let { if (nativeHandle == 0L || it.isNaN()) 0f else it }
 
     /** Dispatch an Android Back press to JS `CloseWatcher` / overlays (`closerequest`). */
     fun handleBackPress(): Boolean = handleBackPressImpl()
@@ -504,6 +511,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         onLayoutImpl(r - l, b - t)
         fieldInView.keep(this)
+        uncaughtErrorPanel?.place()
     }
 
     private val fieldInView = BakeFieldInView()
@@ -556,7 +564,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeDestroy(handle: Long): Boolean
     @PublishedApi internal external fun nativeTickMotion(handle: Long, nowMs: Double): Int
     @PublishedApi internal external fun nativeHasActiveMotion(handle: Long): Boolean
-    @PublishedApi internal external fun nativeContentHeight(handle: Long): Float
     private external fun nativeLoadStylesheet(handle: Long, css: String): Boolean
     @PublishedApi internal external fun nativeSetStylesheet(handle: Long, key: String, css: String): Boolean
     @PublishedApi internal external fun nativeEvalPatch(handle: Long, code: ByteArray, url: String): String?
