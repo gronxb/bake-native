@@ -20,18 +20,13 @@ extension BakeNativeRootView {
 
   /// The core measures every text again and sends it, so its view takes the new font too.
   private func layOutWithNewFonts() {
-    layOutAgain { _, doc in doc.use { core in bake_native_doc_invalidate_font_metrics(core) } }
-  }
-
-  /// Changes the document, then lays the page out again at the size it has. The app can ask for this from code that the
-  /// core calls. The core has to be idle for it, so both then wait.
-  func layOutAgain(after change: @escaping @MainActor (BakeNativeRootView, BakeDocument) -> Void) {
     guard let doc else { return }
+    // The app can change the font from code that the core calls. The core has to be idle for this.
     guard doc.uses == 0 else {
-      DispatchQueue.main.async { [weak self] in self?.layOutAgain(after: change) }
+      DispatchQueue.main.async { [weak self] in self?.layOutWithNewFonts() }
       return
     }
-    change(self, doc)
+    doc.use { core in bake_native_doc_invalidate_font_metrics(core) }
     guard viewportSize.width > 0, viewportSize.height > 0 else { return }
     _ = doc.use { core in bake_native_doc_commit(core, Float(viewportSize.width), Float(viewportSize.height)) }
     _ = settlePendingLayoutUpdates(doc: doc)

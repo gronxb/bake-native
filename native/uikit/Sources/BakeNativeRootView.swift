@@ -356,19 +356,21 @@ public final class BakeNativeRootView: UIView {
 
   public var fitsContent: Bool = false {
     didSet {
-      guard fitsContent != oldValue else { return }
+      if let doc {
+        doc.use { core in bake_native_doc_set_external_chrome(core, fitsContent ? 0 : 1, fitsContent ? 0 : 1) }
+        doc.use { core in bake_native_doc_set_wraps_content(core, fitsContent ? 1 : 0) }
+      }
       if fitsContent {
         backgroundColor = .clear
         invalidateIntrinsicContentSize()
       }
       syncPageContainerHierarchy()
-      guard doc != nil else { return updateSafeAreaAndLayoutIfNeeded() }
+      updateSafeAreaAndLayoutIfNeeded()
       // The size of the root may stay the same, and no layout would follow.
-      layOutAgain { root, doc in
-        let fits = root.fitsContent
-        doc.use { core in bake_native_doc_set_external_chrome(core, fits ? 0 : 1, fits ? 0 : 1) }
-        doc.use { core in bake_native_doc_set_wraps_content(core, fits ? 1 : 0) }
-        root.updateSafeAreaAndLayoutIfNeeded()
+      if let doc, viewportSize.width > 0, viewportSize.height > 0 {
+        _ = doc.use { core in bake_native_doc_commit(core, Float(viewportSize.width), Float(viewportSize.height)) }
+        _ = settlePendingLayoutUpdates(doc: doc)
+        syncPostCommitChrome()
       }
     }
   }
