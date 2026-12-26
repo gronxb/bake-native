@@ -199,6 +199,7 @@ export function App() @{
   const [outside, setOutside] = useState(0);
   const [scrolled, setScrolled] = useState(false);
   const [clipOpen, setClipOpen] = useState(false);
+  const [fadeOpen, setFadeOpen] = useState(false);
   const [clipDark, setClipDark] = useState(false);
   const [clipPicked, setClipPicked] = useState('Clip ready');
   const activeTabPanel = TAB_PANELS[tab] ?? 'Overview panel';
@@ -269,7 +270,16 @@ export function App() @{
           onFocus={() => setFocus('Details')}
           onClick={toggleDetails}
          role="button" tabIndex="0"><Text>Details</Text></view>
+        <View class="fade-host">
+          <Pressable testID="fade-open" class="b" onPress={() => setFadeOpen(!fadeOpen)}><Text>Fade</Text></Pressable>
+          <Overlay visible={fadeOpen}>
+            <View class="fade-card" testID="fade-card"><Text>In a faded parent</Text></View>
+          </Overlay>
+        </View>
       </View>
+      <Overlay visible={fadeOpen}>
+        <View class="fade-card fade-same" testID="fade-same"><Text>In the page</Text></View>
+      </Overlay>
       @if (details) {
         <View class="panel" nativeID="details-panel" accessibilityRole="region" accessibilityLabel="Details">Keyboard and overlay details</View>
       }

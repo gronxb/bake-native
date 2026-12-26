@@ -1,5 +1,6 @@
 import { Modal, Pressable, Text, TextInput, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
+import { RowModal } from './RowModal.tsx';
 
 type Box = { x: number; y: number; width: number; height: number };
 function frame({ x, y, width, height }: Box) {
@@ -140,6 +141,7 @@ export default function App() {
         </View>
       </View>
       <Text className="status" role="status">{`Paint hit: ${paintHit}`}</Text>
+      <RowModal />
 
       <Modal
         nativeID="panel-rn"

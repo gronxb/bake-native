@@ -89,6 +89,7 @@ The Octane tab passes the label as the `children` of `Pressable`; a `Text` child
 | `backdropColor` | `string` | none | Sets the full-screen background on web and native. Takes precedence over `transparent`. |
 | `onPressOutside` | `() => void` | none | Runs once when a tap starts and ends outside the children of the same blocking layer. |
 | `onRequestClose` | `() => void` | none | Handles a system close request, such as Android Back or Escape. |
+| `level` | `number` | `0` | Puts the layer above every open layer of the same app with a lower level. At the same level, the layer that opened last is on top. |
 | `onKeyDown` | `(event) => void` | none | Receives key presses while the modal is open. |
 
 `Modal` also takes `className`, `nativeID`, `testID` and the accessibility props of [View](/docs/reference/api-view#props). It has no `ref` or `onLayout`.
@@ -97,13 +98,107 @@ Your `style` applies to the full-screen layer, including its margin and padding.
 
 Use padding to inset the content. A margin moves the layer without making it smaller.
 
+## Layers and the page [#layers]
+
+`Overlay` is a `Modal` with a transparent background that lets taps through. Import it from the same package.
+
+An open `Modal` or `Overlay` is above every view in your app. The `opacity`, `transform`, `overflow` and `zIndex` of its parent views do not change it.
+
+On the web, this is true from the next release. In version 0.13.0, the parent views can fade the layer, move it, clip it or put it under other content.
+
+An [`Alert`](/docs/reference/api-alert) that opens later is above the layer.
+
+To show a message above an open `Modal`, use an `Overlay` with a higher `level`:
+
+```tsx
+<Overlay visible={saved} level={1} style={{ paddingTop: 120, alignItems: 'center' }}> {/* [!code ++] */}
+  <Text>Saved</Text>
+</Overlay>
+```
+
+### When a web page surrounds your app [#layers-web]
+
+From the next release, an open layer is also above the web page around your app. The white background of a `Modal` then hides a toast that the page draws, whatever the toast's `z-index` is. Show the message from your app instead.
+
+A popover or dialog that the page opens later is still above the layer.
+
+A `Modal` blocks only your app. The page around it is covered, but the keyboard and screen readers can still reach it.
+
+To block the page too, set [`inert`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/inert) on the elements beside your app, such as the page's header and menu. Remove it when the `Modal` closes.
+
+```ts title="src/blockPage.web.ts"
+// A starter app has no browser types, so this names the one method it needs.
+interface Page {
+  querySelectorAll(selector: string): Iterable<{ inert: boolean }>;
+}
+
+export function blockPage(blocked: boolean) {
+  const page = document as unknown as Page;
+  // The elements beside your app. Change the selector to match your page.
+  for (const element of page.querySelectorAll('body > header, body > nav')) {
+    element.inert = blocked; // [!code ++]
+  }
+}
+```
+
+```ts title="src/blockPage.ts"
+export function blockPage(_blocked: boolean) {} // The other platforms have no page.
+```
+
+Call it in the component that holds the `open` state of the `Modal`:
+
+<FrameworkTabs label="Block the page">
+<FrameworkTab value="React">
+
+```ts
+import { useEffect } from 'react';
+import { blockPage } from './blockPage'; // [!code ++]
+
+// Inside the component:
+useEffect(() => {
+  blockPage(open);
+  return () => blockPage(false);
+}, [open]);
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```ts
+import { useEffect } from 'octane';
+import { blockPage } from './blockPage'; // [!code ++]
+
+// Inside the component:
+useEffect(() => {
+  blockPage(open);
+  return () => blockPage(false);
+}, [open]);
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+<Callout type="warn" title="Do not set inert around your app">
+  Do not set `inert` on an element that contains your app (`#root`). The `Modal` would stop working too, and the user could not close it.
+</Callout>
+
+To give your app only a part of the page, see [Embed inside a web page](/docs/guides/brownfield#web-container).
+
+| Browser | An open layer from the next release |
+|---|---|
+| Chrome 114, Firefox 125, Safari 17.4 or later | It is above the whole page. |
+| Chrome 105 to 113, Firefox 112 to 124 | It opens, but its parents can fade it, move it, clip it or put it under other content. |
+| Older versions | Not supported. |
+
 <Callout title="Always add a close button">
   The modal stays open until your state sets `visible` to `false`.
   `Modal` blocks outside taps by default. `Overlay` passes them through by default.
 
-  With the default `level`, an `Overlay` that opens after a `Modal` is drawn above it and still takes taps and clicks. The page behind the `Modal` does not. On the web, the same is true for the keyboard and screen readers.
+  With the default `level`, an `Overlay` that opens after a `Modal` is drawn above it and still takes taps and clicks. The rest of your app behind the `Modal` does not.
 
-  On the web, content that you add to the page while the `Modal` is open can be an exception. A screen reader may still read it ([issue #871](https://github.com/gronxb/bake-native/issues/871)).
+  On the web, from the next release, the keyboard and screen readers also reach the `Overlay`. They do not reach the rest of your app, including content that you add while the `Modal` is open.
+
+  In version 0.13.0, the keyboard cannot reach an `Overlay` above a `Modal`. A screen reader can still read content that you add while the `Modal` is open.
 
   Use `onPressOutside` for taps and `onRequestClose` for Back or Escape. Drags and cancelled taps trigger neither callback.
 

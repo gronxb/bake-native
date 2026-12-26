@@ -52,6 +52,12 @@ function browser() {
   let styles = 0;
   const doc = {
     body: { parentElement: null },
+    defaultView: {
+      MutationObserver: class {
+        observe() {}
+        disconnect() {}
+      },
+    },
     activeElement: null as any,
     elementFromPoint: () => hit,
     head: {

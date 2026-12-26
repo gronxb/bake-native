@@ -1,9 +1,16 @@
+// `active` is in show order. A layer that is shown goes to the end, and the open layers inside it after it:
+// layers that open in one change are shown with the inner one first.
 export function update(active, id, entry) {
-  if (entry) active.set(id, entry);
-  else active.delete(id);
+  if (!entry) return active.delete(id);
+  const inside = active.has(id) ? [] : [...active].filter(([, x]) => entry.el.contains(x.el));
+  active.set(id, entry);
+  for (const [key, x] of inside) {
+    active.delete(key);
+    active.set(key, x);
+  }
 }
 
-// Active entries arrive in show order. Stable sorting preserves that order on level changes.
+// Stable sorting keeps the show order within a level, also after a level change.
 export function ordered(entries) {
   return [...entries].sort((a, b) => a.level - b.level);
 }
