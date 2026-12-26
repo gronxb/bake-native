@@ -16,13 +16,13 @@ use crate::fonts::{AnotherFont, AppFontRegistry};
 use crate::host::estimate_text_width;
 use crate::images::SvgImageCache;
 use crate::text_field::{
-    FieldLine, FieldLines, FieldStyle, KeptPieces, Longest, PieceFont, Rect, ShownText, TextPieces, field_line_height,
-    field_text_height, longest_piece, quarter_px, text_in_line,
+    FieldLine, FieldLines, FieldStyle, KeptPieces, Longest, PieceFont, Rect, ShownText, TextPieces, longest_piece,
+    quarter_px, text_in_line,
 };
 use crate::text_lines::spaced_width;
 
 use super::controls_paint::ControlPaintParams;
-use super::geometry::{argb_to_hsla, inset_bounds};
+use super::geometry::{argb_to_hsla, blink_aligned_paint_y, inset_bounds};
 use super::text_paint::{TextPaintParams, paint_text_content, uses_custom_faces};
 
 /// The font of a field. It measures with the text engine that draws it, so a place in the text is where the letter is.
@@ -185,9 +185,16 @@ impl FieldFont<'_> {
 
     fn paint_with_gpui(&self, font: &Font, s: &str, line: Bounds<Pixels>, color: Hsla, window: &mut Window, cx: &mut App) {
         let mut x = line.origin.x;
+        let (top, height, scale) = (line.origin.y.into(), line.size.height, window.scale_factor());
+        let id = window.text_system().resolve_font(font);
+        let ascent = window.text_system().ascent(id, px(self.size)).into();
+        let descent = window.text_system().descent(id, px(self.size)).into();
         for part in self.shaped_alone(s) {
             let shaped = self.shape(font, window.text_system(), part, color);
-            let _ = shaped.paint(point(x, line.origin.y), line.size.height, window, cx);
+            // The baseline of the field's own font, where our engine puts it too. GPUI alone would centre each part.
+            let (up, down) = (shaped.ascent.into(), shaped.descent.into());
+            let y = blink_aligned_paint_y(top, height.into(), ascent, descent, up, down, scale);
+            let _ = shaped.paint(point(x, px(y)), height, window, cx);
             x += shaped.width + px(self.after_part());
         }
     }
@@ -268,7 +275,7 @@ fn piece_params<'a>(
         font_synthesis_style: p.face.synthesis_style,
         smoothing: p.face.smoothing,
         italic: p.face.italic,
-        line_height: field_line_height(p.line_height, font_size(p)),
+        line_height: p.line.height,
         // The piece is in its place already, also in a field that is centered or from right to left.
         text_align: 0,
         max_lines: 1,
@@ -300,7 +307,7 @@ pub(super) fn paint_text_control(
     window: &mut Window,
     cx: &mut App,
 ) -> u32 {
-    let font_size = font_size(p);
+    let window_scale = window.scale_factor();
     let color_argb = if ((p.color_argb >> 24) & 0xFF) > 0 {
         p.color_argb
     } else if p.dark_mode {
@@ -311,17 +318,17 @@ pub(super) fn paint_text_control(
     let color = argb_to_hsla(color_argb, ctrl_opacity);
     let shown = ShownText::new(p.value, p.secure);
     let (text, kept, text_argb) = text_and_color(p, &shown, color_argb);
-    let font = field_font(p, text, window.scale_factor());
+    let font = field_font(p, text, window_scale);
     let inner = inset_bounds(p.bounds, p.insets);
     let style = FieldStyle {
         width: inner.size.width.into(),
         height: inner.size.height.into(),
-        line_height: field_line_height(p.line_height, font_size),
+        line_height: p.line.height,
         align: p.text_align,
         multiline: matches!(p.kind, ControlKind::TextArea),
         longest_piece: font.longest_piece(),
     };
-    let text_height = field_text_height(font_size);
+    let in_line = |line: Rect| text_in_line(line, p.line.text, window_scale);
     let ts = window.text_system().clone();
     let measure = |s: &str| font.measure(Some(&ts), s);
     let place = |r: Rect| Bounds {
@@ -360,7 +367,7 @@ pub(super) fn paint_text_control(
                 }
             }
             if let Some(r) = composed.as_ref().and_then(|range| lines.span(index, range)) {
-                let r = text_in_line(r, text_height);
+                let r = in_line(r);
                 let under = Rect {
                     y: r.y + r.h - 2.0,
                     h: 2.0,
@@ -380,7 +387,7 @@ pub(super) fn paint_text_control(
             } else {
                 lines.caret(shown.of_value(p.cursor_utf8))
             };
-            let caret = text_in_line(caret, text_height);
+            let caret = in_line(caret);
             let caret = Rect {
                 y: caret.y + 1.0,
                 h: (caret.h - 2.0).max(8.0),

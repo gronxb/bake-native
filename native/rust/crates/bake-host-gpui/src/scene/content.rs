@@ -313,6 +313,10 @@ unsafe fn build_control_content(
     };
     let raw_insets = doc.layout.content_insets(n.layout_id);
     let scroll = edit.map(|ed| ed.view.scroll()).unwrap_or_default();
+    let line = match ctrl.kind {
+        ControlKind::TextInput | ControlKind::TextArea => doc.field_line(node),
+        _ => Default::default(),
+    };
     PaintContent::Control {
         kind: ctrl.kind,
         fraction: crate::control_paint::fraction(ctrl),
@@ -338,7 +342,7 @@ unsafe fn build_control_content(
         font_variant_numeric: bake_core::text_extras::inherited_font_variant_numeric(node),
         face: field_face(n, effective_bg_argb),
         font_size: n.computed.inherited.font_size * scale.font,
-        line_height: n.computed.inherited.line_height * scale.y,
+        line: bake_core::doc::FieldLineBox { height: line.height * scale.y, text: line.text * scale.y },
         font_weight: n.computed.inherited.font_weight,
         text_align: n.computed.inherited.text_align,
         letter_spacing: n.computed.inherited.letter_spacing * scale.x,

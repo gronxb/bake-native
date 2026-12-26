@@ -576,28 +576,47 @@ fn a_placeholder_and_a_field_from_right_to_left_are_drawn_from_the_left_edge_of_
     }
 }
 
-/// A piece fills the line that the field gives it, so its letters are in the middle as those of GPUI are.
+/// A piece fills the line that the field gives it. Which line that is, is measured in Chromium 159.0.8154.6 on Windows
+/// with `system-ui` at 20px, whose normal line is 27px high.
 #[test]
-fn a_piece_is_as_high_as_the_line_height_of_its_field() {
-    for (css, height) in [("", 25.0), ("line-height: 32px", 32.0), ("line-height: 2", 40.0), ("line-height: 14px", 14.0)] {
+fn a_piece_is_as_high_as_the_line_of_its_field() {
+    const NORMAL: f32 = 0.0;
+    let mut normal = None;
+    for (multiline, css, height) in [
+        (false, "", NORMAL),
+        (false, "height: 60px; line-height: 32px", NORMAL),
+        (false, "height: 60px; line-height: 14px", NORMAL),
+        (false, "line-height: 14px", NORMAL),
+        (false, "line-height: 20px", NORMAL),
+        (false, "line-height: 21px", 21.0),
+        (false, "line-height: 32px", 32.0),
+        (false, "line-height: 2", 40.0),
+        (true, "", NORMAL),
+        (true, "height: 60px; line-height: 32px", 32.0),
+        (true, "line-height: 14px", 14.0),
+    ] {
         let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
-        host.load_stylesheet(&format!("input {{ width: 300px; height: 60px; font-size: 20px; {css} }}"));
-        let js = format!("var i = __bn.create({}); __bn.attr(i, 'value', 'abc'); __bn.insert(__bn.root(), i, null); __bn.commit();", Tag::TextInput as u32);
+        host.load_stylesheet(&format!("input {{ width: 300px; font-size: 20px; {css} }}"));
+        let kind = if multiline { "__bn.attr(i, 'multiline', 'true');" } else { "" };
+        let js = format!("var i = __bn.create({}); {kind} __bn.attr(i, 'value', 'abc'); __bn.insert(__bn.root(), i, null); __bn.commit();", Tag::TextInput as u32);
         host.boot_hermes_and_eval(js.as_bytes(), "line-height.js").expect("eval the page");
         let app_fonts = host.app_fonts();
         let scene = host.build_scene(400.0, 300.0, 1.0);
         let field = scene.records.iter().find(|r| matches!(r.content, PaintContent::Control { .. })).expect("the field");
         let p = params_of(field, &app_fonts);
-        assert_eq!(field_line_height(p.line_height, p.font_size), height, "{css}");
-        assert_eq!(piece_params(&p, "abc", Bounds::default(), 0, None).line_height, height, "{css}");
+        let expected = if height == NORMAL { *normal.get_or_insert(p.line.height) } else { height };
+        assert_eq!(p.line.height, expected, "multiline {multiline} {{ {css} }}");
+        assert_eq!(piece_params(&p, "abc", Bounds::default(), 0, None).line_height, expected, "multiline {multiline} {{ {css} }}");
     }
+    #[cfg(target_os = "windows")]
+    assert_eq!(normal, Some(27.0));
 }
 
 /// The record of a field as the painter gets it.
 fn params_of<'a>(rec: &'a crate::scene::PaintRecord, app_fonts: &'a Rc<RefCell<AppFontRegistry>>) -> ControlPaintParams<'a> {
     let PaintContent::Control {
         kind, fraction, accent, value, lines, pieces, placeholder, checked, disabled, secure, focused, cursor_utf8,
-        selection_utf8, marked_utf8, color_argb, placeholder_color_argb, font_variant_numeric, face, font_size, line_height,
+        selection_utf8, marked_utf8, color_argb, placeholder_color_argb, font_variant_numeric, face, font_size, line,
         font_weight, text_align, letter_spacing, insets, scroll, dark_mode, focus_visible: _,
     } = &rec.content
     else {
@@ -631,7 +650,7 @@ fn params_of<'a>(rec: &'a crate::scene::PaintRecord, app_fonts: &'a Rc<RefCell<A
         font_variant_numeric: *font_variant_numeric,
         face,
         font_size: *font_size,
-        line_height: *line_height,
+        line: *line,
         font_weight: *font_weight,
         text_align: *text_align,
         letter_spacing: *letter_spacing,

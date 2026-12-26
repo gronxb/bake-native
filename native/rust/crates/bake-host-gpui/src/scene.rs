@@ -147,8 +147,8 @@ pub enum PaintContent {
         font_variant_numeric: u8,
         face: FieldFace,
         font_size: f32,
-        /// The CSS `line-height` of the text (`0` == `normal`).
-        line_height: f32,
+        /// The line of a text field, at the scale of `bounds`.
+        line: bake_core::doc::FieldLineBox,
         font_weight: u16,
         text_align: u8,
         letter_spacing: f32,

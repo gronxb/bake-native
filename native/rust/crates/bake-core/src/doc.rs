@@ -15,6 +15,8 @@ mod scroll_limit;
 mod scroll_wish;
 mod computed_style;
 mod dump_paints;
+mod field_line;
+pub use field_line::FieldLineBox;
 mod fixed_text;
 mod font_cache;
 mod font_metrics;

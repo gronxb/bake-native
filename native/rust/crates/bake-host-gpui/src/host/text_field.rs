@@ -13,7 +13,7 @@ use bake_core::style::Frame;
 
 use crate::element::FieldFont;
 use crate::text_edit::{TextEditState, utf16_range_to_utf8, word_range_at};
-use crate::text_field::{FieldLines, FieldStyle, ShownText, field_line_height};
+use crate::text_field::{FieldLines, FieldStyle, ShownText};
 
 use super::BakeDesktopHost;
 
@@ -79,7 +79,7 @@ impl BakeDesktopHost {
         let style = FieldStyle {
             width: (frame.w - left - right).max(0.0),
             height: (frame.h - top - bottom).max(0.0),
-            line_height: field_line_height(text.line_height, font_size),
+            line_height: self.doc.field_line(node).height,
             align: text.text_align,
             multiline: control.kind == ControlKind::TextArea,
             longest_piece: font.longest_piece(),

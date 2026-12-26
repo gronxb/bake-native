@@ -38,10 +38,17 @@ pub(super) unsafe fn single_line_height(
     styled_font_metrics: Option<StyledFontMetricsFn>,
     node: &Node,
 ) -> f32 {
+    let line_height = node.computed.inherited.line_height;
+    if line_height > 0.0 { line_height } else { normal_line_height(metrics, styled_font_metrics, node) }
+}
+
+/// The height of a line with `line-height: normal` in the font of `node`.
+unsafe fn normal_line_height(
+    metrics: &mut Measurement<impl NativeHostConfig>,
+    styled_font_metrics: Option<StyledFontMetricsFn>,
+    node: &Node,
+) -> f32 {
     let font = &node.computed.inherited;
-    if font.line_height > 0.0 {
-        return font.line_height;
-    }
     if let Some(m) = metrics.font_metrics(styled_font_metrics, node) {
         return m.normal_line_height.max(1.0);
     }
@@ -80,12 +87,9 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 let fs = n.computed.inherited.font_size;
                 let weight = n.computed.inherited.font_weight;
                 let is_input = ctrl.kind == crate::controls::ControlKind::TextInput;
+                let css_line = field_line::css_line_height(n, dpr);
                 if !metrics.available() {
-                    let lh = if n.computed.inherited.line_height > 0.0 {
-                        n.computed.inherited.line_height
-                    } else {
-                        (fs * 1.25).round().max(16.0)
-                    };
+                    let lh = css_line.unwrap_or_else(|| (fs * 1.25).round().max(16.0));
                     let w = if n.computed.field_sizing_content {
                         let content = if !ctrl.value.is_empty() { ctrl.value.as_str() } else { ctrl.placeholder.as_str() };
                         content.chars().count() as f32 * fs * 0.6
@@ -96,11 +100,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     };
                     return (w, lh);
                 };
-                let line_h = if n.computed.inherited.line_height > 0.0 {
-                    n.computed.inherited.line_height
-                } else {
-                    metrics.measure(Some(n), "Ag", fs, weight, 1, f32::INFINITY).1
-                };
+                let line_h = css_line.unwrap_or_else(|| normal_line_height(metrics, styled_font_metrics, n));
                 if n.computed.field_sizing_content {
                     let content = if !ctrl.value.is_empty() { ctrl.value.as_str() } else { ctrl.placeholder.as_str() };
                     if content.is_empty() {

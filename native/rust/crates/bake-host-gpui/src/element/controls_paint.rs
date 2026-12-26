@@ -46,7 +46,7 @@ pub(super) struct ControlPaintParams<'a> {
     pub font_variant_numeric: u8,
     pub face: &'a crate::scene::FieldFace,
     pub font_size: f32,
-    pub line_height: f32,
+    pub line: bake_core::doc::FieldLineBox,
     pub font_weight: u16,
     pub text_align: u8,
     pub letter_spacing: f32,
