@@ -19,6 +19,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowWindowManagerGlobal
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
@@ -33,7 +34,10 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
     instrumentedPackages = ["com.bakenative"],
 )
 class ModalFocusLeavesThePageTest {
-    private val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+    private val activity = run {
+        inTouchMode()
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+    }
     private val decor = activity.window.decorView
     private val keyboard = activity.getSystemService(InputMethodManager::class.java)
     private val window = FrameLayout(activity)
@@ -67,6 +71,9 @@ class ModalFocusLeavesThePageTest {
         layer = views.lookup(LAYER)!!
         button = views.lookup(BUTTON)!!
         field.setFocusHandlers({ fieldEvents.add("focus") }, { fieldEvents.add("blur") })
+        // Robolectric gives no window the focus, and Android opens no keyboard for a window without it.
+        tellWindowFocus(root, true)
+        assertTrue("SETUP: as after a tap", root.isInTouchMode)
     }
 
     @After
@@ -76,6 +83,15 @@ class ModalFocusLeavesThePageTest {
         root.nativeHandle = 0L
         root.destroy()
     }
+
+    /**
+     * Robolectric starts out of touch mode, as after key input. The page then takes the focus that a view leaves behind,
+     * and no field gets it. After a tap the page cannot take it. Only a window that opens later has this mode.
+     */
+    private fun inTouchMode() = ReflectionHelpers.callStaticMethod<Any?>(
+        ShadowWindowManagerGlobal::class.java, "setInTouchMode",
+        ClassParameter.from(Boolean::class.javaPrimitiveType!!, true),
+    )
 
     private fun rest() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
 
