@@ -43,7 +43,7 @@ internal class BakeMemoryTrim<R : Any>(
     }
 
     private fun askNow() {
-        if (next == null || waitsForFrame) post(inNextFrame = false)
+        if (next == null) post(inNextFrame = false)
     }
 
     private fun post(inNextFrame: Boolean) {

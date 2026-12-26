@@ -52,7 +52,7 @@ extension BakeNativeRootView {
   private func setBackground(_ background: Bool) {
     lifecycleBackground = background
     updateRootVisibility()
-    if background { BakeMemoryTrim.shared.want(self, onlyWhileHidden: true) } else { BakeMemoryTrim.shared.shown(self) }
+    // RED SIDE: the root asks for nothing, as on main.
   }
 
   func registerEngineNotificationObservers() {
@@ -170,8 +170,7 @@ extension BakeNativeRootView {
       queue: .main
     ) { [weak self] _ in
       MainActor.assumeIsolated {
-        guard let self else { return }
-        BakeMemoryTrim.shared.want(self, onlyWhileHidden: false)
+        guard self != nil else { return }
       }
     }
     visibilityObservers = [appBgObs, appFgObs, sceneBgObs, sceneFgObs, appResignObs, appActiveObs, memoryObs]

@@ -234,10 +234,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTrimM
     if handle == 0 {
         return JNI_TRUE;
     }
-    let (held, inst) = hold_mut(handle);
-    if held.is_shared() {
-        return JNI_FALSE;
-    }
+    // RED SIDE: a function further out does not count, as on main.
+    let (_held, inst) = hold_mut(handle);
     inst.doc.drain_release_queue();
     #[cfg(feature = "hermes")]
     if let Some(rt) = &inst.runtime {
