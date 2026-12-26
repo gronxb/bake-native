@@ -432,6 +432,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun syncInitialSlotMeasurementsIfNeeded(): Boolean = measureSlots(initial = true)
 
     internal fun beginTurn() = pool.beginTurn()
+    internal fun jsListens() = emptyRows.jsListens()
 
     private fun measureSlots(initial: Boolean): Boolean {
         val changed = pool.measure(

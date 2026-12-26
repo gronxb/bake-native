@@ -63,8 +63,13 @@ class ListEmptyRowsTest {
     private var binds = 0
     private var asked = 0
     private var short = 0
+    private var lost = 0
+    private var inOneCommit = false
     private var nextView = 2L
     private var height: (Int) -> Float = { 0f }
+
+    /** Off: the first screen is there before JavaScript, and an event for it is lost. */
+    private var jsRuns = true
 
     private fun draw(slot: Int) {
         val now = height(rows[slot])
@@ -102,15 +107,15 @@ class ListEmptyRowsTest {
     }
 
     /** The first commit as the core sends it: JavaScript has drawn a row in each slot, and a slot has its frame before the list has the slot. */
-    private fun listOfTheFirstCommit(count: Int, height: (Int) -> Float): BakeRecyclerList {
+    private fun listOfTheFirstCommit(count: Int, flags: Int = 0, high: Float = 200f, height: (Int) -> Float): BakeRecyclerList {
         openPage(height)
         val batch = root.host.batchRegistry
         val first = nextView
         nextView += 1 + SLOTS
         batch.commit {
             batch.createView(first, HostNodeKind.List, 0)
-            batch.lists.setListConfig(first, DecodedListConfig(count, 0, LIST_FLAG_DYNAMIC_HEIGHT, 40f))
-            batch.setFrame(first, 40f, 120f, 300f, 200f)
+            batch.lists.setListConfig(first, DecodedListConfig(count, 0, LIST_FLAG_DYNAMIC_HEIGHT or flags, 40f))
+            batch.setFrame(first, 40f, 120f, 300f, high)
             for (i in 0 until SLOTS) {
                 batch.createView(first + 1 + i, HostNodeKind.View, 0)
                 slots += checkNotNull(batch.lookup(first + 1 + i))
@@ -131,10 +136,11 @@ class ListEmptyRowsTest {
         list.emptyRows.choice = choice
         list.setBindHandlers(
             onBind = { slot, row ->
-                if (slot == LIST_ASKS_FOR_ITEMS) { if (row == LIST_NEWS_NO_SLOT) short++ else asked += if (row == LIST_NEWS_ASK) 1 else -1 } else {
+                if (!jsRuns) lost++ else if (slot == LIST_ASKS_FOR_ITEMS) { if (row == LIST_NEWS_NO_SLOT) short++ else asked += if (row == LIST_NEWS_ASK) 1 else -1 } else {
                     binds++
                     rows[slot] = row
-                    draw(slot)
+                    // As `onDispatchEvent` of the root: the lists hear of the commit when JavaScript is done.
+                    if (inOneCommit) root.withDeferredListSync { root.host.batchRegistry.commit { draw(slot) } } else draw(slot)
                 }
             },
             onUnbind = null,
@@ -205,6 +211,76 @@ class ListEmptyRowsTest {
         open = 1
         commit()
         assertEquals("the second section is open", listOf(0 to 0, 101 to 40, 102 to 80, 103 to 110), onScreen(list).take(4))
+    }
+
+    /** A list whose first screen stands for a while before JavaScript takes it over, with the rows 0 to 23 in the slots. */
+    private fun listBeforeJavaScript(count: Int, flags: Int = 0, height: (Int) -> Float): BakeRecyclerList {
+        jsRuns = false
+        root.host.waitsForJs = true
+        val list = try { listOfTheFirstCommit(count, flags, height = height) } finally { jsRuns = true }
+        root.host.waitsForJs = false
+        list.jsListens()
+        settle()
+        for (slot in 0 until SLOTS) {
+            val row = list.boundRowForSlotForTest(slot)
+            if (row >= 0) assertEquals("the row that JavaScript drew in slot $slot", row, rows[slot])
+        }
+        return list
+    }
+
+    @Test
+    fun rowsThatGotASlotBeforeJavaScriptAreDrawn() {
+        val list = listBeforeJavaScript(3 * 101) { if (it % 101 == 0) 40f else 0f }
+        assertEquals(listOf(0 to 0, 101 to 40, 202 to 80), onScreen(list))
+        assertEquals(120f, list.metrics.totalExtentDp(), 0.1f)
+    }
+
+    /** Without any row that is 0 high: a chat stands at its end before JavaScript runs. */
+    @Test
+    fun aListThatStartsAtItsEndHasItsLastRowsWhenJavaScriptRuns() {
+        for (count in listOf(20, 100)) {
+            val list = listBeforeJavaScript(count, LIST_FLAG_STICKY_BOTTOM) { 50f + it % 3 }
+            assertEquals(count - 1, onScreen(list).last().first)
+            assertEquals("the end", 200, onScreen(list).last().second + 50 + (count - 1) % 3)
+        }
+    }
+
+    @Test
+    fun aSectionAboveTheReaderOpensAndClosesOnAScreenOfOnePixelForEachDp() = aSectionAboveTheReaderOpensAndCloses()
+
+    @Test
+    @Config(qualifiers = "w800dp-h1200dp-420dpi")
+    fun aSectionAboveTheReaderOpensAndClosesWhereAPixelIsNoWholeDp() = aSectionAboveTheReaderOpensAndCloses()
+
+    /** The third test of the E2E test `list-sections`, with its sizes. */
+    private fun aSectionAboveTheReaderOpensAndCloses() {
+        inOneCommit = true
+        var open = setOf<Int>()
+        val list = listOfTheFirstCommit(3 * 101, high = 260f) { if (it % 101 == 0) 40f else if (it / 101 in open) 30f else 0f }
+        val density = activity.resources.displayMetrics.density
+        fun show(sections: Set<Int>) {
+            open = sections
+            root.withDeferredListSync { root.host.batchRegistry.commit { for (slot in slots.indices) if (rows[slot] >= 0) draw(slot) } }
+            settle()
+        }
+        fun check(what: String) {
+            val tops = (0 until list.childCount).map(list::getChildAt).filter { it.height > 0 }.associate { child ->
+                list.metrics.adapterPosToDataRow(list.getChildAdapterPosition(child)) to child.top / density
+            }
+            val high = (1..100).count { !list.metrics.isEmpty(it) }
+            println("$density, $what: offset ${list.currentScrollOffsetDp().second}, $high rows of A with a height, tops $tops")
+            for ((row, top) in listOf(101 to 0f, 102 to 40f, 103 to 70f)) assertEquals("$density, $what: row $row", top, tops[row] ?: Float.NaN, 1f)
+        }
+        show(setOf(1))
+        root.withDeferredListSync { root.host.applyListScrollToIndex(list, 1, 101, false) }
+        settle()
+        check("at B")
+        repeat(3) { round ->
+            show(setOf(0, 1))
+            check("A open, round $round")
+            show(setOf(1))
+            check("A closed, round $round")
+        }
     }
 
     @Test
