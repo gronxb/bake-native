@@ -1,0 +1,133 @@
+//! Memory is short: a removed page goes back to the document without another commit (#547). The nodes are counted, not
+//! the megabytes: Hermes knows nothing of their size.
+
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use bake_core::doc::{Doc, TrimScreen};
+use bake_host::MockHostConfig;
+use bake_jsi::{BakeRuntime, JsiEnvC};
+
+type Document = Doc<MockHostConfig>;
+
+unsafe extern "C" fn wake(ctx: *mut c_void) {
+    unsafe { &*ctx.cast::<AtomicU32>() }.fetch_add(1, Ordering::SeqCst);
+}
+
+fn eval(rt: &BakeRuntime, source: &str) {
+    rt.eval_bundle(source.as_bytes(), "page.js").unwrap();
+}
+
+/// One root with a page that stays, as a host has it.
+fn with_root(test: impl FnOnce(&mut Document, &BakeRuntime, &AtomicU32)) {
+    let wakes = AtomicU32::new(0);
+    let env = JsiEnvC {
+        wake_main: Some(wake),
+        wake_ctx: std::ptr::from_ref(&wakes).cast_mut().cast(),
+        ..Default::default()
+    };
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 320., 480., 1.) };
+    eval(
+        &rt,
+        r#"
+        var b = __bn, root = b.root(), home = b.create(0), page = [];
+        b.insert(root, home, null);
+        function open() {
+          var top = b.create(0);
+          b.insert(root, top, null);
+          page = [top];
+          for (var i = 1; i < 1000; i++) {
+            var row = b.create(0);
+            b.insert(top, row, null);
+            page.push(row);
+          }
+          b.commit();
+        }
+        function close() { b.remove(root, page[0]); page = []; b.commit(); }
+        b.commit();
+    "#,
+    );
+    test(&mut *doc, &rt, &wakes);
+    drop(rt);
+}
+
+/// What both hosts do with a memory warning.
+fn trim(doc: &mut Document, rt: &BakeRuntime, screen: TrimScreen) -> bool {
+    unsafe { doc.drain_release_queue() };
+    let done = rt.trim_memory(screen);
+    unsafe { doc.drain_release_queue() };
+    done
+}
+
+/// The main thread of an idle app: it only does what `wake_main` asks for. True when `count` nodes are left in time.
+fn idle_until(doc: &mut Document, wakes: &AtomicU32, count: u32) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while doc.live_nodes != count && Instant::now() < deadline {
+        if wakes.swap(0, Ordering::SeqCst) > 0 {
+            unsafe { doc.drain_release_queue() };
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    doc.live_nodes == count
+}
+
+#[test]
+fn a_warning_gives_back_the_nodes_of_a_removed_page_in_an_idle_app() {
+    with_root(|doc, rt, wakes| {
+        let before = doc.live_nodes;
+        for round in 0..3 {
+            eval(rt, "open();");
+            assert_eq!(doc.live_nodes, before + 1000);
+            eval(rt, "close();");
+            assert!(trim(doc, rt, TrimScreen::Hidden));
+            assert!(
+                idle_until(doc, wakes, before),
+                "round {round}: {} nodes of the removed page are left",
+                doc.live_nodes - before,
+            );
+        }
+    });
+}
+
+#[test]
+fn a_page_on_the_screen_stays_and_a_held_node_too() {
+    with_root(|doc, rt, wakes| {
+        let before = doc.live_nodes;
+        eval(rt, "open(); var kept = page[7]; close(); open();");
+        assert!(trim(doc, rt, TrimScreen::Visible));
+        assert!(idle_until(doc, wakes, before + 1001), "{} nodes", doc.live_nodes - before);
+        eval(rt, "b.opacity(page[999], 0.5); if (b.key(kept) === 0) throw Error('kept');");
+    });
+}
+
+/// Hermes' own thread may still give nodes back while the runtime ends. Nobody may be woken for them then.
+#[test]
+fn the_runtime_can_end_right_after_a_trim() {
+    for _ in 0..20 {
+        with_root(|doc, rt, _| {
+            eval(rt, "open(); close();");
+            trim(doc, rt, TrimScreen::Hidden);
+        });
+    }
+}
+
+#[test]
+fn a_touch_waits_and_nothing_removed_collects_nothing() {
+    with_root(|doc, rt, wakes| {
+        let before = doc.live_nodes;
+        eval(rt, "open(); close();");
+        let left = doc.live_nodes;
+        assert!(!trim(doc, rt, TrimScreen::Touched));
+        assert!(trim(doc, rt, TrimScreen::Visible), "the finger is gone, and {left} nodes wait");
+        assert!(idle_until(doc, wakes, before));
+
+        // A second warning in a row, from the system and from the app: garbage without a removed node stays.
+        let finalized = rt.finalizer_stats().total_finalized;
+        eval(rt, "for (var i = 0; i < 100; i++) b.root();");
+        assert!(trim(doc, rt, TrimScreen::Visible));
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(rt.finalizer_stats().total_finalized, finalized);
+    });
+}

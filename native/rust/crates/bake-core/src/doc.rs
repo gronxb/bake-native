@@ -60,6 +60,7 @@ mod touch;
 pub use touch::*;
 mod transitions;
 mod tree;
+mod trim;
 mod unbroken;
 
 pub use callbacks::{
@@ -70,6 +71,7 @@ pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
 use layout_state::LayoutState;
 use paint::{build_applied_text_meta, build_applied_visual, painted_background};
 pub use text::apply_text_transform;
+pub use trim::{ReleaseWake, TRIM_MOTION_FRAMES, Trim, TrimScreen};
 pub use text_breaks::strip_display_trailing_hard_break;
 use text::{
     apply_word_break_opportunities, balance_text_lines, expand_tabs, min_content_token_weight,
@@ -142,6 +144,8 @@ unsafe impl Send for ReleasePtr {}
 pub(crate) struct PendingReleases {
     items: Vec<ReleasePtr>,
     closed: bool,
+    /// Set by a trim, see `DocCore::begin_trim`.
+    wake: Option<ReleaseWake>,
 }
 
 pub(crate) type ReleaseQueue = Arc<Mutex<PendingReleases>>;
@@ -232,6 +236,10 @@ pub struct DocCore {
     banners: Vec<*mut Node>,
     has_visible_banner: bool,
     pub live_nodes: u32,
+    /// JavaScript still held a node when it was removed. A collection can free it.
+    removed_since_trim: bool,
+    /// Frames that the trim has waited for a motion.
+    trim_waited: u8,
     pub css: CssEngine,
     pub custom_views: CustomViewRegistry,
     pub overlays: OverlayStack,
@@ -308,6 +316,8 @@ impl DocCore {
             banners: Vec::new(),
             has_visible_banner: false,
             live_nodes: 0,
+            removed_since_trim: false,
+            trim_waited: 0,
             css: CssEngine::new(),
             custom_views: CustomViewRegistry::new(),
             overlays: OverlayStack::default(),
