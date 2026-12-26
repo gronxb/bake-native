@@ -25,9 +25,11 @@ class ModalFocusKeyboardDeviceTest {
     private lateinit var activity: Activity
     private lateinit var root: BakeNativeRootView
     private lateinit var field: BakeTextInput
+    private lateinit var settingBefore: String
 
     @Before fun open() {
-        shell("settings put secure show_ime_with_hard_keyboard 1")
+        settingBefore = shell("settings get secure $SETTING").trim()
+        shell("settings put secure $SETTING 1")
         instrumentation.setInTouchMode(true)
         activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -49,6 +51,7 @@ class ModalFocusKeyboardDeviceTest {
     }
 
     @After fun close() {
+        shell(if (settingBefore == "null") "settings delete secure $SETTING" else "settings put secure $SETTING $settingBefore")
         main {
             root.destroy()
             activity.finish()
@@ -103,7 +106,7 @@ class ModalFocusKeyboardDeviceTest {
         assertTrue("SETUP: Tab reaches the field", read { field.isFocused })
         shell("input keyevent 41")
         waitForTheModal()
-        // The key in the field can also bring the keyboard, and until that is gone it can take the Back key.
+        // The key in the field can bring the keyboard too.
         waitForKeyboard("SETUP: the Modal has no text field", false)
         closeTheModalWithBack()
     }
@@ -131,6 +134,8 @@ class ModalFocusKeyboardDeviceTest {
     }
 
     private fun closeTheModalWithBack() {
+        waitUntilTheKeyboardLeavesBackAlone()
+        logWhoHasTheKeys()
         shell("input keyevent 4")
         waitFor("Back closes the Modal") { root.modalState.dialog?.isShowing != true }
         assertTrue("SETUP: no sheet comes after the Modal", read { root.sheetState.dialog == null })
@@ -198,12 +203,36 @@ class ModalFocusKeyboardDeviceTest {
         assertKeyboard(name, shown)
     }
 
+    /**
+     * The keyboard app gets each key before the page. It takes Back while it holds itself for open (`handleBack` in Android's
+     * `InputMethodService`), also when the system already says that it is closed.
+     */
+    private fun waitUntilTheKeyboardLeavesBackAlone() {
+        val end = SystemClock.uptimeMillis() + 8000
+        while (true) {
+            val state = shell("dumpsys input_method").substringAfter("Input method service state", "")
+            // Android 9 has no `mDecorViewVisible`.
+            val open = listOf("mShowInputRequested", "mWindowVisible", "mDecorViewVisible")
+                .associateWith { Regex("\\b$it=(\\w+)").find(state)?.groupValues?.get(1) }
+            if (open["mShowInputRequested"] == "false" && open["mWindowVisible"] == "false" && open["mDecorViewVisible"] != "true") return
+            assertTrue("SETUP: the keyboard app leaves Back alone, it says $open", SystemClock.uptimeMillis() < end)
+            SystemClock.sleep(50)
+        }
+    }
+
+    private fun logWhoHasTheKeys() {
+        val lines = shell("dumpsys input_method").lines() + shell("dumpsys window").lines()
+        val names = listOf("mInputShown=", "mCurFocusedWindow=", "mServedView=", "mCurrentFocus=")
+        for (line in lines) if (names.any { it in line }) Log.i(TAG, "before Back: ${line.trim()}")
+    }
+
     private fun shell(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
             .bufferedReader().use { it.readText() }
 
     private companion object {
         const val TAG = "ModalFocus"
+        const val SETTING = "show_ime_with_hard_keyboard"
 
         /**
          * As React's `Modal` and the runtime do: the `Modal` has these attributes and leaves the page when it closes. One
