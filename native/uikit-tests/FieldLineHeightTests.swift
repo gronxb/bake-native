@@ -33,13 +33,17 @@ final class FieldLineHeightTests: XCTestCase {
     let js = """
       var css = '.line { font-size: 40px; color: #000; width: 280px; border-width: 0; padding: 0; ' +
         'font-family: "Field line"; background-color: transparent; flex-shrink: 0 } ' +
-        '.normal { line-height: normal } .one { line-height: 1 } .high { height: 100px }';
+        '.normal { line-height: normal } .one { line-height: 1 } .high { height: 100px } ' +
+        '.higher { height: 160px; line-height: normal }';
       if (!__bn.stylesheet(css, 'app.css')) throw new Error('SETUP: the style sheet was refused');
-      [[1, 'line normal'], [5, 'line one'], [5, 'line high'], [5, 'line normal']].forEach(function (one) {
+      [[1, 'line normal'], [5, 'line one'], [5, 'line high'], [5, 'line normal'], [5, 'line normal', 2],
+       [5, 'line higher', 2]].forEach(function (one) {
         var node = __bn.create(one[0]);
         __bn.className(node, one[1]);
         __bn.insert(__bn.root(), node, null);
-        if (one[0] === 1) __bn.text(node, 'Hg'); else __bn.attr(node, 'value', 'Hg');
+        if (one[0] === 1) return __bn.text(node, 'Hg');
+        if (one[2]) { __bn.attr(node, 'multiline', 'true'); __bn.attr(node, 'rows', '2'); }
+        __bn.attr(node, 'value', one[2] ? 'Hg\\nHg' : 'Hg');
       });
       __bn.commit();
     """
@@ -65,6 +69,15 @@ final class FieldLineHeightTests: XCTestCase {
     // The fields may centre their letters at another part of a pixel, which can give one more soft row.
     XCTAssertEqual(Double(inkRows(one)), Double(whole), accuracy: 1, "the rows of the letters")
     XCTAssertEqual(Double(inkRows(normal)), Double(whole), accuracy: 1, "the rows of the letters, line-height: normal")
+
+    let areas = views.compactMap { $0 as? BakeTextArea }
+    guard areas.count == 2 else { return XCTFail("SETUP: \(areas.count) fields with several lines") }
+    let (two, higher) = (areas[0], areas[1])
+    XCTAssertEqual(two.bounds.height, text.bounds.height * 2, accuracy: devicePixel + 0.01, "two normal lines")
+    let wholeTwo = inkRows(higher)
+    XCTAssertGreaterThan(Double(wholeTwo), Double(whole) * 1.5, "SETUP: two lines are drawn")
+    XCTAssertLessThan(wholeTwo, 155 * Self.scale, "SETUP: nothing but the letters is drawn")
+    XCTAssertEqual(Double(inkRows(two)), Double(wholeTwo), accuracy: 1, "the rows of two lines of letters")
   }
 
   /// Six fields below each other: each is a whole number of device pixels high, and so is their sum, so no part of a
@@ -104,7 +117,7 @@ final class FieldLineHeightTests: XCTestCase {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     window.rootViewController = UIViewController()
     window.makeKeyAndVisible()
-    let root = BakeNativeRootView(frame: CGRect(x: 30, y: 120, width: 300, height: 300))
+    let root = BakeNativeRootView(frame: CGRect(x: 30, y: 120, width: 300, height: 560))
     try XCTUnwrap(window.rootViewController?.view).addSubview(root)
     root.onJsLog = { _, message in print("js:", message) }
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
