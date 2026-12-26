@@ -80,7 +80,7 @@ extension BakeListScrollGoal.Place {
   }
 
   func after(_ rows: BakeListRows?, count: Int, staysAtStart: Bool) -> Self {
-    let edits = (rows?.edits ?? []).map(UInt32.init)
+    let edits = (rows?.edits ?? []).map { UInt32($0) }
     return Self(
       number: bake_native_list_goal_after_rows(number, edits, edits.count, UInt32(clamping: count), staysAtStart)
     )
