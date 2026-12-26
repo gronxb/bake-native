@@ -129,7 +129,7 @@ pub struct BakeDesktopHost {
     dev: Option<DevClient>,
     dev_build: u32,
     /// Set when a synchronous main-thread accessibility action mutated host state outside a GPUI
-    /// frame, or the app heard of a scroll inside of one, so the window tick loop repaints on the next vsync.
+    /// frame, or a frame changed the page, so the window tick loop repaints on the next vsync.
     visual_dirty: bool,
     /// Pending native `<select>` popup menu queued by click, keyboard activation, or a11y invoke.
     pending_select_menu: Option<crate::select_menu::SelectMenuRequest>,

@@ -85,8 +85,7 @@ impl BakeDesktopHost {
         modal_open
     }
 
-    /// Record that the page changed outside of a frame, or after the window read it for a screen reader in one, so the
-    /// window must draw again.
+    /// Record that the page changed after the window read it for a screen reader, so the window must draw again.
     pub(crate) fn mark_visual_dirty(&mut self) {
         self.visual_dirty = true;
     }

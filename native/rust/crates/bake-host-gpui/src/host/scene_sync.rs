@@ -44,7 +44,14 @@ impl BakeDesktopHost {
     /// The commit of a drawn frame. Only it tells the app of scrolls, so there is one event per frame.
     pub fn commit_frame(&mut self) -> CommitStats {
         self.doc.host.scrolled.frame_starts();
-        self.commit_page(true)
+        let commits = self.doc.host.commit_count();
+        let stats = self.commit_page(true);
+        // The window read the page for a screen reader before this frame. A new size, or what the app did when it heard
+        // of a scroll or of a layout, changed it since then.
+        if self.doc.host.commit_count() != commits {
+            self.mark_visual_dirty();
+        }
+        stats
     }
 
     fn commit_page(&mut self, frame: bool) -> CommitStats {
