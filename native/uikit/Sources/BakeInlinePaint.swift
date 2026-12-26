@@ -396,6 +396,7 @@ extension BakeText {
     if boxes.isEmpty && fragments.isEmpty {
       if inlinePaint == nil { return }
       inlinePaint = nil
+      cutTextInNextLayout()
     } else {
       let inline = inlinePaint ?? BakeInlinePaintState()
       let boxesChanged = inline.boxes != boxes

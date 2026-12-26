@@ -106,7 +106,11 @@ internal class BakeImeInsetWatcher(private val root: BakeNativeRootView, private
         val previousPx = root.imeBottomInsetPx
         val nextPx = view.windowImeBottomPx()
         if (nextPx == previousPx && root.imeState.movement.motion?.isUnsettled != true) return
-        gate.end(currentPx = nextPx)
+        if (!gate.end(currentPx = nextPx) && root.imeState.movement.motion?.isUnsettled != true) {
+            // The page was told this height last. Only an animation without a start had changed the number in between.
+            root.imeBottomInsetPx = nextPx
+            return root.reportKeyboardAtRest()
+        }
         root.reportKeyboardHeight(previousPx, nextPx, animate)
     }
 }

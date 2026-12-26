@@ -80,11 +80,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   internal var isHorizontal: Bool { metrics.horizontal }
 
-  private var currentOffset: CGPoint {
-    CGPoint(
-      x: max(0, contentOffset.x + adjustedContentInset.left), y: max(0, contentOffset.y + adjustedContentInset.top)
-    )
-  }
+  private var offsets: BakeListOffsets { BakeListOffsets(inset: adjustedContentInset) }
+
+  private var currentOffset: CGPoint { offsets.fromStart(contentOffset) }
 
   private var currentAlongAxisOffset: CGFloat { metrics.horizontal ? currentOffset.x : currentOffset.y }
 
@@ -212,17 +210,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   /// `target` within the content.
   private func clamped(_ target: CGPoint) -> CGPoint {
-    let cs = computedContentSize()
-    let inset = adjustedContentInset
-    return CGPoint(
-      x: min(max(0, target.x), max(0, cs.width - bounds.width + inset.left + inset.right)),
-      y: min(max(0, target.y), max(0, cs.height - bounds.height + inset.top + inset.bottom))
-    )
-  }
-
-  /// UIKit's offset for `target`, which counts from the inset.
-  private func contentOffset(for target: CGPoint) -> CGPoint {
-    CGPoint(x: target.x - adjustedContentInset.left, y: target.y - adjustedContentInset.top)
+    offsets.clamped(target, content: computedContentSize(), viewport: bounds.size)
   }
 
   private func programmatically(_ change: () -> Void) {
@@ -234,7 +222,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   /// Sets the property, so a finger on the list and a fling go on, as in Apple's StreetScroller.
   private func setAlongAxisOffset(_ along: CGFloat) {
-    programmatically { contentOffset = contentOffset(for: pointForAlongAxis(along)) }
+    programmatically { contentOffset = offsets.contentOffset(for: pointForAlongAxis(along)) }
   }
 
   private func report(offset: CGPoint) {
@@ -245,7 +233,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   private func applyContentOffsetProgrammatically(_ target: CGPoint) {
     let target = clamped(target)
-    let raw = contentOffset(for: target)
+    let raw = offsets.contentOffset(for: target)
     if abs(contentOffset.x - raw.x) > 0.01 || abs(contentOffset.y - raw.y) > 0.01 {
       programmatically { setContentOffset(raw, animated: false) }
     }
@@ -335,7 +323,10 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
 
     // Only bordered lists can have a padding-box background or a border ring.
-    if hasBorder { bakePlaceBoxDecorations(of: self) }
+    if hasBorder {
+      bakePlaceBoxDecorations(of: self)
+      bakeLayoutClipBackdrop(of: self)
+    }
 
     syncContentSizeToCoreIfNeeded()
     syncBoundSlotLayoutsToCore()
@@ -424,14 +415,10 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       if adjustInverted {
         // Shift contentOffset atomically with the layout invalidation inside `insertItems` so
         // previously visible rows never leave the viewport (zero unbind/rebind churn).
-        let targetPt = pointForAlongAxis(targetAlong)
         listLayout.pendingContentOffsetAdjustment = metrics.horizontal
           ? CGPoint(x: deltaAlong, y: 0)
           : CGPoint(x: 0, y: deltaAlong)
-        listLayout.pendingTargetContentOffset = CGPoint(
-          x: targetPt.x - adjustedContentInset.left,
-          y: targetPt.y - adjustedContentInset.top
-        )
+        listLayout.pendingTargetContentOffset = offsets.contentOffset(for: pointForAlongAxis(targetAlong))
       }
       let prevProg = isApplyingProgrammaticOffset
       if adjustInverted {
@@ -675,6 +662,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let sizeChanged = frame.size != rect.size
     if frame != rect {
       frame = rect
+      if hasBorder { bakeLayoutClipBackdrop(of: self) }
     }
     if sizeChanged {
       syncMetricsViewportIfNeeded()
@@ -687,7 +675,13 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   func applyVisual(_ visual: bake_applied_visual) {
     hasBorder = visual.border_width > 0
     bakeApplyLayers(self, visual)
+    bakeLayoutClipBackdrop(of: self)
     clipsToBounds = true
+  }
+
+  override public func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    bakeLayoutClipBackdrop(of: self)
   }
 
   // MARK: - UICollectionViewDataSource
@@ -784,6 +778,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     guard let hit = super.hitTest(point, with: event), !bakeLeaves(hit) else { return nil }
     // With `none` only a row with `auto` is left, and it gets the touch also while the list moves, as in Chromium.
     let passes = bakeAuxState(for: self, create: false)?.passesPointerThrough == true
+    // The rows end at the padding edge, so the border takes the touch itself or, with `none`, lets it through.
+    guard bounds.inset(by: bakeClipInsets(of: self)).contains(point) else { return passes ? nil : self }
     return !passes && BakeCoasting.takes(self, event) ? self : hit
   }
 

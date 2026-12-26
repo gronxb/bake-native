@@ -83,6 +83,28 @@ final class FakeKeychain: @unchecked Sendable {
 final class SecureStorageTests: XCTestCase {
   private let expo: [String: Any] = ["format": "expo-secure-store"]
 
+  /// Where a value goes that names no service. A Mac has one keychain for all apps, a phone one for each.
+  private var ownService: String {
+    #if os(macOS)
+    return "bakenative.secure-storage.\(AppDirectories.appID ?? "no id")"
+    #else
+    return "bakenative.secure-storage"
+    #endif
+  }
+
+  #if os(macOS)
+  /// The entry that all apps shared before is not read, unless the app names it.
+  func testAValueOfTheOldSharedServiceIsReadOnlyByName() async throws {
+    let m = SecureStorageModule(keychain: FakeKeychain().keychain)
+    let old = SecureStorageOptions(service: "bakenative.secure-storage")
+    try await m.setItem(key: "session", value: "of another app", options: old)
+    XCTAssertNil(try m.getItemSync(key: "session", options: nil))
+    try await m.setItem(key: "session", value: "own", options: nil)
+    try await m.deleteItem(key: "session", options: nil)
+    XCTAssertEqual(try m.getItemSync(key: "session", options: old), "of another app")
+  }
+  #endif
+
   func testSetGetDelete() async throws {
     let fake = FakeKeychain()
     let m = SecureStorageModule(keychain: fake.keychain)
@@ -94,7 +116,7 @@ final class SecureStorageTests: XCTestCase {
     XCTAssertEqual(try m.invoke("getItemSync", ["token"]) as? String, "s3cr3t ✓")
     _ = try await m.invokeAsync("setItem", ["token", "second"])
     XCTAssertEqual(try m.invoke("getItemSync", ["token"]) as? String, "second")
-    XCTAssertEqual(fake.services, ["bakenative.secure-storage"])
+    XCTAssertEqual(fake.services, [ownService])
     _ = try await m.invokeAsync("deleteItem", ["token"])
     XCTAssertTrue(try m.invoke("getItemSync", ["token"]) is NSNull)
     _ = try await m.invokeAsync("deleteItem", ["token"])  // absent: not an error
@@ -114,14 +136,14 @@ final class SecureStorageTests: XCTestCase {
     let fake = FakeKeychain()
     let m = SecureStorageModule(keychain: fake.keychain)
     _ = try await m.invokeAsync("setItem", ["a", "1"])
-    XCTAssertEqual(fake.item(service: "bakenative.secure-storage", key: "a")?.attributes[kSecAttrAccessible as String] as? String,
+    XCTAssertEqual(fake.item(service: ownService, key: "a")?.attributes[kSecAttrAccessible as String] as? String,
                    kSecAttrAccessibleWhenUnlocked as String)
     _ = try await m.invokeAsync("setItem", ["b", "2", ["accessible": "afterFirstUnlockThisDeviceOnly"]])
-    XCTAssertEqual(fake.item(service: "bakenative.secure-storage", key: "b")?.attributes[kSecAttrAccessible as String] as? String,
+    XCTAssertEqual(fake.item(service: ownService, key: "b")?.attributes[kSecAttrAccessible as String] as? String,
                    kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
     // A later write with another accessibility moves the item.
     _ = try await m.invokeAsync("setItem", ["a", "3", ["accessible": "afterFirstUnlock"]])
-    XCTAssertEqual(fake.item(service: "bakenative.secure-storage", key: "a")?.attributes[kSecAttrAccessible as String] as? String,
+    XCTAssertEqual(fake.item(service: ownService, key: "a")?.attributes[kSecAttrAccessible as String] as? String,
                    kSecAttrAccessibleAfterFirstUnlock as String)
   }
 

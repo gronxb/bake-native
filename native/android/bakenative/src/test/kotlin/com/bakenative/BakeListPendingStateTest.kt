@@ -113,4 +113,27 @@ class BakeListPendingStateTest {
         assertTrue(state.acceptIndex(1))
         assertTrue(state.acceptRows(1))
     }
+
+    /** `scrollToIndex` comes as a number and an offset as a call. The order counts, and a number that comes again is no new wish. */
+    @Test
+    fun theLastWishWins() {
+        val state = BakeListPendingState()
+        fun flushed(): String {
+            var wish = "nothing"
+            state.flush { if (it.hasOffset) wish = "offset ${it.y}" else if (it.indexSeq > 0) wish = "row ${it.index}" }
+            return wish
+        }
+        state.queueIndex(5, 20, false)
+        state.queueOffset(0f, 100f, false)
+        state.queueIndex(5, 23, false)
+        assertEquals("the same number for other rows", "offset 100.0", flushed())
+        state.queueOffset(0f, 100f, false)
+        state.queueIndex(6, 8, false)
+        assertEquals("row 8", flushed())
+        state.queueIndex(7, 8, false)
+        state.queueIndex(7, 11, false)
+        assertEquals("the row of the waiting index moved", "row 11", flushed())
+        state.queueIndex(7, 12, false)
+        assertEquals("a number that is done", "nothing", flushed())
+    }
 }

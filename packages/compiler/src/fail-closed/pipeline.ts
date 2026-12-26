@@ -16,6 +16,8 @@ export interface RawFailClosedFinding {
   message: string;
   firstCommit?: boolean;
   severity?: 'error' | 'warning';
+  /** Where a global is read, when the finding stands at a use in another place. A comment there allows it too. */
+  readAt?: { file: string; line: number };
   [key: string]: any;
 }
 
@@ -108,7 +110,7 @@ export function runDiagnosticPipeline(
   for (const d of rawFindings) {
     if (d.firstCommit) continue;
     staticSubjects.add(`${d.id}:${d.subject}`.toLowerCase());
-    if (d.id && allowed(textOf(d.file), d.line, d.id)) {
+    if (d.id && [d, d.readAt].some((at) => at && allowed(textOf(at.file), at.line, d.id!))) {
       const spec = lookupFailClosedRule(d.id);
       suppressed.push({
         rule: d.id,
