@@ -3,7 +3,7 @@ use super::*;
 impl DocCore {
     pub(super) fn clear_measurements(&mut self) {
         self.text_cache.invalidate_all();
-        self.field_fonts.clear();
+        self.fonts.borrow_mut().clear();
         self.kerning.clear();
     }
 
@@ -18,7 +18,9 @@ impl DocCore {
         let mut stack = vec![self.root];
         while let Some(node) = stack.pop() {
             if let Some(p) = (*node).paragraph.as_mut() {
+                let plain = p.plain;
                 **p = Default::default();
+                p.plain = plain;
             }
             let n = &*node;
             stack.extend(n.children.iter().copied());

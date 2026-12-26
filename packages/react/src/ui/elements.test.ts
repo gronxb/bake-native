@@ -56,7 +56,7 @@ test('a Text never grows past its container, so numberOfLines ends in an ellipsi
   );
   assert.equal(
     renderToStaticMarkup(h(Text, { numberOfLines: 2 }, 'Leave the parcel')),
-    '<div style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden" class="bake-ui-text">Leave the parcel</div>',
+    '<div style="overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical" class="bake-ui-text">Leave the parcel</div>',
   );
 });
 

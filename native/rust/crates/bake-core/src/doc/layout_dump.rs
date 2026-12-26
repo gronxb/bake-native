@@ -284,14 +284,20 @@ impl DocCore {
                 if has_tf {
                     out.push_str(",\"transformed\":true");
                 }
+                if tag == "bake-container" {
+                    let clips = n.computed.overflow_x != 0 || n.computed.overflow_y != 0;
+                    let opacity = r3(n.direct_opacity.unwrap_or(n.computed.opacity));
+                    let _ = write!(out, ",\"clips\":{clips},\"opacity\":{opacity}");
+                }
                 out.push_str(",\"onScreen\":true,\"inWindow\":true}");
 
                 if !anon_text && !n.children.is_empty() && (!fold_children || holds_elements) {
+                    let scroll = n.shown_scroll();
                     walk(
                         doc,
                         &n.children,
-                        (child_base.0 - n.scroll_x, child_base.1 - n.scroll_y),
-                        (accumulated_scroll.0 - dx + n.scroll_x, accumulated_scroll.1 - dy + n.scroll_y),
+                        (child_base.0 - scroll.0, child_base.1 - scroll.1),
+                        (accumulated_scroll.0 - dx + scroll.0, accumulated_scroll.1 - dy + scroll.1),
                         &p,
                         has_elements && (!is_leaf_role || holds_elements || splits_text),
                         has_tf,
