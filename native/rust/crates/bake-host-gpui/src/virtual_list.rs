@@ -737,4 +737,6 @@ impl GpuiVirtualListState {
 }
 
 #[cfg(test)]
+mod goal_tests;
+#[cfg(test)]
 mod tests;

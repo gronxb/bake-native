@@ -455,3 +455,26 @@ fn the_last_wish_wins_in_a_list_without_a_stylesheet() {
         assert_eq!(bake_core::node::parse_list_scroll_index_attr(list), None);
     }
 }
+
+/// The host may still go to the row of an earlier commit. An offset ends that, also one where the list already is.
+#[test]
+fn an_offset_replaces_the_row_of_an_earlier_commit() {
+    unsafe {
+        for wanted in [0., 100.] {
+            for something_waits in [false, true] {
+                let mut doc = mock_doc();
+                let list = plain_list(&mut doc);
+                doc.set_attr(list, "data-bake-scroll-index", Some("1:20:0"));
+                doc.commit(W, H);
+                if something_waits {
+                    doc.set_style(list, StyleKey::Height, 199., UNIT_POINT);
+                }
+                doc.scroll_to(list, 0., wanted, false);
+                doc.commit(W, H);
+                let waits = (*list).get_attr("data-bake-scroll-index");
+                let what = format!("to {wanted}, something waits: {something_waits}");
+                assert_eq!((waits, told(&mut doc, list)), (None, vec![(wanted, AT_ONCE)]), "{what}");
+            }
+        }
+    }
+}
