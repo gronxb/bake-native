@@ -178,6 +178,8 @@ export async function clearCache() {
 }
 ```
 
+This works for file names without `#`, `?` or `%`. In a `file://` address, these characters can point to a different file.
+
 ## Refresh when the app returns [#lifecycle]
 
 <Availability module="lifecycle" />
