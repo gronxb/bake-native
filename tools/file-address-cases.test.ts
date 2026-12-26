@@ -5,9 +5,14 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { COPY, fileAddressCopy } from './file-address-copy.ts';
 
-type Case = { os: 'posix' | 'windows'; address: string; path?: string; error?: string };
+type Case = { os: 'posix' | 'windows'; address: string; insert?: [number, number]; path?: string; error?: string };
 const file = new URL('../tests/conformance/file-address/cases.json', import.meta.url);
 const { read, write }: { read: Case[]; write: (Case & { path: string })[] } = JSON.parse(readFileSync(file, 'utf8'));
+for (const one of read)
+  if (one.insert) {
+    const [at, unit] = one.insert;
+    one.address = one.address.slice(0, at) + String.fromCharCode(unit) + one.address.slice(at);
+  }
 
 /** WHATWG percent-decode: a `%` without two hex digits stays. */
 function percentDecode(text: string): string {

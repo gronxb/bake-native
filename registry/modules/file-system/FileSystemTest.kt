@@ -367,6 +367,10 @@ class FileSystemTest {
         for (call in listOf("copy", "move")) {
             assertEquals("E_ARGUMENT", code { m.invokeAsync(call, subUri("a/b"), subUri("a")) })
             assertEquals("E_ARGUMENT", code { m.invokeAsync(call, subUri("a/b/b/deep.txt"), subUri("a")) })
+            assertEquals("E_ARGUMENT", code { m.invokeAsync(call, subUri("a/b"), subUri("%61/")) })
+            assertEquals("E_ARGUMENT", code { m.invokeAsync(call, subUri("a"), subUri("%61/b/c")) })
+            assertEquals("E_ARGUMENT", code { m.invokeAsync(call, subUri("missing"), subUri("a?b")) })
+            m.invokeAsync(call, subUri("a"), subUri("%61/"))
         }
         assertEquals("deep", m.invokeAsync("readAsString", subUri("a/b/b/deep.txt")))
     }

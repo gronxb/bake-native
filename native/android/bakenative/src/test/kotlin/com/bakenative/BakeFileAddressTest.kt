@@ -17,7 +17,7 @@ class BakeFileAddressTest {
         val mine = cases("read")
         assertTrue("${mine.size} cases", mine.size > 60)
         val wrong = mine.mapNotNull { case ->
-            val got = runCatching { BakeFileAddress.path(case.getString("address")) }
+            val got = runCatching { BakeFileAddress.path(addressOf(case)) }
             val message = (got.exceptionOrNull() as? BakeFileAddress.Refused)?.message
             val right = if (case.has("path")) got.getOrNull() == case.getString("path") else message?.contains(case.getString("error")) == true
             if (right) null else "$case gave $got"
@@ -57,6 +57,12 @@ class BakeFileAddressTest {
     fun aPathWithoutAnAddressIsGivenAsItIs() {
         assertEquals("/r/../a#b", BakeFileAddress.addressOrPath("/r/../a#b"))
         assertEquals("file:///r/a%23b", BakeFileAddress.addressOrPath("/r/a#b"))
+    }
+
+    private fun addressOf(case: JSONObject): String {
+        val address = case.getString("address")
+        val insert = case.optJSONArray("insert") ?: return address
+        return StringBuilder(address).insert(insert.getInt(0), insert.getInt(1).toChar()).toString()
     }
 
     private fun cases(part: String): List<JSONObject> {

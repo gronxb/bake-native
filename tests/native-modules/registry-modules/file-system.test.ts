@@ -40,14 +40,16 @@ describe('FileSystem web module + generated webSpec + hasNative()', () => {
   test('an address means what it means on every host', async () => {
     await import('../../../registry/modules/file-system/FileSystem.web.ts');
     const FS = NativeModuleRegistry.getEnforcing<FileSystemInterface>('FileSystem');
-    type Case = { os: string; address: string; path: string; error?: string };
+    type Case = { os: string; address: string; insert?: [number, number]; path: string; error?: string };
     const table = readFileSync(join(repo, 'tests/conformance/file-address/cases.json'), 'utf8');
     const { read, write } = JSON.parse(table) as { read: Case[]; write: Case[] };
     const mine = (cases: Case[]) => cases.filter((one) => one.os === 'posix');
     const uri = async (given: string) => (await FS.getInfo(given)).uri;
-    for (const { address, path, error } of mine(read))
+    for (const { address: text, insert: [at, unit] = [0, 0], path, error } of mine(read)) {
+      const address = unit ? text.slice(0, at) + String.fromCharCode(unit) + text.slice(at) : text;
       if (error) await expect(uri(address), address).rejects.toMatchObject({ code: 'E_ARGUMENT', message: expect.stringContaining(error) });
       else expect(await uri(address), address).toBe(await uri(path));
+    }
     // The files of the page have no folder of their own and no empty name, and a plain path may have dots.
     for (const { address, path } of mine(write).filter((one) => one.address && !/\/$|\/\//.test(one.path)))
       expect(await uri(path), path).toBe(address);
@@ -65,6 +67,34 @@ describe('FileSystem web module + generated webSpec + hasNative()', () => {
     expect(await FS.readDirectory(folder)).toEqual([name]);
     await FS.makeDirectory(`${folder}b%20c`);
     expect(await FS.readDirectory(folder)).toEqual([name, 'b c']);
+  });
+
+  test('copy and move check both places before anything changes', async () => {
+    await import('../../../registry/modules/file-system/FileSystem.web.ts');
+    const FS = NativeModuleRegistry.getEnforcing<FileSystemInterface>('FileSystem');
+    const at = (name: string) => `${FS.documentDirectory}nest/${name}`;
+    await FS.writeAsString(at('a/b/x'), 'data');
+    for (const call of ['copy', 'move'] as const) {
+      for (const [from, to] of [
+        // Into the folder that it is in, and the other way round.
+        ['a/b/', '%61/'],
+        ['a/b', 'a'],
+        ['a/b/x', 'a'],
+        ['a/b/x', '%61/%62/'],
+        ['a', '%61/b/c'],
+        ['a/', 'a/c'],
+        // An address that is refused counts before a file that is missing.
+        ['missing', 'a?b'],
+        ['missing#', 'a'],
+      ] as const)
+        await assert.rejects(FS[call](at(from), at(to)), { code: 'E_ARGUMENT' }, `${call} ${from} to ${to}`);
+      await assert.rejects(FS[call](at('missing'), at('a')), { code: 'E_NOT_FOUND' });
+      // One place with two spellings.
+      for (const [from, to] of [['a', '%61/'], ['a/b/x', '%61/%62/%78']] as const) await FS[call](at(from), at(to));
+      expect(await FS.readAsString(at('a/b/x')), call).toBe('data');
+      expect(await FS.readDirectory(at('')), call).toEqual(['a']);
+    }
+    await FS.delete(at(''));
   });
 
   test('no call takes away a folder of the app', async () => {

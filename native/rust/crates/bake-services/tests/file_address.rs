@@ -9,8 +9,15 @@ fn every_case_of_every_system() {
     let cases: serde_json::Value = serde_json::from_str(CASES).unwrap();
     let mut wrong = Vec::new();
     for case in cases["read"].as_array().unwrap() {
-        let address = case["address"].as_str().unwrap();
-        let got = path_on(address, case["os"] == "windows");
+        let mut address = case["address"].as_str().unwrap().to_owned();
+        if let Some(insert) = case["insert"].as_array() {
+            // As text of JS reaches Rust: a `str` cannot hold half of a surrogate pair.
+            let [at, unit] = [&insert[0], &insert[1]].map(|number| number.as_u64().unwrap());
+            let mut units: Vec<u16> = address.encode_utf16().collect();
+            units.insert(at as usize, unit as u16);
+            address = String::from_utf16_lossy(&units);
+        }
+        let got = path_on(&address, case["os"] == "windows");
         let right = match (&got, case["path"].as_str(), case["error"].as_str()) {
             (Ok(path), Some(want), None) => path == want,
             (Err(message), None, Some(part)) => message.contains(part),

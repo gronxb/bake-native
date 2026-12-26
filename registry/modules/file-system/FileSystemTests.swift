@@ -389,6 +389,10 @@ final class FileSystemTests: XCTestCase {
       for source in ["a/b", "a/b/b/deep.txt"] {
         await assertCode("E_ARGUMENT", "\(call) \(source)") { try await self.m.invokeAsync(call, [uri + source, "\(uri)a"]) }
       }
+      for (from, to) in [("a/b", "%61/"), ("a", "%61/b/c"), ("missing", "a?b")] {
+        await assertCode("E_ARGUMENT", "\(call) \(from)") { try await self.m.invokeAsync(call, [uri + from, uri + to]) }
+      }
+      _ = try await m.invokeAsync(call, ["\(uri)a", "\(uri)%61/"])
     }
     let text = try await m.invokeAsync("readAsString", ["\(uri)a/b/b/deep.txt"]) as? String
     XCTAssertEqual(text, "deep")

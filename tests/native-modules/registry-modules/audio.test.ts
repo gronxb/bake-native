@@ -191,6 +191,22 @@ describe('Audio registry module on web', () => {
     assert.equal(events.length, beforeCount);
   });
 
+  test('an address that could mean another file is refused, and what plays goes on', async () => {
+    installFakeBrowserAudio();
+    await audioMod.load('https://example.com/track.mp3');
+    const playing = lastAudio;
+    await audioMod.play();
+    const table = readFileSync(join(repo, 'tests/conformance/file-address/cases.json'), 'utf8');
+    const cases = (JSON.parse(table).read as any[]).filter((one) => one.os === 'posix' && !one.insert);
+    for (const { address } of cases.filter((one) => one.error)) {
+      await assert.rejects(() => audioMod.load(address), { code: 'E_ARGUMENT' }, address);
+      assert.equal(lastAudio, playing);
+      assert.equal((await audioMod.getStatus()).isPlaying, true, address);
+    }
+    for (const { address } of cases.filter((one) => one.path)) await audioMod.load(address);
+    await audioMod.load('a.mp3?v=1#t=5');
+  });
+
   test('argument validation and missing browser APIs fail closed', async () => {
     delete (globalThis as any).Audio;
     await assert.rejects(() => audioMod.load('https://example.com/a.mp3'), { code: 'E_UNAVAILABLE' });

@@ -6,6 +6,7 @@ final class BakeFileAddressTests: XCTestCase {
   private struct Case: Decodable {
     let os: String
     let address: String?
+    let insert: [Int]?
     let path: String?
     let error: String?
   }
@@ -14,7 +15,10 @@ final class BakeFileAddressTests: XCTestCase {
     let mine = try cases("read")
     XCTAssertGreaterThan(mine.count, 60)
     for one in mine {
-      let address = try XCTUnwrap(one.address)
+      var units = Array(try XCTUnwrap(one.address).utf16)
+      // As text of JS reaches Swift: a `String` cannot hold half of a surrogate pair.
+      if let insert = one.insert { units.insert(UInt16(insert[1]), at: insert[0]) }
+      let address = String(decoding: units, as: UTF16.self)
       // Outside the assertion: XCTAssertEqual reports an error itself and does not pass it on.
       let path: String
       do {

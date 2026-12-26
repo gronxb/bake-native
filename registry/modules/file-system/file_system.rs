@@ -1270,6 +1270,13 @@ mod tests {
             assert_eq!(fs_mod.copy(source.clone(), format!("{uri}a")).unwrap_err().code, "E_ARGUMENT");
             assert_eq!(fs_mod.r#move(source, format!("{uri}a")).unwrap_err().code, "E_ARGUMENT");
         }
+        for (from, to) in [("a/b", "%61/"), ("a", "%61/b/c"), ("missing", "a?b")] {
+            let [from, to] = [from, to].map(|name| format!("{uri}{name}"));
+            assert_eq!(fs_mod.copy(from.clone(), to.clone()).unwrap_err().code, "E_ARGUMENT", "{from}");
+            assert_eq!(fs_mod.r#move(from.clone(), to).unwrap_err().code, "E_ARGUMENT", "{from}");
+        }
+        fs_mod.copy(format!("{uri}a"), format!("{uri}%61/")).unwrap();
+        fs_mod.r#move(format!("{uri}a"), format!("{uri}%61/")).unwrap();
         assert_eq!(fs_mod.read_as_string(deep, None).unwrap(), "deep");
         let _ = fs::remove_dir_all(&root);
     }
