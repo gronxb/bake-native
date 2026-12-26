@@ -108,6 +108,13 @@ fn a_field_without_a_height_has_the_line_of_its_line_height() {
     );
 }
 
+/// The box is as high as the line that is drawn in it, also when the default font of the window has a higher one
+/// (Segoe UI: 20px).
+#[test]
+fn a_field_with_a_normal_line_is_as_high_as_the_line_of_its_own_font() {
+    check("", "line-height: normal", (8.0, 19.0));
+}
+
 #[test]
 fn a_line_height_of_the_font_size_is_too_low_and_one_px_more_is_not() {
     check("", "line-height: 15px", (8.0, 19.0));

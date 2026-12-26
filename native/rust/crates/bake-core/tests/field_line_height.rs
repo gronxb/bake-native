@@ -124,6 +124,12 @@ fn a_line_height_one_device_px_above_the_font_size_is_used() {
     }
     check(1.0, 23.0, "font-size: 18px; line-height: 1.1", 19.8);
     check(1.0, 19.0, "font-size: 15px; line-height: 20px", 20.0);
+}
+
+/// The normal line is the one of the field's own font. The `measure_text` of a host may answer for the default font of
+/// the window, as on the desktop and on Android: here it says 18px for every font of 15px.
+#[test]
+fn an_automatic_height_has_the_normal_line_of_the_fields_own_font() {
     check(1.0, 19.0, "font-size: 15px; line-height: normal", 19.0);
 }
 
