@@ -129,8 +129,7 @@ impl DocCore {
         if paragraph {
             let needs_layout = changed
                 || (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN) != 0
-                || subtree_needs_paragraph_layout(node)
-                || (*node).paragraph.as_ref().is_some_and(|p| p.joined_word_is_stale(node));
+                || subtree_needs_paragraph_layout(node);
             if needs_layout {
                 (*node).paragraph.get_or_insert_with(Box::default).refresh = true;
                 (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;

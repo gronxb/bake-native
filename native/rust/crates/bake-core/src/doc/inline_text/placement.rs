@@ -145,16 +145,10 @@ impl ParagraphState {
         changed
     }
 
-    /// Whether a box that is painted came or went since a joined word was measured: the word has another width then.
-    pub(in crate::doc) unsafe fn joined_word_is_stale(&self, ptr: *const Node) -> bool {
-        self.joined_edge && self.measured_apart != boxes::any_child_has_inline_box_paint(self, ptr)
-    }
-
     /// Writes the inline items of the paragraph. True when the host has other ones.
     /// The host draws the lines the core made room for and breaks none itself: it could make more of them.
-    /// But it shapes each piece on its own, so a word of a joined script with an edge of two texts in it
-    /// would fall apart. Such a paragraph has no items unless a box or a sign needs them: the host draws
-    /// its runs as one text then.
+    /// It shapes the pieces of runs that join as one word. A word of a joined script in two fonts would fall
+    /// apart: such a paragraph has no items unless a box or a sign needs them, and the host draws its runs as one text.
     unsafe fn sync_paint(
         &mut self,
         ptr: *mut Node,
@@ -162,7 +156,7 @@ impl ParagraphState {
         [top, _, _, left]: [f32; 4],
         text_corner: [f32; 2],
     ) -> bool {
-        let mut needs_items = self.has_ellipsis || !self.joined_edge;
+        let mut needs_items = self.has_ellipsis || !self.joins_two_fonts;
         let mut changed;
         if boxes::any_child_has_inline_box_paint(self, ptr) {
             if self.box_order.len() != self.layout.boxes.len() {

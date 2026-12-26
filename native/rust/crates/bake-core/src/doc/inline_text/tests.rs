@@ -16,7 +16,9 @@ pub(super) unsafe fn fixed_measure(
     _white_space: u8,
     _font_variant_numeric: u8,
 ) -> Option<(f32, f32)> {
-    Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
+    // A joiner has no width.
+    let letters = text.chars().filter(|&c| c != '\u{200D}').count();
+    Some((letters as f32 * (size * 0.5), size * 1.25))
 }
 
 pub(super) unsafe fn decoded_paint(doc: &Doc<MockHostConfig>, node: *mut Node) -> BoxPaint {

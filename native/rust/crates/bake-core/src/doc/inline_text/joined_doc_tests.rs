@@ -26,12 +26,15 @@ const MEEM: &str = "\u{645}";
 const HAH_MEEM: &str = "\u{62D}\u{645}";
 const DAL: &str = "\u{62F}";
 
+thread_local!(static CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
 /// As `fixed_measure`, and 4px more for every Arabic letter that joins the next one: a font whose joined word is
 /// wider than its parts. A mark and a joiner have no width, and a mark does not end a join.
 unsafe fn joined_measure(
     _ctx: *mut std::ffi::c_void, _families: &[String], text: &str, size: f32, _weight: u16, _italic: bool,
     _word_break: u8, _letter_spacing: f32, _white_space: u8, _font_variant_numeric: u8,
 ) -> Option<(f32, f32)> {
+    CALLS.set(CALLS.get() + 1);
     let letters: Vec<char> = text.chars().filter(|&c| c != '\u{64F}').collect();
     let arabic = |c: char| ('\u{620}'..='\u{64A}').contains(&c);
     let joins = letters.windows(2).filter(|pair| arabic(pair[0]) && (arabic(pair[1]) || pair[1] == '\u{200D}')).count();
@@ -206,6 +209,62 @@ fn a_piece_of_a_joined_word_starts_where_its_joined_letters_start() {
     }
 }
 
+/// Lam and alef are one glyph here, and a mark has no width.
+fn ligature(
+    _: &[String], text: &str, _: f32, _: u16, _: bool, _: RunDirection<'_>, _: u8,
+) -> Option<Vec<f32>> {
+    let before = std::iter::once(' ').chain(text.chars());
+    Some(before.zip(text.chars()).map(|(before, c)| match (before, c) {
+        ('\u{644}', '\u{627}') | (_, '\u{64F}') => 0.,
+        _ => 8.,
+    }).collect())
+}
+
+/// What has no width of its own is drawn with the letter before it and has its color. Chromium 159.0.8154.6 gives the
+/// whole glyph of lam and alef the color of the lam, and a mark the color of its letter.
+#[test]
+fn a_mark_or_the_rest_of_a_ligature_belongs_to_the_letter_before_it() {
+    unsafe {
+        for (name, parts, want) in [
+            ("a ligature", &["\u{644}", "\u{627}\u{645}"][..], &[(0, (0, 2), (0, 4), 8.), (1, (1, 2), (2, 4), 8.)][..]),
+            ("the rest of it alone", &["\u{644}", "\u{627}"], &[(0, (0, 2), (0, 4), 8.)]),
+            ("a mark alone", &[MEEM, "\u{64F}", "\u{62D}"], &[(0, (0, 2), (0, 4), 8.), (2, (0, 1), (0, 2), 8.)]),
+            ("two marks", &[MEEM, "\u{64F}", "\u{64F}\u{62D}"], &[(0, (0, 3), (0, 6), 8.), (2, (1, 2), (2, 4), 8.)]),
+        ] {
+            let mut w = word_in(joined_measure, "p", "color", &[]);
+            w.doc.run_advances = Some(ligature);
+            for (i, text) in parts.iter().enumerate() {
+                let n = w.doc.create_node(Tag::Text);
+                w.doc.set_class_list(n, if i == 1 { "color" } else { "" });
+                w.doc.set_text(n, text);
+                w.doc.insert_node(w.p, n, std::ptr::null_mut());
+            }
+            w.commit();
+            let mut pieces: Vec<_> = decoded_paint(&w.doc, w.p).inline_texts.iter().map(|t| {
+                (t.run, (t.utf16_start, t.utf16_end), (t.utf8_start, t.utf8_end), t.xywh[2])
+            }).collect();
+            pieces.sort_by_key(|piece| piece.0);
+            assert_eq!(pieces, want, "{name}");
+        }
+    }
+}
+
+/// An edge asks the host for nothing more: one question for each letter, as without the color.
+#[test]
+fn an_edge_inside_a_joined_word_costs_no_measuring_call() {
+    unsafe {
+        let calls = |parts: &[&str]| {
+            CALLS.set(0);
+            word_in(joined_measure, "p", "color", parts);
+            CALLS.get()
+        };
+        for parts in [&[MEEM, HAH_MEEM, DAL][..], &["a", "bc", "d"]] {
+            assert!(calls(parts) > 0, "SETUP");
+            assert_eq!(calls(parts), calls(&[&parts.concat()]), "{parts:?}");
+        }
+    }
+}
+
 /// A joined word that is broken keeps its letters: each line has the letters and the width it has without the color.
 #[test]
 fn a_joined_word_over_two_lines_breaks_as_without_the_color() {
@@ -258,26 +317,26 @@ fn a_joined_word_with_a_box_or_a_sign_sends_its_pieces() {
 }
 
 #[test]
-fn the_pieces_go_and_come_back_with_the_text() {
+fn the_pieces_follow_the_text() {
     unsafe {
         let mut w = word("p", "", &["\u{645}\u{62D} ", HAH_MEEM]);
         // A space at the end of a right-to-left text is a piece of its own.
         assert_eq!(w.pieces(), 3, "SETUP: the edge is at a space");
         for _ in 0..2 {
             w.doc.set_text(w.parts[0], "\u{645}\u{62D}\u{645}");
-            assert_eq!(w.commit(), (1, 1), "the pieces are taken away");
-            assert_eq!(w.pieces(), 0);
+            assert_eq!(w.commit(), (1, 1), "the edge is inside the word");
+            assert_eq!(w.pieces(), 2);
             assert_eq!(w.host_text(), "\u{645}\u{62D}\u{645}\u{62D}\u{645}");
 
             w.doc.set_style(w.parts[1], StyleKey::Color, f64::from(0xff11_2233u32), UNIT_POINT);
             assert_eq!(w.commit(), (0, 1), "a color");
-            assert_eq!(w.pieces(), 0);
+            assert_eq!(w.pieces(), 2);
             w.doc.set_style(w.parts[1], StyleKey::Color, 0., crate::style_keys::UNIT_UNSET);
             w.commit();
             assert_eq!(w.commit(), (0, 0), "a commit without a change");
 
             w.doc.set_text(w.parts[0], "\u{645}\u{62D} ");
-            assert_eq!(w.commit(), (1, 1), "the pieces are given again");
+            assert_eq!(w.commit(), (1, 1), "the edge is at the space again");
             assert_eq!(w.pieces(), 3);
         }
     }
@@ -287,7 +346,7 @@ fn the_pieces_go_and_come_back_with_the_text() {
 const WHOLE: f32 = 44.;
 const IN_PARTS: f32 = 36.;
 
-/// The host draws it as one text, so a box that takes its width from the text has the width of the joined word.
+/// The host shapes it as one text, so a box that takes its width from the text has the width of the joined word.
 #[test]
 fn a_joined_word_is_measured_as_one_text() {
     unsafe {
@@ -299,7 +358,8 @@ fn a_joined_word_is_measured_as_one_text() {
             ("", &[MEEM, "", "\u{62D}\u{645}\u{62F}"]),
         ] {
             let mut w = word_in(joined_measure, "fit", inner, parts);
-            assert_eq!((w.pieces(), w.width()), (0, WHOLE), "{inner} {parts:?}");
+            let filled = parts.iter().filter(|part| !part.is_empty()).count();
+            assert_eq!((w.pieces(), w.width()), (filled, WHOLE), "{inner} {parts:?}");
             w.doc.commit(280., 180.);
             assert_eq!(w.width(), WHOLE, "{inner} {parts:?}: another window");
         }
@@ -309,14 +369,15 @@ fn a_joined_word_is_measured_as_one_text() {
     }
 }
 
-/// What the host shapes in parts is measured in parts. Another font or size has its own advances: the host still
-/// draws the word as one text, so its width can differ from the measured one, as before.
+/// Another font or size has its own advances. The host still draws the word as one text, so its width can differ from
+/// the measured one, as before. A box changes no letter: Chromium 159.0.8154.6 gives a word of 136.33px that width with
+/// a background too, and 144.33px with 8px of padding.
 #[test]
-fn a_joined_word_in_pieces_or_in_two_fonts_is_measured_in_parts() {
+fn a_joined_word_in_two_fonts_is_measured_in_parts() {
     unsafe {
         let parts = [MEEM, HAH_MEEM, DAL];
         for (inner, pieces, width) in [
-            ("fill", 3, IN_PARTS), ("pad", 3, IN_PARTS + 12.), ("bold", 0, IN_PARTS), ("large", 0, IN_PARTS + 16.),
+            ("fill", 3, WHOLE), ("pad", 3, WHOLE + 12.), ("bold", 0, IN_PARTS), ("large", 0, IN_PARTS + 16.),
         ] {
             let w = word_in(joined_measure, "fit", inner, &parts);
             assert_eq!((w.pieces(), w.width()), (pieces, width), "{inner}");
@@ -324,9 +385,9 @@ fn a_joined_word_in_pieces_or_in_two_fonts_is_measured_in_parts() {
     }
 }
 
-/// The content of an inline-block is drawn in pieces, whatever is in it.
+/// The letters also join in an inline-block: Chromium 159.0.8154.6 makes it 136.33px wide with and without the edges.
 #[test]
-fn a_joined_word_in_an_inline_block_is_measured_in_parts() {
+fn a_joined_word_in_an_inline_block_is_measured_as_one_text() {
     unsafe {
         let mut w = word_in(joined_measure, "fit", "block", &["ab ", ""]);
         for text in [MEEM, HAH_MEEM, DAL] {
@@ -335,44 +396,35 @@ fn a_joined_word_in_an_inline_block_is_measured_in_parts() {
             w.doc.insert_node(w.parts[1], n, std::ptr::null_mut());
         }
         w.commit();
-        assert_eq!((w.pieces(), w.width()), (4, 24. + IN_PARTS));
+        assert_eq!((w.pieces(), w.width()), (4, 24. + WHOLE));
     }
 }
 
-/// The word has another width in pieces, so a background that comes or goes is a new layout. Another color of the
-/// same background is none. A text color lays a paragraph out as often as one without such a word.
+/// A background moves no letter and is no new layout. A text color lays a paragraph out as often as one without such a
+/// word.
 #[test]
-fn a_background_gives_the_pieces_and_takes_them_away() {
+fn a_background_or_a_color_leaves_a_joined_word_where_it_is() {
     unsafe {
         let mut w = word_in(joined_measure, "fit", "", &[MEEM, HAH_MEEM, DAL]);
         let mut latin = word_in(joined_measure, "fit", "", &["a", "bc", "d"]);
-        for _ in 0..2 {
-            for (on, want) in [(true, (3, IN_PARTS)), (false, (0, WHOLE))] {
+        let before = lines(&w);
+        for on in [true, false, true] {
+            let layouts = w.doc.layout_runs;
+            w.background(on);
+            assert_eq!((lines(&w), w.width()), (before.clone(), WHOLE), "background: {on}");
+            assert_eq!(w.doc.layout_runs, layouts, "background: {on}");
+
+            latin.background(on);
+            let [joined, plain] = [&mut w, &mut latin].map(|w| {
                 let layouts = w.doc.layout_runs;
-                w.background(on);
-                assert_eq!((w.pieces(), w.width()), want, "background: {on}");
-                assert!(w.doc.layout_runs > layouts, "background: {on}: a new layout");
-                let layouts = w.doc.layout_runs;
-                for color in [0x0011_2233u32, 0x0044_5566] {
-                    let color = if on { color | 0xff00_0000 } else { color };
-                    w.doc.set_style(w.parts[1], StyleKey::BackgroundColor, f64::from(color), UNIT_POINT);
+                for color in [0xff11_2233u32, 0xff44_5566] {
+                    w.doc.set_style(w.parts[1], StyleKey::Color, f64::from(color), UNIT_POINT);
                     w.commit();
                 }
-                assert_eq!((w.pieces(), w.width()), want, "another background color");
-                assert_eq!(w.doc.layout_runs, layouts, "another background color, painted: {on}");
-
-                latin.background(on);
-                let [joined, plain] = [&mut w, &mut latin].map(|w| {
-                    let layouts = w.doc.layout_runs;
-                    for color in [0xff11_2233u32, 0xff44_5566] {
-                        w.doc.set_style(w.parts[1], StyleKey::Color, f64::from(color), UNIT_POINT);
-                        w.commit();
-                    }
-                    w.doc.layout_runs - layouts
-                });
-                assert_eq!((w.pieces(), w.width()), want, "a text color");
-                assert_eq!(joined, plain, "a text color, background: {on}");
-            }
+                w.doc.layout_runs - layouts
+            });
+            assert_eq!((lines(&w), w.width()), (before.clone(), WHOLE), "a text color");
+            assert_eq!(joined, plain, "a text color, background: {on}");
         }
     }
 }
@@ -392,13 +444,13 @@ fn a_background_in_another_text_is_no_new_layout() {
     }
 }
 
-/// The host breaks a paragraph without pieces itself, and can get more lines than the core. It has to know the sign
+/// The host breaks a paragraph without pieces, one with a joined word in two fonts, itself, and can get more lines than the core. It has to know the sign
 /// for the words that a clamp then cuts. With the pieces it draws the lines of the core, which are all there.
 #[test]
 fn a_host_that_breaks_the_lines_gets_the_sign_of_a_clamp() {
     unsafe {
         for clamp in ["p clamp1", "p clamp2"] {
-            let mut w = word(clamp, "", &[MEEM, HAH_MEEM, DAL]);
+            let mut w = word(clamp, "bold", &[MEEM, HAH_MEEM, DAL]);
             assert_eq!((w.pieces(), w.host_sign()), (0, 1), "{clamp}: the core cuts nothing");
             assert_eq!(w.commit(), (0, 0), "{clamp}: a commit without a change");
 
@@ -409,10 +461,12 @@ fn a_host_that_breaks_the_lines_gets_the_sign_of_a_clamp() {
             w.commit();
             assert_eq!((w.pieces(), w.host_sign()), (0, 1), "{clamp}: the background goes");
 
+            let joined = word(clamp, "", &[MEEM, HAH_MEEM, DAL]);
+            assert_eq!((joined.pieces(), joined.host_sign()), (3, 0), "{clamp}: a joined word in one font");
             let latin = word(clamp, "", &["one ", "two"]);
             assert_eq!((latin.pieces(), latin.host_sign()), (2, 0), "{clamp}: a text in pieces");
         }
-        assert_eq!(word("p", "", &[MEEM, HAH_MEEM, DAL]).host_sign(), 0, "nothing asks for a sign");
+        assert_eq!(word("p", "bold", &[MEEM, HAH_MEEM, DAL]).host_sign(), 0, "nothing asks for a sign");
     }
 }
 
@@ -423,8 +477,8 @@ fn another_width_keeps_the_answer() {
         let mut w = word("p", "", &[MEEM, HAH_MEEM, DAL]);
         w.doc.set_style(w.p, StyleKey::Width, 200., UNIT_POINT);
         w.commit();
-        assert_eq!(w.pieces(), 0);
+        assert_eq!(w.pieces(), 3);
         w.doc.commit(280., 180.);
-        assert_eq!(w.pieces(), 0, "another window");
+        assert_eq!(w.pieces(), 3, "another window");
     }
 }

@@ -44,15 +44,9 @@ impl InlineParagraph {
         levels(&texts().collect::<String>(), rtl)
     }
 
-    /// Whether two neighbouring texts meet inside a word whose letters join, as in Arabic. Each text
-    /// shaped on its own would then give the letters at the edge the forms of a word's end. It looks at
-    /// the letters at the edges only and allocates nothing. A paragraph without `levels` has no such word.
-    pub fn joins_across_texts(items: &[InlineItem]) -> bool {
-        joined_edges(items).next().is_some()
-    }
-
-    /// The first and the last item of the texts that meet inside such a word and have one font, as the text cache
-    /// compares fonts. A caller that measures the text itself has to measure each of them as one text: the joined
+    /// The first and the last item of the texts that meet inside a word whose letters join, as in Arabic, and have one
+    /// font, as the text cache compares fonts. Each text shaped on its own would give the letters at the edge the forms
+    /// of a word's end. Without such a word it allocates nothing. A paragraph without `levels` has none. A caller that measures the text itself has to measure each of them as one text: the joined
     /// letters have other widths than the letters of the parts.
     pub fn joined_texts(items: &[InlineItem]) -> Vec<RangeInclusive<usize>> {
         let mut out: Vec<RangeInclusive<usize>> = Vec::new();
@@ -71,6 +65,23 @@ impl InlineParagraph {
             }
         }
         out
+    }
+
+    /// Whether two texts of different fonts meet inside such a word. `joined`: [`InlineParagraph::joined_texts`].
+    pub fn joins_two_fonts(items: &[InlineItem], joined: &[RangeInclusive<usize>]) -> bool {
+        joined_edges(items).any(|(first, last)| !joined.iter().any(|texts| texts.contains(&first) && texts.contains(&last)))
+    }
+
+    /// Whether the last letter of `before` and the first one of `after` can join. A caller that measures `before`
+    /// alone puts a zero-width joiner behind it then: the letter has the form of a word's end without one.
+    pub fn joins_between(before: &str, after: &str) -> bool {
+        after.chars().find(|&c| !is_mark(c)).is_some_and(joins) && before.chars().rfind(|&c| !is_mark(c)).is_some_and(joins)
+    }
+
+    /// How many UTF-16 units at the start of a fragment have no width: marks, or the rest of a ligature that starts in
+    /// the text before.
+    pub fn units_without_width(&self, f: &TextFragment) -> usize {
+        (f.start..f.end).take_while(|&at| self.text.piece_width(at, at + 1) == 0.0).count()
     }
 
     /// A right-to-left fragment that ends in white space, as the text before it and the white
@@ -316,7 +327,7 @@ mod tests {
         let text = |text: &str| InlineItem::Text {
             text: text.to_owned(), style: Default::default(), parent: None, nowrap: false,
         };
-        let joins = InlineParagraph::joins_across_texts;
+        let joins = |items: &[InlineItem]| joined_edges(items).next().is_some();
         let (meem, hah) = ("\u{645}", "\u{62D}");
         assert!(joins(&[text(meem), InlineItem::Open(0), text(hah), InlineItem::Close(0)]));
         assert!(joins(&[text(meem), text(""), text("\u{64F}"), text(hah)]), "nothing and a mark between");
@@ -354,6 +365,20 @@ mod tests {
         assert_eq!(joined(&two_words), [0..=1, 3..=4]);
         let big_mark = [text(meem, plain()), text("\u{64F}", TextStyle { font_size: 20., ..plain() }), text(hah, plain())];
         assert!(joined(&big_mark).is_empty(), "a mark of another size stands between them");
+        let two_fonts = |items: &[InlineItem]| InlineParagraph::joins_two_fonts(items, &joined(items));
+        let big = || TextStyle { font_size: 20., ..plain() };
+        assert!(!two_fonts(&two_words) && !two_fonts(&[text(meem, plain()), text(" a", big())]));
+        assert!(two_fonts(&three(big())) && two_fonts(&big_mark));
+        assert!(two_fonts(&[text(meem, plain()), text(hah, red()), text(meem, big())]), "only the second edge");
+    }
+
+    #[test]
+    fn letters_join_over_marks_and_not_over_a_space() {
+        let joins = InlineParagraph::joins_between;
+        assert!(joins("a\u{645}", "\u{62D}") && joins("\u{645}\u{64F}", "\u{62D}") && joins("\u{645}", "\u{64F}\u{62D}"));
+        for (before, after) in [("", "\u{645}"), ("\u{645}", ""), ("\u{645} ", "\u{62D}"), ("\u{645}", " \u{62D}"), ("a", "b")] {
+            assert!(!joins(before, after), "{before:?} {after:?}");
+        }
     }
 
     #[test]

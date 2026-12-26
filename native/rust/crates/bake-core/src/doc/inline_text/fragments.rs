@@ -1,7 +1,37 @@
 //! Translate atomic content into paragraph coordinates once per line layout.
 use super::*;
+use bake_text::inline::TextFragment;
 
 impl ParagraphState {
+    /// How many units at the start of `f` are drawn with the letter before them, on the same line: a mark, or the
+    /// second letter of a ligature. The glyph is not cut and has the color of its first letter, as in Chromium.
+    fn taken(&self, f: &TextFragment) -> usize {
+        if self.joined_runs.is_empty() || f.item_offset > 0 {
+            return 0;
+        }
+        let run = self.runs.partition_point(|r| r.item < f.item);
+        let after = |before: &TextFragment| before.end == f.start && before.line == f.line;
+        if !self.joined_runs.contains(&run) || !self.layout.fragments.iter().any(after) {
+            return 0;
+        }
+        self.shaped.as_ref().unwrap().units_without_width(f)
+    }
+
+    /// How many units after `f` are drawn with it.
+    fn more(&self, f: &TextFragment) -> usize {
+        let mut end = f.end;
+        if !self.joined_runs.is_empty() {
+            while let Some(next) = self.layout.fragments.iter().find(|next| next.start == end && next.line == f.line) {
+                let taken = self.taken(next);
+                end += taken;
+                if taken == 0 || end < next.end {
+                    break;
+                }
+            }
+        }
+        end - f.end
+    }
+
     pub(super) fn position(&mut self) {
         self.positioned = true;
         let paragraph = self.shaped.as_ref().unwrap();
@@ -11,9 +41,14 @@ impl ParagraphState {
         let mut at = (0, 0, 0);
 
         for whole in &self.layout.fragments {
-            let pieces = match paragraph.split_trailing_space(whole) {
+            let (taken, more) = (self.taken(whole), self.more(whole));
+            if whole.start + taken == whole.end {
+                continue;
+            }
+            let whole = TextFragment { start: whole.start + taken, item_offset: whole.item_offset + taken, ..*whole };
+            let pieces = match paragraph.split_trailing_space(&whole) {
                 Some((text, space)) => [Some(text), Some(space).filter(|s| s.width > 0.)],
-                None => [Some(*whole), None],
+                None => [Some(whole), None],
             };
             for f in pieces.into_iter().flatten() {
                 let run = self.runs.partition_point(|r| r.item < f.item);
@@ -26,19 +61,20 @@ impl ParagraphState {
                 }
                 let rest = &self.runs[run].text[at.2..];
                 let (start, end) = boxes::utf16_to_utf8_range(rest, utf16_start - at.1, utf16_end - at.1);
-                let text = rest[start..end].to_owned();
+                let mut text = rest[start..end].to_owned();
                 let (utf8_start, utf8_end) = (at.2 + start, at.2 + end);
                 at = (run, utf16_end, utf8_end);
+                text.extend(char::decode_utf16(paragraph.utf16()[f.end..f.end + more].iter().copied()).flatten());
                 self.paint.push(PaintFragment {
                     run,
-                    text,
                     baseline: f.baseline as f32,
                     ascent: f.ascent as f32,
                     descent: f.descent as f32,
                     utf8_start: utf8_start as u32,
-                    utf8_end: utf8_end as u32,
+                    utf8_end: (utf8_start + text.len()) as u32,
                     utf16_start: utf16_start as u32,
-                    utf16_end: utf16_end as u32,
+                    utf16_end: (utf16_end + more) as u32,
+                    text,
                     line: f.line as u32,
                     rtl: f.rtl,
                     is_ellipsis: false,

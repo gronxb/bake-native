@@ -173,6 +173,9 @@ internal class PreparedInlineFragment(
     val argb: Int,
     val hasUnderline: Boolean,
     val hasStrike: Boolean,
+    /** The piece is the part of [text] from here to [end]. The rest of it only shapes the letters at the edges. */
+    val start: Int = 0,
+    val end: Int = text.length,
 ) {
     private var linesBaselinePx = Float.NaN
     var underlineTopPx = 0f
@@ -370,24 +373,25 @@ internal fun BakeText.ensureInlineTextCache() {
         val frag = inlineFragments[i]
         if (frag.runIndex !in activeRuns.indices) continue
         val run = activeRuns[frag.runIndex]
-        val slice = sliceInlineFragmentText(run.text, frag.utf16Start, frag.utf16End, frag.isEllipsis, sign)
-        if (slice.isEmpty()) continue
+        val piece = pieceText(activeRuns, frag, sign) ?: continue
         val families = if (run.fontFamily.isNotEmpty()) parseCssFamilyList(run.fontFamily) else fontFamilies
         val resolved = if (frag.isEllipsis) null
-        else BakeFontRegistry.resolve(families, run.weight, run.italic, run.synthesis, slice)
+        else BakeFontRegistry.resolve(families, run.weight, run.italic, run.synthesis, piece.text)
         val fp = TextPaint(paint)
         fp.color = run.argb
         fp.textSize = run.fontSizeDp * d
         fp.letterSpacing = if (!frag.isEllipsis && run.fontSizeDp > 0f) run.letterSpacingDp / run.fontSizeDp else 0f
         fp.fontFeatureSettings = numericFeatures
         fp.typeface = if (frag.isEllipsis) signTypeface(sign, families, run.weight, run.italic, run.synthesis)
-        else resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(slice, run.weight, run.italic, run.synthesis)
+        else resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(piece.text, run.weight, run.italic, run.synthesis)
         val fontRuns = resolved?.runs
         val fragW = frag.w * d
         val deco = if (frag.isEllipsis) 0 else (run.textDecoration and 3)
         nextFrags.add(
             PreparedInlineFragment(
-                text = slice,
+                text = piece.text,
+                start = piece.start,
+                end = piece.end,
                 paint = fp,
                 fontRuns = fontRuns,
                 xPx = frag.x * d,
@@ -434,13 +438,13 @@ internal fun BakeText.drawInlineFragments(canvas: Canvas): Boolean {
             if (hasShadows && sp != null) {
                 drawBakeTextShadows(canvas, textShadows, fp, sp) { c, p, ox, oy ->
                     c.drawTextRun(
-                        frag.text, 0, frag.text.length, 0, frag.text.length,
+                        frag.text, frag.start, frag.end, 0, frag.text.length,
                         x + ox, baseline + oy, frag.rtl, p,
                     )
                 }
             }
             canvas.drawTextRun(
-                frag.text, 0, frag.text.length, 0, frag.text.length,
+                frag.text, frag.start, frag.end, 0, frag.text.length,
                 x, baseline, frag.rtl, fp,
             )
         } else {
@@ -479,9 +483,11 @@ private fun drawPreparedFontRuns(
     // A piece has one direction. Its fonts follow each other from the right in right-to-left text.
     for (j in runs.indices) {
         val r = runs[if (frag.rtl) runs.lastIndex - j else j]
-        if (r.end <= r.start) continue
+        val start = maxOf(r.start, frag.start)
+        val end = minOf(r.end, frag.end)
+        if (end <= start) continue
         scratchPaint.typeface = r.typeface
-        canvas.drawTextRun(frag.text, r.start, r.end, r.start, r.end, curX, baselineY, frag.rtl, scratchPaint)
-        curX += scratchPaint.getRunAdvance(frag.text, r.start, r.end, r.start, r.end, frag.rtl, r.end)
+        canvas.drawTextRun(frag.text, start, end, r.start, r.end, curX, baselineY, frag.rtl, scratchPaint)
+        curX += scratchPaint.getRunAdvance(frag.text, start, end, r.start, r.end, frag.rtl, end)
     }
 }

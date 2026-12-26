@@ -137,9 +137,17 @@ impl Advances {
         // Limit each measurement to a short prefix, including for unbroken text.
         let mut start = 0;
         let mut previous = 0.;
+        let mut joined = String::new();
         for (at, c) in text.char_indices() {
             let end = at + c.len_utf8();
-            let part = &text[start..end];
+            let mut part = &text[start..end];
+            // The next letter joins this one: with a joiner behind it, it has the width it has inside the word.
+            if c >= '\u{600}' && InlineParagraph::joins_between(part, &text[end..]) {
+                joined.clear();
+                joined.push_str(part);
+                joined.push('\u{200D}');
+                part = &joined;
+            }
             let w = styled
                 .and_then(|cb| m.styled(cb, n, part, 1, f32::INFINITY, numeric))
                 .unwrap_or_else(|| m.measure(Some(n), part, i.font_size, i.font_weight, 1, f32::INFINITY))
@@ -149,7 +157,7 @@ impl Advances {
                 self.widths.push(0.);
             }
             previous = w;
-            if c == '\n' || part.len() >= 128 {
+            if c == '\n' || end - start >= 128 {
                 start = end;
                 previous = 0.;
             }
