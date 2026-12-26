@@ -252,8 +252,9 @@ internal class BakeCommitBatchDecoder(
                     }
                 }
                 OP_SET_FOCUS -> {
-                    val focused = flag()
-                    sink?.setFocus(view, focused)
+                    val change = int()
+                    require(change in 0..2) { "op $op invalid focus change $change" }
+                    sink?.setFocus(view, focused = change != 0, keyboard = change != 2)
                 }
                 else -> unknown(tag)
             }

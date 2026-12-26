@@ -23,8 +23,8 @@ pub use mock::{
     OwnedTextRun, OwnedTextRuns,
 };
 pub use types::{
-    ControlKind, ControlPatch, CustomPayload, FONT_SYNTHESIS_ALL, Frame, GradientSpec,
-    HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId, ResolvedA11y, ResolvedImage,
+    ControlKind, ControlPatch, CustomPayload, FONT_SYNTHESIS_ALL, FocusChange, Frame,
+    GradientSpec, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId, ResolvedA11y, ResolvedImage,
     ResolvedTextRun, ResolvedTextRuns, ResolvedVisual, ShadowSpec, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };

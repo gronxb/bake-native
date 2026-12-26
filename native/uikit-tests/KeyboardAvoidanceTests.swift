@@ -132,6 +132,22 @@ final class KeyboardAvoidanceTests: XCTestCase {
     XCTAssertFalse(notes.isFirstResponder, "a blur without a replacement still dismisses")
   }
 
+  /// The core asks for the focus without the keyboard (2) when a layer gives it back. A field takes it like any other.
+  func testAFocusWithoutTheKeyboardIsAFocus() async throws {
+    let (window, root) = makeRoot(contentHeight: 900)
+    defer { window.isHidden = true }
+    let notes = field(root, y: 480)
+    let host = BakeUIKitHost()
+    let callbacks = host.nativeHost.makeVTable()
+    defer { withExtendedLifetime(host) {} }
+    let focus = try XCTUnwrap(callbacks.set_focus)
+    let ptr = Unmanaged.passUnretained(notes).toOpaque()
+    XCTAssertFalse(notes.isFirstResponder, "SETUP")
+    focus(callbacks.ctx, ptr, 2)
+    await drainMainQueue()
+    XCTAssertTrue(notes.isFirstResponder)
+  }
+
   func testReopeningKeyboardScrollsIntoNewPaddingBeforeTheNextLayoutPass() throws {
     let host = BakeUIKitHost()
     let callbacks = host.nativeHost.makeVTable()

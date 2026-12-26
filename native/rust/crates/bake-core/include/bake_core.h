@@ -300,6 +300,7 @@ typedef struct bake_host {
                         uint16_t weight, uint8_t max_lines, float max_w,
                         float *out_w, float *out_h);
   void  (*set_a11y)(void *ctx, void *view, const bake_a11y_props *a11y);
+  /* 0 blur, 1 focus, 2 focus with the keyboard left closed. Treat every other value as 1. */
   void  (*set_focus)(void *ctx, void *view, uint8_t focused);
   void  (*set_background_image)(void *ctx, void *view, const char *url, size_t url_len,
                                 const bake_bg_image_spec *spec);

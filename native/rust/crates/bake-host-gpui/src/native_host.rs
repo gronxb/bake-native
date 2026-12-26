@@ -14,7 +14,7 @@ use crate::text_field::{FieldLine, kept_lines};
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState};
 
 use bake_host::{
-    ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
+    ControlPatch, CustomPayload, FocusChange, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
     NodeId, OwnedA11y, OwnedControlPatch, OwnedCustomPayload, OwnedHttpReq, OwnedImage, OwnedModuleCall,
     OwnedTextRuns, ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
@@ -513,8 +513,8 @@ impl NativeHostConfig for GpuiNativeHost {
         self.view_mut(view).a11y = Some(unsafe { OwnedA11y::from_raw(a11y) });
     }
 
-    fn set_focus(&mut self, view: Self::View, focused: bool) {
-        self.view_mut(view).focused = focused;
+    fn set_focus(&mut self, view: Self::View, change: FocusChange) {
+        self.view_mut(view).focused = change.has_focus();
     }
 
     fn on_commit_end(&mut self) {

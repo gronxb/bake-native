@@ -1,7 +1,7 @@
 //! Core zero-hop host trait implemented by every BakeNative platform backend and test mock.
 
 use crate::types::{
-    ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ControlPatch, CustomPayload, FocusChange, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
@@ -128,7 +128,7 @@ pub trait NativeHostConfig {
     // -- Input / A11y / Focus / Commit --
     fn set_handlers(&mut self, view: Self::View, node_id: NodeId, mask: u32);
     fn set_a11y(&mut self, view: Self::View, a11y: &ResolvedA11y);
-    fn set_focus(&mut self, view: Self::View, focused: bool);
+    fn set_focus(&mut self, view: Self::View, change: FocusChange);
     /// Returns `true` when the host buffers out-of-band updates (e.g. fixed-box `set_text`,
     /// `set_focus`, `set_scroll_to`, `list_scroll_to`) that need `on_commit_end()` even when
     /// the document tree has no pending layout/style dirty bits.

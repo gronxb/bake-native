@@ -17,7 +17,7 @@ use bake_core::{
     style_keys::{HANDLER_PRESS, StyleKey, UNIT_POINT},
     tags::Tag,
 };
-use bake_host::{HostCall, HostNodeKind, MockHostConfig, NativeHostConfig};
+use bake_host::{FocusChange, HostCall, HostNodeKind, MockHostConfig, NativeHostConfig};
 use std::ptr::null_mut;
 
 macro_rules! saw {
@@ -145,7 +145,7 @@ fn identical_commits_and_tree_mutations() {
         saw!(a.host, HostCall::SetScrollTo { x: 0., y: 20., animated: true, .. });
         saw!(a.host, HostCall::SetHandlers { mask: HANDLER_PRESS, .. });
         saw!(a.host, HostCall::SetA11y { a11y, .. } if a11y.label == "Actions");
-        saw!(a.host, HostCall::SetFocus { focused: true, .. });
+        saw!(a.host, HostCall::SetFocus { focused: FocusChange::Focus, .. });
         saw!(a.host, HostCall::SetImage { image, .. } if image.src == "local.png");
         saw!(a.host, HostCall::SetControl { patch, .. } if patch.value == "Hello");
         saw!(a.host, HostCall::SetControl { patch, .. } if patch.checked == 1);
@@ -775,7 +775,7 @@ fn e2_slot_links_and_e4_retained_properties() {
         fn list_scroll_to(&mut self, _: usize, _: f32, _: bool) {}
         fn set_handlers(&mut self, _: usize, _: NodeId, _: u32) {}
         fn set_a11y(&mut self, _: usize, _: &ResolvedA11y) {}
-        fn set_focus(&mut self, _: usize, _: bool) {}
+        fn set_focus(&mut self, _: usize, _: FocusChange) {}
         fn on_commit_end(&mut self) {}
         fn measure_text(&mut self, _: &TextMeasureReq) -> Size { Size::new(30., 12.) }
         fn request_frame(&mut self) {}

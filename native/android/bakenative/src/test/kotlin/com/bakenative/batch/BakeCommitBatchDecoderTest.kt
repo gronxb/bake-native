@@ -87,6 +87,15 @@ class BakeCommitBatchDecoderTest {
     }
 
     @Test
+    fun eachFocusChangeHasItsOwnValue() {
+        fun decoded(change: Int) = decodeCommitBatchToList(byteArrayOf(18), intArrayOf(2, 0, change), floatArrayOf(), emptyArray())
+        assertEquals(listOf(SetFocus(2, false)), decoded(0))
+        assertEquals(listOf(SetFocus(2, true)), decoded(1))
+        assertEquals(listOf(SetFocus(2, true, keyboard = false)), decoded(2))
+        assertThrows(IllegalArgumentException::class.java) { decoded(3) }
+    }
+
+    @Test
     fun wireLayoutForRecycledListsAndHandlers() {
         assertEquals(listOf(
             CreateView(2, HostNodeKind.List, 0),

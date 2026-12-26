@@ -352,5 +352,6 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         with(a11y) { host.setA11yImpl(resolve(view), role, headingLevel, flags, label, value, testId, hint) }
     }
 
-    override fun setFocus(view: Long, focused: Boolean) = command(view) { host.setFocus(it, focused) }
+    override fun setFocus(view: Long, focused: Boolean, keyboard: Boolean) =
+        command(view) { host.setFocusImpl(it, focused, keyboard) }
 }

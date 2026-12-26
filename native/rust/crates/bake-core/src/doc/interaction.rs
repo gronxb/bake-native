@@ -1,4 +1,5 @@
 use super::*;
+use bake_host::FocusChange;
 
 impl DocCore {
     /// Apply all list settings through the same style path as declarative updates.
@@ -272,11 +273,18 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         self.input.host_focused = new;
+        let stays_closed = std::mem::take(&mut self.input.keyboard_stays_closed);
         if !old.is_null() && !(*old).view.is_null() {
-            self.host.set_focus(H::view_from_raw((*old).view), false);
+            self.host.set_focus(H::view_from_raw((*old).view), FocusChange::Blur);
         }
         if !new.is_null() {
-            self.host.set_focus(H::view_from_raw((*new).view), true);
+            // Only a text field has something to do with the keyboard.
+            let change = if stays_closed && crate::events::is_text_entry(new) {
+                FocusChange::FocusWithoutKeyboard
+            } else {
+                FocusChange::Focus
+            };
+            self.host.set_focus(H::view_from_raw((*new).view), change);
         }
     }
 }

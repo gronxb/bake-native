@@ -56,14 +56,19 @@ internal fun BakeNativeRootView.keepFocus(focused: View, move: () -> Unit) {
  * Shows the keyboard for [field] at the end of this turn, when its layer is in place. Android refuses that while
  * the window of a layer that just opened has no focus yet, so then the field asks again once it has.
  */
-internal fun showKeyboardSoon(field: View) {
+internal fun showKeyboardSoon(field: View) = askSoon(field, ::askForKeyboard)
+
+/** As [showKeyboardSoon], for a keyboard that a field of the closed layer has left open. Below API 30 it would stay. */
+internal fun hideKeyboardSoon(field: View) = askSoon(field, ::askForNoKeyboard)
+
+private fun askSoon(field: View, ask: (View) -> Boolean) {
     field.post {
-        if (askForKeyboard(field) || field.hasWindowFocus()) return@post
+        if (ask(field) || field.hasWindowFocus()) return@post
         field.viewTreeObserver.addOnWindowFocusChangeListener(object : ViewTreeObserver.OnWindowFocusChangeListener {
             override fun onWindowFocusChanged(hasFocus: Boolean) {
                 if (!hasFocus) return
                 field.viewTreeObserver.removeOnWindowFocusChangeListener(this)
-                field.post { askForKeyboard(field) }
+                field.post { ask(field) }
             }
         })
     }
@@ -75,4 +80,10 @@ private fun askForKeyboard(field: View): Boolean {
     val imm = field.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return true
     @Suppress("DEPRECATION")
     return imm.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+}
+
+private fun askForNoKeyboard(field: View): Boolean {
+    if (!field.isFocused || !field.isShown) return true
+    val imm = field.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return true
+    return imm.hideSoftInputFromWindow(field.windowToken, 0)
 }

@@ -3,7 +3,7 @@
 use super::{AndroidDirectInstance, instance::create_instance};
 use crate::batch::{PackedCommitBatch, decode_packed_batch};
 use bake_core::{style::Transform2D, style_keys::HANDLER_PRESS, tags::Tag};
-use bake_host::{HostCall, NativeHostConfig};
+use bake_host::{FocusChange, HostCall, NativeHostConfig};
 use jni::{
     JNIEnv, JavaVM,
     objects::{JByteArray, JFloatArray, JIntArray, JLongArray, JObject, JObjectArray, JString},
@@ -318,12 +318,12 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
         doc.focus_node(input, true);
         assert!(matches!(
             &last(&mut env)[..],
-            [HostCall::SetFocus { focused: true, .. }]
+            [HostCall::SetFocus { focused: FocusChange::Focus, .. }]
         ));
         doc.focus_node(null_mut(), false);
         assert!(matches!(
             &last(&mut env)[..],
-            [HostCall::SetFocus { focused: false, .. }]
+            [HostCall::SetFocus { focused: FocusChange::Blur, .. }]
         ));
         doc.list_scroll_to(list, 44., false);
         assert!(matches!(

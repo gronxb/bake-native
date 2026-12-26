@@ -23,7 +23,8 @@ internal interface BakeViewMutations {
     fun setPageHeight(view: Long, height: Float)
     fun setHandlers(view: Long, nodeId: Long, mask: Int)
     fun setA11y(view: Long, a11y: DecodedA11y)
-    fun setFocus(view: Long, focused: Boolean)
+    /** [keyboard] is false when a layer gives the focus back that opened while the keyboard was closed. */
+    fun setFocus(view: Long, focused: Boolean, keyboard: Boolean = true)
 
     // ViewRef calls never enter the packed lanes or start a commit.
     fun setTransformDirect(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float)

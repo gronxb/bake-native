@@ -19,6 +19,32 @@ pub(crate) unsafe fn utf8_from_raw<'a>(ptr: *const u8, len: usize) -> &'a str {
     std::str::from_utf8(bytes).unwrap_or("")
 }
 
+/// What [`crate::NativeHostConfig::set_focus`] tells a view. Every value but [`Self::Blur`] gives it the focus.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FocusChange {
+    Blur = 0,
+    /// A text field also opens the keyboard.
+    Focus = 1,
+    /// A layer that closes gives the focus back, and the keyboard was closed when it opened. It stays closed.
+    FocusWithoutKeyboard = 2,
+}
+
+impl FocusChange {
+    pub const fn has_focus(self) -> bool {
+        !matches!(self, Self::Blur)
+    }
+
+    /// The value of the C interface. An unknown one gives the focus, as each host does.
+    pub const fn from_u8(v: u8) -> Self {
+        match v {
+            0 => Self::Blur,
+            2 => Self::FocusWithoutKeyboard,
+            _ => Self::Focus,
+        }
+    }
+}
+
 /// Core native host view primitives.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
