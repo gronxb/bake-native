@@ -535,6 +535,28 @@ final class BakeListPlaceTests: XCTestCase {
     XCTAssertEqual(list.contentOffset.y, 0)
   }
 
+  /// A push takes the new page out of the window after its first commit, and lays it out later. No commit comes then.
+  @MainActor
+  func testAListWhosePageIsLaidOutLaterHasTheHeightsOfItsRows() throws {
+    let (window, root) = try makeRoot(estimate: 100)
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let list = try XCTUnwrap(list(in: root))
+    let page = try XCTUnwrap(list.superview)
+    let parent = try XCTUnwrap(page.superview)
+    page.removeFromSuperview()
+    frames(3) {}
+    XCTAssertNil(list.window, "SETUP: the page is out of the window")
+    XCTAssertEqual(list.metrics.rowExtent(at: 0), 100, "SETUP: no layout has read a row yet")
+    parent.addSubview(page)
+    frames(3) {}
+    XCTAssertEqual((0..<4).map { list.metrics.rowExtent(at: $0) }, [90, 50, 50, 50])
+    let tops = list.visibleCells.map(\.frame.minY).sorted()
+    XCTAssertEqual(tops, [0, 90, 140, 190], "a row starts where the one before it ends")
+  }
+
   @MainActor
   func testAListThatOpensAtItsEndHasTheHeightsOfItsRows() throws {
     for flags in [BakeListFlags.stickyToBottom, .inverted] {
