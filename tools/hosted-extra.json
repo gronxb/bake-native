@@ -1,0 +1,198 @@
+{
+  "empty-box-green": {
+    "commit": "4bf47252e70e2da7a425c66d2387a993b2a2a76a",
+    "rust": true,
+    "only": ["BackgroundClipTests", "BakeOverflowHitTestTests"],
+    "expected": {
+      "BackgroundClipTests/testPaddingBoxLeavesATransparentBorderUnpainted": "passed",
+      "BackgroundClipTests/testAnEmptyBoxThatClipsShowsNoChild": "passed",
+      "BackgroundClipTests/testARoundBoxThatClosesShowsNoChild": "passed",
+      "BackgroundClipTests/testBorderBoxPaintsUnderTheBorderAndPaddingBoxCanBeTurnedOff": "passed",
+      "BackgroundClipTests/testPaddingBoxFollowsAResizeAndABackgroundChange": "passed",
+      "BackgroundClipTests/testPaddingBoxClipsAGradientToThePaddingBox": "passed",
+      "BackgroundClipTests/testChildIndexesSkipThePaddingBoxBackground": "passed",
+      "BackgroundClipTests/testChildOrderWhenBackgroundChangesBetweenInserts": "passed",
+      "BackgroundClipTests/testInsertAfterReorderingAndReparentingPlainChildren": "passed",
+      "BackgroundClipTests/testInnerRadiusIsTheOuterRadiusLessTheBorder": "passed",
+      "BackgroundClipTests/testPaddingBoxOnText": "passed",
+      "BackgroundClipTests/testPaddingBoxOnTextInput": "passed",
+      "BackgroundClipTests/testPaddingBoxOnTextArea": "passed",
+      "BackgroundClipTests/testPaddingBoxOnScrollView": "passed",
+      "BackgroundClipTests/testPaddingBoxOnTextAreaStaysPutWhileScrolling": "passed",
+      "BackgroundClipTests/testPaddingBoxOnList": "passed",
+      "BackgroundClipTests/testPaddingBoxOnImage": "passed",
+      "BackgroundClipTests/testPaddingBoxOnSvg": "passed",
+      "BackgroundClipTests/testPaddingBoxOnChart": "passed",
+      "BackgroundClipTests/testPaddingBoxOnSelect": "passed",
+      "BackgroundClipTests/testATransparentSelectIsInvisibleButTappableAndAccessible": "passed",
+      "BackgroundClipTests/testMeterAndSpinnerPaintTheirBackground": "passed",
+      "BackgroundClipTests/testUnequalBordersShapeEachAxisOfTheInnerCorner": "passed",
+      "BackgroundClipTests/testUnequalSolidBorderIsARingOfTheSideWidths": "passed",
+      "BackgroundClipTests/testOuterRingPaintsOutsideBoundsEvenWithOverflowClip": "passed",
+      "BackgroundClipTests/testCheckboxAndRadioStayInsideTheirLayoutBounds": "passed",
+      "BakeOverflowHitTestTests/testAnEmptyClippedBoxGivesNoTouchToItsChild": "passed",
+      "BakeOverflowHitTestTests/testBakeTextHonorsPointerEventsNonePassThrough": "passed",
+      "BakeOverflowHitTestTests/testOverflowingChildHitsBeforeSiblingBehindAndHonorsClipAndPointerEvents": "passed",
+      "BakeOverflowHitTestTests/testTranslatedAndNestedOverflowingChildInsideScrollViewHonorsZOrder": "passed"
+    }
+  },
+  "list-release-red": {
+    "commit": "3b90b43096dc7a7735994fdc7b3b530551c7f931",
+    "rust": true,
+    "only": ["BakeListReleaseTests"],
+    "expected": {
+      "BakeListReleaseTests/testEachListHearsItsRowsWhenJavaScriptStarts": "passed",
+      "BakeListReleaseTests/testAListThatLeavesInTheEventOfAnotherHearsNothing": "failed",
+      "BakeListReleaseTests/testAListThatLeavesInItsOwnEventHearsNothingMore": "failed"
+    }
+  },
+  "list-release-green": {
+    "commit": "5910397e5e7a4c5dec87307978321f2f0fb2fb1e",
+    "rust": false,
+    "only": ["BakeListReleaseTests"],
+    "expected": {
+      "BakeListReleaseTests/testEachListHearsItsRowsWhenJavaScriptStarts": "passed",
+      "BakeListReleaseTests/testAListThatLeavesInTheEventOfAnotherHearsNothing": "passed",
+      "BakeListReleaseTests/testAListThatLeavesInItsOwnEventHearsNothingMore": "passed"
+    }
+  },
+  "list-place-red": {
+    "commit": "2f8e5663c21e68368ad9b38d14d67a43fe0a899a",
+    "rust": true,
+    "only": ["BakeListPlaceTests"],
+    "expected": {
+      "BakeListPlaceTests/testRowsThatGetTheirHeightAfterScrollToIndexLeaveThatRowWhereItIs": "passed",
+      "BakeListPlaceTests/testTheHeightOfARowIsItsFirstOneUntilACommitConfirmsIt": "passed",
+      "BakeListPlaceTests/testTheHoldEndsWhenRowsComeOrGoBetweenTheUpperRowAndTheKeptOne": "passed",
+      "BakeListPlaceTests/testTheListIsWhereChromiumHasIt": "passed",
+      "BakeListPlaceTests/testAListThatOnlyKeepsItsOffsetFailsTheTable": "passed",
+      "BakeListPlaceTests/testValuesMoveWithTheirRows": "passed",
+      "BakeListPlaceTests/testRowsAndOffsetChangeBeforeTheNextFrame": "passed",
+      "BakeListPlaceTests/testRowsThatComeDuringAnAnimatedScrollToIndexMoveItsGoalWithItsRow": "passed",
+      "BakeListPlaceTests/testAnAnimatedScrollGoesToItsRowAlsoWhenRowsBecomeHigherOrLower": "passed",
+      "BakeListPlaceTests/testAScrollWithoutAnimationEndsAtItsRowAlsoWhenRowsAreNotAsHighAsTheEstimate": "passed",
+      "BakeListPlaceTests/testRowsThatComeAfterAScrollInOneEventDoNotChangeItsRow": "passed",
+      "BakeListPlaceTests/testTheFirstRowsHaveTheirOwnHeightWithoutAnotherCommit": "passed",
+      "BakeListPlaceTests/testAListThatOpensAtItsEndHasTheHeightsOfItsRows": "passed",
+      "BakeListPlaceTests/testEqualRowsHaveTheirOwnHeightAfterAScroll": "passed",
+      "BakeListPlaceTests/testACommitOneFrameAfterTheBindDoesNotMoveTheRowsInView": "passed",
+      "BakeListPlaceTests/testRowsMuchLowerThanTheEstimateSettleAndThenAskForNoLayout": "passed",
+      "BakeListPlaceTests/testTwoChangesInOneEventBothCount": "passed",
+      "BakeListPlaceTests/testRowsWithNewSlotsBelowTheViewDoNotMoveTheReader": "failed",
+      "BakeListPlaceTests/testAViewThatIsMadeAgainTakesNoOldChange": "passed"
+    }
+  },
+  "list-goals-red": {
+    "commit": "5575dcf976569f20f771bd7bb8a8e31c93536252",
+    "rust": true,
+    "only": ["BakeListScrollGoalTests", "BakeListPlaceTests"],
+    "expected": {
+      "BakeListScrollGoalTests/testWithoutAChangeTheWayIsTheOneOfUIKit": "passed",
+      "BakeListScrollGoalTests/testTheWayEndsAtItsPlaceWithoutAJumpAndNeverGoesBack": "passed",
+      "BakeListScrollGoalTests/testTheWayUpEndsAtItsRowToo": "passed",
+      "BakeListScrollGoalTests/testAFixedOffsetMissesTheRow": "passed",
+      "BakeListScrollGoalTests/testRowsThatComeOrGoTakeTheGoalAlong": "passed",
+      "BakeListScrollGoalTests/testEachChangeIsReportedOnce": "passed",
+      "BakeListScrollGoalTests/testTheListIsWhereItsScrollHasIt": "passed",
+      "BakeListScrollGoalTests/testAScrollOfTheReaderEndsTheGoal": "passed",
+      "BakeListScrollGoalTests/testRowsThatComeBeforeTheHeightsLeaveTheGoalOfAScrollWithoutAnimation": "passed",
+      "BakeListScrollGoalTests/testAScrollWithoutAnimationEndsWhenItsRowGoes": "passed",
+      "BakeListScrollGoalTests/testAScrollEndsWhereTheHistoriesSay": "failed",
+      "BakeListScrollGoalTests/testAnAnimatedScrollOfAStickyListToItsLastRowGoesToTheNewEnd": "failed",
+      "BakeListScrollGoalTests/testATouchEndsAnAnimatedScrollWhereItIs": "failed",
+      "BakeListScrollGoalTests/testAFingerThatWasDownBeforeTheScrollDoesNotEndIt": "failed",
+      "BakeListScrollGoalTests/testAScrollEndsWhereTheTableSays": "failed",
+      "BakeListScrollGoalTests/testAScrollIsOverWhenARowInViewIsMeasuredAndEmpty": "passed",
+      "BakeListScrollGoalTests/testAListThatFollowsItsEndGoesToTheNewEnd": "passed",
+      "BakeListScrollGoalTests/testAnotherScrollReplacesTheGoal": "passed",
+      "BakeListPlaceTests/testACommitOneFrameAfterTheBindDoesNotMoveTheRowsInView": "passed",
+      "BakeListPlaceTests/testAListAtItsEndThatStopsBeingStickyKeepsItsRowsWhenOneComes": "failed",
+      "BakeListPlaceTests/testAListThatBecomesStickyWhenARowComesGoesToItsEnd": "passed",
+      "BakeListPlaceTests/testAListThatOnlyKeepsItsOffsetFailsTheTable": "passed",
+      "BakeListPlaceTests/testAListThatOpensAtItsEndHasTheHeightsOfItsRows": "passed",
+      "BakeListPlaceTests/testAListWhosePageIsLaidOutLaterHasTheHeightsOfItsRows": "passed",
+      "BakeListPlaceTests/testAScrollWithoutAnimationEndsAtItsRowAlsoWhenRowsAreNotAsHighAsTheEstimate": "passed",
+      "BakeListPlaceTests/testAViewThatIsMadeAgainTakesNoOldChange": "passed",
+      "BakeListPlaceTests/testAnAnimatedScrollGoesToItsRowAlsoWhenRowsBecomeHigherOrLower": "passed",
+      "BakeListPlaceTests/testAnInvertedListStaysAtItsStartWhenStickyChangesAndARowComes": "passed",
+      "BakeListPlaceTests/testEqualRowsHaveTheirOwnHeightAfterAScroll": "passed",
+      "BakeListPlaceTests/testRowsAndOffsetChangeBeforeTheNextFrame": "passed",
+      "BakeListPlaceTests/testRowsMuchLowerThanTheEstimateSettleAndThenAskForNoLayout": "passed",
+      "BakeListPlaceTests/testRowsThatComeAfterAScrollInOneEventDoNotChangeItsRow": "passed",
+      "BakeListPlaceTests/testRowsThatComeDuringAnAnimatedScrollToIndexMoveItsGoalWithItsRow": "passed",
+      "BakeListPlaceTests/testRowsThatGetTheirHeightAfterScrollToIndexLeaveThatRowWhereItIs": "passed",
+      "BakeListPlaceTests/testTheFirstRowsHaveTheirOwnHeightWithoutAnotherCommit": "passed",
+      "BakeListPlaceTests/testTheHeightOfARowIsItsFirstOneUntilACommitConfirmsIt": "passed",
+      "BakeListPlaceTests/testTheHoldEndsWhenRowsComeOrGoBetweenTheUpperRowAndTheKeptOne": "passed",
+      "BakeListPlaceTests/testTheListIsWhereChromiumHasIt": "passed",
+      "BakeListPlaceTests/testTwoChangesInOneEventBothCount": "passed",
+      "BakeListPlaceTests/testValuesMoveWithTheirRows": "passed"
+    }
+  },
+  "merged-lines-red": {
+    "commit": "781f45c282ba40dd4e3880f1315f26ae6b11d5a4",
+    "rust": true,
+    "only": ["NarrowTextTests"],
+    "expected": {
+      "NarrowTextTests/testAWordThatDoesNotFitIsDrawnOutsideTheBox": "passed",
+      "NarrowTextTests/testAWordThatDoesNotFitBesideThePaddingIsDrawnOutsideTheBox": "passed",
+      "NarrowTextTests/testNarrowLinesBreakAsInChromium": "passed",
+      "NarrowTextTests/testACutAddressIsShapedOnce": "passed",
+      "NarrowTextTests/testEachPlacedPieceHasItsUnderline": "passed",
+      "NarrowTextTests/testAPieceThatIsCutInsideAWordHasItsUnderline": "passed",
+      "NarrowTextTests/testAnUnderlineBelowTheBoxOfPlacedPiecesIsDrawn": "failed",
+      "NarrowTextTests/testALabelCutsItsTextAgainWhenThePiecesAreGone": "passed",
+      "NarrowTextTests/testABoxThatClipsShowsNothingOutside": "passed",
+      "NarrowTextTests/testATextThatFitsKeepsTheLabel": "passed",
+      "NarrowTextTests/testOnlyAPieceThatSticksOutNeedsRoom": "passed",
+      "NarrowTextTests/testALineWithoutWidthHasOneCharacter": "passed"
+    }
+  },
+  "scroll-boxes-red": {
+    "commit": "49b2c21f09a68e8c859336c13efd7dbe25880a12",
+    "rust": true,
+    "only": ["ScrollBoxPressTests", "HeldScrollTests"],
+    "expected": {
+      "ScrollBoxPressTests/testATapPressesTheBoxAndNotTheChildThatTakesPressesItself": "failed",
+      "ScrollBoxPressTests/testAScreenReaderActivatesTheBox": "failed",
+      "ScrollBoxPressTests/testThePageTakesNoPress": "failed",
+      "HeldScrollTests/testAHeldViewStillTakesItsOwnPress": "failed",
+      "HeldScrollTests/testAScrolledViewStaysWhereItIsWhileItIsHidden": "failed"
+    }
+  },
+  "accessible-false-red": {
+    "commit": "a313f4ad37e060d025910c6e010c5d3a64fde4d4",
+    "rust": true,
+    "only": ["RoleNoneTests"],
+    "expected": {
+      "RoleNoneTests/testABoxWithTheRoleNoneHidesNothingInIt": {
+        "must": [14, 15]
+      },
+      "RoleNoneTests/testALabelOnTheBoxHidesNothingInIt": {
+        "must": [22, 23]
+      },
+      "RoleNoneTests/testAFingerStillPressesTheBox": "passed",
+      "RoleNoneTests/testAButtonIsOneStop": "passed"
+    }
+  },
+  "host-event-red": {
+    "commit": "df8e8fea5c21708fb687a223235cb81e69ed2db0",
+    "rust": true,
+    "only": ["HostEventInCommitTests"],
+    "expected": {
+      "HostEventInCommitTests/testAPromiseIsSettledOnceAfterThePatchInOrderWithTheEvents": "failed",
+      "HostEventInCommitTests/testAnEventFromTheInitializerOfAViewWaitsForThePatch": "failed",
+      "HostEventInCommitTests/testALayoutThatAViewForcesInACommitCommitsOnceAfterThePatch": "failed"
+    }
+  },
+  "blur-count": {
+    "commit": "41c2c43c6e6518a078ca3dd303b4fafbd07054a6",
+    "rust": true,
+    "only": ["BlurWorkCountTests"],
+    "expected": {
+      "BlurWorkCountTests/testCountTheWorkOfOneFrame": {
+        "open": []
+      }
+    }
+  }
+}
