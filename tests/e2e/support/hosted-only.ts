@@ -2,9 +2,10 @@ import { isDesktop } from './platform.ts';
 
 /**
  * The tests that use something of the person at the computer. A simulator, an emulator and a headless browser have
- * their own; the macOS and Windows hosts and a browser with a window run in the person's own session. There such a test fails before the app
- * starts, so no run, also not a whole `pnpm e2e:macos`, reaches it by accident. It is a failure and no skip: nobody
- * takes a run for complete that left it out. To run the others, name them on the command line.
+ * their own; the macOS and Windows hosts and a browser with a window run in the person's own session. There such a
+ * test fails before the app starts, so no run, also not a whole `pnpm e2e:macos`, reaches it by accident. It is a
+ * failure and no skip: nobody takes a run for complete that left it out. To run the others, name them on the command
+ * line.
  *
  * Only a workflow on a hosted runner sets E2E_HOSTED_DESKTOP=1. scenarios.test.ts checks that each title is one test
  * and that the call is its first line.

@@ -298,8 +298,12 @@ job per platform, when started by hand (Actions > E2E > Run workflow). Each job 
 | --- | --- | --- |
 | `e2e:web` | `ubuntu-latest` | Nothing extra. |
 | `e2e:windows` | `windows-2022` | Rust and MSVC; Hermes from the cache `release.yml` builds, else built in the job. |
-| `e2e:macos` | The runner the `E2E_MACOS_RUNNER` variable names | A Mac whose runner has Accessibility and Screen Recording. Skipped without the variable. |
+| `e2e:macos` | The runner that the input `macos-runner` names | A Mac whose runner has Accessibility and Screen Recording. Skipped without the input. |
 | `e2e:ios`, `e2e:android` | `ubuntu-latest` with `E2E_CONTROL=expo` | `EXPO_TOKEN`, `E2E_EXPO_PROJECT_ID` and the build id. Skipped without them. |
+
+To run a part, fill the input `tests` with the arguments of the command, such as `scenarios/registry-modules`, and
+`examples` with the bundles that these tests open. The jobs for Windows and macOS set `E2E_HOSTED_DESKTOP=1` on
+GitHub's own runners, never on a self-hosted one.
 
 Only the control layer changes between a local run and CI: moving iOS and Android to hosted
 devices needs the Expo secrets, not changes to tests or commands.
