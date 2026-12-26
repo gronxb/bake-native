@@ -198,6 +198,22 @@ for (const name of ['react', 'octane'] as const) {
       assert.equal(await log(), 'outer in, outer out, inner, outer');
     });
 
+    test('one that is disabled while it is held is no long press, and the next press is a press', async () => {
+      for (const off of [{ off: true }, { outerOff: true }]) {
+        const at = await show({ wait: 300 });
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.down();
+        await page.evaluate((next: object) => (globalThis as any).render({ wait: 300, ...next }), off);
+        await page.waitForTimeout(500);
+        await page.mouse.up();
+        const heard = (await log()).split(', ').filter((name: string) => !/ (in|out)$/.test(name));
+        assert.deepEqual(heard, [], JSON.stringify(off));
+        await page.evaluate(() => (globalThis as any).render({}));
+        await page.mouse.click(at.x, at.y);
+        assert.match(await log(), /inner, outer$/);
+      }
+    });
+
     test('a press goes through an inner one with pointer-events: none', async () => {
       const at = await show({ off: true, style: { pointerEvents: 'none' } });
       await page.mouse.click(at.x, at.y);

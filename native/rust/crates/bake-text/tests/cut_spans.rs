@@ -117,6 +117,7 @@ fn paragraph_with(
                 style: block.text.clone(),
                 line_height: LineHeight::Normal,
                 vertical_align: VerticalAlign::Baseline,
+                shaped_apart: false,
                 rtl: block.rtl,
                 margin: [0.0; 2],
                 border: [0.0; 2],
