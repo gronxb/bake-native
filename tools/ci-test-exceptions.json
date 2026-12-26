@@ -103,12 +103,6 @@
       "issue": 542
     },
     {
-      "file": "tests/e2e/verify.test.ts",
-      "test": "the repository verifier runs app E2E and reports first-screen regressions",
-      "reason": "its app uses <main>, which the build refuses since #235",
-      "issue": 487
-    },
-    {
       "file": "tests/event-current-target/event-current-target.test.ts",
       "test": "Octane handlers see their element as currentTarget, at the target and from an ancestor, and null after dispatch",
       "reason": "its app uses HTML tags, which the build refuses since #235",
