@@ -145,7 +145,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   internal func chooseEmptyRows() {
     guard metrics.emptyRowsChanged else { return }
     metrics.chooseEmptyRows(offset: effectiveAlongAxisOffset, slots: slots.count)
-    if let onBindSlot { emptyCells.news(metrics).forEach { onBindSlot(BakeEventFlagDecoder.listAsksForItems, $0) } }
+    emptyCells.tell(metrics, slots.isBaked ? nil : onBindSlot)
   }
 
   /// The rows got another item.
@@ -713,6 +713,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   func finishAdoption() {
     guard slots.isBaked else { return }
     slots.finishAdoption { slotOwners[ObjectIdentifier($0)] != nil }
+    emptyCells.tell(metrics, onBindSlot)
     // Scrolling beyond the baked pool left empty cells. UIKit already considers
     // them visible, so it won't ask the data source for them again.
     for case let cell as BakeListSlotCell in visibleCells where cell.hostedSlotView == nil {

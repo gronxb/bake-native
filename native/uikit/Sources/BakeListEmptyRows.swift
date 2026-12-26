@@ -100,7 +100,11 @@ final class BakeListEmptyCells {
   private var told = BakeListEmptyNews()
   private var looksAgain = false
 
-  func news(_ list: BakeListMetrics) -> [Int] { told.next(list) }
+  /// Before JavaScript runs nobody listens, and the news wait.
+  func tell(_ list: BakeListMetrics, _ bind: (@MainActor (Int, Int) -> Void)?) {
+    guard let bind else { return }
+    for row in told.next(list) { bind(BakeEventFlagDecoder.listAsksForItems, row) }
+  }
 
   /// The height of an empty row is certain when JavaScript had its turn, and then other rows get the cells. No
   /// commit has to come for that.
