@@ -154,6 +154,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     twoSwipesMoveTheListAndNotThePage: 'all',
     theSwipeAfterTheEndOfTheListMovesThePage: 'all',
   },
+  ListRowsDeviceTest: {
+    twoChangesInOneEventBothCount: 'all',
+    rowsThatComeAfterAScrollInOneEventDoNotChangeItsRow: 'all',
+    aViewThatIsMadeAgainTakesNoOldChange: 'all',
+    theFirstLookAtRowsAsHighAsTheEstimateAllocatesNothing: 'all',
+  },
   NestedStackBackDeviceTest: {
     theInnerStackGoesFirstThenTheOuterOneThenTheHost: 'all',
     anInnerStackAtItsFirstPageLeavesBackToTheOuterOne: 'all',
