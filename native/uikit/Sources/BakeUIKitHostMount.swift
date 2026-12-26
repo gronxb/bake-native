@@ -160,7 +160,10 @@ extension BakeUIKitHost {
       let maxY = max(0, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.top + sv.adjustedContentInset.bottom)
       let cx = min(max(0, CGFloat(x)), maxX) - sv.adjustedContentInset.left
       let cy = min(max(0, CGFloat(y)), maxY) - sv.adjustedContentInset.top
-      sv.setContentOffset(CGPoint(x: cx, y: cy), animated: animated != 0)
+      let place = CGPoint(x: cx, y: cy)
+      // UIKit has moved the content to a new end by itself. The core's command for that end must not stop a scroll that runs.
+      if animated == 0 && sv.contentOffset == place { return }
+      sv.setContentOffset(place, animated: animated != 0)
     }
     if docPtr == nil { apply() } else { enqueueCommand(apply) }
   }

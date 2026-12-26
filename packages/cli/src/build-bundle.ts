@@ -125,6 +125,7 @@ export interface NativeCapabilities {
   webCrypto: boolean;
   webSocket: boolean;
   dialogs: boolean;
+  matchMedia: boolean;
   visibility: boolean;
 }
 
@@ -155,8 +156,10 @@ export function nativeDefines(
     __BAKE_VIEW_REF__: JSON.stringify(caps.viewRef),
     __BAKE_WEB_CRYPTO__: JSON.stringify(caps.webCrypto),
     __BAKE_DIALOGS__: JSON.stringify(caps.dialogs),
+    __BAKE_MATCH_MEDIA__: JSON.stringify(caps.matchMedia),
     __BAKE_VISIBILITY__: JSON.stringify(caps.visibility),
     'document.activeElement': 'globalThis.__bakeActiveElement()',
+    'window.matchMedia': 'globalThis.matchMedia',
     'window.alert': 'globalThis.alert',
     'window.confirm': 'globalThis.confirm',
     'window.prompt': 'globalThis.prompt',
@@ -317,6 +320,7 @@ export async function bundleNative(
     webCrypto: Boolean(prevCaps?.webCrypto),
     webSocket: Boolean(prevCaps?.webSocket),
     dialogs: Boolean(prevCaps?.dialogs),
+    matchMedia: Boolean(prevCaps?.matchMedia),
     visibility: Boolean(prevCaps?.visibility),
   };
   let outputs = await bundle(startCaps);
@@ -359,6 +363,7 @@ export async function bundleNative(
   else if (forced !== '1' && forced !== '0') webFetch = startWebFetch || usage.bundles.has('webFetch');
   const webCrypto = startCaps.webCrypto || usage.bundles.has('webCrypto');
   const dialogs = startCaps.dialogs || usage.bundles.has('dialogs');
+  const matchMedia = startCaps.matchMedia || usage.bundles.has('matchMedia');
   const visibility = startCaps.visibility || scanned.visibility;
   const customProperties = scanned.customProperties;
   const finalCaps: NativeCapabilities = {
@@ -370,6 +375,7 @@ export async function bundleNative(
     webCrypto,
     webSocket,
     dialogs,
+    matchMedia,
     visibility,
   };
   if (opts.checkOnly) lastCheckCapsByRoot.set(rootKey, finalCaps);
@@ -382,6 +388,7 @@ export async function bundleNative(
     webCrypto !== startCaps.webCrypto ||
     webSocket !== startCaps.webSocket ||
     dialogs !== startCaps.dialogs ||
+    matchMedia !== startCaps.matchMedia ||
     visibility !== startCaps.visibility
   ) {
     images = imageAssets(opts.root, target);
@@ -459,6 +466,7 @@ export async function bundleNative(
     webCrypto,
     webSocket,
     dialogs,
+    matchMedia,
     visibility,
     customProperties,
   };

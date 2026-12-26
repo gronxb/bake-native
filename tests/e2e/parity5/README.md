@@ -82,6 +82,18 @@ rules:
   **Limit:** `vh` and the other viewport units then measure the window, where the host measures
   the root. A page that uses them can differ for that reason alone; the report's notes name the
   elements that do.
+  The four cells whose page does (`full-window.ts`) run with the system's bars hidden, on iOS and
+  Android: the root is then the window, and one viewport is right for both. The report says so
+  (`systemBars: hidden`). Android fades the bars out for 1.5 s, so the runner captures once their part of
+  the display stands still, and the cell is red if that takes longer than 10 s. **Limit:** a page that
+  itself comes to rest during that wait is not reported; one that still moves after it is ("native screen
+  not still"). On an emulator Android's "Viewing full screen" message is off for these cells only, and the
+  setting is put back after each. If the root is not exactly the window, or the window is not a whole number
+  of CSS px, the cell is red with "not judged". A smaller root is tested on the devices
+  (`tests/e2e/platform/catalog/offset-card.e2e.ts`).
+  Android's `phone-native` size (2.625x) gets a display of 1029×2058 px for these cells only, which is
+  392×784 CSS px; the report names it (`displayPx`), and the device's own size is back after each cell.
+  Android 9 pictures the whole screen, not the display that was set: these cells are "not judged" there.
 - A custom native view that holds elements of the app is masked only where none of them is: what is
   left of its box is what it draws itself. Its elements are compared as anywhere else, and the report
   lists them (`comparedInside`), because a fault there was hidden before and is not a new one. A
@@ -141,7 +153,9 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
   Older dumps can be judged wrong both ways: between unequal paddings a centered box reads as start or end, so
   its right place fails and a control drawn at that side passes. Capture again before using such a cell as proof.
   A control elsewhere is reported as "platform control in the wrong place". A label beside a larger control may
-  move both ways at once, by exactly the added width of that one control and to the center of the row it made taller
+  move both ways at once, by exactly the added width of that one control and to the center of the row it made taller.
+  The switch of iOS 26 is wider and lower than the web's (63 x 28 for 51 x 31 px). Only a control with exactly these
+  two sizes may move its label that way in a row it made lower
 - boxes Chromium does not show (`display: none` on the element or an ancestor, or a control of 0 × 0): any
   native box with an area there is a difference. An empty native control under `display: none` has no place to
   compare; the report names it, and its children are still checked

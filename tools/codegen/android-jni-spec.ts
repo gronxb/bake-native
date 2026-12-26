@@ -120,7 +120,8 @@ export const operations: Operation[] = [
               small('t.text_align'),
               small('t.text_overflow'),
               small('t.direction'),
-              small('t.text_transform'),
+              // Bits 0 to 3: text-transform. Bit 4: unbroken lines.
+              small('(t.text_transform | (u8::from(t.unbroken) << 4))'),
             ],
           },
           { quad: 't.insets' },
@@ -252,5 +253,12 @@ export const operations: Operation[] = [
     ],
   },
   { code: 18, name: 'set_focus', inline: true, args: 'focused: bool', writes: [{ ints: [small('focused')] }] },
-  { code: 19, name: 'set_text_insets', inline: true, args: 'insets: [f32; 4]', writes: [{ quad: 'insets' }] },
+  {
+    code: 19,
+    name: 'set_text_insets',
+    inline: true,
+    args: 'insets: [f32; 4], unbroken: bool',
+    writes: [{ quad: 'insets' }, { ints: [small('unbroken')] }],
+  },
+  { code: 20, name: 'set_page_height', inline: true, args: 'height: f32', writes: [{ floats: ['height'] }] },
 ];

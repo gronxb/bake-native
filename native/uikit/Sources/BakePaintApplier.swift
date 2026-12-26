@@ -236,14 +236,29 @@ extension BakeNativeUIKitHost {
         let inline = span.inlinePaint()
         label.applyInlinePaint(boxes: inline.boxes, fragments: inline.fragments)
       }
-    } else if let framed = view.bakeFramedViewExceptBoxAndText {
-      framed.applyVisual(box.style)
     } else {
-      bakeApplyLayers(view, box.style)
+      if let framed = view.bakeFramedViewExceptBoxAndText {
+        framed.applyVisual(box.style)
+      } else {
+        bakeApplyLayers(view, box.style)
+      }
+      view.applyPointerEvents(p.border_curve, state)
     }
     if box.edges != nil || state?.edgeLayers != nil {
       state?.applyPaintEdges(box, to: view)
     }
+  }
+}
+
+@MainActor
+extension UIView {
+  /// The one place that keeps `pointer-events` for a view that does not look at it itself. A system view keeps the
+  /// touches it has, its focus and its place for VoiceOver, so its interaction is not switched off. A page without
+  /// `none` creates nothing here.
+  func applyPointerEvents(_ borderCurve: UInt8, _ state: BakeViewAuxState?) {
+    let passes = borderCurve & 0x08 != 0
+    guard passes || state?.passesPointerThrough == true, !(self is BakeScrollView) else { return }
+    (state ?? bakeAuxState(for: self, create: true))?.passesPointerThrough = passes
   }
 }
 

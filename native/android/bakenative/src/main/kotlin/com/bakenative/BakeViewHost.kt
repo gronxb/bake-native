@@ -87,6 +87,7 @@ class BakeViewHost(
     /** False while Rust holds the document, for a batch or another JNI call. */
     internal fun canCallNative(): Boolean = !deferListSync && !batchRegistry.applying
     internal val activeLists = BakeActiveLists()
+    internal val earlyImages = BakeEarlyImages()
     internal val pendingListSyncs = LinkedHashSet<BakeRecyclerList>()
     internal var flushingListUpdates: Boolean = false
 
@@ -131,6 +132,8 @@ class BakeViewHost(
     internal var onSetScreenGroup: ((String?) -> Unit)? = null
     internal var onSaveLocale: ((String) -> Unit)? = null
     internal var onConsoleLog: ((Int, String) -> Unit)? = null
+    /** On the thread of the error. */
+    internal var onUncaughtError: ((String) -> Unit)? = null
     internal var onDocumentEnded: (() -> Unit)? = null
 
     @Volatile
@@ -501,6 +504,7 @@ class BakeViewHost(
             level == 1 -> Log.w(TAG, "[JS] $msg")
             else -> Log.i(TAG, "[JS] $msg")
         }
+        if (BakeUncaughtErrors.isUncaught(level, msg)) onUncaughtError?.invoke(msg)
     }
 
     @Suppress("unused")

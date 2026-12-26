@@ -185,6 +185,10 @@ export declare function unsentEventIssue(
   handler: string,
   target: string,
 ): { id: string; subject: string; message: string } | undefined;
+export declare function unusedPropIssue(
+  component: string,
+  prop: string,
+): { id: string; subject: string; message: string } | undefined;
 export declare function svgTextIssue(
   tag: string,
   isText?: boolean,
@@ -352,6 +356,8 @@ export declare function createSignalSession(bn: unknown, opts?: Record<string, u
 export declare function composeBakeTransformMatrix(t: unknown): any;
 export declare const BAKED_MAGIC: number;
 export declare const BAKED_VERSION: number;
+/** Header flag: the first render read the color scheme. The core refuses the file in dark mode. */
+export declare const BAKED_FLAG_LIGHT_ONLY: number;
 export declare const HEADER_SIZE: number;
 export declare const NODE_ROW_SIZE: number;
 export declare const STYLE_ROW_SIZE: number;
@@ -364,6 +370,8 @@ export interface BakedHeader {
   magic: number;
   version: number;
   flags: number;
+  /** `flags` has BAKED_FLAG_LIGHT_ONLY. */
+  lightOnly: boolean;
   nodeCount: number;
   styleSchema: number;
   kindTable: number;

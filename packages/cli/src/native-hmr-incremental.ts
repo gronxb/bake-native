@@ -1217,8 +1217,7 @@ export async function tryIncrementalNativeHmr(
   if (
     (!caps.webSocket && usage.bundles.has('webSocket')) ||
     (!caps.webFetch && (usage.bundles.has('webFetch') || usage.bundles.has('webSocket'))) ||
-    (!caps.webCrypto && usage.bundles.has('webCrypto')) ||
-    (!caps.dialogs && usage.bundles.has('dialogs'))
+    (['webCrypto', 'dialogs', 'matchMedia'] as const).some((name) => !caps[name] && usage.bundles.has(name))
   ) {
     return fallback(`new-global-capability:${[...usage.bundles].join(',')}`);
   }

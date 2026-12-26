@@ -123,7 +123,7 @@ fn write_payloads<H: NativeHostConfig>(host: &mut H, view: H::View) {
     ];
     host.set_text(
         view,
-        &ResolvedTextRuns::from_slice(&runs, 4, 3, 2, 1, 0, [1., 2., 3., 4.]),
+        &ResolvedTextRuns::from_slice(&runs, 4, 3, 2, 1, 3, [1., 2., 3., 4.]).with_unbroken(true),
     );
     host.set_text(view, &ResolvedTextRuns::default());
     host.set_image(
@@ -248,7 +248,7 @@ fn write_payloads<H: NativeHostConfig>(host: &mut H, view: H::View) {
 
 #[test]
 fn wire_layout_for_tree_and_view_mutations() {
-    // Together with the list and handler fixture, pin all 19 numeric tags and
+    // Together with the list and handler fixture, pin all 20 numeric tags and
     // operands independently of both the tag constants and the Rust decoder.
     let mut host = Bridge::new(RecordingAndroidSink::default());
     let root = AndroidViewId::ROOT;
@@ -259,20 +259,21 @@ fn wire_layout_for_tree_and_view_mutations() {
     write_payloads(&mut host, view);
     host.set_scroll_to(view, 15., 16., true);
     host.set_focus(view, false);
-    assert!(host.set_text_insets(view, [17., 18., 19., 20.]));
+    assert!(host.set_text_insets(view, [17., 18., 19., 20.], true));
+    host.set_page_height(root, 21.);
     host.remove_child(root, view);
     host.release_view(view);
     host.on_commit_end();
     let batch = &host.sink.batches[0];
     assert_eq!(
         batch.ops,
-        [1, 3, 5, 8, 8, 9, 10, 11, 11, 17, 6, 12, 12, 7, 13, 18, 19, 4, 2]
+        [1, 3, 5, 8, 8, 9, 10, 11, 11, 17, 6, 12, 12, 7, 13, 18, 19, 20, 4, 2]
     );
     let ints = [
         &[2, 0, 12, 501][..],      // create
         &[1, 0, 2, 0, 7],          // insert
         &[2, 0],                   // frame
-        &[2, 0, 2, 4, 3, 2, 1, 0], // text
+        &[2, 0, 2, 4, 3, 2, 1, 3 | (1 << 4)], // text, text-transform with unbroken lines
         &[
             0xff00_0102u32 as i32,
             700,
@@ -302,7 +303,8 @@ fn wire_layout_for_tree_and_view_mutations() {
         &[2, 0, 1, 15, 2, 0, 0], // set and clear sticky
         &[2, 0],                 // transform
         &[2, 0, 1, 2, 0, 0],     // scroll and focus
-        &[2, 0],                 // text insets
+        &[2, 0, 1],              // text insets, unbroken lines
+        &[1, 0],                 // page height
         &[1, 0, 2, 0, 2, 0],     // remove and release
     ]
     .concat();
@@ -317,6 +319,7 @@ fn wire_layout_for_tree_and_view_mutations() {
         &[1., 2., 3., 4., 5., 6., 7., 8.],                    // transform
         &[15., 16.],                                          // scroll
         &[17., 18., 19., 20.],                                // text insets
+        &[21.],                                               // page height
     ]
     .concat();
     assert_float_bits(&batch.floats, &floats);
