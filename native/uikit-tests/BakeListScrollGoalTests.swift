@@ -5,14 +5,6 @@ import XCTest
 import UIKit
 #endif
 
-extension BakeListRows {
-  /// The new index of an old row, or nil when it went.
-  func rowAfter(_ row: Int) -> Int? {
-    let place = BakeListScrollGoal.Place.row(row).after(self, count: .max, staysAtStart: false)
-    return if case .row(let now) = place { now } else { nil }
-  }
-}
-
 /// A scroll of the app ends at its row, also when rows become another height on the way.
 final class BakeListScrollGoalTests: XCTestCase {
   /// 100 rows with an estimate of 40 in a view of 200.

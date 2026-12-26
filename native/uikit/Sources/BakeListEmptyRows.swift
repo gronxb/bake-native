@@ -109,8 +109,7 @@ struct BakeListEmptyRuns {
   fileprivate func nearest(to row: Int, in list: BakeListMetrics, offset: CGFloat) -> Int {
     let run = self.run(of: row)
     let top = list.rowOrigin(at: row)
-    let edge = BakeListMetrics.viewEdge
-    let fromEnd = list.inverted ? top >= offset + list.viewportExtent - edge : top <= offset + edge
+    let fromEnd = list.inverted ? top >= offset + list.viewportExtent - 0.5 : top <= offset + 0.5
     return fromEnd ? run.upperBound - 1 : run.lowerBound
   }
 
@@ -326,7 +325,7 @@ extension BakeListMetrics {
     var isShort = false
     let count = bake_native_list_empty_rows(
       empty.runs, empty.tops, empty.tops.count, empty.marked, empty.marked.count,
-      Float(offset), Float(viewportExtent), Float(maxScroll), inverted, Float(Self.viewEdge), limit, &empty.chosen, &isShort
+      Float(offset), Float(viewportExtent), Float(maxScroll), inverted, 0.5, limit, &empty.chosen, &isShort
     )
     empty.isShort = isShort && empty.knowsHeights && !empty.rests
 

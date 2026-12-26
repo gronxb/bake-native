@@ -60,7 +60,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let dismissAction = BakeNativeTargetAction { [weak self] sender in
       guard let self, let pan = sender as? UIPanGestureRecognizer else { return }
       if pan.state == .began {
-        self.readerTakesOver()
+        self.appScroll.end()
         if self.keyboardDismissMode == .onDrag { self.window?.endEditing(true) }
       }
     }
@@ -76,7 +76,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
   public var registeredSlotCount: Int { slots.count }
-  /// Whether a finger is on the list. Replaceable: a test cannot hold one there.
+  /// Only for the tests of the goals. This code does not look at the finger.
   var isTouched: @MainActor (BakeCollectionList) -> Bool = { $0.isTracking }
 
   internal var isDynamicHeight: Bool { metrics.dynamicHeight }
@@ -263,7 +263,6 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     appScroll.finish()
     appScroll.follow(metrics)
     if appScroll.goal?.place == .offset { appScroll.end() }
-    if let goal = appScroll.goal { metrics.onProgrammaticScroll(offset: goal.offset) }
     applyContentOffsetProgrammatically(appScroll.goal.map { pointForAlongAxis($0.offset) } ?? target)
   }
 
@@ -380,7 +379,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       || oldFlags != flags
 
     guard changed else { return }
-    if nextCount != oldCount { appScroll.rowsChanged(nil, count: nextCount, in: metrics) }
+    if nextCount != oldCount { appScroll.rowsChanged(nil, in: metrics) }
 
     let orientationOrModeChanged = oldHorizontal != horizontal
       || oldFlags != flags
@@ -442,19 +441,24 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
           y: targetPt.y - adjustedContentInset.top
         )
       }
-      let insert = { UIView.performWithoutAnimation { self.insertItems(at: indexPaths) } }
+      let prevProg = isApplyingProgrammaticOffset
       if adjustInverted {
-        programmatically(insert)
+        isApplyingProgrammaticOffset = true
+      }
+      UIView.performWithoutAnimation {
+        self.insertItems(at: indexPaths)
+      }
+      if adjustInverted {
+        isApplyingProgrammaticOffset = prevProg
         listLayout.pendingContentOffsetAdjustment = .zero
         listLayout.pendingTargetContentOffset = nil
+      }
+      if adjustInverted {
         moveContentOffset(by: deltaAlong, done: currentAlongAxisOffset - currentAlong)
-      } else {
-        insert()
-        if appScroll.goal != nil {
-          moveContentOffset(by: 0)
-        } else if abs(currentAlongAxisOffset - targetAlong) > 0.25 {
-          applyContentOffsetProgrammatically(pointForAlongAxis(targetAlong))
-        }
+      } else if appScroll.goal != nil {
+        moveContentOffset(by: 0)
+      } else if abs(currentAlongAxisOffset - targetAlong) > 0.25 {
+        applyContentOffsetProgrammatically(pointForAlongAxis(targetAlong))
       }
       syncContentSizeToCoreIfNeeded()
       syncBoundSlotLayoutsToCore()
@@ -538,21 +542,17 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   }
 
   private func endAppScrollIfMoved() {
-    // The list itself moves its offset while rows come in above the screen.
-    if isApplyingProgrammaticOffset { return }
     if pendingScrollOffset == nil && !needsPostLayoutPass { appScroll.endIfMoved(to: currentAlongAxisOffset) }
   }
 
   /// Rows came or went, and there are `count` now. The cells get their new rows with the next layout,
   /// which is in the same frame.
-  internal func applyRows(_ rows: BakeListRows, count: Int, flags: BakeListFlags? = nil) {
+  internal func applyRows(_ rows: BakeListRows, count: Int) {
     syncMetricsViewportIfNeeded()
     endAppScrollIfMoved()
-    appScroll.rowsChanged(rows, count: count, in: metrics, flags: flags)
+    appScroll.rowsChanged(rows, in: metrics)
     let current = effectiveAlongAxisOffset
-    let target = metrics.apply(
-      rows, count: count, currentScrollOffset: current, onItsWay: appScroll.isMoving, flags: flags
-    )
+    let target = metrics.apply(rows, count: count, currentScrollOffset: current, onItsWay: appScroll.isMoving)
     configuredItemCount = count
     for cell in slotOwners.values {
       cell.boundRow = -1
@@ -639,25 +639,37 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
   }
 
-  /// `offset` is the one of a scroll to an offset. A list without rows has no row and no end to go to.
-  func scroll(to place: BakeListScrollGoal.Place, _ offset: CGPoint = .zero, animated: Bool) -> CGPoint {
-    if metrics.itemCount == 0 && place != .offset { return currentOffset }
+  @discardableResult
+  internal func scrollToIndex(_ index: Int, animated: Bool) -> CGPoint {
+    syncMetricsViewportIfNeeded()
+    return scrollToProgrammatic(pointForAlongAxis(metrics.scrollOffsetForIndex(index)), animated: animated, row: index)
+  }
+
+  /// Only for the tests of the goals: the offset that `scrollToEnd` of the renderers sent before them.
+  @discardableResult
+  func scrollToEnd(animated: Bool) -> CGPoint {
+    let rows = CGFloat(metrics.itemCount) * metrics.estimatedItemExtent
+    return scrollToProgrammatic(pointForAlongAxis(max(metrics.contentExtent, rows)), animated: animated)
+  }
+
+  @discardableResult
+  func scrollToProgrammatic(_ target: CGPoint, animated: Bool, row: Int? = nil) -> CGPoint {
     appScroll.end()
     syncMetricsViewportIfNeeded()
     // UIKit would go on with a fling beside the scroll. A finger that moves the list ends the scroll instead.
     if isDecelerating { programmatically { setContentOffset(contentOffset, animated: false) } }
-    let end = clamped(metrics.offset(of: place).map(pointForAlongAxis) ?? offset)
-    let along = metrics.horizontal ? end.x : end.y
-    metrics.onProgrammaticScroll(offset: along)
+    let end = clamped(target)
+    let (asked, along) = metrics.horizontal ? (target.x, end.x) : (target.y, end.y)
+    _ = metrics.onProgrammaticScroll(offset: along)
     let hasSize = bounds.width > 0 && bounds.height > 0
+    // `scrollToEnd` sends an offset at or below the end.
+    let isEnd = asked > 0 && asked >= metrics.maxScroll - 0.5
     let goal = BakeListScrollGoal(
-      metrics.started(place, at: along), offset: along, from: currentAlongAxisOffset, animated: animated && hasSize
+      row.map(BakeListScrollGoal.Place.row) ?? (isEnd ? .end : .offset),
+      offset: along, from: currentAlongAxisOffset, animated: animated && hasSize
     )
-    if goal.isMoving || (goal.place != .offset && (metrics.dynamicHeight || !hasSize)) {
-      appScroll.start(goal, isTouched: isTouched(self)) { [weak self] in
-        guard let self else { return }
-        standAtAppScroll(isTouched: isTouched(self))
-      }
+    if goal.isMoving || (metrics.dynamicHeight && goal.place != .offset) {
+      appScroll.start(goal) { [weak self] in self?.standAtAppScroll() }
     }
     pendingScrollOffset = needsReload || !hasSize ? end : nil
     if goal.isMoving {
@@ -668,15 +680,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     return end
   }
 
-  /// The reader moves the list or stops it. The scroll of the app is over, and the list stays where it is.
-  private func readerTakesOver() {
-    appScroll.end()
-    if pendingScrollOffset == nil { metrics.onUserScroll(offset: currentAlongAxisOffset) }
-  }
-
   /// One frame of an animated scroll. The layout of this frame reports the offset.
-  func standAtAppScroll(isTouched: Bool) {
-    if appScroll.hasNewTouch(isTouched) { readerTakesOver() }
+  func standAtAppScroll(isTouched: Bool = false) {
     guard let goal = appScroll.goal else { return }
     setAlongAxisOffset(goal.current)
     setNeedsLayout()

@@ -433,18 +433,14 @@ internal struct BakeListMetrics: Sendable {
   }
 
   /// Rows came or went and there are `count` now. The measured extents go with their rows, and the row
-  /// that the core chose keeps its place. The core chose by the `flags` of the same commit, which the list gets later.
-  /// Returns the new scroll offset.
+  /// that the core chose keeps its place. Returns the new scroll offset.
   @discardableResult
   mutating func apply(
-    _ rows: BakeListRows, count: Int, currentScrollOffset: CGFloat, onItsWay: Bool = false,
-    flags next: BakeListFlags? = nil
+    _ rows: BakeListRows, count: Int, currentScrollOffset: CGFloat, onItsWay: Bool = false
   ) -> CGFloat {
-    let next = next ?? flags
-    if !next.contains(.stickyToBottom) { isPinnedToBottom = false }
     let distance = rows.keepsRow ? rowOrigin(at: rows.oldRow) - currentScrollOffset : 0
     if holdsTop {
-      let upper = heights.rowAtOffset(currentScrollOffset - rowOrigin(at: 0) + Self.viewEdge)
+      let upper = heights.rowAtOffset(currentScrollOffset - rowOrigin(at: 0) + 0.5)
       holdsTop = rows.keepsRow && !rows.changeBetween(upper, rows.oldRow)
     }
     heights.apply(rows, count: count)
@@ -453,7 +449,7 @@ internal struct BakeListMetrics: Sendable {
     let target: CGFloat = if followsItsEnd && !onItsWay {
       end
     } else if rows.atStart {
-      next.isDisjoint(with: [.inverted, .stickyToBottom]) ? 0 : end
+      inverted || stickyToBottom ? end : 0
     } else if rows.keepsRow {
       rowOrigin(at: rows.newRow) - distance
     } else {
@@ -634,14 +630,14 @@ internal struct BakeListMetrics: Sendable {
     let bottom = top + rowExtent(at: row)
     // A row without a height at the edge where the list starts is not in view, unless the list is at its start.
     if heights.isEmpty(row) {
-      if !holdsLowerEdge { return scrollOffset > 0 && top <= scrollOffset + Self.viewEdge }
-      return maxScroll - scrollOffset <= 0.5 || bottom < scrollOffset + viewportExtent - Self.viewEdge
+      if !holdsLowerEdge { return scrollOffset > 0 && top <= scrollOffset + 0.5 }
+      return maxScroll - scrollOffset <= 0.5 || bottom < scrollOffset + viewportExtent - 0.5
     }
     // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
-    if holdsLowerEdge { return bottom <= scrollOffset + viewportExtent + Self.viewEdge }
+    if holdsLowerEdge { return bottom <= scrollOffset + viewportExtent + 0.5 }
     // The estimate of a row was never on the screen, so its first height moves nothing below it.
     // A row that grows later keeps its own top, where it is the first one in view.
-    return top < scrollOffset && !(heights.isMeasured(row) && bottom > scrollOffset + Self.viewEdge)
+    return top < scrollOffset && !(heights.isMeasured(row) && bottom > scrollOffset)
   }
 
   /// Called when the user drags or scrolls to `offset` along the main axis.
