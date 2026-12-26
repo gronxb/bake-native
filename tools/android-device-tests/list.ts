@@ -85,6 +85,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aListAddsNothing: 'all',
     twoListsAddNothing: 'all',
     aListThatMeasuresItsRowsAddsNothing: 'all',
+    aTextThatBreaksAndJoinsAddsNothing: 'all',
     anAppThatColoursItsWindowAddsNothing: 'all',
     anAppCompatAppThatColoursItsWindowAddsNothing: 'all',
     anAppWithAHiddenToolbarBarAddsNothing: 'all',

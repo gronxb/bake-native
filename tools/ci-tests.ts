@@ -277,6 +277,7 @@ export const SLOW_FILES: Readonly<Record<string, number>> = {
   'packages/cli/test/lazy-chunks.test.ts': 156,
   'tests/fail-closed/first-frame.test.ts': 152,
   'tests/fail-closed/platform-files.test.ts': 141,
+  'packages/cli/test/dev-web-changed-files.test.ts': 134,
   'packages/cli/test/native-link-modules.test.ts': 127,
   'tests/fail-closed/renderer-first-screen.test.ts': 119,
   'tests/fail-closed/renderer-output.test.ts': 112,

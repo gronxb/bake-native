@@ -11,6 +11,8 @@ const REACT_PREBUNDLE_DEPS = [
   'react/jsx-dev-runtime',
 ];
 
+const CSS_FILE = /\.(?:css|pcss|postcss|scss|sass|less|styl|stylus)$/;
+
 /** Normalizes a Vite dev server module URL (unwrapping `/@id/` virtual prefixes). */
 export function normalizeDevModuleUrl(requested: string): string {
   return requested.startsWith('/@id/') ? requested.slice('/@id/'.length).replace('__x00__', '\0') : requested;
@@ -148,6 +150,29 @@ export function createWebDevSession(server: any): WebDevServerSession {
     },
     onFileChange(file) {
       clientEnv().moduleGraph.onFileChange(file);
+    },
+    async resolveImport(source, importer) {
+      return (await clientEnv().pluginContainer.resolveId(source, importer))?.id ?? null;
+    },
+    async globImporters(file, exists) {
+      // Vite's own plugin knows the patterns. It answers when a file comes or goes, never for an edit.
+      const plugin = clientEnv().plugins.find((p: any) => p.name === 'vite:import-glob');
+      const hook = plugin?.hotUpdate?.handler ?? plugin?.hotUpdate;
+      const found = await hook?.call(
+        { environment: clientEnv() },
+        {
+          type: exists ? 'create' : 'delete',
+          file,
+          modules: [],
+        },
+      );
+      return (found ?? []).map((m: any) => m.file).filter(Boolean);
+    },
+    stylesheets() {
+      return [...clientEnv().moduleGraph.fileToModulesMap.keys()].filter((file: string) => CSS_FILE.test(file));
+    },
+    isImported(file) {
+      return [...(clientEnv().moduleGraph.getModulesByFile(file) ?? [])].some((m: any) => m.importers.size > 0);
     },
     invalidateAll() {
       clientEnv().moduleGraph.invalidateAll();

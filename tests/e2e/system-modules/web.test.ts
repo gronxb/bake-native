@@ -1,10 +1,11 @@
 // node --test tests/e2e/system-modules    (pnpm --filter @bake-native/e2e-tests system-modules)
 //
 // The web implementations of the registry modules clipboard, linking and share
-// (registry/modules/<name>/*.web.ts) in a real browser (Playwright Chromium): the real async clipboard, the execCommand fallback, new
+// (registry/modules/<name>/*.web.ts) in a real browser (Playwright Chromium): its async clipboard, the execCommand fallback, new
 // tabs, URL events, and the Web Share API with its clipboard fallback. The page is bundled by
 // plain Vite (no BAKE_TARGET define) from index.html + page.js, served from localhost (a secure
-// context).
+// context). It starts headless and must: that browser keeps a clipboard of its own, one with a window uses the
+// clipboard of the person at the computer (measured on macOS and Windows, hosted run 51908978937).
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -39,7 +40,7 @@ before(async () => {
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   origin = `http://localhost:${server.address().port}`;
-  browser = await chromium.launch();
+  browser = await chromium.launch({ headless: true });
 });
 
 after(async () => {
@@ -72,12 +73,12 @@ async function tap(page, fn) {
 const run = (page, fn) => page.evaluate(`globalThis.mods.settle(${fn})`);
 
 describe('Clipboard', () => {
-  test('writeText then readText round-trips through the real clipboard', async () => {
+  test('writeText then readText round-trips through the clipboard of the browser', async () => {
     const { context, page } = await open();
     const text = 'bakenative 🐙 clipboard ' + Date.now();
     assert.deepEqual(await run(page, `() => mods.Clipboard.writeText(${JSON.stringify(text)})`), { ok: true });
     assert.deepEqual(await run(page, '() => mods.Clipboard.readText()'), { ok: true, value: text });
-    // The browser's own API sees the same text (it is the system clipboard, not a JS copy).
+    // The browser's own API sees the same text (it is the browser's clipboard, not a JS copy).
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), text);
     await context.close();
   });
@@ -228,7 +229,7 @@ describe('Share', () => {
       `() => mods.Share.share({ title: 'T', text: 'Read this', url: 'https://example.com/post' })`,
     );
     assert.deepEqual(r, { ok: true, value: { action: 'copied' } });
-    // (the Windows clipboard hands line breaks back as CRLF)
+    // (on Windows line breaks can come back as CRLF)
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     assert.equal(copied.replace(/\r\n/g, '\n'), 'Read this\nhttps://example.com/post');
     await context.close();

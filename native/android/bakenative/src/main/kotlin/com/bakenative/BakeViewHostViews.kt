@@ -7,7 +7,7 @@ import android.widget.ImageView
 internal fun BakeViewHost.releaseViewResources(view: View) {
     // A detach can be a move. Count live chrome until the slot is retired.
     if (view is BakeHeaderView) headerViewCount--
-    if (view is BakeTabBarView) tabBarViewCount--
+    if (view is BakeTabBarView) tabBarViews.remove(view)
     if (view is BakeControlView) {
         view.onPick = null
         view.dismissPicker()
@@ -84,7 +84,7 @@ internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
         VIEW_KIND_SVG -> BakeSvgView(context)
         VIEW_KIND_CONTROL -> BakeControlView(context)
         VIEW_KIND_HEADER -> BakeHeaderView(context).also { headerViewCount++ }
-        VIEW_KIND_TABBAR -> BakeTabBarView(context).also { tabBarViewCount++ }
+        VIEW_KIND_TABBAR -> BakeTabBarView(context).also(tabBarViews::add)
         VIEW_KIND_MODAL -> BakeModalView(context)
         VIEW_KIND_VIDEO -> BakeVideoView(context).apply {
             bundleAssetPrefix = this@createViewImpl.bundleAssetPrefix
