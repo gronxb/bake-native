@@ -238,29 +238,35 @@ export function createOctaneSignalAdapter(bnOverride) {
     validateListProp('poolSize', poolSize, { allowOctaneExtras: true });
     const count = data.length;
     const pool = createListSlotPool(poolSize, true);
-    const rows = pool.update(data).slots;
+    const makeSlot = (slot) => {
+      const row = createSignal(slot.index);
+      slot.subscribe(row.set);
+      return element('View', { style: { position: 'absolute', left: 0, right: 0, top: 0, height: itemHeight } }, () => [
+        renderSlot(row, data, slot.id),
+      ]);
+    };
+    let made = 0;
+    const newSlots = () => {
+      const added = pool.update(data).slots.slice(made);
+      made += added.length;
+      return added.map(makeSlot);
+    };
 
-    return element(
+    const node = element(
       'List',
       {
         style: [{ flex: 1 }, style, { listItemCount: count, listItemHeight: itemHeight }],
-        onBind: pool.bind,
+        onBind(slot, row) {
+          if (!pool.bind(slot, row)) return;
+          const bn = getBn();
+          for (const slotNode of newSlots()) bn.insert(node.handle, slotNode.handle, null);
+          bn.commit();
+        },
         onUnbind() {},
       },
-      () => {
-        const slots = [];
-        for (const slot of rows) {
-          const row = createSignal(slot.index);
-          slot.subscribe(row.set);
-          slots.push(
-            element('View', { style: { position: 'absolute', left: 0, right: 0, top: 0, height: itemHeight } }, () => [
-              renderSlot(row, data, slot.id),
-            ]),
-          );
-        }
-        return slots;
-      },
+      newSlots,
     );
+    return node;
   }
 
   function hydrateRoot(buildTree) {

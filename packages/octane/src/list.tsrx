@@ -290,8 +290,11 @@ export function BakeList(props) @{
   const useTimelineWeb = WEB && style != null && usesTimelineScrollport(props);
   const slotWindow = useTimelineWeb ? null : win.prepare(props.data, win.capacity, keyExtractor, recycleItems);
   useLayoutEffect(() => {
-    if (slotWindow) win.commit(slotWindow);
+    if (slotWindow && win.commit(slotWindow)) renderWindow(bump);
   }, [win, slotWindow]);
+  const handleBind = useMemo(() => (event) => {
+    if (win.onBind(event)) renderWindow(bump);
+  }, [win]);
   const scrollInside = WEB && style != null && !useTimelineWeb;
   const className = props.class ?? props.className;
 
@@ -544,7 +547,7 @@ export function BakeList(props) @{
       data-bake-scroll-index={scrollIndexAttr}
       style={style}
       class={className}
-      onBind={win.onBind}
+      onBind={handleBind}
       onScroll={onNativeScroll}
     >
       @for (const slot of slotWindow.slots; key slot.id) {

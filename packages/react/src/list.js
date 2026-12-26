@@ -156,8 +156,17 @@ function NativeList({
   const count = data.length;
   const listEl = useRef(null);
   const [pool] = useState(() => createListSlotPool(initialCount, true));
+  const [, render] = useReducer(bump, 0);
   const view = pool.prepare(data, initialCount, keyExtractor, recycleItems);
-  useLayoutEffect(() => pool.commit(view), [pool, view]);
+  useLayoutEffect(() => {
+    if (pool.commit(view)) render();
+  }, [pool, view]);
+  const handleBind = useCallback(
+    (event) => {
+      if (pool.onBind(event)) render();
+    },
+    [pool],
+  );
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
   // An index waits from the call to its render. A later offset drops it; without one an offset renders nothing.
   const indexWaits = useRef(false);
@@ -230,7 +239,7 @@ function NativeList({
       'data-bake-scroll-index': scrollIndexAttr,
       style,
       className,
-      onBind: pool.onBind,
+      onBind: handleBind,
       onScroll: onScroll ? handleNativeScroll : undefined,
     },
     slots,
@@ -501,7 +510,9 @@ function VirtualDivList({
   const [win] = useState(() => createListSlotPool(initialCount));
   const [, render] = useReducer(bump, 0);
   const view = win.prepare(data, win.capacity, keyExtractor, recycleItems);
-  useLayoutEffect(() => win.commit(view), [win, view]);
+  useLayoutEffect(() => {
+    win.commit(view);
+  }, [win, view]);
   const viewport = useRef({ y: 0, height: 0 });
   const top = useRef(0);
   const el = useRef(null);

@@ -136,9 +136,13 @@ const NO_SLOT =
   'List: a closed section near the screen has no slot, so it stays closed. Raise initialCount: six times the headers on the screen are enough, with those that are cut off.';
 const never = () => false;
 
+/** The slots for a native list that needs `needed`. The spare quarter keeps the number of renders low
+ * while rows of different heights scroll by. The number above the last slot has its own meaning. */
+const grownCapacity = (needed) => Math.min(needed + Math.ceil(needed / 4), LIST_ASKS_FOR_ITEMS - 1);
+
 /** The slots of one List. Without `hostBinds` the list is in a scrolling page: `scroll` picks the
  * rows, and a key that stays in the window keeps its slot. With it a native list picks the row of
- * each slot and reports it to `bind`. */
+ * each slot and reports it to `bind`. The pool only grows: by `scroll` in a page, by `bind` on native. */
 export function createListSlotPool(initialCapacity, hostBinds = false) {
   const state = { current: null, first: 0, hostBinds, bindSequence: 0, asksForItems: false };
   let capacity = initialCapacity;
@@ -197,8 +201,9 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     return view;
   }
 
-  function prepare(data, size = capacity, keyExtractor = defaultListKey, recycleItems = false) {
+  function prepare(data, wanted = capacity, keyExtractor = defaultListKey, recycleItems = false) {
     const count = data.length;
+    const size = hostBinds ? Math.max(wanted, capacity) : wanted;
     const current = state.current;
     if (
       current &&
@@ -213,15 +218,20 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     return place(new ListWindow(state, data, count, size, keyExtractor, recycleItems));
   }
 
+  /** True when a native host asked for more slots than `view` has, so that the List has to render. */
   function commit(view) {
-    if (state.current === view) return;
+    if (state.current !== view) publish(view);
+    return hostBinds && capacity > view.capacity && view.count > view.slots.length;
+  }
+
+  function publish(view) {
     const previous = slots;
     if (view.slots !== previous) {
       for (const slot of previous) if (!view.slots.includes(slot)) slot.listener = undefined;
     }
     for (const slot of view.slots) slot.rowChanges = view.rowChange(slot) ?? 0;
     slots = view.slots;
-    capacity = view.capacity;
+    capacity = hostBinds ? Math.max(capacity, view.capacity) : view.capacity;
     for (const slot of slots) slot.index = view.row(slot);
     state.current = view;
     for (const slot of slots) if (previous.includes(slot)) slot.deliver(slot.index);
@@ -244,26 +254,31 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
 
   // `endPress` is there only while a press shows in this slot. It runs before the new row is
   // delivered, so the row that was pressed hears the end, with its own handler and data.
+  // A host without a slot for a row in view binds that row to the last of the slots that it needs.
+  // True when the List has to render for it.
   function bind(id, index, endPress) {
     if (id === LIST_ASKS_FOR_ITEMS) {
       if (index !== LIST_NEWS_NO_SLOT) state.asksForItems = index === LIST_NEWS_ASK;
       else if (IS_DEV) console.warn(NO_SLOT);
-      return;
+      return false;
     }
     if (slots[id]) {
       // The host asked for this row before the list got shorter. `commit` has given the slot one that exists.
-      if (index >= state.current.count) return;
+      if (index >= state.current.count) return false;
       if (endPress && getsAnotherRow(slots[id], state.current, index)) {
         endPress();
         // The app may have rendered a shorter list on it.
-        if (!slots[id] || index >= state.current.count) return;
+        if (!slots[id] || index >= state.current.count) return false;
       }
-      return show(slots[id], index);
+      show(slots[id], index);
+      return false;
     }
-    if (hostBinds && id >= 0 && id < capacity) {
-      early[2 * id] = ++state.bindSequence;
-      early[2 * id + 1] = index;
-    }
+    if (!hostBinds || id < 0) return false;
+    early[2 * id] = ++state.bindSequence;
+    early[2 * id + 1] = index;
+    if (id < capacity) return false;
+    capacity = grownCapacity(id + 1);
+    return state.current !== null;
   }
 
   /** True when the List has to render: the viewport needs more slots, or the window came back to
@@ -311,7 +326,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     },
     bind,
     onBind(event) {
-      bind(event.slot, event.position, event.endPress);
+      return bind(event.slot, event.position, event.endPress);
     },
     dispose() {
       update(empty);
