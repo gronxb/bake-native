@@ -95,7 +95,7 @@ pub(crate) fn measure_cached(
         if wrap.is_some_and(|space| whole > space) { widest } else { whole }
     };
     let count = if max_lines > 0 { lines.len().min(usize::from(max_lines)) } else { lines.len() };
-    let width = crate::host::fit_content(bake_text::ceil_px(own) as f32, max_w);
+    let width = crate::host::fit_content(bake_text::ceil_px(own, scale) as f32, max_w);
     (width, (count.max(1) as f64 * line_h) as f32)
 }
 

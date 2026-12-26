@@ -302,9 +302,9 @@ pub(crate) fn measure_wrapped_with_backend(
         ))
     });
     let (width, lines) = measured.unwrap_or_default();
-    // Ceil the advance to Blink's 1/64 px LayoutUnit (matching `text_measure::measure`), preventing
+    // Ceil the advance to Blink's LayoutUnit, 1/64 device px (matching `text_measure::measure`), preventing
     // fractional under-allocation that would trigger spurious wrapping at paint time.
-    let width = bake_text::ceil_px(f64::from(width)) as f32;
+    let width = bake_text::ceil_px(f64::from(width), scale) as f32;
     (crate::host::fit_content(width, max_w), lines as f32 * line_h)
 }
 

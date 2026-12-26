@@ -29,6 +29,21 @@ pub fn snapped_width(width: f64, scale: f64) -> f64 {
     (units - units.abs() * 2.0 * f64::from(f32::EPSILON)).ceil() / units_per_px(scale)
 }
 
+/// Whether one unit is 1/64 CSS px. A width on that grid is exact as `f32`, so nothing has to be allowed for.
+fn on_css_px(scale: f64) -> bool {
+    units_per_px(scale) == 64.0
+}
+
+/// `v` rounded up to the layout unit, for the lines that [`crate::TextLayout`] breaks.
+pub fn ceil_px(v: f64, scale: f64) -> f64 {
+    if on_css_px(scale) { (v * 64.0).ceil() / 64.0 } else { snapped_width(v, scale) }
+}
+
+/// How far a line may pass its box: what [`line_fits`] allows.
+pub(crate) fn past_the_box(scale: f64) -> f64 {
+    if on_css_px(scale) { layout_unit(scale) } else { layout_unit(scale) * (1.0 + OFF_GRID) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
