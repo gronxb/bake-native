@@ -349,13 +349,15 @@ enum BakeResourceLoader {
 
   /// Resolves an `asset://`, `file://`, relative (`assets/...`), or `http(s)://` URI to a URL.
   static func resolveURL(_ src: String, bundleDirectory: URL?) -> URL? {
+    // Untrimmed at the end: the reader refuses a space there instead of naming another file.
+    let address = String(src.drop { $0.isWhitespace })
+    if BakeFileAddress.isOne(address) {
+      return (try? BakeFileAddress.path(of: address)).map { URL(fileURLWithPath: $0, isDirectory: false) }
+    }
     let trimmed = src.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return nil }
     if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
       return URL(string: trimmed)
-    }
-    if trimmed.hasPrefix("file://") {
-      return URL(string: trimmed) ?? URL(fileURLWithPath: String(trimmed.dropFirst(7)))
     }
     if trimmed.hasPrefix("asset://") {
       let name = String(trimmed.dropFirst(8)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))

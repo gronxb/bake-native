@@ -6,6 +6,8 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+use bake_services::file_address::{file_path, is_file_address};
+
 pub fn decode_base64_str(input: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(input.len() * 3 / 4);
     let mut buf: u32 = 0;
@@ -120,16 +122,11 @@ pub fn load_source_bytes_ex(
         }
         return Ok(decode_percent(body));
     }
-    if let Some(rest) = trimmed.strip_prefix("file://") {
-        let local = if cfg!(windows)
-            && rest.starts_with('/')
-            && rest.as_bytes().get(2) == Some(&b':')
-        {
-            &rest[1..]
-        } else {
-            rest
-        };
-        return std::fs::read(local).map_err(|e| format!("read {local}: {e}"));
+    // Untrimmed at the end: the reader names a space there instead of reading another file.
+    let address = src.trim_start();
+    if is_file_address(address) {
+        let path = file_path(address).map_err(|why| format!("{why}: {address}"))?;
+        return std::fs::read(&*path).map_err(|e| format!("read {path}: {e}"));
     }
     if let Some(asset_name) = trimmed.strip_prefix("asset://") {
         let clean = asset_name.trim_start_matches('/');
