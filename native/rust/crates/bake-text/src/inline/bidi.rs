@@ -144,7 +144,7 @@ impl InlineParagraph {
             }
             if !matches!(self.items[pieces[k].item].kind, Kind::Open(_)) {
                 pieces[k].x = x;
-                x += pieces[k].w;
+                x += pieces[k].w + pieces[k].kerning;
             }
             for &b in chain.iter().filter(|&&b| ends[b].is_some_and(|e| e.1 == at)) {
                 let (bx, Some(span)) = (&self.boxes[b], &mut spans[b]) else { continue };
@@ -219,7 +219,7 @@ fn is_mark(c: char) -> bool {
 /// Whether `c` can join the letter beside it. Unicode's joining types are not here; the bidi class AL
 /// stands for them: the letters of Arabic, Syriac and Thaana. It also takes letters that join on one side
 /// only or not at all, and it misses the joined scripts of other classes (N'Ko, Adlam, Mandaic, Mongolian).
-fn joins(c: char) -> bool {
+pub(super) fn joins(c: char) -> bool {
     c == '\u{200D}' || (c.is_alphabetic() && unicode_bidi::bidi_class(c) == unicode_bidi::BidiClass::AL)
 }
 

@@ -149,6 +149,10 @@ impl TextBackend for Advances {
         // The host has already rounded at its device scale and returned logical pixels.
         self.font_metrics(style)
     }
+    /// The host measures each text apart.
+    fn kerns_over_seams(&self) -> bool {
+        false
+    }
     fn shape(&self, _: &[u16], _: &[ShapeRun<'_>]) -> Shaped {
         Shaped {
             advances: self.widths.clone(),

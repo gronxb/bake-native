@@ -30,6 +30,10 @@ const CSS: &str = r#"
 .margin { margin-left: 4px; }
 .border { border-left: 4px solid #0a84ff; }
 .block { display: inline-block; }
+.pulled { margin-left: -4px; padding-left: 4px; }
+.raised { vertical-align: super; }
+.shifted { vertical-align: 2px; }
+.frame { background-color: #eeeeee; border-top: 2px solid #0a84ff; }
 "#;
 
 /// CSS px at a font size of 16px. Kerning also pushes letters apart. "fi" is a ligature, narrower than its letters.
@@ -289,6 +293,9 @@ fn another_font_or_a_box_ends_the_kerning() {
             ("padding", "pad", 12., 20.),
             ("a margin", "margin", 12., 20.),
             ("a border", "border", 12., 20.),
+            ("a margin and a padding that add up to nothing", "pulled", 8., 16.),
+            ("a raised text", "raised", 8., 16.),
+            ("a text 2px higher", "shifted", 8., 16.),
         ] {
             let para = para("fit", &[("", "A"), (second, "V")]);
             near(para.width(), width, &format!("{name}: the box"));
@@ -298,6 +305,34 @@ fn another_font_or_a_box_ends_the_kerning() {
         near(para("fit", &[("", "A"), ("spaced", "V")]).width(), 18., "another letter spacing");
         near(para("fit", &[("", "A"), ("block", "V")]).width(), 16., "an inline-block");
         near(para("fit", &[("", "A"), ("", "\u{5D5}")]).width(), 16., "another direction");
+    }
+}
+
+/// A background and a border above the text take no room on the line.
+#[test]
+fn a_box_without_an_edge_on_the_line_keeps_the_kerning() {
+    unsafe {
+        let para = para("fit", &[("", "A"), ("frame", "V")]);
+        near(para.width(), 13., "the box");
+        assert_eq!(para.pieces()[1].x, 5.);
+        let paint = decoded_paint(&para.doc, para.p);
+        assert_eq!((paint.inline_boxes[0].xywh[0], paint.inline_boxes[0].xywh[2]), (5., 8.), "the background");
+    }
+}
+
+/// The host draws such a paragraph as one text and breaks its lines itself. Android does not kern over a color there,
+/// so a narrower box would break the line.
+#[test]
+fn a_paragraph_that_the_host_draws_as_one_text_has_no_kerning_of_its_own() {
+    unsafe {
+        let mut para = para("fit", &[("", "\u{645}"), ("tint", "\u{62D}"), ("", " A"), ("tint", "V")]);
+        near(para.width(), 40., "the box");
+        assert_eq!((*para.p).inline_items, 0, "SETUP: no pieces");
+        // A box that is painted makes pieces of it.
+        let last = *(*para.p).children.last().unwrap();
+        para.doc.set_class_list(last, "frame");
+        para.doc.commit(300., 200.);
+        near(para.width(), 37., "the box of the pieces");
     }
 }
 
@@ -321,6 +356,21 @@ fn a_text_in_one_color_measures_no_pair() {
         for text in measured {
             assert!("AVATo".starts_with(&text) || text == "Ag", "{text:?} was measured");
         }
+    }
+}
+
+/// A font that is registered later can have other kerning.
+#[test]
+fn a_pair_is_measured_again_when_the_fonts_change() {
+    unsafe {
+        MEASURED.take();
+        let mut para = para("fit", &[("", "A"), ("tint", "V")]);
+        let pairs = || MEASURED.take().iter().filter(|text| *text == "AV").count();
+        assert_eq!(pairs(), 1);
+        para.doc.invalidate_font_metrics();
+        para.doc.commit(300., 200.);
+        assert_eq!(pairs(), 1);
+        near(para.width(), 13., "the box");
     }
 }
 

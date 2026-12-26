@@ -16,7 +16,7 @@
 //!   end margin + border + padding), trailing white space hanging.
 //! - **Inline sizes.** As Blink's items: every text piece of a line is as wide as its shaped
 //!   advance rounded up to the layout unit (1/64 px); pieces, atomic inlines and edges follow each
-//!   other.
+//!   other. Kerning between two texts of one font ([`Seam`]) moves the piece on the right.
 //! - **Line boxes.** The root inline box (the block's font and `line-height`: the strut), every
 //!   inline box with content on the line and every atomic inline contribute their layout bounds
 //!   around their baseline, shifted by `vertical-align`; `top` / `bottom` subtrees are aligned
@@ -30,11 +30,15 @@
 use std::sync::Arc;
 
 use crate::backend::{FontMetrics, TextBackend};
-use crate::{layout::{TextLayout, hangs}, line_fit::{line_fits, snapped_width}};
+use crate::{layout::TextLayout, line_fit::{line_fits, snapped_width}};
 use crate::style::{BlockStyle, LineHeight, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, baseline_offset, round_device};
 
 mod bidi;
+mod line;
+mod seams;
 use bidi::{BoxSpan, split_runs};
+use line::Piece;
+pub use seams::Seam;
 
 /// `vertical-align` of an inline box or atomic inline.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -102,14 +106,6 @@ pub struct AtomicMetrics {
     pub height: f64,
     /// Baseline from the margin box's top (the bottom margin edge when it has none).
     pub baseline: f64,
-}
-
-/// One item, or the part of a text item, on a line that is laid out.
-struct Piece {
-    item: usize,
-    range: (usize, usize),
-    x: f64,
-    w: f64,
 }
 
 /// One line box, in the content box.
@@ -290,6 +286,8 @@ pub struct InlineParagraph {
     bidi: bool,
     /// The base (paragraph) embedding level: 1 for `direction: rtl`.
     base_level: u8,
+    /// The kerning between two texts ([`Seam`]), by the UTF-16 offset where the second one starts.
+    kerning: Vec<(usize, f64)>,
 }
 
 const NEWLINE: u16 = 0x0A;
@@ -357,7 +355,7 @@ impl InlineParagraph {
         let base_level = u8::from(block.rtl);
         let bidi = levels.is_some() || boxes.iter().any(|b| b.rtl);
         let out = match levels { Some(levels) => split_runs(out, &levels), None => out };
-        InlineParagraph { text, items: out, boxes, box_metrics, root, text_metrics, block, atomic_count, box_range, breaks, cuts, bidi, base_level }
+        InlineParagraph { text, items: out, boxes, box_metrics, root, text_metrics, block, atomic_count, box_range, breaks, cuts, bidi, base_level, kerning: Vec::new() }
     }
 
     /// Atomic inlines in the paragraph.
@@ -387,89 +385,6 @@ impl InlineParagraph {
 
     fn len(&self) -> usize {
         self.text.utf16().len()
-    }
-
-    /// Index of the first item that may be on a line starting at `s`.
-    fn first_item(&self, s: usize) -> usize {
-        self.items.partition_point(|it| it.end < s || (it.end == s && it.start < s))
-    }
-
-    /// Whether marker / unit item `it` belongs to the line `[s, e)` (`last`: the paragraph's last line).
-    fn on_line(&self, it: &Item, s: usize, e: usize, last: bool) -> bool {
-        match it.kind {
-            Kind::Text => it.start < e && it.end > s,
-            Kind::Atomic(_) | Kind::Break => it.start >= s && it.start < e,
-            Kind::Open(_) => (it.start >= s && it.start < e) || (last && it.start == e),
-            Kind::Close(b) => {
-                let open = self.box_range[b].0;
-                if open == it.start {
-                    (open >= s && open < e) || (last && open == e)
-                } else {
-                    it.start > s && it.start <= e
-                }
-            }
-        }
-    }
-
-    /// Walks the line `[s, e)` in order; text pieces end at `clip` (hanging white space trimmed
-    /// for fit widths). A text piece is as wide as its advance rounded up to the layout unit
-    /// (Blink's `ShapeResult::SnappedWidth`). `f(kind, item, piece range, x, width)`; returns the
-    /// line's width.
-    fn walk(
-        &self,
-        s: usize,
-        e: usize,
-        clip: usize,
-        last: bool,
-        atomics: &[AtomicMetrics],
-        mut f: impl FnMut(&Item, usize, (usize, usize), f64, f64),
-    ) -> f64 {
-        let mut x = 0.0;
-        let text = self.text.utf16();
-        for i in self.first_item(s)..self.items.len() {
-            let it = &self.items[i];
-            if it.start > e {
-                break;
-            }
-            if !self.on_line(it, s, e, last) {
-                continue;
-            }
-            let (range, w) = match it.kind {
-                Kind::Text => {
-                    let a = it.start.max(s);
-                    let mut m = it.end.min(clip).max(a);
-                    while m > a && text[m - 1] == NEWLINE {
-                        m -= 1;
-                    }
-                    let w = if m > a { self.text.piece_width(a, m) } else { 0.0 };
-                    ((a, it.end.min(clip).max(a)), snapped_width(w, self.block.text.scale))
-                }
-                Kind::Atomic(k) => ((it.start, it.end), atomics.get(k).map_or(0.0, |a| a.width)),
-                Kind::Break => ((it.start, it.end), 0.0),
-                Kind::Open(bx) => ((it.start, it.start), self.boxes[bx].edge(0)),
-                Kind::Close(bx) => ((it.start, it.start), self.boxes[bx].edge(1)),
-            };
-            f(it, i, range, x, w);
-            x += w;
-        }
-        x
-    }
-
-    /// `[s, e)` without hanging white space at its end.
-    fn trim(&self, s: usize, e: usize) -> usize {
-        let text = self.text.utf16();
-        let preserve = matches!(self.block.white_space, WhiteSpace::Pre | WhiteSpace::BreakSpaces);
-        let mut end = e;
-        while end > s && (text[end - 1] == NEWLINE || (!preserve && hangs(text[end - 1]))) {
-            end -= 1;
-        }
-        end
-    }
-
-    /// Width of the line `[s, e)` for fitting and alignment (hanging white space excluded).
-    fn line_width(&self, s: usize, e: usize, atomics: &[AtomicMetrics]) -> f64 {
-        let last = e == self.len();
-        self.walk(s, e, self.trim(s, e), last, atomics, |_, _, _, _, _| {})
     }
 
     /// Greedy line breaking at `width` (None: only forced breaks). A candidate fits when the sum of
@@ -596,7 +511,7 @@ impl InlineParagraph {
             // fragment); preserved white space stays where it is.
             let collapsible = matches!(self.block.white_space, WhiteSpace::Normal | WhiteSpace::Nowrap | WhiteSpace::PreLine);
             let clip = if collapsible { self.trim(s, e) } else { e };
-            self.walk(s, e, clip, last, atomics, |_, i, range, x, w| pieces.push(Piece { item: i, range, x: x0 + x, w }));
+            self.walk(s, e, clip, last, atomics, |piece| pieces.push(Piece { x: x0 + piece.x, ..piece }));
             // Visual order: the pieces move, their widths (and so the line's) stay.
             let spans = self.bidi.then(|| self.reorder(&mut pieces, x0));
             // Boxes with content on the line (and their ancestors).

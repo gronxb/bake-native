@@ -18,6 +18,7 @@ mod fragments;
 mod geometry;
 #[cfg(test)]
 mod joined_doc_tests;
+pub(super) mod kerning;
 #[cfg(test)]
 mod kerning_doc_tests;
 #[cfg(test)]
@@ -556,7 +557,8 @@ unsafe fn prepare(
     let runs = b.state.runs.iter().enumerate();
     let joins = runs.filter(|(_, r)| joined.iter().any(|texts| r.item > *texts.start() && r.item <= *texts.end()));
     b.state.joined_runs = joins.map(|(i, _)| i).collect();
-    let backend = bake_text::TextSystem::installed().unwrap_or_else(|| {
+    let installed = bake_text::TextSystem::installed();
+    let backend = installed.clone().unwrap_or_else(|| {
         let mut backend = Advances::default();
         backend.has_tabs = b.state.runs.iter().any(|r| r.text.contains('\t'));
         backend.add_font(root, &block.text, metrics, font);
@@ -590,7 +592,20 @@ unsafe fn prepare(
         }
         Arc::new(backend)
     });
-    b.state.shaped = Some(InlineParagraph::with_levels(backend, b.items, b.boxes, block, levels));
+    // The host draws a paragraph with a joined word as one text and breaks its lines itself: the core cannot move a letter.
+    let kerning = if b.state.joined_edge && !b.state.measured_apart {
+        Vec::new()
+    } else {
+        InlineParagraph::seams(&*backend, &b.items, &b.boxes, levels.as_deref())
+            .filter_map(|seam| {
+                let run = b.state.runs.partition_point(|r| r.item < seam.item);
+                let kerning = metrics.kerning(&*b.state.runs[run].node, &seam, styled, installed.as_deref());
+                (kerning != 0.).then_some((seam.at, kerning.into()))
+            })
+            .collect()
+    };
+    let shaped = InlineParagraph::with_levels(backend, b.items, b.boxes, block, levels);
+    b.state.shaped = Some(shaped.with_kerning(kerning));
     b.state
 }
 
