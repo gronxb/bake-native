@@ -1,4 +1,4 @@
-/** `app.appId` of bake.config.ts: the desktop builds put it into the folders of this app. */
+/** `app.mac.appId` and `app.windows.appId` of bake.config.ts: the desktop builds put it into the folders of this app. */
 export const APP_ID = 'com.bakenative.tests.registrymodules';
 
 /**

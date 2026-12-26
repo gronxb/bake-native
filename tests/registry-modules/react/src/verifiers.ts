@@ -306,11 +306,7 @@ async function verifyModuleImpl(slug: ModuleSlug): Promise<string> {
     }
 
     case 'file-system': {
-      const { documentDirectory, cacheDirectory: cacheDir, tempDirectory } = FileSystem;
-      // Before the first write: nothing here may touch a folder of the user.
-      const problem = folderProblem(Platform.OS, { documentDirectory, cacheDirectory: cacheDir, tempDirectory });
-      if (problem) throw new Error(problem);
-      const dir = `${cacheDir}bake-e2e-fs-check/`;
+      const dir = `${FileSystem.cacheDirectory}bake-e2e-fs-check/`;
       const fileA = `${dir}a.txt`;
       const fileB = `${dir}b.txt`;
       const fileC = `${dir}c.txt`;
@@ -559,6 +555,10 @@ async function verifyModuleImpl(slug: ModuleSlug): Promise<string> {
 
 export async function runVerifier(slug: ModuleSlug): Promise<VerifyOutcome> {
   try {
+    // Before the first write of any module: nothing here may touch a folder of the user.
+    const { documentDirectory, cacheDirectory, tempDirectory } = FileSystem;
+    const problem = folderProblem(Platform.OS, { documentDirectory, cacheDirectory, tempDirectory });
+    if (problem) throw new Error(problem);
     const text = await verifyModuleImpl(slug);
     return { ok: true, text };
   } catch (e) {

@@ -22,8 +22,10 @@ const before = {
 };
 
 test('both apps are built with the id that the check looks for', () => {
-  expect(config.app?.appId).toBe(APP_ID);
-  expect(reactConfig.app?.appId).toBe(APP_ID);
+  for (const { app } of [config, reactConfig]) {
+    expect(app?.mac?.appId).toBe(APP_ID);
+    expect(app?.windows?.appId).toBe(APP_ID);
+  }
 });
 
 test('the check passes for the folders of the app and stops for each other one', () => {
