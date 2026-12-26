@@ -2,7 +2,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use bake_core::style::Frame;
 use bake_core::text_extras::{DecorationLines, decoration_lines};
-use bake_core::{doc::NativeDoc, node::Node};
+use bake_core::{doc::{NativeDoc, PageLook}, node::Node};
 use std::ffi::c_char;
 use std::ffi::c_void;
 
@@ -107,6 +107,43 @@ pub unsafe extern "C" fn bake_native_doc_root_bg_argb(doc: *const NativeDoc) -> 
         return 0;
     }
     (*doc).root_bg_argb()
+}
+
+/// # Safety
+/// Use a live native document or null, serialized without reentry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_canvas_argb(doc: *const NativeDoc) -> u32 {
+    if doc.is_null() {
+        return 0;
+    }
+    let doc = &*doc;
+    doc.css.canvas_color_argb()
+}
+
+/// # Safety
+/// Use a live native document and its borrowed nodes or null, serialized without
+/// reentry. Inputs must be readable and outputs writable for their declared lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_page_look(
+    doc: *const NativeDoc,
+    page: *const Node,
+    bar_argb: u32,
+    window_argb: u32,
+) -> PageLook {
+    if doc.is_null() {
+        return PageLook::default();
+    }
+    (*doc).page_look(page, bar_argb, window_argb)
+}
+
+/// # Safety
+/// Use a live native document or null. The pointer is valid until the document is freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_page_look_version(doc: *const NativeDoc) -> *const u64 {
+    if doc.is_null() {
+        return std::ptr::null();
+    }
+    (*doc).page_background_changes_ptr()
 }
 
 /// # Safety

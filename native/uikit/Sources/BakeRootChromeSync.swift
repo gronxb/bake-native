@@ -8,24 +8,16 @@ extension BakeNativeRootView {
 
   func restoreSavedSystemChrome() {
     unregisterWindowTraitObserver()
+    setDarkTraits(false)
     guard let saved = savedSystemChrome else { return }
     savedSystemChrome = nil
     guard let vc = saved.viewController ?? hostViewController() else { return }
     if saved.didMutateVcBackgroundColor {
       vc.view.backgroundColor = saved.vcBackgroundColor
     }
-    if saved.didMutateOverrideUserInterfaceStyle,
-       vc.overrideUserInterfaceStyle != saved.overrideUserInterfaceStyle
-    {
-      vc.overrideUserInterfaceStyle = saved.overrideUserInterfaceStyle
-    }
     if !isHostingExternalHeader {
-      vc.navigationItem.standardAppearance = saved.standardAppearance
-      vc.navigationItem.scrollEdgeAppearance = saved.scrollEdgeAppearance
-      vc.navigationItem.compactAppearance = saved.compactAppearance
-    }
-    if saved.didMutateNavBarTint, let nav = vc.navigationController {
-      nav.navigationBar.tintColor = saved.navBarTintColor
+      BakeHostBar.giveBack(vc.navigationItem)
+      if let nav = vc.navigationController { BakeHostBar.setTint(nil, on: nav.navigationBar) }
     }
     if !isHostingExternalHeader, vc.contentScrollView(for: .top) === pageScrollView {
       vc.setContentScrollView(nil, for: .top)
@@ -37,7 +29,7 @@ extension BakeNativeRootView {
     guard let saved = savedNavBar else { return }
     savedNavBar = nil
     lastAppliedHeaderSpec = nil
-    lastAppliedHeaderDarkPage = false
+    lastAppliedHeaderStyle = .system
     let wasHostingHeader = isHostingExternalHeader
     isHostingExternalHeader = false
     if wasHostingHeader {
@@ -53,11 +45,9 @@ extension BakeNativeRootView {
     item.largeTitleDisplayMode = saved.largeDisplayMode
     item.leftBarButtonItems = nil
     item.rightBarButtonItems = nil
-    item.standardAppearance = nil
-    item.scrollEdgeAppearance = nil
-    item.compactAppearance = nil
+    BakeHostBar.giveBack(item)
     if let nav = vc.navigationController {
-      nav.navigationBar.tintColor = saved.tintColor
+      BakeHostBar.setTint(nil, on: nav.navigationBar)
       nav.navigationBar.prefersLargeTitles = saved.prefersLargeTitles
       if nav.isNavigationBarHidden != saved.hidden {
         nav.setNavigationBarHidden(saved.hidden, animated: animated)
@@ -69,15 +59,13 @@ extension BakeNativeRootView {
     chromeSyncSuspended = true
     invalidateSystemBarCache()
     if animated, let vc = hostViewController(), let tc = vc.transitionCoordinator {
-      // Restore shared UINavigationBar properties immediately while keeping per-VC
-      // overrideUserInterfaceStyle and navigationItem appearances intact during the transition so
+      // Restore shared UINavigationBar properties immediately while keeping this view's style
+      // and the navigationItem appearances intact during the transition so
       // interactive swipe-back cross-fades cleanly without a seam or title flash.
-      if let saved = savedSystemChrome, saved.didMutateNavBarTint, let nav = vc.navigationController {
-        nav.navigationBar.tintColor = saved.navBarTintColor
-        savedSystemChrome?.didMutateNavBarTint = false
+      if savedSystemChrome != nil || savedNavBar != nil, let nav = vc.navigationController {
+        BakeHostBar.setTint(nil, on: nav.navigationBar)
       }
       if let saved = savedNavBar, let nav = vc.navigationController {
-        nav.navigationBar.tintColor = saved.tintColor
         nav.navigationBar.prefersLargeTitles = saved.prefersLargeTitles
         if nav.isNavigationBarHidden != saved.hidden {
           nav.setNavigationBarHidden(saved.hidden, animated: animated)
@@ -130,7 +118,9 @@ extension BakeNativeRootView {
     }
   }
 
-  private func makeBarItem(_ it: BakeHeaderItem, header: BakeHeaderView, spec: BakeHeaderSpec) -> UIBarButtonItem {
+  private func makeBarItem(
+    _ it: BakeHeaderItem, header: BakeHeaderView, spec: BakeHeaderSpec, foreground: UIColor?
+  ) -> UIBarButtonItem {
     let action = UIAction { [weak self, weak header] _ in
       guard let self, let header else { return }
       self.host.dispatchHeaderItemPress(for: header, itemId: it.id)
@@ -145,7 +135,8 @@ extension BakeNativeRootView {
         b = UIBarButtonItem(title: it.title ?? it.id, primaryAction: action)
       }
       b.isEnabled = !it.disabled
-      b.tintColor = itemTint
+      b.tintColor = itemTint ?? foreground
+      Self.keepTint(itemTint, on: b)
       if let badge = it.badge {
         b.badge = Int(badge).map { .count($0) } ?? .string(badge)
       }
@@ -193,7 +184,13 @@ extension BakeNativeRootView {
     }
     b.isEnabled = !it.disabled
     b.tintColor = itemTint
+    Self.keepTint(itemTint, on: b)
     return b
+  }
+
+  /// The bar's button text color would win over an item's tint; the item's own attributes win over it.
+  private static func keepTint(_ tint: UIColor?, on item: UIBarButtonItem) {
+    if let tint { item.setTitleTextAttributes([.foregroundColor: tint], for: .normal) }
   }
 
   private func syncHeaderChromeIfNeeded() {
@@ -203,9 +200,19 @@ extension BakeNativeRootView {
     syncHeaderChrome()
   }
 
+  private func styleHeaderInPage(_ header: BakeHeaderView) {
+    if let spec = header.spec { header.contentStyle = barStyle(spec: spec) }
+  }
+
   func syncHeaderChrome() {
     if screenStack?.hostsTabs == true { return }
-    guard !fitsContent, !isContainerMounted, !chromeSyncSuspended else { return }
+    // The page of a `fitsContent` root can be clear: its color is not always what is behind the header.
+    guard !fitsContent, !chromeSyncSuspended else { return }
+    // A mounted root leaves the host's bar alone, so its header is drawn in the page.
+    if isContainerMounted {
+      if let header = findHeaderView(in: pageContentView) { styleHeaderInPage(header) }
+      return
+    }
     guard let vc = hostViewController() else { return }
     guard !vc.isMovingFromParent, !vc.isBeingDismissed else { return }
     let headerView = findHeaderView(in: pageContentView)
@@ -233,6 +240,7 @@ extension BakeNativeRootView {
 
     guard let nav = vc.navigationController else {
       headerView.hostedExternally = false
+      styleHeaderInPage(headerView)
       return
     }
     guard nav.topViewController === vc else { return }
@@ -248,7 +256,6 @@ extension BakeNativeRootView {
       savedNavBar = SavedNavBarState(
         title: vc.navigationItem.title,
         largeDisplayMode: vc.navigationItem.largeTitleDisplayMode,
-        tintColor: nav.navigationBar.tintColor,
         prefersLargeTitles: nav.navigationBar.prefersLargeTitles,
         hidden: nav.isNavigationBarHidden
       )
@@ -268,17 +275,16 @@ extension BakeNativeRootView {
       vc.setContentScrollView(pageScrollView, for: .top)
     }
 
-    // A header without an explicit background color follows a dark page with transparent
-    // scrollEdge + default translucent standard/compact material (never an opaque flat color).
-    let isDarkPage = preferredStatusBarStyle == .lightContent
-    if lastAppliedHeaderSpec != spec || lastAppliedHeaderDarkPage != isDarkPage {
+    let style = barStyle(spec: spec)
+    if lastAppliedHeaderSpec != spec || lastAppliedHeaderStyle != style || lastAppliedHeaderEnvDark != lastEnvDark {
+      lastAppliedHeaderEnvDark = lastEnvDark
       lastAppliedHeaderSpec = spec
-      lastAppliedHeaderDarkPage = isDarkPage
+      lastAppliedHeaderStyle = style
       if spec.largeTitle { nav.navigationBar.prefersLargeTitles = true }
-      applyHeader(spec, from: headerView, to: vc, isDarkPage: isDarkPage)
+      applyHeader(spec, from: headerView, to: vc, in: nav.navigationBar, style: style)
     }
 
-    nav.navigationBar.tintColor = spec.tintColor ?? savedNavBar?.tintColor
+    BakeHostBar.setTint(spec.tintColor ?? syncedTint(style), on: nav.navigationBar)
     if nav.isNavigationBarHidden != spec.hidden {
       nav.setNavigationBarHidden(spec.hidden, animated: false)
       setNeedsLayout()
@@ -288,8 +294,14 @@ extension BakeNativeRootView {
     }
   }
 
-  func applyHeader(_ spec: BakeHeaderSpec, from headerView: BakeHeaderView, to vc: UIViewController, isDarkPage: Bool) {
+  func applyHeader(
+    _ spec: BakeHeaderSpec, from headerView: BakeHeaderView, to vc: UIViewController,
+    in bar: UINavigationBar?, style pageStyle: BakeBarStyle
+  ) {
     let item = vc.navigationItem
+    let hostKeepsItsBar = !syncsHostSystemChrome && !spec.stylesBar && BakeHostBar.isStyled(item, in: bar)
+    let style = hostKeepsItsBar ? .system : pageStyle
+    let tint = spec.tintColor ?? hostTint(of: bar, over: pageStyle)
     item.title = spec.title
     if #available(iOS 26.0, *) {
       let subtitle = spec.subtitle
@@ -311,11 +323,11 @@ extension BakeNativeRootView {
       let tLbl = UILabel()
       tLbl.text = spec.title
       tLbl.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
-      tLbl.textColor = spec.titleColor ?? .label
+      tLbl.textColor = spec.titleColor(over: style)
       let sLbl = UILabel()
       sLbl.text = sub
       sLbl.font = UIFont.systemFont(ofSize: 12, weight: .regular)
-      sLbl.textColor = spec.titleColor?.withAlphaComponent(0.75) ?? .secondaryLabel
+      sLbl.textColor = spec.subtitleColor(over: style)
       stack.addArrangedSubview(tLbl)
       stack.addArrangedSubview(sLbl)
       item.titleView = stack
@@ -326,15 +338,13 @@ extension BakeNativeRootView {
     item.largeTitleDisplayMode = spec.largeTitle ? .always : .never
     item.backButtonTitle = spec.backTitle
     item.leftItemsSupplementBackButton = true
-    item.leftBarButtonItems = spec.leftItems.map { makeBarItem($0, header: headerView, spec: spec) }
-    item.rightBarButtonItems = spec.rightItems.reversed().map { makeBarItem($0, header: headerView, spec: spec) }
+    let foreground = tint == nil ? style.foreground : nil
+    item.leftBarButtonItems = spec.leftItems.map { makeBarItem($0, header: headerView, spec: spec, foreground: foreground) }
+    item.rightBarButtonItems = spec.rightItems.reversed().map {
+      makeBarItem($0, header: headerView, spec: spec, foreground: foreground)
+    }
 
-    let hasCustomAppearance = spec.transparent
-      || spec.backgroundColor != nil
-      || spec.blurEffect != nil
-      || !spec.shadowVisible
-      || spec.titleColor != nil
-    if hasCustomAppearance {
+    if spec.stylesBar {
       let a = UINavigationBarAppearance()
       if spec.transparent {
         a.configureWithTransparentBackground()
@@ -343,47 +353,44 @@ extension BakeNativeRootView {
         a.backgroundColor = bg
       } else {
         a.configureWithDefaultBackground()
-        if let style = Self.blurStyle(spec.blurEffect) {
-          a.backgroundEffect = UIBlurEffect(style: style)
+        style.configureMaterial(on: a)
+        if let blur = Self.blurStyle(spec.blurEffect) {
+          a.backgroundEffect = UIBlurEffect(style: style.material(blur))
         }
       }
       if !spec.shadowVisible || spec.transparent {
         a.shadowColor = .clear
       }
-      if isDarkPage && spec.backgroundColor == nil {
-        Self.configureDarkPageBarTextAndButtons(on: a)
-      }
+      style.configureTextAndButtons(on: a, tint: tint)
       if let titleColor = spec.titleColor {
         a.titleTextAttributes[.foregroundColor] = titleColor
         a.largeTitleTextAttributes[.foregroundColor] = titleColor
       }
-      item.standardAppearance = a
-      item.compactAppearance = a
       if spec.transparent || spec.backgroundColor != nil {
-        item.scrollEdgeAppearance = a
+        BakeHostBar.replace(on: item, standard: a, scrollEdge: a)
       } else {
         let edge = UINavigationBarAppearance()
         edge.configureWithTransparentBackground()
-        if !spec.shadowVisible || isDarkPage {
+        if !spec.shadowVisible || style != .system {
           edge.shadowColor = .clear
         }
-        if isDarkPage {
-          Self.configureDarkPageBarTextAndButtons(on: edge)
-        }
+        style.configureTextAndButtons(on: edge, tint: tint)
         edge.titleTextAttributes = a.titleTextAttributes
         edge.largeTitleTextAttributes = a.largeTitleTextAttributes
-        item.scrollEdgeAppearance = edge
+        BakeHostBar.replace(on: item, standard: a, scrollEdge: edge)
       }
-    } else if isDarkPage {
-      let standard = Self.darkPageStandardBarAppearance()
-      let scrollEdge = Self.darkPageScrollEdgeBarAppearance()
-      item.standardAppearance = standard
-      item.compactAppearance = standard
-      item.scrollEdgeAppearance = scrollEdge
     } else {
-      item.standardAppearance = nil
-      item.compactAppearance = nil
-      item.scrollEdgeAppearance = nil
+      Self.setPlainBar(style, tint: tint, on: item)
+    }
+  }
+
+  static func setPlainBar(_ style: BakeBarStyle, tint: UIColor? = nil, on item: UINavigationItem) {
+    if style == .system {
+      BakeHostBar.giveBack(item)
+    } else {
+      BakeHostBar.replace(
+        on: item, standard: style.standardAppearance(tint: tint), scrollEdge: style.scrollEdgeAppearance(tint: tint)
+      )
     }
   }
 
@@ -425,10 +432,10 @@ extension BakeNativeRootView {
   }
 
   func invalidateSystemBarCache() {
-    lastSystemBarBgArgb = 0
     lastSystemBarBg = nil
-    lastSystemBarIsDark = nil
+    lastSystemBarStyle = nil
     systemBarSyncedWithVC = false
+    readHostBarAgain()
   }
 
   func schedulePostCommitChromeSync() {
