@@ -1,5 +1,6 @@
 // A press as an app hears it: the event of `onPress` and `onLongPress`, and the rule that a long press
 // uses the press up. Every renderer uses this module, and so can an app without one.
+import { pressIsTaken } from './inner-button.js';
 
 /** The press event for the click (or the start of the press) `event`. It stops where that event stops. */
 export function pressEvent(event) {
@@ -18,6 +19,10 @@ export function pressEvent(event) {
     },
   };
 }
+
+/** Whether a disabled button takes the web press by now. The event forgets its `currentTarget`, so `button` is kept. */
+const isTakenNow = (button, target) =>
+  button?.matches?.(':disabled') === true || pressIsTaken({ currentTarget: button, target });
 
 /** The browser sends a click after a long press too. It is not for the app, but a key's click is. */
 function takeNextClick(page) {
@@ -41,6 +46,7 @@ const presses = new WeakMap();
  * Runs `onLongPress` when the press that began with `start` (`pressin`, or `pointerdown` on the web) has
  * lasted `delay` ms. No click follows then, neither for the pressed element nor for one around it. On a
  * native target that element must listen for clicks (signal/press-events.js).
+ * It does not run if a disabled button takes the press by then.
  * `stopPropagation()` of its event keeps the long presses around it from running.
  * The result cancels it: call it when the press ends.
  */
@@ -56,12 +62,18 @@ export function startLongPress(start, onLongPress, delay) {
       press.stoppedAt = Math.min(press.stoppedAt, place);
     },
   };
+  const button = start?.currentTarget;
+  const target = start?.target;
   const wait = typeof delay === 'number' && delay >= 0 ? delay : 500;
   const timer = setTimeout(
     () => {
       if (place > press.stoppedAt) return;
-      if (typeof native?.useUp === 'function') native.useUp();
-      else if (typeof window !== 'undefined') takeNextClick(window);
+      if (typeof native?.useUp === 'function') {
+        if (native.useUp() === false) return;
+      } else if (typeof window !== 'undefined') {
+        if (isTakenNow(button, target)) return;
+        takeNextClick(window);
+      }
       onLongPress(event);
     },
     Math.max(0, wait - (native?.heldMs ?? 0)),
