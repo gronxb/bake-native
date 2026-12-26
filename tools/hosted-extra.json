@@ -1,4 +1,41 @@
 {
+  "second-view-fix": {
+    "commit": "081910a370eaf57915a6b29c9d1293f90fd411fb",
+    "rust": true,
+    "only": ["NarrowTextTests"],
+    "expected": {
+      "NarrowTextTests/testAWordThatDoesNotFitIsDrawnOutsideTheBox": "passed",
+      "NarrowTextTests/testAWordThatDoesNotFitBesideThePaddingIsDrawnOutsideTheBox": "passed",
+      "NarrowTextTests/testNarrowLinesBreakAsInChromium": "passed",
+      "NarrowTextTests/testACutAddressIsShapedOnce": "passed",
+      "NarrowTextTests/testEachPlacedPieceHasItsUnderline": "passed",
+      "NarrowTextTests/testAPieceThatIsCutInsideAWordHasItsUnderline": "passed",
+      "NarrowTextTests/testAnUnderlineBelowTheBoxOfPlacedPiecesIsDrawn": "passed",
+      "NarrowTextTests/testALabelCutsItsTextAgainWhenThePiecesAreGone": "passed",
+      "NarrowTextTests/testABoxThatClipsShowsNothingOutside": "passed",
+      "NarrowTextTests/testAWordTallerThanItsBoxIsDrawnBelowTheBox": "passed",
+      "NarrowTextTests/testAHeadingOfTwoLinesIsDrawnAboveAndBelowTheBox": "passed",
+      "NarrowTextTests/testLowLinesWithAnUnderlineGetTheLargerRoom": "passed",
+      "NarrowTextTests/testAnOrdinaryTextOfTwoLinesGetsNoSecondView": "passed",
+      "NarrowTextTests/testOrdinaryTextInTheSystemFontMakesNoSecondView": "passed",
+      "NarrowTextTests/testATextThatFitsKeepsTheLabel": "passed",
+      "NarrowTextTests/testAParagraphOfTwoLinesKeepsTheLabel": "passed",
+      "NarrowTextTests/testOnlyAPieceThatSticksOutNeedsRoom": "passed",
+      "NarrowTextTests/testOnlyAPieceThatSticksOutNeedsRoomAboveOrBelow": "passed",
+      "NarrowTextTests/testOnlyLinesLowerThanTheirLettersNeedRoomAboveOrBelow": "passed",
+      "NarrowTextTests/testALineWithoutWidthHasOneCharacter": "passed"
+    }
+  },
+  "second-view-base": {
+    "commit": "1a221e643654846a4cf8ba654cdcdba88bdc5b7e",
+    "rust": false,
+    "only": ["NarrowTextTests/testOrdinaryTextInTheSystemFontMakesNoSecondView"],
+    "expected": {
+      "NarrowTextTests/testOrdinaryTextInTheSystemFontMakesNoSecondView": {
+        "open": [265, 268]
+      }
+    }
+  },
   "empty-box-green": {
     "commit": "4bf47252e70e2da7a425c66d2387a993b2a2a76a",
     "rust": true,
@@ -183,16 +220,6 @@
       "HostEventInCommitTests/testAPromiseIsSettledOnceAfterThePatchInOrderWithTheEvents": "failed",
       "HostEventInCommitTests/testAnEventFromTheInitializerOfAViewWaitsForThePatch": "failed",
       "HostEventInCommitTests/testALayoutThatAViewForcesInACommitCommitsOnceAfterThePatch": "failed"
-    }
-  },
-  "blur-count": {
-    "commit": "41c2c43c6e6518a078ca3dd303b4fafbd07054a6",
-    "rust": true,
-    "only": ["BlurWorkCountTests"],
-    "expected": {
-      "BlurWorkCountTests/testCountTheWorkOfOneFrame": {
-        "open": []
-      }
     }
   }
 }

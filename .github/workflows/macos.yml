@@ -228,6 +228,16 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" --compile
+      - name: 'Expected green: NarrowTextTests, 20 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" second-view-fix
+      - name: 'Expected green: NarrowTextTests, 1 not counted, 1 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" second-view-base
       - name: 'Expected green: BackgroundClipTests and 1 other classes, 30 tests'
         if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:
@@ -273,10 +283,3 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" host-event-red
-      - name: 'ONLY COUNTS: BlurWorkCountTests'
-        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
-        continue-on-error: true # It only counts: its result says nothing about the run.
-        timeout-minutes: 20
-        env:
-          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
-        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" blur-count
