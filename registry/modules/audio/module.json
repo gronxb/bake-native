@@ -4,7 +4,7 @@
   "description": "Audio playback, seeking, volume control, looping, status events, and microphone recording.",
   "bake": ">=0.14.0",
   "upgradeNotes": {
-    "1.1.4": "load reads a file: address as a URL on every target, and stopRecording returns one with its name encoded: %20 for a space, %23 for #, %25 for %. Android returns file:///, before: file:/. A raw # or ? in a file: address is refused with E_ARGUMENT, and what plays goes on. A plain path is still taken as it is."
+    "1.1.4": "load reads a file: address as a URL on every target, and stopRecording returns one with its name encoded: %20 for a space, %23 for #, %25 for %. Android returns file:///, before: file:/. A raw # or ? in a file: address is refused with E_ARGUMENT, and what plays goes on. A plain path is still taken as it is. On Windows, upgrade file-system, activity-result and audio together: `bake module upgrade` without a name does that. The new ones encode a name in a file: address (my%20photo.png), and the old ones do not, so a file that one module returns may not be found by the other."
   },
   "dependencies": [
     "permissions"

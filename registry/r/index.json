@@ -376,7 +376,7 @@
                 "ios",
                 "mac"
               ],
-              "sha256": "004ab541444bd6574876caa17f3a8081d07be4e8958a609da94d00302df2a05a"
+              "sha256": "76910395941f08ec3d21114eed93185c3cea6fb582aa87038f403b06544523ea"
             },
             {
               "path": "activity_result.rs",
@@ -387,7 +387,7 @@
               "sha256": "5225dad120ea15aceb8663e15bfae9dae844832186c0669afa21aab5e7d14b36"
             }
           ],
-          "sha256": "0370075129c089ab04e03d96381a802b592d426ce426d5439f38537938f814c1"
+          "sha256": "c733764f712d5ed85ee0d6518567324cee17e9afa05a708ff9c3988df32f224a"
         }
       }
     },
@@ -1714,7 +1714,7 @@
               "sha256": "b9d6d18c69daffdba89fa448bf1f63dc6dc82f487881533fdb45f0d1f4b53e43"
             }
           ],
-          "sha256": "ce2ed1aabf2bf2eef1354673b1bf7c5ad0ce0936a30a2447fbca50ed7ca50dce"
+          "sha256": "a2e84ea87290d95b2d25b83dcb933176f4f04e092675a7522d519c85400a1425"
         }
       }
     },
@@ -5400,7 +5400,7 @@
               "sha256": "3487a79126892ece2cb041c9d8ff029360eaae1212fe9f602f245b21a13cd378"
             }
           ],
-          "sha256": "f95e81f898ab7f0b07221a3c3823dda63f43ce31eb245e25c764081f95a935f2"
+          "sha256": "0ea3b6b578b34102f80d5c717e627df2da8bc91734e1f3df8a401e9f2b0f29ad"
         }
       }
     },

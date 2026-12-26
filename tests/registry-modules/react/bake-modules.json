@@ -6,7 +6,7 @@
       "registry": "bakenative",
       "module": "ActivityResult",
       "version": "1.1.3",
-      "sha256": "0370075129c089ab04e03d96381a802b592d426ce426d5439f38537938f814c1",
+      "sha256": "c733764f712d5ed85ee0d6518567324cee17e9afa05a708ff9c3988df32f224a",
       "files": {
         "ActivityResult.ios.swift": "d07e10bf25007fa6e5bf259c359fee8c1ee676f54d17e38687793da9eba4fcea",
         "ActivityResult.kt": "9e9f70e99612a5b32e58cd83a6b8b13b875bd68410bf60534ef6bd1af0f20897",
@@ -14,7 +14,7 @@
         "ActivityResult.native.ts": "d9212a904a76efa26022363eef4148a5d24ca8ab357804d5c8433ffa35bef223",
         "ActivityResult.web.ts": "cf8030b2376dc7894648e80e6f7be09c2781de7614404757a83e793d7fcc68ab",
         "ActivityResultTest.kt": "0637566033ca5e8c6b72bc0862a60fd9d212538cf4b85311316e61e8900be1aa",
-        "ActivityResultTests.swift": "004ab541444bd6574876caa17f3a8081d07be4e8958a609da94d00302df2a05a",
+        "ActivityResultTests.swift": "76910395941f08ec3d21114eed93185c3cea6fb582aa87038f403b06544523ea",
         "activity_result.rs": "5225dad120ea15aceb8663e15bfae9dae844832186c0669afa21aab5e7d14b36"
       }
     },
@@ -57,7 +57,7 @@
       "registry": "bakenative",
       "module": "Audio",
       "version": "1.1.4",
-      "sha256": "ce2ed1aabf2bf2eef1354673b1bf7c5ad0ce0936a30a2447fbca50ed7ca50dce",
+      "sha256": "a2e84ea87290d95b2d25b83dcb933176f4f04e092675a7522d519c85400a1425",
       "files": {
         "Audio.kt": "eabf046f707d7640ab44020c5856f90ae5bc37bebd15391424e6f482dd0db931",
         "Audio.native.ts": "48bc50bc37349dd7a9ba9619f6dd8dd04813ef04d36ce0b7752aa4f4cf69a487",
