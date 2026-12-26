@@ -22,6 +22,9 @@ use bake_core::style_keys::{
     BAKE_LIST_FLAG_STICKY_BOTTOM, LIST_NEWS_ASK, LIST_NEWS_NO_SLOT, LIST_NEWS_STOP,
 };
 
+/// The offsets of a desktop list are not rounded to pixels.
+const EDGE: f32 = list_goal::view_edge(0.0);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SlotEvent {
     Bind { slot_index: usize, row_pos: usize },
@@ -100,8 +103,6 @@ pub struct GpuiVirtualListState {
     holds_top: bool,
     /// Where a scroll of the app goes on to ([`list_goal`]).
     goal: Goal,
-    /// [`list_goal::view_edge`]
-    edge: f32,
 }
 
 impl Default for GpuiVirtualListState {
@@ -166,13 +167,7 @@ impl GpuiVirtualListState {
             initialized_sticky: false,
             holds_top: false,
             goal: Goal::None,
-            edge: list_goal::view_edge(1.0),
         }
-    }
-
-    /// The size of a device pixel in the unit of the offsets.
-    pub(crate) fn set_pixel(&mut self, pixel: f32) {
-        self.edge = list_goal::view_edge(pixel);
     }
 
     /// Synchronize config, pool size, and viewport, returning any `(Bind | Unbind)` events.
@@ -285,7 +280,7 @@ impl GpuiVirtualListState {
             _ => 0.0,
         };
         if self.holds_top {
-            let upper = self.scroll_offset - self.row_content_offset(0, viewport_len) + self.edge;
+            let upper = self.scroll_offset - self.row_content_offset(0, viewport_len) + EDGE;
             let upper = self.heights.row_at_offset(upper) as u32;
             self.holds_top = match rows.keep {
                 Keep::Row { old, .. } => !rows_change_between(&rows.edits, upper, old),
@@ -450,17 +445,17 @@ impl GpuiVirtualListState {
         if self.row_height(row) == 0.0 {
             if self.inverted || (self.sticky_to_bottom && !self.holds_top) {
                 let at_start = self.max_scroll(viewport_len) - self.scroll_offset <= 0.5;
-                return at_start || bottom < self.scroll_offset + viewport_len.max(0.0) - self.edge;
+                return at_start || bottom < self.scroll_offset + viewport_len.max(0.0) - EDGE;
             }
-            return self.scroll_offset > 0.0 && top <= self.scroll_offset + self.edge;
+            return self.scroll_offset > 0.0 && top <= self.scroll_offset + EDGE;
         }
         // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
         if self.inverted || (self.sticky_to_bottom && !self.holds_top) {
-            return bottom <= self.scroll_offset + viewport_len.max(0.0) + self.edge;
+            return bottom <= self.scroll_offset + viewport_len.max(0.0) + EDGE;
         }
         // The estimate of a row was never on the screen, so its first height moves nothing below it.
         // A row that grows later keeps its own top, where it is the first one in view.
-        top < self.scroll_offset && !(self.heights.is_measured(row) && bottom > self.scroll_offset + self.edge)
+        top < self.scroll_offset && !(self.heights.is_measured(row) && bottom > self.scroll_offset + EDGE)
     }
 
     #[inline]
@@ -645,7 +640,7 @@ impl GpuiVirtualListState {
             viewport: viewport_len.max(0.0),
             max_scroll: self.max_scroll(viewport_len),
             inverted: self.inverted,
-            edge: self.edge,
+            edge: EDGE,
         };
         let (mut empty, mut from) = (std::mem::take(&mut self.empty), start);
         empty.runs.clear();

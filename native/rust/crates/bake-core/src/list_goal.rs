@@ -63,11 +63,13 @@ pub fn is_over(goal: Goal, moving: bool, viewport: f32, measured: bool) -> bool 
     goal == Goal::None || (!moving && viewport > 0.0 && measured)
 }
 
-/// A row is in view with more than this much of it, and a closed one this near to an edge is at the edge. Hosts round
-/// to pixels, so that one pixel of a row says nothing. `pixel` is its size in the unit of the offsets.
-pub fn view_edge(pixel: f32) -> f32 {
+/// A row is in view with more than this much of it, and a closed one this near to an edge is at the edge. Chromium
+/// rounds the offset, so half a px of a row is nothing there and a whole one is something. `pixel` is the size of a
+/// device pixel for a host that rounds its offsets to them, where one pixel of a row can come from the rounding, and 0
+/// for the others.
+pub const fn view_edge(pixel: f32) -> f32 {
     // A little more: a place is a sum of many heights.
-    pixel.max(0.5) + 0.01
+    (if pixel > 0.5 { pixel } else { 0.5 }) + 0.01
 }
 
 /// The numbers for the C and JNI hosts: a row, or one of `LIST_GOAL_*`.
@@ -165,7 +167,7 @@ mod tests {
             assert!(1.0 / pixels < view_edge(1.0 / pixels));
             assert!(view_edge(1.0 / pixels) < 2.0 / pixels, "two pixels are");
         }
-        assert_eq!(view_edge(0.1), 0.51);
+        assert_eq!(view_edge(0.0), 0.51, "a whole px is in view for a host that does not round");
     }
 
     #[test]

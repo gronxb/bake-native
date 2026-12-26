@@ -34,7 +34,6 @@ fn rest_after(history: &Value) -> f32 {
         inverted: history["inverted"] == true,
     };
     let mut list = GpuiVirtualListState::new_with_config(cfg, POOL);
-    list.set_pixel(1.0 / history["pixels"].as_f64().unwrap_or(1.0) as f32);
     let mut viewport = 0.0;
     let _ = list.sync_config_with_viewport(cfg, POOL, viewport);
     for step in history["steps"].as_array().unwrap() {
@@ -84,7 +83,7 @@ fn a_scroll_of_the_app_ends_where_the_histories_say() {
     let wrong: Vec<_> = histories
         .iter()
         .filter_map(|history| {
-            let (got, want) = (rest_after(history), number(&history["expected"]));
+            let (got, want) = (rest_after(history), number(history.get("exact").unwrap_or(&history["expected"])));
             ((got - want).abs() > 0.01).then(|| format!("{}: {got}, not {want}", history["name"]))
         })
         .collect();

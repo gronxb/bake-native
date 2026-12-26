@@ -23,6 +23,8 @@ type History = {
   fixed?: boolean;
   steps: Step[];
   expected: number;
+  /** Where an offset ends that is not rounded to the pixels of the screen. */
+  exact?: number;
 };
 type Row = { id: string };
 
@@ -74,5 +76,6 @@ for (const history of histories)
       for (const [row, height] of Object.entries(step.heights ?? {}))
         layout.measureRow(Number(row), rows[Number(row)].id, height);
     }
-    assert.ok(Math.abs(layout.scrollY - history.expected) < 0.001, `${layout.scrollY}, not ${history.expected}`);
+    const expected = history.exact ?? history.expected;
+    assert.ok(Math.abs(layout.scrollY - expected) < 0.001, `${layout.scrollY}, not ${expected}`);
   });

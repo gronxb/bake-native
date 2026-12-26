@@ -178,7 +178,6 @@ impl BakeDesktopHost {
                 let is_new = slot.list.is_none();
                 let mut vl = slot.list.take().unwrap_or_else(|| Box::new(GpuiVirtualListState::new_with_config(cfg, pool)));
 
-                vl.set_pixel(1.0 / self.doc.dpr);
                 let mut events = Vec::new();
 
                 // C2: Measure currently bound slots BEFORE applying any scroll/config rebinding so
