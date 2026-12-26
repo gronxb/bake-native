@@ -6,6 +6,32 @@ use core_graphics::color_space::CGColorSpace;
 use core_graphics::context::CGContext;
 
 impl CtFaceCache {
+    /// The family of a font that CoreText drew with: the `@font-face` it was made from, or the font's
+    /// own name when CoreText took another one for a glyph that no face has.
+    unsafe fn family_of(
+        &mut self,
+        font: CTFontRef,
+        runs: &[(String, FontFace)],
+        point_size: f32,
+        weight: u16,
+        font_variant_numeric: u8,
+    ) -> String {
+        let made_from = runs.iter().find(|(_, face)| {
+            self.font_for(face, point_size, weight, font_variant_numeric).is_some_and(|own| unsafe { CFEqual(own, font) != 0 })
+        });
+        if let Some((_, face)) = made_from {
+            return face.rule.family.clone();
+        }
+        unsafe {
+            let name = CTFontCopyFamilyName(font);
+            let mut utf8 = [0u8; 256];
+            let copied = CFStringGetCString(name, utf8.as_mut_ptr().cast(), utf8.len() as CFIndex, K_CF_STRING_ENCODING_UTF8);
+            CFRelease(name);
+            let end = utf8.iter().position(|&byte| byte == 0).filter(|_| copied != 0).unwrap_or(0);
+            if end == 0 { "unnamed font".to_owned() } else { String::from_utf8_lossy(&utf8[..end]).into_owned() }
+        }
+    }
+
     fn build_line(
         &mut self,
         runs: &[(String, FontFace)],
@@ -289,6 +315,11 @@ impl CtFaceCache {
                     raw_ctx,
                 );
             }
+            let fonts = crate::drawn_text::DrawnFonts::from_painter(|names| {
+                for r in &drawn {
+                    names.push(self.family_of(r.font, runs, font_size * s, weight, font_variant_numeric));
+                }
+            });
             CFRelease(line);
 
             let a = ((argb >> 24) & 0xFF) as u8;
@@ -307,6 +338,7 @@ impl CtFaceCache {
                 ]);
             }
             Some(RasterizedLine {
+                fonts,
                 image: pixels,
                 offset_x: (left as f32) / s,
                 offset_y: (-top as f32) / s,
@@ -337,6 +369,37 @@ fn text_measure_and_raster_share_the_same_core_text_line() {
     assert_eq!(cache.shape_count, 1);
     paint(&mut cache, 2.0);
     assert_eq!(cache.shape_count, 2);
+}
+
+#[cfg(test)]
+fn drawn_names(text: &str, families: &[&str]) -> Vec<String> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5");
+    let css = r#"font-family: "Sample"; src: url("fonts/BakeParitySans-Regular.ttf");"#;
+    let mut fonts = crate::fonts::AppFontRegistry::from_manifest_css(&[css.into()], &dir);
+    let families: Vec<String> = families.iter().map(|&f| f.to_owned()).collect();
+    let line = fonts.raster_line(
+        text, false, &families, Some("Wanted"), 16.0, 400, false, true, true, 0xff00_0000, 0xff00_0000,
+        CssFontSmoothing::Auto, 2.0, 0, 0.0, false, 0,
+    );
+    line.unwrap().fonts.names().to_vec()
+}
+
+/// The style asks for "Wanted", which is not there: the report names the face that drew the line.
+#[cfg(test)]
+#[test]
+fn a_line_names_the_face_that_drew_it_and_not_the_one_the_style_asks_for() {
+    assert_eq!(drawn_names("AV office", &["Sample"]), ["Sample"]);
+    assert_eq!(drawn_names("AV office", &["Wanted", "Sample"]), ["Sample"]);
+}
+
+/// A glyph that no face has is drawn with a font of the system. It is named beside the page's own.
+#[cfg(test)]
+#[test]
+fn a_line_names_the_system_font_that_drew_a_missing_glyph() {
+    let names = drawn_names("AV 글", &["Sample"]);
+    assert_eq!(names[0], "Sample", "{names:?}");
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(!names[1].is_empty() && names[1] != "Sample", "{names:?}");
 }
 
 /// As `mac_glyphs`: a text that is painted in a mixed color has the edges of its own color.
