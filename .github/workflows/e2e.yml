@@ -233,9 +233,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
-      # Fails here, before any build, when the runner lacks Accessibility or Screen Recording.
+      # Fails here, before any build, when the runner lacks Accessibility or Screen Recording. The doctor also wants an
+      # app that is there, and ours is not built yet, so it looks at one of the system. It starts none.
       - name: e2e doctor (desktop permissions)
         working-directory: tests/e2e
+        env:
+          E2E_MACOS_APP: /System/Applications/Calculator.app
         run: pnpm exec e2e doctor --target macos
 
       # The Hermes VM the host links (hermesvm.xcframework/macos-arm64), built as parity.yml builds it.
