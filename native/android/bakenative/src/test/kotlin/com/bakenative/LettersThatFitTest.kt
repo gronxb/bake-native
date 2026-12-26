@@ -4,12 +4,15 @@ import android.icu.text.BreakIterator
 import android.text.TextPaint
 import java.text.CharacterIterator
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.log2
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -88,6 +91,51 @@ class LettersThatFitTest {
         assertTrue("${wrong.size} of $checked differ:\n${wrong.take(20).joinToString("\n")}", wrong.isEmpty())
     }
 
+    /** The end found, with no more questions than a search that halves may ask, and three. */
+    private fun foundSoon(name: String, text: String, letters: Int, guess: Int, fits: (end: Int) -> Boolean): Int {
+        val allowed = 3 + 2 * log2(letters.toFloat())
+        var asked = 0
+        return lettersThatFit(text, guess) { end ->
+            asked += 1
+            if (asked > allowed) fail("$name, guess $guess: more than $allowed widths asked for")
+            fits(end)
+        }
+    }
+
+    /** Android guesses with the first font, so with a second one the guess is far off. */
+    @Test
+    fun aGuessFarOffInALongTextOfTwoFontsAsksForFewWidths() {
+        val text = "Long message ".repeat(385).take(LONG)
+        val half = LONG / 2
+        fun paint(size: Float) = TextPaint().apply { textSize = size }
+        for ((name, first, rest) in listOf(Triple("small, then large", 16f, 48f), Triple("large, then small", 48f, 16f))) {
+            val start = paint(first)
+            val end = paint(rest)
+            fun advance(to: Int) = start.drawnAdvance(text, 0, minOf(to, half)) +
+                if (to > half) end.drawnAdvance(text, half, to) else 0f
+            var farthest = 0
+            for (part in listOf(0.01f, 0.2f, 0.5f, 0.8f, 0.99f)) {
+                val limit = advance(LONG) * part
+                val guess = start.getOffsetForAdvance(text, 0, LONG, 0, LONG, false, limit)
+                val found = foundSoon("$name, $part of the width", text, LONG, guess) { ceil(advance(it)) <= limit }
+                assertEquals("$name, $part of the width", byHalving(text) { ceil(advance(it)) <= limit }, found)
+                farthest = maxOf(farthest, abs(found - guess))
+            }
+            assertTrue("SETUP: $name, a guess is far off, by $farthest letters", farthest > 500)
+        }
+    }
+
+    @Test
+    fun everyGuessInALongTextAsksForFewWidths() {
+        for ((letter, count) in listOf("a" to LONG, "e\u0301" to LONG / 2)) {
+            val text = letter.repeat(count)
+            for (room in listOf(0, 1, 2, count / 3, count - 1, count)) for (guess in 0..text.length) {
+                val found = foundSoon("$count letters, room for $room", text, count, guess) { it <= room * letter.length }
+                assertEquals("$count letters, room for $room, guess $guess", maxOf(room, 1) * letter.length, found)
+            }
+        }
+    }
+
     @Test
     fun aThreadKeepsOneIteratorAndNoText() {
         val before = Locale.getDefault()
@@ -106,5 +154,10 @@ class LettersThatFitTest {
         } finally {
             Locale.setDefault(before)
         }
+    }
+
+    private companion object {
+        /** The characters of a long message on one line. */
+        const val LONG = 5000
     }
 }
