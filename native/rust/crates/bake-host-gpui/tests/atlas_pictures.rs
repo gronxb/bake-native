@@ -23,8 +23,9 @@ use gpui::{
 
 const WIDTH: f32 = 400.0;
 const HEIGHT: f32 = 300.0;
-/// Four pixels.
-const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR42mP4z8DAAMIM////ZwAAHu8E/HMcU8wAAAAASUVORK5CYII=";
+/// 96 x 96 pixels, more than any page here draws. For a picture that is drawn larger than its pixels another thread
+/// makes a copy, and until that ends it holds the pixels, so the picture would go some frames later.
+const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAAAAADH8yjkAAAAO0lEQVR42u3NMQ0AAAwDoEqv9KrYsQQMkB6LQCAQCAQCgUAgEAgEAoFAIBAIBAKBQCAQCAQCgUAg+BoMVB0BDwvUQvEAAAAASUVORK5CYII=";
 
 #[derive(Clone, Copy)]
 enum Level {
@@ -286,6 +287,11 @@ fn frame(window: WindowHandle<Page>, scene: &Scene, cx: &mut App) -> usize {
         cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear())
             .expect("the window is open");
     });
+    assert_eq!(
+        scene.images.borrow().copies_started(),
+        0,
+        "SETUP: no picture is drawn larger than its pixels"
+    );
     scene.live()
 }
 
