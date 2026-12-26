@@ -259,7 +259,10 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         if (!dir.isDirectory) {
             throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.readDirectory: \"$uri\" is not a directory")
         }
-        return (dir.list() ?: emptyArray()).filterNot { it.startsWith(PART) }.sorted()
+        // `cacheDirectory` has `tempDirectory` in it here only. Left out, an app can delete all that is listed.
+        return (dir.list() ?: emptyArray())
+            .filterNot { it.startsWith(PART) || File(dir, it).canonicalFile == tmpDir.canonicalFile }
+            .sorted()
     }
 
     override suspend fun downloadFile(url: String, to: String, options: DownloadOptions?): DownloadResult {

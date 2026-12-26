@@ -5,7 +5,7 @@
 
 **Breaking change.** In the module `file-system` 2.1.0, no call takes away a folder that the app has from the start, on every platform. `delete` and `move` refuse `documentDirectory`, `cacheDirectory`, `tempDirectory` and each folder above them with `E_ARGUMENT`. `copy`, `move`, `writeAsString` and `downloadFile` refuse to put something in the place of one. Before, `FileSystem.delete(FileSystem.documentDirectory)` deleted all files of the app, and `writeAsString` to that address put a file in the place of the folder on phones and desktops.
 
-To empty a directory, delete each name from `readDirectory`. To bring back a saved copy, copy its entries one by one.
+To empty a directory, call `delete(directory + name)` for each name of `readDirectory(directory)`. On Android, that list no longer has the temporary directory in it, which is inside `cacheDirectory` there. To bring back a saved copy, copy its entries one by one.
 
 On macOS and Windows, three more modules use only folders of the app:
 

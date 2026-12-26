@@ -118,13 +118,13 @@
       "registry": "bakenative",
       "module": "FileSystem",
       "version": "2.1.0",
-      "sha256": "f5a4306abfa56395baea64313c9e743f65eb1c1af1a841c8907e3b6a8258fb0f",
+      "sha256": "2031f5ef369724f1eb10cf228651486976e218253849b87f7c0f6d1136381607",
       "files": {
-        "FileSystem.kt": "6581fef62cced4ddf41f0d806ab1bb50a725b5b7a5222a314d4a81574e85f73b",
-        "FileSystem.native.ts": "54ce9670315f122e5717c26add27283201e09a16a132a213d882a487afaaf14d",
+        "FileSystem.kt": "44f494e23d8a2b3f8619dac88ab08cefb4645e43e837e598cbb5702a57702972",
+        "FileSystem.native.ts": "2b034c9cab28ba6eff71c8deae2bdfc331c65b3479e0b3bd594623e32be50d6d",
         "FileSystem.swift": "603f19cf350a59b2b8fe3f1b0ced4ae7ea4b062a8cd788867928fc2738bc2e2b",
         "FileSystem.web.ts": "0eb73d948fa4c530eea07c62ff5352c5a1055780442957c65fc8f5a6257014ba",
-        "FileSystemTest.kt": "14904487e3190220bbc8362b3305712317e55526c0dd6d7a3d955020a26d12bf",
+        "FileSystemTest.kt": "97d3a5ffab144e1b0da67838fcc738cd4323867c0ed56b132d788191349d4108",
         "FileSystemTests.swift": "ac090fa2f828b81a29e74038f3acc7935085a472b73a2992166e4b6cb9379b82",
         "file_system.rs": "716161cf23bbd44b5f42c358fed2de8265781caaf00029eeb4864ce9159972a6"
       }

@@ -111,7 +111,10 @@ export interface FileSystem extends NativeModule {
   move(from: string, to: string): Promise<void>;
   /** Creates a directory at `uri`. */
   makeDirectory(uri: string, options?: MakeDirOptions): Promise<void>;
-  /** Lists direct entry names inside directory `uri`. */
+  /**
+   * Lists direct entry names inside directory `uri`: add each to `uri` for its address. `tempDirectory` is
+   * left out where the system has it inside `cacheDirectory`.
+   */
   readDirectory(uri: string): Promise<string[]>;
   /** Downloads an HTTP(S) URL directly to `to`. */
   downloadFile(url: string, to: string, options?: DownloadOptions): Promise<DownloadResult>;
