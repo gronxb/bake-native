@@ -345,6 +345,41 @@ final class NarrowTextTests: XCTestCase {
     }
   }
 
+  /// Low lines and an underline below the letters: the room is the larger one of the two, not their sum. The host breaks
+  /// the text in the wide box, and the core places its words in the narrow one.
+  func testLowLinesWithAnUnderlineGetTheLargerRoom() throws {
+    let heading = "font-size: 29.12px; line-height: 14px; font-weight: 600; box-sizing: content-box;"
+    for width in [80.0, 10] {
+      var letters: CGFloat = 0
+      try withText("Big gap", width: width, css: heading) { label in
+        letters = label.computeTextOverflowPadding().bottom
+        XCTAssertGreaterThan(letters, 1, "SETUP: the letters need room, \(width)")
+      }
+      for offset in [1, 12] {
+        let name = "\(width) px wide, underline \(offset) px below"
+        let css = heading + "text-decoration: underline; text-underline-offset: \(offset)px;"
+        var whole: CGFloat = 0
+        // A padding of 40 px holds all of it, so this one says where the ink ends.
+        try withText("Big gap", width: width, css: css + "padding: 40px;") { label in
+          XCTAssertEqual(label.bounds.height, 108, accuracy: 0.01, name)
+          whole = try ink(label).bottom - 40
+        }
+        try withText("Big gap", width: width, css: css) { label in
+          XCTAssertEqual(label.inlinePaint == nil, width == 80, name)
+          XCTAssertEqual(label.bounds.height, 28, accuracy: 0.01, name)
+          XCTAssertEqual(try ink(label).bottom, whole, accuracy: 0.34, name)
+          let room = label.computeTextOverflowPadding().bottom
+          if offset == 1 {
+            XCTAssertEqual(room, letters, "the letters end lower, \(name)")
+          } else {
+            XCTAssertGreaterThan(room, letters, "the underline ends lower, \(name)")
+            XCTAssertLessThan(room, whole - 28 + 3, "no more than the underline needs, \(name)")
+          }
+        }
+      }
+    }
+  }
+
   /// Text whose letters fit their line gets no second view: body text, a heading and a text with a padding.
   func testAnOrdinaryTextOfTwoLinesGetsNoSecondView() throws {
     for css in [
