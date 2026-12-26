@@ -134,16 +134,16 @@ Use `photos`, `microphone`, `location`, `locationAlways`, `notifications`, `biom
   BakeNative 0.13 gives you version 1 of this module. Its folders are not your app's own:
 
   - macOS, without a sandbox: `~/Documents/`, `~/Library/Caches/` and `$TMPDIR/`, with the files of the user and of other programs.
-  - Windows: one folder for all BakeNative apps.
+  - Windows: the same three folders for all BakeNative apps.
 
-  Never empty one of these three folders there. Give each file a name that only your app uses, because writing replaces a file with the same name.
+  Never empty one of these three folders there. Keep your files in a folder with a name that only your app uses, because writing replaces a file with the same name.
 </Callout>
 
 ```ts title="src/notes.ts"
 import { FileSystem } from '../native/file-system/FileSystem.native';
 
 export async function saveNote(body: string) {
-  const path = FileSystem.documentDirectory + 'note.txt';
+  const path = FileSystem.documentDirectory + 'com.example.notes/note.txt';
   await FileSystem.writeAsString(path, body);
   return FileSystem.readAsString(path);
 }
@@ -178,9 +178,9 @@ From version 2.1.0 of this module, an app cannot lose its three directories. A c
 
 **The next example needs version 2.1.0**, which needs BakeNative 0.14.0. That release is not out yet. Check your version in `bake-modules.json`.
 
-With version 1 on macOS and Windows, this loop deletes the files of other programs. Never run it there.
+With version 1 on macOS and Windows, the loop below deletes the files of other programs. Never run it there.
 
-For version 1, keep your files in a folder with a name that only your app uses. Delete only that folder: `delete(FileSystem.cacheDirectory + 'com.example.receipts')`.
+With version 1, delete only the folder of your app: `FileSystem.delete(FileSystem.cacheDirectory + 'com.example.receipts', { idempotent: true })`. A folder that is not there is no error then.
 
 With version 2.1.0, empty a directory like this:
 
