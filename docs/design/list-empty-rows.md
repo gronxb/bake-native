@@ -77,4 +77,4 @@ Chromium never keeps the place of an empty row. The row that stays is the first 
 | Risk | Signal | Response |
 |---|---|---|
 | In one run some rows grow by state outside of the data, and the row with the element does not | Those rows stay closed | A known limit, in the public docs: put that state in the item |
-| More runs near the screen than free slots, on native | A section without a slot stays closed until a slot is free, also when its items change | A known limit: the slots are fixed. A debug build warns once. The public docs ask for six times the headers on the screen: up to a viewport away, runs and headers need slots too |
+| More runs near the screen than free slots, on native | A section without a slot stays closed until a slot is free, also when its items change | A known limit: the slots are fixed. A debug build warns once. The public docs ask for six times the headers on the screen, also those that are cut off: up to a viewport away, runs and headers need slots too |
