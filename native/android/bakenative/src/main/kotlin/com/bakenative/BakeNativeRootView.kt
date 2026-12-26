@@ -114,6 +114,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         fun load(root: BakeNativeRootView, widthDp: Float, heightDp: Float)
     }
 
+    internal var hasExplicitIgnoresSafeArea = false
+
     /** Set before loading only for the standalone application's root. */
     var isAppRoot: Boolean = false
     internal var isContainerMounted = false
@@ -134,6 +136,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var windowSafeLeftPx = 0
     internal var savedWindowChrome: SavedWindowChromeState? = null
     internal var lastSyncedWindowChromeBg: Int = 0
+    internal var lastSyncedBarColor: Int = 0
     internal var lastSyncedPageBg: Int = 0
     internal var hermesStarted = false
     internal var hermesStarting = false
@@ -207,10 +210,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
      * When false (default), automatically insets the page viewport (and pads pinned `<Header>` /
      * `<TabBar>` chrome) away from system bars and display cutouts reported via
      * [onApplyWindowInsets], while reporting `0dp` on protected edges to CSS `env(safe-area-inset-*)`.
-     * Set to true for opt-in edge-to-edge screens that draw behind system bars.
+     * Set to true for opt-in edge-to-edge screens that draw behind system bars. A value set here wins
+     * over the app's own `viewportFit` (bake.config.ts), which only an app root reads.
      */
     var ignoresSafeArea: Boolean = false
         set(value) {
+            hasExplicitIgnoresSafeArea = true
             if (field != value) {
                 field = value
                 onIgnoresSafeAreaChanged()

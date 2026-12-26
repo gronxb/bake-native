@@ -6,7 +6,7 @@
       "registry": "bakenative",
       "module": "ActivityResult",
       "version": "1.1.3",
-      "sha256": "c733764f712d5ed85ee0d6518567324cee17e9afa05a708ff9c3988df32f224a",
+      "sha256": "76d1843fe81d36fa9c57e472b011e6f5e70251eb1b91b10cfce5580bad0ee87f",
       "files": {
         "ActivityResult.ios.swift": "d07e10bf25007fa6e5bf259c359fee8c1ee676f54d17e38687793da9eba4fcea",
         "ActivityResult.kt": "9e9f70e99612a5b32e58cd83a6b8b13b875bd68410bf60534ef6bd1af0f20897",
@@ -15,7 +15,7 @@
         "ActivityResult.web.ts": "cf8030b2376dc7894648e80e6f7be09c2781de7614404757a83e793d7fcc68ab",
         "ActivityResultTest.kt": "0637566033ca5e8c6b72bc0862a60fd9d212538cf4b85311316e61e8900be1aa",
         "ActivityResultTests.swift": "76910395941f08ec3d21114eed93185c3cea6fb582aa87038f403b06544523ea",
-        "activity_result.rs": "5225dad120ea15aceb8663e15bfae9dae844832186c0669afa21aab5e7d14b36"
+        "activity_result.rs": "6bcac461efb158158269d52f0c1c6a06e6a030b3b81366ce4109fcdb240eccd4"
       }
     },
     "app-info": {
@@ -113,12 +113,12 @@
       "registry": "bakenative",
       "module": "FileSystem",
       "version": "2.1.0",
-      "sha256": "e0a5e96fd09aa37b4a76e5c47541e29ccbc159ce7f4425407d01e75056548516",
+      "sha256": "e99b60855deb85e30d38388920bbfe026d642de37cfa6c1ed8e0a1b69993b165",
       "files": {
         "FileSystem.kt": "573453f58227b183f132eb5f000f1739ab59f7514ac6faccff29370add13f7e3",
         "FileSystem.native.ts": "0d2585fa4f187a59c586e040c06f49b5099e0c23429072b1babd1dbf2aa9acd3",
         "FileSystem.swift": "3307d4f0df01fefe63ca500f7ecbb644dd59ff963e993152563a6fa470a28af9",
-        "FileSystem.web.ts": "a06f53df5091bfffe1106bf9dc12db1b9135bd6bd0c8b863b4680b82e83ddcfc",
+        "FileSystem.web.ts": "f181ce5345b739de2a0c9ec9069b40314c527ca1f1cb3ce6926b09693cab3d0e",
         "FileSystemTest.kt": "bfa98063d11ac4e8e726688a0d0eb33c8ad82c0e2aa2043ae9346857d0f5ed9d",
         "FileSystemTests.swift": "ef585c4f8cb9a69c31ec80f7861a7bb4bc8e8bcc4d969dafedb435328d37fc5d",
         "file_system.rs": "3487a79126892ece2cb041c9d8ff029360eaae1212fe9f602f245b21a13cd378"

@@ -432,18 +432,24 @@ internal fun BakeNativeRootView.applyImeWindowInsets(insets: WindowInsets, rootI
     OneShotPreDrawListener.add(imeOverlay() ?: this) {
         if (imeBottomInsetPx != nextIme || !imeState.imeInsetsGate.reportsChange(prevIme, nextIme)) return@add
         imeState.imeInsetsGate.end(currentPx = nextIme)
-        val overlap = computeImeOverlapPx()
-        val motion = imeState.movement.motion
-        if (motion != null && (motion.isRunning || motion.isUnsettled)) {
-            imeState.movement.overlapPx = overlap
-            motion.settle(overlap, nextIme > 0, maxOf(prevIme, nextIme))
-            return@add
-        }
-        emitKeyboardEvent(
-            state = if (overlap > 0 || imeBottomInsetPx > 0) "didShow" else "didHide",
-            overlapPx = overlap,
-            targetOverlapPx = overlap,
-            progress = if (overlap > 0 || imeBottomInsetPx > 0) 1f else 0f,
-        )
+        tellImeAtRest(prevIme)
     }
+}
+
+/** Says once that the keyboard rests at [BakeNativeRootView.imeBottomInsetPx]. Before, it was [previousPx] high. */
+internal fun BakeNativeRootView.tellImeAtRest(previousPx: Int) {
+    val overlap = computeImeOverlapPx()
+    val motion = imeState.movement.motion
+    if (motion != null && (motion.isRunning || motion.isUnsettled)) {
+        imeState.movement.overlapPx = overlap
+        motion.settle(overlap, imeBottomInsetPx > 0, maxOf(previousPx, imeBottomInsetPx))
+        return
+    }
+    val open = overlap > 0 || imeBottomInsetPx > 0
+    emitKeyboardEvent(
+        state = if (open) "didShow" else "didHide",
+        overlapPx = overlap,
+        targetOverlapPx = overlap,
+        progress = if (open) 1f else 0f,
+    )
 }

@@ -66,6 +66,15 @@ final class BakeFileAddressTests: XCTestCase {
     XCTAssertEqual(BakeFileAddress.url(of: "/r/../a#b").path, URL(fileURLWithPath: "/r/../a#b").path)
   }
 
+  /// `Share` and other code outside the core give an address to `URL(string:)`, which has to name the same file.
+  func testTheSystemReadsAnAddressAsItsPath() throws {
+    for one in try cases("write") {
+      guard let path = one.path, one.address != nil, path.count > 1 else { continue }
+      let url = try XCTUnwrap(URL(string: BakeFileAddress.address(of: path)), path)
+      XCTAssertEqual(Array(url.path.utf8), Array((path.hasSuffix("/") ? String(path.dropLast()) : path).utf8), path)
+    }
+  }
+
   private func cases(_ part: String) throws -> [Case] {
     try (tables()[part]?.cases ?? []).filter { $0.os == "posix" }
   }

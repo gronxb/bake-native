@@ -177,7 +177,7 @@ The rules for names in a `file://` URI differ between the two versions of this m
 | Windows: a file with a network path, such as `\\nas\files\a.txt` | Its `uri` starts with `file:` | Its `uri` is that path. Check for `file:` before you parse it as a URL. To add a name, add `\` and the name, not encoded |
 | Windows: a name in the list below | Not refused. Never use one | A `file://` URI with it fails with `E_ARGUMENT`. The `uri` of such a file is its plain path |
 
-Upgrade `file-system`, `activity-result` and `audio` together: `npx bake module upgrade` without a name does that. On Windows, an old one and a new one cannot find a file such as `my photo.png` for each other.
+Upgrade `file-system`, `activity-result` and `audio` together: `npx bake module upgrade` without a name does that. On Windows, an old one may not find a file such as `my photo.png` that a new one returns.
 
 This example needs version 2.1.0:
 
@@ -242,6 +242,8 @@ export async function clearCache() {
   }
 }
 ```
+
+On Windows, `clearCache` stops with an error at a name from the list above. If the folder has a network path, it also stops at a name that needs encoding, such as `my photo.png`.
 
 ## Refresh when the app returns [#lifecycle]
 

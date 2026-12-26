@@ -162,8 +162,8 @@ pub fn file_address(path: &Path) -> Result<String, &'static str> {
 }
 
 /// As [`file_address`], with the system named. Every host writes the same address: it encodes what the URL standard
-/// encodes in a path, and three signs that it leaves: `%` starts a code, `\` is a `/` there, and it reads a first name
-/// `C|` as the drive `C:`.
+/// encodes in a path, and five signs that it leaves: `%` starts a code, `\` is a `/` there, it reads a first name `C|`
+/// as the drive `C:`, and a `[` or `]` is not valid.
 pub fn address_on(path: &str, windows: bool) -> Result<String, &'static str> {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let path = if windows { Cow::Owned(path.replace('\\', "/")) } else { Cow::Borrowed(path) };
@@ -189,7 +189,7 @@ pub fn address_on(path: &str, windows: bool) -> Result<String, &'static str> {
     let mut address = String::with_capacity(path.len() + 16);
     address.push_str(if windows { "file:///" } else { "file://" });
     for byte in path.bytes() {
-        if byte.is_ascii_graphic() && !b"\"#%<>?\\^`{|}".contains(&byte) {
+        if byte.is_ascii_graphic() && !b"\"#%<>?[\\]^`{|}".contains(&byte) {
             address.push(char::from(byte));
         } else {
             let digits = [b'%', HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 15)]];

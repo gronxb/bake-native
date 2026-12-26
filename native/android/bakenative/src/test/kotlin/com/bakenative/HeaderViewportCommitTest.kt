@@ -32,6 +32,8 @@ internal object NativeCalls {
     /** Height of the document (dp) once it is loaded; before that it has none. */
     var contentHeight = 0f
     var loaded = false
+    /** The color of the page's root box, as the core knows it. */
+    var pageBackground = 0
     /** What the host set on `globalThis` before the app starts. */
     val globals = mutableMapOf<String, Any?>()
     /** The manifest has one prefetch, and its URL holds the prop `user`. */
@@ -51,6 +53,7 @@ internal object NativeCalls {
 
     fun reset() {
         log.clear()
+        pageBackground = 0
         keyboard.clear()
         sizeInJs = 0f to 0f
         contentHeight = 0f
@@ -90,6 +93,9 @@ class ShadowNativeRoot : ShadowViewGroup() {
     /** No JavaScript runs in these tests, so the document is always freed at once. False takes the page out of the root. */
     @Implementation
     fun nativeDestroy(handle: Long): Boolean = true
+
+    @Implementation
+    fun nativePageBackgroundArgb(handle: Long): Int = NativeCalls.pageBackground
 
     @Implementation
     fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {

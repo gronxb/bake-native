@@ -61,7 +61,7 @@ function fileAddressNames(uri: string): string[] | string {
 
 /** The same letters stay as they are on every host. */
 const encodeName = (name: string) =>
-  encodeURIComponent(name).replace(/%(?:24|26|2B|2C|3A|3B|3D|40|5B|5D)/g, decodeURIComponent);
+  encodeURIComponent(name).replace(/%(?:24|26|2B|2C|3A|3B|3D|40)/g, decodeURIComponent);
 
 function normalizeUri(uri: string, asDir = false): string {
   if (!uri) throw failure('E_ARGUMENT', 'FileSystem: URI must not be empty');

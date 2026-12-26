@@ -42,7 +42,7 @@ pub(super) unsafe fn single_line_height(
     if font.line_height > 0.0 {
         return font.line_height;
     }
-    if let Some(m) = metrics.hooks.query_node_font_metrics(styled_font_metrics, node) {
+    if let Some(m) = metrics.font_metrics(styled_font_metrics, node) {
         return m.normal_line_height.max(1.0);
     }
     if metrics.available() {
@@ -58,7 +58,6 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
     text_items: &'a RefCell<Vec<*mut Node>>,
 ) -> impl FnMut(*mut Node, MeasureWidth) -> (f32, f32) + 'a {
     let dpr = metrics.dpr;
-    let host = metrics.hooks;
     move |node_ptr, width_mode| {
         let n = &*node_ptr;
         if n.shared_line_limit == Some(0) {
@@ -171,7 +170,6 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         }
         let font_size = n.computed.inherited.font_size;
         let weight = n.computed.inherited.font_weight;
-        let italic = n.computed.inherited.font_style != 0;
         let families = node_font_families(n);
         let font_variant_numeric = crate::text_extras::inherited_font_variant_numeric(node_ptr);
         let ws = n.computed.inherited.white_space;
@@ -205,9 +203,8 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     });
                     if let Some((mut out_w, mut out_h)) = styled {
                         if line_h_override > 0.0 && out_h > 0.0 {
-                            let single_line_h = styled_font_metrics
-                                .and_then(|fm| fm(host.ctx, families, font_size, weight, italic))
-                                .or_else(|| host.query_font_metrics(font_size, weight))
+                            let single_line_h = metrics
+                                .font_metrics(styled_font_metrics, n)
                                 .map(|m| m.normal_line_height.max(1.0))
                                 .unwrap_or(out_h.max(1.0));
                             let mut lines = (out_h / single_line_h).round().max(1.0);
