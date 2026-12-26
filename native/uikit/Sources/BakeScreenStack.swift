@@ -44,6 +44,7 @@ final class BakePageController: UIViewController {
   private var appliedSpec: BakeHeaderSpec?
   /// The bar of a page without a `<Header>`: hidden in a stack of ours, as the host gave it in the host's.
   private(set) var barWithoutHeader: BakeBarState?
+  /// The bar of the host's page under this one and the pages of ours below it, which can all leave at once.
   private var barBefore: BakeBarState?
 
   func install(_ page: UIView, from root: BakeNativeRootView, in nav: UINavigationController, barWithoutHeader: BakeBarState) {
@@ -55,7 +56,7 @@ final class BakePageController: UIViewController {
     viewport.frame = CGRect(origin: root.pageViewportOrigin, size: page.bounds.size)
     view.addSubview(viewport)
     viewport.addSubview(page)
-    barBefore = BakeBarState(of: nav)
+    barBefore = (nav.topViewController as? BakePageController)?.barBefore ?? BakeBarState(of: nav)
     self.barWithoutHeader = barWithoutHeader
     syncHeader()
   }
@@ -112,7 +113,10 @@ final class BakePageController: UIViewController {
         if ctx.isCancelled { self?.view.accessibilityElementsHidden = false }
       }
     }
-    if isMovingFromParent { updateBar(barBefore, nil, animated: animated) }
+    // A page of ours that comes back sets the bar itself.
+    if isMovingFromParent, !(navigationController?.topViewController is BakePageController) {
+      updateBar(barBefore, nil, animated: animated)
+    }
   }
 
   override func viewSafeAreaInsetsDidChange() {
