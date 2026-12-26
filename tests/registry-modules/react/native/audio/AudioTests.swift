@@ -88,6 +88,22 @@ final class AudioTests: XCTestCase {
     }
   }
 
+  func testAFileAddressIsReadAsAPath() throws {
+    for (uri, path) in [
+      ("file:///r/a%23b%3Fc%25d%20%C3%A9%20%ED%95%9C.m4a", "/r/a#b?c%d é 한.m4a"),
+      ("file:/r/a b.m4a", "/r/a b.m4a"),
+      ("/r/a#b.m4a", "/r/a#b.m4a"),
+    ] {
+      let url = try AudioModule.source(uri)
+      XCTAssertTrue(url.isFileURL)
+      XCTAssertEqual(Array(url.path.utf8), Array(path.utf8), uri)
+    }
+    XCTAssertEqual(try AudioModule.source(" https://example.com/a.mp3 ").absoluteString, "https://example.com/a.mp3")
+    for bad in ["", "a.mp3", "file:///r/a#b.m4a", "file:///r/a.m4a ", "file://host/a.m4a"] {
+      XCTAssertThrowsError(try AudioModule.source(bad), bad) { XCTAssertEqual(($0 as? BakeNativeModuleError)?.code, "E_ARGUMENT") }
+    }
+  }
+
   func testRecordingLifecycleAndFailurePropagation() async throws {
     final class Flag: @unchecked Sendable { var stopped = false }
     let flag = Flag()
