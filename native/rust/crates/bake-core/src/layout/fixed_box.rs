@@ -14,6 +14,8 @@ pub(crate) struct Room {
     pub(crate) hides_overflow: bool,
     /// Whether the content was ASCII.
     pub(crate) ascii: bool,
+    /// An ASCII text with fewer letters ends inside, however it breaks. 0 when only its lines can tell.
+    pub(crate) letters: u32,
 }
 
 /// The rooms that somebody asked for since the last change of the tree. A price ticker asks for the same ones in every

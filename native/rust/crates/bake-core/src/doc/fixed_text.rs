@@ -45,16 +45,62 @@ fn ends_inside(n: &Node, room: Room, letters: Letters, line: Option<f32>) -> boo
     line.zip(lines).map_or(f32::INFINITY, |(line, lines)| line * lines as f32) <= room.height
 }
 
+/// How many lines of the height `line` end inside `height`. Each letter can be a line, and there can be one more, so
+/// a text with fewer letters than this fits.
+fn lines_in(height: f32, line: f32) -> u32 {
+    if height == f32::INFINITY {
+        return u32::MAX;
+    }
+    let lines = (height / line).floor();
+    // The division can round up. `as` makes 0 of what is below.
+    (if lines * line > height { lines - 1.0 } else { lines }) as u32
+}
+
+/// `str::is_ascii` looks at a text of less than 8 bytes one by one, which a price is.
+fn is_ascii(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let four = |at: usize| u32::from_ne_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    match bytes.len() {
+        size @ 4..=8 => (four(0) | four(size - 4)) & 0x8080_8080 == 0,
+        _ => text.is_ascii(),
+    }
+}
+
 impl DocCore {
+    /// Whether the kept answer is enough to say that no layout has to run when `node` gets `text`. An update of a price
+    /// takes this way, so it asks nothing twice: a kept answer goes with every change that the rest depends on.
+    #[inline]
+    pub(super) unsafe fn surely_fits(&self, node: *const Node, text: &str) -> bool {
+        let n = &*node;
+        n.dirty & DIRTY_LAYOUT == 0
+            && n.applied.place.is_some()
+            && self.layout.kept_room(n.layout_id).is_some_and(|room| text.len() < room.letters as usize)
+            && is_ascii(text)
+    }
+
     /// Asks the last layout how much room `node` has, and keeps the answer. `laid_out`: the text in that layout.
     unsafe fn ask_room(&mut self, node: *const Node, laid_out: Option<&str>) -> Room {
-        let id = (*node).layout_id;
-        let room = Room {
+        let n = &*node;
+        let id = n.layout_id;
+        let font = &n.computed.inherited;
+        let mut room = Room {
             height: self.layout.room_inside(id, |page| self.sticks_in(page)),
             content: self.layout.leaf_content_height(id),
             hides_overflow: self.layout.hides_overflow(id),
             ascii: laid_out.is_none_or(str::is_ascii),
+            letters: 0,
         };
+        // Without words a flex container has no item, and with words it has one that needs a place. Of the other kinds
+        // of nodes nobody says when their font changes, and in other white space a tab is more than one letter.
+        if n.kind == Tag::Text && !matches!(n.computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX) {
+            if room.hides_overflow {
+                room.letters = u32::MAX;
+            } else if font.white_space == 0 {
+                let known = room.ascii && room.content > 0.0;
+                let line = if font.line_height > 0.0 { font.line_height } else if known { room.content } else { f32::INFINITY };
+                room.letters = lines_in(room.height, line);
+            }
+        }
         self.layout.keep_room(id, room);
         room
     }
@@ -153,7 +199,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
 #[cfg(test)]
 mod tests {
-    use super::{most_lines, Doc, Letters, Tag};
+    use super::{is_ascii, lines_in, most_lines, Doc, Letters, Tag};
     use bake_host::MockHostConfig;
 
     fn lines(text: &str, limit: u8) -> Option<usize> {
@@ -170,6 +216,32 @@ mod tests {
         // It is written "\u{399}\u{308}\u{301}" in capitals.
         assert_eq!("\u{390}".to_uppercase().chars().count(), 3);
         assert_eq!(lines("\u{390}", 0), Some(5));
+    }
+
+    /// The short way says "fits" for the same lengths as the long one.
+    #[test]
+    fn a_text_with_fewer_letters_than_lines_fits() {
+        for line in [0.1, 14.4, 18.0, 19.2, 20.0, 1000.0] {
+            for height in [-1.0, 0.0, 19.9, 20.0, 57.6, 100.0, 144.0, 780.0] {
+                for letters in 0..200_u32 {
+                    let long_way = (letters + 1) as f32 * line <= height;
+                    assert_eq!(letters < lines_in(height, line), long_way, "{letters} letters, {line} in {height}");
+                }
+            }
+        }
+        assert_eq!(lines_in(f32::INFINITY, 20.0), u32::MAX);
+        assert_eq!((lines_in(100.0, f32::INFINITY), lines_in(-1.0, f32::INFINITY)), (0, 0));
+    }
+
+    #[test]
+    fn one_letter_outside_ascii_is_found_at_each_place() {
+        for size in 0..20 {
+            let plain = "a".repeat(size);
+            assert!(is_ascii(&plain), "{size}");
+            for at in 0..size {
+                assert!(!is_ascii(&format!("{}\u{e9}{}", &plain[..at], &plain[at + 1..])), "{at} of {size}");
+            }
+        }
     }
 
     /// A price ticker: each text asks in its first update, and once more after a layout.

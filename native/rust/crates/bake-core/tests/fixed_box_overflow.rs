@@ -388,6 +388,12 @@ fn other_words_in_a_flex_box_have_the_place_of_a_new_document() {
             let want = (*new_badge).text_item_insets;
             assert_ne!(before, want, "SETUP: {align}");
             assert_eq!((*badge).text_item_insets, want, "{align}");
+            // Without words there is no item, and then there is one again.
+            for words in ["", "1", "", "123"] {
+                doc.set_text(badge, words);
+                doc.commit(300., 900.);
+            }
+            assert_eq!((*badge).text_item_insets, want, "{align}, after no words");
         }
     }
 }
