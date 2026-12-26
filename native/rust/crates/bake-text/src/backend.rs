@@ -169,6 +169,12 @@ pub trait TextBackend: Send + Sync {
         None
     }
 
+    /// Whether [`Self::shape`] kerns two letters of one font that are in two runs, as its contract asks. A backend
+    /// that shapes each run apart says no. Its callers add that kerning then (`inline::Seam`), and only then.
+    fn kerns_over_seams(&self) -> bool {
+        true
+    }
+
     /// Shapes the paragraph `text` (UTF-16) whose styled ranges are `runs` (ascending,
     /// covering the text).
     fn shape(&self, text: &[u16], runs: &[ShapeRun<'_>]) -> Shaped;
