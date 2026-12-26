@@ -563,6 +563,11 @@ unsafe fn prepare(
     // The host draws a paragraph with a joined word as one text and breaks its lines itself: the core cannot move a letter.
     let moves_letters = !b.state.joined_edge || b.state.measured_apart;
     let mut kerning: Vec<(usize, f64)> = Vec::new();
+    let mut keep = |at: usize, between: f32| {
+        if between != 0. {
+            kerning.push((at, between.into()));
+        }
+    };
     let installed = bake_text::TextSystem::installed();
     let backend = installed.clone().unwrap_or_else(|| {
         let mut backend = Advances::default();
@@ -596,7 +601,9 @@ unsafe fn prepare(
                     let node = &*b.state.runs[run].node;
                     let seam = seams.next_if(|seam| !text.is_empty() && seam.at == backend.widths.len());
                     backend.append(node, text, levels.as_deref(), seam.as_ref(), metrics, styled);
-                    kerning.extend(seam.map(|seam| (seam.at, metrics.kerning(node, &seam, styled, None).into())));
+                    if let Some(seam) = seam {
+                        keep(seam.at, metrics.kerning(node, &seam, styled, None));
+                    }
                     whole.clear();
                 }
                 InlineItem::Open(_) | InlineItem::Close(_) => {}
@@ -605,12 +612,11 @@ unsafe fn prepare(
         Arc::new(backend)
     });
     if let Some(installed) = installed.as_deref().filter(|_| moves_letters) {
-        kerning.extend(InlineParagraph::seams(installed, &b.items, &b.boxes, levels.as_deref()).map(|seam| {
+        for seam in InlineParagraph::seams(installed, &b.items, &b.boxes, levels.as_deref()) {
             let run = b.state.runs.partition_point(|r| r.item < seam.item);
-            (seam.at, metrics.kerning(&*b.state.runs[run].node, &seam, styled, Some(installed)).into())
-        }));
+            keep(seam.at, metrics.kerning(&*b.state.runs[run].node, &seam, styled, Some(installed)));
+        }
     }
-    kerning.retain(|&(_, kerning)| kerning != 0.);
     let shaped = InlineParagraph::with_levels(backend, b.items, b.boxes, block, levels);
     b.state.shaped = Some(shaped.with_kerning(kerning));
     b.state

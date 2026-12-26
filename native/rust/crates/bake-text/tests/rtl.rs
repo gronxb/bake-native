@@ -263,6 +263,29 @@ mod inline {
         assert_eq!(l.atomics[0].0, 55.0);
     }
 
+    /// `{condition ? 'x' : ''}` between two texts.
+    #[test]
+    fn an_empty_text_does_not_change_the_order() {
+        for (rtl, parts) in [(true, ["אב", "גד", ""]), (false, ["ab ", "גד", "הו"])] {
+            let items = |with: bool| {
+                let mut out = Vec::new();
+                for part in parts {
+                    out.push(text(part, None));
+                    if with {
+                        out.push(text("", None));
+                    }
+                }
+                out
+            };
+            let row = |with: bool| {
+                let p = paragraph(items(with), vec![], rtl);
+                let l = p.layout(None, &[]);
+                pieces(&p, &l).into_iter().filter(|(text, ..)| !text.is_empty()).collect::<Vec<_>>()
+            };
+            assert_eq!(row(true), row(false), "rtl {rtl}");
+        }
+    }
+
     #[test]
     fn an_ltr_paragraph_with_hebrew_reorders_only_the_hebrew_run() {
         // "ab " + "גד הו" (one rtl run) + " cd": the Hebrew words swap places.

@@ -261,7 +261,9 @@ pub(super) fn split_runs(items: Vec<Item>, levels: &[u8]) -> Vec<Item> {
                     }
                 }
             }
-            Kind::Atomic(_) | Kind::Break => out.push(Item { level: at(it.start), ..it }),
+            // An empty text has no level of its own. Another one than its neighbours have would part them.
+            Kind::Text if it.start == levels.len() => out.push(Item { level: at(it.start.wrapping_sub(1)), ..it }),
+            Kind::Text | Kind::Atomic(_) | Kind::Break => out.push(Item { level: at(it.start), ..it }),
             _ => out.push(it),
         }
     }

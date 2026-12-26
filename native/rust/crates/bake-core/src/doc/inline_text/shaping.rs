@@ -118,7 +118,7 @@ impl Advances {
                 let [first, second] = seam.letters.map(|letter| letter.encode_utf16().count());
                 let (both, apart) = of_pair.split_at(first + second);
                 let (first, second) = apart.split_at(first);
-                m.keep_kerning(n, seam, [both, first, second].map(|widths| widths.iter().sum()));
+                m.keep_shaped(n, seam, [both, first, second]);
             }
             let spacing = n.computed.inherited.letter_spacing;
             self.widths

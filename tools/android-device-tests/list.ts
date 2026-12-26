@@ -204,7 +204,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     oneFamilyWithAUnicodeRangeForEachFile: 'all',
     oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
   },
-  SeamKerningDeviceTest: { aColorAloneMovesNoLetter: 'all' },
+  SeamKerningDeviceTest: {
+    aColorAloneMovesNoLetter: 'all',
+    aTextHasTheSameAdvancesWithANewPairAndWithAKnownOne: 'all',
+  },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
   TextFieldFontDeviceTest: {
     theValueTakesTheFontsOfTheList: 'all',

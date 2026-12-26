@@ -38,10 +38,12 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
             return kerning;
         }
         let pair = seam.letters.concat();
-        let widths = [pair.as_str(), seam.letters[0], seam.letters[1]].map(|text| match installed {
-            Some(backend) => shaped_width(backend, text, seam),
-            None => self.letter_width(n, text, styled),
-        });
+        let texts = [pair.as_str(), seam.letters[0], seam.letters[1]];
+        if let Some(backend) = installed {
+            let [both, first, second] = texts.map(|text| shaped_letters(backend, text, seam));
+            return self.keep_shaped(n, seam, [&both, &first, &second]);
+        }
+        let widths = texts.map(|text| self.letter_width(n, text, styled));
         self.keep_kerning(n, seam, widths)
     }
 
@@ -50,8 +52,17 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
         self.pair_entry(n, seam, |pairs, key| pairs.as_mut()?.get_ref(key).map(|size| size.width))
     }
 
+    /// The advances of the two letters together, of the first and of the second one. Letter spacing switches ligatures
+    /// off, so the width of one says nothing about spaced letters. It stands at the first letter, the second has none.
+    pub(super) unsafe fn keep_shaped(&mut self, n: &Node, seam: &Seam<'_>, advances: [&[f32]; 3]) -> f32 {
+        let widths = advances.map(|advances| advances.iter().sum::<f32>());
+        let ligature = advances[0][advances[1].len()..].iter().all(|&advance| advance == 0.);
+        let widths = if ligature && seam.style.letter_spacing != 0. { [0.; 3] } else { widths };
+        self.keep_kerning(n, seam, widths)
+    }
+
     /// `widths`: of the two letters together, of the first and of the second one.
-    pub(super) unsafe fn keep_kerning(&mut self, n: &Node, seam: &Seam<'_>, widths: [f32; 3]) -> f32 {
+    unsafe fn keep_kerning(&mut self, n: &Node, seam: &Seam<'_>, widths: [f32; 3]) -> f32 {
         let kerning = widths[0] - widths[1] - widths[2];
         let kerning = if (kerning * self.dpr).abs() <= ROUNDING { 0. } else { kerning };
         self.pair_entry(n, seam, |pairs, key| {
@@ -66,11 +77,12 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
     ) -> R {
         let i = &n.computed.inherited;
         let numeric = crate::text_extras::inherited_font_variant_numeric(n);
+        let spaced = f32::from(u8::from(seam.style.letter_spacing != 0.));
         let KerningCache { pairs, letters } = &mut *self.kerning;
         letters.clear();
         letters.extend(seam.letters);
         let key = TextMeasureKeyRef::new(
-            letters.as_str(), "", i.font_size, i.font_weight, i.font_style != 0, 1, f32::INFINITY, 0., 0., self.dpr,
+            letters.as_str(), "", i.font_size, i.font_weight, i.font_style != 0, 1, f32::INFINITY, spaced, 0., self.dpr,
         )
         .with_style(usize::from(seam.rtl), 0, numeric, text_measure::node_font_families(n));
         with(pairs, &key)
@@ -88,11 +100,11 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
 }
 
 /// Without `letter-spacing`: a ligature would have it once and its letters twice.
-fn shaped_width(backend: &dyn TextBackend, text: &str, seam: &Seam<'_>) -> f32 {
+fn shaped_letters(backend: &dyn TextBackend, text: &str, seam: &Seam<'_>) -> Vec<f32> {
     let units: Vec<u16> = text.encode_utf16().collect();
     let style = TextStyle { letter_spacing: 0., ..seam.style.clone() };
     let run = ShapeRun { range: 0..units.len(), style: &style };
-    backend.shape_directed(&units, &[run], seam.rtl).advances.iter().sum::<f64>() as f32
+    backend.shape_directed(&units, &[run], seam.rtl).advances.iter().map(|&advance| advance as f32).collect()
 }
 
 #[cfg(test)]

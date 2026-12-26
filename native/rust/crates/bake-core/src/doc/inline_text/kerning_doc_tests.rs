@@ -362,6 +362,12 @@ fn shaped(
         for (at, c) in part.char_indices() {
             let width = ink(&part[..at + c.len_utf8()], size, weight);
             widths.push(width - before);
+            if part[..at + c.len_utf8()].ends_with("fi") {
+                // One sign: its width stands at the first letter.
+                let second = std::mem::take(widths.last_mut().unwrap());
+                let first = widths.len() - 2;
+                widths[first] += second;
+            }
             widths.extend((1..c.len_utf16()).map(|_| 0.));
             before = width;
         }
@@ -396,6 +402,36 @@ fn a_pair_is_no_question_of_its_own() {
                 doc = para.doc;
             }
         }
+    }
+}
+
+/// Letter spacing switches ligatures off. Chromium 159.0.8154.6, "f" and a red "i" in Constantia at 44px: 25.70px as the
+/// ligature is, and with 2px of spacing 31.17px as without ligatures. Both spacings are in one document, in both orders.
+#[test]
+fn a_ligature_says_nothing_about_letters_with_spacing() {
+    unsafe {
+        // "x fi" is 32px wide, and 28px with its ligature.
+        let cases = [("fit", 28., 20.), ("fit spaced", 40., 30.), ("fit tight", 28., 21.)];
+        for order in [[0, 1, 2], [2, 1, 0]] {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.run_advances = Some(shaped);
+            doc.load_stylesheet(CSS);
+            for (class, width, place) in order.map(|i| cases[i]) {
+                let p = add(&mut doc, class, &[("", "x f"), ("tint", "i")]);
+                doc.commit(300., 200.);
+                let para = Para { doc, p };
+                near(para.width(), width, &format!("{class}: the box"));
+                near(para.pieces().last().unwrap().x, place, &format!("{class}: the \"i\""));
+                doc = para.doc;
+            }
+        }
+        // Kerning stays with a spacing.
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.run_advances = Some(shaped);
+        doc.load_stylesheet(CSS);
+        let p = add(&mut doc, "fit spaced", &[("", "A"), ("tint", "V")]);
+        doc.commit(300., 200.);
+        near(Para { doc, p }.width(), 17., "\"AV\" with spacing");
     }
 }
 

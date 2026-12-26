@@ -48,14 +48,58 @@ class SeamKerningDeviceTest {
         return columns.first() to columns.last()
     }
 
-    /** Two paragraphs for each word: in one color, and with its second part in red. */
-    @Test
-    fun aColorAloneMovesNoLetter() {
+    private fun open() {
         activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         ) as ImeTestPlainActivity
+    }
+
+    /**
+     * The core sends a new pair of letters behind the second text, in one question, and a known pair not at all. The
+     * letters of the pair must not change the text before them: here it ends in a mark and in an Arabic letter that joins.
+     */
+    @Test
+    fun aTextHasTheSameAdvancesWithANewPairAndWithAKnownOne() {
+        open()
+        val words = listOf("A" to "Ve\u0301", "\u05D0" to "\u05D1 \u0645\u062D", "A" to "V \u0645\u062D")
+        read {
+            val measurer = BakeTextMeasurer(activity.resources.displayMetrics.density)
+            // The level of each part is even (left to right) or odd.
+            val parts = listOf(listOf(3 to 0), listOf(4 to 1), listOf(2 to 0, 4 to 1))
+            words.forEachIndexed { i, (first, second) ->
+                val own = parts[i]
+                val pair = first + second[0]
+                val rtl = if (i == 1) 1 else 0
+                val ends = listOf(2, 3, 4).map { second.length + it to rtl }
+                val cuts = { all: List<Pair<Int, Int>> -> all.map { (end, odd) -> end * 2 + odd }.toIntArray() }
+                val known = measurer.runAdvances(
+                    "", second, 44f, 400, false, rtl == 1, 0, if (own.size > 1) cuts(own) else null,
+                ).take(second.length)
+                val new = measurer.runAdvances("", second + pair + pair, 44f, 400, false, false, 0, cuts(own + ends))
+                assertEquals("the advances of word $i", known, new.take(second.length))
+                assertTrue("SETUP: the pair of word $i has a width", new[second.length] > 0f)
+            }
+            // The first paragraph of each word asks for its pair, the second one knows it.
+            show(words.flatMap { (a, b) -> listOf(listOf(a, b), listOf(a, b)) })
+        }
+        SystemClock.sleep(500)
+        read {
+            val views = texts(root)
+            assertEquals("SETUP: the texts", 2 * words.size, views.size)
+            words.indices.forEach { i ->
+                val (new, known) = views[2 * i] to views[2 * i + 1]
+                assertEquals("the box of word $i", new.width, known.width)
+                assertEquals("the ink of word $i", ink(new), ink(known))
+            }
+        }
+    }
+
+    /** Two paragraphs for each word: in one color, and with its second part in red. */
+    @Test
+    fun aColorAloneMovesNoLetter() {
+        open()
         val words = listOf("A" to "V", "T" to "o", "L" to "T", "P" to ".", "x " to "T")
-        read { show(words) }
+        read { show(words.flatMap { (a, b) -> listOf(listOf(a + b), listOf(a, b)) }) }
         SystemClock.sleep(500)
         read {
             val dp = activity.resources.displayMetrics.density
@@ -81,25 +125,27 @@ class SeamKerningDeviceTest {
         }
     }
 
-    private fun show(words: List<Pair<String, String>>) {
+    /** One paragraph for each list of texts. The second text of a paragraph is red. */
+    private fun show(paragraphs: List<List<String>>) {
         val dp = activity.resources.displayMetrics.density
         root = BakeNativeRootView(activity)
         val place = FrameLayout.LayoutParams((280 * dp).toInt(), (520 * dp).toInt())
         place.leftMargin = (24 * dp).toInt()
         place.topMargin = (60 * dp).toInt()
         activity.setContentView(FrameLayout(activity).apply { addView(root, place) })
-        val list = words.joinToString(", ") { (a, b) -> "['$a', '$b']" }
+        val list = paragraphs.joinToString(", ") { texts -> texts.joinToString(", ", "[", "]") { "'$it'" } }
         root.loadBundle(
             null,
             """
             var css = '.p { position: absolute; font-size: 44px; line-height: 52px; color: #000; } .red { color: #f00; }';
             if (!__bn.stylesheet(css, 'app.css')) throw new Error('SETUP: the style sheet was refused');
             function text(name, value) { var n = __bn.create(1); __bn.className(n, name); if (value) __bn.text(n, value); return n; }
-            [$list].forEach(function (word) {
-                __bn.insert(__bn.root(), text('p', word[0] + word[1]), null);
-                var p = text('p');
-                __bn.insert(p, text('', word[0]), null);
-                __bn.insert(p, text('red', word[1]), null);
+            [$list].forEach(function (texts) {
+                var p = text('p', texts.length === 1 ? texts[0] : '');
+                if (texts.length === 2) {
+                    __bn.insert(p, text('', texts[0]), null);
+                    __bn.insert(p, text('red', texts[1]), null);
+                }
                 __bn.insert(__bn.root(), p, null);
             });
             __bn.commit();
