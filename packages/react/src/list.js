@@ -16,7 +16,6 @@ import {
   STICKY_BOTTOM_THRESHOLD,
   createListSlotPool,
   createTimelineLayout,
-  moveSmoothScroll,
   createWebListViewportObserver,
   defaultListKey,
   listRowKey,
@@ -337,14 +336,14 @@ function TimelineWebList({
     if (!node) return;
     // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
     if (smoothTargetRef.current !== null) {
-      smoothTargetRef.current = moveSmoothScroll(node, smoothTargetRef.current, targetY);
+      smoothTargetRef.current = layout.moveSmoothScroll(node, smoothTargetRef.current, targetY);
       return;
     }
     if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
       programmaticScrollRef.current = { target: targetY, time: Date.now() };
       node.scrollTop = targetY;
     }
-  }, []);
+  }, [layout]);
 
   const handleMeasure = useCallback(
     (row, key, height) => {
@@ -373,9 +372,13 @@ function TimelineWebList({
   useLayoutEffect(() => {
     const node = el.current;
     if (!node) return undefined;
-    const cancelSmoothOnUserInput = () => {
+    // The scroll of the app ends where the browser has it now.
+    const stopReaderInput = layout.onReaderInput(node, () => {
+      if (smoothTargetRef.current === null) return;
       smoothTargetRef.current = null;
-    };
+      layout.onUserScroll(node.scrollTop || 0);
+      rerender();
+    });
     const onNativeScroll = () => {
       const top = node.scrollTop || 0;
       const smoothTarget = smoothTargetRef.current;
@@ -411,15 +414,10 @@ function TimelineWebList({
     };
     onResize();
     node.addEventListener('scroll', onNativeScroll, { passive: true });
-    node.addEventListener('wheel', cancelSmoothOnUserInput, { passive: true });
-    node.addEventListener('pointerdown', cancelSmoothOnUserInput, { passive: true });
-    node.addEventListener('touchstart', cancelSmoothOnUserInput, { passive: true });
     window.addEventListener('resize', onResize);
     return () => {
       node.removeEventListener('scroll', onNativeScroll);
-      node.removeEventListener('wheel', cancelSmoothOnUserInput);
-      node.removeEventListener('pointerdown', cancelSmoothOnUserInput);
-      node.removeEventListener('touchstart', cancelSmoothOnUserInput);
+      stopReaderInput();
       window.removeEventListener('resize', onResize);
     };
   }, [layout, syncDomScroll]);

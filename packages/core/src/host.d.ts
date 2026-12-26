@@ -314,7 +314,6 @@ export declare function createListSlotPool(
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
-export declare function moveSmoothScroll(node: any, goal: number, top: number): number | null;
 export declare function virtualLast(
   scrollY: number,
   top: number,
