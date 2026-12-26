@@ -6,9 +6,9 @@ import XCTest
 /// A page whose navigation bar is hidden goes back with a swipe, as a page with a bar does.
 /// The root is smaller than the window and offset in it, inside a card of the host's screen.
 ///
-/// UIKit drives no recognizer without a finger, so these tests ask the delegate that each recognizer really has the
-/// questions that UIKit asks it. UIKit's own object refuses a hidden bar in `_gestureRecognizer:shouldReceiveEvent:`,
-/// which only its class answers. `testUIKitsOwnAnswers` proves that the questions here show the difference.
+/// UIKit drives no recognizer without a finger, and its own delegate refuses a hidden bar without saying so in a public
+/// question. So these tests check the wiring: which delegate each recognizer has, and what it answers when it is not
+/// UIKit's. Only a finger on a device proves that a page goes back.
 @MainActor
 final class HiddenBarBackSwipeTests: XCTestCase {
   private final class Touch: UITouch {
@@ -155,20 +155,16 @@ final class HiddenBarBackSwipeTests: XCTestCase {
       settle(pages: count)
     }
 
-    /// Whether each gesture takes a finger at the edge of the page: the questions that UIKit asks, in its order.
+    /// Whether each gesture takes a finger at the edge of the page, by the public questions in UIKit's order.
     func takesASwipe() -> [Bool] {
       guard let page = nav.topViewController?.view else { return [] }
       let touch = Touch(page)
-      return nav.backGestures.map { gesture in
+      return zip(nav.backGestures, areUIKits).map { gesture, isUIKits in
+        if isUIKits, nav.isNavigationBarHidden { return false }
         guard let delegate = gesture.delegate else { return true }
-        let event = NSSelectorFromString("_gestureRecognizer:shouldReceiveEvent:")
-        if let object = delegate as? NSObject, object.responds(to: event) {
-          typealias Ask = @convention(c) (NSObject, Selector, UIGestureRecognizer, UIEvent) -> Bool
-          let ask = unsafeBitCast(object.method(for: event), to: Ask.self)
-          guard ask(object, event, gesture, Event(touch)) else { return false }
-        }
-        guard delegate.gestureRecognizer?(gesture, shouldReceive: touch) ?? true else { return false }
-        return delegate.gestureRecognizerShouldBegin?(gesture) ?? true
+        return delegate.gestureRecognizer?(gesture, shouldReceive: Event(touch)) ?? true
+          && delegate.gestureRecognizer?(gesture, shouldReceive: touch) ?? true
+          && delegate.gestureRecognizerShouldBegin?(gesture) ?? true
       }
     }
 
@@ -181,16 +177,31 @@ final class HiddenBarBackSwipeTests: XCTestCase {
 
   private func all(_ stage: Stage, _ answer: Bool) -> [Bool] { stage.nav.backGestures.map { _ in answer } }
 
-  /// Calibration: with pages of the host only, the same questions get a yes with a bar and a no without one.
-  func testUIKitsOwnAnswers() {
+  /// The repair leaves the questions about a touch to UIKit's object, so that one must not refuse them for a hidden bar.
+  /// The log keeps all its answers, because they can differ between versions of iOS.
+  func testUIKitDoesNotRefuseATouchForAHiddenBar() throws {
     let stage = Stage(.hiddenHeader)
     defer { stage.close() }
     stage.nav.pushViewController(UIViewController(), animated: false)
     stage.settle()
     XCTAssertFalse(stage.nav.backGestures.isEmpty, "SETUP: UIKit has no gesture")
-    XCTAssertEqual(stage.takesASwipe(), all(stage, true), "with a bar")
-    stage.nav.setNavigationBarHidden(true, animated: false)
-    XCTAssertEqual(stage.takesASwipe(), all(stage, false), "without a bar")
+    XCTAssertEqual(stage.areUIKits, all(stage, true), "SETUP: not UIKit's delegate")
+    let touch = Touch(try XCTUnwrap(stage.nav.topViewController?.view))
+    let system = ProcessInfo.processInfo.operatingSystemVersionString
+    for hidden in [false, true] {
+      stage.nav.setNavigationBarHidden(hidden, animated: false)
+      for (name, gesture) in zip(["edge", "content"], stage.nav.backGestures) {
+        let uikits = try XCTUnwrap(gesture.delegate)
+        let event = uikits.gestureRecognizer?(gesture, shouldReceive: Event(touch))
+        let receives = uikits.gestureRecognizer?(gesture, shouldReceive: touch)
+        let begins = uikits.gestureRecognizerShouldBegin?(gesture)
+        func text(_ answer: Bool?) -> String { answer.map(String.init) ?? "not asked" }
+        let answers = "event \(text(event)), touch \(text(receives)), begin \(text(begins))"
+        print("BACK-SWIPE \(system) \(name) bar hidden \(hidden): \(answers)")
+        XCTAssertNotEqual(event, false, "\(name), bar hidden \(hidden): the event")
+        XCTAssertNotEqual(receives, false, "\(name), bar hidden \(hidden): the touch")
+      }
+    }
   }
 
   func testAPageWithAHiddenBarGoesBackWithASwipe() {
@@ -342,6 +353,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
           delegate.gestureRecognizer?(gesture, shouldRequireFailureOf: pan),
           delegate.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: pan),
           delegate.gestureRecognizer?(gesture, shouldReceive: Touch(scroller)),
+          delegate.gestureRecognizer?(gesture, shouldReceive: Event(Touch(scroller))),
         ]
       }
       XCTAssertEqual(answers(now), answers(uikit))
