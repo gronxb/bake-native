@@ -1,9 +1,10 @@
 {
   "name": "file-system",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Sandboxed file I/O, temporary file handoff, directory operations and HTTP file downloads.",
   "bake": ">=0.14.0",
   "upgradeNotes": {
-    "2.0.0": "On a desktop, documentDirectory, cacheDirectory and tempDirectory are now folders of this app. macOS: ~/Library/Application Support/<app id>/Documents/, ~/Library/Caches/<app id>/ and $TMPDIR/<app id>/, before: ~/Documents/, ~/Library/Caches/ and $TMPDIR/. Windows: %LOCALAPPDATA%\\BakeNative\\apps\\<app id>\\Documents\\ and ...\\Cache\\, and %TEMP%\\BakeNative\\<app id>\\, before: %LOCALAPPDATA%\\BakeNative\\Documents\\ and ...\\Cache\\, and %TEMP%\\bakenative-tmp\\. Nothing is moved: copy the files that your app wrote to the old folders. iOS, Android, the web and sandboxed macOS apps keep their folders."
+    "2.0.0": "On a desktop, documentDirectory, cacheDirectory and tempDirectory are now folders of this app. macOS: ~/Library/Application Support/<app id>/Documents/, ~/Library/Caches/<app id>/ and $TMPDIR/<app id>/, before: ~/Documents/, ~/Library/Caches/ and $TMPDIR/. Windows: %LOCALAPPDATA%\\BakeNative\\apps\\<app id>\\Documents\\ and ...\\Cache\\, and %TEMP%\\BakeNative\\<app id>\\, before: %LOCALAPPDATA%\\BakeNative\\Documents\\ and ...\\Cache\\, and %TEMP%\\bakenative-tmp\\. Nothing is moved: copy the files that your app wrote to the old folders. iOS, Android, the web and sandboxed macOS apps keep their folders.",
+    "2.1.0": "delete, move, copy, writeAsString and downloadFile refuse documentDirectory, cacheDirectory, tempDirectory and every folder above them, with E_ARGUMENT, when the call would delete, move or replace the folder. Delete what is in the folder instead: readDirectory names it. To put a folder back, copy its entries one by one."
   }
 }

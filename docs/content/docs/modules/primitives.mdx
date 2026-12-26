@@ -162,8 +162,11 @@ From version 2.0.0 of this module, each app has its own folders on a desktop. Th
 | Check file size and MIME type | `getInfo(uri)` |
 | Read or write binary data | Pass `{ encoding: 'base64' }` to `readAsString` or `writeAsString` |
 | Manage files | `copy(from, to)`, `move(from, to)`, `delete(uri)` |
+| Empty a directory | Call `delete` on each name from `readDirectory(uri)` |
 | Manage folders | `makeDirectory(uri, { intermediates: true })`, `readDirectory(uri)` |
 | Save an HTTP response | `downloadFile(url, to)` returns `uri`, `status` and `headers` |
+
+From version 2.1.0, an app cannot lose its three directories. A call that would delete, move or replace one of them, or a folder above one, fails with `E_ARGUMENT`.
 
 ## Refresh when the app returns [#lifecycle]
 

@@ -1,8 +1,8 @@
 // KvStorage on Windows: one JSON file per store id, "<id>.json" (an object of strings) in
-// %LOCALAPPDATA%\BakeNative\kv-storage\<app>\, <app> being the executable's name, so two apps
-// never share a store. Plain std, so it also runs on the GPUI desktop host elsewhere (macOS:
-// ~/Library/Application Support/BakeNative/kv-storage/<app>/). Kept across launches; removed
-// with the user's app data. Spec: KvStorage.native.ts next to this file. Copied into the app by
+// %LOCALAPPDATA%\BakeNative\apps\<app id>\kv-storage\, so two apps never share a store. An earlier version
+// used BakeNative\kv-storage\<name of the program>\: a packaged app copies its stores from there once and
+// changes nothing there. Kept across launches; removed with the user's app data. Plain std, so its tests
+// run everywhere. Spec: KvStorage.native.ts next to this file. Copied into the app by
 // `bake add kv-storage` (registry/modules/kv-storage); the app owns it.
 //
 // Every member is synchronous and runs on the JS thread. Each file is read once per process into
@@ -12,6 +12,7 @@
 // of strings fails with E_FAILED rather than being replaced.
 
 use crate::kv_storage_spec::*;
+use bake_runtime::app_directories::{is_development, AppDirectories};
 use bake_runtime::modules::ModuleError;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -29,37 +30,24 @@ fn cache() -> &'static Mutex<HashMap<PathBuf, Store>> {
 
 pub struct KvStorageModule {
     dir: PathBuf,
+    /// Where an earlier version of this module kept the stores.
+    old: Option<PathBuf>,
 }
 
 impl KvStorageModule {
     /// Stores in `dir` (tests pass a directory of their own).
     pub fn with_dir(dir: PathBuf) -> Self {
-        Self { dir }
+        Self { dir, old: None }
     }
-}
-
-/// The user's app data folder: %LOCALAPPDATA% on Windows, ~/Library/Application Support on
-/// macOS (the GPUI desktop host), $XDG_DATA_HOME or ~/.local/share elsewhere.
-fn app_data() -> PathBuf {
-    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let found = if cfg!(windows) {
-        var("LOCALAPPDATA").or_else(|| var("USERPROFILE").map(|h| h.join("AppData").join("Local")))
-    } else if cfg!(target_os = "macos") {
-        var("HOME").map(|h| h.join("Library").join("Application Support"))
-    } else {
-        var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local").join("share")))
-    };
-    found.unwrap_or_else(std::env::temp_dir)
 }
 
 impl Default for KvStorageModule {
     fn default() -> Self {
-        let base = app_data();
-        let app = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
-            .unwrap_or_else(|| "app".to_string());
-        Self::with_dir(base.join("BakeNative").join("kv-storage").join(app))
+        let own = AppDirectories::current();
+        // The name of a packaged program was the name of its folder. A program of `bake dev` has a new name each time.
+        let program = std::env::current_exe().ok().and_then(|p| p.file_stem().map(PathBuf::from));
+        let old = own.old_key_values.as_ref().filter(|_| !is_development()).zip(program);
+        Self { dir: own.key_values.clone(), old: old.map(|(folder, name)| folder.join(name)) }
     }
 }
 
@@ -85,11 +73,36 @@ impl KvStorageModule {
         Ok(self.dir.join(format!("{id}.json")))
     }
 
+    /// Once: afterwards `dir` is there, so a store that the app removed does not come back.
+    fn copy_old_stores(&self) -> Result<(), ModuleError> {
+        let Some(old) = self.old.as_ref().filter(|old| !self.dir.exists() && old.is_dir()) else { return Ok(()) };
+        // All or nothing: the folder gets its name when every store is in it.
+        let part = self.dir.with_extension(format!("{}.tmp", std::process::id()));
+        let copy = || {
+            fs::create_dir_all(&part)?;
+            for entry in fs::read_dir(old)? {
+                let from = entry?.path();
+                if from.extension().is_some_and(|e| e == "json") {
+                    fs::copy(&from, part.join(from.file_name().unwrap_or_default()))?;
+                }
+            }
+            fs::rename(&part, &self.dir)
+        };
+        copy().or_else(|e: std::io::Error| {
+            let _ = fs::remove_dir_all(&part);
+            if self.dir.exists() {
+                return Ok(()); // another process of this app was faster
+            }
+            Err(ModuleError::new("E_FAILED", format!("could not copy the stores in {}: {e}", old.display())))
+        })
+    }
+
     /// Runs `f` on the store at `path` (read from disk the first time); `f` returns whether it
     /// changed the store, which is then written back.
     fn with_store<R>(&self, path: PathBuf, f: impl FnOnce(&mut Store) -> (R, bool)) -> Result<R, ModuleError> {
         let mut all = cache().lock().unwrap_or_else(|e| e.into_inner());
         if !all.contains_key(&path) {
+            self.copy_old_stores()?;
             let store = read(&path)?;
             all.insert(path.clone(), store);
         }
@@ -194,6 +207,56 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bakenative-kv-tests-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
+    }
+
+    /// Only compares paths: the folder of a real app is neither made nor read.
+    #[test]
+    fn an_app_gets_a_folder_of_its_own() {
+        let own = bake_runtime::app_directories::AppDirectories::current();
+        assert_eq!(KvStorageModule::default().dir, own.key_values);
+    }
+
+    #[test]
+    fn the_stores_of_an_earlier_version_are_copied_once() {
+        let root = temp("earlier");
+        let (old, dir) = (root.join("Program"), root.join("apps/one/kv-storage"));
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("default.json"), r#"{"a":"1"}"#).unwrap();
+        fs::write(old.join("more.json"), r#"{"b":"2"}"#).unwrap();
+        fs::write(old.join("more.json.7.tmp"), "half").unwrap();
+        let m = KvStorageModule { dir: dir.clone(), old: Some(old.clone()) };
+        assert_eq!(m.get_string("a".into(), None).unwrap().as_deref(), Some("1"));
+        assert_eq!(m.get_string("b".into(), id("more")).unwrap().as_deref(), Some("2"));
+        let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        names.sort();
+        assert_eq!(names, ["default.json", "more.json"]);
+
+        m.set("a".into(), "new".into(), None).unwrap();
+        m.clear_all(id("more")).unwrap();
+        cache().lock().unwrap().retain(|path, _| !path.starts_with(&root)); // as after a restart
+        assert_eq!(m.get_string("a".into(), None).unwrap().as_deref(), Some("new"));
+        assert_eq!(m.get_string("b".into(), id("more")).unwrap(), None, "what the app removed stays away");
+        assert_eq!(fs::read_to_string(old.join("default.json")).unwrap(), r#"{"a":"1"}"#, "nothing old changes");
+        assert!(old.join("more.json").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Without this, the app would start empty and write over the chance to get its values.
+    #[test]
+    fn stores_that_cannot_be_copied_are_an_error_and_not_empty() {
+        let root = temp("uncopied");
+        let old = root.join("Program");
+        fs::create_dir_all(old.join("default.json")).unwrap(); // a folder: no file can be read there
+        fs::create_dir_all(root.join("apps")).unwrap();
+        let dir = root.join("apps/kv-storage");
+        let m = KvStorageModule { dir: dir.clone(), old: Some(old.clone()) };
+        assert_eq!(m.get_string("a".into(), None).unwrap_err().code, "E_FAILED");
+        assert_eq!(m.set("a".into(), "1".into(), None).unwrap_err().code, "E_FAILED");
+        assert!(!dir.exists());
+        fs::remove_dir(old.join("default.json")).unwrap();
+        fs::write(old.join("default.json"), r#"{"a":"1"}"#).unwrap();
+        assert_eq!(m.get_string("a".into(), None).unwrap().as_deref(), Some("1"), "the next call tries again");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

@@ -36,6 +36,21 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
     override val cacheDirectory: String = ensureSlash(context.cacheDir.toURI().toString())
     override val tempDirectory: String = ensureSlash(tmpDir.toURI().toString())
 
+    private val folders = listOf(context.filesDir, context.cacheDir, tmpDir)
+
+    /**
+     * An app never loses a folder that it has from the start: neither the folder nor one above it is deleted,
+     * moved or replaced.
+     */
+    private fun keepAppFolders(file: File, call: String, uri: String) {
+        if (hasAppFolder(file)) {
+            throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.$call: \"$uri\" is a folder of the app, or has one in it")
+        }
+    }
+
+    /** [file] is a folder of the app or one above it. Follows links, and only looks. */
+    internal fun hasAppFolder(file: File): Boolean = folders.any { isIn(File(it, "in it"), file) }
+
     override suspend fun toTempFile(uri: String): FileInfo {
         val handoffDir = File(tmpDir, "handoff").apply { mkdirs() }
         if (uri.startsWith("http://", ignoreCase = true) || uri.startsWith("https://", ignoreCase = true)) {
@@ -150,6 +165,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             }
         }
         try {
+            keepAppFolders(file, "writeAsString", uri)
             replace(file) { it.writeBytes(bytes) }
         } catch (e: IOException) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.writeAsString: ${e.message ?: e}")
@@ -162,6 +178,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             if (options?.idempotent == true) return
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.delete: \"$uri\" does not exist")
         }
+        keepAppFolders(file, "delete", uri)
         val ok = if (file.isDirectory) file.deleteRecursively() else file.delete()
         if (!ok) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.delete: could not delete \"$uri\"")
@@ -178,6 +195,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             val srcCanon = src.canonicalPath
             val dstCanon = dst.canonicalPath
             if (srcCanon == dstCanon) return
+            keepAppFolders(dst, "copy", to)
             if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
                 throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot copy directory \"$from\" into itself \"$to\"")
             }
@@ -200,6 +218,8 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             val srcCanon = src.canonicalPath
             val dstCanon = dst.canonicalPath
             if (srcCanon == dstCanon) return
+            keepAppFolders(src, "move", from)
+            keepAppFolders(dst, "move", to)
             if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
                 throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot move directory \"$from\" into itself \"$to\"")
             }
@@ -253,6 +273,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.downloadFile: \"$url\" must be an http or https URL")
         }
         val dest = resolveFile(to)
+        keepAppFolders(dest, "downloadFile", to)
         var conn: HttpURLConnection? = null
         try {
             conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
