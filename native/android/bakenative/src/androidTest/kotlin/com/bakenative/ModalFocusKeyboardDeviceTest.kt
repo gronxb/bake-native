@@ -103,7 +103,8 @@ class ModalFocusKeyboardDeviceTest {
         assertTrue("SETUP: Tab reaches the field", read { field.isFocused })
         shell("input keyevent 41")
         waitForTheModal()
-        if (keyboardIsShown()) waitForKeyboard("the Modal has no text field", false)
+        // The key in the field can also bring the keyboard, and until that is gone it can take the Back key.
+        waitForKeyboard("SETUP: the Modal has no text field", false)
         closeTheModalWithBack()
     }
 
