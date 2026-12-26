@@ -20,7 +20,8 @@ function fixture(t) {
   return root;
 }
 
-test('the repository verifier runs app E2E and reports first-screen regressions', { timeout: 120_000 }, (t) => {
+// Five runs of the verifier: 86 s on a Windows PC on 2026-12-26, so the machine decides the time.
+test('the repository verifier runs app E2E and reports first-screen regressions', { timeout: 240_000 }, (t) => {
   const root = fixture(t);
   mkdirSync(join(root, 'src'));
   mkdirSync(join(root, 'node_modules/@e2e-dev'), { recursive: true });
