@@ -560,7 +560,8 @@ fn a_placeholder_and_a_field_from_right_to_left_are_drawn_from_the_left_edge_of_
 
         let shown = ShownText::new(p.value, p.secure);
         let (drawn, _, color) = text_and_color(&p, &shown, 0xFF11_1111);
-        assert_eq!((drawn, color.1), (text, if value.is_empty() { 0.5 } else { 1.0 }), "{css}");
+        // The browser default of a placeholder, which the core resolves (`a_placeholder_without_a_color_has_the_browser_default`).
+        assert_eq!((drawn, color), (text, if value.is_empty() { 0xFF75_7575 } else { 0xFF11_1111 }), "{css}");
         let style = FieldStyle { width: 300.0, height: 40.0, line_height: 25.0, align: p.text_align, multiline: false, longest_piece: None };
         let lines = FieldLines::of(drawn, style, |s| s.chars().count() as f32 * 10.0);
         let room = 300.0 - text.chars().count() as f32 * 10.0;
