@@ -335,7 +335,10 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
 
     // Only bordered lists can have a padding-box background or a border ring.
-    if hasBorder { bakePlaceBoxDecorations(of: self) }
+    if hasBorder {
+      bakePlaceBoxDecorations(of: self)
+      bakeLayoutClipBackdrop(of: self)
+    }
 
     syncContentSizeToCoreIfNeeded()
     syncBoundSlotLayoutsToCore()
@@ -675,6 +678,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let sizeChanged = frame.size != rect.size
     if frame != rect {
       frame = rect
+      if hasBorder { bakeLayoutClipBackdrop(of: self) }
     }
     if sizeChanged {
       syncMetricsViewportIfNeeded()
@@ -687,7 +691,13 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   func applyVisual(_ visual: bake_applied_visual) {
     hasBorder = visual.border_width > 0
     bakeApplyLayers(self, visual)
+    bakeLayoutClipBackdrop(of: self)
     clipsToBounds = true
+  }
+
+  override public func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    bakeLayoutClipBackdrop(of: self)
   }
 
   // MARK: - UICollectionViewDataSource
@@ -784,6 +794,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     guard let hit = super.hitTest(point, with: event), !bakeLeaves(hit) else { return nil }
     // With `none` only a row with `auto` is left, and it gets the touch also while the list moves, as in Chromium.
     let passes = bakeAuxState(for: self, create: false)?.passesPointerThrough == true
+    // The rows end at the padding edge, so the border takes the touch itself or, with `none`, lets it through.
+    guard bounds.inset(by: bakeClipInsets(of: self)).contains(point) else { return passes ? nil : self }
     return !passes && BakeCoasting.takes(self, event) ? self : hit
   }
 

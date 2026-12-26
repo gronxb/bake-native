@@ -509,6 +509,11 @@ internal class BakeBoxVisual {
         clipToBounds(canvas, x + l, y + t, x + w - r, y + h - b, contour)
     }
 
+    /** Whether a clipping box shows its children at `(x, y)`: the edge of [clipChildren] without its corners. */
+    fun showsChildrenAt(x: Float, y: Float, w: Int, h: Int): Boolean =
+        borderIsRing || borderWidthPx <= 0f ||
+            BakeHitTestLogic.isInsideBorder(x, y, w, h, sideWidths[0], sideWidths[1], sideWidths[2], sideWidths[3])
+
     /** `background-clip: padding-box`: the color or gradient fills the padding box only. */
     private fun drawPaddingBoxBackground(canvas: Canvas, w: Float, h: Float) {
         val ins = sideWidths

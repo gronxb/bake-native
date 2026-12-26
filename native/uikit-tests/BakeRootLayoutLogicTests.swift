@@ -839,7 +839,7 @@ final class BakeRootLayoutLogicTests: XCTestCase {
       windowBounds: CGRect(x: 0, y: 0, width: 390, height: 844),
       ancestors: [
         BakeLayoutDumpAncestorClip(
-          frameInWindow: CGRect(x: 40, y: 239, width: 200, height: 4),
+          clipInWindow: CGRect(x: 40, y: 239, width: 200, height: 4),
           clipsToBounds: true,
           isHidden: false,
           alpha: 1.0,

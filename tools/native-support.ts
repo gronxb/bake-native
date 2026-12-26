@@ -551,6 +551,57 @@ export function supportMarkdown(css) {
     ),
     '',
   );
+  out.push('### Boxes that cut their children [#clipping-boxes]', '');
+  out.push(
+    table(
+      ['Box', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          'A `List` with a border',
+          'Cuts the rows inside the border',
+          'Android, macOS and Windows can draw the rows over the border',
+          'Set the border on a `View` around the `List`',
+        ],
+        [
+          'A box with `overflow: hidden`, a `ScrollView` or a `List`, with `border-radius`',
+          'Cuts the children along the round corners',
+          'macOS and Windows round a child only if its edges meet the corner. Android does not round the rows of a `List`',
+          'Set the radius on a `View` around it, with enough `padding` to keep the children out of the corners',
+        ],
+        [
+          'A `ScrollView` or a `List` whose corners have different radii',
+          'Cuts the children along each corner',
+          'iOS cuts every corner with the largest radius',
+          'Set the radii on a `View` with `overflow: hidden` around it',
+        ],
+        [
+          'A box with `overflow: hidden`, a `ScrollView` or a `List`, with a see-through border and `opacity` below 1',
+          'Cuts the children inside the border',
+          'iOS also draws them in the border',
+          'Set `opacity` on a box around it',
+        ],
+        [
+          'A box with `overflow: hidden`, a see-through border and `background-image: url(…)`',
+          'Cuts the children inside the border',
+          'iOS also draws them in the border',
+          'Set the image on a box around it',
+        ],
+        [
+          'A box with `overflow: hidden`, a `ScrollView` or a `List`, if a `transform` on it or on a box around it rotates, skews or flips it',
+          'Cuts the children inside the border',
+          'macOS and Windows cut them at the upright rectangle around the box',
+          'Keep the children inside the box. Do not rotate, skew or flip a `ScrollView` or a `List`',
+        ],
+        [
+          'A box with `overflow-x: clip` or `overflow-y: clip`, and the other axis `visible`',
+          'Shows the children on the other axis',
+          'Cuts the children on both axes',
+          'Move the children that should show out of the box',
+        ],
+      ],
+    ),
+    '',
+  );
   return out.join('\n').trimEnd() + '\n';
 }
 

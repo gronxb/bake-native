@@ -337,7 +337,7 @@ class BakeScroll(context: Context) : BakeView(context) {
         if (clips && !inSelf) return -1
         val mask = BakeTouchAction.get(view)
         val merged = inheritedAxes and BakeScrollMath.touchActionAllowedAxes(mask)
-        if (view is ViewGroup) {
+        if (view is ViewGroup && (view !is BakeView || view.showsChildrenAt(x, y))) {
             val local = FloatArray(2)
             var childHit = -1
             firstChildInReversePaintOrder(view) { c ->

@@ -362,6 +362,7 @@ extension BakeUIKitHost {
       }
       updateStickyOwners(in: child)
     }
+    bakeRestoreClipBackdrops(around: child, in: parent)
     if !(parent is BakeText) && parent.accessibilityTraits == .staticText && parent.isAccessibilityElement {
       parent.isAccessibilityElement = false
     }
