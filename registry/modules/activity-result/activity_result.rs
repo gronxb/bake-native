@@ -4,7 +4,6 @@
 
 use crate::activity_result_spec::*;
 use bake_runtime::app_directories::AppDirectories;
-use bake_runtime::file_address::address_or_path;
 use bake_runtime::modules::ModuleError;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -72,7 +71,7 @@ impl ActivityResultSpec for ActivityResultModule {
         if let Some(max) = limit {
             paths.truncate(max as usize);
         }
-        let assets = paths.iter().map(|p| asset_from_path(p)).collect::<Result<_, _>>()?;
+        let assets = paths.iter().map(|p| asset_from_path(p)).collect();
         Ok(PickerResult { canceled: false, assets })
     }
 
@@ -211,8 +210,13 @@ fn validate_redirect_url(raw: &str, context: &str) -> Result<(), ModuleError> {
     Ok(())
 }
 
-fn uri_of(path: &Path) -> Result<String, ModuleError> {
-    address_or_path(path).map_err(|why| ModuleError::new("E_ARGUMENT", why))
+fn path_to_file_uri(path: &Path) -> String {
+    let normalized = path.to_string_lossy().replace('\\', "/");
+    if normalized.starts_with('/') {
+        format!("file://{normalized}")
+    } else {
+        format!("file:///{normalized}")
+    }
 }
 
 fn mime_for_extension(ext: &str) -> Option<String> {
@@ -237,19 +241,19 @@ fn mime_for_extension(ext: &str) -> Option<String> {
     Some(m.to_string())
 }
 
-fn asset_from_path(path: &Path) -> Result<PickedAsset, ModuleError> {
+fn asset_from_path(path: &Path) -> PickedAsset {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
     let mime_type = path.extension().and_then(|e| mime_for_extension(&e.to_string_lossy()));
     let size = std::fs::metadata(path).ok().map(|m| m.len() as i64);
-    Ok(PickedAsset {
-        uri: uri_of(path)?,
+    PickedAsset {
+        uri: path_to_file_uri(path),
         name,
         mimeType: mime_type,
         width: None,
         height: None,
         size,
         duration: None,
-    })
+    }
 }
 
 fn document_from_path(path: &Path, copy_to_cache: bool) -> Result<PickedDocument, ModuleError> {
@@ -275,7 +279,7 @@ fn document_from_path(path: &Path, copy_to_cache: bool) -> Result<PickedDocument
     };
     let size = std::fs::metadata(&target).ok().map(|m| m.len() as i64);
     Ok(PickedDocument {
-        uri: uri_of(&target)?,
+        uri: path_to_file_uri(&target),
         name,
         mimeType: mime_type,
         size,
@@ -492,6 +496,15 @@ mod tests {
         fn shell_open(&self, _url: &str) -> bool {
             *self.browser_ok.lock().unwrap()
         }
+    }
+
+    // Red side only: main's module code has no such functions, so the tests get its answers in the new form.
+    fn uri_of(path: &Path) -> Result<String, ModuleError> {
+        Ok(path_to_file_uri(path))
+    }
+
+    fn asset_from_path(path: &Path) -> Result<PickedAsset, ModuleError> {
+        Ok(super::asset_from_path(path))
     }
 
     #[test]

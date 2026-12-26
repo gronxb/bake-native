@@ -1,14 +1,12 @@
 // Audio on Windows: Win32 winmm MCI playback and recording. Spec: Audio.native.ts next to this
 // file. Copied into the app by `bake add audio` (registry/modules/audio); the app owns it.
 
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::audio_spec::*;
 use bake_runtime::app_directories::AppDirectories;
-use bake_runtime::file_address::{address_or_path, file_path, is_file_address};
 use bake_runtime::modules::{ModuleError, Subscription};
 
 trait MciBackend: Send + Sync {
@@ -78,7 +76,10 @@ impl AudioModule {
 
 impl AudioSpec for AudioModule {
     fn load(&self, uri: String, options: Option<AudioPlayOptions>) -> Result<AudioStatus, ModuleError> {
-        let path = mci_source(&uri)?;
+        let trimmed = uri.trim();
+        if trimmed.is_empty() || trimmed.chars().any(|c| matches!(c, '\r' | '\n' | '\0' | '"')) {
+            return Err(ModuleError::new("E_ARGUMENT", "Audio.load: invalid uri"));
+        }
         if let Some(requested_vol) = options.as_ref().and_then(|o| o.volume) {
             if !requested_vol.is_finite() || !(0.0..=1.0).contains(&requested_vol) {
                 return Err(ModuleError::new(
@@ -92,6 +93,7 @@ impl AudioSpec for AudioModule {
         let looping = options.as_ref().and_then(|o| o.isLooping).unwrap_or(false);
 
         let _ = self.mci.send("close bn_audio");
+        let path = resolve_mci_path(trimmed);
         self.mci
             .send(&format!("open \"{path}\" alias bn_audio"))
             .map_err(|e| ModuleError::new("E_FAILED", format!("Audio.load failed: {e}")))?;
@@ -249,7 +251,7 @@ impl AudioSpec for AudioModule {
         let _ = self.mci.send("close bn_rec");
         save_res.map_err(|e| ModuleError::new("E_FAILED", format!("Audio.stopRecording save failed: {e}")))?;
         Ok(AudioRecordingResult {
-            uri: address_or_path(Path::new(&path)).unwrap_or(path),
+            uri: path_to_file_uri(&path),
             durationSeconds: duration,
         })
     }
@@ -274,15 +276,54 @@ impl AudioSpec for AudioModule {
     }
 }
 
-/// What MCI opens. A quote would end the name in its command.
-fn mci_source(uri: &str) -> Result<String, ModuleError> {
-    let refused = |why: &str| ModuleError::new("E_ARGUMENT", format!("Audio.load: {why}: {uri:?}"));
-    // Before the trim: the reader refuses a space at the end instead of reading another file.
-    let source = if is_file_address(uri) { file_path(uri).map_err(refused)? } else { uri.trim().into() };
-    if source.is_empty() || source.contains(['\r', '\n', '\0', '"']) {
-        return Err(refused("invalid uri"));
+fn resolve_mci_path(uri: &str) -> String {
+    match uri.strip_prefix("file:///") {
+        Some(rest) => percent_decode(rest),
+        None => uri.to_string(),
     }
-    Ok(source.into_owned())
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn path_to_file_uri(path: &str) -> String {
+    let normalized = path.replace('\\', "/");
+    let mut encoded = String::with_capacity(normalized.len() + 8);
+    encoded.push_str("file:///");
+    for ch in normalized.trim_start_matches('/').chars() {
+        match ch {
+            '%' => encoded.push_str("%25"),
+            ' ' => encoded.push_str("%20"),
+            '#' => encoded.push_str("%23"),
+            '?' => encoded.push_str("%3F"),
+            _ => encoded.push(ch),
+        }
+    }
+    encoded
 }
 
 mod winmm {
@@ -356,6 +397,15 @@ mod tests {
             }
             Ok(String::new())
         }
+    }
+
+    // Red side only: what main's `load` does with its source, as one function for the tests.
+    fn mci_source(uri: &str) -> Result<String, ModuleError> {
+        let trimmed = uri.trim();
+        if trimmed.is_empty() || trimmed.chars().any(|c| matches!(c, '\r' | '\n' | '\0' | '"')) {
+            return Err(ModuleError::new("E_ARGUMENT", "Audio.load: invalid uri"));
+        }
+        Ok(resolve_mci_path(trimmed))
     }
 
     #[test]

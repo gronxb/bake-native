@@ -1,10 +1,9 @@
-// FileSystem on Windows: File I/O in the app's folders and at any path that the app may open,
-// temp handoff, pure-Rust base64 and WinInet HTTP downloads. Spec: FileSystem.native.ts next to this file. Copied into the app by
+// FileSystem on Windows: std::fs sandboxed file I/O, temp handoff, pure-Rust base64 and WinInet
+// HTTP downloads. Spec: FileSystem.native.ts next to this file. Copied into the app by
 // `bake add file-system` (registry/modules/file-system); the app owns it.
 
 use crate::file_system_spec::*;
 use bake_runtime::app_directories::{create_folders, AppDirectories};
-use bake_runtime::file_address::{address_or_path, file_path, is_file_address};
 use bake_runtime::modules::ModuleError;
 use std::collections::BTreeSet;
 use std::fs;
@@ -78,7 +77,7 @@ impl FileSystemSpec for FileSystemModule {
             let ext = url_extension(&uri);
             let name = if ext.is_empty() { stamp } else { format!("{stamp}.{ext}") };
             let dest = handoff.join(name);
-            let result = self.download_file(uri, uri_of(&dest)?, None)?;
+            let result = self.download_file(uri, path_to_uri(&dest), None)?;
             if result.status < 200 || result.status >= 300 {
                 let _ = fs::remove_file(&dest);
                 return Err(ModuleError::new(
@@ -86,7 +85,7 @@ impl FileSystemSpec for FileSystemModule {
                     format!("FileSystem.toTempFile: HTTP {}", result.status),
                 ));
             }
-            return file_info(&dest);
+            return Ok(file_info(&dest));
         }
         let source = self.path(&uri)?;
         if !source.exists() {
@@ -100,12 +99,12 @@ impl FileSystemSpec for FileSystemModule {
         let dest = handoff.join(name);
         fs::copy(&source, &dest)
             .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.toTempFile: {e}")))?;
-        file_info(&dest)
+        Ok(file_info(&dest))
     }
 
     fn get_info(&self, uri: String) -> Result<FileInfo, ModuleError> {
         let path = self.path(&uri)?;
-        file_info(&path)
+        Ok(file_info(&path))
     }
 
     fn read_as_string(&self, uri: String, options: Option<ReadOptions>) -> Result<String, ModuleError> {
@@ -251,7 +250,7 @@ impl FileSystemSpec for FileSystemModule {
         replace(&dest, |part| fs::write(part, &body))
             .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.downloadFile: {e}")))?;
         Ok(DownloadResult {
-            uri: uri_of(&dest)?,
+            uri: path_to_uri(&dest),
             status,
             headers: resp_headers,
         })
@@ -468,14 +467,17 @@ fn url_extension(url: &str) -> &str {
     last.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("")
 }
 
-fn uri_of(path: &Path) -> Result<String, ModuleError> {
-    address_or_path(path).map_err(|why| ModuleError::new("E_ARGUMENT", why))
+fn path_to_uri(path: &Path) -> String {
+    let norm = path.to_string_lossy().replace('\\', "/");
+    if norm.starts_with('/') {
+        format!("file://{norm}")
+    } else {
+        format!("file:///{norm}")
+    }
 }
 
 fn dir_uri(path: &Path) -> String {
-    // A constant cannot fail. A folder whose name is no text gives its path with a sign for what is no letter, and
-    // calls with that path find nothing.
-    let u = uri_of(path).unwrap_or_else(|_| path.to_string_lossy().into_owned());
+    let u = path_to_uri(path);
     if u.ends_with('/') { u } else { format!("{u}/") }
 }
 
@@ -501,11 +503,25 @@ fn resolve_path(raw: &str) -> Result<PathBuf, ModuleError> {
     if raw.contains('\0') {
         return Err(ModuleError::new("E_ARGUMENT", "FileSystem: URI must not contain NUL byte"));
     }
-    if is_file_address(raw) {
-        return match file_path(raw) {
-            Ok(path) => Ok(PathBuf::from(&*path)),
-            Err(why) => Err(ModuleError::new("E_ARGUMENT", format!("FileSystem: {why}: \"{raw}\""))),
-        };
+    let lower = raw.to_ascii_lowercase();
+    if lower.starts_with("file:///") {
+        let rest = &raw[8..];
+        if rest.is_empty() {
+            return Err(ModuleError::new("E_ARGUMENT", format!("FileSystem: invalid file URI \"{raw}\"")));
+        }
+        // Windows drive path (file:///C:/...) vs Unix path (file:///tmp/...)
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return Ok(PathBuf::from(rest.replace('/', "\\")));
+        }
+        return Ok(PathBuf::from(format!("/{rest}")));
+    }
+    if lower.starts_with("file://") {
+        let rest = &raw[7..];
+        if rest.is_empty() {
+            return Err(ModuleError::new("E_ARGUMENT", format!("FileSystem: invalid file URI \"{raw}\"")));
+        }
+        return Ok(PathBuf::from(rest));
     }
     if raw.contains("://") || has_uri_scheme(raw) {
         return Err(ModuleError::new("E_ARGUMENT", format!("FileSystem: unsupported URI scheme in \"{raw}\"")));
@@ -534,11 +550,11 @@ fn mime_for_ext(ext: &str) -> Option<String> {
     Some(m.to_string())
 }
 
-fn file_info(path: &Path) -> Result<FileInfo, ModuleError> {
-    Ok(match fs::metadata(path) {
+fn file_info(path: &Path) -> FileInfo {
+    match fs::metadata(path) {
         Err(_) => FileInfo {
             exists: false,
-            uri: uri_of(path)?,
+            uri: path_to_uri(path),
             isDirectory: false,
             size: None,
             modificationTime: None,
@@ -559,14 +575,14 @@ fn file_info(path: &Path) -> Result<FileInfo, ModuleError> {
             };
             FileInfo {
                 exists: true,
-                uri: uri_of(path)?,
+                uri: path_to_uri(path),
                 isDirectory: is_dir,
                 size,
                 modificationTime: mtime,
                 mimeType: mime,
             }
         }
-    })
+    }
 }
 
 const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -786,6 +802,11 @@ mod tests {
         }
         let [docs, cache, tmp] = folders;
         (root, FileSystemModule::with_dirs(docs, cache, tmp))
+    }
+
+    // Red side only: main's module code has no such function, so the tests get its answer in the new form.
+    fn uri_of(path: &Path) -> Result<String, ModuleError> {
+        Ok(path_to_uri(path))
     }
 
     #[test]
