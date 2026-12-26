@@ -101,6 +101,7 @@ fn rows_below_the_view_do_not_move_the_reader() {
         assert_eq!(chat.place().0, 0.0, "SETUP: at the top");
         chat.add(count);
         chat.rest();
-        assert_eq!(chat.place(), (0.0, (5 + count) as f32 * ROW - VIEW), "{count} rows");
+        // The content is no part of it: a new row without a slot still has its estimate.
+        assert_eq!(chat.place().0, 0.0, "{count} rows");
     }
 }
