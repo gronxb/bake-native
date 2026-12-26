@@ -253,7 +253,7 @@ final class BakeListPlaceTests: XCTestCase {
     return last
   }
 
-  /// UIKit runs no animated scroll in this host, so this reads the goal. `place.e2e.ts` sees the scroll itself.
+  /// This reads the goal, right after the rows came. `place.e2e.ts` sees the scroll on the screen.
   @MainActor
   func testRowsThatComeDuringAnAnimatedScrollToIndexMoveItsGoalWithItsRow() {
     let (window, list) = makeList(at: 225)
@@ -264,6 +264,68 @@ final class BakeListPlaceTests: XCTestCase {
     addTwoRowsAtTheFront(of: list)
     XCTAssertEqual(list.programmaticScrollTarget?.y, 1100, "row 20 is row 22 now")
     XCTAssertEqual(list.contentOffset.y, before + 100, accuracy: 0.5, "it goes on from where it was")
+  }
+
+  /// The scrolls of the app that have a row or the end as their goal. `scrollToEnd` sends an offset below the content.
+  @MainActor
+  private func scroll(_ list: BakeCollectionList, to goal: String, animated: Bool) {
+    switch goal {
+    case "row 20": list.scrollToIndex(20, animated: animated)
+    case "last row": list.scrollToIndex(39, animated: animated)
+    default: _ = list.scrollToProgrammatic(CGPoint(x: 0, y: 99_999), animated: animated)
+    }
+  }
+
+  @MainActor
+  private func place(of goal: String, in list: BakeCollectionList) -> CGFloat {
+    goal == "row 20" ? list.metrics.rowOrigin(at: 20) : list.metrics.maxScroll
+  }
+
+  /// The rows in view get another height while the scroll is on its way. Without that the goal stays.
+  @MainActor
+  func testAnAnimatedScrollGoesToItsRowAlsoWhenRowsBecomeHigherOrLower() throws {
+    for goal in ["row 20", "last row", "end"] {
+      for height in [70, 30, 50] {
+        let (window, root) = try makeRoot(first: 50)
+        defer {
+          root.destroy()
+          window.isHidden = true
+        }
+        let list = try XCTUnwrap(list(in: root))
+        frames(3) {}
+        scroll(list, to: goal, animated: true)
+        let before = place(of: goal, in: list)
+        XCTAssertEqual(try XCTUnwrap(list.programmaticScrollTarget).y, before, accuracy: 0.5, "SETUP: \(goal)")
+        root.sendEvent("height \(height)")
+        list.layoutIfNeeded()
+        let after = place(of: goal, in: list)
+        XCTAssertEqual(after > before + 0.5, height > 50, "SETUP: \(goal), \(height)")
+        XCTAssertEqual(after < before - 0.5, height < 50, "SETUP: \(goal), \(height)")
+        XCTAssertEqual(try XCTUnwrap(list.programmaticScrollTarget).y, after, accuracy: 0.5, "\(goal), \(height)")
+      }
+    }
+  }
+
+  /// The rows at the goal have the estimate until the list is there.
+  @MainActor
+  func testAScrollWithoutAnimationEndsAtItsRowAlsoWhenRowsAreNotAsHighAsTheEstimate() throws {
+    for goal in ["row 20", "last row", "end"] {
+      for estimate in [30, 80] {
+        let (window, root) = try makeRoot(estimate: estimate, first: 50)
+        defer {
+          root.destroy()
+          window.isHidden = true
+        }
+        let list = try XCTUnwrap(list(in: root))
+        frames(3) {}
+        scroll(list, to: goal, animated: false)
+        let rest = offsetAtRest(of: list)
+        XCTAssertEqual(rest, place(of: goal, in: list), accuracy: 0.5, "\(goal), \(estimate)")
+        let row = goal == "row 20" ? 20 : 39
+        XCTAssertTrue(list.indexPathsForVisibleItems.contains(IndexPath(item: row, section: 0)), "\(goal), \(estimate)")
+        XCTAssertEqual(list.metrics.rowExtent(at: row), 50, accuracy: 0.5, "SETUP: the row has its own height")
+      }
+    }
   }
 
   /// JavaScript scrolls and then adds two rows in one event, so the host sees both at once.
@@ -292,10 +354,10 @@ final class BakeListPlaceTests: XCTestCase {
   ) throws -> (window: UIWindow, root: BakeNativeRootView) {
     let flags = flags.union(.dynamicHeight)
     let js = """
-      var root = __bn.root(), page = __bn.create(0), list = null, slots = [], shown = [], count = \(count), high = \(high), late = null;
+      var root = __bn.root(), page = __bn.create(0), list = null, slots = [], shown = [], count = \(count), high = \(high), others = \(others), late = null;
       __bn.style(page, 3, 280, 0);
       __bn.style(page, 4, 300, 0);
-      function heightOf(row) { return row === high ? \(first) : \(others); }
+      function heightOf(row) { return row === high ? \(first) : others; }
       function make(changes) {
         list = __bn.create(4);
         slots = [];
@@ -347,6 +409,10 @@ final class BakeListPlaceTests: XCTestCase {
           __bn.attr(list, "data-bake-scroll-index", name === "glideThenAdd" ? "1:20:1:0" : "1:20:0:0");
           __bn.commit();
           change(2, "1:0:0:2");
+        } else if (name.indexOf("height ") === 0) {
+          others = Number(name.slice(7));
+          for (var i = 0; i < slots.length; i++) __bn.style(slots[i], 4, heightOf(shown[i]), 0);
+          __bn.commit();
         } else if (name === "commitLater") {
           late = [];
         } else if (name === "commitNow") {

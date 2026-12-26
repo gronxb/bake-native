@@ -94,6 +94,28 @@ extension BakeListMetrics {
   }
 }
 
+/// The cells of the rows that are 0 high, from one layout to the next.
+@MainActor
+final class BakeListEmptyCells {
+  private var told = BakeListEmptyNews()
+  private var looksAgain = false
+
+  func news(_ list: BakeListMetrics) -> [Int] { told.next(list) }
+
+  /// The height of an empty row is certain when JavaScript had its turn, and then other rows get the cells. No
+  /// commit has to come for that.
+  func lookAgain(
+    _ list: BakeListMetrics, _ cells: some Sequence<BakeListSlotCell>, look: @escaping @MainActor () -> Void
+  ) {
+    guard list.markedRows > 0, !looksAgain, cells.contains(where: { list.isMarked($0.boundRow) }) else { return }
+    looksAgain = true
+    DispatchQueue.main.async { [weak self] in
+      self?.looksAgain = false
+      look()
+    }
+  }
+}
+
 /// Tells the core where the slots and the content of a list are, once for each change.
 @MainActor
 final class BakeListCoreReports {
@@ -101,24 +123,17 @@ final class BakeListCoreReports {
   /// hit-testing) at the exact content-space origin `(x, y)` reported here (`row < 0` marks unbound).
   var onSlotLayout: (@MainActor (UIView, Int, CGPoint) -> Void)?
   var onContentSize: (@MainActor (CGSize) -> Void)?
-  private var slotLayouts: [ObjectIdentifier: (row: Int, origin: CGPoint)] = [:]
-  private var contentSize = CGSize(width: -1, height: -1)
+  private var reports = BakeListReports()
 
   func slot(_ view: UIView, row: Int, origin: CGPoint = .zero) {
     let origin = row < 0 ? .zero : origin
-    if let last = slotLayouts[ObjectIdentifier(view)], last.row == row,
-       abs(last.origin.x - origin.x) <= 0.01, abs(last.origin.y - origin.y) <= 0.01
-    { return }
-    slotLayouts[ObjectIdentifier(view)] = (row, origin)
-    onSlotLayout?(view, row, origin)
+    if reports.slotChanged(ObjectIdentifier(view), row: row, origin: origin) { onSlotLayout?(view, row, origin) }
   }
 
-  func forget(_ view: UIView) { slotLayouts[ObjectIdentifier(view)] = nil }
+  func forget(_ view: UIView) { reports.forget(ObjectIdentifier(view)) }
 
   func content(_ size: CGSize) {
-    guard abs(size.width - contentSize.width) > 0.01 || abs(size.height - contentSize.height) > 0.01 else { return }
-    contentSize = size
-    onContentSize?(size)
+    if reports.contentSizeChanged(to: size) { onContentSize?(size) }
   }
 }
 #endif

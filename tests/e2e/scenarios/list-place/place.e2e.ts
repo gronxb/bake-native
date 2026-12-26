@@ -67,4 +67,28 @@ for (const id of ['list-place', 'list-place-react'] as const) {
         await expect.poll(place).toBe(0);
       },
     );
+
+  // 40 rows of 50 with an estimate of 40, in a List of 160 x 120. A row gets its height when it comes into view.
+  for (const [button, add, last, expected] of [
+    ['Note 20', false, 'n20', 0],
+    ['Last note', true, 'n40', 70],
+    ['Last note now', true, 'n40', 70],
+  ] as const)
+    test(
+      `${id} ends "${button}" at its row when the rows are higher than their estimate`,
+      { tags: scenarioTags(id) },
+      async ({ app, device, platform, screen }: Fixtures) => {
+        await openScenario({ app, device, platform }, id);
+        const scale = await cssScale(platform, device);
+        if (add) await screen.getByRole('button', 'Add note').tap();
+        await screen.getByRole('button', button).tap();
+        const row = screen.getByTestId('note-' + last);
+        await expect(row, 'the row of the scroll is there').toBeVisible();
+        const place = async () => {
+          const edge = await screen.getByTestId('note-edge').boundingBox();
+          return Math.round(((await row.boundingBox()).y - edge.y - edge.height) / scale);
+        };
+        await expect.poll(place).toBe(expected);
+      },
+    );
 }

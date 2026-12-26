@@ -153,6 +153,13 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aViewThatIsMadeAgainTakesNoOldChange: 'all',
     theFirstLookAtRowsAsHighAsTheEstimateAllocatesNothing: 'all',
   },
+  NestedStackBackDeviceTest: {
+    theInnerStackGoesFirstThenTheOuterOneThenTheHost: 'all',
+    anInnerStackAtItsFirstPageLeavesBackToTheOuterOne: 'all',
+    afterTheInnerStackClosedBackIsForTheOuterOne: 'all',
+    theOuterStackUnmountsWhileTheInnerOneIsOpen: 'all',
+    aPageThatCoversTheInnerStackGoesFirst: 'all',
+  },
   PageColorDeviceTest: {
     aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
     soDoesOneInARootThatIsSmallerThanTheWindow: 'all',
