@@ -109,7 +109,10 @@ export interface FileSystem extends NativeModule {
   delete(uri: string, options?: DeleteOptions): Promise<void>;
   /** Copies a file or directory from `from` to `to`. */
   copy(from: string, to: string): Promise<void>;
-  /** Moves or renames a file or directory from `from` to `to`. */
+  /**
+   * Moves or renames a file or directory from `from` to `to`. Between two disks this copies and then deletes. After
+   * `E_FAILED` there, `to` can be complete and a part of `from` gone: do not delete `to` then.
+   */
   move(from: string, to: string): Promise<void>;
   /** Creates a directory at `uri`. */
   makeDirectory(uri: string, options?: MakeDirOptions): Promise<void>;

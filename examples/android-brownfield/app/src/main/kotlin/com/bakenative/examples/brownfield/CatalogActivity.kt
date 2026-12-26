@@ -138,7 +138,7 @@ private val NATIVE_MODULE_GROUPS = listOf(
         items = listOf(
             NativeModuleItem("permissions", "Permissions", "Query and request runtime OS permissions"),
             NativeModuleItem("activity-result", "ActivityResult", "Pick photos, files, and documents from the OS"),
-            NativeModuleItem("file-system", "FileSystem", "Read, write, list, and manage sandboxed files"),
+            NativeModuleItem("file-system", "FileSystem", "Read, write, list, and manage files"),
             NativeModuleItem("lifecycle", "Lifecycle", "Observe app foreground, background, and memory events"),
         ),
     ),
