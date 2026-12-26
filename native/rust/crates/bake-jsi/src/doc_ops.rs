@@ -2,7 +2,7 @@
 //! requiring a concrete host, including immediate updates to already mounted views.
 
 use crate::{BakeJsiRuntimeRaw, JsiEnvC};
-use bake_core::doc::{CommitStats, Doc, DocCore, FloatUpdate};
+use bake_core::doc::{CommitStats, Doc, DocCore, FloatUpdate, ReleaseWake, Trim, TrimScreen};
 use bake_core::node::Node;
 use bake_core::style::Transform2D;
 use bake_core::style_keys::StyleKey;
@@ -131,6 +131,32 @@ pub unsafe extern "C" fn bake_jsi_core_init_viewport(ctx: Ctx, w: f32, h: f32) {
     {
         doc.viewport_w = w;
         doc.viewport_h = h;
+    }
+}
+
+/// `DocCore::begin_trim`: 0 wait, 1 nothing to collect, 2 collect.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_begin_trim(
+    ctx: Ctx,
+    screen: u8,
+    wake: Option<unsafe extern "C" fn(*mut c_void)>,
+    wake_ctx: *mut c_void,
+) -> u8 {
+    let Some(doc) = ctx.cast::<DocCore>().as_mut() else {
+        return 1;
+    };
+    let wake = wake.map(|call| ReleaseWake { call, ctx: wake_ctx });
+    match doc.begin_trim(TrimScreen::from_u8(screen), wake) {
+        Trim::Wait => 0,
+        Trim::Nothing => 1,
+        Trim::Collect => 2,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_end_trim(ctx: Ctx) {
+    if let Some(doc) = ctx.cast::<DocCore>().as_mut() {
+        doc.end_trim();
     }
 }
 

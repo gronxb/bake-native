@@ -507,6 +507,7 @@ unsafe extern "C" {
     pub fn bake_jsi_drain_worker_events(rt: *mut BakeJsiRuntimeRaw) -> usize;
     pub fn bake_jsi_take_global_number(rt: *mut BakeJsiRuntimeRaw, name: *const c_char, fallback: f64) -> f64;
     pub fn bake_jsi_collect_garbage(rt: *mut BakeJsiRuntimeRaw);
+    pub fn bake_jsi_trim_memory(rt: *mut BakeJsiRuntimeRaw, screen: u8) -> u8;
     pub fn bake_jsi_get_finalizer_stats(rt: *const BakeJsiRuntimeRaw, out: *mut FinalizerStats);
     pub fn bake_jsi_bytecode_version() -> u32;
 }
@@ -720,6 +721,12 @@ impl BakeRuntime {
 
     pub fn collect_garbage(&self) {
         unsafe { bake_jsi_collect_garbage(self.raw) }
+    }
+
+    /// Memory is short. False: ask again in the next frame. Drain the release queue of the document before and after
+    /// the call, and again when `wake_main` asks for the main thread.
+    pub fn trim_memory(&self, screen: bake_core::doc::TrimScreen) -> bool {
+        unsafe { bake_jsi_trim_memory(self.raw, screen as u8) != 0 }
     }
 
     pub fn finalizer_stats(&self) -> FinalizerStats {
