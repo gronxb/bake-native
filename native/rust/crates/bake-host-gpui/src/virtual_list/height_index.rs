@@ -7,8 +7,10 @@ pub struct HeightIndex {
     default_height: f32,
     count: usize,
     deltas: Vec<f32>,
+    /// With a height of 0 and not measured, a row is to be measured again.
     measured: Vec<bool>,
     bit: Vec<f32>,
+    empty_rows: usize,
 }
 
 impl HeightIndex {
@@ -21,6 +23,7 @@ impl HeightIndex {
             deltas: Vec::new(),
             measured: Vec::new(),
             bit: Vec::new(),
+            empty_rows: 0,
         }
     }
 
@@ -32,7 +35,7 @@ impl HeightIndex {
     #[inline]
     pub fn row_height(&self, row: usize) -> f32 {
         let delta = self.deltas.get(row).copied().unwrap_or(0.0);
-        (self.default_height + delta).max(1.0)
+        self.default_height + delta
     }
 
     pub fn prefix_sum(&self, end: usize) -> f32 {
@@ -56,7 +59,7 @@ impl HeightIndex {
         if row >= self.count || !height.is_finite() {
             return None;
         }
-        let next_h = height.max(1.0);
+        let next_h = height.max(0.0);
         let cur_h = self.row_height(row);
         let diff = next_h - cur_h;
         if self.deltas.is_empty() {
@@ -69,6 +72,7 @@ impl HeightIndex {
         if diff.abs() <= 0.5 {
             return None;
         }
+        self.empty_rows = self.empty_rows + usize::from(next_h == 0.0) - usize::from(cur_h == 0.0);
         self.deltas[row] = next_h - self.default_height;
         self.bit_add(row + 1, diff);
         Some(diff)
@@ -77,6 +81,18 @@ impl HeightIndex {
     /// Whether `row` has shown its own height already.
     pub fn is_measured(&self, row: usize) -> bool {
         self.measured.get(row).copied().unwrap_or(false)
+    }
+
+    /// How many rows are 0 high.
+    pub fn empty_rows(&self) -> usize {
+        self.empty_rows
+    }
+
+    /// `row` may have another height now. It keeps the old one until it is measured.
+    pub fn measure_again(&mut self, row: usize) {
+        if let Some(measured) = self.measured.get_mut(row) {
+            *measured = false;
+        }
     }
 
     /// Move the measured heights with their rows. New rows have the default height.
@@ -132,10 +148,29 @@ impl HeightIndex {
     pub(super) fn row_window(&self, start: f32, end: f32, overscan: usize) -> (usize, usize) {
         let first = self.row_at_offset(start);
         let last = (self.row_at_offset(end) + 1).min(self.count);
+        if self.empty_rows > 0 {
+            return self.window_with_empty_rows(first, last, overscan);
+        }
         (
             first.saturating_sub(overscan),
             last.saturating_add(overscan).min(self.count),
         )
+    }
+
+    /// Rows without a height do not count as overscan.
+    fn window_with_empty_rows(&self, mut first: usize, mut last: usize, overscan: usize) -> (usize, usize) {
+        let with_height = |row: usize| usize::from(self.row_height(row) > 0.0);
+        let mut left = overscan;
+        while first > 0 && left > 0 {
+            first -= 1;
+            left -= with_height(first);
+        }
+        left = overscan;
+        while last < self.count && left > 0 {
+            left -= with_height(last);
+            last += 1;
+        }
+        (first, last)
     }
 
     fn bit_add(&mut self, mut idx: usize, delta: f32) {
@@ -149,6 +184,7 @@ impl HeightIndex {
     fn rebuild_bit(&mut self) {
         self.bit.clear();
         self.bit.resize(self.count + 1, 0.0);
+        self.empty_rows = self.deltas.iter().filter(|&&delta| self.default_height + delta == 0.0).count();
         for i in 1..=self.count {
             self.bit[i] += self.deltas[i - 1];
             let parent = i + (i & i.wrapping_neg());

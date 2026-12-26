@@ -251,7 +251,10 @@ unsafe fn visible_rows(list: &Node, across: bool, offset: f32, viewport: f32) ->
         let (x, y) = list_slot_offset(slot);
         rows.push((if across { x } else { y }, row));
     }
-    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Of rows at the same place all but one are 0 high, and the one with a height comes last on the screen.
+    let inverted = list.computed.list_flags & BAKE_LIST_FLAG_INVERTED != 0;
+    let down = |a: u32, b: u32| if inverted { b.cmp(&a) } else { a.cmp(&b) };
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| down(a.1, b.1)));
     let ends = rows.iter().skip(1).map(|next| next.0).chain([f32::INFINITY]);
     let visible = rows.iter().zip(ends).filter(|((top, _), end)| *top < offset + viewport && *end > offset);
     visible.map(|((_, row), _)| (*row, *row)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
