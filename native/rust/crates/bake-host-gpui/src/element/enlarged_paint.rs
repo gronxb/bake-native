@@ -36,5 +36,7 @@ pub(super) fn image_for_size(
         })
         .detach();
     }
-    Some(copy.unwrap_or_else(|| image.clone()))
+    // PLANTED: the copy is made and not drawn, so the edges show the picture next to it.
+    let _ = copy;
+    Some(image.clone())
 }
