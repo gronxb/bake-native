@@ -12,7 +12,8 @@ final class TabBarTests: XCTestCase {
     let root = BakeNativeRootView(frame: CGRect(x: 24, y: 180, width: 300, height: 400))
 
     /// `bar <id> <depth> <payload>` puts a bar under `depth` views, `set <id> <payload>` changes it. `both` sets two bars
-    /// in one commit, `remove <id>` takes one away.
+    /// in one commit, `remove <id>` takes one away. `displayed <id> <yes>` shows or hides the outermost view over a bar, and
+    /// more pairs of `set` can follow in the same commit.
     init() {
       let owner = UIViewController()
       owner.view.addSubview(root)
@@ -20,7 +21,7 @@ final class TabBarTests: XCTestCase {
       window.isHidden = false
       window.layoutIfNeeded()
       let js = """
-        const bars = {}, parents = {};
+        const bars = {}, parents = {}, outer = {};
         const set = ([id, payload]) => __bn.customPayload(bars[id], JSON.stringify(payload));
         globalThis.__bakeHostEvent = (name, json) => {
           const args = JSON.parse(json || "[]");
@@ -33,13 +34,18 @@ final class TabBarTests: XCTestCase {
               __bn.style(view, 4, 200, 0);
               __bn.insert(parent, view, null);
               parent = view;
+              outer[id] ??= view;
             }
             bars[id] = __bn.createCustom(9);
             set([id, payload]);
             __bn.insert((parents[id] = parent), bars[id], null);
           } else if (name === "set") set(args);
           else if (name === "both") args.forEach(set);
-          else if (name === "remove") __bn.remove(parents[args[0]], bars[args[0]]);
+          else if (name === "displayed") {
+            const [id, yes, ...sets] = args;
+            __bn.style(outer[id], 0, yes ? 0 : 3, 0);
+            sets.forEach(set);
+          } else if (name === "remove") __bn.remove(parents[args[0]], bars[args[0]]);
           else return;
           __bn.commit();
         };
@@ -67,6 +73,12 @@ final class TabBarTests: XCTestCase {
       let bottom = CGRect(x: 0, y: 350 - root.safeAreaInsets.bottom, width: 300, height: 50 + root.safeAreaInsets.bottom)
       return root.subviews.compactMap { $0 as? BakeTabBarView }.filter { !$0.isHidden && $0.frame == bottom }
         .compactMap { items(of: $0).first?.title }
+    }
+    /// The first tab of the bar that a finger at the bottom of the root meets.
+    var pressed: String? {
+      var view = window.hitTest(root.convert(CGPoint(x: 75, y: 375 - root.safeAreaInsets.bottom), to: window), with: nil)
+      while let at = view, !(at is BakeTabBarView) { view = at.superview }
+      return items(of: view as? BakeTabBarView).first?.title
     }
     var bar: BakeTabBarView? { root.subviews.lazy.compactMap { $0 as? BakeTabBarView }.first }
     func items(of bar: BakeTabBarView?) -> [UITabBarItem] {
@@ -106,14 +118,35 @@ final class TabBarTests: XCTestCase {
     defer { stage.close() }
     try stage.send("bar", ["a", 1, Stage.payload("Home")])
     try stage.send("bar", ["b", 1, Stage.payload("Search", hidden: true)])
+    XCTAssertEqual(stage.pressed, "Home", "a finger meets another view")
     for (show, hide, name) in [("b", "a", "Search"), ("a", "b", "Home"), ("b", "a", "Search")] {
       let other = name == "Home" ? "Search" : "Home"
       try stage.send("both", [[hide, Stage.payload(other, hidden: true)], [show, Stage.payload(name)]])
       XCTAssertEqual(stage.shown, [name])
+      XCTAssertEqual(stage.pressed, name, "a finger meets another view")
     }
     try stage.send("both", [["a", Stage.payload("Home", hidden: true)], ["b", Stage.payload("Search", hidden: true)]])
     XCTAssertEqual(stage.shown, [])
     XCTAssertEqual(stage.root.tabBarBottomInset, 0, "no bar takes no space")
+  }
+
+  /// The bar is in the root, not in the view over it any more. The core takes it out with that view.
+  func testABarLeavesWithAViewThatIsNotDisplayed() throws {
+    for depth in [1, 6] {
+      let stage = Stage()
+      defer { stage.close() }
+      try stage.send("bar", ["a", depth, Stage.payload("Home")])
+      try stage.send("bar", ["b", 1, Stage.payload("Search", hidden: true)])
+      try stage.send("displayed", ["a", false])
+      XCTAssertEqual(stage.shown, [], "under \(depth) views")
+      XCTAssertEqual(stage.root.tabBarBottomInset, 0, "under \(depth) views: no bar takes no space")
+      try stage.send("displayed", ["a", true])
+      XCTAssertEqual(stage.shown, ["Home"], "under \(depth) views: back")
+      XCTAssertEqual(stage.pressed, "Home", "under \(depth) views: back")
+      try stage.send("displayed", ["a", false, ["b", Stage.payload("Search")]])
+      XCTAssertEqual(stage.shown, ["Search"], "under \(depth) views: the other one in the same commit")
+      XCTAssertEqual(stage.pressed, "Search", "under \(depth) views: the other one in the same commit")
+    }
   }
 
   func testAnotherBarComesWhenTheShownOneIsRemoved() throws {
