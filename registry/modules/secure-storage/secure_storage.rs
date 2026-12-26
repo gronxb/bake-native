@@ -161,7 +161,9 @@ mod tests {
 
     #[test]
     fn target_names() {
-        assert_eq!(target("token", &None).unwrap(), "bakenative.secure-storage/token");
+        let id = bake_runtime::app_directories::APP_ID.unwrap();
+        assert_eq!(target("token", &None).unwrap(), format!("bakenative.secure-storage.{id}/token"));
+        assert_eq!(target("token", &opts("bakenative.secure-storage")).unwrap(), "bakenative.secure-storage/token");
         assert_eq!(target("token", &opts("auth")).unwrap(), "auth/token");
         assert_eq!(target("", &None).unwrap_err().code, "E_ARGUMENT");
     }
