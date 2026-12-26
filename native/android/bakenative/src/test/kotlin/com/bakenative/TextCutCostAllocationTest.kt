@@ -3,7 +3,6 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.text.StaticLayout
 import android.text.TextPaint
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -16,28 +15,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
-import org.robolectric.annotation.RealObject
-import org.robolectric.shadow.api.Shadow
-
-/** Counts the layouts that are built, and the letters in them. */
-@Implements(StaticLayout.Builder::class)
-class CountedLayouts {
-    @RealObject private lateinit var real: StaticLayout.Builder
-
-    @Implementation
-    fun build(): StaticLayout =
-        Shadow.directlyOn<StaticLayout, StaticLayout.Builder>(real, StaticLayout.Builder::class.java, "build").also {
-            built += 1
-            letters += it.text.length
-        }
-
-    companion object {
-        var built = 0
-        var letters = 0
-    }
-}
 
 /**
  * What the first draw of a title costs that is one line and is cut at a letter. A list row pays it for each new title.
@@ -51,6 +28,11 @@ class TextCutCostAllocationTest {
 
     /** Counts the questions about the width of a part of the text, and the letters in those parts. */
     private class CountingPaint(from: TextPaint) : TextPaint(from) {
+        init {
+            // `Paint(from)` has it only as native state.
+            typeface = from.typeface
+        }
+
         var questions = 0
         var letters = 0
 
@@ -105,27 +87,27 @@ class TextCutCostAllocationTest {
         val paint = CountingPaint(view.paint)
         BakeText::class.java.getDeclaredField("paint").apply { isAccessible = true }.set(view, paint)
         view.title(text)
-        CountedLayouts.built = 0
-        CountedLayouts.letters = 0
+        ShadowCountedLayouts.built = 0
+        ShadowCountedLayouts.letters = 0
         paint.questions = 0
         paint.letters = 0
         view.drawBakeText(canvas)
         val cost = Cost(
-            CountedLayouts.built, CountedLayouts.letters, paint.questions, paint.letters, view.staticLayout?.text.toString(),
+            ShadowCountedLayouts.built, ShadowCountedLayouts.letters, paint.questions, paint.letters, view.staticLayout?.text.toString(),
         )
         assertTrue("SETUP: cut, $cost", cost.shown.endsWith("\u2026"))
         assertTrue("SETUP: the counters see a layout and a width, $cost", cost.layouts > 0 && cost.questions > 0)
         view.drawBakeText(canvas)
         view.title(text)
         view.drawBakeText(canvas)
-        assertEquals("an unchanged title builds no layout", cost.layouts, CountedLayouts.built)
+        assertEquals("an unchanged title builds no layout", cost.layouts, ShadowCountedLayouts.built)
         assertEquals("an unchanged title asks for no width", cost.questions, paint.questions)
         return cost
     }
 
     /** Only the letters near the cut matter, so a longer text has no more parts to measure. */
     @Test
-    @Config(shadows = [CountedLayouts::class])
+    @Config(shadows = [ShadowCountedLayouts::class])
     fun aLongerTextAsksForNoMoreWidths() {
         val costs = listOf(40, 120, 300).map { width ->
             val short = cost(TITLE, width)
@@ -142,7 +124,7 @@ class TextCutCostAllocationTest {
 
     /** The hundred titles of the device test, for the comparison of two commits. */
     @Test
-    @Config(shadows = [CountedLayouts::class])
+    @Config(shadows = [ShadowCountedLayouts::class])
     fun theCostOfAHundredTitles() {
         for (width in listOf(40, 120, 300)) {
             val costs = List(100) { cost("Title 0-$it of the product list that is far too long for its row", width) }
