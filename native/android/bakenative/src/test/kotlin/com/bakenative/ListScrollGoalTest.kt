@@ -194,6 +194,29 @@ class ListScrollGoalTest {
         }
     }
 
+    /** The core chose the row by the flags of the same commit, so the list has to get them before the rows. */
+    @Test
+    fun aCommitWithNewFlagsAndANewRowTakesTheFlagsFirst() {
+        val sticky = LIST_FLAG_STICKY_BOTTOM
+        val inverted = LIST_FLAG_INVERTED
+        fun check(name: String, start: Int, next: Int, at: Int, keep: Int, rows: List<Int>, before: List<Int?>) {
+            val list = list(40, start) { 50f }
+            assertEquals("SETUP: $name", before, rows.map { top(list, it) })
+            list.queueRows(BakeListRows(++seq, intArrayOf(at, 0, 1), keep, keep))
+            list.queueListConfig(41, 40f, false)
+            list.queueListFlags(LIST_FLAG_DYNAMIC_HEIGHT or next)
+            list.flushPendingUpdates()
+            rest(list)
+            assertEquals(name, listOf(20, 70), rows.map { top(list, it) })
+        }
+        val end = listOf(20, 70)
+        check("sticky goes off at the end", sticky, 0, 39, 37, listOf(38, 39), end)
+        check("sticky goes on at the top", 0, sticky, 39, 2, listOf(39, 40), listOf(null, null))
+        val start = BakeListRows.AT_START
+        check("inverted, sticky goes off", inverted or sticky, inverted, 1, start, listOf(1, 0), end)
+        check("inverted, sticky goes on", inverted, inverted or sticky, 1, start, listOf(1, 0), end)
+    }
+
     /** As on the web and on iOS: the end of before is no longer one, so the list stays at its rows. */
     @Test
     fun aJumpToTheEndDoesNotGoOnToRowsThatComeLater() {

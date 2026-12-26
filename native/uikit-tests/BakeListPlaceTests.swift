@@ -345,25 +345,55 @@ final class BakeListPlaceTests: XCTestCase {
     }
   }
 
-  /// A part of a chat opens behind row 38, and the app turns `stickyToBottom` off in the same commit. The list no
-  /// longer follows its end, so the rows on the screen stay.
+  /// Where two rows of 50 are in a list of 200, before and after a commit that adds a row at `at` and gives the list the
+  /// flags `next`.
   @MainActor
-  func testAListAtItsEndThatStopsBeingStickyKeepsItsRowsWhenOneComes() throws {
-    let (window, root) = try makeRoot(estimate: 100, first: 50, flags: .stickyToBottom)
+  private func topsAroundNewFlags(
+    from start: BakeListFlags, to next: BakeListFlags, at: Int, rows: [Int]
+  ) throws -> (before: [CGFloat], after: [CGFloat]) {
+    let (window, root) = try makeRoot(estimate: 100, first: 50, flags: start)
     defer {
       root.destroy()
       window.isHidden = true
     }
     let list = try XCTUnwrap(list(in: root))
-    list.layoutIfNeeded()
-    let before = offsetAtRest(of: list)
-    XCTAssertEqual(before, list.metrics.maxScroll, accuracy: 0.5, "SETUP: the list is at its end")
-    XCTAssertEqual(list.metrics.rowOrigin(at: 38) - before, 100, accuracy: 0.5, "SETUP: the rows there are measured")
-    root.sendEvent("openAtTheEnd")
-    list.layoutIfNeeded()
-    let after = offsetAtRest(of: list)
+    func tops() -> [CGFloat] {
+      list.layoutIfNeeded()
+      let offset = offsetAtRest(of: list)
+      return rows.map { (list.metrics.rowOrigin(at: $0) - offset).rounded() }
+    }
+    let before = tops()
+    root.sendEvent("flags \(next.union(.dynamicHeight).rawValue) \(at)")
+    let after = tops()
     XCTAssertEqual(list.metrics.itemCount, 41, "SETUP: the row came")
-    XCTAssertEqual(list.metrics.rowOrigin(at: 38) - after, 100, accuracy: 0.5)
+    return (before, after)
+  }
+
+  /// A part of a chat opens behind row 38, and the app turns `stickyToBottom` off in the same commit. The list no
+  /// longer follows its end, so the rows on the screen stay.
+  @MainActor
+  func testAListAtItsEndThatStopsBeingStickyKeepsItsRowsWhenOneComes() throws {
+    let tops = try topsAroundNewFlags(from: .stickyToBottom, to: [], at: 39, rows: [38, 39])
+    XCTAssertEqual(tops.before, [100, 150], "SETUP: the list is at its end")
+    XCTAssertEqual(tops.after, [100, 150])
+  }
+
+  @MainActor
+  func testAListThatBecomesStickyWhenARowComesGoesToItsEnd() throws {
+    let tops = try topsAroundNewFlags(from: [], to: .stickyToBottom, at: 39, rows: [39, 40])
+    XCTAssertGreaterThan(tops.before[0], 200, "SETUP: the list is at its top")
+    XCTAssertEqual(tops.after, [100, 150])
+  }
+
+  /// Row 0 is at the lower edge of an `inverted` list, and stays there with both values.
+  @MainActor
+  func testAnInvertedListStaysAtItsStartWhenStickyChangesAndARowComes() throws {
+    let both: BakeListFlags = [.inverted, .stickyToBottom]
+    for (start, next) in [(both, BakeListFlags.inverted), (.inverted, both)] {
+      let tops = try topsAroundNewFlags(from: start, to: next, at: 1, rows: [1, 0])
+      XCTAssertEqual(tops.before, [100, 150], "SETUP: from \(start.rawValue)")
+      XCTAssertEqual(tops.after, [100, 150], "from \(start.rawValue) to \(next.rawValue)")
+    }
   }
 
   /// A root with a list, offset and smaller than its window. Row `high` is `first` high. As the renderers do,
@@ -430,11 +460,12 @@ final class BakeListPlaceTests: XCTestCase {
           __bn.attr(list, "data-bake-scroll-index", name === "glideThenAdd" ? "1:20:1:0" : "1:20:0:0");
           __bn.commit();
           change(2, "1:0:0:2");
-        } else if (name === "openAtTheEnd") {
+        } else if (name.indexOf("flags ") === 0) {
+          var flagsAndPlace = name.split(" ");
           count++;
-          __bn.attr(list, "data-bake-list-rows", "1:39:0:1");
+          __bn.attr(list, "data-bake-list-rows", "1:" + flagsAndPlace[2] + ":0:1");
           __bn.style(list, 110, count, 0);
-          __bn.style(list, 113, \(BakeListFlags.dynamicHeight.rawValue), 0);
+          __bn.style(list, 113, Number(flagsAndPlace[1]), 0);
           __bn.commit();
         } else if (name.indexOf("height ") === 0) {
           others = Number(name.slice(7));

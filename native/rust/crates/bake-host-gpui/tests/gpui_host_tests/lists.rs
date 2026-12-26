@@ -1,5 +1,5 @@
 use super::*;
-use bake_core::style_keys::{BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_STICKY_BOTTOM};
+use bake_core::style_keys::{BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED, BAKE_LIST_FLAG_STICKY_BOTTOM};
 
 #[test]
 fn gpui_virtual_list_scroll_recycles_slots_and_clips_viewport() {
@@ -431,29 +431,54 @@ fn scroll_to_index_ends_at_a_new_last_row_when_the_rows_are_higher_than_their_es
     assert_eq!(tops_after_scroll_to_index(true, 40), [(true, Some(70.0)), (false, Some(70.0))]);
 }
 
+/// Where two rows are before and after a commit that adds a row at `at` and gives the list the flags `next`.
+fn tops_around_new_flags(start: u32, at: u32, next: u32, names: [&str; 2]) -> [[Option<f32>; 2]; 2] {
+    let step = format!(
+        r#"function() {{
+            __bn.attr(list, "data-bake-list-rows", "1:{at}:0:1");
+            __bn.style(list, {}, 41, 0);
+            __bn.style(list, {}, {}, 0);
+        }}"#,
+        StyleKey::ListItemCount as u32,
+        StyleKey::ListFlags as u32,
+        next | BAKE_LIST_FLAG_DYNAMIC_HEIGHT,
+    );
+    let js = list_with_button(start | BAKE_LIST_FLAG_DYNAMIC_HEIGHT, &step);
+    let mut host = BakeDesktopHost::new(300.0, 160.0, 1.0);
+    host.boot_hermes_and_eval(js.as_bytes(), "new_flags.js").expect("list eval");
+    settle(&mut host);
+    let tops = |host: &mut BakeDesktopHost| {
+        let tree = host.a11y_tree().expect("a11y tree");
+        names.map(|name| top_of(&tree, name))
+    };
+    let before = tops(&mut host);
+    assert!(host.handle_click(150.0, 140.0), "SETUP: the button takes the click");
+    settle(&mut host);
+    [before, tops(&mut host)]
+}
+
 /// A part of a chat opens behind row 38, and the app turns `stickyToBottom` off in the same commit. The list no longer
 /// follows its end, so the rows on the screen stay.
 #[test]
 fn a_list_at_its_end_that_stops_being_sticky_keeps_its_rows_when_one_comes() {
-    let step = format!(
-        r#"function() {{
-            __bn.attr(list, "data-bake-list-rows", "1:39:0:1");
-            __bn.style(list, {}, 41, 0);
-            __bn.style(list, {}, {BAKE_LIST_FLAG_DYNAMIC_HEIGHT}, 0);
-        }}"#,
-        StyleKey::ListItemCount as u32,
-        StyleKey::ListFlags as u32,
-    );
-    let js = list_with_button(BAKE_LIST_FLAG_DYNAMIC_HEIGHT | BAKE_LIST_FLAG_STICKY_BOTTOM, &step);
-    let mut host = BakeDesktopHost::new(300.0, 160.0, 1.0);
-    host.boot_hermes_and_eval(js.as_bytes(), "sticky_off.js").expect("list eval");
-    settle(&mut host);
-    let tops = |host: &mut BakeDesktopHost| {
-        let tree = host.a11y_tree().expect("a11y tree");
-        ["Row 38", "Row 39"].map(|name| top_of(&tree, name))
-    };
-    assert_eq!(tops(&mut host), [Some(20.0), Some(70.0)], "SETUP: the list is at its end");
-    assert!(host.handle_click(150.0, 140.0), "SETUP: the button takes the click");
-    settle(&mut host);
-    assert_eq!(tops(&mut host), [Some(20.0), Some(70.0)]);
+    let [before, after] = tops_around_new_flags(BAKE_LIST_FLAG_STICKY_BOTTOM, 39, 0, ["Row 38", "Row 39"]);
+    assert_eq!(before, [Some(20.0), Some(70.0)], "SETUP: the list is at its end");
+    assert_eq!(after, [Some(20.0), Some(70.0)]);
+}
+
+#[test]
+fn a_list_that_becomes_sticky_when_a_row_comes_goes_to_its_end() {
+    let [before, after] = tops_around_new_flags(0, 39, BAKE_LIST_FLAG_STICKY_BOTTOM, ["Row 39", "Row 40"]);
+    assert_eq!(before, [None, None], "SETUP: the list is at its top");
+    assert_eq!(after, [Some(20.0), Some(70.0)]);
+}
+
+/// Row 0 is at the lower edge of an `inverted` list, and stays there with both values.
+#[test]
+fn an_inverted_list_stays_at_its_start_when_sticky_changes_and_a_row_comes() {
+    let (inverted, both) = (BAKE_LIST_FLAG_INVERTED, BAKE_LIST_FLAG_INVERTED | BAKE_LIST_FLAG_STICKY_BOTTOM);
+    for (start, next) in [(both, inverted), (inverted, both)] {
+        let tops = tops_around_new_flags(start, 1, next, ["Row 1", "Row 0"]);
+        assert_eq!(tops, [[Some(20.0), Some(70.0)]; 2], "from {start} to {next}");
+    }
 }
