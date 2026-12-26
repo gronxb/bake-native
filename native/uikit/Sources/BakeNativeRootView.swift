@@ -284,6 +284,8 @@ public final class BakeNativeRootView: UIView {
   weak var observedHeaderView: BakeHeaderView?
   var isHostingExternalHeader: Bool = false
   var viewportCommitGate = BakeViewportCommitGate()
+  /// Asked for while the core applied a commit. It runs once, after that.
+  var viewportCommitAfterPatch: (scrollSettled: Bool, notifySafeAreaChange: Bool)?
   var hasExplicitSafeAreaInsets: Bool = false
   var hasExplicitIgnoresSafeArea = false
   var appliedLayoutSafeInsets: UIEdgeInsets = .zero
