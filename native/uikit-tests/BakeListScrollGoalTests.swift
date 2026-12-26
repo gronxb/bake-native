@@ -130,16 +130,38 @@ final class BakeListScrollGoalTests: XCTestCase {
 #if canImport(UIKit)
   /// 40 rows of 50 in a list of 300 x 200 that is offset in its window.
   @MainActor
-  private func makeList() -> (window: UIWindow, list: BakeCollectionList) {
+  private func makeList(flags: BakeListFlags = []) -> (window: UIWindow, list: BakeCollectionList) {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
     let list = BakeCollectionList()
     list.frame = CGRect(x: 40, y: 120, width: 300, height: 200)
     window.addSubview(list)
     window.isHidden = false
     for _ in 0..<10 { list.registerSlot(UIView(), at: -1) }
-    list.setListConfig(itemCount: 40, itemHeight: 50)
+    list.setListConfig(itemCount: 40, itemHeight: 50, flags: flags)
     list.layoutIfNeeded()
     return (window, list)
+  }
+
+  /// Each row that comes into view gets `height`, until no other one does.
+  @MainActor
+  private func measure(_ list: BakeCollectionList, height: CGFloat) {
+    for _ in 0..<10 {
+      for case let cell as BakeListSlotCell in list.visibleCells {
+        cell.hostedSlotView?.bakeLayoutFrame = CGRect(x: 0, y: 0, width: 300, height: height)
+      }
+      list.syncDynamicSlotMeasurements()
+      list.setNeedsLayout()
+      list.layoutIfNeeded()
+    }
+  }
+
+  /// Rows came or went, and `kept` is the row that the core chose.
+  @MainActor
+  private func change(_ list: BakeCollectionList, _ edits: [Int], kept: Int) throws -> BakeListRows {
+    let all = BakeListRows(edits: edits, oldRow: kept, newRow: 0)
+    let rows = BakeListRows(edits: edits, oldRow: kept, newRow: try XCTUnwrap(all.rowAfter(kept)))
+    list.applyRows(rows, count: rows.countAfter(40))
+    return rows
   }
 
   @MainActor
@@ -177,6 +199,62 @@ final class BakeListScrollGoalTests: XCTestCase {
     XCTAssertEqual(list.contentOffset.y, 470, accuracy: 0.5)
     step(list, to: 0.3)
     XCTAssertEqual(list.contentOffset.y, 470, accuracy: 0.5, "nothing takes it on")
+  }
+
+  /// The list is at its row, but the rows there have no height yet: a chat that opens at its last message while
+  /// newer ones come. They are higher than the estimate, so the last row can go up only when they are known.
+  @MainActor
+  func testRowsThatComeBeforeTheHeightsLeaveTheGoalOfAScrollWithoutAnimation() throws {
+    for flags in [BakeListFlags.dynamicHeight, [.dynamicHeight, .inverted]] {
+      for (row, kept) in [(39, 37), (20, 20)] {
+        for edits in [[0, 0, 2], [40, 0, 2]] {
+          let (window, list) = makeList(flags: flags)
+          defer { window.isHidden = true }
+          list.scrollToIndex(row, animated: false)
+          list.layoutIfNeeded()
+          XCTAssertNotNil(list.appScroll.goal, "SETUP: no row has its height")
+          let now = try XCTUnwrap(change(list, edits, kept: kept).rowAfter(row))
+          list.layoutIfNeeded()
+          measure(list, height: 90)
+          let what = "inverted \(flags.contains(.inverted)), row \(row), \(edits)"
+          XCTAssertEqual(list.metrics.rowExtent(at: now), 90, "SETUP: \(what)")
+          XCTAssertEqual(list.contentOffset.y, list.metrics.scrollOffsetForIndex(now), accuracy: 0.5, what)
+          XCTAssertNil(list.appScroll.goal, "it is there: \(what)")
+        }
+      }
+    }
+  }
+
+  @MainActor
+  func testAScrollWithoutAnimationEndsWhenItsRowGoesOrOnlyTheCountChanges() throws {
+    for flags in [BakeListFlags.dynamicHeight, [.dynamicHeight, .inverted]] {
+      for edits in [[20, 1, 0], nil] {
+        let (window, list) = makeList(flags: flags)
+        defer { window.isHidden = true }
+        list.scrollToIndex(20, animated: false)
+        list.layoutIfNeeded()
+        XCTAssertNotNil(list.appScroll.goal, "SETUP: no row has its height")
+        if let edits {
+          _ = try change(list, edits, kept: 21)
+        } else {
+          list.setListConfig(itemCount: 42, itemHeight: 50, flags: flags)
+        }
+        XCTAssertNil(list.appScroll.goal, "inverted \(flags.contains(.inverted)), \(edits ?? [])")
+      }
+    }
+  }
+
+  /// A `stickyToBottom` list at its end goes to the new end, not to the row that was the last one.
+  @MainActor
+  func testAListThatFollowsItsEndGoesToTheNewEnd() throws {
+    let (window, list) = makeList(flags: [.dynamicHeight, .stickyToBottom])
+    defer { window.isHidden = true }
+    list.scrollToIndex(39, animated: false)
+    _ = try change(list, [40, 0, 6], kept: 37)
+    list.layoutIfNeeded()
+    measure(list, height: 90)
+    XCTAssertEqual(list.metrics.rowExtent(at: 45), 90, "SETUP")
+    XCTAssertEqual(list.contentOffset.y, list.metrics.maxScroll, accuracy: 0.5)
   }
 
   @MainActor
