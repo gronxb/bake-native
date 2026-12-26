@@ -1,0 +1,15 @@
+{
+  "rule": "Which empty rows (measured, 0 high) near the viewport get an element. Our own rule: Chromium has an element for each. A run is empty rows that follow each other. First each run has one row, also above the limit: the nearest one that is marked as not measured, else the nearest one. Then the marked rows, then the others, nearest run first, up to the limit. waits: a marked row got no element, so the list looks again after the next measurement. native: a native list has a fixed number of slots, and the rows with a height on the screen have theirs first. So only the rows in withSlot get one, nearest run first, and a debug build says so once.",
+  "cases": [
+    { "name": "the nearest rows", "limit": 5, "runs": [[0, 10, 300, "end"], [12, 15, 0, "start"], [20, 40, 100, "start"]], "marked": [], "chosen": [9, 12, 13, 14, 20], "waits": false },
+    { "name": "a run whose last row is the nearest", "limit": 3, "runs": [[0, 10, 0, "end"]], "marked": [], "chosen": [7, 8, 9], "waits": false },
+    { "name": "fewer rows than the limit", "limit": 24, "runs": [[0, 4, 0, "start"]], "marked": [], "chosen": [0, 1, 2, 3], "waits": false },
+    { "name": "more runs than the limit", "limit": 2, "runs": [[0, 10, 300, "end"], [12, 15, 0, "start"], [20, 40, 100, "start"]], "marked": [], "chosen": [9, 12, 20], "waits": false },
+    { "name": "marked rows come first", "limit": 4, "runs": [[0, 40, 0, "start"]], "marked": [30, 35, 39], "chosen": [0, 30, 35, 39], "waits": false },
+    { "name": "more marked rows than the limit", "limit": 2, "runs": [[0, 40, 0, "start"]], "marked": [30, 35, 39], "chosen": [30, 35], "waits": true },
+    { "name": "more runs than the limit, some rows marked", "limit": 2, "runs": [[0, 10, 300, "end"], [12, 15, 0, "start"], [20, 40, 100, "start"]], "marked": [2, 14, 30, 31], "chosen": [2, 14, 30], "waits": true },
+    { "name": "room for every marked row", "limit": 5, "runs": [[0, 10, 300, "end"], [12, 15, 0, "start"], [20, 40, 100, "start"]], "marked": [2, 14, 30, 31], "chosen": [2, 12, 14, 30, 31], "waits": false },
+    { "name": "every row marked", "limit": 3, "runs": [[0, 10, 0, "start"], [12, 15, 50, "start"]], "marked": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14], "chosen": [0, 1, 12], "waits": true },
+    { "name": "fewer slots than rows with a height plus runs", "native": { "slots": 6, "rowsWithHeight": 4, "withSlot": [12, 20] }, "limit": 2, "runs": [[0, 10, 300, "end"], [12, 15, 0, "start"], [20, 40, 100, "start"]], "marked": [], "chosen": [9, 12, 20], "waits": false }
+  ]
+}

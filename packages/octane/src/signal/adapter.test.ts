@@ -76,6 +76,16 @@ test('Octane direct adapter: fine-grained signal writes directly to Node with vi
   assert.equal(liveBn._stats.nodesCreated, 0);
 });
 
+test('a signal list with a poolSize that is no slot count is an error', () => {
+  const adapter = createOctaneSignalAdapter(createMockHost());
+  for (const poolSize of [0, 1.5, 65535]) {
+    assert.throws(
+      () => adapter.list({ data: ['a'], poolSize, renderSlot: () => null }),
+      /poolSize must be a positive integer/,
+    );
+  }
+});
+
 test('Octane list binds recycled slots directly via signals', () => {
   const bn = createMockHost();
   const adapter = createOctaneSignalAdapter(bn);

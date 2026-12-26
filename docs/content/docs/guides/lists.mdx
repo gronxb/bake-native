@@ -5,7 +5,7 @@ description: Use List in React or Octane to show thousands of rows. Give the lis
 
 <Availability scope="renderer" />
 
-**Use `List` for long, vertical lists with equal-height rows.** Choose which part of the screen should scroll.
+**Use `List` for long, vertical lists.** Choose which part of the screen should scroll.
 
 | What should scroll? | How to set it up |
 | --- | --- |
@@ -98,8 +98,8 @@ Scroll again and the title moves offscreen with the first contact.
 
 `List` renders a small set of rows near the visible area and reuses them as you scroll. This is called virtualization. On the web, Tab still goes through the controls in the rows from top to bottom.
 
-<Callout type="warn" title="Keep the row height constant">
-  Include padding, borders and separators in `itemHeight`. Use a single column with equal-height rows.
+<Callout type="warn" title="Choose a row height">
+  With `itemHeight`, include padding, borders and separators in it, and use a single column with equal-height rows. For [rows with different heights](#close-a-section), use `estimatedItemHeight`.
   For a list inside another scrolling container, give the list its own height.
 </Callout>
 
@@ -120,6 +120,8 @@ Give each card a width. This renders every child, so use it for short rows.
 
 Store selections, drafts and expanded flags outside the row, keyed by a stable item ID.
 A row can show different items as you scroll. In React and Octane, enabling `recycleItems` keeps the row mounted, so local state can move to another contact.
+
+A flag that hides whole rows [goes in the item](#close-a-section).
 
 Give each item an `id`, or pass `keyExtractor`. When you reorder, insert or remove items, `List` can still create a row again. A text field in that row then loses focus and any text you did not store outside the row.
 
@@ -163,15 +165,120 @@ return <List ref={list} data={messages} {...listProps} />;
 
 In the event that adds the rows, the list still shows the old ones. An index past them goes to the last old row.
 
+## Close a section [#close-a-section]
+
+Return `null` for the rows of a closed section. They take no space, and the next section moves up. Use `estimatedItemHeight` instead of `itemHeight`, so that rows can have different heights.
+
+<FrameworkTabs label="Sections that open and close">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { List, Pressable, Text } from '@bake-native/react';
+
+type Item = { id: string; section: string; header?: boolean; open?: boolean };
+
+const groceries: Item[] = [
+  { id: 'fruit', section: 'Fruit', header: true },
+  { id: 'Apple', section: 'Fruit' },
+  { id: 'Pear', section: 'Fruit' },
+  { id: 'bread', section: 'Bread', header: true },
+  { id: 'Bagel', section: 'Bread' },
+  { id: 'Rye', section: 'Bread' },
+];
+
+export default function App() {
+  const [items, setItems] = useState(groceries);
+  const toggle = (section: string) =>
+    setItems((all) => all.map((it) => (it.section === section ? { ...it, open: !it.open } : it)));
+
+  return (
+    <List
+      style={{ height: 480 }}
+      data={items}
+      estimatedItemHeight={48}
+      keyExtractor={(item) => item.id}
+      renderItem={({ item }) =>
+        item.header ? (
+          <Pressable accessibilityRole="button" aria-expanded={!!item.open} onPress={() => toggle(item.section)}>
+            <Text>{item.section}</Text>
+          </Pressable>
+        ) : item.open ? (
+          <Text>{item.id}</Text>
+        ) : null // [!code highlight]
+      }
+    />
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { List, Pressable, Text } from '@bake-native/octane';
+
+type Item = { id: string; section: string; header?: boolean; open?: boolean };
+
+const groceries: Item[] = [
+  { id: 'fruit', section: 'Fruit', header: true },
+  { id: 'Apple', section: 'Fruit' },
+  { id: 'Pear', section: 'Fruit' },
+  { id: 'bread', section: 'Bread', header: true },
+  { id: 'Bagel', section: 'Bread' },
+  { id: 'Rye', section: 'Bread' },
+];
+
+export function App() @{
+  const [items, setItems] = useState(groceries);
+  const toggle = (section: string) =>
+    setItems((all) => all.map((it) => (it.section === section ? { ...it, open: !it.open } : it)));
+
+  <List
+    style={{ height: '480px' }}
+    data={items}
+    estimatedItemHeight={48}
+    keyExtractor={(item) => item.id}
+    renderItem={({ item }) =>
+      item.header ? (
+        <Pressable accessibilityRole="button" aria-expanded={!!item.open} onPress={() => toggle(item.section)}>
+          <Text>{item.section}</Text>
+        </Pressable>
+      ) : item.open ? (
+        <Text>{item.id}</Text>
+      ) : null // [!code highlight]
+    }
+  />
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+Press **Fruit**: Apple and Pear appear, and **Bread** moves down. Press it again to close the section.
+
+Put `open` in the item, as above, not in state beside the data. A new item tells the list to measure its row again.
+
+Most closed rows are not rendered. When other state opens only some rows of a section, the list may not notice, and those rows stay closed.
+
+<Callout type="warn" title="Many closed sections on one screen">
+  On iOS, Android, macOS and Windows, a list has 24 rows to use. The rows you see need one each, and so does each closed section up to one screen away. A section without one stays closed, even when you give it new items, until a row is free.
+
+  Close all sections and count the headers you can see at once, also one that is cut off. Set `initialCount` to six times that number, and never below 24: for 20 headers, 120. A development build warns when a section has no row.
+</Callout>
+
 ## List props [#list-props]
 
-Keep the default `initialCount` unless you need to tune rendering. For a native list with its own height, allow enough rows to cover the viewport, including partially visible rows.
+Keep the default `initialCount` unless you need to tune rendering. For a native list with its own height, allow enough rows to cover the viewport, including partially visible rows and [closed sections](#close-a-section).
 Larger `overscan` values can keep more rows in memory.
 
 <TypeTable id="list-options" type={{
   data: { type: 'readonly Item[]', required: true, description: 'The rows to display. Use an empty array while loading.' },
 
-  itemHeight: { type: 'number', required: true, description: 'Height in pixels of one complete row. Use a positive number known at build time.' },
+  itemHeight: { type: 'number', description: 'Height in pixels of one complete row, the same for all rows. Use a positive number known at build time. Pass this or estimatedItemHeight, not both.' },
+
+  estimatedItemHeight: { type: 'number', description: 'Height in pixels of a row that was not measured yet, for rows with different heights. Use a positive number known at build time. Needs a style.' },
 
   renderItem: { type: '({ item, index }) => JSX', required: true, description: 'Render a single row using its value and zero-based index.' },
 

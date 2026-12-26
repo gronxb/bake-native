@@ -1,4 +1,12 @@
 /**
+ * The height of a row, or null when the row has no box, as in a hidden List. A height of 0 is a height.
+ */
+function heightOf(node) {
+  const { height } = node.getBoundingClientRect();
+  return height > 0 || node.getClientRects().length > 0 ? height : null;
+}
+
+/**
  * How many rounds of "rows are measured, the List renders more rows" go on inside one update. React and
  * Octane both stop a component with an error at 50 updates inside each other, and an app can have its own
  * around the List, so half of that is the limit.
@@ -34,7 +42,9 @@ export function createMeasureRounds(
   }
 
   return {
-    measure(row, key, height) {
+    measure(row, key, node) {
+      const height = heightOf(node);
+      if (height === null) return;
       if (frame === null) take(row, key, height);
       else waiting.push([row, key, height]);
     },

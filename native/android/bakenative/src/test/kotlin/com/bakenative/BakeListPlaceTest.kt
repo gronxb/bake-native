@@ -16,7 +16,11 @@ import org.robolectric.annotation.Config
 class BakeListPlaceTest {
     private val table = JSONObject(File("../../../docs/design/list-place/cases.json").readText())
     private val viewport = table.getDouble("viewport").toFloat()
-    private val cases = table.getJSONArray("cases").let { all -> List(all.length()) { all.getJSONObject(it) } }
+    private val cases = table.objects("cases")
+    /** The same with rows that are 0 high. */
+    private val zero = JSONObject(File("../../../docs/design/list-place/zero.json").readText())
+
+    private fun JSONObject.objects(name: String) = getJSONArray(name).let { all -> List(all.length()) { all.getJSONObject(it) } }
 
     private fun JSONArray.floats() = List(length()) { getDouble(it).toFloat() }
 
@@ -58,7 +62,8 @@ class BakeListPlaceTest {
 
     @Test
     fun theListIsWhereChromiumHasIt() {
-        for (case in cases) {
+        assertEquals("SETUP", viewport, zero.getDouble("viewport").toFloat(), 0f)
+        for (case in cases + zero.objects("cases")) {
             val offset = offsetAfter(case) { it.getInt(0) to it.getInt(1) }
             val name = "${case.getString("start")}: ${case.getString("name")}"
             assertEquals(name, case.getDouble("expected").toFloat(), offset, 0.01f)
@@ -128,14 +133,41 @@ class BakeListPlaceTest {
     }
 
     @Test
-    fun aRowThatIsNotHighKeepsTheEstimateAndAsksForNothing() {
+    fun aRowThatIsNotHighTakesNoPlaceAndIsMeasuredAgain() {
         val list = BakeListMetrics()
         list.setFlags(LIST_FLAG_DYNAMIC_HEIGHT)
         list.setViewportExtent(viewport)
         list.setConfig(30, 50f)
-        repeat(3) { assertTrue(!list.recordMeasuredExtent(3, 0f).changed) }
-        assertTrue(!list.isMeasured(3))
-        assertEquals(30 * 50f, list.totalExtentDp(), 0.01f)
+        for (row in 3..5) assertTrue(list.recordMeasuredExtent(row, 0f).changed)
+        assertTrue("once", !list.recordMeasuredExtent(3, 0f).changed)
+        assertEquals(27 * 50f, list.totalExtentDp(), 0.01f)
+        list.measureAgain(0, Int.MAX_VALUE)
+        assertEquals("only the empty ones", listOf(3, 4, 5), (0 until 6).filter { list.isMeasured(it).not() && list.rowExtentDp(it) == 0f })
+        assertEquals("they keep their height", 27 * 50f, list.totalExtentDp(), 0.01f)
+        for (row in 3..5) list.recordMeasuredExtent(row, 0f)
+        assertEquals(3 to 0, list.emptyRows to list.markedRows)
+        list.recordMeasuredExtent(4, 20f)
+        assertEquals("the rows next to it may have grown with it", 2 to 2, list.emptyRows to list.markedRows)
+        list.applyRows(BakeListRows(1, intArrayOf(0, 0, 2, 5, 1, 0), 0, 2), 31)
+        assertEquals("row 3 is row 5 now, and row 5 went", 1 to 1, list.emptyRows to list.markedRows)
+        list.setConfig(5, 50f)
+        assertEquals(0 to 0, list.emptyRows to list.markedRows)
+        assertEquals(250f, list.totalExtentDp(), 0.01f)
+    }
+
+    @Test
+    fun aRowThatGetsEmptyOrGrowsByHalfADpHasAnotherHeight() {
+        val list = BakeListMetrics()
+        list.setFlags(LIST_FLAG_DYNAMIC_HEIGHT)
+        list.setViewportExtent(80f)
+        list.setConfig(3, 40f)
+        list.recordMeasuredExtent(1, 0f)
+        for (height in listOf(0.5f, 0f)) {
+            assertTrue("$height", list.recordMeasuredExtent(1, height).changed)
+            assertEquals(height, list.rowExtentDp(1), 0f)
+            assertEquals(if (height == 0f) 1 else 0, list.emptyRows)
+        }
+        assertTrue("half a dp alone is no change", !list.recordMeasuredExtent(2, 40.5f).changed)
     }
 
     @Test
