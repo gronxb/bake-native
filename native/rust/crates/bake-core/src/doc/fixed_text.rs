@@ -2,7 +2,7 @@
 //! than the text before it: what runs out is in the scroll range, the sticky limit and the height of what is around it.
 use super::text_measure::measurer;
 use super::*;
-use crate::layout::Room;
+use crate::layout::{Room, Shrunk};
 use crate::tags::VIEW_KIND_VIEW;
 use std::cell::RefCell;
 
@@ -89,11 +89,11 @@ impl DocCore {
             hides_overflow: self.layout.hides_overflow(id),
             ascii: laid_out.is_none_or(str::is_ascii),
             letters: 0,
-            shrunk: self.layout.is_shrunk(id, &n.computed),
+            shrunk: self.layout.shrunk(id, &n.computed),
         };
         // Without words a flex container has no item, and with words it has one that needs a place. Of the other kinds
         // of nodes nobody says when their font changes, and in other white space a tab is more than one letter.
-        if n.kind == Tag::Text && !room.shrunk && !matches!(n.computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX) {
+        if n.kind == Tag::Text && room.shrunk == Shrunk::No && !matches!(n.computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX) {
             if room.hides_overflow {
                 room.letters = u32::MAX;
             } else if font.white_space == 0 {
@@ -114,7 +114,7 @@ impl DocCore {
         }
         let text = n.text.as_deref();
         let room = self.ask_room(node, text);
-        !room.shrunk && ends_inside(n, room, Letters::of(text.unwrap_or("")), None)
+        room.shrunk == Shrunk::No && ends_inside(n, room, Letters::of(text.unwrap_or("")), None)
     }
 
     /// Whether a box in the page is sticky: its limit is the end of what the page holds, with all that runs out.
@@ -181,14 +181,14 @@ impl<H: NativeHostConfig> Doc<H> {
             None if n.paragraph.is_some() || !n.children.is_empty() => return false,
             None => self.ask_room(node, old),
         };
-        if room.shrunk {
+        if room.shrunk == Shrunk::ByWord {
             return false;
         }
         let text = n.text.as_deref().unwrap_or("");
         let letters = Letters::of(text);
         // The last layout measured a text of the same kind, so its height has at least one line of this font.
         let known = room.ascii == letters.ascii && (room.content > 0.0 || text.is_empty());
-        if ends_inside(n, room, letters, (known && letters.ascii).then_some(room.content)) {
+        if room.shrunk == Shrunk::No && ends_inside(n, room, letters, (known && letters.ascii).then_some(room.content)) {
             return true;
         }
         if !known && n.computed.inherited.line_height <= 0.0 {
@@ -197,7 +197,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let width = MeasureWidth::Definite(self.layout.leaf_width(id));
         let (styled, fonts) = (self.styled_measure, self.styled_font_metrics);
         let content = measurer(&mut self.measurement(), styled, fonts, &RefCell::default())(node, width);
-        self.layout.runs_out_alike(id, content)
+        (room.shrunk == Shrunk::No || self.layout.is_as_high(id, content.1)) && self.layout.runs_out_alike(id, content)
     }
 }
 
