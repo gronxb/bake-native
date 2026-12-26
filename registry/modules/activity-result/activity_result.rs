@@ -617,6 +617,9 @@ mod tests {
             .invoke_async("pickDocument", &[serde_json::json!({ "copyToCache": true })])
             .unwrap();
         assert_eq!(doc_res.get("canceled"), Some(&Any::from(false)));
+        let copy = document_from_path(&tmp, true).unwrap().uri;
+        let own = &bake_runtime::app_directories::AppDirectories::current().temporary;
+        assert!(copy.starts_with(&path_to_file_uri(own)), "{copy}");
 
         // Cancel path when dialog returns empty
         *backend.files.lock().unwrap() = Vec::new();

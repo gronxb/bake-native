@@ -198,6 +198,56 @@ mod tests {
         dir
     }
 
+    /// Only compares paths: the folder of a real app is neither made nor read.
+    #[test]
+    fn an_app_gets_a_folder_of_its_own() {
+        let own = bake_runtime::app_directories::AppDirectories::current();
+        assert_eq!(KvStorageModule::default().dir, own.key_values);
+    }
+
+    #[test]
+    fn the_stores_of_an_earlier_version_are_copied_once() {
+        let root = temp("earlier");
+        let (old, dir) = (root.join("Program"), root.join("apps/one/kv-storage"));
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("default.json"), r#"{"a":"1"}"#).unwrap();
+        fs::write(old.join("more.json"), r#"{"b":"2"}"#).unwrap();
+        fs::write(old.join("more.json.7.tmp"), "half").unwrap();
+        let m = KvStorageModule { dir: dir.clone(), old: Some(old.clone()) };
+        assert_eq!(m.get_string("a".into(), None).unwrap().as_deref(), Some("1"));
+        assert_eq!(m.get_string("b".into(), id("more")).unwrap().as_deref(), Some("2"));
+        let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        names.sort();
+        assert_eq!(names, ["default.json", "more.json"]);
+
+        m.set("a".into(), "new".into(), None).unwrap();
+        m.clear_all(id("more")).unwrap();
+        cache().lock().unwrap().retain(|path, _| !path.starts_with(&root)); // as after a restart
+        assert_eq!(m.get_string("a".into(), None).unwrap().as_deref(), Some("new"));
+        assert_eq!(m.get_string("b".into(), id("more")).unwrap(), None, "what the app removed stays away");
+        assert_eq!(fs::read_to_string(old.join("default.json")).unwrap(), r#"{"a":"1"}"#, "nothing old changes");
+        assert!(old.join("more.json").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Without this, the app would start empty and write over the chance to get its values.
+    #[test]
+    fn stores_that_cannot_be_copied_are_an_error_and_not_empty() {
+        let root = temp("uncopied");
+        let old = root.join("Program");
+        fs::create_dir_all(old.join("default.json")).unwrap(); // a folder: no file can be read there
+        fs::create_dir_all(root.join("apps")).unwrap();
+        let dir = root.join("apps/kv-storage");
+        let m = KvStorageModule { dir: dir.clone(), old: Some(old.clone()) };
+        assert_eq!(m.get_string("a".into(), None).unwrap_err().code, "E_FAILED");
+        assert_eq!(m.set("a".into(), "1".into(), None).unwrap_err().code, "E_FAILED");
+        assert!(!dir.exists());
+        fs::remove_dir(old.join("default.json")).unwrap();
+        fs::write(old.join("default.json"), r#"{"a":"1"}"#).unwrap();
+        assert_eq!(m.get_string("a".into(), None).unwrap().as_deref(), Some("1"), "the next call tries again");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn set_get_delete_contains() {
         let dir = temp("basic");

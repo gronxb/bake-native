@@ -444,6 +444,18 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_is_in_a_folder_of_the_app() {
+        let mci = Arc::new(FakeMci::new());
+        let m = audio_module(AudioModule::with_backend(mci.clone()));
+        m.invoke_async("startRecording", &[]).unwrap();
+        m.invoke_async("stopRecording", &[]).unwrap();
+        let own = &bake_runtime::app_directories::AppDirectories::current().temporary;
+        let start = format!("save bn_rec \"{}", own.join("bakenative-recording-").display());
+        assert!(mci.cmds().iter().any(|cmd| cmd.starts_with(&start)), "{:?}", mci.cmds());
+        assert!(own.is_dir(), "the recorder saves only to a folder that is there");
+    }
+
+    #[test]
     fn playback_lifecycle_looping_seek_and_volume() {
         let mci = Arc::new(FakeMci::new());
         let module = AudioModule::with_backend(mci.clone());
