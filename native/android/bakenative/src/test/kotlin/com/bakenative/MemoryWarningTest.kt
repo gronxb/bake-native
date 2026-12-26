@@ -53,8 +53,7 @@ class MemoryWarningTest {
         opened.forEach { it.destroy() }
         NativeCalls.reset()
         // A step that still waits would be lost with this test, and the later ones would wait for it.
-        idle()
-        frame()
+        laidOut()
     }
 
     /** A card: smaller than the window and not at its corner. */
@@ -63,7 +62,7 @@ class MemoryWarningTest {
         val root = try { BakeNativeRootView(activity) } finally { BakeNativeRootView.skipNativeInitForTest = false }
         root.nativeHandle = handle
         window.addView(root, FrameLayout.LayoutParams(200, 120).apply { setMargins(40, 90, 0, 0) })
-        idle()
+        laidOut()
         opened += root
         return root
     }
@@ -75,12 +74,19 @@ class MemoryWarningTest {
         NativeCalls.trims.filter { it.first in A..C }.sortedBy { it.first }.also { NativeCalls.trims.clear() }
 
     private fun warn(level: Int): List<Pair<Long, Int>> {
+        laidOut()
         app.onTrimMemory(level)
         idle()
         return trims()
     }
 
     private fun frame() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+
+    /**
+     * Plays the frames that a changed page waits for. Until its layout has run, Android holds back every other task of the
+     * main thread, so without a frame no trim would come in these tests.
+     */
+    private fun laidOut() = repeat(3) { frame() }
 
     private val hidden = ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
     private val critical = ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
@@ -117,7 +123,7 @@ class MemoryWarningTest {
         app.onTrimMemory(hidden)
         controller.start().resume()
         opened.single().updateVisibility("visible")
-        idle()
+        laidOut()
         assertEquals(emptyList<Any>(), trims())
     }
 
@@ -197,7 +203,7 @@ class MemoryWarningTest {
     fun theListenerKeepsNoRootAlive() {
         val root = forgotten()
         app.onTrimMemory(hidden)
-        idle()
+        laidOut()
         assertEquals(emptyList<String>(), stillHeld(mapOf("root" to root)))
     }
 
