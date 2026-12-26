@@ -127,6 +127,8 @@ impl DocCore {
     /// A host can lay out its viewport before a bundle arrives. Leave the host's own
     /// background visible until the document has content, a stylesheet or root paint.
     pub unsafe fn page_background_if_present(&self) -> Option<u32> {
+        // Android loads app.css and mounts an unbaked first screen in the same UI
+        // turn. A page can style just html or body without ever adding a child.
         if (*self.root).children.is_empty() && self.css.is_empty() && self.root_bg_argb() == 0 {
             return None;
         }
