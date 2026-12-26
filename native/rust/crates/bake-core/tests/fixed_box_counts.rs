@@ -65,13 +65,13 @@ fn a_counter_that_fits_runs_no_layout() {
 }
 
 /// The box around it is so low that more lines could change what it scrolls, so each text is measured. Not one of two
-/// digits: in three lines it still ends inside.
+/// digits: in three lines it still ends inside. The cache knows the height of one line, which each measurement asks for.
 #[test]
 fn a_counter_at_the_end_of_the_content_runs_no_layout() {
     let style = "font-size: 16px; line-height: 20px; width: 104px; height: 20px";
     let counts = unsafe { count(64, 1, [style], |update, _| [format!("{update}")]) };
     println!("counter at the end of the content: {counts:?}");
-    assert_eq!(counts, Counts { texts: UPDATES, layouts: 0, measured: UPDATES - 99, cached: 0 });
+    assert_eq!(counts, Counts { texts: UPDATES, layouts: 0, measured: UPDATES - 99, cached: UPDATES as u64 - 99 });
 }
 
 #[test]

@@ -250,6 +250,8 @@ fn a_text_that_ended_inside_counts_when_its_box_moves_down() {
     unsafe {
         let page = |words, above| {
             let mut page = Page::of(Place::Flow(LINES), words, 16.);
+            // It holds the tall box, so its content ends there.
+            page.doc.set_attr(page.scroll, "style", Some("position: relative; overflow: scroll; width: 200px; height: 40px; flex-shrink: 0"));
             node(&mut page.doc, page.scroll, Tag::View, "position: absolute; top: 0; width: 10px; height: 600px");
             let spacer = page.doc.create_node(Tag::View);
             page.doc.insert_node(page.scroll, spacer, page.text);
