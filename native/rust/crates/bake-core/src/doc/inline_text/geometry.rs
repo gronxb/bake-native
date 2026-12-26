@@ -13,6 +13,7 @@ pub(super) fn edges(s: &StyleComputed, basis: f32, parent: Option<usize>, style:
         style: style.text.clone(),
         line_height: style.line_height,
         vertical_align: VerticalAlign::Baseline,
+        shaped_apart: false,
         rtl: style.rtl,
         margin: pair(px(s.margin_left), px(s.margin_right)),
         border: pair(border(s.border_width_left), border(s.border_width_right)),
