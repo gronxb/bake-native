@@ -25,9 +25,10 @@ final class ActivityResultTests: XCTestCase {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bakenative-test-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let signs = folder.appendingPathComponent("a#b?c%d é 한.txt")
-    try "hello".write(to: signs, atomically: true, encoding: .utf8)
     let address = "file://\(folder.path)/a%23b%3Fc%25d%20%C3%A9%20%ED%95%9C.txt"
+    // Not `appendingPathComponent`: it writes the é as an e and an accent, before the module sees the file.
+    let signs = try XCTUnwrap(URL(string: address))
+    try "hello".write(to: signs, atomically: true, encoding: .utf8)
     XCTAssertEqual(ActivityResultModule.asset(from: signs).uri, address)
     XCTAssertEqual(try ActivityResultModule.document(from: signs, copyToCache: false).uri, address)
   }

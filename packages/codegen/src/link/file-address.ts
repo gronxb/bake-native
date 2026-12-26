@@ -105,6 +105,12 @@ public enum BakeFileAddress {
     (try? address(of: path)) ?? path
   }
 
+  /// \`path\` as a URL with the same bytes in its names. \`URL(fileURLWithPath:)\` writes an é as an e and an accent, so
+  /// the address that an app gets back would differ from the one that it gave. A \`/\` at the end means a folder.
+  public static func url(of path: String) -> URL {
+    (try? address(of: path)).flatMap(URL.init(string:)) ?? URL(fileURLWithPath: path, isDirectory: path.hasSuffix("/"))
+  }
+
   /// What the URL standard encodes in a path, and three signs that it leaves: \`%\` starts a code, \`\\\` is a \`/\` there, and
   /// it reads a first name \`C|\` as the drive \`C:\`.
   private static let encoded = Array("\\"#%<>?\\\\^\`{|}".utf8)

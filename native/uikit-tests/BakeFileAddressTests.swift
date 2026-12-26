@@ -54,6 +54,18 @@ final class BakeFileAddressTests: XCTestCase {
     XCTAssertEqual(BakeFileAddress.addressOrPath(of: "/r/a#b"), "file:///r/a%23b")
   }
 
+  func testAURLHasTheBytesOfThePath() throws {
+    for one in try cases("write") {
+      let path = try XCTUnwrap(one.path)
+      let url = BakeFileAddress.url(of: path)
+      XCTAssertTrue(url.isFileURL, path)
+      guard one.address != nil, path.count > 1 else { continue }
+      XCTAssertEqual(Array(url.path.utf8), Array((path.hasSuffix("/") ? String(path.dropLast()) : path).utf8), path)
+      XCTAssertEqual(url.hasDirectoryPath, path.hasSuffix("/"), path)
+    }
+    XCTAssertEqual(BakeFileAddress.url(of: "/r/../a#b").path, URL(fileURLWithPath: "/r/../a#b").path)
+  }
+
   private func cases(_ part: String) throws -> [Case] {
     try (tables()[part]?.cases ?? []).filter { $0.os == "posix" }
   }

@@ -333,13 +333,13 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
     // Before the trim: the reader refuses a space at the end instead of reading another file.
     if BakeFileAddress.isAddress(uri) {
       do {
-        return URL(fileURLWithPath: try BakeFileAddress.path(of: uri))
+        return BakeFileAddress.url(of: try BakeFileAddress.path(of: uri))
       } catch {
         throw BakeNativeModuleError(code: "E_ARGUMENT", "Audio.load: \(error.localizedDescription): \"\(uri)\"")
       }
     }
     let trimmed = uri.trimmingCharacters(in: .whitespacesAndNewlines)
-    if trimmed.hasPrefix("/") { return URL(fileURLWithPath: trimmed) }
+    if trimmed.hasPrefix("/") { return BakeFileAddress.url(of: trimmed) }
     guard trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
           let url = URL(string: trimmed),
           let scheme = url.scheme, !scheme.isEmpty else {

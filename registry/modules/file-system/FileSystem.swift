@@ -408,8 +408,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     }
     if BakeFileAddress.isAddress(raw) {
       do {
-        let path = try BakeFileAddress.path(of: raw)
-        return URL(fileURLWithPath: path, isDirectory: path.hasSuffix("/"))
+        return BakeFileAddress.url(of: try BakeFileAddress.path(of: raw))
       } catch {
         throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem: \(error.localizedDescription): \"\(raw)\"")
       }
@@ -417,7 +416,9 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     if raw.contains("://") || Self.hasSchemePrefix(raw) {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem: unsupported URI scheme in \"\(raw)\"")
     }
-    return URL(fileURLWithPath: raw)
+    // This looks at the disk: the `uri` of a folder ends with a `/`.
+    let isFolder = !raw.hasSuffix("/") && URL(fileURLWithPath: raw).hasDirectoryPath
+    return BakeFileAddress.url(of: isFolder ? "\(raw)/" : raw)
   }
 
   private static func hasSchemePrefix(_ raw: String) -> Bool {

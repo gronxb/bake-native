@@ -7,4 +7,4 @@
 
 On the web, `copy` and `move` of `file-system` no longer delete a folder when you copy something in it to the folder itself, as `a/b` to `a`. They refuse it with `E_ARGUMENT`, as the other targets do. Versions up to 0.13.0 have this error.
 
-A native module of your own can use the same rule: `BakeFileAddress.path(of:)`, `address(of:)`, `isAddress(_:)` and `addressOrPath(of:)` in Swift on iOS and macOS, `BakeFileAddress.path`, `address`, `isAddress` and `addressOrPath` in Kotlin, and `bake_runtime::file_address` in Rust on Windows. They need `bake: ">=0.14.0"`.
+A native module of your own can use the same rule: `BakeFileAddress.path(of:)`, `address(of:)`, `isAddress(_:)`, `addressOrPath(of:)` and `url(of:)` in Swift on iOS and macOS, `BakeFileAddress.path`, `address`, `isAddress` and `addressOrPath` in Kotlin, and `bake_runtime::file_address` in Rust on Windows. They need `bake: ">=0.14.0"`.

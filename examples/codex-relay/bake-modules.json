@@ -6,7 +6,7 @@
       "registry": "bakenative",
       "module": "ActivityResult",
       "version": "1.1.3",
-      "sha256": "d9af1188db9fcc4909e62ffcd4cbb946c76b818191f523acd55c6daa1c4adbc2",
+      "sha256": "0370075129c089ab04e03d96381a802b592d426ce426d5439f38537938f814c1",
       "files": {
         "ActivityResult.ios.swift": "d07e10bf25007fa6e5bf259c359fee8c1ee676f54d17e38687793da9eba4fcea",
         "ActivityResult.kt": "9e9f70e99612a5b32e58cd83a6b8b13b875bd68410bf60534ef6bd1af0f20897",
@@ -14,7 +14,7 @@
         "ActivityResult.native.ts": "d9212a904a76efa26022363eef4148a5d24ca8ab357804d5c8433ffa35bef223",
         "ActivityResult.web.ts": "cf8030b2376dc7894648e80e6f7be09c2781de7614404757a83e793d7fcc68ab",
         "ActivityResultTest.kt": "0637566033ca5e8c6b72bc0862a60fd9d212538cf4b85311316e61e8900be1aa",
-        "ActivityResultTests.swift": "1c323420bf910a72737ef3693d060e4923f839c516e18bbfb6c25fe74118be67",
+        "ActivityResultTests.swift": "004ab541444bd6574876caa17f3a8081d07be4e8958a609da94d00302df2a05a",
         "activity_result.rs": "5225dad120ea15aceb8663e15bfae9dae844832186c0669afa21aab5e7d14b36"
       }
     },
@@ -113,11 +113,11 @@
       "registry": "bakenative",
       "module": "FileSystem",
       "version": "2.1.0",
-      "sha256": "21b4d1e74762d533e9d7a19778a66fa083f9f91b67992afd1a01dd3fb368a1d0",
+      "sha256": "f95e81f898ab7f0b07221a3c3823dda63f43ce31eb245e25c764081f95a935f2",
       "files": {
         "FileSystem.kt": "eb20934f8df6b0c5f169bad287dea927146395bc9737534db55843708ee190e2",
         "FileSystem.native.ts": "a2030b38e882c032f706cc38e0601cfa6c2100eef22fcf6c6cf4dbefe5c8bf1f",
-        "FileSystem.swift": "80636fdc142acb6add102bf8d18954bc6724ceda81768edf5b326e0d1c929f62",
+        "FileSystem.swift": "073471b3f2a0abb422b4a393f5c27a54ab5f73c28cce941ebe5e9fff852357f3",
         "FileSystem.web.ts": "a06f53df5091bfffe1106bf9dc12db1b9135bd6bd0c8b863b4680b82e83ddcfc",
         "FileSystemTest.kt": "3b07244e7c86509b3cf09faab181382c7a2dbc88a4462db058a6ecffd52e917a",
         "FileSystemTests.swift": "3445482ff406440d64df9f38f802a38d015ff3fc5cd748aedd023ab79406e5fe",
