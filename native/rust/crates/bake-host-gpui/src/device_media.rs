@@ -1,5 +1,5 @@
 //! What the system says about motion and pointers, for `@media` and `matchMedia`. It is read before the bundle runs, so
-//! the `.baked` file sees it, and then once a second beside the text size: neither read leaves the process.
+//! the `.baked` file sees it. The window then asks for motion once a second, beside the text size.
 
 use bake_css::{DeviceMedia, Pointing};
 
@@ -19,10 +19,28 @@ fn windows_media(reduced_motion: bool, mouse: bool, touch: bool, tablet: bool) -
 }
 
 #[cfg(target_os = "windows")]
+pub(crate) fn reduces_motion() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    use windows::core::BOOL;
+
+    let mut animates = BOOL(1);
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&mut animates as *mut BOOL).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_ok() && !animates.as_bool()
+}
+
+#[cfg(target_os = "windows")]
 pub(crate) fn read() -> DeviceMedia {
     use windows::Win32::UI::WindowsAndMessaging::{
         GetSystemMetrics, SM_CONVERTIBLESLATEMODE, SM_DIGITIZER, SM_MOUSEPRESENT, SM_SYSTEMDOCKED,
-        SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
     };
     use windows::core::BOOL;
 
@@ -37,13 +55,6 @@ pub(crate) fn read() -> DeviceMedia {
     const DOES_NOT_ROTATE: u32 = 0x20 | 0x80 | 0x40;
 
     unsafe {
-        let mut animates = BOOL(1);
-        let read = SystemParametersInfoW(
-            SPI_GETCLIENTAREAANIMATION,
-            0,
-            Some((&mut animates as *mut BOOL).cast()),
-            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
-        );
         let digitizer = GetSystemMetrics(SM_DIGITIZER);
         let touch = digitizer & READY != 0 && digitizer & TOUCH != 0;
         let mut rotation = 0;
@@ -52,24 +63,29 @@ pub(crate) fn read() -> DeviceMedia {
             && GetSystemMetrics(SM_CONVERTIBLESLATEMODE) == 0
             && GetAutoRotationState(&mut rotation).as_bool()
             && rotation & DOES_NOT_ROTATE == 0;
-        windows_media(read.is_ok() && !animates.as_bool(), GetSystemMetrics(SM_MOUSEPRESENT) != 0, touch, tablet)
+        windows_media(reduces_motion(), GetSystemMetrics(SM_MOUSEPRESENT) != 0, touch, tablet)
     }
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn read() -> DeviceMedia {
+pub(crate) fn reduces_motion() -> bool {
     use objc::{class, msg_send, runtime::{Object, YES, BOOL}, sel, sel_impl};
 
     let reduced: BOOL = unsafe {
         let workspace: *mut Object = msg_send![class!(NSWorkspace), sharedWorkspace];
         msg_send![workspace, accessibilityDisplayShouldReduceMotion]
     };
-    DeviceMedia { reduced_motion: reduced == YES, ..DeviceMedia::default() }
+    reduced == YES
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub(crate) fn reduces_motion() -> bool {
+    false
+}
+
+#[cfg(not(target_os = "windows"))]
 pub(crate) fn read() -> DeviceMedia {
-    DeviceMedia::default()
+    DeviceMedia { reduced_motion: reduces_motion(), ..DeviceMedia::default() }
 }
 
 #[cfg(test)]

@@ -499,6 +499,8 @@ impl BakeDesktopHost {
 }
 
 #[cfg(test)]
+mod device_media_tests;
+#[cfg(test)]
 mod early_image_tests;
 mod hermes;
 #[cfg(test)]

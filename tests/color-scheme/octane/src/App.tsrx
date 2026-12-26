@@ -1,5 +1,6 @@
 import { Text, View } from '@bake-native/octane';
 import { useEffect, useState } from 'octane';
+import { deviceFacts } from '../../device-facts.ts';
 import { scheme, watchScheme } from '../../watch-scheme.ts';
 import './styles.css';
 
@@ -23,5 +24,8 @@ export default function App() @{
     <Text>{'plain: ' + plain}</Text>
     <Text>{'first: ' + first}</Text>
     <Text>{'events: ' + (events.join(' ') || 'none')}</Text>
+    <Text class="with-mouse">css: mouse</Text>
+    <Text class="with-finger">css: finger</Text>
+    <Text>{'device: ' + deviceFacts()}</Text>
   </View>
 }

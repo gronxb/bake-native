@@ -5,7 +5,9 @@ import {
   androidMotionPlan,
   checkAndroidDevice,
   checkIosSimulator,
+  expectDesktopMotion,
   iosAppLines,
+  readDesktopMotion,
   readIosMotion,
   startsRun,
 } from './device-motion.ts';
@@ -159,4 +161,17 @@ test('the run names how the installed app was built, and stops on the other buil
   };
   assert.match(iosAppLines(release, none)[0], /not installed yet/);
   assert.match(iosAppLines({}, none)[0], /NOT READ, no E2E_IOS_DEVICE/);
+});
+
+test('a desktop run stops on a computer that shows less motion, and changes nothing there', () => {
+  const says = (value: string) => () => value;
+  const fails = (message: string) => () => assert.fail(message);
+  assert.equal(readDesktopMotion('windows', says('True\r\n')), 'off');
+  assert.equal(readDesktopMotion('windows', says('')), 'NOT READ');
+  assert.equal(readDesktopMotion('macos', says('0\n')), 'off');
+  assert.equal(readDesktopMotion('macos', fails('The domain/default pair of (…) does not exist')), 'off');
+  assert.equal(readDesktopMotion('macos', fails('no such program')), 'NOT READ');
+  assert.equal(expectDesktopMotion('windows', says('True')), 'windows: reduced motion off');
+  assert.throws(() => expectDesktopMotion('windows', says('False')), /did not run/);
+  assert.throws(() => expectDesktopMotion('macos', says('1')), /did not run/);
 });

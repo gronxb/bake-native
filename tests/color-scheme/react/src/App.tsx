@@ -1,5 +1,6 @@
 import { Text, useColorScheme, View } from '@bake-native/react';
 import { useEffect, useState } from 'react';
+import { deviceFacts } from '../../device-facts.ts';
 import { scheme, watchScheme } from '../../watch-scheme.ts';
 import './styles.css';
 
@@ -26,6 +27,9 @@ export default function App() {
       <Text>{`hook: ${hook}`}</Text>
       <Text>{`first: ${first}`}</Text>
       <Text>{`events: ${events.join(' ') || 'none'}`}</Text>
+      <Text className="with-mouse">css: mouse</Text>
+      <Text className="with-finger">css: finger</Text>
+      <Text>{`device: ${deviceFacts()}`}</Text>
     </View>
   );
 }

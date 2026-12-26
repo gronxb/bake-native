@@ -9,11 +9,11 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
 import { serve } from '../../parity/lib/serve.ts';
 import { missingMessage, PARITY5_MAC } from '../support/missing-host.ts';
 import { requireSameSources } from './inputs.ts';
 import { VARIANTS, out } from './variants.ts';
+import { launchReference } from '../support/reference-browser.ts';
 import { CHROMIUM_ARGS } from './web.ts';
 
 if (!existsSync(join(dirname(fileURLToPath(import.meta.url)), 'mac'))) throw new Error(missingMessage(PARITY5_MAC));
@@ -35,7 +35,7 @@ if (!existsSync(host)) throw new Error(`${host} missing: node tests/e2e/parity5/
 
 async function chromiumHits(webDir, pairs) {
   const server = await serve(webDir);
-  const browser = await chromium.launch({ args: CHROMIUM_ARGS });
+  const browser = await launchReference({ args: CHROMIUM_ARGS }, 'mouse');
   try {
     const page = await browser.newPage({ viewport: { width: SIZE[0], height: SIZE[1] } });
     await page.goto(server.url + 'index.html', { waitUntil: 'load' });

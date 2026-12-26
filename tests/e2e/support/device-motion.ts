@@ -3,7 +3,8 @@
 // Android: a phone is only read, never changed. On an emulator it sets the three animation scales to 1, reads back the values in use and stops the run
 // when one is not 1 (animation-scale.ts). It also removes a display size, density or font scale
 // that a stopped run left behind (device-display.ts). iOS: reads Reduce Motion and Slow Animations of the
-// simulator and stops the run when one is on. A device this machine cannot ask is reported as
+// simulator and stops the run when one is on. macOS and Windows: reads the reduced motion setting of
+// this computer and stops the run when it is on. A device this machine cannot ask is reported as
 // "not read", never as normal. Each line is printed and kept for the run's summary.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -288,6 +289,39 @@ export function iosAppLines(env: Env, run: Exec = exec): string[] {
 /** The start check of the app under test. Its lines are in the summary, so each result names its build. */
 export function checkIosApp(env: Env = process.env, argv?: readonly string[]): void {
   if (startsRun('ios', argv)) for (const line of iosAppLines(env)) note(`app ${line}`, 'app');
+}
+
+// ---- macOS and Windows
+
+/** Whether this computer shows less motion, asked in the way of its system. */
+export function readDesktopMotion(platform: 'macos' | 'windows', run: Exec = exec): Reading {
+  try {
+    if (platform === 'macos') {
+      const value = run('defaults', ['read', 'com.apple.universalaccess', 'reduceMotion']).trim();
+      return value === '0' ? 'off' : value === '1' ? 'on' : 'NOT READ';
+    }
+    const ask = 'Add-Type -AssemblyName PresentationFramework; [Windows.SystemParameters]::ClientAreaAnimation';
+    const value = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ask]).trim();
+    return value === 'True' ? 'off' : value === 'False' ? 'on' : 'NOT READ';
+  } catch (error: any) {
+    // A Mac where nobody changed it has no such key.
+    return /does not exist/.test(String(error?.stderr ?? error?.message)) ? 'off' : 'NOT READ';
+  }
+}
+
+/** What to print of this computer. Throws when it shows less motion. It only reads: the setting is the owner's. */
+export function expectDesktopMotion(platform: 'macos' | 'windows', run: Exec = exec): string {
+  const reduced = readDesktopMotion(platform, run);
+  if (reduced === 'on')
+    throw new Error(
+      'did not run: this computer shows less motion, and apps follow it. Turn animations on in its settings',
+    );
+  return `${platform}: reduced motion ${reduced}`;
+}
+
+/** The start check of a desktop target, which is this computer. */
+export function checkDesktopRun(platform: 'macos' | 'windows', argv?: readonly string[]): void {
+  if (startsRun(platform, argv)) note(expectDesktopMotion(platform));
 }
 
 /** For a control layer whose devices this machine never reaches. */

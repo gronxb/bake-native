@@ -5,3 +5,8 @@
   .in-light { display: none; }
   .in-dark { display: flex; }
 }
+.with-mouse { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .with-mouse { display: flex; }
+  .with-finger { display: none; }
+}

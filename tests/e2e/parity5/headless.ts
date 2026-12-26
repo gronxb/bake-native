@@ -12,12 +12,12 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
 import { coreTree, diff as a11yDiff, lines as a11yLines, webTree } from './a11y.ts';
 import { requireSameSources } from './inputs.ts';
 import { cellOutcome } from './measurements.ts';
 import { compareTrees, describe } from './compare.ts';
 import { VARIANTS, out } from './variants.ts';
+import { launchReference, pointerOf } from '../support/reference-browser.ts';
 import { chromiumArgs, chromiumSnap } from './web.ts';
 import { serve } from '../../parity/lib/serve.ts';
 
@@ -82,7 +82,7 @@ async function webA11yLines(browser: any, webDir: string) {
 
 async function main() {
   mkdirSync(artifacts, { recursive: true });
-  const browser = await chromium.launch({ args: chromiumArgs(1) });
+  const browser = await launchReference({ args: chromiumArgs(1) }, pointerOf(target));
   const summary: any[] = [];
   let failed = 0,
     passed = 0,

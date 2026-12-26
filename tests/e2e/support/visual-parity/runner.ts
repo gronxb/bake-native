@@ -9,6 +9,7 @@ import { load as loadCatalog } from '../../../../examples/brownfield-catalog.ts'
 import { comparePixels, DEFAULTS } from '../../../parity/lib/compare.ts';
 import { type Fixtures, openScenario, SCENARIOS, type ScenarioId } from '../../scenarios.ts';
 import { isMobile } from '../platform.ts';
+import { pointerOf } from '../reference-browser.ts';
 import {
   formatParityFailure,
   type ParityReport,
@@ -252,6 +253,7 @@ export async function checkVisualParity(
 
       const captured = await parityPool.captureReference({
         example: scenarioSpec.example,
+        pointer: pointerOf(platform),
         webPath: scenarioSpec.webPath,
         initialViewport: geometry.viewportCss,
         scale: geometry.scale,
@@ -278,6 +280,7 @@ export async function checkVisualParity(
       colorScheme = 'light';
       const captured = await parityPool.captureReference({
         example: scenarioSpec.example,
+        pointer: pointerOf(platform),
         webPath: scenarioSpec.webPath,
         initialViewport: approxViewport,
         scale: chromiumScale,
