@@ -334,7 +334,7 @@ final class BakeListScrollGoalTests: XCTestCase {
   @MainActor
   func testAScrollEndsWhereTheHistoriesSay() throws {
     let histories = try goals().histories
-    XCTAssertEqual(histories.count, 39)
+    XCTAssertEqual(histories.count, 41)
     for history in histories {
       var flags: BakeListFlags = history.fixed == true ? [] : .dynamicHeight
       if history.sticky == true { flags.insert(.stickyToBottom) }
