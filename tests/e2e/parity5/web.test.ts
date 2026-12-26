@@ -91,12 +91,14 @@ test('Chromium records a scrim that lets taps through, and leaves the page as it
           'pointer-events: none; background: rgba(0, 0, 0, 0.2)',
           '<p style="margin: 0; height: 40px; background: white">over</p>',
         ) +
+        layer('background: rgba(0, 0, 0, 0.2); bottom: 1px') +
+        layer('bottom: 1px', '<div style="height: 39px; background: rgba(0, 0, 0, 0.2)"></div>') +
         `</div></body>`,
     );
     const dump = await chromiumSnap({
       webDir: site,
       width: 200,
-      height: 160,
+      height: 240,
       scale: 1,
       scheme: 'light',
       json: join(dir, 'web.json'),
@@ -111,6 +113,14 @@ test('Chromium records a scrim that lets taps through, and leaves the page as it
     assert.equal(text(2).overlays, undefined);
     assert.equal(text(3).overlays, undefined);
     assert.equal(text(3).layers?.[0].paints, true);
+    // A scrim that ends inside the text dims only a part of it: the layer keeps its pixels.
+    for (const row of [4, 5]) {
+      assert.equal(text(row).overlays, undefined);
+      assert.deepEqual(
+        text(row).layers.map((l: any) => [l.paints, l.rect[3]]),
+        [[true, 39]],
+      );
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -533,8 +533,12 @@ export const MEASURE = () => {
                 // color over the text instead of revoking text AA ownership.
                 const ecs = getComputedStyle(e);
                 const eBg = hex(ecs.backgroundColor);
+                // Only over the whole visible text: beside a scrim's edge the glyphs are not dimmed.
+                const over = e.getBoundingClientRect();
+                const covers = over.left <= vx0 && over.top <= vy0 && over.right >= vx1 && over.bottom >= vy1;
                 const isTranslucentScrim =
                   e === top &&
+                  covers &&
                   !/^(IMG|SVG|CANVAS|VIDEO)$/i.test(e.tagName) &&
                   !/url\(|gradient\(/.test(ecs.backgroundImage) &&
                   eBg.length === 9 &&
@@ -548,7 +552,7 @@ export const MEASURE = () => {
                   }
                   continue;
                 }
-                if (e !== top && !scrimSeen.has(e) && dimmingChildOf(top, c) === e) {
+                if (e !== top && covers && !scrimSeen.has(e) && dimmingChildOf(top, c) === e) {
                   scrimSeen.add(e);
                   overlays.push(eBg);
                 }

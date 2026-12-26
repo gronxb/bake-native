@@ -17,8 +17,8 @@ const CLEAR: Paint = { background: '#00000000', paints: [] };
 
 /** Vertical strokes under a full-screen layer that holds a backdrop and an opaque menu. `edge` is
  *  the coverage of the pixel beside each stroke: rasterizers differ there and nowhere else. `fault`: the
- *  strokes one pixel to the right, or half as wide again. */
-function capture(edge: number, glyphs = true, ink = [0, 0, 0], tint = 0, fault?: 'moved' | 'bold') {
+ *  strokes one pixel to the right, or half as wide again. `dimmed`: the columns that `tint` reaches. */
+function capture(edge: number, glyphs = true, ink = [0, 0, 0], tint = 0, fault?: 'moved' | 'bold', dimmed = W) {
   const png = new PNG({ width: W, height: H });
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
@@ -31,7 +31,7 @@ function capture(edge: number, glyphs = true, ink = [0, 0, 0], tint = 0, fault?:
       const wide = fault === 'bold' && at === 5 ? 1 : 0;
       const a = !inText ? 0 : at === 2 || at === 3 ? 1 : at === 1 ? edge : at === 4 ? 0.4 - edge : wide;
       for (let c = 0; c < 3; c++) {
-        const page = (255 + (ink[c] - 255) * a) * (1 - tint);
+        const page = (255 + (ink[c] - 255) * a) * (1 - (x < dimmed ? tint : 0));
         png.data[i + c] = menu ? 230 : Math.round(page);
       }
       png.data[i + 3] = 255;
@@ -39,10 +39,21 @@ function capture(edge: number, glyphs = true, ink = [0, 0, 0], tint = 0, fault?:
   return PNG.sync.write(png);
 }
 
+type Page = {
+  web?: Paint;
+  native?: Paint;
+  ink?: number[];
+  tint?: number;
+  /** The colour that dims the text, on the layer itself or on its child. */
+  scrim?: string;
+  on?: 'layer' | 'child';
+  fault?: 'moved' | 'bold';
+  /** What native draws instead of `tint`, and the columns it dims. */
+  nativeTint?: number;
+  dimmed?: number;
+};
 /** The verdict on a page whose native glyph edges differ from Chromium's, under the given backdrop. */
-function judge(
-  o: { web?: Paint; native?: Paint; ink?: number[]; tint?: number; scrim?: string; fault?: 'moved' | 'bold' } = {},
-) {
+function judge(o: Page = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'parity5-layer-'));
   try {
     const file = (name: string, data: Buffer) => {
@@ -50,7 +61,7 @@ function judge(
       return join(dir, name);
     };
     const tint = o.tint ?? 0;
-    const nativePng = file('native.png', capture(0.28, true, o.ink, tint, o.fault));
+    const nativePng = file('native.png', capture(0.28, true, o.ink, o.nativeTint ?? tint, o.fault, o.dimmed));
     const webPng = file('web.png', capture(0.12, true, undefined, tint));
     const noText = file('notext.png', capture(0, false, undefined, tint));
     const nodes = (backdrop: Paint) => [
@@ -67,8 +78,8 @@ function judge(
         smoothing: 'antialiased',
         paints: ['text'],
       },
-      { path: '0/1', tag: 'div', role: 'box', rect: SCREEN, ...CLEAR },
-      { path: '0/1/0', tag: 'button', role: 'box', rect: SCREEN, ...backdrop },
+      { path: '0/1', tag: 'div', role: 'box', rect: SCREEN, ...(o.on === 'layer' ? backdrop : CLEAR) },
+      { path: '0/1/0', tag: 'button', role: 'box', rect: SCREEN, ...(o.on === 'layer' ? CLEAR : backdrop) },
       { path: '0/1/1', tag: 'div', role: 'box', rect: MENU, background: '#e6e6e6ff', paints: ['background', 'border'] },
     ];
     const web: any = { document: [W, H], scroll: [0, 0], nodes: nodes(o.web ?? CLEAR) };
@@ -76,7 +87,7 @@ function judge(
     web.nodes[1].occluders = [SCREEN];
     web.nodes[1].layers = [{ path: '0/1', rect: SCREEN, paints: true }];
     if (o.scrim) {
-      Object.assign(web.nodes[1].layers[0], { dims: o.scrim, dimsPath: '0/1/0' });
+      Object.assign(web.nodes[1].layers[0], { dims: o.scrim, ...(o.on === 'layer' ? {} : { dimsPath: '0/1/0' }) });
       web.nodes[1].overlays = [o.scrim];
     }
     const native = { document: [W, H], nodes: nodes(o.native ?? CLEAR) };
@@ -233,18 +244,40 @@ test.each<[string, ReturnType<typeof focused>, ReturnType<typeof focused>]>([
   assert.deepEqual(layerCuts(screen, web, native), [SCREEN]);
 });
 
-test('a text behind a child that dims the page for its layer is judged in the dimmed colour', () => {
-  const r = judge({ web: DIMMED, native: DIMMED, tint: 0.2, scrim: SCRIM });
+const SHAPES = ['layer', 'child'] as const;
+
+test.each(SHAPES)('a text behind a %s that dims the page is judged in the dimmed colour', (on) => {
+  const r = judge({ web: DIMMED, native: DIMMED, tint: 0.2, scrim: SCRIM, on });
   assert.deepEqual(r.text.failures, []);
   assert.equal(r.px.ok, true);
   assert.equal(r.text.allow(13, 20), true);
   assert.equal(r.text.allow(MENU[0] + 1, 20), false, 'the menu keeps its own pixels');
 });
 
-test.each(['moved', 'bold'] as const)('calibration: a %s text behind that child still fails', (fault) => {
-  const r = judge({ web: DIMMED, native: DIMMED, tint: 0.2, scrim: SCRIM, fault });
-  assert.ok(r.text.failures.length > 0);
-  assert.equal(r.ok, false);
+test.each(SHAPES.flatMap((on) => (['moved', 'bold'] as const).map((fault) => [fault, on] as const)))(
+  'calibration: a %s text behind that %s still fails',
+  (fault, on) => {
+    const r = judge({ web: DIMMED, native: DIMMED, tint: 0.2, scrim: SCRIM, on, fault });
+    assert.ok(r.text.failures.length > 0);
+    assert.equal(r.ok, false);
+  },
+);
+
+// Native draws the wrong scrim, whether or not its dump says so.
+test.each(
+  SHAPES.flatMap((on) => [
+    [
+      on,
+      'has another alpha, and the dump says so',
+      { native: { ...DIMMED, background: '#0000004d' }, nativeTint: 0.3 },
+    ],
+    [on, 'has another alpha, and the dump does not say so', { nativeTint: 0.3 }],
+    [on, 'leaves the right half of the text', { dimmed: W / 2 }],
+    [on, 'leaves the last column', { dimmed: W - 1 }],
+  ]) as [(typeof SHAPES)[number], string, Page][],
+)('calibration: a text behind a %s whose scrim %s still fails', (on, _, fault) => {
+  const r = judge({ web: DIMMED, native: DIMMED, tint: 0.2, scrim: SCRIM, on, ...fault });
+  assert.equal(r.px.ok, false);
 });
 
 const childDims = { ...screen, dims: SCRIM, dimsPath: '1/0' };
