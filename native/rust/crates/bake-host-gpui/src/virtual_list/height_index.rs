@@ -288,6 +288,15 @@ mod tests {
     }
 
     #[test]
+    fn a_row_that_gets_empty_or_grows_by_half_a_pixel_has_another_height() {
+        let mut heights = HeightIndex::new(3, 40.0);
+        heights.set_measured(1, 0.0);
+        assert_eq!((heights.set_measured(1, 0.5), heights.empty_rows()), (Some(0.5), 0));
+        assert_eq!((heights.set_measured(1, 0.0), heights.empty_rows()), (Some(-0.5), 1));
+        assert_eq!(heights.set_measured(2, 40.5), None, "half a pixel alone is no change");
+    }
+
+    #[test]
     fn edits_and_truncation_preserve_only_surviving_measurements() {
         let mut heights = HeightIndex::new(3, 10.0);
         heights.set_measured(0, 12.5);

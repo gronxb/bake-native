@@ -94,6 +94,24 @@ class BakeListGlideTest {
         }
     }
 
+    /** The empty row is at the edge that the goal is about. It was measured before, and its item changed since. */
+    @Test
+    fun aGoalWaitsForTheHeightOfItsEmptyRow() {
+        for (flags in listOf(0, LIST_FLAG_INVERTED)) {
+            rows(flags)
+            for (row in 0 until COUNT) metrics.recordMeasuredExtent(row, if (row == 20) 0f else 40f, 0f)
+            metrics.measureAgain(20, 21)
+            scrollTo(20, animated = false)
+            assertTrue("flags $flags", glide.hasGoal)
+            list.offsetDp = metrics.recordMeasuredExtent(20, 40f, list.offsetDp).newScrollOffsetDp
+            glide.settle()
+            assertEquals("flags $flags", if (flags == 0) 0f else 80f, metrics.rowTopDp(20) - list.offsetDp, 0f)
+            assertFalse("flags $flags", glide.hasGoal)
+            metrics.setConfig(0, 40f)
+            list.offsetDp = 0f
+        }
+    }
+
     /** With fewer items than rows the last item in view is the last one. */
     @Test
     fun aGoalNearTheEndIsOverWhenEmptyRowsAreNoItems() {

@@ -292,6 +292,23 @@ fn a_scroll_to_a_row_near_the_end_ends_at_that_row_when_the_heights_arrive() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Row 20 is 0 high, and its item changes while the reader is far away.
+#[test]
+fn a_scroll_to_an_empty_row_with_a_new_item_waits_for_its_height() {
+    for inverted in [false, true] {
+        let (_, mut list) = list_of_41(inverted);
+        (0..41).for_each(|row| _ = list.update_measured_size(row, if row == 20 { 0.0 } else { 40.0 }, 120.0));
+        list.scroll_to_index(if inverted { 0 } else { 40 }, 120.0);
+        list.items_changed(20..21);
+        list.scroll_to_index(20, 120.0);
+        assert!(list.row_to_slot.contains_key(&20), "SETUP: the row has a slot");
+        list.update_measured_size(20, 40.0, 120.0);
+        let top = list.row_content_offset(20, 120.0) - list.scroll_offset;
+        assert_eq!(top, if inverted { 80.0 } else { 0.0 }, "inverted {inverted}");
+        assert!(list.scroll_goal.is_none(), "it is over");
+    }
+}
+
 #[test]
 fn a_scroll_to_a_row_before_the_list_has_a_size_ends_at_that_row() {
     let mut wrong = Vec::new();
@@ -595,6 +612,33 @@ fn a_header_on_the_screen_has_a_slot_before_any_closed_section() {
     let mut enough = list_of(15 * 101, 30);
     settle(&mut enough, 600.0, &height);
     assert_eq!(enough.news_of_empty_rows().collect::<Vec<_>>(), [0]);
+}
+
+/// The public docs say which `initialCount` a screen of 20 headers needs, with more sections above and below it.
+#[test]
+fn a_slot_for_each_closed_section_near_the_screen_is_enough() {
+    for (pool, enough) in [(40, false), (100, true)] {
+        let height = |open: Option<usize>| {
+            move |row: usize| match row % 101 {
+                0 => 30.0,
+                _ if open == Some(row / 101) => 40.0,
+                _ => 0.0,
+            }
+        };
+        let mut list = list_of(60 * 101, pool);
+        settle(&mut list, 600.0, &height(None));
+        let mut told = list.news_of_empty_rows().any(|news| news == LIST_NEWS_NO_SLOT);
+        list.scroll_to(600.0, 600.0);
+        settle(&mut list, 600.0, &height(None));
+        told |= list.news_of_empty_rows().any(|news| news == LIST_NEWS_NO_SLOT);
+        assert_eq!(told, !enough, "{pool} slots");
+        if enough {
+            // Section 39 is the last one on the screen.
+            settle(&mut list, 600.0, &height(Some(39)));
+            assert!(list.row_to_slot.contains_key(&(39 * 101 + 1)));
+            assert_eq!(list.row_height(39 * 101 + 1), 40.0);
+        }
+    }
 }
 
 /// What JavaScript heard is state of the view: when the host makes the view again, the new one asks again.

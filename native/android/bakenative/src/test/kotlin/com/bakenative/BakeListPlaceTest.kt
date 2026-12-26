@@ -156,6 +156,21 @@ class BakeListPlaceTest {
     }
 
     @Test
+    fun aRowThatGetsEmptyOrGrowsByHalfADpHasAnotherHeight() {
+        val list = BakeListMetrics()
+        list.setFlags(LIST_FLAG_DYNAMIC_HEIGHT)
+        list.setViewportExtent(80f)
+        list.setConfig(3, 40f)
+        list.recordMeasuredExtent(1, 0f)
+        for (height in listOf(0.5f, 0f)) {
+            assertTrue("$height", list.recordMeasuredExtent(1, height).changed)
+            assertEquals(height, list.rowExtentDp(1), 0f)
+            assertEquals(if (height == 0f) 1 else 0, list.emptyRows)
+        }
+        assertTrue("half a dp alone is no change", !list.recordMeasuredExtent(2, 40.5f).changed)
+    }
+
+    @Test
     fun aRowThatWentHasNoNewIndex() {
         val rows = BakeListRows(1, intArrayOf(1, 0, 2, 5, 2, 0), 0, 0)
         assertEquals(listOf(0, 3, 6, -1, -1, 7), listOf(0, 1, 4, 5, 6, 7).map(rows::rowAfter))
