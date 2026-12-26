@@ -237,7 +237,8 @@ optimization project.
 - Typecheck each oracle file after you edit it (Vitest strips types without
   checking them).
 - Oracle files: `packages/**/*.oracle.test.ts`, `tools/**/*.oracle.test.ts`, `tests/**/*.oracle.test.ts`
-  (`vitest.oracle.config.ts`). Gap check: `pnpm oracles` (add each owned file as another
-  `--source`), e.g. `pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/web-url.js`.
+  (`vitest.oracle.config.ts`). Gap check: `pnpm oracles` (its one `--source` lists each
+  owned file, separated by commas), e.g. `pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/web-url.js,packages/core/src/web-headers.js`.
+  A second `--source` replaces the first: check "Inputs: N source files" in the report.
 
 <!-- END @tanstack/oracles -->
