@@ -6,9 +6,11 @@ import { useRef, useState } from 'react';
 // Issue 1170: a List keeps the row that the reader looks at in its place when rows come or go above it.
 // The chat starts at its last row, its first row is always the same, and older rows come behind that.
 // The feed starts at its first row, and newer rows come before that one.
+// The rows of the notes are higher than their estimate, so a scroll learns their height on its way.
 const rows = Array.from({ length: 40 }, (_, i) => 'r' + i);
 const FEED_ROW = 50;
 const HEIGHT = rows.length * FEED_ROW;
+const NOTE_ROW = 50;
 const chatRow = (row: string) => (Number(row.slice(1)) % 2 ? 40 : 56);
 
 /** What the feed does while it scrolls. `place` is its offset without the rows above r0, `height` the height of
@@ -25,6 +27,8 @@ type Motion = {
 export default function App() {
   const chat = useRef<ListHandle>(null);
   const feed = useRef<ListHandle>(null);
+  const notes = useRef<ListHandle>(null);
+  const [noteCount, setNoteCount] = useState(40);
   const [more, setMore] = useState(0);
   const [seen, setSeen] = useState('Still');
   const motion = useRef<Motion>({ arms: null, place: 0, height: HEIGHT, start: 0, from: null, back: 0 });
@@ -71,6 +75,7 @@ export default function App() {
     feed.current?.scrollToIndex({ index: more + 30, animated: true });
     add();
   };
+  const toNote = (index: number, animated: boolean) => () => notes.current?.scrollToIndex({ index, animated });
   const button = (label: string, onPress: () => void) => (
     <Pressable className="btn" accessibilityLabel={label} onPress={onPress}>
       <Text>{label}</Text>
@@ -134,6 +139,28 @@ export default function App() {
             onScroll={onScroll}
             renderItem={row('feed', () => FEED_ROW)}
           />
+        </View>
+      </View>
+      <View className="lists">
+        <View>
+          <Text className="edge" testID="note-edge">
+            Notes
+          </Text>
+          <List
+            ref={notes}
+            className="notes"
+            style={{}}
+            data={Array.from({ length: noteCount }, (_, i) => 'n' + i)}
+            keyExtractor={(item) => item}
+            estimatedItemHeight={40}
+            renderItem={row('note', () => NOTE_ROW)}
+          />
+        </View>
+        <View className="beside">
+          {button('Note 20', toNote(20, true))}
+          {button('Add note', () => setNoteCount((n) => n + 1))}
+          {button('Last note', toNote(noteCount - 1, true))}
+          {button('Last note now', toNote(noteCount - 1, false))}
         </View>
       </View>
     </View>

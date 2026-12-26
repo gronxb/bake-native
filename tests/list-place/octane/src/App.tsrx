@@ -4,6 +4,7 @@ import { useRef, useState } from 'octane';
 const rows = Array.from({ length: 40 }, (_, i) => 'r' + i);
 const FEED_ROW = 50;
 const HEIGHT = rows.length * FEED_ROW;
+const NOTE_ROW = 50;
 const chatRow = (row) => (Number(row.slice(1)) % 2 ? 40 : 56);
 
 function Button({ label, onPress }) @{
@@ -18,6 +19,8 @@ function Row({ name, item, height }) @{
 export function App() @{
   const chat = useRef(null);
   const feed = useRef(null);
+  const notes = useRef(null);
+  const [noteCount, setNoteCount] = useState(40);
   const [more, setMore] = useState(0);
   const [seen, setSeen] = useState('Still');
   const motion = useRef({ arms: null, place: 0, height: HEIGHT, start: 0, from: null, back: 0 });
@@ -63,6 +66,7 @@ export function App() @{
     feed.current?.scrollToIndex({ index: more + 30, animated: true });
     add();
   };
+  const toNote = (index, animated) => () => notes.current?.scrollToIndex({ index, animated });
 
   <View class="page">
     <View class="buttons">
@@ -91,6 +95,20 @@ export function App() @{
         <List ref={feed} class="list" style={{}} data={[...extra, ...rows]} keyExtractor={(item) => item}
           itemHeight={FEED_ROW} onScroll={onScroll}
           renderItem={({ item }) => <Row name="feed" item={item} height={FEED_ROW} />} />
+      </View>
+    </View>
+    <View class="lists">
+      <View>
+        <Text class="edge" testID="note-edge">Notes</Text>
+        <List ref={notes} class="notes" style={{}} data={Array.from({ length: noteCount }, (_, i) => 'n' + i)}
+          keyExtractor={(item) => item} estimatedItemHeight={40}
+          renderItem={({ item }) => <Row name="note" item={item} height={NOTE_ROW} />} />
+      </View>
+      <View class="beside">
+        <Button label="Note 20" onPress={toNote(20, true)} />
+        <Button label="Add note" onPress={() => setNoteCount((n) => n + 1)} />
+        <Button label="Last note" onPress={toNote(noteCount - 1, true)} />
+        <Button label="Last note now" onPress={toNote(noteCount - 1, false)} />
       </View>
     </View>
   </View>
