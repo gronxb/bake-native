@@ -41,7 +41,24 @@ test('the slots that were there keep their rows and their identity', () => {
   const { slots } = pool.update(rows, 3);
   assert.deepEqual(slots.slice(0, 3), before);
   assert.equal(slots[0].index, 120);
+  // The bind that asked was for a slot that did not exist. The host binds the new one when it has it.
+  assert.equal(slots[9].index, 9);
+  assert.equal(pool.bind(9, 121), false);
   assert.equal(slots[9].index, 121);
+});
+
+test('a slot gets another window for new rows, and not for more slots', () => {
+  const pool = shownPool();
+  const first = pool.prepare(rows, 3);
+  pool.bind(39, 39);
+  const more = pool.update(rows, 3);
+  assert.notEqual(more, first);
+  assert.equal(more.forSlots, first.forSlots);
+  assert.equal(more.forSlots.row(more.slots[40]), 40);
+  pool.bind(99, 99);
+  assert.equal(pool.update(rows, 3).forSlots, first.forSlots);
+  const other = pool.update(rows.slice(), 3);
+  assert.equal(other.forSlots, other);
 });
 
 test('the pool never shrinks, and has no more slots than the data has rows', () => {

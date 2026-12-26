@@ -69,6 +69,9 @@ class ListWindow {
     /** For `data-bake-list-changed`: the number of the change and the rows that got another item. */
     this.items = undefined;
     this.itemsNumber = 0;
+    /** What a renderer gives to each slot of a native list. It stays the same when only the number of slots
+     * grew, so the rows that were there are not drawn again. */
+    this.forSlots = this;
   }
 
   get first() {
@@ -181,6 +184,9 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     if (hostBinds && current) {
       const isNew = current.data !== view.data;
       const edits = isNew ? editsOf(slots, current, view) : null;
+      const { count, keyExtractor, recycleItems } = current;
+      if (!isNew && count === view.count && keyExtractor === view.keyExtractor && recycleItems === view.recycleItems)
+        view.forSlots = current.forSlots;
       const items = isNew && state.asksForItems ? changedItems(current.data, view.data, edits) : '';
       view.itemsNumber = current.itemsNumber + (items ? 1 : 0);
       view.items = items ? `${view.itemsNumber}:${items}` : current.items;

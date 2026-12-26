@@ -219,7 +219,7 @@ function NativeList({
       h(NativeSlot, {
         key: slot.id,
         slot,
-        view,
+        view: view.forSlots,
         itemHeight: resolvedHeight,
         dynamic,
         recycleViews,

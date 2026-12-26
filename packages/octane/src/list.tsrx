@@ -554,7 +554,7 @@ export function BakeList(props) @{
         @if (props.renderSlot) {
           <NativeSignalSlot
             slot={slot}
-            view={slotWindow}
+            view={slotWindow.forSlots}
             itemHeight={h}
             dynamic={dynamic}
             renderSlot={props.renderSlot}
@@ -565,7 +565,7 @@ export function BakeList(props) @{
             data={props.data}
             itemHeight={h}
             dynamic={dynamic}
-            view={slotWindow}
+            view={slotWindow.forSlots}
             recycleViews={recycleViews}
             renderItem={props.renderItem}
           />

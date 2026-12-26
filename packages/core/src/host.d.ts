@@ -303,6 +303,8 @@ export interface ListSlot {
   subscribe(listener: (index: number) => void, shown?: number, view?: ListWindow): () => void;
 }
 export interface ListWindow<T = unknown> {
+  /** What each slot of a native list gets. More slots alone leave it as it is. */
+  readonly forSlots: ListWindow<T>;
   readonly slots: readonly ListSlot[];
   readonly data: readonly T[];
   readonly count: number;
