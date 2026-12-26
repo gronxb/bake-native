@@ -99,7 +99,7 @@ The tab bar does not switch your content for you. Render the screen that matches
 | `backgroundColor` | `string` | host default | The bar color. |
 | `minimizeBehavior` | `'automatic' \| 'never' \| 'onScrollDown' \| 'onScrollUp'` | none | Accepted, but current hosts ignore it. |
 
-With `labeled={false}`, a screen reader still reads each tab’s name. On iOS this works from the next release. In version 0.13.0, a tab without a label has no name there.
+With `labeled={false}`, a screen reader still reads each tab’s name. On iOS this works from the next release, after you rebuild the native app. In version 0.13.0, iOS tabs have no name with `labeled={false}`.
 
 ### Tab [#tab]
 
@@ -144,7 +144,7 @@ Elsewhere the tab shows only its label, and neither the build nor the app report
 
 ## Platform differences [#platforms]
 
-iOS and Android draw the bar in the native host. macOS, Windows and web draw it with CSS. Appearance varies by host, so check the bar on each target you ship.
+iOS and Android draw the bar in the native host. macOS, Windows and web draw it with CSS. In version 0.13.0, macOS draws it in the native host too. Appearance varies by host, so check the bar on each target you ship.
 
 <Cards>
   <Card title="Header" href="/docs/reference/ui-header" description="Show a title and actions at the top of the screen." />
