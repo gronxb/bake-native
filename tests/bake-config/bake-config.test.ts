@@ -408,7 +408,7 @@ test('viewportFit reaches the web page and the manifest of each phone', { skip: 
   if (!defaultHermesc()) return t.skip('native bundle needs hermesc');
   const root = app(t, {
     'bake.config.ts': "export default { targets: ['web', 'ios', 'android'], viewportFit: 'cover' };",
-    'src/App.tsrx': 'export function App() @{ <p>Edge to edge</p> }',
+    'src/App.tsrx': `import { Text } from '@bake-native/octane'; export function App() @{ <Text>Edge to edge</Text> }`,
   });
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
   const build = run(['build', '--root', root, '--json']);
