@@ -58,6 +58,10 @@ pub const STYLE_ROW_SIZE: usize = 12;
 pub const ATTR_ROW_SIZE: usize = 20;
 pub const NO_PARENT: u32 = 0xFFFF_FFFF;
 
+/// Header flag: the first render read the color scheme and drew the light one, so a dark document refuses the file
+/// and mounts from JavaScript instead of showing light first (packages/core/src/signal/baked-format.js).
+pub const BAKED_FLAG_LIGHT_ONLY: u16 = 1;
+
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
@@ -79,6 +83,7 @@ pub enum BakedError {
     BadStyleUnit = 12,
     BadUtf8 = 13,
     NullArg = 14,
+    LightOnly = 15,
 }
 
 impl BakedError {
@@ -99,6 +104,7 @@ impl BakedError {
             BakedError::BadStyleUnit => c"baked style entry has invalid unit",
             BakedError::BadUtf8 => c"baked string slice is not valid UTF-8",
             BakedError::NullArg => c"null pointer argument",
+            BakedError::LightOnly => c"baked for a light color scheme, and this document is dark",
         }
     }
 
@@ -119,6 +125,7 @@ impl BakedError {
             12 => BakedError::BadStyleUnit.as_cstr(),
             13 => BakedError::BadUtf8.as_cstr(),
             14 => BakedError::NullArg.as_cstr(),
+            15 => BakedError::LightOnly.as_cstr(),
             _ => c"unknown baked error",
         }
     }
@@ -163,6 +170,15 @@ pub struct BakedHeader {
 
 fn read_u16(b: &[u8], off: usize) -> u16 {
     u16::from_le_bytes([b[off], b[off + 1]])
+}
+/// A row keeps the 24-bit handler mask in three bytes: bits 16 to 23, then the low 16 bits.
+fn read_handlers(b: &[u8], off: usize) -> u32 {
+    (b[off] as u32) << 16 | read_u16(b, off + 1) as u32
+}
+fn write_handlers(out: &mut [u8], handlers: u32) {
+    debug_assert!(handlers >> 24 == 0, "handler mask over 24 bits: {handlers:#x}");
+    out[0] = (handlers >> 16) as u8;
+    out[1..3].copy_from_slice(&(handlers as u16).to_le_bytes());
 }
 fn read_u32(b: &[u8], off: usize) -> u32 {
     u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
@@ -250,6 +266,9 @@ pub fn load_baked_with_params(
         if expected != 0 && hbc_identity != expected {
             return Err(BakedError::HbcMismatch);
         }
+    }
+    if flags & BAKED_FLAG_LIGHT_ONLY != 0 && doc.dark_mode {
+        return Err(BakedError::LightOnly);
     }
     let ref_width = read_f32(bytes, 24);
     let ref_height = read_f32(bytes, 28);
@@ -353,7 +372,7 @@ pub fn load_baked_with_params(
         if kind == Tag::Root {
             return Err(BakedError::BadKind);
         }
-        let handlers = read_u16(bytes, off + 2) as u32;
+        let handlers = read_handlers(bytes, off + 1);
         let parent = read_u32(bytes, off + 4);
         if parent != NO_PARENT && (parent as usize) >= i {
             return Err(BakedError::BadParentOrder);
@@ -539,5 +558,7 @@ pub fn load_baked_with_params(
 mod encode;
 pub use encode::encode_baked_from_doc;
 
+#[cfg(test)]
+mod handler_tests;
 #[cfg(test)]
 mod param_tests;

@@ -63,10 +63,12 @@ impl<H: NativeHostConfig> Doc<H> {
         let lifted = crate::paint_order::lift_target(node, &self.overlays)
             .filter(|&target| !(*target).view.is_null())
             .map(|target| {
-                let to = (*target).applied.snapped_origin;
+                let to = self.snapped_origin(target);
                 (target, (my_snapped_origin.0 - to.0, my_snapped_origin.1 - to.1))
             });
         let previous = (*node).applied.lifted;
+        // A view that left its host parent, or waits for a new one, no longer knows if its frame was a lifted one.
+        let frame_unknown = !(*node).view_attached;
         let parent = lifted.map_or((*node).parent, |(p,_)| p);
         if !parent.is_null() && (!(*node).view_attached || (*node).dirty &
             (DIRTY_VISUAL | DIRTY_STYLE | DIRTY_TRANSFORM | DIRTY_INHERIT) != 0) {
@@ -88,7 +90,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if !(*node).view_attached && !parent.is_null() {
             (*parent).paint_order_dirty = true;
         }
-        self.sync_frame(node, emit_frame, exact_frame, previous != lifted, stats);
+        self.sync_frame(node, emit_frame, exact_frame, frame_unknown || previous != lifted, stats);
     }
 
     pub(super) unsafe fn sync_frame(
@@ -113,7 +115,9 @@ impl<H: NativeHostConfig> Doc<H> {
                     stats.host_calls += 1;
                 }
             }
-            (*node).applied.snapped_frame = Some(emit_frame);
+            if (*node).applied.snapped_frame.replace(emit_frame) != Some(emit_frame) {
+                self.page_box_changed(node, page_background::Change::Frame);
+            }
         }
         if (*node).applied.frame != Some(exact_frame) {
             (*node).applied.frame = Some(exact_frame);

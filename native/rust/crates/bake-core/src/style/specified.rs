@@ -1,4 +1,6 @@
 //! Sparse inline declarations and length resolution for the numeric style API.
+use bake_css::InlineFontSize;
+
 use crate::style_keys::{
     StyleKey, UNIT_AUTO, UNIT_EM, UNIT_FR, UNIT_PERCENT, UNIT_POINT, UNIT_REM, UNIT_UNSET, UNIT_VH,
     UNIT_VW,
@@ -35,16 +37,47 @@ impl StyleSpecified {
         viewport_w: f32,
         viewport_h: f32,
     ) -> Option<f32> {
-        let e = self.get(key)?;
+        let e = if key == StyleKey::FontSize { self.font_size() } else { self.get(key) }?;
         let value = e.value as f32;
         match e.unit {
             UNIT_POINT => Some(value),
+            UNIT_PERCENT if key == StyleKey::FontSize => Some(value * 0.01 * font_size),
             UNIT_EM => Some(value * font_size),
             UNIT_REM => Some(value * root_font_size),
             UNIT_VW => Some(value * viewport_w * 0.01),
             UNIT_VH => Some(value * viewport_h * 0.01),
             _ => None,
         }
+    }
+
+    /// The inline font size. None also for a value that is no size (negative, `auto`): CSS drops such a declaration.
+    fn font_size(&self) -> Option<StyleEntry> {
+        self.get(StyleKey::FontSize).filter(|e| {
+            e.value >= 0.0
+                && matches!(e.unit, UNIT_POINT | UNIT_PERCENT | UNIT_EM | UNIT_REM | UNIT_VW | UNIT_VH)
+        })
+    }
+
+    /// None without an inline font size. Else how many times its parent's size an `em` or `%` size is,
+    /// and `Some(None)` for every other size.
+    pub fn relative_font_size(&self) -> Option<Option<f64>> {
+        self.font_size().map(|e| match e.unit {
+            UNIT_EM => Some(e.value),
+            UNIT_PERCENT => Some(e.value / 100.0),
+            _ => None,
+        })
+    }
+
+    /// The font size as the cascade takes it.
+    pub fn inline_font_size(&self) -> Option<InlineFontSize> {
+        self.font_size().map(|e| match e.unit {
+            UNIT_EM => InlineFontSize::Em(e.value),
+            UNIT_PERCENT => InlineFontSize::Em(e.value / 100.0),
+            UNIT_REM => InlineFontSize::Rem(e.value),
+            UNIT_VW => InlineFontSize::Vw(e.value),
+            UNIT_VH => InlineFontSize::Vh(e.value),
+            _ => InlineFontSize::Px(e.value),
+        })
     }
 
     pub fn border_style(&self) -> Option<u8> {
@@ -179,5 +212,22 @@ mod tests {
         assert_eq!(resolve(UNIT_VW), Dim::Point(6.));
         assert_eq!(resolve(UNIT_VH), Dim::Point(8.));
         assert_eq!(resolve(UNIT_PERCENT), Dim::Percent(2.));
+    }
+
+    #[test]
+    fn a_percentage_is_a_length_for_the_font_size_alone() {
+        let px = |key, value, unit| {
+            let mut style = StyleSpecified::default();
+            style.set(key, value, unit);
+            (style.length_px(key, 20., 16., 300., 400.), style.relative_font_size())
+        };
+        assert_eq!(px(StyleKey::FontSize, 150., UNIT_PERCENT), (Some(30.), Some(Some(1.5))));
+        assert_eq!(px(StyleKey::FontSize, 1.5, UNIT_EM), (Some(30.), Some(Some(1.5))));
+        assert_eq!(px(StyleKey::FontSize, 1.5, UNIT_REM), (Some(24.), Some(None)));
+        assert_eq!(px(StyleKey::FontSize, 0., UNIT_POINT), (Some(0.), Some(None)));
+        for (value, unit) in [(-1., UNIT_PERCENT), (-1., UNIT_EM), (-1., UNIT_POINT), (0., UNIT_AUTO)] {
+            assert_eq!(px(StyleKey::FontSize, value, unit), (None, None));
+        }
+        assert_eq!(px(StyleKey::LetterSpacing, 150., UNIT_PERCENT), (None, None));
     }
 }

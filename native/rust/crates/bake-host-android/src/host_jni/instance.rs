@@ -31,6 +31,7 @@ pub(super) fn document(sink: JniAndroidSink<AndroidServices>) -> Box<AndroidDoc>
     let mut doc = Doc::new_with_host(AndroidHostBridge::new(sink), AndroidViewId::ROOT);
     doc.run_advances = Some(services::run_advances);
     doc.styled_measure = Some(services::styled_measure);
+    doc.ellipsis_width = Some(services::sign_width);
     doc.styled_font_metrics = Some(services::font_metrics);
     doc.char_advances = Some(services::char_advances);
     doc
@@ -87,8 +88,9 @@ pub(crate) struct AndroidDirectInstance {
 
     pub(crate) effects_cache: RefCell<HashMap<usize, crate::css_extras::CachedEffectsKey>>,
     pub(crate) backdrop_blur_cache: RefCell<HashMap<usize, u32>>,
-    pub(crate) text_extras_cache: RefCell<HashMap<usize, crate::css_extras::CachedTextExtras>>,
-    pub(crate) list_prepend_seq_cache: RefCell<HashMap<usize, u32>>,
+    pub(crate) text_extras_cache: RefCell<HashMap<usize, crate::css_extras::TextExtras>>,
+    /// The newest change of the rows when the view was new, and the last one sent to it.
+    pub(crate) list_rows_seq_cache: RefCell<HashMap<usize, (u32, u32)>>,
     pub(crate) list_scroll_index_seq_cache: RefCell<HashMap<usize, u32>>,
     pub(crate) media: RefCell<super::media::MediaCache>,
 }
@@ -137,7 +139,7 @@ pub(super) fn create_instance(env: &mut JNIEnv, view_host: &JObject) -> jni::sys
         effects_cache: RefCell::new(HashMap::new()),
         backdrop_blur_cache: RefCell::new(HashMap::new()),
         text_extras_cache: RefCell::new(HashMap::new()),
-        list_prepend_seq_cache: RefCell::new(HashMap::new()),
+        list_rows_seq_cache: RefCell::new(HashMap::new()),
         list_scroll_index_seq_cache: RefCell::new(HashMap::new()),
     });
     super::encode::handle_from_ptr(Box::into_raw(inst))
@@ -320,7 +322,7 @@ impl AndroidDirectInstance {
         self.effects_cache.borrow_mut().clear();
         self.backdrop_blur_cache.borrow_mut().clear();
         self.text_extras_cache.borrow_mut().clear();
-        self.list_prepend_seq_cache.borrow_mut().clear();
+        self.list_rows_seq_cache.borrow_mut().clear();
         self.list_scroll_index_seq_cache.borrow_mut().clear();
         self.media.borrow_mut().clear();
         self.start_time = Instant::now();

@@ -41,12 +41,12 @@ impl StyleResolver {
         if important || raw.is_empty() {
             return None;
         }
-        let ctx = LenCtx {
-            em: old.font_size,
-            rem: self.html_style().font_size,
-            vw: self.environment.viewport_width,
-            vh: self.environment.viewport_height,
-        };
+        let ctx = LenCtx::new(
+            old.font_size,
+            self.html_style().font_size,
+            self.environment.viewport_width,
+            self.environment.viewport_height,
+        );
         let ops = motion::transform(raw, &|t| lengths::parse_math_len(t).map(|e| ctx.length_expr(&e)))?;
         Some((ops, raw))
     }

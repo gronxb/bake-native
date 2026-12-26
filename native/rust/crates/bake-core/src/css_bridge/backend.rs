@@ -32,8 +32,9 @@ pub trait CssBackend: 'static {
     /// Parse or store one trimmed author stylesheet.
     fn parse_sheet(css: &str) -> Self::Sheet;
 
-    /// Build a resolver from author `sheets` (in cascade order) for `env`.
-    fn build_resolver(sheets: &[&Self::Sheet], env: MediaEnvironment) -> Self::Resolver;
+    /// Build a resolver from author `sheets` (in cascade order) for `env`. `host_draws_switch`: the
+    /// user-agent sheet then also has the look of a disabled switch.
+    fn build_resolver(sheets: &[&Self::Sheet], env: MediaEnvironment, host_draws_switch: bool) -> Self::Resolver;
 }
 
 /// Active CSS resolver for one document/scope/modal environment.
@@ -199,7 +200,7 @@ mod tests {
             css.to_owned()
         }
 
-        fn build_resolver(_sheets: &[&Self::Sheet], _env: MediaEnvironment) -> Self::Resolver {
+        fn build_resolver(_sheets: &[&Self::Sheet], _env: MediaEnvironment, _: bool) -> Self::Resolver {
             let mut root = CssComputed::default();
             root.font_size = 18.0;
             MockResolver { root, invalidation: InvalidationIndex::default() }

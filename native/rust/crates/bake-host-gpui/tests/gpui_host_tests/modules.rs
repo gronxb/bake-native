@@ -18,7 +18,6 @@ fn standalone_host_reports_only_installed_native_members() {
 
 #[test]
 fn gpui_builtin_modules_and_svg_chart_scene_records() {
-    let _clip_guard = CLIPBOARD_TEST_LOCK.lock().unwrap();
     let js = format!(
         r##"
         var root = __bn.root();
@@ -51,6 +50,7 @@ fn gpui_builtin_modules_and_svg_chart_scene_records() {
         StyleKey::LineColor as u32,
     );
     let mut host = BakeDesktopHost::new(400.0, 300.0, 2.0);
+    host.set_clipboard(bake_host_gpui::platform::Clipboard::in_memory());
     host.boot_hermes_and_eval(js.as_bytes(), "gpui_modules.js")
         .expect("modules eval");
     let scene = host.build_scene(400.0, 300.0, 2.0);
@@ -296,9 +296,8 @@ fn gpui_emit_host_event_delivers_to_module_listener() {
 
 #[test]
 fn gpui_clipboard_json_decoding_and_svg_current_color_raster() {
-    let _clip_guard = CLIPBOARD_TEST_LOCK.lock().unwrap();
     let mut storage = std::collections::HashMap::new();
-    let mut clip = String::new();
+    let mut clip = bake_host_gpui::platform::Clipboard::in_memory();
     let payload = r#"https://example.com/?q="hello"&arr=[1,2]"#;
     let args = vec![JsiValue::String(payload.to_owned())];
     let res = bake_host_gpui::platform::invoke_builtin_module(
@@ -310,7 +309,7 @@ fn gpui_clipboard_json_decoding_and_svg_current_color_raster() {
     )
     .expect("clipboard writeText");
     assert_eq!(res, JsiValue::Null);
-    assert_eq!(clip, payload);
+    assert_eq!(clip.read(), payload);
 
     let read_val = bake_host_gpui::platform::invoke_builtin_module(
         "Clipboard",

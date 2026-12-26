@@ -15,12 +15,12 @@ import {
 
 // One source for every target, written against @bake-native/octane/ui only (the Universal components,
 // after @expo/ui). State lives here: each control shows the value it is given and reports a
-// change through its callback. Web and Windows draw the same CSS; the header is the platform's
-// navigation bar where there is one, the tab bar a CSS bar on web and Windows.
+// change through its callback. Web, macOS and Windows draw the same CSS; the header is the platform's
+// navigation bar where there is one, the tab bar a CSS bar on web, macOS and Windows.
 const DEFAULT_TAB = 'controls';
 
 function SheetBody(props) @{
-  @if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac') {
+  @if (import.meta.env.BAKE_TARGET === 'ios') {
     <Column spacing={12}>{props.children}</Column>
   } @else {
     <KeyboardAvoidingView style={{ gap: 12 }}>{props.children}</KeyboardAvoidingView>
@@ -37,12 +37,18 @@ export function App() @{
   const [size, setSize] = useState(2);
   const [name, setName] = useState('Ada');
   const [sheet, setSheet] = useState(false);
+  const [openedWith, setOpenedWith] = useState(name);
   const [notes, setNotes] = useState('');
   const [presses, setPresses] = useState(0);
   const [contextAction, setContextAction] = useState('idle');
   const [showSliderDemo, setShowSliderDemo] = useState(false);
   const [sliderWide, setSliderWide] = useState(true);
   const [widthSlider, setWidthSlider] = useState(50);
+  const closeSheet = async () => {
+    if (name !== openedWith && !(await confirm('Discard your changes?'))) return;
+    setName(openedWith);
+    setSheet(false);
+  };
 
   <KeyboardAwareScrollView style={{ height: '100dvh' }} bottomOffset={16}>
     <Header title={tab === 'controls' ? 'Controls' : 'About'} />
@@ -57,7 +63,7 @@ export function App() @{
             <Button label="Later" variant="text" onPress={() => setPresses(presses + 1)} />
           </Row>
           <Text textStyle={{ color: '#6e6e73' }}>{'Pressed ' + presses + ' times'}</Text>
-          <Button label="Edit name" onPress={() => setSheet(true)} />
+          <Button label="Edit name" onPress={() => { setOpenedWith(name); setSheet(true); }} />
           <Switch label="Notifications" value={notify} onValueChange={setNotify} />
           <Switch label="Sync over cellular" value={sync} onValueChange={setSync} />
           <Checkbox label="Remember me" value={remember} onValueChange={setRemember} />
@@ -87,11 +93,12 @@ export function App() @{
             <Text>{'Hello, ' + (name || 'nobody')}</Text>
           </Row>
         </Column>
-        <BottomSheet isPresented={sheet} onIsPresentedChange={setSheet} accessibilityLabel="Edit name">
+        <BottomSheet isPresented={sheet} onIsPresentedChange={setSheet} preventDismiss={name !== openedWith} accessibilityLabel="Edit name">
           <SheetBody>
             <Text>Display name</Text>
             <TextInput value={name} accessibilityLabel="Display name" onChangeText={setName} enterKeyHint="done" onSubmitEditing={() => setSheet(false)} />
             <Button label="Done" onPress={() => setSheet(false)} />
+            <Button label="Close" variant="text" onPress={closeSheet} />
           </SheetBody>
         </BottomSheet>
       </Host>

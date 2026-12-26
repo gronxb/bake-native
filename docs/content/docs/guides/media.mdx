@@ -108,7 +108,7 @@ the title stands at the bottom left, on top of the cover.
 |---|---|
 | **Sources & formats** | Local `./path` (content-hashed into `assets/`), `https://`, `data:image/…`; PNG, JPEG, WebP, GIF (frame 1), SVG (`image-format`/`image-missing`/`image-outside` and [`image-svg-text`](/docs/reference/support#svg-text) fail builds) |
 | **Sizing & clipping** | Give remote images `width`/`height` or `aspect-ratio`; supports `resizeMode` (`cover`/`contain`/`stretch`/`center`), `object-fit` and `object-position` (in React, only in a `className`), `border-radius`, single-layer `background-image` |
-| **Loading & callbacks** | Native decodes images off-thread; `onLoad` / `onError` on `<Image>` report completion; React first screens still need visible text/foreground |
+| **Loading & callbacks** | Native decodes images off-thread; `onLoad` / `onError` on `<Image>` report completion. As on the web, `event.target.naturalWidth` / `naturalHeight` is the size of the file in CSS px on iOS, Android, macOS, Windows and the web; it is 0 after an error; React first screens still need visible text/foreground |
 
 ### Network images on Android [#network-images-on-android]
 

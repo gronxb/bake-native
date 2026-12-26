@@ -167,23 +167,36 @@ func bakeColor(_ argb: UInt32) -> UIColor {
   return UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a)
 }
 
-@MainActor
-private var bakeFontCache: [UInt64: UIFont] = [:]
+/// A font and its CoreText attributes. Layout and drawing take both from the one entry, so they agree on the size.
+private struct BakeCachedFont {
+  let font: UIFont
+  let attributes: CFDictionary
+}
 
 @MainActor
-private var bakeCTFontAttrsCache: [UInt64: CFDictionary] = [:]
+private var bakeFontCache: [UInt64: BakeCachedFont] = [:]
 
 @MainActor
 enum BakeFontRegistry {
   static var defaultFamily: String?
   static var fallbackFamilies: [String] = []
   static var defaultFaces: BakeDefaultFontFaces?
-  /// The larger of the two caches; each empties itself at 512 entries.
-  static var cachedFonts: Int { max(bakeFontCache.count, bakeCTFontAttrsCache.count) }
+  /// Counts the changes of the default font. A text that is on screen takes its font again when this is another number.
+  private(set) static var generation = 0
+  private static var defaultNames: [String] = []
+  /// The cache empties itself at 512 entries.
+  static var cachedFonts: Int { bakeFontCache.count }
 
-  static func setDefaultFamily(_ family: String?) {
+  /// Returns whether the default font is another one now: another family, or other installed files of the same one.
+  @discardableResult
+  static func setDefaultFamily(_ family: String?) -> Bool {
+    let names = family.map { UIFont.fontNames(forFamilyName: $0) } ?? []
+    let changed = family != defaultFamily || names != defaultNames
+    if changed { generation += 1 }
     defaultFamily = family
+    defaultNames = names
     invalidateCaches()
+    return changed
   }
 
   static func setFallbackFamilies(_ families: [String]) {
@@ -208,7 +221,6 @@ enum BakeFontRegistry {
     defaultFaces = nil
     BakeInstalledFonts.shared = BakeInstalledFonts()
     bakeFontCache.removeAll(keepingCapacity: true)
-    bakeCTFontAttrsCache.removeAll(keepingCapacity: true)
     BakeTextLines.shared.clear()
   }
 }
@@ -221,14 +233,40 @@ func bakeFont(
   italic: Bool = false,
   fontVariantNumeric: UInt8 = 0
 ) -> UIFont {
-  let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
-  let key = bakeFontCacheKey(size: size, weight: weight, italic: italic, fontVariantNumeric: numericBits)
-  if let cached = bakeFontCache[key] {
-    return cached
-  }
-  let safeSize = max(1, size)
+  bakeCachedFont(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric).font
+}
+
+@MainActor
+@inline(__always)
+func bakeCTFontAttrs(
+  size: CGFloat,
+  weight: UInt16,
+  italic: Bool = false,
+  fontVariantNumeric: UInt8 = 0
+) -> (UIFont, CFDictionary) {
+  let entry = bakeCachedFont(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric)
+  return (entry.font, entry.attributes)
+}
+
+@MainActor
+@inline(__always)
+private func bakeCachedFont(size: CGFloat, weight: UInt16, italic: Bool, fontVariantNumeric: UInt8) -> BakeCachedFont {
+  let key = bakeFontCacheKey(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric)
+  if let cached = bakeFontCache[key] { return cached }
+  let font = bakeMakeFont(
+    size: CGFloat(bakeFontSize(size)), weight: weight, italic: italic,
+    numericBits: fontVariantNumeric & BakeFontVariantNumeric.supportedMask
+  )
+  let entry = BakeCachedFont(font: font, attributes: [kCTFontAttributeName: font as CTFont] as CFDictionary)
+  if bakeFontCache.count >= 512 { bakeFontCache.removeAll(keepingCapacity: true) }
+  bakeFontCache[key] = entry
+  return entry
+}
+
+@MainActor
+private func bakeMakeFont(size: CGFloat, weight: UInt16, italic: Bool, numericBits: UInt8) -> UIFont {
   if let fam = BakeFontRegistry.defaultFamily, !fam.isEmpty {
-    var desc = BakeFontRegistry.defaultFont(fam, size: safeSize, weight: weight, italic: italic).fontDescriptor
+    var desc = BakeFontRegistry.defaultFont(fam, size: size, weight: weight, italic: italic).fontDescriptor
     if italic, !desc.symbolicTraits.contains(.traitItalic), let italicDesc = desc.withSymbolicTraits(.traitItalic) {
       desc = italicDesc
     }
@@ -240,64 +278,33 @@ func bakeFont(
     if numericBits != 0 {
       desc = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: desc as CTFontDescriptor) as UIFontDescriptor
     }
-    let resolved = UIFont(descriptor: desc, size: safeSize)
-    if bakeFontCache.count >= 512 {
-      bakeFontCache.removeAll(keepingCapacity: true)
-    }
-    bakeFontCache[key] = resolved
-    return resolved
+    return UIFont(descriptor: desc, size: size)
   }
   let w = BakeViewFontWeightBucket(weight: weight).uiFontWeight
-  let base = UIFont.systemFont(ofSize: safeSize, weight: w)
+  let base = UIFont.systemFont(ofSize: size, weight: w)
   let resolved: UIFont
   if italic {
     if var desc = base.fontDescriptor.withSymbolicTraits(.traitItalic) {
       if numericBits != 0 {
         desc = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: desc as CTFontDescriptor) as UIFontDescriptor
       }
-      resolved = UIFont(descriptor: desc, size: safeSize)
+      resolved = UIFont(descriptor: desc, size: size)
     } else {
-      let italicBase = UIFont.italicSystemFont(ofSize: safeSize)
+      let italicBase = UIFont.italicSystemFont(ofSize: size)
       if numericBits != 0 {
         let desc = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: italicBase.fontDescriptor as CTFontDescriptor) as UIFontDescriptor
-        resolved = UIFont(descriptor: desc, size: safeSize)
+        resolved = UIFont(descriptor: desc, size: size)
       } else {
         resolved = italicBase
       }
     }
   } else if numericBits != 0 {
     let desc = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: base.fontDescriptor as CTFontDescriptor) as UIFontDescriptor
-    resolved = UIFont(descriptor: desc, size: safeSize)
+    resolved = UIFont(descriptor: desc, size: size)
   } else {
     resolved = base
   }
-  if bakeFontCache.count >= 512 {
-    bakeFontCache.removeAll(keepingCapacity: true)
-  }
-  bakeFontCache[key] = resolved
   return resolved
-}
-
-@MainActor
-@inline(__always)
-func bakeCTFontAttrs(
-  size: CGFloat,
-  weight: UInt16,
-  italic: Bool = false,
-  fontVariantNumeric: UInt8 = 0
-) -> (UIFont, CFDictionary) {
-  let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
-  let key = bakeFontCacheKey(size: size, weight: weight, italic: italic, fontVariantNumeric: numericBits)
-  let font = bakeFont(size: size, weight: weight, italic: italic, fontVariantNumeric: numericBits)
-  if let attrs = bakeCTFontAttrsCache[key] {
-    return (font, attrs)
-  }
-  let attrs = [kCTFontAttributeName: font as CTFont] as CFDictionary
-  if bakeCTFontAttrsCache.count >= 512 {
-    bakeCTFontAttrsCache.removeAll(keepingCapacity: true)
-  }
-  bakeCTFontAttrsCache[key] = attrs
-  return (font, attrs)
 }
 
 /// Applies layout frame without fighting an active `transform` or non-center `layer.anchorPoint`.
@@ -333,6 +340,8 @@ internal final class BakeViewAuxState {
   var isFixedPosition: Bool = false
   var hasStickyConstraint: Bool = false
   var touchActionMask: UInt32 = 0
+  /// `pointer-events: none`, as the core resolved it. See `bakeHitChild`.
+  var passesPointerThrough = false
   var borderPaint = BakeBorderPaint()
   var gradientPoints: (start: CGPoint, end: CGPoint)?
   var verticalRadii: SIMD4<Float>?

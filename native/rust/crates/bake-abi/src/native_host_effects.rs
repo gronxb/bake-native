@@ -7,7 +7,7 @@ use std::{collections::HashMap, fmt::Write};
 
 type Paint = unsafe extern "C" fn(Ptr, Ptr, f32, f32, f32, f32, u32, u32, *const u8, usize);
 type Clear = unsafe extern "C" fn(Ptr, Ptr);
-type Typography = unsafe extern "C" fn(Ptr, Ptr, Str, usize, u8, Str, usize, u8, f32, u32, u8);
+type Typography = unsafe extern "C" fn(Ptr, Ptr, Str, usize, u8, Str, usize, u8, f32);
 
 #[derive(Default)]
 pub(super) struct PaintCache {
@@ -129,33 +129,30 @@ struct TextStyle {
     shadows: String,
     numeric: u8,
     offset: Option<f32>,
-    placeholder: Option<u32>,
 }
 unsafe fn text_style(n: &Node) -> TextStyle {
     let mut t = TextStyle {
         family: String::new(), synthesis: 3, shadows: String::new(),
         numeric: inherited_font_variant_numeric(n),
         offset: None,
-        placeholder: placeholder_color_argb(n),
     };
-    if matches!(n.effective_view_kind(), VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA) {
-        return t;
-    }
-    t.offset = inherited_underline_offset(n);
     let mut styles = std::iter::successors(Some(n), |p| p.parent.as_ref()).filter_map(|p| p.css_computed.as_deref());
     if let Some(s) = styles.clone().next() {
         t.synthesis = font_synthesis_bits(s);
     }
-    if let Some(s) = styles.clone().find(|s| !s.font_family.is_empty()) {
+    if let Some(s) = styles.find(|s| !s.font_family.is_empty()) {
         t.family = s.font_family.join(",");
     }
-    if let Some(s) = styles.find(|s| !s.fx.text_shadow.is_empty()) {
-        for shadow in &s.fx.text_shadow {
-            if !t.shadows.is_empty() {
-                t.shadows.push(';');
-            }
-            let _ = write!(t.shadows, "{},{},{},{}", shadow.x, shadow.y, shadow.blur, rgba_to_argb_u32(shadow.color));
+    // A field draws no underline and no shadow.
+    if matches!(n.effective_view_kind(), VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA) {
+        return t;
+    }
+    t.offset = inherited_underline_offset(n);
+    for shadow in inherited_text_shadow(n) {
+        if !t.shadows.is_empty() {
+            t.shadows.push(';');
         }
+        let _ = write!(t.shadows, "{},{},{},{}", shadow.x, shadow.y, shadow.blur, rgba_to_argb_u32(shadow.color));
     }
     t
 }
@@ -254,12 +251,11 @@ pub unsafe extern "C" fn bake_native_doc_apply_effects(
         {
             let t = text_style(n);
             let initial = t.family.is_empty() && t.synthesis == 3 && t.shadows.is_empty()
-                && t.numeric == 0 && t.offset.is_none() && t.placeholder.is_none();
+                && t.numeric == 0 && t.offset.is_none();
             let old = s.paint.labels.get(&key);
             if old != Some(&t) && (old.is_some() || !initial) {
                 text_fn(s.ctx, n.view, t.family.as_ptr().cast(), t.family.len(), t.synthesis,
-                        t.shadows.as_ptr().cast(), t.shadows.len(), t.numeric, t.offset.unwrap_or(f32::NAN),
-                        t.placeholder.unwrap_or(0), t.placeholder.is_some().into());
+                        t.shadows.as_ptr().cast(), t.shadows.len(), t.numeric, t.offset.unwrap_or(f32::NAN));
             }
             if !initial { labels.insert(key, t); }
         }

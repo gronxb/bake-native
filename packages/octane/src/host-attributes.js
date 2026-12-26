@@ -1,4 +1,4 @@
-import { mapAriaFlag, mapRole, wrapPressHandler } from './style.js';
+import { mapAriaFlag, mapAriaHidden, mapRole, wrapPressHandler } from './style.js';
 
 const hostEvents = new Set([
   'onPointerDown',
@@ -76,28 +76,53 @@ const COMMON_TEXT_EXPLICIT = [
 ];
 
 export const NATIVE_TEXT_EXPLICIT_ATTRS = new Set(COMMON_TEXT_EXPLICIT);
-export const NATIVE_BOX_EXPLICIT_ATTRS = new Set([...COMMON_TEXT_EXPLICIT, 'data-bake-ime']);
+export const NATIVE_BOX_EXPLICIT_ATTRS = new Set([...COMMON_TEXT_EXPLICIT, 'data-bake-ime', 'data-bake-button']);
 export const NATIVE_IMAGE_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label', 'aria-description']);
 export const NATIVE_SVG_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label', 'aria-hidden']);
-export const NATIVE_SCROLL_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label', 'aria-hidden']);
+export const NATIVE_SCROLL_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-hidden']);
 export const NATIVE_CONTROL_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label']);
 export const NATIVE_MODAL_EXPLICIT_ATTRS = new Set([
   'data-testid',
-  'aria-label',
   'aria-modal',
   'data-bake-pass',
   'data-bake-level',
   'data-bake-listen',
 ]);
-export const NATIVE_CHART_EXPLICIT_ATTRS = new Set([
-  'data-testid',
-  'aria-label',
-  'aria-description',
-  'aria-hidden',
-  'aria-busy',
-  'aria-disabled',
-]);
+export const NATIVE_CHART_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label', 'aria-description', 'aria-hidden']);
 export const NATIVE_CUSTOM_EXPLICIT_ATTRS = new Set(['data-testid']);
+
+const STATES = ['busy', 'checked', 'disabled', 'expanded', 'selected'].map((key) => [key, 'aria-' + key]);
+const VALUES = ['min', 'max', 'now', 'text'].map((key) => [key, 'aria-value' + key]);
+
+function put(out, skip, name, value) {
+  if (value == null || skip?.has(name)) return out;
+  out ??= {};
+  out[name] = value;
+  return out;
+}
+
+/**
+ * Writes the `aria-*` attributes that the `accessibility*` props stand for into `out` and returns it, without the
+ * names in `skip`. An absent `out` is made with the first attribute, so a component without such a prop costs no
+ * allocation. The caller writes its `aria-*` props afterwards: they win. `ariaHidden` is the one exception.
+ */
+function mappedAttributes(props, out, skip) {
+  out = put(out, skip, 'aria-label', props.accessibilityLabel);
+  out = put(out, skip, 'aria-description', props.accessibilityHint);
+  const state = props.accessibilityState;
+  if (state != null) for (const [key, name] of STATES) out = put(out, skip, name, mapAriaFlag(state, key));
+  const value = props.accessibilityValue;
+  if (value != null)
+    for (const [key, name] of VALUES) if (value[key] != null) out = put(out, skip, name, String(value[key]));
+  const live = props.accessibilityLiveRegion;
+  return live && live !== 'none' ? put(out, skip, 'aria-live', live) : out;
+}
+
+/** Whether a prop hides the element from assistive technology, whatever `aria-hidden` says. */
+const hides = (props) => props.accessibilityElementsHidden || props.importantForAccessibility === 'no-hide-descendants';
+
+/** The `aria-hidden` of a template that writes this attribute itself. */
+export const ariaHidden = (props) => (hides(props) ? 'true' : mapAriaHidden(props['aria-hidden']));
 
 // Only standard host props cross the template spread. Component props such as
 // style, ref, onLayout and onPress have their own conversions.
@@ -109,23 +134,7 @@ export function hostAttributes(props, explicit) {
   const role = mapRole(props.accessibilityRole ?? props.role);
   if (role != null) host.role = role;
   if (Number.isInteger(props.tabIndex)) host.tabIndex = props.tabIndex;
-  if (props.accessibilityLabel != null) host['aria-label'] = props.accessibilityLabel;
-  if (props.accessibilityHint != null) host['aria-description'] = props.accessibilityHint;
-  const state = props.accessibilityState;
-  if (state != null) {
-    for (const key of ['busy', 'checked', 'disabled', 'expanded', 'selected']) {
-      const flag = mapAriaFlag(state, key);
-      if (flag != null) host['aria-' + key] = flag;
-    }
-  }
-  const value = props.accessibilityValue;
-  if (value != null) {
-    for (const key of ['min', 'max', 'now', 'text']) {
-      if (value[key] != null) host['aria-value' + key] = String(value[key]);
-    }
-  }
-  if (props.accessibilityLiveRegion && props.accessibilityLiveRegion !== 'none')
-    host['aria-live'] = props.accessibilityLiveRegion;
+  mappedAttributes(props, host);
   let extra;
   const keys = Object.keys(props);
   for (let i = 0; i < keys.length; i++) {
@@ -148,18 +157,17 @@ export function hostAttributes(props, explicit) {
     }
   }
   if (extra !== undefined) host['data-bake-attrs'] = extra;
-  if (props.accessibilityElementsHidden || props.importantForAccessibility === 'no-hide-descendants')
-    host['aria-hidden'] = 'true';
+  if (hides(props)) host['aria-hidden'] = 'true';
   if ((props.nativeID ?? props.id) != null) host.id = props.nativeID ?? props.id;
   if (props.testID != null) host['data-testid'] = props.testID;
   return host;
 }
 
-// Collect any `data-*` or `aria-*` attribute not already forwarded as a dedicated template prop
-// into a single plain object (`data-bake-attrs`). Preserves `false` as `"false"` (matching React DOM)
-// and returns `undefined` when no extra attributes are present.
+// Collects what the template does not forward itself into one plain object: every `data-*` or `aria-*` attribute,
+// and what the `accessibility*` props stand for. It is `data-bake-attrs` on native and a spread on the web.
+// Preserves `false` as `"false"` (matching React DOM) and returns `undefined` when there is no such prop.
 export function extraHostAttrs(source, explicit) {
-  let extra;
+  let extra = mappedAttributes(source, undefined, explicit);
   for (const key in source) {
     if (!Object.hasOwn(source, key)) continue;
     if (key === 'data-bake-attrs' || explicit.has(key)) continue;
@@ -170,7 +178,7 @@ export function extraHostAttrs(source, explicit) {
     if (extra === undefined) extra = {};
     extra[key] = String(val);
   }
-  return extra;
+  return hides(source) ? put(extra, explicit, 'aria-hidden', 'true') : extra;
 }
 
 export function textAttributes(props, explicit) {

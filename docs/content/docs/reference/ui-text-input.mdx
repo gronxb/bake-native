@@ -93,15 +93,15 @@ export function App() @{
 
 ### Write a note [#multiline]
 
-Replace the field and both preview labels with this uncontrolled field, and remove the two `useState` lines. `rows` asks for three visible lines.
+Replace the field and both preview labels with this uncontrolled field, and remove the two `useState` lines. `rows` makes it three lines tall; the default is two. A `height` in `style` wins.
 
 ```tsx
 <TextInput accessibilityLabel="Note" multiline rows={3} defaultValue="Leave at the door" /> // [!code ++]
 ```
 
 <Callout type="warn" title="Keep passwords on one line">
-  Set `secureTextEntry` and leave `multiline` off to mask a password. With `multiline`, Android, Windows and web show plain text and omit the submit handler.
-  Inside an iOS or macOS `Host`, secure fields stay on one line.
+  Set `secureTextEntry` and leave `multiline` off to mask a password. With `multiline`, Android, macOS, Windows and web show plain text and omit the submit handler.
+  Inside an iOS `Host`, secure fields stay on one line.
 </Callout>
 
 ## Props [#props]
@@ -124,8 +124,8 @@ Replace the field and both preview labels with this uncontrolled field, and remo
 | `accessibilityLabel` | `string` | Names the field for screen readers. |
 | `maxLength` | `number` | The most characters the user can type. The example allows 40. |
 | `secureTextEntry` | `boolean` | Masks the text, for a password. |
-| `multiline`, `rows` | `boolean`, `number` | Allows several lines and asks for a number of visible lines. |
-| `style` | object | A style object. Inside Apple hosts, write it as a literal. |
+| `multiline`, `rows` | `boolean`, `number` | Allows several lines. `rows` sets how many are visible, 2 by default ([details](#multiline)). |
+| `style` | object | Sizes and pads the field. On iOS, write it as a literal; it takes [fewer keys](/docs/reference/ui-host#children). |
 | `hidden`, `testID` | `boolean`, `string` | Hides the field, or identifies it in a UI test. |
 
 ### Keyboard hints [#keyboard-hints]
@@ -144,7 +144,7 @@ Keyboard layouts and suggestions depend on the input method. Validate the text y
 
 Inside an iOS `Host`, `inputMode="none"` keeps the default keyboard. The `previous` return key hint shows **Continue**.
 
-The [focus controller](/docs/reference/api-keyboard-controller) moves between ordinary inputs and text areas. It skips SwiftUI fields inside an iOS or macOS `Host`.
+The [focus controller](/docs/reference/api-keyboard-controller) moves between ordinary inputs and text areas. It skips SwiftUI fields inside an iOS `Host`.
 
 <Cards>
   <Card title="BottomSheet" href="/docs/reference/ui-bottom-sheet" description="Edit a value in a sheet above the current screen." />

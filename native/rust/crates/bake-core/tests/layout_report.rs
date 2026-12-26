@@ -212,3 +212,33 @@ fn every_frame_of_a_height_transition_is_noted() {
         assert!(doc.motion.is_empty());
     }
 }
+
+#[test]
+fn a_box_that_leaves_or_enters_a_line_of_text_is_noted_for_its_new_place() {
+    for handlers in ALL {
+        unsafe {
+            let mut doc = mock_doc();
+            doc.load_stylesheet("body { margin: 0 }");
+            let root = doc.root;
+            let (text, chip) = (doc.create_node(Tag::Text), doc.create_node(Tag::Text));
+            let line = "display: block; width: 200px; text-align: center";
+            doc.set_attr(text, "style", Some(line));
+            doc.insert_node(root, text, null_mut());
+            doc.set_attr(chip, "style", Some("display: inline-block; width: 20px; height: 20px"));
+            doc.set_text(chip, "a");
+            doc.insert_node(text, chip, null_mut());
+            doc.set_handlers(chip, handlers);
+            commit(&mut doc);
+            let mut last = doc.node_layout_frame(chip);
+            for (step, style) in ["display: flex; flex-direction: row; width: 200px", line].into_iter().enumerate() {
+                doc.set_attr(text, "style", Some(style));
+                let noted = commit(&mut doc);
+                let now = doc.node_layout_frame(chip);
+                assert_eq!((now.w, now.h), (last.w, last.h), "step {step}: only the place changes");
+                assert_ne!((now.x, now.y), (last.x, last.y), "step {step}: the place changes");
+                assert!(noted, "step {step}, handlers {handlers}");
+                last = now;
+            }
+        }
+    }
+}

@@ -79,14 +79,14 @@ fn write_family_list(list: &mut String, families: &[String]) {
     }
 }
 
-fn text_item(f: &PaintFragment, node_id: [u32; 2], inset_top: f32, inset_left: f32) -> PaintItem {
+fn text_item(f: &PaintFragment, node_id: [u32; 2], [top, left]: [f32; 2]) -> PaintItem {
     PaintItem {
         tag: INLINE_TEXT,
         flags: (f.run as u32 & 0xFFFF) | (u32::from(f.rtl) << 16) | (u32::from(f.is_ellipsis) << 17),
         node_id,
-        xywh: [inset_left + f.frame.x, inset_top + f.frame.y, f.frame.w, f.frame.h],
+        xywh: [left + f.frame.x, top + f.frame.y, f.frame.w, f.frame.h],
         payload: [
-            (inset_top + f.baseline).to_bits(),
+            (top + f.baseline).to_bits(),
             f.ascent.to_bits(),
             f.descent.to_bits(),
             f.utf8_start,
@@ -145,12 +145,25 @@ impl ParagraphState {
         changed
     }
 
+    /// Whether a box that is painted came or went since a joined word was measured: the word has another width then.
+    pub(in crate::doc) unsafe fn joined_word_is_stale(&self, ptr: *const Node) -> bool {
+        self.joined_edge && self.measured_apart != boxes::any_child_has_inline_box_paint(self, ptr)
+    }
+
     /// Writes the inline items of the paragraph. True when the host has other ones.
-    /// A paragraph without a painted box, inline geometry or an ellipsis has none.
-    unsafe fn sync_paint(&mut self, ptr: *mut Node, frame_w: f32, [top, _, _, left]: [f32; 4]) -> bool {
-        let had = (*ptr).inline_items != 0;
-        let mut emits = self.has_ellipsis;
-        let mut changed = false;
+    /// The host draws the lines the core made room for and breaks none itself: it could make more of them.
+    /// But it shapes each piece on its own, so a word of a joined script with an edge of two texts in it
+    /// would fall apart. Such a paragraph has no items unless a box or a sign needs them: the host draws
+    /// its runs as one text then.
+    unsafe fn sync_paint(
+        &mut self,
+        ptr: *mut Node,
+        frame_w: f32,
+        [top, _, _, left]: [f32; 4],
+        text_corner: [f32; 2],
+    ) -> bool {
+        let mut needs_items = self.has_ellipsis || !self.joined_edge;
+        let mut changed;
         if boxes::any_child_has_inline_box_paint(self, ptr) {
             if self.box_order.len() != self.layout.boxes.len() {
                 let fragments = &self.layout.boxes;
@@ -163,20 +176,19 @@ impl ParagraphState {
             let has_geometry = boxes::collect_inline_box_paint_into(self, ptr, frame_w, top, left, &mut out);
             changed = out.finish();
             self.box_paint = box_paint;
-            emits |= has_geometry || !self.box_paint.is_empty();
-        } else if had {
+            needs_items |= has_geometry || !self.box_paint.is_empty();
+        } else {
             changed = !self.box_paint.is_empty();
             self.box_paint.clear();
         }
-        if !emits {
+        if !needs_items {
             self.text_paint.clear();
-            (*ptr).inline_items = 0;
-            return had;
+            return std::mem::take(&mut (*ptr).inline_items) != 0;
         }
         let id = crate::layout::host_node_id((*ptr).layout_id).bits();
         let mut out = Rewrite::new(&mut self.text_paint);
         for f in &self.paint {
-            out.push(text_item(f, [id as u32, (id >> 32) as u32], top, left));
+            out.push(text_item(f, [id as u32, (id >> 32) as u32], text_corner));
         }
         changed |= out.finish();
         let split = self.box_paint.iter().filter(|b| b.has_split_borders()).count();
@@ -184,12 +196,25 @@ impl ParagraphState {
         changed
     }
 
-    unsafe fn sync_host(&mut self, ptr: *mut Node, frame_w: f32, insets: [f32; 4]) -> HostChanges {
+    unsafe fn sync_host(
+        &mut self,
+        ptr: *mut Node,
+        frame_w: f32,
+        insets: [f32; 4],
+        text_corner: [f32; 2],
+    ) -> HostChanges {
         let had = (*ptr).inline_items != 0;
-        let paint = self.sync_paint(ptr, frame_w, insets);
+        let paint = self.sync_paint(ptr, frame_w, insets, text_corner);
         let runs = self.sync_runs(ptr);
         HostChanges { paint, runs: runs || (!had && (*ptr).inline_items != 0) }
     }
+}
+
+/// Where the pieces of text are counted from, as `[top, left]` in the exact frame. A host that draws in snapped frames
+/// gets them from the content box: it adds the insets it has when it draws, so a paragraph that moves by a fraction of
+/// a pixel needs only its new insets.
+fn text_corner<H: NativeHostConfig>([top, _, _, left]: [f32; 4]) -> [f32; 2] {
+    if H::DRAWS_IN_SNAPPED_FRAMES { [0.; 2] } else { [top, left] }
 }
 
 impl<H: NativeHostConfig> Doc<H> {
@@ -198,7 +223,7 @@ impl<H: NativeHostConfig> Doc<H> {
     pub(in crate::doc) unsafe fn refresh_paragraph_visuals(&mut self, ptr: *mut Node, frame: Frame) -> HostChanges {
         let insets = self.text_insets(ptr);
         let p = (*ptr).paragraph.as_mut().unwrap();
-        let changes = p.sync_host(ptr, frame.w, insets);
+        let changes = p.sync_host(ptr, frame.w, insets, text_corner::<H>(insets));
         for &(child, _) in &p.boxes {
             (*child).dirty = 0;
         }
@@ -289,7 +314,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             span.bounds = Some(union(span.bounds, rect));
         }
-        let changes = p.sync_host(ptr, frame.w, insets);
+        let changes = p.sync_host(ptr, frame.w, insets, text_corner::<H>(insets));
         for i in (0..p.boxes.len()).rev() {
             let (child, parent) = p.boxes[i];
             let mut rect = p.spans[i].bounds.unwrap_or_default();
@@ -302,6 +327,7 @@ impl<H: NativeHostConfig> Doc<H> {
             let changed = (*child).applied.frame != Some(rect);
             self.note_layout_box((*child).handlers, changed, changed);
             (*child).applied.frame = Some(rect);
+            (*child).applied.place = PagePlace::NONE;
             (*child).applied.snapped_frame = None;
             let mut meta = build_applied_text_meta(&*child, [0.; 4]);
             if meta.max_lines > 0 {
@@ -329,7 +355,7 @@ fn union(old: Option<Frame>, f: Frame) -> Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{doc::display_list::record_inline, paint_effects::display::PaintList};
+    use crate::{doc::{display_list::record_inline, snap::SnappedCorner}, paint_effects::display::PaintList};
     use bake_host::paint::PaintSpan;
 
     /// The hosts read the same file, so a field that moves on one side fails there or here.
@@ -397,11 +423,11 @@ mod tests {
         };
         let p = ParagraphState {
             box_paint: vec![split, plain],
-            text_paint: [&text, &ellipsis].map(|f| text_item(f, [8, 0], 2., 4.)).to_vec(),
+            text_paint: [&text, &ellipsis].map(|f| text_item(f, [8, 0], [2., 4.])).to_vec(),
             ..Default::default()
         };
         let mut items = [PaintItem::default(); 5];
-        record_inline(&p, items.iter_mut());
+        record_inline(&p, items.iter_mut(), SnappedCorner::default());
         let words: Vec<u32> = items
             .iter()
             .flat_map(|i| [&[i.tag, i.flags][..], &i.node_id, &i.xywh.map(f32::to_bits), &i.payload].concat())

@@ -13,6 +13,7 @@ import {
 } from './api-rules.ts';
 import { regexpFlagIssues } from './regexp-rules.ts';
 import { computedStyleIssues, dialogIssues, documentEventIssues } from './globals-rules.ts';
+import { collectMemberRead, readsOfGlobalObject, type MemberRead } from './global-values.ts';
 import { freeReferences, type FreeReference } from './scope.ts';
 import { SUPPORT } from './support.ts';
 import { unreachableBranches } from './unreachable.ts';
@@ -29,18 +30,34 @@ export const runtimeGlobals: string[] = /* @__PURE__ */ (() => [
   ...bundleByGlobal.keys(),
 ])();
 
-export function globalUsage(programs: any[], include?: (ref: FreeReference, chunk: number) => boolean) {
+type Include = (ref: FreeReference, chunk: number) => boolean;
+
+/** The globals of a program that a bundle includes on demand. */
+function usageCollector(include?: Include) {
   const bundles = new Set<string>();
   const names = new Set<string>();
-  for (const [i, program] of programs.entries()) {
-    for (const ref of freeReferences(program)) {
+  return {
+    usage: { bundles, names },
+    /** Whether a read of this name could add something. */
+    wanted: (name: string): boolean => bundleByGlobal.has(name) && !names.has(name),
+    add(ref: FreeReference, chunk: number): void {
       const bundle = bundleByGlobal.get(ref.name);
-      if (!bundle || (include && !include(ref, i))) continue;
+      if (!bundle || (include && !include(ref, chunk))) return;
       bundles.add(bundle);
       names.add(ref.name);
-    }
+    },
+  };
+}
+
+export function globalUsage(programs: any[], include?: Include) {
+  const { usage, wanted, add } = usageCollector(include);
+  for (const [i, program] of programs.entries()) {
+    for (const ref of freeReferences(program)) add(ref, i);
+    const reads: MemberRead[] = [];
+    walkAst(program, (n, parent) => collectMemberRead(n, parent, wanted, reads));
+    for (const ref of readsOfGlobalObject(program, reads)) add(ref, i);
   }
-  return { bundles, names };
+  return usage;
 }
 
 /**
@@ -48,9 +65,8 @@ export function globalUsage(programs: any[], include?: (ref: FreeReference, chun
  * `viewRef`, `visibility`, `customProperties`, and `globalUsage` in one `freeReferences`
  * + one `walkAst` per chunk instead of six separate full-bundle AST traversals.
  */
-export function scanBundleCapabilities(programs: any[], include?: (ref: FreeReference, chunk: number) => boolean) {
-  const bundles = new Set<string>();
-  const names = new Set<string>();
+export function scanBundleCapabilities(programs: any[], include?: Include) {
+  const { usage, wanted, add } = usageCollector(include);
   let elementApi = false;
   let viewRef = false;
   let visibility = false;
@@ -62,14 +78,11 @@ export function scanBundleCapabilities(programs: any[], include?: (ref: FreeRefe
       const rname = ref.name;
       if (rname === 'getComputedStyle' || rname === '__bakeActiveElement') elementApi = true;
       else if (rname === '__bakeDocument') visibility = true;
-      const bundle = bundleByGlobal.get(rname);
-      if (bundle && (!include || include(ref, i))) {
-        bundles.add(bundle);
-        names.add(rname);
-      }
+      add(ref, i);
     }
-    if (elementApi && viewRef && customProperties) continue;
-    walkAst(program, (n) => {
+    const reads: MemberRead[] = [];
+    walkAst(program, (n, parent) => {
+      collectMemberRead(n, parent, wanted, reads);
       if (n.type === 'MemberExpression' && !n.computed && n.property?.type === 'Identifier') {
         const m = n.property.name;
         if (!elementApi && ELEMENT_API_MEMBERS.has(m)) elementApi = true;
@@ -92,6 +105,7 @@ export function scanBundleCapabilities(programs: any[], include?: (ref: FreeRefe
         if (s === undefined || s.startsWith('--')) customProperties = true;
       }
     });
+    for (const ref of readsOfGlobalObject(program, reads)) add(ref, i);
   }
 
   return {
@@ -99,7 +113,7 @@ export function scanBundleCapabilities(programs: any[], include?: (ref: FreeRefe
     viewRef,
     visibility,
     customProperties,
-    usage: { bundles, names },
+    usage,
   };
 }
 
@@ -173,6 +187,13 @@ export function globalAllowed(name: string): boolean {
   );
 }
 
+/** What to use instead of a global, and the question that makes the build accept the use. */
+function withQuestion(instead: string, ref: FreeReference): string {
+  if (ref.name === 'visualViewport') return instead; // refused behind a question too
+  const where = ref.uses?.length ? 'where the variable is used' : 'first';
+  return `${instead}, or test it ${where}: \`typeof ${ref.member ? 'globalThis.' : ''}${ref.name} !== 'undefined'\``;
+}
+
 /** Global findings of a program: [{ id, subject, message, start }]. Intl is the Intl lint's. */
 export function globalIssues(
   program: any,
@@ -194,12 +215,13 @@ export function globalIssues(
   const handledDocumentRefs = new Set<any>();
   const memberFindings = globalMemberIssues(program, dead, refs, scopes, guardedPaths, undefined, handledDocumentRefs);
   for (const r of refs) {
-    if (isDead(r.node.start)) continue;
+    if (isDead(r.node.start) || (r.uses?.length && r.uses.every((use) => isDead(use.start)))) continue;
     if (r.name === 'document' && handledDocumentRefs.has(r.node)) continue;
     if ((r.guarded && r.name !== 'visualViewport') || r.name === 'Intl' || globalAllowed(r.name)) continue;
     const e = g.unsupported[r.name];
-    const entry = typeof e?.instead === 'object' ? { ...e, instead: e.instead[renderer] } : e;
     const what = r.member ? `globalThis.${r.name}` : `the global \`${r.name}\``;
+    const instead = typeof e?.instead === 'object' ? e.instead[renderer] : e?.instead;
+    const entry = e && { ...e, instead: withQuestion(instead, r) };
     out.push({
       ...issue(
         e ? `global-${r.name}` : 'global-unknown',
@@ -207,7 +229,7 @@ export function globalIssues(
         what,
         entry,
         'the native runtime does not define it',
-        'guard it with typeof, or branch on import.meta.env.BAKE_TARGET',
+        withQuestion('branch on import.meta.env.BAKE_TARGET', r),
       ),
       start: r.node.start,
     });

@@ -3,9 +3,7 @@
 //! edge is rounded first and the baseline a second time.
 //!
 //! The rows are texts of the parity cells "sticky" and "app-starter", with their measured baselines.
-//! The third link of "app-starter" is left out: with the line height the core gives today its exact
-//! baseline is 1642.494 px, only 0.006 px below the next rounding step. Its result depends on how a line
-//! height without a unit is computed, not on the frame.
+//! `device_lengths.rs` has the text of "app-starter" whose place depends on the lengths above it.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
@@ -99,8 +97,6 @@ struct Row {
     /// Chromium's baseline, and the insets the snapped edges add at the top and the bottom, in device pixels.
     baseline: f64,
     added: [f64; 2],
-    /// What the core adds more than Chromium, in device pixels: a known fault with its issue, or nothing.
-    known_difference: [f64; 2],
 }
 
 fn rows() -> [Row; 4] {
@@ -115,7 +111,6 @@ fn rows() -> [Row; 4] {
             line: 0,
             baseline: 337.,
             added: [0., 0.5],
-            known_difference: [0., 0.],
         },
         // The control: 409.5 to 462. The frame starts at 410 and is 52 px high. Right before and after.
         Row {
@@ -126,7 +121,6 @@ fn rows() -> [Row; 4] {
             line: 0,
             baseline: 453.,
             added: [-0.5, 0.],
-            known_difference: [0., 0.],
         },
         // 94.5 px with 21 px of padding, from 168 to 262.5.
         Row {
@@ -137,11 +131,9 @@ fn rows() -> [Row; 4] {
             line: 0,
             baseline: 232.,
             added: [0., 0.5],
-            known_difference: [0., 0.],
         },
         // The second line of a paragraph from 1204.703125 to 1278.171875 px in Chromium 159 at 2x, started with
-        // `--force-device-scale-factor=2`. The core cuts `top` to 1/64 CSS px instead of 1/64 device px (#1037), so
-        // here it goes from 1204.6875 to 1278.15625 px.
+        // `--force-device-scale-factor=2`.
         Row {
             name: "essentials.",
             scale: 2.,
@@ -150,7 +142,6 @@ fn rows() -> [Row; 4] {
             line: 1,
             baseline: 1270.,
             added: [-0.296875, -0.171875],
-            known_difference: [-1. / 64., 1. / 64.],
         },
     ]
 }
@@ -170,10 +161,10 @@ fn a_text_is_drawn_from_the_exact_edge_of_its_box() {
             let got = insets(&doc, node);
             let scale = f64::from(row.scale);
             let added = [got[0] - own.inset_top, got[2] - own.inset_bottom].map(|v| f64::from(v) * scale);
-            for ((added, chromium), known) in added.iter().zip(row.added).zip(row.known_difference) {
+            for (added, chromium) in added.iter().zip(row.added) {
                 assert!(
-                    (added - (chromium + known)).abs() < 1e-4,
-                    "{}: added {added}, Chromium {chromium}, known difference {known}",
+                    (added - chromium).abs() < 1e-4,
+                    "{}: added {added}, Chromium {chromium}",
                     row.name
                 );
             }
@@ -424,7 +415,7 @@ impl NativeHostConfig for ExactHost {
         self.views + 1
     }
     fn set_text(&mut self, _: usize, runs: &ResolvedTextRuns) { self.texts.push(runs.insets); }
-    fn set_text_insets(&mut self, _: usize, _: [f32; 4]) -> bool { panic!("this host has no snapped edges") }
+    fn set_text_insets(&mut self, _: usize, _: [f32; 4], _: bool) -> bool { panic!("this host has no snapped edges") }
     fn measure_text(&mut self, _: &TextMeasureReq) -> Size { Size::new(30., 20.) }
     fn insert_child(&mut self, _: usize, _: usize, _: u32) {}
     fn remove_child(&mut self, _: usize, _: usize) {}

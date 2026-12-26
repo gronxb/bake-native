@@ -74,8 +74,17 @@ fn compare_commit(actual: &mut Doc<Android>, model: &mut Doc<MockHostConfig>) ->
     expected.retain(|op| !matches!(op, Op::MeasureText { .. }));
     let batches = std::mem::take(&mut actual.host.sink.batches);
     assert_eq!(batches.len(), 1);
-    let decoded = decode_packed_batch(&batches[0]);
+    let mut decoded = decode_packed_batch(&batches[0]);
+    let mut heights = vec![];
+    decoded.retain(|op| match op {
+        Op::SetPageHeight { height, .. } => {
+            heights.push(*height);
+            false
+        }
+        _ => true,
+    });
     assert_eq!(decoded, expected);
+    assert_eq!(heights, std::mem::take(&mut model.host.page_heights));
     assert_eq!(actual.layout_runs, model.layout_runs);
     actual.host.on_commit_end();
     assert!(actual.host.sink.batches.is_empty(), "empty commit flushed");
@@ -269,6 +278,63 @@ unsafe fn synthesis_texts<H: NativeHostConfig>(doc: &mut Doc<H>) -> [*mut Node; 
         doc.set_text(run, "run ");
     }
     [single, mixed]
+}
+
+// A resize that breaks a line, or joins it again, changes nothing of the text but that one bit.
+#[test]
+fn the_unbroken_lines_cross_with_a_text_and_alone() {
+    unsafe {
+        let build = |spacing: f32| {
+            let (mut a, mut m) = (android(), reference());
+            let live = spaced_and_mixed_texts(&mut a, spacing);
+            let original = spaced_and_mixed_texts(&mut m, spacing);
+            ((a, live), (m, original))
+        };
+        for (spacing, single) in [(1., [true, false]), (0., [false, false])] {
+            let ((mut a, live), (mut m, original)) = build(spacing);
+            let sent = compare_commit(&mut a, &mut m);
+            let told: Vec<_> = sent
+                .iter()
+                .filter_map(|op| match op {
+                    Op::SetText { runs, .. } => Some(runs.unbroken),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(told, [single[0], true], "spacing {spacing}");
+            for (width, single, paragraph) in [(50., single[1], false), (200., single[0], true)] {
+                a.set_style(live, StyleKey::Width, width, UNIT_POINT);
+                m.set_style(original, StyleKey::Width, width, UNIT_POINT);
+                let sent = compare_commit(&mut a, &mut m);
+                assert!(!sent.iter().any(|op| matches!(op, Op::SetText { .. })), "{width} px: a text again");
+                let told: Vec<_> = sent
+                    .iter()
+                    .filter_map(|op| match op {
+                        Op::SetTextInsets { unbroken, .. } => Some(*unbroken),
+                        _ => None,
+                    })
+                    .collect();
+                let expected = if spacing == 0. { vec![paragraph] } else { vec![single, paragraph] };
+                assert_eq!(told, expected, "spacing {spacing}, {width} px");
+            }
+        }
+    }
+}
+
+// A text of one style and one of two, in a column of 200 px. Each is 54 px wide without spacing.
+unsafe fn spaced_and_mixed_texts<H: NativeHostConfig>(doc: &mut Doc<H>, spacing: f32) -> *mut Node {
+    let column = append(doc, doc.root, Tag::View);
+    doc.set_style(column, StyleKey::Width, 200., UNIT_POINT);
+    let single = append(doc, column, Tag::Text);
+    doc.set_style(single, StyleKey::FontSize, 10., UNIT_POINT);
+    doc.set_style(single, StyleKey::LetterSpacing, f64::from(spacing), UNIT_POINT);
+    doc.set_text(single, "abcd efgh");
+    let mixed = append(doc, column, Tag::Text);
+    doc.set_style(mixed, StyleKey::FontSize, 10., UNIT_POINT);
+    for part in ["abcd ", "efgh"] {
+        let run = append(doc, mixed, Tag::Text);
+        doc.set_text(run, part);
+    }
+    column
 }
 
 // Every commit after the first changes nothing but the value. `weight` and `style` alone are the

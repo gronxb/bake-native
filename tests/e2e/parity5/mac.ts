@@ -13,7 +13,17 @@ import { fileURLToPath } from 'node:url';
 import { judge, variantOf } from './cell.ts';
 import { platformChecks } from './platform.ts';
 import { pruneCellArtifacts } from './sweep-artifacts.ts';
-import { ALL, MUTATIONS, VARIANTS, actionCells, onTarget, out, repo, scrollCells } from './variants.ts';
+import {
+  ALL,
+  MAC_NOT_APPLICABLE,
+  MUTATIONS,
+  VARIANTS,
+  actionCells,
+  onTarget,
+  out,
+  repo,
+  scrollCells,
+} from './variants.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const SIZES = { phone: [390, 844], tablet: [820, 1180], desktop: [1280, 800] };
@@ -24,7 +34,8 @@ const only = (argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : proce
   .filter(Boolean);
 
 const cells = [];
-for (const variant of [...ALL.filter((v) => onTarget(v, 'mac')), ...Object.keys(MUTATIONS)]) {
+const compared = ALL.filter((v) => !MAC_NOT_APPLICABLE.includes(v) && onTarget(v, 'mac'));
+for (const variant of [...compared, ...Object.keys(MUTATIONS)]) {
   const one = MUTATIONS[variant] || VARIANTS[variant]?.oneCell;
   const sizes = one ? ['phone'] : Object.keys(SIZES);
   for (const scheme of VARIANTS[variant]?.oneCell ? ['light'] : ['light', 'dark'])
