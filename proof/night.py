@@ -1,4 +1,4 @@
-"""One detached night. Start only on the coordinator's go. No build or retry."""
+"""One detached night. Start only on the coordinator's go. Only preflight can repeat."""
 import contextlib, datetime as dt, hashlib, json, math, os, re, shutil, signal
 import subprocess as sp
 import sys, time, secrets
@@ -241,12 +241,41 @@ def lease(part, api, minutes):
     finally:
         release(api,folder,session,issued)
 
+@contextlib.contextmanager
+def awake():
+    # Keep the machine awake, leaving the display free to sleep.
+    with sp.Popen(['/usr/bin/caffeinate','-i','-s','-w',str(os.getpid())],
+                  stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL) as helper:
+        try:
+            time.sleep(.2)
+            check(helper.poll() is None,'no-sleep-assertion')
+            yield
+            check(helper.poll() is None,'lost-sleep-assertion')
+        finally:
+            if helper.poll() is None: helper.terminate()
+
 def initial_look():
     js="""import {watcher} from './host/beside/beside.mjs';
     try { watcher('./host/lanes.txt')(); }
-    catch(e) {process.exit(e.message.includes('an agent still runs')?78:79)}"""
-    rc,_=invoke(['node','--input-type=module','-e',js],610)
-    check(rc==0,'agents-or-unknown-at-start',rc)
+    catch(e) {process.exit(!e.message.startsWith('NOT STARTED:')?2:
+      e.message.includes('an agent still runs')?78:79)}"""
+    # Four boots, with 15 minutes of overhead each. The verdict is still
+    # estimated at 160 pairs here. room() uses the actual plan before its boot.
+    reserve=(50+48+44+12+4*15)*60
+    until=time.monotonic()+3600
+    rc=78
+    while True:
+        left=min(until-time.monotonic(), END-time.time()-reserve)
+        check(left>0,'agents-or-unknown-at-start',rc)
+        check(space()>=31000,'disk-stop',76)
+        try: rc,_=invoke(['node','--input-type=module','-e',js],min(660,left))
+        except Halt as err:
+            if err.why!='timeout': raise
+            rc=78
+        with (OUT/'preflight').open('a') as log: print(stamp(),rc,file=log)
+        if rc==0: return
+        check(rc in (78,79),'sampler-failed',rc)
+        time.sleep(max(0,min(10,until-time.monotonic(),END-time.time()-reserve)))
 
 def gate(part,env,serial,minutes):
     log=OUT/(part+'.private')
@@ -259,17 +288,20 @@ def gate(part,env,serial,minutes):
     if rc in (2,3,76,80): raise Halt('kit-disk-or-unknown',rc)
     if rc==78:
         reason=(D/'ad'/(part+'-beside-error.txt')).read_text()
-        if 'not on the list' in reason or 'too little is free' in reason: raise Halt('start-machine-check',rc)
-        check('NOT STARTED: an agent still runs' in reason,'sampler-failed',rc)
+        check('NOT STARTED:' in reason,'sampler-failed',rc)
+        # A failed disk check before pair 1 remains binding after uninstall.
+        if 'too little is free' in reason:
+            readings=re.findall(r'^load [0-9.]+, ([0-9]+) MiB free', (OUT/('sealed-'+part+'.txt')).read_text(),re.M)
+            check(readings and min(map(int,readings))>=31000,'disk-stop',76)
+        check(space()>=31000,'disk-stop',76)
         return rc,'not-started',None
     if rc==79:
         file=D/'ad'/(part+'-beside.json')
         check(file.is_file(),'sampler-failed',79)
         seen=json.loads(file.read_text()).get('found')
         check(seen is not None and 'NOT KNOWN' not in (D/'ad'/(part+'-beside.txt')).read_text(),'sampler-failed',79)
-        check(not any(x.get('load') or x.get('unknown') or
-                      (x.get('process') and not x.get('listed') and not x.get('agent')) for x in seen),
-              'unknown-or-load',79)
+        # The sealed result stays with Audit. The next independent trial
+        # starts on its own boot and its sampler checks the baseline anew.
         return rc,'closed-for-audit',None
     if rc!=0: return rc,'row-failed',None
     text=log.read_text()
@@ -345,7 +377,7 @@ def main():
     for sig in (signal.SIGINT,signal.SIGTERM): signal.signal(sig,interrupt)
     result=1
     try:
-        with exclusive(LOCK,tag),exclusive(GUARD,tag+' '+str(os.getpid())+' '+stamp()):
+        with exclusive(LOCK,tag),exclusive(GUARD,tag+' '+str(os.getpid())+' '+stamp()),awake():
             sequence()
         result=0
         return result

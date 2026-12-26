@@ -4,6 +4,30 @@ from pathlib import Path
 from unittest.mock import patch
 import night as n
 
+class Readiness(unittest.TestCase):
+    def test_only_preflight_repeats(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log=Path(folder)/'preflight'
+            with patch.multiple(n,OUT=Path(folder),END=10**11,space=lambda:48000), \
+                 patch.object(n,'invoke',side_effect=[(78,''),(79,''),(0,'')]) as invoke, \
+                 patch.object(n.time,'sleep'):
+                n.initial_look()
+            self.assertEqual(invoke.call_count,3)
+            self.assertEqual([line.split()[1:] for line in log.read_text().splitlines()],[['78'],['79'],['0']])
+    def test_cutoff_keeps_last_reason(self):
+        now=[0]
+        def advance(*args):
+            now[0]+=30
+            return 79,''
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.multiple(n,OUT=Path(folder),END=10**11,space=lambda:48000,invoke=advance), \
+             patch.object(n.time,'monotonic',side_effect=lambda:now[0]), \
+             patch.object(n.time,'sleep',side_effect=lambda t:now.__setitem__(0,now[0]+t)):
+            with self.assertRaises(n.Halt) as raised:n.initial_look()
+            self.assertEqual(raised.exception.code,79)
+            self.assertGreaterEqual(now[0],3570)
+            self.assertLessEqual(now[0],3600)
+
 class Test(unittest.TestCase):
     def setUp(self):
         self.s=tempfile.TemporaryDirectory()
@@ -59,12 +83,21 @@ class Test(unittest.TestCase):
             log.write_text('GOOD\n' if self.mode!='bad-old' else 'INCOMPLETE\n')
             return 0,''
         if part=='cold':return (1 if self.mode=='probe-failure' else 0),''
-        if self.mode=='closed':
+        if self.mode in ('closed','disturbed'):
             (self.tmp/'ad/d-control-beside.json').write_text('{"found":[{"agent":true,"process":"agent"}]}')
+            if self.mode=='disturbed':
+                (self.tmp/'ad/d-control-beside.json').write_text('{"found":[{"load":true}]}')
             (self.tmp/'ad/d-control-beside.txt').write_text('SOMETHING RAN BESIDE IT')
             return 79,''
         if self.mode=='busy':
             (self.tmp/'ad/d-control-beside-error.txt').write_text('NOT STARTED: an agent still runs')
+            return 78,''
+        if self.mode=='low-at-start':
+            (self.tmp/'ad/d-control-beside-error.txt').write_text('NOT STARTED: load above 8, or too little is free')
+            (self.out/'sealed-d-control.txt').write_text('load 2.10, 30990 MiB free: NOT STARTED')
+            return 78,''
+        if self.mode=='start-unknown':
+            (self.tmp/'ad/d-control-beside-error.txt').write_text('NOT STARTED: not on the list of programs: synthetic')
             return 78,''
         if self.mode=='load':return 76,''
         log.write_text(sample(bad=self.mode=='bad'))
@@ -93,6 +126,24 @@ class Test(unittest.TestCase):
         self.mode='closed'
         n.sequence()
         self.assertEqual(self.did,['d-control','old','planted'])
+    def test_unknown_before_pair_ends_only_control(self):
+        self.mode='start-unknown'
+        n.sequence()
+        self.assertEqual(self.did,['d-control','old','planted'])
+        self.assertIn('78 not-started',(self.out/'status').read_text())
+        self.assertEqual(self.calls.count('release'),3)
+    def test_load_during_pair_preserves_closure_and_next_trial(self):
+        self.mode='disturbed'
+        n.sequence()
+        self.assertEqual(self.did,['d-control','old','planted'])
+        self.assertIn('79 closed-for-audit',(self.out/'status').read_text())
+        self.assertEqual(self.calls.count('release'),3)
+    def test_disk_stop_survives_uninstall(self):
+        self.mode='low-at-start'
+        with self.assertRaises(n.Halt) as raised:n.sequence()
+        self.assertEqual(raised.exception.code,76)
+        self.assertEqual(self.did,['d-control'])
+        self.assertEqual(self.owned,[])
     def test_machine(self):
         self.mode='load'
         with self.assertRaises(n.Halt): n.sequence()
