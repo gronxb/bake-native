@@ -3,12 +3,13 @@
 Written on 2026-12-26, before the first run of any of these pages. Results are added as they come; the limits do not change. Part of #1159.
 
 A host that measures each text of a paragraph apart gives no kerning between two texts. The core now asks for it: the width of the two letters at the
-color, less the width of each one. That is three more small measures for a pair that is not known, and one look into a table of 512 pairs for one that is.
+color, less the width of each one. On Android a pair that is not known goes behind the second text, in the question that text needs anyway: four letters more
+to shape and no JNI call more. On iOS it is one measure more, and one for a letter that was never measured alone. A known pair is one look into a table of 512.
 
-- **Old side:** `c946923b85394f192518b2bfe5d3000f9f7f8f9c`: `main` at `7e69b58d8` with #1313.
-- **New side:** `fb9e6b7352e02c4f001d1bc0d217a00b6c383cd0`: the old side with the kerning. It does not count before its tests are green. If a repair changes
-  the core or a host, the new commit goes here before its first run.
-- **Planted slowdown:** `7f601a2001e3908afd8e39783dc6a767543c3196`: the old side with more work for a paragraph with texts inside. On Android 15 of 100
+- **Old side:** `7fce2437220c9d3107cb885ebd599068f380f57a`: `main` with #1313 (train 144).
+- **New side:** `7c976484d411108bad6bf24e5fc0e2696e831681`: the old side with the kerning (#1328). Its Rust tests are green. If a repair changes the core or a
+  host, the new commit goes here before its first run.
+- **Planted slowdown:** `335bea5f99936723bb2690e7839ca6bc8a1cf195`: the old side with more work for a paragraph with texts inside. On Android 15 of 100
   paragraphs are shaped once more when they are mounted, 60 of 100 when they change. On iOS each waits 50 microseconds.
 - **Two kinds of text**, both of 2 to 4 lines in two colors, where the color changes inside a word. The texts with an even number are Latin at that place,
   the others Korean. No word comes twice.
@@ -30,7 +31,7 @@ color, less the width of each one. That is three more small measures for a pair 
 - **Limit:** the whole 95 % range at +3 % or below, in each of the eight. If a `kerned` row is above it, the audit gets the numbers before anything is
   made shorter, for example before a script is left out.
 - **0 B on Android** in a commit that changes no text: `CommitAllocationDeviceTest`, with
-  `aCommitThatMovesAParagraphWithAColorBetweenKernedLettersAllocatesNothing`, at `e90e00b664a85d1f679251f4f0b424d74784f3bc` (the new side and this test), API 28 and 34.
+  `aCommitThatMovesAParagraphWithAColorBetweenKernedLettersAllocatesNothing`, at the new side, API 28 and 34.
 
 ## Android: rounds
 
