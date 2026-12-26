@@ -9,7 +9,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub struct FileSystemModule {
     documents: PathBuf,
@@ -264,15 +264,33 @@ impl Drop for Alone<'_> {
     }
 }
 
+/// `fs::canonicalize`, which can name a wrong place: it opens the file and asks Windows where that is.
+/// When another thread replaces the file in between, the answer is a place for deleted files.
+fn real_place(path: &Path) -> io::Result<PathBuf> {
+    first_real_place(|| fs::canonicalize(path))
+}
+
+/// Nothing can be opened at a wrong place. A file that others may not open still counts as there. A file
+/// that is replaced again and again gets the answer of a file that is missing.
+fn first_real_place(mut ask: impl FnMut() -> io::Result<PathBuf>) -> io::Result<PathBuf> {
+    for _ in 0..8 {
+        let place = ask()?;
+        if place.exists() {
+            return Ok(place);
+        }
+    }
+    Err(io::ErrorKind::NotFound.into())
+}
+
 /// Where `path` really is, with its parent folders made.
 fn place_of(path: &Path) -> io::Result<PathBuf> {
-    if let Ok(place) = fs::canonicalize(path) {
+    if let Ok(place) = real_place(path) {
         return Ok(place);
     }
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     fs::create_dir_all(parent)?;
-    Ok(fs::canonicalize(parent)?.join(name))
+    Ok(real_place(parent)?.join(name))
 }
 
 /// Fills a file or folder beside `path` and then puts it there. A failure leaves what was there.
@@ -303,16 +321,34 @@ fn move_in(src: &Path, path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Another program can have the file or folder open for a moment, a virus scanner for example. Windows
+/// refuses the rename then, so this tries again for about half a second. A write-protected file gives the
+/// same error and fails after that time.
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    const ACCESS_DENIED: i32 = 5;
+    const SHARING_VIOLATION: i32 = 32;
+    let mut pause = Duration::from_millis(1);
+    loop {
+        match fs::rename(from, to) {
+            Err(e) if matches!(e.raw_os_error(), Some(ACCESS_DENIED | SHARING_VIOLATION)) && pause.as_millis() < 512 => {
+                std::thread::sleep(pause);
+                pause *= 2;
+            }
+            done => return done,
+        }
+    }
+}
+
 fn put(src: &Path, place: &Path) -> io::Result<()> {
     if !place.exists() || (src.is_file() && place.is_file()) {
-        return fs::rename(src, place);
+        return rename(src, place);
     }
     // No system call puts something in the place of a full folder.
     let old = beside(place, "-old");
     let _ = remove(&old);
-    fs::rename(place, &old)?;
-    if let Err(e) = fs::rename(src, place) {
-        let _ = fs::rename(&old, place);
+    rename(place, &old)?;
+    if let Err(e) = rename(src, place) {
+        let _ = rename(&old, place);
         return Err(e);
     }
     let _ = remove(&old);
@@ -346,15 +382,15 @@ fn normalize_lexical(path: &Path) -> PathBuf {
 }
 
 fn paths_equal(a: &Path, b: &Path) -> bool {
-    let ca = fs::canonicalize(a).unwrap_or_else(|_| normalize_lexical(a));
-    let cb = fs::canonicalize(b).unwrap_or_else(|_| normalize_lexical(b));
+    let ca = real_place(a).unwrap_or_else(|_| normalize_lexical(a));
+    let cb = real_place(b).unwrap_or_else(|_| normalize_lexical(b));
     ca == cb
 }
 
 fn is_descendant(dir: &Path, candidate: &Path) -> bool {
     // The candidate and some of its parents may not exist yet, so look where those that do are.
-    let Ok(dir) = fs::canonicalize(dir) else { return false };
-    normalize_lexical(candidate).ancestors().skip(1).any(|p| fs::canonicalize(p).is_ok_and(|p| p.starts_with(&dir)))
+    let Ok(dir) = real_place(dir) else { return false };
+    normalize_lexical(candidate).ancestors().skip(1).any(|p| real_place(p).is_ok_and(|p| p.starts_with(&dir)))
 }
 
 fn validate_http_url(url: &str) -> Result<(), ModuleError> {
@@ -736,6 +772,7 @@ mod wininet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     fn temp_fs(tag: &str) -> (PathBuf, FileSystemModule) {
         let root = std::env::temp_dir().join(format!("bakenative-fs-test-{tag}-{}", unique_stamp()));
@@ -967,6 +1004,132 @@ mod tests {
             assert_eq!(partial, 0, "reads that found no whole file");
         });
         assert_eq!(names(&dir), ["b.txt", "shared.txt"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_wrong_place_is_asked_again_and_never_used() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (root, fs_mod) = temp_fs("replaced");
+        let (dir, uri) = docs(&fs_mod);
+        fs_mod.write_as_string(format!("{uri}a.txt"), "a".into(), None).unwrap();
+        // What Windows answers for a file that was replaced while it was open.
+        let wrong = PathBuf::from(r"\\?\C:\$Extend\$Deleted\0021000000401E7A5E21AF7B");
+        let file = dir.join("a.txt");
+        let mut asked = 0;
+        let place = first_real_place(|| {
+            asked += 1;
+            Ok(if asked < 3 { wrong.clone() } else { file.clone() })
+        });
+        assert_eq!((place.unwrap(), asked), (file.clone(), 3));
+        // Not for ever, and never the wrong place.
+        assert_eq!(first_real_place(|| Ok(wrong.clone())).unwrap_err().kind(), io::ErrorKind::NotFound);
+        // A file that another program keeps for itself is there.
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+        assert_eq!(real_place(&file).unwrap(), fs::canonicalize(&dir).unwrap().join("a.txt"));
+        drop(held);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn writers_of_one_file_do_not_disturb_each_other() {
+        let (root, fs_mod) = temp_fs("writers");
+        let (dir, uri) = docs(&fs_mod);
+        let (fs_mod, dest) = (&fs_mod, format!("{uri}shared.txt"));
+        fs_mod.write_as_string(format!("{uri}b.txt"), "b".repeat(300_000), None).unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| (0..60).for_each(|_| fs_mod.write_as_string(dest.clone(), "a".repeat(200_000), None).unwrap()));
+            scope.spawn(|| (0..60).for_each(|_| fs_mod.copy(format!("{uri}b.txt"), dest.clone()).unwrap()));
+            scope.spawn(|| {
+                for i in 0..60 {
+                    let own = format!("{uri}c{i}.txt");
+                    fs_mod.write_as_string(own.clone(), "c".repeat(100_000), None).unwrap();
+                    fs_mod.r#move(own, dest.clone()).unwrap();
+                }
+            });
+        });
+        assert_eq!(names(&dir), ["b.txt", "shared.txt"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// As a program that lets nobody replace what it has open.
+    fn hold(path: &Path) -> io::Result<fs::File> {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000; // for folders
+        let mut options = fs::OpenOptions::new();
+        options.read(true).share_mode(FILE_SHARE_READ).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(path)
+    }
+
+    #[test]
+    fn a_write_waits_for_a_program_that_has_the_file_open() {
+        let (root, fs_mod) = temp_fs("held");
+        let (dir, uri) = docs(&fs_mod);
+        let to = format!("{uri}to.txt");
+        fs_mod.write_as_string(to.clone(), "old".into(), None).unwrap();
+        let held = hold(&dir.join("to.txt")).unwrap();
+        std::thread::scope(|scope| {
+            let write = scope.spawn(|| fs_mod.write_as_string(to.clone(), "new".into(), None));
+            while names(&dir).len() == 1 && !write.is_finished() {
+                std::thread::yield_now();
+            }
+            std::thread::sleep(Duration::from_millis(50));
+            drop(held);
+            write.join().unwrap().unwrap();
+        });
+        assert_eq!(fs_mod.read_as_string(to, None).unwrap(), "new");
+        assert_eq!(names(&dir), ["to.txt"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_write_that_can_never_replace_the_file_fails_in_the_end() {
+        let (root, fs_mod) = temp_fs("held-for-ever");
+        let (dir, uri) = docs(&fs_mod);
+        let (to, file) = (format!("{uri}to.txt"), dir.join("to.txt"));
+        fs_mod.write_as_string(to.clone(), "old".into(), None).unwrap();
+        let fails = |why: &str| {
+            let since = Instant::now();
+            assert_eq!(fs_mod.write_as_string(to.clone(), "new".into(), None).unwrap_err().code, "E_FAILED", "{why}");
+            assert!(since.elapsed() < Duration::from_secs(5), "{why}: {:?}", since.elapsed());
+            assert_eq!(fs_mod.read_as_string(to.clone(), None).unwrap(), "old", "{why}");
+            assert_eq!(names(&dir), ["to.txt"], "{why}");
+        };
+        let held = hold(&file).unwrap();
+        fails("open in another program");
+        drop(held);
+        let writable = fs::metadata(&file).unwrap().permissions();
+        let mut protected = writable.clone();
+        protected.set_readonly(true);
+        fs::set_permissions(&file, protected).unwrap();
+        fails("write-protected");
+        fs::set_permissions(&file, writable).unwrap();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The new file can never go to its place, and the old folder cannot come back at once.
+    #[test]
+    fn a_folder_comes_back_when_nothing_can_take_its_place() {
+        let (root, fs_mod) = temp_fs("way-back");
+        let (dir, uri) = docs(&fs_mod);
+        fs_mod.write_as_string(format!("{uri}folder/inner"), "old".into(), None).unwrap();
+        fs_mod.write_as_string(format!("{uri}new"), "new".into(), None).unwrap();
+        let (src, place) = (dir.join("new"), dir.join("folder"));
+        let (aside, held) = (beside(&place, "-old"), hold(&src).unwrap());
+        std::thread::scope(|scope| {
+            let done = scope.spawn(|| put(&src, &place));
+            let mut folder = hold(&aside);
+            while folder.is_err() && !done.is_finished() {
+                folder = hold(&aside);
+            }
+            // `put` gives the new file up after half a second and needs the folder then.
+            std::thread::sleep(Duration::from_millis(750));
+            drop(folder);
+            done.join().unwrap().unwrap_err();
+        });
+        assert_eq!(names(&dir), ["folder", "new"]);
+        assert_eq!(fs_mod.read_as_string(format!("{uri}folder/inner"), None).unwrap(), "old");
+        drop(held);
         let _ = fs::remove_dir_all(&root);
     }
 
