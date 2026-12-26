@@ -152,6 +152,12 @@ export declare const INNER_BUTTON: 'bakenative-button';
 export declare function defineInnerButton(): void;
 /** Whether a disabled button inside the one that hears this pointer event takes the press, on the web. */
 export declare function pressIsTaken(event: unknown): boolean;
+/** The ARIA name of a role the app wrote. */
+export declare function mapRole(role: unknown): string | undefined;
+/** The role of a View, a Text or a Pressable: the written one, or `none` with `accessible={false}`. */
+export declare function boxRole(props: object): string | undefined;
+/** Whether a Pressable with this role is no button: `none` or `presentation`. */
+export declare function hasNoRole(role: string | undefined): boolean;
 /** The press event for a click, or for the event that began the press. */
 export declare function pressEvent(event: unknown): PressEvent;
 /**

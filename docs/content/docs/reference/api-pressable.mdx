@@ -126,6 +126,10 @@ export function App() @{
     type: 'string',
     description: 'Names the button for VoiceOver, TalkBack and screen readers.',
   },
+  accessible: {
+    type: 'boolean',
+    description: 'From the next release, false makes a press area that is no button for screen readers or the Tab key. What is in it stays reachable, such as a text field that onPress focuses. A role you set wins.',
+  },
   onLayout: {
     type: '(event: LayoutChangeEvent) => void',
     description: 'Receives the button’s x, y, width and height after layout.',
@@ -213,6 +217,7 @@ On the web, a `Pressable` takes focus, Enter, Space and `:disabled` styles as an
 | --- | --- |
 | Alone, or around another one | `<button>` |
 | Inside another one, where HTML allows no `<button>` | `<bakenative-button role="button">` |
+| With `accessible={false}` or `role="none"` | `<bakenative-button role="none">` |
 
 The selector `button` does not find an inner one. In CSS use its class, in tests its `testID` or its role and name.
 

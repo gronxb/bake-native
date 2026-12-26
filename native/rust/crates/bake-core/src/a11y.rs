@@ -98,3 +98,10 @@ pub struct A11yProps {
     pub range_max: Option<f64>,
     pub range_now: Option<f64>,
 }
+
+impl A11yProps {
+    /// Whether the app wrote the role `none`.
+    pub fn has_role_none(&self) -> bool {
+        self.role_override == Some(AxRole::Generic)
+    }
+}

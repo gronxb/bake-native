@@ -606,6 +606,7 @@ pub unsafe fn is_focusable(node: *const Node) -> bool {
     }
     matches!(n.kind, Tag::TextInput | Tag::Switch | Tag::Slider | Tag::WebView)
         || n.handlers & (crate::style_keys::HANDLER_PRESS | crate::style_keys::HANDLER_BUTTON) != 0
+            && !n.a11y.has_role_none()
         || n.effective_view_kind() == crate::tags::VIEW_KIND_CONTROL
             && !matches!(n.control.as_ref().map(|c| c.kind),
                 Some(crate::controls::ControlKind::Spinner | crate::controls::ControlKind::Progress | crate::controls::ControlKind::Meter))

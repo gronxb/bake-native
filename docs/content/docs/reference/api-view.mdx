@@ -132,6 +132,8 @@ A `View` starts as a flex column with border-box sizing: `display: 'flex'`, `fle
 
 `View` also takes the rest of the accessibility props: `accessible`, `accessibilityHint`, `accessibilityElementsHidden`, `accessibilityState`, `accessibilityValue`, `accessibilityLiveRegion`, `importantForAccessibility` and the `aria-*` attributes.
 
+From the next release, `accessible={false}` gives the view the ARIA role `none`, unless you set another role. Its children stay reachable for screen readers.
+
 To move a view every frame, keep a `ViewRef` and call `ref.current.setTransform(transform().translate(x, y))`. See [transform](/docs/reference/api-transform).
 
 To read window coordinates on demand (including scroll offsets and transforms, aligned with `<Modal>`), call `ref.current?.measureInWindow((x, y, width, height) => ...)`. Detached or unmounted refs call the callback with `(0, 0, 0, 0)`; a ref that was never attached does not call it.

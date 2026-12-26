@@ -9,8 +9,8 @@ import {
   textAttributes,
 } from './host-attributes.js';
 import { ForwardedViewWeb, BakeNativeSafeAreaViewWeb, BakeNativeContainerWeb, BakeNativeImageWeb, BakeNativeTextWeb } from './view-web.tsrx';
-import { imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
-import { keepMark, mapRole, octaneStyle, wrapNativeLayoutHandler } from './style.js';
+import { boxRole, imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
+import { keepMark, octaneStyle, wrapNativeLayoutHandler } from './style.js';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 
@@ -221,7 +221,7 @@ function BakeNativeImageNative(props) @{
     aria-label={props['aria-label'] ?? props.accessibilityLabel}
     aria-description={props['aria-description'] ?? props.accessibilityHint}
     data-bake-attrs={extraHostAttrs(props, NATIVE_IMAGE_EXPLICIT_ATTRS)}
-    role={mapRole(props.accessibilityRole ?? props.role)}
+    role={boxRole(props)}
     src={imageSource(props.source)}
     alt={props.alt ?? props.accessibilityLabel ?? ''}
     onLoad={props.onLoad}

@@ -95,6 +95,18 @@ object BakeNativeCustomViewRegistry {
     fun create(typeId: Int, context: Context): View? = factories[typeId]?.make?.invoke(context)
 }
 
+/**
+ * Android calls every view with a click listener clickable and focusable, and TalkBack stops on either. The core
+ * decides that: a box with the role `none` hears a press and is no stop.
+ */
+internal fun removeStop(host: View, info: AccessibilityNodeInfo) {
+    if (!host.isClickable || host.isFocused) return
+    info.isClickable = false
+    info.isFocusable = false
+    info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+    info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_FOCUS)
+}
+
 internal fun restoreOverflowBounds(host: View, info: AccessibilityNodeInfo) {
     // Android clips node bounds against every ancestor, even overflow-visible
     // anchors with zero height. Restore only the painted, on-screen portion.
@@ -279,6 +291,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         super.onInitializeAccessibilityNodeInfo(info)
         // Anonymous containers have no accessibility delegate.
         restoreOverflowBounds(this, info)
+        if (!hasAccessibilityDelegate) removeStop(this, info)
     }
 
     // Leave generic views that expose nothing out of the tree, as Chromium does (BakeA11yPrune).
