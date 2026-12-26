@@ -312,7 +312,11 @@ one difference parity5 accepts, and only where it can be told apart from everyth
   way. A layer that only dims the text (the backdrop of a dialog with the dialog on it, #449) does
   not cut it either: the glyphs are judged in the dimmed colour (`overlays`). Its own box must be one
   plain translucent colour over the whole text box, the same colour and place in both dumps, with
-  square corners, opacity 1 and no image, filter or transform. **Limit:** dark letters that a host
+  square corners, opacity 1 and no image, filter or transform. When the layer itself paints nothing,
+  one child of the same size may do the dimming (React Native's Modal, `dimsPath`), if nothing in the
+  layer is painted under that child. An outline or focus ring in a layer keeps its box plus the
+  outline's width and offset, the larger of the two sides; when a dump does not record them
+  (`outline`), the whole layer keeps its pixels. **Limit:** dark letters that a host
   forgets to dim, on a light page, can stay inside the ink and colour limits (#1d1d1f on #d9f0df under
   20 % black: ink ×0.962). The page around them is still exact, and light letters fail (ink ×1.149).
 - **Colour.** Each native glyph pixel must be a mix of the background under it (from the no-glyph
