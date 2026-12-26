@@ -353,10 +353,9 @@ impl<H: NativeHostConfig> Doc<H> {
         if node.is_null() || (*node).removed || (*node).text.as_deref() == Some(text) {
             return;
         }
-        let was_ascii = (*node).text.as_deref().is_none_or(str::is_ascii);
-        (*node).text = Some(text.into());
+        let old = (*node).text.replace(text.into());
         (*node).pending_text_width = self.absolute_text_width(node);
-        let keeps_layout = self.text_keeps_layout(node, was_ascii);
+        let keeps_layout = self.text_keeps_layout(node, old.as_deref());
         if self.invalidate_text(node, keeps_layout) && self.host.supports(|h| h.set_text.is_some())
             && let Some(meta) = (*node).applied.text_meta
         {

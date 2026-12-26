@@ -459,7 +459,7 @@ fn a_new_layout_takes_the_kept_room_away() {
 #[test]
 fn a_new_font_takes_the_kept_line_away() {
     unsafe {
-        let below = "height: 200px; flex-shrink: 0";
+        let below = "height: 400px; flex-shrink: 0";
         let (mut page, _) = asked(TEXT, 8., below);
         page.doc.set_style(page.scroll, StyleKey::FontSize, 60., UNIT_POINT);
         page.doc.commit(300., 100.);

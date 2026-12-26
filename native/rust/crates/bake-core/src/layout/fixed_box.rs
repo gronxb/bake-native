@@ -2,9 +2,58 @@
 //! by another amount than the content of the last layout. That amount is in the scroll range of every box around it
 //! (CSS Overflow 3 §2.2).
 use super::*;
-use taffy::style::CoreStyle;
+use taffy::style::{CoreStyle, Overflow};
+
+/// What the last layout says about the content of a leaf.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Room {
+    /// See [`TaffyLayout::room_inside`].
+    pub(crate) height: f32,
+    /// The height of the content.
+    pub(crate) content: f32,
+    pub(crate) hides_overflow: bool,
+    /// Whether the content was ASCII.
+    pub(crate) ascii: bool,
+}
+
+/// The rooms that somebody asked for since the last change of the tree. A price ticker asks for the same ones in every
+/// update, and the way through the tree costs more than the rest of such an update.
+#[derive(Default)]
+pub(super) struct Rooms {
+    /// Grows with each change of the tree, whatever it is: a layout, a style, a content or a place in the tree.
+    changes: u64,
+    /// By the index in a `LayoutNodeId`, with the whole id and `changes + 1` at that time. 0: nothing kept.
+    kept: Vec<(u64, u64, Room)>,
+}
+
+impl Rooms {
+    pub(super) fn forget(&mut self) {
+        self.changes += 1;
+    }
+}
+
+/// The low half of a `LayoutNodeId` is the index of its slot, the high half tells the nodes in that slot apart.
+fn slot(id: LayoutNodeId) -> usize {
+    u64::from(id) as u32 as usize
+}
 
 impl TaffyLayout {
+    pub(crate) fn kept_room(&self, id: LayoutNodeId) -> Option<Room> {
+        let &(of, at, room) = self.rooms.kept.get(slot(id))?;
+        (of == u64::from(id) && at == self.rooms.changes + 1).then_some(room)
+    }
+
+    /// Keeps the room until the tree changes. The next layout measures the content in any case, as nobody says which
+    /// new content did not need one.
+    pub(crate) fn keep_room(&mut self, id: LayoutNodeId, room: Room) {
+        let _ = self.tree.mark_dirty(id);
+        let slot = slot(id);
+        if self.rooms.kept.len() <= slot {
+            self.rooms.kept.resize(slot + 1, Default::default());
+        }
+        self.rooms.kept[slot] = (id.into(), self.rooms.changes + 1, room);
+    }
+
     /// The width that the last layout measured the content of `id` at, with the same bits.
     pub(crate) fn leaf_width(&self, id: LayoutNodeId) -> f32 {
         self.tree.layout(id).map_or(0.0, |l| {
@@ -34,39 +83,55 @@ impl TaffyLayout {
         })
     }
 
-    /// Whether no scroll range can change when the content of `id` gets up to `height` high (`None`: not known) and no
-    /// wider than its box: it ends inside the next box around it that scrolls, as the content before it did, or above
-    /// the end of what that box holds without it. `sticks`: whether something in that page, given by its id, reads the
-    /// end of what runs out. Asks the last layout only. False where this is not certain.
-    pub(crate) fn ends_inside(&self, id: LayoutNodeId, height: Option<f32>, sticks: impl Fn(LayoutNodeId) -> bool) -> bool {
+    /// Whether nothing that runs out of the box can be scrolled to: it is hidden on both axes.
+    pub(crate) fn hides_overflow(&self, id: LayoutNodeId) -> bool {
+        let hides = |overflow| matches!(overflow, Overflow::Hidden | Overflow::Clip);
+        self.tree.style(id).is_ok_and(|style| hides(style.overflow().x) && hides(style.overflow().y))
+    }
+
+    /// How high the content of `id` can get, no wider than its box, before a scroll range can change: up to the end of
+    /// the next box around it that scrolls, or of what that box holds without it. Below 0 when any content has to be
+    /// measured. `sticks`: whether something in that page, given by its id, reads the end of what runs out.
+    pub(crate) fn room_inside(&self, id: LayoutNodeId, sticks: impl Fn(LayoutNodeId) -> bool) -> f32 {
+        let room = self.device_room(id, sticks).map_or(-1.0, |room| self.grid.css(room));
+        // The old content has to end inside too.
+        if self.leaf_content_height(id) <= room { room } else { -1.0 }
+    }
+
+    fn device_room(&self, id: LayoutNodeId, sticks: impl Fn(LayoutNodeId) -> bool) -> Option<f32> {
+        let own = self.tree.layout(id).ok()?;
         let old = self.leaf_content_height(id);
-        let Ok(own) = self.tree.layout(id) else { return false };
-        if own.size.height <= 0.0 || !self.runs_out_alike(id, (0.0, old)) {
-            return false;
+        // What runs out of a box that scrolls itself is its own range.
+        if self.scrolls(id) || own.size.height <= 0.0 || !self.runs_out_alike(id, (0.0, old)) {
+            return None;
         }
         let fitted = self.runs_out_alike(id, (0.0, 0.0));
-        let mut end = own.border.top + own.padding.top + height.map_or(f32::INFINITY, |height| self.grid.measured(height.max(old)));
+        let mut start = own.border.top + own.padding.top;
         let mut inner = id;
         loop {
             // What runs out of a placed box belongs to its containing block, which is not always the next box.
             if self.tree.style(inner).is_ok_and(|style| style.position.is_out_of_flow()) {
-                return false;
+                return None;
             }
-            let Some(outer) = self.tree.parent(inner) else { return false };
-            let (Ok(l), Ok(m)) = (self.tree.layout(outer), self.tree.layout(inner)) else { return false };
-            end += m.location.y;
+            let outer = self.tree.parent(inner)?;
+            let (l, m) = (self.tree.layout(outer).ok()?, self.tree.layout(inner).ok()?);
+            start += m.location.y;
             let is_page = self.tree.parent(outer).is_none();
             if is_page || self.scrolls(outer) {
-                let end = end - l.border.top;
                 // When the old content ran out, what the box holds can end where that one did.
                 let held = if fitted { l.scrollable_overflow_rect.bottom() } else { 0.0 };
                 // What a scroll box holds never ends above its own end.
-                let room = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
-                return end <= held || if is_page {
-                    page_ends_with_boxes(m) && (end <= room || !sticks(outer))
+                let own_end = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
+                let end = if !is_page {
+                    held.max(own_end)
+                } else if !page_ends_with_boxes(m) {
+                    held
+                } else if sticks(outer) {
+                    held.max(own_end)
                 } else {
-                    end <= room
+                    f32::INFINITY
                 };
+                return Some(end - (start - l.border.top));
             }
             inner = outer;
         }
@@ -117,7 +182,7 @@ const NOISE: f32 = 1.0 / 1024.0;
 mod tests {
     use super::*;
     use taffy::prelude::{LengthPercentage, Rect};
-    use taffy::{geometry::Point, style::{Direction, Overflow}};
+    use taffy::{geometry::Point, style::Direction};
 
     /// A box of 100 x 20 with 5 px of padding on each side, whose content was `old` in the last layout.
     fn laid_out(old: (f32, f32), overflow: Overflow, direction: Direction) -> (TaffyLayout, LayoutNodeId) {
@@ -162,5 +227,49 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// One change for each way. A room that stays is a scroll range that nobody corrects.
+    #[test]
+    fn each_change_of_the_tree_takes_every_kept_room_away() {
+        type Change = fn(&mut TaffyLayout, LayoutNodeId, LayoutNodeId);
+        let changes: [(&str, Change); 6] = [
+            ("a layout", |layout, root, _| layout.compute(root, 100., 100., |_, _| (0., 0.))),
+            ("a style", |layout, _, text| {
+                let style = crate::style::StyleComputed::resolve(
+                    crate::tags::Tag::Text, &Default::default(), Default::default(), 100., 100., 16.,
+                );
+                layout.set_style(text, &style, None, false, false, 100., 100.);
+            }),
+            ("a font", |layout, _, text| layout.mark_dirty(text)),
+            ("a move", |layout, root, _| layout.set_children(root, &[])),
+            ("a layer", |layout, _, text| layout.detach_from_parent(text)),
+            ("a removed node", |layout, _, text| layout.remove(text)),
+        ];
+        for (name, change) in changes {
+            let mut layout = TaffyLayout::new();
+            let [root, text, other] = [(); 3].map(|()| layout.create(std::ptr::null_mut()));
+            layout.set_children(root, &[text, other]);
+            layout.compute(root, 100., 100., |_, _| (0., 0.));
+            assert_eq!(layout.kept_room(text), None, "nothing asked");
+            let room = Room { height: 7., ..Room::default() };
+            layout.keep_room(text, room);
+            layout.keep_room(other, Room::default());
+            assert_eq!(layout.kept_room(text), Some(room), "another text that asks takes nothing away");
+            assert_eq!(layout.kept_room(root), None, "a node that did not ask");
+            change(&mut layout, root, text);
+            assert_eq!((layout.kept_room(text), layout.kept_room(other)), (None, None), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_new_node_in_the_slot_of_a_removed_one_has_no_room() {
+        let mut layout = TaffyLayout::new();
+        let old = layout.create(std::ptr::null_mut());
+        layout.remove(old);
+        let new = layout.create(std::ptr::null_mut());
+        assert_eq!(slot(old), slot(new), "SETUP: the same slot");
+        layout.keep_room(new, Room::default());
+        assert_eq!((layout.kept_room(old), layout.kept_room(new)), (None, Some(Room::default())));
     }
 }

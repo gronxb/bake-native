@@ -2,42 +2,72 @@
 //! than the text before it: what runs out is in the scroll range, the sticky limit and the height of what is around it.
 use super::text_measure::measurer;
 use super::*;
+use crate::layout::Room;
 use crate::tags::VIEW_KIND_VIEW;
 use std::cell::RefCell;
 
-/// The most lines that `text` can get in any font: each has a character, and one more can follow a line break. `None`
-/// for a tab, which the engine writes as spaces. `limit`: 0 for none.
-fn most_lines(text: &str, limit: u8) -> Option<usize> {
-    if text.contains('\t') {
+/// What one look at each byte of a text tells.
+#[derive(Clone, Copy)]
+struct Letters { ascii: bool, tab: bool }
+
+impl Letters {
+    fn of(text: &str) -> Self {
+        let (all, tab) = text.bytes().fold((0, false), |(all, tab), byte| (all | byte, tab | (byte == b'\t')));
+        Self { ascii: all < 0x80, tab }
+    }
+}
+
+/// The most lines that a text of `bytes` can get in any font: each has a character, and one more can follow a line
+/// break. `None` for a tab, which the engine writes as spaces. `limit`: 0 for none.
+fn most_lines(bytes: usize, letters: Letters, limit: u8) -> Option<usize> {
+    if letters.tab {
         return None;
     }
     // `text-transform` can make more characters of one outside ASCII, but not more than twice its bytes.
-    let lines = if text.is_ascii() { text.len() } else { 2 * text.len() } + 1;
+    let lines = if letters.ascii { bytes } else { 2 * bytes } + 1;
     Some(if limit > 0 { lines.min(limit.into()) } else { lines })
 }
 
+/// Whether nobody can scroll further or less far when `n` has the text and the font that it has now, however many lines
+/// that makes. `line`: the height of a line when it is `normal`, if it is known.
+fn ends_inside(n: &Node, room: Room, letters: Letters, line: Option<f32>) -> bool {
+    if room.hides_overflow {
+        return true;
+    }
+    let font = &n.computed.inherited;
+    // Only a text that wraps is measured as wide as its box at most.
+    if font.white_space == 1 {
+        return false;
+    }
+    let line = if font.line_height > 0.0 { Some(font.line_height) } else { line };
+    let limit = n.shared_line_limit.unwrap_or(n.computed.number_of_lines);
+    let lines = most_lines(n.text.as_deref().map_or(0, str::len), letters, limit);
+    line.zip(lines).map_or(f32::INFINITY, |(line, lines)| line * lines as f32) <= room.height
+}
+
 impl DocCore {
-    /// Whether nobody can scroll further or less far when `node` has the text and the font that it has now, however
-    /// many lines that makes. `line`: the height of a line when it is `normal`, if it is known.
-    pub(super) unsafe fn text_ends_inside(&self, node: *const Node, line: Option<f32>) -> bool {
+    /// Asks the last layout how much room `node` has, and keeps the answer. `laid_out`: the text in that layout.
+    unsafe fn ask_room(&mut self, node: *const Node, laid_out: Option<&str>) -> Room {
+        let id = (*node).layout_id;
+        let room = Room {
+            height: self.layout.room_inside(id, |page| self.sticks_in(page)),
+            content: self.layout.leaf_content_height(id),
+            hides_overflow: self.layout.hides_overflow(id),
+            ascii: laid_out.is_none_or(str::is_ascii),
+        };
+        self.layout.keep_room(id, room);
+        room
+    }
+
+    /// Whether no layout has to run for the font that `node` has now.
+    pub(super) unsafe fn font_keeps_layout(&mut self, node: *const Node) -> bool {
         let n = &*node;
-        let font = &n.computed.inherited;
-        if !sized_by_text(node) || n.paragraph.is_some() || !n.children.is_empty() {
+        if self.layout_dirty() || !self.has_fixed_box(node) || !sized_by_text(node) || n.paragraph.is_some() || !n.children.is_empty() {
             return false;
         }
-        // Nothing runs out of a text that clips itself.
-        if self.layout.scrolls(n.layout_id) {
-            return true;
-        }
-        // Only a text that wraps is measured as wide as its box at most.
-        if font.white_space == 1 {
-            return false;
-        }
-        let line = if font.line_height > 0.0 { Some(font.line_height) } else { line };
-        let limit = n.shared_line_limit.unwrap_or(n.computed.number_of_lines);
-        let lines = most_lines(n.text.as_deref().unwrap_or(""), limit);
-        let height = line.zip(lines).map(|(line, lines)| line * lines as f32);
-        self.layout.ends_inside(n.layout_id, height, |page| self.sticks_in(page))
+        let text = n.text.as_deref();
+        let room = self.ask_room(node, text);
+        ends_inside(n, room, Letters::of(text.unwrap_or("")), None)
     }
 
     /// Whether a box in the page is sticky: its limit is the end of what the page holds, with all that runs out.
@@ -48,14 +78,16 @@ impl DocCore {
             || root.children.iter().any(|&child| (*child).computed.position == POSITION_STICKY)
     }
 
-    /// Whether the size of `node` does not depend on its text. Not for a text in a line: that one has no size of its
-    /// own, and its paragraph draws it.
+    /// Whether neither the size of `node` nor the place of its text depends on that text. Not for a text in a line: that
+    /// one has no size of its own, and its paragraph draws it. Not for the text of a flex container: it is an item with
+    /// a place of its own.
     pub(super) unsafe fn has_fixed_box(&self, node: *const Node) -> bool {
         let n = &*node;
         matches!(n.computed.width, Dim::Point(_) | Dim::Percent(_))
             && matches!(n.computed.height, Dim::Point(_))
             && n.applied.place.is_some()
             && n.dirty & DIRTY_LAYOUT == 0
+            && !is_flex_text(n)
     }
 }
 
@@ -82,39 +114,34 @@ unsafe fn is_not_shown(mut node: *const Node) -> bool {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// Whether no layout has to run for the text that `node` has now, instead of one that was ASCII or not
-    /// (`was_ascii`). Most texts end where nobody can scroll to them, which the last layout tells. The others are
-    /// measured once, for the cache that a layout asks too.
-    pub(super) unsafe fn text_keeps_layout(&mut self, node: *mut Node, was_ascii: bool) -> bool {
+    /// Whether no layout has to run for the text that `node` has now, instead of `old`. Most texts end where nobody can
+    /// scroll to them, which the last layout tells once for all texts until the next one. The others are measured once,
+    /// for the cache that a layout asks too.
+    pub(super) unsafe fn text_keeps_layout(&mut self, node: *mut Node, old: Option<&str>) -> bool {
         if !self.has_fixed_box(node) {
             return false;
         }
-        let id = (*node).layout_id;
+        let n = &*node;
+        let id = n.layout_id;
         if self.layout_dirty() {
             // The layout that runs anyway measures the new text.
             self.layout.mark_dirty(id);
             return true;
         }
-        if !sized_by_text(node) || (self.layout.has_no_size(id) && is_not_shown(node)) {
+        let room = match self.layout.kept_room(id) {
+            Some(room) => room,
+            None if !sized_by_text(node) || (self.layout.has_no_size(id) && is_not_shown(node)) => return true,
+            None if n.paragraph.is_some() || !n.children.is_empty() => return false,
+            None => self.ask_room(node, old),
+        };
+        let text = n.text.as_deref().unwrap_or("");
+        let letters = Letters::of(text);
+        // The last layout measured a text of the same kind, so its height has at least one line of this font.
+        let known = room.ascii == letters.ascii && (room.content > 0.0 || text.is_empty());
+        if ends_inside(n, room, letters, (known && letters.ascii).then_some(room.content)) {
             return true;
         }
-        if (*node).paragraph.is_some() || !(*node).children.is_empty() {
-            return false;
-        }
-        let text = (*node).text.as_deref().unwrap_or("");
-        let (mut line, mut known) = (None, true);
-        if (*node).computed.inherited.line_height <= 0.0 {
-            // The last layout measured a text of the same kind, so its height has at least one line of this font.
-            let height = self.layout.leaf_content_height(id);
-            known = was_ascii == text.is_ascii() && (height > 0.0 || text.is_empty());
-            line = (known && text.is_ascii()).then_some(height);
-        }
-        if self.text_ends_inside(node, line) {
-            // A later layout has to measure the text: then something else can end elsewhere.
-            self.layout.mark_dirty(id);
-            return true;
-        }
-        if !known {
+        if !known && n.computed.inherited.line_height <= 0.0 {
             return false;
         }
         let width = MeasureWidth::Definite(self.layout.leaf_width(id));
@@ -126,17 +153,21 @@ impl<H: NativeHostConfig> Doc<H> {
 
 #[cfg(test)]
 mod tests {
-    use super::most_lines;
+    use super::{most_lines, Letters};
+
+    fn lines(text: &str, limit: u8) -> Option<usize> {
+        most_lines(text.len(), Letters::of(text), limit)
+    }
 
     #[test]
     fn a_text_has_no_more_lines_than_characters_and_one() {
-        assert_eq!(most_lines("", 0), Some(1));
-        assert_eq!(most_lines("$1.50", 0), Some(6));
-        assert_eq!(most_lines("a\n\n", 0), Some(4));
-        assert_eq!(most_lines("$1.50", 2), Some(2));
-        assert_eq!(most_lines("a\tb", 0), None);
+        assert_eq!(lines("", 0), Some(1));
+        assert_eq!(lines("$1.50", 0), Some(6));
+        assert_eq!(lines("a\n\n", 0), Some(4));
+        assert_eq!(lines("$1.50", 2), Some(2));
+        assert_eq!(lines("a\tb", 0), None);
         // It is written "\u{399}\u{308}\u{301}" in capitals.
         assert_eq!("\u{390}".to_uppercase().chars().count(), 3);
-        assert_eq!(most_lines("\u{390}", 0), Some(5));
+        assert_eq!(lines("\u{390}", 0), Some(5));
     }
 }

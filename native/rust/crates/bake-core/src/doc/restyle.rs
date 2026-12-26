@@ -358,7 +358,7 @@ impl DocCore {
                     (*node).unbroken_from.set(f32::INFINITY);
                     self.layout.mark_dirty((*node).layout_id);
                     // Another font can run out of a fixed box by another amount.
-                    if !self.has_fixed_box(node) || !self.text_ends_inside(node, None) {
+                    if !self.font_keeps_layout(node) {
                         self.layout_state.invalidate();
                     }
                 }
