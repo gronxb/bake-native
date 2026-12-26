@@ -10,7 +10,11 @@ const makeRows = (count: number, height: (i: number) => number, prefix = 'n'): R
   Array.from({ length: count }, (_, i) => ({ id: prefix + i, height: height(i) }));
 
 /** A list as the renderers have it: each rendered row is measured, and a new height renders again. */
-function openList(rows: Row[], flags: { inverted?: boolean; stickyToBottom?: boolean } = {}) {
+function openList(
+  rows: Row[],
+  flags: { inverted?: boolean; stickyToBottom?: boolean } = {},
+  beforeSize?: (layout: ReturnType<typeof createTimelineLayout>) => void,
+) {
   const layout = createTimelineLayout({ count: rows.length, estimatedHeight: ESTIMATE, dynamic: true, ...flags });
   let shown = rows;
   const sync = () =>
@@ -35,6 +39,7 @@ function openList(rows: Row[], flags: { inverted?: boolean; stickyToBottom?: boo
     assert.fail('the list never rests');
   };
   sync();
+  beforeSize?.(layout);
   layout.setViewport(VIEWPORT);
   settle();
   return {
@@ -123,6 +128,17 @@ test('rows that come on the way of a scrollToIndex do not change its row', () =>
     assert.equal(list.top('n' + index), index === 40 ? 70 : 0, `row ${index}`);
   }
 });
+
+// A chat that opens at its last message: the scroll comes with the first render, before the list has a size.
+for (const inverted of [false, true])
+  test(`a scroll before the list has a size ends at its row, inverted ${inverted}`, () => {
+    for (const index of [20, 39, 40]) {
+      const list = openList(notes, { inverted }, (layout) => layout.scrollToIndex(index));
+      const below = (notes.length - index) * 50;
+      const top = inverted ? Math.min(VIEWPORT, below) - 50 : Math.max(0, VIEWPORT - below);
+      assert.equal(list.top('n' + index), top, `row ${index}`);
+    }
+  });
 
 type GoalCase = {
   name: string;

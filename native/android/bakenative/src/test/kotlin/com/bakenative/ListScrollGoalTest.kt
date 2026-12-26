@@ -171,6 +171,18 @@ class ListScrollGoalTest {
     }
 
     /** Five rows come at the top after the jump, before the rows in view have their heights or the list has a size. */
+    /** A chat that opens at its last message: the scroll comes with the first commit. */
+    @Test
+    fun aScrollBeforeTheListHasASizeEndsAtItsRow() {
+        for (inverted in listOf(false, true)) for (row in listOf(20, 39, 40)) {
+            val list = list(41, if (inverted) LIST_FLAG_INVERTED else 0, sized = false) { 50f }
+            list.applyScrollToIndex(++seq, row, false)
+            size(list)
+            val want = if (inverted) minOf(120f, (41 - row) * 50f) - 50f else place(row, 41)
+            assertEquals("inverted $inverted, row $row", want, top(list, row)?.toFloat() ?: Float.NaN, 1f)
+        }
+    }
+
     @Test
     fun aJumpGoesWithItsRowWhenRowsComeBeforeItIsMeasured() {
         for (sized in listOf(true, false)) for (row in listOf(39, 40)) {
