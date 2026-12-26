@@ -5,10 +5,12 @@
 //! - [`text_cache`]: O(1) bounded LRU text measurement cache
 //! - [`prefetch`]: Frame-0 HTTP prefetch buffering, matching, streaming-attachment, and TTL store
 //! - [`timers`]: deterministic timeout, interval, and animation-frame scheduler
+//! - [`file_address`]: the path that a `file:` address names
 
 #![forbid(unsafe_code)]
 
 pub mod clock;
+pub mod file_address;
 pub mod prefetch;
 pub mod prefetch_types;
 pub mod text_cache;
