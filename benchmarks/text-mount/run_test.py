@@ -62,6 +62,12 @@ class Parse(unittest.TestCase):
         self.assertEqual(notes, ["pair 0 load 1.50 free 1 MiB; nothing", "pair 1 load 1.50 free 1 MiB; SOMETHING at 14:23:10"])
         self.assertEqual(asked, [(), ("inside",)] * 2)
 
+    def test_the_space_is_read_after_the_first_look_which_can_wait(self):
+        free = [40000]
+        looked = run.between_pairs(lambda kind, out: [], lambda line: None, 31000, lambda: free[0], lambda: (1.5, 2, 3), lambda *inside: free.__setitem__(0, 30999) or "")
+        with self.assertRaisesRegex(SystemExit, "STOPPED before pair 0: 30999 MiB free"):
+            looked("android-mount", "old")
+
     def test_the_last_look_never_hides_what_broke_a_row_off(self):
         def fails():
             raise SystemExit("STOPPED")

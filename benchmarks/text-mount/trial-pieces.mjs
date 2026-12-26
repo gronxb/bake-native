@@ -81,7 +81,8 @@ export function sizeOf(old, planted) {
 /** Runs the pages, in the other order every second time, and stops when the space ends. What breaks it off is written down. */
 export function runAll({ run, free, now, note, beside, pages = PAGES }) {
   if (free() < START_MIB) throw new Error(`${free()} MiB free, the trial needs ${START_MIB}`);
-  beside(); // the first look only remembers
+  beside(); // the first look only remembers. It can wait, so the space is read again
+  if (free() < START_MIB) throw new Error(`the trial needs ${START_MIB} MiB free, also after the wait`);
   try {
     for (let start = 0; start < STARTS; start++)
       for (const plan of start % 2 ? pages.toReversed() : pages) {

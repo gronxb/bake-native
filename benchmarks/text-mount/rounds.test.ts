@@ -160,7 +160,7 @@ test('a lease that breaks off keeps its whole rounds only', () => {
 
 test('too little space or another boot ends the lease', () => {
   expect(runLease({ free: () => 33_999 }).runs).toBe(0);
-  const space = [34_000, 34_000, 30_999, 30_999];
+  const space = [34_000, 34_000, 34_000, 30_999, 30_999];
   expect(runLease({ free: () => space.shift()! }).lines.at(-1)).toMatchObject({
     finished: 1,
     reason: '30999 MiB free, the limit is 31000',
@@ -291,6 +291,22 @@ test('no row starts while an agent runs, also when it is the one that started th
     expect(() => never.next()).toThrow('NOT STARTED');
     expect(never.waited()).toBe(600_000);
   }
+});
+
+test('a program that is not on the list and came during the wait for the agent stops the start', () => {
+  const came = '\n   96     1 me       Fri Dec 25 14:23:09 2026   0:00.10 ';
+  for (const program of ['/usr/bin/make all', '/usr/bin/git fetch secret'])
+    expect(() => agentWatcher([agent('1:10.00'), came + program]).next()).toThrow(
+      /^NOT STARTED: not on the list of programs: (make|git)$/,
+    );
+  // One that only ran beside the agent, or that is on the list, does not.
+  expect(agentWatcher([`${agent('1:10.00')}${came}/usr/bin/git fetch`, '']).next()).toEqual([]);
+  expect(agentWatcher([agent('1:10.00'), `${came}/opt/sdk/emulator/helper`]).next()).toEqual([]);
+});
+
+test('the space is read again after the wait of the first look', () => {
+  const space = [40_000, 33_999];
+  expect(runLease({ free: () => space.shift() ?? 33_999 })).toMatchObject({ runs: 0, whole: false });
 });
 
 test('the command of the shell scripts has the same rule, and after a start that failed it does not wait again', () => {
