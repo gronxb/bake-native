@@ -163,6 +163,16 @@ jobs:
           "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$linker" >> $env:GITHUB_ENV
           "CARGO_TARGET_DIR=C:/t" >> $env:GITHUB_ENV
           "CARGO_BUILD_BUILD_DIR=C:/t" >> $env:GITHUB_ENV
+      # picture_edges opens a window and reads the screen. Nobody sits in front of a hosted machine; on any other one
+      # the variable stays away and the test is skipped.
+      - name: The screen
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'not a hosted machine' }
+          "BAKE_CHECK_DESKTOP_TESTS=1" >> $env:GITHUB_ENV
+          Get-CimInstance Win32_VideoController | Format-List Name, DriverVersion, CurrentHorizontalResolution, CurrentVerticalResolution
+          "session $((Get-Process -Id $PID).SessionId), interactive $([Environment]::UserInteractive)"
       - name: Free space before
         run: df -h
       - name: Compile
