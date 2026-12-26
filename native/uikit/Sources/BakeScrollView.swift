@@ -5,7 +5,7 @@ import UIKit
 // MARK: - BakeScrollView (with Sticky / Fixed Constraints + Scroll Offset Sync)
 
 @MainActor
-final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
+final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, BakePressableView {
   private struct StickyEntry {
     weak var view: UIView?
     var constraint: bake_sticky_constraint
@@ -23,6 +23,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   private var stickyViewport: CGSize = .zero
   private var contentSizeDirty: Bool = false
   private var lastVisual: bake_applied_visual?
+  private var tapGesture: BakeNativeTapGesture?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -40,6 +41,18 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
 
   /// Bit 3 (`0x08`) of `visual.border_curve` marks `pointer-events: none` / `box-none`.
   var bakePassesPointerThrough: Bool { ((lastVisual?.border_curve ?? 0) & 0x08) != 0 }
+
+  func setPressHandler(_ handler: (@MainActor () -> Void)?) {
+    if let existing = tapGesture { removeGestureRecognizer(existing) }
+    tapGesture = handler.map { handler in BakeNativeTapGesture { _ in handler() } }
+    if let tapGesture { addGestureRecognizer(tapGesture) }
+  }
+
+  override func accessibilityActivate() -> Bool {
+    guard let tapGesture else { return super.accessibilityActivate() }
+    tapGesture.invoke()
+    return true
+  }
 
   override var accessibilityElements: [Any]? {
     get { super.accessibilityElements ?? bakeOverflowAccessibilityElements }
