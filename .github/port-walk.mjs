@@ -16,8 +16,8 @@ const KEY = mac
   : { enter: 13, escape: 27, a: 65, erase: 8, end: 35 };
 const PORT = 4180;
 const SECOND = 4181;
-// A hosted Mac has 1024x768 points, with a menu bar above and the Dock below.
-const [WIDE, HIGH] = mac ? [1000, 640] : [1100, 760];
+// The window's size; a hosted Mac has only 1024x768 points, with a menu bar above and the Dock below.
+let [WIDE, HIGH] = [1100, 760];
 const at = (port) => `http://127.0.0.1:${port}`;
 // The test server hands out "access-<number>-<its id>" as a token (FakeHost.ts); the last one takes any other long secret.
 const secrets = [
@@ -81,6 +81,7 @@ async function startApp() {
   await sleep(3000);
   const { ok, screen } = await ask({ do: 'front' });
   say(`in front: ${ok}, screen ${screen}`);
+  if (Number.parseInt(screen, 10) < 1200) [WIDE, HIGH] = [1000, 640];
   if (!ok) throw new Error('the app is not in front: keys would go to another program');
 }
 async function resize(w, h) {

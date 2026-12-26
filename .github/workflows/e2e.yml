@@ -36,7 +36,7 @@ jobs:
         run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
       - name: A small Rust program first
         shell: bash
-        run: bash .github/port-build.sh linker
+        run: bash .github/port-build.sh linker && bash .github/port-walk.sh driver
       - name: Hermes cache key, as in e2e:windows on main
         id: pin
         shell: bash
@@ -53,6 +53,11 @@ jobs:
         if: steps.hermes.outputs.cache-hit != 'true'
         shell: pwsh
         run: tools/build-hermes/windows.ps1 -SkipSmoke
+      - uses: actions/cache/save@v4
+        if: steps.hermes.outputs.cache-hit != 'true'
+        with:
+          path: native/hermes/artifacts
+          key: ${{ steps.pin.outputs.key }}
       - name: Build the app
         shell: bash
         run: bash .github/port-build.sh
@@ -73,6 +78,8 @@ jobs:
           node-version: 24
       - name: Select Xcode 27.2
         run: sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer && xcodebuild -version && sw_vers
+      - name: The driver first
+        run: bash .github/port-walk.sh driver
       - name: Hermes cache key, as in e2e:macos on main
         id: key
         run: |
