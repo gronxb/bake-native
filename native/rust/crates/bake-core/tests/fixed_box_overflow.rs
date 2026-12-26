@@ -364,7 +364,7 @@ fn a_text_that_ended_inside_counts_when_its_box_moves_down() {
 #[test]
 fn other_words_in_a_flex_box_have_the_place_of_a_new_document() {
     unsafe {
-        for align in ["justify-content: center; align-items: center", "justify-content: flex-end"] {
+        for align in ["justify-content: center; align-items: center", "flex-direction: row; justify-content: flex-end"] {
             let badge = format!("display: flex; {align}; font-size: 16px; line-height: 20px; width: 100px; height: 40px; flex-shrink: 0");
             let page = |words: &str| {
                 let mut doc = mock_doc();
