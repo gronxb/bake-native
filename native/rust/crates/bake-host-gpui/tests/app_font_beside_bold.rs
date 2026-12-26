@@ -29,9 +29,13 @@ fn no_app_fonts() -> MutexGuard<'static, ()> {
 fn bundle(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("bake-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5/fonts");
-    for file in ["BakeParitySans-Bold.ttf", "BakeParitySans-Regular.ttf"] {
-        std::fs::copy(fonts.join(file), dir.join(file)).unwrap();
+    // The bold file is not in the parity5 folder: other tests load every font there and expect no bold one.
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for (folder, file) in [
+        ("tests/fixtures/app-font-beside-bold", "BakeParitySans-Bold.ttf"),
+        ("../../../../tests/e2e/parity5/fonts", "BakeParitySans-Regular.ttf"),
+    ] {
+        std::fs::copy(crate_dir.join(folder).join(file), dir.join(file)).unwrap();
     }
     std::fs::write(
         dir.join("manifest.json"),
