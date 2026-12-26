@@ -135,6 +135,8 @@ struct BakeInlineRun: Equatable {
   let textDecoration: UInt8
   let letterSpacing: Float
   let lineHeight: Float
+  /// Its letters join those of the run before: both are shaped as one word.
+  var joinsPrevious = false
 }
 
 extension BakeInlineRun {
@@ -148,7 +150,8 @@ extension BakeInlineRun {
       italic: run.italic != 0,
       textDecoration: run.text_decoration,
       letterSpacing: run.letter_spacing,
-      lineHeight: run.line_height
+      lineHeight: run.line_height,
+      joinsPrevious: run.joins_previous
     )
   }
 }
@@ -165,7 +168,7 @@ struct BakePreparedInlineBox {
   let opacity: CGFloat
 }
 
-/// Pre-extracted letter-spaced glyph run so `draw(_:)` allocates zero glyph/position arrays.
+/// Pre-extracted glyph run (letter-spaced, or a part of a joined word) so `draw(_:)` allocates zero glyph/position arrays.
 struct BakePreparedGlyphRun {
   let font: CTFont
   let glyphs: [CGGlyph]
@@ -501,10 +504,18 @@ extension BakeText {
         continue
       }
 
-      let ns = run.text as NSString
-      guard frag.utf16Start >= 0, frag.utf16End > frag.utf16Start, frag.utf16End <= ns.length else { continue }
-      let slice = ns.substring(with: NSRange(location: frag.utf16Start, length: frag.utf16End - frag.utf16Start))
-      if slice.isEmpty { continue }
+      let joined = BakeJoinedWord.of(
+        run: frag.runIndex, from: frag.utf16Start, to: frag.utf16End, count: activeRuns.count,
+        text: { activeRuns[$0].text }, joinsPrevious: { activeRuns[$0].joinsPrevious }
+      )
+      let slice: String
+      if let joined {
+        slice = joined.text
+      } else {
+        let ns = run.text as NSString
+        guard frag.utf16Start >= 0, frag.utf16End > frag.utf16Start, frag.utf16End <= ns.length else { continue }
+        slice = ns.substring(with: NSRange(location: frag.utf16Start, length: frag.utf16End - frag.utf16Start))
+      }
 
       var extraAttrs: [NSAttributedString.Key: Any] = [.foregroundColor: color]
       if frag.rtl {
@@ -537,7 +548,9 @@ extension BakeText {
 
       let line = BakeTextLines.shared.paragraph(attrStr, scale: scale).line
       var spacedRuns: [BakePreparedGlyphRun] = []
-      if abs(run.letterSpacing) > 0.01 {
+      if let joined {
+        spacedRuns = joined.glyphs(in: line, width: frag.rect.width, spacing: CGFloat(run.letterSpacing), rtl: frag.rtl)
+      } else if abs(run.letterSpacing) > 0.01 {
         let ls = CGFloat(run.letterSpacing)
         let ctRuns = (CTLineGetGlyphRuns(line) as? [CTRun]) ?? []
         var glyphIndex = 0
@@ -562,7 +575,8 @@ extension BakeText {
         }
       }
       inline.preparedFragments.append(BakePreparedInlineFragment(
-        line: line,
+        // The line of a joined word has the other pieces too.
+        line: joined == nil ? line : nil,
         primaryFont: primaryFont,
         color: color,
         originX: frag.rect.minX,
