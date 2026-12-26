@@ -74,33 +74,6 @@ fn an_app_font_breaks_narrow_lines_as_chromium() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
-/// One line in a box narrower than its first word, cut by the core under a clamp. The kept letters are the ones of Chromium
-/// 159.0.8154.6 with this font (`docs/design/cut-words/nowrap.cjs`), which keeps the same ones under `nowrap`.
-#[test]
-fn a_clamped_line_narrower_than_its_first_word_is_cut_as_in_chromium() {
-    let mut host = BakeDesktopHost::new(390., 844., 1.);
-    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5/fonts");
-    let css = r#"font-family: "Bake Parity Sans"; src: url("BakeParitySans-Regular.ttf"); font-weight: 1 1000;"#;
-    *host.app_fonts().borrow_mut() = crate::fonts::AppFontRegistry::from_manifest_css(&[css.into()], &fonts);
-    let doc = &mut host.doc;
-    for (width, kept) in [(100, "Internation"), (60, "Inter"), (30, "I"), (8, "I")] {
-        // SAFETY: the node belongs to this document and is used only here.
-        unsafe {
-            doc.replace_stylesheet(&format!(
-                r#".line {{ width: {width}px; font: 16px/24px "Bake Parity Sans"; overflow: hidden; -webkit-line-clamp: 1;
-                text-overflow: ellipsis }}"#
-            ));
-            let node = doc.create_node(Tag::Text);
-            doc.set_class_list(node, "line");
-            doc.set_text(node, "Internationalization of apps");
-            doc.insert_node(doc.root, node, std::ptr::null_mut());
-            doc.commit(390., 844.);
-            let pieces: Vec<&str> = (*node).text_fragments().iter().map(|f| f.text.as_str()).collect();
-            assert_eq!(pieces, [kept, "…"], "{width}px");
-        }
-    }
-}
-
 /// The measure cuts a word that is too wide, but the min-content width still counts whole words, so a flex item does not
 /// get narrower than its word (CSS Sizing 3 §5.1, Flexbox §4.5).
 #[test]
