@@ -96,6 +96,42 @@ class BakeListGlideTest {
         assertTrue(list.jumps > 0)
     }
 
+    /** 41 rows of 40 in a viewport of 120: the last place is 1520, and two viewports are 240. */
+    @Test
+    fun aFarScrollAnimatesOnlyTheLastTwoViewports() {
+        rows()
+        scrollTo(20, animated = true)
+        assertEquals("down to 800", listOf(560f, 1f, 1f), listOf(list.offsetDp, list.jumps * 1f, list.animations * 1f))
+        list.arrive()
+        repeat(4) { draw(40f) }
+        assertEquals(800f, list.offsetDp, 0.5f)
+        scrollTo(1, animated = true)
+        assertEquals("up to 40", 280f, list.offsetDp, 0f)
+        list.arrive()
+        repeat(4) { draw(40f) }
+        assertEquals(40f, list.offsetDp, 0.5f)
+        assertFalse(glide.hasGoal)
+    }
+
+    @Test
+    fun aNearScrollAnimatesAllOfTheWay() {
+        rows()
+        scrollTo(6, animated = true)
+        assertEquals("240 is not far", listOf(0f, 0f, 1f), listOf(list.offsetDp, list.jumps * 1f, list.animations * 1f))
+    }
+
+    /** 100 rows come between here and the row while the list moves. */
+    @Test
+    fun aGoalThatMovedFarAwayIsAFarScrollToo() {
+        rows()
+        scrollTo(5, animated = true)
+        val added = BakeListRows(1, intArrayOf(2, 0, 100), 0, 0)
+        metrics.applyRows(added, COUNT + 100)
+        glide.apply(added)
+        assertEquals(105 * 40f - 240f, list.offsetDp, 0f)
+        assertTrue(list.moves)
+    }
+
     @Test
     fun nothingHappensWhileTheListMoves() {
         rows()
