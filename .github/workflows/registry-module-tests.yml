@@ -1,9 +1,10 @@
-# Not for main. Rust tests that need no Mac, for up to six commits, on Linux or on Windows, started by hand:
-#   gh workflow run registry-module-tests.yml --ref keep/hosted-rust-any -f os=windows-2022 \
-#     -f commits="<sha> <sha>" -f run="-p bake-host-gpui -p bake-text-windows --no-fail-fast"
+# Not for main. Rust tests for up to six commits on Linux, Windows or macOS, started by hand:
+#   gh workflow run registry-module-tests.yml --ref keep/hosted-rust-mac -f os=xcode-27 \
+#     -f commits="<sha>" -f run="-p bake-core --features url-ffi --test position_selectors --no-fail-fast"
+# macOS (the machine and the Xcode of macos.yml) takes only the crates that need no Hermes, and two commits at most.
 # Nothing secret, nothing uploaded. The one cache is the built Hermes for Windows, which only runs of this branch can
 # read. The inputs reach the scripts through `env` only.
-name: Registry module tests (Windows)
+name: Registry module tests (Rust)
 
 on:
   workflow_dispatch:
@@ -19,7 +20,7 @@ on:
       os:
         description: The machine. Windows is the one that release.yml and e2e.yml build the desktop host on
         type: choice
-        options: [ubuntu-latest, windows-2022]
+        options: [ubuntu-latest, windows-2022, xcode-27]
         default: ubuntu-latest
 
 permissions:
@@ -43,13 +44,29 @@ jobs:
         run: |
           [[ $COMMITS =~ ^[0-9a-f\ ]+$ ]] || { echo "commits: only full lower-case SHAs and spaces"; exit 1; }
           [[ $RUN =~ ^[A-Za-z0-9\ _=.:,/-]+$ ]] || { echo "run: a sign that is not allowed"; exit 1; }
-          [[ $MACHINE == ubuntu-latest || $MACHINE == windows-2022 ]] || { echo "os: ubuntu-latest or windows-2022"; exit 1; }
+          [[ $MACHINE =~ ^(ubuntu-latest|windows-2022|xcode-27)$ ]] || { echo "os: ubuntu-latest, windows-2022 or xcode-27"; exit 1; }
           read -ra commits <<< "$COMMITS"
           (( ${#commits[@]} >= 1 && ${#commits[@]} <= 6 )) || { echo "commits: one to six, not ${#commits[@]}"; exit 1; }
           for sha in "${commits[@]}"; do
             [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "commits: $sha is no full SHA"; exit 1; }
           done
           [[ -z $(printf '%s\n' "${commits[@]}" | sort | uniq -d) ]] || { echo "commits: one is there twice"; exit 1; }
+          if [[ $MACHINE == xcode-27 ]]; then
+            (( ${#commits[@]} <= 2 )) || { echo "commits: two at most on macOS"; exit 1; }
+            read -ra args <<< "$RUN"
+            crates=0
+            for (( i = 0; i < ${#args[@]}; i++ )); do
+              case ${args[i]} in
+                --) break ;;
+                -p)
+                  i=$(( i + 1 ))
+                  [[ ${args[i]:-} =~ ^bake-(core|css|host|text|abi)$ ]] || { echo "run: ${args[i]:-no crate} is not for macOS"; exit 1; }
+                  crates=$(( crates + 1 )) ;;
+                -p*|--package*|--workspace|--all*|--manifest-path*|*hermes*) echo "run: ${args[i]} is not for macOS"; exit 1 ;;
+              esac
+            done
+            (( crates )) || { echo "run: name the crates with -p"; exit 1; }
+          fi
           echo "commits=$(jq -cn '$ARGS.positional' --args "${commits[@]}")" >> "$GITHUB_OUTPUT"
           echo "os=$MACHINE" >> "$GITHUB_OUTPUT"
 
@@ -57,7 +74,7 @@ jobs:
     name: ${{ matrix.commit }}
     needs: plan
     runs-on: ${{ needs.plan.outputs.os }}
-    timeout-minutes: ${{ needs.plan.outputs.os == 'windows-2022' && 90 || 45 }}
+    timeout-minutes: ${{ needs.plan.outputs.os == 'windows-2022' && 90 || needs.plan.outputs.os == 'xcode-27' && 30 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -86,8 +103,16 @@ jobs:
       - name: The commit and the compiler
         run: |
           test "$(git rev-parse HEAD)" = "$COMMIT"
-          rustup toolchain install stable --profile minimal && rustup default stable
+          # The Mac keeps the compiler of its image, as in macos.yml.
+          if [[ $RUNNER_OS != macOS ]]; then
+            rustup toolchain install stable --profile minimal && rustup default stable
+          fi
           rustc --version
+      - name: Select Xcode 27.2
+        if: runner.os == 'macOS'
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version
       # The desktop host links Hermes. These steps are those of e2e.yml's Windows job.
       - uses: actions/setup-node@v4
         if: runner.os == 'Windows'
