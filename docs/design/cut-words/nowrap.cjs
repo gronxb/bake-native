@@ -17,6 +17,7 @@ const CASES = [
   ['box of 8px', LIST, 8], ['box of 8px, center', LIST, 8, 'text-align:center;'], ['box of 8px, right', LIST, 8, 'text-align:right;'], ['box of 22px', LIST, 22],
   ['spans', 'Cache <b>the product</b> list and more', 120], ['inline code', 'Cache <code>theProduct</code> list and more', 120],
   ['wrapping part', 'Cache <i style="font-style:normal;white-space:normal">the product list</i> and more', 120],
+  ['line break in a part', 'Cache <i style="font-style:normal;white-space:pre">the\nproduct list</i> and more', 120],
   ['letter-spacing', LIST, 120, 'letter-spacing:2px;'], ['center', LIST, 120, 'text-align:center;'], ['right', LIST, 120, 'text-align:right;'],
 ];
 const MODES = [['nowrap, ellipsis', ONE, 1], ['clamp 1', CLAMP(1), 1], ['clamp 2', CLAMP(2), 2], ['clamp 1, nowrap', CLAMP(1) + 'white-space:nowrap;', 1], ['clamp 2, nowrap, ellipsis', CLAMP(2) + ONE, 1]];
