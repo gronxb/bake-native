@@ -29,7 +29,7 @@ class FirstPageColorTest {
     private val activity = controller.get()
     private val window = activity.window
     private val dark = Color.rgb(10, 10, 10)
-    private val launch = Color.rgb(18, 20, 22)
+    private var launch = Color.rgb(18, 20, 22)
     private lateinit var root: BakeNativeRootView
 
     @Before
@@ -59,11 +59,11 @@ class FirstPageColorTest {
         controller.pause().stop().destroy()
     }
 
-    private fun color(view: View) = (view.background as ColorDrawable).color
+    private fun color(view: View) = view.background?.let { (it as ColorDrawable).color } ?: Color.TRANSPARENT
 
     private fun colors(stage: String, page: Int? = null, ownsWindow: Boolean = true) {
         val chrome = if (ownsWindow) page else null
-        assertEquals("$stage root", page ?: Color.BLACK, color(root))
+        assertEquals("$stage root", page ?: Color.TRANSPARENT, color(root))
         assertEquals("$stage scroller", page ?: Color.TRANSPARENT, color(root.pageScrollView))
         assertEquals("$stage window", chrome ?: launch, color(window.decorView))
         assertEquals("$stage status bar", chrome ?: Color.DKGRAY, window.statusBarColor)
@@ -94,6 +94,18 @@ class FirstPageColorTest {
         attach()
         draw()
         colors("waiting")
+        load(dark)
+        draw()
+        colors("first page", dark)
+    }
+
+    @Test
+    fun aLightWindowOnADarkPhoneShowsThroughTheEmptyRoot() {
+        launch = Color.rgb(252, 252, 252)
+        window.decorView.background = ColorDrawable(launch)
+        attach()
+        draw()
+        colors("light host")
         load(dark)
         draw()
         colors("first page", dark)

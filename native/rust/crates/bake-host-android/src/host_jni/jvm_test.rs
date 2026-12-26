@@ -386,6 +386,14 @@ fn check_first_page_color(env: &mut JNIEnv, host: &JObject) {
             doc.insert_node(doc.root, page, null_mut());
             doc.commit(320., 480.);
             assert_eq!(color(env, &inst), 0xffff_ffff, "{phase}: unstyled page");
+            let outside = inst.doc.create_node(Tag::View);
+            inst.doc.insert_node(outside, page, null_mut());
+            inst.commit(320., 480.);
+            assert_eq!(color(env, &inst), 0, "{phase}: last child parked");
+            let root = inst.doc.root;
+            inst.doc.insert_node(root, page, null_mut());
+            inst.commit(320., 480.);
+            assert_eq!(color(env, &inst), 0xffff_ffff, "{phase}: child back");
             inst.doc
                 .load_stylesheet("body { background-color: transparent }");
             inst.commit(320., 480.);
