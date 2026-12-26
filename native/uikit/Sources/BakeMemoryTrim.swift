@@ -39,7 +39,7 @@ final class BakeMemoryTrim {
     } else {
       waiting.append(Request(root, onlyWhileHidden))
     }
-    if !posted || waitsForFrame { post(inNextFrame: false) }
+    if !posted { post(inNextFrame: false) }
   }
 
   /// The user is back: a pause would be seen now, and nothing is short.

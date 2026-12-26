@@ -337,7 +337,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         if (!skipNativeInitForTest) ensureLibsLoaded()
         bindViewHost()
         roots[this] = Unit
-        memoryWarnings.start(context)
+        // RED SIDE: the root does not listen, as on main.
         syncLayoutDirection()
         activePress.stream = touchStream
         if (!skipNativeInitForTest) {

@@ -53,7 +53,8 @@ impl DocCore {
     /// Whether to collect garbage now. After `Collect` the document calls `wake` as soon as a node waits for release:
     /// Hermes lets go of the handles on its own thread, after the collection.
     pub fn begin_trim(&mut self, screen: TrimScreen, wake: Option<ReleaseWake>) -> Trim {
-        if !self.removed_since_trim {
+        // RED SIDE: no collection, as on main.
+        if true || !self.removed_since_trim {
             self.trim_waited = 0;
             return Trim::Nothing;
         }
