@@ -9,6 +9,7 @@
 // What a credential cannot hold is in a file of this app, encrypted for the user (CryptProtectData): a value above
 // 2560 bytes, and a key whose name another key has already taken, because Credential Manager takes `Token` and `token`
 // for one name. One rule makes every order of the steps safe: the file, when it is there, is the value.
+// That holds for the calls of one process: two processes of one app can meet between two steps.
 
 use crate::secure_storage_spec::*;
 use bake_runtime::app_directories::{APP_ID, AppDirectories};
@@ -17,6 +18,7 @@ use std::fs;
 use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// CRED_MAX_CREDENTIAL_BLOB_SIZE.
@@ -43,6 +45,9 @@ trait Machine {
     /// Puts what `write_part` wrote in the place of `file`, in one step.
     fn put_part(&self, file: &str) -> Result<(), String>;
     fn delete_file(&self, file: &str) -> Result<(), String>;
+
+    /// How many values went from their credential into a file.
+    fn moved(&self) -> &AtomicUsize;
 }
 
 enum Credential {
@@ -72,20 +77,30 @@ fn seal_of(m: &impl Machine, name: &str, value: &[u8]) -> Result<[u8; 32], Strin
     m.digest(&[name.as_bytes(), b"\0", value].concat())
 }
 
-/// Two calls of this program do not mix their steps.
+/// Two writes of this program do not mix their steps. A read never waits for one: a write can stand half a second at a
+/// file that another program holds open.
 static ONE: Mutex<()> = Mutex::new(());
+/// How often a read looks again.
+const LOOKS: usize = 8;
 
 fn get(m: &impl Machine, name: &str) -> Result<Option<Vec<u8>>, String> {
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(sealed) = m.read_file(&file_name(m, name)?)? {
-        let mut seal = m.open(&sealed, name)?;
-        let value = seal.split_off(seal.len().min(32));
-        return if seal == seal_of(m, name, &value)? { Ok(Some(value)) } else { Err("its file is damaged".into()) };
+    let file = file_name(m, name)?;
+    for _ in 0..LOOKS {
+        let moved = m.moved().load(Ordering::SeqCst);
+        if let Some(sealed) = m.read_file(&file)? {
+            let mut seal = m.open(&sealed, name)?;
+            let value = seal.split_off(seal.len().min(32));
+            return if seal == seal_of(m, name, &value)? { Ok(Some(value)) } else { Err("its file is damaged".into()) };
+        }
+        if let Credential::Own(value) = credential(m, name)? {
+            return Ok(Some(value));
+        }
+        // Neither place had it. If a value moved between the two looks, it can be this one.
+        if m.moved().load(Ordering::SeqCst) == moved {
+            return Ok(None);
+        }
     }
-    Ok(match credential(m, name)? {
-        Credential::Own(value) => Some(value),
-        _ => None,
-    })
+    Err("other calls write all the time".into())
 }
 
 fn set(m: &impl Machine, name: &str, value: &[u8]) -> Result<(), String> {
@@ -102,6 +117,7 @@ fn set(m: &impl Machine, name: &str, value: &[u8]) -> Result<(), String> {
     // From here on the file is the value.
     m.put_part(&file)?;
     if matches!(now, Credential::Own(_)) {
+        m.moved().fetch_add(1, Ordering::SeqCst);
         // An old value that stays here is never read, and `delete` takes it away.
         let _ = m.delete_credential(name);
     }
@@ -134,8 +150,9 @@ fn target(key: &str, options: &Option<SecureStorageOptions>) -> Result<String, M
     Ok(format!("{service}/{key}"))
 }
 
-fn failed<T>(done: Result<T, String>, what: &str, key: &str) -> Result<T, ModuleError> {
-    done.map_err(|e| ModuleError::new("E_FAILED", format!("SecureStorage could not {what} \"{key}\": {e}")))
+/// The key is not in the text: texts of errors reach logs.
+fn failed<T>(done: Result<T, String>, what: &str) -> Result<T, ModuleError> {
+    done.map_err(|e| ModuleError::new("E_FAILED", format!("SecureStorage could not {what} the value: {e}")))
 }
 
 impl SecureStorageSpec for SecureStorageModule {
@@ -144,16 +161,16 @@ impl SecureStorageSpec for SecureStorageModule {
     }
 
     fn get_item_sync(&self, key: String, options: Option<SecureStorageOptions>) -> Result<Option<String>, ModuleError> {
-        let value = failed(get(&Windows::current(), &target(&key, &options)?), "read", &key)?;
+        let value = failed(get(&Windows::current(), &target(&key, &options)?), "read")?;
         Ok(value.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
     }
 
     fn set_item(&self, key: String, value: String, options: Option<SecureStorageOptions>) -> Result<(), ModuleError> {
-        failed(set(&Windows::current(), &target(&key, &options)?, value.as_bytes()), "write", &key)
+        failed(set(&Windows::current(), &target(&key, &options)?, value.as_bytes()), "write")
     }
 
     fn delete_item(&self, key: String, options: Option<SecureStorageOptions>) -> Result<(), ModuleError> {
-        failed(delete(&Windows::current(), &target(&key, &options)?), "delete", &key)
+        failed(delete(&Windows::current(), &target(&key, &options)?), "delete")
     }
 }
 
@@ -169,6 +186,11 @@ impl Windows {
 }
 
 impl Machine for Windows {
+    fn moved(&self) -> &AtomicUsize {
+        static MOVED: AtomicUsize = AtomicUsize::new(0);
+        &MOVED
+    }
+
     fn read_credential(&self, name: &str) -> Result<Option<(String, Vec<u8>)>, String> {
         win32::read(name)
     }
@@ -456,10 +478,23 @@ mod tests {
         left: Cell<Option<usize>>,
         /// The name of the call that Windows refuses.
         refused: Cell<&'static str>,
+        moved: AtomicUsize,
+        /// What another call does just before the call of this name.
+        between: RefCell<Option<Between>>,
     }
 
+    type Between = (&'static str, Box<dyn FnOnce(&Memory)>);
+
     impl Memory {
+        fn meet(&self, call: &str) {
+            let other = self.between.borrow_mut().take_if(|(name, _)| *name == call);
+            if let Some((_, work)) = other {
+                work(self);
+            }
+        }
+
         fn change(&self, call: &str) -> Result<(), String> {
+            self.meet(call);
             if self.refused.get() == call {
                 return Err(format!("{call} refused"));
             }
@@ -485,7 +520,12 @@ mod tests {
     }
 
     impl Machine for Memory {
+        fn moved(&self) -> &AtomicUsize {
+            &self.moved
+        }
+
         fn read_credential(&self, name: &str) -> Result<Option<(String, Vec<u8>)>, String> {
+            self.meet("read_credential");
             Ok(self.credentials.borrow().get(&name.to_lowercase()).cloned())
         }
 
@@ -583,6 +623,63 @@ mod tests {
             delete(&m, "s/Token").unwrap();
             assert!(m.is_empty());
         }
+    }
+
+    #[test]
+    fn a_value_of_before_is_found_by_the_letters_of_its_key() {
+        let m = Memory::default();
+        m.write_credential("s/Token", b"saved by 2.0.0").unwrap();
+        assert_eq!(text(&m, "s/token"), None);
+        assert_eq!(text(&m, "s/Token").as_deref(), Some("saved by 2.0.0"));
+    }
+
+    /// A read looks for the file first and for the credential second, and a write can move the value in between.
+    #[test]
+    fn a_read_finds_a_value_that_moves_between_its_two_looks() {
+        for (old, new) in [("old", "x".repeat(3000)), ("old", "new".into())] {
+            let m = Memory::default();
+            set(&m, "s/k", old.as_bytes()).unwrap();
+            let value = new.clone();
+            m.between.replace(Some(("read_credential", Box::new(move |m| set(m, "s/k", value.as_bytes()).unwrap()))));
+            assert_eq!(text(&m, "s/k"), Some(new));
+            assert!(m.between.borrow().is_none());
+        }
+    }
+
+    #[test]
+    fn a_read_ends_also_when_others_write_all_the_time() {
+        fn write(m: &Memory) {
+            set(m, "s/other", b"short").unwrap();
+            set(m, "s/other", &[b'x'; 3000]).unwrap();
+            m.between.replace(Some(("read_credential", Box::new(write))));
+        }
+        let m = Memory::default();
+        write(&m);
+        get(&m, "s/k").unwrap_err();
+        m.between.take();
+        assert_eq!(text(&m, "s/k"), None);
+    }
+
+    /// `getItemSync` is on the JS thread, and a write can wait half a second for a program that holds its file.
+    #[test]
+    fn a_read_does_not_wait_for_a_write() {
+        for (old, new, step) in [("old", "x".repeat(3000), "put_part"), (&*"y".repeat(3000), "new".into(), "delete_file")] {
+            let m = Memory::default();
+            set(&m, "s/k", old.as_bytes()).unwrap();
+            let before = old.to_string();
+            m.between.replace(Some((step, Box::new(move |m| assert_eq!(text(m, "s/k"), Some(before))))));
+            set(&m, "s/k", new.as_bytes()).unwrap();
+            assert!(m.between.borrow().is_none());
+            assert_eq!(text(&m, "s/k"), Some(new));
+        }
+    }
+
+    /// Texts of errors reach logs.
+    #[test]
+    fn no_error_names_the_key() {
+        let refused = failed(Err::<(), _>("Windows said no".into()), "write").unwrap_err();
+        assert_eq!(refused.code, "E_FAILED");
+        assert_eq!(refused.message, "SecureStorage could not write the value: Windows said no");
     }
 
     #[test]

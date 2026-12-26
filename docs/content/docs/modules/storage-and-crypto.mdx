@@ -73,6 +73,10 @@ Missing keys return `null`. Use `getItemSync` only after the first render.
 
 The store is for small secrets such as tokens. Put larger data in a [file](/docs/modules/primitives#file-system).
 
+On Windows, apps that pass the same `service` share values up to 2,560 bytes. Another app gets `null` for a longer one.
+
+If one app runs as two processes on Windows, do not write the same key in both at once. A read can then return `null` for a moment.
+
 | Platform | Storage and limits |
 | --- | --- |
 | iOS and macOS | Keychain. Use `accessible` to set when data can be read and `accessGroup` for entitled extensions. |
@@ -113,8 +117,6 @@ export async function readSession(isValid: (value: string) => Promise<boolean>) 
 On macOS, `format: 'expo-secure-store'` without a `service` is still shared by all apps.
 
 On Windows, read a value with the letter case that its key was written with: `Token` and `token` are now two keys.
-
-A value above 2,560 bytes stays in the app that wrote it, also with a `service` of your own.
 
 </Accordion>
 <Accordion title="Android backups and restoring existing sessions">
