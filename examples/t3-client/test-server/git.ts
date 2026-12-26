@@ -155,8 +155,8 @@ export function serveGit(host: FakeHost) {
     const source = (kind: 'working-tree' | 'branch-range', changes: typeof CHANGES, id: string = kind) => ({
       id,
       kind,
-      title: kind === 'working-tree' ? 'Working tree' : 'Branch changes',
-      baseRef: kind === 'working-tree' ? null : 'main',
+      title: kind === 'working-tree' ? 'Uncommitted' : 'Changes vs main',
+      baseRef: kind === 'working-tree' ? 'HEAD' : 'main',
       headRef: current,
       ...(kind === 'branch-range' ? { mergeBase: SHA } : {}),
       diff: metadataOnly ? '' : changes.map(({ patch }) => patch).join(''),
@@ -166,13 +166,14 @@ export function serveGit(host: FakeHost) {
       files: changes.map(({ patch: _, ...stat }) => ({ ...stat, previousPath: null })),
     });
     const sources = wanted
-      ? wanted.flatMap(({ path }) => {
+      ? wanted.flatMap(({ path, sourceKind: kind = 'working-tree' }) => {
           const changes = CHANGES.filter((change) => change.path === path);
-          return changes.length > 0 ? [source('working-tree', changes, files ? path : 'working-tree')] : [];
+          return changes.length > 0 ? [source(kind, changes, files ? path : kind)] : [];
         })
       : [
           ...(sourceKind === 'branch-range' ? [] : [source('working-tree', CHANGES)]),
-          ...(sourceKind === 'working-tree' ? [] : [source('branch-range', [])]),
+          // As the real server: from the common commit with main to the files on the disk, committed or not.
+          ...(sourceKind === 'working-tree' ? [] : [source('branch-range', CHANGES)]),
         ];
     return { cwd, generatedAt: '2026-12-26T00:00:00.000Z', sources };
   });

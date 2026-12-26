@@ -78,5 +78,10 @@ test('gives the changes as a list first and the patch of one file after', () => 
   const file = { path: 'src/products/names.ts', previousPath: null, sourceKind: 'working-tree' };
   assert.match(preview({ file })[0]!.diff, /한국어/);
   assert.equal(preview({ files: [file] })[0]!.files!.length, 1);
+  // What is not committed is a change of the branch too.
+  assert.equal(preview({ metadataOnly: true, sourceKind: 'branch-range' })[0]!.files!.length, 3);
+  const [ofBranch] = preview({ file: { ...file, sourceKind: 'branch-range' } });
+  assert.equal(ofBranch!.kind, 'branch-range');
+  assert.match(ofBranch!.diff, /한국어/);
   Schema.decodeUnknownSync(VcsRefreshStatusResponse)(ask(WS_METHODS.vcsRefreshStatus));
 });
