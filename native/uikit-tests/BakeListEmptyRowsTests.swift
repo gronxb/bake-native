@@ -59,7 +59,8 @@ final class BakeListEmptyRowsTests: XCTestCase {
     list.shownEmptyRows = [1, 5]
     XCTAssertEqual((0..<8).filter { list.hasCell(at: $0) }, [1, 2, 3, 5, 6])
     XCTAssertEqual(metrics([0, 0, 0]).visibleRowRange(in: CGRect(x: 0, y: 0, width: 300, height: 200)), 0..<3)
-    let empty = BakeListEmptyRuns(list, offset: 0)
+    var empty = BakeListEmptyRuns()
+    for _ in 0..<2 { empty.find(in: list, offset: 0) }
     XCTAssertEqual(empty.runs, [0, 2, 4, 6, 7, 8])
     XCTAssertEqual(empty.tops, [0, 200, 300])
     XCTAssertEqual(empty.inView, 2)

@@ -2,6 +2,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use bake_core::style::Frame;
 use bake_core::{doc::NativeDoc, node::Node};
+use std::cell::RefCell;
 use std::ffi::c_char;
 use std::ffi::c_void;
 
@@ -416,7 +417,7 @@ pub unsafe extern "C" fn bake_native_node_list_items(
     count
 }
 
-/// Which of the rows that are 0 high have a cell, in order (`empty_rows_in_list` of the core). `runs` has
+/// Which of the rows that are 0 high have a cell, in order (`EmptyRows::choose_in_list` of the core). `runs` has
 /// `[from, until]` for each run of them and `tops` its place. `marked` has the rows that are to be measured again,
 /// in order. Returns how many rows it wrote: never more than `run_count + limit`, which `out_rows` has room for.
 /// # Safety
@@ -436,14 +437,17 @@ pub unsafe extern "C" fn bake_native_list_empty_rows(
     out_rows: *mut u32,
 ) -> usize {
     let place = bake_core::list_empty_rows::ListPlace { offset, viewport, max_scroll, inverted };
-    let runs = (0..run_count).map(|i| place.run(*runs.add(2 * i), *runs.add(2 * i + 1), *tops.add(i))).collect();
+    let runs = (0..run_count).map(|i| place.run(*runs.add(2 * i), *runs.add(2 * i + 1), *tops.add(i)));
     let marked = if marked_count == 0 { &[] } else { std::slice::from_raw_parts(marked, marked_count) };
     let is_marked = |row: u32| marked.binary_search(&row).is_ok();
-    let rows = bake_core::list_empty_rows::empty_rows_in_list(runs, viewport, is_marked, limit);
-    for (i, row) in rows.iter().enumerate() {
-        *out_rows.add(i) = *row;
-    }
-    rows.len()
+    thread_local!(static KEPT: RefCell<bake_core::list_empty_rows::EmptyRows> = RefCell::default());
+    KEPT.with_borrow_mut(|empty| {
+        empty.runs.clear();
+        empty.runs.extend(runs);
+        empty.choose_in_list(viewport, is_marked, limit);
+        std::ptr::copy_nonoverlapping(empty.rows.as_ptr(), out_rows, empty.rows.len());
+        empty.rows.len()
+    })
 }
 
 /// Reads the optional `<bake-list>` scroll-to-index command.

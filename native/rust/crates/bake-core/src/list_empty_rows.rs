@@ -51,59 +51,84 @@ impl ListPlace {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Chosen {
-    /// The rows that get a slot, the most important one first.
+impl EmptyRun {
+    /// The rows, the one nearest to the viewport first.
+    fn rows(self) -> impl Iterator<Item = u32> {
+        (0..self.to - self.from).map(move |n| if self.from_end { self.to - 1 - n } else { self.from + n })
+    }
+
+    /// The row that tells when the run grows: the nearest marked one, or else the nearest one.
+    fn speaker(self, marked: impl Fn(u32) -> bool) -> Option<u32> {
+        self.rows().find(|&row| marked(row)).or_else(|| self.rows().next())
+    }
+}
+
+/// The question and the answer. A host keeps it, so that the next choice needs no memory.
+#[derive(Clone, Debug, Default)]
+pub struct EmptyRows {
+    pub runs: Vec<EmptyRun>,
+    /// The rows that get a slot.
     pub rows: Vec<u32>,
     /// A marked row is not among them: look again after the next measurement.
     pub waits: bool,
+    again: Vec<u32>,
+    known: Vec<u32>,
 }
 
-/// Each run has one row, also above `limit`: without it nothing tells when the run grows. It is the nearest
-/// marked one, or else the nearest one. Then come the marked rows, then the others, up to `limit`.
-pub fn choose_empty_rows(runs: &mut [EmptyRun], marked: impl Fn(u32) -> bool, limit: usize) -> Chosen {
-    runs.sort_by(|a, b| a.distance.total_cmp(&b.distance));
-    let (mut rows, mut again, mut known) = (Vec::new(), Vec::new(), Vec::new());
-    for run in runs.iter().filter(|run| run.from < run.to) {
-        let mut speaker = None;
-        for n in 0..run.to - run.from {
-            let row = if run.from_end { run.to - 1 - n } else { run.from + n };
-            if !marked(row) {
-                if known.len() < limit {
-                    known.push(row);
+impl EmptyRows {
+    /// Each run has one row, also above `limit`: without it nothing tells when the run grows. Then come the marked
+    /// rows, then the others, up to `limit`. The most important row is the first one.
+    pub fn choose(&mut self, marked: impl Fn(u32) -> bool, limit: usize) {
+        self.sort_runs();
+        self.choose_among(self.runs.len(), marked, limit);
+    }
+
+    /// The empty rows that UICollectionView and RecyclerView have as items, in order. They make a cell for each item
+    /// that is 0 high near the viewport, and none far away. So `runs` has those of the whole list, and each one
+    /// farther than a viewport gets one row.
+    pub fn choose_in_list(&mut self, viewport: f32, marked: impl Fn(u32) -> bool, limit: usize) {
+        self.sort_runs();
+        let near = self.runs.partition_point(|run| run.distance <= viewport);
+        self.choose_among(near, &marked, limit);
+        self.rows.extend(self.runs[near..].iter().filter_map(|run| run.speaker(&marked)));
+        self.rows.sort_unstable();
+    }
+
+    fn sort_runs(&mut self) {
+        self.runs.sort_unstable_by(|a, b| a.distance.total_cmp(&b.distance).then(a.from.cmp(&b.from)));
+    }
+
+    fn choose_among(&mut self, runs: usize, marked: impl Fn(u32) -> bool, limit: usize) {
+        let Self { runs: all, rows, waits, again, known } = self;
+        rows.clear();
+        again.clear();
+        known.clear();
+        for run in &all[..runs] {
+            for row in run.rows() {
+                if !marked(row) {
+                    if known.len() < limit {
+                        known.push(row);
+                    }
+                    continue;
                 }
-                continue;
+                // One more than fits, to know that a marked row waits.
+                if again.len() > limit + rows.len() {
+                    break;
+                }
+                again.push(row);
             }
-            speaker.get_or_insert(row);
-            // One more than fits, to know that a marked row waits.
-            if again.len() > limit + rows.len() {
+            rows.extend(run.speaker(&marked));
+        }
+        for row in again.iter().chain(known.iter()) {
+            if rows.len() >= limit {
                 break;
             }
-            again.push(row);
+            if !rows.contains(row) {
+                rows.push(*row);
+            }
         }
-        rows.push(speaker.unwrap_or(if run.from_end { run.to - 1 } else { run.from }));
+        *waits = again.iter().any(|row| !rows.contains(row));
     }
-    for row in again.iter().chain(&known) {
-        if rows.len() >= limit {
-            break;
-        }
-        if !rows.contains(row) {
-            rows.push(*row);
-        }
-    }
-    let waits = again.iter().any(|row| !rows.contains(row));
-    Chosen { rows, waits }
-}
-
-/// The empty rows that UICollectionView and RecyclerView have as items, in order. They make a cell for each item
-/// that is 0 high near the viewport, and none far away. So here are the `runs` of the whole list, and those
-/// farther than a viewport have one row each.
-pub fn empty_rows_in_list(runs: Vec<EmptyRun>, viewport: f32, marked: impl Fn(u32) -> bool, limit: usize) -> Vec<u32> {
-    let (mut near, mut far): (Vec<_>, Vec<_>) = runs.into_iter().partition(|run| run.distance <= viewport);
-    let mut rows = choose_empty_rows(&mut near, &marked, limit).rows;
-    rows.extend(choose_empty_rows(&mut far, &marked, 0).rows);
-    rows.sort_unstable();
-    rows
 }
 
 /// The number of the newest change of the items, 0 without one. A view that is new starts at this number.
@@ -141,10 +166,11 @@ mod tests {
     fn a_run_far_away_has_one_item() {
         let place = ListPlace { offset: 1000.0, viewport: 200.0, max_scroll: 5000.0, inverted: false };
         let runs = vec![place.run(0, 50, 100.0), place.run(60, 90, 1000.0), place.run(95, 99, 1300.0)];
-        let found: Vec<_> = runs.iter().map(|run| (run.distance, run.from_end)).collect();
+        let mut empty = EmptyRows { runs, ..EmptyRows::default() };
+        let found: Vec<_> = empty.runs.iter().map(|run| (run.distance, run.from_end)).collect();
         assert_eq!(found, [(900.0, true), (0.0, true), (100.0, false)]);
-        let chosen = empty_rows_in_list(runs, 200.0, |row| row == 7 || row == 9 || row == 80, 4);
-        assert_eq!(chosen, [9, 80, 88, 89, 95]);
+        empty.choose_in_list(200.0, |row| row == 7 || row == 9 || row == 80, 4);
+        assert_eq!(empty.rows, [9, 80, 88, 89, 95]);
         let from_the_end = ListPlace { inverted: true, ..place };
         assert!(from_the_end.run(0, 9, 1200.0).from_end && !from_the_end.run(0, 9, 1000.0).from_end);
         assert!(!ListPlace { offset: 5000.0, ..from_the_end }.run(0, 9, 5200.0).from_end, "at its start");
@@ -157,24 +183,25 @@ mod tests {
         let number = |value: &Value| value.as_u64().unwrap() as u32;
         let cases = table["cases"].as_array().unwrap();
         assert!(cases.len() >= 9);
-        for case in cases {
+        let mut empty = EmptyRows::default();
+        let mut choose = |case: &Value| {
             let numbers = |name: &str| case[name].as_array().unwrap().iter().map(number).collect::<Vec<_>>();
-            let mut runs: Vec<_> = case["runs"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|run| EmptyRun {
-                    from: number(&run[0]),
-                    to: number(&run[1]),
-                    distance: number(&run[2]) as f32,
-                    from_end: run[3] == "end",
-                })
-                .collect();
+            empty.runs.clear();
+            empty.runs.extend(case["runs"].as_array().unwrap().iter().map(|run| EmptyRun {
+                from: number(&run[0]),
+                to: number(&run[1]),
+                distance: number(&run[2]) as f32,
+                from_end: run[3] == "end",
+            }));
             let marked = numbers("marked");
-            let mut got = choose_empty_rows(&mut runs, |row| marked.contains(&row), number(&case["limit"]) as usize);
-            got.rows.sort();
-            let want = Chosen { rows: numbers("chosen"), waits: case["waits"] == true };
-            assert_eq!(got, want, "{}", case["name"]);
-        }
+            empty.choose(|row| marked.contains(&row), number(&case["limit"]) as usize);
+            let mut rows = empty.rows.clone();
+            rows.sort_unstable();
+            assert_eq!((rows, empty.waits), (numbers("chosen"), case["waits"] == true), "{}", case["name"]);
+            (empty.runs.as_ptr(), [&empty.rows, &empty.again, &empty.known].map(|rows| rows.as_ptr()))
+        };
+        cases.iter().for_each(|case| _ = choose(case));
+        let kept = choose(&cases[0]);
+        assert!(cases.iter().all(|case| choose(case) == kept), "the same memory for each choice");
     }
 }

@@ -14,7 +14,7 @@ pub use height_index::HeightIndex;
 
 use std::collections::HashMap;
 
-use bake_core::list_empty_rows::{ListPlace, choose_empty_rows};
+use bake_core::list_empty_rows::{EmptyRows, ListPlace};
 use bake_core::list_place::{Keep, RowsCommand, rows_change_between};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED,
@@ -84,6 +84,8 @@ pub struct GpuiVirtualListState {
     /// Maps row index -> slot_index currently displaying it.
     pub row_to_slot: HashMap<usize, usize>,
     heights: HeightIndex,
+    /// The empty rows that get a slot. It keeps its memory for the next frame.
+    empty: EmptyRows,
     /// An empty row that is to be measured again has no slot.
     empty_row_waits: bool,
     /// An empty row has no slot, so JavaScript has to say when it gets another item.
@@ -150,6 +152,7 @@ impl GpuiVirtualListState {
             slot_to_row,
             row_to_slot,
             heights: HeightIndex::new(cfg.item_count, item_height),
+            empty: EmptyRows::default(),
             empty_row_waits: false,
             asks_for_items: false,
             asked_for_items: false,
@@ -502,9 +505,10 @@ impl GpuiVirtualListState {
             return events;
         }
         let (start, end) = self.visible_range(viewport_len);
-        let empty = self.empty_rows_to_show(start, end, viewport_len);
+        self.choose_empty_rows(start, end, viewport_len);
+        let empty = &self.empty.rows;
         let shows = |row: usize| {
-            (start..end).contains(&row) && (self.heights.row_height(row) > 0.0 || empty.contains(&row))
+            (start..end).contains(&row) && (self.heights.row_height(row) > 0.0 || empty.contains(&(row as u32)))
         };
 
         // 1. Collect free/recyclable slots whose bound row is not shown.
@@ -524,7 +528,7 @@ impl GpuiVirtualListState {
 
         // 2. Assign free slots to any shown row not yet bound, the empty ones last.
         let with_height = (start..end).filter(|&row| self.heights.row_height(row) > 0.0);
-        for row in with_height.chain(empty.iter().copied()) {
+        for row in with_height.chain(empty.iter().map(|&row| row as usize)) {
             if self.row_to_slot.contains_key(&row) {
                 continue;
             }
@@ -542,12 +546,13 @@ impl GpuiVirtualListState {
         events
     }
 
-    /// The empty rows in `start..end` that get one of the slots which the rows with a height leave.
-    fn empty_rows_to_show(&mut self, start: usize, end: usize, viewport_len: f32) -> Vec<usize> {
+    /// Finds the empty rows in `start..end` that get one of the slots which the rows with a height leave.
+    fn choose_empty_rows(&mut self, start: usize, end: usize, viewport_len: f32) {
         self.empty_row_waits = false;
         if self.heights.empty_rows() == 0 {
             self.asks_for_items = false;
-            return Vec::new();
+            self.empty.rows.clear();
+            return;
         }
         let place = ListPlace {
             offset: self.scroll_offset,
@@ -555,7 +560,8 @@ impl GpuiVirtualListState {
             max_scroll: self.max_scroll(viewport_len),
             inverted: self.inverted,
         };
-        let (mut runs, mut from) = (Vec::new(), start);
+        let (mut empty, mut from) = (std::mem::take(&mut self.empty), start);
+        empty.runs.clear();
         let mut with_height = 0;
         while from < end {
             if self.row_height(from) > 0.0 {
@@ -563,17 +569,17 @@ impl GpuiVirtualListState {
                 continue;
             }
             let to = (from..end).find(|&row| self.row_height(row) > 0.0).unwrap_or(end);
-            runs.push(place.run(from as u32, to as u32, self.row_content_offset(from, viewport_len)));
+            empty.runs.push(place.run(from as u32, to as u32, self.row_content_offset(from, viewport_len)));
             from = to;
         }
         let limit = self.slot_to_row.len().saturating_sub(with_height);
         let again = |row: u32| !self.heights.is_measured(row as usize);
-        let mut chosen = choose_empty_rows(&mut runs, again, limit);
+        empty.choose(again, limit);
         // The slots are what there is: a run too many has none.
-        self.empty_row_waits = chosen.waits || chosen.rows.iter().skip(limit).any(|&row| again(row));
-        chosen.rows.truncate(limit);
-        self.asks_for_items |= self.heights.empty_rows() > chosen.rows.len();
-        chosen.rows.into_iter().map(|row| row as usize).collect()
+        self.empty_row_waits = empty.waits || empty.rows.iter().skip(limit).any(|&row| again(row));
+        empty.rows.truncate(limit);
+        self.asks_for_items |= self.heights.empty_rows() > empty.rows.len();
+        self.empty = empty;
     }
 
     pub(crate) fn viewport_len(&self, w: f32, h: f32) -> f32 {

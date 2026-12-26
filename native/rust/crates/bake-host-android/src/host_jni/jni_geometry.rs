@@ -8,9 +8,10 @@ use super::encode::{is_valid_intrinsic_size, rasterize_svg_image, rasterize_svg_
 use super::instance::AndroidHost;
 use super::node_ops::{live_node, scroll_limit, set_list_slot_row, set_scroll_offset};
 use crate::batch::AndroidViewId;
-use bake_core::list_empty_rows::{ListPlace, empty_rows_in_list};
+use bake_core::list_empty_rows::{EmptyRows, ListPlace};
 use bake_core::node::Node;
 use bake_host::NativeHostConfig;
+use std::cell::RefCell;
 
 unsafe fn find_node_by_view(node: *mut Node, id: AndroidViewId) -> *mut Node {
     if node.is_null() || (*node).removed {
@@ -214,19 +215,20 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
     }
 }
 
-/// Which of the rows that are 0 high are items of the RecyclerView (`empty_rows_in_list`). `runs` has `from, to` for
-/// each run and `tops` its place. `marked` has the rows that are to be measured again, in order. Writes the rows in
-/// order to `out` and returns how many, or -1 without room. It needs no document, and only a list with empty rows asks.
+/// Which of the rows that are 0 high are items of the RecyclerView (`EmptyRows::choose_in_list`). `run_array` has
+/// `from, to` for each run and `top_array` its place. `marked_array` has the rows to measure again, in order.
+/// Writes the rows in order to `out` and returns how many, or -1 without room. It needs no document, and only a list
+/// with empty rows asks.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows<
     'local,
 >(
     env: JNIEnv<'local>,
     _thiz: JClass<'local>,
-    runs: JIntArray<'local>,
-    tops: JFloatArray<'local>,
+    run_array: JIntArray<'local>,
+    top_array: JFloatArray<'local>,
     run_count: jint,
-    marked: JIntArray<'local>,
+    marked_array: JIntArray<'local>,
     marked_count: jint,
     offset: jfloat,
     viewport: jfloat,
@@ -235,21 +237,36 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeListE
     limit: jint,
     out: JIntArray<'local>,
 ) -> jint {
-    let ints = |array: &JIntArray, count: jint| {
-        let mut numbers = vec![0; count.max(0) as usize];
-        env.get_int_array_region(array, 0, &mut numbers).ok().map(|()| numbers)
-    };
-    let (Some(runs), Some(marked)) = (ints(&runs, 2 * run_count), ints(&marked, marked_count)) else { return -1 };
-    let mut places = vec![0.0; runs.len() / 2];
-    if env.get_float_array_region(&tops, 0, &mut places).is_err() {
-        return -1;
+    #[derive(Default)]
+    struct Kept {
+        runs: Vec<jint>,
+        tops: Vec<jfloat>,
+        marked: Vec<jint>,
+        empty: EmptyRows,
+        rows: Vec<jint>,
     }
-    let place = ListPlace { offset, viewport, max_scroll, inverted: inverted == JNI_TRUE };
-    let runs = runs.chunks_exact(2).zip(places).map(|(run, top)| place.run(run[0] as u32, run[1] as u32, top));
-    let is_marked = |row: u32| marked.binary_search(&(row as jint)).is_ok();
-    let chosen = empty_rows_in_list(runs.collect(), viewport, is_marked, limit.max(0) as usize);
-    let chosen: Vec<jint> = chosen.into_iter().map(|row| row as jint).collect();
-    if env.set_int_array_region(&out, 0, &chosen).is_err() { -1 } else { chosen.len() as jint }
+    thread_local!(static KEPT: RefCell<Kept> = RefCell::default());
+    KEPT.with_borrow_mut(|Kept { runs, tops, marked, empty, rows }| {
+        runs.resize(2 * run_count.max(0) as usize, 0);
+        tops.resize(run_count.max(0) as usize, 0.0);
+        marked.resize(marked_count.max(0) as usize, 0);
+        let read = env
+            .get_int_array_region(&run_array, 0, runs)
+            .and_then(|()| env.get_float_array_region(&top_array, 0, tops))
+            .and_then(|()| env.get_int_array_region(&marked_array, 0, marked));
+        if read.is_err() {
+            return -1;
+        }
+        let place = ListPlace { offset, viewport, max_scroll, inverted: inverted == JNI_TRUE };
+        empty.runs.clear();
+        let places = runs.chunks_exact(2).zip(tops.iter());
+        empty.runs.extend(places.map(|(run, top)| place.run(run[0] as u32, run[1] as u32, *top)));
+        let is_marked = |row: u32| marked.binary_search(&(row as jint)).is_ok();
+        empty.choose_in_list(viewport, is_marked, limit.max(0) as usize);
+        rows.clear();
+        rows.extend(empty.rows.iter().map(|&row| row as jint));
+        if env.set_int_array_region(&out, 0, rows).is_err() { -1 } else { rows.len() as jint }
+    })
 }
 
 /// The RecyclerView reported the virtualized content extent `(width_dp, height_dp)` of a `<List>`.

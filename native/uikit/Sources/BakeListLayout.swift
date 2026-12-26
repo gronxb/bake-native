@@ -317,6 +317,8 @@ internal struct BakeListMetrics: Sendable {
   private var heights = BakeHeightIndex(count: 0, defaultExtent: 64.0, dynamic: false)
   /// The rows that are 0 high and have a cell, in order. UICollectionView would make one for each of them.
   var shownEmptyRows: [Int] = []
+  /// What the core was asked last. It keeps its memory for the next choice.
+  var emptyRuns = BakeListEmptyRuns()
 
   var emptyRows: Int { heights.emptyRows }
   var markedRows: Int { heights.markedRows }

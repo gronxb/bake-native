@@ -6,7 +6,7 @@ import androidx.recyclerview.widget.ListUpdateCallback
 import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.max
 
-/** `empty_rows_in_list` of the core. It writes the rows in order to `out` and returns how many, at most one for each run and `limit` more. */
+/** `EmptyRows::choose_in_list` of the core. It writes the rows in order to `out` and returns how many, at most one for each run and `limit` more. */
 internal fun interface BakeEmptyRowChoice {
     fun choose(
         runs: IntArray, tops: FloatArray, runCount: Int, marked: IntArray, markedCount: Int,

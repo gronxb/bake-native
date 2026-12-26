@@ -1,7 +1,7 @@
 import CoreGraphics
 
 /// The rows of a list that are 0 high, as the core wants to know them.
-struct BakeListEmptyRuns: Equatable {
+struct BakeListEmptyRuns {
   /// `from, until` for each run of them.
   private(set) var runs: [UInt32] = []
   private(set) var tops: [Float] = []
@@ -10,7 +10,14 @@ struct BakeListEmptyRuns: Equatable {
   /// How many other rows are on the screen.
   private(set) var inView = 0
 
-  init(_ list: BakeListMetrics, offset: CGFloat) {
+  /// The answer.
+  fileprivate var chosen: [UInt32] = []
+
+  mutating func find(in list: BakeListMetrics, offset: CGFloat) {
+    runs.removeAll(keepingCapacity: true)
+    tops.removeAll(keepingCapacity: true)
+    marked.removeAll(keepingCapacity: true)
+    inView = 0
     let end = offset + list.viewportExtent
     for row in 0..<list.itemCount {
       let extent = list.rowExtent(at: row)
@@ -39,20 +46,23 @@ extension BakeListMetrics {
     guard emptyRowsChanged else { return }
     emptyRowsChanged = false
     guard emptyRows > 0 else {
-      shownEmptyRows = []
+      shownEmptyRows.removeAll(keepingCapacity: true)
       return
     }
-    let empty = BakeListEmptyRuns(self, offset: offset)
+    // Taken out while it reads the rows, or its arrays would be copied.
+    var empty = BakeListEmptyRuns()
+    swap(&empty, &emptyRuns)
+    empty.find(in: self, offset: offset)
     let limit = max(0, slots - empty.inView)
     let room = empty.tops.count + limit
-    let rows = [UInt32](unsafeUninitializedCapacity: room) { rows, count in
-      guard let out = rows.baseAddress else { return }
-      count = bake_native_list_empty_rows(
-        empty.runs, empty.tops, empty.tops.count, empty.marked, empty.marked.count,
-        Float(offset), Float(viewportExtent), Float(maxScroll), inverted, limit, out
-      )
-    }
-    shownEmptyRows = rows.map(Int.init)
+    if empty.chosen.count < room { empty.chosen = Array(repeating: 0, count: room * 3 / 2) }
+    let count = bake_native_list_empty_rows(
+      empty.runs, empty.tops, empty.tops.count, empty.marked, empty.marked.count,
+      Float(offset), Float(viewportExtent), Float(maxScroll), inverted, limit, &empty.chosen
+    )
+    shownEmptyRows.removeAll(keepingCapacity: true)
+    for row in empty.chosen[..<count] { shownEmptyRows.append(Int(row)) }
+    swap(&empty, &emptyRuns)
   }
 }
 
