@@ -9,14 +9,34 @@ final class BakeListSlotCell: UICollectionViewCell {
   var isDynamicHeight: Bool = false
   /// The slot got `boundRow` and no height was read since.
   var isNewlyBound = false
-  private var reachesUp = false
+  /// The `BakeListCellIndex` of a closed row whose cell reaches for the reader, or 0.
+  private var reach = 0
 
   override func apply(_ layoutAttributes: UICollectionViewLayoutAttributes) {
     super.apply(layoutAttributes)
     isUserInteractionEnabled = layoutAttributes.zIndex >= 0
-    let up = layoutAttributes.zIndex == BakeListCellIndex.reachesUp
-    if up != reachesUp { setNeedsLayout() }
-    reachesUp = up
+    if reach != layoutAttributes.zIndex { setNeedsLayout() }
+    reach = layoutAttributes.zIndex
+  }
+
+  /// Where the row is. The cell of a closed row that reaches for the reader is larger, but its row is 0 high.
+  private var rowBounds: CGRect {
+    var row = bounds
+    guard reach != 0 else { return row }
+    let isUp = reach == BakeListCellIndex.reachesUp
+    if (superview as? BakeCollectionList)?.isHorizontal == true {
+      if isUp { row.origin.x = row.maxX }
+      row.size.width = 0
+    } else {
+      if isUp { row.origin.y = row.maxY }
+      row.size.height = 0
+    }
+    return row
+  }
+
+  override var accessibilityFrame: CGRect {
+    get { reach == 0 ? super.accessibilityFrame : UIAccessibility.convertToScreenCoordinates(rowBounds, in: self) }
+    set { super.accessibilityFrame = newValue }
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -26,18 +46,15 @@ final class BakeListSlotCell: UICollectionViewCell {
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    let row = rowBounds
+    if contentView.frame != row { contentView.frame = row }
     guard let child = contentView.subviews.first else { return }
     if !isDynamicHeight {
       if child.frame != contentView.bounds {
         child.frame = contentView.bounds
       }
-    } else {
-      // The slot of a cell that reaches up is 0 high, at the end of the cell.
-      var origin = CGPoint.zero
-      if reachesUp {
-        if (superview as? BakeCollectionList)?.isHorizontal == true { origin.x = bounds.width } else { origin.y = bounds.height }
-      }
-      if child.frame.origin != origin { child.frame.origin = origin }
+    } else if child.frame.origin != .zero {
+      child.frame.origin = .zero
     }
   }
 }

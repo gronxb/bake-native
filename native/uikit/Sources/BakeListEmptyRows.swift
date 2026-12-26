@@ -18,6 +18,9 @@ struct BakeListEmptyRuns {
   fileprivate(set) var isShort = false
   /// Closed runs inside the viewport.
   private(set) var runsInView = 0
+  /// The offsets from the one where the last of them comes into the viewport to the one where it leaves.
+  private var inViewFrom = CGFloat.infinity
+  private var inViewUntil = -CGFloat.infinity
   /// The empty rows whose cell reaches a viewport far, to tell that they grew before the reader is there.
   private(set) var reaching = 0..<0
   /// They do that upwards, from below the viewport.
@@ -25,15 +28,24 @@ struct BakeListEmptyRuns {
   /// The slots may not go round, so which rows reach that far changes with the offset.
   private(set) var isCrowded = false
   fileprivate var chosenAt = CGFloat.nan
+  /// A run has more cells than the one that tells when it grows.
+  fileprivate var hasMore = false
 
   /// Only the row that tells when a run grows needs a cell: no height is open, and no run is inside the viewport.
   var rests: Bool { marked.isEmpty && runsInView == 0 }
+
+  /// Whether the choice may be another one at `offset`, with the same heights.
+  func dependsOn(offset: CGFloat) -> Bool {
+    if offset == chosenAt { return false }
+    return isCrowded || (hasMore && (offset < inViewFrom - 0.5 || offset > inViewUntil + 0.5))
+  }
 
   mutating func find(in list: BakeListMetrics, offset: CGFloat) {
     runs.removeAll(keepingCapacity: true)
     tops.removeAll(keepingCapacity: true)
     marked.removeAll(keepingCapacity: true)
     (inView, runsInView, knowsHeights, isShort) = (0, 0, true, false)
+    (inViewFrom, inViewUntil) = (.infinity, -.infinity)
     let end = offset + list.viewportExtent
     let (atStart, atEnd) = (offset <= 0.5, list.maxScroll - offset <= 0.5)
     for row in 0..<list.itemCount {
@@ -51,7 +63,11 @@ struct BakeListEmptyRuns {
         runs += [UInt32(row), UInt32(row)]
         let top = list.rowOrigin(at: row)
         tops.append(Float(top))
-        if (atStart || top > offset + 0.5) && (atEnd || top < end - 0.5) && top <= end + 0.5 { runsInView += 1 }
+        if (atStart || top > offset + 0.5) && (atEnd || top < end - 0.5) && top <= end + 0.5 {
+          runsInView += 1
+          inViewFrom = min(inViewFrom, top - list.viewportExtent)
+          inViewUntil = max(inViewUntil, top)
+        }
       }
       runs[runs.count - 1] = UInt32(row + 1)
     }
@@ -98,7 +114,7 @@ extension BakeListMetrics {
     return reaches(row) ? stretched(frame, up: emptyRuns.reachUp) : frame
   }
 
-  /// Under the rows, and without touches. The slot of a cell that reaches up is at its lower end.
+  /// Under the rows, and without touches.
   func cellIndex(at row: Int) -> Int {
     reaches(row) ? (emptyRuns.reachUp ? BakeListCellIndex.reachesUp : BakeListCellIndex.reachesDown) : 0
   }
@@ -152,11 +168,12 @@ import CBakeNativeRust
 import UIKit
 
 extension BakeListMetrics {
-  /// Whether to choose for `offset`. The core chooses for the whole list, so a scroll asks again only in a crowded one.
+  /// Whether to choose for `offset`. The core chooses for the whole list, so a scroll asks again only in a crowded one, and
+  /// when a closed run that has more cells than it needs there left the screen.
   func mustChooseEmptyRows(at offset: CGFloat) -> Bool {
     if emptyRowsChanged { return true }
     guard emptyRows > 0 else { return false }
-    return emptyRuns.reachUp != holdsLowerEdge || (emptyRuns.isCrowded && emptyRuns.chosenAt != offset)
+    return emptyRuns.reachUp != holdsLowerEdge || emptyRuns.dependsOn(offset: offset)
   }
 
   /// The empty rows that get a cell. False when the cells stay as they are.
@@ -183,6 +200,7 @@ extension BakeListMetrics {
       empty.runs, empty.tops, empty.tops.count, empty.marked, empty.marked.count,
       Float(offset), Float(viewportExtent), Float(maxScroll), inverted, limit, &empty.chosen, &isShort
     )
+    empty.hasMore = count > empty.tops.count
     empty.isShort = isShort && empty.knowsHeights && !empty.rests
     let isSame = reached == empty.reaching && reachedUp == empty.reachUp
       && shownEmptyRows.elementsEqual(empty.chosen[..<count]) { $0 == Int($1) }
