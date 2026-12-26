@@ -5,7 +5,7 @@ export interface PendingChange {
   at: number;
   reason: string;
   files: string[];
-  /** A file was added or deleted: the module graph changed in a way a hot update does not follow. */
+  /** A file was added or deleted, so an import may lead to another file now; or everything has to load again. */
   structural: boolean;
 }
 
@@ -37,6 +37,8 @@ export interface ShownWatchExtra {
 
 export interface WebRunner {
   url: string;
+  /** Keeps the files of a round that did not come this far, for the next one. */
+  hold(change: PendingChange): void;
   /** Checks the round: every module the page loads transforms, and has no fail-closed finding. */
   build(n: number, change: PendingChange, pre: Preflight): Promise<RoundResult>;
   /** Gives the page the round that passed: `given` once the dev server sent it, `shown` (true)
