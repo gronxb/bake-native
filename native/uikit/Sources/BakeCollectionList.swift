@@ -640,6 +640,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   func scrollToProgrammatic(_ target: CGPoint, animated: Bool, row: Int? = nil) -> CGPoint {
     appScroll.end()
     syncMetricsViewportIfNeeded()
+    // UIKit would go on with a fling beside the scroll. A finger that moves the list ends the scroll instead.
+    if isDecelerating { programmatically { setContentOffset(contentOffset, animated: false) } }
     let end = clamped(target)
     let (asked, along) = metrics.horizontal ? (target.x, end.x) : (target.y, end.y)
     _ = metrics.onProgrammaticScroll(offset: along)
