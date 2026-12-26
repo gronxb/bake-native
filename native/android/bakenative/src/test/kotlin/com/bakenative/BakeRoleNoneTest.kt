@@ -60,6 +60,24 @@ class BakeRoleNoneTest {
         assertNoStop()
     }
 
+    /** `<Text onPress>` that labels a control: the press is the control's, the words stay. */
+    @Test
+    fun aLabelThatPressesItsControlIsTextWithoutAnAction() {
+        val label = BakeText(activity)
+        host.setText(label, "Wifi", 0xFF000000.toInt(), 14f, 400, 1, 0)
+        host.setHandlers(label, 102L, HANDLER_PRESS)
+        host.setA11y(label, 3, 0, 0, "", "", "")
+        val info = AccessibilityNodeInfo.obtain().also { label.onInitializeAccessibilityNodeInfo(it) }
+        assertEquals("Wifi", info.text.toString())
+        assertEquals("android.widget.TextView", info.className)
+        assertFalse(info.isClickable)
+        assertFalse(info.isFocusable)
+        assertFalse(info.actionList.contains(AccessibilityAction.ACTION_CLICK))
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_YES, label.importantForAccessibility)
+        assertTrue(label.performClick())
+        assertEquals(listOf("press"), events)
+    }
+
     @Test
     fun aBoxTheCoreCallsClickableIsAStop() {
         host.setA11y(box, 1, 0, A11Y_CLICKABLE, "Name", "", "")

@@ -31,11 +31,11 @@ final class RoleNoneTests: XCTestCase {
     XCTAssertTrue(page.root.hitTest(corner, with: nil) === box)
   }
 
-  /// The control: a button is one stop, named by what is in it.
+  /// The control: a button is one stop, named by what is in it, as in Chromium 159.0.8154.6.
   func testAButtonIsOneStop() throws {
     let page = try Page(role: "button")
     defer { page.root.destroy() }
-    XCTAssertEqual(try page.stops(), ["Name"])
+    XCTAssertEqual(try page.stops(), ["Name Display name"])
   }
 
   @MainActor
