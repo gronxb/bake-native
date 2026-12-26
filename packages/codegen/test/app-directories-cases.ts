@@ -6,13 +6,14 @@
 export const TEST_APP_ID = 'com.example.registry.tests';
 
 type Folders = Record<'documents' | 'cache' | 'temporary' | 'databases', string> & { shared: string | null };
+type WindowsFolders = Folders & { keyValues: string; oldKeyValues: string | null };
 
-interface Case {
+interface Case<F = Folders> {
   name: string;
   appId: string | null;
   sandboxed?: boolean;
   /** Paths below `/user`, where `/user` is an invented home folder. */
-  expected: Folders;
+  expected: F;
 }
 
 /** The bases: Documents, Support, Caches and Temp are the answers of macOS. */
@@ -54,7 +55,7 @@ export const MAC_CASES: Case[] = [
 ];
 
 /** The bases: Local is %LOCALAPPDATA% and Temp is %TEMP%. */
-export const WINDOWS_CASES: Case[] = [
+export const WINDOWS_CASES: Case<WindowsFolders>[] = [
   {
     name: 'an app with an id has folders of its own',
     appId: 'com.example.one',
@@ -64,9 +65,18 @@ export const WINDOWS_CASES: Case[] = [
       temporary: 'Temp/BakeNative/com.example.one',
       databases: 'Local/BakeNative/apps/com.example.one/sqlite',
       shared: 'Local/BakeNative/sqlite',
+      keyValues: 'Local/BakeNative/apps/com.example.one/kv-storage',
+      oldKeyValues: 'Local/BakeNative/kv-storage',
     },
   },
-  MAC_CASES[1]!,
+  {
+    ...MAC_CASES[1]!,
+    expected: {
+      ...MAC_CASES[1]!.expected,
+      keyValues: 'Temp/bakenative-no-id-42/kv-storage',
+      oldKeyValues: null,
+    },
+  },
 ];
 
 /** The table as an XCTest file, with what `create` may make. */
@@ -148,6 +158,8 @@ ${WINDOWS_CASES.map(
                 cache: ${path(e.cache)},
                 temporary: ${path(e.temporary)},
                 databases: ${path(e.databases)},
+                key_values: ${path(e.keyValues)},
+                old_key_values: ${e.oldKeyValues === null ? 'None' : `Some(${path(e.oldKeyValues)})`},
                 shared_databases: ${e.shared === null ? 'None' : `Some(${path(e.shared)})`},
             },
             ${JSON.stringify(name)}
