@@ -39,11 +39,21 @@ internal inline fun <T> BakeNativeRootView.withDeferredListSync(block: () -> T):
     }
 }
 
+/**
+ * Whether [tell] has to wait: Rust holds the document while a batch is applied, so no event may reach JavaScript then.
+ * It is told after the batch, in the order in which it came. The core finds nobody if its node has left the page by then.
+ */
+internal inline fun BakeNativeRootView.heldUntilTheBatchEnds(crossinline tell: () -> Unit): Boolean {
+    if (!host.batchRegistry.applying) return false
+    host.batchRegistry.afterBatch { tell() }
+    return true
+}
+
 internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
     context = context,
     onDispatchEvent = { nodePtr, type, payload, extra ->
         val h = nativeHandle
-        if (h != 0L) {
+        if (h != 0L && !heldUntilTheBatchEnds { host.onDispatchEvent(nodePtr, type, payload, extra) }) {
             if (!hermesStarted) {
                 queuePreHermesEventIfEligible(nodePtr, type, payload, extra)
             } else {
@@ -74,7 +84,7 @@ internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
     },
     onDispatchHostEvent = { name, payload ->
         val h = nativeHandle
-        if (h != 0L) {
+        if (h != 0L && !heldUntilTheBatchEnds { host.onDispatchHostEvent(name, payload) }) {
             withDeferredListSync { nativeDispatchHostEvent(h, name, payload) }
             onAfterNativeMutation()
         }
@@ -165,10 +175,12 @@ internal fun BakeNativeRootView.bindViewHost() {
         }
     }
     addView(pageScrollView)
+    // The answer matters to callers that act on the user's input (pointerdown, wheel, keys and text of a field, a press
+    // on a control). None of them runs in a batch, so an event that waits answers 0.
     host.onDispatchEventFlags = { nodePtr, type, payload, extra ->
         if (type == "pointerdown") activePress.flushDown()
         val h = nativeHandle
-        if (h != 0L) {
+        if (h != 0L && !heldUntilTheBatchEnds { host.dispatchEventFlags(nodePtr, type, payload, extra) }) {
             if (!hermesStarted) {
                 queuePreHermesEventIfEligible(nodePtr, type, payload, extra)
                 0
