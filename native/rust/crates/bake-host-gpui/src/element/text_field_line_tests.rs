@@ -120,3 +120,31 @@ fn letters_of_a_field_with_a_height_stand_where_chromium_puts_them() {
 fn letters_of_a_field_without_a_height_stand_where_chromium_puts_them() {
     check(&["20px"], "", |m| m.automatic);
 }
+
+/// The first font of the list that is there counts, also one that the app gets only after the field was laid out. The
+/// letters are large because two fonts can round to the same line at a usual size.
+#[test]
+fn an_automatic_height_follows_a_font_registered_later() {
+    let _alone = crate::text_measure::alone();
+    let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
+    host.load_stylesheet(
+        "input { border: 0; padding: 0; flex-shrink: 0; line-height: normal; font-size: 200px;
+         font-family: 'No Such Font', RegistrationProbe }",
+    );
+    let js = format!("var i = __bn.create({}); __bn.attr(i, 'value', 'H'); __bn.insert(__bn.root(), i, null); __bn.commit();", Tag::TextInput as u32);
+    host.boot_hermes_and_eval(js.as_bytes(), "later.js").expect("eval the page");
+    // The height of the field, and the normal line of the font that its letters are drawn with.
+    let field = |host: &mut BakeDesktopHost| {
+        let app_fonts = host.app_fonts();
+        let scene = host.build_scene(400.0, 300.0, 1.0);
+        let rec = scene.records.iter().find(|r| matches!(r.content, PaintContent::Control { .. })).expect("the field");
+        let (_, _, normal) = field_font(&params_of(rec, &app_fonts), "H", 1.0).line_metrics().expect("the font");
+        (rec.bounds.h, normal)
+    };
+    let before = field(&mut host);
+    register_probe(&mut host);
+    let after = field(&mut host);
+    assert_eq!(before.0, before.1, "before");
+    assert_eq!(after.0, after.1, "after");
+    assert_ne!(before.0, after.0, "the new font has another line");
+}

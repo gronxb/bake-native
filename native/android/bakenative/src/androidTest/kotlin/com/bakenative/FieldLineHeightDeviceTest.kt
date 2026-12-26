@@ -47,7 +47,7 @@ class FieldLineHeightDeviceTest {
                   'padding: 0; background-color: transparent; flex-shrink: 0 } ' +
                   '.normal { line-height: normal } .one { line-height: 1 } .high { height: 100px }';
                 if (!__bn.stylesheet(css, 'app.css')) throw new Error('SETUP: the style sheet was refused');
-                [[1, 'line normal'], [5, 'line one'], [5, 'line high']].forEach(function (one) {
+                [[1, 'line normal'], [5, 'line one'], [5, 'line high'], [5, 'line normal']].forEach(function (one) {
                   var node = __bn.create(one[0]);
                   __bn.className(node, one[1]);
                   __bn.insert(__bn.root(), node, null);
@@ -84,12 +84,15 @@ class FieldLineHeightDeviceTest {
     fun aLineHeightOfTheFontSizeGivesTheNormalLineAndCutsNoLetter() = instrumentation.runOnMainSync {
         val views = all(root)
         val text = views.filterIsInstance<BakeText>().single()
-        val (one, high) = views.filterIsInstance<BakeTextInput>().onEach { it.isCursorVisible = false }
+        val (one, high, normal) = views.filterIsInstance<BakeTextInput>().onEach { it.isCursorVisible = false }
         val fontSize = 40 * activity.resources.displayMetrics.density
         assertTrue("SETUP: a normal line (${text.height} px) is higher than the font size ($fontSize px)", text.height > fontSize + 2)
         assertTrue("the field is ${one.height} px high, a normal line ${text.height} px", abs(one.height - text.height) <= 1)
+        // Its height came from the default font of the system before, also when the field had another one.
+        assertTrue("line-height normal: the field is ${normal.height} px high, a <Text> ${text.height} px", abs(normal.height - text.height) <= 1)
         val whole = inkRows(high)
         assertTrue("SETUP: the letters are drawn, and nothing else is: $whole of ${high.height} rows", whole > fontSize / 2 && whole < high.height - 10)
         assertEquals("the rows of the letters", whole, inkRows(one))
+        assertEquals("the rows of the letters with line-height normal", whole, inkRows(normal))
     }
 }
