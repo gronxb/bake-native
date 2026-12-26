@@ -48,12 +48,14 @@ impl Page {
     }
 
     unsafe fn leave(&mut self) {
-        self.doc.insert_node(self.doc.root, self.piece, null_mut());
+        let root = self.doc.root;
+        self.doc.insert_node(root, self.piece, null_mut());
         self.doc.commit(390., 844.);
     }
 
     unsafe fn scroll(&mut self) {
-        self.doc.set_scroll_offset(self.doc.root, 0., SCROLLED);
+        let root = self.doc.root;
+        self.doc.set_scroll_offset(root, 0., SCROLLED);
     }
 
     /// Whether each place of a grid over the first line belongs to the piece.
@@ -63,7 +65,7 @@ impl Page {
     }
 
     /// The places in the dump, without the addresses.
-    fn dump(&self) -> Vec<String> {
+    unsafe fn dump(&self) -> Vec<String> {
         let dump = self.doc.layout_dump_json();
         dump.split("\"rect\":").skip(1).map(|part| part[..=part.find(']').unwrap()].to_owned()).collect()
     }
