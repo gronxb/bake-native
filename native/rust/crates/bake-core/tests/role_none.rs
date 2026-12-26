@@ -56,10 +56,10 @@ fn a_box_with_the_role_none_has_no_name_and_no_action_of_its_own() {
             assert_eq!(a11y.label, "", "{role}");
             assert!(!is_clickable(r.pressable), "{role}");
         }
-        // The control: a button is one element, named by what is in it.
+        // The control: a button is one element, named by what is in it. Chromium: `button "Name Display name"`.
         let r = row("button");
         assert!(is_clickable(r.pressable));
-        assert_eq!(compute_applied_a11y(r.pressable).label, "Name");
+        assert_eq!(compute_applied_a11y(r.pressable).label, "Name Display name");
     }
 }
 
@@ -126,7 +126,7 @@ fn a_box_with_a_press_and_no_role_is_a_named_stop() {
         let mut r = row(None::<&str>);
         let a11y = compute_applied_a11y(r.pressable);
         assert_eq!(a11y.role, AxRole::Button as u8);
-        assert_eq!(a11y.label, "Name");
+        assert_eq!(a11y.label, "Name Display name");
         assert!(is_clickable(r.pressable));
         assert!(is_focusable(r.pressable));
         assert_eq!(r.doc.focus_next(false), r.pressable);
