@@ -347,6 +347,15 @@ const toEnd = async (ms) => {
     );
   }
 };
+/** What the lists wrote since the last call (the probe of port-build.sh), and where the open thread stands. */
+let listed = 0;
+const tellLists = async (title) => {
+  const written = fs.readFileSync(log).subarray(listed).toString().split('\n');
+  listed = fs.statSync(log).size;
+  const lines = written.filter((line) => /PROBE|^LIST /.test(line) && !/sticky false/.test(line));
+  say(`SEEN ${title}: ${await stands()}; ${lines.length} lines of the list, the last 200`);
+  for (const line of lines.slice(-200)) say(`  ${line.slice(Math.max(0, line.indexOf('PROBE'))).trim()}`);
+};
 const thread = async (title) => {
   await row(title);
   await click(`${title}*`, clear);
@@ -475,7 +484,9 @@ async function walk() {
   });
   await part(12, 'the steps and an output', async () => {
     // Its first turn has the commands; the newest ones of the long thread have none.
+    listed = fs.statSync(log).size;
     await thread('Fix the login');
+    await tellLists('12, opened');
     const asked = () => hasInSight(/Can you find out why\?$/);
     const opened = await stands();
     const way = [];
@@ -490,8 +501,10 @@ async function walk() {
       return pick(await all(), 'Worked for*', (node) => !inList(node) && node.y > top).sort((a, b) => a.y - b.y)[0];
     };
     const row = await until('Worked for*', worked);
+    await tellLists('12, before the press');
     await ask({ do: 'click', x: row.x + row.w / 2, y: row.y + row.h / 2 });
     await sleep(900);
+    await tellLists('12, after the press');
     say(`SEEN 12: pressed "${row.name}" at ${Math.round(row.y - frame.y)}, then ${await stands()}`);
     const now = await until('Worked for*', worked);
     // Steps of one kind may lie in one line, for example "Ran 2 commands, edited 1 file".
@@ -506,20 +519,27 @@ async function walk() {
     check(await reach(mac ? -100 : -120, 20, () => hasInSight(output)), 'the output does not come in sight');
   });
   await part(15, 'six lines', async () => {
+    // The end that check 16 misses is lost before the message is sent: here, or as the thread opens.
+    listed = fs.statSync(log).size;
     await thread('Upgrade the');
+    await tellLists('15, opened');
     const height = async () => (await field('Ask anything')).h;
     const one = await height();
     await type('Ask anything', '1\n2\n3\n4\n5\n6');
     const six = await height();
+    await tellLists('15, with six lines');
     await type('Ask anything', '');
     await sleep(500);
     const again = await height();
+    await tellLists('15, empty again');
     check(six > one && again === one, `heights ${one}, ${six}, ${again}`);
     return `heights ${one}, ${six}, ${again}`;
   });
   await part(16, 'a message', async () => {
     let logged = fs.statSync(log).size;
+    listed = logged;
     await thread('Upgrade the');
+    await tellLists('16, opened');
     await type('Ask anything', 'Hello from the runner');
     await enter();
     await until('an empty field', async () => ((await field('Ask anything')).value ?? '') === '');

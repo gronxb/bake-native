@@ -79,6 +79,7 @@ put('        const hostIndex = index + (header ? 1 : 0);', `        const hostIn
         probe("toIndex", index, viewOffset, viewPosition);`);
 put('        end.toEnd(animated);', `        end.toEnd(animated);
         probe("toEnd", animated);`);
+put('      list.current?.scrollToEnd({ animated: false });', `      (probe("start toEnd", data.length), list.current?.scrollToEnd({ animated: false }));`);
 fs.writeFileSync(file, text);
 JS
 node "$W/probe.mjs"
