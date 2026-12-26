@@ -1,5 +1,6 @@
 //! A new text in a box of fixed width and height keeps the last layout, unless it runs out of the box by another amount
 //! than the text before it: what runs out is in the scroll range, the sticky limit and the height of what is around it.
+use super::narrow_text::{self, keeps_words_whole};
 use super::text_measure::measurer;
 use super::*;
 use crate::layout::{Room, Shrunk};
@@ -66,6 +67,12 @@ fn is_ascii(text: &str) -> bool {
     }
 }
 
+/// Whether the style of `n` gives its box a width and a height. Not for the text of a flex container: it is an item with a
+/// place of its own.
+pub(super) fn has_fixed_size(n: &Node) -> bool {
+    matches!(n.computed.width, Dim::Point(_) | Dim::Percent(_)) && matches!(n.computed.height, Dim::Point(_)) && !is_flex_text(n)
+}
+
 impl DocCore {
     /// Whether the kept answer is enough to say that no layout has to run when `node` gets `text`. An update of a price
     /// takes this way, so it asks nothing twice: a kept answer goes with every change that the rest depends on.
@@ -83,8 +90,9 @@ impl DocCore {
         let n = &*node;
         let id = n.layout_id;
         let font = &n.computed.inherited;
+        let no_width = self.has_no_width(n);
         let mut room = Room {
-            height: self.layout.room_inside(id, |page| self.sticks_in(page)),
+            height: if no_width { -1.0 } else { self.layout.room_inside(id, |page| self.sticks_in(page)) },
             content: self.layout.leaf_content_height(id),
             hides_overflow: self.layout.hides_overflow(id),
             ascii: laid_out.is_none_or(str::is_ascii),
@@ -93,7 +101,8 @@ impl DocCore {
         };
         // Without words a flex container has no item, and with words it has one that needs a place. Of the other kinds
         // of nodes nobody says when their font changes, and in other white space a tab is more than one letter.
-        if n.kind == Tag::Text && room.shrunk == Shrunk::No && !matches!(n.computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX) {
+        let is_flex = matches!(n.computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX);
+        if n.kind == Tag::Text && !no_width && room.shrunk == Shrunk::No && !is_flex {
             if room.hides_overflow {
                 room.letters = u32::MAX;
             } else if font.white_space == 0 {
@@ -106,10 +115,15 @@ impl DocCore {
         room
     }
 
+    /// Whether the core breaks the lines of `n`, which are as wide as their words (`narrow_text`).
+    unsafe fn has_no_width(&self, n: &Node) -> bool {
+        self.layout.leaf_width(n.layout_id) <= 0.0 && keeps_words_whole(n)
+    }
+
     /// Whether no layout has to run for the font that `node` has now.
     pub(super) unsafe fn font_keeps_layout(&mut self, node: *const Node) -> bool {
         let n = &*node;
-        if self.layout_dirty() || !self.has_fixed_box(node) || !sized_by_text(node) || n.paragraph.is_some() || !n.children.is_empty() {
+        if self.layout_dirty() || !self.has_fixed_box(node) || !sized_by_text(node) || is_paragraph(n) || !n.children.is_empty() {
             return false;
         }
         let text = n.text.as_deref();
@@ -126,16 +140,16 @@ impl DocCore {
     }
 
     /// Whether neither the size of `node` nor the place of its text depends on that text. Not for a text in a line: that
-    /// one has no size of its own, and its paragraph draws it. Not for the text of a flex container: it is an item with
-    /// a place of its own.
+    /// one has no size of its own, and its paragraph draws it.
     pub(super) unsafe fn has_fixed_box(&self, node: *const Node) -> bool {
         let n = &*node;
-        matches!(n.computed.width, Dim::Point(_) | Dim::Percent(_))
-            && matches!(n.computed.height, Dim::Point(_))
-            && n.applied.place.is_some()
-            && n.dirty & DIRTY_LAYOUT == 0
-            && !is_flex_text(n)
+        has_fixed_size(n) && n.applied.place.is_some() && n.dirty & DIRTY_LAYOUT == 0
     }
+}
+
+/// Whether `n` has content besides its own text, or had. The core also makes pieces of a `plain` text, which is no paragraph.
+fn is_paragraph(n: &Node) -> bool {
+    n.paragraph.as_ref().is_some_and(|p| !p.plain)
 }
 
 /// Whether layout measures the text of `node`. The size of a control comes from what it is.
@@ -176,9 +190,11 @@ impl<H: NativeHostConfig> Doc<H> {
             return true;
         }
         let room = match self.layout.kept_room(id) {
-            Some(room) => room,
             None if !sized_by_text(node) || (self.layout.has_no_size(id) && is_not_shown(node)) => return true,
-            None if n.paragraph.is_some() || !n.children.is_empty() => return false,
+            // The host has this text, or nothing, and the core has to make the pieces of the new one.
+            _ if n.paragraph.is_none() && self.has_no_width(n) => return false,
+            Some(room) => room,
+            None if is_paragraph(n) || !n.children.is_empty() => return false,
             None => self.ask_room(node, old),
         };
         if room.shrunk == Shrunk::ByWord {
@@ -195,6 +211,8 @@ impl<H: NativeHostConfig> Doc<H> {
             return false;
         }
         let width = MeasureWidth::Definite(self.layout.leaf_width(id));
+        // Pieces that the core made are of the old text.
+        narrow_text::refresh(node);
         let (styled, fonts) = (self.styled_measure, self.styled_font_metrics);
         let content = measurer(&mut self.measurement(), styled, fonts, &RefCell::default())(node, width);
         (room.shrunk == Shrunk::No || self.layout.is_as_high(id, content.1)) && self.layout.runs_out_alike(id, content)

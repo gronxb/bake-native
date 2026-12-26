@@ -13,7 +13,7 @@ extension BakeText {
   /// ascender/descender, underline, or text-shadow extends beyond `bounds`.
   func computeTextOverflowPadding() -> BakeTextOverflowPadding {
     if let inline = inlinePaint {
-      guard bounds.width > 0.5, bounds.height > 0.5 else { return .zero }
+      guard bounds.height > 0.5 else { return .zero }
       let shadowPad = textShadows.isEmpty ? BakeTextOverflowPadding.zero : BakeTextOverflowPadding.forShadows(
         textShadows, clamped: false, hasEffects: effectsOverlay != nil, requiresCoreText: true
       )
@@ -22,6 +22,11 @@ extension BakeText {
       var padT = shadowPad.top
       var padR = shadowPad.right
       var padB = shadowPad.bottom
+      let sides = BakeTextLayoutLogic.sideOverflow(
+        of: inline.fragments.map(\.rect), insetLeft: contentInsets.left, width: bounds.width
+      )
+      if sides.left > 0 { padL = max(padL, sides.left) }
+      if sides.right > 0 { padR = max(padR, sides.right) }
       for box in inline.boxes {
         guard box.rect.width > 0, box.rect.height > 0, box.opacity > 0.001 else { continue }
         if box.rect.minX < 0 { padL = max(padL, ceil(-box.rect.minX)) }
@@ -36,7 +41,6 @@ extension BakeText {
     }
     let needsCoreTextTypography = underlineOffset != nil || fontVariantNumeric != 0
     guard !hasStyledRuns, !rawText.isEmpty,
-          bounds.width > 0.5,
           bounds.height > 0.5,
           let f = font,
           let meta = lastMeta,
@@ -111,6 +115,15 @@ extension BakeText {
     if isSingle {
       return padding.includingLine(boundsHeight: bounds.height, baseline: drawnBaselineY,
                                    ascent: ascent, descent: descent, underline: underline)
+    }
+    // Without width there is one character on each line, and all of it is outside the box.
+    if availW < 1, lastMaxLines != 1 {
+      let excess = ceil(CGFloat(meta.font_size))
+      padding = BakeTextOverflowPadding(
+        left: padding.left + (meta.direction == 1 ? excess : 0), top: padding.top,
+        right: padding.right + (meta.direction == 1 ? 0 : excess), bottom: padding.bottom,
+        forceOverlay: padding.forceOverlay
+      )
     }
     guard let underline else { return padding }
     let topEdge = underline.top - 1
@@ -391,7 +404,6 @@ extension BakeText {
       }
     }
 
-    guard availW > 0.5 else { return false }
     var wrapAttrs = baseAttrs
     if hasTracking { wrapAttrs[.tracking] = CGFloat(meta.letter_spacing) }
     let maxLinesLimit = lastMaxLines > 0 ? Int(lastMaxLines) : Int.max
@@ -419,8 +431,9 @@ extension BakeText {
       var start = 0
       while start < totalLen {
         if lines.count >= maxLinesLimit { break outer }
-        let count = CTTypesetterSuggestLineBreak(typesetter, start, Double(availW) + 0.05)
-        if count <= 0 { break }
+        let count = BakeTextLayoutLogic.lineLength(
+          typesetter, of: paraStr as NSString, from: start, width: Double(availW) + 0.05
+        )
         if hasTracking {
           let sub = (paraStr as NSString).substring(with: NSRange(location: start, length: count))
           let subAttr = makeCoreTextAttributedString(sub, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr
@@ -445,8 +458,10 @@ extension BakeText {
       let trailingW = CGFloat(CTLineGetTrailingWhitespaceWidth(line))
       let extraTracking = hasTracking ? CGFloat(CTLineGetGlyphCount(line)) * CGFloat(meta.letter_spacing) : 0
       let visibleW = max(0, fullW - trailingW + extraTracking)
+      // A line that does not fit starts at the start edge, however the text is aligned.
+      let sticksOut = visibleW > availW + 0.05
       let lineX = BakeTextLayoutLogic.alignedLineX(
-        alignment: alignKind,
+        alignment: sticksOut ? (meta.direction == 1 ? .right : .left) : alignKind,
         insetLeft: contentInsets.left,
         availWidth: availW,
         lineWidth: visibleW
@@ -594,7 +609,10 @@ extension BakeText {
   /// Word-boundary line clamp matching Chromium `-webkit-line-clamp` (and Android/GPUI):
   /// wraps at word boundaries first via CoreText, then appends `…` to the final clamped line
   /// instead of UILabel's mid-word tail truncation.
+  ///
+  /// With inline paint the core has cut the text, and the label draws the core's pieces.
   func displayStringForCurrentWidth(_ str: String, font: UIFont, letterSpacing: Float) -> (String, String?) {
+    if hasInlinePaint { return (str, nil) }
     guard lastMaxLines > 0, lastEllipsis, !str.isEmpty else { return (str, nil) }
     let availWidth = bounds.width - contentInsets.left - contentInsets.right
     guard availWidth > 1 else { return (str, nil) }

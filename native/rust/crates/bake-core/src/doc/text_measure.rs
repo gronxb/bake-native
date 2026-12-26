@@ -63,7 +63,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         if n.shared_line_limit == Some(0) {
             return (0.0, 0.0);
         }
-        if n.paragraph.is_some() {
+        if n.paragraph.as_ref().is_some_and(|p| !p.plain) {
             return inline_text::layout(node_ptr, width_mode, metrics, styled_measure, styled_font_metrics);
         }
         if is_flex_text(n) {
@@ -127,6 +127,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     ctrl.placeholder.as_str()
                 };
                 let max_w = match width_mode {
+                    // Chromium lays the text of a field out in at least 1px (`docs/design/narrow-text/widths.html`).
                     MeasureWidth::Definite(w) => w.max(1.0),
                     MeasureWidth::MinContent => 1.0,
                     MeasureWidth::MaxContent => f32::INFINITY,
@@ -192,7 +193,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         let letter_spacing = n.computed.inherited.letter_spacing;
 
         // Without a `line-height` (0) no line is counted, so the host is not asked for the font.
-        let mut measure_lines = |s: &str, eff_max_w: f32, ml: u8, line_h_override: f32| -> (f32, f32) {
+        let measure_lines = |metrics: &mut Measurement<'_, H>, s: &str, eff_max_w: f32, ml: u8, line_h_override: f32| -> (f32, f32) {
             if let Some(sm) = styled_measure {
                 if !families.is_empty()
                     || font_variant_numeric != 0
@@ -258,8 +259,8 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                         0.0
                     };
                     let pw = ((pc as f32) * char_w + p_extra).max(0.0);
-                    if eff_max_w.is_finite() && eff_max_w > 0.0 && pw > eff_max_w {
-                        total_lines += (pw / eff_max_w).ceil().max(1.0);
+                    if eff_max_w.is_finite() && pw > eff_max_w {
+                        total_lines += (pw / eff_max_w).ceil().clamp(1.0, pc as f32);
                         max_line_w = max_line_w.max(eff_max_w);
                     } else {
                         total_lines += 1.0;
@@ -274,53 +275,81 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 (max_line_w, lines * line_h)
             }
         };
-        let mut measure_slice =
-            |s: &str, eff_max_w: f32, ml: u8| measure_lines(s, eff_max_w, ml, n.computed.inherited.line_height);
+        let line_height = n.computed.inherited.line_height;
+        let measure_slice = |metrics: &mut Measurement<'_, H>, s: &str, eff_max_w: f32, ml: u8| {
+            measure_lines(metrics, s, eff_max_w, ml, line_height)
+        };
 
+        let mut narrow = false;
         let (w, mut h) = match width_mode {
-            MeasureWidth::MaxContent => measure_slice(text, f32::INFINITY, max_lines),
+            MeasureWidth::MaxContent => {
+                let size = measure_slice(metrics, text, f32::INFINITY, max_lines);
+                narrow_text::fits(n, size.0);
+                size
+            }
             MeasureWidth::Definite(v) => {
-                let eff_max_w = if nowrap { f32::INFINITY } else { v };
-                measure_slice(text, eff_max_w, max_lines)
+                if !narrow_text::keeps_words_whole(n) {
+                    measure_slice(metrics, text, if nowrap { f32::INFINITY } else { v }, max_lines)
+                } else if v <= 0.0 {
+                    if is_flex_text(n) {
+                        let words = min_content_tokens(text, false, keep_all);
+                        n.narrow_below.set(widest_token(words, &mut |s, w, l| measure_slice(metrics, s, w, l)));
+                    }
+                    narrow = true;
+                    (0.0, 0.0)
+                } else if max_lines == 1 {
+                    // One line is as high cut as whole, so its full width tells. The cut is the core's too: a
+                    // host may first break the line where Chromium does not, as Core Text does after a slash.
+                    let (whole, line_h) = measure_slice(metrics, text, f32::INFINITY, 1);
+                    if narrow_text::is_narrow(v, whole, dpr) {
+                        narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_slice);
+                    } else {
+                        narrow_text::fits(n, v);
+                    }
+                    (whole.min(v), line_h)
+                } else {
+                    let size = measure_slice(metrics, text, v, max_lines);
+                    let one_line = if line_height > 0.0 {
+                        line_height
+                    } else {
+                        metrics.widest_letter(n, styled_measure).1
+                    };
+                    // One line that is not cut holds the whole text, so every word fits.
+                    if size.1 > one_line * 1.5 {
+                        narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_slice);
+                    } else {
+                        narrow_text::fits(n, v);
+                    }
+                    size
+                }
             }
             MeasureWidth::MinContent => {
                 if nowrap || pre {
-                    measure_slice(text, f32::INFINITY, max_lines)
+                    measure_slice(metrics, text, f32::INFINITY, max_lines)
                 } else {
                     let tokens = min_content_tokens(text, break_all, keep_all);
                     if tokens.is_empty() {
-                        measure_slice(text, f32::INFINITY, max_lines)
+                        measure_slice(metrics, text, f32::INFINITY, max_lines)
                     } else if tokens.len() == 1 {
-                        measure_slice(tokens[0], f32::INFINITY, max_lines)
+                        measure_slice(metrics, tokens[0], f32::INFINITY, max_lines)
                     } else {
-                        // Measure up to the 8 longest candidate words by approximate width weight to keep
-                        // min-content O(1) even for large paragraphs.
-                        let mut cands = tokens;
-                        cands.sort_unstable_by(|a, b| {
-                            min_content_token_weight(b)
-                                .cmp(&min_content_token_weight(a))
-                                .then_with(|| b.cmp(a))
-                        });
-                        cands.dedup();
-                        let mut min_w = 0.0f32;
-                        for tok in cands.iter().take(8) {
-                            let (tw, _) = measure_slice(tok, f32::INFINITY, 1);
-                            if tw > min_w {
-                                min_w = tw;
-                            }
-                        }
-                        let (_, mh) = measure_slice(text, min_w.max(1.0), max_lines);
+                        let min_w = widest_token(tokens, &mut |s, w, l| measure_slice(metrics, s, w, l));
+                        let (_, mh) = measure_slice(metrics, text, min_w.max(1.0), max_lines);
                         (min_w, mh)
                     }
                 }
             }
         };
         // Without spacing the host measured the letters that it draws, and finds these lines by itself. With it, the
-        // whole lines were measured first, so this is an answer of the cache.
+        // whole lines were measured first, so this is an answer of the cache. In a box without width nothing was measured.
         if H::BREAKS_LINES && width_mode != MeasureWidth::MinContent {
-            let spaced = letter_spacing.abs() > 0.001;
-            let whole = if spaced { measure_lines(text, f32::INFINITY, max_lines, 0.0).0 } else { f32::INFINITY };
+            let spaced = letter_spacing.abs() > 0.001 && !matches!(width_mode, MeasureWidth::Definite(v) if v <= 0.0);
+            let whole = if spaced { measure_lines(metrics, text, f32::INFINITY, max_lines, 0.0).0 } else { f32::INFINITY };
             n.unbroken_from.set(whole);
+        }
+        if narrow && let MeasureWidth::Definite(v) = width_mode {
+            let width = MeasureWidth::Definite(narrow_text::line_width(n, v.max(0.0)));
+            return narrow_text::layout(node_ptr, width, metrics, styled_measure, styled_font_metrics);
         }
         if trailing_breaks > 1 {
             let line_h = single_line_height(metrics, styled_font_metrics, n);
@@ -333,6 +362,16 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
     }
 }
 
+/// The width of the widest token. Measures up to the 8 longest ones by approximate width weight, so min-content stays
+/// O(1) even for large paragraphs. `measure` takes a text, a width and a line limit.
+pub(super) fn widest_token(mut tokens: Vec<&str>, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32)) -> f32 {
+    tokens.sort_unstable_by(|a, b| {
+        min_content_token_weight(b).cmp(&min_content_token_weight(a)).then_with(|| b.cmp(a))
+    });
+    tokens.dedup();
+    tokens.iter().take(8).map(|token| measure(token, f32::INFINITY, 1).0).fold(0.0, f32::max)
+}
+
 impl<H: NativeHostConfig> Doc<H> {
     // A left/top positioned leaf that fits inside its containing block cannot
     // move siblings or grow scroll overflow. Only its shrink-to-fit width changes.
@@ -343,7 +382,7 @@ impl<H: NativeHostConfig> Doc<H> {
             || n.dirty != 0 || self.layout_dirty() || !n.children.is_empty()
             || n.applied.view_kind != Some(VIEW_KIND_TEXT) || n.text.as_deref()?.is_empty()
             || !matches!(c.left, Dim::Point(_)) || !matches!(c.top, Dim::Point(_))
-            || c.right != Dim::Auto || c.bottom != Dim::Auto || c.width != Dim::Auto
+            || c.right != Dim::Auto || n.paragraph.is_some() || c.bottom != Dim::Auto || c.width != Dim::Auto
             || c.min_width != Dim::Auto || c.max_width != Dim::Auto || c.aspect_ratio != AspectRatio::Auto
             || c.height != Dim::Auto || c.min_height != Dim::Auto || c.max_height != Dim::Auto
             || c.margin_right != Dim::Point(0.) || !c.transform.is_identity() || is_flex_text(n)

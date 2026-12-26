@@ -1,7 +1,8 @@
-//! The default width of a text field, kept on its node. The character widths of its font are kept for all fields
-//! (`font_cache`): a new `size`, or a font used before, asks the host for none.
+//! The default width of a text field, kept on its node, and the widths of a few characters of a font: the ones a text
+//! field needs, "W" and "…". They are kept for all nodes (`font_cache`), so a font used before asks the host for none.
 use super::font_cache::Font;
 use super::measurement::Measurement;
+use super::text_measure::node_font_families;
 use super::*;
 use crate::controls::input_size;
 use crate::text_field_size::{CharWidths, DefaultWidth, fallback_width, intrinsic_width};
@@ -55,14 +56,7 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
                 let font = self.font_metrics(styled_font_metrics, n).unwrap_or_default();
                 let exact = self.char_advances.and_then(|f| f(self.hooks.ctx, families, size, weight, italic));
                 let (x, zero) = exact.unwrap_or_else(|| {
-                    let mut advance = |ch: &str| {
-                        styled_measure
-                            .filter(|_| !families.is_empty())
-                            .and_then(|sm| self.styled(sm, n, ch, 1, f32::INFINITY, 0))
-                            .unwrap_or_else(|| self.measure(Some(n), ch, size, weight, 1, f32::INFINITY))
-                            .0
-                    };
-                    (advance("x"), advance("0"))
+                    (self.one_line(n, "x", styled_measure).0, self.one_line(n, "0", styled_measure).0)
                 });
                 // A host that reports no widths gets Blink's Apple rule
                 // (`SimpleFontData::PlatformInit`): the advance of 'x' and the rounded ascent.
@@ -81,5 +75,42 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
         };
         widths.letter_spacing = n.computed.inherited.letter_spacing;
         widths
+    }
+
+    /// The size of `text` in `n`'s font on one line, without letter spacing.
+    unsafe fn one_line(&mut self, n: &Node, text: &str, styled_measure: Option<StyledMeasureFn>) -> (f32, f32) {
+        let i = &n.computed.inherited;
+        styled_measure
+            .filter(|_| !node_font_families(n).is_empty())
+            .and_then(|sm| self.styled(sm, n, text, 1, f32::INFINITY, 0))
+            .unwrap_or_else(|| self.measure(Some(n), text, i.font_size, i.font_weight, 1, f32::INFINITY))
+    }
+
+    /// The size of "W" in `n`'s font, without letter spacing: as high as any line of the font.
+    pub unsafe fn widest_letter(&mut self, n: &Node, styled_measure: Option<StyledMeasureFn>) -> (f32, f32) {
+        if !self.available() {
+            // No host to ask. A width of 0 says nothing about the font, and the height is the one of every text then.
+            return (0., (n.computed.inherited.font_size * 1.25).ceil());
+        }
+        let font = Font::of(n, self.dpr);
+        let kept = self.fonts.borrow().widest_letter(font);
+        if let Some(size) = kept {
+            return size;
+        }
+        let size = self.one_line(n, "W", styled_measure);
+        self.fonts.borrow_mut().keep_widest_letter(font, size);
+        size
+    }
+
+    /// The width of the "…" of a cut line in `n`'s font. `ask` gets it from the host.
+    pub fn ellipsis(&mut self, n: &Node, numeric: u8, ask: impl FnOnce(&mut Self) -> f32) -> f32 {
+        let font = Font::of(n, self.dpr);
+        let kept = self.fonts.borrow().ellipsis(font, numeric);
+        if let Some(width) = kept {
+            return width;
+        }
+        let width = ask(self);
+        self.fonts.borrow_mut().keep_ellipsis(font, numeric, width);
+        width
     }
 }

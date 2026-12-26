@@ -114,16 +114,19 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
     }
     let bold_bonus = if req.weight >= 600 { 1.05 } else { 1.0 };
     let italic_bonus = if req.italic != 0 { 1.02 } else { 1.0 };
+    // Rounded to `f32` once, as a width that a host gives. Rounded at each step, 4 characters of 11px are a bit wider than
+    // 26.4px, and in a box of 26.4px they need a second line.
     // No letter has a smallest width, as in a browser: five letters of 1 px are 2.5 px wide there.
-    let glyph_advance = font_size * 0.6 * bold_bonus * italic_bonus + req.letter_spacing;
-    let raw_w = (char_count as f32 * glyph_advance).max(0.0);
-    let width = if req.max_width.is_finite() && req.max_width > 0.0 {
+    let glyph_advance = f64::from(font_size) * 0.6 * bold_bonus * italic_bonus + f64::from(req.letter_spacing);
+    let raw_w = (char_count as f64 * glyph_advance).max(0.0) as f32;
+    // Only an infinite width means "no limit". A width of 0 leaves one character on each line.
+    let width = if req.max_width.is_finite() {
         raw_w.min(req.max_width)
     } else {
         raw_w
     };
-    let mut lines = if req.max_width.is_finite() && req.max_width > 0.0 {
-        (raw_w / req.max_width).ceil().max(1.0) as u32
+    let mut lines = if req.max_width.is_finite() {
+        (raw_w / req.max_width).ceil().max(1.0).min(char_count as f32) as u32
     } else {
         1
     };
