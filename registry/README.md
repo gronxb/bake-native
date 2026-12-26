@@ -3,7 +3,8 @@
 The official registry `bake add` copies modules from. Each module is a folder in `modules/<name>/`:
 
 - `module.json`: `name`, `version`, `description`, `bake` (the @bake-native/core versions it works with, such
-  as `>=0.0.1`; not `*`, or the docs build stops) and optionally `dependencies` (other module names).
+  as `>=0.0.1`; not `*`, or the docs build stops) and optionally `dependencies` (other module names) and
+  `upgradeNotes` (version → what `bake module upgrade` says to an app that comes from an older version).
 - `<Name>.native.ts`: the spec, the one source of truth.
 - The implementations, one per platform, named by platform: `*.ios.swift`, `*.mac.swift` (or one
   `*.swift` for both), `*.kt` (Android), `*.rs` (Windows), `*.web.ts`. The platforms a module
