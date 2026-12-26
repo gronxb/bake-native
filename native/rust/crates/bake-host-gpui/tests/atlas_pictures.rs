@@ -364,7 +364,13 @@ fn two_windows(first: WindowHandle<Page>, cx: &mut App) -> Result<String, String
     steps.push((
         "out of the cache, one window paints",
         [left, frames(1, 2)],
-        [1, 0],
+        [1, 1],
+    ));
+    std::thread::sleep(Duration::from_secs(8));
+    steps.push((
+        "the jobs have ended, the next frame of each",
+        [frames(0, 1), frames(1, 1)],
+        [0, 0],
     ));
     steps.push(("then the other", [frames(0, 2), scenes[1].1.live()], [0, 0]));
     second
