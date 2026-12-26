@@ -37,7 +37,7 @@ impl DocCore {
         let limit = n.shared_line_limit.unwrap_or(n.computed.number_of_lines);
         let lines = most_lines(n.text.as_deref().unwrap_or(""), limit);
         let height = line.zip(lines).map(|(line, lines)| line * lines as f32);
-        self.layout.ends_inside(n.layout_id, height, |page| self.sticks_in(page))
+        self.layout.ends_inside(n.layout_id, height, |_| false)
     }
 
     /// Whether a box in the page can be sticky: its limit is the end of what the page holds, with all that runs out.
