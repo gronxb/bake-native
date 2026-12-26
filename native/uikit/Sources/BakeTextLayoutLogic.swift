@@ -322,8 +322,22 @@ enum BakeTextLayoutLogic {
   ) -> (top: CGFloat, bottom: CGFloat) {
     let top = pieces.reduce(0) { max($0, -insetTop - $1.minY) }
     let bottom = pieces.reduce(0) { max($0, insetTop + $1.maxY - height) }
-    return (top > 0.5 ? ceil(top + 1) : 0, bottom > 0.5 ? ceil(bottom + 1) : 0)
+    return (rowRoom(top), rowRoom(bottom))
   }
+
+  /// The same for lines that the host breaks, in a box `height` high with `contentHeight` for its lines: from the
+  /// ascent of the first line and the descent of the last one. The box says how many lines it holds, so no text is
+  /// measured for it.
+  static func rowOverflow(
+    firstBaseline: CGFloat, ascent: Double, descent: Double, lineHeight: Double, contentHeight: CGFloat, height: CGFloat
+  ) -> (top: CGFloat, bottom: CGFloat) {
+    let lines = lineHeight > 0 ? max(1, (Double(contentHeight) / lineHeight).rounded()) : 1
+    let lastBaseline = firstBaseline + CGFloat((lines - 1) * lineHeight)
+    return (rowRoom(CGFloat(ascent) - firstBaseline), rowRoom(lastBaseline + CGFloat(descent) - height))
+  }
+
+  /// Half a point is no ink.
+  private static func rowRoom(_ overflow: CGFloat) -> CGFloat { overflow > 0.5 ? ceil(overflow + 1) : 0 }
 
   /// Computes horizontal drawing origin for a line of width `lineWidth` inside `availWidth`.
   static func alignedLineX(
