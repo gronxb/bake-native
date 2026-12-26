@@ -35,7 +35,7 @@ pub(crate) struct Rooms {
 
 impl Rooms {
     pub(super) fn forget(&mut self) {
-        self.changes += 1;
+        // Control: nothing is forgotten.
     }
 }
 
