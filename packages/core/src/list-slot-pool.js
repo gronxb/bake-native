@@ -94,7 +94,7 @@ class ListWindow {
    */
   rowChange(slot) {
     const now = this.state.current;
-    const changes = now && now !== this && getsAnotherRow(slot, now, this.row(slot), this) ? 1 : 0;
+    const changes = now && now.forSlots !== this.forSlots && getsAnotherRow(slot, now, this.row(slot), this) ? 1 : 0;
     return slot.rowChanges + changes || undefined;
   }
 
@@ -159,12 +159,20 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   const create = () => new ListSlot(created++);
   let inUse = never;
 
+  // A number that the committed window has no room for comes from a host that had no slot for this row.
+  // So the slot is drawn with it, and not first with a row that nobody looks at.
+  function hostSlot(id) {
+    const slot = new ListSlot(id);
+    if (state.current && id >= state.current.capacity) slot.index = early[2 * id + 1] ?? id;
+    return slot;
+  }
+
   // The slots stay in their places: a native list addresses them by number, and with
   // `recycleItems` the next row reuses the views of the place.
   function keepPlaces(length) {
     if (length === slots.length) return slots;
     const next = slots.slice(0, length);
-    while (next.length < length) next.push(hostBinds ? new ListSlot(next.length) : create());
+    while (next.length < length) next.push(hostBinds ? hostSlot(next.length) : create());
     return next;
   }
 
