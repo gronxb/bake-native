@@ -98,7 +98,7 @@ Scroll again and the title moves offscreen with the first contact.
 
 `List` renders a small set of rows near the visible area and reuses them as you scroll. This is called virtualization.
 
-<Callout type="warn" title="Keep the row height constant">
+<Callout type="warn" title="Choose a row height">
   With `itemHeight`, include padding, borders and separators in it, and use a single column with equal-height rows. For [rows with different heights](#close-a-section), use `estimatedItemHeight`.
   For a list inside another scrolling container, give the list its own height.
 </Callout>
@@ -118,7 +118,7 @@ Give each card a width. This renders every child, so use it for short rows.
 
 ## Keep state with the item [#keep-state-with-the-item]
 
-Store selections, drafts and expanded flags outside the row, keyed by a stable item ID.
+Store selections, drafts and expanded flags outside the row, keyed by a stable item ID. A flag that hides whole rows [goes in the item](#close-a-section).
 A row can show different items as you scroll. In React and Octane, enabling `recycleItems` keeps the row mounted, so local state can move to another contact.
 
 Give each item an `id`, or pass `keyExtractor`. When you reorder, insert or remove items, `List` can still create a row again. A text field in that row then loses focus and any text you did not store outside the row.
@@ -169,7 +169,13 @@ Return `null` for the rows of a closed section. They take no space, and the next
 
 ```tsx title="Sections that open and close"
 type Item = { id: string; section: string; header?: boolean; open?: boolean };
-const [items, setItems] = useState<Item[]>(initialItems);
+const fruit: Item[] = [
+  { id: 'fruit', section: 'Fruit', header: true },
+  { id: 'Apple', section: 'Fruit' },
+  { id: 'Pear', section: 'Fruit' },
+];
+
+const [items, setItems] = useState(fruit);
 
 const toggle = (section: string) =>
   setItems((all) => all.map((it) => (it.section === section ? { ...it, open: !it.open } : it)));
@@ -191,12 +197,12 @@ return (
 );
 ```
 
-Put `open` in the item, as above, not in [state beside the data](#keep-state-with-the-item). A new item always tells the list to measure its row again.
+Put `open` in the item, as above, not in state beside the data. A new item tells the list to measure its row again.
 
 Most closed rows are not rendered. When other state opens only some rows of a section, the list may not notice, and those rows stay closed.
 
 <Callout type="warn" title="Many closed sections on one screen">
-  On iOS, Android, macOS and Windows, a list has 24 rows to use. Each closed section near the screen needs one, next to the rows you see. A section without one stays closed.
+  On iOS, Android, macOS and Windows, a list has 24 rows to use. Each closed section near the screen needs one, next to the rows you see. A section without one stays closed until a row is free, also with new items.
 
   With 20 headers on the screen and all sections closed, set `initialCount` to 40 or more.
 </Callout>
@@ -211,7 +217,7 @@ Larger `overscan` values can keep more rows in memory.
 
   itemHeight: { type: 'number', description: 'Height in pixels of one complete row, the same for all rows. Use a positive number known at build time. Pass this or estimatedItemHeight, not both.' },
 
-  estimatedItemHeight: { type: 'number', description: 'Height in pixels of a row that was not measured yet, for rows with different heights. Needs a style.' },
+  estimatedItemHeight: { type: 'number', description: 'Height in pixels of a row that was not measured yet, for rows with different heights. Use a positive number known at build time. Needs a style.' },
 
   renderItem: { type: '({ item, index }) => JSX', required: true, description: 'Render a single row using its value and zero-based index.' },
 

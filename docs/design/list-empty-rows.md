@@ -15,7 +15,7 @@ Rows of height 0 that follow each other are a **run**. A row without an element 
 | What happens | Marked |
 |---|---|
 | A row gets another item in the data | that row |
-| A row of a run grows | the empty rows next to it |
+| A row of a run grows | the other empty rows of that run |
 
 Empty rows get an element in this order ([empty-rows.json](list-place/empty-rows.json) has the cases):
 
