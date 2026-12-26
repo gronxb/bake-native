@@ -9,7 +9,6 @@ use crate::host::DesktopDoc as Doc;
 use bake_core::node::Node;
 use bake_core::style::Frame;
 use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
-use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use serde_json::{Value, json};
 
 mod controls;
@@ -398,13 +397,11 @@ unsafe fn scroll_axes(doc: &Doc, node: *const Node) -> (bool, bool) {
             hidden_below > 0.5 && !unsafe { doc.root_scroll_locked() },
         );
     }
-    match unsafe { (*node).effective_view_kind() } {
-        VIEW_KIND_SCROLL | VIEW_KIND_LIST => {
-            let (_, (max_x, max_y)) = unsafe { doc.node_scroll_metrics(node) };
-            (max_x > 0.5, max_y > 0.5)
-        }
-        _ => (false, false),
+    if !unsafe { (*node).takes_scroll() } {
+        return (false, false);
     }
+    let (_, (max_x, max_y)) = unsafe { doc.node_scroll_metrics(node) };
+    (max_x > 0.5, max_y > 0.5)
 }
 
 /// Build the desktop accessibility tree from `bake-core::Doc`, enriching empty input labels with

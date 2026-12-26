@@ -409,7 +409,7 @@ impl DocCore {
             }
             // A scroll container that the hit box was lifted out of does not scroll it.
             if n.is_root
-                || (host.is_null() && matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST))
+                || (host.is_null() && n.takes_scroll())
             {
                 let (_, (x, y)) = self.node_scroll_metrics(node);
                 axes.x &= x > 0.;

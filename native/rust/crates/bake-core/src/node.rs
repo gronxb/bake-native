@@ -414,10 +414,40 @@ impl Node {
         {
             base = VIEW_KIND_VIEW;
         }
-        if base == VIEW_KIND_VIEW && (self.computed.overflow_x == 2 || self.computed.overflow_y == 2) {
+        let auto = self.computed.overflow_x == 2 || self.computed.overflow_y == 2;
+        if base == VIEW_KIND_VIEW && (auto || self.is_scrolled_and_hidden()) {
             return VIEW_KIND_SCROLL;
         }
         base
+    }
+
+    /// A view that was scrolled and has `overflow: hidden` now. Its host keeps the scroll view, which draws and hits the
+    /// content at the offset, and no finger moves it (CSS Overflow 3 §3.1). It is a plain view at (0, 0).
+    pub fn holds_scroll(&self) -> bool {
+        self.computed.overflow_x != 2
+            && self.computed.overflow_y != 2
+            && self.is_scrolled_and_hidden()
+            && self.kind.host_view_kind() != VIEW_KIND_SCROLL
+            && self.effective_view_kind() == VIEW_KIND_SCROLL
+    }
+
+    /// Whether the user and the app can scroll this box.
+    pub fn takes_scroll(&self) -> bool {
+        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) && !self.holds_scroll()
+    }
+
+    fn is_scrolled_and_hidden(&self) -> bool {
+        (self.scroll_x, self.scroll_y) != (0.0, 0.0) && self.hides_overflow()
+    }
+
+    /// `overflow` other than `visible` and `clip`, which is no scroll container (CSS Overflow 3 §3.1). `computed` has
+    /// one number for `hidden` and `clip`.
+    fn hides_overflow(&self) -> bool {
+        use bake_css::CssOverflow::{Clip, Visible};
+        (self.computed.overflow_x != 0 || self.computed.overflow_y != 0)
+            && !self.css_computed.as_deref().is_some_and(|css| {
+                matches!((css.overflow_x, css.overflow_y), (Clip | Visible, Clip | Visible))
+            })
     }
 
     /// The offset that moves the content of this box now (CSSOM View §4). `scroll_x` and `scroll_y` outlive a time in
@@ -429,14 +459,7 @@ impl Node {
     }
 
     fn is_scroll_container(&self) -> bool {
-        // `computed` has one number for `hidden` and `clip`, which is none (CSS Overflow §3.1).
-        let clip = |css: &bake_css::ComputedStyle| {
-            use bake_css::CssOverflow::{Clip, Visible};
-            matches!((css.overflow_x, css.overflow_y), (Clip | Visible, Clip | Visible))
-        };
-        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST)
-            || ((self.computed.overflow_x != 0 || self.computed.overflow_y != 0)
-                && !self.css_computed.as_deref().is_some_and(clip))
+        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) || self.hides_overflow()
     }
 }
 

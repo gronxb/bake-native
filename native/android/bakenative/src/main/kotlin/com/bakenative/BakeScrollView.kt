@@ -440,9 +440,8 @@ class BakeScroll(context: Context) : BakeView(context) {
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (scrollLocked) {
-            return false
-        }
+        // As any other view: it takes the press of its own box, if it has one.
+        if (scrollLocked) return super.onTouchEvent(ev)
         if (velocityTracker == null) velocityTracker = VelocityTracker.obtain()
         velocityTracker?.addMovement(ev)
         when (ev.actionMasked) {

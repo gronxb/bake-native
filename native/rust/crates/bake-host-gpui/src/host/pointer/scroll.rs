@@ -85,6 +85,9 @@ impl BakeDesktopHost {
         delta_x: f32,
         delta_y: f32,
     ) -> bool {
+        if unsafe { (*cur).holds_scroll() } {
+            return false;
+        }
         let vk = unsafe { (*cur).effective_view_kind() };
         if vk == VIEW_KIND_LIST {
             let raw = unsafe { (*cur).view };

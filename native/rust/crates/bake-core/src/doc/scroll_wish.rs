@@ -41,8 +41,8 @@ impl DocCore {
     }
 
     /// Whether `node` takes a scroll that the app asks for (CSSOM View §6.1): it has a box, and that box scrolls. The
-    /// styles have to be settled. A view with `overflow: auto` or `scroll` counts as a scroll view here. No host scrolls
-    /// a view with `hidden`, which a browser does for a call.
+    /// styles have to be settled. A view with `overflow: auto` or `scroll` counts as a scroll view here. One with
+    /// `hidden` does not, although a browser scrolls it for a call.
     unsafe fn takes_scroll(&self, node: *mut Node) -> bool {
         let mut up = node;
         while !(*up).is_root {
@@ -51,7 +51,8 @@ impl DocCore {
             }
             up = (*up).parent;
         }
-        (*node).is_root || !matches!((*node).effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_TEXT)
+        (*node).is_root
+            || !(matches!((*node).effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_TEXT) || (*node).holds_scroll())
     }
 
     /// The offset that `node` can show, after a layout. Only a scroll view, a list and the page have a limit.
