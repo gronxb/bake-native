@@ -16,6 +16,8 @@ const KEY = mac
   : { enter: 13, escape: 27, a: 65, erase: 8, end: 35 };
 const PORT = 4180;
 const SECOND = 4181;
+// A hosted Mac has 1024x768 points, with a menu bar above and the Dock below.
+const [WIDE, HIGH] = mac ? [1000, 640] : [1100, 760];
 const at = (port) => `http://127.0.0.1:${port}`;
 // The test server hands out "access-<number>-<its id>" as a token (FakeHost.ts); the last one takes any other long secret.
 const secrets = [
@@ -213,9 +215,8 @@ async function look(title) {
   } finally {
     fs.rmSync(file, { force: true });
   }
-  const { w, h, colours, most, share, lines, error } = seen;
+  const { w, h, colours, most, share, error } = seen;
   say(`LOOK ${title}: ${error ?? `${w}x${h}, ${colours} colours, ${(share * 100).toFixed(1)}% ${most}`}`);
-  if (lines) say(`READ ${title}: ${lines.map((line) => line.text).join(' / ')}`);
   return { colours, most, share };
 }
 
@@ -276,12 +277,22 @@ async function walk() {
   const allowed = await ask({ do: 'allowed' });
   say(`allowed: pictures ${allowed.pictures}, controls ${allowed.controls}`);
   if (!allowed.pictures || !allowed.controls) throw new Error('the runner does not let the driver see or press');
-  await resize(1100, 760);
+  await resize(WIDE, HIGH);
 
   await part(1, 'the first start', async () => {
     await see('No environments connected*');
     const { colours } = await look('welcome');
     check(colours > 50, 'the picture is empty');
+    // The tree comes parents first: the last node before it that is less deep holds the entry.
+    const nodes = await all();
+    if (mac) {
+      let entry = nodes.findIndex((node) => node.seen && node.name === 'Chats');
+      for (let i = entry - 1; i >= 0; i--)
+        if (nodes[i].depth < nodes[entry].depth) {
+          entry = i;
+          check(nodes[i].name !== 'New thread', 'the entries of the rail lie in the button "New thread"');
+        }
+    }
   });
   await part(2, 'a wrong code', async () => {
     await pair('WRONGCODE');
@@ -539,11 +550,11 @@ async function walk() {
   });
   await part(31, 'narrow and wide', async () => {
     await thread('Cache the');
-    await resize(520, 760);
+    await resize(520, HIGH);
     await see('Cache the*');
     check(!(await has('Upgrade the*')), 'still two columns');
     await look('narrow');
-    await resize(1100, 760);
+    await resize(WIDE, HIGH);
     await see('Upgrade the*', inList);
     await see('Cache the*', (node) => !inList(node));
   });
@@ -593,7 +604,7 @@ async function walk() {
   await part(4, 'closed and opened again', async () => {
     await stopApp();
     await startApp();
-    await resize(1100, 760);
+    await resize(WIDE, HIGH);
     await see('Back again*', inList, 20_000);
     await until('the threads of both servers', async () => pick(await all(), 'Cache the*', inList).length === 2);
     await look('second start');

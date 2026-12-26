@@ -2,7 +2,6 @@
 // one line. Only for a hosted Mac, where nobody's screen, mouse or keyboard is in use.
 import AppKit
 import ApplicationServices
-import Vision
 
 guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" else {
   print("only on a hosted runner")
@@ -98,7 +97,7 @@ func resize(_ width: Double, _ height: Double) -> Bool {
   var value: CFTypeRef?
   AXUIElementCopyAttributeValue(program, kAXWindowsAttribute as CFString, &value)
   guard let window = (value as? [AXUIElement])?.first else { return false }
-  var corner = CGPoint(x: 20, y: 40), wanted = CGSize(width: width, height: height)
+  var corner = CGPoint(x: 10, y: 30), wanted = CGSize(width: width, height: height)
   AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &corner)!)
   return AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &wanted)!) == .success
 }
@@ -117,21 +116,9 @@ func read(_ file: String) -> [String: Any] {
     count[color, default: 0] += 1
   }
   let most = count.max { $0.value < $1.value }!
-  let ask = VNRecognizeTextRequest()
-  ask.recognitionLevel = .accurate
-  ask.recognitionLanguages = ["en-US", "ko-KR"]
-  do { try VNImageRequestHandler(cgImage: image).perform([ask]) } catch { return ["error": "\(error)"] }
-  var lines: [[String: Any]] = []
-  for result in ask.results ?? [] {
-    let box = result.boundingBox
-    lines.append([
-      "text": result.topCandidates(1).first?.string ?? "", "x": Int(box.minX * Double(w)), "y": Int((1 - box.maxY) * Double(h)),
-      "w": Int(box.width * Double(w)), "h": Int(box.height * Double(h)),
-    ])
-  }
   return [
     "w": w, "h": h, "colours": count.count, "most": String(format: "#%06x", most.key),
-    "share": Double(most.value) / Double(w * h), "lines": lines,
+    "share": Double(most.value) / Double(w * h),
   ]
 }
 
