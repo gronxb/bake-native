@@ -3,7 +3,7 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ffi::{CStr, OsString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -69,29 +69,35 @@ pub(super) fn dev_platform_name() -> &'static str {
     if cfg!(target_os = "macos") { "mac" } else { "windows" }
 }
 
+/// The folder for app data, from the variables `LOCALAPPDATA` and `HOME`.
+fn app_data_of(local_app_data: Option<OsString>, home: Option<OsString>) -> PathBuf {
+    let in_home = if cfg!(target_os = "macos") { "Library/Application Support" } else { ".config" };
+    local_app_data
+        .map(PathBuf::from)
+        .or_else(|| home.map(|home| PathBuf::from(home).join(in_home)))
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+#[cfg(not(test))]
+fn app_data() -> PathBuf {
+    app_data_of(std::env::var_os("LOCALAPPDATA"), std::env::var_os("HOME"))
+}
+
+/// Unit tests save under a temporary folder of their process, never in the app data of whoever runs them.
+#[cfg(test)]
+fn app_data() -> PathBuf {
+    std::env::temp_dir().join(format!("bake-host-state-{}", std::process::id()))
+}
+
 /// The file `key` is saved in on this machine, under `folder` of this user's app data.
 pub(super) fn store_path(folder: &str, key: &str) -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|h| {
-                #[cfg(target_os = "macos")]
-                {
-                    PathBuf::from(h).join("Library/Application Support")
-                }
-                #[cfg(not(target_os = "macos"))]
-                {
-                    PathBuf::from(h).join(".config")
-                }
-            })
-        })
-        .unwrap_or_else(std::env::temp_dir);
     let mut hash: u64 = 0xcbf29ce484222325;
     for b in key.as_bytes() {
         hash ^= *b as u64;
         hash = hash.wrapping_mul(0x100000001b3);
     }
-    base.join("BakeNative")
+    app_data()
+        .join("BakeNative")
         .join(folder)
         .join(format!("{hash:016x}.txt"))
 }
@@ -373,6 +379,15 @@ mod tests {
         clear_persisted_state(&cleared);
         clear_persisted_state(&kept);
         assert!(!kept_path.exists());
+    }
+
+    #[test]
+    fn app_data_is_local_app_data_then_the_home_folder() {
+        let some = |path: &str| Some(OsString::from(path));
+        assert_eq!(app_data_of(some("/local"), some("/home")), Path::new("/local"));
+        let in_home = if cfg!(target_os = "macos") { "/home/Library/Application Support" } else { "/home/.config" };
+        assert_eq!(app_data_of(None, some("/home")), Path::new(in_home));
+        assert_eq!(app_data_of(None, None), std::env::temp_dir());
     }
 
     /// Compares paths only: a test that fails here has written nothing.
