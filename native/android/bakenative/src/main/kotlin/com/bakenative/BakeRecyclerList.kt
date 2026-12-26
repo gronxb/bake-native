@@ -149,7 +149,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                 if (moved && coast.scrolled(dx, dy)) dismissKeyboardForUserInteraction(recyclerView)
                 val offset = computeCurrentScrollOffsetDp()
                 if (offset != null) {
-                    if (!suppressPinUpdate && !programmaticSmoothScroll && (userInitiatedScroll || moved)) {
+                    if (!suppressPinUpdate && (userInitiatedScroll || moved)) {
                         glide.stop()
                         metrics.onUserScroll(offset)
                     } else {
