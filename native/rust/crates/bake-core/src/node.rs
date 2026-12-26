@@ -415,18 +415,18 @@ impl Node {
             base = VIEW_KIND_VIEW;
         }
         let auto = self.computed.overflow_x == 2 || self.computed.overflow_y == 2;
-        if base == VIEW_KIND_VIEW && (auto || self.is_scrolled_and_hidden()) {
+        if base == VIEW_KIND_VIEW && (auto || self.is_hidden_scroller()) {
             return VIEW_KIND_SCROLL;
         }
         base
     }
 
     /// A view that was scrolled and has `overflow: hidden` now. Its host keeps the scroll view, which draws and hits the
-    /// content at the offset, and no finger moves it (CSS Overflow 3 §3.1). It is a plain view at (0, 0).
+    /// content at the offset, and no finger moves it (CSS Overflow 3 §3.1). A hidden view that was never scrolled is a plain one.
     pub fn holds_scroll(&self) -> bool {
         self.computed.overflow_x != 2
             && self.computed.overflow_y != 2
-            && self.is_scrolled_and_hidden()
+            && self.is_hidden_scroller()
             && self.kind.host_view_kind() != VIEW_KIND_SCROLL
             && self.effective_view_kind() == VIEW_KIND_SCROLL
     }
@@ -436,8 +436,11 @@ impl Node {
         matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) && !self.holds_scroll()
     }
 
-    fn is_scrolled_and_hidden(&self) -> bool {
-        (self.scroll_x, self.scroll_y) != (0.0, 0.0) && self.hides_overflow()
+    /// Scrolled, or held already: also when shorter content brings it back to (0, 0), it stays what it is until its
+    /// `overflow` changes. Its native view is not made anew then.
+    fn is_hidden_scroller(&self) -> bool {
+        let held = || self.applied.handlers.is_some_and(|mask| mask & crate::style_keys::HOST_SCROLL_HELD != 0);
+        self.hides_overflow() && ((self.scroll_x, self.scroll_y) != (0.0, 0.0) || held())
     }
 
     /// `overflow` other than `visible` and `clip`, which is no scroll container (CSS Overflow 3 §3.1). `computed` has

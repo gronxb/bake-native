@@ -583,6 +583,41 @@ fn a_box_without_rounded_corners_resolves_its_border_without_an_allocation() {
     assert!(matches!(allocations(12.), (Some(1..), Some(1..))), "setup failed: nothing was counted");
 }
 
+/// A scrolled box that is `overflow: hidden` now keeps its scroll view and a mark for the host. To know that costs no
+/// allocation, and a commit of it allocates no more than one of the same box while it scrolls.
+#[test]
+fn a_commit_of_a_held_box_allocates_no_more_than_one_of_a_scroller() {
+    unsafe {
+        let mut doc = direct();
+        let root = doc.root;
+        let (scroll, content) = (doc.create_node(Tag::View), doc.create_node(Tag::View));
+        doc.insert_node(root, scroll, std::ptr::null_mut());
+        doc.insert_node(scroll, content, std::ptr::null_mut());
+        doc.set_attr(content, "style", Some("width:200px;height:400px;flex-shrink:0"));
+        let mut commits = |overflow: &str| {
+            let mut counted = None;
+            for round in 0..6 {
+                let opacity = if round % 2 == 0 { 0.5 } else { 0.75 };
+                let style = format!("width:200px;height:100px;flex-shrink:0;opacity:{opacity};overflow:{overflow}");
+                doc.set_attr(scroll, "style", Some(&style));
+                doc.host.calls.clear();
+                ALLOCATIONS.set(Some(0));
+                doc.commit(390., 844.);
+                counted = ALLOCATIONS.replace(None);
+                assert!(!doc.host.calls.is_empty(), "SETUP: the commit visits the box");
+                doc.set_scroll_offset(scroll, 0., 150.);
+            }
+            ALLOCATIONS.set(Some(0));
+            let held = (*scroll).holds_scroll();
+            assert_eq!((held, ALLOCATIONS.replace(None)), (overflow == "hidden", Some(0)), "{overflow}");
+            counted.unwrap()
+        };
+        let scrolls = commits("auto");
+        let held = commits("hidden");
+        assert!(held <= scrolls, "held {held}, scrolls {scrolls}");
+    }
+}
+
 #[test]
 fn layout_resize_preserves_absolute_pivot_in_pixels() {
     unsafe {
