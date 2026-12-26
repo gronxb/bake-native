@@ -230,7 +230,17 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" list-place-red
-      - name: 'Expected green: the whole iOS suite, 776 tests, #1312'
+      - name: 'EXPECTED RED: BakeListScrollGoalTests, 1 of 12'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" list-goal-red
+      - name: 'Expected green: BakeListScrollGoalTests, 12 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" list-goal-green
+      - name: 'Expected green: the whole iOS suite, 779 tests, #1312'
         if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}

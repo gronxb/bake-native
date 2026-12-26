@@ -48,6 +48,7 @@ pub(crate) struct CachedFontLine {
     pub advance: f32,
     pub ascent: f32,
     pub descent: f32,
+    pub fonts: crate::drawn_text::DrawnFonts,
 }
 
 pub struct SvgImageCache {
@@ -192,6 +193,7 @@ impl SvgImageCache {
 
     pub(crate) fn get_or_raster_font_line(
         &mut self,
+        node: usize,
         key: crate::fonts::FontLineKey,
         raster: impl FnOnce() -> Option<crate::fonts::RasterizedLine>,
     ) -> Option<(Arc<RenderImage>, f32, f32, f32, f32, f32, f32, f32)> {
@@ -206,9 +208,11 @@ impl SvgImageCache {
                 advance: r.advance,
                 ascent: r.ascent,
                 descent: r.descent,
+                fonts: r.fonts,
             })
         });
         let line = slot.as_mut()?;
+        self.drawn_text.fonts(node, &line.fonts);
         Some((
             line.picture.show(),
             line.offset_x,

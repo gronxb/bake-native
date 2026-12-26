@@ -28,8 +28,48 @@
       "BakeListPlaceTests/testAViewThatIsMadeAgainTakesNoOldChange": "passed"
     }
   },
+  "list-goal-red": {
+    "commit": "d9b97b249d40f6e6160290d050ac71fff9a08f97",
+    "rust": false,
+    "only": ["BakeListScrollGoalTests"],
+    "expected": {
+      "BakeListScrollGoalTests/testWithoutAChangeTheWayIsTheOneOfUIKit": "passed",
+      "BakeListScrollGoalTests/testTheWayEndsAtItsPlaceWithoutAJumpAndNeverGoesBack": "passed",
+      "BakeListScrollGoalTests/testTheWayUpEndsAtItsRowToo": "passed",
+      "BakeListScrollGoalTests/testAFixedOffsetMissesTheRow": "passed",
+      "BakeListScrollGoalTests/testRowsThatComeOrGoTakeTheGoalAlong": "passed",
+      "BakeListScrollGoalTests/testEachChangeIsReportedOnce": "passed",
+      "BakeListScrollGoalTests/testTheListIsWhereItsScrollHasIt": "passed",
+      "BakeListScrollGoalTests/testAScrollOfTheReaderEndsTheGoal": "passed",
+      "BakeListScrollGoalTests/testRowsThatComeBeforeTheHeightsLeaveTheGoalOfAScrollWithoutAnimation": {
+        "must": [221, 221, 221, 221]
+      },
+      "BakeListScrollGoalTests/testAScrollWithoutAnimationEndsWhenItsRowGoesOrOnlyTheCountChanges": "passed",
+      "BakeListScrollGoalTests/testAListThatFollowsItsEndGoesToTheNewEnd": "passed",
+      "BakeListScrollGoalTests/testAnotherScrollReplacesTheGoal": "passed"
+    }
+  },
+  "list-goal-green": {
+    "commit": "f8e87f4fe911c8dc2ebf4142874e1b8bd71d37d6",
+    "rust": false,
+    "only": ["BakeListScrollGoalTests"],
+    "expected": {
+      "BakeListScrollGoalTests/testWithoutAChangeTheWayIsTheOneOfUIKit": "passed",
+      "BakeListScrollGoalTests/testTheWayEndsAtItsPlaceWithoutAJumpAndNeverGoesBack": "passed",
+      "BakeListScrollGoalTests/testTheWayUpEndsAtItsRowToo": "passed",
+      "BakeListScrollGoalTests/testAFixedOffsetMissesTheRow": "passed",
+      "BakeListScrollGoalTests/testRowsThatComeOrGoTakeTheGoalAlong": "passed",
+      "BakeListScrollGoalTests/testEachChangeIsReportedOnce": "passed",
+      "BakeListScrollGoalTests/testTheListIsWhereItsScrollHasIt": "passed",
+      "BakeListScrollGoalTests/testAScrollOfTheReaderEndsTheGoal": "passed",
+      "BakeListScrollGoalTests/testRowsThatComeBeforeTheHeightsLeaveTheGoalOfAScrollWithoutAnimation": "passed",
+      "BakeListScrollGoalTests/testAScrollWithoutAnimationEndsWhenItsRowGoesOrOnlyTheCountChanges": "passed",
+      "BakeListScrollGoalTests/testAListThatFollowsItsEndGoesToTheNewEnd": "passed",
+      "BakeListScrollGoalTests/testAnotherScrollReplacesTheGoal": "passed"
+    }
+  },
   "whole-suite-list": {
-    "commit": "b774d5e5897df8daee0c7c237b50359692ab8e20",
+    "commit": "f8e87f4fe911c8dc2ebf4142874e1b8bd71d37d6",
     "rust": true,
     "only": [],
     "expected": {
@@ -213,9 +253,12 @@
       "BakeListPlaceTests/testTwoChangesInOneEventBothCount": "passed",
       "BakeListPlaceTests/testValuesMoveWithTheirRows": "passed",
       "BakeListScrollGoalTests/testAFixedOffsetMissesTheRow": "passed",
+      "BakeListScrollGoalTests/testAListThatFollowsItsEndGoesToTheNewEnd": "passed",
       "BakeListScrollGoalTests/testAScrollOfTheReaderEndsTheGoal": "passed",
+      "BakeListScrollGoalTests/testAScrollWithoutAnimationEndsWhenItsRowGoesOrOnlyTheCountChanges": "passed",
       "BakeListScrollGoalTests/testAnotherScrollReplacesTheGoal": "passed",
       "BakeListScrollGoalTests/testEachChangeIsReportedOnce": "passed",
+      "BakeListScrollGoalTests/testRowsThatComeBeforeTheHeightsLeaveTheGoalOfAScrollWithoutAnimation": "passed",
       "BakeListScrollGoalTests/testRowsThatComeOrGoTakeTheGoalAlong": "passed",
       "BakeListScrollGoalTests/testTheListIsWhereItsScrollHasIt": "passed",
       "BakeListScrollGoalTests/testTheWayEndsAtItsPlaceWithoutAJumpAndNeverGoesBack": "passed",

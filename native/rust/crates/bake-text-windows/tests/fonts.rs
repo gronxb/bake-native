@@ -197,3 +197,21 @@ fn a_slanted_instance_draws_italic_text_only() {
     // DirectWrite may still hold the file.
     let _ = std::fs::remove_file(file);
 }
+
+/// What the layout dump reports: the faces that draw, not the families the style asks for.
+#[test]
+fn a_paragraph_names_the_faces_that_draw_it() {
+    let font = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bake-text/corpus/fonts/BakeCorpusSans-Regular.ttf");
+    let b = DirectWriteBackend::with_font_files(&[font]).unwrap();
+    let names = |text: &str, families: &[&str]| {
+        let text: Vec<u16> = text.encode_utf16().collect();
+        let s = style(families);
+        b.drawn_families(&b.shape(&text, &[ShapeRun { range: 0..text.len(), style: &s }]).paragraph)
+    };
+    assert_eq!(names("ok", &["Bake Corpus Sans"]), ["Bake Corpus Sans"]);
+    assert_eq!(names("ok", &["No Such Family"]), ["Times New Roman"]);
+    // Thai is not in the corpus face: another font draws it, and the report has its name.
+    let mixed = names("ok สวัสดี", &["Bake Corpus Sans"]);
+    assert_eq!(mixed[0], "Bake Corpus Sans", "{mixed:?}");
+    assert!(mixed.iter().any(|name| !name.is_empty() && name != "Bake Corpus Sans"), "{mixed:?}");
+}
