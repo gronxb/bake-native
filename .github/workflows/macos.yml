@@ -225,6 +225,16 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" --compile
+      - name: 'EXPECTED RED: SeamKerningTests, 2 of 2'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" seam-kerning-red
+      - name: 'Expected green: SeamKerningTests, 2 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" seam-kerning-green
       - name: 'Expected green: BakeTextDrawnLinesTests, 8 tests'
         if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:

@@ -1,6 +1,28 @@
 {
+  "seam-kerning-red": {
+    "commit": "9a5a8f4031b61786e1f9cfd3fa9ad770a300641f",
+    "rust": true,
+    "only": ["SeamKerningTests"],
+    "expected": {
+      "SeamKerningTests/testTheBoxIsAsWideAsInChromium": {
+        "failed": [39]
+      },
+      "SeamKerningTests/testTheLettersStandWhereTheyStandInOneColor": {
+        "failed": [50]
+      }
+    }
+  },
+  "seam-kerning-green": {
+    "commit": "7c976484d411108bad6bf24e5fc0e2696e831681",
+    "rust": true,
+    "only": ["SeamKerningTests"],
+    "expected": {
+      "SeamKerningTests/testTheBoxIsAsWideAsInChromium": "passed",
+      "SeamKerningTests/testTheLettersStandWhereTheyStandInOneColor": "passed"
+    }
+  },
   "drawn-lines-980": {
-    "commit": "669225311503ec4e1f11b1bbf2387f29cf73d814",
+    "commit": "42fe35bb9cb6e6bc48ac7836e5edf8ebf5c42cfa",
     "rust": true,
     "only": ["BakeTextDrawnLinesTests"],
     "expected": {
@@ -16,7 +38,7 @@
     "args": ["SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES"]
   },
   "whole-suite-980": {
-    "commit": "669225311503ec4e1f11b1bbf2387f29cf73d814",
+    "commit": "42fe35bb9cb6e6bc48ac7836e5edf8ebf5c42cfa",
     "rust": false,
     "only": [],
     "expected": {
@@ -822,7 +844,7 @@
     }
   },
   "narrow-text-without-inset-980": {
-    "commit": "669225311503ec4e1f11b1bbf2387f29cf73d814",
+    "commit": "42fe35bb9cb6e6bc48ac7836e5edf8ebf5c42cfa",
     "rust": false,
     "only": ["NarrowTextTests"],
     "expected": {
