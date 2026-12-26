@@ -129,6 +129,46 @@ fn inline_ellipsis_uses_block_style_rather_than_cut_span_style() {
     }
 }
 
+/// The painter draws a line as wide as its piece, also where the core cuts a word. The "…" has none (#442).
+#[test]
+fn each_placed_piece_has_its_line_and_the_ellipsis_has_none() {
+    unsafe {
+        for (css, child, text, want) in [
+            ("width: 10px", false, "Mina Kim", vec![("Mina", 40., 1), ("Kim", 30., 1)]),
+            ("width: 55px; overflow-wrap: anywhere", true, "extraordinary", vec![("extra", 50., 1), ("ordin", 50., 1), ("ary", 30., 1)]),
+            (
+                "width: 85px; overflow: hidden; -webkit-line-clamp: 1; text-overflow: ellipsis",
+                false, "extraordinary", vec![("extraor", 70., 1), ("…", 10., 0)],
+            ),
+        ] {
+            let mut doc = document();
+            doc.styled_measure = Some(|_, _, text, _, _, _, _, _, _, _| Some((text.chars().count() as f32 * 10., 20.)));
+            doc.set_stylesheet("test", &format!(
+                ".p {{ font-size: 16px; line-height: 20px; text-decoration: underline; {css} }} .box {{ background-color: red }}"
+            ));
+            let p = doc.create_node(Tag::Text);
+            doc.set_attr(p, "class", Some("p"));
+            doc.insert_node(doc.root, p, std::ptr::null_mut());
+            if child {
+                let part = doc.create_node(Tag::Text);
+                doc.set_attr(part, "class", Some("box"));
+                doc.set_text(part, text);
+                doc.insert_node(p, part, std::ptr::null_mut());
+            } else {
+                doc.set_text(p, text);
+            }
+            doc.commit(320., 480.);
+            let PaintContent::Text { fragments, .. } = content(&doc, p) else { panic!("expected Text") };
+            let pieces: Vec<_> = fragments
+                .iter()
+                .filter(|f| !f.run.text.trim().is_empty())
+                .map(|f| (f.run.text.trim_end(), f.frame.w, f.run.text_decoration & 3))
+                .collect();
+            assert_eq!(pieces, want, "{css}");
+        }
+    }
+}
+
 /// The core sends 2 for a cut text whose font has no "…". The host cuts the text for that value too.
 #[test]
 fn a_text_whose_font_has_no_ellipsis_still_ends_in_a_sign() {

@@ -130,6 +130,83 @@ final class NarrowTextTests: XCTestCase {
     }
   }
 
+  /// What the label shows on the screen: a view does not draw outside of its own bounds.
+  private func picture(_ label: BakeText, _ area: CGRect) throws -> (_ x: CGFloat, _ y: CGFloat) -> Bool {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = CGFloat(label.textScale)
+    format.preferredRange = .standard
+    let image = UIGraphicsImageRenderer(size: area.size, format: format).image { renderer in
+      let ctx = renderer.cgContext
+      UIColor.white.setFill()
+      renderer.fill(CGRect(origin: .zero, size: area.size))
+      ctx.translateBy(x: -area.minX, y: -area.minY)
+      if let overlay = label.overflowTextView {
+        ctx.clip(to: overlay.frame)
+        ctx.translateBy(x: overlay.frame.minX, y: overlay.frame.minY)
+        overlay.draw(overlay.bounds)
+      } else {
+        ctx.clip(to: label.bounds)
+        label.draw(label.bounds)
+      }
+    }
+    let source = try XCTUnwrap(image.cgImage)
+    let (width, height) = (source.width, source.height)
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    let copy = try XCTUnwrap(CGContext(
+      data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+      space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ))
+    copy.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+    let pixels = bytes
+    return { x, y in
+      let column = Int(((x - area.minX) * format.scale).rounded(.down))
+      let row = Int(((y - area.minY) * format.scale).rounded(.down))
+      guard (0..<width).contains(column), (0..<height).contains(row) else { return false }
+      return pixels[(row * width + column) * 4] < 128
+    }
+  }
+
+  /// Under each piece from its left to its right edge, and not under the "…" (#442).
+  private func checkUnderlines(
+    _ text: String = "Mina Kim", width: Double, css: String = "", offset: CGFloat? = nil, pieces: Int
+  ) throws {
+    let lined = "text-decoration: underline;" + (offset.map { "text-underline-offset: \($0)px;" } ?? "") + css
+    try withText(text, width: width, css: lined) { label in
+      let placed = try XCTUnwrap(label.inlinePaint).fragments
+      let words = placed.filter { !$0.isEllipsis && $0.rect.width > 6 }
+      XCTAssertEqual(words.count, pieces, "SETUP: \(placed)")
+      let ink = try picture(label, CGRect(x: 0, y: 0, width: 160, height: label.bounds.height + 20))
+      for piece in placed where piece.isEllipsis || piece.rect.width > 6 {
+        let line = BakeTextTypography.decorationLines(
+          baselineY: CGFloat(piece.baseline), fontSize: 16, ascent: Double(piece.ascent), offset: offset,
+          scale: label.textScale
+        ).underline
+        let y = (line.top + line.bottom) / 2
+        let columns = Array(stride(from: piece.rect.minX + 1, to: piece.rect.maxX - 1, by: 0.5))
+        let inked = columns.filter { ink($0, y) }.count
+        XCTAssertGreaterThan(columns.count, 8, "SETUP")
+        XCTAssertEqual(inked, piece.isEllipsis ? 0 : columns.count, "\(piece) at \(y)")
+      }
+    }
+  }
+
+  func testEachPlacedPieceHasItsUnderline() throws {
+    try checkUnderlines(width: 0, pieces: 2)
+    try checkUnderlines(width: 10, pieces: 2)
+  }
+
+  func testAPieceThatIsCutInsideAWordHasItsUnderline() throws {
+    try checkUnderlines(
+      "R0001,degnapens.com/bagekapan/mesevezens/kadepaga", width: 100,
+      css: "overflow: hidden; -webkit-line-clamp: 1; text-overflow: ellipsis;", pieces: 1
+    )
+  }
+
+  /// The underline of the last line starts below the box. The label has to make room for it.
+  func testAnUnderlineBelowTheBoxOfPlacedPiecesIsDrawn() throws {
+    try checkUnderlines(width: 0, offset: 8, pieces: 2)
+  }
+
   /// The label cuts its text itself only while it has no pieces of the core.
   func testALabelCutsItsTextAgainWhenThePiecesAreGone() {
     let address = "R0001,degnapens.com/bagekapan/mesevezens/kadepaga"

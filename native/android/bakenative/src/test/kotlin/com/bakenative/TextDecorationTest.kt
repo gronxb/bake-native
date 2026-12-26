@@ -3,6 +3,7 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -67,6 +68,33 @@ class TextDecorationTest {
         assertEquals("line-through", 2, questions(2))
         assertEquals("both", 2, questions(3))
         assertEquals("right to left, both", 2, questions(3, direction = 1))
+    }
+
+    /** The core places the pieces of a text that is wider than its box (#532). One can end inside a word. */
+    @Test
+    fun eachPlacedPieceHasBothLinesAndTheEllipsisHasNone() {
+        val drawn = ArrayList<Pair<Float, Float>>()
+        val canvas = object : Canvas(Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888)) {
+            override fun drawRect(left: Float, top: Float, right: Float, bottom: Float, paint: Paint) {
+                drawn.add(left to right)
+            }
+        }
+        val view = BakeText(RuntimeEnvironment.getApplication())
+        assertEquals("SETUP: the density", 1f, view.density, 0f)
+        fun piece(start: Int, end: Int, line: Int, x: Float, w: Float) = BakeInlineTextFragment(
+            x = x, y = line * 30f, w = w, h = 30f, baseline = line * 30f + 24f, ascent = 23f, descent = 5f,
+            utf16Start = start, utf16End = end, line = line,
+        )
+        val sign = piece(0, 0, 2, 28f, 16f).copy(runIndex = 1, isEllipsis = true)
+        // "Extra", "ordinary" and "ki", in a box without a width.
+        view.layout(0, 0, 0, 90)
+        view.applyInlinePaint(
+            emptyList(), listOf(piece(0, 5, 0, 0f, 50f), piece(5, 13, 1, 0f, 81f), piece(14, 16, 2, 10f, 18f), sign),
+        )
+        val run = BakeInlineRun("Extraordinary kim", PARITY_FONT, Color.BLACK, 20f, 400, false, 3, 0f, 30f)
+        view.applyInlineRuns(listOf(run, run.copy(text = "")))
+        view.drawBakeText(canvas)
+        assertEquals(listOf(0f to 50f, 0f to 81f, 10f to 28f).flatMap { listOf(it, it) }, drawn)
     }
 
     @Test
