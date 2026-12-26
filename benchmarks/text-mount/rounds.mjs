@@ -1,7 +1,7 @@
 // One row of text-mount in several leases: rounds of main, main, new, and in every second round the planted side. See rules-514.md.
 //   rounds.mjs lease <plan.json> <number> <results>   one lease, on one boot. It prints how far it is and never a time
-//   rounds.mjs judge <plan.json> <results> [--decided]    the answer. It refuses while a lease is missing. If something of ours ran beside a lease,
-//                                                     it says only that. --decided is for after the audit's decision: then the numbers come too
+//   rounds.mjs judge <plan.json> <results> [--decided]    the answer. It refuses while a lease is missing. What ran beside a lease comes
+//                                                     first. The numbers come only when judgedTwice of beside.mjs lets them. --decided is for after the audit's decision
 // The plan: { "kind": "remount", "page": "text-label-remount", "rounds": 48, "leases": 2, "sides": { "main": <out>, "new": <out>, "planted": <out> } },
 // with folders of build.sh. The rounds and the leases are fixed in it before the first lease: the first lease copies it, and later ones have to have the same.
 // "plantedCosts": false is for a page without planted work beside others that have it: its planted side has to stay at +3 % or below.
@@ -13,7 +13,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statfsSync, writeF
 import { homedir, loadavg } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { alarmed, besideLine, lastLook, printed, watcher } from './beside.mjs';
+import { alarmed, besideLine, judgedTwice, lastLook, marksOf, printed, watcher } from './beside.mjs';
 import { onlyKnown } from './host-processes.mjs';
 import { judge, orderOf } from './round-math.mjs';
 
@@ -134,6 +134,36 @@ export function besideOf(texts) {
   };
 }
 
+/** The marks of all leases, with the rounds counted on from lease to lease. A lease marks no round of the next one. */
+export function marksOfAll(texts) {
+  const marks = { pairs: [], load: false, unknown: false };
+  let before = 0;
+  for (const text of texts) {
+    const lines = text
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    const looks = lines.filter((line) => line.times || line.end).map((line) => line.beside ?? []);
+    const whole = lines.filter((line) => line.times).length;
+    const own = marksOf(looks);
+    marks.pairs.push(...own.pairs.filter((pair) => pair <= whole).map((pair) => before + pair));
+    marks.load ||= own.load;
+    marks.unknown ||= own.unknown;
+    before += whole;
+  }
+  return marks;
+}
+
+/** The answer with all rounds, and without the marked ones. Fewer rounds than planned are void only when it is not the marks that take them away. */
+export function answerOf(plan, texts) {
+  const leases = finishedRounds(plan, texts);
+  const starts = leases.map((_, i) => leases.slice(0, i).flat().length);
+  return judgedTwice(marksOfAll(texts), leases.flat().length, (keep) => {
+    const kept = leases.map((rounds, i) => rounds.filter((_, n) => keep(starts[i] + n + 1)));
+    return judge(kept, plan.rounds - (leases.flat().length - kept.flat().length), plan.plantedCosts);
+  });
+}
+
 const percent = (n) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}`;
 export function report(plan, { answer, whole, parts }) {
   const line = (name, sums) =>
@@ -164,9 +194,15 @@ function main(given) {
     const texts = Array.from({ length: plan.leases }, (_, i) =>
       existsSync(file(i + 1)) ? readFileSync(file(i + 1), 'utf8') : undefined,
     );
-    const rounds = finishedRounds(plan, texts);
-    const numbers = () => report(plan, judge(rounds, plan.rounds, plan.plantedCosts));
-    console.log(printed({ ...besideOf(texts), decided, file: results, numbers }));
+    const rounds = finishedRounds(plan, texts); // it throws while a lease is missing
+    const { line } = besideOf(texts);
+    const { closed, all, said } = decided
+      ? { all: judge(rounds, plan.rounds, plan.plantedCosts), said: 'opened by the decision of the audit' }
+      : answerOf(plan, texts);
+    const numbers = () => `${said}\n${report(plan, all)}`;
+    console.log(
+      printed({ line: closed ? `${line}\n${closed}` : line, alarm: !!closed, decided, file: results, numbers }),
+    );
     return;
   }
   const number = Number(rest[0]);

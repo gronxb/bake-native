@@ -7,7 +7,7 @@ import { blocksOf, waiting } from './android.mjs';
 import { alarmed, besideLine, lanesOf, lastLook, look, main, marksOf, newSince, printed, watcher } from './beside.mjs';
 import { LIST, patternsOf, processesOf, unknown } from './host-processes.mjs';
 import { chance, changesOf, judge, median, orderOf, runsOf, summary } from './round-math.mjs';
-import { besideOf, checkedPlan, finishedRounds, lease, report, timeOf } from './rounds.mjs';
+import { answerOf, besideOf, checkedPlan, finishedRounds, lease, report, timeOf } from './rounds.mjs';
 import { chosen, report as trialReport, spreadOf, startOf, starts as trialStarts, table } from './trial.mjs';
 
 const PLAN = {
@@ -398,6 +398,31 @@ test('a lease looks between two sides too, and an agent that was there only then
   const states = Array.from({ length: 60 }, (_, i) => (i === 2 ? agent('0:00.70') : ''));
   const { lines } = runLease({ beside: agentWatcher(states).next });
   expect(lines.filter((line) => line.beside)).toMatchObject([{ round: 0, beside: [{ agent: true, inside: true }] }]);
+});
+
+test('a row is judged with all rounds and without the marked ones, by the rule of its plan', () => {
+  const ran = (odd: number[], of = PLAN) =>
+    answerOf(
+      of,
+      [0, 1].map((first) =>
+        rounds(12, 0)
+          .map((times, i) => ({
+            times,
+            beside: odd.includes(first * 12 + i) ? [{ process: 'an agent', agent: true }] : [],
+          }))
+          .concat([{ end: 'whole' } as never])
+          .map((line) => JSON.stringify(line))
+          .join('\n'),
+      ),
+    );
+  expect(ran([3])).toMatchObject({
+    said: 'the same verdict without the 2 marked of 24 pairs',
+    all: { answer: 'ok' },
+    without: { answer: 'ok' },
+  });
+  expect(ran([3, 8]).closed).toContain('4 of 24 pairs are marked');
+  // The planted side costs 10 % here, which a page without planted work must not show.
+  expect(ran([3], { ...PLAN, plantedCosts: false } as never).all?.answer).toBe('CANNOT ANSWER (planted side)');
 });
 
 test('a round that breaks off names what ran beside it, though it has no line', () => {

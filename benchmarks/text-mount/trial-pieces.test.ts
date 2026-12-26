@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { runsOf } from './round-math.mjs';
-import { needed, PAGES, PLANTED_PAGES, report, runAll, sizeOf } from './trial-pieces.mjs';
+import { answerOf, needed, PAGES, PLANTED_PAGES, report, runAll, sizeOf } from './trial-pieces.mjs';
 import { LEASE_SECONDS, STARTS } from './trial.mjs';
 
 const said = ({ kind, page }: { kind: string; page: string }) =>
@@ -78,4 +78,47 @@ test('the calculation itself: less spread needs fewer rounds, and too much sprea
   const rounds = (spread: number) => needed({ spread, seconds: 20, starts: STARTS })?.rounds;
   expect(rounds(1)).toBe(12);
   expect(rounds(15)).toBeUndefined();
+});
+
+const AGENT = { process: 'an agent', agent: true, at: '14:23:09', worked: 1, listed: false, load: false };
+/** The lines of a trial of these pages in the order of their starts. `odd`: the starts, from 0, beside which something ran. */
+const trialOf = (pages: string[], slow: number[], odd: Record<number, object> = {}) => [
+  { commit: 'c' },
+  ...Array.from({ length: STARTS * pages.length }, (_, i) => ({
+    page: pages[i % pages.length],
+    ms: slow.includes(i) ? 200 : 100 + (i % 7) / 10,
+    seconds: 3,
+    beside: odd[i] ? [odd[i]] : [],
+  })),
+  { freeMib: 1 },
+];
+const byPage = PAGES.map(({ page }) => page);
+/** Needs more rounds when the starts of a page lie apart. */
+const chance = ({ spread, rounds }: { spread: number; rounds: number }) => ({
+  control: 1,
+  ok: rounds > spread ? 1 : 0,
+});
+
+test('a trial is judged with all starts and without the marked ones, and no number is there when the two differ', () => {
+  const same = answerOf([trialOf(byPage, [], { 5: AGENT })], chance);
+  expect(same.said).toBe('the same verdict without the 2 marked of 144 pairs');
+  expect(same.all!.text).not.toContain('NO ANSWER');
+  expect(same.without!.text).not.toContain('NO ANSWER');
+  const apart = answerOf([trialOf(byPage, [5, 17, 29], { 5: AGENT, 17: AGENT, 29: AGENT })], chance);
+  expect(apart.closed).toMatch(/^CANNOT ANSWER: with all pairs and without/);
+  expect(answerOf([trialOf(byPage, [], { 5: { ...AGENT, load: true } })], chance).closed).toMatch(/^VOID/);
+  const often = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i * 3, AGENT]));
+  expect(answerOf([trialOf(byPage, [], often)], chance).closed).toContain('24 of 144 pairs are marked');
+});
+
+test('the size of the planted work is judged twice with the marks of both trials', () => {
+  const pages = PLANTED_PAGES.map(({ page }) => page);
+  const old = trialOf(pages, []);
+  const planted = (odd: Record<number, object>) =>
+    trialOf(pages, [], odd).map((line) => ('ms' in line ? { ...line, ms: line.ms * 1.1 } : line));
+  expect(answerOf([old, planted({ 4: AGENT })])).toMatchObject({
+    said: 'the same verdict without the 2 marked of 72 pairs',
+    all: { answer: 'right,right,right' },
+  });
+  expect(answerOf([old, planted({ 4: { unknown: true } })]).closed).toContain('a look failed');
 });

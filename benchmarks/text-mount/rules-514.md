@@ -168,8 +168,11 @@ its conditions. No run of the new side has started.
   - **Changed on 2026-12-26, the audit: agents.** A row starts only when no agent exists on the machine. The start waits for that, at most 10 minutes. Else it does not
     start and says so. A pair or round is marked when an agent exists at one of its ends or between two of its sides, whether it works or not. Its processor time is printed for
     information. An agent that comes and goes between two looks can be missed. The agents are the lines of the list whose reason starts with `agent:`.
-  - **If something of ours ran, the first line of the result says so,** with the time and the lane's short name or the program's name. The numbers are not printed then,
-    only the name of their file. The line is sent alone, and the audit decides. After that, a second call with `--decided` prints them.
+  - **If something ran, the first line of the result says so,** with the time and the lane's short name or the program's name.
+  - **The script makes the verdict twice before anybody sees a number** (the audit, 2026-12-26, as in the other kits): with all rounds or starts and without the marked ones.
+    If both are the same, it holds and the numbers are printed. A build, a test, an install or one more device makes the row void. If the two verdicts differ, if more than
+    15 % are marked, or if a look failed, no number is printed and the audit decides. After that, a second call with `--decided` prints them.
+    `rounds.mjs` and `trial-pieces.mjs` do this. `run.py` does not judge twice: each alarm closes its numbers until the audit has decided.
   - **A row that breaks off is looked at once more,** since the disturbed round has no line of its own. If that look fails, the line says "not known", which counts as an alarm.
 - **A lease that stopped before its first run is not started,** so it may start again. This holds only when its file has no line of a round, says `"finished":0`, and the
   reason is the process check or the free space at the start. The file is kept as `lease-<n>.not-started-<k>.jsonl`. If the same lease is stopped three times, it does not

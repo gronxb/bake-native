@@ -3,14 +3,14 @@
 //   trial-pieces.mjs run <out-planted> <results> planted   12 starts of the three pages of `pieces`, about 9 minutes, in a lease of its own
 //   trial-pieces.mjs read <results> [--decided]            the rounds and leases that each row needs
 //   trial-pieces.mjs size <results> <results-planted> [--decided]   how large the planted work is, before the planted side is used in a row
-// run needs SERIAL, FLING_JAR and LANES, see beside.mjs. If something of ours ran beside a trial, only that is said;
-// --decided is for after the audit's decision: then the numbers come too.
+// run needs SERIAL, FLING_JAR and LANES, see beside.mjs. What ran beside a trial comes first. The numbers come only when
+// judgedTwice of beside.mjs lets them; --decided is for after the audit's decision.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { alarmed, besideLine, lastLook, printed, watcher } from './beside.mjs';
+import { besideLine, judgedTwice, lastLook, marksOf, printed, watcher } from './beside.mjs';
 import { onlyKnown } from './host-processes.mjs';
 import { chanceAfter, median, PLANTED, runsOf } from './round-math.mjs';
 import { freeMib, START_MIB, STOP_MIB, timeOf } from './rounds.mjs';
@@ -39,17 +39,19 @@ export function needed({ spread, seconds, starts }, chance = chanceAfter) {
   }
 }
 
-export function rowOf({ page }, starts, chance) {
+/** `left`: the starts of a page that the marks take away. */
+export function rowOf({ page }, starts, chance, left = () => 0) {
   const own = starts.filter((start) => start.page === page);
-  if (own.length !== STARTS) return { page, count: own.length };
+  if (own.length !== STARTS - left(page)) return { page, count: own.length };
   const ms = median(own.map((start) => start.ms));
   const seconds = own.reduce((sum, start) => sum + start.seconds, 0) / own.length;
   const spread = spreadOf(own.map((start) => start.ms));
-  return { page, ms, seconds, spread, needs: needed({ spread, seconds, starts: STARTS }, chance) };
+  return { page, ms, seconds, spread, needs: needed({ spread, seconds, starts: own.length }, chance) };
 }
 
-export function report(starts, chance) {
-  const rows = PAGES.map((one) => rowOf(one, starts, chance));
+const rowsOf = (starts, chance, left) => PAGES.map((one) => rowOf(one, starts, chance, left));
+export const report = (starts, chance) => textOf(rowsOf(starts, chance));
+function textOf(rows) {
   const said = rows.map((row) => {
     if (row.count !== undefined) return `${row.page}: ${row.count} of ${STARTS} starts, NO ANSWER`;
     const { page, ms, seconds, spread, needs } = row;
@@ -66,16 +68,47 @@ export function report(starts, chance) {
 }
 
 /** What the planted work adds to each page of `pieces`, in % of the old side. A row takes a planted side between the two numbers of PLANTED. */
-export function sizeOf(old, planted) {
+export function sizeOf(old, planted, left = [() => 0, () => 0]) {
   return PLANTED_PAGES.map(({ page }) => {
     const [before, after] = [old, planted].map((starts) => starts.filter((one) => one.page === page));
-    if (before.length !== STARTS || after.length !== STARTS)
+    if (before.length !== STARTS - left[0](page) || after.length !== STARTS - left[1](page))
       return `${page}: ${before.length} and ${after.length} of ${STARTS} starts, NO ANSWER`;
     const [from, to] = [before, after].map((starts) => median(starts.map((one) => one.ms)));
     const added = (to / from - 1) * 100;
     const wrong = added < PLANTED[0] || added > PLANTED[1];
     return `${page}: ${from.toFixed(2)} -> ${to.toFixed(2)} ms, planted ${added.toFixed(1)} %${wrong ? ', WRONG SIZE' : ''}`;
   }).join('\n');
+}
+
+/** The report twice, by the rule of the timed rows. It decides the rounds and leases of each page, or whether each planted size is right. `trials`: the lines of one trial, or for `size` those of the old and the planted one. */
+export function answerOf(trials, chance) {
+  const runs = trials.map((lines) => lines.filter((line) => line.page));
+  const before = runs.map((_, i) => runs.slice(0, i).flat().length);
+  const marks = { pairs: [], load: false, unknown: false };
+  trials.forEach((lines, i) => {
+    const own = marksOf(lines.filter((line) => line.page || line.end).map((line) => line.beside ?? []));
+    marks.pairs.push(...own.pairs.filter((pair) => pair <= runs[i].length).map((pair) => before[i] + pair));
+    marks.load ||= own.load;
+    marks.unknown ||= own.unknown;
+  });
+  return judgedTwice(marks, runs.flat().length, (keep) => {
+    const stays = (i) => (_, n) => keep(before[i] + n + 1);
+    const kept = runs.map((all, i) => all.filter(stays(i)));
+    const left = runs.map((all, i) => (page) => all.filter((run, n) => run.page === page && !stays(i)(run, n)).length);
+    if (trials.length === 2) {
+      const text = sizeOf(...kept, left);
+      return {
+        answer: text
+          .split('\n')
+          .map((line) => /NO ANSWER|WRONG SIZE/.exec(line)?.[0] ?? 'right')
+          .join(),
+        text,
+      };
+    }
+    const rows = rowsOf(kept[0], chance, left[0]);
+    const answer = rows.map(({ count, needs }) => (count === undefined ? [needs?.rounds, needs?.leases] : 'NO ANSWER'));
+    return { answer: JSON.stringify(answer), text: textOf(rows) };
+  });
 }
 
 /** Runs the pages, in the other order every second time, and stops when the space ends. What breaks it off is written down. */
@@ -147,17 +180,31 @@ function main(given) {
   const trials = results.map(linesOf);
   const found = trials.flat().flatMap((line) => line.beside ?? []);
   const starts = trials.map((lines) => lines.filter((line) => line.page));
+  const line = besideLine(found);
+  // The planted trial alone decides nothing. `size` judges it, with its marks.
+  const { closed, all, said } =
+    decided || planted
+      ? { said: decided ? 'opened by the decision of the audit' : 'not judged alone' }
+      : answerOf(trials);
+  const text = () => all?.text ?? (action === 'size' ? sizeOf(...starts) : report(starts[0]));
   const numbers = () =>
     [
+      said,
       ...trials.flatMap((lines) => (lines.at(-1).end ? [`BROKE OFF: ${lines.at(-1).reason}`] : [])),
-      ...(action === 'size' ? [sizeOf(...starts)] : planted ? ['done, see size'] : [report(starts[0])]),
+      planted ? 'done, see size' : text(),
       ...trials.map(
         ([first, ...more]) =>
           `${first.commit}: free space ${first.freeMib} MiB before, ${more.at(-1).freeMib} MiB at the end, ${first.at} to ${more.at(-1).at}`,
       ),
     ].join('\n');
   console.log(
-    printed({ line: besideLine(found), alarm: alarmed(found), decided, file: results.map(fileIn).join(' '), numbers }),
+    printed({
+      line: closed ? `${line}\n${closed}` : line,
+      alarm: !!closed,
+      decided,
+      file: results.map(fileIn).join(' '),
+      numbers,
+    }),
   );
 }
 
