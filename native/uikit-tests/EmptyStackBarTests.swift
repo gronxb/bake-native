@@ -213,12 +213,21 @@ final class EmptyStackBarTests: XCTestCase {
       XCTAssertFalse(nav.isNavigationBarHidden, "the page with the Header lost its bar")
       screen.back(to: 1)
       XCTAssertEqual(nav.isNavigationBarHidden, hidden, "the host did not get its bar back")
+    }
+  }
+
+  @MainActor
+  func testTheHostGetsItsBarBackWhenSeveralPagesLeave() throws {
+    for hidden in [true, false] {
       for (name, jump) in jumps {
+        let screen = Screen(stack: false, frame: nil, hostBarHidden: hidden)
+        defer { screen.end() }
+        let nav = try XCTUnwrap(screen.nav)
         screen.send("open", "detail header", pages: 2)
         screen.send("open", "plain", pages: 3)
         jump(screen)
         XCTAssertEqual(nav.viewControllers.count, 1, "SETUP: \(name)")
-        XCTAssertEqual(nav.isNavigationBarHidden, hidden, "\(name): the host did not get its bar back")
+        XCTAssertEqual(nav.isNavigationBarHidden, hidden, "\(name), hidden \(hidden): the host did not get its bar back")
       }
     }
   }
@@ -247,14 +256,22 @@ final class EmptyStackBarTests: XCTestCase {
       screen.back(to: 1)
       XCTAssertEqual(try rgba(nav.navigationBar.tintColor), tint, "the host did not get its tint back")
       XCTAssertFalse(nav.navigationBar.prefersLargeTitles)
-      for (name, jump) in stack ? [] : jumps {
-        screen.send("open", "large red", pages: 2)
-        screen.send("open", "plain", pages: 3)
-        jump(screen)
-        XCTAssertEqual(nav.viewControllers.count, 1, "SETUP: \(name)")
-        XCTAssertEqual(try rgba(nav.navigationBar.tintColor), tint, "\(name): the host did not get its tint back")
-        XCTAssertFalse(nav.navigationBar.prefersLargeTitles, "\(name): the host has large titles")
-      }
+    }
+  }
+
+  @MainActor
+  func testTheHostGetsItsTintAndTitlesBackWhenSeveralPagesLeave() throws {
+    for (name, jump) in jumps {
+      let screen = Screen(stack: false, frame: nil, hostBarHidden: false)
+      defer { screen.end() }
+      let nav = try XCTUnwrap(screen.nav)
+      let tint = try rgba(nav.navigationBar.tintColor)
+      screen.send("open", "large red", pages: 2)
+      screen.send("open", "plain", pages: 3)
+      jump(screen)
+      XCTAssertEqual(nav.viewControllers.count, 1, "SETUP: \(name)")
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), tint, "\(name): the host did not get its tint back")
+      XCTAssertFalse(nav.navigationBar.prefersLargeTitles, "\(name): the host has large titles")
     }
   }
 
