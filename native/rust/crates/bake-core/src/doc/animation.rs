@@ -117,7 +117,8 @@ impl<H: NativeHostConfig> Doc<H> {
                             let raw = (*node).text.as_deref().unwrap_or("");
                             let s = apply_text_transform(raw, meta.text_transform);
                             let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
-                            // Neither the text nor its size changes here, so its lines stay.
+                            // Neither the text nor its size changes here, but its lines can get higher.
+                            (*node).applied.lines.run_out_below = self.may_run_out_below(node);
                             let lines = (*node).applied.lines;
                             self.host.apply_text(view, &s, text_measure::run_font(&*node), sent, lines);
                         }

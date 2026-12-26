@@ -150,7 +150,6 @@ final class TextBelowBoxTests: XCTestCase {
   func testABoxThatBecomesLowDrawsTheLinesBelowIt() throws {
     let whole = try wholeInk()
     try withText(terms, css: "height: 200px;") { label in
-      XCTAssertFalse(label.runsOutBelow)
       XCTAssertNil(label.overflowTextView)
     } then: { label in
       XCTAssertEqual(label.bounds.height, 20)
@@ -161,7 +160,7 @@ final class TextBelowBoxTests: XCTestCase {
   func testOnlyATextThatMayRunOutIsCounted() throws {
     let lines = BakeTextLines.shared
     let before = lines.countedTexts
-    for css in ["", "height: 200px;", "height: 20px; overflow: hidden;", "height: 20px; white-space: nowrap;"] {
+    for css in ["", "max-height: 200px;", "height: 20px; overflow: hidden;", "height: 20px; white-space: nowrap;"] {
       try withText(terms, css: css) { XCTAssertFalse($0.runsOutBelow, css) }
     }
     // The core measures no new price, so it says that five letters may be five lines. The label sees that they are one.
@@ -185,7 +184,7 @@ final class TextBelowBoxTests: XCTestCase {
 
   private func wholeLines() throws -> Int? {
     var lines: Int?
-    try withText(terms, css: "") { lines = Int($0.bounds.height) / line }
+    try withText(terms, css: "") { lines = Int($0.bounds.height) / self.line }
     return lines
   }
 
