@@ -606,32 +606,38 @@ fn try_all(first: u64, count: u64, history: impl Fn(u64) -> Vec<Step> + Sync) ->
     (seen, failed)
 }
 
-#[test]
-fn a_changed_screen_shows_what_a_new_one_shows() {
+/// The first seed and the number of histories.
+fn asked() -> (u64, u64) {
     let given = std::env::var("RANDOM_SCREENS").ok();
     let numbers: Vec<u64> = given.iter().flat_map(|s| s.split(',')).map(|n| n.parse().expect("<first seed>,<histories>")).collect();
-    let (first, count) = if let [first, count] = numbers[..] { (first, count) } else { (1, 60) };
+    if let [first, count] = numbers[..] { (first, count) } else { (1, 60) }
+}
+
+#[test]
+fn a_changed_screen_shows_what_a_new_one_shows() {
+    let (first, count) = asked();
     let (seen, failed) = try_all(first, count, |seed| random(seed, 30));
     assert_eq!(problems(&seen, &failed, count), [""; 0]);
 }
 
-/// The law with scrolling, on pages made for it and on the random ones. Always the same 60 seeds of each.
+/// The law with scrolling, on pages made for it and on the random ones.
 #[test]
 fn a_scrolled_screen_shows_what_a_new_one_shows_at_the_offsets_of_the_model() {
     const WANTED: [&str; 9] = [
         "scroll by the app", "scroll by the user", "Move", "class", "style", "Window",
         "an offset limited", "an offset kept away from the screen", "an offset back on the screen",
     ];
+    let (first, count) = asked();
     println!("\npages with scrollers:");
-    let (seen, made) = try_all(1, 60, |seed| scrollers(seed, 30));
+    let (seen, made) = try_all(first, count, |seed| scrollers(seed, 30));
     println!("\nrandom pages:");
-    let (_, mixed) = try_all(1, 60, |seed| with_scrolls(seed, random(seed, 30)));
+    let (_, mixed) = try_all(first, count, |seed| with_scrolls(seed, random(seed, 30)));
     let mut red = Vec::new();
     if !made.is_empty() { red.push(format!("pages with scrollers, see above: {made:?}")) }
     if !mixed.is_empty() { red.push(format!("random pages, see above: {mixed:?}")) }
     for wanted in WANTED {
         let changed: u32 = seen.iter().filter(|(name, _)| name.starts_with(wanted)).map(|(_, n)| n.1).sum();
-        if changed < 5 { red.push(format!("{wanted}: only {changed} times")) }
+        if count >= 60 && changed < 5 { red.push(format!("{wanted}: only {changed} times")) }
     }
     assert_eq!(red, [""; 0]);
 }

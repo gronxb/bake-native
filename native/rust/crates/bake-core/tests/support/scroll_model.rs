@@ -83,8 +83,9 @@ impl Offsets {
         self.all.retain(|item, _| page.items[item].live);
         let mut seen = Vec::new();
         for (item, offset) in &mut self.all {
-            offset.away = !ranges.contains_key(item);
-            if offset.away && offset.at != (0., 0.) { seen.push("an offset kept away from the screen") }
+            let away = !ranges.contains_key(item);
+            offset.away |= away;
+            if away && offset.at != (0., 0.) { seen.push("an offset kept away from the screen") }
         }
         for (&item, &new) in ranges {
             let was_away = self.all.get(&item).is_some_and(|offset| offset.away);
@@ -112,10 +113,15 @@ impl Offsets {
 }
 
 /// An app scroll is the last thing of its event (limit: what the app changes after it in the same event is not tried).
+/// The document hears of a new window size in the commit, so a scroll after that comes after the commit too.
 pub fn settled(history: &[Step]) -> Vec<Step> {
     let mut all = Vec::new();
     for &step in history {
         if matches!(all.last(), Some(Step::Scroll { app: true, .. })) && step != Step::Commit {
+            all.push(Step::Commit);
+        }
+        let resized = all.iter().rev().take_while(|&&step| step != Step::Commit).any(|step| matches!(step, Step::Window(_)));
+        if resized && matches!(step, Step::Scroll { app: true, .. }) {
             all.push(Step::Commit);
         }
         all.push(step);
