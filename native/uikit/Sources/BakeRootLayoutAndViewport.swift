@@ -346,6 +346,7 @@ extension BakeNativeRootView {
   }
 
   func handleEnvironmentColorAppearanceChange() {
+    lastEnvDark = nil // Forgets what the page was told: `syncEnvironment` compares too.
     invalidateSystemBarCache()
     syncEnvironment()
     if let doc, viewportSize.width > 0 && viewportSize.height > 0 {
