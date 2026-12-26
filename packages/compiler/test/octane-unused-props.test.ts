@@ -36,6 +36,29 @@ it('pull to refresh on an Octane ScrollView is refused until every platform has 
   expect(issues('onScroll', 'ScrollView')).toEqual([]);
 });
 
+it('pull to refresh on Octane is refused on all five targets, on a ScrollView and on a List', () => {
+  const attrs = (prop: string) => `props([['set', 'data', rows], ['set', '${prop}', value]])`;
+  for (const prop of ['refreshing', 'onRefresh'])
+    for (const tag of ['ScrollView', 'List']) {
+      // A native bundle has the definition of the primitive, a web module imports it.
+      const native = `
+        const Unit = defineUniversalComponent('native', function ${tag === 'List' ? 'BakeList' : tag}(p) { return 'bake-list'; });
+        function App() { render('native', Unit, ${attrs(prop)}); }`;
+      const web = `
+        import { ${tag} } from '@bake-native/octane';
+        function App() { render('native', ${tag}, ${attrs(prop)}); }`;
+      for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+        const code = target === 'web' ? web : native;
+        const found = markupIssues(parseSync('App.tsrx.ts', code).program, target, { code }).issues;
+        const id = tag === 'List' && target !== 'web' ? 'list-prop-unknown' : 'prop-unused';
+        expect(
+          found.filter((i) => i.subject === prop).map((i) => i.id),
+          `${prop} on ${tag}, ${target}`,
+        ).toEqual([id]);
+      }
+    }
+});
+
 it('a web build, which reads each module alone, refuses the same props on an imported primitive', () => {
   const code = `
     import { Switch as Toggle, ActivityIndicator } from '@bake-native/octane';

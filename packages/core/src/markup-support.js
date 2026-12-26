@@ -40,6 +40,7 @@ const UNUSED_PROPS = {
   Switch: { trackColor: OWN_COLORS, thumbColor: OWN_COLORS, ios_backgroundColor: OWN_COLORS },
   ActivityIndicator: { hidesWhenStopped: 'a stopped indicator renders nothing' },
   ScrollView: { refreshing: NO_PULL_YET, onRefresh: NO_PULL_YET },
+  List: { refreshing: NO_PULL_YET, onRefresh: NO_PULL_YET },
 };
 
 /** The refusal of a prop that has no effect on `component`, or undefined. */
