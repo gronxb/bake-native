@@ -291,6 +291,11 @@ export declare function encodeListFlags(props: {
   alignToEnd?: boolean;
   inverted?: boolean;
 }): number;
+/** Pull to refresh in a browser. `commit(run)` calls `run` and commits every update that it made before it returns. */
+export declare function attachWebRefresh(
+  box: HTMLElement,
+  commit: (run: () => void) => void,
+): { update(props: { refreshing?: boolean; onRefresh?: () => void }): void; disconnect(): void };
 /** The props of a native vertical scroller for `refreshing` and `onRefresh`. */
 export declare function refreshProps(props: { refreshing?: boolean; onRefresh?: () => void; horizontal?: boolean }): {
   'data-bake-refreshing'?: boolean;

@@ -1,5 +1,6 @@
 import { WebSlotBox, WebListBox, WebListSpacer } from './list-web.tsrx';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'octane';
+import { useWebRefresh } from './hooks.tsrx';
 import { octaneStyle, withDefaults } from './style.js';
 import { host } from '@bake-native/core';
 import {
@@ -291,6 +292,8 @@ export function BakeList(props) @{
   const el = useRef(null);
   const onScrollRef = useRef(null);
   useLayoutEffect(() => { onScrollRef.current = props.onScroll; }, [props.onScroll]);
+  // Without a style the page scrolls, not the List.
+  if (WEB) useWebRefresh(el, style == null ? {} : { refreshing: props.refreshing, onRefresh: props.onRefresh });
   const smoothTargetRef = useRef(null);
   const programmaticScrollRef = useRef(null);
   const useTimelineWeb = WEB && style != null && usesTimelineScrollport(props);

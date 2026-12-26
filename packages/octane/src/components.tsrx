@@ -40,7 +40,7 @@ import {
   wrapPressHandler,
   withDefaults,
 } from './style.js';
-import { useKeyboardFrame, useWebLayout, useWebPressableDisplay } from './hooks.tsrx';
+import { useKeyboardFrame, useWebLayout, useWebPressableDisplay, useWebRefresh } from './hooks.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 const DEV_WEB = WEB && (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__);
@@ -228,6 +228,7 @@ export function ScrollView(props) @{
   const cls = props.class ?? props.className;
   const hasContentStyle = props.contentContainerStyle != null;
   const refresh = WEB ? null : refreshProps(props);
+  if (WEB) useWebRefresh(elRef, props);
   @if (WEB) {
     <div
       ref={elRef}

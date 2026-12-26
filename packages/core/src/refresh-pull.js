@@ -1,7 +1,7 @@
 // Pull to refresh: what a `ScrollView` or `List` with `onRefresh` shows, and when it sends its event.
 // The rows of docs/design/pull-to-refresh/cases.json hold for every host.
 
-const FAR_ENOUGH = 64;
+export const FAR_ENOUGH = 64;
 // The finger is down at the top edge and has not moved yet.
 const READY = -1;
 
