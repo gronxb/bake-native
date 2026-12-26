@@ -104,6 +104,38 @@ class HostEventInCommitDeviceTest {
         assertEquals("rows 1", main { heard.last() })
     }
 
+    /**
+     * What waits for the end of a batch comes also when JavaScript throws in front of it: a promise that is never settled
+     * would hold its `await` for ever.
+     */
+    @Test
+    fun aPromiseIsSettledBehindAHandlerAndAScriptThatThrow() {
+        var asked = 0L
+        val settles = main {
+            root.showsUncaughtErrors = false
+            root.registerAsyncModule("Later") { _, _, resolve, _ -> resolve(null) }
+            val usual = root.host.onSettlePromise
+            root.host.onSettlePromise = { id, _, _ -> asked = id }
+            root.sendEvent("wait")
+            usual
+        }
+        rest()
+        assertTrue("SETUP: JavaScript waits for a promise", asked != 0L)
+        val before = main {
+            root.host.onSettlePromise = settles
+            root.host.batchRegistry.commit {
+                root.sendEvent("throw")
+                root.evalScript("throw new Error('planned')")
+                root.settlePromise(asked, true, "a")
+                root.sendEvent("count")
+            }
+            heard.toList()
+        }
+        assertEquals("inside the batch", emptyList<String>(), before)
+        rest()
+        assertEquals(listOf("throws", "settled a", "rows 1"), main { heard.toList() })
+    }
+
     private companion object {
         /** `add` also runs in the handler of `change`: it changes the page and commits. */
         val APP = """
@@ -132,6 +164,8 @@ class HostEventInCommitDeviceTest {
             globalThis.__bnHostEvent = function (name) {
               if (name === "add") add();
               if (name === "count") tell("rows " + rows.length);
+              if (name === "wait") b.invokeModule("Later", "ask", []).then(function (value) { tell("settled " + value); });
+              if (name === "throw") { tell("throws"); throw new Error("planned"); }
               if (name === "remove") { b.remove(root, row); rows.shift(); b.commit(); }
             };
             b.commit();

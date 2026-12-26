@@ -142,6 +142,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   HostEventInCommitDeviceTest: {
     aFieldThatATurnHidesTellsChangeAndBlurAndThePageWorksOn: 'all',
     aFieldThatJavaScriptRemovesSaysNothing: 'all',
+    aPromiseIsSettledBehindAHandlerAndAScriptThatThrow: 'all',
   },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
   JoinedWordWidthDeviceTest: {
