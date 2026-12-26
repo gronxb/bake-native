@@ -130,6 +130,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   assert.deepEqual(
     [...rules.keys()],
     [
+      '@property --bake-virtual-height',
       ':where(.bake-image)',
       ':where(.bake-modal)',
       ':where(.bake-pressable)',
@@ -171,6 +172,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   // A web scrollport List reserves its full virtual scroll range via ::after rather than a
   // spacer child <div>, keeping child indices 1:1 with native <bake-list>.
   assert.deepEqual(rules.get(':where(.bake-view[data-bake-virtual])::after'), [
+    '--bake-virtual-height:inherit',
     'content:""',
     'display:block',
     'flex-shrink:0',

@@ -1,4 +1,4 @@
-import { WebSlotBox, WebListBox } from './list-web.tsrx';
+import { WebSlotBox, WebListBox, WebListSpacer } from './list-web.tsrx';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'octane';
 import { octaneStyle, withDefaults } from './style.js';
 import { host } from '@bake-native/core';
@@ -45,10 +45,16 @@ function NativeListBox(p) @{
 }
 const ListBox = WEB ? WebListBox : NativeListBox;
 
-function scrollAreaStyle(rowsHeight, style) {
-  const height = rowsHeight + 'px';
-  if (typeof style === 'string') return `position:relative;overflow-y:auto;--bake-virtual-height:${height};` + style;
-  return withDefaults({ position: 'relative', overflowY: 'auto', '--bake-virtual-height': height }, style);
+function NativeListSpacer(p) @{
+  <bake-container style={p.style} aria-hidden={p['aria-hidden']}>{p.children}</bake-container>
+}
+const ListSpacer = WEB ? WebListSpacer : NativeListSpacer;
+// Its height is not a value on the List itself: each change would write the whole style of the List again.
+const spacerStyle = (height) => ({ gridArea: '1 / 1', height: height + 'px', width: '1px' });
+
+function scrollAreaStyle(style) {
+  if (typeof style === 'string') return 'position:relative;overflow-y:auto;' + style;
+  return withDefaults({ position: 'relative', overflowY: 'auto' }, style);
 }
 
 function assignRef(ref, value) {
@@ -567,9 +573,10 @@ export function BakeList(props) @{
       ref={el}
       role="list"
       class={scrollAreaClass}
-      style={scrollAreaStyle(rowsHeight, style)}
+      style={scrollAreaStyle(style)}
       data-bake-virtual={h + ' ' + n + ' ' + Math.max(initialPool, timelineRows.length) + ' ' + overscan}
     >
+      <ListSpacer style={spacerStyle(rowsHeight)} aria-hidden="true" />
       @for (const row of timelineRows; key row.key) {
         <TimelineWebRow
           index={row.index}
@@ -589,13 +596,16 @@ export function BakeList(props) @{
       ref={el}
       role="list"
       class={scrollInside ? scrollAreaClass : className}
-      style={scrollInside ? scrollAreaStyle(rowsHeight, style) : { position: 'relative', height: rowsHeight + 'px' }}
+      style={scrollInside ? scrollAreaStyle(style) : { position: 'relative', height: rowsHeight + 'px' }}
       data-bake-virtual={h + ' ' + n + ' ' + slotWindow.capacity + ' ' + overscan}
       onLayout={(e) => {
         top.current = listPageTop(e, view.current.y);
         update();
       }}
     >
+      @if (scrollInside) {
+        <ListSpacer style={spacerStyle(rowsHeight)} aria-hidden="true" />
+      }
       @for (const slot of slotWindow.slots; key slot.id) {
         <VirtualSlot
           slot={slot}
