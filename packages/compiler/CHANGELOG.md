@@ -1,5 +1,273 @@
 # @bake-native/compiler
 
+## 0.14.0
+
+### Minor Changes
+
+- 334bb9c: `bake package android` now adds the feature's own Intl library when its code uses `Intl.PluralRules`, `ListFormat`, `Segmenter` or another of the `Intl` APIs that `locales` adds. The AAR carries `lib<prefix>_intl.so` for `arm64-v8a` and `armeabi-v7a`, and the host app builds nothing. Before, such a build stopped.
+  
+  - The build needs the Android NDK 28.2.13676358, and only for such code. Without it, the build stops and names the place in the source.
+  - An update for such a feature has to come from `bake package android` too. `bake release check` refuses an update that does not fit the library in the shipped package.
+  - `bake build --target android` with such code stops when `package.json` declares the package (`bakenative.package`), and warns in any other project: its bundle does not name the library, so the first use would throw in the feature.
+  - `bake package check` refuses an Intl library that needs `libc++_shared.so`.
+  
+  As long as the FormatJS packages are not on npm, a build with such code stops earlier, as before. A feature that uses none of these APIs gets the same AAR as before.
+- ebbc9d2: `BottomSheet` of `@bake-native/react/ui` and `@bake-native/octane/ui` has a new prop, `preventDismiss`. While it is true, a pull, Back, Escape and a press outside leave the sheet open, so text that is not saved stays. `onIsPresentedChange` isn't called for these attempts, and there is no other event for them. Give the sheet its own button that sets `isPresented` to `false`. A sheet without the prop works as before.
+- 11450cc: **Breaking change.** `<Header>` and `<TabBar>` on macOS and Windows are now drawn with the same CSS as on the web, so their titles, icons, colors and spacing match. Three things that worked there no longer do:
+  
+  - **A `transparent` header does not turn white by itself.** Its title and buttons had turned white; now they keep their normal colors, as on the web. Add two lines to a header over dark content:
+  
+    ```tsx
+    <Header
+      transparent
+      titleColor="#ffffff"
+      tintColor="#ffffff"
+    />
+    ```
+  
+  - **A large title does not shrink when the page scrolls.** A header with `largeTitle` stays 56 px high. There is no replacement; leave out `largeTitle` for a header of 44 px.
+  - **On macOS, the `systemImage` of a header item must be a name from BakeNative's icon table.** Before, any SF Symbol name was accepted there. Now `bake build` refuses a name that is not in the table, as it already does for web, Windows and Android. Use one of the names in `node_modules/@bake-native/core/src/header-icons.json`, or give the item a `title` without `systemImage`.
+  
+  Sizes that change on macOS and Windows:
+  
+  | Part | Before | Now |
+  |---|---|---|
+  | Header: large title | 26 px | 28 px |
+  | Header: subtitle | 11.5 px | 12 px |
+  | Header: text button | 13.5 px, medium weight | the page's text size and weight |
+  | Header: icon | 20 px | 24 px |
+  | Badge in a header | 10.5 px, bold | 11 px, normal weight |
+  | Tab bar on macOS: height | 50 px | 57 px, or 45 px with `labeled={false}` |
+  | Tab bar on macOS: icon | 22 px | 24 px |
+  | Tab bar on macOS: badge | 10.5 px, bold | 11 px, normal weight |
+  | Tab bar on macOS: label of the selected tab | semibold | normal weight |
+  | Tab bar on Windows, with React: label | 14 px | 11 px |
+  
+  A class of your app now wins over the CSS of both bars on macOS and Windows, wherever its stylesheet stands, as on the web. If one of your classes has the name of a part, such as `.bake-ui-header-title`, check how the bar looks.
+  
+  In dark mode the buttons of a header are now `#0a84ff` on web, macOS and Windows. Before, they were `#007aff` on the web and another color on macOS and Windows. Set `tintColor` to choose your own.
+  
+  On macOS and Windows a header's title is now centered in the space between its buttons, as on the web. Before, it was centered in the window. With buttons on one side only, the title moves a little toward the other side.
+  
+  Web, macOS and Windows also show the header's `subtitle` when `largeTitle` is off.
+  
+  The `badge` of a header button or a tab is now its description for screen readers on web, macOS and Windows.
+  
+  The title of a header is a heading of level 1 for screen readers on the web too, as on macOS and Windows. A header without a title has no heading.
+- a631b52: An Android app's `Intl` library (`Intl.PluralRules`, `ListFormat`, `Segmenter` and the other APIs `locales` adds) now brings its own copy of JSI, so it no longer needs symbols that a released host does not export. The Android host refuses a library built from another JSI version and names both versions.
+- ef01a2a: **Breaking change.** Universal UI inside a `<Host>` has a new look on macOS: it draws the same buttons, switches, pickers and text fields as on Windows and the web, and a `<Checkbox>` is a box with a check mark, no longer a switch. Before, `style` on a component inside a `<Host>` took only the keys that SwiftUI draws; on macOS it now takes any supported CSS. `KeyboardController` also reaches the fields inside a `<Host>` on macOS.
+  
+  **Breaking change.** SwiftUI components (`@bake-native/react/ui/swift-ui`, `@bake-native/octane/ui/swift-ui`) are a build error on macOS (`ui-swift-ui-target`), in `bake build` and `bake dev`, as on Android and Windows. The macOS host has no SwiftUI: it drew an imitation that showed a closed sheet and every tab at once. Render them only where `import.meta.env.BAKE_TARGET === 'ios'`, or use the Universal components of `@bake-native/react/ui` or `@bake-native/octane/ui`, which run on every target.
+- 297decc: `matchMedia` works on iOS, Android, macOS and Windows, in plain JavaScript and in every renderer. It asks the engine that decides `@media`, so a query has one answer in CSS and in JavaScript. `change` events come after the styles have the new value.
+  
+  React's `useColorScheme()` and `Appearance` follow the device on native targets. They always said `'light'` before.
+  
+  - A first render that reads the color scheme makes a first screen for light mode only. In dark mode the app starts from JavaScript instead of showing light first, and the build says so. CSS `@media (prefers-color-scheme: dark)` keeps the instant first screen in both modes.
+  - macOS and Windows run the first render in the color scheme of the system. It was light, and the styles changed when the window opened.
+  - Android: a root with its own light or dark setting keeps it when the activity changes. A root that the app makes before it adds it takes a change that came in between.
+  - A bundle that uses `matchMedia` needs a host of this version. An older one refuses it.
+- 2367544: **Breaking change.** A native build now looks at how your code uses a global that native does not have, not only at where it reads it.
+  
+  - **These build now.** `const b = globalThis.Buffer` with a test at each use (`b !== undefined`, `b != null`, `if (b)`, `b?.from()`), `clearImmediate` behind a test of `setImmediate`, an object that a library sets itself (`globalThis.__registry ??= {}`), and a global that is tried inside `try` with a `catch` that does not use the error.
+  - **These are refused now**, because they crash when they run: `const g = globalThis; g.Buffer.from('a')` at the top of a module, and `const b = globalThis.Buffer; b.from('a')` when only another place in the file asks `typeof b`. Put the test around the use.
+  
+  The message of a refusal now names the test that makes the build accept it.
+- 297decc: **Breaking change.** `class` and `className` on the `Slider` of `@bake-native/react/ui` and `@bake-native/octane/ui` are a build error on iOS. Inside a `Host`, SwiftUI draws that slider, and the class did nothing without a word. Use `style`, or `Slider` from `@bake-native/react` or `@bake-native/octane` outside a `Host`. The other targets take the class as before.
+
+### Patch Changes
+
+- 289b768: A function may now hand on a global that native targets do not have, when every caller checks the result: `const fonts = () => globalThis.fonts; fonts()?.size` builds. The same holds for a value that is passed to a function which checks its parameter. Before, the build refused the read itself, also in libraries whose callers were all safe.
+  
+  A caller that uses the value without a check is still refused, and the message now stands at that caller with the repair, `fonts()?.add`. The build also still refuses a function whose callers it cannot all see: one that is exported from the bundle, passed on, stored on an object, written twice, or that calls itself.
+- 97a3f80: `WebSocket` and `matchMedia()` now work on native targets when code reads them from a variable that holds the global object, for example `const root = typeof window !== 'undefined' ? window : globalThis; new root.WebSocket(url)`. Before, the build left them out without a word, and the call failed when the app ran. An update that uses `fetch()` or `crypto` this way now also names them in its manifest, so an app that is too old for them does not take the update.
+  
+  The build follows variables, `? :`, `||`, `??`, a function that returns the global object, `Function('return this')()` and the arguments of a function that is called at once. It does not follow a property that holds the global object, which includes what a CommonJS module exports, or a name computed at run time.
+- 7e69b58: A native build accepts a minified library that asks whether a global exists before it uses it. A minifier writes `typeof window !== 'undefined'` as `typeof window < "u"`, and the build refused the use behind that test. A test with a text in backticks counts as well.
+- Updated dependencies [d38877a]
+- Updated dependencies [a9e01db]
+- Updated dependencies [4617487]
+- Updated dependencies [e97262f]
+- Updated dependencies [afa3d8c]
+- Updated dependencies [e97262f]
+- Updated dependencies [51a0adf]
+- Updated dependencies [07d5cf2]
+- Updated dependencies [7fce243]
+- Updated dependencies [ef99e45]
+- Updated dependencies [d297aa7]
+- Updated dependencies [55c8dfc]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [4617487]
+- Updated dependencies [197284b]
+- Updated dependencies [8f164db]
+- Updated dependencies [251900d]
+- Updated dependencies [782ef24]
+- Updated dependencies [c77a35b]
+- Updated dependencies [289b768]
+- Updated dependencies [79541c5]
+- Updated dependencies [cb0bc11]
+- Updated dependencies [ce312bf]
+- Updated dependencies [289b768]
+- Updated dependencies [d6992d6]
+- Updated dependencies [d6992d6]
+- Updated dependencies [a680e79]
+- Updated dependencies [51a0adf]
+- Updated dependencies [e69e9ea]
+- Updated dependencies [e69e9ea]
+- Updated dependencies [0314dd4]
+- Updated dependencies [a680e79]
+- Updated dependencies [344a6ec]
+- Updated dependencies [7fce243]
+- Updated dependencies [d297aa7]
+- Updated dependencies [7fce243]
+- Updated dependencies [fd3aa95]
+- Updated dependencies [07d5cf2]
+- Updated dependencies [12df91c]
+- Updated dependencies [3e90048]
+- Updated dependencies [4afb3c6]
+- Updated dependencies [857686e]
+- Updated dependencies [4afb3c6]
+- Updated dependencies [d38877a]
+- Updated dependencies [857686e]
+- Updated dependencies [e69e9ea]
+- Updated dependencies [ebbc9d2]
+- Updated dependencies [d6992d6]
+- Updated dependencies [913a1a8]
+- Updated dependencies [f0c1a92]
+- Updated dependencies [7e69b58]
+- Updated dependencies [55c8dfc]
+- Updated dependencies [921776d]
+- Updated dependencies [1bfc244]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [b18ff28]
+- Updated dependencies [b5e501a]
+- Updated dependencies [11450cc]
+- Updated dependencies [d6992d6]
+- Updated dependencies [950271e]
+- Updated dependencies [c791998]
+- Updated dependencies [49f495c]
+- Updated dependencies [0068cfa]
+- Updated dependencies [a9e01db]
+- Updated dependencies [782ef24]
+- Updated dependencies [55c8dfc]
+- Updated dependencies [aed2281]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [fd3aa95]
+- Updated dependencies [f8ac9cd]
+- Updated dependencies [d3f5a7b]
+- Updated dependencies [49f495c]
+- Updated dependencies [2367544]
+- Updated dependencies [c931139]
+- Updated dependencies [07ced82]
+- Updated dependencies [12df91c]
+- Updated dependencies [7e69b58]
+- Updated dependencies [5676b35]
+- Updated dependencies [8f164db]
+- Updated dependencies [13ad5b7]
+- Updated dependencies [05277da]
+- Updated dependencies [f5fc4db]
+- Updated dependencies [0314dd4]
+- Updated dependencies [2528938]
+- Updated dependencies [5438b33]
+- Updated dependencies [9644335]
+- Updated dependencies [1c12327]
+- Updated dependencies [4afb3c6]
+- Updated dependencies [c855c86]
+- Updated dependencies [ef01a2a]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [c931139]
+- Updated dependencies [2b4b781]
+- Updated dependencies [11a5caf]
+- Updated dependencies [99f3771]
+- Updated dependencies [78d8f44]
+- Updated dependencies [0773cba]
+- Updated dependencies [7c69509]
+- Updated dependencies [f45241d]
+- Updated dependencies [6f83dbf]
+- Updated dependencies [e97262f]
+- Updated dependencies [63ca4e3]
+- Updated dependencies [8f164db]
+- Updated dependencies [2528938]
+- Updated dependencies [4617487]
+- Updated dependencies [d297aa7]
+- Updated dependencies [289b768]
+- Updated dependencies [7779667]
+- Updated dependencies [1bfc244]
+- Updated dependencies [5be0c9b]
+- Updated dependencies [c855c86]
+- Updated dependencies [4128a8a]
+- Updated dependencies [c287536]
+- Updated dependencies [7c69509]
+- Updated dependencies [d6992d6]
+- Updated dependencies [d8a60f3]
+- Updated dependencies [1263316]
+- Updated dependencies [91a04d4]
+- Updated dependencies [97a3f80]
+- Updated dependencies [424e96d]
+- Updated dependencies [cb0bc11]
+- Updated dependencies [3bc5a22]
+- Updated dependencies [ef01a2a]
+- Updated dependencies [6b9d98a]
+- Updated dependencies [d3f5a7b]
+- Updated dependencies [297decc]
+- Updated dependencies [ebbc9d2]
+- Updated dependencies [5d94bfd]
+- Updated dependencies [1263316]
+- Updated dependencies [bfa06cc]
+- Updated dependencies [7c69509]
+- Updated dependencies [3bc5a22]
+- Updated dependencies [6b9d98a]
+- Updated dependencies [6ee4dfa]
+- Updated dependencies [d515f63]
+- Updated dependencies [6ee4dfa]
+- Updated dependencies [a631b52]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [08007e3]
+- Updated dependencies [aed2281]
+- Updated dependencies [7fce243]
+- Updated dependencies [0314dd4]
+- Updated dependencies [07ced82]
+- Updated dependencies [7c69509]
+- Updated dependencies [7fce243]
+- Updated dependencies [7fce243]
+- Updated dependencies [aed2281]
+- Updated dependencies [4458bce]
+- Updated dependencies [344a6ec]
+- Updated dependencies [0773cba]
+- Updated dependencies [2528938]
+- Updated dependencies [913a1a8]
+- Updated dependencies [1263316]
+- Updated dependencies [5676b35]
+- Updated dependencies [0773cba]
+- Updated dependencies [9ef8293]
+- Updated dependencies [820ab47]
+- Updated dependencies [525249a]
+- Updated dependencies [4050586]
+- Updated dependencies [7c69509]
+- Updated dependencies [d3f5a7b]
+- Updated dependencies [49f1101]
+- Updated dependencies [bfddae1]
+- Updated dependencies [4afb3c6]
+- Updated dependencies [1d34e46]
+- Updated dependencies [d6992d6]
+- Updated dependencies [d297aa7]
+- Updated dependencies [c287536]
+- Updated dependencies [857686e]
+- Updated dependencies [857686e]
+- Updated dependencies [6ee4dfa]
+- Updated dependencies [08007e3]
+- Updated dependencies [c287536]
+- Updated dependencies [642b827]
+- Updated dependencies [950271e]
+- Updated dependencies [857686e]
+- Updated dependencies [12df91c]
+- Updated dependencies [9c5cf95]
+- Updated dependencies [8762e65]
+- Updated dependencies [8762e65]
+- Updated dependencies [8762e65]
+- Updated dependencies [d150e20]
+  - @bake-native/core@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes

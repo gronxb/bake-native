@@ -1,5 +1,250 @@
 # @bake-native/codegen
 
+## 0.14.0
+
+### Minor Changes
+
+- 921776d: **Breaking change.** In the module `file-system` 2.1.0, no call takes away a folder that the app has from the start, on every platform. `delete` and `move` refuse `documentDirectory`, `cacheDirectory`, `tempDirectory` and each folder above them with `E_ARGUMENT`. `copy`, `move`, `writeAsString` and `downloadFile` refuse to put something in the place of one. Before, `FileSystem.delete(FileSystem.documentDirectory)` deleted all files of the app, and `writeAsString` to that address put a file in the place of the folder on phones and desktops.
+  
+  To empty a directory, call `delete(directory + name)` for each name of `readDirectory(directory)`. On Android, that list no longer has the temporary directory in it, which is inside `cacheDirectory` there. To bring back a saved copy, copy its entries one by one.
+  
+  On macOS and Windows, three more modules use only folders of the app:
+  
+  - `kv-storage` 1.1.0 keeps its stores under the app id. On Windows they are in `%LOCALAPPDATA%\BakeNative\apps\<id>\kv-storage\`. Before, the folder had the name of the program. A packaged app copies its old stores once, before the first call, and changes nothing in the old folder. If it cannot copy them, the call fails and the next call tries again. A packaged macOS app keeps its stores. Apps that run with `bake dev` start with empty stores once, and no longer share them on macOS.
+  - `activity-result` 1.1.3 and `audio` 1.1.4 put copied documents and recordings in the temporary folder of the app.
+  
+  Run `bake module upgrade` to get these versions. The app owns its copies, so a new BakeNative version alone does not change them.
+- 1bfc244: **Breaking change.** On macOS and Windows, the modules `file-system` 2.0.0 and `sqlite` 2.0.0 keep the files of each app in folders of its own. Before, on macOS `documentDirectory` was the user's own Documents folder and `cacheDirectory` the user's own Caches folder, and all apps shared one folder for their databases. On Windows all apps shared one folder for everything. An app could read, replace and delete files of the user and of other apps.
+  
+  `<id>` is `app.appId` in `bake.config.ts`, or the `appId` of that platform if you set one.
+  
+  | macOS | Before | Now |
+  | --- | --- | --- |
+  | `documentDirectory` | `~/Documents/` | `~/Library/Application Support/<id>/Documents/` |
+  | `cacheDirectory` | `~/Library/Caches/` | `~/Library/Caches/<id>/` |
+  | `tempDirectory` | `$TMPDIR/` | `$TMPDIR/<id>/` |
+  | `Sqlite.open(name)` | `~/Library/Application Support/bakenative-sqlite/` | `~/Library/Application Support/<id>/sqlite/` |
+  
+  | Windows | Before | Now |
+  | --- | --- | --- |
+  | `documentDirectory` | `%LOCALAPPDATA%\BakeNative\Documents\` | `%LOCALAPPDATA%\BakeNative\apps\<id>\Documents\` |
+  | `cacheDirectory` | `%LOCALAPPDATA%\BakeNative\Cache\` | `%LOCALAPPDATA%\BakeNative\apps\<id>\Cache\` |
+  | `tempDirectory` | `%TEMP%\bakenative-tmp\` | `%TEMP%\BakeNative\<id>\` |
+  | `Sqlite.open(name)` | `%LOCALAPPDATA%\BakeNative\sqlite\` | `%LOCALAPPDATA%\BakeNative\apps\<id>\sqlite\` |
+  
+  iOS, Android, the web and sandboxed macOS apps keep their folders.
+  
+  **What you do:** run `bake module upgrade file-system` and `bake module upgrade sqlite`. Your app keeps the old folders until you do. BakeNative moves nothing, because the old folders also hold files of others. If your app already has files there, copy the ones that your app wrote. Copy a database together with its `-wal` and `-shm` files while no app has it open. In development, `Sqlite.open` writes one warning when the database is in the old folder and not in the new one.
+  
+  **Without an `appId`:** `bake dev` uses `com.bakenative.app.` and the name in your `package.json`, without its scope and punctuation. `@acme/my-app` becomes `com.bakenative.app.myapp`. Projects that get the same id share their folders, so set `app.appId`. A release build without an id is still refused. A program that was built without BakeNative's build uses a temporary folder and writes a warning that nothing is kept.
+  
+  A folder is now made by the first call that names something in it, not when the app starts.
+  
+  `module.json` can have `upgradeNotes`: `bake module upgrade` prints the text of each version that the app passes.
+- a631b52: An Android app's `Intl` library (`Intl.PluralRules`, `ListFormat`, `Segmenter` and the other APIs `locales` adds) now brings its own copy of JSI, so it no longer needs symbols that a released host does not export. The Android host refuses a library built from another JSI version and names both versions.
+- 5676b35: **Breaking change.** On Windows, two keys of the module `secure-storage` 2.0.0 that differ only in letter case, such as `Token` and `token`, are now two keys, as on the other platforms. Before, one replaced the other. A value that is saved stays. Only a call with the letter case that its key was first written with finds it, and with the same `service`: the default `service` changes in this version too.
+  
+  Values may now have any length on Windows. Before, `setItem` failed with `E_ARGUMENT` above 2,560 bytes, because Credential Manager holds no more. A longer value is now in a file in the app's own folder, encrypted for the user. So is a value whose key differs only in letter case from one that is there. All others stay in Credential Manager.
+  
+  The errors of the module no longer name the key on Windows, because texts of errors reach logs.
+  
+  **What you do:** run `bake module upgrade secure-storage`. If your app writes a key as `Token` and reads it as `token`, use one letter case in both places. Read an old value with the letter case that its key was first written with; without a `service` of your own, pass `{ service: 'bakenative.secure-storage' }` for it. A program that `bake` did not build has no app id and no folder that lasts: there, a value that needs a file fails with `E_FAILED`.
+
+### Patch Changes
+
+- Updated dependencies [d38877a]
+- Updated dependencies [a9e01db]
+- Updated dependencies [4617487]
+- Updated dependencies [e97262f]
+- Updated dependencies [afa3d8c]
+- Updated dependencies [e97262f]
+- Updated dependencies [51a0adf]
+- Updated dependencies [07d5cf2]
+- Updated dependencies [7fce243]
+- Updated dependencies [ef99e45]
+- Updated dependencies [334bb9c]
+- Updated dependencies [d297aa7]
+- Updated dependencies [55c8dfc]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [4617487]
+- Updated dependencies [197284b]
+- Updated dependencies [8f164db]
+- Updated dependencies [251900d]
+- Updated dependencies [782ef24]
+- Updated dependencies [c77a35b]
+- Updated dependencies [289b768]
+- Updated dependencies [79541c5]
+- Updated dependencies [cb0bc11]
+- Updated dependencies [ce312bf]
+- Updated dependencies [289b768]
+- Updated dependencies [d6992d6]
+- Updated dependencies [d6992d6]
+- Updated dependencies [a680e79]
+- Updated dependencies [51a0adf]
+- Updated dependencies [e69e9ea]
+- Updated dependencies [e69e9ea]
+- Updated dependencies [0314dd4]
+- Updated dependencies [a680e79]
+- Updated dependencies [344a6ec]
+- Updated dependencies [7fce243]
+- Updated dependencies [d297aa7]
+- Updated dependencies [7fce243]
+- Updated dependencies [fd3aa95]
+- Updated dependencies [07d5cf2]
+- Updated dependencies [12df91c]
+- Updated dependencies [3e90048]
+- Updated dependencies [4afb3c6]
+- Updated dependencies [857686e]
+- Updated dependencies [4afb3c6]
+- Updated dependencies [d38877a]
+- Updated dependencies [857686e]
+- Updated dependencies [e69e9ea]
+- Updated dependencies [ebbc9d2]
+- Updated dependencies [d6992d6]
+- Updated dependencies [913a1a8]
+- Updated dependencies [f0c1a92]
+- Updated dependencies [7e69b58]
+- Updated dependencies [55c8dfc]
+- Updated dependencies [921776d]
+- Updated dependencies [1bfc244]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [b18ff28]
+- Updated dependencies [b5e501a]
+- Updated dependencies [11450cc]
+- Updated dependencies [d6992d6]
+- Updated dependencies [950271e]
+- Updated dependencies [c791998]
+- Updated dependencies [49f495c]
+- Updated dependencies [0068cfa]
+- Updated dependencies [a9e01db]
+- Updated dependencies [782ef24]
+- Updated dependencies [55c8dfc]
+- Updated dependencies [aed2281]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [fd3aa95]
+- Updated dependencies [f8ac9cd]
+- Updated dependencies [d3f5a7b]
+- Updated dependencies [49f495c]
+- Updated dependencies [2367544]
+- Updated dependencies [c931139]
+- Updated dependencies [07ced82]
+- Updated dependencies [12df91c]
+- Updated dependencies [7e69b58]
+- Updated dependencies [5676b35]
+- Updated dependencies [8f164db]
+- Updated dependencies [13ad5b7]
+- Updated dependencies [05277da]
+- Updated dependencies [f5fc4db]
+- Updated dependencies [0314dd4]
+- Updated dependencies [2528938]
+- Updated dependencies [289b768]
+- Updated dependencies [5438b33]
+- Updated dependencies [97a3f80]
+- Updated dependencies [9644335]
+- Updated dependencies [1c12327]
+- Updated dependencies [4afb3c6]
+- Updated dependencies [c855c86]
+- Updated dependencies [ef01a2a]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [c931139]
+- Updated dependencies [2b4b781]
+- Updated dependencies [11a5caf]
+- Updated dependencies [99f3771]
+- Updated dependencies [78d8f44]
+- Updated dependencies [0773cba]
+- Updated dependencies [a631b52]
+- Updated dependencies [7c69509]
+- Updated dependencies [f45241d]
+- Updated dependencies [6f83dbf]
+- Updated dependencies [e97262f]
+- Updated dependencies [63ca4e3]
+- Updated dependencies [8f164db]
+- Updated dependencies [2528938]
+- Updated dependencies [4617487]
+- Updated dependencies [d297aa7]
+- Updated dependencies [289b768]
+- Updated dependencies [7779667]
+- Updated dependencies [1bfc244]
+- Updated dependencies [5be0c9b]
+- Updated dependencies [c855c86]
+- Updated dependencies [4128a8a]
+- Updated dependencies [c287536]
+- Updated dependencies [7c69509]
+- Updated dependencies [d6992d6]
+- Updated dependencies [d8a60f3]
+- Updated dependencies [1263316]
+- Updated dependencies [91a04d4]
+- Updated dependencies [97a3f80]
+- Updated dependencies [424e96d]
+- Updated dependencies [cb0bc11]
+- Updated dependencies [3bc5a22]
+- Updated dependencies [ef01a2a]
+- Updated dependencies [6b9d98a]
+- Updated dependencies [d3f5a7b]
+- Updated dependencies [297decc]
+- Updated dependencies [ebbc9d2]
+- Updated dependencies [5d94bfd]
+- Updated dependencies [7e69b58]
+- Updated dependencies [1263316]
+- Updated dependencies [bfa06cc]
+- Updated dependencies [7c69509]
+- Updated dependencies [3bc5a22]
+- Updated dependencies [6b9d98a]
+- Updated dependencies [6ee4dfa]
+- Updated dependencies [d515f63]
+- Updated dependencies [6ee4dfa]
+- Updated dependencies [a631b52]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [08007e3]
+- Updated dependencies [aed2281]
+- Updated dependencies [7fce243]
+- Updated dependencies [0314dd4]
+- Updated dependencies [07ced82]
+- Updated dependencies [7c69509]
+- Updated dependencies [7fce243]
+- Updated dependencies [7fce243]
+- Updated dependencies [2367544]
+- Updated dependencies [aed2281]
+- Updated dependencies [4458bce]
+- Updated dependencies [344a6ec]
+- Updated dependencies [0773cba]
+- Updated dependencies [2528938]
+- Updated dependencies [913a1a8]
+- Updated dependencies [1263316]
+- Updated dependencies [5676b35]
+- Updated dependencies [0773cba]
+- Updated dependencies [9ef8293]
+- Updated dependencies [820ab47]
+- Updated dependencies [525249a]
+- Updated dependencies [4050586]
+- Updated dependencies [7c69509]
+- Updated dependencies [d3f5a7b]
+- Updated dependencies [49f1101]
+- Updated dependencies [bfddae1]
+- Updated dependencies [297decc]
+- Updated dependencies [4afb3c6]
+- Updated dependencies [1d34e46]
+- Updated dependencies [d6992d6]
+- Updated dependencies [d297aa7]
+- Updated dependencies [c287536]
+- Updated dependencies [857686e]
+- Updated dependencies [857686e]
+- Updated dependencies [6ee4dfa]
+- Updated dependencies [08007e3]
+- Updated dependencies [c287536]
+- Updated dependencies [642b827]
+- Updated dependencies [950271e]
+- Updated dependencies [857686e]
+- Updated dependencies [12df91c]
+- Updated dependencies [9c5cf95]
+- Updated dependencies [8762e65]
+- Updated dependencies [8762e65]
+- Updated dependencies [8762e65]
+- Updated dependencies [d150e20]
+  - @bake-native/core@0.14.0
+  - @bake-native/compiler@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes

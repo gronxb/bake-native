@@ -1,6 +1,6 @@
 {
   "name": "bake-native",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Build, dev, inspect, and package BakeNative apps for web, iOS, Android, macOS and Windows with the bake CLI.",
   "type": "module",
   "exports": {

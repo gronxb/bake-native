@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/screens",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Renderer-independent native screen stacks and transition controls for BakeNative",
   "type": "module",
   "exports": {
@@ -16,7 +16,7 @@
     "THIRD_PARTY_NOTICES.txt"
   ],
   "peerDependencies": {
-    "@bake-native/core": "workspace:>=0.8.0 <1.0.0-0"
+    "@bake-native/core": "workspace:>=0.14.0 <1.0.0-0"
   },
   "publishConfig": {
     "access": "public"

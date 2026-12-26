@@ -1,5 +1,14 @@
 # @bake-native/bundler-vite
 
+## 0.14.0
+
+### Patch Changes
+
+- 49f1101: `bake dev` keeps the page of the web target when you add a file, also when the same save imports it. Before, every new or deleted file compiled the whole app again and reloaded the page, which lost the state of the screen. Now only the modules that the file changes are compiled: those with an import that leads to another file, those with an `import.meta.glob` pattern that matches other files, and the stylesheets.
+  
+  A change to `paths` in `tsconfig.json` now reaches the running web target. Before, it needed a restart.
+- f5fc4db: Web: a production build registers the web side of an app's native modules before any code of the app runs. In an app that loads parts of itself with `import()`, the bundler could move a screen into a file that ran earlier, and the page stayed empty with "native.<Name> is not available on web". An app with web modules now has one more JavaScript file, `web-modules-<hash>.js`.
+
 ## 0.13.0
 
 ### Minor Changes

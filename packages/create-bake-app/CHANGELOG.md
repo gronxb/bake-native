@@ -1,5 +1,12 @@
 # create-bake-app
 
+## 0.14.0
+
+### Patch Changes
+
+- a9e01db: New apps on Android 9 get the system's light or dark theme. The theme of the template had a parent that exists only from Android 10.
+- afa3d8c: A debug build of a new iOS app shows a JavaScript error that no code catches in a red panel. Before, the saved first screen could look fine while its JavaScript had stopped. In an existing app, set `rootView.showsUncaughtErrors = true` under `#if DEBUG` before loading the bundle. Release builds stay as they are.
+
 ## 0.13.0
 
 ### Minor Changes
