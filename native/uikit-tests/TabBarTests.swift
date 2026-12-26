@@ -10,6 +10,7 @@ final class TabBarTests: XCTestCase {
   @MainActor private final class Stage {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let root = BakeNativeRootView(frame: CGRect(x: 24, y: 180, width: 300, height: 400))
+    private var errors: [String] = []
 
     /// `bar <id> <depth> <payload>` puts a bar under `depth` views, `set <id> <payload>` changes it. `both` sets two bars
     /// in one commit, `remove <id>` takes one away. `displayed <id> <yes>` shows or hides the outermost view over a bar, and
@@ -20,11 +21,13 @@ final class TabBarTests: XCTestCase {
       window.rootViewController = owner
       window.isHidden = false
       window.layoutIfNeeded()
+      root.onJsLog = { [weak self] level, message in if level >= 2 { self?.errors.append(message) } }
       let js = """
         const bars = {}, parents = {}, outer = {};
         const set = ([id, payload]) => __bn.customPayload(bars[id], JSON.stringify(payload));
         globalThis.__bakeHostEvent = (name, json) => {
-          const args = JSON.parse(json || "[]");
+          if (!["bar", "set", "both", "displayed", "remove"].includes(name)) return;
+          const args = JSON.parse(json);
           if (name === "bar") {
             const [id, depth, payload] = args;
             let parent = __bn.root();
@@ -45,12 +48,23 @@ final class TabBarTests: XCTestCase {
             const [id, yes, ...sets] = args;
             __bn.style(outer[id], 0, yes ? 0 : 3, 0);
             sets.forEach(set);
-          } else if (name === "remove") __bn.remove(parents[args[0]], bars[args[0]]);
-          else return;
+          } else __bn.remove(parents[args[0]], bars[args[0]]);
           __bn.commit();
         };
       """
       root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
+      settle()
+    }
+
+    /// A commit of JavaScript puts the bar at its place in the next turn of the main queue.
+    func settle() {
+      var turned = false
+      DispatchQueue.main.async { turned = true }
+      let end = Date().addingTimeInterval(5)
+      while !turned && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+      root.layoutIfNeeded()
+      XCTAssertTrue(turned, "SETUP: the main queue does not run")
+      XCTAssertEqual(errors, [], "SETUP: the script")
     }
 
     static func payload(_ first: String, labeled: Bool = true, hidden: Bool = false, disabled: Bool = false) -> [String: Any] {
@@ -64,9 +78,12 @@ final class TabBarTests: XCTestCase {
     }
 
     func send(_ name: String, _ args: [Any]) throws {
+      let before = bars(in: root)
       root.sendEvent(name, payload: String(decoding: try JSONSerialization.data(withJSONObject: args), as: UTF8.self))
-      root.layoutIfNeeded()
+      settle()
+      if name == "bar" { XCTAssertEqual(bars(in: root), before + 1, "SETUP: the bar has no view") }
     }
+    private func bars(in view: UIView) -> Int { (view is BakeTabBarView ? 1 : 0) + view.subviews.map(bars).reduce(0, +) }
 
     /// The bars that the user can see at the bottom of the root, by the name of their first tab.
     var shown: [String] {
