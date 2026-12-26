@@ -120,6 +120,9 @@ class TextSnappedInsetsTest {
             tv.applyTextInsets(top, 0f, 0f, left)
             check("$left, $top", left, top, if (top == 2.5f) 22f else 21f)
         }
+        // Halfway between two 1/64 px units, the core first rounds 20.4921875 to 20.5.
+        tv.applyTextInsets(2.4921875f, 0f, 0f, 3f)
+        check("half a unit below the tie", 3f, 2.4921875f, 22f)
         assertSame("the pieces stay", prepared, tv.preparedInlineFragments)
         assertEquals("prepared", count, tv.inlineCache.textPrepareCount)
     }

@@ -70,4 +70,6 @@ fn the_top_of_the_text_goes_to_the_nearest_device_pixel_first() {
     check(100.45, 100);
     check(100.5, 101);
     check(-3.55, -4);
+    check(1.4921875, 2);
+    check(-19.5, -19);
 }

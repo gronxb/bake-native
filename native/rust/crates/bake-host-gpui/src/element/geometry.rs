@@ -212,14 +212,41 @@ pub fn blink_aligned_paint_y(
     shaped_desc: f32,
     scale: f32,
 ) -> f32 {
+    text_placement(y_line_top, lh, font_asc, font_desc, shaped_asc, shaped_desc, scale).draw_y
+}
+
+/// The origin used for drawing glyphs and the baseline sent to the decoration rule, in CSS px.
+pub(super) struct TextPlacement {
+    pub draw_y: f32,
+    pub decoration_baseline: f32,
+}
+
+impl TextPlacement {
+    pub(super) fn raster(baseline: f32, scale: f64) -> Self {
+        let draw_y = bake_text::round_device(f64::from(baseline), scale) as f32;
+        Self { draw_y, decoration_baseline: draw_y }
+    }
+}
+
+pub(super) fn text_placement(
+    y_line_top: f32,
+    lh: f32,
+    font_asc: f32,
+    font_desc: f32,
+    shaped_asc: f32,
+    shaped_desc: f32,
+    scale: f32,
+) -> TextPlacement {
     let s = if scale > 0.0 && scale.is_finite() { scale as f64 } else { 1.0 };
     let asc_r = bake_text::round_device(f64::from(font_asc.abs()), s) as f32;
     let desc_r = bake_text::round_device(f64::from(font_desc.abs()), s) as f32;
     let content_area = asc_r + desc_r;
     let above = bake_core::doc::half_leading_above(lh - content_area, s as f32);
-    let target_baseline = bake_text::round_device(f64::from(y_line_top + above + asc_r), s) as f32;
+    let mut placement = TextPlacement::raster(y_line_top + above + asc_r, s);
     let gpui_baseline = (lh + shaped_asc - shaped_desc) * 0.5;
-    target_baseline - gpui_baseline + (1.0 / (1024.0 * s as f32))
+    placement.draw_y = placement.draw_y - gpui_baseline + (1.0 / (1024.0 * s as f32));
+    placement.decoration_baseline = placement.draw_y + gpui_baseline;
+    placement
 }
 
 /// Construct a `gpui::GlyphId` (`#[repr(C)] pub struct GlyphId(pub(crate) u32)`) from a raw

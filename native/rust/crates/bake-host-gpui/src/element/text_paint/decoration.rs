@@ -68,6 +68,28 @@ mod tests {
     }
 
     #[test]
+    fn only_the_decoration_uses_the_exact_baseline() {
+        use crate::element::geometry::{TextPlacement, text_placement};
+
+        // The 16 px face at 1x. Its ascent is 19 and its lines start at +1 and -7 from the baseline.
+        for (exact, glyph, rounded) in [(20.4921875, 20.0, 21), (20.5, 21.0, 21), (-0.5, -1.0, 0)] {
+            let system = text_placement(exact - 19.0, 24.0, 19.0, 5.0, 19.0, 5.0, 1.0);
+            let raster = TextPlacement::raster(exact, 1.0);
+            assert_eq!(system.draw_y + 19.0, glyph + 1.0 / 1024.0);
+            assert_eq!(raster.draw_y, glyph);
+            for placement in [system, raster] {
+                let line = DecoratedLine {
+                    baseline: placement.decoration_baseline, ascent: 19.0, font_size: 16.0, scale: 1.0, ..LINE
+                };
+                assert_eq!(line.lines(), DecorationLines {
+                    underline_top: rounded + 1, line_through_top: rounded - 7, thickness: 1,
+                });
+                assert_eq!(line.baseline, exact);
+            }
+        }
+    }
+
+    #[test]
     fn a_text_without_width_has_no_line() {
         assert_eq!(DecoratedLine { width: 0.5, ..LINE }.bounds(103, 4), None);
     }

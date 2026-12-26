@@ -1,4 +1,5 @@
 //! Rasterize custom faces and DirectWrite lines, including shadows and decorations.
+use super::super::geometry::TextPlacement;
 use super::{DecoratedLine, TextPaintParams, argb_to_hsla, spaced_width};
 use crate::element::box_paint::paint_with_opacity;
 use crate::images::SvgImageCache;
@@ -77,7 +78,8 @@ pub(super) fn paint_custom_face_text(
         p.keep_line(svg_cache, paint_str, *has_ell, x_off);
         let x_pos = f32::from(text_bounds.origin.x) + x_off;
         let y_pos = f32::from(text_bounds.origin.y + lh * (idx as f32));
-        let target_baseline = bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
+        let placement = TextPlacement::raster(y_pos + above + asc_r, s);
+        let target_baseline = placement.draw_y;
         let x_snapped = (x_pos * scale * 4.0).round() * 0.25;
         let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
         let raster_line = |argb, mask_argb| app_fonts.borrow_mut().raster_line(
@@ -166,7 +168,7 @@ pub(super) fn paint_custom_face_text(
             let decorated = DecoratedLine {
                 x: x_pos,
                 width: line_w,
-                baseline: target_baseline,
+                baseline: placement.decoration_baseline,
                 font_size: p.font_size,
                 ascent: asc_r,
                 underline_offset: p.underline_offset,

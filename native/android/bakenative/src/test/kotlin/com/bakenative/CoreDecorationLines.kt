@@ -14,9 +14,13 @@ class CoreDecorationLines : ExternalResource() {
     var questions = 0
         private set
 
+    var lastBaseline = Float.NaN
+        private set
+
     override fun before() {
         BakeDecorationLines.rule = BakeDecorationLines.Rule { baseline, fontSize, ascent, underlineOffset, scale ->
             questions++
+            lastBaseline = baseline
             val ascentPx = round(ascent).toInt()
             val underline = ChromiumTextLines.underline(underlineOffset, fontSize, ascentPx, scale)
             val lineThrough = ChromiumTextLines.lineThrough(fontSize, ascentPx, scale)

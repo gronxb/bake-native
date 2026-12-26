@@ -25,9 +25,10 @@ use gpui::{
 };
 
 const WIDTH: f32 = 240.0;
-const HEIGHT: f32 = 300.0;
-/// The same text stands here three times, this far apart: without a line, with a line-through, with an underline.
-const STEP: u32 = 100;
+const HEIGHT: f32 = 384.0;
+/// Four rows: plain, struck, underlined and underlined half a device pixel lower.
+/// 96 CSS px is an integer number of device pixels at all four measured scales.
+const STEP: u32 = 96;
 const FONT_SIZE: f32 = 40.0;
 /// Bake Parity Sans has an ascent of 2376 units in an em of 2048.
 const ASCENT: f32 = 2376.0 / 2048.0;
@@ -102,12 +103,23 @@ fn judge(image: &image::RgbaImage) -> Result<String, String> {
         return Err("the column of the gap has ink without a line: this proves nothing".into());
     }
     let (mut seen, mut wrong) = (vec![format!("scale {scale}")], false);
-    for (text, line, offset) in [(1, "line-through", "-"), (2, "underline", "auto")] {
+    for (text, line, offset) in [(1, "line-through", "-"), (2, "underline", "auto"), (3, "underline", "auto")] {
         let rows: Vec<u32> = (device(text * STEP)..device((text + 1) * STEP)).filter(|&y| dark(device(GAP), y)).collect();
         let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
             return Err(format!("no {line} was drawn"));
         };
-        let got = (*first as i32 - (device(text * STEP) + baseline) as i32, (last - first + 1) as i32);
+        let mut glyph = device(text * STEP) + baseline;
+        if text == 3 {
+            // At +0.5 both the H and the underline move one device row. Read the H above the line.
+            let ink = (device(text * STEP)..*first).rev().find(|&y| (0..device(30)).any(|x| dark(x, y)));
+            let actual = ink.ok_or("no glyph above the half-pixel underline")? + 1;
+            if actual != glyph + 1 {
+                return Err(format!("half-pixel glyph baseline {actual}, expected {}", glyph + 1));
+            }
+            glyph = actual;
+            seen.push(format!("half-pixel glyph at {glyph}"));
+        }
+        let got = (*first as i32 - glyph as i32, (last - first + 1) as i32);
         let want = chromium(line, offset, scale)?;
         wrong |= got != want;
         seen.push(format!("{line}: {} from the baseline, {} thick, Chromium {} and {}", got.0, got.1, want.0, want.1));
@@ -141,23 +153,6 @@ fn child(family: String, dir: PathBuf) {
         let mut host = BakeDesktopHost::new(WIDTH, HEIGHT, 1.0);
         host.set_bundle_dir(Some(dir.clone()));
         host.set_default_font_family(Some("Bake Parity Sans".into()));
-        host.load_stylesheet(&format!(
-            "body {{ margin: 0 }}
-             .text {{ height: {STEP}px; font-family: '{family}'; font-size: {FONT_SIZE}px; line-height: 58px; color: #000 }}
-             .struck {{ text-decoration: line-through }}
-             .underlined {{ text-decoration: underline }}"
-        ));
-        unsafe {
-            let doc = host.document_mut();
-            for class in ["text", "text struck", "text underlined"] {
-                let row = doc.create_node(Tag::View);
-                doc.set_class_list(row, class);
-                doc.insert_node(doc.root, row, std::ptr::null_mut());
-                let text = doc.create_node(Tag::Text);
-                doc.set_text(text, "H\u{a0}\u{a0}\u{a0}H");
-                doc.insert_node(row, text, std::ptr::null_mut());
-            }
-        }
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds {
                 origin: point(px(40.0), px(40.0)),
@@ -174,6 +169,25 @@ fn child(family: String, dir: PathBuf) {
             host.ensure_text_system(window.text_system().clone());
             host.set_environment(false, scale, false, "en-US");
             host.set_viewport(WIDTH, HEIGHT, scale);
+            host.load_stylesheet(&format!(
+                "body {{ margin: 0 }}
+                 .text {{ height: {STEP}px; font-family: '{family}'; font-size: {FONT_SIZE}px; line-height: 58px; color: #000 }}
+                 .struck {{ text-decoration: line-through }}
+                 .underlined {{ text-decoration: underline }}
+                 .half {{ padding-top: {}px }}",
+                0.5 / scale,
+            ));
+            unsafe {
+                let doc = host.document_mut();
+                for class in ["text", "text struck", "text underlined", "text underlined half"] {
+                    let row = doc.create_node(Tag::View);
+                    doc.set_class_list(row, class);
+                    doc.insert_node(doc.root, row, std::ptr::null_mut());
+                    let text = doc.create_node(Tag::Text);
+                    doc.set_text(text, "H\u{a0}\u{a0}\u{a0}H");
+                    doc.insert_node(row, text, std::ptr::null_mut());
+                }
+            }
             host.commit_current();
             capture::platform_capture::make_window_borderless(f64::from(WIDTH), f64::from(HEIGHT));
             let shared = host.shared_media_cache();

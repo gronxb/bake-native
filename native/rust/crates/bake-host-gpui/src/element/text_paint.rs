@@ -20,7 +20,7 @@ mod glyph_shadow;
 mod raster;
 use decoration::DecoratedLine;
 use super::geometry::{
-    argb_to_hsla, blink_aligned_paint_y, inset_bounds,
+    argb_to_hsla, inset_bounds, text_placement,
     letter_spaced_glyph_x, light_on_dark_gamma_boost, raw_glyph_id,
 };
 
@@ -318,7 +318,7 @@ fn paint_gpui_text(
                          seg_w: f32,
                          window: &mut Window,
                          cx: &mut App| {
-        let draw_y = blink_aligned_paint_y(
+        let placement = text_placement(
             y_f,
             lh_f,
             font_asc,
@@ -327,11 +327,12 @@ fn paint_gpui_text(
             f32::from(shaped.descent),
             scale,
         );
+        let draw_y = placement.draw_y;
         let baseline_y =
             draw_y + (lh_f + f32::from(shaped.ascent) - f32::from(shaped.descent)) * 0.5;
         painted_with(svg_cache, p.rec.node_ptr, &gpui_fonts(window, shaped, resolved_fid));
         if has_underline {
-            decorated(f32::from(seg_x), seg_w, baseline_y).paint_underline(color, window);
+            decorated(f32::from(seg_x), seg_w, placement.decoration_baseline).paint_underline(color, window);
         }
         if !apply_ls && !cfg!(target_os = "macos") {
             let _ = shaped.paint(point(seg_x, px(draw_y)), lh, window, cx);
@@ -359,7 +360,7 @@ fn paint_gpui_text(
             }
         }
         if has_line_through {
-            decorated(f32::from(seg_x), seg_w, baseline_y).paint_line_through(color, window);
+            decorated(f32::from(seg_x), seg_w, placement.decoration_baseline).paint_line_through(color, window);
         }
     };
 
@@ -421,7 +422,7 @@ fn paint_gpui_text(
             );
         }
         if let Some(gid) = raw_ell_gid {
-            let draw_y = blink_aligned_paint_y(
+            let placement = text_placement(
                 y_f,
                 lh_f,
                 font_asc,
@@ -430,15 +431,15 @@ fn paint_gpui_text(
                 font_desc,
                 scale,
             );
-            let baseline_y = draw_y + (lh_f + font_asc - font_desc) * 0.5;
+            let baseline_y = placement.draw_y + (lh_f + font_asc - font_desc) * 0.5;
             let ell_x = text_bounds.origin.x + x_off + px(s_w);
             if has_underline {
-                decorated(f32::from(ell_x), ell_w, baseline_y).paint_underline(color, window);
+                decorated(f32::from(ell_x), ell_w, placement.decoration_baseline).paint_underline(color, window);
             }
             let pos = point(ell_x, px(baseline_y));
             paint_glyph(window, pos, resolved_fid, raw_glyph_id(gid), px(p.font_size));
             if has_line_through {
-                decorated(f32::from(ell_x), ell_w, baseline_y).paint_line_through(color, window);
+                decorated(f32::from(ell_x), ell_w, placement.decoration_baseline).paint_line_through(color, window);
             }
         } else if let Some(ref ell) = ell_shaped {
             paint_segment(
