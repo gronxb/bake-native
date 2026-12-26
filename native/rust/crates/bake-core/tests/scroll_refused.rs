@@ -131,11 +131,13 @@ fn the_host_knows_the_offset_of_a_box_that_is_back() {
             away(&mut page);
             page.commit();
             page.told();
+            page.doc.take_unreported_scrolls();
             back(&mut page);
             page.commit();
-            let told = page.told();
-            let same = (*page.scroll).view == before;
-            assert!(same || told.last() == Some(&STAYS), "{name}: a new view was told {told:?}");
+            let is_new = (*page.scroll).view != before;
+            assert_eq!(is_new, matches!(tag, Tag::View), "{name}: only a box with another kind of view gets a new one");
+            assert_eq!(page.told(), if is_new { vec![STAYS] } else { vec![] }, "{name}");
+            assert!(page.doc.take_unreported_scrolls().is_empty(), "{name}: nobody scrolled");
         }
     }
 }

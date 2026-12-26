@@ -604,6 +604,15 @@ impl<H: NativeHostConfig> Doc<H> {
         if layout_ran && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
             self.limit_scroll(node);
         }
+        // A new view stands at 0. Nobody scrolled, so this is no `scroll` event.
+        if recreated_view
+            && vk == VIEW_KIND_SCROLL
+            && ((*node).scroll_x, (*node).scroll_y) != (0.0, 0.0)
+            && !self.scroll_moves.contains(&node)
+        {
+            self.tell_scroll(node, false);
+            stats.host_calls += 1;
+        }
 
         (*node).dirty = 0;
     }
