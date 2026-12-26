@@ -276,8 +276,8 @@ impl TaffyLayout {
 
     /// Padding and border: top, right, bottom, left.
     pub fn padding_and_border(&self, id: LayoutNodeId) -> ([f32; 4], [f32; 4]) {
-        let _ = id;
-        ([0.0; 4], [0.0; 4])
+        let css = |v: taffy::Rect<f32>| [v.top, v.right, v.bottom, v.left].map(|v| self.grid.css(v));
+        self.tree.layout(id).map_or(([0.0; 4], [0.0; 4]), |l| (css(l.padding), css(l.border)))
     }
 
     pub fn content_insets(&self, id: LayoutNodeId) -> [f32; 4] {

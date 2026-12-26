@@ -148,8 +148,16 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
         clip_box(record.bounds, &mut record.radius, st.rounded_clip, layer.overflow_clip, record.border.origin)
     };
     record.content_clip = clip.map(|frame| placed.clipped_to(frame));
+    // The rows of a list go under its border.
+    let [top, right, bottom, left] = if record.has_general_transform() { [0.; 4] } else { record.border.origin };
+    let rows_box = Frame {
+        x: world_box.x + left,
+        y: world_box.y + top,
+        w: (world_box.w - left - right).max(0.),
+        h: (world_box.h - top - bottom).max(0.),
+    };
     let next_clip = record.content_clip
-        .or_else(|| (vk == VIEW_KIND_LIST).then(|| placed.clipped_to(world_box)))
+        .or_else(|| (vk == VIEW_KIND_LIST).then(|| placed.clipped_to(rows_box)))
         .or(effective_clip);
     env.out.push(record);
     if view.children.is_empty() {
