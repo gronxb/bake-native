@@ -48,6 +48,8 @@ export interface ModuleMeta {
   bake?: string;
   oct?: string; // bake-legacy-name
   dependencies?: string[];
+  /** By version: what the author of an app has to do or know when an upgrade reaches it. */
+  upgradeNotes?: Record<string, string>;
 }
 
 export interface RegistryItem {
@@ -60,6 +62,7 @@ export interface RegistryItem {
   bake?: string;
   oct?: string; // bake-legacy-name
   dependencies: string[];
+  upgradeNotes?: Record<string, string>;
   platforms: string[];
   files: RegistryItemFile[];
   sha256?: string;

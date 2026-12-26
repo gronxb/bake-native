@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { createListSlotPool } from '../list-slot-pool.js';
 import { createMockHost } from './mock-host.js';
 import { createSignalSession } from './signal-driver.js';
@@ -245,4 +245,58 @@ test('a press that is used up sends no click, to no element around it and once o
     send('click', id);
     assert.deepEqual(take(), [], `click at ${id}`);
   }
+});
+
+test('a used press ends a little after its pressout, and a normal press starts no timer', () => {
+  vi.useFakeTimers();
+  try {
+    const { apply, send, take, session, elementFn, keyOf } = setup();
+    apply([{ op: 'event', id: 2, type: 'click', listener: { id: 32 } }]);
+    let useUp: any;
+    const root = { dispatchEvent: (lid: number, event: any) => lid === 12 && (useUp = event.useUp) };
+    const down = () => session.dispatchFromNative(root, elementFn, null, keyOf(2), 'pressin', 0, {});
+    const click = () => {
+      take();
+      send('click', 2);
+      return take();
+    };
+    down();
+    send('pressout', 2);
+    assert.equal(vi.getTimerCount(), 0);
+    for (const [wait, heard] of [
+      [149, []],
+      [150, ['click@inner']],
+    ] as const) {
+      down();
+      assert.equal(useUp(), true);
+      vi.advanceTimersByTime(5000);
+      send('pressout', 2);
+      vi.advanceTimersByTime(wait);
+      assert.deepEqual(click(), heard, `${wait} ms after the end`);
+      assert.equal(vi.getTimerCount(), 0);
+    }
+    // The timer of an earlier press does not end a later one.
+    down();
+    useUp();
+    send('pressout', 2);
+    vi.advanceTimersByTime(100);
+    down();
+    useUp();
+    vi.advanceTimersByTime(100);
+    assert.deepEqual(click(), []);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a press in a button that is disabled by now cannot be used up', () => {
+  const { apply, session, elementFn, keyOf } = setup();
+  let useUp: any;
+  const root = { dispatchEvent: (lid: number, event: any) => lid === 11 && (useUp = event.useUp) };
+  session.dispatchFromNative(root, elementFn, null, keyOf(2), 'pressin', 0, {});
+  const mark = (value: unknown) => apply([{ op: 'update', id: 2, props: { 'data-bake-button': value } }]);
+  mark('disabled');
+  assert.equal(useUp(), false);
+  mark(true);
+  assert.equal(useUp(), true);
 });

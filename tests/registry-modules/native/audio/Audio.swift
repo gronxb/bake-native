@@ -219,7 +219,7 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
     defer { Self.opening.signal() }
     guard Self.closing.wait(timeout: deadline) == .success else { throw Self.microphoneBusy() }
     // The random name makes it a new file, so deleting it can never take another one.
-    let fileURL = FileManager.default.temporaryDirectory
+    let fileURL = Self.recordings()
       .appendingPathComponent("bakenative-recording-\(UUID().uuidString).m4a")
     let rec = try recorderFactory(fileURL)
     let (closed, previous) = lock.withLock { () -> (Bool, RecorderHandle?) in
@@ -236,6 +236,17 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
         code: "E_FAILED", "Audio.startRecording: the screen closed before recording started")
     }
     previous?.stop()
+  }
+
+  private static func recordings() -> URL {
+    #if os(macOS)
+    let folder = AppDirectories.current.temporary
+    // When this fails, the recorder says why.
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    return folder
+    #else
+    return FileManager.default.temporaryDirectory
+    #endif
   }
 
   private static func microphoneBusy() -> BakeNativeModuleError {
