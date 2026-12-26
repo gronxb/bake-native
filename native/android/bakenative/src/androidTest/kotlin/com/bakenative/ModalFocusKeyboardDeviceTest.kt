@@ -123,16 +123,21 @@ class ModalFocusKeyboardDeviceTest {
         waitForTheModal()
     }
 
-    private fun waitForTheModal() =
-        waitFor("the Modal has the focus") { root.modalState.dialog?.window?.decorView?.hasWindowFocus() == true && !field.isFocused }
+    private fun waitForTheModal() {
+        waitFor("SETUP: the Modal opens") { root.modalState.dialog?.isShowing == true }
+        waitFor("SETUP: the window of the Modal has the focus") { root.modalState.dialog?.window?.decorView?.hasWindowFocus() == true }
+        waitFor("SETUP: the field lets go of the focus") { !field.isFocused }
+    }
 
     private fun closeTheModalWithBack() {
         shell("input keyevent 4")
-        waitFor("Back closes the Modal") { root.modalState.dialog?.isShowing != true && activity.window.decorView.hasWindowFocus() }
+        waitFor("Back closes the Modal") { root.modalState.dialog?.isShowing != true }
+        assertTrue("SETUP: no sheet comes after the Modal", read { root.sheetState.dialog == null })
+        waitFor("the window of the page has the focus after the Modal") { activity.window.decorView.hasWindowFocus() }
         // The focus and the keyboard come a moment after the window.
         SystemClock.sleep(1500)
         Log.i(TAG, "after the Modal: focused=${read { field.isFocused }} keyboard=${keyboardIsShown()}")
-        assertTrue("the field has the focus again", read { field.isFocused })
+        assertTrue("the field has the focus again after the Modal", read { field.isFocused })
     }
 
     /** The page has two boxes: the first calls `ref.focus()`, the second opens the `Modal`. The box of a `Modal` comes after them. */
@@ -199,9 +204,12 @@ class ModalFocusKeyboardDeviceTest {
     private companion object {
         const val TAG = "ModalFocus"
 
-        /** As the runtime does: the core hears what Android did with the focus, and Back hides the `Modal`. */
+        /**
+         * As React's `Modal` and the runtime do: the `Modal` has these attributes and leaves the page when it closes. One
+         * that stays there with `open` is an open sheet. The core hears what Android did with the focus.
+         */
         val PAGE = """
-            var root = __bn.root(), modal = null;
+            var root = __bn.root(), modal = null, active;
             function box(parent, press) {
               var node = __bn.create(0);
               __bn.style(node, 3, 100, 0);
@@ -222,22 +230,29 @@ class ModalFocusKeyboardDeviceTest {
             function open() {
               if (modal) return;
               modal = __bn.create(9);
-              __bn.attr(modal, "open", "true");
+              var attributes = {
+                style: "position: fixed; top: 0; right: 0; bottom: 0; left: 0; width: 100vw; height: 100dvh; z-index: 1000",
+                "aria-modal": "true", tabindex: "-1", "data-bake-level": "0", open: "true",
+              };
+              for (var name in attributes) __bn.attr(modal, name, attributes[name]);
               box(modal, function () {});
               __bn.insert(root, modal, null);
-              __bn.showModal(modal);
+              __bn.showModal(modal, active);
               __bn.commit();
             }
             globalThis.__bnDispatch = function (key, type) {
               if (type === "press" && presses[key]) presses[key]();
               if (key === __bn.key(field)) {
-                if (type === "focus" || type === "blur") __bn.focusReport(field, type === "focus");
+                if (type === "focus" || type === "blur") {
+                  active = type === "focus" ? field : undefined;
+                  __bn.focusReport(field, type === "focus");
+                }
                 if (type === "keydown") open();
               }
               if (type === "closerequest" && modal) {
                 var closed = modal;
                 modal = null;
-                __bn.hideOverlay(closed);
+                __bn.remove(root, closed);
                 __bn.commit();
                 return 1;
               }
