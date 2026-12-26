@@ -111,6 +111,24 @@ final class EmptyStackBarTests: XCTestCase {
       XCTAssertEqual(nav?.viewControllers.count, pages, "SETUP: back")
     }
 
+    /// The bar can still change after the transition. Waits until the bar and the safe area of the page have kept their
+    /// places for half a second, and says where they were before and are now.
+    func rest() -> String {
+      var place: String {
+        guard let bar = nav?.navigationBar, let page = nav?.topViewController?.view else { return "no bar" }
+        return "bar \(bar.convert(bar.bounds, to: nil)), safe area \(page.safeAreaInsets.top)"
+      }
+      let first = place
+      var last = first, since = Date()
+      let end = Date().addingTimeInterval(5)
+      while Date() < end && Date().timeIntervalSince(since) < 0.5 {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        window.layoutIfNeeded()
+        if place != last { (last, since) = (place, Date()) }
+      }
+      return "after the push: \(first); at rest: \(last)"
+    }
+
     /// The top edge of a page in the window.
     func top(_ id: String) throws -> CGFloat {
       let view = try XCTUnwrap(root.transitionSource(id: id), "SETUP: \(id)")
@@ -137,8 +155,9 @@ final class EmptyStackBarTests: XCTestCase {
     screen.send("open", "detail header", pages: 2)
     XCTAssertFalse(nav.isNavigationBarHidden, "a page with a Header has no bar")
     XCTAssertEqual(nav.topViewController?.navigationItem.title, "detail")
+    let places = screen.rest()
     let bar = nav.navigationBar.convert(nav.navigationBar.bounds, to: nil)
-    XCTAssertEqual(try screen.top("detail"), bar.maxY, accuracy: 0.5)
+    XCTAssertEqual(try screen.top("detail"), bar.maxY, accuracy: 0.5, places)
     screen.back(to: 1)
     XCTAssertTrue(nav.isNavigationBarHidden, "the bar stays after the page with the Header is gone")
     XCTAssertEqual(try screen.top("bn-root-home"), before, accuracy: 0.5, "the content jumped")
@@ -281,6 +300,104 @@ final class EmptyStackBarTests: XCTestCase {
     let light = try XCTUnwrap(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
     XCTAssertTrue(light.getRed(&r, green: &g, blue: &b, alpha: &a))
     return [r, g, b, a].map { Int(($0 * 255).rounded()) }
+  }
+
+  /// Shows its bar in `viewWillAppear`, as a page with a `<Header>` does.
+  private final class ShowsBar: UIViewController {
+    var atOnce = false
+    override func viewWillAppear(_ animated: Bool) {
+      super.viewWillAppear(animated)
+      navigationController?.setNavigationBarHidden(false, animated: animated && !atOnce)
+    }
+  }
+
+  @MainActor
+  private func place(_ nav: UINavigationController) -> String {
+    func box(_ view: UIView) -> String {
+      let r = view.convert(view.bounds, to: nil)
+      return "\(r.minY)..\(r.maxY)"
+    }
+    func inside(_ view: UIView, _ depth: Int) -> [String] {
+      depth == 0 ? [] : view.subviews.filter { !$0.isHidden }.flatMap { ["\(type(of: $0)) \(box($0))"] + inside($0, depth - 1) }
+    }
+    let bar = nav.navigationBar
+    let page = nav.topViewController?.view
+    return "nav \(box(nav.view)) safe \(nav.view.safeAreaInsets.top) | bar \(box(bar)) hidden \(nav.isNavigationBarHidden)"
+      + " | page \(page.map(box) ?? "-") safe \(page?.safeAreaInsets.top ?? -1) | \(inside(bar, 3).joined(separator: ", "))"
+  }
+
+  @MainActor
+  private func turn(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+  /// Prints the place after the change, after a second, and after a forced layout.
+  @MainActor
+  private func report(_ name: String, _ nav: UINavigationController) {
+    nav.view.window?.layoutIfNeeded()
+    print("BAR-PLACE \(name) | now | \(place(nav))")
+    turn(1)
+    nav.view.window?.layoutIfNeeded()
+    print("BAR-PLACE \(name) | rest | \(place(nav))")
+    nav.navigationBar.setNeedsLayout()
+    nav.view.setNeedsLayout()
+    nav.topViewController?.view.setNeedsLayout()
+    nav.view.window?.layoutIfNeeded()
+    print("BAR-PLACE \(name) | forced | \(place(nav))")
+    nav.setNavigationBarHidden(true, animated: false)
+    nav.setNavigationBarHidden(false, animated: false)
+    nav.view.window?.layoutIfNeeded()
+    turn(0.1)
+    print("BAR-PLACE \(name) | again | \(place(nav))")
+  }
+
+  /// Only prints. The bar of a plain UIKit controller at three places, then ours.
+  @MainActor
+  func testPrintsWhereTheBarIs() throws {
+    print("BAR-PLACE \(ProcessInfo.processInfo.operatingSystemVersionString)")
+    for y in [0, 62, 180] as [CGFloat] {
+      for way in ["from the start", "shown later", "shown later, animated", "push shows it", "push shows it, animated",
+        "push shows it at once, animated", "laid out first, push shows it, animated"] {
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        let host = UIViewController(), nav = UINavigationController(rootViewController: UIViewController())
+        window.rootViewController = host
+        nav.isNavigationBarHidden = way != "from the start" && !way.hasPrefix("laid")
+        host.addChild(nav)
+        nav.view.frame = CGRect(x: 0, y: y, width: window.bounds.width, height: window.bounds.height - y)
+        host.view.addSubview(nav.view)
+        nav.didMove(toParent: host)
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        turn(0.1)
+        if way.hasPrefix("laid") {
+          nav.setNavigationBarHidden(true, animated: false)
+          window.layoutIfNeeded()
+          turn(0.1)
+        }
+        if way.hasPrefix("shown") { nav.setNavigationBarHidden(false, animated: way.hasSuffix("animated")) }
+        if way.contains("push") {
+          let page = ShowsBar()
+          page.atOnce = way.contains("at once")
+          nav.pushViewController(page, animated: way.hasSuffix("animated"))
+        }
+        let end = Date().addingTimeInterval(3)
+        repeat { turn(0.05) } while nav.transitionCoordinator != nil && Date() < end
+        report("UIKit y \(y) \(way)", nav)
+        window.isHidden = true
+        window.rootViewController = nil
+      }
+    }
+    for ours in [true, false] {
+      let screen = Screen(stack: ours, frame: nil)
+      defer { screen.end() }
+      screen.send("open", "detail header", pages: 2)
+      let nav = try XCTUnwrap(screen.nav)
+      report("ours, stack \(ours), push", nav)
+      print("BAR-PLACE ours, stack \(ours), content top \(try screen.top("detail"))")
+    }
+    let screen = Screen(stack: true, frame: nil)
+    defer { screen.end() }
+    screen.send("header", "bn-root-home", pages: 1)
+    report("ours, first page gets a Header", try XCTUnwrap(screen.nav))
+    print("BAR-PLACE ours, first page, content top \(try screen.top("bn-root-home"))")
   }
 }
 #endif
