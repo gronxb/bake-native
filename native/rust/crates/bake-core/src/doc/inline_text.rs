@@ -428,7 +428,10 @@ impl Builder {
             let cs = style(c, dpr);
             self.state.boxes.push((child, parent));
             self.state.relative_basis |= geometry::depends_on_width(&c.computed);
-            let bx = geometry::edges(&c.computed, self.state.basis, parent, &cs);
+            let mut bx = geometry::edges(&c.computed, self.state.basis, parent, &cs);
+            // The build refuses `vertical-align`, and such a text stands on the baseline. It still ends the shaping.
+            let vertical_align = c.css_computed.as_deref().map(|css| css.vertical_align);
+            bx.shaped_apart = vertical_align.is_some_and(|align| align != bake_css::CssVerticalAlign::Baseline);
             let vertical_align = bx.vertical_align;
             self.boxes.push(bx);
             // The cascade blockifies flex items. Keep anonymous runs in the
@@ -557,6 +560,9 @@ unsafe fn prepare(
     let runs = b.state.runs.iter().enumerate();
     let joins = runs.filter(|(_, r)| joined.iter().any(|texts| r.item > *texts.start() && r.item <= *texts.end()));
     b.state.joined_runs = joins.map(|(i, _)| i).collect();
+    // The host draws a paragraph with a joined word as one text and breaks its lines itself: the core cannot move a letter.
+    let moves_letters = !b.state.joined_edge || b.state.measured_apart;
+    let mut kerning: Vec<(usize, f64)> = Vec::new();
     let installed = bake_text::TextSystem::installed();
     let backend = installed.clone().unwrap_or_else(|| {
         let mut backend = Advances::default();
@@ -569,6 +575,9 @@ unsafe fn prepare(
         let as_one = !b.state.measured_apart;
         let mut joined = joined.iter().filter(|_| as_one).peekable();
         let mut whole = String::new();
+        let apart = Advances::default();
+        let seams = InlineParagraph::seams(&apart, &b.items, &b.boxes, levels.as_deref());
+        let mut seams = seams.filter(|_| moves_letters).peekable();
         for (i, item) in b.items.iter().enumerate() {
             match item {
                 // One unit each: `append` takes its place in `levels` from the count of widths.
@@ -584,7 +593,10 @@ unsafe fn prepare(
                         text = &whole;
                     }
                     let run = b.state.runs.partition_point(|r| r.item < i);
-                    backend.append(&*b.state.runs[run].node, text, levels.as_deref(), metrics, styled);
+                    let node = &*b.state.runs[run].node;
+                    let seam = seams.next_if(|seam| !text.is_empty() && seam.at == backend.widths.len());
+                    backend.append(node, text, levels.as_deref(), seam.as_ref(), metrics, styled);
+                    kerning.extend(seam.map(|seam| (seam.at, metrics.kerning(node, &seam, styled, None).into())));
                     whole.clear();
                 }
                 InlineItem::Open(_) | InlineItem::Close(_) => {}
@@ -592,18 +604,13 @@ unsafe fn prepare(
         }
         Arc::new(backend)
     });
-    // The host draws a paragraph with a joined word as one text and breaks its lines itself: the core cannot move a letter.
-    let kerning = if b.state.joined_edge && !b.state.measured_apart {
-        Vec::new()
-    } else {
-        InlineParagraph::seams(&*backend, &b.items, &b.boxes, levels.as_deref())
-            .filter_map(|seam| {
-                let run = b.state.runs.partition_point(|r| r.item < seam.item);
-                let kerning = metrics.kerning(&*b.state.runs[run].node, &seam, styled, installed.as_deref());
-                (kerning != 0.).then_some((seam.at, kerning.into()))
-            })
-            .collect()
-    };
+    if let Some(installed) = installed.as_deref().filter(|_| moves_letters) {
+        kerning.extend(InlineParagraph::seams(installed, &b.items, &b.boxes, levels.as_deref()).map(|seam| {
+            let run = b.state.runs.partition_point(|r| r.item < seam.item);
+            (seam.at, metrics.kerning(&*b.state.runs[run].node, &seam, styled, Some(installed)).into())
+        }));
+    }
+    kerning.retain(|&(_, kerning)| kerning != 0.);
     let shaped = InlineParagraph::with_levels(backend, b.items, b.boxes, block, levels);
     b.state.shaped = Some(shaped.with_kerning(kerning));
     b.state

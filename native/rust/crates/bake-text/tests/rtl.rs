@@ -133,6 +133,7 @@ mod inline {
             style: style(),
             line_height: LineHeight::Normal,
             vertical_align: VerticalAlign::Baseline,
+            shaped_apart: false,
             rtl: true,
             margin: [2.0, 0.0],
             border: [0.0, 0.0],

@@ -29,44 +29,56 @@ impl KerningCache {
 }
 
 impl<H: NativeHostConfig> Measurement<'_, H> {
-    /// How much further apart the letters of `seam` are than their own widths say, in CSS px. `n`: the text that ends
-    /// at the seam. `installed`: the backend that measures instead of the host.
+    /// How much further apart the letters of `seam` are than their own widths say, in CSS px. `n`: a text at the seam.
+    /// `installed`: the backend that measures instead of the host.
     pub(super) unsafe fn kerning(
         &mut self, n: &Node, seam: &Seam<'_>, styled: Option<StyledMeasureFn>, installed: Option<&dyn TextBackend>,
     ) -> f32 {
-        let i = &n.computed.inherited;
-        let numeric = crate::text_extras::inherited_font_variant_numeric(n);
-        let mut pair = std::mem::take(&mut self.kerning.letters);
-        pair.clear();
-        pair.extend(seam.letters);
-        let families = text_measure::node_font_families(n);
-        let key = TextMeasureKeyRef::new(
-            pair.as_str(), "", i.font_size, i.font_weight, i.font_style != 0, 1, f32::INFINITY, 0., 0., self.dpr,
-        )
-        .with_style(usize::from(seam.rtl), 0, numeric, families);
-        let known = self.kerning.pairs.as_mut().and_then(|pairs| pairs.get_ref(&key));
-        let kerning = known.map(|size| size.width).unwrap_or_else(|| {
-            let mut width = |text: &str| match installed {
-                Some(backend) => shaped_width(backend, text, seam),
-                None => self.letter_width(n, text, seam.rtl, styled),
-            };
-            let kerning = width(&pair) - width(seam.letters[0]) - width(seam.letters[1]);
-            let kerning = if (kerning * self.dpr).abs() <= ROUNDING { 0. } else { kerning };
-            let pairs = self.kerning.pairs.get_or_insert_with(|| TextMeasureCache::new(CAPACITY));
-            pairs.insert(key.into_owned(), MeasuredSize { width: kerning, height: 0. });
-            kerning
+        if let Some(kerning) = self.known_kerning(n, seam) {
+            return kerning;
+        }
+        let pair = seam.letters.concat();
+        let widths = [pair.as_str(), seam.letters[0], seam.letters[1]].map(|text| match installed {
+            Some(backend) => shaped_width(backend, text, seam),
+            None => self.letter_width(n, text, styled),
         });
-        self.kerning.letters = pair;
+        self.keep_kerning(n, seam, widths)
+    }
+
+    /// The kerning of `seam`, when its pair was measured before.
+    pub(super) unsafe fn known_kerning(&mut self, n: &Node, seam: &Seam<'_>) -> Option<f32> {
+        self.pair_entry(n, seam, |pairs, key| pairs.as_mut()?.get_ref(key).map(|size| size.width))
+    }
+
+    /// `widths`: of the two letters together, of the first and of the second one.
+    pub(super) unsafe fn keep_kerning(&mut self, n: &Node, seam: &Seam<'_>, widths: [f32; 3]) -> f32 {
+        let kerning = widths[0] - widths[1] - widths[2];
+        let kerning = if (kerning * self.dpr).abs() <= ROUNDING { 0. } else { kerning };
+        self.pair_entry(n, seam, |pairs, key| {
+            let pairs = pairs.get_or_insert_with(|| TextMeasureCache::new(CAPACITY));
+            pairs.insert(key.clone().into_owned(), MeasuredSize { width: kerning, height: 0. });
+        });
         kerning
     }
 
-    /// Asks the host as `Advances::append` does, so that the kerning fits the widths of the texts.
-    unsafe fn letter_width(&mut self, n: &Node, text: &str, rtl: bool, styled: Option<StyledMeasureFn>) -> f32 {
+    unsafe fn pair_entry<R>(
+        &mut self, n: &Node, seam: &Seam<'_>, with: impl FnOnce(&mut Option<TextMeasureCache>, &TextMeasureKeyRef<'_>) -> R,
+    ) -> R {
         let i = &n.computed.inherited;
-        let direction = RunDirection::One { rtl };
-        if let Some(widths) = self.run_advances.and_then(|shape| shaping::shape_run(n, text, direction, shape)) {
-            return widths.iter().sum();
-        }
+        let numeric = crate::text_extras::inherited_font_variant_numeric(n);
+        let KerningCache { pairs, letters } = &mut *self.kerning;
+        letters.clear();
+        letters.extend(seam.letters);
+        let key = TextMeasureKeyRef::new(
+            letters.as_str(), "", i.font_size, i.font_weight, i.font_style != 0, 1, f32::INFINITY, 0., 0., self.dpr,
+        )
+        .with_style(usize::from(seam.rtl), 0, numeric, text_measure::node_font_families(n));
+        with(pairs, &key)
+    }
+
+    /// Asks the host as `Advances::append_prefixes` does, so that the kerning fits the widths of the texts.
+    unsafe fn letter_width(&mut self, n: &Node, text: &str, styled: Option<StyledMeasureFn>) -> f32 {
+        let i = &n.computed.inherited;
         let numeric = crate::text_extras::inherited_font_variant_numeric(n);
         styled
             .and_then(|measure| self.styled(measure, n, text, 1, f32::INFINITY, numeric))

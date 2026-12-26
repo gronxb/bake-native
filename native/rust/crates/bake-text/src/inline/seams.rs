@@ -29,7 +29,8 @@ pub struct Seam<'a> {
 impl InlineBox {
     /// Whether the start (0) or the end (1) of the box ends the shaping.
     fn ends_shaping(&self, side: usize) -> bool {
-        self.vertical_align != VerticalAlign::Baseline
+        self.shaped_apart
+            || self.vertical_align != VerticalAlign::Baseline
             || [self.margin[side], self.border[side], self.padding[side]].iter().any(|&edge| edge != 0.0)
     }
 }
@@ -99,14 +100,15 @@ fn first_letter(text: &str) -> Option<&str> {
 }
 
 /// Whether a letter looks the same beside another one, so that the width of the two says how they are kerned. The
-/// letters of the joined scripts, of the Indic ones, conjoining jamo and the halves of a flag do not. Latin ligatures
-/// are not looked for: a font decides about them.
+/// letters of the joined scripts, of the Indic ones, conjoining jamo and the halves of a flag do not. A letter for private
+/// use (an icon) makes some hosts take its font for the letter beside it too. Latin ligatures are not looked for: a font
+/// decides about them.
 fn keeps_its_form(c: char) -> bool {
     !c.is_control()
         && !joins(c)
         && !matches!(c as u32,
             0x07C0..=0x07FF | 0x0840..=0x085F | 0x0900..=0x0DFF | 0x1000..=0x109F | 0x1100..=0x11FF | 0x1780..=0x18AF
-            | 0x1E900..=0x1E95F | 0x1F1E6..=0x1F1FF)
+            | 0xE000..=0xF8FF | 0x1E900..=0x1E95F | 0x1F1E6..=0x1F1FF | 0xF0000..)
 }
 
 #[cfg(test)]
@@ -160,7 +162,7 @@ mod tests {
         for [first, second] in [
             ["A", "\u{301}"], ["\u{301}", "V"], ["a\n", "b"], ["a", "\tb"], ["\u{62F}", "\u{645}"], ["\u{645}", " "],
             ["\u{915}\u{94D}", "\u{937}"], ["\u{1F1F0}", "\u{1F1F7}"], ["👩\u{200D}", "🚀"], ["\u{1100}", "\u{1161}"],
-            ["A", "\u{5D5}"],
+            ["A", "\u{5D5}"], ["A", "\u{E001}"], ["\u{F0001}", "V"],
         ] {
             assert!(found(&[text(first), text(second)]).is_empty(), "{first:?} {second:?}");
         }

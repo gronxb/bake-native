@@ -66,6 +66,8 @@ pub struct InlineBox {
     pub style: TextStyle,
     pub line_height: LineHeight,
     pub vertical_align: VerticalAlign,
+    /// Its text is shaped apart from the text around it, whatever its edges are.
+    pub shaped_apart: bool,
     /// The box's own `direction`: its inline-start side is the right one.
     pub rtl: bool,
     /// Inline-start / inline-end margin, border and padding (px), `[start, end]`.

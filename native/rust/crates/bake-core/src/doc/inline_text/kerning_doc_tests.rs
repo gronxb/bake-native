@@ -342,9 +342,60 @@ fn a_paragraph_that_the_host_draws_as_one_text_has_no_kerning_of_its_own() {
 #[test]
 fn letters_of_a_joining_script_are_not_kerned_over_the_seam() {
     unsafe {
-        let para = para("fit", &[("", "\u{62F}"), ("tint", "\u{645}")]);
-        assert_eq!(para.pieces().len(), 2, "SETUP: the letters do not join");
-        near(para.width(), 16., "the box");
+        // Without the box the host draws the two letters as one text, and no kerning is asked for.
+        let para = para("fit", &[("", "\u{62F}"), ("frame", "\u{645}")]);
+        assert_eq!(para.pieces().len(), 2, "SETUP: drawn in pieces");
+        near(para.width(), 16., "the box, and 19px with what the font says about the two letters");
+    }
+}
+
+/// The same font on a host that shapes a text in one call, each part of it apart. The advances are those of the letters.
+fn shaped(
+    _: &[String], text: &str, size: f32, weight: u16, _: bool, direction: RunDirection<'_>, _: u8,
+) -> Option<Vec<f32>> {
+    MEASURED.with_borrow_mut(|all| all.push(text.to_owned()));
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut widths = Vec::new();
+    for (end, _) in direction.parts(units.len()) {
+        let part = String::from_utf16(&units[widths.len()..end]).unwrap();
+        let mut before = 0.;
+        for (at, c) in part.char_indices() {
+            let width = ink(&part[..at + c.len_utf8()], size, weight);
+            widths.push(width - before);
+            widths.extend((1..c.len_utf16()).map(|_| 0.));
+            before = width;
+        }
+    }
+    Some(widths)
+}
+
+/// On Android each question is a JNI call. A pair goes with the question about the second text, so a seam adds none.
+#[test]
+fn a_pair_is_no_question_of_its_own() {
+    unsafe {
+        for (class, first, second, pair, places) in [
+            ("fit", "A", "V", "AV", [0., 5.]),
+            ("fit", "😀A", "Vb", "AV", [0., 13.]),
+            ("fit rtl", "\u{5DC}", "\u{5D5}", "\u{5DC}\u{5D5}", [4., 0.]),
+        ] {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.run_advances = Some(shaped);
+            doc.load_stylesheet(CSS);
+            // The first paragraph asks for the pair too, the second one knows it. An empty text asks nothing.
+            for known in [false, true] {
+                MEASURED.take();
+                let p = add(&mut doc, class, &[("", first), ("", ""), ("tint", second)]);
+                doc.commit(300., 200.);
+                let asked = MEASURED.take();
+                // The pair, and then each of its letters.
+                let second_question = if known { second.to_owned() } else { format!("{second}{pair}{pair}") };
+                assert_eq!(asked, [first.to_owned(), second_question], "{first}|{second}, known: {known}");
+                let para = Para { doc, p };
+                let got: Vec<f32> = para.pieces().iter().map(|piece| piece.x).collect();
+                assert_eq!(got, places, "{first}|{second}, known: {known}");
+                doc = para.doc;
+            }
+        }
     }
 }
 
