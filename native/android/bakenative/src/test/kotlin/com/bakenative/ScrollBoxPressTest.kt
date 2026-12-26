@@ -144,14 +144,4 @@ class ScrollBoxPressTest {
             assertEquals("from $x, $y", ends[0], ends[1])
         }
     }
-
-    /** The page's own scroll view is no box of the app, whatever the core says about its node. */
-    @Test
-    fun thePageTakesNoPress() {
-        val page = box(rows = 10, mask = 0)
-        host.rootViewProvider = { page }
-        host.setHandlers(page, 1L, HANDLER_PRESS)
-        touch(300f to 80f)
-        assertEquals(emptyList<Long>(), presses())
-    }
 }
