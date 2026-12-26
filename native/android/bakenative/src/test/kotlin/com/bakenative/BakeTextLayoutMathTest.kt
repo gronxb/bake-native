@@ -219,12 +219,6 @@ class BakeTextLayoutMathTest {
         val originApi35 = BakeTextLayoutMath.computeLineOrigin(10f, 100f, 40f, textAlign = 2, letterSpacingPx = 4f, adjustPreApi35Tracking = false)
         assertEquals(70f, originApi35, 1e-4f)
 
-        val dec = BakeTextLayoutMath.computeDecorationMetrics(baselineY = 20f, textSizePx = 30f)
-        assertEquals(2f, dec.underlineThickness, 1e-4f)
-        assertEquals(21f, dec.underlineTop, 1e-4f)
-        assertEquals(2f, dec.strikeThickness, 1e-4f)
-        assertEquals(10f, dec.strikeTop, 1e-4f)
-
         // Lines start at the top of the content box, however high it is
         assertEquals(5f + 2f + 12f, BakeTextLayoutMath.lineBaseline(0, 5f, 20f, ascentPx = 12f, textH = 16f), 0f)
         assertEquals(25f + 2f + 12f, BakeTextLayoutMath.lineBaseline(1, 5f, 20f, ascentPx = 12f, textH = 16f), 0f)

@@ -1,10 +1,8 @@
 package com.bakenative
 
 import android.graphics.Canvas
-import android.os.Build
 import android.text.TextPaint
 import com.bakenative.batch.ensureStyledText
-import com.bakenative.newer.Text29
 import kotlin.math.roundToInt
 
 /** Unpack a 16-bit 1/64 px LayoutUnit back to logical dp/px. */
@@ -168,6 +166,7 @@ internal class PreparedInlineFragment(
     val fontRuns: List<BakeFontRun>?,
     val xPx: Float,
     val baselinePx: Float,
+    val ascentPx: Float,
     val widthPx: Float,
     val rtl: Boolean,
     val argb: Int,
@@ -188,26 +187,12 @@ internal class PreparedInlineFragment(
     fun placeLines(baselinePx: Float, underlineOffsetDp: Float, density: Float) {
         if (!hasUnderline && !hasStrike || linesBaselinePx == baselinePx) return
         linesBaselinePx = baselinePx
-        if (hasUnderline) {
-            val ul = computeUnderlineRectPx(
-                baselinePx = baselinePx,
-                fontSizePx = paint.textSize,
-                explicitOffsetCssPx = underlineOffsetDp.takeIf { it.isFinite() },
-                density = density,
-            )
-            underlineTopPx = ul.topPx
-            underlineBottomPx = ul.topPx + ul.heightPx
-        }
-        if (hasStrike) {
-            val metrics = BakeTextLayoutMath.computeDecorationMetrics(
-                baselineY = baselinePx,
-                textSizePx = paint.textSize,
-                strikePosPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikePosition(paint) else 0f,
-                strikeThickPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikeThickness(paint) else 0f,
-            )
-            strikeTopPx = metrics.strikeTop
-            strikeBottomPx = metrics.strikeTop + metrics.strikeThickness
-        }
+        val lines = BakeDecorationLines.rule.lines(baselinePx, paint.textSize, ascentPx, underlineOffsetDp, density)
+        val thickness = BakeDecorationLines.thickness(lines)
+        underlineTopPx = BakeDecorationLines.underlineTop(lines)
+        underlineBottomPx = underlineTopPx + thickness
+        strikeTopPx = BakeDecorationLines.lineThroughTop(lines)
+        strikeBottomPx = strikeTopPx + thickness
     }
 }
 
@@ -392,6 +377,7 @@ internal fun BakeText.ensureInlineTextCache() {
                 fontRuns = fontRuns,
                 xPx = frag.x * d,
                 baselinePx = frag.baseline * d,
+                ascentPx = frag.ascent * d,
                 widthPx = fragW,
                 rtl = frag.rtl,
                 argb = run.argb,

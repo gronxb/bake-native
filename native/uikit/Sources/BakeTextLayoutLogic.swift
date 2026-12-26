@@ -32,7 +32,7 @@ struct BakeTextOverflowPadding: Equatable, Sendable {
 
   /// Include a single line's glyph bounds and any offset underline in the shadow outsets.
   func includingLine(
-    boundsHeight: CGFloat, baseline: CGFloat, ascent: Double, descent: Double, underline: BakeUnderlineRect?
+    boundsHeight: CGFloat, baseline: CGFloat, ascent: Double, descent: Double, underline: BakeDecorationLine?
   ) -> Self {
     var first = baseline - CGFloat(ascent) - 1
     var last = baseline + CGFloat(descent) + 2
@@ -140,16 +140,6 @@ enum BakeTextLayoutLogic {
   static func deviceRow(_ y: CGFloat, scale: Double) -> CGFloat {
     let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
     return CGFloat((gridPx(y, s) + 0.5).rounded(.down) / s)
-  }
-
-  /// Where an underline of a line with its baseline at `y` (pt) counts from. Chromium counts from the rounded
-  /// baseline, in device pixels. `computeUnderlineRect` still rounds to whole CSS px, so at an even scale a rounded
-  /// baseline would be rounded twice and the line could move by 1 CSS px. An automatic gap is whole CSS px and takes
-  /// the exact baseline. A given offset can have a fraction and takes the rounded one. #1007 ends this.
-  static func underlineBaseline(_ y: CGFloat, scale: Double, givenOffset: Bool) -> CGFloat {
-    if givenOffset { return deviceRow(y, scale: scale) }
-    let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
-    return CGFloat(gridPx(y, s) / s)
   }
 
   private static func gridPx(_ y: CGFloat, _ s: Double) -> Double {

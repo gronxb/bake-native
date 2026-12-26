@@ -29,25 +29,37 @@ pub fn resolve_underline_offset(offset: Length, font_size: f32) -> Option<f32> {
     }
 }
 
-/// Computes the Chromium-exact underline `(top_px, thickness_px)` in CSS px for an alphabetic
-/// `baseline_y`, `font_size`, and optional explicit `text-underline-offset` (from `resolve_underline_offset`).
+/// Where the lines of `text-decoration` go for one line of text, in whole device px, y down.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DecorationLines {
+    pub underline_top: i32,
+    pub line_through_top: i32,
+    /// The same for both.
+    pub thickness: i32,
+}
+
+/// The rows on which Chromium draws an underline and a line-through (docs/design/text-underline.md). Every host draws these.
 ///
-/// Matches `docs/design/text-underline.md` and Chromium's `TextDecorationOffset`:
-/// - `T = max(1, font_size / 10)`
-/// - `height = max(1, floor(T))`
-/// - `gap = explicit_offset.unwrap_or_else(|| max(1, ceil(T / 2)))`
-/// - `top = floor(baseline_y + gap + 0.5)`
-#[inline]
-pub fn compute_underline_rect(
-    baseline_y: f32,
-    font_size: f32,
-    explicit_offset: Option<f32>,
-) -> (f32, f32) {
-    let t = (font_size / 10.0).max(1.0);
-    let height = t.floor().max(1.0);
-    let gap = explicit_offset.unwrap_or_else(|| (t / 2.0).ceil().max(1.0));
-    let top = (baseline_y + gap + 0.5).floor();
-    (top, height)
+/// `baseline`, `font_size` and `ascent` are device px, `ascent` the one that placed the baseline. `underline_offset` is
+/// CSS px, as the style has it, and `None` for `auto`. `scale` is device px per CSS px.
+///
+/// A host may come from CSS px, so 30 can arrive as 29.999998. Blink's layout unit, 1/64 px, takes that away.
+pub fn decoration_lines(baseline: f32, font_size: f32, ascent: f32, underline_offset: Option<f32>, scale: f32) -> DecorationLines {
+    let unit = |v: f32| (v * 64.0).round() / 64.0;
+    let ascent = unit(ascent);
+    let thickness = (unit(font_size) / 10.0).max(1.0);
+    let box_top = (unit(baseline) - ascent + 0.5).floor();
+    let gap = match underline_offset {
+        // C's `roundf`, as in Chromium: a half goes away from zero, also above the baseline.
+        Some(offset) => (offset * scale).round(),
+        None => (thickness / 2.0).ceil(),
+    };
+    DecorationLines {
+        underline_top: (box_top + ascent.round() + gap) as i32,
+        line_through_top: (box_top + (2.0 * ascent / 3.0 - thickness / 2.0 + 0.5).floor()) as i32,
+        thickness: thickness as i32,
+    }
 }
 
 /// Resolves the inherited CSS `text-underline-offset` for `node` in CSS px (`None` == `auto`).
@@ -163,18 +175,15 @@ mod tests {
         );
     }
 
+    // `tests/text_lines.rs` holds both lines to the rows Chromium drew.
     #[test]
-    fn computes_chromium_exact_underline_rects() {
-        // Matches Chromium 159 measurements for 16px and 24px.
-        assert_eq!(compute_underline_rect(39.0, 16.0, None), (40.0, 1.0));
-        assert_eq!(compute_underline_rect(119.0, 16.0, Some(0.0)), (119.0, 1.0));
-        assert_eq!(compute_underline_rect(279.0, 16.0, Some(3.0)), (282.0, 1.0));
-        assert_eq!(compute_underline_rect(359.0, 16.0, Some(4.0)), (363.0, 1.0));
-
-        assert_eq!(compute_underline_rect(48.0, 24.0, None), (50.0, 2.0));
-        assert_eq!(compute_underline_rect(168.0, 24.0, Some(3.0)), (171.0, 2.0));
-        assert_eq!(compute_underline_rect(228.0, 24.0, Some(-2.0)), (226.0, 2.0));
-        assert_eq!(compute_underline_rect(288.0, 24.0, Some(6.0)), (294.0, 2.0));
+    fn a_text_keeps_its_lines_when_a_scale_was_multiplied_in() {
+        // A display at 120 %. 30 device px is a size whose line is thinner by a whole px when 30 arrives as a little less.
+        let scale = 1.2_f32;
+        let size = 30.0 / scale * scale;
+        assert!(size < 30.0, "the case: {size}");
+        assert_eq!(decoration_lines(100.0, size, 28.0, None, scale), decoration_lines(100.0, 30.0, 28.0, None, scale));
+        assert_eq!(decoration_lines(100.0, size, 28.0, None, scale).thickness, 3);
     }
 
     #[test]

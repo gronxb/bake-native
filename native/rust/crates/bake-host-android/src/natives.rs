@@ -15,6 +15,7 @@ pub(crate) struct Class {
 
 // Defined with #[no_mangle] across the host crates; declared here only for their addresses.
 unsafe extern "system" {
+    fn Java_com_bakenative_BakeDecorationLines_nativeLines();
     fn Java_com_bakenative_BakeFontMatch_nativeChain();
     fn Java_com_bakenative_BakeFontMatch_nativeMatch();
     fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror();
@@ -84,6 +85,12 @@ unsafe extern "system" {
 }
 
 pub(crate) static CLASSES: &[Class] = &[
+    Class {
+        name: c"com/bakenative/BakeDecorationLines",
+        methods: &[
+            (c"nativeLines", c"(FFFFF)J", Java_com_bakenative_BakeDecorationLines_nativeLines),
+        ],
+    },
     Class {
         name: c"com/bakenative/BakeFontMatch",
         methods: &[

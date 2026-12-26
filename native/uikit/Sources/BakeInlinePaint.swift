@@ -181,6 +181,8 @@ struct BakePreparedInlineFragment {
   let originX: CGFloat
   /// The exact baseline. It is rounded to a device pixel in the view, with the inset above it.
   let baselineY: CGFloat
+  /// The one the core placed the baseline with.
+  let ascent: Float
   let width: CGFloat
   let fontSize: Float
   let letterSpacing: Float
@@ -490,6 +492,7 @@ extension BakeText {
           color: color,
           originX: frag.rect.minX,
           baselineY: CGFloat(frag.baseline),
+          ascent: frag.ascent,
           width: frag.rect.width,
           fontSize: run.fontSize,
           letterSpacing: 0,
@@ -567,6 +570,7 @@ extension BakeText {
         color: color,
         originX: frag.rect.minX,
         baselineY: CGFloat(frag.baseline),
+        ascent: frag.ascent,
         width: frag.rect.width,
         fontSize: run.fontSize,
         letterSpacing: run.letterSpacing,
@@ -627,14 +631,12 @@ extension BakeText {
       if (frag.textDecoration & 3) != 0 {
         drawCoreTextDecorations(
           textDecoration: frag.textDecoration,
-          font: frag.primaryFont,
           fontSize: frag.fontSize,
           color: frag.color,
           lineX: origin.x,
           lineWidth: frag.width,
-          baselineY: baselineY,
-          // Exact, also for a given offset: `computeUnderlineRect` rounds it once, to whole CSS px (#1007).
-          underlineBaselineY: exactBaseline,
+          baselineY: exactBaseline,
+          ascent: Double(frag.ascent),
           scale: scale,
           in: ctx
         )
