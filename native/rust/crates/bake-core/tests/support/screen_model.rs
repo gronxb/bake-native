@@ -38,7 +38,7 @@ pub const SHEETS: [(&str, &str); 7] = [
 ];
 /// `random` draws only the first ones, here and in `WINDOWS`, so a new one at the end changes no seed.
 pub const RANDOM_STYLES: usize = 15;
-pub const STYLES: [&str; 26] = [
+pub const STYLES: [&str; 34] = [
     "", "width: 50%", "width: auto; height: 40px", "flex-grow: 2; min-width: 0",
     "color: blue; font-size: 1.5em", "background-color: var(--tone, #010203)", "--tone: #00ff00",
     "direction: rtl", "margin: auto", "line-height: 2", "display: none", "padding: 5%",
@@ -50,6 +50,11 @@ pub const STYLES: [&str; 26] = [
     "flex: 1 1 auto; min-width: 0; min-height: 0", "overflow: hidden",
     // Around all of that, see `OUTER`. The page itself is as high as its content, so a percentage of it is `auto`.
     "flex-direction: row; height: 100vh", "height: 100vh", "flex-direction: row; height: 100vh; align-items: flex-start",
+    // Boxes of a scroller, then its contents, see `scroll_model.rs`.
+    "width: 200px; height: 100px; flex-shrink: 0; overflow: auto", "width: 120px; height: 180px; flex-shrink: 0; overflow: scroll",
+    "width: 60%; height: 25vh; flex-shrink: 0; overflow: auto", "width: 200px; height: 100px; flex-shrink: 0",
+    "width: 500px; height: 400px; flex-shrink: 0", "width: 300px; height: 180.3px; flex-shrink: 0",
+    "width: 150px; height: 60px; flex-shrink: 0", "width: 150%; height: 950px; flex-shrink: 0",
 ];
 const ROWS: [usize; 3] = [15, 16, 17];
 const COLUMNS: [usize; 3] = [18, 19, 20];
@@ -96,6 +101,8 @@ pub enum Step {
     Sheet(usize),
     Window(usize),
     Settings(usize),
+    /// The places are those of `Offsets::place`. Without `app` the user scrolls, and the host reports it.
+    Scroll { node: usize, app: bool, x: usize, y: usize },
     Commit,
 }
 
@@ -117,6 +124,7 @@ impl Step {
             Self::Move { node, parent, at } => vec![Self::Move { node, parent, at: 0 }, Self::Move { node, parent: 0, at }],
             Self::Remove { node, .. } => vec![Self::Remove { node, keep: false }],
             Self::Class { node, class, leaf } => vec![Self::Class { node, class: 0, leaf }, Self::Class { node, class, leaf: false }],
+            Self::Scroll { node, app, x, y } => vec![Self::Scroll { node, app, x: 0, y }, Self::Scroll { node, app, x, y: 0 }],
             _ => Vec::new(),
         }
     }
@@ -317,13 +325,13 @@ impl Page {
                 self.settings = SETTINGS[settings];
                 Change::Settings
             }
-            Step::Commit => return None,
+            Step::Scroll { .. } | Step::Commit => return None,
         })
     }
 }
 
 /// Gives a number below `n`, the same ones for the same seed.
-fn picker(seed: u64) -> impl FnMut(usize) -> usize {
+pub fn picker(seed: u64) -> impl FnMut(usize) -> usize {
     let mut state = seed.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     move |n| {
         state ^= state << 13;
