@@ -274,6 +274,8 @@ impl<H: NativeHostConfig> Doc<H> {
             let prev = (*node).refs.fetch_sub(1, Ordering::AcqRel);
             if prev == 1 {
                 self.free_node_main_thread(node);
+            } else {
+                self.removed_since_trim = true;
             }
         }
     }
@@ -301,7 +303,12 @@ impl Doc {
                 drop(queue);
                 drop(Box::from_raw(node));
             } else {
+                let wake = if queue.items.is_empty() { queue.wake } else { None };
                 queue.items.push(ReleasePtr(node));
+                drop(queue);
+                if let Some(wake) = wake {
+                    (wake.call)(wake.ctx);
+                }
             }
         }
     }
@@ -310,7 +317,13 @@ impl Doc {
 impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn drain_release_queue(&mut self) -> u32 {
         let items: Vec<ReleasePtr> = match self.release_queue.lock() {
-            Ok(mut q) => std::mem::take(&mut q.items),
+            Ok(mut q) => {
+                // The app goes on and commits again: a commit drains, so nobody has to be woken.
+                if self.removed_since_trim {
+                    q.wake = None;
+                }
+                std::mem::take(&mut q.items)
+            }
             Err(_) => return 0,
         };
         let mut freed = 0u32;
