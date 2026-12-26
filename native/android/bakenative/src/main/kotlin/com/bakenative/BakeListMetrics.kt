@@ -38,8 +38,8 @@ internal data class ScrollPositionTarget(
  * can be left at an edge that the app or the reader scrolled it out of.
  */
 internal class BakeListMetrics(val pixelDp: Float = 1f) {
-    /** A row with no more than this in view is not in view. A hundredth is for the rounding of floats. */
-    val edgeDp = max(HEIGHT_EPSILON_DP, pixelDp) + 0.01f
+    /** A row with no more than this in view is not in view. */
+    val edgeDp by lazy(LazyThreadSafetyMode.NONE) { BakeListGoalRule.core.viewEdge(pixelDp) }
 
     var itemCount: Int = 0
         private set
@@ -277,7 +277,6 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     /** Whether each row in view at [offsetDp] was measured. */
     fun hasHeightsAt(offsetDp: Float): Boolean {
         if (!dynamicHeight || itemCount == 0) return true
-        if (viewportExtentDp <= 0f) return false
         val first = adapterPosToDataRow(positionForScrollOffset(offsetDp)?.adapterPosition ?: return true)
         val step = if (inverted) -1 else 1
         // By rows and not by items: an empty row can be no item. Those at the edges count too.
@@ -288,7 +287,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         }
         row = first
         val end = offsetDp + viewportExtentDp
-        while (row in 0 until itemCount && rowTopDp(row) < if (isEmpty(row)) end + HEIGHT_EPSILON_DP else end) {
+        while (row in 0 until itemCount && rowTopDp(row) < if (isEmpty(row)) end + edgeDp else end) {
             if (!isMeasured(row)) return false
             row += step
         }
@@ -380,6 +379,15 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         }
         return clamped
     }
+
+    /** The scroll of the app goes on to [targetDp]: the upper edge holds, and a `stickyToBottom` list near its end follows it. */
+    fun goesOnTo(targetDp: Float) {
+        holdsTop = true
+        if (stickyToBottom) isPinnedToBottom = isNearBottom(targetDp)
+    }
+
+    /** Where a row or [LIST_GOAL_END] is with the heights known now. */
+    fun offsetOf(goal: Int): Float = if (goal == LIST_GOAL_END) maxScrollDp() else scrollOffsetForIndexDp(goal)
 
     /**
      * Exact top-down scroll offset (dp) for `ListHandle.scrollToIndex(index)` using measured
@@ -533,10 +541,10 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         // A row without a height at the edge where the list starts is not in view, unless the list is at its start.
         if (top == bottom) {
             if (!holdsLowerEdge) return scroll > 0f && top <= scroll + edgeDp
-            return maxScrollDp() - scroll <= 0.5f || bottom < scroll + viewportExtentDp - 0.5f
+            return maxScrollDp() - scroll <= 0.5f || bottom < scroll + viewportExtentDp - edgeDp
         }
         // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
-        if (holdsLowerEdge) return bottom <= scroll + viewportExtentDp + 0.5f
+        if (holdsLowerEdge) return bottom <= scroll + viewportExtentDp + edgeDp
         // The estimate of a row was never on the screen, so its first height moves nothing below it.
         // A row that grows later keeps its own top, where it is the first one in view.
         return top < scroll && !(isMeasured(row) && bottom > scroll + edgeDp)

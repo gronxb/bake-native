@@ -67,7 +67,10 @@ class RootColorSchemeTest {
             NativeCalls.fontScales.clear()
         }
 
-    private fun behind(root: BakeNativeRootView) = (root.background as ColorDrawable).color
+    private fun assertNoPagePaint(root: BakeNativeRootView) {
+        val paint = root.background?.let { (it as ColorDrawable).color } ?: Color.TRANSPARENT
+        assertEquals("the host shows through until a page paints", Color.TRANSPARENT, paint)
+    }
 
     @Test
     fun aRootFollowsItsActivity() {
@@ -78,7 +81,7 @@ class RootColorSchemeTest {
         root.dispatchConfigurationChanged(activity.resources.configuration)
 
         assertEquals(listOf(true) to listOf(1.5f), heard())
-        assertEquals(Color.BLACK, behind(root))
+        assertNoPagePaint(root)
     }
 
     /** A dark card in a light app. Android hands every view the configuration of the activity. */
@@ -93,7 +96,7 @@ class RootColorSchemeTest {
         root.dispatchConfigurationChanged(activity.resources.configuration)
 
         assertEquals("after a change of the activity", listOf(true) to listOf(1.3f), heard())
-        assertEquals(Color.BLACK, behind(root))
+        assertNoPagePaint(root)
     }
 
     /** An app can make a root and load it before it adds it. Until then the root hears of no change. */
@@ -109,6 +112,6 @@ class RootColorSchemeTest {
         setActivity(night = true)
         parent.addView(changed)
         assertEquals("the activity is dark now", listOf(true) to listOf(1f), heard())
-        assertEquals(Color.BLACK, behind(changed))
+        assertNoPagePaint(changed)
     }
 }

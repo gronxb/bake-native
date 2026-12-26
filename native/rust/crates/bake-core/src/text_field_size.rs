@@ -75,7 +75,7 @@ impl CharWidths {
 pub(crate) struct DefaultWidth {
     pub width: f32,
     pub dpr: f32,
-    /// `CharWidthCache::generation` when it was computed.
+    /// `FontCache::generation` when it was computed.
     pub fonts: u32,
 }
 

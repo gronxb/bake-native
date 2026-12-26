@@ -85,6 +85,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aListAddsNothing: 'all',
     twoListsAddNothing: 'all',
     aListThatMeasuresItsRowsAddsNothing: 'all',
+    aTextThatBreaksAndJoinsAddsNothing: 'all',
     anAppThatColoursItsWindowAddsNothing: 'all',
     anAppCompatAppThatColoursItsWindowAddsNothing: 'all',
     anAppWithAHiddenToolbarBarAddsNothing: 'all',
@@ -145,6 +146,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   InnerDragAllocationDeviceTest: { aMoveThatNoScrollerInsideFollowsMakesNoObject: 'all' },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
+  NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
+  OwnWidthDeviceTest: {
+    aWordInAnAppFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+    aWordInTheSystemFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+  },
   LinesOfTheCoreDeviceTest: {
     aSpacedTextInABoxOfFixedSizeBreaksAsOneWithoutSpacing: 'all',
     aTextHasTheLinesOfTheCoreAlsoWhenTheBoxDoesNotTell: 'all',

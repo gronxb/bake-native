@@ -211,6 +211,8 @@ export declare const IMAGE_BACKGROUND_STYLE: Readonly<{
 }>;
 export declare function imageFit(mode?: string | null): string;
 export declare function imageSource(source: unknown): string | undefined;
+/** The style of a Text with `numberOfLines`. `hostClamps`: the element also gets `numberOfLines` itself. */
+export declare function lineClampStyle(style: unknown, numberOfLines: unknown, hostClamps?: boolean): any;
 export declare function checkElement(tag: string, props: unknown, handlers: unknown, target?: string): any[];
 export declare function unsentEventIssue(
   handler: string,
@@ -234,6 +236,8 @@ export declare function validateInlineCssVarValue(
   options?: { allowUrl?: boolean; maxLength?: number },
 ): string | null;
 export declare function checkRuntimeCssVar(name: string, value: unknown): boolean;
+/** Whether a number of the CSS property gets no `px`. */
+export declare function isUnitless(cssProp: string): boolean;
 export declare function issue(
   id: string,
   subject: string,
@@ -342,8 +346,8 @@ export declare function createListSlotPool(
   waitWhile(inUse?: () => boolean): void;
   bind(slot: number, index: number, endPress?: () => void): void;
   onBind(event: { slot: number; position: number; endPress?: () => void }): void;
-  /** `data-bake-scroll-index` for a row of the data that the list shows now. */
-  scrollCommand(index: number, animated?: boolean): string;
+  /** `data-bake-scroll-index` for a row of the data that the list shows now, or for its end. */
+  scrollCommand(index: number | 'end', animated?: boolean): string;
   dispose(): void;
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;

@@ -92,6 +92,26 @@ for (const id of ['list-place', 'list-place-react'] as const) {
       },
     );
 
+  // Four rows of 60 with an estimate of 20, in a List of 160 x 120. It scrolls to its end before they have heights.
+  test(
+    `${id} opens a short chat at its end, and it follows a new row`,
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      const scale = await cssScale(platform, device);
+      const place = async (row: string) => {
+        const edge = await screen.getByTestId('note-edge').boundingBox();
+        return Math.round(((await screen.getByTestId('answer-' + row).boundingBox()).y - edge.y - edge.height) / scale);
+      };
+      await screen.getByRole('button', 'Open answers').tap();
+      await expect(screen.getByTestId('answer-a3'), 'the last row is there').toBeVisible();
+      await expect.poll(() => place('a3')).toBe(60);
+      await screen.getByRole('button', 'Add note').tap();
+      await expect(screen.getByTestId('answer-a4'), 'the new row is there').toBeVisible();
+      await expect.poll(() => place('a4')).toBe(60);
+    },
+  );
+
   // An app hides its "Scroll to end" by this, and nobody touches the list.
   test(
     `${id} hears in onScroll of a scroll that the app made`,

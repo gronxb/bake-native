@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.fragment.app.FragmentActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -17,6 +18,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
 class ListAndWindowAllocationTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     @Volatile private var kept: Any? = null
     private val bean = allocationCounter()
 
@@ -79,6 +82,29 @@ class ListAndWindowAllocationTest {
     @Test fun aPageWithTwoLists() = checkLists("two lists", 2, measured = false)
 
     @Test fun aPageWithAListThatMeasuresItsRows() = checkLists("one list that measures its rows", 1, measured = true)
+
+    /** The rows where the list goes to have no heights yet, so the scroll of the app is not over in any of the commits. */
+    @Test
+    fun aPageWithAListThatIsOnItsWayToARow() {
+        val host = host(Robolectric.buildActivity(Activity::class.java).setup().get())
+        val list = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
+        val slots = List(8) { i -> host.createView(VIEW_KIND_VIEW).also { host.insertChild(list, it, i) } }
+        host.setHandlers(list, 7L, HANDLER_SCROLL)
+        host.setListFlags(list, LIST_FLAG_DYNAMIC_HEIGHT)
+        host.setListConfig(list, 20, 50f, false)
+        host.setFrame(list, 40f, 120f, 300f, 200f)
+        host.flushPendingListUpdates()
+        list.applyScrollToIndex(1, 19, false)
+        host.flushPendingListUpdates()
+        check("one list on its way to a row") { host.flushPendingListUpdates() }
+        repeat(3) {
+            for (slot in slots) host.setFrame(slot, 0f, 0f, 300f, 60f)
+            host.flushPendingListUpdates()
+        }
+        val end = list.metrics.maxScrollDp()
+        assertTrue("SETUP: the rows there are higher than their estimate, $end", end > 830f)
+        assertEquals("SETUP: it was still on its way", end, list.currentScrollOffsetDp().second, 1f)
+    }
 
     private fun checkActionBar(name: String, activity: Activity, shows: Boolean) {
         activity.actionBar?.hide()

@@ -159,6 +159,9 @@ final class BakeListPlaceTests: XCTestCase {
       }
       config(hold.rows)
       list.onProgrammaticScroll(offset: list.scrollOffsetForIndex(hold.upper))
+      for row in hold.upper..<hold.upper + Int(hold.viewport / hold.estimate) {
+        list.recordMeasuredExtent(row: row, extent: hold.estimate, currentScrollOffset: list.scrollOffset)
+      }
       let rows = BakeListRows(edits: c.edits, oldRow: c.keep[0], newRow: c.keep[1])
       let count = rows.countAfter(hold.rows)
       list.apply(rows, count: count, currentScrollOffset: list.scrollOffset)
@@ -266,13 +269,13 @@ final class BakeListPlaceTests: XCTestCase {
     XCTAssertEqual(list.contentOffset.y, before + 100, accuracy: 0.5, "it goes on from where it was")
   }
 
-  /// The scrolls of the app that have a row or the end as their goal. `scrollToEnd` sends an offset below the content.
+  /// The scrolls of the app that have a row or the end as their goal.
   @MainActor
   private func scroll(_ list: BakeCollectionList, to goal: String, animated: Bool) {
     switch goal {
     case "row 20": list.scrollToIndex(20, animated: animated)
     case "last row": list.scrollToIndex(39, animated: animated)
-    default: _ = list.scrollToProgrammatic(CGPoint(x: 0, y: 99_999), animated: animated)
+    default: list.scrollToEnd(animated: animated)
     }
   }
 
@@ -345,6 +348,57 @@ final class BakeListPlaceTests: XCTestCase {
     }
   }
 
+  /// Where two rows of 50 are in a list of 200, before and after a commit that adds a row at `at` and gives the list the
+  /// flags `next`.
+  @MainActor
+  private func topsAroundNewFlags(
+    from start: BakeListFlags, to next: BakeListFlags, at: Int, rows: [Int]
+  ) throws -> (before: [CGFloat], after: [CGFloat]) {
+    let (window, root) = try makeRoot(estimate: 100, first: 50, flags: start)
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let list = try XCTUnwrap(list(in: root))
+    func tops() -> [CGFloat] {
+      list.layoutIfNeeded()
+      let offset = offsetAtRest(of: list)
+      return rows.map { (list.metrics.rowOrigin(at: $0) - offset).rounded() }
+    }
+    let before = tops()
+    root.sendEvent("flags \(next.union(.dynamicHeight).rawValue) \(at)")
+    let after = tops()
+    XCTAssertEqual(list.metrics.itemCount, 41, "SETUP: the row came")
+    return (before, after)
+  }
+
+  /// A part of a chat opens behind row 38, and the app turns `stickyToBottom` off in the same commit. The list no
+  /// longer follows its end, so the rows on the screen stay.
+  @MainActor
+  func testAListAtItsEndThatStopsBeingStickyKeepsItsRowsWhenOneComes() throws {
+    let tops = try topsAroundNewFlags(from: .stickyToBottom, to: [], at: 39, rows: [38, 39])
+    XCTAssertEqual(tops.before, [100, 150], "SETUP: the list is at its end")
+    XCTAssertEqual(tops.after, [100, 150])
+  }
+
+  @MainActor
+  func testAListThatBecomesStickyWhenARowComesGoesToItsEnd() throws {
+    let tops = try topsAroundNewFlags(from: [], to: .stickyToBottom, at: 39, rows: [39, 40])
+    XCTAssertGreaterThan(tops.before[0], 200, "SETUP: the list is at its top")
+    XCTAssertEqual(tops.after, [100, 150])
+  }
+
+  /// Row 0 is at the lower edge of an `inverted` list, and stays there with both values.
+  @MainActor
+  func testAnInvertedListStaysAtItsStartWhenStickyChangesAndARowComes() throws {
+    let both: BakeListFlags = [.inverted, .stickyToBottom]
+    for (start, next) in [(both, BakeListFlags.inverted), (.inverted, both)] {
+      let tops = try topsAroundNewFlags(from: start, to: next, at: 1, rows: [1, 0])
+      XCTAssertEqual(tops.before, [100, 150], "SETUP: from \(start.rawValue)")
+      XCTAssertEqual(tops.after, [100, 150], "from \(start.rawValue) to \(next.rawValue)")
+    }
+  }
+
   /// A root with a list, offset and smaller than its window. Row `high` is `first` high. As the renderers do,
   /// JavaScript makes slot i with row i, and commits after a bind only when the slot gets another row.
   @MainActor
@@ -409,6 +463,13 @@ final class BakeListPlaceTests: XCTestCase {
           __bn.attr(list, "data-bake-scroll-index", name === "glideThenAdd" ? "1:20:1:0" : "1:20:0:0");
           __bn.commit();
           change(2, "1:0:0:2");
+        } else if (name.indexOf("flags ") === 0) {
+          var flagsAndPlace = name.split(" ");
+          count++;
+          __bn.attr(list, "data-bake-list-rows", "1:" + flagsAndPlace[2] + ":0:1");
+          __bn.style(list, 110, count, 0);
+          __bn.style(list, 113, Number(flagsAndPlace[1]), 0);
+          __bn.commit();
         } else if (name.indexOf("height ") === 0) {
           others = Number(name.slice(7));
           for (var i = 0; i < slots.length; i++) __bn.style(slots[i], 4, heightOf(shown[i]), 0);
@@ -475,6 +536,31 @@ final class BakeListPlaceTests: XCTestCase {
     let cells = list.visibleCells.map(\.frame).sorted { $0.minY < $1.minY }
     XCTAssertEqual(cells.map(\.minY), [0, 90, 140, 190], "a row starts where the one before it ends")
     XCTAssertEqual(list.contentOffset.y, 0)
+  }
+
+  /// The first commit is over before the first layout, as on a page that a push shows later. No commit comes then.
+  /// The whole root is out of the window: nothing but the test puts it back.
+  @MainActor
+  func testAListWhosePageIsLaidOutLaterHasTheHeightsOfItsRows() throws {
+    let (window, root) = try makeRoot(estimate: 100)
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let list = try XCTUnwrap(list(in: root))
+    let parent = try XCTUnwrap(root.superview)
+    root.removeFromSuperview()
+    frames(3) {}
+    XCTAssertNil(list.window, "SETUP: the page is out of the window")
+    XCTAssertEqual(list.metrics.rowExtent(at: 0), 100, "SETUP: no layout has read a row yet")
+    parent.addSubview(root)
+    parent.layoutIfNeeded()
+    // In the layout itself: work that waits for the run loop, a commit too, has not run.
+    XCTAssertEqual((0..<2).map { list.metrics.rowExtent(at: $0) }, [90, 50], "the first layout reads the rows")
+    frames(3) {}
+    XCTAssertEqual((0..<4).map { list.metrics.rowExtent(at: $0) }, [90, 50, 50, 50])
+    let tops = list.visibleCells.map(\.frame.minY).sorted()
+    XCTAssertEqual(tops, [0, 90, 140, 190], "a row starts where the one before it ends")
   }
 
   @MainActor

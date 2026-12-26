@@ -196,6 +196,8 @@ describe('buildWebFsAllowList, renderWebDevIndexHtml, openBrowserCommand & openB
 
     const withIcon = renderWebDevIndexHtml(7, '/__bake/favicon.png');
     assert.ok(withIcon.includes('<link rel="icon" type="image/png" href="/__bake/favicon.png">'));
+    assert.ok(!withIcon.includes('viewport-fit'));
+    assert.match(renderWebDevIndexHtml(7, undefined, 'cover'), /initial-scale=1, viewport-fit=cover">/);
   });
 
   test('builds OS-specific browser launch commands and dispatches through injected spawnProcess', () => {

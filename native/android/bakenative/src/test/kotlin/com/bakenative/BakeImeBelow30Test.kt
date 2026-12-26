@@ -163,6 +163,44 @@ class BakeImeBelow30Test {
         root.destroy()
     }
 
+    /** Back finds the keyboard open, and Android does not take the wish to hide it: the field in front may be another view's. */
+    private fun backThatHidesNothing(resizes: Boolean): BakeNativeRootView {
+        val root = root()
+        tell(decor, system = if (resizes) 300 else BAR, visible = 500)
+        repeat(3) { laidOut() }
+        assertEquals("SETUP: open", "didShow", events.single().first)
+        events.clear()
+        assertFalse("SETUP: Back goes on to the page", root.dismissVisibleImeOnBack(hideSoftInput = { false }))
+        return root
+    }
+
+    @Test
+    fun aKeyboardThatClosesAfterBackIsToldOnce() {
+        for (resizes in listOf(false, true)) {
+            events.clear()
+            val root = backThatHidesNothing(resizes)
+            tell(decor, system = BAR)
+            repeat(3) { laidOut() }
+            assertEquals("resizes: $resizes", listOf("didHide" to 0), events)
+            assertFalse(root.isOpen())
+            root.destroy()
+        }
+    }
+
+    /** Nobody told the page that it had closed, so there is nothing to say again: it still knows the keyboard with its height. */
+    @Test
+    fun aKeyboardThatStaysAfterBackIsStillKnown() {
+        for (resizes in listOf(false, true)) {
+            events.clear()
+            val root = backThatHidesNothing(resizes)
+            repeat(3) { laidOut() }
+            assertEquals("resizes: $resizes", emptyList<Any>(), events)
+            assertTrue(root.isOpen())
+            assertEquals(300, (root.handleKeyboardModuleCallTyped("getHeight") as Number).toInt())
+            root.destroy()
+        }
+    }
+
     @Test
     fun adjustResizeReportsOpenAlsoWhenTheRootEndsAboveTheKeyboard() {
         val root = root()

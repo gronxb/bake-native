@@ -1,6 +1,5 @@
 package com.bakenative
 
-import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Looper
@@ -100,8 +99,9 @@ internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
 }
 
 internal fun BakeNativeRootView.bindViewHost() {
-    val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
+    // The launch drawable belongs to the window. Keep it visible until a page paints.
+    // A software canvas skips a view group without a background, and with it its overlay: the error panel.
+    setWillNotDraw(false)
     host.rootViewProvider = { pageScrollView }
     host.modalContainerProvider = { modalState.container }
     // A page opens with nothing focused (the body has the focus, as in a browser). Out of touch

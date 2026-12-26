@@ -6,6 +6,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
+use bake_core::list_goal::Request;
 use bake_core::node::Node;
 use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
@@ -354,6 +355,30 @@ fn a_new_list_takes_a_scroll_in_the_event_that_creates_it() {
     }
 }
 
+/// 3 rows of 48 in a box of 200: with these numbers nothing scrolls. The host knows the real heights, so it gets the number
+/// that the app asked for. The document, and what JavaScript reads, stays within the range until the host reports.
+#[test]
+fn a_list_whose_estimates_are_lower_than_its_box_hears_where_the_app_wants_it() {
+    unsafe {
+        for (wanted, host_hears) in [(144., 144.), (9999., 9999.), (0., 0.), (-40., 0.), (f32::INFINITY, 0.), (f32::NAN, 0.)] {
+            for commit_first in [false, true] {
+                let mut doc = mock_doc();
+                let list = list(&mut doc, 3);
+                if commit_first {
+                    doc.commit(W, H);
+                    // Else the scroll does not wait for a commit.
+                    doc.set_style(list, StyleKey::Opacity, 0.5, UNIT_POINT);
+                }
+                let what = format!("to {wanted}, a commit first: {commit_first}");
+                doc.scroll_to(list, 0., wanted, false);
+                assert_eq!((*list).scroll_y, 0., "{what}: right after the call");
+                doc.commit(W, H);
+                assert_eq!(((*list).scroll_y, told(&mut doc, list)), (0., vec![(host_hears, AT_ONCE)]), "{what}");
+            }
+        }
+    }
+}
+
 /// The host has reported 45 rows. Its next report comes after the commit.
 #[test]
 fn a_list_with_new_rows_scrolls_to_its_new_end() {
@@ -445,7 +470,7 @@ fn the_last_wish_wins_in_a_list_without_a_stylesheet() {
         doc.scroll_to(list, 0., 100., false);
         doc.set_attr(list, "data-bake-scroll-index", Some("1:20:0"));
         assert!(doc.commit(W, H).nodes_visited > 0, "to 100, then to row 20: the host looks");
-        assert_eq!(bake_core::node::parse_list_scroll_index_attr(list), Some((1, 20, false)));
+        assert_eq!(bake_core::node::parse_list_scroll_index_attr(list), Some((1, Request::Row(20), false)));
 
         doc.host.calls.clear();
         doc.set_attr(list, "data-bake-scroll-index", Some("2:30:0"));
@@ -453,5 +478,28 @@ fn the_last_wish_wins_in_a_list_without_a_stylesheet() {
         doc.commit(W, H);
         assert_eq!(told(&mut doc, list), vec![(265., AT_ONCE)], "to row 30, then to 265");
         assert_eq!(bake_core::node::parse_list_scroll_index_attr(list), None);
+    }
+}
+
+/// The host may still go to the row of an earlier commit. An offset ends that, also one where the list already is.
+#[test]
+fn an_offset_replaces_the_row_of_an_earlier_commit() {
+    unsafe {
+        for wanted in [0., 100.] {
+            for something_waits in [false, true] {
+                let mut doc = mock_doc();
+                let list = plain_list(&mut doc);
+                doc.set_attr(list, "data-bake-scroll-index", Some("1:20:0"));
+                doc.commit(W, H);
+                if something_waits {
+                    doc.set_style(list, StyleKey::Height, 199., UNIT_POINT);
+                }
+                doc.scroll_to(list, 0., wanted, false);
+                doc.commit(W, H);
+                let waits = (*list).get_attr("data-bake-scroll-index");
+                let what = format!("to {wanted}, something waits: {something_waits}");
+                assert_eq!((waits, told(&mut doc, list)), (None, vec![(wanted, AT_ONCE)]), "{what}");
+            }
+        }
     }
 }
