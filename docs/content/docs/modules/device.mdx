@@ -147,7 +147,7 @@ See [AudioStatus](https://github.com/gronxb/bake-native/blob/main/registry/modul
 
 For recording, declare `permissions.microphone`, rebuild and request access. Await `startRecording()`, then `stopRecording()` to get the recording URI and duration.
 
-On Windows, the recording URI is a plain path if the temporary folder is on a network drive. Check for `file:` before you parse it as a URL.
+On Windows, the recording URI is a plain path if the temporary folder has a network path, such as `\\nas\temp`. Check for `file:` before you parse it as a URL.
 
 On iOS and Android, closing the BakeNative root view or a development reload stops a recording that is still running and deletes its file. Going to another route does not, so call `stopRecording()` there.
 

@@ -69,7 +69,7 @@ export async function pickPhoto() {
 Select a photo to get a temporary file with a local `uri`. Cancel the picker to get `null`.
 This also handles Android `content://` URIs before upload.
 
-On Windows, the `uri` of a file from a network drive is its plain path, such as `\\nas\photos\a.png`. Check for `file:` before you parse a `uri` as a URL.
+On Windows, a file with a network path, such as `\\nas\photos\a.png`, has that path as its `uri`. Check for `file:` before you parse a `uri` as a URL.
 
 | Task | ActivityResult method |
 | --- | --- |
@@ -160,7 +160,7 @@ export async function readReports() {
 
 The result is `['Done']`. A `file://` URI with a raw `#` or `?` fails with `E_ARGUMENT`: write `%23` or `%3F`.
 
-On Windows, a file on a network drive has its plain path as `uri`. Check for `file:` before you parse it as a URL.
+On Windows, a file with a network path, such as `\\nas\files\a.txt`, has that path as its `uri`. Check for `file:` before you parse it as a URL.
 
 From version 2.0.0 of this module, each app has its own folders on a desktop. The constants hold them as `file://` URIs:
 
