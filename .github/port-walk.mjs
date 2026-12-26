@@ -272,7 +272,7 @@ const stands = async () =>
     .map((node) => `${Math.round(node.y - frame.y)} ${node.name.slice(0, 24)}`)
     .join(', ');
 /** Turns the wheel until something is there, and lets each turn come to rest: on a slow machine turns pile up. */
-const reach = async (by, times, there, trail) => {
+const reach = async (by, times, there, trail, tell = stands, pause = 0) => {
   const place = async () => JSON.stringify((await all()).map((node) => [node.name, Math.round(node.y)]));
   for (let turn = 0; turn < times && !(await there()); turn++) {
     await ask({ do: 'wheel', x: frame.x + 700, y: frame.y + frame.h / 2, by });
@@ -283,7 +283,8 @@ const reach = async (by, times, there, trail) => {
       if (now === last) break;
       last = now;
     }
-    trail?.push(await stands());
+    if (pause) await sleep(pause);
+    trail?.push(await tell());
   }
   return there();
 };
@@ -477,8 +478,28 @@ async function walk() {
     // The answer is longer than the window: the message stands above it.
     const sent = (node) => !inList(node) && !node.field;
     const there = () => has('*Hello from the runner*', sent);
-    const trail = [await stands()];
-    if (!(await reach(mac ? 200 : 240, 40, there, trail))) {
+    // Each message of the thread with its place and height, and the time since the turn before.
+    let before = Date.now();
+    const places = async () => {
+      const nodes = pick(
+        await all(),
+        /Explain the change once|Hello from the runner|^The redirect loop came|^Worked for/,
+      );
+      const passed = Date.now() - before;
+      before = Date.now();
+      const each = nodes
+        .filter((node) => sent(node))
+        .map((node) => `${Math.round(node.y - frame.y)}+${Math.round(node.h)} ${node.name.slice(0, 7)}`);
+      return `${passed} ms: ${[...new Set(each)].join(', ')}`;
+    };
+    const trail = [await places()];
+    if (!(await reach(mac ? 200 : 240, 40, there, trail, places))) {
+      await toEnd(5000).catch(() => {});
+      await wheel(700, mac ? -4000 : -4800, 3);
+      const slow = [await places()];
+      const seen = await reach(mac ? 200 : 240, 6, there, slow, places, 2000);
+      say(`SEEN 16, 2 s between the turns: ${seen}; ${slow.join(' | ')}`);
+      await wheel(700, mac ? 4000 : 4800, 3);
       // Passed without being seen, or not drawn at all? The way down in small turns tells.
       const down = await reach(mac ? -80 : -120, 60, there);
       throw new Error(
@@ -726,7 +747,8 @@ async function walk() {
     await thread('Cache the');
     await click('Git controls');
     await click('Review changes*');
-    const page = (node) => !inList(node);
+    // This page fills the window: its code begins where the list of threads was, so no place is left out.
+    const page = () => true;
     // A line with colours is one text for each colour.
     const code = async (words) =>
       pick(await all(), '*', page)
