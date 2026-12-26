@@ -1,7 +1,8 @@
-# Not for main. Rust tests that need no Mac, for up to six commits, started by hand:
-#   gh workflow run registry-module-tests.yml --ref keep/hosted-rust-linux \
-#     -f commits="<sha> <sha>" -f run="-p bake-core --features url-ffi --no-fail-fast"
-# Nothing secret, nothing uploaded, no cache. The inputs reach the scripts through `env` only.
+# Not for main. Rust tests that need no Mac, for up to six commits, on Linux or on Windows, started by hand:
+#   gh workflow run registry-module-tests.yml --ref keep/hosted-rust-any -f os=windows-2022 \
+#     -f commits="<sha> <sha>" -f run="-p bake-host-gpui -p bake-text-windows --no-fail-fast"
+# Nothing secret, nothing uploaded. The one cache is the built Hermes for Windows, which only runs of this branch can
+# read. The inputs reach the scripts through `env` only.
 name: Registry module tests (Windows)
 
 on:
@@ -15,6 +16,11 @@ on:
         description: The arguments after "cargo test"
         required: true
         type: string
+      os:
+        description: The machine. Windows is the one that release.yml and e2e.yml build the desktop host on
+        type: choice
+        options: [ubuntu-latest, windows-2022]
+        default: ubuntu-latest
 
 permissions:
   contents: read
@@ -26,15 +32,18 @@ jobs:
     timeout-minutes: 5
     outputs:
       commits: ${{ steps.check.outputs.commits }}
+      os: ${{ steps.check.outputs.os }}
     steps:
       - id: check
         env:
           COMMITS: ${{ inputs.commits }}
           RUN: ${{ inputs.run }}
+          MACHINE: ${{ inputs.os }}
           LC_ALL: C
         run: |
           [[ $COMMITS =~ ^[0-9a-f\ ]+$ ]] || { echo "commits: only full lower-case SHAs and spaces"; exit 1; }
           [[ $RUN =~ ^[A-Za-z0-9\ _=.:,/-]+$ ]] || { echo "run: a sign that is not allowed"; exit 1; }
+          [[ $MACHINE == ubuntu-latest || $MACHINE == windows-2022 ]] || { echo "os: ubuntu-latest or windows-2022"; exit 1; }
           read -ra commits <<< "$COMMITS"
           (( ${#commits[@]} >= 1 && ${#commits[@]} <= 6 )) || { echo "commits: one to six, not ${#commits[@]}"; exit 1; }
           for sha in "${commits[@]}"; do
@@ -42,12 +51,13 @@ jobs:
           done
           [[ -z $(printf '%s\n' "${commits[@]}" | sort | uniq -d) ]] || { echo "commits: one is there twice"; exit 1; }
           echo "commits=$(jq -cn '$ARGS.positional' --args "${commits[@]}")" >> "$GITHUB_OUTPUT"
+          echo "os=$MACHINE" >> "$GITHUB_OUTPUT"
 
   test:
     name: ${{ matrix.commit }}
     needs: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    runs-on: ${{ needs.plan.outputs.os }}
+    timeout-minutes: ${{ needs.plan.outputs.os == 'windows-2022' && 90 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -65,6 +75,10 @@ jobs:
         shell: bash
         working-directory: native/rust
     steps:
+      - name: Long paths
+        if: runner.os == 'Windows'
+        working-directory: .
+        run: git config --global core.longpaths true
       - uses: actions/checkout@v4
         with:
           ref: ${{ matrix.commit }}
@@ -74,16 +88,71 @@ jobs:
           test "$(git rev-parse HEAD)" = "$COMMIT"
           rustup toolchain install stable --profile minimal && rustup default stable
           rustc --version
+      # The desktop host links Hermes. These steps are those of e2e.yml's Windows job.
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Windows'
+        with:
+          node-version: 24
+      - name: ninja
+        if: runner.os == 'Windows'
+        run: choco install ninja -y --no-progress
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Hermes pin
+        id: pin
+        if: runner.os == 'Windows'
+        working-directory: .
+        run: |
+          inputs=$(node tools/ci-hermes-inputs.ts windows)
+          commit=$(node -p "require('./packages/core/compat.json').hermes.commit")
+          echo "key=hermes-vm-win32-x64-macosx-$commit-$inputs" >> "$GITHUB_OUTPUT"
+      - name: Restore the Hermes VM
+        id: hermes
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: ${{ steps.pin.outputs.key }}
+      - name: Build the Hermes VM
+        if: runner.os == 'Windows' && steps.hermes.outputs.cache-hit != 'true'
+        shell: pwsh
+        working-directory: .
+        run: tools/build-hermes/windows.ps1 -SkipSmoke
+      - name: Save the Hermes VM
+        if: runner.os == 'Windows' && steps.hermes.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: native/hermes/artifacts
+          key: ${{ steps.pin.outputs.key }}
+      # Git Bash has a `link` of its own, so the linker is named (release.yml does the same). A short folder on the
+      # system disk takes the build, so that no path gets too long. Both names are needed, because
+      # .cargo/config.toml sets build-dir.
+      - name: The linker and the target folder
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $linker = Join-Path $env:VCToolsInstallDir 'bin\Hostx64\x64\link.exe'
+          if (!(Test-Path -LiteralPath $linker)) { throw "no linker: $linker" }
+          "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$linker" >> $env:GITHUB_ENV
+          "CARGO_TARGET_DIR=C:/t" >> $env:GITHUB_ENV
+          "CARGO_BUILD_BUILD_DIR=C:/t" >> $env:GITHUB_ENV
+      - name: Free space before
+        run: df -h
       - name: Compile
         run: |
           read -ra args <<< "$RUN"
           cargo test --locked --no-run "${args[@]}"
       - name: Test
+        id: test
         run: |
           read -ra args <<< "$RUN"
           cargo test --locked "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/test.log"
       - name: Result
         if: ${{ always() }}
+        env:
+          OUTCOME: ${{ steps.test.outcome }}
         run: |
           log="$RUNNER_TEMP/test.log"
           test -f "$log" || { echo "the tests did not start: see the steps before"; touch "$log"; }
@@ -94,7 +163,11 @@ jobs:
           # A test that prints directly (--nocapture) has its panic between the other lines.
           if [[ $RUN == *--nocapture* ]]; then grep -A 3 "panicked at" "$log" || true; fi
           echo "== each program"
-          grep -E '^ +(Running|Doc-tests) |^test result:|^error: |signal: ' "$log" || true
+          grep -E '^ +(Running|Doc-tests) |^test result:|^(RAN|SKIPPED|FAIL) |^error: |signal: |process didn.t exit successfully' "$log" || true
+          echo "== free space after"
+          df -h
+          # A program without the usual test frame (last_window, atlas_pictures) counts in no number, only here.
+          echo "cargo test: $OUTCOME"
           awk -v sha="$COMMIT" '
             /^test result:/ {
               for (i = 2; i <= NF; i++) {
