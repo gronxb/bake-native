@@ -617,7 +617,7 @@ fn a_header_on_the_screen_has_a_slot_before_any_closed_section() {
 /// The public docs say which `initialCount` a screen of 20 headers needs, with more sections above and below it.
 #[test]
 fn a_slot_for_each_closed_section_near_the_screen_is_enough() {
-    for (pool, enough) in [(40, false), (100, true)] {
+    for (pool, enough) in [(40, false), (120, true)] {
         let height = |open: Option<usize>| {
             move |row: usize| match row % 101 {
                 0 => 30.0,

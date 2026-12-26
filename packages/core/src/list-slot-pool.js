@@ -133,7 +133,7 @@ function editsOf(slots, prev, next) {
 const empty = [];
 const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 const NO_SLOT =
-  'List: a closed section near the screen has no slot, so it stays closed. Raise initialCount: it must cover the rows on the screen and one more for each closed section.';
+  'List: a closed section near the screen has no slot, so it stays closed. Raise initialCount: six times the headers that fit on the screen are enough.';
 const never = () => false;
 
 /** The slots of one List. Without `hostBinds` the list is in a scrolling page: `scroll` picks the

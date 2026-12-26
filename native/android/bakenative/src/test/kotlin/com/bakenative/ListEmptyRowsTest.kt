@@ -358,6 +358,24 @@ class ListEmptyRowsTest {
         assertEquals("JavaScript hears of the missing slots, once", 1, short)
     }
 
+    /** The public docs ask for six slots for each header that fits on the screen: 4 of them, with sections above and below. */
+    @Test
+    fun sixSlotsForEachHeaderOnTheScreenAreEnough() {
+        var open = -1
+        val list = list(60 * 11) { if (it % 11 == 0) 50f else if (it / 11 == open) 40f else 0f }
+        for (offset in listOf(0f, 200f, 210f, 1390f, 1400f)) {
+            list.scrollToDp(0f, offset)
+            settle()
+            assertEquals("$offset: every section has a slot", 0, short)
+        }
+        // The last section on the screen.
+        open = 31
+        repeat(5) { commit() }
+        assertEquals("SETUP: its header", 31 * 11 to 150, onScreen(list).first { (row, _) -> row == 31 * 11 })
+        assertEquals(60 * 50f + 10 * 40f, list.metrics.totalExtentDp(), 0.1f)
+        assertEquals(0, short)
+    }
+
     /** A chat with a closed section, whose last row grows with each change. */
     @Test
     fun aRowThatStreamsLeavesAClosedSectionAlone() {

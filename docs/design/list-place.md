@@ -50,7 +50,7 @@ A row that leaves its order counts as removed and added. When no visible row sta
 
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
-| E1 | the web `List` is where Chromium is | `pnpm exec vitest run packages/core/src/list-place.test.ts packages/core/src/virtual-list-scroll-goal.test.ts` | all tests pass, 99 of them named `as Chromium` | ⏳ |
+| E1 | the web `List` is where Chromium is | `pnpm exec vitest run packages/core/src/list-place.test.ts packages/core/src/virtual-list-scroll-goal.test.ts` | all tests pass, 102 of them named `as Chromium` | ⏳ |
 | E2 | the core picks Chromium's row, and the desktop list moves to it | `cargo test -p bake-core --test list_place`, `cargo test -p bake-host-gpui chromium_has_it` | all tests pass | ⏳ |
 | E3 | the Android list is where Chromium is, API 28 and 34 | `gradlew :bakenative:testDebugUnitTest --tests '*BakeListPlaceTest' --tests '*ListScrollGoalTest'` | 0 failed | ⏳ |
 | E4 | the iOS list is where Chromium is | `xcodebuild test` with `-only-testing:` for `BakeNativeKitTests/BakeListPlaceTests` and `BakeNativeKitTests/BakeListScrollGoalTests` | 0 failures | ⏳ |
