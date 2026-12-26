@@ -13,7 +13,8 @@ const inDisabledButton = (element) => element.parentElement?.closest(`:is(button
  * around it. The browser then sends no click out of the disabled one, but its pointer events still come.
  */
 export function pressIsTaken(event) {
-  const button = event.currentTarget;
+  const button = event?.currentTarget;
+  if (!button) return false;
   const off = event.target?.closest?.(':disabled');
   return (off != null && off !== button && button.contains(off)) || inDisabledButton(button);
 }
