@@ -329,8 +329,7 @@ fn document_filter(mimes: &[String]) -> Vec<u16> {
 }
 
 mod win32 {
-    use bake_runtime::file_address::address_or_path;
-use bake_runtime::modules::ModuleError;
+    use bake_runtime::modules::ModuleError;
     use std::ffi::c_void;
     use std::path::PathBuf;
 
