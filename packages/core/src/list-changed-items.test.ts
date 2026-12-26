@@ -24,8 +24,8 @@ test('rows that came or went are no other item for the rows behind them', () => 
   assert.equal(changedItems(data, both, listRowEdits(data, both, keyOf)), '1:2:5:1');
 });
 
-test('many runs are one', () => {
+test('many runs are told as one, from the first changed row to the last', () => {
   const data = rows('ab'.repeat(200));
   const every2nd = data.map((row, i) => (i % 2 ? { ...row } : row));
-  assert.equal(changedItems(data, every2nd, null), '0:400');
+  assert.equal(changedItems(data, every2nd, null), '1:399');
 });

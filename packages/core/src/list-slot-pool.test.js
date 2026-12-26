@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createListSlotPool, createTimelineLayout, defaultListKey, listRowKey } from '@bake-native/core/host';
+import { LIST_ASKS_FOR_ITEMS } from './list-contract.js';
 
 test('plain JS mounts, scrolls and edits a keyed window without replacing physical slots', () => {
   const pool = createListSlotPool(3);

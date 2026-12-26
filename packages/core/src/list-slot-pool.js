@@ -1,3 +1,5 @@
+import { changedItems } from './list-changed-items.js';
+import { LIST_ASKS_FOR_ITEMS } from './list-contract.js';
 import { listRowEdits } from './list-row-edits.js';
 import { keepSlots } from './list-slot-order.js';
 import { virtualFirst, virtualPool, virtualSlotRow } from './virtual-window.js';
@@ -64,6 +66,9 @@ class ListWindow {
     this.rows = undefined;
     /** What `rows` has, oldest first, as `rowChanges` keeps it. */
     this.changes = empty;
+    /** For `data-bake-list-items`: the number of the change and the rows that got another item. */
+    this.items = undefined;
+    this.itemsNumber = 0;
   }
 
   get first() {
@@ -108,11 +113,7 @@ const RUNS_KEPT = 64;
 /** Which rows came or went, up to the last row with a slot. The native list keeps the row in view in its
  * place, and the measured heights at their rows. It takes the changes with a number that it has not seen:
  * more than one when the data changes twice before the host looks. */
-function rowChanges(slots, prev, next) {
-  if (prev.data === next.data) return prev.changes;
-  let end = 0;
-  for (const slot of slots) end = Math.max(end, slot.index + 1);
-  const edits = listRowEdits(prev.data, next.data, next.keyExtractor, end);
+function rowChanges(edits, prev) {
   if (!edits) return prev.changes;
   const { changes } = prev;
   const number = (changes.at(-1)?.number ?? 0) + 1;
@@ -123,13 +124,19 @@ function rowChanges(slots, prev, next) {
   return [...changes.slice(from), newest];
 }
 
+function editsOf(slots, prev, next) {
+  let end = 0;
+  for (const slot of slots) end = Math.max(end, slot.index + 1);
+  return listRowEdits(prev.data, next.data, next.keyExtractor, end);
+}
+
 const empty = [];
 
 /** The slots of one List. Without `hostBinds` the list is in a scrolling page: `scroll` picks the
  * rows, and a key that stays in the window keeps its slot. With it a native list picks the row of
  * each slot and reports it to `bind`. */
 export function createListSlotPool(initialCapacity, hostBinds = false) {
-  const state = { current: null, first: 0, hostBinds, bindSequence: 0 };
+  const state = { current: null, first: 0, hostBinds, bindSequence: 0, asksForItems: false };
   let capacity = initialCapacity;
   let slots = empty;
   let created = 0;
@@ -162,7 +169,12 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     const { current } = state;
     const length = Math.min(view.count, view.capacity);
     if (hostBinds && current) {
-      view.changes = rowChanges(slots, current, view);
+      const isNew = current.data !== view.data;
+      const edits = isNew ? editsOf(slots, current, view) : null;
+      const items = isNew && state.asksForItems ? changedItems(current.data, view.data, edits) : '';
+      view.itemsNumber = current.itemsNumber + (items ? 1 : 0);
+      view.items = items ? `${view.itemsNumber}:${items}` : current.items;
+      view.changes = rowChanges(edits, current);
       view.rows = view.changes === current.changes ? current.rows : view.changes.map((change) => change.text).join(';');
     }
     if (hostBinds || view.recycleItems) {
@@ -227,6 +239,10 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   // `endPress` is there only while a press shows in this slot. It runs before the new row is
   // delivered, so the row that was pressed hears the end, with its own handler and data.
   function bind(id, index, endPress) {
+    if (id === LIST_ASKS_FOR_ITEMS) {
+      state.asksForItems = true;
+      return;
+    }
     if (slots[id]) {
       // The host asked for this row before the list got shorter. `commit` has given the slot one that exists.
       if (index >= state.current.count) return;

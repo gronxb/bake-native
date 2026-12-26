@@ -544,6 +544,7 @@ export function BakeList(props) @{
       listItemHeight={h}
       listFlags={listFlags}
       data-bake-list-rows={slotWindow.rows}
+      data-bake-list-items={slotWindow.items}
       data-bake-scroll-index={scrollIndexAttr}
       style={style}
       class={className}
