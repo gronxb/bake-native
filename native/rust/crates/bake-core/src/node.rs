@@ -425,7 +425,7 @@ impl Node {
     /// A box with `overflow: hidden` is a scroll container without a scrollbar and keeps its content moved.
     pub fn shown_scroll(&self) -> (f32, f32) {
         let kept = (self.scroll_x, self.scroll_y);
-        if kept == (0.0, 0.0) || self.is_root || self.is_scroll_container() { kept } else { (0.0, 0.0) }
+        if kept == (0.0, 0.0) || self.is_root || self.is_scroll_container() { kept } else { panic!("PLAIN BOX WITH AN OFFSET {kept:?}") }
     }
 
     fn is_scroll_container(&self) -> bool {
