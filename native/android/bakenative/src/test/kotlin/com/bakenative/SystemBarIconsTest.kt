@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Looper
 import android.view.View
@@ -219,6 +220,41 @@ class SystemBarIconsTest {
         assertEquals("white page", "status dark, navigation dark", icons(modalWindow()))
     }
 
+    /** From Android 15 on, Android makes the buttons of a light window dark by a flag of its own, and that one wins. */
+    private fun androidDarkensTheButtons(window: Window) {
+        window.decorView.background = ColorDrawable(Color.WHITE)
+        setIcons(window, darkStatus = false, darkNavigation = false)
+        window.insetsController!!.setSystemBarsAppearance(FORCED_35, FORCED_35)
+    }
+
+    private fun forced(window: Window) = window.insetsController!!.systemBarsAppearance and FORCED_35 != 0
+
+    @Test
+    @Config(sdk = [35])
+    fun aRootThatOwnsTheWindowDecidesInsteadOfAndroid() {
+        val window = activity.window
+        androidDarkensTheButtons(window)
+        root.syncsHostWindowChrome = true
+        root.syncSystemBarsToPageBackground(Color.BLACK)
+        assertEquals("black page", "status white, navigation white, forced false", icons(window) + ", forced ${forced(window)}")
+        root.syncSystemBarsToPageBackground(Color.WHITE)
+        assertEquals("white page", "status dark, navigation dark, forced false", icons(window) + ", forced ${forced(window)}")
+        root.syncsHostWindowChrome = false
+        assertEquals("the host's dark buttons again", "status white, navigation dark", icons(window))
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun aModalOfAnEmbeddedRootHasTheButtonsThatAndroidDarkened() {
+        val window = activity.window
+        androidDarkensTheButtons(window)
+        root.syncSystemBarsToPageBackground(Color.BLACK)
+        ShadowRootWithModal.show(root, content)
+        rest()
+        assertEquals("modal", "status white, navigation dark", icons(modalWindow()))
+        assertEquals("the flag in the host's window", true, forced(window))
+    }
+
     /** The window of a sheet dims the page, and Android paints its bars black when it is as tall as the root. */
     @Test
     fun aSheetWithAWindowOfItsOwnKeepsWhiteIcons() {
@@ -241,5 +277,8 @@ class SystemBarIconsTest {
         const val NAVIGATION_26 = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         const val STATUS_30 = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
         const val NAVIGATION_30 = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+
+        /** Android's `APPEARANCE_FORCE_LIGHT_NAVIGATION_BARS`, which is not in the SDK. */
+        const val FORCED_35 = 1 shl 9
     }
 }
