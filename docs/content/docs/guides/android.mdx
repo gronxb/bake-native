@@ -96,11 +96,6 @@ class CheckoutActivity : ComponentActivity() {
         }
     }
 
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        root.onTrimMemory()
-    }
-
     override fun onDestroy() {
         root.destroy()
         super.onDestroy()
@@ -163,6 +158,18 @@ With Views, call `root.destroy()` when you take a root out of an activity that s
 `destroy()` also removes the screens and tabs of that root. To show the screen again, create a new root.
 
 You can also call it from a native module method, on the main thread. See [what JavaScript can still do](/docs/guides/native-modules#release).
+
+### When memory is short [#memory-warnings]
+
+From the next release, the root frees removed views itself when the app goes to the background.
+With version 0.13.0, add this call. It can stay later.
+
+```kotlin title="CheckoutActivity.kt"
+override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    root.onTrimMemory() // [!code ++]
+}
+```
 
 <Callout type="info" title="When the host handles system bars">
   The root reserves only the space covered by system bars. A card clear of the bars gets no extra space.
