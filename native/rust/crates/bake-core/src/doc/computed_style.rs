@@ -2,7 +2,7 @@ use super::*;
 
 impl DocCore {
     pub unsafe fn computed_style_prop(&self, node: *const Node, prop: &str) -> String {
-        if node.is_null() || prop.is_empty() || prop == "-bake-unsupported" {
+        if node.is_null() || (*node).removed || prop.is_empty() || prop == "-bake-unsupported" {
             return String::new();
         }
         let n = &*node;

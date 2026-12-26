@@ -536,6 +536,17 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
     let numbers: Vec<u64> = given.iter().flat_map(|s| s.split(',')).map(|n| n.parse().expect("<first seed>,<histories>")).collect();
     let (first, count) = if let [first, count] = numbers[..] { (first, count) } else { (1, 60) };
     let (seen, failed) = try_all(first, count, |seed| random(seed, 30));
+    let (mut removals, mut held) = (0, 0);
+    for seed in first..first + count {
+        let mut page = Page::new();
+        for step in random(seed, 30) {
+            if let Some(Change::Remove { keep, .. }) = page.change(step) {
+                (removals, held) = (removals + 1, held + usize::from(keep));
+            }
+        }
+    }
+    println!("{held} of {removals} removals: JavaScript holds the nodes to the end");
+    assert!(held > 0);
     assert_eq!(problems(&seen, &failed, count), [""; 0]);
 }
 

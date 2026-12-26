@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <!-- Tests serve pictures from the device itself, over http://127.0.0.1. -->
+    <application android:usesCleartextTraffic="true">
         <activity android:name="com.bakenative.DialogAlertActivity" android:exported="false" />
         <activity
             android:name="com.bakenative.ImeTestActivity"
@@ -22,6 +23,14 @@
         <activity
             android:name="com.bakenative.ComposeTestActivity"
             android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+        <!-- In a process of its own: the system counts the process of the tests as visible to the user. -->
+        <activity
+            android:name="com.bakenative.MemoryPageActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":page"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
     </application>
 </manifest>

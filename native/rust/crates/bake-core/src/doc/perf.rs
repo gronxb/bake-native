@@ -156,3 +156,56 @@ fn text_change_fifty_levels_deep() {
         }
     }
 }
+
+/// React holds each node of a page until Hermes collects it, so the removal and the later drain are two commits.
+#[test]
+fn removing_a_page_of_1000_nodes() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.load_stylesheet(".row { background-color: #eef6ff } .label { font-size: 16px; font-family: One, Two }");
+        for at_once in [true, false] {
+            let mut removal = Vec::new();
+            let mut both = Vec::new();
+            for _ in 0..41 {
+                let mut held = Vec::with_capacity(1000);
+                for i in 0..500 {
+                    let row = doc.create_node(Tag::View);
+                    doc.set_class_list(row, "row");
+                    doc.set_attr(row, "data-kind", Some("title"));
+                    let label = doc.create_node(Tag::Text);
+                    doc.set_class_list(label, "label");
+                    doc.set_text(label, &format!("Row {i} of a page"));
+                    doc.insert_node(row, label, null_mut());
+                    doc.insert_node(doc.root, row, null_mut());
+                    held.extend([row, label]);
+                }
+                doc.commit(390.0, 844.0);
+                let start = Instant::now();
+                if at_once {
+                    doc.clear_children(doc.root);
+                } else {
+                    for row in held.iter().step_by(2) {
+                        doc.remove_node(doc.root, *row);
+                    }
+                }
+                doc.commit(390.0, 844.0);
+                let removed = start.elapsed();
+                // Hermes does this on its own thread.
+                held.iter().for_each(|&n| Doc::release_node_async(n));
+                let start = Instant::now();
+                doc.commit(390.0, 844.0);
+                both.push(removed + start.elapsed());
+                removal.push(removed);
+                assert_eq!(doc.live_nodes, 1);
+                // The host's record of the page is not measured.
+                doc.host = MockHostConfig::default();
+            }
+            // The first page fills the caches.
+            for (what, samples) in [("removal", &mut removal), ("removal and drain", &mut both)] {
+                samples.remove(0);
+                samples.sort_unstable();
+                eprintln!("{what} of 1000 nodes, at once {at_once}: median {:?}", samples[samples.len() / 2]);
+            }
+        }
+    }
+}

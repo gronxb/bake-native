@@ -239,17 +239,15 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     pub unsafe fn hide_overlay(&mut self, node: *mut Node) {
-        if node.is_null() {
+        if node.is_null() || (*node).removed {
             return;
         }
         let was_in_window = self.overlays.in_window(node);
         self.close_layer(node);
-        if !(*node).removed {
-            if was_in_window {
-                self.mark_subtree_dirty_for_modal(node);
-            } else {
-                mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
-            }
+        if was_in_window {
+            self.mark_subtree_dirty_for_modal(node);
+        } else {
+            mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
         }
     }
 

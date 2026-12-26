@@ -159,17 +159,16 @@ impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn detach_view(&mut self, node: *mut Node) -> u32 {
         // Every node of a removed subtree comes here, and nearly always no view waits for a place.
         let calls = if self.parked.is_empty() { 0 } else { self.vacate(node) + self.detach_parked_view(node) };
-        let n = &mut *node;
-        if !n.view_attached {
+        if !(*node).view_attached {
             return calls;
         }
-        let parent = n.applied.lifted.map_or(n.parent, |(p, _)| p);
-        n.view_attached = false;
-        n.reordered = false;
-        n.applied.lifted = None;
+        let parent = (*node).applied.lifted.map_or((*node).parent, |(p, _)| p);
+        (*node).view_attached = false;
+        (*node).reordered = false;
+        (*node).applied.lifted = None;
         if self.host.supports(|h| h.remove_child.is_some()) {
-            if !parent.is_null() && !(*parent).view.is_null() && !n.view.is_null() {
-                self.host.remove_child(H::view_from_raw((*parent).view), H::view_from_raw(n.view));
+            if !parent.is_null() && !(*parent).view.is_null() && !(*node).view.is_null() {
+                self.host.remove_child(H::view_from_raw((*parent).view), H::view_from_raw((*node).view));
                 return calls + 1;
             }
         }
@@ -218,7 +217,7 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     pub unsafe fn remove_node(&mut self, parent: *mut Node, child: *mut Node) {
-        if parent.is_null() || child.is_null() {
+        if parent.is_null() || child.is_null() || (*child).removed {
             return;
         }
         if let Some(pos) = (*parent).children.iter().position(|&c| c == child) {
@@ -234,31 +233,39 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     pub unsafe fn clear_children(&mut self, parent: *mut Node) {
-        if parent.is_null() {
+        if parent.is_null() || (*parent).removed {
             return;
         }
         self.note_child_change(parent, 0, 0);
         let children: Vec<*mut Node> = std::mem::take(&mut (*parent).children);
         self.page_background_changed(page_background::Change::Cleared);
         self.rename_by_cleared(&children);
-        for child in children {
-            self.detach_view(child);
-            self.detach_subtree(child);
-        }
+        self.detach_children(parent, children);
         self.layout_state.invalidate();
         mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
     }
 
+    unsafe fn detach_children(&mut self, parent: *mut Node, children: Vec<*mut Node>) {
+        if children.is_empty() {
+            return;
+        }
+        // All at once: each child that leaves the layout alone searches the others.
+        self.layout.set_children((*parent).layout_id, &[]);
+        for child in children {
+            self.detach_view(child);
+            self.detach_subtree(child);
+        }
+    }
+
+    /// Takes `node` out of the document for good. Hosts and JavaScript may still hold it, but nothing in it is left:
+    /// its box in the layout and its contents go now, and only the node itself waits for the last handle.
     pub(super) unsafe fn detach_subtree(&mut self, node: *mut Node) {
         // Before the children go: they say whether the focus was in this layer.
         if (*node).kind == Tag::Modal && self.overlays.entries.iter().any(|e| e.node == node && e.explicit) {
             self.close_layer(node);
         }
         let children: Vec<*mut Node> = std::mem::take(&mut (*node).children);
-        for c in children {
-            self.detach_view(c);
-            self.detach_subtree(c);
-        }
+        self.detach_children(node, children);
         self.clear_node_references(node);
         (*node).list_slot_binding = crate::node::ListSlotBinding::Default;
 
@@ -269,15 +276,17 @@ impl<H: NativeHostConfig> Doc<H> {
             (*node).view = std::ptr::null_mut();
             (*node).view_attached = false;
         }
+        self.layout.remove((*node).layout_id);
         if (*node).attached_to_tree {
             (*node).attached_to_tree = false;
             let prev = (*node).refs.fetch_sub(1, Ordering::AcqRel);
             if prev == 1 {
                 self.free_node_main_thread(node);
-            } else {
-                self.removed_since_trim = true;
+                return;
             }
+            self.removed_since_trim = true;
         }
+        Node::free_contents(node);
     }
 }
 
@@ -346,17 +355,17 @@ impl<H: NativeHostConfig> Doc<H> {
         // Never-mounted handles reach the release queue without a tree detach.
         if !(*node).removed {
             self.clear_node_references(node);
-        }
-        // JS can release an unmounted parent while keeping its children alive.
-        if !(*node).children.is_empty() {
-            self.clear_children(node);
+            // JS can release an unmounted parent while keeping its children alive.
+            if !(*node).children.is_empty() {
+                self.clear_children(node);
+            }
+            self.layout.remove((*node).layout_id);
         }
         if !(*node).view.is_null() {
             self.host.release_view(H::view_from_raw((*node).view));
             (*node).view = std::ptr::null_mut();
         }
         self.nodes.remove(&node);
-        self.layout.remove((*node).layout_id);
         self.live_nodes = self.live_nodes.saturating_sub(1);
         drop(Box::from_raw(node));
     }

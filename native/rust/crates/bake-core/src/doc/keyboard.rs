@@ -83,6 +83,9 @@ impl DocCore {
     /// # Safety
     /// The node must be live and owned by this document.
     pub unsafe fn bind_keyboard(&mut self, node: *mut Node, kind: u8, offset: f32, closed: f32) {
+        if (*node).removed {
+            return;
+        }
         // Opening supplies clearance and a viewport delta. Android can deliver the
         // offset to core without a JS scroll event, so only the node knows the origin.
         // Dismissal supplies the original absolute destination.
