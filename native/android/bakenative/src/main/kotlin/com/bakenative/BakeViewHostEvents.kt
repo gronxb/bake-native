@@ -234,8 +234,11 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
                 }
             }
             if (v is BakeScroll) {
-                // It ends its drag and coasts with the lift, so it does not click by itself. Posted, as Android does.
-                if (hasPress && tap) v.post { v.performClick() }
+                // It ends its drag and coasts with the lift, so it does not click by itself. Posted, as Android does, and
+                // dropped as there when a commit came first that took the box or its press away.
+                if (hasPress && tap) {
+                    v.post { if (v.isAttachedToWindow && v.isClickable && viewNodePtrs[v] == nodePtr) v.performClick() }
+                }
                 return@setOnTouchListener consumesTouch
             }
             // With no scrolling ancestor to intercept, Android clicks even a
