@@ -53,6 +53,7 @@ import {
 } from './check-cache.ts';
 import { androidStages } from './check-android-stages.ts';
 import { cargoDirs } from './check-cargo-dirs.ts';
+import { LEFT_OUT, hostPrograms, usesDesktop, withoutDesktop } from './check-desktop-tests.ts';
 import { e2eStages } from './check-e2e-stages.ts';
 import { signalJsStage } from './check-signal-js-stage.ts';
 import { webStages } from './check-web-stages.ts';
@@ -196,6 +197,12 @@ const step = (label, cmd, args, extra = {}) =>
         ? { label, cmd: process.execPath, args: [process.env.npm_execpath, ...args], ...extra }
         : { label, cmd: 'cmd.exe', args: ['/d', '/s', '/c', 'pnpm', ...args], ...extra }
       : { label, cmd, args, ...extra };
+// The steps that --print-steps writes are the ones of CI.
+const desktopTests = flag('--print-steps') || usesDesktop(process.env);
+const rustTests = (label, args) =>
+  (desktopTests ? [args] : withoutDesktop(args, hostPrograms(join(repo, 'native/rust/crates/bake-host-gpui')))).map(
+    (list) => step(label, 'cargo', list),
+  );
 
 /** SwiftPM caches the clang modules of the C header targets (CBakeNativeRust, CBakeText) and does not
  *  always notice a header that was added or changed, so a new bake_* function is "not in scope"
@@ -353,7 +360,7 @@ const STEPS = {
     ]),
   ],
   'signal-engine': () => [
-    step('direct Rust engine & GPUI desktop host (bake-core, bake-jsi, bake-host-gpui, bake-wasm)', 'cargo', [
+    ...rustTests('direct Rust engine & GPUI desktop host (bake-core, bake-jsi, bake-host-gpui, bake-wasm)', [
       'test',
       '--manifest-path',
       join(repo, 'native/rust/Cargo.toml'),
@@ -676,7 +683,7 @@ const STEPS = {
     ]),
     // The Direct Rust workspace (bake-core, bake-jsi, bake-host-gpui, bake-host-android, bake-css, bake-text, bake-svg).
     // Uses `unit-perf` (opt-level 2, no fat LTO) so CI and local checks avoid shipping fat-LTO link cost/disk bloat.
-    step('Rust workspace tests (cargo test --profile unit-perf --workspace)', 'cargo', [
+    ...rustTests('Rust workspace tests (cargo test --profile unit-perf --workspace)', [
       'test',
       '--manifest-path',
       'native/rust/Cargo.toml',
@@ -751,6 +758,7 @@ if (passes) {
   }
 }
 console.log(`▸ run (${p.run.length}, ${jobs} at a time): ${p.run.join(', ') || 'nothing'}`);
+if (!desktopTests && ['signal-engine', 'rust'].some((id) => p.run.includes(id))) console.log(`▸ ${LEFT_OUT}`);
 if (flag('--plan')) process.exit(0);
 // Several stages reach cargo indirectly (bake build's tools, the docs' Studio WASM, build scripts).
 if (p.run.length) startSccache();
