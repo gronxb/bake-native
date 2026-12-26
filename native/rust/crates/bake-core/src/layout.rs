@@ -2,6 +2,7 @@
 //! Uses `tree.disable_rounding()` for exact coordinates, in device pixels, plus all local Blink parity patches.
 
 mod device_grid;
+mod fixed_box;
 mod flex_text;
 mod grid;
 mod measure;
@@ -15,6 +16,7 @@ use taffy::prelude::{
 };
 
 pub(crate) use device_grid::DeviceGrid;
+pub(crate) use fixed_box::Room;
 pub(crate) use flex_text::flex_text_offset;
 use measure::{apply_leaf_baselines, measure_leaf_node};
 use style_map::{justify_self_to_taffy, set_math_grid, to_taffy_style};
@@ -69,6 +71,7 @@ pub struct TaffyLayout {
     #[cfg(test)]
     pub(crate) child_writes: u32,
     tree: TaffyTree<*mut Node>,
+    pub(crate) rooms: fixed_box::Rooms,
     env: LayoutEnv,
     grid: DeviceGrid,
     page: Option<page_root::PageBoxes>,
@@ -88,6 +91,7 @@ impl TaffyLayout {
         tree.disable_rounding();
         Self {
             tree,
+            rooms: Default::default(),
             env: LayoutEnv::default(),
             grid: DeviceGrid::ONE,
             page: None,
@@ -185,6 +189,7 @@ impl TaffyLayout {
         let (env, grid) = (self.env, self.grid);
         set_math_grid(grid);
         self.runs = self.runs.saturating_add(1);
+        self.rooms.forget();
         let _ = self.tree.compute_layout_with_measure(
             root,
             avail,
@@ -240,6 +245,7 @@ impl TaffyLayout {
     }
 
     pub fn detach_from_parent(&mut self, id: LayoutNodeId) {
+        self.rooms.forget();
         if let Some(parent) = self.tree.parent(id) {
             let _ = self.tree.remove_child(parent, id);
         }
@@ -313,6 +319,7 @@ impl LayoutEngine for TaffyLayout {
     }
 
     fn remove(&mut self, id: LayoutNodeId) {
+        self.rooms.forget();
         self.remove_page(id);
         let _ = self.tree.remove(id);
     }
@@ -403,6 +410,7 @@ impl LayoutEngine for TaffyLayout {
                 }
             }
         }
+        self.rooms.forget();
         let _ = self.tree.set_style(id, ts);
     }
 
@@ -411,10 +419,12 @@ impl LayoutEngine for TaffyLayout {
         {
             self.child_writes += 1;
         }
+        self.rooms.forget();
         let _ = self.tree.set_children(self.child_box(id), children);
     }
 
     fn mark_dirty(&mut self, id: LayoutNodeId) {
+        self.rooms.forget();
         let _ = self.tree.mark_dirty(id);
     }
 

@@ -12,6 +12,7 @@ mod scroll_limit;
 mod scroll_wish;
 mod computed_style;
 mod dump_paints;
+mod fixed_text;
 mod font_metrics;
 mod host_apply;
 mod host_content;
