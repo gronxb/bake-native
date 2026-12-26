@@ -170,6 +170,22 @@ extension BakeNativeRootView {
   /// `BakeViewportCommitGate` alone decides whether, and when, that commits. `scrollSettled` says
   /// the page's scroll just ended, which UIKit's own flags may not show yet inside the callback.
   func commitViewportIfNeeded(scrollSettled: Bool = false, notifySafeAreaChange: Bool = true) {
+    // A view of the app can force a layout from its setter, and the core still holds the document then.
+    if host.applyingPatch {
+      let earlier = viewportCommitAfterPatch
+      viewportCommitAfterPatch = (
+        scrollSettled: scrollSettled || earlier?.scrollSettled == true,
+        notifySafeAreaChange: notifySafeAreaChange || earlier?.notifySafeAreaChange == true
+      )
+      host.enqueueCommand { [weak self] in
+        guard let self, let wanted = self.viewportCommitAfterPatch else { return }
+        self.viewportCommitAfterPatch = nil
+        self.commitViewportIfNeeded(
+          scrollSettled: wanted.scrollSettled, notifySafeAreaChange: wanted.notifySafeAreaChange
+        )
+      }
+      return
+    }
     let layoutInsets = effectiveLayoutSafeInsets()
     let safeFrame = effectiveSafeFrame(insets: layoutInsets)
     guard safeFrame.width > 0, let doc else { return }
