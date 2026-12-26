@@ -16,6 +16,16 @@ use bake_jsi::{
 
 type Document = Doc<MockHostConfig>;
 
+/// Read from memory each time. JavaScript writes to the document through a pointer of its own, so the tests hold no
+/// reference to it: beside one, the compiler can take an old count for the current one, and does so when it optimizes.
+fn live(doc: *const Document) -> u32 {
+    unsafe { (*doc).live_nodes }
+}
+
+fn drain(doc: *mut Document) -> u32 {
+    unsafe { (*doc).drain_release_queue() }
+}
+
 unsafe extern "C" fn wake(ctx: *mut c_void) {
     unsafe { &*ctx.cast::<AtomicU32>() }.fetch_add(1, Ordering::SeqCst);
 }
@@ -25,15 +35,15 @@ fn eval(rt: &BakeRuntime, source: &str) {
 }
 
 /// One root with a page that stays, as a host has it.
-fn with_root(test: impl FnOnce(&mut Document, &BakeRuntime, &AtomicU32)) {
+fn with_root(test: impl FnOnce(*mut Document, &BakeRuntime, &AtomicU32)) {
     let wakes = AtomicU32::new(0);
     let env = JsiEnvC {
         wake_main: Some(wake),
         wake_ctx: std::ptr::from_ref(&wakes).cast_mut().cast(),
         ..Default::default()
     };
-    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
-    let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 320., 480., 1.) };
+    let doc = Box::into_raw(Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID));
+    let rt = unsafe { BakeRuntime::new(doc, &env, 320., 480., 1.) };
     eval(
         &rt,
         r#"
@@ -54,43 +64,44 @@ fn with_root(test: impl FnOnce(&mut Document, &BakeRuntime, &AtomicU32)) {
         b.commit();
     "#,
     );
-    test(&mut *doc, &rt, &wakes);
+    test(doc, &rt, &wakes);
     drop(rt);
+    drop(unsafe { Box::from_raw(doc) });
 }
 
 /// What both hosts do with a memory warning.
-fn trim(doc: &mut Document, rt: &BakeRuntime, screen: TrimScreen) -> bool {
-    unsafe { doc.drain_release_queue() };
+fn trim(doc: *mut Document, rt: &BakeRuntime, screen: TrimScreen) -> bool {
+    drain(doc);
     let done = rt.trim_memory(screen);
-    unsafe { doc.drain_release_queue() };
+    drain(doc);
     done
 }
 
 /// The main thread of an idle app: it only does what `wake_main` asks for. True when `count` nodes are left in time.
-fn idle_until(doc: &mut Document, wakes: &AtomicU32, count: u32) -> bool {
+fn idle_until(doc: *mut Document, wakes: &AtomicU32, count: u32) -> bool {
     let deadline = Instant::now() + Duration::from_secs(10);
-    while doc.live_nodes != count && Instant::now() < deadline {
+    while live(doc) != count && Instant::now() < deadline {
         if wakes.swap(0, Ordering::SeqCst) > 0 {
-            unsafe { doc.drain_release_queue() };
+            drain(doc);
         }
         std::thread::sleep(Duration::from_millis(1));
     }
-    doc.live_nodes == count
+    live(doc) == count
 }
 
 #[test]
 fn a_warning_gives_back_the_nodes_of_a_removed_page_in_an_idle_app() {
     with_root(|doc, rt, wakes| {
-        let before = doc.live_nodes;
+        let before = live(doc);
         for round in 0..3 {
             eval(rt, "open();");
-            assert_eq!(doc.live_nodes, before + 1000);
+            assert_eq!(live(doc), before + 1000);
             eval(rt, "close();");
             assert!(trim(doc, rt, TrimScreen::Hidden));
             assert!(
                 idle_until(doc, wakes, before),
                 "round {round}: {} nodes of the removed page are left",
-                doc.live_nodes - before,
+                live(doc) - before,
             );
         }
     });
@@ -99,10 +110,10 @@ fn a_warning_gives_back_the_nodes_of_a_removed_page_in_an_idle_app() {
 #[test]
 fn a_page_on_the_screen_stays_and_a_held_node_too() {
     with_root(|doc, rt, wakes| {
-        let before = doc.live_nodes;
+        let before = live(doc);
         eval(rt, "open(); var kept = page[7]; close(); open();");
         assert!(trim(doc, rt, TrimScreen::Visible));
-        assert!(idle_until(doc, wakes, before + 1001), "{} nodes", doc.live_nodes - before);
+        assert!(idle_until(doc, wakes, before + 1001), "{} nodes", live(doc) - before);
         eval(rt, "b.opacity(page[999], 0.5); if (b.key(kept) === 0) throw Error('kept');");
     });
 }
@@ -121,9 +132,9 @@ fn the_runtime_can_end_right_after_a_trim() {
 #[test]
 fn a_touch_waits_and_nothing_removed_collects_nothing() {
     with_root(|doc, rt, wakes| {
-        let before = doc.live_nodes;
+        let before = live(doc);
         eval(rt, "open(); close();");
-        let left = doc.live_nodes;
+        let left = live(doc);
         assert!(!trim(doc, rt, TrimScreen::Touched));
         assert!(trim(doc, rt, TrimScreen::Visible), "the finger is gone, and {left} nodes wait");
         assert!(idle_until(doc, wakes, before));
@@ -187,7 +198,7 @@ fn a_page_can_close_itself_right_after_a_trim() {
         globalThis.__bnDispatch = () => { b.invokeModule("Screen", "close", []); return 1; };
     "#;
     for round in 0..20 {
-        let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+        let doc = Box::into_raw(Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID));
         let mut host = Box::new(Closer {
             rt: std::ptr::null_mut(),
             wakes: AtomicU32::new(0),
@@ -204,7 +215,7 @@ fn a_page_can_close_itself_right_after_a_trim() {
         };
         unsafe {
             let host = ctx.cast::<Closer>();
-            let rt = bake_jsi_runtime_new_with_ops(JsiDocHandle::new(&mut *doc), &env, 320., 480., 1.);
+            let rt = bake_jsi_runtime_new_with_ops(JsiDocHandle::new(doc), &env, 320., 480., 1.);
             (*host).rt = rt;
             let mut err = [0; 256];
             let code =
@@ -214,14 +225,15 @@ fn a_page_can_close_itself_right_after_a_trim() {
             bake_jsi_dispatch_event(rt, std::ptr::null_mut(), c"press".as_ptr(), 0., std::ptr::null());
             assert_eq!(((*host).freed_inside, (*host).freed), (0, 1), "round {round}");
 
-            doc.drain_release_queue();
-            assert_eq!(doc.live_nodes, 1, "round {round}: the runtime gave everything back");
+            drain(doc);
+            assert_eq!(live(doc), 1, "round {round}: the runtime gave everything back");
             // The document can get another runtime. The wake of the old one is gone.
             let wakes = (*host).wakes.load(Ordering::SeqCst);
-            let node = doc.create_node(Tag::View);
+            let node = (*doc).create_node(Tag::View);
             Doc::release_node_async(node);
             assert_eq!((*host).wakes.load(Ordering::SeqCst), wakes);
-            assert_eq!(doc.drain_release_queue(), 1);
+            assert_eq!(drain(doc), 1);
+            drop(Box::from_raw(doc));
         }
     }
 }
