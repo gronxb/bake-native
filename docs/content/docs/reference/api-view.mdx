@@ -132,7 +132,9 @@ A `View` starts as a flex column with border-box sizing: `display: 'flex'`, `fle
 
 `View` also takes the rest of the accessibility props: `accessible`, `accessibilityHint`, `accessibilityElementsHidden`, `accessibilityState`, `accessibilityValue`, `accessibilityLiveRegion`, `importantForAccessibility` and the `aria-*` attributes.
 
-From the next release, `accessible={false}` gives the view the ARIA role `none`, unless you set another role. Its children stay reachable for screen readers.
+From the next release, `accessible={false}` gives the view the ARIA role `none`, unless you set another role. Its children stay reachable for screen readers. A `ScrollView` is such a container already.
+
+`TextInput`, `Switch` and `Slider` ignore `accessible={false}`. Hide a control with `aria-hidden` instead.
 
 To move a view every frame, keep a `ViewRef` and call `ref.current.setTransform(transform().translate(x, y))`. See [transform](/docs/reference/api-transform).
 

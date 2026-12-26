@@ -97,7 +97,7 @@ object BakeNativeCustomViewRegistry {
 
 /**
  * Android calls every view with a click listener clickable and focusable, and TalkBack stops on either. The core
- * decides that: a box with the role `none` hears a press and is no stop.
+ * decides that: a box with the role `none` hears a press and is no stop, and a label that presses its control is text.
  */
 internal fun removeStop(host: View, info: AccessibilityNodeInfo) {
     if (!host.isClickable || host.isFocused) return

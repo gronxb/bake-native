@@ -6,7 +6,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 mod support;
 
-use bake_core::a11y::{AppliedA11y, AxNodeSnapshot, AxRole, BAKE_A11Y_CLICKABLE, compute_applied_a11y};
+use bake_core::a11y::{AppliedA11y, AxNodeSnapshot, AxRole, BAKE_A11Y_CLICKABLE, BAKE_A11Y_HIDDEN, compute_applied_a11y};
 use bake_core::events::is_focusable;
 use bake_core::focus_visible::press_focus_target;
 use bake_core::{node::Node, style_keys::HANDLER_PRESS, tags::Tag};
@@ -158,5 +158,28 @@ fn a_role_that_changes_gives_what_a_new_box_with_it_gives() {
                 assert_eq!(seen(&r), seen(&row(role)), "{from:?} to {role:?}");
             }
         }
+    }
+}
+
+/// `<Text onPress>Wifi<Switch /></Text>`: the label hands its press to the switch. Chromium 159.0.8154.6 for
+/// `<label>Wifi <input type=checkbox></label>`: `checkbox "Wifi"`.
+#[test]
+fn a_label_that_presses_its_control_keeps_its_words_and_has_no_action() {
+    unsafe {
+        let mut doc = mock_doc();
+        let label = doc.create_node(Tag::Text);
+        doc.set_handlers(label, HANDLER_PRESS);
+        let words = doc.create_node(Tag::Text);
+        doc.set_text(words, "Wifi");
+        let switch = doc.create_node(Tag::Switch);
+        doc.insert_node(label, words, null_mut());
+        doc.insert_node(label, switch, null_mut());
+        doc.insert_node(doc.root, label, null_mut());
+        doc.commit(320., 400.);
+        assert!(!is_clickable(label));
+        assert_eq!(compute_applied_a11y(label).flags & BAKE_A11Y_HIDDEN, 0);
+        assert_eq!(compute_applied_a11y(switch).label, "Wifi");
+        let tree = format!("{:?}", doc.a11y_snapshot().expect("a tree"));
+        assert!(tree.contains("role: Text, label: \"Wifi\""), "{tree}");
     }
 }

@@ -128,7 +128,7 @@ export function App() @{
   },
   accessible: {
     type: 'boolean',
-    description: 'From the next release, false makes a press area that is no button for screen readers or the Tab key. What is in it stays reachable, such as a text field that onPress focuses. A role you set wins.',
+    description: 'From the next release, false makes a press area that is no button for screen readers or the Tab key. What is in it stays reachable, such as a text field that onPress focuses. A role you set wins. Keep the value constant: on the web, a change replaces the element and clears a field in it.',
   },
   onLayout: {
     type: '(event: LayoutChangeEvent) => void',

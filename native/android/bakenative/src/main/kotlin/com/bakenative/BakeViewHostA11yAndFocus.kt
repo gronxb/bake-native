@@ -143,7 +143,7 @@ internal fun BakeViewHost.setA11yImpl(
             info.isEnabled = update.isEnabled
             if (update.isClickable) {
                 info.isClickable = true
-            } else if (host is BakeView) {
+            } else if (host is BakeView || host is BakeText) {
                 removeStop(host, info)
             }
             if (Build.VERSION.SDK_INT >= 28 && update.isHeading) {
