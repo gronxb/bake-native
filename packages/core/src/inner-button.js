@@ -21,7 +21,8 @@ export function pressIsTaken(event) {
 
 /** Defines the element, once per page also when two copies of this package load. */
 export function defineInnerButton() {
-  if (typeof customElements === 'undefined' || customElements.get(INNER_BUTTON)) return;
+  if (typeof HTMLElement === 'undefined' || typeof customElements === 'undefined') return;
+  if (customElements.get(INNER_BUTTON)) return;
   customElements.define(
     INNER_BUTTON,
     class extends HTMLElement {

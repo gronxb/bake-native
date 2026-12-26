@@ -220,9 +220,9 @@ The default is `display: flex` with `flex-direction: column`.
 
 With `block`, `inline-block` or `flow-root`, browsers center `<button>` contents vertically, native targets do not.
 
-Use one of the six supported values, in CSS and in a React `style`: `flex`, `inline-flex`, `grid`, `inline-grid`, `none`, or `contents`.
+Use one of six supported values, in CSS and in a React `style`: `flex`, `inline-flex`, `grid`, `inline-grid`, `none`, or `contents`.
 
-Another static `display` in the `style` of a `Pressable` gives a build warning. For a class, only the web warns: once, in development.
+Another static `display` in the `style` of a `Pressable` gives a build warning. For classes or computed values, only the web warns: once, in development.
 
 ```css title="src/styles.css"
 .save-button {
