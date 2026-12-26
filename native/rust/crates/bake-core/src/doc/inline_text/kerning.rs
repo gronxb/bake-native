@@ -1,0 +1,130 @@
+//! The kerning between two texts of one font, which a host that measures each text apart leaves out: the width of the
+//! two letters at the seam together, less the width of each one. Hosts are only asked for widths, as for any text.
+use super::*;
+use bake_services::{MeasuredSize, TextMeasureCache, text_cache::TextMeasureKeyRef};
+use bake_text::inline::Seam;
+use bake_text::{ShapeRun, TextBackend};
+
+/// Pairs of letters kept for a document.
+const CAPACITY: usize = 512;
+
+/// Hosts round a width up to 1/64 of a device pixel, so the two letters can seem that much closer or further apart.
+const ROUNDING: f32 = 2.5 / 64.;
+
+/// The kerning of each pair measured, by everything a host is told about its font. When it is full, the pair that was
+/// not used for the longest time goes and is measured again when it comes back. It is made at the first seam: a
+/// document without one has no storage for it.
+#[derive(Default)]
+pub(in crate::doc) struct KerningCache {
+    pairs: Option<TextMeasureCache>,
+    /// Storage of the pair that is looked up, so that a pair that is known allocates nothing.
+    letters: String,
+}
+
+impl KerningCache {
+    pub(in crate::doc) fn clear(&mut self) {
+        self.pairs = None;
+    }
+}
+
+impl<H: NativeHostConfig> Measurement<'_, H> {
+    /// How much further apart the letters of `seam` are than their own widths say, in CSS px. `n`: the text that ends
+    /// at the seam. `installed`: the backend that measures instead of the host.
+    pub(super) unsafe fn kerning(
+        &mut self, n: &Node, seam: &Seam<'_>, styled: Option<StyledMeasureFn>, installed: Option<&dyn TextBackend>,
+    ) -> f32 {
+        let i = &n.computed.inherited;
+        let numeric = crate::text_extras::inherited_font_variant_numeric(n);
+        let mut pair = std::mem::take(&mut self.kerning.letters);
+        pair.clear();
+        pair.extend(seam.letters);
+        let families = text_measure::node_font_families(n);
+        let key = TextMeasureKeyRef::new(
+            pair.as_str(), "", i.font_size, i.font_weight, i.font_style != 0, 1, f32::INFINITY, 0., 0., self.dpr,
+        )
+        .with_style(usize::from(seam.rtl), 0, numeric, families);
+        let known = self.kerning.pairs.as_mut().and_then(|pairs| pairs.get_ref(&key));
+        let kerning = known.map(|size| size.width).unwrap_or_else(|| {
+            let mut width = |text: &str| match installed {
+                Some(backend) => shaped_width(backend, text, seam),
+                None => self.letter_width(n, text, seam.rtl, styled),
+            };
+            let kerning = width(&pair) - width(seam.letters[0]) - width(seam.letters[1]);
+            let kerning = if (kerning * self.dpr).abs() <= ROUNDING { 0. } else { kerning };
+            let pairs = self.kerning.pairs.get_or_insert_with(|| TextMeasureCache::new(CAPACITY));
+            pairs.insert(key.into_owned(), MeasuredSize { width: kerning, height: 0. });
+            kerning
+        });
+        self.kerning.letters = pair;
+        kerning
+    }
+
+    /// Asks the host as `Advances::append` does, so that the kerning fits the widths of the texts.
+    unsafe fn letter_width(&mut self, n: &Node, text: &str, rtl: bool, styled: Option<StyledMeasureFn>) -> f32 {
+        let i = &n.computed.inherited;
+        let direction = RunDirection::One { rtl };
+        if let Some(widths) = self.run_advances.and_then(|shape| shaping::shape_run(n, text, direction, shape)) {
+            return widths.iter().sum();
+        }
+        let numeric = crate::text_extras::inherited_font_variant_numeric(n);
+        styled
+            .and_then(|measure| self.styled(measure, n, text, 1, f32::INFINITY, numeric))
+            .unwrap_or_else(|| self.measure(Some(n), text, i.font_size, i.font_weight, 1, f32::INFINITY))
+            .0
+    }
+}
+
+/// Without `letter-spacing`: a ligature would have it once and its letters twice.
+fn shaped_width(backend: &dyn TextBackend, text: &str, seam: &Seam<'_>) -> f32 {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let style = TextStyle { letter_spacing: 0., ..seam.style.clone() };
+    let run = ShapeRun { range: 0..units.len(), style: &style };
+    backend.shape_directed(&units, &[run], seam.rtl).advances.iter().sum::<f64>() as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bake_host::MockHostConfig;
+
+    /// 8px for each letter at 16px, and 3px less for two letters.
+    unsafe fn close(
+        _: *mut std::ffi::c_void, _: &[String], text: &str, size: f32, weight: u16, _: bool, _: u8, _: f32, _: u8, _: u8,
+    ) -> Option<(f32, f32)> {
+        let kerning = if weight < 700 { -3. } else { 0. };
+        let letters = text.chars().count() as f32;
+        Some(((letters * 8. + (letters - 1.) * kerning) * size / 16., 20.))
+    }
+
+    fn pair(at: usize) -> [String; 2] {
+        [0, 1].map(|half| char::from_u32(0xAC00 + (2 * at + half) as u32).unwrap().to_string())
+    }
+
+    #[test]
+    fn each_font_has_its_own_kerning_and_the_pairs_are_bounded() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let node = doc.create_node(Tag::Text);
+            let style = TextStyle::default();
+            let ask = |doc: &mut Doc<MockHostConfig>, at: usize, size: f32, weight: u16| {
+                (*node).computed.inherited.font_size = size;
+                (*node).computed.inherited.font_weight = weight;
+                let [first, second] = pair(at);
+                let seam = Seam { item: 0, at: 1, letters: [&first, &second], style: &style, rtl: false };
+                doc.measurement().kerning(&*node, &seam, Some(close), None)
+            };
+            assert!(doc.kerning.pairs.is_none(), "no storage before the first seam");
+            for _ in 0..2 {
+                let of_fonts = [(16., 400), (32., 400), (16., 700)].map(|(size, weight)| ask(&mut doc, 0, size, weight));
+                assert_eq!(of_fonts, [-3., -6., 0.]);
+            }
+            let stats = doc.kerning.pairs.as_ref().unwrap().stats();
+            assert_eq!((stats.len, stats.hits), (3, 3), "a pair without kerning is known too");
+            for at in 0..CAPACITY + 100 {
+                assert_eq!(ask(&mut doc, at, 16., 400), -3.);
+            }
+            assert_eq!(doc.kerning.pairs.as_ref().unwrap().len(), CAPACITY);
+            assert_eq!(ask(&mut doc, 0, 16., 400), -3., "a pair that went is measured again");
+        }
+    }
+}
