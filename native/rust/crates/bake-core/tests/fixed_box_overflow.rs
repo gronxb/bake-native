@@ -220,7 +220,31 @@ fn a_text_that_ended_inside_counts_in_the_next_layout() {
     }
 }
 
-/// The same when the box itself moves down, to where its end is the end of the content.
+/// No box in the page has a height, so the page ends where the text does, also far above the end of the window.
+#[test]
+fn other_words_change_the_height_of_a_page_without_boxes() {
+    unsafe {
+        let page = |words| {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let flat = node(&mut doc, root, Tag::View, "height: 0; flex-shrink: 0");
+            let text = node(&mut doc, flat, Tag::Text, LINES);
+            doc.set_text(text, words);
+            doc.commit(300., 400.);
+            (doc, text)
+        };
+        let (mut doc, text) = page("one");
+        let words = "one two three four five";
+        let before = doc.content_height();
+        doc.set_text(text, words);
+        doc.commit(300., 400.);
+        let new = page(words).0.content_height();
+        assert!(before < new && new < 400., "SETUP: {before} {new}");
+        assert_eq!(doc.content_height(), new);
+    }
+}
+
+/// A text that ended inside counts too when its box moves down, to where its end is the end of the content.
 #[test]
 fn a_text_that_ended_inside_counts_when_its_box_moves_down() {
     unsafe {

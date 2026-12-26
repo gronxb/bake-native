@@ -54,11 +54,14 @@ impl TaffyLayout {
             let Some(outer) = self.tree.parent(inner) else { return false };
             let (Ok(l), Ok(m)) = (self.tree.layout(outer), self.tree.layout(inner)) else { return false };
             end += m.location.y;
-            if self.scrolls(outer) || self.tree.parent(outer).is_none() {
-                let room = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
+            let is_page = self.tree.parent(outer).is_none();
+            if is_page || self.scrolls(outer) {
+                let end = end - l.border.top;
                 // When the old content ran out, what the box holds can end where that one did.
                 let held = if fitted { l.scrollable_overflow_rect.bottom() } else { 0.0 };
-                return end - l.border.top <= room.max(held);
+                // What a scroll box holds never ends above its own end.
+                let room = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
+                return end <= held || (end <= room && (!is_page || page_ends_with_boxes(m)));
             }
             inner = outer;
         }
@@ -93,6 +96,13 @@ impl TaffyLayout {
         alike(end(before, width, after), old.right() - old.left().min(0.0), room_w)
             && alike(end(l.padding.top, self.grid.measured(h), l.padding.bottom), old.bottom(), room_h)
     }
+}
+
+/// Whether what runs out of a box is not in the height of the page, which is the only place that decides this. See
+/// `DocCore::content_height`: it takes the end of the lowest box in the page, here `one` of them, and what runs out only
+/// when no box has a height. A page that counts what runs out always has to answer `false`.
+fn page_ends_with_boxes(one: &taffy::Layout) -> bool {
+    one.location.y + one.size.height > 0.0
 }
 
 /// Device pixels: far below one unit of layout (1/64), and above what the sums of `f32` lose.
