@@ -4,6 +4,7 @@
 
 mod decode;
 mod media_cache;
+mod placement;
 mod resample;
 mod source;
 mod svg_rasters;
@@ -33,7 +34,8 @@ pub use source::{
 };
 
 use media_cache::Viewer;
-use resample::{crop_rounded_hash, resample_transformed_bgra, transform_cache_hash};
+use placement::Placement;
+use resample::resample_transformed_bgra;
 use svg_rasters::{SvgKey, SvgRasters};
 
 /// Above this many, the ones the last frame did not show go. `Pictures` limits their bytes too, but
@@ -67,10 +69,10 @@ pub struct SvgImageCache {
     pub(crate) font_lines: HashMap<crate::fonts::FontLineKey, Option<CachedFontLine>>,
     pub(crate) text_shadows: crate::text_shadows::TextShadows,
     canvases: HashMap<usize, (std::sync::Weak<bake_core::custom_view::CanvasFrame>, Picture)>,
-    svg_entries: HashMap<(String, u32, u32, u32, u32, u32, u64), Picture>,
+    svg_entries: HashMap<(String, u32, u32, u32, u32, u32, Placement), Picture>,
     svg_rasters: SvgRasters,
     svg_draws: usize,
-    transformed_raster: HashMap<(String, u32, u32, u64), Picture>,
+    transformed_raster: HashMap<(String, u32, u32, Placement), Picture>,
     media: SharedMediaCache,
     viewer: Viewer,
     /// Remote images that were to be painted and are not in `media`.
@@ -338,8 +340,8 @@ impl SvgImageCache {
         }
         let ow = out_w.min(2048);
         let oh = out_h.min(2048);
-        let th = transform_cache_hash(Some(linear_2x2));
-        let key = (cache_key.to_owned(), ow, oh, th);
+        let placement = Placement::turned(linear_2x2, src_w as f32, src_h as f32)?;
+        let key = (cache_key.to_owned(), ow, oh, placement);
         if let Some(img) = self.transformed_raster.get_mut(&key) {
             return Some(img.show());
         }
@@ -383,8 +385,8 @@ impl SvgImageCache {
         }
         let ow = out_w.min(2048);
         let oh = out_h.min(2048);
-        let h = crop_rounded_hash(cw, ch, dx, dy, dw, dh, radii_px, false, false);
-        let key = (cache_key.to_owned(), ow, oh, h);
+        let placement = Placement::cropped([cw, ch], [dx, dy], [dw, dh], radii_px, [false, false])?;
+        let key = (cache_key.to_owned(), ow, oh, placement);
         if let Some(img) = self.transformed_raster.get_mut(&key) {
             return Some(img.show());
         }
@@ -429,8 +431,8 @@ impl SvgImageCache {
         }
         let ow = out_w.min(2048);
         let oh = out_h.min(2048);
-        let h = crop_rounded_hash(cw, ch, dx, dy, dw, dh, radii_px, rep_x, rep_y);
-        let key = (cache_key.to_owned(), ow, oh, h);
+        let placement = Placement::cropped([cw, ch], [dx, dy], [dw, dh], radii_px, [rep_x, rep_y])?;
+        let key = (cache_key.to_owned(), ow, oh, placement);
         if let Some(img) = self.transformed_raster.get_mut(&key) {
             return Some(img.show());
         }
@@ -506,6 +508,10 @@ impl SvgImageCache {
         if xml.is_empty() || px_w == 0 || px_h == 0 || css_w <= 0.0 || css_h <= 0.0 {
             return None;
         }
+        let placement = match extra_transform {
+            Some(matrix) => Placement::turned(matrix, css_w, css_h)?,
+            None => Placement::Stretched,
+        };
         let key = (
             xml.to_owned(),
             css_w.to_bits(),
@@ -513,7 +519,7 @@ impl SvgImageCache {
             px_w,
             px_h,
             current_color_argb,
-            transform_cache_hash(extra_transform),
+            placement,
         );
         if let Some(img) = self.svg_entries.get_mut(&key) {
             return Some(img.show());
