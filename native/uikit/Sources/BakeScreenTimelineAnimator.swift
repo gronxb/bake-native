@@ -187,7 +187,6 @@ final class BakeScreenTimelineAnimator: NSObject, UIViewControllerAnimatedTransi
 /// On a page with `preventDismiss` it takes every swipe that would go back, pops nothing, and tells the app.
 @MainActor
 final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
-  private static let edgeWidth: CGFloat = 32
   private weak var navigationController: UINavigationController?
   private weak var root: BakeNativeRootView?
   private(set) var interactionController: UIPercentDrivenInteractiveTransition?
@@ -246,7 +245,7 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
       super.touchesBegan(touches, with: event)
       return
     }
-    guard isEligibleTouch(startX: startX, hitView: touch.view, in: hostView) else {
+    guard wouldTake(touch) else {
       state = .failed
       return
     }
@@ -281,8 +280,8 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
     from page: BakePageController, startX: CGFloat, hitView: UIView?, in hostView: UIView, over theirs: [UIGestureRecognizer]
   ) -> Bool {
     if let hitView, !bakeEffectiveTouchActionAxes(from: hitView, stopAt: hostView).allowX { return false }
-    let isRTL = root?.locale.isRightToLeft ?? false
-    let inEdge = isRTL ? startX >= hostView.bounds.width - Self.edgeWidth : startX <= Self.edgeWidth
+    let inEdge = BakeEdgeSwipe.startsInZone(
+      startX, of: hostView.bounds.width, isRightToLeft: root?.locale.isRightToLeft ?? false)
     let edge = navigationController?.interactivePopGestureRecognizer
     let oursWould = page.animator != nil && navigationController?.delegate === root
     if inEdge, oursWould || theirs.contains(where: { $0 === edge }) { return true }
@@ -301,6 +300,12 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
     return false
   }
 
+  /// Whether a touch that begins here can become the way back of a page with an animation of ours.
+  func wouldTake(_ touch: UITouch) -> Bool {
+    guard let hostView = navigationController?.view else { return false }
+    return isEligibleTouch(startX: touch.location(in: hostView).x, hitView: touch.view, in: hostView)
+  }
+
   private func isEligibleTouch(startX: CGFloat, hitView: UIView?, in hostView: UIView) -> Bool {
     guard let nav = navigationController,
           let root,
@@ -312,9 +317,8 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
           !top.suppressesAnimation else {
       return false
     }
-    let isRTL = root.locale.isRightToLeft
-    let inEdge = isRTL ? (startX >= hostView.bounds.width - Self.edgeWidth) : (startX <= Self.edgeWidth)
-    guard inEdge else { return false }
+    guard BakeEdgeSwipe.startsInZone(startX, of: hostView.bounds.width, isRightToLeft: root.locale.isRightToLeft)
+    else { return false }
     if let hit = hitView {
       if !bakeEffectiveTouchActionAxes(from: hit, stopAt: hostView).allowX {
         return false
@@ -333,10 +337,7 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
     guard protectedPage != nil || isEligibleTouch(startX: startX, hitView: touchDownView, in: hostView) else {
       return false
     }
-    let isRTL = root?.locale.isRightToLeft ?? false
-    let velocity = velocity(in: hostView)
-    let signedVx = isRTL ? -velocity.x : velocity.x
-    return signedVx > 0 && abs(velocity.x) >= abs(velocity.y)
+    return BakeEdgeSwipe.goesBack(velocity(in: hostView), isRightToLeft: root?.locale.isRightToLeft ?? false)
   }
 
   func gestureRecognizer(
