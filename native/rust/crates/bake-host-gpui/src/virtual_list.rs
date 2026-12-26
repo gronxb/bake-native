@@ -14,7 +14,7 @@ pub use height_index::HeightIndex;
 
 use std::collections::HashMap;
 
-use bake_core::list_place::{Keep, RowsCommand, rows_change_between};
+use bake_core::list_place::{Keep, RowsCommand, row_after_edits, rows_change_between};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED,
     BAKE_LIST_FLAG_STICKY_BOTTOM,
@@ -264,7 +264,13 @@ impl GpuiVirtualListState {
                 _ => false,
             };
         }
-        self.scroll_goal = None;
+        // `sync_config_with_viewport` scrolls to the new place of the goal.
+        let follows_end = self.sticky_to_bottom && self.is_pinned_to_bottom;
+        self.scroll_goal = self
+            .scroll_goal
+            .filter(|_| !follows_end)
+            .and_then(|row| row_after_edits(&rows.edits, row as u32))
+            .map(|row| row as usize);
         self.heights.apply_edits(&rows.edits, item_count);
         self.item_count = item_count;
 
