@@ -171,3 +171,26 @@ fn a_handler_that_scrolls_gets_one_event_per_frame() {
         }
     }
 }
+
+/// A baked page can scroll before its app runs, and is drawn then.
+#[test]
+fn a_scroll_before_the_runtime_is_told_when_it_is_there() {
+    let mut host = BakeDesktopHost::new(400., 600., 1.);
+    unsafe {
+        let scroll = host.doc.create_node(Tag::ScrollView);
+        let row = host.doc.create_node(Tag::View);
+        host.doc.set_attr(scroll, "style", Some("height: 150px"));
+        host.doc.set_attr(row, "style", Some("height: 500px; flex-shrink: 0"));
+        host.doc.insert_node(scroll, row, std::ptr::null_mut());
+        host.doc.insert_node(host.doc.root, scroll, std::ptr::null_mut());
+        frame(&mut host);
+        host.doc.scroll_to(scroll, 0., 100., false);
+    }
+    frame(&mut host);
+    assert!(!host.has_pending_rafs(), "SETUP: the page is still");
+    let js = "__bnDispatch = function (key, type, n, extra) { if (type === 'scroll') console.log('told ' + extra.y); return 1; }";
+    host.boot_hermes_and_eval(js.as_bytes(), "boot.js").unwrap();
+    assert!(host.has_pending_rafs());
+    assert_eq!(frame(&mut host), ["told 100"]);
+    assert_eq!(frame(&mut host), [""; 0]);
+}
