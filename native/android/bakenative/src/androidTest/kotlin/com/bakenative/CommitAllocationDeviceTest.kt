@@ -3,6 +3,7 @@ package com.bakenative
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.ColorDrawable
 import android.os.Debug
 import android.os.SystemClock
@@ -225,7 +226,23 @@ class CommitAllocationDeviceTest {
     )
 
     /** The same paragraph, drawn in pieces, moves by a part of a device pixel: it gets its new insets and no new paint. */
-    @Test fun aCommitThatMovesAParagraphByAPartOfAPixelAllocatesNothing() {
+    @Test fun aCommitThatMovesAParagraphByAPartOfAPixelAllocatesNothing() =
+        movesByAPartOfAPixel("press, link moves by a part of a pixel", Page(link = "", tall = "60.3px"))
+
+    /** The color changes between two letters that are kerned. The core measures that when the text comes, and never again. */
+    @Test fun aCommitThatMovesAParagraphWithAColorBetweenKernedLettersAllocatesNothing() {
+        val paint = Paint().apply { textSize = 100f }
+        val kerning = paint.measureText("AV") - paint.measureText("A") - paint.measureText("V")
+        assertTrue("SETUP: the font kerns A and V: $kerning", kerning < -1f)
+        val words = "one two A" to "V three"
+        assertEquals(
+            "bytes that the commit adds to a press", List(BLOCKS) { 0 },
+            commitsOfPresses("press, kerned letters move", Page(link = "", words = words)),
+        )
+        movesByAPartOfAPixel("press, kerned letters move by a part of a pixel", Page(link = "", tall = "60.3px", words = words))
+    }
+
+    private fun movesByAPartOfAPixel(name: String, page: Page) {
         lateinit var text: BakeText
         var inset = 0f
         var pieces = false
@@ -235,8 +252,7 @@ class CommitAllocationDeviceTest {
             pieces = text.hasInlinePaint
             inset = text.insetTopPx
         }
-        val name = "press, link moves by a part of a pixel"
-        val (quiet, commits) = run(name, Page(link = "", tall = "60.3px"), quietFirst = true, begin = begin) { _, button ->
+        val (quiet, commits) = run(name, page, quietFirst = true, begin = begin) { _, button ->
             button.performClick()
             if (text.insetTopPx != inset) moved[if (done <= COMMITS * (WARM_UP + BLOCKS)) 0 else 1]++
             inset = text.insetTopPx
@@ -292,7 +308,7 @@ class CommitAllocationDeviceTest {
     /**
      * [rows]: a list for each, with the height of its rows. [paragraph]: one with a clamp, below the box.
      * [link]: a paragraph with a coloured word that moves with the box, and what each later press does to the word.
-     * [tall]: the height of the box after each second press.
+     * [tall]: the height of the box after each second press. [words]: that paragraph, its second part is the coloured one.
      */
     private class Page(
         val color: String = "#101014",
@@ -300,6 +316,7 @@ class CommitAllocationDeviceTest {
         val paragraph: Boolean = false,
         val link: String? = null,
         val tall: String = "60px",
+        val words: Pair<String, String> = "one two " to "three",
     )
 
     private companion object {
@@ -342,8 +359,8 @@ class CommitAllocationDeviceTest {
               var line = __bn.create(1), word = __bn.create(1), lead = __bn.create(1);
               __bn.attr(line, "style", "width: 100px; font-size: 14px; line-height: 20px");
               __bn.attr(word, "style", "color: #ff0000");
-              __bn.text(lead, "one two ");
-              __bn.text(word, "three");
+              __bn.text(lead, "${page.words.first}");
+              __bn.text(word, "${page.words.second}");
               __bn.insert(line, lead, null);
               __bn.insert(line, word, null);
               __bn.insert(clip, line, null);
