@@ -185,7 +185,7 @@ impl TaffyLayout {
     where
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     {
-        let (env, grid) = (self.env, self.grid);
+        let (env, grid) = (&self.env, self.grid);
         set_math_grid(grid);
         self.runs = self.runs.saturating_add(1);
         let _ = self.tree.compute_layout_with_measure(

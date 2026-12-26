@@ -22,6 +22,20 @@ function makeTempApp(files: Record<string, string> = {}): string {
 describe('validateConfig (in-memory ConfigFs, zero disk I/O)', () => {
   const ROOT = resolve('/virtual/app');
 
+  test('reads viewportFit and names the place of a wrong one', () => {
+    const fs = createMemoryFs({
+      root: ROOT,
+      files: { 'bake.config.ts': "export default {\n  viewportFit: 'contain',\n};\n" },
+    });
+    const file = join(ROOT, 'bake.config.ts');
+    assert.equal(validateConfig({ viewportFit: 'cover' }, file, { fs, cwd: ROOT }).config.viewportFit, 'cover');
+    assert.equal(validateConfig({}, file, { fs, cwd: ROOT }).config.viewportFit, undefined);
+    assert.throws(
+      () => validateConfig({ viewportFit: 'contain' }, file, { fs, cwd: ROOT }),
+      /bake\.config\.ts:2.*viewportFit has no 'contain'/,
+    );
+  });
+
   test('rejects non-object default exports, package.json-only keys, Octane app keys, and unknown keys with line:col', () => {
     const fs = createMemoryFs({
       root: ROOT,
@@ -127,7 +141,10 @@ describe('validateConfig (in-memory ConfigFs, zero disk I/O)', () => {
 
     // The app's folder has the id as its name, and Windows keeps some names for devices.
     const device = { app: { name: 'Demo', appId: 'con.example' } };
-    assert.throws(() => validateConfig({ targets: ['windows'], ...device }, file, { fs }), /Windows keeps "con" for a device/);
+    assert.throws(
+      () => validateConfig({ targets: ['windows'], ...device }, file, { fs }),
+      /Windows keeps "con" for a device/,
+    );
     assert.ok(validateConfig({ targets: ['mac'], ...device }, file, { fs }).app);
 
     // Default ios & android resolved targets when listed as strings

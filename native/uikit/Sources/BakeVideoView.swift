@@ -273,7 +273,7 @@ final class BakeVideoView: BakeView {
           updateControlGlyph(playing: false)
         }
       } else if !src.isEmpty {
-        emitMediaEvent("error", pausedOverride: true, errorMessage: "Unable to resolve media URL: \(src)")
+        emitMediaEvent("error", pausedOverride: true, errorMessage: BakeFileAddress.refusal(of: src) ?? "Unable to resolve media URL: \(src)")
       }
     } else {
       player?.isMuted = muted
