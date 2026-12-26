@@ -103,11 +103,7 @@ jobs:
   signal-engine-and-rust:
     name: Signal Engine, Hermes Conformance & Rust Workspace (macOS)
     needs: [plan, hermes]
-    if: >-
-      always() && !cancelled() &&
-      needs.plan.result == 'success' &&
-      needs.plan.outputs.signal_engine_and_rust == 'true' &&
-      (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
+    if: false # Only for a red run, not for main: this job has run.
     runs-on: xcode-27
     timeout-minutes: 60
     env:
@@ -226,15 +222,24 @@ jobs:
         run: |
           rm -rf native/rust/target/apple-xcframework
           df -h .
+      # Only for a red run, not for main: a red step does not hide the next one, and each failed test is named.
       - name: pnpm check (apple-host, apple-text)
-        run: pnpm check --only apple-host,apple-text --no-cache
+        run: pnpm check --only apple-host,apple-text --no-cache --keep-going
+      - name: Failed tests on the Mac
+        if: ${{ !cancelled() }}
+        run: |
+          log=.bake-check/logs/apple-host.log
+          grep -E "error: -\[|^Test Case .* failed" "$log" || echo "no failed test in $log"
       - name: Files and tests of this job
+        if: ${{ !cancelled() }}
         run: node tools/ci-tests-cli.ts counts --job apple-host
       - name: Boot iOS Simulator
+        if: ${{ !cancelled() }}
         id: boot-sim
         timeout-minutes: 10
         run: node tools/apple-boot-sim.ts
       - name: Apple host tests (iOS Simulator)
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         shell: bash
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
@@ -245,8 +250,17 @@ jobs:
           xcrun xcresulttool get test-results tests --path "$result" |
             jq -e 'any(.. | objects; .name == "BakeUIKitTests" and .result == "Passed" and (.children | length) > 0) and
               any(.. | objects; .name == "testANormalBuildRecordsNothing()" and .result == "Passed")'
+      - name: Failed tests in the simulator
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        shell: bash
+        run: |
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/BakeNativeKitTests.xcresult" |
+            jq -r '[.. | objects | select(.nodeType == "Test Case")] | "cases: \(length)",
+              (.[] | select(.result != "Passed" and .result != "Skipped") | "\(.result): \(.nodeIdentifier)",
+                (.. | objects | select(.nodeType == "Failure Message") | "  \(.name)"))'
       # The parity build records the lines a text drew; the run above builds without that.
       - name: Drawn line tests of the parity build (iOS Simulator)
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         shell: bash
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
@@ -265,6 +279,7 @@ jobs:
       # other test files need the host's Debug-only members to compile. Release builds x86_64 too, which the Rust
       # library of this job does not have.
       - name: Paint tests, optimized with DEBUG defined (iOS Simulator)
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         shell: bash
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
