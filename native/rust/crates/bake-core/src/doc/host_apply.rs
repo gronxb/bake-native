@@ -353,7 +353,12 @@ impl<H: NativeHostConfig> Doc<H> {
         };
 
         let mut inline_changed = false;
+        if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
+            self.settle_narrow_text(node, vk, my_frame, &mut dirty);
+        }
         if (*node).paragraph.is_some() {
+            // The core breaks these lines. Balanced ones are of a wider box, and Chromium balances no text that overflows.
+            (*node).balanced_text = None;
             let changes = if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
                 self.place_paragraph(node, my_frame, stats)
             } else if dirty & (DIRTY_VISUAL | DIRTY_SUBTREE | DIRTY_STYLE) != 0 {

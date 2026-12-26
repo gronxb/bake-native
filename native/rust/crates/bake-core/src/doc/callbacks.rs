@@ -179,6 +179,12 @@ pub type EllipsisWidthFn = unsafe fn(*mut c_void, &[String], &str, f32, u16, boo
 pub type StyledFontMetricsFn =
     unsafe fn(*mut c_void, &[String], f32, u16, bool) -> Option<HostFontMetrics>;
 
+/// The advance of each UTF-16 unit of a text from left to right, in CSS px and in the order of the text: `font-family` list,
+/// text, size, weight, `italic` and `font-variant-numeric`. The text is shaped as a whole, so an advance has the kerning with
+/// the next letter. Letter spacing is not in it. The first unit of a glyph that stands for several has all of its advance, and
+/// the others have 0. These are the numbers of `RunAdvancesFn` for such a text, for a host that measures everything else.
+pub type WordAdvancesFn = unsafe fn(*mut c_void, &[String], &str, f32, u16, bool, u8) -> Option<Vec<f32>>;
+
 /// The advances of `'x'` and `'0'` in CSS px, for a host whose text measuring rounds them: a text
 /// field multiplies them by its `size`, and the rounding with them.
 pub type CharAdvancesFn = unsafe fn(*mut c_void, &[String], f32, u16, bool) -> Option<(f32, f32)>;

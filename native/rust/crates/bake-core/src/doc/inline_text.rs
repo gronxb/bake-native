@@ -18,6 +18,7 @@ mod fragments;
 mod geometry;
 #[cfg(test)]
 mod joined_doc_tests;
+mod known_widths;
 pub(super) mod kerning;
 #[cfg(test)]
 mod kerning_doc_tests;
@@ -95,6 +96,16 @@ pub(crate) struct ParagraphState {
     basis: f32,
     positioned: bool,
     relative_basis: bool,
+    /// A text without inline boxes that is too narrow for one of its words (`narrow_text`).
+    pub(crate) plain: bool,
+    /// The line limit of `layout`.
+    limit: usize,
+    /// The text is a single word from left to right, in a block from left to right.
+    one_word: bool,
+    /// The advances of a word that will be cut, from the layout, while the host still has its shaped line, to the placing.
+    word_advances: Option<Vec<f32>>,
+    /// The last cut of that word. A new color places the same text again and needs no advances for it.
+    word_cut: Option<known_widths::WordCut>,
 }
 
 struct Atom {
@@ -302,6 +313,8 @@ unsafe fn inherited_css(n: &Node) -> Option<&bake_css::ComputedStyle> {
     None
 }
 
+/// How the text of `n` is shaped and broken. Its colors and lines go to the host with the runs (`resolved_runs`): here they
+/// would only make two equal texts different, and a new color would shape a text again.
 pub(super) unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
     let i = &n.computed.inherited;
     let mut s = inherited_css(n).map(BlockStyle::from).unwrap_or_default();
@@ -319,6 +332,9 @@ pub(super) unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
         letter_spacing: i.letter_spacing.into(),
         font_variant_numeric: crate::text_extras::inherited_font_variant_numeric(n as *const Node),
         scale: dpr.into(),
+        color: bake_css::Rgba::BLACK,
+        underline: false,
+        line_through: false,
         ..s.text
     };
     s.line_height = if i.line_height > 0. {
@@ -531,6 +547,7 @@ unsafe fn prepare(
             .is_some_and(|p| p.block() == &block && p.boxes() == b.boxes)
     {
         b.state.shaped = previous.shaped.take();
+        (b.state.one_word, b.state.word_cut) = (previous.one_word, previous.word_cut);
         b.state.joined_edge = previous.joined_edge;
         b.state.joined_runs = std::mem::take(&mut previous.joined_runs);
         b.state.measured_apart = previous.measured_apart;
@@ -572,6 +589,7 @@ unsafe fn prepare(
     let backend = installed.clone().unwrap_or_else(|| {
         let mut backend = Advances::default();
         backend.has_tabs = b.state.runs.iter().any(|r| r.text.contains('\t'));
+        backend.whole_words = root.paragraph.as_ref().is_some_and(|p| p.plain);
         backend.add_font(root, &block.text, metrics, font);
         for (&(child, _), bx) in b.state.boxes.iter().zip(&b.boxes) {
             backend.add_font(&*child, &bx.style, metrics, font);
@@ -609,6 +627,10 @@ unsafe fn prepare(
                 InlineItem::Open(_) | InlineItem::Close(_) => {}
             }
         }
+        b.state.one_word = backend.one_word && !block.rtl;
+        if b.state.one_word && root.computed.text_overflow == 1 {
+            b.state.word_advances = shaping::word_advances(root, &b.state.runs[0].text, metrics);
+        }
         Arc::new(backend)
     });
     if let Some(installed) = installed.as_deref().filter(|_| moves_letters) {
@@ -638,14 +660,17 @@ pub(super) unsafe fn layout(
         state.adopt(old);
     }
     let state = (*ptr).paragraph.as_mut().unwrap();
-    if state.width != Some(width) {
-        layout_lines(state, width, (*ptr).computed.number_of_lines as usize);
+    let shared = (*ptr).shared_line_limit.filter(|_| state.plain);
+    let limit = usize::from(shared.unwrap_or((*ptr).computed.number_of_lines));
+    if state.width != Some(width) || state.limit != limit {
+        layout_lines(state, width, limit);
     }
     (state.layout.width as f32, state.layout.height as f32)
 }
 
 fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
     state.width = Some(width);
+    state.limit = limit;
     state.positioned = false;
     let metrics: Vec<AtomicMetrics> = state.atoms.iter().map(|a| a.geometry.metrics).collect();
     let shaped = state.shaped.as_ref().unwrap();
