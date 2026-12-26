@@ -1,7 +1,10 @@
 //! `overflow-wrap` in a paragraph of several texts: a word that is wider than its line is cut, also where it goes over two
 //! texts. The lines and the min-content widths are the ones of Chromium 159.0.8154.6 at device scale 1 and 3
 //! (`docs/design/cut-words/spans.cjs`). Widths are in characters.
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering::Relaxed},
+};
 
 use bake_text::inline::*;
 use bake_text::*;
@@ -80,6 +83,12 @@ const CASES: &[Case] = &[
 const ATOMIC: AtomicMetrics = AtomicMetrics { width: CHAR, height: CHAR, baseline: CHAR };
 
 fn paragraph(text: &str, wrap: OverflowWrap, rest: fn(&mut BlockStyle)) -> InlineParagraph {
+    paragraph_with(Arc::new(FixedBackend), text, wrap, rest)
+}
+
+fn paragraph_with(
+    backend: Arc<dyn TextBackend>, text: &str, wrap: OverflowWrap, rest: fn(&mut BlockStyle),
+) -> InlineParagraph {
     let mut block = BlockStyle { text: TextStyle { font_size: 10.0, ..Default::default() }, overflow_wrap: wrap, ..Default::default() };
     rest(&mut block);
     let (mut items, mut boxes) = (Vec::new(), Vec::new());
@@ -121,7 +130,7 @@ fn paragraph(text: &str, wrap: OverflowWrap, rest: fn(&mut BlockStyle)) -> Inlin
         }
     }
     push(&mut items, rest, None, whole);
-    InlineParagraph::new(Arc::new(FixedBackend), items, boxes, block)
+    InlineParagraph::new(backend, items, boxes, block)
 }
 
 fn lines(paragraph: &InlineParagraph, width: f64) -> Vec<String> {
@@ -154,6 +163,51 @@ fn a_paragraph_without_text_has_no_line_to_cut() {
         for wrap in [Normal, BreakWord, Anywhere] {
             for width in [0.0, 3.0] {
                 assert_eq!(lines(&paragraph(text, wrap, |_| {}), width), [""; 0], "{text:?}, {wrap:?} in {width}px");
+            }
+        }
+    }
+}
+
+/// The fixed backend, counting how often it shapes.
+#[derive(Default)]
+struct CountingShapes(AtomicUsize);
+
+impl TextBackend for CountingShapes {
+    fn font_metrics(&self, style: &TextStyle) -> FontMetrics {
+        FixedBackend.font_metrics(style)
+    }
+    fn shape(&self, text: &[u16], runs: &[ShapeRun<'_>]) -> Shaped {
+        self.0.fetch_add(1, Relaxed);
+        FixedBackend.shape(text, runs)
+    }
+    fn line_breaks(&self, text: &[u16]) -> Vec<usize> {
+        FixedBackend.line_breaks(text)
+    }
+    fn draw(&self, paragraph: &Paragraph, lines: &[LineBox], origin: (f64, f64), target: PaintTarget) {
+        FixedBackend.draw(paragraph, lines, origin, target)
+    }
+}
+
+/// A paragraph is shaped once, however often and wherever its words are cut.
+#[test]
+fn a_cut_shapes_nothing_again() {
+    for case in CASES {
+        for wrap in [Normal, BreakWord, Anywhere] {
+            let backend = Arc::new(CountingShapes::default());
+            let paragraph = paragraph_with(backend.clone(), case.text, wrap, case.block);
+            let check = |step: &str| assert_eq!(backend.0.load(Relaxed), 1, "{}, {wrap:?}: shaped after {step}", case.name);
+            check("new");
+            for width in [0.0, 1.2, 2.2, 6.2, 8.2, 40.0] {
+                paragraph.layout(Some(width * CHAR), &[ATOMIC]);
+                check(&format!("a layout {width} characters wide"));
+            }
+            paragraph.layout(None, &[ATOMIC]);
+            check("a layout without a width");
+            paragraph.layout_min_content(&[ATOMIC]);
+            check("layout_min_content");
+            for min_content in [true, false] {
+                paragraph.intrinsic_width(min_content, &[ATOMIC]);
+                check("intrinsic_width");
             }
         }
     }
