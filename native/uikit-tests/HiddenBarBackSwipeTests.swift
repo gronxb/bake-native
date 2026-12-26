@@ -34,6 +34,14 @@ final class HiddenBarBackSwipeTests: XCTestCase {
       set {}
     }
   }
+  /// Hears from the page around it that the page left the screen.
+  private final class Witness: UIViewController {
+    var left = false
+    override func viewDidDisappear(_ animated: Bool) {
+      super.viewDidDisappear(animated)
+      left = true
+    }
+  }
   /// A host that answers for itself.
   private final class Host: NSObject, UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { false }
@@ -309,23 +317,32 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     XCTAssertEqual(stage.refusals(), all(stage, "none"))
   }
 
-  /// The page under a full-screen modal has left the screen but is still on top. It hears nothing when it goes then.
-  func testTheHostReplacesACoveredPage() {
+  /// A page that is off the screen can still be on top, as under a full-screen modal. It hears nothing when it goes then.
+  /// The test runner has no scene, so UIKit never ends a presentation there. The host shows another screen instead.
+  func testTheHostReplacesACoveredPage() throws {
     for place in [Place.hiddenByTheHost, .hiddenHeader] {
       let stage = Stage(place)
       defer { stage.close() }
       let before = stage.delegates
       stage.pushHidden("note", place)
-      let cover = UIViewController()
-      cover.modalPresentationStyle = .fullScreen
-      stage.hosts.present(cover, animated: false)
+      let page = try XCTUnwrap(stage.nav.topViewController), witness = Witness()
+      page.addChild(witness)
+      page.view.addSubview(witness.view)
+      witness.didMove(toParent: page)
       stage.settle()
+      stage.window.rootViewController = UIViewController()
+      let end = Date().addingTimeInterval(5)
+      while !witness.left && Date() < end { stage.settle() }
+      XCTAssertTrue(witness.left, "SETUP: \(place): the page did not disappear")
       XCTAssertNil(stage.hosts.view.window, "SETUP: \(place): the page is not covered")
+      XCTAssertEqual(stage.areUIKits, all(stage, false), "SETUP: \(place): our object is gone too early")
       stage.nav.setViewControllers([stage.owner, UIViewController()], animated: false)
       stage.nav.setNavigationBarHidden(false, animated: false)
-      stage.hosts.dismiss(animated: false)
+      stage.window.rootViewController = stage.hosts
       stage.settle(pages: 2)
       XCTAssertNotNil(stage.hosts.view.window, "SETUP: \(place): the page of the host is covered")
+      XCTAssertNil(stage.nav.transitionCoordinator, "SETUP: \(place): something still moves")
+      XCTAssertFalse(stage.nav.isNavigationBarHidden, "SETUP: \(place): the bar is hidden")
       XCTAssertEqual(stage.delegates, before, "\(place)")
       XCTAssertEqual(stage.refusals(), all(stage, "none"), "\(place): a page of the host with a bar")
     }
