@@ -351,7 +351,8 @@ function TimelineWebList({
     (row, key, height) => {
       const res = layout.measureRow(row, key, height);
       if (res.changed) {
-        syncDomScroll(res.scrollY);
+        // A smooth scroll gets its new goal after the render: before it the content is too short for one.
+        if (smoothTargetRef.current === null) syncDomScroll(res.scrollY);
         rerender();
       }
     },

@@ -346,7 +346,8 @@ export function BakeList(props) @{
     if (!tl) return;
     const res = tl.measureRow(row, key, measuredH);
     if (res.changed) {
-      syncDomScroll(res.scrollY);
+      // A smooth scroll gets its new goal after the render: before it the content is too short for one.
+      if (smoothTargetRef.current === null) syncDomScroll(res.scrollY);
       setTimelineTick((t) => t + 1);
     }
   };
