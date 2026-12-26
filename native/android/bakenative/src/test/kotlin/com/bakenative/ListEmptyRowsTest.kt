@@ -178,27 +178,28 @@ class ListEmptyRowsTest {
         }
     }
 
-    /** The core sends no frame for a slot that is as big in the other list as it was in this one. */
+    /** The core sends no frame for a slot that is as big in the other list as it was in this one. A closed row is that big too. */
     @Test
     fun aSlotThatMovesToAnotherListHasTheSizeThatTheCoreGaveIt() {
-        val from = list(40) { 40f }
-        val slot = slots.first { it.parent != null }
-        val holder = slot.parent as View
-        fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
-        holder.measure(exactly(300), exactly(100))
-        holder.layout(0, 0, 300, 100)
-        assertEquals("a holder of 100 leaves its slot as the core made it", 40, slot.height)
-        from.setBindHandlers(null, null)
-        val host = root.host
-        host.removeChild(from, slot)
-        val to = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
-        root.pageScrollView.addView(to)
-        host.insertChild(to, slot, 0)
-        host.setListFlags(to, LIST_FLAG_DYNAMIC_HEIGHT)
-        host.setListConfig(to, 1, 50f, false)
-        host.setFrame(to, 40f, 400f, 300f, 200f)
-        settle()
-        assertEquals(40f, to.metrics.totalExtentDp(), 0f)
+        for (high in listOf(40, 0)) {
+            val from = list(40) { if (it == 0) high.toFloat() else 40f }
+            val slot = slots[slots.indices.first { from.boundRowForSlotForTest(it) == 0 }]
+            assertEquals("SETUP: the size of the slot", listOf(300, high), listOf(slot.width, slot.height))
+            from.setBindHandlers(null, null)
+            val host = root.host
+            host.removeChild(from, slot)
+            val to = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
+            root.pageScrollView.addView(to)
+            host.insertChild(to, slot, 0)
+            host.setListFlags(to, LIST_FLAG_DYNAMIC_HEIGHT)
+            host.setListConfig(to, 1, 50f, false)
+            host.setFrame(to, 40f, 400f, 300f, 200f)
+            // The end of the commit.
+            host.flushPendingListUpdates()
+            settle()
+            assertEquals("a slot of $high", high.toFloat(), to.metrics.totalExtentDp(), 0f)
+            root.pageScrollView.removeView(to)
+        }
     }
 
     /** A slot that was 0 high shows a row that JavaScript has not drawn yet. Its place among the slots says nothing about that row. */
