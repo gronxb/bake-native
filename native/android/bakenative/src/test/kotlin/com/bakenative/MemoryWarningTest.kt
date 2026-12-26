@@ -135,6 +135,19 @@ class MemoryWarningTest {
         assertEquals(listOf(A to 0), warn(hidden))
     }
 
+    /** On a phone as well: Android holds back every task of the main thread while a layout waits, and so the trim. */
+    @Test
+    fun aWarningWhileALayoutWaitsGivesOneTrimAfterTheFrame() {
+        val root = open(A)
+        root.requestLayout()
+        app.onTrimMemory(critical)
+        idle()
+        assertTrue("the layout still waits", root.isLayoutRequested)
+        assertEquals("before the frame", emptyList<Any>(), trims())
+        laidOut()
+        assertEquals("after it", listOf(A to 1), trims())
+    }
+
     @Test
     fun aHeldRootDoesNotKeepTheOtherWaiting() {
         open(A)
