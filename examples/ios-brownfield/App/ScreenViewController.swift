@@ -203,10 +203,10 @@ final class ScreenViewController: UIViewController {
       // behind the transparent navigation bar from y = 0, while BakeNativeRootView's
       // effectiveLayoutSafeInsets() keeps page content inset cleanly below safeAreaInsets.top.
       NSLayoutConstraint.activate([
-        rootView.topAnchor.constraint(equalTo: view.topAnchor),
-        rootView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-        rootView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-        rootView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        rootView.topAnchor.constraint(equalTo: view.topAnchor, constant: 140),
+        rootView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+        rootView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -40),
+        rootView.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -40),
       ])
     }
   }
@@ -514,6 +514,20 @@ final class ScreenViewController: UIViewController {
       "os": UIDevice.current.systemVersion,
       "errors": [] as [String],
     ]
+    // Run only: each text that has a second view, with that view's frame, both from the page's corner.
+    var second: [[String: Any]] = []
+    func look(_ v: UIView) {
+      if NSStringFromClass(type(of: v)).hasSuffix("BakeOverflowTextView"), let owner = v.superview {
+        func at(_ view: UIView) -> [Double] {
+          let f = view.convert(view.bounds, to: rootView)
+          return [r3(f.minX - viewportRect.minX), r3(f.minY - viewportRect.minY), r3(f.width), r3(f.height)]
+        }
+        second.append(["text": at(owner), "second": at(v)])
+      }
+      for child in v.subviews { look(child) }
+    }
+    look(rootView)
+    dumpObj["secondViews"] = second
     if !rootView.isSnapshotHeld {
       dumpObj["tree"] = tree
       if let window = view.window {

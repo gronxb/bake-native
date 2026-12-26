@@ -280,6 +280,11 @@ export const VARIANTS = {
       ['lay-badge', 'lay-row'],
     ],
   },
+  'app-room-lines': {
+    dir: 'examples/app',
+    files: { 'src/RoomLines.tsrx': 'screens/RoomLines.tsrx' },
+    patches: screen('roomlines', 'RoomLines'),
+  },
   // z-index and stacking contexts (every target), with hit probes (paint order = hit order).
   'app-stacking': {
     dir: 'examples/app',
