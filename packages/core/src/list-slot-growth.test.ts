@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { test } from 'vitest';
+import { createListSlotPool } from './list-slot-pool.js';
+import { LIST_ASKS_FOR_ITEMS } from './signal/schema.js';
+
+// A native host that has a row in view and no slot for it binds the row to a slot above the last one:
+// the last of the slots that it needs.
+const rows = Array.from({ length: 200 }, (_, id) => ({ id }));
+const slotsOf = (pool, data = rows) => pool.prepare(data, 3).slots.length;
+
+function shownPool(capacity = 3, data = rows) {
+  const pool = createListSlotPool(capacity, true);
+  pool.update(data, capacity);
+  return pool;
+}
+
+test('a native list that needs 40 slots gets them, and a quarter more, in one render', () => {
+  const pool = shownPool();
+  assert.equal(pool.bind(39, 39), true);
+  assert.equal(slotsOf(pool), 50);
+  const { slots } = pool.update(rows, 3);
+  assert.deepEqual(
+    slots.map((slot) => slot.id),
+    Array.from({ length: 50 }, (_, id) => id),
+  );
+});
+
+test('a slow render is asked for once, and a larger window asks again', () => {
+  const pool = shownPool();
+  const asks = [39, 39, 41, 49].map((slot) => pool.bind(slot, slot));
+  assert.deepEqual(asks, [true, false, false, false]);
+  assert.equal(pool.bind(59, 59), true);
+  assert.equal(slotsOf(pool), 75);
+});
+
+test('the slots that were there keep their rows and their identity', () => {
+  const pool = shownPool();
+  pool.bind(0, 120);
+  const before = pool.prepare(rows, 3).slots.slice();
+  pool.bind(9, 121);
+  const { slots } = pool.update(rows, 3);
+  assert.deepEqual(slots.slice(0, 3), before);
+  assert.equal(slots[0].index, 120);
+  assert.equal(slots[9].index, 121);
+});
+
+test('the pool never shrinks, and has no more slots than the data has rows', () => {
+  const pool = shownPool();
+  pool.bind(39, 39);
+  assert.equal(pool.update(rows, 3).slots.length, 50);
+  assert.equal(pool.update(rows.slice(0, 10), 3).slots.length, 10);
+  assert.equal(pool.update([], 3).slots.length, 0);
+  assert.equal(pool.update(rows, 3).slots.length, 50);
+});
+
+test('an ask during a render that has the old number of slots is not lost', () => {
+  const pool = shownPool();
+  const old = pool.prepare(rows.slice(), 3);
+  assert.equal(pool.bind(39, 39), true);
+  assert.equal(pool.commit(old), true);
+  const next = pool.prepare(old.data, 3);
+  assert.equal(next.slots.length, 50);
+  assert.equal(pool.commit(next), false);
+});
+
+test('an ask before the first commit is told by that commit', () => {
+  const pool = createListSlotPool(3, true);
+  const first = pool.prepare(rows, 3);
+  assert.equal(pool.bind(39, 39), false);
+  assert.equal(pool.commit(first), true);
+  assert.equal(slotsOf(pool), 50);
+});
+
+test('a list with fewer rows than slots has nothing to render for an ask', () => {
+  const pool = createListSlotPool(3, true);
+  const first = pool.prepare(rows.slice(0, 2), 3);
+  pool.bind(39, 1);
+  assert.equal(pool.commit(first), false);
+});
+
+test('a bind to a slot that is there, or that the next render brings, asks for nothing', () => {
+  const pool = shownPool(24);
+  assert.equal(pool.bind(23, 180), false);
+  pool.update([], 24);
+  assert.equal(pool.bind(23, 180), false);
+  assert.equal(pool.capacity, 24);
+});
+
+test('no slot has the number with which a host asks for items', () => {
+  const many = Array.from({ length: 70_000 }, (_, id) => ({ id }));
+  const pool = shownPool(3, many);
+  pool.bind(60_000, 60_000);
+  assert.equal(pool.capacity, LIST_ASKS_FOR_ITEMS - 1);
+  assert.equal(pool.bind(LIST_ASKS_FOR_ITEMS, 0), false);
+});
+
+test('a list in a scrolling page takes no ask of a host', () => {
+  const pool = createListSlotPool(3);
+  pool.update(rows, 3);
+  assert.equal(pool.bind(39, 39), false);
+  assert.equal(pool.capacity, 3);
+});
