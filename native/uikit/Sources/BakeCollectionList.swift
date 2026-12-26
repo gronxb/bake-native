@@ -76,6 +76,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
   public var registeredSlotCount: Int { slots.count }
+  /// Whether a finger is on the list. Replaceable: a test cannot hold one there.
+  var isTouched: @MainActor (BakeCollectionList) -> Bool = { $0.isTracking }
 
   internal var isDynamicHeight: Bool { metrics.dynamicHeight }
 
@@ -652,9 +654,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       metrics.started(place, at: along), offset: along, from: currentAlongAxisOffset, animated: animated && hasSize
     )
     if goal.isMoving || (goal.place != .offset && (metrics.dynamicHeight || !hasSize)) {
-      appScroll.start(goal, isTouched: isTracking) { [weak self] in
+      appScroll.start(goal, isTouched: isTouched(self)) { [weak self] in
         guard let self else { return }
-        standAtAppScroll(isTouched: isTracking)
+        standAtAppScroll(isTouched: isTouched(self))
       }
     }
     pendingScrollOffset = needsReload || !hasSize ? end : nil

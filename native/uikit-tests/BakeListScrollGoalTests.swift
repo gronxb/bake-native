@@ -378,15 +378,11 @@ final class BakeListScrollGoalTests: XCTestCase {
 
   /// An app scrolls from `onPressIn`: the finger was down before the scroll began, and it does not move.
   @MainActor
-  func testAFingerThatWasDownBeforeTheScrollDoesNotEndIt() throws {
+  func testAFingerThatWasDownBeforeTheScrollDoesNotEndIt() {
     let (window, list) = makeList()
     defer { window.isHidden = true }
-    // UIKit has no way to put a finger on a view in a test.
-    let isTracking = try XCTUnwrap(class_getInstanceMethod(UIScrollView.self, #selector(getter: UIScrollView.isTracking)))
-    let touched: @convention(block) (UIScrollView) -> Bool = { _ in true }
-    let original = method_setImplementation(isTracking, imp_implementationWithBlock(touched))
+    list.isTouched = { _ in true }
     list.scrollToIndex(20, animated: true)
-    method_setImplementation(isTracking, original)
     step(list, to: 0.15, isTouched: true)
     XCTAssertEqual(list.contentOffset.y, 500, accuracy: 0.5, "half of the way")
     step(list, to: 0.2)
