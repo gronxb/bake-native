@@ -12,8 +12,8 @@
 //!
 //! The final tree is the test's own description (`screen_model.rs`), never read from the document.
 //! Compared are every field that the mock host keeps of each shown view, its paint words, the order of
-//! the views, what JavaScript and the layout dump read from the core, and the lines and pieces of each shown
-//! paragraph. Floats are equal in all bits.
+//! the views, the height of the page, what JavaScript and the layout dump read from the core (the box of every
+//! node), and every line of each shown paragraph with its pieces. Floats are equal in all bits.
 //! At the end everything is removed, and no view and no node may be left.
 //!
 //! Limits, which only Audit may add to: ids and the order of creation; views kept for hidden nodes.
@@ -151,6 +151,7 @@ impl Screen {
         }
         let mut lines = Vec::new();
         self.view_lines(MockViewId((*self.doc.root).view as usize), &ids, &views, &mut lines);
+        lines.push(format!("page height: {:?}", self.doc.host.page_heights.last()));
         for item in page.subtree(0) {
             lines.push(format!("{RECT}{item}: {:?}", self.doc.node_rect(self.nodes[&item])));
         }
@@ -165,14 +166,14 @@ impl Screen {
             }
             lines.push(format!("dump {i}: {line}"));
         }
-        // The host gets the pieces only of a paragraph that the core paints. A hidden one keeps its old ones, and
-        // nobody reads them. These lines come last, so that a failure is still named after what the host shows.
+        // A hidden paragraph keeps its old pieces, and nobody reads them. These lines come last, so that a
+        // failure is still named after what the host shows.
         for id in shown(&self.doc) {
             let Some(item) = views.get(&id).filter(|item| page.items[*item].kind == Kind::Paragraph) else { continue };
             for f in (*self.nodes[item]).text_fragments() {
                 lines.push(format!(
-                    "{PIECE}{item}: line {}, run {}, {:?} at {}..{}, frame {:?}, baseline {:?}, {:?}, {:?}",
-                    f.line, f.run, f.text, f.utf16_start, f.utf16_end, f.frame, f.baseline, f.ascent, f.descent,
+                    "{PIECE}{item}: line {}, run {}, {:?} at {}..{}, frame {:?}, baseline {:?}, {:?}, {:?}, rtl {}, sign {}",
+                    f.line, f.run, f.text, f.utf16_start, f.utf16_end, f.frame, f.baseline, f.ascent, f.descent, f.rtl, f.is_ellipsis,
                 ));
             }
         }
@@ -243,7 +244,7 @@ unsafe fn shown(doc: &MockDoc) -> Vec<MockViewId> {
 
 /// A wrong answer that the check must reject.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Fault { Frame, Order, Color, OldPaint, Text, Handlers, StaysAfterRemoval, Leak, SkippedStep }
+enum Fault { Frame, Order, Color, OldPaint, OldLines, Text, Handlers, PageHeight, StaysAfterRemoval, Leak, SkippedStep }
 
 /// Changes what the host was told, or false when the screen has nothing to change.
 unsafe fn plant(screen: &mut Screen, fault: Fault) -> bool {
@@ -258,11 +259,12 @@ unsafe fn plant(screen: &mut Screen, fault: Fault) -> bool {
         Fault::Color => shown[1..].iter().find(|id| host.paint.contains_key(id)).map(|id| host.paint.get_mut(id).unwrap()[24] ^= 1),
         Fault::Text => first(&|v| v.text_runs.as_ref().is_some_and(|t| !t.runs.is_empty())).map(|id| host.views.get_mut(&id).unwrap().text_runs.as_mut().unwrap().runs[0].text.push('x')),
         Fault::Handlers => first(&|v| v.handlers.is_some()).map(|id| host.views.get_mut(&id).unwrap().handlers.as_mut().unwrap().1 ^= HANDLER_PRESS),
+        Fault::PageHeight => host.page_heights.last_mut().map(|height| *height += 1. / 64.),
         Fault::StaysAfterRemoval => {
             let old = host.views.iter().find(|(_, v)| v.released).map(|(&id, _)| id);
             old.map(|id| host.views.get_mut(&root).unwrap().children.push(id))
         }
-        Fault::Leak | Fault::SkippedStep | Fault::OldPaint => None,
+        Fault::Leak | Fault::SkippedStep | Fault::OldPaint | Fault::OldLines => None,
     }
     .is_some()
 }
@@ -319,7 +321,12 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
         if let Some(fault) = fault.filter(|_| !planted) {
             planted = plant(&mut screen, fault);
         }
-        let lines = screen.lines(&page);
+        let mut lines = screen.lines(&page);
+        // A box of the new width around the lines of the old one, as if a cached box had kept them.
+        if fault == Some(Fault::OldLines) && commits > 1 {
+            lines.retain(|line| !line.starts_with(PIECE));
+            lines.extend(last.iter().filter(|line| line.starts_with(PIECE)).cloned());
+        }
         let expected = Screen::fresh(&page).lines(&page);
         if lines != expected {
             let at = lines.iter().zip(&expected).position(|(a, b)| a != b).unwrap_or(lines.len().min(expected.len()));
@@ -547,7 +554,7 @@ fn a_paragraph_in_another_room_shows_what_a_new_one_shows() {
     }
 }
 
-/// A plain paragraph sends its host no pieces. Other lines have to be another answer all the same.
+/// Not every paragraph sends its pieces to the host. Other lines have to be another answer all the same.
 #[test]
 fn the_pieces_of_a_plain_paragraph_are_compared() {
     let pieces = |window| unsafe {
@@ -570,7 +577,7 @@ fn wrong_answers_are_rejected() {
     for (fault, expected) in [
         (Frame, " frame: "), (Order, " order: "), (Color, " paint item 1: "), (OldPaint, " paint item "), (Text, " text: "),
         (Handlers, " handlers: "), (StaysAfterRemoval, " order: "), (Leak, "after everything is removed: "),
-        (SkippedStep, " frame: "),
+        (SkippedStep, " frame: "), (PageHeight, "page height: "), (OldLines, PIECE),
     ] {
         let page = [
             Step::Create { id: 1, kind: Kind::View, parent: 0, at: 0, class: 0, text: 0 },
@@ -581,7 +588,18 @@ fn wrong_answers_are_rejected() {
             Step::Class { node: 3, class: 6, leaf: false },
             Step::Remove { node: 2, keep: true },
         ];
-        let history = if fault == StaysAfterRemoval { page.to_vec() } else { page[..6].to_vec() };
+        let paragraph = [
+            Step::Create { id: 1, kind: Kind::Paragraph, parent: 0, at: 0, class: 0, text: 0 },
+            Step::Create { id: 2, kind: Kind::Text, parent: 1, at: 0, class: 0, text: 3 },
+            Step::Create { id: 3, kind: Kind::Text, parent: 1, at: 1, class: 0, text: 3 },
+            Step::Commit,
+            Step::Window(5),
+        ];
+        let history = match fault {
+            StaysAfterRemoval => page.to_vec(),
+            OldLines => paragraph.to_vec(),
+            _ => page[..6].to_vec(),
+        };
         assert_eq!(check(&history, None).err(), None, "{fault:?}: right without the fault");
         let error = check(&history, Some(fault)).expect_err(&format!("{fault:?} was accepted"));
         println!("{fault:?}: {error}");
