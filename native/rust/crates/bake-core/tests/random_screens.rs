@@ -171,7 +171,8 @@ impl Screen {
             } else if !shown.contains(&id) || self.doc.host.views[&id].kind != HostNodeKind::ScrollView {
                 continue;
             }
-            ranges.insert(item, range);
+            // A range can be -0, and an offset is not.
+            ranges.insert(item, (range.0 + 0., range.1 + 0.));
         }
         ranges
     }
