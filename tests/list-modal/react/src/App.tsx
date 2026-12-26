@@ -37,7 +37,6 @@ export default function App() {
       <List
         className="list"
         data={rows}
-        extraData={open}
         keyExtractor={(row) => row}
         itemHeight={56}
         renderItem={({ item }) => (

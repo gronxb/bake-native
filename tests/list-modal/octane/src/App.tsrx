@@ -32,7 +32,7 @@ export function App() @{
     <Pressable class="btn" accessibilityLabel="Menu page" onPress={() => setOpen('page')}><Text>Menu of the page</Text></Pressable>
     <Text testID="closed">{'Closed: ' + closed}</Text>
     @if (open === 'page') { <Menu from="page" onClose={close} /> }
-    <List class="list" data={rows} extraData={open} keyExtractor={(row) => row} itemHeight={56}
+    <List class="list" data={rows} keyExtractor={(row) => row} itemHeight={56}
       renderItem={({ item }) => <Row row={item} open={open} onOpen={setOpen} onClose={close} />} />
   </View>
 }
