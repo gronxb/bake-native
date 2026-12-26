@@ -453,8 +453,10 @@ final class BakeListEmptyRowsTests: XCTestCase {
       }
       let all = BakeHeightIndex.looks - inCommits
       print("\(rows) rows, \(height): \(commits) commits, \(inCommits) rows looked at in them")
-      // A commit does not walk through the list either.
-      if commits > 0 { XCTAssertLessThan(inCommits / commits, 1000, "\(rows) rows, \(height)") }
+      // A commit reads the bound slots alone, however many rows there are. One read looks at the row 3 times. Each slot
+      // is read 4 times: in two rounds of `settlePendingLayoutUpdates` and twice after them. The slot with the new
+      // height is read once more, for its frame.
+      XCTAssertLessThanOrEqual(inCommits, commits * 3 * (4 * 24 + 1), "\(rows) rows, \(height)")
       // What only a list with empty rows does.
       var metrics = list.metrics
       BakeHeightIndex.looks = 0
