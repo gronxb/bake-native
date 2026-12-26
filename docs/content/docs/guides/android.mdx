@@ -38,16 +38,21 @@ dependencies {
 }
 ```
 
-From the next release, BakeNative requires Android 9 (`minSdk = 28`) or newer. The runtime and its dependencies require `compileSdk` 35 or newer and Android Gradle plugin 8.6.0 or newer. Keep higher versions.
+| Runtime | Minimum Android version | Kotlin compiler |
+| --- | --- | --- |
+| 0.13.0 (latest release) | Android 10 (`minSdk = 29`) | 2.1 or newer |
+| Next release (unpublished) | Android 9 (`minSdk = 28`) | 2.0 or newer |
 
-We built a small Views app with R8, Kotlin 2.0.21 and JDK 17. We did not launch the release APKs.
+Kotlin 2.0 builds fail because the compiler cannot read the [Kotlin 2.2 metadata](https://github.com/JetBrains/kotlin/blob/master/libraries/kotlinx-metadata/jvm/ReadMe.md#detailed-explanation) in the standard library 0.13.0 requests. Upgrade Kotlin or [build the runtime from source](/docs/installation#build-from-source).
+
+Use `compileSdk` 35 or newer and Android Gradle plugin 8.6.0 or newer. Keep higher versions.
+
+We built a small Views app against the upcoming runtime with R8, Kotlin 2.0.21 and JDK 17. We did not launch the APKs.
 
 | `compileSdk` | Android Gradle plugin | Gradle |
 | --- | --- | --- |
 | 35 | 8.6.1 | 8.7 |
 | 35 | 8.12.0 | 8.13 |
-
-Version 0.13.0 requires Android 10 and fails to compile with Kotlin 2.0 because it pulls in the Kotlin 2.2 standard library. Use the next release.
 
 Gradle normally upgrades older AndroidX versions to Fragment 1.8.9, [Transition 1.7.2](#native-stack), RecyclerView 1.3.2 and ProfileInstaller 1.4.1.
 
@@ -57,7 +62,7 @@ Sync Gradle. Use an `arm64-v8a` or `x86_64` device. The experimental `armeabi-v7
   `detectNonSdkApiUsage()` may report `View.setAnimationMatrix`, `View.getTransitionAlpha`, `View.setTransitionAlpha` and `Paint.getTextRunAdvances`.
   Android 10 made these calls public. BakeNative logs missing methods once and uses fallbacks.
 
-  These reports need no app changes. Omit [`penaltyDeath()`](https://developer.android.com/reference/android/os/StrictMode.VmPolicy.Builder#penaltyDeath()) from that policy on Android 9 or a report will terminate the app.
+  These reports are harmless unless your policy uses [`penaltyDeath()`](https://developer.android.com/reference/android/os/StrictMode.VmPolicy.Builder#penaltyDeath()). Omit it on Android 9 or a report will terminate the app.
 </Callout>
 
 ## Open the screen [#jetpack-compose]
@@ -226,8 +231,9 @@ If the activity overrides `onBackPressed()`, first move that code to `onBackPres
 ```xml title="AndroidManifest.xml"
 <activity
     android:name=".CheckoutActivity"
-    android:enableOnBackInvokedCallback="true"
-    android:exported="false" />
+    android:exported="false"
+    android:windowSoftInputMode="adjustResize"
+    android:enableOnBackInvokedCallback="true" /> <!-- [!code ++] -->
 ```
 
 If the root is inside one of your Fragments, call `root.installScreenStack(requireActivity())` there.
