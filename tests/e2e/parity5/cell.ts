@@ -22,6 +22,7 @@ import {
   snapEdge,
   textAA,
 } from './compare.ts';
+import { withoutArticleBox } from './article-box.ts';
 import { exactGeometry } from './exact-geometry.ts';
 import { chromiumSide, frameworkFindings, frameworkStamp, inputFailures, sourceStamp } from './inputs.ts';
 import { withoutRowsOutside } from './list-window.ts';
@@ -201,7 +202,10 @@ export async function judge(c) {
     const rows = pairRows(nativePage.nodes, inside.nodes);
     web = { ...web, nodes: rows.nodes };
     for (const l of rows.lists) notes.push(`rows of ${l.path} paired by place and text: ${l.paired} of ${l.rows}`);
-    tree = { ...tree, viewport: h.viewport, nodes: withUnseenBoxes(nativePage.nodes, web, h) };
+    const nodes = withoutArticleBox(nativePage.nodes, web.nodes);
+    const leftOut = nativePage.nodes.length - nodes.length;
+    if (leftOut) notes.push(`${leftOut} box(es) inside a Markdown view, which the web does not have, left out`);
+    tree = { ...tree, viewport: h.viewport, nodes: withUnseenBoxes(nodes, web, h) };
     if (web.viewportUnits?.length)
       notes.push(`vh measures the window here, not the root (${around.root[3]} px): ${web.viewportUnits.join(', ')}`);
   } finally {

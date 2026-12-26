@@ -53,7 +53,7 @@ impl Advances {
             return;
         }
         let i = &n.computed.inherited;
-        let metrics = m.hooks.query_node_font_metrics(font, n).unwrap_or_else(|| {
+        let metrics = m.font_metrics(font, n).unwrap_or_else(|| {
             let h = if m.available() {
                 m.measure(Some(n), "Ag", i.font_size, i.font_weight, 1, f32::INFINITY).1
             } else {
