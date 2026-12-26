@@ -190,6 +190,7 @@ impl Reader<'_> {
             tag::SET_TEXT_INSETS => Op::SetTextInsets {
                 view,
                 insets: self.quad(),
+                unbroken: self.flag(),
             },
             tag::SET_IMAGE => Op::SetImage {
                 view,
@@ -231,6 +232,10 @@ impl Reader<'_> {
                 x: self.float(),
                 y: self.float(),
                 animated: self.flag(),
+            },
+            tag::SET_PAGE_HEIGHT => Op::SetPageHeight {
+                view,
+                height: self.float(),
             },
             tag::SET_LIST_CONFIG => Op::SetListConfig {
                 view,
@@ -292,18 +297,21 @@ impl Reader<'_> {
     fn text(&mut self) -> OwnedTextRuns {
         let count = self.count();
         assert!(count <= self.strings.len() / 2, "truncated text runs");
+        let [max_lines, text_align, text_overflow, direction, transform] = [(); 5].map(|_| self.byte());
         OwnedTextRuns {
-            max_lines: self.byte(),
-            text_align: self.byte(),
-            text_overflow: self.byte(),
-            direction: self.byte(),
-            text_transform: self.byte(),
+            max_lines,
+            text_align,
+            text_overflow,
+            direction,
+            // Bits 0 to 3: text-transform. Bit 4: unbroken lines.
+            text_transform: transform & 15,
+            unbroken: transform & 16 != 0,
             insets: self.quad(),
             runs: (0..count)
                 .map(|_| {
                     let argb = self.int() as u32;
                     let weight = self.int().try_into().expect("invalid weight");
-                    // Bit 0: italic. Bits 1 and 2: font-synthesis.
+                    // Bit 0: italic. Bits 1 and 2: font-synthesis. Bit 3: joins the run before.
                     let style = self.byte();
                     OwnedTextRun {
                         text: self.string(),
@@ -315,7 +323,8 @@ impl Reader<'_> {
                         font_size: self.float(),
                         letter_spacing: self.float(),
                         line_height: self.float(),
-                        synthesis: style >> 1,
+                        synthesis: (style >> 1) & 3,
+                        joins_previous: style & 8 != 0,
                     }
                 })
                 .collect(),

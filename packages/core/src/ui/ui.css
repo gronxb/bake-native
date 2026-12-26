@@ -247,10 +247,6 @@
       color: #f2f2f7;
     }
   }
-  /* The web's textarea resize grabber (native text areas have none). */
-  textarea:where(.bake-ui-textinput) {
-    resize: none;
-  }
 }
 
 /* Header and tab bar on web, macOS and Windows: one definition. A size, color or gap of a bar belongs here;

@@ -27,6 +27,7 @@ import com.bakenative.BakeChart
 import com.bakenative.BakeSvgView
 import com.bakenative.BakeControlView
 import com.bakenative.BakeRecyclerList
+import com.bakenative.BakeScroll
 import com.bakenative.BakeStickyConstraint
 import com.bakenative.BakeStickyHelper
 import com.bakenative.BakeText
@@ -279,10 +280,14 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         })
     }
 
+    override fun setPageHeight(view: Long, height: Float) {
+        (resolve(view) as? BakeScroll)?.pageHeightDp = height
+    }
+
     override fun setText(view: Long, runs: DecodedTextRuns) = host.applyBatchText(resolve(view), runs)
 
-    override fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float) =
-        host.setTextInsets(resolve(view), top, right, bottom, left)
+    override fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float, unbroken: Boolean) =
+        host.setTextInsets(resolve(view), top, right, bottom, left, unbroken)
 
     override fun setImage(view: Long, image: DecodedImage) {
         with(image) {

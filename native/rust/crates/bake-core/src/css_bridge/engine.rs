@@ -41,9 +41,13 @@ pub struct CssEngine<B: CssBackend = DefaultCssBackend> {
     relational_keys_stale: bool,
     pub(super) window: Option<Built<B>>,
     env: MediaEnvironment,
+    /// Grows with each change of `env` that a media query can see.
+    env_changes: u32,
     pub(super) modal: Option<Built<B>>,
     modal_env: Option<MediaEnvironment>,
     pub(super) scopes: Vec<ScopeEntry<B>>,
+    /// `!NativeHostConfig::SYSTEM_DRAWS_SWITCH`, set once with the document.
+    pub(crate) host_draws_switch: bool,
 }
 
 impl<B: CssBackend> Default for CssEngine<B> {
@@ -68,9 +72,11 @@ impl<B: CssBackend> CssEngine<B> {
             relational_keys_stale: false,
             window: None,
             env: MediaEnvironment::new(ColorScheme::Light, 0.0, 0.0),
+            env_changes: 0,
             modal: None,
             modal_env: None,
             scopes: Vec::new(),
+            host_draws_switch: false,
         }
     }
 
@@ -81,6 +87,11 @@ impl<B: CssBackend> CssEngine<B> {
 
     pub fn is_empty(&self) -> bool {
         self.sheets.is_empty()
+    }
+
+    /// What `@media` is decided by, and how often it changed.
+    pub fn environment(&self) -> (MediaEnvironment, u32) {
+        (self.env, self.env_changes)
     }
 
     pub fn set_environment(&mut self, w: f32, h: f32, dark: bool, dpr: f32) -> bool {
@@ -94,6 +105,7 @@ impl<B: CssBackend> CssEngine<B> {
             self.env.viewport_height = h as f64;
             self.env.color_scheme = scheme;
             self.env.device_pixel_ratio = dpr as f64;
+            self.env_changes = self.env_changes.wrapping_add(1);
             self.invalidate_resolvers();
         }
         changed
@@ -103,6 +115,7 @@ impl<B: CssBackend> CssEngine<B> {
         let next = 16.0 * bake_css::clamp_font_scale(font_scale as f64);
         if (self.env.root_font_size - next).abs() > 1e-4 {
             self.env.root_font_size = next;
+            self.env_changes = self.env_changes.wrapping_add(1);
             self.invalidate_resolvers();
             true
         } else {
@@ -262,10 +275,10 @@ impl<B: CssBackend> CssEngine<B> {
             self.modal_env = Some(env);
         }
         if self.modal.is_none() {
-            self.modal = Some(Built::new(&self.sheets, None, env));
+            self.modal = Some(Built::new(&self.sheets, None, env, self.host_draws_switch));
         }
         for scope in self.scopes.iter_mut().filter(|s| s.modal.is_none()) {
-            scope.modal = Some(Built::new(&self.sheets, Some(&scope.key), env));
+            scope.modal = Some(Built::new(&self.sheets, Some(&scope.key), env, self.host_draws_switch));
         }
     }
 
@@ -275,10 +288,10 @@ impl<B: CssBackend> CssEngine<B> {
 
     pub fn ensure_resolver(&mut self) {
         if self.window.is_none() && (!self.sheets.is_empty() || self.has_style_attrs) {
-            self.window = Some(Built::new(&self.sheets, None, self.env));
+            self.window = Some(Built::new(&self.sheets, None, self.env, self.host_draws_switch));
         }
         for scope in self.scopes.iter_mut().filter(|s| s.window.is_none()) {
-            scope.window = Some(Built::new(&self.sheets, Some(&scope.key), self.env));
+            scope.window = Some(Built::new(&self.sheets, Some(&scope.key), self.env, self.host_draws_switch));
         }
     }
 
@@ -290,6 +303,11 @@ impl<B: CssBackend> CssEngine<B> {
     pub(crate) fn begin_invalidation(&mut self) -> Option<(&bake_css::InvalidationIndex, bool)> {
         let index = self.window.as_ref()?.resolver.invalidation();
         Some((index, std::mem::take(&mut self.relational_keys_stale)))
+    }
+
+    /// The index of the last style pass. With new sheets every node restyles anyway.
+    pub(crate) fn invalidation(&self) -> Option<&bake_css::InvalidationIndex> {
+        Some(self.window.as_ref()?.resolver.invalidation())
     }
 
     /// Do not claim a native touch merely because the UA sheet styles active links.
@@ -434,7 +452,7 @@ impl<B: CssBackend> CssEngine<B> {
             Some(resolver) => f(resolver),
             None => {
                 let refs = self.sheet_refs();
-                f(&B::build_resolver(&refs, self.env))
+                f(&B::build_resolver(&refs, self.env, self.host_draws_switch))
             }
         }
     }

@@ -27,6 +27,8 @@ pub struct MockHostConfig {
     pub frame_requests: u32,
     pub direct_gpu_calls: u32,
     pub paint: BTreeMap<MockViewId, Vec<u32>>,
+    /// Every page height, in order. Not one of `calls`, since most hosts read it themselves.
+    pub page_heights: Vec<f32>,
     next_id: usize,
 }
 
@@ -52,6 +54,7 @@ impl MockHostConfig {
             frame_requests: 0,
             direct_gpu_calls: 0,
             paint: BTreeMap::new(),
+            page_heights: Vec::new(),
             next_id: 2,
         }
     }
@@ -107,8 +110,9 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
     }
     let bold_bonus = if req.weight >= 600 { 1.05 } else { 1.0 };
     let italic_bonus = if req.italic != 0 { 1.02 } else { 1.0 };
-    let glyph_advance = (font_size * 0.6 * bold_bonus * italic_bonus + req.letter_spacing).max(1.0);
-    let raw_w = char_count as f32 * glyph_advance;
+    // No letter has a smallest width, as in a browser: five letters of 1 px are 2.5 px wide there.
+    let glyph_advance = font_size * 0.6 * bold_bonus * italic_bonus + req.letter_spacing;
+    let raw_w = (char_count as f32 * glyph_advance).max(0.0);
     let width = if req.max_width.is_finite() && req.max_width > 0.0 {
         raw_w.min(req.max_width)
     } else {
@@ -127,6 +131,7 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
 
 impl NativeHostConfig for MockHostConfig {
     type View = MockViewId;
+    const BREAKS_LINES: bool = true;
 
     #[inline(always)]
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void {
@@ -256,11 +261,12 @@ impl NativeHostConfig for MockHostConfig {
         self.calls.push(HostCall::SetText { view, runs: owned });
     }
 
-    fn set_text_insets(&mut self, view: Self::View, insets: [f32; 4]) -> bool {
+    fn set_text_insets(&mut self, view: Self::View, insets: [f32; 4], unbroken: bool) -> bool {
         if let Some(runs) = self.views.get_mut(&view).and_then(|state| state.text_runs.as_mut()) {
             runs.insets = insets;
+            runs.unbroken = unbroken;
         }
-        self.calls.push(HostCall::SetTextInsets { view, insets });
+        self.calls.push(HostCall::SetTextInsets { view, insets, unbroken });
         true
     }
 
@@ -312,6 +318,10 @@ impl NativeHostConfig for MockHostConfig {
             y,
             animated,
         });
+    }
+
+    fn set_page_height(&mut self, _view: Self::View, height: f32) {
+        self.page_heights.push(height);
     }
 
     fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {

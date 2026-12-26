@@ -76,6 +76,63 @@ class BakeHttpStreamTest {
     }
 
     @Test
+    fun aRequestThatMayNotFollowNeverReachesTheSecondAddress() {
+        val seen = CopyOnWriteArrayList<String>()
+        val second = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        second.createContext("/") { ex ->
+            seen.add(ex.requestMethod)
+            ex.sendResponseHeaders(204, -1)
+            ex.close()
+        }
+        val first = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        first.createContext("/") { ex ->
+            ex.requestBody.readBytes()
+            ex.responseHeaders.add("Location", "http://127.0.0.1:${second.address.port}/")
+            ex.sendResponseHeaders(ex.requestURI.path.drop(1).toInt(), -1)
+            ex.close()
+        }
+        first.start()
+        second.start()
+        try {
+            val opened = CopyOnWriteArrayList<Int>()
+            var ended = 0
+            val host = BakeViewHost(
+                context = appContext(),
+                onDispatchEvent = { _, _, _, _ -> },
+                onFireTimer = {},
+                onFireRaf = { _, _ -> },
+                onResolveFetch = { _, _, _, _, _ -> },
+                onDispatchHostEvent = { name, payload ->
+                    if (name == "HttpStream.open") opened.add(((payload as Map<*, *>)["status"] as Number).toInt())
+                    if (name == "HttpStream.done" || name == "HttpStream.error") ended++
+                },
+            )
+            fun open(status: Int, method: String, extra: Map<String, Any?>) {
+                val before = ended
+                val options = mapOf("method" to method, "binary" to true, "stream" to false, "body" to "NOTE") + extra
+                host.invokeModule("HttpStream", "open", listOf("http://127.0.0.1:${first.address.port}/$status", options))
+                assertTrue("$method $status timed out", drainMainUntil { ended > before })
+            }
+            // 307 and 308: only the platform's own rule decides whether it follows them, so they have no control.
+            for (status in listOf(301, 302, 303)) {
+                open(status, "GET", emptyMap())
+                assertEquals(204, opened.last())
+            }
+            assertEquals(3, seen.size)
+            for (status in listOf(301, 302, 303, 307, 308)) {
+                for (method in listOf("GET", "POST")) {
+                    open(status, method, mapOf("redirect" to "error"))
+                    assertEquals(status, opened.last())
+                }
+            }
+            assertEquals(3, seen.size)
+        } finally {
+            first.stop(0)
+            second.stop(0)
+        }
+    }
+
+    @Test
     fun fetchStartForwardsRequestAndResponseHeadersAndHttpStreamDeliversIncrementalSseChunks() {
         val releaseSecondChunk = CountDownLatch(1)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

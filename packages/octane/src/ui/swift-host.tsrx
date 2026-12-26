@@ -125,6 +125,7 @@ function SwiftSlider(p) @{
 /** Picker -> Picker with pickerStyle(.menu) or (.wheel). The accessibility label is the Picker's (hidden) label. */
 function SwiftPicker(p) @{
   const props = p.props;
+  S.refusePickerClass(props);
   const values = new Map();
   <swiftui-picker
     label={props.accessibilityLabel ?? ''}
@@ -308,7 +309,7 @@ export function BottomSheet(props) @{
   @if (useContext(InHost)) {
     <swiftui-bottomsheet isPresented={props.isPresented} fitToContents={true}
       onIsPresentedChange={(event) => props.onIsPresentedChange(event.isPresented)}>
-      <swiftui-vstack modifiers={[...S.styleModifiers({ padding: 20 }), ...(props.accessibilityLabel ? [S.accessibilityLabel(props.accessibilityLabel)] : [])]}>
+      <swiftui-vstack modifiers={S.sheetModifiers(props)}>
         {props.children}
       </swiftui-vstack>
     </swiftui-bottomsheet>

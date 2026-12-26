@@ -176,6 +176,11 @@ impl DocCore {
                 // A custom native view can hold elements of the app: each has a node of its own below the
                 // view's, which stays as it is.
                 let holds_elements = tag == "bake-custom" && has_elements;
+                // CSS Flexbox §4: text directly in a flex or grid container is an item of its own, not
+                // text of the container. An element without element children keeps its one text.
+                let splits_text = n.kind == Tag::Text
+                    && has_elements
+                    && matches!(n.computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID);
                 let has_tf = (ancestor_transformed && !top_layer)
                     || n.direct_transform.is_some_and(|t| !t.is_identity())
                     || (n.computed.has_transform && !n.computed.transform.is_identity());
@@ -261,6 +266,7 @@ impl DocCore {
                 }
                 let count = match field {
                     Some((_, shown)) => doc.field_line_count(n, shown, f.w),
+                    None if splits_text => LineCount::NotText,
                     None => doc.line_count(ptr, if role == "text" { raw_for_lines } else { "" }, f.w, f.h),
                 };
                 match count {
@@ -292,7 +298,7 @@ impl DocCore {
                         (child_base.0 - n.scroll_x, child_base.1 - n.scroll_y),
                         (accumulated_scroll.0 - dx + n.scroll_x, accumulated_scroll.1 - dy + n.scroll_y),
                         &p,
-                        has_elements && (!is_leaf_role || holds_elements),
+                        has_elements && (!is_leaf_role || holds_elements || splits_text),
                         has_tf,
                         m,
                         doc_w,

@@ -30,6 +30,8 @@ export {
 } from './view-defaults.js';
 export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from './platform.js';
 export { activateOnKey, submitOnKey } from './submit-key.js';
+export { INNER_BUTTON, defineInnerButton, pressIsTaken } from './inner-button.js';
+export { pressEvent, startLongPress } from './press.js';
 export { spinWebElement, webSpinnerStyle } from './activity-indicator.js';
 export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.js';
 export { BUILTIN_VIEWS, customViewBindings } from './views.js';
@@ -61,6 +63,7 @@ export {
   svgImageTextMessage,
   svgTextIssue,
   unsentEventIssue,
+  unusedPropIssue,
   valueChecked,
 } from './markup-support.js';
 export { checkRuntimeCssVar, validateInlineCssVarValue } from './css-var-validation.js';
@@ -91,6 +94,7 @@ export {
   createHydrationDiagnostics,
 } from './signal/hydration-diagnostics.js';
 export {
+  BAKED_FLAG_LIGHT_ONLY,
   BAKED_MAGIC,
   BAKED_VERSION,
   HEADER_SIZE,

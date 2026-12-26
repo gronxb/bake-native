@@ -48,12 +48,15 @@ pub(crate) struct CachedFontLine {
     pub advance: f32,
     pub ascent: f32,
     pub descent: f32,
+    pub fonts: crate::drawn_text::DrawnFonts,
 }
 
 pub struct SvgImageCache {
     pub(crate) pictures: Pictures,
     /// What the painters drew in the last frame, for the parity layout dump.
     pub drawn_text: crate::drawn_text::DrawnText,
+    /// The lines the page drew in this frame, for the copy behind a blur.
+    pub(crate) page_lines: crate::text_lines::PageLines,
     pub(crate) backdrops: crate::backdrop::BackdropCache,
     pub(crate) page_backdrop_snapshot: Option<(gpui::Point<gpui::Pixels>, Vec<crate::scene::PaintRecord>)>,
     pub(crate) decorations: crate::decorations::DecorationCache,
@@ -85,6 +88,7 @@ impl SvgImageCache {
     fn new_in(pictures: Pictures) -> Self {
         Self {
             drawn_text: Default::default(),
+            page_lines: Default::default(),
             backdrops: crate::backdrop::BackdropCache::new(pictures.clone()),
             page_backdrop_snapshot: None,
             decorations: crate::decorations::DecorationCache::new(pictures.clone()),
@@ -189,6 +193,7 @@ impl SvgImageCache {
 
     pub(crate) fn get_or_raster_font_line(
         &mut self,
+        node: usize,
         key: crate::fonts::FontLineKey,
         raster: impl FnOnce() -> Option<crate::fonts::RasterizedLine>,
     ) -> Option<(Arc<RenderImage>, f32, f32, f32, f32, f32, f32, f32)> {
@@ -203,9 +208,11 @@ impl SvgImageCache {
                 advance: r.advance,
                 ascent: r.ascent,
                 descent: r.descent,
+                fonts: r.fonts,
             })
         });
         let line = slot.as_mut()?;
+        self.drawn_text.fonts(node, &line.fonts);
         Some((
             line.picture.show(),
             line.offset_x,

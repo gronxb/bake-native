@@ -387,7 +387,8 @@
       "webFetch": ["fetch", "Request", "Response", "Headers", "AbortController", "AbortSignal", "DOMException", "URL", "URLSearchParams", "Blob", "File", "FileReader", "FormData"],
       "webSocket": ["WebSocket"],
       "webCrypto": ["crypto"],
-      "dialogs": ["alert", "confirm", "prompt"]
+      "dialogs": ["alert", "confirm", "prompt"],
+      "matchMedia": ["matchMedia"]
     },
     "regexpFlags": ["d", "g", "i", "m", "s", "u", "y"],
     "crypto": ["getRandomValues", "randomUUID"],
@@ -439,7 +440,6 @@
       "XMLHttpRequest": { "why": "there is no XMLHttpRequest on native targets", "instead": "fetch" },
       "EventSource": { "why": "there is no EventSource on native targets", "instead": "a native module" },
       "crypto.subtle": { "why": "there is no SubtleCrypto on native targets: crypto has only getRandomValues and randomUUID (from the OS random source)", "instead": "a native module, or branch on import.meta.env.BAKE_TARGET" },
-      "matchMedia": { "why": "there is no matchMedia on native targets", "instead": "CSS @media" },
       "ResizeObserver": { "why": "there are no DOM observers on native targets", "instead": "onLayout" },
       "IntersectionObserver": { "why": "there are no DOM observers on native targets", "instead": { "react": "List from @bake-native/react", "octane": "List from @bake-native/octane" } },
       "MutationObserver": { "why": "there are no DOM observers on native targets", "instead": "update component state when the underlying data changes" },

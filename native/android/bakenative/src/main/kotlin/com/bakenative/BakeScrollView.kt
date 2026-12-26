@@ -30,6 +30,8 @@ class BakeScroll(context: Context) : BakeView(context) {
     internal var scrollsForKeyboard = false
     internal var scrollLimit: BakeScrollLimit? = null
     internal var scrollLimitNode = 0L
+    /** The height of the page as the core counts it. Only in the scroll view of the root; `NaN` before its first layout. */
+    internal var pageHeightDp = Float.NaN
     /** False while Rust holds the document: a scroll reports its offset to it. */
     internal var canReport: (() -> Boolean)? = null
     private val scroller = OverScroller(context)
@@ -155,17 +157,43 @@ class BakeScroll(context: Context) : BakeView(context) {
     fun scrollToDp(xDp: Float, yDp: Float, animated: Boolean) {
         val tx = clampScrollX((xDp * density).roundToInt())
         val ty = clampScrollY((yDp * density).roundToInt())
+        // The core moves the content to its end when a layout put that before the offset. What moves it at that moment goes on.
+        val newEnd = !animated && (tx < scrollX || ty < scrollY) && tx == clampScrollX(scrollX) && ty == clampScrollY(scrollY)
+        if (newEnd && flinging) return coastFromNewEnd(tx, ty)
+        if (newEnd && animatesToAPlaceInside()) return jumpTo(tx, ty)
         flinging = false
         if (animated) {
             scroller.startScroll(scrollX, scrollY, tx - scrollX, ty - scrollY, 250)
             scheduleFrameStep()
         } else {
             if (!scroller.isFinished) scroller.abortAnimation()
-            scrollTo(tx, ty)
-            invalidate()
-            updateStickyDescendants()
-            dispatchScrollIfChanged()
+            jumpTo(tx, ty)
         }
+    }
+
+    private fun jumpTo(x: Int, y: Int) {
+        scrollTo(x, y)
+        invalidate()
+        updateStickyDescendants()
+        dispatchScrollIfChanged()
+    }
+
+    /** An animated scrollTo is under way, and its target still exists. */
+    private fun animatesToAPlaceInside(): Boolean = !flinging && !scroller.isFinished &&
+        clampScrollX(scroller.finalX) == scroller.finalX && clampScrollY(scroller.finalY) == scroller.finalY
+
+    private fun coastFromNewEnd(x: Int, y: Int) {
+        val speed = scroller.currVelocity
+        val vx = if (x < scrollX) BakeScrollMath.velocityFromNewEnd(scroller.currX, scroller.finalX, speed) else 0
+        val vy = if (y < scrollY) BakeScrollMath.velocityFromNewEnd(scroller.currY, scroller.finalY, speed) else 0
+        scroller.abortAnimation()
+        if (vx == 0 && vy == 0) {
+            flinging = false
+        } else {
+            scroller.fling(x, y, vx, vy, 0, maxScrollX(), 0, maxScrollY())
+            scheduleFrameStep()
+        }
+        jumpTo(x, y)
     }
 
     /** Scrolls [rect], in the coordinates of the content, into the box, as far as needed. */
@@ -197,6 +225,7 @@ class BakeScroll(context: Context) : BakeView(context) {
 
     private fun maxScrollY(): Int {
         scrollLimit?.let { return (it.dp(scrollLimitNode, false) * density).roundToInt() }
+        if (!pageHeightDp.isNaN()) return max(0, (pageHeightDp * density).roundToInt() - height)
         if (childCount == 0) return 0
         var maxBottom = 0
         for (i in 0 until childCount) {
@@ -286,7 +315,8 @@ class BakeScroll(context: Context) : BakeView(context) {
                 scrollTo(nextX, nextY)
                 updateStickyDescendants()
             }
-            if (!scroller.isFinished && nextX == scroller.currX && nextY == scroller.currY) {
+            // Past a new end the content waits there until the animation comes back inside, as in Chromium.
+            if (!scroller.isFinished && (nextX == scroller.currX && nextY == scroller.currY || animatesToAPlaceInside())) {
                 scheduleFrameStep()
             } else if (nextX != scroller.currX || nextY != scroller.currY) {
                 scroller.abortAnimation()
