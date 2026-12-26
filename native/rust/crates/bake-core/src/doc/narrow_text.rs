@@ -180,7 +180,6 @@ impl CharWidth {
     /// Known limit, in every box: the average character of a word is taken to be no wider than 1 em and "W", twice that
     /// outside of ASCII. A word that breaks this, such as "mmmm" in a font with an "m" of 2 em, can stay with its host,
     /// which cuts it. Only the digits of an app's own font are measured, and only in a box of fixed width and height.
-    /// For a size that has no "W" yet, the one of another size is scaled: an animated font size has a new one in each frame.
     /// Other scripts, ligature signs such as U+FDFD and the icons of a font have no such bound.
     fn surely_fits(self, word: &str, room: f32) -> bool {
         let mut width = 0.;

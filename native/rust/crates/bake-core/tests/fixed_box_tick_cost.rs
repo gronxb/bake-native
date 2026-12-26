@@ -3,7 +3,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
-use bake_core::{node::Node, tags::Tag};
+use bake_core::{node::Node, style_keys::{StyleKey, UNIT_POINT}, tags::Tag};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::ffi::c_void;
@@ -113,34 +113,43 @@ fn a_new_text_asks_and_allocates_nothing_more_when_its_words_surely_fit() {
     }
 }
 
-/// A new font takes the width of the words away. It is asked for once, also when the same commit changes how lines break.
+/// Ten new colors: how often the host and its cache are asked, and how many layouts run.
+unsafe fn ten_colors(doc: &mut Doc, node: *mut Node) -> (usize, u64, u64) {
+    let before = (ASKS.get(), doc.text_cache.stats().hits, doc.layout_runs);
+    for n in 1..=10 {
+        doc.host.calls.clear();
+        let color = 0xff00_0000_u32 + n;
+        doc.set_style(node, StyleKey::Color, f64::from(color), UNIT_POINT);
+        doc.commit(390., 844.);
+        assert_eq!((*node).computed.inherited.color, color, "SETUP: a new color");
+    }
+    (ASKS.get() - before.0, doc.text_cache.stats().hits - before.1, doc.layout_runs - before.2)
+}
+
+/// A new font takes the width of the words away. The next commit finds it out once, also when that commit changes how lines
+/// break too, or when the text has no words. After it a new color costs as much as in a new page.
 #[test]
 fn a_new_font_is_measured_once_and_not_again_for_a_color() {
     let mut wrong = Vec::new();
+    let changes =
+        ["", "overflow: hidden", "white-space: nowrap", "-webkit-line-clamp: 1", "overflow-wrap: anywhere", "height: auto"];
     unsafe {
-        let changes =
-            ["", "overflow: hidden", "white-space: nowrap", "-webkit-line-clamp: 1", "overflow-wrap: anywhere", "height: auto"];
         for more in changes {
             for words in ["", "a", "extraordinarily long", "\n"] {
                 for from in ["", "white-space: nowrap"] {
-                    let (mut doc, node) = page(&format!("{BOX}; {from}"), words);
                     let font = format!("{BOX}; font-size: 17px; {more}");
+                    let (mut doc, node) = page(&format!("{BOX}; {from}"), words);
                     doc.set_attr(node, "style", Some(&font));
                     doc.commit(390., 844.);
-                    let before = (ASKS.get(), doc.layout_runs);
-                    for n in 0..10 {
-                        doc.host.calls.clear();
-                        doc.set_attr(node, "style", Some(&format!("{font}; color: #00000{n}")));
-                        doc.commit(390., 844.);
-                        assert!(!doc.host.calls.is_empty() || words.is_empty(), "SETUP: the color reached the host");
-                    }
-                    let after = (ASKS.get() - before.0, doc.layout_runs - before.1);
-                    if after != (0, 0) {
-                        wrong.push(format!("{words:?}, {from:?} to {more:?}: {after:?} asks and layouts"));
+                    let seen = ten_colors(&mut doc, node);
+                    let (mut new, new_node) = page(&font, words);
+                    let want = ten_colors(&mut new, new_node);
+                    if seen != want || (seen.0, seen.2) != (0, 0) {
+                        wrong.push(format!("{words:?}, {from:?} to {more:?}: {seen:?}, in a new page {want:?}"));
                     }
                 }
             }
         }
     }
-    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    assert!(wrong.is_empty(), "asks, hits of the cache, layouts:\n{}", wrong.join("\n"));
 }

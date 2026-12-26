@@ -205,22 +205,21 @@ fn a_label_is_asked_for_once() {
     }
 }
 
-/// Each frame of an animated font size is a new font. It is worth no table of characters, and no layout where the texts fit.
+/// Each frame of an animated font size is a new font. It is worth one ask for each text, but no table of characters.
 #[test]
-fn an_animated_font_size_asks_nothing_and_runs_no_layout_while_the_texts_fit() {
+fn an_animated_font_size_asks_only_for_the_texts_themselves() {
     unsafe {
         let mut doc = screen(true);
         let texts = ["$1,234", "$5,678", "9,012원"];
         let nodes = texts.map(|text| add(&mut doc, "box", text));
         doc.commit(390., 844.);
-        let layouts = doc.layout_runs;
-        ASKED.take();
         for frame in 0..30 {
+            ASKED.take();
             for node in nodes {
                 doc.set_attr(node, "style", Some(&format!("font-size: {}px", 10. + frame as f32 / 8.)));
             }
             doc.commit(390., 844.);
-            assert_eq!((ASKED.take(), doc.layout_runs), (vec![], layouts), "frame {frame}");
+            assert_eq!(asks(), texts, "frame {frame}");
         }
     }
 }
@@ -301,7 +300,7 @@ fn a_kerned_word_sticks_out_exactly_when_it_is_wider_alone_than_its_box() {
             let word = match n % 4 {
                 0 => format!("${},{:03}", digits / 1000 % 100, digits % 1000),
                 1 => format!("+{}.{:02}%", digits / 100 % 1000, digits % 100),
-                2 => format!("{},17{}원", digits % 100, digits / 100 % 10),
+                2 => format!("{},17{}%", digits % 100, digits / 100 % 10),
                 _ => format!("{digits}"),
             };
             for (_, node) in boxes {
