@@ -146,10 +146,12 @@ final class BakeListScrollGoalTests: XCTestCase {
 
   /// Each row that comes into view gets `height`, until no other one does.
   @MainActor
-  private func measure(_ list: BakeCollectionList, height: CGFloat) {
+  private func measure(_ list: BakeCollectionList, height: CGFloat, empty: Int? = nil) {
     for _ in 0..<10 {
       for case let cell as BakeListSlotCell in list.visibleCells {
-        cell.hostedSlotView?.bakeLayoutFrame = CGRect(x: 0, y: 0, width: 300, height: height)
+        cell.hostedSlotView?.bakeLayoutFrame = CGRect(
+          x: 0, y: 0, width: 300, height: cell.boundRow == empty ? 0 : height
+        )
       }
       list.syncDynamicSlotMeasurements()
       list.setNeedsLayout()
@@ -291,6 +293,20 @@ final class BakeListScrollGoalTests: XCTestCase {
       XCTAssertEqual(top, c.top, accuracy: 0.5, c.name)
       XCTAssertNil(list.appScroll.goal, "it is over: \(c.name)")
     }
+  }
+
+  /// A row that is 0 high has its height too.
+  @MainActor
+  func testAScrollIsOverWhenARowInViewIsMeasuredAndEmpty() {
+    let (window, list) = makeList(flags: .dynamicHeight)
+    defer { window.isHidden = true }
+    list.scrollToIndex(39, animated: false)
+    list.layoutIfNeeded()
+    XCTAssertNotNil(list.appScroll.goal, "SETUP: no row has its height")
+    measure(list, height: 90, empty: 38)
+    XCTAssertEqual(list.metrics.rowExtent(at: 38), 0, "SETUP")
+    XCTAssertNil(list.appScroll.goal)
+    XCTAssertEqual(list.contentOffset.y, list.metrics.maxScroll, accuracy: 0.5)
   }
 
   /// A `stickyToBottom` list at its end goes to the new end, not to the row that was the last one.

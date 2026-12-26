@@ -624,6 +624,17 @@ fn a_closed_section_opens_whatever_the_number_of_sections() {
     }
 }
 
+#[test]
+fn a_scroll_to_a_row_is_over_when_a_row_in_view_is_measured_and_empty() {
+    let (_, mut list) = list_of_41(false);
+    list.scroll_to_index(40, 120.0);
+    assert!(list.scroll_goal.is_some(), "SETUP: no row there has its height");
+    settle(&mut list, 120.0, &|row| if row == 39 { 0.0 } else { 50.0 });
+    assert_eq!(list.row_height(39), 0.0, "SETUP");
+    assert_eq!(list.scroll_goal, None);
+    assert_eq!(list.scroll_offset, list.max_scroll(120.0));
+}
+
 /// 15 headers and 15 closed sections on the screen, and 24 slots.
 #[test]
 fn a_header_on_the_screen_has_a_slot_before_any_closed_section() {
