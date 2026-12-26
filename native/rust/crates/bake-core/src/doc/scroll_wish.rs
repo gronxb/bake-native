@@ -2,7 +2,7 @@
 //! size yet, so the document keeps the wish and settles it at the end of that commit. The last wish of a node counts.
 use super::*;
 
-pub(super) const SCROLL_INDEX: &str = "data-bake-scroll-index";
+const SCROLL_INDEX: &str = "data-bake-scroll-index";
 
 #[derive(Clone, Copy)]
 pub(super) struct ScrollWish {
@@ -28,10 +28,9 @@ impl DocCore {
     }
 
     /// Call after a list got a new `data-bake-scroll-index`.
-    pub(super) unsafe fn note_scroll_index(&mut self, node: *mut Node) {
-        if (*node).get_attr(SCROLL_INDEX).is_some() {
+    pub(super) unsafe fn note_scroll_index(&mut self, node: *mut Node, name: &str) {
+        if (*node).kind == Tag::List && name == SCROLL_INDEX && (*node).get_attr(SCROLL_INDEX).is_some() {
             self.wish(node, Target::Row);
-            visit_list(node);
         }
     }
 
@@ -67,11 +66,6 @@ impl DocCore {
         }
         to
     }
-}
-
-/// The hosts read the commands of a list after a commit that visits something. A command changes no style and no box.
-pub(super) unsafe fn visit_list(list: *mut Node) {
-    mark_dirty(list, DIRTY_SUBTREE);
 }
 
 impl<H: NativeHostConfig> Doc<H> {
