@@ -655,7 +655,8 @@ impl Low {
     /// `style`: of the text. `between`: of a box around it. `below`: of the box after that one.
     unsafe fn new(around: Around, [style, between, below]: [&str; 3], words: &str) -> Self {
         let mut doc = mock_doc();
-        doc.load_stylesheet(if around == Around::GrowingPage { "body { margin: 0 }" } else { "html, body, #root { height: 100% }" });
+        let height = if around == Around::GrowingPage { "auto" } else { "100%" };
+        doc.load_stylesheet(&format!("html, body, #root {{ height: {height}; margin: 0 }}"));
         let root = doc.root;
         let scroll = match around {
             Around::Scroll => node(&mut doc, root, Tag::ScrollView, "overflow: scroll; width: 200px; height: 100px; flex-shrink: 0"),

@@ -3,5 +3,6 @@ html, body, #root { height: 100%; margin: 0; }
 .header { height: 56px; flex-shrink: 0; padding: 16px; background-color: #dbeafe; color: #111827; font-family: system-ui; font-size: 15px; line-height: 20px; }
 .middle { flex: 1; background-color: #f3f4f6; }
 .half { height: 50%; background-color: #fde68a; }
+.terms { width: 120px; height: 20px; color: #111827; font-family: system-ui; font-size: 15px; line-height: 20px; }
 .footer { height: 64px; flex-shrink: 0; align-items: center; justify-content: center; background-color: #1d4ed8; color: #ffffff; font-family: system-ui; font-size: 15px; line-height: 20px; }
 .corner { position: absolute; right: 0; bottom: 0; width: 8px; height: 8px; background-color: #f97316; }
