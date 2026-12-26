@@ -7,10 +7,13 @@ import { useRef, useState } from 'react';
 // The chat starts at its last row, its first row is always the same, and older rows come behind that.
 // The feed starts at its first row, and newer rows come before that one.
 // The rows of the notes are higher than their estimate, so a scroll learns their height on its way.
+// "Open answers" shows a short chat in place of the notes. It scrolls to its end as it opens, before its rows have
+// their heights, and all their estimates together are lower than the list.
 const rows = Array.from({ length: 40 }, (_, i) => 'r' + i);
 const FEED_ROW = 50;
 const HEIGHT = rows.length * FEED_ROW;
 const NOTE_ROW = 50;
+const ANSWER_ROW = 60;
 const chatRow = (row: string) => (Number(row.slice(1)) % 2 ? 40 : 56);
 
 /** What the feed does while it scrolls. `place` is its offset without the rows above r0, `height` the height of
@@ -30,7 +33,9 @@ export default function App() {
   const chat = useRef<ListHandle>(null);
   const feed = useRef<ListHandle>(null);
   const notes = useRef<ListHandle>(null);
+  const answers = useRef<ListHandle>(null);
   const [noteCount, setNoteCount] = useState(40);
+  const [open, setOpen] = useState(false);
   const [notesAtEnd, setNotesAtEnd] = useState(false);
   const [more, setMore] = useState(0);
   const [seen, setSeen] = useState('Still');
@@ -156,16 +161,32 @@ export default function App() {
           <Text className="edge" testID="note-edge">
             Notes
           </Text>
-          <List
-            ref={notes}
-            className="notes"
-            style={{}}
-            data={Array.from({ length: noteCount }, (_, i) => 'n' + i)}
-            keyExtractor={(item) => item}
-            estimatedItemHeight={40}
-            onScroll={({ isAtEnd }) => setNotesAtEnd(isAtEnd)}
-            renderItem={row('note', () => NOTE_ROW)}
-          />
+          {open ? (
+            <View onLayout={() => answers.current?.scrollToEnd({ animated: false })}>
+              <List
+                ref={answers}
+                className="notes"
+                style={{}}
+                data={Array.from({ length: noteCount - 36 }, (_, i) => 'a' + i)}
+                keyExtractor={(item) => item}
+                estimatedItemHeight={20}
+                stickyToBottom
+                renderItem={row('answer', () => ANSWER_ROW)}
+              />
+            </View>
+          ) : (
+            <List
+              ref={notes}
+              className="notes"
+              style={{}}
+              data={Array.from({ length: noteCount }, (_, i) => 'n' + i)}
+              keyExtractor={(item) => item}
+              estimatedItemHeight={40}
+              onScroll={({ isAtEnd }) => setNotesAtEnd(isAtEnd)}
+              renderItem={row('note', () => NOTE_ROW)}
+            />
+          )}
+          {button('Open answers', () => setOpen(true))}
         </View>
         <View className="beside">
           {button('Note 20', toNote(20, true))}
