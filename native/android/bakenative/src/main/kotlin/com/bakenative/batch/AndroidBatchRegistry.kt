@@ -48,9 +48,11 @@ import com.bakenative.VIEW_KIND_VIEW
 import com.bakenative.flushPendingListUpdates
 import com.bakenative.releaseViewResources
 import com.bakenative.setA11yImpl
+import com.bakenative.setFocusImpl
 import com.bakenative.setListFlags
 import com.bakenative.setTextInsets
 import com.bakenative.setTransformMatrix
+import com.bakenative.showKeyboardSoon
 
 /** One registry per host. Rust allocates monotonically from 2, reserving 1 for the supplied root. */
 internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRegistry {
