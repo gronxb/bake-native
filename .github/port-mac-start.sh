@@ -39,7 +39,7 @@ run() { # <name> <R> <program that starts it...>
   # Under the rule the program is started by sandbox-exec, which becomes it: the same process.
   "$W/look" $p - | tee "$W/windows" | sed 's/^/window /'
   local id; id=$(grep ' layer 0 shown 1' "$W/windows" | head -1 | cut -d' ' -f1)
-  if [ -n "$id" ]; then screencapture -x -o -l "$id" "$W/s.png" 2>&1; "$W/look" $p "$W/s.png" | tee "$W/text"; rm -f "$W/s.png"
+  if [ -n "$id" ]; then perl -e 'alarm 30; exec @ARGV' screencapture -x -o -l "$id" "$W/s.png" 2>&1; "$W/look" $p "$W/s.png" | tee "$W/text"; rm -f "$W/s.png"
     grep -q "No environments connected" "$W/text" && echo "RESULT the welcome page is there" || { echo "RESULT the welcome page was not read"; FAILED=1; }
   else echo "RESULT NO WINDOW"; FAILED=1; fi
   kill -TERM $p 2>/dev/null; sleep 3; kill -0 $p 2>/dev/null && { echo "still there after 3 s: ended hard"; kill -KILL $p; }; wait $p 2>/dev/null
