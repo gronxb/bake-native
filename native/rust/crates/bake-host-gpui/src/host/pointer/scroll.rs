@@ -131,23 +131,29 @@ impl BakeDesktopHost {
             return false;
         }
         let moved = self.doc.host.scrolled.take();
+        let mut heard = false;
         for &id in &moved {
             // A handler before this one may have removed it.
             let Some(node) = self.live_node(id) else { continue };
             if node == self.doc.root {
                 self.notify_page_scroll(unsafe { (*node).scroll_y });
+                heard = true;
             } else {
-                unsafe { self.notify_scroll(node) };
+                heard |= unsafe { self.notify_scroll(node) };
             }
         }
         let told = !moved.is_empty();
         self.doc.host.scrolled.give_back(moved);
+        if heard {
+            // The window read the page for a screen reader before this frame, so it has to read it again.
+            self.mark_visual_dirty();
+        }
         told
     }
 
-    /// The `scroll` event of a `List` or `ScrollView`.
-    unsafe fn notify_scroll(&self, node: *mut Node) {
-        let Some(rt) = &self.runtime else { return };
+    /// The `scroll` event of a `List` or `ScrollView`. `true` when the app heard it.
+    unsafe fn notify_scroll(&self, node: *mut Node) -> bool {
+        let Some(rt) = &self.runtime else { return false };
         let (x, y) = ((*node).scroll_x, (*node).scroll_y);
         let mut payload = vec![
             ("x".to_owned(), JsiValue::Number(x as f64)),
@@ -156,9 +162,9 @@ impl BakeDesktopHost {
         if (*node).effective_view_kind() == VIEW_KIND_LIST {
             let handlers = (*node).handlers;
             if handlers & HANDLER_LIST_BIND_ONLY != 0 || handlers & HANDLER_SCROLL == 0 {
-                return;
+                return false;
             }
-            let Some(list) = self.doc.host.retained(&*node).and_then(|view| view.list.as_ref()) else { return };
+            let Some(list) = self.doc.host.retained(&*node).and_then(|view| view.list.as_ref()) else { return false };
             let frame = (*node).applied.frame.unwrap_or_default();
             let (w, h) = list.content_extent(frame.w, frame.h);
             let at_end = list.is_at_bottom(list.viewport_len(frame.w, frame.h));
@@ -170,7 +176,7 @@ impl BakeDesktopHost {
                 ("isAtEnd".to_owned(), JsiValue::Bool(at_end)),
             ]);
         }
-        rt.dispatch_event(node, "scroll", y as f64, Some(&JsiValue::Object(payload)));
+        rt.dispatch_event(node, "scroll", y as f64, Some(&JsiValue::Object(payload)))
     }
 
     /// Scroll the page by a delta, within what it has. `true` when it moved.
