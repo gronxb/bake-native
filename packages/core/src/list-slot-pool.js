@@ -289,8 +289,8 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     return start === 0 && (shown !== 0 || outOfOrder(current));
   }
 
-  /** `data-bake-scroll-index` of a native list, `number:index:animated:rows`. The index counts in the rows
-   * after change `rows`, which the list shows now. The host may see newer ones together with this. */
+  /** `data-bake-scroll-index` of a native list, `number:index:animated:rows`. `index` is a row or `end`.
+   * A row counts in the rows after change `rows`, which the list shows now. The host may see newer ones together with this. */
   function scrollCommand(index, animated) {
     const rows = state.current?.changes.at(-1)?.number ?? 0;
     return `${++scrolls}:${index}:${animated ? 1 : 0}:${rows}`;

@@ -188,11 +188,10 @@ function NativeList({
         node.scrollTo({ left: 0, top: offset, behavior: options?.animated ? 'smooth' : 'auto' });
       },
       scrollToEnd(options) {
-        const node = listEl.current;
-        if (!node || typeof node.scrollTo !== 'function') return;
-        const target = Math.max(Number(node.scrollHeight) || 0, count * resolvedHeight);
-        dropWaitingIndex();
-        node.scrollTo({ left: 0, top: target, behavior: options?.animated ? 'smooth' : 'auto' });
+        if (count === 0) return;
+        // Not as an offset: the end moves when rows get their heights, and only the host knows where it is.
+        indexWaits.current = true;
+        setScrollIndexAttr(pool.scrollCommand('end', options?.animated));
       },
       scrollToIndex(options) {
         if (count === 0) return;
@@ -203,7 +202,7 @@ function NativeList({
         setScrollIndexAttr(pool.scrollCommand(idx, options?.animated));
       },
     }),
-    [count, resolvedHeight, pool],
+    [count, pool],
   );
   const slots = [];
   for (const slot of view.slots) {
@@ -329,19 +328,22 @@ function TimelineWebList({
     overscan,
   });
 
-  const syncDomScroll = useCallback((targetY) => {
-    const node = el.current;
-    if (!node) return;
-    // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
-    if (smoothTargetRef.current !== null) {
-      smoothTargetRef.current = layout.moveSmoothScroll(node, smoothTargetRef.current, targetY);
-      return;
-    }
-    if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
-      programmaticScrollRef.current = { target: targetY, time: Date.now() };
-      node.scrollTop = targetY;
-    }
-  }, [layout]);
+  const syncDomScroll = useCallback(
+    (targetY) => {
+      const node = el.current;
+      if (!node) return;
+      // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
+      if (smoothTargetRef.current !== null) {
+        smoothTargetRef.current = layout.moveSmoothScroll(node, smoothTargetRef.current, targetY);
+        return;
+      }
+      if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
+        programmaticScrollRef.current = { target: targetY, time: Date.now() };
+        node.scrollTop = targetY;
+      }
+    },
+    [layout],
+  );
 
   const [rounds] = useState(() =>
     createMeasureRounds({
