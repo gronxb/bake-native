@@ -28,7 +28,7 @@ A `List` only noticed rows that came before its first row. A chat with a fixed f
 5. A new row has the estimate until it is measured. In a list that starts at its end, a measured row then moves the offset by the difference. A row cut by the lower edge, or below it, does not: an answer that streams stays in view.
 6. Our decision, not Chromium's: after the app scrolls a `stickyToBottom` list, its upper edge holds. That ends when the reader scrolls, at the end of the list, and when rows change between that edge and the kept row ([hold.json](list-place/hold.json)). An `inverted` list always holds the lower edge, where `scrollToIndex` puts the row.
 7. `data-bake-scroll-index="number:index:animated:rows"` says in which rows the index counts. The core moves it with later rows of the same event.
-8. A scroll to a row or the end stops there, also when heights change. Rows that come or go end a scroll to the end, not one to a row ([goals.json](list-place/goals.json)). It is over when the rows in view are measured, the reader scrolls, or its row is gone.
+8. A scroll to a row or the end stops there, also when heights change. Added or removed rows end only a scroll to the end ([goals.json](list-place/goals.json)). It is over when the rows in view are measured, the reader scrolls, or its row is gone.
 
 The browser runs the same rule in `list-place.js`. [cases.json](list-place/cases.json) has Chromium's results for 59 changes, written by [measure.mjs](list-place/measure.mjs).
 
