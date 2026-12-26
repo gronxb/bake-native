@@ -139,6 +139,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   HostHearsEachDragDeviceTest: { aPagerAroundTheRootStaysInThreeDrags: 'all' },
+  HostEventInCommitDeviceTest: {
+    aFieldThatATurnHidesTellsChangeAndBlurAndThePageWorksOn: 'all',
+    aFieldThatJavaScriptRemovesSaysNothing: 'all',
+    aPromiseIsSettledBehindAHandlerAndAScriptThatThrow: 'all',
+  },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
   JoinedWordWidthDeviceTest: {
     anArabicWordIsAsWideAsTheOneTextThatIsMeasured: 'all',
@@ -146,6 +151,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   InnerDragAllocationDeviceTest: { aMoveThatNoScrollerInsideFollowsMakesNoObject: 'all' },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
+  NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
+  OwnWidthDeviceTest: {
+    aWordInAnAppFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+    aWordInTheSystemFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+  },
   LinesOfTheCoreDeviceTest: {
     aSpacedTextInABoxOfFixedSizeBreaksAsOneWithoutSpacing: 'all',
     aTextHasTheLinesOfTheCoreAlsoWhenTheBoxDoesNotTell: 'all',

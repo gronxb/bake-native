@@ -170,6 +170,22 @@ extension BakeNativeRootView {
   /// `BakeViewportCommitGate` alone decides whether, and when, that commits. `scrollSettled` says
   /// the page's scroll just ended, which UIKit's own flags may not show yet inside the callback.
   func commitViewportIfNeeded(scrollSettled: Bool = false, notifySafeAreaChange: Bool = true) {
+    // A view of the app can force a layout from its setter, and the core still holds the document then.
+    if host.applyingPatch {
+      let earlier = viewportCommitAfterPatch
+      viewportCommitAfterPatch = (
+        scrollSettled: scrollSettled || earlier?.scrollSettled == true,
+        notifySafeAreaChange: notifySafeAreaChange || earlier?.notifySafeAreaChange == true
+      )
+      host.enqueueCommand { [weak self] in
+        guard let self, let wanted = self.viewportCommitAfterPatch else { return }
+        self.viewportCommitAfterPatch = nil
+        self.commitViewportIfNeeded(
+          scrollSettled: wanted.scrollSettled, notifySafeAreaChange: wanted.notifySafeAreaChange
+        )
+      }
+      return
+    }
     let layoutInsets = effectiveLayoutSafeInsets()
     let safeFrame = effectiveSafeFrame(insets: layoutInsets)
     guard safeFrame.width > 0, let doc else { return }
@@ -480,9 +496,8 @@ extension BakeNativeRootView {
     }
   }
 
-  public func trimMemory() {
-    if let doc { _ = doc.use({ core in bake_native_doc_drain_release_queue(core) }) }
-  }
+  /// Frees the memory of removed views soon. The root does it by itself when the system warns the app.
+  public func trimMemory() { BakeMemoryTrim.shared.want(self, onlyWhileHidden: false) }
 
   #if DEBUG
   public func scrollContainerForTest(testId: String?, x: CGFloat, y: CGFloat) -> CGPoint? {
@@ -559,7 +574,7 @@ extension BakeNativeRootView {
       let isPageScroll = (anc === pageScrollView || anc === self) && usesPageScrollView
       ancestors.append(
         BakeLayoutDumpAncestorClip(
-          frameInWindow: anc.convert(anc.bounds, to: viewWindow),
+          clipInWindow: anc.convert(anc.bounds.inset(by: bakeClipInsets(of: anc)), to: viewWindow),
           clipsToBounds: anc.clipsToBounds,
           isHidden: anc.isHidden,
           alpha: anc.alpha,
