@@ -46,6 +46,8 @@ final class BakePageController: UIViewController {
   private(set) var barWithoutHeader: BakeBarState?
   /// The bar of the host's page under this one and the pages of ours below it, which can all leave at once.
   private var barBefore: BakeBarState?
+  /// The bar came with the transition that shows this page.
+  private var barSlidIn = false
   /// How often this page was laid out once more under its bar. For tests.
   private(set) var barLayouts = 0
 
@@ -95,8 +97,27 @@ final class BakePageController: UIViewController {
     nav.navigationBar.tintColor = spec?.tintColor ?? base.tint
     nav.navigationBar.prefersLargeTitles = base.largeTitles || spec?.largeTitle == true
     let hidden = spec?.hidden ?? base.hidden
-    if nav.isNavigationBarHidden != hidden { nav.setNavigationBarHidden(hidden, animated: animated) }
+    if nav.isNavigationBarHidden != hidden {
+      nav.setNavigationBarHidden(hidden, animated: animated)
+      barSlidIn = animated && !hidden
+    }
     syncBackSwipe()
+  }
+
+  /// UIKit works out the page's safe area while the bar slides in. In a controller that starts below the window's top it
+  /// moves the bar 10 points down after that (iOS 26) and leaves the page as it is, also with controllers of its own.
+  /// So a page that is under the bar when all rest is laid out once more.
+  private func startWhereTheBarEnds() {
+    guard barSlidIn, let nav = navigationController, nav.topViewController === self, nav.transitionCoordinator == nil else { return }
+    barSlidIn = false
+    guard !nav.isNavigationBarHidden else { return }
+    nav.view.layoutIfNeeded()
+    let bar = nav.navigationBar
+    let page = view.safeAreaInsets.top - additionalSafeAreaInsets.top
+    guard view.convert(bar.bounds, from: bar).maxY > page + 0.5 else { return }
+    barLayouts += 1
+    for each in [bar, nav.view, view] { each?.setNeedsLayout() }
+    nav.view.layoutIfNeeded()
   }
 
   /// While a page moves, `viewDidAppear` and `viewDidDisappear` follow. A swipe that runs keeps its delegate.
@@ -151,6 +172,8 @@ final class BakePageController: UIViewController {
       syncBackButtons(in: navigationController)
       BakeHiddenBarBackSwipe.sync(navigationController)
     }
+    // After the transition, which can still run here.
+    if barSlidIn { DispatchQueue.main.async { [weak self] in self?.startWhereTheBarEnds() } }
     entered?()
     entered = nil
   }
