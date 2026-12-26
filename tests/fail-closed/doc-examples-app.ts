@@ -44,7 +44,11 @@ export const AROUND: {
   inHost?: true;
   names?: Record<string, string>;
 }[] = [
-  { page: 'guides/lists.mdx', first: '<List', names: { names: `['Ada']` } },
+  {
+    page: 'guides/lists.mdx',
+    first: '<List',
+    names: { names: `['Ada']`, messages: `[{ id: '1', text: 'Hello' }]` },
+  },
   { page: 'guides/native-modules.mdx', first: '<Pressable', names: { showGreeting: '() => {}' } },
   {
     page: 'guides/styling-and-controls.mdx',
