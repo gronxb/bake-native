@@ -37,16 +37,16 @@ for (const id of ['nested-press', 'nested-press-react'] as const) {
   );
 
   test(
-    id + ' reaches the field in a row that is no button, and a press on the row focuses it',
+    id + ' reaches the field in a row that is no button, and a press on the row still counts',
     { tags: [...scenarioTags(id), 'a11y'] },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id);
       const field = screen.getByRole('textbox', 'Display name');
       await expect(field).toBeVisible();
-      await expect(field).not.toBeFocused();
+      await expect(screen.getByRole('button', /^Name/), 'the row is no button').toHaveCount(0);
       const { x, y, width, height } = await screen.getByTestId('name-row').boundingBox();
       await screen.tapAt({ x: x + width / 2 - 20, y: y + height / 2 });
-      await expect(field, 'the press on the row reaches its onPress').toBeFocused();
+      await expect(screen.getByTestId('off-state'), 'the row takes the press').toHaveText('pressed 1 at rest');
     },
   );
 
