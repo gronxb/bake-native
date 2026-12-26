@@ -488,6 +488,11 @@ impl BakeDesktopHost {
         self.state.console_sink = sink;
     }
 
+    /// Another clipboard than the computer's (`Clipboard::in_memory`).
+    pub fn set_clipboard(&mut self, clipboard: crate::platform::Clipboard) {
+        self.state.clipboard = clipboard;
+    }
+
     pub fn views_created(&self) -> u32 {
         self.doc.host.views_created()
     }

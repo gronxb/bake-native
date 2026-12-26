@@ -165,3 +165,34 @@ for (const c of hold.cases as HoldCase[]) {
     assert.equal(top(c.stays[1]) + (c.holds ? 0 : hold.height), c.holds ? 0 : hold.viewport);
   });
 }
+
+// 40 rows of 50 with an estimate of 100 in a list of 500. A row of 28 comes behind the one that was tapped.
+for (const [offset, tapped] of [
+  [800, 18],
+  [1500, 35],
+]) {
+  test(`a list that stops being stickyToBottom in the change that adds a row keeps its upper row, from ${offset}`, () => {
+    const old = Array.from({ length: 40 }, (_, i) => 'r' + i);
+    const layout = createTimelineLayout({ count: 40, estimatedHeight: 100, dynamic: true, stickyToBottom: true });
+    const show = (data: string[], stickyToBottom: boolean) =>
+      layout.syncConfig({
+        data,
+        keyExtractor: (row: string) => row,
+        estimatedHeight: 100,
+        dynamic: true,
+        stickyToBottom,
+      });
+    const topOf = (row: number) => layout.rowTop(row) - layout.scrollY;
+    layout.setViewport(500);
+    show(old, true);
+    old.forEach((key, i) => layout.measureRow(i, key, 50));
+    layout.onUserScroll(offset);
+    const before = topOf(tapped);
+
+    show(old.toSpliced(tapped + 1, 0, 'new'), false);
+    assert.equal(topOf(tapped), before, 'before the new row is measured');
+    layout.measureRow(tapped + 1, 'new', 28);
+    assert.equal(topOf(tapped), before);
+    assert.equal(topOf(tapped + 2), before + 50 + 28);
+  });
+}

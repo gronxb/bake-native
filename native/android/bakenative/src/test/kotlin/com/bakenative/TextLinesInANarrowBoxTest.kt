@@ -65,9 +65,11 @@ class TextLinesInANarrowBoxTest {
 
     private val word = "extraordinary"
 
-    // These Hebrew letters are as wide in either direction, so #1086 (the host measures them from left to right) does not
-    // move the box. By the font's widths each text has a size that ends its first line where each of [boxes] does.
+    // By the font's widths each text has a size that ends its first line where each of [boxes] does. The letters of
+    // [olam] are as wide in either direction. Those of [shalom] kern: measured from left to right, the box is too wide
+    // (#1086).
     private val olam = "\u05e2\u05d5\u05dc\u05dd"
+    private val shalom = "\u05e9\u05dc\u05d5\u05dd"
     private val hebrewWord = olam + "\u05e2\u05d5\u05dc\u05de\u05d5\u05ea"
     private val syllables = "\uad6d\uaddc".repeat(7)
 
@@ -83,6 +85,7 @@ class TextLinesInANarrowBoxTest {
     private val narrowerLines = listOf(
         Case("two words", latin, "some words", listOf("some", "words text")),
         Case("two Hebrew words", hebrew, "$olam $olam", listOf(olam, "$olam \u05e9\u05dc"), rtl = true),
+        Case("two Hebrew words that kern", hebrew, "$shalom $shalom", listOf(shalom, "$shalom \u05e9\u05dc"), rtl = true),
         Case(
             "7 of 14 Korean syllables", korean, syllables.take(7),
             listOf(syllables.take(6), syllables.substring(6, 12), syllables.drop(12)), space = "",

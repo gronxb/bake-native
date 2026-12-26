@@ -194,7 +194,7 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
     var target = fileURL
     if copyToCache {
       do {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bakenative-documents", isDirectory: true)
+        let dir = AppDirectories.current.temporary.appendingPathComponent("bakenative-documents", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let dest = dir.appendingPathComponent("\(UUID().uuidString)-\(fileURL.lastPathComponent)")
         try FileManager.default.copyItem(at: fileURL, to: dest)
