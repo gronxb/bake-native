@@ -291,8 +291,7 @@ extension BakeListMetrics {
   /// After a scroll. A closed run that left the screen needs only the cell that tells when it grows.
   private mutating func follow(_ empty: inout BakeListEmptyRuns, _ rows: Range<Int>, _ offset: CGFloat, _ slots: Int) -> Bool {
     empty.look(at: rows, in: self, offset: offset, slots: slots)
-    guard empty.marked.isEmpty, !extraEmptyRows.isEmpty else { return false }
-    if extraEmptyRows.contains(where: { isInView(rowOrigin(at: $0), offset: offset) }) { return false }
+    if extraEmptyRows.isEmpty || needs(extraEmptyRows, empty, offset) { return false }
     for row in extraEmptyRows {
       let run = empty.run(of: row)
       let nearest = empty.nearest(to: row, in: self, offset: offset)
@@ -303,6 +302,11 @@ extension BakeListMetrics {
     }
     extraEmptyRows.removeAll(keepingCapacity: true)
     return true
+  }
+
+  /// Whether a run needs more cells than the one that tells when it grows: one inside the viewport, not at its edge.
+  private func needs(_ extra: [Int], _ empty: BakeListEmptyRuns, _ offset: CGFloat) -> Bool {
+    !empty.marked.isEmpty || extra.contains { isInView(rowOrigin(at: $0), offset: offset) }
   }
 
   private mutating func askCore(_ empty: inout BakeListEmptyRuns, _ rows: Range<Int>, _ offset: CGFloat, _ slots: Int) -> Bool {
@@ -337,6 +341,8 @@ extension BakeListMetrics {
       empty.speakers.append(Int(empty.chosen[speaker]))
       for other in from..<place where other != speaker { empty.extra.append(Int(empty.chosen[other])) }
     }
+    // The core counts a run at the edge as in view. The next step of a scroll would take these cells away again.
+    if !needs(empty.extra, empty, offset) { empty.extra.removeAll(keepingCapacity: true) }
     if empty.speakers == shownEmptyRows && empty.extra == extraEmptyRows { return false }
     swap(&empty.speakers, &shownEmptyRows)
     swap(&empty.extra, &extraEmptyRows)
