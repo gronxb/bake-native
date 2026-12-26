@@ -456,10 +456,22 @@ mod tests {
         left: Cell<Option<usize>>,
         /// The name of the call that Windows refuses.
         refused: Cell<&'static str>,
+        /// What another call does just before the call of this name.
+        between: RefCell<Option<Between>>,
     }
 
+    type Between = (&'static str, Box<dyn FnOnce(&Memory)>);
+
     impl Memory {
+        fn meet(&self, call: &str) {
+            let other = self.between.borrow_mut().take_if(|(name, _)| *name == call);
+            if let Some((_, work)) = other {
+                work(self);
+            }
+        }
+
         fn change(&self, call: &str) -> Result<(), String> {
+            self.meet(call);
             if self.refused.get() == call {
                 return Err(format!("{call} refused"));
             }
@@ -486,6 +498,7 @@ mod tests {
 
     impl Machine for Memory {
         fn read_credential(&self, name: &str) -> Result<Option<(String, Vec<u8>)>, String> {
+            self.meet("read_credential");
             Ok(self.credentials.borrow().get(&name.to_lowercase()).cloned())
         }
 
@@ -583,6 +596,63 @@ mod tests {
             delete(&m, "s/Token").unwrap();
             assert!(m.is_empty());
         }
+    }
+
+    #[test]
+    fn a_value_of_before_is_found_by_the_letters_of_its_key() {
+        let m = Memory::default();
+        m.write_credential("s/Token", b"saved by 2.0.0").unwrap();
+        assert_eq!(text(&m, "s/token"), None);
+        assert_eq!(text(&m, "s/Token").as_deref(), Some("saved by 2.0.0"));
+    }
+
+    /// A read looks for the file first and for the credential second, and a write can move the value in between.
+    #[test]
+    fn a_read_finds_a_value_that_moves_between_its_two_looks() {
+        for (old, new) in [("old", "x".repeat(3000)), ("old", "new".into())] {
+            let m = Memory::default();
+            set(&m, "s/k", old.as_bytes()).unwrap();
+            let value = new.clone();
+            m.between.replace(Some(("read_credential", Box::new(move |m| set(m, "s/k", value.as_bytes()).unwrap()))));
+            assert_eq!(text(&m, "s/k"), Some(new));
+            assert!(m.between.borrow().is_none());
+        }
+    }
+
+    #[test]
+    fn a_read_ends_also_when_others_write_all_the_time() {
+        fn write(m: &Memory) {
+            set(m, "s/other", b"short").unwrap();
+            set(m, "s/other", &[b'x'; 3000]).unwrap();
+            m.between.replace(Some(("read_credential", Box::new(write))));
+        }
+        let m = Memory::default();
+        write(&m);
+        get(&m, "s/k").unwrap_err();
+        m.between.take();
+        assert_eq!(text(&m, "s/k"), None);
+    }
+
+    /// `getItemSync` is on the JS thread, and a write can wait half a second for a program that holds its file.
+    #[test]
+    fn a_read_does_not_wait_for_a_write() {
+        for (old, new, step) in [("old", "x".repeat(3000), "put_part"), (&*"y".repeat(3000), "new".into(), "delete_file")] {
+            let m = Memory::default();
+            set(&m, "s/k", old.as_bytes()).unwrap();
+            let before = old.to_string();
+            m.between.replace(Some((step, Box::new(move |m| assert_eq!(text(m, "s/k"), Some(before))))));
+            set(&m, "s/k", new.as_bytes()).unwrap();
+            assert!(m.between.borrow().is_none());
+            assert_eq!(text(&m, "s/k"), Some(new));
+        }
+    }
+
+    /// Texts of errors reach logs.
+    #[test]
+    fn no_error_names_the_key() {
+        let refused = failed(Err::<(), _>("Windows said no".into()), "write", "token").unwrap_err();
+        assert_eq!(refused.code, "E_FAILED");
+        assert_eq!(refused.message, "SecureStorage could not write the value: Windows said no");
     }
 
     #[test]
