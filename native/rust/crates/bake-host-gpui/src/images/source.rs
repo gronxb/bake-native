@@ -197,4 +197,36 @@ mod tests {
         assert!(load_source_bytes_ex("https://example.com/x.png", None, false).is_err());
         assert!(load_source_bytes_ex("   ", None, false).is_err());
     }
+    /// The WHATWG address of a file: every byte that a URL could read as something else is encoded.
+    fn address(path: &Path) -> String {
+        let text = path.to_str().unwrap().replace('\\', "/");
+        let mut out = String::from(if text.starts_with('/') { "file://" } else { "file:///" });
+        for byte in text.bytes() {
+            match byte {
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b':' | b'.' | b'-' | b'_' | b'~' => out.push(byte.into()),
+                _ => out.push_str(&format!("%{byte:02X}")),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_file_address_is_read_as_a_url() {
+        let dir = std::env::temp_dir().join(format!("bake-image-address-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Windows takes no `?` in a name.
+        let file = dir.join(if cfg!(windows) { "a#bc%d é 한.png" } else { "a#b?c%d é 한.png" });
+        std::fs::write(&file, b"picture").unwrap();
+        let read = load_source_bytes_ex(&address(&file), None, false);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(read.as_deref(), Ok(b"picture".as_slice()));
+    }
+
+    #[test]
+    fn a_file_address_that_names_another_file_in_a_url_says_what_to_write() {
+        for (source, part) in [("file:///r/a#b.png", "%23"), ("file:///r/a?b.png", "%3F"), ("file:///r/a.png ", "%20")] {
+            let error = load_source_bytes_ex(source, None, false).unwrap_err();
+            assert!(error.contains(part), "{source}: {error}");
+        }
+    }
 }
