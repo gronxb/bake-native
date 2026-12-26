@@ -352,7 +352,7 @@ export function supportMarkdown(css) {
       ],
     ),
     '',
-    'Anything else is an error, unless it is read as `typeof X` or tested as `globalThis.X` (feature detection):',
+    'Anything else is an error, unless your code asks first whether it exists. A test counts around the use: `typeof X`, or `globalThis.X` and a variable that holds it. So does a `try` around the use whose `catch` does not use the error:',
     '',
   );
   if (s.globals.members) {
@@ -488,6 +488,21 @@ export function supportMarkdown(css) {
         r.instead,
         r.targets.length === NATIVE.length ? 'every target, the web included' : names(r.targets),
       ]),
+    ),
+    '',
+  );
+  out.push('### `overflow-wrap` in nested text [#overflow-wrap-nested]', '');
+  out.push(
+    table(
+      ['`overflow-wrap` on', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          'A `Text` inside another `Text`',
+          'Counts for that part',
+          'No effect: the outermost `Text` decides for all of it, with its own or an inherited value',
+          'Set it on the outermost `Text` or on a parent of it',
+        ],
+      ],
     ),
     '',
   );

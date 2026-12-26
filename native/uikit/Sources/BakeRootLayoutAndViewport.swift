@@ -604,10 +604,15 @@ extension BakeNativeRootView {
     defer { bake_core_string_free(cPtr) }
     let coreJson = String(cString: cPtr)
     #if BAKE_DRAWN_LINES
-    let jsonStr = BakeLayoutDumpLogic.addDrawnLines(jsonString: coreJson) { nodePtrVal in
+    let label = { (nodePtrVal: UInt) -> BakeText? in
       guard let rawView = doc.use({ core in bake_native_doc_node_view(core, nodePtrVal) }) else { return nil }
-      return (bakeMountedView(rawView) as? BakeText)?.drawnLines
+      return bakeMountedView(rawView) as? BakeText
     }
+    let jsonStr = BakeLayoutDumpLogic.addDrawnLines(
+      jsonString: coreJson,
+      fromCore: { label($0)?.drawsCoreLines == true },
+      resolve: { label($0)?.drawnLines }
+    )
     #else
     let jsonStr = coreJson
     #endif

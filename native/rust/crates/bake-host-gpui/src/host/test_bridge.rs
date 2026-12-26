@@ -232,6 +232,43 @@ unsafe fn add_drawn_text(
     }
 }
 
+/// `font`: the families that drew each text, in the order of their first use. A text that was not drawn
+/// has none, and one that was drawn without a record says so: the comparison refuses it.
+///
+/// # Safety
+/// `nodes` must be a dump of a live document, with its addresses.
+#[cfg(any(test, feature = "layout-dump"))]
+unsafe fn add_drawn_fonts(nodes: &mut [serde_json::Value], drawn_text: &DrawnText) {
+    for n in nodes {
+        let Some(obj) = n.as_object_mut() else { continue };
+        let is = |key: &str| obj.get(key).and_then(|v| v.as_str()).unwrap_or("");
+        let ptr = obj.get("node_ptr").and_then(|v| v.as_i64()).unwrap_or(0) as u64 as usize;
+        if is("role") != "text" || is("text").is_empty() || ptr == 0 {
+            continue;
+        }
+        let node = ptr as *const Node;
+        let mut texts = vec![ptr];
+        texts.extend((&(*node).children).iter().map(|&c| c as usize));
+        // An inline box is drawn with the paragraph around it: it has the paragraph's faces.
+        let mut up = (*node).parent.cast_const();
+        while !texts.iter().any(|&t| drawn_text.is_drawn(t)) && !up.is_null() && (*up).kind == Tag::Text {
+            texts = vec![up as usize];
+            up = (*up).parent.cast_const();
+        }
+        if !texts.iter().any(|&t| drawn_text.is_drawn(t)) {
+            continue;
+        }
+        let mut names: Vec<&str> = Vec::new();
+        for name in texts.iter().filter_map(|&t| drawn_text.drawn_fonts(t)).flatten() {
+            if !names.contains(&name.as_str()) {
+                names.push(name);
+            }
+        }
+        let font = if names.is_empty() { "not recorded".to_owned() } else { names.join(", ") };
+        obj.insert("font".into(), font.into());
+    }
+}
+
 impl BakeDesktopHost {
     pub fn layout_dump_json(&self) -> String {
         self.layout_dump_json_with(&DrawnText::default())
@@ -243,32 +280,16 @@ impl BakeDesktopHost {
         let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&raw) else {
             return raw;
         };
-        let font_name = self
-            .state
-            .default_font_family
-            .as_ref()
-            .map_or("system-ui", |s| s.as_ref())
-            .to_owned();
         if let Some(nodes) = val.get_mut("nodes").and_then(|v| v.as_array_mut()) {
             #[cfg(any(test, feature = "layout-dump"))]
             unsafe {
                 add_drawn_text(nodes, drawn_text, |text| self.doc.text_lines(text));
+                add_drawn_fonts(nodes, drawn_text);
             }
             #[cfg(not(any(test, feature = "layout-dump")))]
             let _ = drawn_text;
             for n in nodes.iter_mut() {
                 if let Some(obj) = n.as_object_mut() {
-                    let (is_text_role, has_text) = {
-                        let role = obj.get("role").and_then(|v| v.as_str()).unwrap_or("");
-                        let txt = obj.get("text").and_then(|v| v.as_str()).unwrap_or("");
-                        (
-                            role == "text",
-                            !txt.is_empty(),
-                        )
-                    };
-                    if has_text && is_text_role {
-                        obj.insert("font".into(), serde_json::Value::String(font_name.clone()));
-                    }
                     // Fields break lines themselves, at line feeds only. A field with one line has no break, and
                     // neither have the bullets of a secure value.
                     let part = |key: &str| obj.get("field").and_then(|f| f.get(key)).and_then(|v| v.as_str());
@@ -435,7 +456,7 @@ impl BakeDesktopHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::drawn_text::NotDrawn;
+    use crate::drawn_text::{DrawnFonts, NotDrawn};
 
     #[test]
     fn the_layout_dump_keeps_the_error_of_a_failed_line_count() {
@@ -525,6 +546,39 @@ mod tests {
         assert_eq!(why("0/0/0"), Some("clipped".into()), "{dump}");
         assert_eq!(why("1/0"), Some("transparent".into()), "{dump}");
         assert_eq!(why("2/0"), None, "{dump}");
+    }
+
+    #[test]
+    fn the_layout_dump_names_the_faces_that_drew_and_not_the_default_font() {
+        let boxes: [(Tag, &str, &[&str]); 5] = [
+            (Tag::View, "a", &["aa"]),
+            (Tag::View, "a", &["bb"]),
+            (Tag::View, "a", &["cc"]),
+            (Tag::View, "a", &["dd"]),
+            (Tag::Text, "a", &["ee", "ff"]),
+        ];
+        let (mut host, nodes) = host_with("body { margin: 0 } .a { width: 200px }", &boxes);
+        host.set_default_font_family(Some("Wanted".into()));
+        let text = |i: usize| unsafe { (&(*nodes[i]).children)[0] as usize };
+        let mut drawn = DrawnText::default();
+        let drew = |drawn: &mut DrawnText, node, names: &[&str]| {
+            drawn.lines(node, 1);
+            drawn.fonts(node, &DrawnFonts::from_painter(|out| out.extend(names.iter().map(|&n| n.to_owned()))));
+        };
+        drew(&mut drawn, text(0), &["Helvetica"]);
+        drew(&mut drawn, text(1), &["Wanted", "Apple SD Gothic Neo"]);
+        drew(&mut drawn, text(2), &[]);
+        drew(&mut drawn, nodes[4] as usize, &["Geist"]);
+        let dump = dumped(&host, &drawn);
+        let font = |path: &str| {
+            let nodes = dump["nodes"].as_array().unwrap();
+            nodes.iter().find(|n| n["path"] == path).unwrap().get("font").cloned()
+        };
+        assert_eq!(font("0/0"), Some("Helvetica".into()), "{dump}");
+        assert_eq!(font("1/0"), Some("Wanted, Apple SD Gothic Neo".into()), "{dump}");
+        assert_eq!(font("2/0"), Some("not recorded".into()), "{dump}");
+        assert_eq!(font("3/0"), None, "nothing drew it: {dump}");
+        assert_eq!((font("4/0"), font("4/1")), (Some("Geist".into()), Some("Geist".into())), "{dump}");
     }
 
     /// Inline boxes are drawn with their paragraph, which has no text and so no count of its own.

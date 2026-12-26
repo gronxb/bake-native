@@ -108,6 +108,7 @@ abstract class StackTestBase {
         val views = HashMap<String, View>()
         val entered = ArrayList<String>()
         val popped = ArrayList<String>()
+        val prevented = ArrayList<String>()
 
         /** The pages that the header followed, in this order. */
         val headerPages = ArrayList<View?>()
@@ -132,12 +133,10 @@ abstract class StackTestBase {
                 onTabBarHostChanged = root::setTabBarHostView,
                 onBackToFirstTab = root::selectFirstTab,
                 onSyncPageHeader = root::syncPageHeader,
+                prevented = prevented::add,
             )
             root.screenStack = stack
         }
-
-        /** The back button of the header. */
-        fun popByHeader() = stack.popActive()
 
         /** What JavaScript sends for a stack with this `stackId`. */
         fun inStack(id: String, action: String, payload: Map<String, Any> = emptyMap()): Any =
@@ -178,6 +177,19 @@ abstract class StackTestBase {
             place.window.addView(root, FrameLayout.LayoutParams(320, 470))
             frames(100)
         }
+
+        /** What the state machine of `@bake-native/screens` sends for an entry with `preventDismiss`. */
+        fun protect(key: String, on: Boolean = true) = apply { stack.call("preventDismiss", listOf(key, on)) }
+
+        fun protectInTab(key: String, on: Boolean = true, id: String = "home") = apply {
+            stack.call("stack", listOf(id, "preventDismiss", mapOf("key" to key, "on" to on)))
+        }
+
+        /** The app takes the top page out of its list. */
+        fun popByApp() = stack.call("pop", emptyList())
+
+        /** The back button of the header. */
+        fun popByHeader() = stack.popActive()
 
         fun push(key: String) = apply {
             views[key] = addTo(content)
