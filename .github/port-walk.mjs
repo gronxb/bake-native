@@ -347,6 +347,15 @@ const toEnd = async (ms) => {
     );
   }
 };
+/** What the lists wrote since the last call (the probe of port-build.sh), and where the open thread stands. */
+let listed = 0;
+const tellLists = async (title) => {
+  const written = fs.readFileSync(log).subarray(listed).toString().split('\n');
+  listed = fs.statSync(log).size;
+  const lines = written.filter((line) => /PROBE|^LIST /.test(line) && !/sticky false/.test(line));
+  say(`SEEN ${title}: ${await stands()}; ${lines.length} lines of the list, the last 200`);
+  for (const line of lines.slice(-200)) say(`  ${line.slice(Math.max(0, line.indexOf('PROBE'))).trim()}`);
+};
 const thread = async (title) => {
   await row(title);
   await click(`${title}*`, clear);
@@ -428,9 +437,15 @@ async function walk() {
   });
   await part(8, 'an answer with everything', async () => {
     await thread('Fix the login');
-    // From its end to its beginning: Korean, a task, a table, a quote, code.
-    for (const words of ['한국어 문장도', 'Unit tests', 'Signed out', 'The old cookies stay', 'Response.redirect']) {
-      const there = () => hasInSight(`*${words}*`);
+    // From its end to its beginning: Korean, a task, a table, a quote, code. Code with colours has a text for each colour.
+    for (const words of [
+      '한국어 문장도',
+      'Unit tests',
+      'Signed out',
+      'The old cookies stay',
+      /Response\.redirect|^redirect$/,
+    ]) {
+      const there = () => hasInSight(words instanceof RegExp ? words : `*${words}*`);
       await wheel(700, mac ? 200 : 240, 60, there);
       check(await there(), `not on the screen: ${words}`);
       await look(words);
@@ -469,17 +484,28 @@ async function walk() {
   });
   await part(12, 'the steps and an output', async () => {
     // Its first turn has the commands; the newest ones of the long thread have none.
+    listed = fs.statSync(log).size;
     await thread('Fix the login');
+    await tellLists('12, opened');
     const asked = () => hasInSight(/Can you find out why\?$/);
-    check(await reach(mac ? 200 : 240, 120, asked), 'the first message is not reached');
+    const opened = await stands();
+    const way = [];
+    check(await reach(mac ? 200 : 240, 120, asked, way), 'the first message is not reached');
+    const found = await stands();
+    await sleep(1500);
+    // Where the thread stood: as it opened, as the first message came, 1.5 s later, and after the press.
+    say(`SEEN 12: opened ${opened} || ${way.length} turns, then ${found} || at rest ${await stands()}`);
     // The one of the first message: the next below it.
     const worked = async () => {
       const top = pick(await all(), /Can you find out why\?$/, (node) => !inList(node))[0]?.y ?? 0;
       return pick(await all(), 'Worked for*', (node) => !inList(node) && node.y > top).sort((a, b) => a.y - b.y)[0];
     };
     const row = await until('Worked for*', worked);
+    await tellLists('12, before the press');
     await ask({ do: 'click', x: row.x + row.w / 2, y: row.y + row.h / 2 });
     await sleep(900);
+    await tellLists('12, after the press');
+    say(`SEEN 12: pressed "${row.name}" at ${Math.round(row.y - frame.y)}, then ${await stands()}`);
     const now = await until('Worked for*', worked);
     // Steps of one kind may lie in one line, for example "Ran 2 commands, edited 1 file".
     if (!(await has(/pnpm test/))) await click(/^(Ran|Edited|Searched|Read)\b/, (node) => !inList(node));
@@ -493,20 +519,27 @@ async function walk() {
     check(await reach(mac ? -100 : -120, 20, () => hasInSight(output)), 'the output does not come in sight');
   });
   await part(15, 'six lines', async () => {
+    // The end that check 16 misses is lost before the message is sent: here, or as the thread opens.
+    listed = fs.statSync(log).size;
     await thread('Upgrade the');
+    await tellLists('15, opened');
     const height = async () => (await field('Ask anything')).h;
     const one = await height();
     await type('Ask anything', '1\n2\n3\n4\n5\n6');
     const six = await height();
+    await tellLists('15, with six lines');
     await type('Ask anything', '');
     await sleep(500);
     const again = await height();
+    await tellLists('15, empty again');
     check(six > one && again === one, `heights ${one}, ${six}, ${again}`);
     return `heights ${one}, ${six}, ${again}`;
   });
   await part(16, 'a message', async () => {
     let logged = fs.statSync(log).size;
+    listed = logged;
     await thread('Upgrade the');
+    await tellLists('16, opened');
     await type('Ask anything', 'Hello from the runner');
     await enter();
     await until('an empty field', async () => ((await field('Ask anything')).value ?? '') === '');
@@ -652,10 +685,16 @@ async function walk() {
     await see(/^approval needed$/i);
     await sleep(500);
     // Its end may be cut in the card, and the tree tells all of it: only read, the picture shows it.
-    const [command] = pick(await all(), /rm -rf build/, (node) => !inList(node));
+    // The text is higher than its box, which scrolls: its middle can lie below the window, so `pick` leaves it out.
+    const nodes = await all();
+    const command = nodes.find((node) => node.name.includes('rm -rf build') && !inList(node));
     check(command, 'the command is not in the card');
-    const edge = pick(await all(), 'Allow once')[0];
-    check(edge && command.y + command.h <= edge.y, 'the command goes under the buttons');
+    const [title, edge] = [pick(nodes, 'command', (node) => !inList(node))[0], pick(nodes, 'Allow once')[0]];
+    check(title && edge, 'the title or the first button is not in view');
+    const [top, room] = [title.y + title.h, edge.y - title.y - title.h];
+    check(command.y >= top - 1 && command.y < edge.y - 40, 'the command does not begin between the title and the buttons');
+    // The box is at most 160 high.
+    check(room >= 60 && room <= 200, `the room of the command is ${room} high`);
     check((await has('Decline')) && (await has('Allow once')), 'the buttons are not in view');
     await look('long command');
     const shown = await names();
