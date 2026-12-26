@@ -36,7 +36,19 @@ impl DocCore {
         let line = if font.line_height > 0.0 { Some(font.line_height) } else { line };
         let limit = n.shared_line_limit.unwrap_or(n.computed.number_of_lines);
         let lines = most_lines(n.text.as_deref().unwrap_or(""), limit);
-        line.zip(lines).is_some_and(|(line, lines)| self.layout.ends_inside(n.layout_id, line * lines as f32))
+        let height = line.zip(lines).map(|(line, lines)| line * lines as f32);
+        self.layout.ends_inside(n.layout_id, height, |page| self.sticks_in(page))
+    }
+
+    /// Whether a box in the page can be sticky: its limit is the end of what the page holds, with all that runs out.
+    /// Deeper boxes have the limit of their parent.
+    unsafe fn sticks_in(&self, page: LayoutNodeId) -> bool {
+        let root = &*self.root;
+        page != root.layout_id
+            || root.children.iter().any(|&child| {
+                let style = &(*child).computed;
+                style.position == POSITION_STICKY || style.display == DISPLAY_CONTENTS
+            })
     }
 
     /// Whether the size of `node` does not depend on its text. Not for a text in a line: that one has no size of its
@@ -93,19 +105,20 @@ impl<H: NativeHostConfig> Doc<H> {
             return false;
         }
         let text = (*node).text.as_deref().unwrap_or("");
-        let mut line = None;
+        let (mut line, mut known) = (None, true);
         if (*node).computed.inherited.line_height <= 0.0 {
             // The last layout measured a text of the same kind, so its height has at least one line of this font.
             let height = self.layout.leaf_content_height(id);
-            if was_ascii != text.is_ascii() || (height == 0.0 && !text.is_empty()) {
-                return false;
-            }
-            line = text.is_ascii().then_some(height);
+            known = was_ascii == text.is_ascii() && (height > 0.0 || text.is_empty());
+            line = (known && text.is_ascii()).then_some(height);
         }
         if self.text_ends_inside(node, line) {
             // A later layout has to measure the text: then something else can end elsewhere.
             self.layout.mark_dirty(id);
             return true;
+        }
+        if !known {
+            return false;
         }
         let width = MeasureWidth::Definite(self.layout.leaf_width(id));
         let (styled, fonts) = (self.styled_measure, self.styled_font_metrics);

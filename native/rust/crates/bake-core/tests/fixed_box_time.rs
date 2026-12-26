@@ -62,3 +62,59 @@ fn quotes() {
         }
     }
 }
+
+/// A counter in the last line of what a scroll view holds: more lines of it would change the scroll range.
+#[test]
+#[ignore = "a timed run"]
+fn a_counter_at_the_end() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.set_hooks(DocHooks { measure_text: Some(measure), ..Default::default() });
+        let root = doc.root;
+        let scroll = node(&mut doc, root, Tag::ScrollView, "overflow: scroll; width: 390px; height: 64px");
+        let row = node(&mut doc, scroll, Tag::View, "height: 64px; flex-shrink: 0; align-items: flex-end");
+        let text = node(&mut doc, row, Tag::Text, "font-size: 16px; width: 104px; height: 20px");
+        doc.set_text(text, "$1.00");
+        doc.commit(390., 844.);
+        const UPDATES: usize = 20_000;
+        let words: Vec<String> = (0..UPDATES).map(|i| format!("${}.{:02}", 100 + i / 100, i % 100)).collect();
+        for _ in 0..9 {
+            let start = Instant::now();
+            for (update, words) in words.iter().enumerate() {
+                doc.set_text(text, words);
+                doc.commit(390., 844.);
+                if update % 64 == 0 {
+                    doc.host.calls.clear();
+                }
+            }
+            println!("{:.3} us per update of 1 text, {} layouts", start.elapsed().as_nanos() as f64 / 1e3 / UPDATES as f64, doc.layout_runs);
+        }
+    }
+}
+
+#[test]
+#[ignore = "a timed run"]
+fn a_new_letter_spacing_for_a_thousand_texts() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.set_hooks(DocHooks { measure_text: Some(measure), ..Default::default() });
+        let root = doc.root;
+        let column = node(&mut doc, root, Tag::View, "flex-shrink: 0; letter-spacing: 1px");
+        for i in 0..1000 {
+            let text = node(&mut doc, column, Tag::Text, "font-size: 16px; width: 104px; height: 20px; flex-shrink: 0");
+            doc.set_text(text, &format!("${i}.00"));
+        }
+        doc.commit(390., 844.);
+        const COMMITS: usize = 100;
+        for _ in 0..9 {
+            let start = Instant::now();
+            for i in 0..COMMITS {
+                let spacing = 2 + i % 2;
+                doc.set_attr(column, "style", Some(&format!("flex-shrink: 0; letter-spacing: {spacing}px")));
+                doc.commit(390., 844.);
+                doc.host.calls.clear();
+            }
+            println!("{:.1} us per commit of 1,000 texts, {} layouts", start.elapsed().as_nanos() as f64 / 1e3 / COMMITS as f64, doc.layout_runs);
+        }
+    }
+}

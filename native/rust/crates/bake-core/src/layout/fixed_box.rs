@@ -34,17 +34,18 @@ impl TaffyLayout {
         })
     }
 
-    /// Whether no scroll range can change when the content of `id` gets up to `height` high and no wider than its box:
-    /// it ends inside the next box around it that scrolls, as the content before it did, or above the end of what that
-    /// box holds without it. Asks the last layout only. False where this is not certain.
-    pub(crate) fn ends_inside(&self, id: LayoutNodeId, height: f32) -> bool {
+    /// Whether no scroll range can change when the content of `id` gets up to `height` high (`None`: not known) and no
+    /// wider than its box: it ends inside the next box around it that scrolls, as the content before it did, or above
+    /// the end of what that box holds without it. `sticks`: whether something in that page, given by its id, reads the
+    /// end of what runs out. Asks the last layout only. False where this is not certain.
+    pub(crate) fn ends_inside(&self, id: LayoutNodeId, height: Option<f32>, sticks: impl Fn(LayoutNodeId) -> bool) -> bool {
         let old = self.leaf_content_height(id);
         let Ok(own) = self.tree.layout(id) else { return false };
         if own.size.height <= 0.0 || !self.runs_out_alike(id, (0.0, old)) {
             return false;
         }
         let fitted = self.runs_out_alike(id, (0.0, 0.0));
-        let mut end = own.border.top + own.padding.top + self.grid.measured(height.max(old));
+        let mut end = own.border.top + own.padding.top + height.map_or(f32::INFINITY, |height| self.grid.measured(height.max(old)));
         let mut inner = id;
         loop {
             // What runs out of a placed box belongs to its containing block, which is not always the next box.
@@ -61,7 +62,11 @@ impl TaffyLayout {
                 let held = if fitted { l.scrollable_overflow_rect.bottom() } else { 0.0 };
                 // What a scroll box holds never ends above its own end.
                 let room = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
-                return end <= held || (end <= room && (!is_page || page_ends_with_boxes(m)));
+                return end <= held || if is_page {
+                    page_ends_with_boxes(m) && (end <= room || !sticks(outer))
+                } else {
+                    end <= room
+                };
             }
             inner = outer;
         }

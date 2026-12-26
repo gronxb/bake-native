@@ -220,6 +220,67 @@ fn a_text_that_ended_inside_counts_in_the_next_layout() {
     }
 }
 
+/// A page with a bar and a text below it, and the limit of the bar when it is sticky.
+unsafe fn bar_page(bar: &str, words: &str) -> (Box<Doc>, *mut Node, *mut Node) {
+    let mut doc = mock_doc();
+    let root = doc.root;
+    let above = node(&mut doc, root, Tag::View, bar);
+    let text = node(&mut doc, root, Tag::Text, LINES);
+    doc.set_text(text, words);
+    doc.commit(300., 100.);
+    (doc, above, text)
+}
+
+unsafe fn bar_limit(doc: &Doc, bar: *mut Node) -> Option<f32> {
+    doc.host.views[&MockHostConfig::view_from_raw((*bar).view)].sticky.map(|sticky| sticky.limit_h)
+}
+
+const BAR: &str = "height: 10px; flex-shrink: 0";
+const STICKY_BAR: &str = "height: 10px; flex-shrink: 0; position: sticky; top: 0";
+
+/// A sticky box in the page moves as far as the text reaches. Without one nobody asks, so no layout runs.
+#[test]
+fn other_words_in_the_page_run_a_layout_only_for_a_sticky_box() {
+    unsafe {
+        for (bar, layouts) in [(BAR, 0), (STICKY_BAR, 1)] {
+            let (mut doc, above, text) = bar_page(bar, "one");
+            let (before, runs) = (bar_limit(&doc, above), doc.layout_runs);
+            doc.set_text(text, LONG);
+            doc.commit(300., 100.);
+            assert_eq!(doc.layout_runs - runs, layouts, "{bar}");
+            let (new, new_above, _) = bar_page(bar, LONG);
+            let want = bar_limit(&new, new_above);
+            assert_eq!(before != want, bar == STICKY_BAR, "SETUP: {before:?} {want:?}");
+            assert_eq!(bar_limit(&doc, above), want, "{bar}");
+        }
+    }
+}
+
+/// The box becomes sticky in the commit of the new words, before them or after them, or in the commit after it.
+#[test]
+fn a_box_in_the_page_that_becomes_sticky_gets_the_limit_of_the_new_words() {
+    unsafe {
+        let (new, new_above, _) = bar_page(STICKY_BAR, LONG);
+        let want = bar_limit(&new, new_above);
+        assert!(want.is_some_and(|limit| limit > 100.), "SETUP: {want:?}");
+        for order in ["before", "after", "next commit"] {
+            let (mut doc, above, text) = bar_page(BAR, "one");
+            if order == "before" {
+                doc.set_attr(above, "style", Some(STICKY_BAR));
+            }
+            doc.set_text(text, LONG);
+            if order == "next commit" {
+                doc.commit(300., 100.);
+            }
+            if order != "before" {
+                doc.set_attr(above, "style", Some(STICKY_BAR));
+            }
+            doc.commit(300., 100.);
+            assert_eq!(bar_limit(&doc, above), want, "{order}");
+        }
+    }
+}
+
 /// No box in the page has a height, so the page ends where the text does, also far above the end of the window.
 #[test]
 fn other_words_change_the_height_of_a_page_without_boxes() {
