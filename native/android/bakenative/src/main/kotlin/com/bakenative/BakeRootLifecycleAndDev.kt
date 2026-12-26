@@ -166,6 +166,7 @@ internal fun BakeNativeRootView.sendHostEventValueImpl(name: String, payload: An
         devState.pendingHostEvents.enqueue(name, payload)
         return
     }
+    if (heldUntilTheBatchEnds { sendHostEventValueImpl(name, payload) }) return
     jniDispatchHostEvent(h, name, payload)
     onAfterNativeMutation()
 }
@@ -174,6 +175,8 @@ internal fun BakeNativeRootView.updateVisibilityImpl(state: String) {
     val visible = state == "visible" && !devState.activityStopped
     devState.visibilityTracker.transition(if (visible) "visible" else "hidden") { next ->
         sendHostEventValue("__bakeVisibility", next)
+        val memory = BakeNativeRootView.memoryTrim
+        if (visible) memory.shown(this) else memory.hidden(this)
     }
 }
 
@@ -565,6 +568,7 @@ private fun BakeNativeRootView.endDocumentAndObservers() {
         nativeHandle = 0L
         freed = jniDestroy(h)
     }
+    BakeNativeRootView.closed(this)
     installedModules.releaseAll()
     if (!freed) {
         // Called from inside the document: the page leaves the screen now, the rest follows.

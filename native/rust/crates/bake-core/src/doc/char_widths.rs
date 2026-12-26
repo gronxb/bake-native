@@ -1,66 +1,16 @@
-//! The default width of a text field, kept on its node, and the character widths of each font one
-//! uses, kept until the fonts change: a new `size`, or a font used before, asks the host for none.
+//! The default width of a text field, kept on its node, and the widths of a few characters of a font: the ones a text
+//! field needs, "W" and "…". They are kept for all nodes (`font_cache`), so a font used before asks the host for none.
+use super::font_cache::Font;
 use super::measurement::Measurement;
 use super::text_measure::node_font_families;
 use super::*;
 use crate::controls::input_size;
 use crate::text_field_size::{CharWidths, DefaultWidth, fallback_width, intrinsic_width};
 
-/// Enough for the fonts of one screen. A miss past it replaces the oldest entry.
-const CAPACITY: usize = 32;
-
-struct Entry {
-    families: Vec<String>,
-    size: f32,
-    weight: u16,
-    italic: bool,
-    dpr: f32,
-    widths: CharWidths,
-}
-
-#[derive(Default)]
-pub(super) struct CharWidthCache {
-    entries: Vec<Entry>,
-    oldest: usize,
-    /// Changes when the fonts may have: a `DefaultWidth` of another generation is stale.
-    generation: u32,
-    default_widths: u64,
-}
-
-impl CharWidthCache {
-    pub fn clear(&mut self) {
-        self.entries.clear();
-        self.oldest = 0;
-        self.generation = self.generation.wrapping_add(1);
-    }
-
-    fn get(&self, families: &[String], size: f32, weight: u16, italic: bool, dpr: f32) -> Option<CharWidths> {
-        self.entries
-            .iter()
-            .find(|e| {
-                e.size == size && e.weight == weight && e.italic == italic && e.dpr == dpr && e.families == families
-            })
-            .map(|e| e.widths)
-    }
-
-    fn insert(&mut self, families: &[String], size: f32, weight: u16, italic: bool, dpr: f32, widths: CharWidths) {
-        if self.entries.len() < CAPACITY {
-            self.entries.push(Entry { families: families.to_vec(), size, weight, italic, dpr, widths });
-        } else {
-            // Keep the names' buffers: an animated font size replaces an entry each frame.
-            let entry = &mut self.entries[self.oldest];
-            families.clone_into(&mut entry.families);
-            (entry.size, entry.weight, entry.italic) = (size, weight, italic);
-            (entry.dpr, entry.widths) = (dpr, widths);
-            self.oldest = (self.oldest + 1) % CAPACITY;
-        }
-    }
-}
-
 impl DocCore {
     /// How many default text field widths layout has computed.
     pub fn default_width_runs(&self) -> u64 {
-        self.field_fonts.default_widths
+        self.fonts.borrow().default_widths
     }
 }
 
@@ -72,14 +22,14 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
         styled_measure: Option<StyledMeasureFn>,
         styled_font_metrics: Option<StyledFontMetricsFn>,
     ) -> f32 {
-        let (dpr, fonts) = (self.dpr, self.field_fonts.generation);
+        let (dpr, fonts) = (self.dpr, self.fonts.borrow().generation);
         if let Some(kept) = n.default_width.get()
             && kept.fonts == fonts
             && kept.dpr == dpr
         {
             return kept.width;
         }
-        self.field_fonts.default_widths += 1;
+        self.fonts.borrow_mut().default_widths += 1;
         let size = input_size(n.get_attr("size"));
         let width = if self.available() {
             intrinsic_width(size, self.char_widths(n, styled_measure, styled_font_metrics), dpr)
@@ -97,23 +47,16 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
         styled_measure: Option<StyledMeasureFn>,
         styled_font_metrics: Option<StyledFontMetricsFn>,
     ) -> CharWidths {
-        let i = &n.computed.inherited;
-        let (size, weight, italic) = (i.font_size, i.font_weight, i.font_style != 0);
-        let families = node_font_families(n);
-        let mut widths = match self.field_fonts.get(families, size, weight, italic, self.dpr) {
+        let asked = Font::of(n, self.dpr);
+        let Font { families, size, weight, italic, .. } = asked;
+        let kept = self.fonts.borrow().widths(asked);
+        let mut widths = match kept {
             Some(widths) => widths,
             None => {
-                let font = self.hooks.query_node_font_metrics(styled_font_metrics, n).unwrap_or_default();
+                let font = self.font_metrics(styled_font_metrics, n).unwrap_or_default();
                 let exact = self.char_advances.and_then(|f| f(self.hooks.ctx, families, size, weight, italic));
                 let (x, zero) = exact.unwrap_or_else(|| {
-                    let mut advance = |ch: &str| {
-                        styled_measure
-                            .filter(|_| !families.is_empty())
-                            .and_then(|sm| self.styled(sm, n, ch, 1, f32::INFINITY, 0))
-                            .unwrap_or_else(|| self.measure(Some(n), ch, size, weight, 1, f32::INFINITY))
-                            .0
-                    };
-                    (advance("x"), advance("0"))
+                    (self.one_line(n, "x", styled_measure).0, self.one_line(n, "0", styled_measure).0)
                 });
                 // A host that reports no widths gets Blink's Apple rule
                 // (`SimpleFontData::PlatformInit`): the advance of 'x' and the rounded ascent.
@@ -126,49 +69,48 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
                     letter_spacing: 0.0,
                 }
                 .for_family(families.first().map_or("", String::as_str));
-                self.field_fonts.insert(families, size, weight, italic, self.dpr, widths);
+                self.fonts.borrow_mut().keep_widths(asked, widths);
                 widths
             }
         };
-        widths.letter_spacing = i.letter_spacing;
+        widths.letter_spacing = n.computed.inherited.letter_spacing;
         widths
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn avg(avg: f32) -> CharWidths {
-        CharWidths { avg, ..Default::default() }
+    /// The size of `text` in `n`'s font on one line, without letter spacing.
+    unsafe fn one_line(&mut self, n: &Node, text: &str, styled_measure: Option<StyledMeasureFn>) -> (f32, f32) {
+        let i = &n.computed.inherited;
+        styled_measure
+            .filter(|_| !node_font_families(n).is_empty())
+            .and_then(|sm| self.styled(sm, n, text, 1, f32::INFINITY, 0))
+            .unwrap_or_else(|| self.measure(Some(n), text, i.font_size, i.font_weight, 1, f32::INFINITY))
     }
 
-    #[test]
-    fn only_the_same_font_at_the_same_scale_shares_widths() {
-        let mut cache = CharWidthCache::default();
-        let inter = ["Inter".to_owned()];
-        cache.insert(&inter, 14.0, 400, false, 2.0, avg(7.0));
-        assert_eq!(cache.get(&inter, 14.0, 400, false, 2.0).unwrap().avg, 7.0);
-        assert!(cache.get(&[], 14.0, 400, false, 2.0).is_none());
-        assert!(cache.get(&inter, 15.0, 400, false, 2.0).is_none());
-        assert!(cache.get(&inter, 14.0, 700, false, 2.0).is_none());
-        assert!(cache.get(&inter, 14.0, 400, true, 2.0).is_none());
-        assert!(cache.get(&inter, 14.0, 400, false, 3.0).is_none());
-        cache.clear();
-        assert!(cache.get(&inter, 14.0, 400, false, 2.0).is_none());
-    }
-
-    #[test]
-    fn a_full_cache_replaces_its_oldest_font() {
-        let mut cache = CharWidthCache::default();
-        let inter = ["Inter".to_owned()];
-        for n in 0..CAPACITY {
-            cache.insert(&[], n as f32, 400, false, 1.0, avg(1.0));
+    /// The size of "W" in `n`'s font, without letter spacing: as high as any line of the font.
+    pub unsafe fn widest_letter(&mut self, n: &Node, styled_measure: Option<StyledMeasureFn>) -> (f32, f32) {
+        if !self.available() {
+            // No host to ask. A width of 0 says nothing about the font, and the height is the one of every text then.
+            return (0., (n.computed.inherited.font_size * 1.25).ceil());
         }
-        cache.insert(&inter, CAPACITY as f32, 700, true, 2.0, avg(9.0));
-        assert_eq!(cache.entries.len(), CAPACITY);
-        assert!(cache.get(&[], 0.0, 400, false, 1.0).is_none());
-        assert!(cache.get(&[], 1.0, 400, false, 1.0).is_some());
-        assert_eq!(cache.get(&inter, CAPACITY as f32, 700, true, 2.0).unwrap().avg, 9.0);
+        let font = Font::of(n, self.dpr);
+        let kept = self.fonts.borrow().widest_letter(font);
+        if let Some(size) = kept {
+            return size;
+        }
+        let size = self.one_line(n, "W", styled_measure);
+        self.fonts.borrow_mut().keep_widest_letter(font, size);
+        size
+    }
+
+    /// The width of the "…" of a cut line in `n`'s font. `ask` gets it from the host.
+    pub fn ellipsis(&mut self, n: &Node, numeric: u8, ask: impl FnOnce(&mut Self) -> f32) -> f32 {
+        let font = Font::of(n, self.dpr);
+        let kept = self.fonts.borrow().ellipsis(font, numeric);
+        if let Some(width) = kept {
+            return width;
+        }
+        let width = ask(self);
+        self.fonts.borrow_mut().keep_ellipsis(font, numeric, width);
+        width
     }
 }

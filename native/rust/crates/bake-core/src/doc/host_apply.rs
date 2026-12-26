@@ -148,6 +148,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 h: self.viewport_h,
             };
             (*node).applied.frame = Some(rf);
+            let n = &(*node).computed;
+            self.page_painted(node, n.background_color, n.opacity, page_background::Change::Paint);
             (rf, PagePlace::ORIGIN, (0.0, 0.0), rf)
         } else if hidden {
             (Frame::default(), PagePlace::ORIGIN, (0., 0.), Frame::default())
@@ -248,8 +250,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.host_calls += 1;
             }
             (*node).view = std::ptr::null_mut();
+            self.page_box_changed(node, page_background::Change::Kind);
             (*node).applied = Applied::default();
-            self.page_background_changed(page_background::Change::Kind);
             (*node).dirty |= DIRTY_INITIAL;
             dirty = (*node).dirty;
             recreated_view = true;
@@ -354,7 +356,12 @@ impl<H: NativeHostConfig> Doc<H> {
         };
 
         let mut inline_changed = false;
+        if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
+            self.settle_narrow_text(node, vk, my_frame, &mut dirty);
+        }
         if (*node).paragraph.is_some() {
+            // The core breaks these lines. Balanced ones are of a wider box, and Chromium balances no text that overflows.
+            (*node).balanced_text = None;
             let changes = if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
                 self.place_paragraph(node, my_frame, stats)
             } else if dirty & (DIRTY_VISUAL | DIRTY_SUBTREE | DIRTY_STYLE) != 0 {
@@ -407,12 +414,8 @@ impl<H: NativeHostConfig> Doc<H> {
                     &(*node).computed, in_port(my_in_scroll), in_port(sticky_limit), size, insets,
                 )
             };
-            if sticky.is_none() && (*node).applied.sticky.is_some() {
-                if self.host.supports(|h| h.set_sticky.is_some()) {
-                    self.host.set_sticky(H::view_from_raw(view), None);
-                    stats.host_calls += 1;
-                }
-                (*node).applied.sticky = None;
+            if sticky.is_none() {
+                stats.host_calls += self.clear_sticky(node);
             }
 
             if dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_INHERIT | DIRTY_A11Y |
@@ -604,6 +607,15 @@ impl<H: NativeHostConfig> Doc<H> {
         // The children have their new places, so the host knows its content too.
         if layout_ran && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
             self.limit_scroll(node);
+        }
+        // A new view stands at 0. Nobody scrolled, so this is no `scroll` event.
+        if recreated_view
+            && vk == VIEW_KIND_SCROLL
+            && ((*node).scroll_x, (*node).scroll_y) != (0.0, 0.0)
+            && !self.scroll_moves.contains(&node)
+        {
+            self.tell_scroll(node, false);
+            stats.host_calls += 1;
         }
 
         (*node).dirty = 0;

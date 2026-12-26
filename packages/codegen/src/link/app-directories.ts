@@ -149,6 +149,8 @@ pub struct AppDirectories {
     pub databases: PathBuf,
     /// For the files of kv-storage. On macOS the system keeps those values.
     pub key_values: PathBuf,
+    /// For the encrypted files of secure-storage. None when nothing in the folders above is kept.
+    pub secrets: Option<PathBuf>,
     /// Where each program had a folder of its name for them before.
     pub old_key_values: Option<PathBuf>,
     /// Where the databases of all BakeNative apps were together before. Only \`bake dev\` looks there, for a note.
@@ -172,6 +174,7 @@ impl AppDirectories {
                 temporary: own.join("Temp"),
                 databases: own.join("sqlite"),
                 key_values: own.join("kv-storage"),
+                secrets: None,
                 old_key_values: None,
                 shared_databases: None,
             };
@@ -184,6 +187,7 @@ impl AppDirectories {
             temporary: system.temporary.join("BakeNative").join(id),
             databases: own.join("sqlite"),
             key_values: own.join("kv-storage"),
+            secrets: Some(own.join("secure-storage")),
             old_key_values: Some(base.join("kv-storage")),
             shared_databases: Some(base.join("sqlite")),
         }

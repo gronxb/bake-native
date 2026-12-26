@@ -85,11 +85,16 @@ impl DocCore {
     pub(super) unsafe fn place_layers(&mut self) {
         let DocCore { overlays, layout, layout_state, .. } = self;
         let two_sizes = overlays.modal_viewport().is_some();
+        let mut moved = false;
         overlays.place_layers(|node| {
+            moved = true;
             if two_sizes {
                 mark_layer_dirty(layout, layout_state, node);
             }
         });
+        if moved {
+            self.page_background_changed(page_background::Change::Layer);
+        }
     }
 
     unsafe fn mark_window_layers_dirty(&mut self) {
@@ -127,7 +132,6 @@ impl DocCore {
             self.dirty_ranks();
         }
         self.place_layers();
-        self.page_background_changed(page_background::Change::Layer);
         self.update_focus_scope(before);
     }
 

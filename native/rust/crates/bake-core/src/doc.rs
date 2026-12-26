@@ -7,11 +7,16 @@ mod attributes;
 mod callbacks;
 mod char_widths;
 mod commit;
+mod committing;
+#[cfg(debug_assertions)]
+pub use committing::is_committing;
 mod restyle;
 mod scroll_limit;
 mod scroll_wish;
 mod computed_style;
 mod dump_paints;
+mod fixed_text;
+mod font_cache;
 mod font_metrics;
 mod host_apply;
 mod host_content;
@@ -35,6 +40,8 @@ mod names;
 mod overlays;
 mod parked_views;
 pub use overlays::HostOverlayEntry;
+mod page_appearance;
+pub use page_appearance::PageLook;
 mod page_background;
 mod paint;
 mod display_list;
@@ -54,19 +61,24 @@ pub(crate) mod text_breaks;
 mod text_measure;
 mod text_sign;
 mod measurement;
+mod narrow_text;
 mod touch;
 pub use touch::*;
 mod transitions;
 mod tree;
+mod trim;
 mod unbroken;
 
 pub use callbacks::{
     CanvasPresenter, CharAdvancesFn, DocHooks, EllipsisWidthFn, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
+    WordAdvancesFn,
 };
+pub(crate) use font_cache::FontCache;
 pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
 use layout_state::LayoutState;
 use paint::{build_applied_text_meta, build_applied_visual, painted_background};
 pub use text::apply_text_transform;
+pub use trim::{ReleaseWake, TRIM_MOTION_FRAMES, Trim, TrimScreen};
 pub use text_breaks::strip_display_trailing_hard_break;
 use text::{
     apply_word_break_opportunities, balance_text_lines, expand_tabs, min_content_token_weight,
@@ -139,6 +151,8 @@ unsafe impl Send for ReleasePtr {}
 pub(crate) struct PendingReleases {
     items: Vec<ReleasePtr>,
     closed: bool,
+    /// Set by a trim, see `DocCore::begin_trim`.
+    wake: Option<ReleaseWake>,
 }
 
 pub(crate) type ReleaseQueue = Arc<Mutex<PendingReleases>>;
@@ -168,7 +182,8 @@ impl<H: NativeHostConfig> std::ops::DerefMut for Doc<H> {
 }
 
 /// Shape one inline run into logical advances in UTF-16 order, before letter spacing. Each part of
-/// the text is shaped on its own, in its direction.
+/// the text is shaped on its own, in its direction. The first unit of a glyph that stands for several has all of its
+/// advance, and the others have 0.
 pub type RunAdvancesFn = fn(&[String], &str, f32, u16, bool, RunDirection<'_>, u8) -> Option<Vec<f32>>;
 
 /// Tree state and operations shared by all native hosts.
@@ -176,7 +191,7 @@ pub struct DocCore {
     pub present_canvas: Option<CanvasPresenter>,
     hooks: DocHooks,
     pub text_cache: bake_services::TextMeasureCache,
-    field_fonts: char_widths::CharWidthCache,
+    fonts: std::rc::Rc<std::cell::RefCell<FontCache>>,
     signs: text_sign::SignCache,
     kerning: inline_text::kerning::KerningCache,
     pub keyboard: keyboard::KeyboardSignal,
@@ -186,6 +201,8 @@ pub struct DocCore {
     /// Nodes moved since the last commit, each with the node whose view holds theirs.
     parked: Vec<(*mut Node, *mut Node)>,
     pub run_advances: Option<RunAdvancesFn>,
+    /// Asked only for a word that is cut. A host with `run_advances` needs no other call for it.
+    pub word_advances: Option<WordAdvancesFn>,
     pub styled_measure: Option<StyledMeasureFn>,
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub char_advances: Option<CharAdvancesFn>,
@@ -229,6 +246,10 @@ pub struct DocCore {
     banners: Vec<*mut Node>,
     has_visible_banner: bool,
     pub live_nodes: u32,
+    /// JavaScript still held a node when it was removed. A collection can free it.
+    removed_since_trim: bool,
+    /// Frames that the trim has waited for a motion.
+    trim_waited: u8,
     pub css: CssEngine,
     pub custom_views: CustomViewRegistry,
     pub overlays: OverlayStack,
@@ -260,7 +281,7 @@ impl DocCore {
     fn new(hooks: DocHooks) -> Self {
         Self {
             text_cache: bake_services::TextMeasureCache::new(2048),
-            field_fonts: Default::default(),
+            fonts: Default::default(),
             signs: Default::default(),
             kerning: Default::default(),
             keyboard: Default::default(),
@@ -270,6 +291,7 @@ impl DocCore {
             parked: Vec::new(),
             hooks,
             run_advances: None,
+            word_advances: None,
             styled_measure: None,
             styled_font_metrics: None,
             char_advances: None,
@@ -305,6 +327,8 @@ impl DocCore {
             banners: Vec::new(),
             has_visible_banner: false,
             live_nodes: 0,
+            removed_since_trim: false,
+            trim_waited: 0,
             css: CssEngine::new(),
             custom_views: CustomViewRegistry::new(),
             overlays: OverlayStack::default(),

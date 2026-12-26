@@ -447,6 +447,11 @@ impl<B: CssBackend> CssEngine<B> {
         self.with_resolver(|r| rgba_to_argb(r.canvas_background()))
     }
 
+    /// The `Canvas` color for the root's color-scheme (ARGB, opaque), whatever html and body paint over it.
+    pub fn canvas_color_argb(&self) -> u32 {
+        self.with_resolver(|r| rgba_to_argb(r.html_style().canvas_color()))
+    }
+
     fn with_resolver<T>(&self, f: impl FnOnce(&B::Resolver) -> T) -> T {
         match self.resolver() {
             Some(resolver) => f(resolver),

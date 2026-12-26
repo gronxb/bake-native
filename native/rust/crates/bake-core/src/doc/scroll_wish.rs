@@ -1,8 +1,9 @@
 //! A scroll that an app asks for while something waits for a commit. The content it can scroll does not have its new
 //! size yet, so the document keeps the wish and settles it at the end of that commit. The last wish of a node counts.
 use super::*;
+use crate::tags::VIEW_KIND_VIEW;
 
-const SCROLL_INDEX: &str = "data-bake-scroll-index";
+pub(super) const SCROLL_INDEX: &str = "data-bake-scroll-index";
 
 #[derive(Clone, Copy)]
 pub(super) struct ScrollWish {
@@ -28,14 +29,29 @@ impl DocCore {
     }
 
     /// Call after a list got a new `data-bake-scroll-index`.
-    pub(super) unsafe fn note_scroll_index(&mut self, node: *mut Node, name: &str) {
-        if (*node).kind == Tag::List && name == SCROLL_INDEX && (*node).get_attr(SCROLL_INDEX).is_some() {
+    pub(super) unsafe fn note_scroll_index(&mut self, node: *mut Node) {
+        if (*node).get_attr(SCROLL_INDEX).is_some() {
             self.wish(node, Target::Row);
+            visit_list(node);
         }
     }
 
     pub(super) fn forget_scroll_wish(&mut self, node: *mut Node) {
         self.scroll_wishes.retain(|wish| wish.node != node);
+    }
+
+    /// Whether `node` takes a scroll that the app asks for (CSSOM View §6.1): it has a box, and that box scrolls. The
+    /// styles have to be settled. A view with `overflow: auto` or `scroll` counts as a scroll view here. No host scrolls
+    /// a view with `hidden`, which a browser does for a call.
+    unsafe fn takes_scroll(&self, node: *mut Node) -> bool {
+        let mut up = node;
+        while !(*up).is_root {
+            if (*up).computed.display == DISPLAY_NONE || (*up).parent.is_null() {
+                return false;
+            }
+            up = (*up).parent;
+        }
+        (*node).is_root || !matches!((*node).effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_TEXT)
     }
 
     /// The offset that `node` can show, after a layout. Only a scroll view, a list and the page have a limit.
@@ -68,6 +84,11 @@ impl DocCore {
     }
 }
 
+/// The hosts read the commands of a list after a commit that visits something. A command changes no style and no box.
+pub(super) unsafe fn visit_list(list: *mut Node) {
+    mark_dirty(list, DIRTY_SUBTREE);
+}
+
 impl<H: NativeHostConfig> Doc<H> {
     /// A scroll that the app asks for. Returns whether it waits for the next commit, which the caller has to run.
     ///
@@ -90,7 +111,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
     /// Scrolls to an offset within the content that the last layout made.
     pub(super) unsafe fn scroll_now(&mut self, node: *mut Node, x: f32, y: f32, animated: bool) {
-        if node.is_null() || (*node).removed {
+        if node.is_null() || (*node).removed || !self.takes_scroll(node) {
             return;
         }
         // Always clamp scroll containers to their laid-out scrollable bounds (CSSOM View §4.5).
@@ -108,6 +129,9 @@ impl<H: NativeHostConfig> Doc<H> {
         for i in 0..self.scroll_wishes.len() {
             let ScrollWish { node, to } = self.scroll_wishes[i];
             let Target::Offset { x, y, animated } = to else { continue };
+            if !self.takes_scroll(node) {
+                continue;
+            }
             let (x, y) = self.within_new_range(node, x, y);
             if (x, y) == ((*node).scroll_x, (*node).scroll_y) {
                 continue;

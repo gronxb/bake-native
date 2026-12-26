@@ -127,6 +127,7 @@ export function configBuildFields(config: LoadedConfig | null) {
     devtools: config?.devtools,
     plugins: config?.plugins ?? [],
     webIcon: webIconPath(config),
+    viewportFit: config?.config.viewportFit,
   };
 }
 

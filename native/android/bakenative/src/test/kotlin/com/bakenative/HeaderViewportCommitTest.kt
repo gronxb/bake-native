@@ -32,6 +32,8 @@ internal object NativeCalls {
     /** Height of the document (dp) once it is loaded; before that it has none. */
     var contentHeight = 0f
     var loaded = false
+    /** The color of the page's root box, as the core knows it. */
+    var pageBackground = 0
     /** What the host set on `globalThis` before the app starts. */
     val globals = mutableMapOf<String, Any?>()
     /** The manifest has one prefetch, and its URL holds the prop `user`. */
@@ -42,8 +44,18 @@ internal object NativeCalls {
     val textLanguages = mutableListOf<String>()
     val dark = mutableListOf<Boolean>()
     val fontScales = mutableListOf<Float>()
+    /** The types of [nodeEvents] that came while another native call still ran. */
+    val nestedNodeEvents = mutableListOf<String>()
+    /** The handler of the page. */
+    var onNodeEvent: ((type: String) -> Unit)? = null
     /** Type and payload of every event of a node, in order. */
     val nodeEvents = mutableListOf<Pair<String, Any?>>()
+    /** The root and what the user does with it, for every trim that was asked for, in order. */
+    val trims = mutableListOf<Pair<Long, Int>>()
+    /** The roots whose document was given back, in order. */
+    val freed = mutableListOf<Long>()
+    /** A function further out uses the document of this root. */
+    var heldRoot = 0L
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -51,6 +63,7 @@ internal object NativeCalls {
 
     fun reset() {
         log.clear()
+        pageBackground = 0
         keyboard.clear()
         sizeInJs = 0f to 0f
         contentHeight = 0f
@@ -61,10 +74,26 @@ internal object NativeCalls {
         textLanguages.clear()
         dark.clear()
         fontScales.clear()
+        nestedNodeEvents.clear()
+        onNodeEvent = null
         nodeEvents.clear()
+        trims.clear()
+        freed.clear()
+        heldRoot = 0L
         js = null
         inNextCommit = null
         depth = 0
+    }
+
+    fun nodeEvent(type: String, payload: Any?) {
+        nodeEvents += type to payload
+        if (depth > 0) nestedNodeEvents += type
+        depth++
+        try {
+            onNodeEvent?.invoke(type)
+        } finally {
+            depth--
+        }
     }
 
     fun take(): List<String> = log.toList().also { log.clear() }
@@ -89,7 +118,16 @@ class ShadowNativeRoot : ShadowViewGroup() {
 
     /** No JavaScript runs in these tests, so the document is always freed at once. False takes the page out of the root. */
     @Implementation
-    fun nativeDestroy(handle: Long): Boolean = true
+    fun nativeDestroy(handle: Long): Boolean = NativeCalls.freed.add(handle)
+
+    @Implementation
+    fun nativeTrimMemory(handle: Long, screen: Int): Boolean {
+        NativeCalls.trims += handle to screen
+        return handle != NativeCalls.heldRoot
+    }
+
+    @Implementation
+    fun nativePageBackgroundArgb(handle: Long): Int = NativeCalls.pageBackground
 
     @Implementation
     fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {
@@ -177,6 +215,10 @@ class ShadowNativeRoot : ShadowViewGroup() {
     fun nativeEvalScript(handle: Long, code: String, url: String) = NativeCalls.enter("eval $code")
 
     @Implementation
+    fun nativeSettlePromise(handle: Long, promiseId: Long, ok: Boolean, value: Any?) =
+        NativeCalls.enter("settle $promiseId $ok $value")
+
+    @Implementation
     fun nativeLoadStylesheet(handle: Long, css: String): Boolean {
         NativeCalls.enter("css $css")
         return true
@@ -185,13 +227,13 @@ class ShadowNativeRoot : ShadowViewGroup() {
     // jni_events.rs drops an event without a node unless it is pointerover or closerequest.
     @Implementation
     fun nativeDispatchEvent(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean {
-        NativeCalls.nodeEvents += type to extra
+        NativeCalls.nodeEvent(type, extra)
         return false
     }
 
     @Implementation
     fun nativeDispatchEventFlags(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Int {
-        NativeCalls.nodeEvents += type to extra
+        NativeCalls.nodeEvent(type, extra)
         return 0
     }
 
