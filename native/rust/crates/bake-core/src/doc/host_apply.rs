@@ -266,6 +266,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 // A first view still needs its frame when it opens at zero size.
                 (*node).applied.snapped_frame = None;
                 stats.host_calls += 1;
+                if (*node).kind.is_scroll_or_list() {
+                    self.note_new_scroller(node);
+                }
             }
             (*node).applied.view_kind = Some(vk);
         }

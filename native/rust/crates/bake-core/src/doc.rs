@@ -7,6 +7,7 @@ mod attributes;
 mod callbacks;
 mod char_widths;
 mod commit;
+mod refresh;
 mod restyle;
 mod scroll_limit;
 mod scroll_wish;
@@ -211,6 +212,7 @@ pub struct DocCore {
     /// What the host has. `NAN` before the first layout, so every document sends its own once.
     page_height: f32,
     scroll_wishes: Vec<scroll_wish::ScrollWish>,
+    refresh_writes: Vec<refresh::RefreshWrite>,
     unreported_scrolls: Vec<u64>,
     page_background: page_background::PageBackground,
     pub dpr: f32,
@@ -292,6 +294,7 @@ impl DocCore {
             scroll_moves: Vec::new(),
             page_height: f32::NAN,
             scroll_wishes: Vec::new(),
+            refresh_writes: Vec::new(),
             unreported_scrolls: Vec::new(),
             page_background: Default::default(),
             dpr: 1.0,
