@@ -100,11 +100,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     };
                     return (w, lh);
                 };
-                let line_h = match css_line {
-                    Some(line) => line,
-                    None if is_input => normal_line_height(metrics, styled_font_metrics, n),
-                    None => metrics.measure(Some(n), "Ag", fs, weight, 1, f32::INFINITY).1,
-                };
+                let line_h = css_line.unwrap_or_else(|| normal_line_height(metrics, styled_font_metrics, n));
                 if n.computed.field_sizing_content {
                     let content = if !ctrl.value.is_empty() { ctrl.value.as_str() } else { ctrl.placeholder.as_str() };
                     if content.is_empty() {

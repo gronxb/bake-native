@@ -268,3 +268,36 @@ fn a_font_that_is_known_is_not_asked_for_again() {
         assert_eq!(QUESTIONS.get(), 0);
     }
 }
+
+/// A `<textarea>` is `rows` normal lines of its own font high. Chromium 159.0.8154.6 on Windows, headless, Bake Parity
+/// Sans at 16px: 24px a line at scale 1 and 23.33px at 1.5, for `rows` 1 and 3, as a block in the same font.
+#[test]
+fn a_field_with_several_lines_has_the_normal_lines_of_its_own_font() {
+    for (scale, line) in [(1.0, 24.0), (1.5, 23.333334)] {
+        for rows in [1, 3] {
+            NORMAL.set(line);
+            let mut doc = mock_doc();
+            doc.dpr = scale;
+            doc.styled_font_metrics = Some(|_, _, _, _, _| {
+                let line = NORMAL.get();
+                Some(HostFontMetrics { ascent: line * 0.75, descent: line * 0.25, normal_line_height: line, ..Default::default() })
+            });
+            // SAFETY: the test owns the document and its nodes.
+            unsafe {
+                let field = doc.create_node(Tag::TextInput);
+                doc.set_attr(field, "multiline", Some("true"));
+                doc.set_attr(field, "rows", Some(&rows.to_string()));
+                doc.set_attr(
+                    field,
+                    "style",
+                    Some("font-family: Parity; font-size: 16px; line-height: normal; border: 0; padding: 0; width: 100px; flex-shrink: 0"),
+                );
+                let root = doc.root;
+                doc.insert_node(root, field, std::ptr::null_mut());
+                doc.commit(300.0, 300.0);
+                let height = (*field).applied.frame.expect("a frame").h;
+                assert!((height - line * rows as f32).abs() < 0.7, "{rows} rows at {scale}: Chromium {}, here {height}", line * rows as f32);
+            }
+        }
+    }
+}

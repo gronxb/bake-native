@@ -591,7 +591,7 @@ fn a_piece_is_as_high_as_the_line_of_its_field() {
         (false, "line-height: 21px", 21.0),
         (false, "line-height: 32px", 32.0),
         (false, "line-height: 2", 40.0),
-        (true, "", 25.0),
+        (true, "", NORMAL),
         (true, "height: 60px; line-height: 32px", 32.0),
         (true, "line-height: 14px", 14.0),
     ] {
