@@ -230,6 +230,8 @@ export const operations: Operation[] = [
     writes: [
       { ints: [word('cfg.item_count'), small('cfg.horizontal'), word('cfg.flags')] },
       { floats: ['cfg.item_height'] },
+      { quad: 'cfg.padding' },
+      { quad: 'cfg.border' },
     ],
   },
   {

@@ -178,11 +178,12 @@ impl BakeDesktopHost {
             // Not by the offset of the list: a handler before this one may have scrolled it, and it goes there later.
             let offset = if list.horizontal { x } else { y };
             let at_end = !has_box || list.is_bottom(offset, list.viewport_len(frame.w, frame.h));
+            let (viewport_w, viewport_h) = list.edges().scrollport(frame.w, frame.h);
             payload.extend([
                 ("contentWidth".to_owned(), JsiValue::Number(w as f64)),
                 ("contentHeight".to_owned(), JsiValue::Number(h as f64)),
-                ("viewportWidth".to_owned(), JsiValue::Number(frame.w as f64)),
-                ("viewportHeight".to_owned(), JsiValue::Number(frame.h as f64)),
+                ("viewportWidth".to_owned(), JsiValue::Number(viewport_w as f64)),
+                ("viewportHeight".to_owned(), JsiValue::Number(viewport_h as f64)),
                 ("isAtEnd".to_owned(), JsiValue::Bool(at_end)),
             ]);
         }

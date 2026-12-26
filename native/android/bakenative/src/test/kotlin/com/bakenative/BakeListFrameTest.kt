@@ -28,6 +28,18 @@ class BakeListFrameTest {
     }
 
     @Test
+    fun theBorderIsNoPartOfTheSideThatScrolls() {
+        frame.set(0, 0, 250, 500)
+        frame.edges.set(BakeListEdges(paddingTop = 50f, borderTop = 10f, borderRight = 2f, borderBottom = 20f, borderLeft = 1f))
+        assertEquals("the padding scrolls", 170f, frame.alongDp, 0f)
+        frame.horizontal = true
+        assertEquals(97f, frame.alongDp, 0f)
+        frame.set(0, 0, 250, 50)
+        frame.horizontal = false
+        assertEquals("never below 0", 0f, frame.alongDp, 0f)
+    }
+
+    @Test
     fun aBoxWithoutOneOfItsSidesHasNoSize() {
         frame.set(0, 40, 250, 40)
         assertFalse(frame.hasSize)

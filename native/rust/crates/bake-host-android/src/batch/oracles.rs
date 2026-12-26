@@ -162,6 +162,7 @@ fn single_flush_reconstructs_all_mutations_in_order() {
                 item_height: 23.5,
                 horizontal,
                 flags: 1,
+                ..Default::default()
             };
             a.host.begin_commit();
             let live = populate(&mut a, list, cfg, title);

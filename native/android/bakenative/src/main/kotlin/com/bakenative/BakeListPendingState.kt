@@ -9,6 +9,8 @@ internal class BakeListUpdates {
     var top = 0
     var right = 0
     var bottom = 0
+    var hasEdges = false
+    val edges = BakeListEdges()
     var hasFlags = false
     var flags = 0
     var rows: BakeListRows? = null
@@ -34,6 +36,11 @@ internal class BakeListUpdates {
         top = t
         right = r
         bottom = b
+    }
+
+    fun edges(value: BakeListEdges) {
+        hasEdges = true
+        edges.set(value)
     }
 
     fun flags(value: Int) {
@@ -71,6 +78,7 @@ internal class BakeListUpdates {
         unbinds.clear()
         geometry = false
         hasFrame = false
+        hasEdges = false
         hasFlags = false
         rows = null
         items = null

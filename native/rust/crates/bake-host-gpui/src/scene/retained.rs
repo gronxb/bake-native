@@ -61,17 +61,19 @@ pub struct ListGeometry<'a> {
 }
 
 impl ListGeometry<'_> {
-    /// Row in list-local viewport coordinates, including for unmounted rows.
+    /// Row from the outer corner of the list, including for unmounted rows.
     pub fn row_frame(&self, row: usize) -> Option<Frame> {
         if row >= self.state.item_count {
             return None;
         }
         let pos = self.state.row_content_offset(row, self.viewport_len) - self.state.scroll_offset;
         let len = self.state.row_height(row);
+        let [top, right, bottom, left] = self.state.edges().padding;
+        let (x, y) = self.state.edges().place(pos, self.state.horizontal);
         Some(if self.state.horizontal {
-            Frame::new(pos, 0., len, self.content_size.1)
+            Frame::new(x, y, len, self.content_size.1 - top - bottom)
         } else {
-            Frame::new(0., pos, self.content_size.0, len)
+            Frame::new(x, y, self.content_size.0 - left - right, len)
         })
     }
 }
@@ -227,6 +229,7 @@ mod tests {
                 item_height: 20.,
                 horizontal: 1,
                 flags: 0,
+                ..Default::default()
             },
         );
         for i in 0..8 {

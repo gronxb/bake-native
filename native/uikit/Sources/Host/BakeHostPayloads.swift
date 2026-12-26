@@ -35,4 +35,11 @@ enum BakeHostPayloads {
   static func listOffset(_ offset: Float, horizontal: Bool) -> CGPoint {
     horizontal ? CGPoint(x: CGFloat(offset), y: 0) : CGPoint(x: 0, y: CGFloat(offset))
   }
+
+  static func listEdges(_ config: BakeListConfig) -> BakeListEdges {
+    func sides(_ s: (Float, Float, Float, Float)) -> BakeListEdges.Sides {
+      BakeListEdges.Sides(top: CGFloat(s.0), right: CGFloat(s.1), bottom: CGFloat(s.2), left: CGFloat(s.3))
+    }
+    return BakeListEdges(padding: sides(config.padding), border: sides(config.border))
+  }
 }

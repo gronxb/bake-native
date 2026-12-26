@@ -17,6 +17,7 @@ internal class BakeListFrame(private val density: Float) : BakeListBox {
     var bottom = 0
         private set
     override var horizontal = false
+    override val edges = BakeListEdges()
 
     val width: Int get() = right - left
     val height: Int get() = bottom - top
@@ -24,8 +25,8 @@ internal class BakeListFrame(private val density: Float) : BakeListBox {
     override val widthDp: Float get() = max(0, width).toFloat() / density
     override val heightDp: Float get() = max(0, height).toFloat() / density
 
-    /** The side along which the list scrolls. */
-    val alongDp: Float get() = if (horizontal) widthDp else heightDp
+    /** The side of the scrollport along which the list scrolls. The scrollport is the padding box. */
+    val alongDp: Float get() = max(0f, (if (horizontal) widthDp else heightDp) - edges.borders(horizontal))
 
     /** Whether that is another box than before. */
     fun set(l: Int, t: Int, r: Int, b: Int): Boolean {

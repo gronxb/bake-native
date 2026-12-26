@@ -143,6 +143,10 @@ pub struct ListConfig {
     pub item_height: f32,
     pub horizontal: u8,
     pub flags: u32,
+    /// Top, right, bottom, left, resolved to px. The rows lie inside the padding, and it scrolls with them.
+    pub padding: [f32; 4],
+    /// The same sides. The border stays around the scrollport, so it is no part of what scrolls.
+    pub border: [f32; 4],
 }
 
 /// Resolved accessibility metadata for a native view.

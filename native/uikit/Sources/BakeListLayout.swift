@@ -37,12 +37,13 @@ internal struct BakeListScrollEvent: Equatable, Sendable {
 /// Pure, unit-testable layout and timeline metrics engine for `<List>`.
 ///
 /// Unified top-down content coordinate system shared across Web, GPUI, iOS, and Android:
-/// - `totalHeight = sum(heights[0..<itemCount])`
+/// - The viewport is the padding box of the list, and the content is its rows with its padding around them.
+/// - `totalHeight = padding + sum(heights[0..<itemCount]) + padding`
 /// - `contentHeight = (alignToEnd || inverted) ? max(totalHeight, viewportHeight) : totalHeight`
 /// - `maxScroll = max(0, contentHeight - viewportHeight)`
-/// - Normal (`!inverted`): `topPad = (alignToEnd && totalHeight < viewportHeight) ? (viewportHeight - totalHeight) : 0`,
-///   `rowTop(i) = topPad + prefixSum(i)`.
-/// - Inverted (`inverted`): `rowTop(i) = contentHeight - prefixSum(i + 1)` so row 0 sits flush at the bottom
+/// - Normal (`!inverted`): `rowTop(i) = lead + prefixSum(i)`, where `lead` is the padding, and with `alignToEnd` the
+///   free space of a list that is shorter than its viewport.
+/// - Inverted (`inverted`): `rowTop(i) = contentHeight - padding - prefixSum(i + 1)` so row 0 sits at the bottom
 ///   (`scrollY == maxScroll`) and older rows stack upward.
 internal struct BakeListMetrics: Sendable {
   static let stickyBottomThreshold: CGFloat = 24.0
@@ -53,6 +54,7 @@ internal struct BakeListMetrics: Sendable {
   private(set) var flags: BakeListFlags = []
   private(set) var viewportWidth: CGFloat = 0
   private(set) var viewportHeight: CGFloat = 0
+  private(set) var edges = BakeListEdges()
   private(set) var scrollOffset: CGFloat = 0
   private(set) var isPinnedToBottom: Bool = false
   private(set) var initializedSticky: Bool = false
@@ -93,7 +95,11 @@ internal struct BakeListMetrics: Sendable {
 
   var viewportExtent: CGFloat { horizontal ? viewportWidth : viewportHeight }
 
-  var totalExtent: CGFloat { heights.totalExtent }
+  /// The rows with the padding around them.
+  var totalExtent: CGFloat {
+    let padding = edges.paddingAlong(horizontal: horizontal)
+    return padding.before + heights.totalExtent + padding.after
+  }
 
   var contentExtent: CGFloat {
     let total = totalExtent
@@ -131,29 +137,36 @@ internal struct BakeListMetrics: Sendable {
     heights.prefixSum(end)
   }
 
+  /// Where the first row starts, unless the list is inverted.
+  private var lead: CGFloat {
+    let free = alignToEnd ? max(0, viewportExtent - totalExtent) : 0
+    return edges.paddingAlong(horizontal: horizontal).before + free
+  }
+
+  /// Where the rows of an inverted list end.
+  private var rowsEnd: CGFloat { contentExtent - edges.paddingAlong(horizontal: horizontal).after }
+
   /// Main-axis content-space origin of `row` (`rowTop(row)` for vertical, `rowLeft(row)` for horizontal).
   func rowOrigin(at row: Int) -> CGFloat {
     if inverted {
-      return max(0, contentExtent - heights.prefixSum(row + 1))
+      return max(0, rowsEnd - heights.prefixSum(row + 1))
     }
-    let total = totalExtent
-    let topPad = (alignToEnd && total < viewportExtent) ? max(0, viewportExtent - total) : 0
-    return topPad + heights.prefixSum(row)
+    return lead + heights.prefixSum(row)
   }
 
   func rowContentOriginPoint(at row: Int) -> CGPoint {
     let origin = rowOrigin(at: row)
-    return horizontal ? CGPoint(x: origin, y: 0) : CGPoint(x: 0, y: origin)
+    let across = edges.paddingAlong(horizontal: !horizontal).before
+    return horizontal ? CGPoint(x: origin, y: across) : CGPoint(x: across, y: origin)
   }
 
   func rowFrame(at row: Int) -> CGRect {
-    let origin = rowOrigin(at: row)
+    let origin = rowContentOriginPoint(at: row)
     let extent = rowExtent(at: row)
-    if horizontal {
-      return CGRect(x: origin, y: 0, width: extent, height: max(1, viewportHeight))
-    } else {
-      return CGRect(x: 0, y: origin, width: max(1, viewportWidth), height: extent)
-    }
+    let across = edges.paddingAlong(horizontal: !horizontal)
+    let room = (horizontal ? viewportHeight : viewportWidth) - across.before - across.after
+    let size = horizontal ? CGSize(width: extent, height: max(1, room)) : CGSize(width: max(1, room), height: extent)
+    return CGRect(origin: origin, size: size)
   }
 
   /// Computes the exact main-axis scroll offset for `ListHandle.scrollToIndex(index)`
@@ -224,11 +237,11 @@ internal struct BakeListMetrics: Sendable {
     let minCoord = horizontal ? rect.minX : rect.minY
     let maxCoord = horizontal ? rect.maxX : rect.maxY
     guard maxCoord > minCoord else { return 0..<0 }
-    let total = totalExtent
+    let total = heights.totalExtent
     guard total > 0 else { return 0..<0 }
 
     if inverted {
-      let ce = contentExtent
+      let ce = rowsEnd
       let distStart = max(0, ce - maxCoord)
       let distEnd = max(0, ce - minCoord)
       if distEnd <= 0 || distStart >= total { return 0..<0 }
@@ -243,9 +256,9 @@ internal struct BakeListMetrics: Sendable {
       return start..<max(start, end)
     }
 
-    let topPad = (alignToEnd && total < viewportExtent) ? max(0, viewportExtent - total) : 0
-    let relStart = max(0, minCoord - topPad)
-    let relEnd = max(0, maxCoord - topPad)
+    let first = lead
+    let relStart = max(0, minCoord - first)
+    let relEnd = max(0, maxCoord - first)
     if relEnd <= 0 || relStart >= total { return 0..<0 }
     var start = heights.rowAtOffset(relStart)
     while start < itemCount && heights.prefixSum(start + 1) <= relStart {
@@ -333,6 +346,22 @@ internal struct BakeListMetrics: Sendable {
     } else {
       scrollOffset = min(newMax, max(0, scrollOffset))
     }
+    return scrollOffset
+  }
+
+  /// The offset stays when the padding changes, so the rows move (CSSOM View), and the end of the content limits it. A
+  /// list that follows its end goes with it, unless it still scrolls there (`onItsWay`). `box` is the size of the list.
+  /// Returns the new scroll offset.
+  @discardableResult
+  mutating func setEdges(
+    _ next: BakeListEdges, box: CGSize, currentScrollOffset: CGFloat, onItsWay: Bool = false
+  ) -> CGFloat {
+    edges = next
+    let port = next.scrollport(of: box)
+    if !onItsWay { return setViewport(size: port, currentScrollOffset: currentScrollOffset) }
+    viewportWidth = port.width
+    viewportHeight = port.height
+    scrollOffset = min(maxScroll, max(0, currentScrollOffset))
     return scrollOffset
   }
 
@@ -469,7 +498,8 @@ internal final class BakeListCollectionLayout: UICollectionViewLayout {
 
   private func attributes(of row: Int, in list: BakeCollectionList) -> UICollectionViewLayoutAttributes {
     let attr = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: row, section: 0))
-    attr.frame = list.metrics.cellFrame(at: row)
+    let corner = list.metrics.edges.corner
+    attr.frame = list.metrics.cellFrame(at: row).offsetBy(dx: corner.x, dy: corner.y)
     attr.zIndex = list.metrics.cellIndex(at: row)
     return attr
   }

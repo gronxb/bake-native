@@ -61,6 +61,9 @@ extension BakeUIKitHost {
       didWork = true
     }
 
+    // First: the offset stays for the new padding, and heights and rows of the same commit count with it.
+    for entry in pendingListConfigs.values { entry.box.list?.setEdges(entry.edges) }
+
     let liveLists = trackedLists.allObjects
     let forLists = listCommands(of: liveLists)
 

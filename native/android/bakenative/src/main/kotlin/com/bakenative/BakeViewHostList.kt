@@ -13,6 +13,18 @@ internal fun BakeViewHost.setListFlags(view: View, flags: Int) {
     }
 }
 
+/** Before the flags and the config of the same commit: they count with the padding. */
+internal fun BakeViewHost.setListEdges(view: View, edges: BakeListEdges) {
+    val list = view as? BakeRecyclerList ?: return
+    activeLists.add(list)
+    if (deferListSync) {
+        list.queueListEdges(edges)
+        pendingListSyncs.add(list)
+    } else {
+        list.setListEdges(edges)
+    }
+}
+
 internal fun BakeViewHost.setListConfigImpl(
     view: View,
     itemCount: Int,
