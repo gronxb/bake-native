@@ -45,6 +45,8 @@ mod pseudo;
 mod perf;
 mod presentation;
 mod properties;
+#[cfg(test)]
+mod removed_tests;
 mod snap;
 pub use snap::snap_edge;
 pub use properties::FloatUpdate;
