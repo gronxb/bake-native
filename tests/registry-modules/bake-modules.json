@@ -117,16 +117,16 @@
     "file-system": {
       "registry": "bakenative",
       "module": "FileSystem",
-      "version": "1.1.4",
-      "sha256": "0c6f56b6e9be1ac3e08e516893d3d0de811a16e9aac9d58da296a01e38d99e08",
+      "version": "2.0.0",
+      "sha256": "683a3207ef4847941913a678cfd66acf0b6196fe322d6fcb51de7d49f3c51c75",
       "files": {
         "FileSystem.kt": "2320cb70303f4050bc7826421b3c909229cdb900ebaddd8a4c122b337ebca3e5",
-        "FileSystem.native.ts": "cab3feaa9c37780c549e1a7ca1eed886fe46255b5bdd81116996b88e265d19ff",
-        "FileSystem.swift": "327c2bf823573837795f6ff9b7d586b60beba0c7bb5673b83bfdd2b80a609a8d",
+        "FileSystem.native.ts": "9df467a3ab9c4d31e64b750de325ac9d77416a896dfd94f4380ba8ebebeeb610",
+        "FileSystem.swift": "969ef0f6d4eb21e95186daf24d817f2d1990b27c798ccbe871a201afa90ff498",
         "FileSystem.web.ts": "894dc08134f28154e5dfde0ef547cd577660daf9695817456ad13e546a56de56",
         "FileSystemTest.kt": "5305e7f8b85102d2215a38fc68fea9edf0c17857adb9dbeee4ace54a7452354b",
-        "FileSystemTests.swift": "b1111b5808865d76115cd893e6e6fbd1b33968cacd94f10e46340028087a26cf",
-        "file_system.rs": "203f0f8dda6b3e8ba685669651ad2daaeca07cf931e9355eb793a173a446b59f"
+        "FileSystemTests.swift": "cd5f980913333cd82779079e576de5b26d8192586e07c8f0595a1c7f6baf3d29",
+        "file_system.rs": "1d3d9db9f91254127a0a6efb7a26c3bf8c6f4269d2346afae5ca91ae137eb815"
       }
     },
     "haptics": {
@@ -311,16 +311,16 @@
     "sqlite": {
       "registry": "bakenative",
       "module": "Sqlite",
-      "version": "1.2.0",
-      "sha256": "e893739a9fcd54beb8fbd5fe54335ddbe6a88bbcdf06f61a81988539ab0d5217",
+      "version": "2.0.0",
+      "sha256": "5b6d598882377553a99efe35cbdfcb29026f9e906aa50a13ca48f7361df73164",
       "files": {
         "Sqlite.kt": "c0063dcd31598fb8f3f2ce9f30a2ef3af6a4a614ef360926dbf04e59dd9d5676",
-        "Sqlite.native.ts": "24925b3a6141068a68a43fa2fcffdf72d3a9858d698b275feab2c85e56d8050e",
-        "Sqlite.swift": "4df59e18c29420165b08356dd42eeedf444c32aee2095df4bf58b2af5b98f8b1",
+        "Sqlite.native.ts": "75429d287f8ffd78a9ade2bae7fed64967375a527cec6c9070ba26027c9e322b",
+        "Sqlite.swift": "482caa8218c48f912b6e94cf61cf2adb7a3769c16467df021a3a55a18d8d20d3",
         "Sqlite.web.ts": "814ed6dff7686355f79aa89a8f4557576da704bccc62c351967d6a2050fecfa0",
         "SqliteTest.kt": "0a4b9bcf736cb10e26c7f15478fc7ee37f77a3d26f3b127ac5f99171b93266af",
-        "SqliteTests.swift": "dcccb2e8353c8493e61d29967a7a2538c7a84ca86b602c41de27912574a9bcec",
-        "sqlite.rs": "965d3d8f61c22e1fed3dcaed22619a0cdb16194b91d0f82ccd5f2f24e90a160c"
+        "SqliteTests.swift": "efb29a525362249d34ee0b26f81c038f94d3e2d374f92c00cdb8534b9dd9e519",
+        "sqlite.rs": "881525e1e36809570312b52c08f034327fd3d49128450acd35d2cc758d90d833"
       }
     },
     "store-review": {

@@ -65,6 +65,7 @@ function mount(renderer: any, App: any, handlers: Partial<Handlers>) {
   const send = (type: string) => signal.dispatchFromNative(root, element, null, key(), type, 0, '');
   return {
     down: () => send('pressin'),
+    up: () => send('pressout'),
     press: () => send('click'),
     /** Whether a host sends a press on the inner element to it, and not to the outer one. */
     takes: (bit: number) => (masks.get(key())! & bit) !== 0,
@@ -123,6 +124,45 @@ for (const [name, renderer, App] of [
       screen.down();
       screen.press();
       assert.deepEqual(log, ['long', 'inner', 'outer']);
+    });
+
+    test('that became a long press takes only the click of its own lift', () => {
+      vi.useFakeTimers();
+      const log: string[] = [];
+      const screen = mount(renderer, App, { inner: () => log.push('inner'), long: () => log.push('long') });
+      const hold = () => {
+        screen.down();
+        vi.advanceTimersByTime(500);
+        screen.up();
+      };
+      hold();
+      vi.advanceTimersByTime(20);
+      screen.press();
+      assert.deepEqual(log.splice(0), ['long'], 'Android sends the click a little after the end');
+      hold();
+      vi.advanceTimersByTime(5000);
+      screen.press();
+      assert.deepEqual(log, ['long', 'inner'], 'lifted outside, then a click of a key or a screen reader');
+    });
+
+    test('that is disabled while it is held is no long press, for it and for the outer one', () => {
+      vi.useFakeTimers();
+      for (const off of [{ off: true }, { outerOff: true }]) {
+        const log: string[] = [];
+        const handlers = {
+          outerLong: () => log.push('outer long'),
+          inner: () => log.push('inner'),
+          long: () => log.push('long'),
+        };
+        const screen = mount(renderer, App, handlers);
+        screen.down();
+        vi.advanceTimersByTime(200);
+        screen.render({ ...handlers, ...off });
+        vi.advanceTimersByTime(1000);
+        screen.up();
+        screen.press();
+        assert.deepEqual(log, [], JSON.stringify(off));
+      }
     });
 
     test('that became a long press runs both long presses, or only the inner one when it stops it', () => {

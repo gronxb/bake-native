@@ -56,6 +56,40 @@ final class FileSystemTests: XCTestCase {
     XCTAssertTrue(tmp.hasPrefix("file://") && tmp.hasSuffix("/"))
   }
 
+  #if os(macOS)
+  /// Only compares paths: the folders of a real app are neither made nor read.
+  func testAMacAppGetsFoldersOfItsOwnAndNotThoseOfTheUser() {
+    let real = FileSystemModule()
+    let own = AppDirectories.current
+    XCTAssertEqual(real.documentDirectory, own.documents.absoluteString)
+    XCTAssertEqual(real.cacheDirectory, own.cache.absoluteString)
+    XCTAssertEqual(real.tempDirectory, own.temporary.absoluteString)
+  }
+
+  func testAFolderOfTheAppIsMadeByTheFirstCallThatNamesSomethingInIt() async throws {
+    let fm = FileManager.default
+    let fresh = root.appendingPathComponent("fresh", isDirectory: true)
+    let docs = fresh.appendingPathComponent("docs", isDirectory: true)
+    let cache = fresh.appendingPathComponent("cache", isDirectory: true)
+    let app = FileSystemModule(
+      documentDirectory: docs, cacheDirectory: cache, tempDirectory: fresh.appendingPathComponent("tmp", isDirectory: true))
+    _ = try await app.getInfo(uri: fresh.absoluteString)
+    _ = try await app.getInfo(uri: fresh.appendingPathComponent("other").absoluteString)
+    XCTAssertFalse(fm.fileExists(atPath: fresh.path), "neither a constant nor a path outside makes a folder")
+
+    let empty = try await app.readDirectory(uri: app.documentDirectory)
+    XCTAssertEqual(empty, [])
+    XCTAssertFalse(fm.fileExists(atPath: cache.path))
+    try await app.makeDirectory(uri: "\(app.cacheDirectory)images", options: nil)
+    let images = try await app.readDirectory(uri: app.cacheDirectory)
+    XCTAssertEqual(images, ["images"])
+
+    try fm.removeItem(at: cache)
+    let back = try await app.getInfo(uri: app.cacheDirectory)
+    XCTAssertTrue(back.exists, "a cleaned cache folder comes back")
+  }
+  #endif
+
   func testWriteReadInfoBase64AndTempHandoff() async throws {
     let docs = try XCTUnwrap(try m.invoke("documentDirectory") as? String)
     let file = "\(docs)nested/notes.txt"
