@@ -295,6 +295,27 @@ pub struct InlineParagraph {
 const NEWLINE: u16 = 0x0A;
 
 impl InlineParagraph {
+    /// PROBE, never on main: empties one part after the other and names each.
+    pub fn probe_empty(&mut self, step: &mut dyn FnMut(&'static str)) {
+        self.text.probe_empty(step);
+        self.items = Vec::new();
+        step("inline: items");
+        self.boxes = Vec::new();
+        step("inline: boxes");
+        self.box_metrics = Vec::new();
+        self.text_metrics = Vec::new();
+        self.box_range = Vec::new();
+        step("inline: metrics and ranges of boxes");
+        self.block = BlockStyle::default();
+        step("inline: block style");
+        self.breaks = Vec::new();
+        step("inline: break opportunities");
+        self.cuts = None;
+        step("inline: cuts");
+        self.kerning = Vec::new();
+        step("inline: kerning");
+    }
+
     /// `levels`: what [`InlineParagraph::levels`] gives for `items`.
     pub fn with_levels(backend: Arc<dyn TextBackend>, items: Vec<InlineItem>, boxes: Vec<InlineBox>, block: BlockStyle, levels: Option<Vec<u8>>) -> InlineParagraph {
         let style_of = |parent: Option<usize>| parent.map_or(&block.text, |b| &boxes[b].style).clone();

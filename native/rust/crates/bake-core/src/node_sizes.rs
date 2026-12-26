@@ -258,6 +258,84 @@ unsafe fn look(name: &str, parts: usize, part: Part) {
     std::mem::forget(doc);
 }
 
+fn new_doc() -> Box<MockDoc> {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    doc.styled_measure =
+        Some(|_, _, text, size, _, _, _, _, _, _| Some((text.chars().count() as f32 * size * 0.5, size * 1.25)));
+    doc.load_stylesheet(CSS);
+    doc
+}
+
+/// Adds the bytes that went since the last call to the part of that name, in the order of the first page.
+struct Steps {
+    before: isize,
+    all: Vec<(&'static str, isize)>,
+}
+impl Steps {
+    fn new() -> Self {
+        // Room for all, so that the list itself takes nothing while it counts.
+        Self { all: Vec::with_capacity(100), before: BYTES.get() }
+    }
+    fn step(&mut self, part: &'static str) {
+        let bytes = self.before - BYTES.get();
+        match self.all.iter_mut().find(|p| p.0 == part) {
+            Some(p) => p.1 += bytes,
+            None => self.all.push((part, bytes)),
+        }
+        self.before = BYTES.get();
+    }
+    fn print(&self, name: &str) {
+        for (part, bytes) in &self.all {
+            println!("PART {name}|{part}|{bytes}");
+        }
+        println!("PART {name}|sum|{}", self.all.iter().map(|p| p.1).sum::<isize>());
+    }
+}
+
+unsafe fn parts_of(name: &str, parts: usize, part: Part) {
+    let mut held = Vec::with_capacity(200 * parts);
+    let mut doc = new_doc();
+    let cold = BYTES.get();
+    open(&mut doc, &mut held, parts, part);
+    doc.host = MockHostConfig::new();
+    println!("PART {name}|{} nodes, first page with its tables {}", held.len(), BYTES.get() - cold);
+    for (what, count) in doc.layout.probe_sizes() {
+        println!("PART {name}|{what}|{count}");
+    }
+
+    let mut paragraphs: Vec<*mut Node> = held.iter().copied().filter(|&n| (*n).paragraph.is_some()).collect();
+    println!("PART {name}|paragraphs {}", paragraphs.len());
+    println!("PART {name}|letters in them {}", paragraphs.iter()
+        .flat_map(|&n| (&(*n).children).iter()).map(|&c| (*c).text.as_deref().map_or(0, str::len)).sum::<usize>());
+    let mut steps = Steps::new();
+    for node in paragraphs.drain(..) {
+        let state = (*node).paragraph.as_deref_mut().unwrap();
+        state.probe_empty(&mut |part| steps.step(part));
+        (*node).paragraph = None;
+        steps.step("the state itself");
+    }
+    steps.print(&format!("{name} paragraphs"));
+
+    let mut steps = Steps::new();
+    doc.core.probe_empty(&mut |part| steps.step(part));
+    steps.print(&format!("{name} tables"));
+    std::mem::forget(doc);
+
+    let mut empty = new_doc();
+    let mut steps = Steps::new();
+    empty.core.probe_empty(&mut |part| steps.step(part));
+    steps.print(&format!("{name} tables without a page"));
+    std::mem::forget(empty);
+}
+
+#[test]
+fn what_tables_and_paragraphs_are_made_of() {
+    unsafe {
+        parts_of("chat", 25, message);
+        parts_of("list", 50, row);
+    }
+}
+
 #[test]
 fn what_a_node_is_made_of() {
     unsafe {

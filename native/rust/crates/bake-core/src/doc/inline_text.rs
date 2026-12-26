@@ -141,6 +141,56 @@ pub struct PaintFragment {
     pub is_ellipsis: bool,
 }
 
+#[cfg(test)]
+impl ParagraphState {
+    /// PROBE, never on main: empties one part after the other and names each.
+    pub(crate) fn probe_empty(&mut self, step: &mut dyn FnMut(&'static str)) {
+        if let Some(shaped) = &mut self.shaped {
+            shaped.probe_empty(step);
+        }
+        self.shaped = None;
+        step("the rest of the shaped text");
+        self.layout.lines = Vec::new();
+        step("lines");
+        self.layout.fragments = Vec::new();
+        step("fragments");
+        self.layout.boxes = Vec::new();
+        self.layout.atomics = Vec::new();
+        step("boxes on lines");
+        for run in &mut self.runs {
+            run.text = String::new();
+        }
+        step("letters of the core's runs");
+        self.runs = Vec::new();
+        step("the core's runs");
+        self.boxes = Vec::new();
+        step("nodes of the boxes");
+        self.hits = Vec::new();
+        step("hit boxes");
+        for piece in &mut self.paint {
+            piece.text = String::new();
+        }
+        step("letters of the paint pieces");
+        self.paint = Vec::new();
+        step("paint pieces");
+        self.box_paint = Vec::new();
+        self.text_paint = Vec::new();
+        step("paint items that the host has");
+        self.spans = Vec::new();
+        self.box_order = Vec::new();
+        self.hidden_boxes = Vec::new();
+        self.joined_runs = Vec::new();
+        self.run_paints = Vec::new();
+        step("spans and order");
+        self.run_families = Vec::new();
+        self.block_font_family = String::new();
+        step("font lists");
+        self.atoms = Vec::new();
+        self.nested = Vec::new();
+        step("inline blocks");
+    }
+}
+
 impl ParagraphState {
     /// Whether the last layout broke no line and each fits in `width`, by the rule that breaks them. A long word or a
     /// `nowrap` text can be wider.

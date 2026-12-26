@@ -269,6 +269,32 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 }
 
+#[cfg(test)]
+impl DocCore {
+    /// PROBE, never on main: empties the tables one after the other and names each.
+    pub(crate) fn probe_empty(&mut self, step: &mut dyn FnMut(&'static str)) {
+        self.layout.probe_empty(step);
+        self.text_cache = bake_services::TextMeasureCache::new(0);
+        step("widths of texts");
+        self.fonts = Default::default();
+        self.signs = Default::default();
+        self.kerning = Default::default();
+        step("fonts, signs, kerning");
+        self.child_changes = Default::default();
+        self.paint_scratch = Vec::new();
+        self.parked = Vec::new();
+        self.scroll_moves = Vec::new();
+        step("lists of a commit");
+        self.nodes = Default::default();
+        step("the set of all nodes");
+        self.css = CssEngine::default();
+        step("style engine with its sheet");
+        self.input = Default::default();
+        self.motion = Default::default();
+        step("input and motion");
+    }
+}
+
 impl DocCore {
     fn new(hooks: DocHooks) -> Self {
         Self {

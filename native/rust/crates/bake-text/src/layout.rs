@@ -67,6 +67,37 @@ pub struct TruncPiece {
 pub const TAB_SIZE: f64 = 8.0;
 
 impl TextLayout {
+    /// PROBE, never on main: empties one part after the other and names each.
+    pub fn probe_empty(&mut self, step: &mut dyn FnMut(&'static str)) {
+        for run in &mut self.runs {
+            run.text = String::new();
+        }
+        step("text: letters of the runs");
+        for run in &mut self.runs {
+            run.style = TextStyle::default();
+        }
+        step("text: styles of the runs");
+        self.runs = Vec::new();
+        step("text: list of runs");
+        self.block = BlockStyle::default();
+        step("text: block style");
+        self.string = String::new();
+        step("text: letters, UTF-8");
+        self.text = Vec::new();
+        step("text: letters, UTF-16");
+        self.advances = Vec::new();
+        step("text: advances");
+        self.paragraph = Paragraph::none();
+        step("text: the backend's paragraph");
+        self.breaks = OnceLock::new();
+        step("text: break opportunities");
+        self.tabs = Vec::new();
+        self.ranges = Vec::new();
+        step("text: tabs and ranges");
+        self.line_cache = LineCache::default();
+        step("text: cached lines");
+    }
+
     pub fn new(backend: Arc<dyn TextBackend>, runs: Vec<TextRun>, block: BlockStyle) -> Self {
         let mut string = String::new();
         let mut text: Vec<u16> = Vec::new();

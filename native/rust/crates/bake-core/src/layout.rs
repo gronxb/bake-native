@@ -106,6 +106,22 @@ impl TaffyLayout {
         self.env = env;
     }
 
+    /// PROBE, never on main.
+    #[cfg(test)]
+    pub(crate) fn probe_sizes(&self) -> Vec<(&'static str, usize)> {
+        let mut all = self.tree.probe_sizes().to_vec();
+        all.push(("contexts, a pointer each", size_of::<*mut Node>()));
+        all
+    }
+
+    /// PROBE, never on main: empties one part after the other and names each.
+    #[cfg(test)]
+    pub(crate) fn probe_empty(&mut self, step: &mut dyn FnMut(&'static str)) {
+        self.rooms = Default::default();
+        step("layout: rooms of fixed boxes");
+        self.tree.probe_empty(step);
+    }
+
     /// The device pixels per CSS pixel of the styles that follow. Styles set at another scale are stale
     /// after a change: true if there can be any.
     pub(crate) fn set_scale(&mut self, scale: f32) -> bool {

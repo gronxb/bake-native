@@ -766,6 +766,51 @@ impl<NodeContext> TaffyTree<NodeContext> {
         }
     }
 
+    /// PROBE, never on main: what a slot is made of, and how many there are.
+    pub fn probe_sizes(&self) -> [(&'static str, usize); 11] {
+        use core::mem::size_of;
+        [
+            ("slots of nodes, in use", self.nodes.len()),
+            ("slots of nodes, there", self.nodes.capacity()),
+            ("a slot of a node", size_of::<NodeData>()),
+            ("  style", size_of::<Style>()),
+            ("  a laid-out box (there are two)", size_of::<Layout>()),
+            ("  cached sizes", size_of::<Cache>()),
+            ("  detailed info", size_of::<DetailedLayoutInfo>()),
+            ("  hoisted children", size_of::<ChildrenVec<NodeId>>()),
+            ("slots of children, there", self.children.capacity()),
+            ("slots of parents, there", self.parents.capacity()),
+            ("contexts, there", self.node_context_data.capacity()),
+        ]
+    }
+
+    /// PROBE, never on main: empties one part after the other and names each.
+    pub fn probe_empty(&mut self, step: &mut dyn FnMut(&'static str)) {
+        for node in self.nodes.values_mut() {
+            node.style = Style::default();
+        }
+        step("layout: lists in styles");
+        for node in self.nodes.values_mut() {
+            node.detailed_layout_info = DetailedLayoutInfo::None;
+            node.hoisted_children = new_const_children_vec();
+        }
+        step("layout: grid info and hoisted children");
+        self.nodes = SlotMap::with_capacity(0);
+        step("layout: slots of nodes");
+        for children in self.children.values_mut() {
+            *children = new_vec_with_capacity(0);
+        }
+        step("layout: lists of children");
+        self.children = SlotMap::with_capacity(0);
+        step("layout: slots of children");
+        self.parents = SlotMap::with_capacity(0);
+        step("layout: slots of parents");
+        self.node_context_data = Default::default();
+        step("layout: node pointers");
+        self.written = Vec::new();
+        step("layout: written nodes");
+    }
+
     /// Enable rounding of layout values. Rounding is enabled by default.
     pub fn enable_rounding(&mut self) {
         self.config.use_rounding = true;
