@@ -82,7 +82,11 @@ fn write_family_list(list: &mut String, families: &[String]) {
 fn text_item(f: &PaintFragment, node_id: [u32; 2], [top, left]: [f32; 2]) -> PaintItem {
     PaintItem {
         tag: INLINE_TEXT,
-        flags: (f.run as u32 & 0xFFFF) | (u32::from(f.rtl) << 16) | (u32::from(f.is_ellipsis) << 17),
+        flags: (f.run as u32 & 0xFFFF)
+            | (u32::from(f.rtl) << 16)
+            | (u32::from(f.is_ellipsis) << 17)
+            | (u32::from(f.joined_around[0]) << 18)
+            | (u32::from(f.joined_around[1]) << 25),
         node_id,
         xywh: [left + f.frame.x, top + f.frame.y, f.frame.w, f.frame.h],
         payload: [
@@ -396,6 +400,7 @@ mod tests {
             utf8_end: 9,
             utf16_start: 1,
             utf16_end: 5,
+            joined_around: [2, 127],
             line: 7,
             rtl: true,
             is_ellipsis: false,
@@ -410,6 +415,7 @@ mod tests {
             utf8_end: 12,
             utf16_start: 6,
             utf16_end: 11,
+            joined_around: [0, 0],
             line: 8,
             rtl: false,
             is_ellipsis: true,
@@ -447,6 +453,7 @@ mod tests {
             assert_eq!((got.baseline, got.ascent, got.descent), (want.baseline + 2., want.ascent, want.descent));
             assert_eq!((got.utf8_start, got.utf8_end), (want.utf8_start as usize, want.utf8_end as usize));
             assert_eq!((got.utf16_start, got.utf16_end), (want.utf16_start as usize, want.utf16_end as usize));
+            assert_eq!(got.joined_around, want.joined_around.map(usize::from));
             assert_eq!(got.line, want.line);
         }
         assert_eq!((read.inline_boxes.len(), read.inline_texts.len()), (2, 2));

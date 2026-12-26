@@ -150,19 +150,18 @@ unsafe fn build_text_content(
                 let src = runs.runs.get(cmd.run)?;
                 let mut part = src.clone();
                 part.text.clear();
-                let run_of = |i: usize| runs.runs.get(i).map(|run| (run.text.as_str(), run.joins_previous));
-                let joined = (!cmd.is_ellipsis)
-                    .then(|| crate::joined_word::joined_part(run_of, cmd.run, cmd.utf16_start, cmd.utf16_end))
-                    .flatten();
+                let own = src.text.get(cmd.utf8_start..cmd.utf8_end).filter(|_| cmd.joined_around == [0, 0]);
                 let mut range = None;
                 if cmd.is_ellipsis {
                     part.text.push('…');
-                } else if let Some((word, units)) = joined {
+                } else if let Some(own) = own {
+                    part.text.push_str(own);
+                } else {
+                    let run = |i: usize| runs.runs.get(i).map(|run| run.text.as_str());
+                    let (word, units) =
+                        crate::joined_word::piece_in_word(run, cmd.run, cmd.utf16_start, cmd.utf16_end, cmd.joined_around)?;
                     part.text = word;
                     range = Some(units);
-                } else {
-                    let slice = src.text.get(cmd.utf8_start..cmd.utf8_end)?;
-                    part.text.push_str(slice);
                 }
                 part.font_size *= scale.font;
                 part.letter_spacing *= scale.x;

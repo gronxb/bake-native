@@ -186,6 +186,7 @@ class BakeInlinePaintTest {
         val text = BakeInlineTextFragment(
             x = 20f, y = 6f, w = 25f, h = 18f, runIndex = 3, rtl = true, isEllipsis = false,
             baseline = 19f, ascent = 14f, descent = 4f, utf16Start = 1, utf16End = 5, line = 7,
+            joinedBefore = 2, joinedAfter = 127,
         )
         val ellipsis = BakeInlineTextFragment(
             x = 45f, y = 30f, w = 16f, h = 24f, runIndex = 4, rtl = false, isEllipsis = true,

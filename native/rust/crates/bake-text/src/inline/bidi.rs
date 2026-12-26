@@ -1,6 +1,6 @@
 //! Bidirectional text of an inline paragraph (UAX #9): embedding levels, runs of one level, and
 //! their order on the line.
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 
 use super::{InlineBox, InlineItem, InlineParagraph, Item, Kind, NEWLINE, Piece, TextFragment};
@@ -79,9 +79,23 @@ impl InlineParagraph {
         after.chars().find(|&c| !is_mark(c)).is_some_and(joins) && before.chars().rfind(|&c| !is_mark(c)).is_some_and(joins)
     }
 
-    /// Whether `c` can be a part of a joined word: a letter that joins, or a mark on one.
-    pub fn in_joined_word(c: char) -> bool {
-        joins(c) || is_mark(c)
+    /// How many UTF-16 units before and after `piece` are letters of the same joined word, with their marks. They only
+    /// shape the letters at its ends. `joined`: whether the text of that item joins the one before it in the same font.
+    /// More than 127 on a side change no letter of the piece, so the count ends there.
+    pub fn joined_around(&self, piece: &Range<usize>, joined: impl Fn(usize) -> bool) -> [u8; 2] {
+        let units = self.utf16();
+        let in_word = |at: usize| char::from_u32(units[at].into()).is_some_and(|c| joins(c) || is_mark(c));
+        let source = |at: usize| self.items[self.items.partition_point(|item| item.end <= at)].source;
+        let one_text = |at: usize| source(at - 1) == source(at) || joined(source(at));
+        if piece.is_empty() {
+            return [0, 0];
+        }
+        let before = (1..=piece.start).rev().take_while(|&at| in_word(at - 1) && one_text(at));
+        let after = (piece.end..units.len()).take_while(|&at| in_word(at) && one_text(at));
+        [
+            if in_word(piece.start) { before.take(127).count() as u8 } else { 0 },
+            if in_word(piece.end - 1) { after.take(127).count() as u8 } else { 0 },
+        ]
     }
 
     /// Whether `c` stands on the letter before it, or only joins it to the next one: it has no width and no spacing.
@@ -387,9 +401,6 @@ mod tests {
     fn letters_join_over_marks_and_not_over_a_space() {
         let joins = InlineParagraph::joins_between;
         assert!(joins("a\u{645}", "\u{62D}") && joins("\u{645}\u{64F}", "\u{62D}") && joins("\u{645}", "\u{64F}\u{62D}"));
-        let inside = InlineParagraph::in_joined_word;
-        assert!(inside('\u{645}') && inside('\u{64F}') && inside('\u{200D}'));
-        assert!(!inside(' ') && !inside('a') && !inside('\u{200C}') && !inside('\u{5D0}'));
         let mark = InlineParagraph::is_mark_or_joiner;
         assert!(mark('\u{64F}') && mark('\u{200D}') && !mark('\u{645}'));
         for (before, after) in [("", "\u{645}"), ("\u{645}", ""), ("\u{645} ", "\u{62D}"), ("\u{645}", " \u{62D}"), ("a", "b")] {

@@ -37,6 +37,8 @@ pub struct InlineTextCmd {
     pub utf8_end: usize,
     pub utf16_start: usize,
     pub utf16_end: usize,
+    /// The UTF-16 units before and after the piece that only shape it.
+    pub joined_around: [usize; 2],
     pub line: u32,
 }
 
@@ -167,6 +169,7 @@ impl<'a> PaintList<'a> {
                         utf8_end: p[4] as usize,
                         utf16_start: p[5] as usize,
                         utf16_end: p[6] as usize,
+                        joined_around: [(item.flags >> 18) & 0x7F, item.flags >> 25].map(|units| units as usize),
                         line: p[7],
                     });
                 }

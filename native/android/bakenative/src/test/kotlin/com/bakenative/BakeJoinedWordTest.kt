@@ -6,49 +6,51 @@ import org.junit.Test
 
 /** Which text a piece is drawn from. The letter forms are proved on a device. */
 class BakeJoinedWordTest {
-    private fun runs(vararg texts: Pair<String, Boolean>) =
-        texts.map { (text, joins) -> BakeInlineRun(text = text, joinsPrevious = joins) }
+    private val word = "\u0645\u062D\u0645\u062F"
+    private val runs = listOf("a", "abc 12 \u0645", "", "\u062D\u0645", "\u062F c").map { BakeInlineRun(text = it) }
 
-    private fun piece(runs: List<BakeInlineRun>, index: Int, start: Int, end: Int, sign: Boolean = false) =
-        pieceText(runs, BakeInlineTextFragment(runIndex = index, utf16Start = start, utf16End = end, isEllipsis = sign), "…")
-            ?.let { Triple(it.text, it.start, it.end) }
+    private fun piece(index: Int, start: Int, end: Int, before: Int = 0, after: Int = 0, sign: Boolean = false) =
+        pieceText(
+            runs,
+            BakeInlineTextFragment(
+                runIndex = index, utf16Start = start, utf16End = end, isEllipsis = sign,
+                joinedBefore = before, joinedAfter = after,
+            ),
+            "…",
+        )?.let { Triple(it.text, it.start, it.end) }
 
     @Test
-    fun aPieceThatJoinsNothingIsATextOfItsOwn() {
-        val runs = runs("see " to false, "one two" to false)
-        assertEquals(Triple("two", 0, 3), piece(runs, 1, 4, 7))
+    fun aPieceThatNothingShapesIsATextOfItsOwn() {
+        assertEquals(Triple("abc 12 ", 0, 7), piece(1, 0, 7))
+        assertEquals(Triple("c", 0, 1), piece(4, 2, 3))
     }
 
     @Test
-    fun aPieceOfAJoinedWordIsAPartOfTheWholeWord() {
-        val runs = runs("a" to false, "\u0645" to false, "\u062D\u0645" to true, "\u062F" to true, "b" to false)
-        val word = "\u0645\u062D\u0645\u062F"
-        assertEquals(Triple(word, 0, 1), piece(runs, 1, 0, 1))
-        assertEquals(Triple(word, 1, 3), piece(runs, 2, 0, 2))
-        assertEquals("the part of the run on the second line", Triple(word, 2, 3), piece(runs, 2, 1, 2))
-        assertEquals(Triple(word, 3, 4), piece(runs, 3, 0, 1))
-        assertEquals(Triple("b", 0, 1), piece(runs, 4, 0, 1))
+    fun aPieceHasExactlyTheUnitsAroundItThatTheCoreNames() {
+        assertEquals(Triple(word, 0, 1), piece(1, 7, 8, 0, 3))
+        assertEquals(Triple(word, 1, 3), piece(3, 0, 2, 1, 1))
+        assertEquals("the part of the run on the second line", Triple(word, 2, 3), piece(3, 1, 2, 2, 1))
+        assertEquals(Triple(word, 3, 4), piece(4, 0, 1, 3, 0))
     }
 
     @Test
-    fun aPieceCanEndInTheNextJoinedRun() {
-        val runs = runs("\u0645" to false, "\u064F" to true, "\u062D" to true)
-        assertEquals("the letter and its mark", Triple("\u0645\u064F\u062D", 0, 2), piece(runs, 0, 0, 2))
+    fun aPieceCanEndInTheNextRun() {
+        assertEquals(Triple("\u0645\u062D\u0645", 0, 2), piece(1, 7, 9, 0, 1))
+        assertEquals("a ligature over the edge", Triple("\u0645\u062D", 0, 2), piece(1, 7, 9))
     }
 
     @Test
     fun theSignIsNoPartOfTheWord() {
-        val runs = runs("\u0645" to false, "\u062D" to true, "" to false)
-        assertEquals(Triple("…", 0, 1), piece(runs, 2, 0, 0, sign = true))
-        assertEquals(Triple("…", 0, 1), piece(runs, 1, 0, 0, sign = true))
+        assertEquals(Triple("…", 0, 1), piece(2, 0, 0, sign = true))
+        assertEquals(Triple("…", 0, 1), piece(3, 0, 0, sign = true))
     }
 
     @Test
     fun aPlaceOutsideTheTextIsNoPiece() {
-        val runs = runs("ab" to false, "\u0645" to false, "\u062D" to true)
-        assertNull(piece(runs, 0, 0, 3))
-        assertNull(piece(runs, 0, 1, 1))
-        assertNull(piece(runs, 0, -1, 1))
-        assertNull(piece(runs, 1, 0, 3))
+        assertNull(piece(4, 0, 4))
+        assertNull(piece(1, 1, 1))
+        assertNull(piece(1, -1, 1))
+        assertNull(piece(0, 0, 1, before = 1))
+        assertNull("a place from an older text", piece(3, 3, 4, after = 1))
     }
 }

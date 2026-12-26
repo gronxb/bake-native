@@ -8,25 +8,31 @@ struct BakeJoinedWord: Equatable {
   /// The UTF-16 units of `text` that the piece draws.
   let part: Range<Int>
 
-  /// The part from `start` to `end` of run `index`, whose word is made of the runs that join each other. The end can be
-  /// in the next run: a mark, or the second letter of a ligature, is drawn with the letter before it. `nil` when the run
-  /// joins no other one, or does not have the part.
+  /// The part from `start` to `end` of run `index`, with the units around it that the core says shape its letters. Both
+  /// can reach into the runs beside it. `nil` when the piece is a text of its own run alone, or the runs do not have it.
   static func of(
-    run index: Int, from start: Int, to end: Int, count: Int, text: (Int) -> String, joinsPrevious: (Int) -> Bool
+    run index: Int, from start: Int, to end: Int, before: Int, after: Int, in runs: (Int) -> String?
   ) -> BakeJoinedWord? {
-    var first = index
-    while first > 0, joinsPrevious(first) { first -= 1 }
-    var last = index
-    while last + 1 < count, joinsPrevious(last + 1) { last += 1 }
-    guard first < last, start >= 0, end > start else { return nil }
-    var before = 0
-    var word = ""
-    for i in first...last {
-      if i == index { before = word.utf16.count }
-      word += text(i)
+    guard start >= 0, end > start, let own = runs(index),
+          before > 0 || after > 0 || end > own.utf16.count else { return nil }
+    var run = index
+    var from = start - before
+    while from < 0 {
+      guard run > 0, let previous = runs(run - 1) else { return nil }
+      run -= 1
+      from += previous.utf16.count
     }
-    guard before + end <= word.utf16.count else { return nil }
-    return BakeJoinedWord(text: word, part: before + start..<before + end)
+    let all = before + end - start + after
+    var text = ""
+    var length = 0
+    while length < all {
+      guard let next = runs(run) as NSString?, from <= next.length else { return nil }
+      let count = min(next.length - from, all - length)
+      text += next.substring(with: NSRange(location: from, length: count))
+      length += count
+      (run, from) = (run + 1, 0)
+    }
+    return BakeJoinedWord(text: text, part: before..<before + end - start)
   }
 
   /// Where the glyphs of the piece go, from its left edge. `x`: their places in the line of the whole word, from left

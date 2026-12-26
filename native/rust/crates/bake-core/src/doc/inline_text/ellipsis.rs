@@ -253,6 +253,13 @@ pub(super) fn apply_inline_ellipsis(
                         f.utf8_end = f.utf8_start + kept.end as u32;
                         f.utf8_start += kept.start as u32;
                         f.utf16_start += utf16(&f.text[..kept.start]);
+                        // The width of the rest is that of a text of its own, so no letter joins at the cut.
+                        if kept.start > 0 {
+                            f.joined_around[0] = 0;
+                        }
+                        if kept.end < f.text.len() {
+                            f.joined_around[1] = 0;
+                        }
                         f.text = f.text[kept].to_owned();
                         f.utf16_end = f.utf16_start + utf16(&f.text);
                         (f.frame.x, f.frame.w) = to_physical(start, start + w, content_width, rtl);
@@ -299,6 +306,7 @@ pub(super) fn apply_inline_ellipsis(
         utf8_end: 0,
         utf16_start: 0,
         utf16_end: 0,
+        joined_around: [0, 0],
         line: last_u32,
         rtl,
         is_ellipsis: true,
@@ -316,6 +324,7 @@ fn split_piece(f: &mut PaintFragment, bytes: usize, width: f32) -> PaintFragment
     f.utf8_end = f.utf8_start + bytes as u32;
     f.utf16_end = f.utf16_start + f.text.encode_utf16().count() as u32;
     (rest.utf8_start, rest.utf16_start) = (f.utf8_end, f.utf16_end);
+    (f.joined_around[1], rest.joined_around[0]) = (0, 0);
     rest
 }
 
@@ -428,6 +437,7 @@ mod tests {
             utf8_end: text.len() as u32,
             utf16_start: 0,
             utf16_end: text.encode_utf16().count() as u32,
+            joined_around: [0, 0],
             line,
             rtl,
             is_ellipsis: false,

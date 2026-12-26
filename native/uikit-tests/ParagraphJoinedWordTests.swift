@@ -24,6 +24,19 @@ final class ParagraphJoinedWordTests: XCTestCase {
     XCTAssertEqual(last.upperBound, plain[0].upperBound, accuracy: 1, "right end")
   }
 
+  /// The runs of a word also have Latin letters, digits and other words. Nothing of the line moves.
+  func testAColorInAWordBesideOtherTextMovesNothing() throws {
+    let parts = ["ab 1 \u{645}", "\u{62D}\u{645}", "\u{62F} \u{628}"]
+    let plain = try columns([parts.joined()])
+    XCTAssertGreaterThan(plain.count, 4, "SETUP: letters, a digit and two words, \(plain)")
+    let colored = try columns(parts)
+    XCTAssertEqual(colored.count, plain.count, "with a color \(colored), in one color \(plain)")
+    for (got, want) in zip(colored, plain) {
+      XCTAssertEqual(got.lowerBound, want.lowerBound, accuracy: 1)
+      XCTAssertEqual(got.upperBound, want.upperBound, accuracy: 1)
+    }
+  }
+
   /// A box that takes its width from the text has room for the joined word, so nothing of it is cut.
   func testAColoredWordHasRoomInABoxOfItsOwnWidth() throws {
     for clamp in ["", "; -webkit-line-clamp: 1; overflow: hidden"] {

@@ -230,6 +230,8 @@ internal class BakePaintApplier {
                     descent = bytes.getFloat(p + 8)
                     utf16Start = bytes.getInt(p + 20)
                     utf16End = bytes.getInt(p + 24)
+                    joinedBefore = (flags ushr 18) and 0x7F
+                    joinedAfter = flags ushr 25
                     line = bytes.getInt(p + 28)
                 }
             }

@@ -96,6 +96,9 @@ internal data class BakeInlineTextFragment(
     var utf16Start: Int = 0,
     var utf16End: Int = 0,
     var line: Int = 0,
+    /** How many UTF-16 units before and after the piece only shape its letters. */
+    var joinedBefore: Int = 0,
+    var joinedAfter: Int = 0,
 ) {
     /** Takes the values of `from`. False when they were equal. */
     fun set(from: BakeInlineTextFragment): Boolean {
@@ -113,6 +116,8 @@ internal data class BakeInlineTextFragment(
         utf16Start = from.utf16Start
         utf16End = from.utf16End
         line = from.line
+        joinedBefore = from.joinedBefore
+        joinedAfter = from.joinedAfter
         return true
     }
 }

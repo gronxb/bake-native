@@ -3,33 +3,38 @@ use super::*;
 use bake_text::inline::TextFragment;
 
 impl ParagraphState {
-    /// How many units at the start of `f` are drawn with the letter before them, on the same line: a mark, or the
-    /// second letter of a ligature. The glyph is not cut and has the color of its first letter, as in Chromium.
-    fn taken(&self, f: &TextFragment) -> usize {
-        if self.joined_runs.is_empty() || f.item_offset > 0 {
-            return 0;
-        }
-        let run = self.runs.partition_point(|r| r.item < f.item);
-        let after = |before: &TextFragment| before.end == f.start && before.line == f.line;
-        if !self.joined_runs.contains(&run) || !self.layout.fragments.iter().any(after) {
+    /// Whether the letters of this item join those of the text before it, in one font.
+    fn joins_previous(&self, item: usize) -> bool {
+        !self.joined_runs.is_empty()
+            && self.joined_runs.binary_search(&self.runs.partition_point(|r| r.item < item)).is_ok()
+    }
+
+    /// How many units at the start of fragment `i` are drawn with the letter before them, on the same line: a mark, or
+    /// the second letter of a ligature. The glyph is not cut and has the color of its first letter, as in Chromium.
+    fn taken(&self, i: usize) -> usize {
+        // The fragments are in the order of the text, so the one before is the only one that can end here.
+        let [before, f] = match i.checked_sub(1) {
+            Some(before) => [&self.layout.fragments[before], &self.layout.fragments[i]],
+            None => return 0,
+        };
+        if f.item_offset > 0 || before.end != f.start || before.line != f.line || !self.joins_previous(f.item) {
             return 0;
         }
         self.shaped.as_ref().unwrap().units_without_width(f)
     }
 
-    /// How many units after `f` are drawn with it.
-    fn more(&self, f: &TextFragment) -> usize {
-        let mut end = f.end;
-        if !self.joined_runs.is_empty() {
-            while let Some(next) = self.layout.fragments.iter().find(|next| next.start == end && next.line == f.line) {
-                let taken = self.taken(next);
-                end += taken;
-                if taken == 0 || end < next.end {
-                    break;
-                }
+    /// How many units after fragment `i` are drawn with it.
+    fn more(&self, i: usize) -> usize {
+        let mut more = 0;
+        for next in i + 1..self.layout.fragments.len() {
+            let taken = self.taken(next);
+            more += taken;
+            let next = &self.layout.fragments[next];
+            if taken == 0 || taken < next.end - next.start {
+                break;
             }
         }
-        end - f.end
+        more
     }
 
     pub(super) fn position(&mut self) {
@@ -40,11 +45,12 @@ impl ParagraphState {
         // (run, UTF-16, UTF-8) end of the last fragment. The next one mostly starts there.
         let mut at = (0, 0, 0);
 
-        for whole in &self.layout.fragments {
-            let (taken, more) = (self.taken(whole), self.more(whole));
+        for (i, whole) in self.layout.fragments.iter().enumerate() {
+            let taken = self.taken(i);
             if whole.start + taken == whole.end {
                 continue;
             }
+            let more = self.more(i);
             let whole = TextFragment { start: whole.start + taken, item_offset: whole.item_offset + taken, ..*whole };
             let pieces = match paragraph.split_trailing_space(&whole) {
                 Some((text, space)) => [Some(text), Some(space).filter(|s| s.width > 0.)],
@@ -53,6 +59,8 @@ impl ParagraphState {
             for f in pieces.into_iter().flatten() {
                 let run = self.runs.partition_point(|r| r.item < f.item);
                 let units = &paragraph.utf16()[f.start..f.end];
+                let more = if f.end == whole.end { more } else { 0 };
+                let joined_around = paragraph.joined_around(&(f.start..f.end + more), |item| self.joins_previous(item));
                 let hard_break = units.last() == Some(&u16::from(b'\n'));
                 let utf16_start = f.item_offset;
                 let utf16_end = utf16_start + units.len() - usize::from(hard_break);
@@ -74,6 +82,7 @@ impl ParagraphState {
                     utf8_end: (utf8_start + text.len()) as u32,
                     utf16_start: utf16_start as u32,
                     utf16_end: (utf16_end + more) as u32,
+                    joined_around,
                     text,
                     line: f.line as u32,
                     rtl: f.rtl,
@@ -121,6 +130,7 @@ impl ParagraphState {
                     utf8_end: f.utf8_end,
                     utf16_start: f.utf16_start,
                     utf16_end: f.utf16_end,
+                    joined_around: f.joined_around,
                     line: line as u32,
                     rtl: f.rtl,
                     is_ellipsis: false,

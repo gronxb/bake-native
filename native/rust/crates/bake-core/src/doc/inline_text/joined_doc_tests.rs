@@ -7,6 +7,7 @@ use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
 
 const CSS: &str = r#"
 .p { width: 240px; height: 24px; font-size: 16px; line-height: 24px; }
+.wide { width: 9000px; font-size: 16px; line-height: 24px; }
 .cut { width: 60px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .fill { background-color: #eef6ff; }
 .fit { position: absolute; font-size: 16px; line-height: 24px; }
@@ -196,6 +197,50 @@ fn the_pieces_of_a_joined_word_are_the_whole_word() {
                 assert_eq!(ends(&name, &w), ends(&name, &one), "{name}: as wide as one text");
             }
         }
+    }
+}
+
+/// `(run, UTF-16 range, units before and after that only shape it)` of the pieces that have such units.
+unsafe fn shaped_with(w: &Word) -> Vec<(usize, (usize, usize), [usize; 2])> {
+    let texts = decoded_paint(&w.doc, w.p).inline_texts;
+    let joined = texts.iter().filter(|t| t.joined_around != [0, 0]);
+    joined.map(|t| (t.run, (t.utf16_start, t.utf16_end), t.joined_around)).collect()
+}
+
+/// The core says which letters around a piece shape it: those of its word, over the edge of a color and the end of a
+/// line, and nothing of the other words, the Latin letters and the digits of the same runs.
+#[test]
+fn a_piece_names_the_letters_of_its_word_and_no_others() {
+    const LONG: &[&str] = &[
+        "\u{645}\u{62D}\u{645}\u{62F} abc 12 \u{645}", HAH_MEEM, "\u{62F} 34 xyz \u{645}\u{62D} \u{645}\u{62D}\u{645}",
+    ];
+    unsafe {
+        for (name, class, inner, parts, want) in [
+            ("a long paragraph", "wide", "color", LONG, &[(0, (12, 13), [0, 3]), (1, (0, 2), [1, 1]), (2, (0, 1), [3, 0])][..]),
+            ("over two lines", "p narrow", "color", &[MEEM, HAH_MEEM, DAL],
+                &[(0, (0, 1), [0, 3]), (1, (0, 1), [1, 2]), (1, (1, 2), [2, 1]), (2, (0, 1), [3, 0])]),
+            ("the edge is the break", "p narrow", "color", &["\u{645}\u{62D}", "\u{645}\u{62F}"],
+                &[(0, (0, 2), [0, 2]), (1, (0, 2), [2, 0])]),
+            ("an edge at a space", "p", "fill", &["\u{645}\u{62D} ", HAH_MEEM], &[]),
+            ("a non-joiner", "p", "fill", &["\u{645}\u{200C}", HAH_MEEM], &[]),
+            ("an inline-block ends the word", "p", "block", &[MEEM, HAH_MEEM, DAL], &[]),
+            ("another font ends it", "p", "bold fill", &[MEEM, HAH_MEEM, DAL], &[]),
+            ("Latin", "p", "fill", &["A", "V"], &[]),
+        ] {
+            let w = word_in(joined_measure, class, inner, parts);
+            assert!(w.pieces() >= parts.len(), "SETUP: {name}: pieces");
+            assert_eq!(shaped_with(&w), want, "{name}");
+        }
+    }
+}
+
+/// The count has seven bits. Letters farther away change no letter of the piece.
+#[test]
+fn a_very_long_word_names_the_nearest_letters() {
+    unsafe {
+        let long = "\u{62D}".repeat(200);
+        let w = word_in(joined_measure, "wide", "color", &[&long, MEEM, &long]);
+        assert_eq!(shaped_with(&w), [(0, (0, 200), [0, 127]), (1, (0, 1), [127, 127]), (2, (0, 200), [127, 0])]);
     }
 }
 

@@ -3,48 +3,31 @@
 use bake_text::inline::InlineParagraph;
 use std::ops::Range;
 
-/// The text from `start` to `end` of run `index` with the letters that join it on both sides, and the part of it that
-/// is the piece, in UTF-16 units. `runs`: the text of each run and whether it joins the one before. The end can be in
-/// the next run: a mark, or the second letter of a ligature, is drawn with the letter before it. `None` when no letter
-/// of another piece joins this one: it is then a text of its own.
-pub(crate) fn joined_part<'a>(
-    runs: impl Fn(usize) -> Option<(&'a str, bool)>, index: usize, start: usize, end: usize,
+/// The text from `start` to `end` of run `index` with the units before and after it that the core says shape its letters,
+/// and the part of it that is the piece, all in UTF-16 units. Both can reach into the runs beside it. `None` when the
+/// runs do not have them.
+pub(crate) fn piece_in_word<'a>(
+    runs: impl Fn(usize) -> Option<&'a str>, index: usize, start: usize, end: usize, [before, after]: [usize; 2],
 ) -> Option<(String, Range<usize>)> {
-    let joins = |i: usize| runs(i).is_some_and(|(_, joins)| joins);
-    let mut first = index;
-    while first > 0 && joins(first) {
-        first -= 1;
+    let length = |text: &str| text.encode_utf16().count();
+    let (mut run, mut from) = (index, start);
+    while from < before {
+        run = run.checked_sub(1)?;
+        from += length(runs(run)?);
     }
-    let mut last = index;
-    while joins(last + 1) {
-        last += 1;
+    from -= before;
+    let part = before..before + end.checked_sub(start)?;
+    let mut text = String::new();
+    let mut missing = part.end + after;
+    while missing > 0 {
+        let next = runs(run)?;
+        let rest = &next[utf8_part(next, &(from..from)).start..];
+        let taken = &rest[..utf8_part(rest, &(missing..missing)).start];
+        text.push_str(taken);
+        missing -= length(taken);
+        (run, from) = (run + 1, 0);
     }
-    if first == last || start >= end {
-        return None;
-    }
-    let mut word = String::new();
-    let mut before = 0;
-    for i in first..=last {
-        if i == index {
-            before = word.encode_utf16().count();
-        }
-        word.push_str(runs(i)?.0);
-    }
-    if before + end > word.encode_utf16().count() {
-        return None;
-    }
-    // Only the letters that join the piece: the rest of the runs can have another direction.
-    let own = utf8_part(&word, &(before + start..before + end));
-    let joined = |c: &char| InlineParagraph::in_joined_word(*c);
-    let left: usize = word[..own.start].chars().rev().take_while(joined).map(char::len_utf8).sum();
-    let right: usize = word[own.end..].chars().take_while(joined).map(char::len_utf8).sum();
-    // The rest of a ligature and the marks of the last letter are in the piece: what follows it is not drawn.
-    if left == 0 && right == 0 && end <= runs(index)?.0.encode_utf16().count() {
-        return None;
-    }
-    let skipped = word[own.start - left..own.start].encode_utf16().count();
-    let text = word[own.start - left..own.end + right].to_owned();
-    Some((text, skipped..skipped + end - start))
+    Some((text, part))
 }
 
 /// The byte range of a UTF-16 range of `text`.
@@ -85,29 +68,26 @@ mod tests {
 
     const WORD: &str = "\u{645}\u{62D}\u{645}\u{62F}";
 
-    fn part(runs: &[(&'static str, bool)], index: usize, start: usize, end: usize) -> Option<(String, Range<usize>)> {
-        joined_part(|i| runs.get(i).copied(), index, start, end)
+    const RUNS: &[&str] = &["a", "abc 12 \u{645}", "", "\u{62D}\u{645}", "\u{62F} c"];
+
+    fn piece(index: usize, start: usize, end: usize, around: [usize; 2]) -> Option<(String, Range<usize>)> {
+        piece_in_word(|i| RUNS.get(i).copied(), index, start, end, around)
     }
 
     #[test]
-    fn a_piece_is_a_part_of_the_whole_word() {
-        let runs = [("a", false), ("b \u{645}", false), ("\u{62D}\u{645}", true), ("\u{62F} c", true), ("d", false)];
-        for (index, start, end, want) in [(1, 2, 3, 0..1), (2, 0, 2, 1..3), (2, 1, 2, 2..3), (3, 0, 1, 3..4)] {
-            assert_eq!(part(&runs, index, start, end), Some((WORD.to_owned(), want)));
+    fn a_piece_has_exactly_the_units_around_it_that_the_core_names() {
+        for (index, start, end, around, want) in
+            [(1, 7, 8, [0, 3], 0..1), (3, 0, 2, [1, 1], 1..3), (3, 1, 2, [2, 1], 2..3), (4, 0, 1, [3, 0], 3..4)]
+        {
+            assert_eq!(piece(index, start, end, around), Some((WORD.to_owned(), want)));
         }
-        assert_eq!(part(&runs, 0, 0, 1), None);
-        assert_eq!(part(&runs, 4, 0, 1), None);
-        assert_eq!(part(&runs, 1, 0, 1), None, "another word of the same run");
-        assert_eq!(part(&runs, 3, 2, 3), None);
     }
 
     #[test]
-    fn a_piece_can_end_in_the_next_run_and_not_behind_the_word() {
-        let runs = [("\u{645}", false), ("\u{64F}", true), ("\u{62D}", true)];
-        assert_eq!(part(&runs, 0, 0, 2), Some(("\u{645}\u{64F}\u{62D}".to_owned(), 0..2)));
-        assert_eq!(part(&runs, 0, 0, 4), None);
-        assert_eq!(part(&runs[..2], 0, 0, 2), Some(("\u{645}\u{64F}".to_owned(), 0..2)), "all of the word");
-        assert_eq!(part(&runs, 1, 1, 1), None);
+    fn a_piece_can_end_in_the_next_run_and_not_behind_the_last() {
+        assert_eq!(piece(1, 7, 9, [0, 1]), Some(("\u{645}\u{62D}\u{645}".to_owned(), 0..2)));
+        assert_eq!(piece(4, 0, 3, [0, 1]), None);
+        assert_eq!(piece(0, 0, 1, [1, 0]), None);
     }
 
     #[test]

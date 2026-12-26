@@ -4,31 +4,31 @@ import XCTest
 /// Which letters a piece of a joined word is, and where they go. The forms of the letters: `JoinedWordCutTests`.
 final class BakeJoinedWordTests: XCTestCase {
   private static let word = "\u{645}\u{62D}\u{645}\u{62F}"
-  private let runs = [("a", false), ("\u{645}", false), ("\u{62D}\u{645}", true), ("\u{62F}", true), ("b", false)]
+  private let runs = ["a", "abc 12 \u{645}", "", "\u{62D}\u{645}", "\u{62F} c"]
 
-  private func part(_ runs: [(String, Bool)], _ index: Int, _ start: Int, _ end: Int) -> BakeJoinedWord? {
-    BakeJoinedWord.of(
-      run: index, from: start, to: end, count: runs.count, text: { runs[$0].0 }, joinsPrevious: { runs[$0].1 }
-    )
+  private func part(_ index: Int, _ start: Int, _ end: Int, _ before: Int, _ after: Int) -> BakeJoinedWord? {
+    BakeJoinedWord.of(run: index, from: start, to: end, before: before, after: after) { $0 < runs.count ? runs[$0] : nil }
   }
 
-  func testAPieceIsAPartOfTheWholeWord() {
-    XCTAssertEqual(part(runs, 1, 0, 1), BakeJoinedWord(text: Self.word, part: 0..<1))
-    XCTAssertEqual(part(runs, 2, 0, 2), BakeJoinedWord(text: Self.word, part: 1..<3))
-    XCTAssertEqual(part(runs, 2, 1, 2), BakeJoinedWord(text: Self.word, part: 2..<3), "its part on the second line")
-    XCTAssertEqual(part(runs, 3, 0, 1), BakeJoinedWord(text: Self.word, part: 3..<4))
+  func testAPieceHasExactlyTheUnitsAroundItThatTheCoreNames() {
+    XCTAssertEqual(part(1, 7, 8, 0, 3), BakeJoinedWord(text: Self.word, part: 0..<1))
+    XCTAssertEqual(part(3, 0, 2, 1, 1), BakeJoinedWord(text: Self.word, part: 1..<3))
+    XCTAssertEqual(part(3, 1, 2, 2, 1), BakeJoinedWord(text: Self.word, part: 2..<3), "its part on the second line")
+    XCTAssertEqual(part(4, 0, 1, 3, 0), BakeJoinedWord(text: Self.word, part: 3..<4))
   }
 
-  func testARunThatJoinsNothingHasNoWord() {
-    XCTAssertNil(part(runs, 0, 0, 1))
-    XCTAssertNil(part(runs, 4, 0, 1))
+  func testAPieceThatNothingShapesHasNoWord() {
+    XCTAssertNil(part(0, 0, 1, 0, 0))
+    XCTAssertNil(part(1, 0, 7, 0, 0))
   }
 
-  func testAPieceCanEndInTheNextRunAndNotBehindTheWord() {
-    let marked = [("\u{645}", false), ("\u{64F}", true), ("\u{62D}", true)]
-    XCTAssertEqual(part(marked, 0, 0, 2), BakeJoinedWord(text: "\u{645}\u{64F}\u{62D}", part: 0..<2))
-    XCTAssertNil(part(marked, 0, 0, 4))
-    XCTAssertNil(part(marked, 1, 1, 1))
+  func testAPieceCanEndInTheNextRunAndNotBehindTheLast() {
+    XCTAssertEqual(part(1, 7, 9, 0, 1), BakeJoinedWord(text: "\u{645}\u{62D}\u{645}", part: 0..<2))
+    XCTAssertEqual(part(1, 7, 9, 0, 0), BakeJoinedWord(text: "\u{645}\u{62D}", part: 0..<2), "a ligature over the edge")
+    XCTAssertNil(part(4, 0, 4, 0, 0))
+    XCTAssertNil(part(0, 0, 1, 1, 0))
+    XCTAssertNil(part(3, 3, 4, 0, 1), "a place from an older text")
+    XCTAssertNil(part(3, 1, 1, 1, 1))
   }
 
   /// Two glyphs of 10 pt that end 30 pt into the line of the word go into a piece of 20 pt.

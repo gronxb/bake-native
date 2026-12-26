@@ -97,6 +97,9 @@ struct BakeInlineTextFragment: Equatable {
   let utf16Start: Int
   let utf16End: Int
   let line: UInt32
+  /// How many UTF-16 units before and after the piece only shape its letters.
+  var joinedBefore = 0
+  var joinedAfter = 0
 
   static func decode(_ item: BakePaintItem) -> BakeInlineTextFragment {
     let p = item.payload
@@ -115,7 +118,9 @@ struct BakeInlineTextFragment: Equatable {
       descent: Float(bitPattern: p.2),
       utf16Start: Int(p.5),
       utf16End: Int(p.6),
-      line: p.7
+      line: p.7,
+      joinedBefore: Int((item.flags >> 18) & 0x7F),
+      joinedAfter: Int(item.flags >> 25)
     )
   }
 }
@@ -135,8 +140,6 @@ struct BakeInlineRun: Equatable {
   let textDecoration: UInt8
   let letterSpacing: Float
   let lineHeight: Float
-  /// Its letters join those of the run before: both are shaped as one word.
-  var joinsPrevious = false
 }
 
 extension BakeInlineRun {
@@ -150,8 +153,7 @@ extension BakeInlineRun {
       italic: run.italic != 0,
       textDecoration: run.text_decoration,
       letterSpacing: run.letter_spacing,
-      lineHeight: run.line_height,
-      joinsPrevious: run.joins_previous
+      lineHeight: run.line_height
     )
   }
 }
@@ -505,8 +507,8 @@ extension BakeText {
       }
 
       let joined = BakeJoinedWord.of(
-        run: frag.runIndex, from: frag.utf16Start, to: frag.utf16End, count: activeRuns.count,
-        text: { activeRuns[$0].text }, joinsPrevious: { activeRuns[$0].joinsPrevious }
+        run: frag.runIndex, from: frag.utf16Start, to: frag.utf16End,
+        before: frag.joinedBefore, after: frag.joinedAfter, in: { $0 < activeRuns.count ? activeRuns[$0].text : nil }
       )
       let slice: String
       if let joined {

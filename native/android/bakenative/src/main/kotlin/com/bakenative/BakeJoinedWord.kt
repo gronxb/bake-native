@@ -6,33 +6,33 @@ package com.bakenative
  */
 internal class PieceText(val text: String, val start: Int, val end: Int)
 
-/** The first of the runs that are one text with run [index]: the core marks each run that joins the one before it. */
-private fun firstJoined(runs: List<BakeInlineRun>, index: Int): Int {
-    var first = index
-    while (first > 0 && runs[first].joinsPrevious) first--
-    return first
-}
-
 /**
- * The text of [piece]. It can end in a run that joins its own one: a mark, or the second letter of a ligature, is
- * drawn with the letter before it. Null when the runs do not have the piece.
+ * The text of [piece] and the units around it that the core says shape its letters. Both can reach into the runs beside
+ * its own. Null when the runs do not have them.
  */
 internal fun pieceText(runs: List<BakeInlineRun>, piece: BakeInlineTextFragment, sign: String): PieceText? {
-    val index = piece.runIndex
-    val first = firstJoined(runs, index)
-    if (piece.isEllipsis || first == index && runs.getOrNull(index + 1)?.joinsPrevious != true) {
-        val own = sliceInlineFragmentText(runs[index].text, piece.utf16Start, piece.utf16End, piece.isEllipsis, sign)
-        return if (own.isEmpty()) null else PieceText(own, 0, own.length)
+    val own = runs[piece.runIndex].text
+    val before = piece.joinedBefore
+    val after = piece.joinedAfter
+    if (piece.isEllipsis || before == 0 && after == 0 && piece.utf16End <= own.length) {
+        val text = sliceInlineFragmentText(own, piece.utf16Start, piece.utf16End, piece.isEllipsis, sign)
+        return if (text.isEmpty()) null else PieceText(text, 0, text.length)
     }
-    if (piece.utf16Start < 0 || piece.utf16End <= piece.utf16Start) return null
-    var before = 0
-    val word = StringBuilder()
-    var i = first
-    while (i < runs.size && (i == first || runs[i].joinsPrevious)) {
-        if (i == index) before = word.length
-        word.append(runs[i].text)
-        i++
+    val length = piece.utf16End - piece.utf16Start
+    if (piece.utf16Start < 0 || length <= 0) return null
+    var run = piece.runIndex
+    var from = piece.utf16Start - before
+    while (from < 0) {
+        if (run == 0) return null
+        from += runs[--run].text.length
     }
-    if (before + piece.utf16End > word.length) return null
-    return PieceText(word.toString(), before + piece.utf16Start, before + piece.utf16End)
+    val all = before + length + after
+    val text = StringBuilder(all)
+    while (text.length < all) {
+        val next = runs.getOrNull(run++)?.text ?: return null
+        if (from > next.length) return null
+        text.append(next, from, minOf(next.length, from + all - text.length))
+        from = 0
+    }
+    return PieceText(text.toString(), before, before + length)
 }

@@ -134,7 +134,8 @@ class SeamKerningDeviceTest {
         open()
         val words = listOf(
             "\u0645" to "\u062D\u0645\u062F", "\u0645\u062D" to "\u0645\u062F", "\u0645\u064F" to "\u062D\u0645",
-            "see \u0645" to "\u062D\u0645\u062F now", "\u0644" to "\u0627", "\u0628\u0644" to "\u0627\u0645",
+            "see \u0645" to "\u062D\u0645\u062F now", "ab 1 \u0645" to "\u062D\u0645 2",
+            "\u0644" to "\u0627", "\u0628\u0644" to "\u0627\u0645",
         )
         read { show(words.flatMap { (a, b) -> listOf(listOf(a + b), listOf(a, b)) }) }
         SystemClock.sleep(500)

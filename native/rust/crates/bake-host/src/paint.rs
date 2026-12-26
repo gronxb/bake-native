@@ -27,7 +27,10 @@ pub const INLINE_BOX: u32 = 11;
 /// Positioned inline text fragment inside a laid-out text paragraph. A host that draws in snapped frames gets `xywh` and
 /// the baseline from the corner of the content box, and adds the top and left insets of the text when it draws. Every
 /// other host gets them in paragraph-view coords.
-/// Flags: run index (0..15), rtl bit (bit 16), core-positioned ellipsis fragment bit (bit 17).
+/// Flags: run index (0..15), rtl bit (bit 16), core-positioned ellipsis fragment bit (bit 17), and how many
+/// UTF-16 units before the piece (bits 18..24) and after it (bits 25..31) only shape its letters: the rest of a word whose
+/// letters join. They can be in the runs beside it, as can the end of the piece. A host shapes exactly these units and
+/// the piece together, and draws the piece alone.
 /// When bit 17 is set, hosts draw `"…"` at `xywh`/`baseline` using `run`'s font/color.
 /// Payload: baseline, ascent, descent (f32 bits), utf8_start, utf8_end, utf16_start, utf16_end, line_index.
 pub const INLINE_TEXT: u32 = 12;

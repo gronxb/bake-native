@@ -212,7 +212,8 @@ final class BakePaintSpanTests: XCTestCase {
     XCTAssertEqual(inline.fragments, [
       BakeInlineTextFragment(
         rect: CGRect(x: 20, y: 6, width: 25, height: 18), runIndex: 3, rtl: true, isEllipsis: false,
-        baseline: 19, ascent: 14, descent: 4, utf16Start: 1, utf16End: 5, line: 7
+        baseline: 19, ascent: 14, descent: 4, utf16Start: 1, utf16End: 5, line: 7,
+        joinedBefore: 2, joinedAfter: 127
       ),
       BakeInlineTextFragment(
         rect: CGRect(x: 45, y: 30, width: 16, height: 24), runIndex: 4, rtl: false, isEllipsis: true,

@@ -138,6 +138,8 @@ pub struct PaintFragment {
     pub utf8_end: u32,
     pub utf16_start: u32,
     pub utf16_end: u32,
+    /// The UTF-16 units before and after the piece that only shape it (`InlineParagraph::joined_around`).
+    pub joined_around: [u8; 2],
     pub line: u32,
     pub rtl: bool,
     pub is_ellipsis: bool,
@@ -244,7 +246,7 @@ impl ParagraphState {
                 m.line_height,
             )
             .with_synthesis(inherited_font_synthesis(n))
-            .with_joins_previous(self.joined_runs.contains(&i))
+            .with_joins_previous(self.joined_runs.binary_search(&i).is_ok())
         }));
         if self.has_ellipsis {
             // CSS Overflow 4 §4.1: ellipsis is styled according to the block (not the cut span).
@@ -558,6 +560,8 @@ unsafe fn prepare(
     let runs = b.state.runs.iter().enumerate();
     let joins = runs.filter(|(_, r)| joined.iter().any(|texts| r.item > *texts.start() && r.item <= *texts.end()));
     b.state.joined_runs.extend(joins.map(|(i, _)| i));
+    // Those of an inline-block came first.
+    b.state.joined_runs.sort_unstable();
     // The host draws such a paragraph as one text and breaks its lines itself: the core cannot move a letter.
     let moves_letters = !b.state.joins_two_fonts;
     let mut kerning: Vec<(usize, f64)> = Vec::new();
