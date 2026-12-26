@@ -1,6 +1,6 @@
 ---
 title: SwiftUI sheets and controls
-description: Present native sheets, long-press context menus with previews, and controls on iOS while keeping other platforms working.
+description: Present native sheets, menus, long-press context menus with previews, and controls on iOS while keeping other platforms working.
 ---
 
 <Availability scope="renderer" targets="ios" />
@@ -86,6 +86,99 @@ export function App() @{
 Tap **Open**, drag the sheet between medium and large, then swipe down to dismiss it. Use `onDismiss` to open another sheet after dismissal.
 
 <TeaserVideo video="swiftUiSheetIos" caption="iOS 26, React: Open presents the sheet at medium height. It is dragged to large, then swiped away." />
+
+## Open a menu from your own view
+
+From the next release, a view of your app can open a SwiftUI `Menu`. Put it in `Menu.Label` with `BakeView`. In version 0.13.0, a `Menu` shows only its `label` and `systemImage`.
+
+<FrameworkTabs label="Menu label">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Text as BakeText } from '@bake-native/react';
+import { BakeView, Button, Host, Menu } from '@bake-native/react/ui/swift-ui';
+
+export default function App() {
+  const [muted, setMuted] = useState(false);
+  return (
+    <Host matchContents>
+      <Menu label="Weekend plans, options">
+        <Menu.Label>
+          <BakeView style={row}>
+            <BakeText style={{ fontSize: 16, fontWeight: '700' }}>Weekend plans</BakeText>
+            <BakeText style={{ fontSize: 13, color: '#6e6e73' }}>{muted ? 'Muted' : 'Tap for options'}</BakeText>
+          </BakeView>
+        </Menu.Label>
+        <Button
+          label={muted ? 'Unmute' : 'Mute'}
+          systemImage="speaker.slash"
+          onPress={() => setMuted(!muted)}
+        />
+      </Menu>
+    </Host>
+  );
+}
+
+const row = {
+  width: '240px',
+  padding: '14px 16px',
+  borderRadius: '14px',
+  backgroundColor: '#eef2ff',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '4px',
+} as const;
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Text as BakeText } from '@bake-native/octane';
+import { BakeView, Button, Host, Menu } from '@bake-native/octane/ui/swift-ui';
+
+export function App() @{
+  const [muted, setMuted] = useState(false);
+  <Host matchContents>
+    <Menu label="Weekend plans, options">
+      <Menu.Label>
+        <BakeView style={row}>
+          <BakeText style={{ fontSize: '16px', fontWeight: '700' }}>Weekend plans</BakeText>
+          <BakeText style={{ fontSize: '13px', color: '#6e6e73' }}>{muted ? 'Muted' : 'Tap for options'}</BakeText>
+        </BakeView>
+      </Menu.Label>
+      <Button
+        label={muted ? 'Unmute' : 'Mute'}
+        systemImage="speaker.slash"
+        onPress={() => setMuted(!muted)}
+      />
+    </Menu>
+  </Host>
+}
+
+const row = {
+  width: '240px',
+  padding: '14px 16px',
+  borderRadius: '14px',
+  backgroundColor: '#eef2ff',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '4px',
+} as const;
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+Tap the row to open the menu, then tap **Mute**. The text in the row changes to **Muted**.
+
+- **Name:** VoiceOver reads the `label` of the `Menu` in place of the text in your view. Without a `label`, it reads the text in your view. A view without text, such as an icon, needs a `label`: the build does not report a missing one.
+- **Touches:** the whole view opens the menu. A button inside it gets no touch of its own.
+- **Icon:** draw it in your view. A `systemImage` on a `Menu` with a `Menu.Label` is a build error.
+
+`MenuLabel` is the same component as a flat export.
 
 ## Add a context menu with a preview
 
@@ -443,7 +536,7 @@ These screenshots show an earlier build of that app on iOS 26.
 | Category | Components / Modifiers |
 |---|---|
 | **Layout & text** | `ArrangementView`, `VStack`, `HStack`, `ZStack`, `Spacer`, `Divider`, `Group`, `ScrollView`, `Text`, `Label`, `Image` (SF Symbols), `ContentUnavailableView`, `LabeledContent`, `Link` |
-| **Inputs & lists** | `Button` (`role`), `Toggle`, `Slider`, `Picker` (`tag`), `TextField`, `SecureField`, `ProgressView`, `Menu`, `ContextMenu` (`Trigger`, `Items`, `Preview`), `Form`, `List`, `Section`, `SwipeActions`/`SwipeActionGroup` |
+| **Inputs & lists** | `Button` (`role`), `Toggle`, `Slider`, `Picker` (`tag`), `TextField`, `SecureField`, `ProgressView`, `Menu` (`Label`), `ContextMenu` (`Trigger`, `Items`, `Preview`), `Form`, `List`, `Section`, `SwipeActions`/`SwipeActionGroup` |
 | **Navigation & sheets** | `NavigationStack`, `ToolbarItem`, `TabView`/`Tab`, `BottomSheet` (`fitToContents`, `fullScreen`, `onDismiss`), `GlassEffectContainer` |
 | **Style & glass modifiers** | `padding`, `frame`, `ignoresSafeArea`, `contentShape`, `listStyle`, `listRowBackground`, `scrollContentBackground`, `environment`, `background`, `foregroundStyle`, `tint`, `buttonStyle`, `buttonBorderShape`, `controlSize`, `glassEffect`, `cornerRadius`, `clipShape`, `opacity`, `shadow`, `pickerStyle`, `toggleStyle`, `disabled` |
 | **Sheet, bar & text modifiers** | `presentationDetents`, `presentationDragIndicator`, `presentationBackgroundInteraction`, `interactiveDismissDisabled`, `navigationTitle`, `navigationBarTitleDisplayMode`, `toolbarBackground`, `toolbarColorScheme`, `toolbarVisibility`, `font`, `bold`, `italic`, `multilineTextAlignment`, `lineLimit`, `monospacedDigit`, `labelsHidden`, `labelStyle`, `accessibilityLabel`, `tag` |
@@ -451,7 +544,7 @@ These screenshots show an earlier build of that app on iOS 26.
 ## Put CSS content in a SwiftUI stack
 
 SwiftUI ignores `toolbarColorScheme('dark')` when `toolbarBackground('hidden')` is set—apply `environment('colorScheme', 'dark')` on `NavigationStack`.
-In React, use `BakeView` inside a SwiftUI host (including `ScrollView`, `BottomSheet`, `ContextMenu.Trigger`, and `ContextMenu.Preview`) to embed BakeNative views and CSS. In Octane, use `class` instead of `className`.
+In React, use `BakeView` inside a SwiftUI host (including `ScrollView`, `BottomSheet`, `Menu.Label`, `ContextMenu.Trigger`, and `ContextMenu.Preview`) to embed BakeNative views and CSS. In Octane, use `class` instead of `className`.
 
 ```tsx
 <NavigationStack modifiers={[environment('colorScheme', 'dark')]}>
