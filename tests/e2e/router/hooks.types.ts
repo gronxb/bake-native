@@ -1,5 +1,16 @@
-import { createRouter, route, useRouter as useReactRouter, useRouterState, useIsFocused } from '@bake-native/react-router';
-import { useRouter as useOctaneRouter, useRouterState as useOctaneState } from '@bake-native/octane-router';
+import {
+  createRouter,
+  route,
+  usePreventDismiss,
+  useRouter as useReactRouter,
+  useRouterState,
+  useIsFocused,
+} from '@bake-native/react-router';
+import {
+  useRouter as useOctaneRouter,
+  usePreventDismiss as useOctanePreventDismiss,
+  useRouterState as useOctaneState,
+} from '@bake-native/octane-router';
 
 const appRouter = createRouter([
   route('/', { component: () => null }),
@@ -34,4 +45,11 @@ function useSelectedState() {
   // @ts-expect-error Internal screen components must never leak into the state.
   useOctaneState((state) => state.current.entry);
   return { path, depth, focused };
+}
+
+export function useHeldScreen(unsaved: boolean) {
+  usePreventDismiss(unsaved, () => {});
+  useOctanePreventDismiss(unsaved, () => {});
+  // @ts-expect-error The app has to hear of a try.
+  usePreventDismiss(unsaved);
 }

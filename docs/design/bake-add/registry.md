@@ -18,7 +18,7 @@ Sources live in `registry/modules/<name>/`; `bake registry build` (`buildRegistr
 ```text
 registry/
   modules/clipboard/          sources, edited by hand
-    module.json               { name, version, description, kind?, bake?, dependencies? }
+    module.json               { name, version, description, kind?, bake?, dependencies?, upgradeNotes? }
     Clipboard.native.ts       the spec
     Clipboard.ios.swift  Clipboard.mac.swift  Clipboard.kt  clipboard.rs  Clipboard.web.ts
   r/                          generated: every version ever published
@@ -37,7 +37,7 @@ Each file has `path`, `role`, `platforms` and `sha256`; the version's `sha256` i
 | Text is stored and hashed with LF line ends, so a CRLF checkout hashes the same | `normalize` |
 | Platforms come from file names; a `platforms` key in `module.json` is refused as unknown | `readModuleMeta` |
 | `bake` is `*`, `x.y.z`, `=x.y.z`, `>=x.y.z` or `^x.y.z`, space-joined; `bake add` refuses a range the running core misses. Official modules must name a range other than `*` | `satisfies`; `servedIndex` stops the docs build |
-| `kind: "view"` marks a registry native view; its spec must extend `NativeView` | `moduleItem` |
+| `kind: "view"` marks a registry native view; its spec must extend `NativeView`. `upgradeNotes` maps a version to one text; `bake module upgrade` prints those an app passes, oldest first | `moduleItem`; `upgradeModules` |
 | The CLI reads format 1 (an `oct` range) and format 2; the old `oct` CLI read format 1 only | `parseIndex`; `git show 20b0f177a:packages/octapus-js/src/registry.mjs` line 237 <!-- bake-legacy-name --> |
 
 ### Files and platforms

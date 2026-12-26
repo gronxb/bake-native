@@ -132,3 +132,39 @@ test(
     await expect(screen.getByText('Notes closed 2', { exact: true }), 'a free screen goes').toBeVisible();
   },
 );
+
+test(
+  'the system back asks before a routed screen with unsaved text goes',
+  {
+    tags: scenarioTags('screen-stack'),
+    timeout: 120000,
+    ...only(['ios', 'android'], 'no native stack elsewhere'),
+  },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    const { interactions } = device!.unstable_raw.client;
+    // Android 9 has no back gesture. There the system's way back is the Back key.
+    const swipes = platform === 'ios' || (await osMajor(device!.unstable_raw)) >= 10;
+    const back = () => (swipes ? interactions.gesture({ kind: 'swipe', preset: 'right-edge' }) : device!.back());
+    await openScenario({ app, device, platform }, 'screen-stack');
+    const open = screen.getByText('Note in the router', { exact: true });
+    const field = screen.getByRole('textbox', 'Routed note');
+
+    // Control: a note without text goes.
+    await open.tap();
+    await expect(field).toBeVisible();
+    await back();
+    await expect(field, 'this way back works').toBeHidden();
+
+    await open.tap();
+    await field.tap();
+    await field.pressSequentially('draft');
+    // On Android the first back would only close the keyboard.
+    if (platform === 'android') await device!.dismissKeyboard();
+    await back();
+    await expect(screen.getByText('Discard the text?', { exact: true }), 'the app asks').toBeVisible();
+    await expect(field, 'the text is still there').toHaveValue('draft');
+    await screen.getByText('Discard', { exact: true }).tap();
+    await expect(field, 'the app itself removes the screen').toBeHidden();
+    await expect(open).toBeVisible();
+  },
+);
