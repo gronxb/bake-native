@@ -45,6 +45,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativePageBackgroundArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativePreHermesInput();
     fn Java_com_bakenative_BakeNativeRootView_nativePrefetchInputKeys();
+    fn Java_com_bakenative_BakeNativeRootView_nativeProbeCounts();
     fn Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgImage();
     fn Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeReset();
@@ -122,6 +123,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativePageBackgroundArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativePageBackgroundArgb),
             (c"nativePreHermesInput", c"(Ljava/lang/String;IZZZ)I", Java_com_bakenative_BakeNativeRootView_nativePreHermesInput),
             (c"nativePrefetchInputKeys", c"(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativePrefetchInputKeys),
+            (c"nativeProbeCounts", c"(J)[J", Java_com_bakenative_BakeNativeRootView_nativeProbeCounts),
             (c"nativeRasterizeSvgImage", c"(Ljava/lang/String;IIFFI)[B", Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgImage),
             (c"nativeRasterizeSvgViewport", c"(Ljava/lang/String;IIFFFI)[B", Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgViewport),
             (c"nativeReset", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeReset),

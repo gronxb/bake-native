@@ -97,6 +97,10 @@ impl TaffyLayout {
         }
     }
 
+    pub(crate) fn entries(&self) -> usize {
+        self.tree.total_node_count()
+    }
+
     pub(crate) fn set_env(&mut self, env: LayoutEnv) {
         self.env = env;
     }
