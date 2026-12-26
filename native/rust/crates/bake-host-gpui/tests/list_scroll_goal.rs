@@ -24,7 +24,7 @@ enum Kind {
 enum When {
     AfterTheFirstRows,
     InTheFirstCommit,
-    /// The list is 0 high in the first commit, and gets its height later.
+    /// The list is 0 long in the first commit, and gets its length later.
     BeforeTheListHasASize,
 }
 
@@ -114,7 +114,8 @@ fn scroll_to(to: &str, kind: Kind, row: usize, animated: bool, comes: When) -> (
     let _ = host.build_scene(300.0, 200.0, 1.0);
     let list = unsafe { (&(*host.document().root).children)[0] };
     if comes == When::BeforeTheListHasASize {
-        unsafe { host.document_mut().set_style(list, StyleKey::Height, f64::from(VIEW), 0) };
+        let along = if kind == Kind::Horizontal { StyleKey::Width } else { StyleKey::Height };
+        unsafe { host.document_mut().set_style(list, along, f64::from(VIEW), 0) };
         let _ = host.build_scene(300.0, 200.0, 1.0);
     }
     if comes == When::AfterTheFirstRows {
