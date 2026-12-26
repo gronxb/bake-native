@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Row (d) of #667 PR 2, API 28: d.sh <serial> d-control|d-verdict. Rules: RULES-D.md. Numbers 2 to 100 of a list in a warm process.
 # control: main against itself, 160 pairs. verdict: main against 97667d187, with the pairs that `d.py ad pairs` calculates from the control; refuses to start without it.
-# beside.mjs looks once before the first pair, after each pair and between its two sides, never while a side runs; a part that breaks off gets a last look. The first look waits until no agent exists, at most 10 minutes; else NOT STARTED, exit 78. Its last line is the first line
+# beside.mjs looks once before the first pair, after each pair and between its two sides, never while a side runs; a part that breaks off gets a last look. The first look waits until no agent exists, at most 10 minutes; else NOT STARTED, exit 78. So is a program of ours that is not on the list at the end of that wait, a load above 8 or too little space. Its last line is the first line
 # of the result. The script makes the verdict twice before anybody sees a number: with all pairs and without the marked ones (judge.py, twice.py). The same verdict holds, and both are printed.
 # Load of ours: void; a build that no lane of ours ran goes to Audit first. More than 15 % marked, or two different verdicts: no table, exit 3, so that no next part starts; the lines go to the coordinator. Audit's decision on the second kind
 # goes into <folder>/<part>-audit.txt, and then the table can be printed. If a look fails, the part stops with exit 78.
@@ -32,7 +32,10 @@ one() { # one <label> <row>: a new process, its one line
   $adb shell "before=\$(pidof -s $P); logcat -c; am start -S -n $P/$P.CatalogActivity --es open $OPEN --ei row $2 > /dev/null; t=0; until { pid=\$(pidof -s $P); [ -n \"\$pid\" ] && [ \"\$pid\" != \"\$before\" ] && logcat -d --pid=\$pid | grep -oE '(INTLFIRST|INTLBENCH [^E]).*'; } || [ \$t = 200 ]; do sleep 0.1; t=\$((t+1)); done" | tr -d '\r' | sed "s/^/$1 /" >> "${3:-$F}"; }
 # The first start of the app after the boot: in a file of its own, never in the table.
 fresh $old; (F=$D/$what-first-start.txt; one "0 old" 8); [ -s "$D/$what-first-start.txt" ] || { echo "no first start"; code=1; }
-echo "beside.mjs and host-processes.mjs as in beside.sha256, host-processes.txt $(shasum -a 256 "$(dirname "$BESIDE")/host-processes.txt" | cut -d' ' -f1)"; beside; looking=1
+echo "beside.mjs and host-processes.mjs as in beside.sha256, host-processes.txt $(shasum -a 256 "$(dirname "$BESIDE")/host-processes.txt" | cut -d' ' -f1)"; beside
+# That look can wait for minutes, so the load and the space are read again. Nothing is timed yet.
+{ python3 -I -c 'import os, sys; sys.exit(os.getloadavg()[0] > 8)' && python3 -I machine.py start "${START:-31000}"; } || { echo 'NOT STARTED: after the wait of the first look the load is above 8, or too little is free' | tee -a "$B-error.txt"; code=78; end; }
+looking=1
 for i in $(seq "$PAIRS"); do [ $((i % 2)) = 1 ] && order="old new" || order="new old"
   for v in $order; do [ $v = "${order%% *}" ] || beside inside; [ $v = old ] && apk=$old || apk=$second
     fresh $apk; for r in $ROWS; do one "$i $v" "$r"; done

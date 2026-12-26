@@ -1,4 +1,4 @@
-# first-look.py <beside.json> <pid of the part>: Audit's wish. Started before the first look. Waits until the state holds the second look, the one between the sides of the first pair, and reads what it saw.
+# first-look.py <beside.json> <pid of the part>: Audit's wish. Started before the first look. Its own line has to be on the list. An early check, as good as its 2 s allow: it waits until it sees the state change, and reads all that was found until then, mostly up to the middle or the end of the first pair.
 # An agent of the list only marks its pair. A process that is no lane and on no list: it stops the part and writes down why. It starts no program, prints no path, and opens nothing but the state of beside.mjs, so it reads no time of the row.
 import json, os, signal, sys, time
 state, pid = sys.argv[1], int(sys.argv[2]); first = None

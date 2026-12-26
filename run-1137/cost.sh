@@ -3,7 +3,7 @@
 # Row 1: ko-control: base.apk (97667d187) against itself. ko-verdict: base.apk against head.apk (c7473903a); refuses to start without a complete control and without the counts of counts.sh.
 # Row 2: zh: head.apk alone, twice in each pair (sides a and b); the two against each other are its control.
 # zh-spread, before zh: the same with base.apk (97667d187), 14 pairs = 56 processes. It prints how far the values lie apart and how many pairs zh needs; no value, no verdict.
-# beside.mjs looks once before the first pair, after each pair and between its two sides, never while a side runs; a part that breaks off gets a last look. The first look waits until no agent exists, at most 10 minutes; else NOT STARTED, exit 78. Its last line is the first line
+# beside.mjs looks once before the first pair, after each pair and between its two sides, never while a side runs; a part that breaks off gets a last look. The first look waits until no agent exists, at most 10 minutes; else NOT STARTED, exit 78. So is a program of ours that is not on the list at the end of that wait, a load above 8 or too little space. Its last line is the first line
 # of the result. The script makes the verdict twice before anybody sees a number: with all pairs and without the marked ones (judge.py, twice.py). The same verdict holds, and both are printed.
 # Load of ours: void; a build that no lane of ours ran goes to Audit first. More than 15 % marked, or two different verdicts: no table, exit 3, so that no next part starts; the lines go to the coordinator. Audit's decision on the second kind
 # goes into <folder>/<part>-audit.txt, and then the table can be printed. If a look fails, the part stops with exit 78.
@@ -30,7 +30,10 @@ python3 -I machine.py start "${START:-31000}" || refuse "not started"
 mkdir -p $D; trap 'code=143; end' INT TERM; echo "API 28, cost $what, $(date '+%F %T')"
 one() { # one <label> <kind>: a new process, its one line
   $adb shell "before=\$(pidof -s $P); logcat -c; am start -S -n $P/$P.CatalogActivity --es open no-touch --es renderer octane --es BakeE2EProps %7B%22cost%22%3A%22$2%22%7D > /dev/null; t=0; until { pid=\$(pidof -s $P); [ -n \"\$pid\" ] && [ \"\$pid\" != \"\$before\" ] && logcat -d --pid=\$pid | grep -oE 'INTLCOST .*'; } || [ \$t = 200 ]; do sleep 0.1; t=\$((t+1)); done" | tr -d '\r' | sed "s/^/$1 /" >> "$F"; }
-echo "beside.mjs and host-processes.mjs as in beside.sha256, host-processes.txt $(shasum -a 256 "$(dirname "$BESIDE")/host-processes.txt" | cut -d' ' -f1)"; beside; looking=1
+echo "beside.mjs and host-processes.mjs as in beside.sha256, host-processes.txt $(shasum -a 256 "$(dirname "$BESIDE")/host-processes.txt" | cut -d' ' -f1)"; beside
+# That look can wait for minutes, so the load and the space are read again. Nothing is timed yet.
+{ python3 -I -c 'import os, sys; sys.exit(os.getloadavg()[0] > 8)' && python3 -I machine.py start "${START:-31000}"; } || { echo 'NOT STARTED: after the wait of the first look the load is above 8, or too little is free' | tee -a "$B-error.txt"; code=78; end; }
+looking=1
 for i in $(seq "$PAIRS"); do [ $((i % 2)) = 1 ] && order="a b" || order="b a"; kinds="ko ko ko"; [ $each = 4 ] || { [ $(((i - 1) / 2 % 2)) = 0 ] && kinds="tw-1 tw-2" || kinds="tw-2 tw-1"; }
   for v in $order; do [ $v = "${order%% *}" ] || beside inside; [ $v = a ] && apk=$one.apk || apk=$two.apk
     $adb uninstall $P > /dev/null 2>&1; $adb install $apk > /dev/null || { echo "install of $apk failed"; code=1; }
