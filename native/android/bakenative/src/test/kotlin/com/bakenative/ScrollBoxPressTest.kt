@@ -49,14 +49,15 @@ class ScrollBoxPressTest {
     private fun box(rows: Int, mask: Int = HANDLER_PRESS): BakeScroll {
         val box = BakeScroll(activity)
         root.addView(box)
-        box.applyFrame(40, 50, 300, 300)
+        box.applyFrame(40, 50, 40 + 300, 50 + 300)
         for (n in 0 until rows) {
             val row = BakeView(activity)
             box.addView(row)
-            row.applyFrame(0, n * 100, 200, 100)
+            row.applyFrame(0, n * 100, 200, n * 100 + 100)
             host.setHandlers(row, 10L + n, if (n % 2 == 1) HANDLER_PRESS else 0)
         }
         host.setHandlers(box, 1L, mask)
+        assertEquals("SETUP: the box can scroll", rows * 100 > 300, box.canScrollVertically(1))
         return box
     }
 
@@ -66,10 +67,12 @@ class ScrollBoxPressTest {
             val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, at.first, at.second, 0)
             root.dispatchTouchEvent(event)
             event.recycle()
-            main.idleFor(Duration.ofMillis(16))
         }
         send(MotionEvent.ACTION_DOWN, path.first())
-        for (at in path.drop(1)) send(MotionEvent.ACTION_MOVE, at)
+        for (at in path.drop(1)) {
+            main.idleFor(Duration.ofMillis(16))
+            send(MotionEvent.ACTION_MOVE, at)
+        }
         send(MotionEvent.ACTION_UP, path.last())
         main.idleFor(Duration.ofMillis(50))
     }
