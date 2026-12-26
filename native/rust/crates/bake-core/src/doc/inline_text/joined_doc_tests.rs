@@ -1,5 +1,5 @@
 //! Two texts that meet inside a word of a joined script. The host shapes each piece on its own, which would give the
-//! letters at the edge the forms of a word's end, so it gets no pieces and draws the runs as one text.
+//! letters at the edge the forms of a word's end, so it is told which pieces belong to one word.
 //! Every glyph is half its font size wide (`fixed_measure`), so 8px at 16px.
 use super::tests::{decoded_paint, fixed_measure};
 use super::*;
@@ -15,6 +15,8 @@ const CSS: &str = r#"
 .bold { font-weight: 700; }
 .pad { padding: 0 6px; }
 .block { display: inline-block; }
+.spaced { letter-spacing: 2px; }
+.narrow { width: 28px; height: 48px; word-break: break-all; }
 .clamp1 { -webkit-line-clamp: 1; overflow: hidden; }
 .clamp2 { -webkit-line-clamp: 2; overflow: hidden; }
 "#;
@@ -24,16 +26,17 @@ const MEEM: &str = "\u{645}";
 const HAH_MEEM: &str = "\u{62D}\u{645}";
 const DAL: &str = "\u{62F}";
 
-/// As `fixed_measure`, and 4px more for every two Arabic letters that stand side by side: a font whose joined word is
-/// wider than its parts.
+/// As `fixed_measure`, and 4px more for every Arabic letter that joins the next one: a font whose joined word is
+/// wider than its parts. A mark and a joiner have no width, and a mark does not end a join.
 unsafe fn joined_measure(
     _ctx: *mut std::ffi::c_void, _families: &[String], text: &str, size: f32, _weight: u16, _italic: bool,
     _word_break: u8, _letter_spacing: f32, _white_space: u8, _font_variant_numeric: u8,
 ) -> Option<(f32, f32)> {
-    let letters: Vec<char> = text.chars().collect();
+    let letters: Vec<char> = text.chars().filter(|&c| c != '\u{64F}').collect();
     let arabic = |c: char| ('\u{620}'..='\u{64A}').contains(&c);
-    let joins = letters.windows(2).filter(|pair| arabic(pair[0]) && arabic(pair[1])).count();
-    Some((letters.len() as f32 * size * 0.5 + joins as f32 * 4., size * 1.25))
+    let joins = letters.windows(2).filter(|pair| arabic(pair[0]) && (arabic(pair[1]) || pair[1] == '\u{200D}')).count();
+    let wide = letters.iter().filter(|&&c| c != '\u{200D}').count();
+    Some((wide as f32 * size * 0.5 + joins as f32 * 4., size * 1.25))
 }
 
 struct Word {
@@ -142,8 +145,35 @@ fn the_host_is_told_which_runs_join_the_one_before() {
     }
 }
 
+/// What the host draws of a word: for each line its pieces from left to right, as `(run, x, width)`.
+unsafe fn lines(w: &Word) -> Vec<Vec<(usize, f32, f32)>> {
+    let mut lines: Vec<Vec<(usize, f32, f32)>> = Vec::new();
+    for piece in &decoded_paint(&w.doc, w.p).inline_texts {
+        let line = piece.line as usize;
+        lines.resize_with(lines.len().max(line + 1), Vec::new);
+        lines[line].push((piece.run, piece.xywh[0], piece.xywh[2]));
+    }
+    lines.iter_mut().for_each(|line| line.sort_by(|a, b| a.1.total_cmp(&b.1)));
+    lines
+}
+
+/// The left and the right end of each line. Its pieces follow each other without a gap and without an overlap.
+unsafe fn ends(name: &str, w: &Word) -> Vec<(f32, f32)> {
+    let ends = lines(w).into_iter().map(|line| {
+        let start = line.first().unwrap_or_else(|| panic!("{name}: a line without a piece")).1;
+        let end = line.iter().fold(start, |at, &(run, x, width)| {
+            assert_eq!(x, at, "{name}: the piece of run {run} starts where the one before it ends: {line:?}");
+            x + width
+        });
+        (start, end)
+    });
+    ends.collect()
+}
+
+/// Another color inside a joined word moves no letter and no line break: the core gives its pieces and their places,
+/// and together they are the word measured as one text. Chromium 159.0.8154.6 does the same.
 #[test]
-fn an_edge_inside_a_joined_word_sends_no_pieces() {
+fn the_pieces_of_a_joined_word_are_the_whole_word() {
     unsafe {
         for (name, parts) in [
             ("a part of the word", &[MEEM, HAH_MEEM, DAL][..]),
@@ -153,9 +183,41 @@ fn an_edge_inside_a_joined_word_sends_no_pieces() {
             ("in a Latin line", &["see \u{645}", HAH_MEEM, "\u{62F} now"]),
             ("a joiner at the edge", &["\u{645}\u{200D}", HAH_MEEM]),
         ] {
-            let w = word("p", "", parts);
-            assert_eq!(w.pieces(), 0, "{name}");
-            assert_eq!(w.host_text(), parts.concat(), "{name}: the host has the runs");
+            let text = parts.concat();
+            for class in ["p", "p spaced"] {
+                let name = format!("{name}, {class}");
+                let w = word_in(joined_measure, class, "color", parts);
+                assert!(w.pieces() > 1, "{name}: the host has pieces");
+                assert_eq!(w.host_text(), text, "{name}: the host has the runs");
+                let one = word_in(joined_measure, class, "", &[&text]);
+                assert_eq!(ends(&name, &w), ends(&name, &one), "{name}: as wide as one text");
+            }
+        }
+    }
+}
+
+/// The edge is where the joined letter ends, not where it would end as the last one of a word: a letter that joins
+/// the next one is 12px wide here, the last one 8px.
+#[test]
+fn a_piece_of_a_joined_word_starts_where_its_joined_letters_start() {
+    unsafe {
+        let w = word_in(joined_measure, "p", "color", &[MEEM, HAH_MEEM, DAL]);
+        assert_eq!(lines(&w), [[(2, 0., 8.), (1, 8., 24.), (0, 32., 12.)]]);
+    }
+}
+
+/// A joined word that is broken keeps its letters: each line has the letters and the width it has without the color.
+#[test]
+fn a_joined_word_over_two_lines_breaks_as_without_the_color() {
+    unsafe {
+        let one = word_in(joined_measure, "p narrow", "", &["\u{645}\u{62D}\u{645}\u{62F}"]);
+        assert_eq!(ends("one text", &one), [(0., 24.), (0., 20.)], "SETUP: two letters on each line");
+        for (name, parts) in [
+            ("an edge on each line", &[MEEM, HAH_MEEM, DAL][..]),
+            ("the edge is the break", &["\u{645}\u{62D}", "\u{645}\u{62F}"]),
+        ] {
+            let w = word_in(joined_measure, "p narrow", "color", parts);
+            assert_eq!(ends(name, &w), [(0., 24.), (0., 20.)], "{name}");
         }
     }
 }
