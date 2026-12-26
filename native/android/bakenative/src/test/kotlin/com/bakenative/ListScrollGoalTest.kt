@@ -54,7 +54,7 @@ class ListScrollGoalTest {
         root.host.flushPendingListUpdates()
     }
 
-    private fun list(count: Int, flags: Int = 0, extent: (Int) -> Float): BakeRecyclerList {
+    private fun list(count: Int, flags: Int = 0, sized: Boolean = true, extent: (Int) -> Float): BakeRecyclerList {
         shown?.let { old ->
             old.setBindHandlers(null, null)
             (old.parent as ViewGroup).removeView(old)
@@ -81,9 +81,13 @@ class ListScrollGoalTest {
         )
         host.setListFlags(list, LIST_FLAG_DYNAMIC_HEIGHT or flags)
         host.setListConfig(list, count, 40f, horizontal)
-        host.setFrame(list, 40f, 120f, if (horizontal) 120f else 300f, if (horizontal) 300f else 120f)
-        rest(list)
+        if (sized) size(list)
         return list
+    }
+
+    private fun size(list: BakeRecyclerList) {
+        root.host.setFrame(list, 40f, 120f, if (horizontal) 120f else 300f, if (horizontal) 300f else 120f)
+        rest(list)
     }
 
     private fun offset(list: BakeRecyclerList) = list.currentScrollOffsetDp().let { (x, y) -> if (horizontal) x else y }
@@ -164,6 +168,29 @@ class ListScrollGoalTest {
     fun aScrollOfAHorizontalListEndsAtItsRow() {
         horizontal = true
         assertEnds("horizontal") { 50f }
+    }
+
+    /** Five rows come at the top after the jump, before the rows in view have their heights or the list has a size. */
+    @Test
+    fun aJumpGoesWithItsRowWhenRowsComeBeforeItIsMeasured() {
+        for (sized in listOf(true, false)) for (row in listOf(39, 40)) {
+            val list = list(41, sized = sized) { 50f }
+            list.applyScrollToIndex(++seq, row, false)
+            list.applyRows(BakeListRows(++seq, intArrayOf(0, 0, 5), 38, 43), 46)
+            if (sized) rest(list) else size(list)
+            assertEquals("row $row, sized $sized", place(row + 5, 46), top(list, row + 5)?.toFloat() ?: Float.NaN, 1f)
+        }
+    }
+
+    /** As on the web and on iOS: the end of before is no longer one, so the list stays at its rows. */
+    @Test
+    fun aJumpToTheEndDoesNotGoOnToRowsThatComeLater() {
+        val list = list(41) { 50f }
+        list.scrollToDp(0f, 41 * 40f, false)
+        root.host.setListConfig(list, 46, 40f, false)
+        root.host.flushPendingListUpdates()
+        rest(list)
+        assertEquals(0, top(list, 38))
     }
 
     /** The finger takes the list on its way. The goal is over then, also for the heights that come after it. */

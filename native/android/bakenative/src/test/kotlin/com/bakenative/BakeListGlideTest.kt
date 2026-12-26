@@ -119,16 +119,38 @@ class BakeListGlideTest {
     }
 
     @Test
-    fun theGoalEndsWithItsRowAndWhenRowsChangeAtRest() {
+    fun aJumpGoesWithItsRowBeforeTheRowsInViewAreMeasured() {
         rows()
-        scrollTo(20, animated = true)
-        glide.apply(BakeListRows(1, intArrayOf(20, 1, 0), 0, 0))
-        assertFalse("its row went", glide.hasGoal)
-        list.arrive()
-        scrollTo(40, animated = false)
+        scrollTo(20, animated = false)
+        val added = BakeListRows(1, intArrayOf(0, 0, 5), 0, 5)
+        metrics.applyRows(added, COUNT + 5)
+        glide.apply(added)
+        assertEquals(1000f, list.offsetDp, 0f)
+        assertEquals("a jump goes on by a jump", 0, list.animations)
+        repeat(4) { draw(50f) }
+        assertEquals(metrics.rowTopDp(25), list.offsetDp, 0.5f)
+        assertFalse(glide.hasGoal)
+    }
+
+    @Test
+    fun theGoalEndsWithItsRow() {
+        for (animated in listOf(false, true)) {
+            rows()
+            scrollTo(20, animated)
+            assertTrue(glide.hasGoal)
+            glide.apply(BakeListRows(1, intArrayOf(20, 1, 0), 0, 0))
+            assertFalse("animated $animated", glide.hasGoal)
+            if (list.moves) list.arrive()
+        }
+    }
+
+    @Test
+    fun anEndThatIsNoLongerOneIsNoGoal() {
+        rows()
+        glide.start(metrics.maxScrollDp(), BakeListGlide.NONE, animated = false)
         assertTrue(glide.hasGoal)
-        glide.apply(BakeListRows(2, intArrayOf(0, 0, 1), 0, 1))
-        assertFalse("rows came at rest", glide.hasGoal)
+        glide.apply(BakeListRows(1, intArrayOf(0, 0, 1), 0, 1))
+        assertFalse(glide.hasGoal)
     }
 
     @Test
