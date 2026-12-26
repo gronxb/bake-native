@@ -515,6 +515,12 @@ impl NativeHostConfig for GpuiNativeHost {
         }
     }
 
+    fn restore_scroll(&mut self, view: Self::View, x: f32, y: f32) {
+        let state = self.view_mut(view);
+        state.scroll_to = Some((x, y, false));
+        state.scroll_offset = (x, y);
+    }
+
     fn set_list_config(&mut self, view: Self::View, cfg: &ListConfig) {
         self.view_mut(view).list_config = Some(*cfg);
         self.list_changed(view);
