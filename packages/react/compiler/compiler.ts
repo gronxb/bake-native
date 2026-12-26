@@ -34,6 +34,7 @@ import {
   rootParams,
 } from './source-bindings.ts';
 import { unsentEventIssue } from '@bake-native/core/host';
+import { modifierEntries, spreadProps } from './spread-props.ts';
 import { checkReactStyle, literal } from './style-check.ts';
 import { REACT_UI, REACT_UI_ROOT } from './ui-table.ts';
 import * as contract from '../src/primitives.contract.js';
@@ -220,7 +221,8 @@ function checkSource(
     }
     const props = [],
       handlers = [];
-    for (const attr of attributes) {
+    // A host tag's spread is checked when the app runs.
+    for (const attr of intrinsic ? attributes : attributes.flatMap((a) => spreadProps(a, scope))) {
       if (!attr.name) {
         if ((primitive || uiFromRoot) && attr.node.type === 'JSXSpreadAttribute') continue;
         if (native && intrinsic && attr.value) {
@@ -252,7 +254,7 @@ function checkSource(
         continue;
       }
       if (swift && key === 'modifiers') {
-        for (const part of alternatives(value, scope)) {
+        for (const part of modifierEntries(value, scope)) {
           if (part?.type === 'Literal' && !part.value) continue;
           const kind = part?.type === 'CallExpression' ? reference(part.callee, scope) : null;
           const field =
@@ -264,7 +266,9 @@ function checkSource(
             report(
               at,
               'ui-modifier',
-              'Use exported SwiftUI modifier helpers such as padding() or frame() so the build can check the native modifier.',
+              part?.type === 'SpreadElement'
+                ? 'Spread only arrays that are written in the source, such as ...(on ? [padding()] : []), so the build can check each native modifier.'
+                : 'Use exported SwiftUI modifier helpers such as padding() or frame() so the build can check the native modifier.',
             );
         }
       }
