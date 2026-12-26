@@ -47,6 +47,8 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     case hiddenHeader
     /// The controller that BakeNative makes for a stack, with `<Header hidden>` in the page.
     case hiddenHeaderInOurStack
+    /// The same controller, with a page that has no `<Header>` at all.
+    case noHeaderInOurStack
   }
 
   @MainActor private final class Stage {
@@ -58,7 +60,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     var heard: [String] = []
 
     init(_ place: Place, barOfTheHostHidden: Bool? = nil) {
-      ours = place == .hiddenHeaderInOurStack
+      ours = place == .hiddenHeaderInOurStack || place == .noHeaderInOurStack
       hosts = UINavigationController(rootViewController: owner)
       hosts.isNavigationBarHidden = barOfTheHostHidden ?? (place == .hiddenByTheHost)
       owner.view.addSubview(root)
@@ -146,7 +148,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     }
     /// A page of ours whose bar is hidden, in the way of `place`.
     func pushHidden(_ key: String, _ place: Place) {
-      push(place == .hiddenByTheHost ? key : key + " hidden")
+      push(place == .hiddenByTheHost || place == .noHeaderInOurStack ? key : key + " hidden")
       XCTAssertTrue(nav.isNavigationBarHidden, "SETUP: \(place) has a bar")
     }
     func pop() {
