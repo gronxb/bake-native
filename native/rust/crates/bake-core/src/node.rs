@@ -124,6 +124,9 @@ pub struct Node {
     /// The default width of a text field. Only layout fills it, and only when it needs one.
     pub(crate) default_width: std::cell::Cell<Option<crate::text_field_size::DefaultWidth>>,
     pub(crate) paragraph: Option<Box<crate::doc::inline_text::ParagraphState>>,
+    /// In a content box narrower than this, a word of the text sticks out (`doc::narrow_text`). Layout sets
+    /// it when it measures the text and needs to know. 0: every word fits, or nobody asked.
+    pub(crate) narrow_below: std::cell::Cell<f32>,
     /// The text of a flex container is its anonymous flex item: the item's box from the content
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
     /// the text in it.
@@ -249,6 +252,7 @@ impl Node {
             custom: None,
             control: None,
             paragraph: None,
+            narrow_below: Default::default(),
             text_item_insets: [0.0; 4],
             unbroken_from: std::cell::Cell::new(f32::INFINITY),
             balanced_from: f32::INFINITY,
@@ -404,7 +408,7 @@ impl Node {
             return VIEW_KIND_CONTROL;
         }
         let mut base = self.kind.host_view_kind();
-        if base == VIEW_KIND_TEXT && self.paragraph.is_none()
+        if base == VIEW_KIND_TEXT && self.paragraph.as_ref().is_none_or(|p| p.plain)
             && (!self.children.is_empty()
                 || (self.text.as_deref().unwrap_or("").is_empty()
                     && matches!(
