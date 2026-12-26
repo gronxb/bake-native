@@ -1,0 +1,89 @@
+//! How many layouts and host measurements a new text in a box of fixed width and height costs (#1164). A price ticker
+//! writes many of them, so the counts are fixed here. Run with `--nocapture` for the table.
+#![allow(unsafe_op_in_unsafe_fn)]
+
+mod support;
+use bake_core::{node::Node, tags::Tag};
+use bake_host::HostCall;
+use std::ptr::null_mut;
+use support::{mock_doc, MockDoc as Doc};
+
+const UPDATES: usize = 1000;
+
+unsafe fn node(doc: &mut Doc, parent: *mut Node, tag: Tag, style: &str) -> *mut Node {
+    let n = doc.create_node(tag);
+    doc.insert_node(parent, n, null_mut());
+    doc.set_attr(n, "style", Some(style));
+    n
+}
+
+#[derive(Debug, PartialEq)]
+struct Counts { texts: usize, layouts: u64, measured: usize }
+
+/// Writes `words(update)` to the texts of a list of `rows` and commits, as often as `UPDATES` says.
+unsafe fn count<const N: usize>(rows: usize, styles: [&str; N], words: impl Fn(usize, usize) -> [String; N]) -> Counts {
+    let mut doc = mock_doc();
+    let root = doc.root;
+    let scroll = node(&mut doc, root, Tag::ScrollView, "overflow: scroll; width: 390px; height: 800px");
+    let mut texts = vec![];
+    for row in 0..rows {
+        let line = node(&mut doc, scroll, Tag::View, "height: 64px; flex-shrink: 0; align-items: flex-end");
+        let cells = styles.map(|style| node(&mut doc, line, Tag::Text, style));
+        for (cell, words) in cells.into_iter().zip(words(0, row)) {
+            doc.set_text(cell, &words);
+        }
+        texts.push(cells);
+    }
+    doc.commit(390., 844.);
+    let layouts = doc.layout_runs;
+    doc.host.calls.clear();
+    for update in 1..=UPDATES {
+        for (row, cells) in texts.iter().enumerate() {
+            for (cell, words) in cells.iter().zip(words(update, row)) {
+                doc.set_text(*cell, &words);
+            }
+        }
+        doc.commit(390., 844.);
+    }
+    let calls = |is: fn(&HostCall) -> bool| doc.host.calls.iter().filter(|call| is(call)).count();
+    Counts {
+        texts: calls(|call| matches!(call, HostCall::SetText { .. })),
+        layouts: doc.layout_runs - layouts,
+        measured: calls(|call| matches!(call, HostCall::MeasureText { .. })),
+    }
+}
+
+#[test]
+fn a_counter_that_fits_runs_no_layout() {
+    let style = "font-size: 16px; line-height: 20px; width: 104px; height: 20px";
+    let counts = unsafe { count(1, [style], |update, _| [format!("{update}")]) };
+    println!("counter that fits: {counts:?}");
+    assert_eq!((counts.texts, counts.layouts), (UPDATES, 0));
+    assert!(counts.measured <= UPDATES, "{counts:?}");
+}
+
+#[test]
+fn a_text_that_does_not_fit_runs_a_layout_only_for_other_lines() {
+    let style = "font-size: 16px; line-height: 20px; width: 104px; height: 20px";
+    // Two lines, and every tenth time three.
+    let words = |update: usize, _| [format!("some more {update:04}{}", if update % 10 == 0 { " and more" } else { "" })];
+    let counts = unsafe { count(1, [style], words) };
+    println!("text that does not fit: {counts:?}");
+    assert_eq!((counts.texts, counts.layouts), (UPDATES, 200));
+    assert!(counts.measured <= UPDATES, "{counts:?}");
+}
+
+/// The price and the badge of the CoinList bench apps: four rows get a quote in each update.
+#[test]
+fn the_quotes_of_a_coin_list_run_no_layout() {
+    let price = "font-size: 16px; font-weight: 600; width: 104px; height: 20px; text-align: right";
+    let badge = "font-size: 12px; font-weight: 600; width: 68px; height: 18px; text-align: center";
+    let words = |update: usize, row: usize| {
+        let step = (update * 7919 + row * 104_729) % 2003;
+        [format!("${}.{:02}", 100 * (row + 1) + step / 100, step % 100), format!("+{}.{:02}%", step / 400, step % 100)]
+    };
+    let counts = unsafe { count(4, [price, badge], words) };
+    println!("coin list, 4 rows: {counts:?}");
+    assert_eq!(counts.layouts, 0);
+    assert!(counts.measured <= counts.texts, "{counts:?}");
+}
