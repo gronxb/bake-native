@@ -105,6 +105,7 @@ const DECL_POOL: Decl[] = [
   { key: 'paddingTop', val: 'calc(10px + 5px)' },
   { key: 'paddingBottom', val: 'var(--pad-b)' },
   { key: 'paddingLeft', val: 6 },
+  { key: 'paddingLeft', val: 'env(safe-area-inset-left)' },
   { key: 'paddingRight', val: '   ' },
   { key: 'paddingLeft', val: Number.NaN },
   { key: 'paddingBottom', val: {} },
@@ -1042,7 +1043,7 @@ function reachedStates(h: InlineOrderHistory): OrderState[] {
     );
   if (
     hasAny(['padding', 'paddingHorizontal', 'paddingVertical', 'paddingTop', 'paddingBottom', 'paddingLeft']) &&
-    hasNonNumStr(['padding', 'paddingTop', 'paddingBottom'])
+    hasNonNumStr(['padding', 'paddingTop', 'paddingBottom', 'paddingLeft'])
   ) {
     out.add('padding-mixed');
   }
@@ -1225,6 +1226,14 @@ const constructedHistories = [
         idx('paddingVertical', 8),
         idx('paddingBottom', 'var(--pad-b)'),
       ],
+    }),
+  },
+  {
+    name: 'paddingVertical stays whole beside a left side that is text',
+    enters: ['padding-mixed'] as OrderState[],
+    build: (): InlineOrderHistory => ({
+      form: 'object',
+      declIds: [idx('paddingLeft', 'env(safe-area-inset-left)'), idx('paddingVertical', 8)],
     }),
   },
   {
