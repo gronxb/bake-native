@@ -243,4 +243,13 @@ pub trait TextBackend: Send + Sync {
         let _ = (paragraph, origin, scale, color);
         None
     }
+
+    /// [`glyph_mask`](Self::glyph_mask) of the glyphs whose first letter is in the UTF-16 range `part`, each where it
+    /// is in the whole line.
+    fn glyph_mask_of(
+        &self, paragraph: &Paragraph, part: std::ops::Range<usize>, origin: (f64, f64), scale: f64, color: [f64; 4],
+    ) -> Option<Vec<GlyphMask>> {
+        let _ = (paragraph, part, origin, scale, color);
+        None
+    }
 }

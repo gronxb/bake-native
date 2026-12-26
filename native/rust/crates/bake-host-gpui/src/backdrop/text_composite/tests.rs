@@ -73,6 +73,7 @@ fn bake_text_backend_glyph_mask_blits_onto_backdrop_canvas() {
         false,
         0,
         0.0,
+        None,
         4.0,
         6.0,
         0xFF00_0000,
@@ -169,6 +170,7 @@ fn bake_text_backend_backdrop_shapes_an_rtl_line_of_the_page_once() {
         true, // rtl
         0,    // font_variant_numeric
         0.0,
+        None,
         0.0,
         4.0,
         0xFF00_0000,
@@ -240,6 +242,7 @@ fn the_first_line_starts_at_the_top_of_the_content() {
                 rtl,
                 0,
                 0.0,
+                None,
                 4.0,
                 6.0,
                 0xFF00_0000,
@@ -265,7 +268,7 @@ fn hi(cache: &bake_text::TextCache, families: &[&str], paint: u32, ink: u32) -> 
     let scissor = canvas.full_scissor();
     let families: Vec<_> = families.iter().map(|f| f.to_string()).collect();
     let lines = composite_text_with_bake_text(
-        &mut canvas, cache, [line("Hi")].into_iter(), &families, 14.0, 400, false, false, false, 20.0, false, 0, 0.0, 4.0, 4.0,
+        &mut canvas, cache, [line("Hi")].into_iter(), &families, 14.0, 400, false, false, false, 20.0, false, 0, 0.0, None, 4.0, 4.0,
         paint, ink, 1.0, 1.0, scissor, &mut Default::default(),
     );
     assert_eq!(lines, 1);
@@ -345,7 +348,7 @@ fn lines_behind_a_blur(width: f32, spacing: f32) -> u32 {
     let backend = Arc::new(Backend::default());
     let count = composite_text_with_bake_text(
         &mut canvas, &bake_text::TextCache::new(backend.clone()), page.iter().map(|(text, _)| line(text)),
-        &["system-ui".to_owned()], 10.0, 400, false, false, false, 10.0, false, 0, spacing, 0.0, 0.0, 0xFF00_0000,
+        &["system-ui".to_owned()], 10.0, 400, false, false, false, 10.0, false, 0, spacing, None, 0.0, 0.0, 0xFF00_0000,
         0xFF00_0000, 1.0, 1.0, scissor, &mut Default::default(),
     );
     let drawn: Vec<_> = page.iter().map(|(text, _)| text.clone()).collect();

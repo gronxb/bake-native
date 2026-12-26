@@ -2,7 +2,7 @@
 //! single-line measurement, Blink-matched ellipsis, wrapped measurement, and straight-BGRA8
 //! glyph-mask rasterization.
 
-use super::types::RasterizedLine;
+use super::types::{LineText, RasterizedLine};
 
 /// Build an ordered CSS `font-family` stack with `default_font` appended as fallback.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
@@ -322,9 +322,9 @@ pub(crate) fn measure_wrapped_with_backend(
 ///   while `argb` supplies the output straight-BGRA8 pixel colour.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn raster_line_with_backend(
+pub(crate) fn raster_line_with_backend<'a>(
     cache: &bake_text::TextCache,
-    line: &str,
+    line: impl Into<LineText<'a>>,
     has_ell: bool,
     families: &[String],
     default_font: Option<&str>,
@@ -341,6 +341,7 @@ pub(crate) fn raster_line_with_backend(
     rtl: bool,
     font_variant_numeric: u8,
 ) -> Option<RasterizedLine> {
+    let LineText { text: line, part } = line.into();
     if line.is_empty() && !has_ell {
         return None;
     }
@@ -377,12 +378,11 @@ pub(crate) fn raster_line_with_backend(
     let desc = bake_text::round_device(fm.descent.abs(), s) as f32;
     let advance = shaped.layout().glyph_advance() as f32;
     let sub_x = f64::from(quarter_x.min(3)) * 0.25;
-    let masks = cache.backend().glyph_mask(
-        shaped.paragraph(),
-        (sub_x, 0.0),
-        s,
-        [mask_color.r, mask_color.g, mask_color.b, mask_color.a],
-    )?;
+    let color = [mask_color.r, mask_color.g, mask_color.b, mask_color.a];
+    let masks = match part {
+        Some(part) => cache.backend().glyph_mask_of(shaped.paragraph(), part, (sub_x, 0.0), s, color),
+        None => cache.backend().glyph_mask(shaped.paragraph(), (sub_x, 0.0), s, color),
+    }?;
     let mut min_x = i32::MAX;
     let mut min_y = i32::MAX;
     let mut max_x = i32::MIN;

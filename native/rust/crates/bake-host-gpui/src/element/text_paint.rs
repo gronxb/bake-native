@@ -27,6 +27,8 @@ pub(crate) struct TextPaintParams<'a> {
     pub rec: &'a PaintRecord,
     pub bounds: Bounds<Pixels>,
     pub text: &'a str,
+    /// Draw only this UTF-16 range of `text`, which is a whole joined word: a piece with a part is as wide as `bounds`.
+    pub part: Option<&'a std::ops::Range<usize>>,
     pub color_argb: u32,
     pub font_size: f32,
     pub font_family: &'a std::sync::Arc<Vec<String>>,
@@ -99,6 +101,7 @@ impl<'a> TextPaintParams<'a> {
             rec,
             bounds,
             text,
+            part: None,
             color_argb: *color_argb,
             font_size: *font_size,
             font_family,
@@ -162,6 +165,7 @@ impl<'a> TextPaintParams<'a> {
         Self {
             bounds: Bounds::new(self.bounds.origin + point(px(f.x), px(f.y)), size(px(f.w), px(f.h))),
             text: &run.text,
+            part: fragment.part.as_ref(),
             color_argb: run.argb,
             font_size: run.font_size,
             font_family: &fragment.families,
@@ -332,6 +336,8 @@ fn paint_gpui_text(
             let _ = window.paint_glyph(pos, face, glyph, size, color.opacity(gamma_boost));
         }
     };
+    // The glyphs of a piece of a joined word, by the byte of their first letter.
+    let own = p.part.map(|part| crate::joined_word::utf8_part(p.text, part));
     let paint_segment = |seg_text: &str,
                          shaped: &gpui::ShapedLine,
                          seg_x: Pixels,
@@ -353,10 +359,11 @@ fn paint_gpui_text(
         let baseline_y =
             draw_y + (lh_f + f32::from(shaped.ascent) - f32::from(shaped.descent)) * 0.5;
         painted_with(svg_cache, p.rec.node_ptr, &gpui_fonts(window, shaped, resolved_fid));
+        let (line_x, seg_w) = if own.is_some() { (text_bounds.origin.x, content_w) } else { (seg_x, seg_w) };
         if has_underline {
             paint_underline_quad(
                 window,
-                f32::from(seg_x),
+                f32::from(line_x),
                 baseline_y,
                 seg_w,
                 p.font_size,
@@ -370,7 +377,7 @@ fn paint_gpui_text(
             if let Some(ref st) = strikethrough {
                 let st_y = px(draw_y)
                     + ((shaped.ascent * 0.5) + px(baseline_y - draw_y)) * 0.5;
-                window.paint_strikethrough(point(seg_x, st_y), px(seg_w), st);
+                window.paint_strikethrough(point(line_x, st_y), px(seg_w), st);
             }
             #[cfg(target_os = "macos")]
             if !p.rec.css_effects.text_shadow.is_empty() {
@@ -378,6 +385,9 @@ fn paint_gpui_text(
             }
             for run in &shaped.runs {
                 for glyph in &run.glyphs {
+                    if own.as_ref().is_some_and(|own| !own.contains(&glyph.index)) {
+                        continue;
+                    }
                     let gx = seg_x
                         + px(letter_spaced_glyph_x(
                             seg_text,
@@ -492,6 +502,16 @@ fn paint_gpui_text(
             );
         }
     };
+
+    if let Some(part) = p.part {
+        let shaped = shape_single(p.text, window);
+        let advance = |text: &str| f32::from(shape_single(text, window).width);
+        let x = crate::joined_word::word_offset(p.text, part, content_w, ls, p.rtl, advance);
+        let (y, lh) = (f32::from(text_bounds.origin.y), f32::from(lh));
+        p.keep_line(svg_cache, p.text, false, 0.0);
+        paint_segment(p.text, &shaped, text_bounds.origin.x + px(x), y, lh, true, content_w, window, cx);
+        return 1;
+    }
 
     let fits_single = !p.text.contains('\n') && {
         let width = spaced_width(p.text, shape_single(p.text, window).width.into(), ls);

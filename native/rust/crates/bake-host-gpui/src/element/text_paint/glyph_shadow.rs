@@ -19,11 +19,13 @@ pub(super) fn paint_glyph_shadow(
     window: &mut Window,
 ) {
     let scale = window.scale_factor();
+    let own = p.part.map(|part| crate::joined_word::utf8_part(text, part));
+    let own = own.as_ref();
     let placed = || {
         shaped.runs.iter().flat_map(move |run| {
             run.glyphs
                 .iter()
-                .filter(|glyph| !glyph.is_emoji)
+                .filter(move |glyph| !glyph.is_emoji && own.is_none_or(|own| own.contains(&glyph.index)))
                 .map(move |glyph| {
                     let glyph_x = letter_spaced_glyph_x(
                         text,

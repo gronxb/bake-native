@@ -160,6 +160,8 @@ impl CtFaceCache {
     pub(in crate::fonts) fn raster_runs(
         &mut self,
         runs: &[(String, FontFace)],
+        // Only the glyphs whose first letter is in this UTF-16 range, each where it is in the whole line.
+        part: Option<std::ops::Range<usize>>,
         font_size: f32,
         weight: u16,
         argb: u32,
@@ -228,6 +230,18 @@ impl CtFaceCache {
                 };
                 CTRunGetGlyphs(run, full, glyphs.as_mut_ptr());
                 CTRunGetPositions(run, full, positions.as_mut_ptr());
+                if let Some(part) = &part {
+                    let mut letters: Vec<CFIndex> = vec![0; count as usize];
+                    CTRunGetStringIndices(run, full, letters.as_mut_ptr());
+                    let own = |at: usize| part.contains(&(letters[at] as usize));
+                    let keep: Vec<usize> = (0..letters.len()).filter(|&at| own(at)).collect();
+                    glyphs = keep.iter().map(|&at| glyphs[at]).collect();
+                    positions = keep.iter().map(|&at| positions[at]).collect();
+                }
+                let count = glyphs.len() as CFIndex;
+                if count == 0 {
+                    continue;
+                }
                 let mut rects = vec![
                     CGRect::new(
                         &CGPoint::new(0.0, 0.0),
@@ -363,7 +377,7 @@ fn text_measure_and_raster_share_the_same_core_text_line() {
     let mut cache = CtFaceCache::default();
     let width = cache.measure_runs_width_directed(&runs, 16.0, 400, false, 0).unwrap();
     let paint = |cache: &mut CtFaceCache, scale| {
-        cache.raster_runs(&runs, 16.0, 400, 0xff123456, 0xff123456, CssFontSmoothing::Auto, scale, 0, 0.0, false, 0).unwrap()
+        cache.raster_runs(&runs, None, 16.0, 400, 0xff123456, 0xff123456, CssFontSmoothing::Auto, scale, 0, 0.0, false, 0).unwrap()
     };
     assert_eq!(paint(&mut cache, 1.0).advance, width);
     assert_eq!(cache.shape_count, 1);

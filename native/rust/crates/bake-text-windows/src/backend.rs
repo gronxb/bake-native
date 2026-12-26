@@ -765,6 +765,12 @@ impl TextBackend for DirectWriteBackend {
     }
 
     fn glyph_mask(&self, paragraph: &Paragraph, origin: (f64, f64), scale: f64, color: [f64; 4]) -> Option<Vec<bake_text::GlyphMask>> {
-        crate::outline::masks(&self.factory, paragraph.downcast_ref::<DwParagraph>()?, origin, scale, color)
+        crate::outline::masks(&self.factory, paragraph.downcast_ref::<DwParagraph>()?, None, origin, scale, color)
+    }
+
+    fn glyph_mask_of(
+        &self, paragraph: &Paragraph, part: Range<usize>, origin: (f64, f64), scale: f64, color: [f64; 4],
+    ) -> Option<Vec<bake_text::GlyphMask>> {
+        crate::outline::masks(&self.factory, paragraph.downcast_ref::<DwParagraph>()?, Some(part), origin, scale, color)
     }
 }

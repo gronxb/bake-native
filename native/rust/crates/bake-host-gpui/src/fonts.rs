@@ -27,7 +27,7 @@ use backend::{
     raster_line_with_backend,
 };
 pub(crate) use types::{
-    FontLineKey, RasterizedLine, font_variant_numeric_to_gpui_features,
+    FontLineKey, LineText, RasterizedLine, font_variant_numeric_to_gpui_features,
 };
 
 #[cfg(test)]
@@ -503,9 +503,9 @@ impl AppFontRegistry {
     /// Rasterize a single line of text with `@font-face` / `bake-text` runs into a straight-BGRA8 `RgbaImage`.
     #[cfg(target_os = "macos")]
     #[allow(clippy::too_many_arguments)]
-    pub fn raster_line(
+    pub(crate) fn raster_line<'a>(
         &mut self,
-        line: &str,
+        line: impl Into<LineText<'a>>,
         has_ell: bool,
         families: &[String],
         _default_font: Option<&str>,
@@ -523,6 +523,7 @@ impl AppFontRegistry {
         rtl: bool,
         font_variant_numeric: u8,
     ) -> Option<RasterizedLine> {
+        let LineText { text: line, part } = line.into();
         let full: std::borrow::Cow<'_, str> = if has_ell {
             std::borrow::Cow::Owned(format!("{line}…"))
         } else {
@@ -534,6 +535,7 @@ impl AppFontRegistry {
         }
         self.mac.raster_runs(
             &runs,
+            part,
             font_size,
             weight,
             argb,
@@ -549,9 +551,9 @@ impl AppFontRegistry {
 
     #[cfg(not(target_os = "macos"))]
     #[allow(clippy::too_many_arguments)]
-    pub fn raster_line(
+    pub(crate) fn raster_line<'a>(
         &mut self,
-        line: &str,
+        line: impl Into<LineText<'a>>,
         has_ell: bool,
         families: &[String],
         default_font: Option<&str>,

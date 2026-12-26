@@ -96,6 +96,33 @@ fn inline_boxes_and_multi_family_fallback_flow_through_shared_paint_commands() {
     }
 }
 
+/// A letter of another color keeps the form it has inside its word, so its piece carries the whole word.
+#[test]
+fn a_piece_of_a_joined_word_is_a_part_of_the_word() {
+    unsafe {
+        let mut doc = document();
+        doc.styled_measure = Some(|_, _, text, size, _, _, _, _, _, _| {
+            Some((text.chars().filter(|&c| c != '\u{200D}').count() as f32 * (size * 0.5), size * 1.25))
+        });
+        doc.set_stylesheet("test", ".p { width: 260px; font-size: 16px; line-height: 22px; direction: rtl } .red { color: red }");
+        let p = doc.create_node(Tag::Text);
+        doc.set_attr(p, "class", Some("p"));
+        doc.insert_node(doc.root, p, std::ptr::null_mut());
+        for (class, text) in [("", "\u{645}"), ("red", "\u{62D}"), ("", "\u{645}\u{62F}")] {
+            let part = doc.create_node(Tag::Text);
+            doc.set_attr(part, "class", Some(class));
+            doc.set_text(part, text);
+            doc.insert_node(p, part, std::ptr::null_mut());
+        }
+        doc.commit(320., 480.);
+        let PaintContent::Text { fragments, .. } = content(&doc, p) else { panic!("expected Text") };
+        let pieces: Vec<_> = fragments.iter().map(|f| (f.run.text.as_str(), f.part.clone(), f.frame.x, f.frame.w)).collect();
+        let word = "\u{645}\u{62D}\u{645}\u{62F}";
+        let want = [(word, Some(0..1), 252., 8.), (word, Some(1..2), 244., 8.), (word, Some(2..4), 228., 16.)];
+        assert_eq!(pieces, want);
+    }
+}
+
 #[test]
 fn inline_ellipsis_uses_block_style_rather_than_cut_span_style() {
     unsafe {

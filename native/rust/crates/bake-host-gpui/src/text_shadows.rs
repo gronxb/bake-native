@@ -144,6 +144,7 @@ mod tests {
             letter_spacing_bits: 0,
             rtl: false,
             font_variant_numeric: 0,
+            part: None,
         })
     }
 

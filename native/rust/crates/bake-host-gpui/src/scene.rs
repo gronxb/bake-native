@@ -37,6 +37,8 @@ pub struct StyledFragment {
     pub baseline: f32,
     pub rtl: bool,
     pub is_ellipsis: bool,
+    /// The piece is this UTF-16 range of the text of `run`, which is the whole joined word. `None`: all of it.
+    pub part: Option<std::ops::Range<usize>>,
     pub run: bake_host::OwnedTextRun,
     pub families: std::sync::Arc<Vec<String>>,
 }

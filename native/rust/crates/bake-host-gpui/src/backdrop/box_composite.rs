@@ -152,6 +152,7 @@ pub(super) fn fingerprint_backdrop(
                     let (f, run) = (piece.frame, &piece.run);
                     [f.x, f.y, f.w, f.h, run.font_size, run.letter_spacing].map(f32::to_bits).hash(&mut h);
                     (run.argb, run.weight, run.italic).hash(&mut h);
+                    piece.part.hash(&mut h);
                 }
             }
             PaintContent::Svg { xml, color_argb } => {

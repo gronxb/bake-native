@@ -43,9 +43,15 @@ pub(super) fn paint_custom_face_text(
     let wrapped = if p.inserted_ellipsis {
         // An empty line with an ellipsis: drawn with the glyph the core measured.
         vec![(String::new(), true)]
+    } else if p.part.is_some() {
+        vec![(p.text.to_owned(), false)]
     } else {
         p.line_rule().lines(p.text, [content_w, content_h], lh_f, advance, ellipsis_width)
     };
+    // The line of the whole word starts left of the piece.
+    let word_x = p.part.map_or(0.0, |part| {
+        crate::joined_word::word_offset(p.text, part, content_w, ls, p.rtl, advance)
+    });
     let asc_r = bake_text::round_device(f64::from(font_asc.abs()), s) as f32;
     let desc_r = bake_text::round_device(f64::from(font_desc.abs()), s) as f32;
     let above = bake_core::doc::half_leading_above(lh_f - (asc_r + desc_r), s as f32);
@@ -68,20 +74,25 @@ pub(super) fn paint_custom_face_text(
             line.as_str()
         };
         let paint_str = crate::fonts::line_paint_slice(line.as_str(), p.text_align, *has_ell, p.preserve_spaces, p.rtl);
-        let line_w = measure(align_str) + if *has_ell { ellipsis_width() } else { 0. };
+        let line_w = if p.part.is_some() {
+            content_w
+        } else {
+            measure(align_str) + if *has_ell { ellipsis_width() } else { 0. }
+        };
         let x_off = match p.text_align {
             1 => ((content_w - line_w) * 0.5).max(0.0),
             2 => (content_w - line_w).max(0.0),
             _ => 0.0,
         };
         p.keep_line(svg_cache, paint_str, *has_ell, x_off);
-        let x_pos = f32::from(text_bounds.origin.x) + x_off;
+        let line_x = f32::from(text_bounds.origin.x) + x_off;
+        let x_pos = line_x + word_x;
         let y_pos = f32::from(text_bounds.origin.y + lh * (idx as f32));
         let target_baseline = bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
         let x_snapped = (x_pos * scale * 4.0).round() * 0.25;
         let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
         let raster_line = |argb, mask_argb| app_fonts.borrow_mut().raster_line(
-            paint_str, *has_ell, p.font_family, p.default_font, p.font_size, p.font_weight,
+            crate::fonts::LineText { text: paint_str, part: p.part.cloned() }, *has_ell, p.font_family, p.default_font, p.font_size, p.font_weight,
             p.italic, p.font_synthesis_weight, p.font_synthesis_style, argb, mask_argb,
             p.smoothing, scale, quarter_x, ls, p.rtl, p.font_variant_numeric,
         );
@@ -102,6 +113,7 @@ pub(super) fn paint_custom_face_text(
             letter_spacing_bits: ls.to_bits(),
             rtl: p.rtl,
             font_variant_numeric: p.font_variant_numeric,
+            part: p.part.cloned(),
         };
         for shadow in p.rec.css_effects.text_shadow.iter().rev() {
             let shadow_mask_argb = if shadow.blur > 0.0 {
@@ -166,7 +178,7 @@ pub(super) fn paint_custom_face_text(
             if (p.text_decoration & 1) != 0 {
                 paint_underline_quad(
                     window,
-                    x_pos,
+                    line_x,
                     target_baseline,
                     line_w,
                     p.font_size,
@@ -178,7 +190,7 @@ pub(super) fn paint_custom_face_text(
                 let thickness = (1.0 / scale).max(1.0);
                 let sy = target_baseline - asc_r * 0.35;
                 window.paint_quad(quad(
-                    Bounds::new(point(px(x_pos), px(sy)), size(px(line_w), px(thickness))),
+                    Bounds::new(point(px(line_x), px(sy)), size(px(line_w), px(thickness))),
                     Corners::all(px(0.0)),
                     deco_color,
                     Edges::all(px(0.0)),

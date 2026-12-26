@@ -36,6 +36,7 @@ mod pictures;
 pub mod platform;
 pub mod plugin;
 pub mod prefetch;
+mod joined_word;
 use bake_core::paint_effects::radii;
 pub mod scene;
 pub mod select_menu;

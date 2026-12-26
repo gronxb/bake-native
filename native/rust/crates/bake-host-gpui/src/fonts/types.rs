@@ -44,6 +44,20 @@ pub(crate) struct FontLineKey {
     pub letter_spacing_bits: u32,
     pub rtl: bool,
     pub font_variant_numeric: u8,
+    /// Only the glyphs of this UTF-16 range of `text`.
+    pub part: Option<std::ops::Range<usize>>,
+}
+
+/// A line to rasterize, or only the glyphs of a UTF-16 range of it.
+pub(crate) struct LineText<'a> {
+    pub text: &'a str,
+    pub part: Option<std::ops::Range<usize>>,
+}
+
+impl<'a> From<&'a str> for LineText<'a> {
+    fn from(text: &'a str) -> Self {
+        Self { text, part: None }
+    }
 }
 
 /// Convert a CSS `font-variant-numeric` bitmask (`0` == `normal`) into `gpui::FontFeatures`.

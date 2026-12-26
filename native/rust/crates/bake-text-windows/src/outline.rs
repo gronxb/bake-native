@@ -99,10 +99,11 @@ pub(crate) fn outline(p: &DwParagraph) -> Option<Vec<OutlineVerb>> {
 }
 
 /// [`crate::mask::coverage`] for each run of the paragraph laid on one line from `origin`
-/// (device px), runs in visual order as [`outline`] places them.
+/// (device px), runs in visual order as [`outline`] places them. `part`: only the glyphs of this UTF-16 range.
 pub(crate) fn masks(
     factory: &windows::Win32::Graphics::DirectWrite::IDWriteFactory4,
     p: &DwParagraph,
+    part: Option<Range<usize>>,
     origin: (f64, f64),
     scale: f64,
     color: [f64; 4],
@@ -116,7 +117,19 @@ pub(crate) fn masks(
         let width: f64 = item.advances[g.clone()].iter().map(|&a| a as f64).sum();
         // Use the shaping level (`item.level`) so glyph placement matches `GetGlyphPlacements`.
         let rtl = item.level & 1 == 1;
-        let start = if rtl { x + width } else { x };
+        let mut start = if rtl { x + width } else { x };
+        x += width;
+        let mut own = g.clone();
+        if let Some(part) = &part {
+            let asked = item.glyph_range(part.clone());
+            own = asked.start.max(g.start)..asked.end.min(g.end);
+            if own.is_empty() {
+                continue;
+            }
+            let before: f64 = item.advances[g.start..own.start].iter().map(|&a| a as f64).sum();
+            start += if rtl { -before } else { before };
+        }
+        let g = own;
         let run = DWRITE_GLYPH_RUN {
             // Borrowed without AddRef: the run does not outlive `item.font`.
             fontFace: unsafe { std::mem::transmute_copy(item.font.draw_face(item.style.font_synthesis_weight, item.style.font_synthesis_style)) },
@@ -130,7 +143,6 @@ pub(crate) fn masks(
         };
         let at = ((origin.0 + start * scale) as f32, origin.1 as f32);
         out.push(crate::mask::coverage(factory, &run, at, scale as f32, c)?);
-        x += width;
     }
     Some(out)
 }

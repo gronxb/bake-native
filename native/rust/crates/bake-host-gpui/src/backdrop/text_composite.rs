@@ -104,6 +104,20 @@ fn composite_text<'l>(
         if p.inserted_ellipsis { PageLine { text: "", ellipsis: true, ..line } } else { line }
     };
 
+    // A piece of a joined word: the line of the whole word starts left of it.
+    let word_x = |advance: &dyn Fn(&str) -> f32| {
+        p.part.map_or(0.0, |part| {
+            crate::joined_word::word_offset(text, part, p.bounds.size.width.into(), *letter_spacing, *rtl, advance)
+        })
+    };
+    let face_advance = |text: &str| {
+        let mut faces = app_fonts.borrow_mut();
+        faces
+            .measure_line_width_directed(
+                text, font_family, default_font, *font_size, *font_weight, *italic, *rtl, *font_variant_numeric,
+            )
+            .unwrap_or(0.0)
+    };
     let use_custom = cfg!(target_os = "macos")
         && app_fonts
             .borrow()
@@ -130,13 +144,13 @@ fn composite_text<'l>(
             if line.text.is_empty() && !line.ellipsis {
                 continue;
             }
-            let x_pos = content_x + line.x;
+            let x_pos = content_x + line.x + word_x(&face_advance);
             let target_baseline =
                 bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
             let x_snapped = (x_pos * scale * 4.0).round() * 0.25;
             let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
             if let Some(rl) = app_fonts.borrow_mut().raster_line(
-                line.text,
+                crate::fonts::LineText { text: line.text, part: p.part.cloned() },
                 line.ellipsis,
                 font_family,
                 default_font,
@@ -215,6 +229,7 @@ fn composite_text<'l>(
             )
         };
 
+        let own = p.part.map(|part| crate::joined_word::utf8_part(text, part));
         let origin_x_px = (f32::from(origin.x) * scale).round() as i32;
         let origin_y_px = (f32::from(origin.y) * scale).round() as i32;
 
@@ -242,7 +257,7 @@ fn composite_text<'l>(
             } = &mut *cache;
             for run in &shaped.runs {
                 for glyph in &run.glyphs {
-                    if glyph.is_emoji {
+                    if glyph.is_emoji || own.as_ref().is_some_and(|own| !own.contains(&glyph.index)) {
                         continue;
                     }
                     let gx = seg_x
@@ -281,7 +296,14 @@ fn composite_text<'l>(
         for line in lines {
             let y_f = content_y + lh_f * (count as f32);
             count += 1;
-            let line_x = content_x + line.x;
+            let line_x = content_x + line.x + match p.part {
+                Some(part) => {
+                    let advance = |text: &str| f32::from(shape_single(text, window).width);
+                    let width = p.bounds.size.width.into();
+                    crate::joined_word::word_offset(text, part, width, ls, *rtl, advance)
+                }
+                None => 0.0,
+            };
             let mut ellipsis_x = line_x;
             if !line.text.is_empty() {
                 let shaped = shape_single(line.text, window);
@@ -360,7 +382,8 @@ fn composite_text<'l>(
                 *rtl,
                 *font_variant_numeric,
                 *letter_spacing,
-                content_x,
+                p.part,
+                content_x + word_x(&face_advance),
                 content_y,
                 eff_argb,
                 colors.ink,
@@ -394,6 +417,7 @@ fn composite_text_with_bake_text<'l>(
     rtl: bool,
     font_variant_numeric: u8,
     letter_spacing: f32,
+    part: Option<&std::ops::Range<usize>>,
     content_x: f32,
     content_y: f32,
     eff_argb: u32,
@@ -446,12 +470,12 @@ fn composite_text_with_bake_text<'l>(
         let x_pos = content_x + line.x;
         let target_baseline = bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
         let shaped = crate::fonts::mask_block(cache, line.text, &style, rtl, line.ellipsis);
-        if let Some(masks) = cache.backend().glyph_mask(
-            shaped.paragraph(),
-            (f64::from(x_pos) * s, f64::from(target_baseline) * s),
-            s,
-            color_rgba,
-        ) {
+        let at = (f64::from(x_pos) * s, f64::from(target_baseline) * s);
+        let masks = match part {
+            Some(part) => cache.backend().glyph_mask_of(shaped.paragraph(), part.clone(), at, s, color_rgba),
+            None => cache.backend().glyph_mask(shaped.paragraph(), at, s, color_rgba),
+        };
+        if let Some(masks) = masks {
             fonts.add(&DrawnFonts::from_painter(|names| {
                 *names = cache.backend().drawn_families(shaped.paragraph());
             }));

@@ -150,8 +150,16 @@ unsafe fn build_text_content(
                 let src = runs.runs.get(cmd.run)?;
                 let mut part = src.clone();
                 part.text.clear();
+                let run_of = |i: usize| runs.runs.get(i).map(|run| (run.text.as_str(), run.joins_previous));
+                let joined = (!cmd.is_ellipsis)
+                    .then(|| crate::joined_word::joined_part(run_of, cmd.run, cmd.utf16_start, cmd.utf16_end))
+                    .flatten();
+                let mut range = None;
                 if cmd.is_ellipsis {
                     part.text.push('…');
+                } else if let Some((word, units)) = joined {
+                    part.text = word;
+                    range = Some(units);
                 } else {
                     let slice = src.text.get(cmd.utf8_start..cmd.utf8_end)?;
                     part.text.push_str(slice);
@@ -170,6 +178,7 @@ unsafe fn build_text_content(
                     baseline: cmd.baseline * scale.y,
                     rtl: cmd.rtl,
                     is_ellipsis: cmd.is_ellipsis,
+                    part: range,
                     run: part,
                     families,
                 })
@@ -200,6 +209,7 @@ unsafe fn build_text_content(
                     baseline: (fragment.baseline + runs.insets[0]) * scale.y,
                     rtl: fragment.rtl,
                     is_ellipsis: fragment.is_ellipsis,
+                    part: None,
                     run: part,
                     families,
                 })

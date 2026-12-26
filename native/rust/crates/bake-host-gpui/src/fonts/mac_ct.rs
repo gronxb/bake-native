@@ -172,6 +172,7 @@ unsafe extern "C" {
     fn CTRunGetGlyphCount(run: CTRunRef) -> CFIndex;
     fn CTRunGetGlyphs(run: CTRunRef, range: CFRange, buffer: *mut CGGlyph);
     fn CTRunGetPositions(run: CTRunRef, range: CFRange, buffer: *mut CGPoint);
+    fn CTRunGetStringIndices(run: CTRunRef, range: CFRange, buffer: *mut CFIndex);
     fn CTRunGetAttributes(run: CTRunRef) -> CFDictionaryRef;
 }
 

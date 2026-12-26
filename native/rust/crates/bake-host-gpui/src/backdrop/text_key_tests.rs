@@ -15,6 +15,7 @@ fn title() -> PaintRecord {
         baseline: 15.0,
         rtl: false,
         is_ellipsis: false,
+        part: None,
         run: bake_host::OwnedTextRun {
             text: "layers".to_owned(),
             font_family: "system-ui".to_owned(),
@@ -114,6 +115,7 @@ fn a_piece_of_another_place_or_look_makes_a_new_picture() {
     changed("font-weight", |piece| piece.run.weight = 700);
     changed("font-style", |piece| piece.run.italic = 1);
     changed("letter-spacing", |piece| piece.run.letter_spacing = -0.5);
+    changed("another part of the word", |piece| piece.part = Some(0..2));
 }
 
 #[test]

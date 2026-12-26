@@ -46,8 +46,9 @@ impl InlineParagraph {
 
     /// The first and the last item of the texts that meet inside a word whose letters join, as in Arabic, and have one
     /// font, as the text cache compares fonts. Each text shaped on its own would give the letters at the edge the forms
-    /// of a word's end. Without such a word it allocates nothing. A paragraph without `levels` has none. A caller that measures the text itself has to measure each of them as one text: the joined
-    /// letters have other widths than the letters of the parts.
+    /// of a word's end. Without such a word it allocates nothing. A paragraph without `levels` has none. A caller that
+    /// measures the text itself has to measure each of them as one text: the joined letters have other widths than the
+    /// letters of the parts.
     pub fn joined_texts(items: &[InlineItem]) -> Vec<RangeInclusive<usize>> {
         let mut out: Vec<RangeInclusive<usize>> = Vec::new();
         for (first, last) in joined_edges(items) {
@@ -76,6 +77,16 @@ impl InlineParagraph {
     /// alone puts a zero-width joiner behind it then: the letter has the form of a word's end without one.
     pub fn joins_between(before: &str, after: &str) -> bool {
         after.chars().find(|&c| !is_mark(c)).is_some_and(joins) && before.chars().rfind(|&c| !is_mark(c)).is_some_and(joins)
+    }
+
+    /// Whether `c` can be a part of a joined word: a letter that joins, or a mark on one.
+    pub fn in_joined_word(c: char) -> bool {
+        joins(c) || is_mark(c)
+    }
+
+    /// Whether `c` stands on the letter before it, or only joins it to the next one: it has no width and no spacing.
+    pub fn is_mark_or_joiner(c: char) -> bool {
+        c == '\u{200D}' || is_mark(c)
     }
 
     /// How many UTF-16 units at the start of a fragment have no width: marks, or the rest of a ligature that starts in
@@ -376,6 +387,11 @@ mod tests {
     fn letters_join_over_marks_and_not_over_a_space() {
         let joins = InlineParagraph::joins_between;
         assert!(joins("a\u{645}", "\u{62D}") && joins("\u{645}\u{64F}", "\u{62D}") && joins("\u{645}", "\u{64F}\u{62D}"));
+        let inside = InlineParagraph::in_joined_word;
+        assert!(inside('\u{645}') && inside('\u{64F}') && inside('\u{200D}'));
+        assert!(!inside(' ') && !inside('a') && !inside('\u{200C}') && !inside('\u{5D0}'));
+        let mark = InlineParagraph::is_mark_or_joiner;
+        assert!(mark('\u{64F}') && mark('\u{200D}') && !mark('\u{645}'));
         for (before, after) in [("", "\u{645}"), ("\u{645}", ""), ("\u{645} ", "\u{62D}"), ("\u{645}", " \u{62D}"), ("a", "b")] {
             assert!(!joins(before, after), "{before:?} {after:?}");
         }

@@ -206,6 +206,44 @@ fn rtl_trailing_spaces_apply_uax9_l1_in_glyph_mask() {
     );
 }
 
+/// The parts of a line, drawn one by one, are the line: each glyph once and in its place.
+#[test]
+fn the_parts_of_a_line_are_drawn_where_the_line_has_them() {
+    let backend = DirectWriteBackend::with_font_files(&[corpus_font()]).unwrap();
+    let arabic = TextStyle { font_family: Arc::new(vec!["Segoe UI".into()]), font_size: 40., ..Default::default() };
+    let size = (240usize, 80usize);
+    let paint = |masks: Vec<bake_text::GlyphMask>, onto: &mut Vec<u32>| {
+        for m in masks {
+            for y in 0..m.height as usize {
+                for x in 0..m.width as usize {
+                    let at = (m.top as i64 + y as i64 + 50) as usize * size.0 + (m.left as i64 + x as i64 + 20) as usize;
+                    onto[at] += m.coverage[y * m.width as usize + x] as u32;
+                }
+            }
+        }
+    };
+    for (text, style, rtl) in [("Hello", style(40.), false), ("\u{645}\u{62D}\u{645}\u{62F}", arabic, true)] {
+        let units = utf16(text);
+        let shaped = backend.shape_directed(&units, &[ShapeRun { range: 0..units.len(), style: &style }], rtl);
+        let black = [0.0, 0.0, 0.0, 1.0];
+        let mut whole = vec![0u32; size.0 * size.1];
+        paint(backend.glyph_mask(&shaped.paragraph, (0.0, 0.0), 1.0, black).unwrap(), &mut whole);
+        assert!(whole.iter().any(|&c| c > 0), "SETUP: {text} is drawn");
+        for cut in 1..units.len() {
+            let mut parts = vec![0u32; size.0 * size.1];
+            for part in [0..cut, cut..units.len()] {
+                let masks = backend.glyph_mask_of(&shaped.paragraph, part, (0.0, 0.0), 1.0, black).unwrap();
+                assert!(masks.iter().any(|m| m.coverage.iter().any(|&c| c > 0)), "{text} at {cut}: a part is empty");
+                paint(masks, &mut parts);
+            }
+            // Where two joined letters overlap, the line has the stronger one and the parts have both.
+            let off = whole.iter().zip(&parts).filter(|&(&w, &p)| (w > 128) != (p > 128)).count();
+            let ink = whole.iter().filter(|&&c| c > 128).count();
+            assert!(off * 50 <= ink, "{text} at {cut}: {off} of {ink} pixels differ");
+        }
+    }
+}
+
 #[test]
 fn rtl_text_layout_draws_aligned_to_right_edge_in_wic_bitmap() {
     let backend = Arc::new(DirectWriteBackend::with_font_files(&[corpus_font()]).unwrap());
