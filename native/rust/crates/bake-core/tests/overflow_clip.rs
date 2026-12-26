@@ -170,7 +170,7 @@ fn an_empty_box_that_clips_gives_no_touch_to_its_child() {
             let name = [(child, "child"), (behind, "behind"), (strip, "strip"), (root, "root")]
                 .iter()
                 .find(|(node, _)| *node == hit)
-                .map_or("another node", |(_, name)| name);
+                .map_or("another node", |(_, name)| *name);
             assert_eq!(name, if reaches { "child" } else { "behind" }, "{tag:?} {class}");
         }
     }
