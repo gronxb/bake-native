@@ -161,8 +161,8 @@ You can also call it from a native module method, on the main thread. See [what 
 
 ### When memory is short [#memory-warnings]
 
-From the next release, the root frees removed views itself when the app goes to the background.
-With version 0.13.0, add this call. It can stay later.
+From the next release, the root frees removed views when the app goes to the background.
+With version 0.13.0, add this call. You can keep it.
 
 ```kotlin title="CheckoutActivity.kt"
 override fun onTrimMemory(level: Int) {
