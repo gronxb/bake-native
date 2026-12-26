@@ -1,6 +1,6 @@
 ---
 title: Configure the Vite bundler
-description: Share constants and aliases across native and web builds, add a plugin for browser HTML and publish files such as robots.txt.
+description: Share constants and aliases across native and web builds, choose another file of an npm package, add a plugin for browser HTML and publish files such as robots.txt.
 ---
 
 <Availability scope="cli" />
@@ -86,10 +86,14 @@ Keep the native preset for your app source.
 
 An npm package can have several files for the same import. The target decides which one your app gets.
 
+From the next release, native targets choose as below. There, version 0.13.0 takes the file for browsers, ignores the one for `react-native` and prints no line about it.
+
 | Target | File of the package |
 |---|---|
-| iOS, Android, macOS, Windows | The one for `bake-native`, then the one for `react-native` if it runs without React Native, then the default one |
+| iOS, Android, macOS, Windows | The one for `bake-native`, then the one for `react-native`, then the default one |
 | Web | The one for browsers, then the default one |
+
+If any `react-native` file of a package needs React Native, your app gets the default files for the whole package.
 
 A file for browsers may need a page with a `document`, so native targets skip it.
 When your app gets the default file instead, the build says so once per package for each native target:
@@ -98,11 +102,13 @@ When your app gets the default file instead, the build says so once per package 
 decode-named-character-reference@1.3.0: native targets take index.js, not its file for browsers (index.dom.js). To choose another file, set vite.resolve.alias in bake.config.ts.
 ```
 
-A default file that needs Node.js fails the build. `node-fetch` 2 gives one error for each built-in it imports, for example:
+A default file that needs Node.js fails the build. `node-fetch` 2 gives one error for each built-in it imports. One of them starts like this:
 
 ```text
 importing Node.js built-in `http` is not supported on native targets
 ```
+
+The full message also names the package's file for browsers, if it has one. You can choose that file if it works without a `document`.
 
 In your own code, call the global `fetch()` instead.
 If a library imports `node-fetch`, give it a small file of your app that passes on the global `fetch()`:
@@ -131,8 +137,10 @@ export default defineConfig({
 });
 ```
 
-The alias holds for every target. To take another file of a package, put its path in `new URL()`, such as `./node_modules/pkg/browser.js`.
-Choose a file for browsers only if it works without a `document`.
+The alias holds for every target. It also changes deeper imports, such as `node-fetch/lib/index.js`.
+
+To take another file of a package, put its path in `new URL()`, such as `./node_modules/pkg/browser.js`.
+If only a library depends on the package, add it to your app first. pnpm does not put it in your `node_modules` otherwise.
 
 ## Update the web page when a plugin's file changes
 

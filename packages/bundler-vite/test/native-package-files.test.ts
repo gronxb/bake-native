@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -21,15 +21,20 @@ interface App {
   resolve?: { conditions?: string[] };
   manifest: object;
   files: Record<string, string>;
+  /** Folders of the app and what each one links to, as a workspace does it. `pkg` is then in the target of its link. */
+  links?: Record<string, string>;
+  /** The app's folder below the temporary one. */
+  app?: string;
 }
 
 const PRINT = `import { from } from 'pkg';\nglobalThis.out = from;\n`;
 
 /** Bundles an app that has the one package `pkg`. */
-async function bundle({ target = 'ios', entry = PRINT, resolve, manifest, files }: App) {
-  const root = mkdtempSync(join(tmpdir(), 'bake-package-files-'));
-  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-  const pkg = join(root, 'node_modules/pkg');
+async function bundle({ target = 'ios', entry = PRINT, resolve, manifest, files, links = {}, app = '.' }: App) {
+  const temporary = mkdtempSync(join(tmpdir(), 'bake-package-files-'));
+  onTestFinished(() => rmSync(temporary, { recursive: true, force: true }));
+  const root = join(temporary, app);
+  const pkg = join(root, links['node_modules/pkg'] ?? 'node_modules/pkg');
   const all = {
     'package.json': JSON.stringify({ name: 'pkg', version: '1.2.3', type: 'module', ...manifest }),
     ...files,
@@ -37,6 +42,10 @@ async function bundle({ target = 'ios', entry = PRINT, resolve, manifest, files 
   for (const [name, text] of Object.entries(all)) {
     mkdirSync(dirname(join(pkg, name)), { recursive: true });
     writeFileSync(join(pkg, name), text);
+  }
+  for (const [link, to] of Object.entries(links)) {
+    mkdirSync(dirname(join(root, link)), { recursive: true });
+    symlinkSync(join(root, to), join(root, link), 'junction');
   }
   const entryFile = join(root, 'entry.js');
   writeFileSync(entryFile, entry);
@@ -119,8 +128,8 @@ describe('a package with a file for browsers', () => {
     writeFileSync(join(pkg, 'esm/package.json'), JSON.stringify({ name: '@scope/pkg', type: 'module' }));
     writeFileSync(join(pkg, 'esm/index.js'), '');
     writeFileSync(join(root, 'app.js'), '');
-    assert.deepEqual(browserFileOf(join(pkg, 'esm/index.js')), { name: '@scope/pkg', file: 'browser.js' });
-    assert.equal(browserFileOf(join(root, 'app.js')), undefined);
+    assert.deepEqual(browserFileOf(join(pkg, 'esm/index.js'), root), { name: '@scope/pkg', file: 'browser.js' });
+    assert.equal(browserFileOf(join(root, 'app.js'), root), undefined);
   });
 
   test('its own `#` import with a file for browsers gives a notice', async () => {
@@ -285,4 +294,107 @@ describe('two entries of one package', () => {
     assert.doesNotMatch(code, /value: "native"/);
     assert.equal(run(code), 'shared');
   });
+});
+
+// A workspace links its packages: a file of one has a real path without `node_modules`.
+describe('a linked package makes one choice too', () => {
+  const links = { 'node_modules/pkg': 'packages/pkg' };
+  const env = {
+    exports: { 'react-native': './native.js', default: './plain.js' },
+    imports: { '#env': { 'react-native': './env-native.js', default: './env-plain.js' } },
+  };
+  const envFiles = {
+    'native.js': `import { env } from '#env';\nexport const from = 'NATIVE_FILE ' + env;\n`,
+    'plain.js': plain('PLAIN_FILE'),
+    'env-native.js': `export const env = 'ENV_FILE';\n`,
+    'env-plain.js': `export const env = 'WRONG_FILE';\n`,
+  };
+
+  test('for its own `#` imports', async () => {
+    const { code } = await bundle({ links, manifest: env, files: envFiles });
+    assert.deepEqual(taken(code), ['ENV_FILE', 'NATIVE_FILE']);
+  });
+
+  test('also when the app takes one of its files by path', async () => {
+    const entry = `import { from } from './packages/pkg/native.js';\nglobalThis.out = from;\n`;
+    const { code } = await bundle({ links, entry, manifest: env, files: envFiles });
+    assert.deepEqual(taken(code), ['ENV_FILE', 'NATIVE_FILE']);
+  });
+
+  test('for a file deeper in it that the `react-native` field replaces', async () => {
+    const { code } = await bundle({
+      links,
+      manifest: { main: './plain.js', 'react-native': { './lib/env.js': './lib/native.js' } },
+      files: {
+        'plain.js': `export { from } from './lib/env.js';\n`,
+        'lib/package.json': '{"name":"lib","type":"module"}',
+        'lib/env.js': plain('WRONG_FILE'),
+        'lib/native.js': plain('NATIVE_FILE'),
+      },
+    });
+    assert.deepEqual(taken(code), ['NATIVE_FILE']);
+  });
+
+  test('when only another linked package has it', async () => {
+    const { code } = await bundle({
+      links: { 'node_modules/pkg': 'packages/pkg', 'packages/pkg/node_modules/deep': 'packages/deep' },
+      manifest: { exports: './index.js' },
+      files: {
+        'index.js': `export { from } from 'deep';\n`,
+        ...Object.fromEntries(Object.entries(envFiles).map(([name, text]) => ['../deep/' + name, text])),
+        '../deep/package.json': JSON.stringify({ name: 'deep', type: 'module', ...env }),
+      },
+    });
+    assert.deepEqual(taken(code), ['ENV_FILE', 'NATIVE_FILE']);
+  });
+
+  test('and says which file it did not take', async () => {
+    const { notices } = await bundle({
+      links,
+      manifest: { main: './plain.js', browser: { './lib/node.js': './lib/browser.js' } },
+      files: {
+        'plain.js': `export { from } from './lib/node.js';\n`,
+        'lib/node.js': plain('PLAIN_FILE'),
+        'lib/browser.js': BROWSER,
+      },
+    });
+    assert.deepEqual(notices, [{ name: 'pkg', version: '1.2.3', file: 'lib/node.js', browser: 'lib/browser.js' }]);
+  });
+
+  test('an app in the folder of the package it links to keeps its own imports', async () => {
+    const { code } = await bundle({
+      app: 'example',
+      links: { 'node_modules/pkg': '..' },
+      entry: `import { from } from 'pkg';\nimport { from as own } from 'dep';\nglobalThis.out = [from, own];\n`,
+      manifest: { main: './plain.js', 'react-native': { dep: './native.js' } },
+      files: {
+        'plain.js': `export { from } from 'dep';\n`,
+        'native.js': plain('NATIVE_FILE'),
+        'example/node_modules/dep/package.json': '{"name":"dep","type":"module","main":"index.js"}',
+        'example/node_modules/dep/index.js': plain('DEP_FILE'),
+      },
+    });
+    assert.deepEqual(taken(code), ['DEP_FILE', 'NATIVE_FILE']);
+  });
+
+  test('an own file of the app is in no package', async () => {
+    const { code, notices } = await bundle({
+      entry: `import { from } from './lib/node.js';\nglobalThis.out = from;\n`,
+      manifest: {},
+      files: {
+        '../../package.json': JSON.stringify({ name: 'app', browser: { './lib/node.js': './lib/browser.js' } }),
+        '../../lib/node.js': plain('PLAIN_FILE'),
+      },
+    });
+    assert.deepEqual(taken(code), ['PLAIN_FILE']);
+    assert.deepEqual(notices, []);
+  });
+});
+
+test('a field can replace a module with a scheme', async () => {
+  const { code } = await bundle({
+    manifest: { main: './plain.js', 'react-native': { 'node:fs': './native.js' } },
+    files: { 'plain.js': `export { from } from 'node:fs';\n`, 'native.js': plain('NATIVE_FILE') },
+  });
+  assert.deepEqual(taken(code), ['NATIVE_FILE']);
 });

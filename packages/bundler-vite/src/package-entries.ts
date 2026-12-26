@@ -115,3 +115,8 @@ const MADE_FOR_REACT_NATIVE = /^(?:react-native|expo)(?:[-/]|$)|^@(?:react-nativ
 
 /** `react-native` itself, or a package that is made for it and needs it. */
 export const needsReactNative = (module: string): boolean => MADE_FOR_REACT_NATIVE.test(module);
+
+const BARE = /^(?:@[^/:]+\/)?[^./\\:#\0@][^/\\:]*(?=\/|$)/;
+
+/** The package that an import names. A path, a `#` import and a module with a scheme (`node:fs`) name none. */
+export const packageName = (source: string): string | undefined => BARE.exec(source)?.[0];

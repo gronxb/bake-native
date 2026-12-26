@@ -83,7 +83,7 @@ export function nodeBuiltinImports(root: string) {
         const line = importLine(text, source);
         const list = findings.get(virtualId) ?? [];
         if (!list.some((f) => f.file === file && f.line === line && f.subject === source)) {
-          const browser = cleanImporter ? browserFileOf(cleanImporter) : undefined;
+          const browser = cleanImporter ? browserFileOf(cleanImporter, root) : undefined;
           list.push({ file, line, column: 1, ...nodeBuiltinIssue(source, browser) });
           findings.set(virtualId, list);
         }

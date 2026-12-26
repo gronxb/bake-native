@@ -8,9 +8,30 @@ import {
   mappedModule,
   nativeFiles,
   needsReactNative,
+  packageName,
 } from '../src/package-entries.ts';
 
 const on = (...names: string[]) => new Set(names);
+
+test('packageName: a path, a `#` import and a module with a scheme name no package', () => {
+  assert.equal(packageName('pkg'), 'pkg');
+  assert.equal(packageName('pkg/lib/a.js'), 'pkg');
+  assert.equal(packageName('@scope/pkg/a'), '@scope/pkg');
+  const others = [
+    './a',
+    '../a',
+    '/a/b',
+    'C:/a',
+    'C:\\a',
+    '#a',
+    '\0a',
+    '@scope',
+    'node:fs',
+    'node:fs/promises',
+    'virtual:a',
+  ];
+  for (const other of [...others, '@scope/a:b', 'https://a.b/c']) assert.equal(packageName(other), undefined, other);
+});
 
 describe('exportedFile', () => {
   test('takes the first condition that holds, in the order of the package', () => {

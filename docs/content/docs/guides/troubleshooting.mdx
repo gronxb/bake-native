@@ -25,9 +25,13 @@ If you built the tools yourself, set `BAKE_HERMESC` (or pass `--hermesc` to `bak
 
 ### A package imports a Node.js built-in [#package-needs-nodejs]
 
+```text
+importing Node.js built-in `http` is not supported on native targets
+```
+
 Native targets have no Node.js modules such as `http` or `stream`. Use a web API, such as the global `fetch()`, or another package.
 
-If a library imports such a package, [choose another file for it](/docs/guides/vite#choose-another-file-of-a-package) with an alias.
+If a library you use imports the failing package, [point that package's name at another file](/docs/guides/vite#choose-another-file-of-a-package) with an alias.
 
 ### The entry file must export a component [#root-component-export]
 

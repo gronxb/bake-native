@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { Plugin, ResolvedConfig } from 'vite';
 import {
   browserFile,
@@ -9,6 +9,7 @@ import {
   mappedModule,
   nativeFiles,
   needsReactNative,
+  packageName,
   type PackageManifest,
 } from '../package-entries.ts';
 
@@ -21,6 +22,7 @@ export interface PlainFileNotice {
 }
 
 interface Package {
+  /** Its real folder, with `/`. */
   dir: string;
   manifest: PackageManifest;
   /** The package has files of its own for native apps, and none of them needs React Native. */
@@ -30,49 +32,63 @@ interface Package {
 const EMPTY_MODULE = '\0bake-empty-module';
 const EXTENSIONS = ['', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '/index.js', '/index.ts', '/index.tsx'];
 const SCRIPT = /\.[cm]?[jt]sx?$/;
-const BARE = /^(?:@[^/:]+\/)?[^./\\:#\0@][^/\\:]*/;
-
 const PACKAGE_DIR = /^.*\/node_modules\/(?:@[^/]+\/)?[^/]+/;
 
 const slashed = (path: string) => path.replaceAll('\\', '/');
 
-function readPackage(dir: string): Package | null {
-  const file = join(dir, 'package.json');
-  if (!existsSync(file)) return null;
-  return { dir: realpathSync(dir), manifest: JSON.parse(readFileSync(file, 'utf8')) };
-}
-
 /** `path` as the package's own package.json would write it. */
 const fileIn = ({ dir }: Package, path: string) => `./${slashed(relative(dir, path.split('?')[0]!))}`;
 
-/** Reads each package.json once. */
-function packageReader() {
+/** Reads each package.json once, also when several links lead to it. `root` is the app. */
+function packageReader(root: string) {
   const packages = new Map<string, Package | null>();
-  const at = (dir: string) => {
-    let found = packages.get(dir);
-    if (found === undefined) packages.set(dir, (found = readPackage(dir)));
+  /** The folders behind the links that `installed` followed. */
+  const linked = new Set<string>();
+  const at = (path: string): Package | null => {
+    const folder = slashed(path);
+    let found = packages.get(folder);
+    if (found !== undefined) return found;
+    const file = join(folder, 'package.json');
+    const dir = existsSync(file) ? slashed(realpathSync(folder)) : folder;
+    if (dir !== folder) found = at(dir);
+    else found = existsSync(file) ? { dir, manifest: JSON.parse(readFileSync(file, 'utf8')) } : null;
+    packages.set(folder, found);
     return found;
   };
-  const upwards = (from: string, step: (dir: string) => Package | null) => {
-    for (let dir = from; ; dir = dirname(dir)) {
+  const upwards = (from: string, step: (dir: string) => Package | null, end?: string) => {
+    for (let dir = from; dir !== end; dir = dirname(dir)) {
       const found = step(dir);
       if (found || dir === dirname(dir)) return found;
     }
+    return null;
+  };
+  /** The installed package `name` as a file in `from` sees it. */
+  const installed = (name: string, from: string) => {
+    const found = upwards(from, (dir) => at(join(dir, 'node_modules', name)));
+    if (found) linked.add(found.dir);
+    return found;
+  };
+  // The app's own files are in no package, also when the app is in the folder of a package that it links to.
+  const app = slashed(realpathSync(root));
+  /** The package in `dir`, if an import or the app's own `node_modules` leads to it: a workspace package. */
+  const workspace = (dir: string) => {
+    const found = at(dir);
+    const name = found?.manifest.name;
+    return linked.has(dir) || (name && installed(name, root)?.dir === dir) ? found : null;
   };
   return {
-    /** The installed package `name` as a file in `from` sees it. */
-    installed: (name: string, from: string) => upwards(from, (dir) => at(join(dir, 'node_modules', name))),
+    installed,
     /** The installed package that `path` is in. A package.json deeper inside it counts for nothing. */
     owner: (path: string) => {
       const dir = PACKAGE_DIR.exec(slashed(path))?.[0];
-      return dir ? at(dir) : null;
+      return dir ? at(dir) : upwards(slashed(path), workspace, app);
     },
   };
 }
 
 /** The package that holds `file` and the file it has for browsers, for the message of a refused import. */
-export function browserFileOf(file: string): { name: string; file: string } | undefined {
-  const owner = packageReader().owner(file);
+export function browserFileOf(file: string, root: string): { name: string; file: string } | undefined {
+  const owner = packageReader(root).owner(file);
   if (!owner) return undefined;
   const { manifest } = owner;
   const plain = new Set(['module', 'import']);
@@ -144,7 +160,7 @@ async function needsReactNativeIn({ dir, manifest }: Package, conditions: Readon
  * its plain files.
  */
 export function nativePackageFiles(report?: (notice: PlainFileNotice) => void): Plugin {
-  const packages = packageReader();
+  let packages: ReturnType<typeof packageReader>;
   const reported = new Set<string>();
   let config: ResolvedConfig;
   let sets: { import: Set<string>; require: Set<string> };
@@ -171,6 +187,7 @@ export function nativePackageFiles(report?: (notice: PlainFileNotice) => void): 
     enforce: 'pre',
     configResolved(resolved) {
       config = resolved;
+      packages = packageReader(resolved.root);
       const mode = resolved.isProduction ? 'production' : 'development';
       const own = resolved.resolve.conditions.map((name) => (name === 'development|production' ? mode : name));
       sets = { import: new Set([...own, 'import']), require: new Set([...own, 'require']) };
@@ -178,7 +195,8 @@ export function nativePackageFiles(report?: (notice: PlainFileNotice) => void): 
     async resolveId(source, importer, options) {
       if (!importer || source.startsWith('\0')) return null;
       const from = importer.startsWith('\0') ? config.root : dirname(importer.split('?')[0]!);
-      const name = BARE.exec(source)?.[0];
+      const name = packageName(source);
+      const isPath = source.startsWith('.') || isAbsolute(source);
       const inside = packages.owner(from);
       const plain = (options as { kind?: string }).kind === 'require-call' ? sets.require : sets.import;
       const native = new Set([...plain, 'react-native']);
@@ -194,14 +212,14 @@ export function nativePackageFiles(report?: (notice: PlainFileNotice) => void): 
             : null;
         }
         if (typeof field === 'object') {
-          const key = name ? source : `./${slashed(relative(dir, join(from, source)))}`;
+          const key = isPath ? `./${slashed(relative(dir, resolve(from, source)))}` : source;
           const other = mappedModule(field, key);
           if (other === false) return EMPTY_MODULE;
           if (other) return take(other.startsWith('.') ? join(dir, other) : other);
         }
       } else if (inside && report && !reported.has(inside.dir) && typeof inside.manifest.browser === 'object') {
         // The field can also replace a file deeper in the package, or a module that it imports.
-        const taken = name ? null : await take(source);
+        const taken = isPath || source.startsWith('#') ? await take(source) : null;
         const key = taken ? fileIn(inside, taken.id) : source;
         const other = mappedModule(inside.manifest.browser, key);
         if (other && !reported.has(inside.dir)) tell(inside, key, other);
