@@ -1,0 +1,305 @@
+#if canImport(UIKit)
+@testable import BakeNativeKit
+import CBakeNativeRust
+import CoreText
+import UIKit
+import XCTest
+
+/// Text in a box that is narrower than its words (#532). The core places the lines, and what sticks out of
+/// the box is drawn, unless the box clips it.
+@MainActor
+final class NarrowTextTests: XCTestCase {
+  /// The label of `text` in a box `width` wide, in a root away from the window's corner.
+  private func withText(
+    _ text: String = "Mina Kim", width: Double, css: String = "", check: (BakeText) throws -> Void
+  ) throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    let root = BakeNativeRootView(frame: CGRect(x: 60, y: 200, width: 240, height: 200))
+    root.ignoresSafeArea = true
+    owner.view.addSubview(root)
+    root.layoutIfNeeded()
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let doc = try XCTUnwrap(root.core)
+    let node = try XCTUnwrap(bake_native_node_create(doc, 1))
+    bake_native_node_set_text(node, text, text.utf8.count)
+    bake_native_node_insert(bake_native_doc_root(doc), node, nil)
+    let sheet = """
+      body { margin: 0 }
+      bake-text {
+        position: absolute; left: 100px; top: 20px; width: \(width)px; color: black;
+        font-size: 16px; line-height: 20px; \(css)
+      }
+      """
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, sheet, sheet.utf8.count), 0)
+    _ = bake_native_doc_commit(doc, 240, 200)
+    try check(try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText))
+  }
+
+  func testAWordThatDoesNotFitIsDrawnOutsideTheBox() throws {
+    for width in [0.0, 10] {
+      try withText(width: width) { label in
+        XCTAssertEqual(label.bounds.size, CGSize(width: CGFloat(width), height: 40))
+        XCTAssertEqual(label.inlinePaint?.fragments.map(\.line), [0, 1])
+        XCTAssertEqual(label.rawText, "Mina Kim")
+        let overlay = try XCTUnwrap(label.overflowTextView, "nothing draws outside a box \(width) wide")
+        let widest = label.inlinePaint?.fragments.map(\.rect.maxX).max() ?? 0
+        XCTAssertGreaterThan(widest, 20)
+        XCTAssertGreaterThanOrEqual(overlay.frame.maxX, widest)
+      }
+    }
+  }
+
+  /// The core places the lines from the corner of the content box, so the padding moves what sticks out.
+  func testAWordThatDoesNotFitBesideThePaddingIsDrawnOutsideTheBox() throws {
+    try withText(width: 40, css: "box-sizing: border-box; padding-left: 30px;") { label in
+      XCTAssertEqual(label.bounds.width, 40)
+      let widest = try XCTUnwrap(label.inlinePaint).fragments.map(\.rect.maxX).max() ?? 0
+      XCTAssertGreaterThan(widest, 20)
+      let overlay = try XCTUnwrap(label.overflowTextView, "nothing draws outside the box")
+      XCTAssertGreaterThanOrEqual(overlay.frame.maxX, 30 + widest)
+    }
+  }
+
+  private struct Case {
+    let name: String
+    let css: String
+    let text: String
+    let lines: Int
+  }
+
+  /// Boxes narrower than one character, with this host's own measure. `narrow_text_tests.rs` and
+  /// `NarrowTextMeasureDeviceTest.kt` have the same cases. The expected lines are the ones of Chromium 159.0.8154.6 at
+  /// device scale 1 and 3 (`docs/design/narrow-text/widths.html`). The core places the lines unless a
+  /// word may be cut (`anywhere`).
+  func testNarrowLinesBreakAsInChromium() throws {
+    let cases = [
+      Case(name: "two words", css: "", text: "Mina Kim", lines: 2),
+      Case(name: "Korean", css: "", text: "한국 사람", lines: 4),
+      Case(name: "a long word", css: "", text: "extraordinary", lines: 1),
+      Case(name: "a long word that may be cut", css: "overflow-wrap: anywhere;", text: "extraordinary", lines: 13),
+      Case(name: "right to left", css: "direction: rtl;", text: "שלום עולם", lines: 2),
+    ]
+    for font in ["", "font-family: 'Times New Roman';"] {
+      for item in cases {
+        for width in [0, 0.3, 0.6] {
+          let name = "\(item.name) at \(width), \(font)"
+          try withText(item.text, width: width, css: item.css + font) { label in
+            XCTAssertEqual(label.bounds.height, CGFloat(item.lines * 20), accuracy: 0.01, name)
+            guard !item.css.contains("anywhere") else {
+              XCTAssertNil(label.inlinePaint, name)
+              return
+            }
+            let pieces = try XCTUnwrap(label.inlinePaint, name).fragments
+            XCTAssertEqual(Set(pieces.map(\.line)).count, item.lines, name)
+            let left = pieces.map(\.rect.minX).min() ?? 0, right = pieces.map(\.rect.maxX).max() ?? 0
+            if item.css.contains("rtl") {
+              XCTAssertLessThan(left, -8, name)
+              XCTAssertLessThan(right, CGFloat(width) + 0.5, name)
+            } else {
+              XCTAssertEqual(left, 0, accuracy: 0.1, name)
+              XCTAssertGreaterThan(right, 8, name)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /// The core measures the word and cuts it, and the label draws its pieces: no second cut, and no part shaped alone.
+  func testACutAddressIsShapedOnce() throws {
+    let lines = BakeTextLines.shared
+    for font in ["", "font-family: 'Times New Roman';"] {
+      lines.clear()
+      let before = lines.shapeCount
+      let address = "R0001,degnapens.com/bagekapan/mesevezens/kadepaga"
+      let css = "overflow: hidden; -webkit-line-clamp: 1; text-overflow: ellipsis;" + font
+      try withText(address, width: 100, css: css) { label in
+        XCTAssertEqual(lines.shapeCount - before, 1, font)
+        let pieces = try XCTUnwrap(label.inlinePaint).fragments
+        XCTAssertEqual(pieces.map(\.isEllipsis), [false, true])
+        XCTAssertLessThanOrEqual(try XCTUnwrap(pieces.last).rect.maxX, 100.01)
+        XCTAssertEqual(label.text, address)
+        XCTAssertEqual(label.accessibilityLabel, address)
+      }
+    }
+  }
+
+  /// One line in a box narrower than its first word. Under a clamp the core cuts it, under `nowrap` the label does, and
+  /// Chromium 159.0.8154.6 keeps the same letters for both (`docs/design/cut-words/nowrap.cjs`, "long first word").
+  func testALineNarrowerThanItsFirstWordIsCutAtTheSameLetter() throws {
+    let text = "Internationalization of apps"
+    for width in [100.0, 60, 30, 8] {
+      let css = "overflow: hidden; text-overflow: ellipsis; font-family: 'Times New Roman';"
+      var placed = ""
+      try withText(text, width: width, css: css + "-webkit-line-clamp: 1;") { label in
+        let pieces = try XCTUnwrap(label.inlinePaint).fragments
+        XCTAssertEqual(pieces.map(\.isEllipsis), [false, true], "\(width)")
+        let kept = try XCTUnwrap(pieces.first)
+        placed = (text as NSString).substring(
+          with: NSRange(location: Int(kept.utf16Start), length: Int(kept.utf16End - kept.utf16Start)))
+      }
+      try withText(text, width: width, css: css + "white-space: nowrap;") { label in
+        XCTAssertNil(label.inlinePaint, "\(width)")
+        label.layoutIfNeeded()
+        XCTAssertFalse(placed.isEmpty, "\(width)")
+        XCTAssertEqual(label.text, placed + "…", "\(width)")
+      }
+    }
+  }
+
+  /// What the label shows on the screen: a view does not draw outside of its own bounds.
+  private func picture(_ label: BakeText, _ area: CGRect) throws -> (_ x: CGFloat, _ y: CGFloat) -> Bool {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = CGFloat(label.textScale)
+    format.preferredRange = .standard
+    let image = UIGraphicsImageRenderer(size: area.size, format: format).image { renderer in
+      let ctx = renderer.cgContext
+      UIColor.white.setFill()
+      renderer.fill(CGRect(origin: .zero, size: area.size))
+      ctx.translateBy(x: -area.minX, y: -area.minY)
+      if let overlay = label.overflowTextView {
+        ctx.clip(to: overlay.frame)
+        ctx.translateBy(x: overlay.frame.minX, y: overlay.frame.minY)
+        overlay.draw(overlay.bounds)
+      } else {
+        ctx.clip(to: label.bounds)
+        label.draw(label.bounds)
+      }
+    }
+    let source = try XCTUnwrap(image.cgImage)
+    let (width, height) = (source.width, source.height)
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    let copy = try XCTUnwrap(CGContext(
+      data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+      space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ))
+    copy.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+    let pixels = bytes
+    return { x, y in
+      let column = Int(((x - area.minX) * format.scale).rounded(.down))
+      let row = Int(((y - area.minY) * format.scale).rounded(.down))
+      guard (0..<width).contains(column), (0..<height).contains(row) else { return false }
+      return pixels[(row * width + column) * 4] < 128
+    }
+  }
+
+  /// Under each piece from its left to its right edge, and not under the "…" (#442).
+  private func checkUnderlines(
+    _ text: String = "Mina Kim", width: Double, css: String = "", offset: CGFloat? = nil, pieces: Int
+  ) throws {
+    let lined = "text-decoration: underline;" + (offset.map { "text-underline-offset: \($0)px;" } ?? "") + css
+    try withText(text, width: width, css: lined) { label in
+      let placed = try XCTUnwrap(label.inlinePaint).fragments
+      let words = placed.filter { !$0.isEllipsis && $0.rect.width > 6 }
+      XCTAssertEqual(words.count, pieces, "SETUP: \(placed)")
+      let ink = try picture(label, CGRect(x: 0, y: 0, width: 160, height: label.bounds.height + 20))
+      for piece in placed where piece.isEllipsis || piece.rect.width > 6 {
+        let line = BakeTextTypography.decorationLines(
+          baselineY: CGFloat(piece.baseline), fontSize: 16, ascent: Double(piece.ascent), offset: offset,
+          scale: label.textScale
+        ).underline
+        let y = (line.top + line.bottom) / 2
+        let columns = Array(stride(from: piece.rect.minX + 1, to: piece.rect.maxX - 1, by: 0.5))
+        let inked = columns.filter { ink($0, y) }.count
+        XCTAssertGreaterThan(columns.count, 8, "SETUP")
+        XCTAssertEqual(inked, piece.isEllipsis ? 0 : columns.count, "\(piece) at \(y)")
+      }
+    }
+  }
+
+  func testEachPlacedPieceHasItsUnderline() throws {
+    try checkUnderlines(width: 0, pieces: 2)
+    try checkUnderlines(width: 10, pieces: 2)
+  }
+
+  func testAPieceThatIsCutInsideAWordHasItsUnderline() throws {
+    try checkUnderlines(
+      "R0001,degnapens.com/bagekapan/mesevezens/kadepaga", width: 100,
+      css: "overflow: hidden; -webkit-line-clamp: 1; text-overflow: ellipsis;", pieces: 1
+    )
+  }
+
+  /// The underline of the last line starts below the box. The label has to make room for it.
+  func testAnUnderlineBelowTheBoxOfPlacedPiecesIsDrawn() throws {
+    try checkUnderlines(width: 0, offset: 8, pieces: 2)
+  }
+
+  /// The label cuts its text itself only while it has no pieces of the core.
+  func testALabelCutsItsTextAgainWhenThePiecesAreGone() {
+    let address = "R0001,degnapens.com/bagekapan/mesevezens/kadepaga"
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 100, height: 20))
+    var meta = bake_text_meta()
+    meta.font_size = 16
+    meta.weight = 400
+    meta.max_lines = 1
+    meta.text_overflow = 1
+    meta.argb = 0xFF123456
+    let pieces = [BakeInlineTextFragment(
+      rect: CGRect(x: 0, y: 0, width: 80, height: 20), runIndex: 0, rtl: false, isEllipsis: false,
+      baseline: 15, ascent: 15, descent: 5, utf16Start: 0, utf16End: 9, line: 0
+    )]
+    func show(_ pieces: [BakeInlineTextFragment]) {
+      label.applyInlinePaint(boxes: [], fragments: pieces)
+      label.applyText(address, meta: meta)
+      label.layoutIfNeeded()
+    }
+    show([])
+    let cut = label.text
+    XCTAssertEqual(cut?.last, "…")
+    for _ in 0..<2 {
+      show(pieces)
+      XCTAssertEqual(label.accessibilityLabel, address)
+      // Another width while the core has the pieces.
+      label.applyFrame(CGRect(x: 0, y: 0, width: 60, height: 20))
+      label.applyFrame(CGRect(x: 0, y: 0, width: 100, height: 20))
+      XCTAssertEqual(label.text, address)
+      // The core takes its pieces back and sends no text.
+      label.applyInlinePaint(boxes: [], fragments: [])
+      label.layoutIfNeeded()
+      XCTAssertEqual(label.text, cut)
+      XCTAssertEqual(label.accessibilityLabel, address)
+    }
+  }
+
+  func testABoxThatClipsShowsNothingOutside() throws {
+    try withText(width: 0, css: "overflow: hidden;") { label in
+      XCTAssertTrue(label.clipsToBounds)
+      XCTAssertNil(label.overflowTextView)
+    }
+  }
+
+  /// The control: a text that fits stays with the label and gets no picture of its own.
+  func testATextThatFitsKeepsTheLabel() throws {
+    try withText(width: 120, css: "height: 40px;") { label in XCTAssertNil(label.inlinePaint) }
+  }
+
+  func testOnlyAPieceThatSticksOutNeedsRoom() {
+    let pieces = [CGRect(x: 0, y: 0, width: 100.4, height: 20), CGRect(x: 0, y: 20, width: 60, height: 20)]
+    XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: pieces, insetLeft: 0, width: 100) == (0, 0))
+    XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: pieces, insetLeft: 0, width: 30) == (0, 71))
+    XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: pieces, insetLeft: 30, width: 100) == (0, 31))
+    let fromTheRight = [CGRect(x: -24.2, y: 0, width: 24.2, height: 20)]
+    XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: fromTheRight, insetLeft: 0, width: 0) == (25, 0))
+    XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: fromTheRight, insetLeft: 10, width: 10) == (15, 0))
+  }
+
+  /// A line has at least one character, and never half of one.
+  func testALineWithoutWidthHasOneCharacter() {
+    let text = "a👍🏽b" as NSString
+    let typesetter = CTTypesetterCreateWithAttributedString(NSAttributedString(string: text as String))
+    var ends: [Int] = []
+    var start = 0
+    while start < text.length {
+      start += BakeTextLayoutLogic.lineLength(typesetter, of: text, from: start, width: 0)
+      ends.append(start)
+    }
+    XCTAssertEqual(ends, [1, 5, 6])
+  }
+}
+#endif

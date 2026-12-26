@@ -74,6 +74,9 @@ class TextCutAtLetterTest {
         assertEquals("words", "Cache the pro\u2026", view(LIST, 120).shown())
         assertEquals("a space at the cut", "Cache the \u2026", view(LIST, 99).shown())
         assertEquals("long word", "Internation\u2026", view("Internationalization", 100).shown())
+        for ((width, kept) in listOf(100 to "Internation", 60 to "Inter", 30 to "I")) {
+            assertEquals("long first word, $width", "$kept\u2026", view("Internationalization of apps", width).shown())
+        }
         assertEquals("word, long word", "a Internati\u2026", view("a Internationalization", 100).shown())
         assertEquals("letter-spacing", "Cache the \u2026", view(LIST, 120, spacing = 2f).shown())
     }

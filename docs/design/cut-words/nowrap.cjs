@@ -10,6 +10,7 @@ const CLAMP = (n) => `display:-webkit-box;-webkit-box-orient:vertical;-webkit-li
 const MEEM = '\u0645\u062D\u0645\u062F', E = 'e\u0301\u0302', FAMILY = '👨‍👩‍👧‍👦', LIST = 'Cache the product list and more';
 const CASES = [
   ['words', LIST, 120], ['a space at the cut', LIST, 99], ['long word', 'Internationalization', 100],
+  ...[100, 60, 30, 8].map((width) => ['long first word', 'Internationalization of apps', width]),
   ['word, long word', 'a Internationalization', 100], ['Korean', '상품 목록을 캐시에 저장합니다. 다시 엽니다', 120],
   ['Arabic, ltr block', `${MEEM} ${MEEM} ${MEEM}${MEEM}${MEEM} ${MEEM}`, 100], ['Arabic, rtl block', `${MEEM} ${MEEM} ${MEEM}${MEEM}${MEEM} ${MEEM}`, 100, 'direction:rtl;'],
   ['Hebrew, rtl block', 'שלום לכל הילדים בגן שלום', 100, 'direction:rtl;'], ['Latin, rtl block', LIST, 120, 'direction:rtl;'],
@@ -20,7 +21,7 @@ const CASES = [
   ['line break in a part', 'Cache <i style="font-style:normal;white-space:pre">the\nproduct list</i> and more', 120],
   ['letter-spacing', LIST, 120, 'letter-spacing:2px;'], ['center', LIST, 120, 'text-align:center;'], ['right', LIST, 120, 'text-align:right;'],
 ];
-const MODES = [['nowrap, ellipsis', ONE, 1], ['clamp 1', CLAMP(1), 1], ['clamp 2', CLAMP(2), 2], ['clamp 1, nowrap', CLAMP(1) + 'white-space:nowrap;', 1], ['clamp 2, nowrap, ellipsis', CLAMP(2) + ONE, 1]];
+const MODES = [['nowrap, ellipsis', ONE, 1], ['clamp 1', CLAMP(1), 1], ['clamp 1, ellipsis', CLAMP(1) + 'text-overflow:ellipsis;', 1], ['clamp 2', CLAMP(2), 2], ['clamp 1, nowrap', CLAMP(1) + 'white-space:nowrap;', 1], ['clamp 2, nowrap, ellipsis', CLAMP(2) + ONE, 1]];
 (async () => {
   const b = await chromium.launch(), page = await b.newPage({ viewport: { width: 700, height: 6000 } });
   console.log('Chromium ' + b.version());

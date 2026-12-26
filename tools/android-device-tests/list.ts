@@ -78,6 +78,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aButtonInAnOpenLayerClosesAndNoLayerComesBack: 'all',
     theOtherRootKeepsItsOpenModal: 'all',
   },
+  DecorationLinesDeviceTest: { theLibraryGivesTheRowsChromiumDrew: 'all' },
   CommitAllocationDeviceTest: {
     aCommitOfJavaScriptAllocatesNothing: 'all',
     aFrameOfAnAnimationAllocatesNothing: 'all',
@@ -146,6 +147,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   InnerDragAllocationDeviceTest: { aMoveThatNoScrollerInsideFollowsMakesNoObject: 'all' },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
+  NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
+  OwnWidthDeviceTest: {
+    aWordInAnAppFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+    aWordInTheSystemFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+  },
   LinesOfTheCoreDeviceTest: {
     aSpacedTextInABoxOfFixedSizeBreaksAsOneWithoutSpacing: 'all',
     aTextHasTheLinesOfTheCoreAlsoWhenTheBoxDoesNotTell: 'all',

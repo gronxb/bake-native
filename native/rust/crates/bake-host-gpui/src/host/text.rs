@@ -2,6 +2,8 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+use bake_core::doc::{PROBE_SLACK, fit_piece};
+
 /// Estimate proportional horizontal advance of a UTF-8 string at `font_size` & `weight`
 /// for fast Taffy layout measurement when a GPU text system is not directly invoked.
 pub fn estimate_text_width(text: &str, font_size: f32, weight: u16) -> f32 {
@@ -62,7 +64,7 @@ where
     if text.is_empty() {
         return Vec::new();
     }
-    if nowrap && ellipsis && max_w.is_finite() && max_w > 0.0 {
+    if nowrap && ellipsis && max_w.is_finite() {
         let single = text.split('\n').next().unwrap_or("");
         let width = measure(single);
         if width <= max_w {
@@ -70,11 +72,11 @@ where
         }
         let room = max_w - measure("…");
         // The core's own cut of a paragraph: whole letters, and the first one stays without room too.
-        let kept = bake_core::doc::fit_piece(single, width, room, true, false, &mut measure);
+        let kept = fit_piece(single, width, room, PROBE_SLACK, true, false, &mut measure);
         return vec![(single[kept.map_or(0..0, |(part, _)| part)].to_owned(), true)];
     }
 
-    let limit_w = if max_w.is_finite() && max_w > 0.0 && (ellipsis || max_lines != 1) {
+    let limit_w = if max_w.is_finite() && (ellipsis || max_lines != 1) {
         Some(max_w)
     } else {
         None
@@ -289,9 +291,9 @@ fn wrap_opportunities(para: &str, word_break: u8) -> Vec<usize> {
 }
 
 /// The width of a box that hugs a text, CSS fit-content: the text's `own` width, without a soft line
-/// break (max-content), but no more than the space there is. `max_w` is not finite or 0: no limit.
+/// break (max-content), but no more than the space there is. Only an infinite `max_w` is no limit.
 pub(crate) fn fit_content(own: f32, max_w: f32) -> f32 {
-    if max_w.is_finite() && max_w > 0.0 { own.min(max_w) } else { own }
+    if max_w.is_finite() { own.min(max_w) } else { own }
 }
 
 /// The width ([`fit_content`]) and the number of lines of a text, broken as [`wrap_text_lines_styled`]
@@ -353,7 +355,8 @@ pub(crate) fn wrap_paragraph_pub<F>(
             let mut cut = start;
             for (i, c) in para[start..next].char_indices() {
                 let to = start + i + c.len_utf8();
-                if cut > start && measure(&para[start..to]) > mw {
+                // Spaces hang at the end of a line: never cut before one.
+                if cut > start && !bake_text::hangs(c.encode_utf16(&mut [0; 2])[0]) && measure(&para[start..to]) > mw {
                     break;
                 }
                 cut = to;
@@ -392,6 +395,8 @@ mod tests {
             ("e\u{301}e\u{301}e\u{301}", 40.0, "e\u{301}"),
             (families.as_str(), 90.0, family),
             ("Cache", 5.0, "C"),
+            // The first word alone is wider than the box.
+            ("Internationalization of apps", 60.0, "Inter"),
             (family, 30.0, family),
         ] {
             let out = wrap_text_lines_styled(text, width, 1, true, false, true, 0, measure);
