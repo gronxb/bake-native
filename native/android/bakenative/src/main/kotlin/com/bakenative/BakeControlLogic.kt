@@ -370,8 +370,7 @@ internal object BakeVideoLogic {
     fun isDirectVideoUri(src: String): Boolean =
         src.startsWith("http://") ||
             src.startsWith("https://") ||
-            src.startsWith("content://") ||
-            src.startsWith("file://")
+            src.startsWith("content://")
 
     fun videoAssetCandidates(relPath: String, bundleAssetPrefix: String?): List<String> {
         val prefix = bundleAssetPrefix?.trimEnd('/')

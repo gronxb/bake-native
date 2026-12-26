@@ -49,6 +49,8 @@ extension BakeNativeRootView {
     guard let bundleData else { return }
 
     let manifestData = try? Data(contentsOf: directory.appendingPathComponent("manifest.json"))
+    // Before the first screen is laid out, so that it is laid out once, for the right box.
+    applyViewportFit(manifestData)
     let savedGroup = UserDefaults.standard.string(forKey: storageKey)
     let rawParamsJson = BakeManifestLogic.encodeScreenParamsJson(params)
     var chosenLocale = bake_app_locale()

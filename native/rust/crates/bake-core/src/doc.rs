@@ -13,6 +13,7 @@ mod scroll_wish;
 mod computed_style;
 mod dump_paints;
 mod fixed_text;
+mod font_cache;
 mod font_metrics;
 mod host_apply;
 mod host_content;
@@ -64,6 +65,7 @@ mod unbroken;
 pub use callbacks::{
     CanvasPresenter, CharAdvancesFn, DocHooks, EllipsisWidthFn, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
 };
+pub(crate) use font_cache::FontCache;
 pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
 use layout_state::LayoutState;
 use paint::{build_applied_text_meta, build_applied_visual, painted_background};
@@ -177,7 +179,7 @@ pub struct DocCore {
     pub present_canvas: Option<CanvasPresenter>,
     hooks: DocHooks,
     pub text_cache: bake_services::TextMeasureCache,
-    field_fonts: char_widths::CharWidthCache,
+    fonts: std::rc::Rc<std::cell::RefCell<FontCache>>,
     signs: text_sign::SignCache,
     kerning: inline_text::kerning::KerningCache,
     pub keyboard: keyboard::KeyboardSignal,
@@ -261,7 +263,7 @@ impl DocCore {
     fn new(hooks: DocHooks) -> Self {
         Self {
             text_cache: bake_services::TextMeasureCache::new(2048),
-            field_fonts: Default::default(),
+            fonts: Default::default(),
             signs: Default::default(),
             kerning: Default::default(),
             keyboard: Default::default(),
