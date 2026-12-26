@@ -34,10 +34,6 @@ extension BakeText {
         if box.rect.maxX > bounds.width { padR = max(padR, ceil(box.rect.maxX - bounds.width)) }
         if box.rect.maxY > bounds.height { padB = max(padB, ceil(box.rect.maxY - bounds.height)) }
       }
-      for underline in inline.underlines(insetTop: contentInsets.top, offset: underlineOffset, scale: textScale) {
-        if underline.top < 0 { padT = max(padT, ceil(-underline.top)) }
-        if underline.bottom > bounds.height { padB = max(padB, ceil(underline.bottom - bounds.height)) }
-      }
       return BakeTextOverflowPadding(
         left: padL, top: padT, right: padR, bottom: padB,
         forceOverlay: shadowPad.forceOverlay
