@@ -100,11 +100,16 @@ class TextCutAtLetterTest {
 
     @Test
     fun theFirstLetterStaysWithoutRoomForTheSign() {
+        // The font leaves 0.93 px free before a "C", so its ink does not start in the first column. The same letter
+        // that nothing cuts shows where it starts.
+        val uncut = view("C", 120, overflow = 0).picture().ink().first
+        val atStart = view(LIST, 8).picture()
         for (align in 0..2) {
             assertEquals("22px, align $align", "C\u2026", view(LIST, 22, align = align).shown())
             val narrow = view(LIST, 8, align = align)
             assertEquals("8px, align $align", "C\u2026", narrow.shown())
-            assertEquals("8px, align $align: the letter starts at the edge", 0, narrow.picture().ink().first)
+            assertEquals("8px, align $align: the letter starts where an uncut one does", uncut, narrow.picture().ink().first)
+            assertTrue("8px, align $align: the same picture", narrow.picture().sameAs(atStart))
         }
     }
 
