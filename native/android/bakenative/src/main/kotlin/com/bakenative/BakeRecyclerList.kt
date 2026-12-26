@@ -6,7 +6,6 @@ import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.widget.FrameLayout
 import androidx.recyclerview.widget.AdapterListUpdateCallback
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -94,7 +93,19 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             MotionEvent.ACTION_MOVE -> if (innerDrag.takes(e.x, e.y)) return false
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> innerDrag.end()
         }
-        return super.onInterceptTouchEvent(e)
+        return !liftsBesideScroll(e) && super.onInterceptTouchEvent(e)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean = liftsBesideScroll(e) || super.onTouchEvent(e)
+
+    /**
+     * RecyclerView stops at each finger that lifts, also when that one was down before the app scrolled and did not
+     * drag. A new finger, or a drag, has ended the scroll of the app before it lifts.
+     */
+    private fun liftsBesideScroll(e: MotionEvent): Boolean {
+        if (!programmaticSmoothScroll || !BakeListReader.liftsLastFinger(e)) return false
+        stopNestedScroll()
+        return true
     }
 
     private val slotAdapter = SlotAdapter()
@@ -341,15 +352,12 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        val axis = if (horizontal) MotionEvent.AXIS_HSCROLL else MotionEvent.AXIS_VSCROLL
-        val turns = event.getAxisValue(axis) != 0f || event.getAxisValue(MotionEvent.AXIS_SCROLL) != 0f
-        if (event.actionMasked == MotionEvent.ACTION_SCROLL && turns) readerTakesOver()
+        if (BakeListReader.turnsWheel(event, horizontal)) readerTakesOver()
         return super.onGenericMotionEvent(event)
     }
 
-    /** A screen reader scrolls by one of these. */
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
-        if (action in SCROLL_ACTIONS) readerTakesOver()
+        if (BakeListReader.scrolls(action)) readerTakesOver()
         return super.performAccessibilityAction(action, arguments)
     }
 
@@ -776,14 +784,5 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             super.onViewRecycled(holder)
             binder.recycled(holder)
         }
-    }
-
-    private companion object {
-        val SCROLL_ACTIONS = intArrayOf(
-            AccessibilityAction.ACTION_SCROLL_FORWARD.id, AccessibilityAction.ACTION_SCROLL_BACKWARD.id,
-            AccessibilityAction.ACTION_SCROLL_UP.id, AccessibilityAction.ACTION_SCROLL_DOWN.id,
-            AccessibilityAction.ACTION_SCROLL_LEFT.id, AccessibilityAction.ACTION_SCROLL_RIGHT.id,
-            AccessibilityAction.ACTION_SCROLL_TO_POSITION.id,
-        )
     }
 }

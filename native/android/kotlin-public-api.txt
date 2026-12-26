@@ -285,6 +285,7 @@ override fun com.bakenative.BakeRecyclerList.draw(canvas: Canvas): Unit
 override fun com.bakenative.BakeRecyclerList.onAttachedToWindow(): Unit
 override fun com.bakenative.BakeRecyclerList.onGenericMotionEvent(event: MotionEvent): Boolean
 override fun com.bakenative.BakeRecyclerList.onInterceptTouchEvent(e: MotionEvent): Boolean
+override fun com.bakenative.BakeRecyclerList.onTouchEvent(e: MotionEvent): Boolean
 override fun com.bakenative.BakeRecyclerList.performAccessibilityAction(action: Int, arguments: Bundle?): Boolean
 override fun com.bakenative.BakeRecyclerList.requestLayout(): Unit
 override fun com.bakenative.BakeRecyclerList.scrollBy(x: Int, y: Int): Unit
