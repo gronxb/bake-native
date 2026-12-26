@@ -507,6 +507,19 @@ final class FileSystemTests: XCTestCase {
     XCTAssertEqual(info?["uri"] as? String, path)
   }
 
+  func testADownloadGivesItsPathBackAsItIs() async throws {
+    let (url, _) = try folder()
+    let received = root.appendingPathComponent("received")
+    try Data("new".utf8).write(to: received)
+    let mod = FileSystemModule(documentDirectory: url, downloader: { request in
+      (received, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    })
+    let path = "\(root.path)/docs/../docs/a.txt"
+    let result = try await mod.invokeAsync("downloadFile", ["https://example.com/a", path]) as? [String: Any]
+    XCTAssertEqual(result?["uri"] as? String, path)
+    XCTAssertEqual(try String(contentsOf: url.appendingPathComponent("a.txt"), encoding: .utf8), "new")
+  }
+
   /// The folders an app starts with stay, and so does what is in them. `root` has all three.
   /// Every call here gets a path inside `root`: a call that is not refused deletes what it is given.
   func testNoCallTakesAwayAFolderOfTheApp() async throws {

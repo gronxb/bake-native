@@ -99,7 +99,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
 
   public func getInfo(uri: String) async throws -> FileInfo {
     let url = try fileURL(uri)
-    return Self.fileInfo(for: url, fm: fm)
+    return Self.fileInfo(for: url, fm: fm, uri: try Self.uri(asGiven: uri))
   }
 
   public func readAsString(uri: String, options: ReadOptions?) async throws -> String {
@@ -273,7 +273,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     } catch {
       throw BakeNativeModuleError(code: "E_FAILED", "FileSystem.downloadFile: \(error.localizedDescription)")
     }
-    return DownloadResult(uri: Self.uri(of: dest), status: status, headers: outHeaders)
+    return DownloadResult(uri: try Self.uri(asGiven: to), status: status, headers: outHeaders)
   }
 
   /// Where `uri` is. An app finds its folders there from the start, so on macOS a call that names something in
@@ -411,11 +411,16 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     return url.hasDirectoryPath ? ensureTrailingSlash(uri) : uri
   }
 
+  /// For a call that gives the caller's own path back: a path without an address keeps its `..`.
+  private static func uri(asGiven raw: String) throws -> String {
+    uri(of: try resolveFileURL(raw, asGiven: true))
+  }
+
   private static func ensureTrailingSlash(_ s: String) -> String {
     s.hasSuffix("/") ? s : "\(s)/"
   }
 
-  private static func resolveFileURL(_ raw: String) throws -> URL {
+  private static func resolveFileURL(_ raw: String, asGiven: Bool = false) throws -> URL {
     guard !raw.isEmpty else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem: URI must not be empty")
     }
@@ -432,7 +437,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     if raw.contains("://") || Self.hasSchemePrefix(raw) {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem: unsupported URI scheme in \"\(raw)\"")
     }
-    let path = withoutStepsBack(raw)
+    let path = asGiven ? raw : withoutStepsBack(raw)
     // This looks at the disk: the `uri` of a folder ends with a `/`.
     let isFolder = !path.hasSuffix("/") && URL(fileURLWithPath: path).hasDirectoryPath
     return BakeFileAddress.url(of: isFolder ? "\(path)/" : path)
@@ -464,10 +469,11 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     return scheme.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "+" || $0 == "-" || $0 == ".") }
   }
 
-  private static func fileInfo(for url: URL, fm: FileManager) -> FileInfo {
+  private static func fileInfo(for url: URL, fm: FileManager, uri given: String? = nil) -> FileInfo {
+    let uri = given ?? Self.uri(of: url)
     var isDir: ObjCBool = false
     guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else {
-      return FileInfo(exists: false, uri: uri(of: url), isDirectory: false, size: nil, modificationTime: nil, mimeType: nil)
+      return FileInfo(exists: false, uri: uri, isDirectory: false, size: nil, modificationTime: nil, mimeType: nil)
     }
     let attrs = try? fm.attributesOfItem(atPath: url.path)
     let size = isDir.boolValue ? nil : (attrs?[.size] as? NSNumber)?.intValue
@@ -475,7 +481,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     let mime = isDir.boolValue ? nil : UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
     return FileInfo(
       exists: true,
-      uri: uri(of: url),
+      uri: uri,
       isDirectory: isDir.boolValue,
       size: size,
       modificationTime: mtime,
