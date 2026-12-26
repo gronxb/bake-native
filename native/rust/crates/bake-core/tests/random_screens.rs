@@ -22,7 +22,9 @@
 //! With scrolling, the new document has in each scroller the offset of the model (`scroll_model.rs`): an offset
 //! within the range of the box stays there and never passes a new end, one outside is the overscroll of the host, and
 //! a box that is hidden, moved, or no scroller for a while keeps its own (CSSOM View, measured in Chromium 159).
-//! Limits: no animated scroll, and nothing changes after an app scroll in the same event.
+//! Limits: no animated scroll, and nothing changes after an app scroll in the same event. The shift of a sticky box is
+//! not seen: the hosts compute it, the core only sends its limits. Undecided, so not tried: a scrolled page whose
+//! direction turns between left-to-right and right-to-left. It waits for a measurement in Chromium.
 //! `NEVER_SENT` lists the values that a host has before it is told any.
 //!
 //! `RANDOM_SCREENS=<first seed>,<histories>` runs others, for example `RANDOM_SCREENS=5000,1000`.
