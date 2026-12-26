@@ -166,6 +166,13 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     appleHost: false,
     reason: 'compiler / codegen / bundler / Octane native integration',
   },
+  // The tables that Chromium gave for the place of a `List`. The Rust core, GPUI and iOS tests read them.
+  {
+    test: /^docs\/design\/list-place\//,
+    signalEngineAndRust: true,
+    appleHost: true,
+    reason: 'tables of the List place',
+  },
   // The docs site: `signal-engine` builds it for the Bake Inspector test, and `bake-wasm` loads the committed
   // samples. Its pages, pictures and videos are built and checked on Linux.
   {

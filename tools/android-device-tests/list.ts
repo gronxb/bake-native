@@ -92,6 +92,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     besideAParagraphWithAClampTheyAllocateNothingToo: 'all',
     aCommitThatMovesAParagraphWithALinkAllocatesNothing: 'all',
     aCommitThatMovesAParagraphByAPartOfAPixelAllocatesNothing: 'all',
+    aCommitThatMovesAParagraphWithAColorBetweenKernedLettersAllocatesNothing: 'all',
     oneNumberInEachCommitIsSeen: 'all',
   },
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
@@ -154,6 +155,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     twoSwipesMoveTheListAndNotThePage: 'all',
     theSwipeAfterTheEndOfTheListMovesThePage: 'all',
   },
+  ListRowsDeviceTest: {
+    twoChangesInOneEventBothCount: 'all',
+    rowsThatComeAfterAScrollInOneEventDoNotChangeItsRow: 'all',
+    aViewThatIsMadeAgainTakesNoOldChange: 'all',
+    theFirstLookAtRowsAsHighAsTheEstimateAllocatesNothing: 'all',
+  },
   NestedStackBackDeviceTest: {
     theInnerStackGoesFirstThenTheOuterOneThenTheHost: 'all',
     anInnerStackAtItsFirstPageLeavesBackToTheOuterOne: 'all',
@@ -202,6 +209,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aFontRegisteredLateReachesTheTextOnScreen: 'all',
     oneFamilyWithAUnicodeRangeForEachFile: 'all',
     oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
+  },
+  SeamKerningDeviceTest: {
+    aColorAloneMovesNoLetter: 'all',
+    aTextHasTheSameAdvancesWithANewPairAndWithAKnownOne: 'all',
   },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
   TextFieldFontDeviceTest: {
