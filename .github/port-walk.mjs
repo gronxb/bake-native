@@ -469,6 +469,7 @@ async function walk() {
     return `heights ${one}, ${six}, ${again}`;
   });
   await part(16, 'a message', async () => {
+    let logged = fs.statSync(log).size;
     await thread('Upgrade the');
     await type('Ask anything', 'Hello from the runner');
     await enter();
@@ -490,15 +491,35 @@ async function walk() {
       const each = nodes
         .filter((node) => sent(node))
         .map((node) => `${Math.round(node.y - frame.y)}+${Math.round(node.h)} ${node.name.slice(0, 7)}`);
-      return `${passed} ms: ${[...new Set(each)].join(', ')}`;
+      return `at ${before % 1_000_000}, ${passed} ms: ${[...new Set(each)].join(', ')}`;
     };
+    // What the list wrote since then (the probe of port-build.sh): times, offsets and heights.
+    const probes = () =>
+      fs
+        .readFileSync(log)
+        .subarray(logged)
+        .toString()
+        .split('\n')
+        .filter((line) => /PROBE|^LIST /.test(line))
+        .map((line) => line.slice(Math.max(0, line.indexOf('PROBE'))).trim());
+    const show = (title) => {
+      const lines = probes();
+      say(`SEEN 16, ${title}: ${lines.length} lines of the list, the last 300`);
+      for (const line of lines.slice(-300)) say(`  ${line}`);
+      logged = fs.statSync(log).size;
+    };
+    // From the press on the thread to the end of the answer, before any turn of the wheel: where the list loses its end.
+    show('before the first turn');
     const trail = [await places()];
     if (!(await reach(mac ? 200 : 240, 40, there, trail, places))) {
+      show('without a wait');
       await toEnd(5000).catch(() => {});
       await wheel(700, mac ? -4000 : -4800, 3);
+      logged = fs.statSync(log).size;
       const slow = [await places()];
       const seen = await reach(mac ? 200 : 240, 6, there, slow, places, 2000);
       say(`SEEN 16, 2 s between the turns: ${seen}; ${slow.join(' | ')}`);
+      show('2 s between the turns');
       await wheel(700, mac ? 4000 : 4800, 3);
       // Passed without being seen, or not drawn at all? The way down in small turns tells.
       const down = await reach(mac ? -80 : -120, 60, there);
@@ -506,6 +527,8 @@ async function walk() {
         `not seen on the way up, on the way down: ${down}; the way up: ${trail.slice(0, 14).join(' | ')}`,
       );
     }
+    say(`SEEN 16, found on the way up: ${trail.join(' | ')}`);
+    show('found on the way up');
     await see('*Hello from the runner*', sent);
     const mine = pick(
       await all(),
@@ -762,6 +785,9 @@ async function walk() {
     check(await code('5 * 60_000'), 'the old line is not there');
     check(await code('@@ -1,5'), 'the place of the change is not there');
     await look('changes');
+    // With syntax colours a number is a text of its own.
+    const pieces = pick(await all(), '*', page).filter((node) => /^\s*(const|60_000)\s*$/.test(node.name ?? ''));
+    say(`SEEN 36, code in pieces of one colour: ${pieces.length}`);
     const shown = await names();
     await click('src/products/cache.ts', (node) => page(node) && node.button);
     await until('the file closing', async () => !(await code('const MINUTE = 60_000')));
