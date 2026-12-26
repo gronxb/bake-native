@@ -281,7 +281,7 @@ internal class BakeCommitBatchDecoder(
             val argb = int()
             val weight = int()
             require(weight in 0..65535) { "op $op invalid weight $weight" }
-            // Bit 0: italic. Bits 1 and 2: font-synthesis.
+            // Bit 0: italic. Bits 1 and 2: font-synthesis. Bit 3: joins the run before.
             val style = byte()
             val decoration = byte()
             val p = takeFloats(3)
@@ -298,7 +298,8 @@ internal class BakeCommitBatchDecoder(
                 run.fontSize = input.float(p)
                 run.letterSpacing = input.float(p + 1)
                 run.lineHeight = input.float(p + 2)
-                run.synthesis = style shr 1
+                run.synthesis = (style shr 1) and 3
+                run.joinsPrevious = style and 8 != 0
                 runs.add(run)
             }
         }

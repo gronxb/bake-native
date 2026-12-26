@@ -119,7 +119,7 @@ fn write_payloads<H: NativeHostConfig>(host: &mut H, view: H::View) {
     let hint = String::from("Example");
     let runs = [
         ResolvedTextRun::from_str(&name, "serif", 0xff00_0102, 18.5, 700, 1, 2, -0.25, 24.).with_synthesis(1),
-        ResolvedTextRun::from_str(&hint, "", 0x80ee_aa22, 12., 500, 0, 1, 0.5, 15.),
+        ResolvedTextRun::from_str(&hint, "", 0x80ee_aa22, 12., 500, 0, 1, 0.5, 15.).with_joins_previous(true),
     ];
     host.set_text(
         view,
@@ -281,7 +281,7 @@ fn wire_layout_for_tree_and_view_mutations() {
             2,
             0x80ee_aa22u32 as i32,
             500,
-            0b11_0, // font-synthesis: weight style
+            0b1_11_0, // joins the run before, font-synthesis: weight style
             1,
         ],
         &[2, 0, 0, 0, 0, 0, 0, 0],                        // empty text
