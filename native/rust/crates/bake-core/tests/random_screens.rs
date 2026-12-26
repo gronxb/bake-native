@@ -297,7 +297,7 @@ fn changed_side(before: (f32, f32), now: (f32, f32)) -> &'static str {
 unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
     let mut page = Page::new();
     let mut screen = Screen::new(&page);
-    let (mut seen, mut last, mut steps) = (Seen::new(), Vec::new(), Vec::new());
+    let (mut seen, mut last, mut steps) = (Seen::new(), Vec::<String>::new(), Vec::new());
     let (mut planted, mut commits, mut window) = (false, 0, page.window);
     for &step in history.iter().chain([&Step::Commit]) {
         if step != Step::Commit {
