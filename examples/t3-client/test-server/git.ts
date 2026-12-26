@@ -58,9 +58,32 @@ index 4444444..0000000
 `,
   },
 ];
-const sum = (of: 'additions' | 'deletions') => CHANGES.reduce((total, change) => total + change[of], 0);
+/** A new file of 600 lines, one of them too long for any screen. */
+const longChange = (): (typeof CHANGES)[number] => {
+  const path = 'src/products/catalogue.ts';
+  const lines = Array.from({ length: 600 }, (_, index) =>
+    index === 1
+      ? `export const SHOPS = [${Array.from({ length: 30 }, (_, shop) => `'Shop ${shop + 1}'`).join(', ')}];`
+      : `export const PRODUCT_${index + 1} = { name: 'Lamp ${index + 1}', price: ${(index % 90) + 10} };`,
+  );
+  return {
+    path,
+    changeType: 'new',
+    additions: lines.length,
+    deletions: 0,
+    patch: `diff --git a/${path} b/${path}
+new file mode 100644
+index 0000000..5555555
+--- /dev/null
++++ b/${path}
+@@ -0,0 +1,${lines.length} @@
+${lines.map((line) => `+${line}\n`).join('')}`,
+  };
+};
 
 export function serveGit(host: FakeHost) {
+  let changed = CHANGES;
+  const sum = (of: 'additions' | 'deletions') => changed.reduce((total, change) => total + change[of], 0);
   let current = 'main';
   const names = ['main', 'feature/cache', 'fix/names'];
   const watchers = new Set<() => void>();
@@ -82,7 +105,7 @@ export function serveGit(host: FakeHost) {
     headSha: SHA,
     hasWorkingTreeChanges: true,
     workingTree: {
-      files: CHANGES.map(({ path, additions, deletions }) => ({ path, insertions: additions, deletions })),
+      files: changed.map(({ path, additions, deletions }) => ({ path, insertions: additions, deletions })),
       insertions: sum('additions'),
       deletions: sum('deletions'),
     },
@@ -167,14 +190,21 @@ export function serveGit(host: FakeHost) {
     });
     const sources = wanted
       ? wanted.flatMap(({ path, sourceKind: kind = 'working-tree' }) => {
-          const changes = CHANGES.filter((change) => change.path === path);
+          const changes = changed.filter((change) => change.path === path);
           return changes.length > 0 ? [source(kind, changes, files ? path : kind)] : [];
         })
       : [
-          ...(sourceKind === 'branch-range' ? [] : [source('working-tree', CHANGES)]),
+          ...(sourceKind === 'branch-range' ? [] : [source('working-tree', changed)]),
           // As the real server: from the common commit with main to the files on the disk, committed or not.
-          ...(sourceKind === 'working-tree' ? [] : [source('branch-range', CHANGES)]),
+          ...(sourceKind === 'working-tree' ? [] : [source('branch-range', changed)]),
         ];
     return { cwd, generatedAt: '2026-12-26T00:00:00.000Z', sources };
   });
+  return {
+    /** Adds the long file to the changes. */
+    addLongChange: () => {
+      if (changed === CHANGES) changed = [...CHANGES, longChange()];
+      for (const send of watchers) send();
+    },
+  };
 }

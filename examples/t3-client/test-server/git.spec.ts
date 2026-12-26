@@ -15,7 +15,9 @@ type Handler = NonNullable<Parameters<FakeHost['setRpcHandler']>[1]>;
 
 function connect() {
   const handlers = new Map<string, Handler>();
-  serveGit({ setRpcHandler: (name: string, given: Handler) => handlers.set(name, given) } as unknown as FakeHost);
+  const git = serveGit({
+    setRpcHandler: (name: string, given: Handler) => handlers.set(name, given),
+  } as unknown as FakeHost);
   const call = (tag: string, payload: object) => {
     const answers: any[] = [];
     const socket = {
@@ -32,7 +34,7 @@ function connect() {
     };
     return { answers, leave };
   };
-  return { call, ask: (tag: string, payload: object = {}) => call(tag, payload).answers[0] };
+  return { call, git, ask: (tag: string, payload: object = {}) => call(tag, payload).answers[0] };
 }
 
 const branches = (answer: unknown) =>
@@ -84,4 +86,13 @@ test('gives the changes as a list first and the patch of one file after', () => 
   assert.equal(ofBranch!.kind, 'branch-range');
   assert.match(ofBranch!.diff, /한국어/);
   Schema.decodeUnknownSync(VcsRefreshStatusResponse)(ask(WS_METHODS.vcsRefreshStatus));
+});
+
+test('adds a long file to the changes when a tester asks for it', () => {
+  const { ask, git } = connect();
+  git.addLongChange();
+  git.addLongChange();
+  const { sources } = ask(WS_METHODS.reviewGetDiffPreview, { sourceKind: 'working-tree' });
+  assert.equal(sources[0]!.files!.length, 4);
+  assert.equal(sources[0]!.diff.match(/^\+export const PRODUCT_/gm)!.length, 599);
 });

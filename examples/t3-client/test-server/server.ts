@@ -61,7 +61,7 @@ export async function startTestServer(port = 0, address = '127.0.0.1', label = '
   const commands = serveCommands(host, conversations);
   serveAccess(host);
   serveFiles(host);
-  serveGit(host);
+  const git = serveGit(host);
   serveCommandOutput(host, conversations);
 
   /** What a tester can make happen with a request, such as `curl <url>/test/drop`. */
@@ -72,6 +72,7 @@ export async function startTestServer(port = 0, address = '127.0.0.1', label = '
     write: (query) => commands.write(query.get('id')!, Number(query.get('ms') ?? 40)),
     ask: (query) => void commands.ask(query.get('id')!, (query.get('kind') ?? 'command') as AskKind),
     keep: (query) => void (conversations.timeline(query.get('id')!).keepBack = true),
+    long: () => git.addLongChange(),
     remove: (query) => conversations.removeThread(query.get('id')!),
   };
 
