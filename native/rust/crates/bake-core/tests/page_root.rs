@@ -112,7 +112,6 @@ fn the_page_scrolls_as_far_as_in_chromium() {
     assert!(wrong.is_empty(), "{} of {} pages differ:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
 
-/// A root inside a native screen: its own size counts, not the window's, and its place changes no box in it.
 /// Seed 47 of `random_screens.rs`: a fixed box keeps its size, and what runs out of it can move the end of the page.
 /// In the flow the core asks the boxes around the text, a placed text has its containing block elsewhere.
 #[test]
@@ -153,6 +152,7 @@ fn a_longer_text_in_a_fixed_box_moves_the_end_of_the_page() {
     }
 }
 
+/// A root inside a native screen: its own size counts, not the window's, and its place changes no box in it.
 #[test]
 fn a_small_root_away_from_the_corner_fills_itself() {
     unsafe {
@@ -325,6 +325,42 @@ fn a_root_that_wraps_its_content_shows_all_of_it() {
             doc.commit(WINDOW.0, h);
             assert_eq!(rects(&doc), [[8., 8., 264., 30.], [8., 38., 264., 40.], [8., 78., 264., 20.]], "window {h}");
             assert_eq!(doc.content_height(), 106., "window {h}");
+        }
+    }
+}
+
+/// Plain JavaScript in a card has no stylesheet. Its page fills a window, and is as high as its content in a root that
+/// wraps it: in a window that stays, in one that follows the page from the 1px of Android or from the height of the
+/// screen, and beside a box that grows.
+#[test]
+fn a_page_without_a_stylesheet_fills_the_window_or_wraps_its_content() {
+    unsafe {
+        for (first, follows, second, more) in [
+            (600., false, "height: 0", 0.),
+            (1., true, "height: 0", 0.),
+            (600., true, "height: 0", 0.),
+            (600., true, "flex: 1; min-height: 10px", 10.),
+        ] {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let kid = view(&mut doc, root, "height: 40px");
+            let other = view(&mut doc, root, second);
+            doc.commit(WINDOW.0, 60.);
+            let rest = if more == 0. { 0. } else { 20. };
+            assert_eq!([doc.node_rect(kid).h, doc.node_rect(other).h], [40., rest], "plain, {second}");
+            doc.set_wraps_content(true);
+            let mut window = first;
+            for high in [40., 90., 20.] {
+                doc.set_attr(kid, "style", Some(&format!("height: {high}px")));
+                for _ in 0..3 {
+                    doc.commit(WINDOW.0, window);
+                    let case = format!("{high}px in a window from {first}, follows: {follows}, {second}");
+                    assert_eq!((doc.content_height(), doc.node_rect(kid).h), (high + more, high), "{case}");
+                    if follows {
+                        window = doc.content_height();
+                    }
+                }
+            }
         }
     }
 }
