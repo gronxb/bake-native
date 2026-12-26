@@ -89,6 +89,8 @@ export const SCENARIOS = {
   'text-onchange-react': scenario('react/text-onchange'),
   'list-insert': scenario('octane/list-insert'),
   'list-insert-react': scenario('react/list-insert'),
+  'list-modal': scenario('octane/list-modal'),
+  'list-modal-react': scenario('react/list-modal'),
   'view-swap': scenario('octane/view-swap'),
   'view-swap-react': scenario('react/view-swap'),
   'keyed-move': scenario('octane/keyed-move'),
