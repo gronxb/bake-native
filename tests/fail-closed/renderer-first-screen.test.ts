@@ -319,16 +319,16 @@ export default function App() {
 
 test('a style name that only the first render shows is refused when native does not draw it', (t) => {
   // The build cannot read these names in the source. A release app would drop them with a warning.
-  const style = (name) => `const box = JSON.parse('{"padding":4,"${name}":1}');`;
-  for (const [renderer, open, close] of [
-    ['react', 'export default function App() { return', '; }'],
-    ['octane', 'export function App() @{', '}'],
+  const box = (name) => `const box = JSON.parse('{"style":{"padding":4,"${name}":1}}');`;
+  for (const [renderer, open, view, close] of [
+    ['react', 'export default function App() { return', '<View {...box}>', '; }'],
+    ['octane', 'export function App() @{', '<View style={box.style}>', '}'],
   ]) {
     const { build, source } = app(t, renderer);
     const screen = (name) =>
       source(`import { Text, View } from '@bake-native/${renderer}';
-${style(name)}
-${open} <View style={box}><Text>Ready</Text></View>${close}`);
+${box(name)}
+${open} ${view}<Text>Ready</Text></View>${close}`);
     screen('zIndex');
     firstFrame(build('ios'));
     for (const name of ['flags', 'maskImage']) {
