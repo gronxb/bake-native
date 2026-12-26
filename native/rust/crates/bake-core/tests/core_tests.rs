@@ -327,7 +327,9 @@ fn layout_node_lifetime_across_finalizer_and_detach() {
 /// The other thread lets go of its handles while the page is removed, not before or after it. Miri runs it.
 #[test]
 fn handles_are_released_while_their_nodes_give_their_contents_back() {
-    for clear in [false, true] {
+    // Each time the threads meet in another order. Miri is slow, and sees a race in any order.
+    let times = if cfg!(miri) { 1 } else { 200 };
+    for clear in [false, true].repeat(times) {
         let mut doc = mock_doc();
         unsafe {
             let page = doc.create_node(Tag::View);
