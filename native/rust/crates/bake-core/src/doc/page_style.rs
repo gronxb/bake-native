@@ -1,0 +1,101 @@
+//! The styles of the page: the cascaded styles of `html`, `body` and `#root` as three boxes for the layout, and what
+//! of them the root node carries itself (the window's background, scrolling, and how its children lie).
+use super::*;
+use crate::css_bridge::page_box_style;
+use crate::layout::{PageStyles, page_holder};
+use crate::style::StyleSpecified;
+
+/// The last styles of the page, and all that they were made from.
+pub(super) struct PageStyle {
+    /// The build of the stylesheets (none: no stylesheet), what is inherited, the window, the size of `rem`, the scale.
+    from: (Option<u32>, InheritedStyle, (f32, f32), f32, f32),
+    styles: PageStyles,
+}
+
+/// The three boxes. Without a stylesheet each fills the one around it, and `#root` is a column.
+fn page_styles(
+    css: Option<[&CssComputed; 3]>,
+    inherited: InheritedStyle,
+    (w, h): (f32, f32),
+    root_font_size: f32,
+    dpr: f32,
+) -> PageStyles {
+    let Some(css) = css else {
+        let column = StyleComputed {
+            height: Dim::Percent(100.),
+            ..StyleComputed::resolve_with_dpr(Tag::View, &StyleSpecified::default(), inherited, w, h, root_font_size, dpr, None)
+        };
+        let block = StyleComputed { display: DISPLAY_BLOCK, ..column };
+        return [block, block, column];
+    };
+    let mut styles = css.map(|css| {
+        let mut style = page_box_style(css, inherited, w, h, root_font_size, dpr);
+        for width in [
+            &mut style.border_width_top,
+            &mut style.border_width_right,
+            &mut style.border_width_bottom,
+            &mut style.border_width_left,
+        ] {
+            *width = snap_border_width(*width, dpr);
+        }
+        // An environment that reads from right to left holds for a page that says nothing else.
+        style.inherited.direction |= inherited.direction;
+        style
+    });
+    let [html, body, _] = &mut styles;
+    if html.display == DISPLAY_CONTENTS {
+        html.display = DISPLAY_BLOCK;
+    }
+    // The window takes the `overflow` of html, or of body when html has none (CSS Overflow §3.3).
+    let to_window = if (html.overflow_x, html.overflow_y) == (0, 0) { body } else { html };
+    (to_window.overflow_x, to_window.overflow_y) = (0, 0);
+    styles
+}
+
+impl DocCore {
+    /// Sets the boxes of the page, and on `resolved`, the root node's own style, what comes from them.
+    pub(super) unsafe fn style_page(&mut self, resolved: &mut StyleComputed, w: f32, h: f32, root_font_size: f32) {
+        let page = if self.css.is_empty() { None } else { self.css.page_css() };
+        let from = (page.map(|(_, build)| build), resolved.inherited, (w, h), root_font_size, self.dpr);
+        // Every commit that styles a node styles the root as well. Its boxes are made again only from something else.
+        let styles = match &self.page_style {
+            Some(last) if last.from == from => last.styles,
+            _ => {
+                let css = page.map(|(css, _)| css);
+                let styles = page_styles(css, resolved.inherited, (w, h), root_font_size, self.dpr);
+                // The style of the root node can stay as it was.
+                if self.layout.set_page(&styles, css.map_or([None; 3], |css| css.map(Some)), w, h) {
+                    self.layout_state.invalidate();
+                    (*self.root).dirty |= DIRTY_LAYOUT;
+                }
+                self.page_style = Some(PageStyle { from, styles });
+                styles
+            }
+        };
+        if page.is_some() {
+            let own = |key| (*self.root).style.get(key).is_some();
+            let holder = &styles[page_holder(&styles)];
+            resolved.display = holder.display;
+            resolved.flex_direction = holder.flex_direction;
+            resolved.flex_wrap = holder.flex_wrap;
+            resolved.align_items = holder.align_items;
+            resolved.align_content = holder.align_content;
+            resolved.justify_content = holder.justify_content;
+            resolved.justify_items = holder.justify_items;
+            (resolved.gap, resolved.row_gap, resolved.column_gap) = (holder.gap, holder.row_gap, holder.column_gap);
+            let background = self.css.root_background_argb();
+            if !own(StyleKey::BackgroundColor) && (background >> 24) != 0 {
+                resolved.background_color = background;
+            }
+            if !own(StyleKey::Overflow) && !own(StyleKey::OverflowY) && let Some(y) = self.css.root_overflow_y() {
+                resolved.overflow_y = y;
+            }
+            if self.css.root_direction() == 1 {
+                resolved.inherited.direction = 1;
+            }
+            if !own(StyleKey::FontSize) && let Some(size) = self.css.body_font_size() {
+                resolved.inherited.font_size = size;
+            }
+        }
+    }
+}

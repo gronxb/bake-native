@@ -1,0 +1,29 @@
+/** @jsxImportSource @bake-native/react */
+import { Pressable, Text, View } from '@bake-native/react';
+import { useState } from 'react';
+
+// `html`, `body` and `#root` fill the window, and `#root` is a flex column (styles.css). So the header, the middle
+// and the footer share the height of the window without a view around them. `corner` is placed at the bottom of the
+// window itself: it says where the window ends, on every host.
+export default function App() {
+  const [presses, setPresses] = useState(0);
+  return (
+    <>
+      <View className="header" testID="header">
+        <Text testID="presses">{`pressed ${presses}`}</Text>
+      </View>
+      <View className="middle" testID="middle">
+        <View className="half" testID="half" />
+      </View>
+      <Pressable
+        className="footer"
+        testID="footer"
+        accessibilityLabel="Footer"
+        onPress={() => setPresses((count) => count + 1)}
+      >
+        <Text>Footer</Text>
+      </Pressable>
+      <View className="corner" testID="corner" />
+    </>
+  );
+}

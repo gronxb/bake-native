@@ -40,6 +40,8 @@ pub struct CssEngine<B: CssBackend = DefaultCssBackend> {
     has_style_attrs: bool,
     relational_keys_stale: bool,
     pub(super) window: Option<Built<B>>,
+    /// How often `window` was built: another number, other styles of the page.
+    window_builds: u32,
     env: MediaEnvironment,
     /// Grows with each change of `env` that a media query can see.
     env_changes: u32,
@@ -71,6 +73,7 @@ impl<B: CssBackend> CssEngine<B> {
             has_style_attrs: false,
             relational_keys_stale: false,
             window: None,
+            window_builds: 0,
             env: MediaEnvironment::new(ColorScheme::Light, 0.0, 0.0),
             env_changes: 0,
             modal: None,
@@ -289,6 +292,7 @@ impl<B: CssBackend> CssEngine<B> {
     pub fn ensure_resolver(&mut self) {
         if self.window.is_none() && (!self.sheets.is_empty() || self.has_style_attrs) {
             self.window = Some(Built::new(&self.sheets, None, self.env, self.host_draws_switch));
+            self.window_builds = self.window_builds.wrapping_add(1);
         }
         for scope in self.scopes.iter_mut().filter(|s| s.window.is_none()) {
             scope.window = Some(Built::new(&self.sheets, Some(&scope.key), self.env, self.host_draws_switch));
@@ -457,14 +461,10 @@ impl<B: CssBackend> CssEngine<B> {
         }
     }
 
-    /// `body`'s margin (top, right, bottom, left): the user agent's 8px unless a stylesheet sets
-    /// it. The document root stands for the viewport and `body` together, so it lays its
-    /// children out inside these, where Chromium puts `body`'s content.
-    pub fn body_margin(&self) -> Option<[Dim; 4]> {
+    /// The cascaded styles of `html`, `body` and `#root` in the window, and the number of the build they come from.
+    pub(crate) fn page_css(&self) -> Option<([&CssComputed; 3], u32)> {
         let resolver = self.resolver()?;
-        let m = resolver.body_style().margin;
-        let d = |l| len_to_dim(l, Dim::Point(0.0));
-        Some([d(m.top), d(m.right), d(m.bottom), d(m.left)])
+        Some(([resolver.html_style(), resolver.body_style(), resolver.root_style()], self.window_builds))
     }
 
     /// Return `Some(1)` (`hidden`) if `body` or `html` sets `overflow-y: hidden|clip`.
