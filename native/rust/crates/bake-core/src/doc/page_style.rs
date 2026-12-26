@@ -7,8 +7,9 @@ use crate::style::StyleSpecified;
 
 /// The last styles of the page, and all that they were made from.
 pub(super) struct PageStyle {
-    /// The build of the stylesheets (none: no stylesheet), what is inherited, the window, the size of `rem`, the scale.
-    from: (Option<u32>, InheritedStyle, (f32, f32), f32, f32),
+    /// The build of the stylesheets (none: no stylesheet), what is inherited, the window, the size of `rem`, the scale,
+    /// `wraps_content`.
+    from: (Option<u32>, InheritedStyle, (f32, f32), f32, f32, bool),
     styles: PageStyles,
 }
 
@@ -19,6 +20,7 @@ fn page_styles(
     (w, h): (f32, f32),
     root_font_size: f32,
     dpr: f32,
+    wraps_content: bool,
 ) -> PageStyles {
     let Some(css) = css else {
         let column = StyleComputed {
@@ -40,6 +42,10 @@ fn page_styles(
         }
         // An environment that reads from right to left holds for a page that says nothing else.
         style.inherited.direction |= inherited.direction;
+        // The window of such a root follows the page, so a height that follows the window has nothing to follow.
+        if wraps_content {
+            (style.height, style.min_height, style.max_height) = (Dim::Auto, Dim::Auto, Dim::Auto);
+        }
         style
     });
     let [html, body, _] = &mut styles;
@@ -53,14 +59,22 @@ fn page_styles(
 }
 
 impl DocCore {
+    /// Whether the host makes the root as high as [`Self::content_height`]. The host only says what it does. In such
+    /// a root the `height`, `min-height` and `max-height` of `html`, `body` and `#root` do not count.
+    pub unsafe fn set_wraps_content(&mut self, wraps: bool) {
+        if std::mem::replace(&mut self.wraps_content, wraps) != wraps {
+            mark_dirty(self.root, DIRTY_STYLE);
+        }
+    }
+
     /// Sets the boxes of the page, and on `resolved`, the root node's own style, what comes from them.
     pub(super) unsafe fn style_page(&mut self, resolved: &mut StyleComputed, w: f32, h: f32, root_font_size: f32) {
         let page = if self.css.is_empty() { None } else { self.css.page_css() };
-        let from = (page.map(|(_, build)| build), resolved.inherited, (w, h), root_font_size, self.dpr);
+        let from = (page.map(|(_, build)| build), resolved.inherited, (w, h), root_font_size, self.dpr, self.wraps_content);
         // Every commit that styles a node styles the root as well. Its boxes are made again only from something else.
         if self.page_style.as_ref().is_none_or(|last| last.from != from) {
             let css = page.map(|(css, _)| css);
-            let styles = page_styles(css, resolved.inherited, (w, h), root_font_size, self.dpr);
+            let styles = page_styles(css, resolved.inherited, (w, h), root_font_size, self.dpr, self.wraps_content);
             // The style of the root node can stay as it was.
             if self.layout.set_page(&styles, css.map_or([None; 3], |css| css.map(Some)), w, h) {
                 self.layout_state.invalidate();

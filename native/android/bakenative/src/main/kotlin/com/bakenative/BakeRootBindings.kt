@@ -257,6 +257,7 @@ internal fun BakeNativeRootView.jniOpenSheetView(h: Long): View? = ifOpen(h, nul
 internal fun BakeNativeRootView.jniSetModalViewport(h: Long, w: Float, hDp: Float, top: Float, right: Float, bottom: Float, left: Float) = ifOpen(h, Unit) { nativeSetModalViewport(h, w, hDp, top, right, bottom, left) }
 internal fun BakeNativeRootView.jniClearModalViewport(h: Long) = ifOpen(h, Unit) { nativeClearModalViewport(h) }
 internal fun BakeNativeRootView.jniSetExternalChrome(h: Long, externalHeader: Boolean, externalTabBar: Boolean) = ifOpen(h, Unit) { nativeSetExternalChrome(h, externalHeader, externalTabBar) }
+internal fun BakeNativeRootView.jniSetWrapsContent(h: Long, wraps: Boolean) = ifOpen(h, Unit) { nativeSetWrapsContent(h, wraps) }
 internal fun BakeNativeRootView.jniSetScreen(h: Long, screen: String?) = ifOpen(h, Unit) { nativeSetScreen(h, screen) }
 internal fun BakeNativeRootView.jniSetScreenGroup(h: Long, group: String?) = ifOpen(h, Unit) { nativeSetScreenGroup(h, group) }
 internal fun BakeNativeRootView.jniSetScreenParams(h: Long, params: Any?) = ifOpen(h, Unit) { nativeSetScreenParams(h, params) }

@@ -231,6 +231,102 @@ fn a_page_that_is_not_displayed_shows_nothing() {
     }
 }
 
+/// Ten commits of a root that its host makes as high as the page says it is: the height after each.
+unsafe fn wrapped_heights(doc: &mut MockDoc, kid: *mut Node, content: [&str; 2], mut h: f32) -> Vec<f32> {
+    (0..10)
+        .map(|step| {
+            doc.set_attr(kid, "style", Some(content[step / 5]));
+            doc.commit(WINDOW.0, h);
+            h = doc.content_height();
+            h
+        })
+        .collect()
+}
+
+/// The rules follow the window, and the window follows the page. The height still settles in one round, and gets
+/// shorter with the content. The first window of such a root is 1px high.
+#[test]
+fn a_root_that_wraps_its_content_is_as_high_as_its_content() {
+    for (css, high, low) in [
+        ("body { margin: 0 }", 50., 20.),
+        ("html, body, #root { height: 100%; margin: 0 }", 50., 20.),
+        ("html, body, #root { height: 100% }", 66., 36.),
+        ("html, body, #root { height: 100% } #root { display: flex; flex-direction: column }", 66., 36.),
+        ("#root { min-height: 100vh }", 66., 36.),
+        ("body { min-height: 100vh; margin: 0 }", 50., 20.),
+        ("html { min-height: 100% } body { margin: 0 }", 50., 20.),
+        ("body { height: calc(100vh - 10px); padding: 5px }", 76., 46.),
+        // A row that can shrink stayed in the first window, 1px high.
+        ("body { margin: 0 } #root { max-height: 100vh; display: flex; flex-direction: column }", 50., 20.),
+        ("html, body, #root { max-height: 30px } body { margin: 0 } #root { display: flex; flex-direction: column }", 50., 20.),
+        // All but the three heights counts.
+        ("html { margin: 3px 0 4px } body { margin: 0 }", 57., 27.),
+        ("body { margin: 0; border: 2px solid } #root { padding: 5px 0 }", 64., 34.),
+    ] {
+        unsafe {
+            let mut doc = page(css, &["height: 50px"]);
+            let kid = (&(*doc.root).children)[0];
+            doc.set_wraps_content(true);
+            let heights = wrapped_heights(&mut doc, kid, ["height: 50px", "height: 20px"], 1.);
+            assert_eq!(heights, [[high; 5], [low; 5]].concat(), "{css}");
+        }
+    }
+}
+
+/// The boxes agree with the height that the page said, whether the host lays such a root out in that height (Android)
+/// or in a window as high as the screen (iOS): the footer ends where the root ends, less the margin.
+#[test]
+fn a_root_that_wraps_its_content_shows_all_of_it() {
+    unsafe {
+        let css = "html, body, #root { height: 100% } #root { display: flex; flex-direction: column }";
+        let mut doc = page(css, &["height: 30px; flex-shrink: 0", "flex: 1; min-height: 40px", "height: 20px; flex-shrink: 0"]);
+        doc.set_wraps_content(true);
+        for h in [1., 106., 844., 106.] {
+            doc.commit(WINDOW.0, h);
+            assert_eq!(rects(&doc), [[8., 8., 264., 30.], [8., 38., 264., 40.], [8., 78., 264., 20.]], "window {h}");
+            assert_eq!(doc.content_height(), 106., "window {h}");
+        }
+    }
+}
+
+/// The host can change its mind while the page is on the screen.
+#[test]
+fn wrapping_the_content_can_start_and_end() {
+    unsafe {
+        let mut doc = page("html, body, #root { height: 100%; margin: 0 }", &["height: 25%", "height: 20px"]);
+        doc.commit(WINDOW.0, WINDOW.1);
+        let full = [[0., 0., 280., 40.], [0., 40., 280., 20.]];
+        assert_eq!(rects(&doc), full);
+        for _ in 0..2 {
+            doc.set_wraps_content(true);
+            doc.commit(WINDOW.0, WINDOW.1);
+            // 25% of a height that nobody knows is no height.
+            assert_eq!(doc.content_height(), 20.);
+            doc.commit(WINDOW.0, 20.);
+            assert_eq!((rects(&doc)[1], doc.content_height()), ([0., 0., 280., 20.], 20.));
+            doc.set_wraps_content(false);
+            doc.commit(WINDOW.0, WINDOW.1);
+            assert_eq!((rects(&doc), doc.content_height()), (full.to_vec(), 60.));
+        }
+    }
+}
+
+/// A new stylesheet brings the page a height of its own while the root wraps its content.
+#[test]
+fn a_root_that_wraps_its_content_takes_a_new_stylesheet() {
+    unsafe {
+        let mut doc = page("body { margin: 0 }", &["height: 50px"]);
+        doc.set_wraps_content(true);
+        for css in ["body { margin: 0 }", "html, body { height: 100%; margin: 0 }", "body { margin: 0; min-height: 100vh }", "body { margin: 0 }"] {
+            doc.replace_stylesheet(css);
+            for _ in 0..3 {
+                doc.commit(WINDOW.0, 50.);
+                assert_eq!((rects(&doc), doc.content_height()), (vec![[0., 0., 280., 50.]], 50.), "{css}");
+            }
+        }
+    }
+}
+
 /// The first screen comes from a `.baked` file, before any JavaScript. It has the boxes of the page that follows.
 #[test]
 fn the_first_screen_has_the_boxes_of_the_page() {
