@@ -77,9 +77,9 @@ fn a_new_view_hears_what_the_scroller_has() {
     let mut doc = mock_doc();
     unsafe {
         let node = scroller(&mut doc, Tag::ScrollView, &[("style", "display: none"), (REFRESHING, "true")]);
-        heard(&mut doc);
+        assert_eq!(heard(&mut doc), [], "it has no view yet");
         doc.set_attr(node, "style", None);
-        heard(&mut doc);
+        assert_eq!(heard(&mut doc), [("refreshing", true)]);
         doc.remove_node(doc.root, node);
         doc.set_attr(node, REFRESHING, Some("false"));
         assert_eq!(heard(&mut doc), [], "a scroller that is gone gets no answer");
