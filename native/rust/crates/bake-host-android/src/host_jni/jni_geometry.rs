@@ -221,6 +221,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeListE
     viewport: jfloat,
     max_scroll: jfloat,
     inverted: jboolean,
+    edge: jfloat,
     limit: jint,
     out: JIntArray<'local>,
 ) -> jint {
@@ -244,7 +245,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeListE
         if read.is_err() {
             return -1;
         }
-        let place = ListPlace { offset, viewport, max_scroll, inverted: inverted == JNI_TRUE, edge: 0.5 };
+        let place = ListPlace { offset, viewport, max_scroll, inverted: inverted == JNI_TRUE, edge };
         empty.runs.clear();
         let places = runs.chunks_exact(2).zip(tops.iter());
         empty.runs.extend(places.map(|(run, top)| place.run(run[0] as u32, run[1] as u32, *top)));

@@ -421,9 +421,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
         );
         inst.list_rows_seq_cache.borrow_mut().insert(view_key, (first, rows.seq));
     }
-    if let Some((seq, bake_core::list_goal::Request::Row(index), animated)) =
-        bake_core::node::parse_list_scroll_index_attr(node)
-    {
+    if let Some((seq, request, animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
         let prev = inst
             .list_scroll_index_seq_cache
             .borrow()
@@ -444,7 +442,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
                 &[
                     JValue::Object(&v).as_jni(),
                     JValue::Int(seq as jint).as_jni(),
-                    JValue::Int(index as jint).as_jni(),
+                    JValue::Int(request.number()).as_jni(),
                     JValue::Bool(if animated { JNI_TRUE } else { JNI_FALSE }).as_jni(),
                 ],
             );

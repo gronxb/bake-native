@@ -26,52 +26,61 @@ internal interface BakeListMover {
 /**
  * The scroll that the app asked for, and its goal. Rows get their own heights only when they are bound, and rows can
  * come and go, so the place of the goal is certain only when the list is there and the rows in view are measured.
+ * What the goal is comes from [BakeListGoalRule].
  */
 internal class BakeListGlide(private val metrics: BakeListMetrics, private val list: BakeListMover) {
-    /** A row, [END], or [NONE]. */
-    private var goal = NONE
+    /** A row, [LIST_GOAL_END] or [LIST_GOAL_NONE]. */
+    private var goal = LIST_GOAL_NONE
     private var animations = 0
-    val hasGoal: Boolean get() = goal != NONE
+    val hasGoal: Boolean get() = goal != LIST_GOAL_NONE
 
-    /** To [row], or to [targetDp] with [NONE]. The end is a goal too: it moves with the heights of the rows. */
-    fun start(targetDp: Float, row: Int, animated: Boolean) {
-        goal = when {
-            // A `stickyToBottom` list goes with its end by itself.
-            metrics.isPinnedToBottom -> NONE
-            row == NONE && targetDp > 0f && targetDp >= metrics.maxScrollDp() -> END
-            else -> row
-        }
+    /** [request] is a row, [LIST_GOAL_END] or [LIST_GOAL_OFFSET], and [targetDp] is where that is now. */
+    fun start(request: Int, targetDp: Float, animated: Boolean) {
+        val next = BakeListGoalRule.core.start(request, metrics.stickyToBottom, targetDp, metrics.maxScrollDp())
+        // A `stickyToBottom` list goes with its end by itself.
+        goal = if (next == LIST_GOAL_PINNED) LIST_GOAL_NONE else next
         animations = if (animated) MOST_ANIMATIONS else 0
         go(targetDp)
     }
 
     fun stop() {
-        goal = NONE
+        goal = LIST_GOAL_NONE
     }
 
     /** Rows came or went, maybe between here and the row. An animation goes on by an animation, a jump by a jump. */
     fun apply(rows: BakeListRows) {
-        if (goal == END) stop()
         if (!hasGoal) return
-        goal = rows.rowAfter(goal)
+        val staysAtStart = rows.atStart && !list.moves && metrics.viewportExtentDp > 0f
+        goal = BakeListGoalRule.core.afterRows(goal, rows.edits, metrics.itemCount, staysAtStart)
         if (!hasGoal) return
-        if (list.moves) animateTo(goalDp()) else go(goalDp())
+        val target = goalDp()
+        metrics.goesOnTo(target)
+        if (list.moves) animateTo(target) else go(target)
     }
 
-    /** The number of rows is another one: the end of before is no longer one, and the row may be gone. */
-    fun endOfBefore() {
-        if (goal >= metrics.itemCount) stop()
+    /** Only the number of rows is another one: the end of before is no longer one, and the row may be gone. */
+    fun countChanged() {
+        if (hasGoal) goal = BakeListGoalRule.core.afterRows(goal, NO_EDITS, metrics.itemCount, false)
+    }
+
+    /** Before the layout with the new size. A list that has its first one starts at the goal. */
+    fun resized() {
+        if (!hasGoal || list.moves) return
+        val target = goalDp()
+        metrics.goesOnTo(target)
+        metrics.currentScrollOffsetDp = target
     }
 
     /** The animation is over, or rows got their heights. A list whose rows never stop changing does not go on for ever. */
     fun settle() {
         if (!hasGoal || list.moves) return
         val target = goalDp()
+        metrics.goesOnTo(target)
         val left = abs(target - list.offsetDp)
         if (left > HEIGHT_EPSILON_DP) return go(target)
         // The end of the list was before the goal, and is not any more: the last pixel is no animation.
         if (left > metrics.pixelDp / 2 + 0.01f) list.jumpTo(target)
-        endIfMeasured()
+        endIfOver()
     }
 
     private fun go(targetDp: Float) {
@@ -81,7 +90,7 @@ internal class BakeListGlide(private val metrics: BakeListMetrics, private val l
         } else {
             list.jumpTo(targetDp)
         }
-        endIfMeasured()
+        endIfOver()
     }
 
     private fun animateTo(targetDp: Float) {
@@ -94,17 +103,17 @@ internal class BakeListGlide(private val metrics: BakeListMetrics, private val l
         list.animateBy(target - list.offsetDp)
     }
 
-    /** Before that a commit follows with the heights, and calls [settle]. */
-    private fun endIfMeasured() {
-        if (hasGoal && !list.moves && metrics.hasHeightsAt(goalDp())) stop()
+    /** Before that a commit follows with the heights or the size, and calls [settle]. */
+    private fun endIfOver() {
+        if (!hasGoal || list.moves) return
+        val measured = metrics.hasHeightsAt(goalDp())
+        if (BakeListGoalRule.core.isOver(goal, false, metrics.viewportExtentDp, measured)) stop()
     }
 
-    private fun goalDp(): Float = if (goal == END) metrics.maxScrollDp() else metrics.scrollOffsetForIndexDp(goal)
+    private fun goalDp(): Float = metrics.offsetOf(goal)
 
-    companion object {
-        /** Also what [BakeListRows.rowAfter] gives for a row that went. */
-        const val NONE = -1
-        const val END = Int.MAX_VALUE
+    private companion object {
         const val MOST_ANIMATIONS = 3
+        val NO_EDITS = IntArray(0)
     }
 }

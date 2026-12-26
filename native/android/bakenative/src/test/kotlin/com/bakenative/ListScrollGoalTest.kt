@@ -16,6 +16,7 @@ import kotlin.math.roundToInt
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -31,6 +32,8 @@ import org.robolectric.shadows.ShadowChoreographer
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34], qualifiers = "w800dp-h1200dp-mdpi")
 class ListScrollGoalTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val root = run {
         BakeNativeRootView.skipNativeInitForTest = true
@@ -162,7 +165,7 @@ class ListScrollGoalTest {
     fun aScrollToTheEndEndsThere() {
         for (animated in listOf(false, true)) {
             val list = list(41) { 50f }
-            list.scrollToDp(0f, 41 * 40f, animated)
+            list.scrollToEnd(animated)
             rest(list)
             assertEquals("animated $animated", 70, top(list, 40))
         }
@@ -234,7 +237,7 @@ class ListScrollGoalTest {
     @Test
     fun aJumpToTheEndDoesNotGoOnToRowsThatComeLater() {
         val list = list(41) { 50f }
-        list.scrollToDp(0f, 41 * 40f, false)
+        list.scrollToEnd(animated = false)
         root.host.setListConfig(list, 46, 40f, false)
         root.host.flushPendingListUpdates()
         rest(list)
@@ -293,8 +296,6 @@ class ListScrollGoalTest {
         assertEquals("the row grows", 70, top(list, 40))
     }
 
-    private fun toTheEnd(list: BakeRecyclerList, animated: Boolean = false) = list.scrollToDp(0f, 1e6f, animated)
-
     /** The rows on the screen that have a height in [heights] get it, one after the other as in a commit. */
     private fun measure(list: BakeRecyclerList, heights: (Int) -> Float?) {
         val onScreen = (0 until list.childCount).map { list.metrics.adapterPosToDataRow(list.getChildAdapterPosition(list.getChildAt(it))) }
@@ -315,7 +316,7 @@ class ListScrollGoalTest {
         if (step.has("count")) root.host.setListConfig(list, step.getInt("count"), 40f, false)
         if (step.has("view")) root.host.setFrame(list, 40f, 120f, 300f, number("view"))
         if (step.has("row")) list.applyScrollToIndex(++seq, step.getInt("row"), false)
-        if (step.has("end")) toTheEnd(list)
+        if (step.has("end")) list.scrollToEnd(animated = false)
         if (step.has("offset")) list.scrollToDp(0f, number("offset"), false)
         if (step.has("reader")) list.scrollBy(0, (number("reader") - offset(list)).roundToInt())
         rest(list)
@@ -420,7 +421,7 @@ class ListScrollGoalTest {
             list.scrollBy(0, -200)
             rest(list)
             assertEquals("SETUP", 1320f, offset(list), 0f)
-            if (toRow) list.applyScrollToIndex(++seq, 40, true) else toTheEnd(list, animated = true)
+            if (toRow) list.applyScrollToIndex(++seq, 40, true) else list.scrollToEnd(animated = true)
             repeat(6) { main.idleFor(Duration.ofMillis(16)) }
             assertTrue("SETUP: it is on its way", offset(list) in 1321f..1519f)
             root.host.setListConfig(list, 47, 40f, false)

@@ -4,9 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class BakeListChangesTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     @Test
     fun resetAndReadinessTakePriorityOverIncrementalChanges() {
         fun change(count: Int, primed: Boolean = true, ready: Boolean = true, rotate: Boolean = false, resize: Boolean = false) =

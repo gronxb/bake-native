@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,6 +29,8 @@ import org.robolectric.shadows.ShadowLog
     instrumentedPackages = ["com.bakenative"],
 )
 class NativeChildLayoutTest : NativeChildTest() {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private fun showAtRest() {
         show(210f, 130f)
         widget.startCounting()

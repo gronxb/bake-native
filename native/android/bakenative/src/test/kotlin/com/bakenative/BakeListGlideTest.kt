@@ -6,10 +6,13 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /** The goal of a scroll without a view: 41 rows with an estimate of 40 in a viewport of 120. */
 class BakeListGlideTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val metrics = BakeListMetrics()
     private val list = object : BakeListMover {
         override var offsetDp = 0f
@@ -56,7 +59,7 @@ class BakeListGlideTest {
 
     private fun scrollTo(row: Int, animated: Boolean) {
         val target = metrics.onProgrammaticScroll(metrics.scrollOffsetForIndexDp(row))
-        glide.start(target, row, animated)
+        glide.start(row, target, animated)
     }
 
     @Test
@@ -73,7 +76,7 @@ class BakeListGlideTest {
     @Test
     fun aJumpToTheEndGoesOnToTheNewEnd() {
         rows()
-        glide.start(metrics.maxScrollDp(), BakeListGlide.NONE, animated = false)
+        glide.start(LIST_GOAL_END, metrics.maxScrollDp(), animated = false)
         repeat(4) { draw(50f) }
         assertEquals(metrics.maxScrollDp(), list.offsetDp, 0.5f)
         assertFalse(glide.hasGoal)
@@ -131,7 +134,7 @@ class BakeListGlideTest {
     @Test
     fun anOffsetBeforeTheEndIsNoGoal() {
         rows()
-        glide.start(400f, BakeListGlide.NONE, animated = false)
+        glide.start(LIST_GOAL_OFFSET, 400f, animated = false)
         assertEquals(400f, list.offsetDp, 0f)
         assertFalse(glide.hasGoal)
     }
@@ -243,7 +246,7 @@ class BakeListGlideTest {
             rows(if (case.getBoolean("inverted")) LIST_FLAG_INVERTED else 0)
             val goal = case.getInt("goal")
             if (goal < 0) {
-                glide.start(metrics.onProgrammaticScroll(metrics.maxScrollDp()), BakeListGlide.NONE, animated = false)
+                glide.start(LIST_GOAL_END, metrics.onProgrammaticScroll(metrics.maxScrollDp()), animated = false)
             } else {
                 scrollTo(goal, animated = false)
             }
@@ -257,7 +260,7 @@ class BakeListGlideTest {
                 glide.apply(change)
             } else if (count != COUNT) {
                 metrics.setConfig(count, 40f)
-                glide.endOfBefore()
+                glide.countChanged()
                 list.offsetDp = metrics.currentScrollOffsetDp
             }
             repeat(6) { draw(table.getInt("height").toFloat()) }
@@ -312,7 +315,7 @@ class BakeListGlideTest {
     @Test
     fun anEndThatIsNoLongerOneIsNoGoal() {
         rows()
-        glide.start(metrics.maxScrollDp(), BakeListGlide.NONE, animated = false)
+        glide.start(LIST_GOAL_END, metrics.maxScrollDp(), animated = false)
         assertTrue(glide.hasGoal)
         glide.apply(BakeListRows(1, intArrayOf(0, 0, 1), 0, 1))
         assertFalse(glide.hasGoal)

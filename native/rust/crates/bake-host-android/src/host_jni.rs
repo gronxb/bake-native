@@ -15,6 +15,7 @@ mod jni_events;
 mod jni_fonts;
 mod jni_geometry;
 mod jni_lifecycle;
+mod jni_list_goal;
 mod jni_screen;
 mod jni_views;
 #[cfg(feature = "hermes")]
@@ -32,6 +33,7 @@ pub use jni_events::*;
 pub use jni_fonts::*;
 pub use jni_geometry::*;
 pub use jni_lifecycle::*;
+pub use jni_list_goal::*;
 pub use jni_screen::*;
 pub use jni_views::*;
 

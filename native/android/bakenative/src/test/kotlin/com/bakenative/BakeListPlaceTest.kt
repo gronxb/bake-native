@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -14,6 +15,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
 class BakeListPlaceTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val table = JSONObject(File("../../../docs/design/list-place/cases.json").readText())
     private val viewport = table.getDouble("viewport").toFloat()
     private val cases = table.objects("cases")
@@ -201,7 +204,7 @@ class BakeListPlaceTest {
     @Test
     fun aRowThatWentHasNoNewIndex() {
         val rows = BakeListRows(1, intArrayOf(1, 0, 2, 5, 2, 0), 0, 0)
-        assertEquals(listOf(0, 3, 6, -1, -1, 7), listOf(0, 1, 4, 5, 6, 7).map(rows::rowAfter))
+        assertEquals(listOf(0, 3, 6, -1, -1, 7), listOf(0, 1, 4, 5, 6, 7).map { rowAfter(rows.edits, it) })
         assertEquals(10, rows.countAfter(10))
     }
 

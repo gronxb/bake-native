@@ -3,10 +3,13 @@ package com.bakenative
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /** 60 rows of 40 in a viewport of 200, of which some are 0 high. */
 class BakeListReachTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private fun metrics(empty: IntRange, flags: Int = 0) = BakeListMetrics().apply {
         setFlags(LIST_FLAG_DYNAMIC_HEIGHT or flags)
         setConfig(60, 40f)
