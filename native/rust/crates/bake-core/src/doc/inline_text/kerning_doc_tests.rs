@@ -301,7 +301,9 @@ fn another_font_or_a_box_ends_the_kerning() {
             near(para.width(), width, &format!("{name}: the box"));
             near(para.pieces()[1].x, place, name);
         }
-        // The letter spacing stands behind each letter.
+        // The letter spacing stands behind each letter. Equal on both sides it switches ligatures off in Chromium, but
+        // not the kerning.
+        near(para("fit spaced", &[("", "A"), ("tint", "V")]).width(), 17., "the same letter spacing");
         near(para("fit", &[("", "A"), ("spaced", "V")]).width(), 18., "another letter spacing");
         near(para("fit", &[("", "A"), ("block", "V")]).width(), 16., "an inline-block");
         near(para("fit", &[("", "A"), ("", "\u{5D5}")]).width(), 16., "another direction");
@@ -359,7 +361,31 @@ fn a_text_in_one_color_measures_no_pair() {
     }
 }
 
-/// A font that is registered later can have other kerning.
+/// One pair more than the cache keeps. The paragraph keeps its kerning itself, so no frame measures a pair again.
+#[test]
+fn a_paragraph_with_more_pairs_than_are_kept_measures_none_again() {
+    unsafe {
+        let letters: Vec<String> = (0..514).map(|i| char::from_u32(0xAC00 + i).unwrap().to_string()).collect();
+        let parts: Vec<(&str, &str)> =
+            letters.iter().enumerate().map(|(i, letter)| (["", "tint"][i % 2], letter.as_str())).collect();
+        MEASURED.take();
+        let mut para = para("p", &parts);
+        let pairs = || MEASURED.take().iter().filter(|text| text.chars().count() == 2 && *text != "Ag").count();
+        assert_eq!(pairs(), 513, "each pair once");
+        let first = (&(*para.p).children)[0];
+        for frame in 0..3 {
+            para.doc.commit(300., 200.);
+            assert_eq!(pairs(), 0, "frame {frame}: nothing changed");
+            para.doc.set_class_list(first, ["tint", ""][frame % 2]);
+            para.doc.commit(300., 200.);
+            assert_eq!(pairs(), 0, "frame {frame}: another color");
+            para.doc.commit(280. - 20. * frame as f32, 200.);
+            assert_eq!(pairs(), 0, "frame {frame}: another width");
+        }
+    }
+}
+
+/// The key names a font by its families, and a font that is loaded later can answer for the same name.
 #[test]
 fn a_pair_is_measured_again_when_the_fonts_change() {
     unsafe {

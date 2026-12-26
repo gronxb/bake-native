@@ -8,7 +8,8 @@ use bake_text::{ShapeRun, TextBackend};
 /// Pairs of letters kept for a document.
 const CAPACITY: usize = 512;
 
-/// Hosts round a width up to 1/64 of a device pixel, so the two letters can seem that much closer or further apart.
+/// In device pixels. Hosts round a width up to 1/64 of one. The kerning comes from three such widths, so rounding alone
+/// gives it an error between -2/64 and +1/64. Real kerning is far larger: 0.02em at 10px and scale 1 is 13/64.
 const ROUNDING: f32 = 2.5 / 64.;
 
 /// The kerning of each pair measured, by everything a host is told about its font. When it is full, the pair that was
@@ -98,6 +99,41 @@ mod tests {
 
     fn pair(at: usize) -> [String; 2] {
         [0, 1].map(|half| char::from_u32(0xAC00 + (2 * at + half) as u32).unwrap().to_string())
+    }
+
+    /// Letters of many widths without kerning, each width rounded up to 1/64 of a device pixel at a scale of 2.625. "."
+    /// after any letter is 0.02em closer.
+    unsafe fn rounded_up(
+        _: *mut std::ffi::c_void, _: &[String], text: &str, size: f32, _: u16, _: bool, _: u8, _: f32, _: u8, _: u8,
+    ) -> Option<(f32, f32)> {
+        let letters: f32 = text.chars().map(|c| 5. + (c as u32 % 97) as f32 * 0.0137).sum();
+        let kerning = if text.chars().count() == 2 && text.ends_with('.') { -0.02 * size } else { 0. };
+        let step = 2.625 * 64.;
+        Some((((letters + kerning) * step).ceil() / step, 12.))
+    }
+
+    #[test]
+    fn a_width_that_is_rounded_up_is_no_kerning() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.core.dpr = 2.625;
+            let node = doc.create_node(Tag::Text);
+            (*node).computed.inherited.font_size = 10.;
+            let style = TextStyle::default();
+            let width = |text: &str| rounded_up(std::ptr::null_mut(), &[], text, 10., 400, false, 0, 0., 0, 0).unwrap().0;
+            let mut largest = 0f32;
+            for at in 0..200 {
+                let [first, second] = pair(at);
+                let raw = width(&format!("{first}{second}")) - width(&first) - width(&second);
+                largest = largest.max(raw.abs() * 2.625 * 64.);
+                let seam = Seam { item: 0, at: 1, letters: [&first, &second], style: &style, rtl: false };
+                assert_eq!(doc.measurement().kerning(&*node, &seam, Some(rounded_up), None), 0., "{first}{second}: {raw}");
+            }
+            assert!(largest > 0.9, "SETUP: rounding shows, up to {largest}/64 of a device pixel");
+            let seam = Seam { item: 0, at: 1, letters: ["P", "."], style: &style, rtl: false };
+            let kerning = doc.measurement().kerning(&*node, &seam, Some(rounded_up), None);
+            assert!((kerning + 0.2).abs() < 0.02, "0.02em of kerning stay: {kerning}");
+        }
     }
 
     #[test]
