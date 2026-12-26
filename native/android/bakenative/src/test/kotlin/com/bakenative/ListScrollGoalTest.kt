@@ -558,39 +558,50 @@ class ListScrollGoalTest {
         }
     }
 
-    /** The goal is past the last row, or the rows there never keep a height. A commit costs a few layouts, and no loop starts. */
+    /**
+     * The goal is past the last row, or the rows there never keep a height. The same
+     * commits cost no more layouts than without a goal, neither one of them nor all together.
+     */
     @Test
     fun aGoalThatIsNeverReachedMakesNoLoop() {
         val wrong = mutableListOf<String>()
-        for (row in listOf(null, 40, 500, LIST_GOAL_END)) for (changes in listOf(false, true)) {
-            val name = "goal ${row ?: "none"}, the rows ${if (changes) "get another height in each commit" else "have no height yet"}"
-            draws = false
-            val list = list(41)
-            var layouts = 0
-            list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                // A task that posts itself again would never let `idleFor` end.
-                check(++layouts < 1000) { "$name: a loop of layouts" }
-            }
-            row?.let { list.applyScrollToIndex(++seq, it, false) }
-            main.idleFor(Duration.ofMillis(50))
-            val jump = layouts
-            val each = IntArray(50) { commit ->
-                val before = layouts
-                if (changes) {
-                    height = { if (commit % 2 == 0) 70f else 20f }
-                    // One commit, as the core makes it: the frames first, then the list once.
-                    root.host.deferListSync = true
-                    draw()
-                    root.host.deferListSync = false
-                    root.host.flushPendingListUpdates()
+        for (changes in listOf(false, true)) {
+            var plain = IntArray(0)
+            for (row in listOf(null, 40, 500, LIST_GOAL_END)) {
+                val name = "goal ${row ?: "none"}, the rows ${if (changes) "get another height in each commit" else "have no height yet"}"
+                draws = false
+                val list = list(41)
+                var layouts = 0
+                list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    // A task that posts itself again would never let `idleFor` end.
+                    check(++layouts < 1000) { "$name: a loop of layouts" }
                 }
-                main.idleFor(Duration.ofMillis(16))
-                layouts - before
+                row?.let { list.applyScrollToIndex(++seq, it, false) }
+                main.idleFor(Duration.ofMillis(50))
+                val jump = layouts
+                val each = IntArray(50) { commit ->
+                    val before = layouts
+                    if (changes) {
+                        height = { if (commit % 2 == 0) 70f else 20f }
+                        // One commit, as the core makes it: the frames first, then the list once.
+                        root.host.deferListSync = true
+                        draw()
+                        root.host.deferListSync = false
+                        root.host.flushPendingListUpdates()
+                    }
+                    main.idleFor(Duration.ofMillis(16))
+                    layouts - before
+                }
+                if (row != null && jump == 0) wrong += "SETUP: $name: the jump lays nothing out"
+                if (changes && each.max() == 0) wrong += "SETUP: $name: a commit lays nothing out"
+                if (row == null) {
+                    plain = each
+                    continue
+                }
+                val both = "${each.joinToString(" ")}, and ${plain.joinToString(" ")} without a goal"
+                if (each.max() > plain.max()) wrong += "$name: more layouts in one commit: $both"
+                if (each.sum() > plain.sum()) wrong += "$name: more layouts in all commits: $both"
             }
-            println("PROBE $name: $jump layouts for the jump, then in each commit ${each.joinToString(" ")}")
-            if (row != null && jump == 0) wrong += "SETUP: $name: the jump lays nothing out"
-            if (changes && each.max() == 0) wrong += "SETUP: $name: a commit lays nothing out"
-            if (each.max() > if (changes) 4 else 0) wrong += "$name: ${each.max()} layouts in one commit"
         }
         assertEquals(emptyList<String>(), wrong)
     }
