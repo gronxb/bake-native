@@ -31,12 +31,13 @@ class MemoryWarningInBackgroundDeviceTest {
         val all = lines()
         fun numbers(what: String) = all.filter { it.startsWith("$what ") }.map { it.substringAfter(' ').toInt() }
         val before = numbers("removed").single()
-        assertEquals("SETUP: an idle page collects nothing: $all", before, numbers("idle").single())
-        assertEquals("SETUP: leaving the screen alone collects nothing: $all", before, numbers("stopped").first())
+        assertEquals("SETUP: an idle page collects nothing: $all", before, numbers("leaves").single())
         val told = numbers("level").firstOrNull { it >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN }
         assertTrue("the system tells the app: $all", told != null)
-        val left = all.indexOfFirst { it.startsWith("stopped ") }
-        assertTrue("SETUP: told after it left: $all", left < all.indexOf("level $told"))
+        // Android 14 told it 3 ms before `onStop`, so the order of these two says nothing.
+        val leaves = all.indexOfFirst { it.startsWith("leaves ") }
+        assertTrue("SETUP: told because it leaves: $all", leaves < all.indexOf("level $told"))
+        assertEquals("SETUP: nothing is collected before the system's word: $all", before, numbers("told").single())
         assertTrue("Hermes collects: $all", numbers("end").single() > before)
     }
 }

@@ -22,12 +22,13 @@ class MemoryPageActivity : Activity() {
     private var before = 0
     private var warned = false
 
-    /** What the system tells the app, beside the listener of the product. */
+    /** What the system tells the app. Registered before the root is made, so it hears each word before the product does. */
     private val ear = object : ComponentCallbacks2 {
         override fun onTrimMemory(level: Int) {
             note("level $level")
             if (level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN || warned) return
             warned = true
+            note("told ${page?.collections()}")
             countUntilItRises(tries = 50)
         }
         override fun onConfigurationChanged(newConfig: Configuration) = Unit
@@ -47,16 +48,11 @@ class MemoryPageActivity : Activity() {
             note("removed $before")
         }, 700)
         main.postDelayed({
-            note("idle ${opened.collections()}")
+            note("leaves ${opened.collections()}")
             moveTaskToBack(true)
         }, 1700)
         // Also without any warning nothing stays behind.
         main.postDelayed({ finishAndRemoveTask() }, 20_000)
-    }
-
-    override fun onStop() {
-        super.onStop()
-        page?.let { note("stopped ${it.collections()}") }
     }
 
     override fun onDestroy() {
