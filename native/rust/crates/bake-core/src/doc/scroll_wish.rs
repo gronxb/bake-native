@@ -36,8 +36,8 @@ impl DocCore {
         }
     }
 
-    /// An offset for a list came later than the command in its attribute. The host may not have read that yet, or may
-    /// still be on the way to its row.
+    /// The command in the attribute of a list is over: an offset came later, or the list takes no scroll. The host may
+    /// not have read it yet, and reads it after the commit.
     unsafe fn end_scroll_index(&mut self, node: *mut Node) {
         if (*node).kind == Tag::List && (*node).get_attr(SCROLL_INDEX).is_some() {
             (*node).set_attr(SCROLL_INDEX, None);
@@ -110,7 +110,6 @@ impl<H: NativeHostConfig> Doc<H> {
             self.scroll_now(node, x, y, animated);
             return false;
         }
-        self.end_scroll_index(node);
         self.wish(node, Target::Offset { x, y, animated });
         true
     }
@@ -136,10 +135,17 @@ impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn settle_scroll_wishes(&mut self) {
         for i in 0..self.scroll_wishes.len() {
             let ScrollWish { node, to } = self.scroll_wishes[i];
-            let Target::Offset { x, y, animated } = to else { continue };
-            if !self.takes_scroll(node) {
+            let taken = self.takes_scroll(node);
+            let Target::Offset { x, y, animated } = to else {
+                if !taken {
+                    self.end_scroll_index(node);
+                }
+                continue;
+            };
+            if !taken {
                 continue;
             }
+            self.end_scroll_index(node);
             let wanted = (x, y);
             let (x, y) = self.within_new_range(node, x, y);
             if (x, y) == ((*node).scroll_x, (*node).scroll_y) {
