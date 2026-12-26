@@ -133,6 +133,22 @@ fn the_host_is_told_which_sign_a_cut_text_ends_in() {
     }
 }
 
+/// A box that is narrower than a word gets its lines from the core, and a wider one from the host.
+#[test]
+fn the_sign_goes_with_the_pieces_of_a_narrow_text_and_comes_back_without_them() {
+    unsafe {
+        let mut doc = new_doc(false);
+        doc.load_stylesheet(CSS);
+        // The first word is 104px wide, both together are 136px.
+        let text = add_plain(&mut doc, "p clamp2", "extraordinary two");
+        for (width, pieces, sign) in [(100., 2, 0), (200., 0, 1), (100., 2, 0)] {
+            doc.set_style(text, StyleKey::Width, width, UNIT_POINT);
+            doc.commit(300., 200.);
+            assert_eq!(((*text).inline_items, sent(&doc, text).text_overflow), (pieces, sign), "{width}px");
+        }
+    }
+}
+
 #[test]
 fn an_uncut_paragraph_has_no_sign() {
     unsafe {

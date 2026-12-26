@@ -354,6 +354,22 @@ fn a_host_that_breaks_the_lines_gets_the_sign_of_a_clamp() {
     }
 }
 
+/// Without its pieces the host would cut the word that is too wide.
+#[test]
+fn a_narrow_text_in_place_of_a_joined_word_has_its_pieces() {
+    unsafe {
+        let mut w = word("fit", "", &[MEEM, HAH_MEEM, DAL]);
+        assert_eq!(w.pieces(), 0, "SETUP: a joined word");
+        for part in std::mem::take(&mut w.parts) {
+            w.doc.remove_node(w.p, part);
+        }
+        w.doc.set_text(w.p, "extraordinary tale");
+        w.doc.set_style(w.p, StyleKey::Width, 40., UNIT_POINT);
+        w.commit();
+        assert_eq!(w.pieces(), 2);
+    }
+}
+
 /// Another width breaks the paragraph again and keeps what was shaped.
 #[test]
 fn another_width_keeps_the_answer() {

@@ -33,7 +33,8 @@ struct Known {
     field: Option<CharWidths>,
     /// "W", as wide and as high as it is on a line of its own, without letter spacing.
     widest_letter: Option<(f32, f32)>,
-    /// The "…" of a cut line and the `font-variant-numeric` it was asked for.
+    /// The sign of a cut line ("…" or "...") and the `font-variant-numeric` it was asked for. Which sign it is, is not
+    /// kept here: whoever forgets the signs (`forget_signs`) has to clear this cache too.
     ellipsis: Option<(u8, f32)>,
 }
 
