@@ -20,17 +20,21 @@ fn document(css: &str) -> Box<MockDoc> {
         Some(HostFontMetrics { ascent, descent, normal_line_height: ascent + descent, ..Default::default() })
     });
     if !css.is_empty() {
-        doc.load_stylesheet(css);
+        // SAFETY: the test owns the live document.
+        unsafe { doc.load_stylesheet(css) };
     }
     doc
 }
 
 /// A string as a renderer writes it: a node without a style of its own.
 unsafe fn string(doc: &mut MockDoc, parent: *mut Node, text: &str) {
-    let n = doc.create_node(Tag::Text);
-    doc.set_attr(n, "data-bake-text", Some("1"));
-    doc.set_text(n, text);
-    doc.insert_node(parent, n, std::ptr::null_mut());
+    // SAFETY: the caller passes a live document and one of its nodes.
+    unsafe {
+        let n = doc.create_node(Tag::Text);
+        doc.set_attr(n, "data-bake-text", Some("1"));
+        doc.set_text(n, text);
+        doc.insert_node(parent, n, std::ptr::null_mut());
+    }
 }
 
 /// The height of `<Text class="p">` with these texts. One with a class is in a `<Text>` of that class.
