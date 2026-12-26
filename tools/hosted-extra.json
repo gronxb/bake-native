@@ -1,0 +1,99 @@
+{
+  "host-swipe-red": {
+    "commit": "f069d61366bddcf6d0db54678e2d6f92756f3d14",
+    "rust": true,
+    "only": ["HiddenBarBackSwipeTests"],
+    "expected": {
+      "HiddenBarBackSwipeTests/testUIKitsOwnAnswers": "passed",
+      "HiddenBarBackSwipeTests/testAPageWithAHiddenBarGoesBackWithASwipe": "passed",
+      "HiddenBarBackSwipeTests/testTheFirstPageDoesNotGo": "passed",
+      "HiddenBarBackSwipeTests/testNothingGoesWhileAPageMoves": "passed",
+      "HiddenBarBackSwipeTests/testAPageWithABarIsLeftToUIKit": "passed",
+      "HiddenBarBackSwipeTests/testTheBarCanComeAndGoWhileThePageIsOpen": "passed",
+      "HiddenBarBackSwipeTests/testThePagesOfTheHostKeepTheirOwnDelegate": "passed",
+      "HiddenBarBackSwipeTests/testAPageUnderAPageOfTheHostGoesBackAgain": "passed",
+      "HiddenBarBackSwipeTests/testTheHostReplacesACoveredPage": {
+        "must": [327, 327, 328, 328]
+      },
+      "HiddenBarBackSwipeTests/testTheHostChangesItsBarWhileOurPageIsOpen": {
+        "must": [343, 343, 344]
+      },
+      "HiddenBarBackSwipeTests/testADelegateOfTheHostStays": "passed",
+      "HiddenBarBackSwipeTests/testTheGesturesOutliveTheController": "passed",
+      "HiddenBarBackSwipeTests/testAGestureThatTheHostTurnedOffStaysOff": "passed",
+      "HiddenBarBackSwipeTests/testTheAnswersAboutAScrollerStayUIKits": "passed",
+      "HiddenBarBackSwipeTests/testAProtectedPageStaysAndTellsOnce": "passed"
+    }
+  },
+  "host-swipe-green": {
+    "commit": "5578a7b898457dfa83286c34ca3af8ae35e37416",
+    "rust": false,
+    "only": ["HiddenBarBackSwipeTests", "ProtectedPageTests", "BakeScreenAnimationTests"],
+    "expected": {
+      "HiddenBarBackSwipeTests/testUIKitsOwnAnswers": "passed",
+      "HiddenBarBackSwipeTests/testAPageWithAHiddenBarGoesBackWithASwipe": "passed",
+      "HiddenBarBackSwipeTests/testTheFirstPageDoesNotGo": "passed",
+      "HiddenBarBackSwipeTests/testNothingGoesWhileAPageMoves": "passed",
+      "HiddenBarBackSwipeTests/testAPageWithABarIsLeftToUIKit": "passed",
+      "HiddenBarBackSwipeTests/testTheBarCanComeAndGoWhileThePageIsOpen": "passed",
+      "HiddenBarBackSwipeTests/testThePagesOfTheHostKeepTheirOwnDelegate": "passed",
+      "HiddenBarBackSwipeTests/testAPageUnderAPageOfTheHostGoesBackAgain": "passed",
+      "HiddenBarBackSwipeTests/testTheHostReplacesACoveredPage": "passed",
+      "HiddenBarBackSwipeTests/testTheHostChangesItsBarWhileOurPageIsOpen": "passed",
+      "HiddenBarBackSwipeTests/testADelegateOfTheHostStays": "passed",
+      "HiddenBarBackSwipeTests/testTheGesturesOutliveTheController": "passed",
+      "HiddenBarBackSwipeTests/testAGestureThatTheHostTurnedOffStaysOff": "passed",
+      "HiddenBarBackSwipeTests/testTheAnswersAboutAScrollerStayUIKits": "passed",
+      "HiddenBarBackSwipeTests/testAProtectedPageStaysAndTellsOnce": "passed",
+      "ProtectedPageTests/testABackButtonThatTheHostSetsMeanwhileStays": "passed",
+      "ProtectedPageTests/testAFlagDuringADragBringsThePageBack": "passed",
+      "ProtectedPageTests/testAPageOfTheHostAboveIsNotAsked": "passed",
+      "ProtectedPageTests/testAPageOfTheHostThatLeavesWithOursGetsItsButtonBack": "passed",
+      "ProtectedPageTests/testAPageOverAProtectedOneGoesAloneAndItsButtonIsUIKitsAgainAfterwards": "passed",
+      "ProtectedPageTests/testAPageOverAProtectedOneHasNoMenuFromItsPush": "passed",
+      "ProtectedPageTests/testAPageThatTheAppRemovesDuringADragGoesOnce": "passed",
+      "ProtectedPageTests/testATouchOnAProtectedPageTurnsUIKitsGesturesOffUntilItEnds": "passed",
+      "ProtectedPageTests/testNoLongPressMenuCanPassAProtectedPage": "passed",
+      "ProtectedPageTests/testTheAppRemovesAProtectedPageOnce": "passed",
+      "ProtectedPageTests/testTheBackButtonOfTheHostComesBack": "passed",
+      "ProtectedPageTests/testTheBackButtonTellsOnceForEachPress": "passed",
+      "ProtectedPageTests/testTheEscapeOfVoiceOverTells": "passed",
+      "ProtectedPageTests/testTheGesturesOfAZoomedPageTellOnceForEachTouch": "passed",
+      "ProtectedPageTests/testTheSwipeTellsOnceAndPopsNothing": "passed",
+      "ProtectedPageTests/testWithoutProtectionNoBackButtonChanges": "passed",
+      "BakeScreenAnimationTests/testAllRnsV5PresetsExistAndResolve": "passed",
+      "BakeScreenAnimationTests/testAllTwelveBuiltInTemplatesRegisteredInUIKit": "passed",
+      "BakeScreenAnimationTests/testAnAppsOwnOptionsReachTheTransition": "passed",
+      "BakeScreenAnimationTests/testAsymmetricRetimingAndEasingCurves": "passed",
+      "BakeScreenAnimationTests/testIosParallaxAndDimTracksMatchRnsV5": "passed",
+      "BakeScreenAnimationTests/testOptionValidationAndFallbackMatchRnsV5": "passed",
+      "BakeScreenAnimationTests/testPageControllerHidesAccessibilityWhileDisappearingAndRestoresOnAppear": "passed"
+    }
+  },
+  "file-address-b-red": {
+    "commit": "afe07e9803e95cbc07ded2402f222d77d0d73a3f",
+    "rust": true,
+    "only": ["BakeFileAddressTests"],
+    "expected": {
+      "BakeFileAddressTests/testEveryCaseOfThisSystem": {
+        "must": [26, 26, 26, 26, 26, 26]
+      },
+      "BakeFileAddressTests/testEveryPathGetsItsAddressAndTheAddressIsThePathAgain": "passed",
+      "BakeFileAddressTests/testAPathWithoutAnAddressIsGivenAsItIs": "passed",
+      "BakeFileAddressTests/testOtherSourcesAreNoFileAddresses": "passed"
+    }
+  },
+  "file-address-b-green": {
+    "commit": "5982d6e3d1fb945b30ddbdfdbae7dc987aeb6ace",
+    "rust": false,
+    "only": ["BakeFileAddressTests", "FileAddressSourceTests"],
+    "expected": {
+      "BakeFileAddressTests/testEveryCaseOfThisSystem": "passed",
+      "BakeFileAddressTests/testEveryPathGetsItsAddressAndTheAddressIsThePathAgain": "passed",
+      "BakeFileAddressTests/testAPathWithoutAnAddressIsGivenAsItIs": "passed",
+      "BakeFileAddressTests/testOtherSourcesAreNoFileAddresses": "passed",
+      "FileAddressSourceTests/testAnImageReadsTheEncodedAddressOfItsFile": "passed",
+      "FileAddressSourceTests/testAnImageSaysHowToWriteARefusedAddress": "passed"
+    }
+  }
+}
