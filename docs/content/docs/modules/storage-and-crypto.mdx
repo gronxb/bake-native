@@ -83,13 +83,29 @@ Missing keys return `null`. Use `getItemSync` only after the first render.
 
 From version 2.0.0, each desktop app has its own values. Version 1 kept the values of all apps under one service name.
 
-After `npx bake module upgrade secure-storage`, `getItem('session')` returns `null` for a value that version 1 saved. Your app reads it when it names that service:
+After `npx bake module upgrade secure-storage`, `getItem('session')` returns `null` for a value that version 1 saved. Read the old value once, check it, and remember that you did. This needs [KvStorage](#keyvalue-storage) too.
 
-```ts
-const old = await SecureStorage.getItem('session', { service: 'bakenative.secure-storage' });
+```ts title="src/session.ts"
+import { KvStorage } from '../native/kv-storage/KvStorage.native';
+import { SecureStorage } from '../native/secure-storage/SecureStorage.native';
+
+export async function readSession(isValid: (value: string) => Promise<boolean>) {
+  if (KvStorage.getString('old-session-read') === null) {
+    const old = await SecureStorage.getItem('session', { service: 'bakenative.secure-storage' });
+    const current = await SecureStorage.getItem('session');
+    if (current === null && old !== null && (await isValid(old))) {
+      await SecureStorage.setItem('session', old);
+    }
+    KvStorage.set('old-session-read', 'yes');
+  }
+  return SecureStorage.getItem('session');
+}
 ```
 
-Check the value before you use it, because another app may have written it. Then save it without `service`.
+- **Read it only once.** When a user signs out, `deleteItem('session')` leaves the old value where it is. An app that reads it each time the new one is `null` finds the old token again.
+- **Check it first**, for example with your server. Another app may have written it.
+- **Leave the old value in place.** Another app may still use it, and deleting it signs that user out there.
+
 On macOS, `format: 'expo-secure-store'` without a `service` is still shared by all apps.
 
 </Accordion>
