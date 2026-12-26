@@ -52,7 +52,8 @@ describe('a release app', () => {
     vi.stubGlobal('__bn', { lintInlineStyle: (css: string) => (asked.push(css), said.get(css) ?? null) });
     for (const name of [...names, ...names]) assert.equal(takesStyleName(name), true, name);
     assert.deepEqual(warned, []);
-    assert.equal(asked.length, names.length);
+    // All but `fontFamily` and `textDecoration`, which style.js has a rule for.
+    assert.equal(asked.length, names.length - 2);
   });
 
   test('drops every other name with one warning', async () => {

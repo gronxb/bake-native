@@ -68,7 +68,7 @@ function checkStyleProperty(key, value) {
   const rule = ruleOf(key);
   if (rule === undefined)
     throw new Error(
-      `Unsupported React Native style "${key}". Use a supported style property or move the rule to a className stylesheet.`,
+      `Unsupported React Native style "${key}". It is not a CSS property that native draws, in a className neither.`,
     );
   // Values of the signal encoder that a React Native style does not have.
   if (key === 'transform' && Array.isArray(value)) {

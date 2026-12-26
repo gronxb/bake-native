@@ -25,7 +25,11 @@ function warn(name, reason) {
   else console.warn(message);
 }
 
-const asked = new Map();
+// Not these two: style.js has a rule for them, and the host gets their value as text.
+const asked = new Map([
+  ['fontFamily', true],
+  ['textDecoration', true],
+]);
 
 /** Whether an element's style takes `name`. A release app says once for each name that it does not. */
 export function takesStyleName(name) {

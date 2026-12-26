@@ -94,7 +94,9 @@ A `style` array merges from left to right: when two entries set the same propert
 
 ## Values [#values]
 
-A style object, inline or in `StyleSheet.create`, takes the same values as a stylesheet. A length written as a number is in density-independent pixels, the same as `px`.
+A style object, inline or in `StyleSheet.create`, takes the properties and values of a stylesheet. Write `box-shadow` as `boxShadow`. Text properties on a `View`, such as `color`, apply to the text inside it.
+
+A length written as a number is in density-independent pixels, the same as `px`.
 
 In `fontSize` and `lineHeight`, a number also follows the system text size: `20` becomes `1.25rem`, which is 20 pixels at the default text size. Write `'20px'` for text that stays the same size.
 
@@ -137,8 +139,6 @@ A number stays a number here: write `'12px'` for a length.
 
 Native supports a subset of CSS. It refuses `transform: 'skewX(10deg)'`, `borderStyle: 'dashed'` and `'dotted'`, `textAlign: 'justify'` and a negative `width`. The [support list](/docs/reference/support#css) has every CSS property native takes.
 
-Apart from CSS variables, a React style object and `StyleSheet.create` take React Native property names only. Put other properties, such as `box-shadow`, in a `className`.
-
 | Where the value comes from | What checks it |
 | --- | --- |
 | Written in your source | `bake build`, with the native rules for every target. A web build refuses `'skewX(10deg)'` too. |
@@ -176,7 +176,7 @@ A value cannot contain `!important`. Put such a declaration into a class.
 
 In `bake dev`, `StyleSheet.create` checks property names and the type of each value on every target. It checks CSS text in full only on a native target, and while `bake build` renders the first screen of a native app.
 
-A release app skips these checks, so it does not report a wrong style. `bake build` still checks the property names and values written in your source, in release as in dev.
+A release app skips these checks. It drops a value it cannot read without a warning, and logs one warning for each unknown property name. `bake build` still checks the names and values written in your source, in release as in dev.
 
 To read the device pixel ratio yourself, see [PixelRatio](/docs/reference/api-pixel-ratio).
 
