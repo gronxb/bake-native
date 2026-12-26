@@ -59,12 +59,12 @@ func post(_ event: CGEvent?) {
   usleep(12_000)
 }
 
-func click(_ x: Double, _ y: Double, _ right: Bool) {
+func click(_ x: Double, _ y: Double, _ right: Bool, _ hold: Double) {
   let at = CGPoint(x: x, y: y)
   let button: CGMouseButton = right ? .right : .left
   post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: button))
   post(CGEvent(mouseEventSource: nil, mouseType: right ? .rightMouseDown : .leftMouseDown, mouseCursorPosition: at, mouseButton: button))
-  usleep(40_000)
+  usleep(UInt32(hold * 1000))
   post(CGEvent(mouseEventSource: nil, mouseType: right ? .rightMouseUp : .leftMouseUp, mouseCursorPosition: at, mouseButton: button))
 }
 
@@ -144,7 +144,7 @@ func answer(_ ask: [String: Any]) -> [String: Any] {
     guard i < nodes.count else { return ["error": "no such node"] }
     return ["code": Int(AXUIElementPerformAction(nodes[i], (ask["action"] as? String ?? kAXPressAction) as CFString).rawValue)]
   case "click":
-    click(number("x"), number("y"), ask["right"] as? Bool ?? false)
+    click(number("x"), number("y"), ask["right"] as? Bool ?? false, max(40, number("hold")))
     return ["ok": true]
   case "type":
     for character in ask["text"] as? String ?? "" { key(0, [], String(character)) }

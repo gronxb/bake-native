@@ -29,7 +29,7 @@ const secrets = [
   /[A-Za-z0-9]{24,}/g,
 ];
 const say = (line) =>
-  console.log(secrets.reduce((text, secret) => text.replace(secret, '***'), String(line)).slice(0, 1500));
+  console.log(secrets.reduce((text, secret) => text.replace(secret, '***'), String(line)).slice(0, 2500));
 const env = { ...process.env };
 if (mac) {
   // The runner's own HOME, which is nobody's: an empty one has no keychain to save the server in.
@@ -168,12 +168,12 @@ const names = async () =>
     ),
   ].join(' / ');
 /** Presses with the mouse in the middle of what has the name: a button before a text, the last one drawn first. */
-async function click(pattern, where, right = false) {
+async function click(pattern, where, how = {}) {
   const node = await until(String(pattern), async () => {
     const found = pick(await all(), pattern, where).filter((one) => one.enabled);
     return found.filter((one) => one.button).at(-1) ?? found.at(-1);
   });
-  await ask({ do: 'click', x: node.x + node.w / 2, y: node.y + node.h / 2, right });
+  await ask({ do: 'click', x: node.x + node.w / 2, y: node.y + node.h / 2, ...how });
   await sleep(500);
   return node;
 }
@@ -235,7 +235,7 @@ async function part(number, title, does) {
     if (/ENDED BY ITSELF/.test(error.message)) throw error;
     say(`  on the screen: ${await names().catch((reason) => reason.message)}`);
     await look(`${number} failed`).catch(() => {});
-    // Out of a menu or a question, so that the next part begins on a page.
+    // Out of a menu or a question. Where none is open this closes the thread, so each part opens its own.
     await ask({ do: 'key', code: KEY.escape });
     await sleep(500);
   }
@@ -246,7 +246,39 @@ const check = (is, what) => {
 
 // The app's own places.
 
+/** Brings a row of the list on the screen. A thread that works lies in the group "1 working thread". */
+const row = async (title) => {
+  const there = () => has(`${title}*`, inList);
+  for (let turn = 0; turn < 2 && !(await there()); turn++) {
+    await wheel(150, mac ? 4000 : 4800, 2);
+    if (!(await there()) && (await has('*working thread*', inList))) await click('*working thread*', inList);
+    await wheel(150, mac ? -200 : -240, 12, there);
+  }
+  await see(`${title}*`, inList);
+};
+/** Presses "Scroll to end" and says what is left when the button stays. */
+const toEnd = async (ms) => {
+  await click('Scroll to end');
+  try {
+    await gone('Scroll to end', undefined, ms);
+  } catch (error) {
+    const lowest = async () =>
+      Math.max(
+        ...pick(await all(), '*', (node) => !inList(node) && node.name && node.y < frame.y + frame.h - 130).map(
+          (node) => Math.round(node.y + node.h - frame.y),
+        ),
+      );
+    const before = await lowest();
+    await wheel(700, mac ? -400 : -480, 4);
+    await sleep(1500);
+    const [after, still] = [await lowest(), await has('Scroll to end')];
+    throw new Error(
+      `${error.message}; lowest text at ${before}, after the wheel at ${after}, the button is there: ${still}`,
+    );
+  }
+};
 const thread = async (title) => {
+  await row(title);
   await click(`${title}*`, inList);
   await see(`${title}*`, (node) => !inList(node));
   await sleep(1200);
@@ -307,9 +339,9 @@ async function walk() {
   });
   await part(3, 'the right code', async () => {
     await pair('TESTCODE');
-    await see('Connect anyway');
-    await click('Connect anyway');
-    await gone('Connect anyway');
+    // The yes to this address was given in part 2 and is remembered, so nothing asks again.
+    await see('Manage Test server');
+    check(!(await has('Connect anyway')), 'it asks again');
     await sleep(3000);
     const after = await names();
     await chats();
@@ -359,26 +391,21 @@ async function walk() {
       after && Math.abs(after.y - before.y) <= 1,
       `the row moved by ${after ? after.y - before.y : 'out of the list'}`,
     );
-    await click('Scroll to end');
-    await gone('Scroll to end');
+    await toEnd(10_000);
   });
   await part(12, 'the steps and an output', async () => {
-    await thread('Cache the');
-    await until('the end of the work', async () => !(await running()), 60_000);
-    if (await has('Scroll to end')) await click('Scroll to end');
-    const row = await until(
-      'Worked for',
-      async () => {
-        const found = pick(await all(), 'Worked for*')[0];
-        if (!found) await wheel(700, mac ? 150 : 120, 1);
-        return found;
-      },
-      20_000,
-    );
+    // Its first turn has the commands; the newest ones of the long thread have none.
+    await thread('Fix the login');
+    const asked = () => has(/Can you find out why\?$/, (node) => !inList(node));
+    await wheel(700, mac ? 400 : 480, 80, asked);
+    check(await asked(), 'the first message is not reached');
+    const row = await see('Worked for*');
     await click('Worked for*');
     await sleep(900);
     const now = await see('Worked for*');
-    const command = await see(/pnpm test|^rg |\brg /);
+    // Steps of one kind may lie in one line, for example "Ran 2 commands, edited 1 file".
+    if (!(await has(/pnpm test/))) await click(/^(Ran|Edited|Searched|Read)\b/, (node) => !inList(node));
+    const command = await see(/pnpm test/);
     await click(command.name);
     await sleep(1200);
     await look('output');
@@ -401,20 +428,25 @@ async function walk() {
     return `heights ${one}, ${six}, ${again}`;
   });
   await part(16, 'a message', async () => {
+    await thread('Upgrade the');
     await type('Ask anything', 'Hello from the runner');
     await enter();
-    await see('*Hello from the runner*', (node) => !inList(node) && !node.field);
-    check(((await field('Ask anything')).value ?? '') === '', 'the text is still in the field');
+    await until('an empty field', async () => ((await field('Ask anything')).value ?? '') === '');
     await until('the work', running);
     await until('the end of the work', async () => !(await running()), 60_000);
+    // The answer is longer than the window: the message stands above it.
+    const sent = (node) => !inList(node) && !node.field;
+    await wheel(700, mac ? 200 : 240, 40, () => has('*Hello from the runner*', sent));
+    await see('*Hello from the runner*', sent);
     const mine = pick(
       await all(),
       'Hello from the runner',
-      (node) => !inList(node) && node.role === (mac ? 'AXStaticText' : 'Text'),
+      (node) => sent(node) && node.role === (mac ? 'AXStaticText' : 'Text'),
     );
     check(mine.length <= 1, `it is there ${mine.length} times`);
   });
   await part('17, 33', 'Stop asks first', async () => {
+    await thread('Upgrade the');
     await call('write?id=failed&ms=400');
     await click('Stop*', (node) => node.button);
     await see('Stop agent?');
@@ -438,6 +470,7 @@ async function walk() {
     return `a click beside the question leaves it open: ${open}`;
   });
   await part(18, 'a refused message', async () => {
+    await thread('Upgrade the');
     await call('refuse');
     await type('Ask anything', 'Please refuse this');
     await enter();
@@ -449,6 +482,7 @@ async function walk() {
     await type('Ask anything', '');
   });
   await part(19, 'another model', async () => {
+    await thread('Upgrade the');
     await click('Model and reasoning*');
     await click('Model B');
     await sleep(800);
@@ -459,6 +493,7 @@ async function walk() {
     await see(/Model B/);
   });
   await part(20, 'a draft stays', async () => {
+    await thread('Upgrade the');
     await type('Ask anything', 'A draft to keep');
     await thread('Prepare the');
     check(((await field('Ask anything')).value ?? '') === '', 'the draft is in the other thread');
@@ -466,12 +501,17 @@ async function walk() {
     check((await field('Ask anything')).value === 'A draft to keep', 'the draft is lost');
     await type('Ask anything', '');
   });
-  await part(21, 'Allow once', () => decide('command', 'Allow once'));
+  await part(21, 'Allow once', async () => {
+    await thread('Upgrade the');
+    await decide('command', 'Allow once');
+  });
   await part(22, 'Decline, Allow session', async () => {
+    await thread('Upgrade the');
     await decide('command', 'Decline');
     await decide('command', 'Allow session');
   });
   await part(23, 'a long command', async () => {
+    await thread('Upgrade the');
     await call('ask?id=failed&kind=long');
     await see(/^approval needed$/i);
     await sleep(500);
@@ -487,6 +527,7 @@ async function walk() {
     return shown;
   });
   await part(24, 'choices of the server', async () => {
+    await thread('Upgrade the');
     for (const [kind, button] of [
       ['options', 'Allow'],
       ['options', 'Always allow'],
@@ -496,6 +537,7 @@ async function walk() {
       await decide(kind, button);
   });
   await part(25, 'questions', async () => {
+    await thread('Upgrade the');
     const send = async () => pick(await all(), 'Submit answers', (node) => node.button)[0];
     await call('ask?id=failed&kind=questions');
     await see('Submit answers');
@@ -508,6 +550,7 @@ async function walk() {
     await gone('Submit answers');
   });
   await part(27, 'a request whose agent is gone', async () => {
+    await thread('Upgrade the');
     await call('ask?id=failed&kind=gone');
     await click('Allow once');
     await see(/longer|answered|expired/i);
@@ -517,11 +560,17 @@ async function walk() {
     await call('drop');
     await sleep(5000);
     await call('rename?id=long&title=New%20after%20the%20drop');
-    await see('New after the drop*', inList);
+    await row('New after the drop');
   });
   await part(5, 'the menu of a row', async () => {
-    await click('Cache the*', inList, true);
-    await see('Pin*');
+    await row('Cache the');
+    await click('Cache the*', inList, { right: true });
+    try {
+      await see('Pin*');
+    } catch (error) {
+      await click('Cache the*', inList, { hold: 900 });
+      throw new Error(`${error.message} after a right click; after holding the left button: ${await has('Pin*')}`);
+    }
     await look('menu');
     const shown = await names();
     await ask({ do: 'key', code: KEY.escape });
@@ -531,17 +580,18 @@ async function walk() {
   await part(9, 'the first of 1,040 messages', async () => {
     await thread('Cache the');
     const turns = await wheel(700, mac ? 4000 : 4800, 900, () =>
-      has('*Can you find out why*', (node) => !inList(node)),
+      has(/Can you find out why\?$/, (node) => !inList(node)),
     );
-    check(await has('*Can you find out why*', (node) => !inList(node)), 'not reached');
+    check(await has(/Can you find out why\?$/, (node) => !inList(node)), 'not reached');
     const begin = Date.now();
-    await click('Scroll to end');
-    await gone('Scroll to end', undefined, 30_000);
+    await toEnd(30_000);
     return `${turns} turns of the wheel; back at the end after ${Date.now() - begin} ms`;
   });
   await part(6, 'the settled threads', async () => {
     await wheel(150, mac ? -600 : -720, 30, () => has('*settled thread*', inList));
     await click('*settled thread*', inList);
+    // The group stands at the lower edge of the window, so its rows come below it.
+    await wheel(150, mac ? -200 : -240, 20, () => has('Finished task*', inList));
     await see('Finished task*', inList);
     await wheel(150, mac ? -600 : -720, 10);
     check(pick(await all(), 'Finished task*', inList).length > 3, 'empty places in the list');
@@ -563,7 +613,7 @@ async function walk() {
     const light = await look('light');
     await click('Settings*');
     await click('Appearance*');
-    await click('Dark');
+    await click('Dark appearance');
     await sleep(1000);
     const dark = await look('settings in dark');
     await chats();
@@ -583,7 +633,10 @@ async function walk() {
       async () => {
         await call('rename?id=long&title=Back%20again');
         await sleep(1500);
-        return has('Back again*', inList);
+        return row('Back again').then(
+          () => true,
+          () => false,
+        );
       },
       60_000,
     );
@@ -599,25 +652,24 @@ async function walk() {
     await see('Second server*');
     const shown = await names();
     await chats();
-    await until('the threads of both', async () => pick(await all(), 'Cache the*', inList).length === 2);
+    await until('the threads of both', async () => pick(await all(), 'Cache the*, *', inList).length === 2);
     return shown;
   });
   await part(4, 'closed and opened again', async () => {
     await stopApp();
     await startApp();
     await resize(WIDE, HIGH);
-    await see('Back again*', inList, 20_000);
-    await until('the threads of both servers', async () => pick(await all(), 'Cache the*', inList).length === 2);
+    await see('Cache the*', inList, 20_000);
+    await until('the threads of both servers', async () => pick(await all(), 'Cache the*, *', inList).length === 2);
+    await row('Back again');
     await look('second start');
   });
   await part(34, 'the servers removed', async () => {
     await click('Settings*');
     for (const _ of [PORT, SECOND]) {
       await sleep(1000);
-      if (!(await has('Remove environment'))) {
-        if (!(await has(/^(Test|Second) server/))) await click('Environments*');
-        if (!(await has('Remove environment'))) await click(/^(Test|Second) server/);
-      }
+      if (!(await has(/^Manage (Test|Second) server$/))) await click('Environments*');
+      await click(/^Manage (Test|Second) server$/);
       await click('Remove environment');
       await click('Remove', (node) => node.button);
       await sleep(1500);

@@ -121,7 +121,7 @@ public static class PortDrive
             case "click":
                 SetCursorPos(number("x") - 1, number("y")); Thread.Sleep(20); SetCursorPos(number("x"), number("y"));
                 Send(Button(1, 0));
-                Send(Button(yes("right") ? 8u : 2u, 0)); Thread.Sleep(40); Send(Button(yes("right") ? 16u : 4u, 0));
+                Send(Button(yes("right") ? 8u : 2u, 0)); Thread.Sleep(ask.ContainsKey("hold") ? number("hold") : 40); Send(Button(yes("right") ? 16u : 4u, 0));
                 return Say("ok", true);
             case "type":
                 foreach (var c in (string)ask["text"]) Send(Stroke(0, c, 4), Stroke(0, c, 6));
