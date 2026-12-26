@@ -57,7 +57,7 @@ impl HeightIndex {
         self.prefix_sum(self.count)
     }
 
-    /// Update row `row`'s measured height. Returns `Some(delta)` if changed by > 0.5px.
+    /// Update row `row`'s measured height. Returns `Some(delta)` if it changed by > 0.5px, or got empty, or was.
     pub fn set_measured(&mut self, row: usize, height: f32) -> Option<f32> {
         if row >= self.count || !height.is_finite() {
             return None;
@@ -73,7 +73,7 @@ impl HeightIndex {
         self.waiting_rows -= usize::from(self.waits(row));
         // Also a height equal to the default is a measured one.
         self.measured[row] = true;
-        if diff.abs() <= 0.5 {
+        if diff.abs() <= 0.5 && (next_h == 0.0) == (cur_h == 0.0) {
             return None;
         }
         self.empty_rows = self.empty_rows + usize::from(next_h == 0.0) - usize::from(cur_h == 0.0);

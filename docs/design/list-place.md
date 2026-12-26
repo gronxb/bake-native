@@ -12,7 +12,7 @@ A `List` only noticed rows that came before its first row. A chat with a fixed f
 
 **The law** holds for every `List` with its own scroll area and every change of its data:
 
-- Away from its start, one row keeps its place on the screen. It is the first visible row, counted from the start, that is still in the data in its order.
+- Away from its start, one row keeps its place on the screen. It is the first visible row with a height, counted from the start, still in the data in order.
 - At its start, the list stays there.
 
 | List | Starts at | First visible row is counted from |

@@ -7,7 +7,7 @@
  * may have changed, and rows with a guess come before all others until they are measured again.
  */
 export function createEmptyRows() {
-  /** The items that were measured with a height of 0. Every other row that is 0 high is a guess. */
+  /** The rows that were measured with a height of 0. Every other row that is 0 high is a guess. */
   let measured = new Set();
   let guessesWait = false;
 
@@ -16,16 +16,23 @@ export function createEmptyRows() {
     get guessesWait() {
       return guessesWait;
     },
-    isGuess: (item) => !measured.has(item),
-    measure(item) {
-      measured.add(item);
+    isGuess: (row) => !measured.has(row),
+    measure(row) {
+      measured.add(row);
     },
-    forget(item) {
-      measured.delete(item);
+    forget(row) {
+      measured.delete(row);
     },
-    /** New data: items that went are let go. A new object in the place of one is a guess. */
-    keepOnly(data) {
-      if (measured.size) measured = new Set(data.filter((item) => measured.has(item)));
+    /** New data: a row is still measured while its key has the item that it was measured with. */
+    keepOnly(was, keyWas, data, keyOf) {
+      if (!measured.size) return;
+      const items = new Map();
+      if (was) for (const row of measured) items.set(keyWas ? keyWas(was[row], row) : row, was[row]);
+      measured = new Set();
+      data.forEach((item, row) => {
+        const key = keyOf ? keyOf(item, row) : row;
+        if (items.has(key) && items.get(key) === item) measured.add(row);
+      });
     },
     /**
      * The rows of `runs` that get an element. A run is `{ from, to, distance, fromEnd }`: empty rows that follow
@@ -33,7 +40,7 @@ export function createEmptyRows() {
      * Each run has one row, also above `limit`: without it nothing tells when the run grows. Then come the
      * guesses, then the others, up to `limit`.
      */
-    choose(runs, data, limit) {
+    choose(runs, limit) {
       const rows = new Set();
       const guesses = [];
       const known = [];
@@ -42,10 +49,10 @@ export function createEmptyRows() {
         let speaker = nearest;
         for (let n = 0; n < to - from; n++) {
           const row = fromEnd ? nearest - n : nearest + n;
-          if (measured.has(data[row])) {
+          if (measured.has(row)) {
             if (known.length < limit) known.push(row);
           } else {
-            if (measured.has(data[speaker])) speaker = row;
+            if (measured.has(speaker)) speaker = row;
             // One more than fits, to know that a guess waits.
             if (guesses.length <= limit + rows.size) guesses.push(row);
             else break;

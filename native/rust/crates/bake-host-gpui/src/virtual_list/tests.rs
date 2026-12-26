@@ -351,7 +351,7 @@ fn a_scroll_to_a_row_goes_along_with_that_row_when_rows_come_or_go() {
                     if !by_row {
                         list.scroll_to(list.scroll_offset, viewport);
                     }
-                    let keep = row_that_stays(edits, 38, 40, false);
+                    let keep = row_that_stays(edits, 38..=40, false);
                     cfg.item_count = 41 + edits[0].added as usize - edits[0].removed as usize;
                     let rows = RowsCommand { seq: 1, edits: edits.clone(), keep };
                     list.apply_rows(&rows, cfg.item_count, viewport);

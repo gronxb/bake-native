@@ -14,7 +14,7 @@ Rows of height 0 that follow each other are a **run**. A row without an element 
 
 | What happens | Marked |
 |---|---|
-| A row gets another item in the data | that row |
+| A row gets another item in the data: its key has another item than before | that row |
 | A row of a run grows | the other empty rows of that run |
 
 Empty rows get an element in this order ([empty-rows.json](list-place/empty-rows.json) has the cases):
@@ -26,7 +26,7 @@ Empty rows get an element in this order ([empty-rows.json](list-place/empty-rows
 | Target | How many empty rows get an element |
 |---|---|
 | web | `initialCount`, and more when there are more runs |
-| native | the slots that the rows with a height leave free |
+| native | at most the slots that the rows with a height leave free. On iOS and Android it is one per run when no run is inside the screen |
 
 | Part | Where |
 |---|---|
@@ -39,11 +39,13 @@ Once an empty row has no slot, a host asks for that attribute. It binds slot 655
 
 It asks again after JavaScript took over a baked first screen, and ends that when the list has no empty row any more. In between, JavaScript compares the items of each new `data`.
 
-A list without empty rows never has the attribute.
+A list that never had an empty row never has the attribute.
 
 On native, a row with a height on the screen always gets a slot before an empty one. When a run near the screen has none, a debug build warns once.
 
-The rows above the screen follow the rule of [list-place.md](list-place.md). [zero.json](list-place/zero.json) has Chromium's results for 27 changes with rows of height 0. The tests E1 to E4 of that page read it for every engine.
+The rows above the screen follow the rule of [list-place.md](list-place.md). [zero.json](list-place/zero.json) has Chromium's results for 30 changes with rows of height 0. The tests E1 to E4 of that page read it for every engine.
+
+Chromium never keeps the place of an empty row. The row that stays is the first visible one with a height.
 
 ## Alternatives
 
@@ -59,7 +61,7 @@ The rows above the screen follow the rule of [list-place.md](list-place.md). [ze
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
 | E1 | closed sections in Chromium, React and Octane | `pnpm exec vitest run tests/style-order/list-empty-rows.test.ts` | 22 passed | ⏳ |
-| E2 | the choice is the one in the table | in `native/rust`: `cargo test -p bake-core list_empty_rows`; at the root: `pnpm exec vitest run packages/core/src/list-empty-rows.test.ts` | 2 passed; 10 passed | ⏳ |
+| E2 | the choice is the one in the table | in `native/rust`: `cargo test -p bake-core list_empty_rows`; at the root: `pnpm exec vitest run packages/core/src/list-empty-rows.test.ts` | 2 passed; 15 passed | ⏳ |
 | E3 | the desktop list opens a row without a slot | in `native/rust`: `cargo test -p bake-host-gpui` | all tests pass | ⏳ |
 | E4 | Android binds no more rows than it has slots | in `native/android`: `gradlew :bakenative:testDebugUnitTest --tests '*ListEmptyRowsTest'` | 0 failed | ⏳ |
 | E5 | iOS makes a cell for a row of height 0 | `xcodebuild test` with `-only-testing:BakeNativeKitTests/BakeListEmptyRowsTests` | 0 failures | ⏳ |
@@ -75,4 +77,4 @@ The rows above the screen follow the rule of [list-place.md](list-place.md). [ze
 | Risk | Signal | Response |
 |---|---|---|
 | In one run some rows grow by state outside of the data, and the row with the element does not | Those rows stay closed | A known limit, in the public docs: put that state in the item |
-| More runs near the screen than free slots, on native | A section without a slot stays closed until a slot is free, also when its items change | A known limit: the slots are fixed. A debug build warns once, and the public docs say what `initialCount` must cover |
+| More runs near the screen than free slots, on native | A section without a slot stays closed until a slot is free, also when its items change | A known limit: the slots are fixed. A debug build warns once. The public docs ask for five times the headers on the screen: the runs up to a viewport away and the overscan rows of the desktop need slots too |

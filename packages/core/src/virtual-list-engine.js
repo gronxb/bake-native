@@ -54,7 +54,8 @@ export function createHeightIndex(count, defaultHeight) {
     const nextH = Math.max(0, height);
     const curH = rowHeight(row);
     const diff = nextH - curH;
-    if (Math.abs(diff) <= 0.5) return 0;
+    // Half a pixel is no change, unless the row gets a height at all, or loses it.
+    if (Math.abs(diff) <= 0.5 && (nextH === 0) === (curH === 0)) return 0;
     emptyRows += (nextH === 0) - (curH === 0);
     deltas[row] = nextH - dh;
     bitAdd(row + 1, diff);
@@ -221,14 +222,19 @@ export function createTimelineLayout({
     return Math.max(0, Math.min(maxScroll(), target));
   }
 
-  const isMeasured = (row) => keyOf !== undefined && keyedHeights.has(keyOf(lastDataRef[row], row));
+  const isEmpty = (row) => rowHeight(row) === 0;
+  const isMeasured = (row) =>
+    keyOf !== undefined && keyedHeights.has(keyOf(lastDataRef[row], row)) && !(isEmpty(row) && emptyRows.isGuess(row));
 
   /** Goes on to the goal with the heights known now. It is over when each row in view there is measured. */
   function followGoal() {
     scrollY = offsetOf(goal);
     if (isSticky) isPinnedToBottom = isAtEnd(scrollY);
     if (!(viewportHeight > 0)) return;
-    const { first, last } = rowsInView();
+    let { first, last } = rowsInView();
+    // The empty rows at the edges count too: the goal can be one of them.
+    while (first > 0 && isEmpty(first - 1)) first--;
+    while (last + 1 < itemCount && isEmpty(last + 1)) last++;
     for (let row = first; row <= last; row++) if (!isMeasured(row)) return;
     goal = null;
   }
@@ -280,7 +286,7 @@ export function createTimelineLayout({
     }
     const { first, last } = rowsInView();
     const edits = keyExtractor ? listRowEdits(lastDataRef, data, keyExtractor, last + 1) : null;
-    const row = rowThatStays(edits, first, Math.min(last, lastDataRef.length - 1), sticky && !isInverted);
+    const row = rowThatStays(edits, first, Math.min(last, lastDataRef.length - 1), sticky && !isInverted, isEmpty);
     if (holdsTop) {
       const upper = heights.rowAtOffset(scrollY - rowTop(0) + 0.5);
       holdsTop = row !== null && !rowsChangeBetween(edits, upper, row[0]);
@@ -365,7 +371,7 @@ export function createTimelineLayout({
       scrollY = Math.max(0, Math.min(newMax, target));
     }
 
-    if (data !== lastDataRef) emptyRows.keepOnly(data);
+    if (data !== lastDataRef) emptyRows.keepOnly(lastDataRef, keyOf, data, keyExtractor);
     lastCount = nextCount;
     lastDataRef = data;
     keyOf = keyExtractor;
@@ -399,10 +405,10 @@ export function createTimelineLayout({
   /** An empty row grew: the empty rows next to it that have no element may have grown with it. */
   function guessRunAround(row) {
     const shown = new Set(shownRows);
-    emptyRows.forget(lastDataRef?.[row]);
+    emptyRows.forget(row);
     for (const step of [-1, 1]) {
       for (let r = row + step; r >= 0 && r < itemCount && rowHeight(r) === 0; r += step) {
-        if (!shown.has(r)) emptyRows.forget(lastDataRef?.[r]);
+        if (!shown.has(r)) emptyRows.forget(r);
       }
     }
   }
@@ -417,9 +423,8 @@ export function createTimelineLayout({
     const delta = heights.setMeasured(row, measuredHeight);
     let askedAgain = false;
     if (rowHeight(row) === 0) {
-      const item = lastDataRef?.[row];
-      askedAgain = emptyRows.guessesWait && emptyRows.isGuess(item);
-      emptyRows.measure(item);
+      askedAgain = emptyRows.guessesWait && emptyRows.isGuess(row);
+      emptyRows.measure(row);
     } else if (wasEmpty) guessRunAround(row);
     // Also a height equal to the estimate is a measured one.
     if (key !== undefined && (delta !== 0 || !keyedHeights.has(key))) keyedHeights.set(key, rowHeight(row));
@@ -534,7 +539,7 @@ export function createTimelineLayout({
       });
       from = to;
     }
-    return emptyRows.choose(runs, lastDataRef, Math.max(1, limit));
+    return emptyRows.choose(runs, Math.max(1, limit));
   }
 
   return {
