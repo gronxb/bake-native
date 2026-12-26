@@ -114,6 +114,10 @@ class ListEmptyRowsTest {
         settle()
     }
 
+    private fun isShown(list: BakeRecyclerList, row: Int) = (0 until list.childCount).any {
+        list.metrics.adapterPosToDataRow(list.getChildAdapterPosition(list.getChildAt(it))) == row
+    }
+
     /** The rows with a height on the screen, and their tops. */
     private fun onScreen(list: BakeRecyclerList): List<Pair<Int, Int>> = (0 until list.childCount).map(list::getChildAt)
         .filter { it.height > 0 && it.top < 200 && it.bottom > 0 }
@@ -188,6 +192,8 @@ class ListEmptyRowsTest {
             assertTrue("$flags: section $opened stays closed", list.metrics.totalExtentDp() > 90f)
             open = -1
             commit()
+            val left = (0 until 303).filter { it % 101 != 0 && !list.metrics.isEmpty(it) }
+            println("$flags: section $opened, offset ${list.currentScrollOffsetDp().second}, still open $left, with a slot ${left.filter { it in rows }}")
             assertEquals("$flags: section $opened closes with one commit", 90f, list.metrics.totalExtentDp(), 0.1f)
         }
     }
@@ -206,15 +212,57 @@ class ListEmptyRowsTest {
         open = true
         repeat(5) { commit() }
         assertEquals("the reader stays", 50, onScreen(list).toMap()[404])
-        val seen = sortedSetOf<Int>()
+        // The first step takes row 404 off the screen.
+        val seen = onScreen(list).map { it.first }.toSortedSet()
         var steps = 0
         while (list.currentScrollOffsetDp().second > 0f && steps++ < 300) {
             list.scrollBy(0, -150)
             settle()
             seen += onScreen(list).map { it.first }
+            assertTrue("${list.childCount} views", list.childCount <= SLOTS)
         }
         assertEquals("rows never seen", emptyList<Int>(), (0..404).filter { it !in seen })
         assertEquals("JavaScript can stop", 0, asked)
+    }
+
+    /** The same from its end: there the lower edge stays, and the reader comes back down to the start. */
+    @Test
+    fun closedRowsThatOpenBelowTheReaderOfAnInvertedListAreAllSeenOnTheWayDown() {
+        var open = false
+        val list = list(433, LIST_FLAG_INVERTED) { if (it !in 3 until 403) 100f else if (open) 40f else 0f }
+        repeat(2) {
+            list.scrollToDp(0f, list.metrics.maxScrollDp() - 350f)
+            settle()
+        }
+        assertEquals("SETUP", listOf(405 to -50, 404 to 50, 403 to 150), onScreen(list))
+        open = true
+        repeat(5) { commit() }
+        assertEquals("the reader stays", 50, onScreen(list).toMap()[404])
+        val seen = onScreen(list).map { it.first }.toSortedSet()
+        var steps = 0
+        while (list.currentScrollOffsetDp().second < list.metrics.maxScrollDp() && steps++ < 300) {
+            list.scrollBy(0, 150)
+            settle()
+            seen += onScreen(list).map { it.first }
+        }
+        assertEquals("rows never seen", emptyList<Int>(), (0..404).filter { it !in seen })
+    }
+
+    @Test
+    fun aClosedSectionBesideTheScreenTakesOneSlotAndNoBindForEachRowThatScrollsBy() {
+        val list = list(500) { if (it in 3 until 403) 0f else 40f }
+        repeat(2) {
+            list.scrollToDp(0f, 130f)
+            settle()
+        }
+        assertEquals("SETUP: the closed rows are above", 403 to -10, onScreen(list).first())
+        assertEquals("one closed row has a slot", 1, rows.distinct().count { it in 3 until 403 && isShown(list, it) })
+        binds = 0
+        repeat(12) {
+            list.scrollBy(0, 10)
+            settle()
+        }
+        assertTrue("$binds binds for 3 rows", binds <= 4)
     }
 
     @Test
