@@ -1765,7 +1765,7 @@
     }
   },
   "fixed-box-red": {
-    "commit": "3b26c664af5f4739173b53e333d29576175129ca",
+    "commit": "a9933e36e893154f72e7db53552b946a9718f4db",
     "rust": true,
     "only": ["FixedBoxWordTests"],
     "expected": {
@@ -1775,7 +1775,7 @@
     }
   },
   "fixed-box-green": {
-    "commit": "671c11cfdd78715ee39f91692e864b741cdc0083",
+    "commit": "c59ff57da2ac0a6c91c417e318b7090fc5350acf",
     "rust": true,
     "only": ["FixedBoxWordTests"],
     "expected": {
