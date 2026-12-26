@@ -116,6 +116,18 @@ test('a signal list gets more slots than poolSize once the host needs them', () 
   assert.equal(slots().length, 38);
 });
 
+test('a new slot of a signal list starts with the row that the host asked for', () => {
+  closeDispatch();
+  const { page, open, slots, texts } = signalList();
+  open();
+  bind(page, 29, 150);
+  assert.equal(slots().length, 38);
+  assert.equal(texts()[29], 'row-150');
+  assert.equal(texts()[28], 'row-28');
+  bind(page, 29, 29);
+  assert.equal(texts()[29], 'row-29');
+});
+
 test('a signal list keeps an ask of its first commit until that commit has ended', async () => {
   closeDispatch();
   const { page, open, slots, texts } = signalList();
