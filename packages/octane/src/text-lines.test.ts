@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
+import { STYLE_KEY, encodeExtraInlineCss, encodePropsStyles } from '../../core/src/signal/style-keys.js';
 import { createTestRoot } from '../test/host-commands.js';
 import { loadPrimitives } from '../test/native-templates.ts';
 
@@ -39,6 +40,20 @@ test('the web gets the CSS line clamp, a native host numberOfLines and no displa
   const native = await hostText('ios', { numberOfLines: 2 });
   assert.equal(native.numberOfLines, 2);
   assert.deepEqual(native.style, { textOverflow: 'ellipsis', overflow: 'hidden' });
+});
+
+// Every such row of a list pays for this, so it goes to the host as numbers and not as CSS text to parse.
+test('a native host gets the end of the line as a number', async () => {
+  for (const numberOfLines of [1, 2]) {
+    for (const [style, value] of [
+      [undefined, 1],
+      [{ textOverflow: 'clip' }, 0],
+    ] as const) {
+      const host = (await hostText('ios', { numberOfLines, style })).style as any;
+      assert.equal(encodeExtraInlineCss(host), '');
+      assert.equal(encodePropsStyles({ style: host })?.get(STYLE_KEY.textOverflow)?.value, value);
+    }
+  }
 });
 
 for (const target of ['web', 'ios'] as const) {

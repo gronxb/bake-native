@@ -14,7 +14,7 @@ const { ActivityIndicator, CustomView, ScrollView, Switch, TextInput, defineCust
   await import('./components.js');
 const { createMockHost, createSignalSession, HANDLER_BUTTON, HANDLER_PRESS, HANDLER_PRESS_STATE } =
   await import('@bake-native/core/host');
-const { encodeExtraInlineCss } = await import('../../core/src/signal/style-keys.js');
+const { STYLE_KEY, encodeExtraInlineCss, encodePropsStyles } = await import('../../core/src/signal/style-keys.js');
 const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
 
@@ -195,6 +195,19 @@ test('numberOfLines ends a word that is too wide in an ellipsis, unless the app 
       [1, 'hidden', 'clip'],
       [2, 'hidden', 'ellipsis'],
       [2, 'hidden', 'clip'],
+    ],
+  );
+  // Every such row of a list pays for this, so it goes to the host as numbers and not as CSS text to parse.
+  assert.deepEqual(
+    texts.map(([, props]) => [
+      encodeExtraInlineCss(props.style),
+      encodePropsStyles({ style: props.style }).get(STYLE_KEY.textOverflow)?.value,
+    ]),
+    [
+      ['', 1],
+      ['', 0],
+      ['', 1],
+      ['', 0],
     ],
   );
   root.dispose();
