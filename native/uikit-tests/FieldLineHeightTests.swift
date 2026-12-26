@@ -9,13 +9,33 @@ import XCTest
 /// with, and a high field to compare the letters with.
 @MainActor
 final class FieldLineHeightTests: XCTestCase {
+  private var before: BakeBundleFonts!
+
+  override func setUp() async throws {
+    before = BakeBundleFonts.current
+    let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+      .appendingPathComponent("native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "SETUP: the font")
+    BakeBundleFonts.use(BakeBundleFonts(rules: [
+      BakeFontFaceRule(
+        family: "Field line", familyLower: "field line", weightMin: 400, weightMax: 400, italic: false,
+        unicodeRanges: [], fileURL: file, isVariable: false, order: 0
+      )
+    ]))
+  }
+
+  override func tearDown() async throws {
+    BakeBundleFonts.use(before)
+  }
+
   func testALineHeightOfTheFontSizeGivesTheNormalLineAndCutsNoLetter() throws {
     let js = """
       var css = '.line { font-size: 40px; color: #000; width: 280px; border-width: 0; padding: 0; ' +
-        'background-color: transparent; flex-shrink: 0 } ' +
+        'font-family: "Field line"; background-color: transparent; flex-shrink: 0 } ' +
         '.normal { line-height: normal } .one { line-height: 1 } .high { height: 100px }';
       if (!__bn.stylesheet(css, 'app.css')) throw new Error('SETUP: the style sheet was refused');
-      [[1, 'line normal'], [5, 'line one'], [5, 'line high']].forEach(function (one) {
+      [[1, 'line normal'], [5, 'line one'], [5, 'line high'], [5, 'line normal']].forEach(function (one) {
         var node = __bn.create(one[0]);
         __bn.className(node, one[1]);
         __bn.insert(__bn.root(), node, null);
@@ -32,17 +52,19 @@ final class FieldLineHeightTests: XCTestCase {
     let views = all(root)
     let text = try XCTUnwrap(views.compactMap { $0 as? BakeText }.first, "no text")
     let fields = views.compactMap { $0 as? BakeTextInput }
-    XCTAssertEqual(fields.count, 2)
-    let (one, high) = (try XCTUnwrap(fields.first), try XCTUnwrap(fields.last))
+    guard fields.count == 3 else { return XCTFail("SETUP: \(fields.count) fields") }
+    let (one, high, normal) = (fields[0], fields[1], fields[2])
     XCTAssertGreaterThan(text.bounds.height, 42, "SETUP: a normal line is higher than the font size")
     let devicePixel = 1 / window.screen.scale
     XCTAssertEqual(one.bounds.height, text.bounds.height, accuracy: devicePixel + 0.01)
+    XCTAssertEqual(normal.bounds.height, text.bounds.height, accuracy: devicePixel + 0.01, "line-height: normal")
 
     let whole = inkRows(high)
     XCTAssertGreaterThan(whole, 20 * Self.scale, "SETUP: the letters are drawn")
     XCTAssertLessThan(whole, 95 * Self.scale, "SETUP: nothing but the letters is drawn")
-    // The two fields may centre their letters at another part of a pixel, which can give one more soft row.
+    // The fields may centre their letters at another part of a pixel, which can give one more soft row.
     XCTAssertEqual(Double(inkRows(one)), Double(whole), accuracy: 1, "the rows of the letters")
+    XCTAssertEqual(Double(inkRows(normal)), Double(whole), accuracy: 1, "the rows of the letters, line-height: normal")
   }
 
   /// Six fields below each other: each is a whole number of device pixels high, and so is their sum, so no part of a
