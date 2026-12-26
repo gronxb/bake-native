@@ -68,7 +68,7 @@ class Parse(unittest.TestCase):
         clean, rows = run.CLEAN + "; new processes of known programs: helper at 14:00:00", "+1.25 %"
         self.assertEqual(run.printed(clean, rows, "f.txt", False), f"{clean}\n{rows}")
         self.assertEqual(run.printed("", rows, "f.txt", False), rows)
-        for alarm in ("SOMETHING OF OURS RAN BESIDE IT", "NOT KNOWN what ran beside its end"):
+        for alarm in ("SOMETHING RAN BESIDE IT", "LOAD OF OURS RAN BESIDE IT", "NOT KNOWN what ran beside its end"):
             said = run.printed(alarm, rows, "f.txt", False)
             self.assertTrue(said.startswith(alarm) and "f.txt" in said and "1.25" not in said, said)
             self.assertIn(rows, run.printed(alarm, rows, "f.txt", True))

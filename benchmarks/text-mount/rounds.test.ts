@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { blocksOf, waiting } from './android.mjs';
-import { alarmed, besideLine, lanesOf, lastLook, look, newSince, printed, watcher } from './beside.mjs';
+import { alarmed, besideLine, lanesOf, lastLook, look, marksOf, newSince, printed, watcher } from './beside.mjs';
 import { LIST, patternsOf, processesOf, unknown } from './host-processes.mjs';
 import { chance, changesOf, judge, median, orderOf, runsOf, summary } from './round-math.mjs';
 import { besideOf, checkedPlan, finishedRounds, lease, report, timeOf } from './rounds.mjs';
@@ -240,6 +240,56 @@ test('a lane that wakes during a lease is seen after its pair, also when its com
   expect(besideLine(found)).toContain('RAN BESIDE IT, 5 times: lane lane-b at 14:16:57');
 });
 
+/** An agent with `seconds` of processor time, that ran before the first look. */
+const agent = (seconds: string, pid = 95, parent = 1) =>
+  `\n   ${pid}     ${parent} me       Fri Dec 25 13:00:00 2026   ${seconds} /opt/agent/bin/agent serve secret`;
+/** The marks of a row with one look after each pair. */
+const agentRow = (...states: string[]) => {
+  const next = watcher('', () => {
+    const list = patternsOf(`${EMULATOR}\n/opt/agent/bin/agent # agent: a lane of ours`);
+    const ps = () => STARTED + states.shift()!;
+    return look({ lanes: LANES, patterns: list, ps, time: () => 1, user: 'me', self: 71 });
+  });
+  const looks = states.slice(1).map((_, i) => (i || next(), next()));
+  return { ...marksOf(looks), said: besideLine(looks.flat()) };
+};
+
+test('an agent on the list that works beside a pair voids the row', () => {
+  const { load, said } = agentRow(agent('1:10.00'), agent('1:10.03'), agent('1:22.50'), agent('1:22.52'));
+  expect(load).toBe(true);
+  expect(said).toBe('LOAD OF OURS RAN BESIDE IT, 1 times: an agent, 12.5 s of work');
+});
+
+test('an agent that stands still marks nothing, one that wakes marks its pair and is no load', () => {
+  expect(agentRow(agent('1:10.00'), agent('1:10.03'), agent('1:10.05'))).toMatchObject({ pairs: [], load: false });
+  const woke = agentRow(agent('1:10.00'), agent('1:10.02'), agent('1:10.50'), agent('1:10.52'), agent('1:10.54'));
+  expect(woke).toMatchObject({ pairs: [2, 3], load: false });
+  expect(woke.said).toBe('SOMETHING RAN BESIDE IT, 1 times: an agent, 0.5 s of work');
+});
+
+test('an agent that starts, ends or has started this script is seen too', () => {
+  expect(agentRow('', agent('0:00.05'), agent('0:00.06'))).toMatchObject({ pairs: [1, 2], load: false });
+  expect(agentRow('', agent('0:09.00'))).toMatchObject({ pairs: [1], load: true });
+  expect(agentRow(agent('1:10.00'), '')).toMatchObject({ pairs: [1], load: false });
+  // The shell of this script stands under the agent of the lane that times.
+  const under = (seconds: string) => agent(seconds, 1, 0);
+  expect(agentRow(under('2:00.00'), under('2:30.00'))).toMatchObject({ pairs: [1], load: true });
+});
+
+test('a lane without a file is watched through its agent, and one without an agent is an error', () => {
+  const lanes = lanesOf('lane-a agent\nlane-b agent');
+  const at = (state: string) => {
+    const patterns = patternsOf('/opt/ # agent: the lanes');
+    return look({ lanes, patterns, ps: () => STARTED.replace(/^.*qemu.*$/m, '') + state, user: 'me', self: 71 });
+  };
+  expect(newSince(at(agent('1:10.00')), at(agent('1:10.70')))).toMatchObject([{ agent: true, load: false }]);
+  expect(() => at('')).toThrow('no agent');
+});
+
+test('without the processor time in the lines of ps an agent is an error, not a quiet one', () => {
+  expect(() => agentRow(agent(''), agent(''))).toThrow('how long');
+});
+
 test('a process of ours that starts during a lease is seen with its time and without its arguments', () => {
   const times = { '/a/one.jsonl': 1, '/a/two.jsonl': 2 };
   const before = seen(STARTED, times);
@@ -254,7 +304,7 @@ test('a process of ours that starts during a lease is seen with its time and wit
     { process: 'helper', at: '14:24:09', listed: true },
   ]);
   expect(besideLine(found)).toBe(
-    'SOMETHING OF OURS RAN BESIDE IT, 1 times: git at 14:23:09; new processes of known programs: helper 1',
+    'SOMETHING RAN BESIDE IT, 1 times: git at 14:23:09; new processes of known programs: helper 1',
   );
   expect(() => seen(PS, times)).toThrow('does not say when');
   // The number of an ended process can come back.
@@ -275,7 +325,7 @@ test('the lanes are a fixed list, and a file that is gone is an error without it
 });
 
 const WOKE = { lane: 'lane-b', at: '14:23:10' };
-const ALARM = 'SOMETHING OF OURS RAN BESIDE IT, 1 times: lane lane-b at 14:23:10';
+const ALARM = 'SOMETHING RAN BESIDE IT, 1 times: lane lane-b at 14:23:10';
 const CLEAN = 'nothing of ours was seen beside it';
 
 test('what ran beside a lease is in the line of its round, and stands before the answer', () => {
