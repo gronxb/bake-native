@@ -9,6 +9,15 @@ const KINDS: [Tag; 2] = [Tag::ScrollView, Tag::List];
 /// 150 px that show ten rows of 50 px. An event of a list also has the height of its content, and whether it is at its end.
 fn boot(kind: Tag, flags: u32) -> BakeDesktopHost {
     let mut host = BakeDesktopHost::new(400., 600., 1.);
+    load(&mut host, kind, flags);
+    for _ in 0..3 {
+        frame(&mut host);
+    }
+    assert!(!host.has_pending_rafs(), "SETUP: the page is still");
+    host
+}
+
+fn load(host: &mut BakeDesktopHost, kind: Tag, flags: u32) {
     host.load_stylesheet("body { margin: 0 }");
     let js = format!(
         "var root = __bn.root(), page = __bn.create({view}), scroll = __bn.create({kind});
@@ -44,11 +53,6 @@ fn boot(kind: Tag, flags: u32) -> BakeDesktopHost {
         list_flags = StyleKey::ListFlags as u32,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "scroll.js").unwrap();
-    for _ in 0..3 {
-        frame(&mut host);
-    }
-    assert!(!host.has_pending_rafs(), "SETUP: the page is still");
-    host
 }
 
 /// What the window does for one frame. Gives the events in it.
@@ -154,6 +158,27 @@ fn a_node_that_is_removed_before_the_frame_gets_no_event() {
             assert_eq!(frame(&mut host), [""; 0], "{kind:?}");
         }
         assert!(!host.has_pending_rafs(), "{kind:?}: nothing waits");
+    }
+}
+
+/// The scroller of the next document has the same id.
+#[test]
+fn a_scroll_before_a_reload_is_not_told_in_the_next_document() {
+    let id = |host: &BakeDesktopHost| unsafe {
+        let page = (&(*host.doc.root).children)[0];
+        (*(&(*page).children)[0]).layout_id
+    };
+    for kind in KINDS {
+        let mut host = boot(kind, 0);
+        let before = id(&host);
+        eval(&host, "__bn.scrollTo(scroll, 0, 100, false)");
+        host.commit_current();
+        host.reset_document();
+        load(&mut host, kind, 0);
+        assert_eq!(id(&host), before, "SETUP: {kind:?}");
+        for _ in 0..2 {
+            assert_eq!(frame(&mut host), [""; 0], "{kind:?}");
+        }
     }
 }
 
