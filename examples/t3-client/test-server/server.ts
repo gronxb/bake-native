@@ -41,13 +41,16 @@ export interface TestServer {
   close(): Promise<void>;
 }
 
-export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<TestServer> {
+export async function startTestServer(port = 0, address = '127.0.0.1', label = 'Test server'): Promise<TestServer> {
   const scope = Effect.runSync(Scope.make());
   const origin = 'http://test-server.invalid';
   const host = await Effect.runPromise(
     makeFakeHost({
-      environmentId: EnvironmentId.make('environment-test'),
-      label: 'Test server',
+      // A client takes two addresses with one id for one server, so a server with a name of its own has its own id.
+      environmentId: EnvironmentId.make(
+        label === 'Test server' ? 'environment-test' : `environment-${label.toLowerCase().replaceAll(' ', '-')}`,
+      ),
+      label,
       httpBaseUrl: origin,
       pairingTokens: { [PAIRING_CODE]: {} },
       serverConfig: { providers: PROVIDERS },
@@ -143,7 +146,7 @@ export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const server = await startTestServer(Number(process.argv[2] ?? 0), process.argv[3]);
+  const server = await startTestServer(Number(process.argv[2] ?? 0), process.argv[3], process.argv[4]);
   addSampleThreads(server.conversations);
   addSampleMessages(server.conversations);
   console.log(`Pair with ${server.pairingUrl}`);
