@@ -33,25 +33,24 @@ class BakeListPaddingTest {
         }
 
         init {
-            frame.set(40, 120, 40 + case.width.toInt(), 120 + case.height.toInt())
             frame.horizontal = case.across
             metrics.setFlags(LIST_FLAG_DYNAMIC_HEIGHT or case.flags)
-            pad(case.edges)
+            place(case.edges, case.at)
             metrics.setConfig(case.count, 50f)
             for (row in 0 until case.count) metrics.recordMeasuredExtent(row, 50f)
         }
 
-        private fun pad(edges: BakeListEdges) {
+        private fun place(edges: BakeListEdges, at: PaddingCase.At) {
             frame.edges.set(edges)
-            metrics.setPadding(edges.paddingStart(case.across), edges.paddingEnd(case.across))
-            metrics.setViewportExtent(frame.alongDp)
+            frame.set(40, 120, 40 + case.width.toInt(), 120 + case.heightOf(at).toInt())
+            metrics.setScrollport(frame.alongDp, edges.paddingStart(case.across), edges.paddingEnd(case.across))
         }
 
         fun take(step: PaddingCase.Step) {
             if (step.row >= 0) metrics.onProgrammaticScroll(metrics.offsetOf(step.row))
             if (step.toEnd) metrics.onProgrammaticScroll(metrics.offsetOf(LIST_GOAL_END))
             if (!step.to.isNaN()) metrics.onProgrammaticScroll(step.to)
-            step.padding?.let(::pad)
+            step.padding?.let { place(it, step.at) }
             for ((row, height) in step.heights) metrics.recordMeasuredExtent(row, height)
             if (step.add > 0) metrics.setConfig(metrics.itemCount + step.add, 50f)
         }
@@ -66,13 +65,13 @@ class BakeListPaddingTest {
                 reports.bound(0, row)
                 val (x, y) = places.getValue(row)
                 val high = metrics.rowExtentDp(row)
-                if (case.across) listOf(x - offset, y, high, case.height - beside) else listOf(x, y - offset, case.width - beside, high)
+                if (case.across) listOf(x - offset, y, high, frame.heightDp - beside) else listOf(x, y - offset, case.width - beside, high)
             }
             // `scrollHeight` of a short list is its viewport in Chromium. Ours is less there, with padding and without.
             val (_, content, viewport) = event
             val got = listOf(offset, max(content, viewport), viewport, metrics.maxScrollDp() - offset) + rows
             val want = listOf(at.offset, at.content, at.viewport, at.fromEnd) + at.rows.flatten()
-            val toScroll = max(0f, core - if (case.across) case.width else case.height)
+            val toScroll = max(0f, core - if (case.across) case.width else frame.heightDp)
             return when {
                 got.size != want.size || got.zip(want).any { (a, b) -> abs(a - b) > 0.01f } -> "$got, not $want"
                 abs(toScroll - metrics.maxScrollDp()) > 0.01f -> "the core would scroll by $toScroll"

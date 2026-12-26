@@ -13,7 +13,7 @@ const { chromium } = createRequire(join(import.meta.dirname, '../e2e/package.jso
 const read = (path: string) => readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
 
 type Place = { offset: number; content: number; viewport: number; fromEnd: number; rows: number[][] };
-type Step = { to?: number | 'end'; row?: number; padding?: (number | string)[]; heights?: object; add?: number };
+type Step = { to?: number | 'end'; row?: number; height?: number; padding?: (number | string)[]; heights?: object; add?: number };
 type Case = {
   name: string;
   start: 'top' | 'inverted' | 'end';
@@ -25,6 +25,7 @@ type Case = {
   across?: boolean;
   rtl?: boolean;
   sticky?: number;
+  height?: number;
   at: Place;
   steps: (Step & { at: Place })[];
 };
@@ -58,9 +59,9 @@ function App(p) @{ ${list} }
 export default (props) => renderToString(App, props).html;`,
 };
 
-const styleOf = (c: Case, padding: Case['padding'] = c.padding) => ({
+const styleOf = (c: Case, { padding = c.padding, height = c.height ?? 150 }: Partial<Case> = {}) => ({
   width: 200,
-  height: 150,
+  height,
   borderWidth: c.border,
   borderStyle: 'solid',
   scrollbarWidth: 'none',
@@ -166,7 +167,7 @@ for (const name of ['react', 'octane'] as const)
             ...(c.start === 'end' && { stickyToBottom: true }),
             ...(c.alignToEnd && { alignToEnd: true }),
           };
-          const styles = [styleOf(c), ...c.steps.map((step) => styleOf(c, step.padding))];
+          const styles = [styleOf(c), ...c.steps.map((step) => styleOf(c, step))];
           const got = await page.evaluate(history, [c, own, styles, rowsOf(c.count)]);
           assert.deepEqual(
             got.map((state: any) => state.place),

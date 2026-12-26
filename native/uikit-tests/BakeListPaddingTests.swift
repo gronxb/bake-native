@@ -35,6 +35,7 @@ final class BakeListPaddingTests: XCTestCase {
     var offset: CGFloat?
     var toEnd = false
     var padding: BakeListEdges.Sides?
+    var changesTheBox = false
     var add = 0
     var heights: [Int: CGFloat] = [:]
     let at: At
@@ -50,10 +51,9 @@ final class BakeListPaddingTests: XCTestCase {
     let at: At
     let steps: [Step]
 
-    /// A box is never smaller than its own padding and border.
-    var size: CGSize {
-      let border = edges.border.top + edges.border.bottom
-      return CGSize(width: 200, height: max(150, edges.padding.top + edges.padding.bottom + border))
+    /// From the padding box. It is higher than usual when its own padding needs that.
+    func size(_ at: At) -> CGSize {
+      CGSize(width: 200, height: across ? 150 : at.viewport + edges.border.top + edges.border.bottom)
     }
 
     init(_ json: [String: Any]) {
@@ -82,6 +82,7 @@ final class BakeListPaddingTests: XCTestCase {
         next.toEnd = step["to"] as? String == "end"
         next.offset = next.toEnd || step["to"] == nil ? nil : number(step["to"])
         next.padding = hasPadding ? sides(step["padding"], isRightToLeft: false) : nil
+        next.changesTheBox = step["height"] != nil
         next.add = step["add"] as? Int ?? 0
         for (row, height) in step["heights"] as? [String: Any] ?? [:] { next.heights[Int(row) ?? -1] = number(height) }
         return next
@@ -103,7 +104,7 @@ final class BakeListPaddingTests: XCTestCase {
     let table = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
     let all = (table?["cases"] as? [[String: Any]] ?? []).map(Case.init)
     let ours = all.filter { !Self.leftOut.contains($0.name) }
-    XCTAssertEqual([all.count, ours.count], [30, 27], "SETUP: the names in leftOut are those of the table")
+    XCTAssertEqual([all.count, ours.count], [34, 31], "SETUP: the names in leftOut are those of the table")
     return ours
   }
 
@@ -115,7 +116,7 @@ final class BakeListPaddingTests: XCTestCase {
   private func metrics(_ c: Case) -> BakeListMetrics {
     var list = BakeListMetrics()
     list.syncConfig(itemCount: 0, itemHeight: 50, horizontal: c.across, flags: [], currentScrollOffset: 0)
-    list.setEdges(c.edges, box: c.size, currentScrollOffset: 0)
+    list.setEdges(c.edges, box: c.size(c.at), currentScrollOffset: 0)
     config(&list, c, count: c.count)
     for row in 0..<c.count { list.recordMeasuredExtent(row: row, extent: 50, currentScrollOffset: list.scrollOffset) }
     return list
@@ -133,7 +134,7 @@ final class BakeListPaddingTests: XCTestCase {
     if let offset = step.offset { list.onProgrammaticScroll(offset: offset) }
     if step.toEnd { list.onProgrammaticScroll(offset: list.maxScroll) }
     if let padding = step.padding {
-      list.setEdges(edgesWith(padding, of: c), box: c.size, currentScrollOffset: list.scrollOffset)
+      list.setEdges(edgesWith(padding, of: c), box: c.size(step.at), currentScrollOffset: list.scrollOffset)
     }
     for (row, height) in step.heights {
       list.recordMeasuredExtent(row: row, extent: height, currentScrollOffset: list.scrollOffset)
@@ -155,7 +156,7 @@ final class BakeListPaddingTests: XCTestCase {
     let want = [at.offset, at.content, at.viewport, at.fromEnd] + at.rows.flatMap(numbers)
     if !isClose(got, want) { return "\(got), not \(want)" }
     let core = list.edges.withBorder(list.contentSize)
-    let toScroll = max(0, c.across ? core.width - c.size.width : core.height - c.size.height)
+    let toScroll = max(0, c.across ? core.width - c.size(at).width : core.height - c.size(at).height)
     return abs(toScroll - list.maxScroll) > 0.01 ? "UIKit would scroll by \(toScroll)" : nil
   }
 
@@ -196,7 +197,7 @@ final class BakeListPaddingTests: XCTestCase {
   private func makeList(_ c: Case, reports: (BakeListCoreReports) -> Void = { _ in }) -> BakeCollectionList {
     let list = BakeCollectionList()
     reports(list.coreReports)
-    list.frame = CGRect(origin: CGPoint(x: 40, y: 120), size: c.size)
+    list.frame = CGRect(origin: CGPoint(x: 40, y: 120), size: c.size(c.at))
     for _ in 0..<14 { list.registerSlot(UIView(), at: -1) }
     list.setEdges(c.edges)
     list.setListConfig(itemCount: c.count, itemHeight: 50, horizontal: c.across, flags: c.flags)
@@ -222,7 +223,7 @@ final class BakeListPaddingTests: XCTestCase {
     if abs(offset - at.offset) > 0.01 { return "offset \(offset), not \(at.offset)" }
     let size = c.across ? core.width : core.height
     if abs(size - at.content - 2 * c.edges.border.top) > 0.01 { return "content \(size), not \(at.content) and the border" }
-    let port = CGRect(origin: .zero, size: c.size).insetBy(dx: c.edges.border.left, dy: c.edges.border.top)
+    let port = CGRect(origin: .zero, size: c.size(at)).insetBy(dx: c.edges.border.left, dy: c.edges.border.top)
     for (row, want) in zip(c.show, at.rows) {
       guard let cell = list.cellForItem(at: IndexPath(item: row, section: 0)) else {
         if want.intersects(port) { return "row \(row) is not there" }
@@ -234,10 +235,11 @@ final class BakeListPaddingTests: XCTestCase {
     return nil
   }
 
-  /// Those where a row gets another height need a row without a cell: the test above has them.
+  /// Those where a row gets another height need a row without a cell: the test above has them. The box changes in a commit
+  /// alone: the test below has that.
   @MainActor
   func testTheCellsAreWhereChromiumPutsTheRows() throws {
-    let cases = try readCases().filter { $0.steps.allSatisfy { $0.heights.isEmpty } }
+    let cases = try readCases().filter { $0.steps.allSatisfy { $0.heights.isEmpty && !$0.changesTheBox } }
     XCTAssertEqual(cases.count, 24, "SETUP: cases")
     var failures: [String] = []
     for c in cases {
@@ -251,6 +253,77 @@ final class BakeListPaddingTests: XCTestCase {
       if !lines.isEmpty { failures.append("\(c.name): " + lines.joined(separator: "\n    ")) }
     }
     XCTAssertTrue(failures.isEmpty, "\(failures.count) of \(cases.count):\n" + failures.joined(separator: "\n"))
+  }
+
+  /// The keyboard opens and closes, and the space for the home indicator changes with the box. Neither a layout between
+  /// the box and the rest of the commit nor the core sees an offset that was right only there.
+  @MainActor
+  func testTheBoxAndThePaddingOfOneCommitLimitTheOffsetTogether() throws {
+    let cases = try readCases().filter { $0.steps.contains(where: \.changesTheBox) }
+    XCTAssertEqual(cases.count, 4, "SETUP: cases")
+    for c in cases {
+      let host = BakeUIKitHost()
+      let page = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 500))
+      host.rootView = page
+      var table = host.nativeHost.makeVTable()
+      let doc = try XCTUnwrap(bake_native_doc_new(&table, Unmanaged.passUnretained(page).toOpaque()))
+      host.docPtr = BakeDocument(doc, host: host, content: page)
+      defer { host.docPtr = nil }
+      let node = try XCTUnwrap(bake_native_node_create(doc, 4))
+      bake_native_node_set_style(node, 110, Double(c.count), UInt8(BAKE_UNIT_POINT))
+      bake_native_node_set_style(node, 111, 50, UInt8(BAKE_UNIT_POINT))
+      bake_native_node_set_style(node, 113, Double(c.flags.rawValue), UInt8(BAKE_UNIT_POINT))
+      for _ in 0..<14 {
+        let slot = try XCTUnwrap(bake_native_node_create(doc, BAKE_VIEW_KIND_VIEW))
+        bake_native_node_set_style(slot, 4, 50, UInt8(BAKE_UNIT_POINT))
+        bake_native_node_insert(node, slot, nil)
+      }
+      bake_native_node_insert(try XCTUnwrap(bake_native_doc_root(doc)), node, nil)
+
+      func commit(_ padding: BakeListEdges.Sides, _ at: At, then: () -> Void = {}) {
+        let style = "width:200px;height:\(c.size(at).height)px;margin:120px 0 0 40px;"
+          + "border:\(c.edges.border.top)px solid;padding-bottom:\(padding.bottom)px"
+        bake_native_node_set_attr(node, "style", 5, style, style.utf8.count)
+        _ = bake_native_doc_commit(doc, 400, 500)
+        then()
+        host.flushPendingListUpdates()
+      }
+      commit(c.edges.padding, c.at)
+      let list = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeCollectionList)
+      list.layoutIfNeeded()
+      var core = CGSize.zero
+      let onContentSize = list.coreReports.onContentSize
+      list.coreReports.onContentSize = { core = $0; onContentSize?($0) }
+      var offsets: Set<CGFloat> = []
+      list.onScrollOffset = { offsets.insert($1.y) }
+      XCTAssertEqual(list.contentOffset.y, c.at.offset, "SETUP: \(c.name)")
+
+      for step in c.steps {
+        offsets = []
+        if step.toEnd { list.scrollToEnd(animated: false) }
+        if let padding = step.padding { commit(padding, step.at) { list.layoutIfNeeded() } }
+        list.layoutIfNeeded()
+        XCTAssertTrue(offsets.isSubset(of: [step.at.offset]), "\(c.name), \(step.name): \(offsets)")
+        if !step.changesTheBox { continue }
+        let line = difference(list, core, c, step.at)
+        XCTAssertNil(line, "\(c.name), \(step.name): \(line ?? "")")
+      }
+    }
+  }
+
+  /// A row scrolls under the border and is cut there, so a tap on the border is one on the list.
+  @MainActor
+  func testATapOnTheBorderHitsTheListAndNotTheRowUnderIt() throws {
+    let c = try XCTUnwrap(readCases().first { $0.name == "padding and a border" })
+    let list = makeList(c)
+    list.scrollToProgrammatic(CGPoint(x: 0, y: 20), animated: false)
+    list.layoutIfNeeded()
+    let row = try XCTUnwrap(list.cellForItem(at: [0, 0]))
+    XCTAssertEqual(row.frame.minY - list.contentOffset.y, -8, "SETUP: row 0 is under the upper border")
+    func hit(_ x: CGFloat, _ y: CGFloat) -> UIView? { list.hitTest(CGPoint(x: x, y: y + list.contentOffset.y), with: nil) }
+    XCTAssertTrue(hit(100, 1) === list)
+    XCTAssertTrue(hit(100, 149) === list)
+    XCTAssertTrue(hit(100, 3)?.isDescendant(of: row) == true)
   }
 
   /// The rows that stay in view keep their cells.
