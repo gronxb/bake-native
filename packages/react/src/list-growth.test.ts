@@ -6,7 +6,7 @@ import { reactRenderer } from './native-reconciler.js';
 
 const rows = Array.from({ length: 200 }, (_, id) => ({ id: `row-${id}` }));
 
-test('a native List shows more rows than initialCount once the host needs them', () => {
+function mountList() {
   const commands: any[] = [];
   const root = reactRenderer.createRoot({
     id: 'native',
@@ -32,8 +32,12 @@ test('a native List shows more rows than initialCount once the host needs them',
   show(rows);
   assert.equal(madeSlots(), 3);
   const bind = commands.find((c) => c.type === 'bind').listener.id;
-
   shown.length = 0;
+  return { root, bind, shown, show, madeSlots };
+}
+
+test('a native List shows more rows than initialCount once the host needs them', () => {
+  const { root, bind, shown, show, madeSlots } = mountList();
   root.dispatchEvent(bind, { slot: 29, position: 29 });
   assert.equal(madeSlots(), 38);
   // The rows that were there are not drawn again.
@@ -47,4 +51,18 @@ test('a native List shows more rows than initialCount once the host needs them',
   assert.deepEqual(shown, ['row-150']);
   show(rows.slice());
   assert.equal(madeSlots(), 38);
+});
+
+test('an ask and new data in one event draw each row once', () => {
+  const { root, bind, shown, show, madeSlots } = mountList();
+  const next = rows.map((row) => ({ id: `new-${row.id}` }));
+  root.runInput(() => {
+    root.dispatchEvent(bind, { slot: 29, position: 29 });
+    show(next);
+  });
+  assert.equal(madeSlots(), 38);
+  assert.deepEqual(
+    shown,
+    next.slice(0, 38).map((row) => row.id),
+  );
 });

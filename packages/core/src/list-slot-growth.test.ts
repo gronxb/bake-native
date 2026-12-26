@@ -71,18 +71,27 @@ test('an ask before the first commit is told by that commit', () => {
   assert.equal(slotsOf(pool), 50);
 });
 
-test('a list with fewer rows than slots has nothing to render for an ask', () => {
+test('an ask and new data before the render take one render', () => {
+  const pool = shownPool();
+  assert.equal(pool.bind(39, 39), true);
+  const next = pool.prepare(rows.slice(), 3);
+  assert.equal(next.slots.length, 50);
+  assert.equal(pool.commit(next), false);
+  assert.equal(pool.prepare(next.data, 3), next);
+});
+
+test('guard: a list with fewer rows than slots has nothing to render for an ask', () => {
   const pool = createListSlotPool(3, true);
   const first = pool.prepare(rows.slice(0, 2), 3);
   pool.bind(39, 1);
-  assert.equal(pool.commit(first), false);
+  assert.ok(!pool.commit(first));
 });
 
-test('a bind to a slot that is there, or that the next render brings, asks for nothing', () => {
+test('guard: a bind to a slot that is there, or that the next render brings, asks for nothing', () => {
   const pool = shownPool(24);
-  assert.equal(pool.bind(23, 180), false);
+  assert.ok(!pool.bind(23, 180));
   pool.update([], 24);
-  assert.equal(pool.bind(23, 180), false);
+  assert.ok(!pool.bind(23, 180));
   assert.equal(pool.capacity, 24);
 });
 
@@ -94,9 +103,9 @@ test('no slot has the number with which a host asks for items', () => {
   assert.equal(pool.bind(LIST_ASKS_FOR_ITEMS, 0), false);
 });
 
-test('a list in a scrolling page takes no ask of a host', () => {
+test('guard: a list in a scrolling page takes no ask of a host', () => {
   const pool = createListSlotPool(3);
   pool.update(rows, 3);
-  assert.equal(pool.bind(39, 39), false);
+  assert.ok(!pool.bind(39, 39));
   assert.equal(pool.capacity, 3);
 });
