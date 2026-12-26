@@ -45,7 +45,8 @@ impl<H: NativeHostConfig> Doc<H> {
     // consuming pending style/content updates needed when the subtree returns.
     unsafe fn clear_hidden_frames(&mut self, node: *mut Node, stats: &mut CommitStats) {
         let lifted = (*node).applied.lifted.is_some();
-        if lifted {
+        // A host puts native chrome outside the page, so it does not leave with the view over it either.
+        if lifted || (*node).is_chrome() {
             stats.host_calls += self.detach_view(node);
         }
         (*node).applied.place = PagePlace::ORIGIN;
@@ -147,6 +148,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 h: self.viewport_h,
             };
             (*node).applied.frame = Some(rf);
+            let n = &(*node).computed;
+            self.page_painted(node, n.background_color, n.opacity, page_background::Change::Paint);
             (rf, PagePlace::ORIGIN, (0.0, 0.0), rf)
         } else if hidden {
             (Frame::default(), PagePlace::ORIGIN, (0., 0.), Frame::default())
@@ -247,8 +250,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.host_calls += 1;
             }
             (*node).view = std::ptr::null_mut();
+            self.page_box_changed(node, page_background::Change::Kind);
             (*node).applied = Applied::default();
-            self.page_background_changed(page_background::Change::Kind);
             (*node).dirty |= DIRTY_INITIAL;
             dirty = (*node).dirty;
             recreated_view = true;
