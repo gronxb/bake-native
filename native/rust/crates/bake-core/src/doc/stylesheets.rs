@@ -111,6 +111,16 @@ impl DocCore {
         }
     }
 
+    /// Sets what the device says about motion and pointers. A host calls it before a first screen is loaded, and again
+    /// when it changes. As with a new color scheme, no transition runs from the old look.
+    pub unsafe fn set_device_media(&mut self, device: bake_css::DeviceMedia) {
+        if self.css.set_device_media(device) {
+            self.motion.active.clear();
+            self.motion.active_heights.clear();
+            self.mark_all_dirty_reset_css();
+        }
+    }
+
     /// Set the host's system text-size multiplier (Dynamic Type / Android `fontScale` / Windows
     /// Text size). Scales the initial root font size (`16px * clamp_font_scale(scale)`), so
     /// `rem`, `em`, font-size keywords, and RN numeric `fontSize`/`lineHeight` follow it while

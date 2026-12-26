@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use bake_css::{
-    ColorScheme, ComputedStyle as CssComputed, CssDirection, ElementState, MediaEnvironment,
+    ColorScheme, ComputedStyle as CssComputed, CssDirection, DeviceMedia, ElementState, MediaEnvironment,
     PseudoElement, Rgba, SafeAreaInsets,
 };
 
@@ -109,6 +109,21 @@ impl<B: CssBackend> CssEngine<B> {
             self.invalidate_resolvers();
         }
         changed
+    }
+
+    /// Returns whether styles depend on what changed. `matchMedia` hears of each change.
+    pub fn set_device_media(&mut self, device: DeviceMedia) -> bool {
+        let changed: Vec<_> = self.env.device.changed_features(&device).collect();
+        if changed.is_empty() {
+            return false;
+        }
+        self.env.device = device;
+        self.env_changes = self.env_changes.wrapping_add(1);
+        let asked = self.sheets.iter().any(|sheet| bake_css::asks_media(&sheet.raw, &changed));
+        if asked {
+            self.invalidate_resolvers();
+        }
+        asked
     }
 
     pub fn set_font_scale(&mut self, font_scale: f32) -> bool {
