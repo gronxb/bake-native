@@ -2,6 +2,6 @@
 .row { align-items: center; justify-content: center; height: 96px; border-radius: 6px; background-color: #e5e7eb; }
 .menu { align-items: center; justify-content: center; width: 96px; height: 56px; border-radius: 6px; background-color: #bfdbfe; }
 .list { height: 216px; }
-.off { align-items: center; justify-content: center; height: 72px; background-color: #f3f4f6; }
+.off { flex-shrink: 0; align-items: center; justify-content: center; height: 72px; background-color: #f3f4f6; }
 .small { align-items: center; justify-content: center; width: 96px; height: 48px; border-radius: 6px; background-color: #d1d5db; }
-.rest { height: 600px; background-color: #ffffff; }
+.rest { flex-shrink: 0; height: 600px; background-color: #ffffff; }
