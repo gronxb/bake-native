@@ -181,7 +181,6 @@ internal open class BakeStackFragment : Fragment() {
         attachedToRuntime = false
         isOpen = false
         marks.clear()
-        stacks.remove(this)
         back.remove()
         main.removeCallbacksAndMessages(null)
         if (isAdded) childFragmentManager.removeOnBackStackChangedListener(stackChanges)
