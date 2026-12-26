@@ -225,11 +225,26 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" --compile
-      - name: 'Expected green: the whole iOS suite, 800 tests, at #980'
+      - name: 'Expected green: the whole iOS suite, 799 tests, at #980'
         if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" whole-suite-980
+      - name: 'Expected green: the 8 drawn line tests of the parity build, at #980 as the step before left it'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        shell: bash
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: |
+          test "$(git rev-parse HEAD)" = 669225311503ec4e1f11b1bbf2387f29cf73d814
+          result="$RUNNER_TEMP/BakeNativeKitDrawnLines.xcresult"
+          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result" \
+            -derivedDataPath "$RUNNER_TEMP/drawn-lines" \
+            -only-testing:BakeNativeKitTests/BakeTextDrawnLinesTests \
+            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES'
+          xcrun xcresulttool get test-results tests --path "$result" |
+            jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
+              (unique | length) == 8 and (any(startswith("testANormalBuild")) | not)'
       - name: 'Expected red: one of 9 tests of narrow text, without the inset'
         if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:

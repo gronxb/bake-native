@@ -295,7 +295,6 @@
       "BakeStorageAndStreamLogicTests/testWriteCStringHandlesNilZeroCapEmptyAndAsciiTruncation": "passed",
       "BakeStorageAndStreamLogicTests/testWriteCStringPreservesMultiByteUTF8ScalarBoundaries": "passed",
       "BakeTextDrawnLinesTests/testANormalBuildRecordsNothing": "passed",
-      "BakeTextDrawnLinesTests/testAParagraphSaysThatItDrawsTheLinesOfTheCore": "passed",
       "BakeTextLayoutLogicTests/testAFieldHasItsTextInTheMiddleOfItsLine": "passed",
       "BakeTextLayoutLogicTests/testAlignmentMappingForLabelsAndFields": "passed",
       "BakeTextLayoutLogicTests/testAnAutomaticUnderlineCountsFromTheExactBaseline": "passed",
