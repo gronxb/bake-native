@@ -110,7 +110,8 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: .
         run: |
-          inputs=$(node tools/ci-hermes-inputs.ts windows)
+          if [ -f tools/ci-hermes-inputs.ts ]; then inputs=$(node tools/ci-hermes-inputs.ts windows)
+          else inputs=old-$(git ls-files -s -- tools/build-hermes native/hermes | sha256sum | cut -d" " -f1); fi # commits on v0.13.0
           commit=$(node -p "require('./packages/core/compat.json').hermes.commit")
           echo "key=hermes-vm-win32-x64-macosx-$commit-$inputs" >> "$GITHUB_OUTPUT"
       - name: Restore the Hermes VM
