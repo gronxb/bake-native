@@ -19,7 +19,7 @@ use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// CRED_MAX_CREDENTIAL_BLOB_SIZE.
 const MAX_BLOB: usize = 5 * 512;
@@ -46,9 +46,9 @@ trait Machine {
     fn put_part(&self, file: &str) -> Result<(), String>;
     fn delete_file(&self, file: &str) -> Result<(), String>;
 
-    /// Until the file is dropped, no other process of this app writes. None where the lock cannot be had: that stops
-    /// no write, because most apps are one process.
-    fn lock(&self) -> Option<fs::File>;
+    /// Until the file is dropped, no other process of this app writes. None where there can be no lock file: that stops
+    /// no write, because most apps are one process. An error when another process holds it for too long.
+    fn lock(&self) -> Result<Option<fs::File>, String>;
     /// How many values went from their credential into a file.
     fn moved(&self) -> &AtomicUsize;
 }
@@ -108,7 +108,7 @@ fn get(m: &impl Machine, name: &str) -> Result<Option<Vec<u8>>, String> {
 
 fn set(m: &impl Machine, name: &str, value: &[u8]) -> Result<(), String> {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    let _alone = m.lock();
+    let _alone = m.lock()?;
     let file = file_name(m, name)?;
     let now = credential(m, name)?;
     if value.len() <= MAX_BLOB && !matches!(now, Credential::Taken) {
@@ -130,7 +130,7 @@ fn set(m: &impl Machine, name: &str, value: &[u8]) -> Result<(), String> {
 
 fn delete(m: &impl Machine, name: &str) -> Result<(), String> {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    let _alone = m.lock();
+    let _alone = m.lock()?;
     let file = file_name(m, name)?;
     // The credential goes first: without the file, an older value in it would come back.
     if matches!(credential(m, name)?, Credential::Own(_)) {
@@ -188,15 +188,27 @@ impl Windows {
     fn current() -> Self {
         Self { folder: AppDirectories::current().secrets.clone() }
     }
+
+    fn lock_within(&self, patience: Duration) -> Result<Option<fs::File>, String> {
+        let open = |folder: &PathBuf| fs::create_dir_all(folder).and_then(|()| fs::File::create(folder.join("lock"))).ok();
+        let Some(file) = self.folder.as_ref().and_then(open) else { return Ok(None) };
+        let start = Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Some(file)),
+                Err(fs::TryLockError::Error(_)) => return Ok(None),
+                Err(fs::TryLockError::WouldBlock) if start.elapsed() >= patience => {
+                    return Err("another process of this app does not finish its write".into());
+                }
+                Err(fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+    }
 }
 
 impl Machine for Windows {
-    fn lock(&self) -> Option<fs::File> {
-        let folder = self.folder.as_ref()?;
-        fs::create_dir_all(folder).ok()?;
-        let file = fs::File::create(folder.join("lock")).ok()?;
-        file.lock().ok()?;
-        Some(file)
+    fn lock(&self) -> Result<Option<fs::File>, String> {
+        self.lock_within(Duration::from_secs(5))
     }
 
     fn moved(&self) -> &AtomicUsize {
@@ -533,9 +545,9 @@ mod tests {
     }
 
     impl Machine for Memory {
-        fn lock(&self) -> Option<fs::File> {
+        fn lock(&self) -> Result<Option<fs::File>, String> {
             self.meet("lock");
-            None
+            Ok(None)
         }
 
         fn moved(&self) -> &AtomicUsize {
@@ -670,12 +682,18 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("bakenative-secrets-lock-{}", std::process::id()));
         let w = Windows { folder: Some(folder.join("deep")) };
         let other = || fs::File::create(folder.join("deep").join("lock")).unwrap().try_lock().is_ok();
-        let held = w.lock().unwrap();
+        let held = w.lock().unwrap().unwrap();
         assert!(!other(), "another process writes at the same time");
-        drop(held);
+        w.lock_within(Duration::from_millis(20)).unwrap_err();
+        std::thread::scope(|scope| {
+            let next = scope.spawn(|| w.lock().unwrap().is_some());
+            std::thread::sleep(Duration::from_millis(50));
+            drop(held);
+            assert!(next.join().unwrap(), "a write goes on when the other one ends");
+        });
         assert!(other());
         fs::remove_dir_all(folder).unwrap();
-        assert!(Windows { folder: None }.lock().is_none());
+        assert!(Windows { folder: None }.lock().unwrap().is_none());
 
         // Both writes ask for it before they look at anything.
         for work in [|m: &Memory| set(m, "s/k", &[b'x'; 3000]), |m: &Memory| delete(m, "s/k")] {
