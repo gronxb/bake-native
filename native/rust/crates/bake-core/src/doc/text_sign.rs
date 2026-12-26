@@ -108,9 +108,12 @@ impl<H: NativeHostConfig> Doc<H> {
         if cut_here == Some(false) && node.inline_items != 0 {
             meta.text_overflow = 0;
         } else if meta.text_overflow != 0 || cut_here == Some(true) {
+            // A clamp can still cut a `nowrap` paragraph: a part of it with `white-space: normal` has its own lines.
+            // Then the sign follows a word, as under any clamp (Chromium 159.0.8154.6, nowrap.cjs, "wrapping part").
+            let at_letter = meta.text_overflow != 0 && node.computed.inherited.white_space == 1;
             let own = self.ellipsis_width;
             meta.text_overflow = self.measurement().sign(node, own) as u8;
-            if node.computed.inherited.white_space == 1 {
+            if at_letter {
                 meta.text_overflow |= CUT_AT_LETTER;
             }
         }

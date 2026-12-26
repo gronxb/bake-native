@@ -111,9 +111,11 @@ class TextCutAtLetterTest {
     /** The line was too long, so there is no free room to share out: it starts at the start edge. */
     @Test
     fun theCutLineStandsAtTheStartEdge() {
-        val start = view(LIST, 120).picture()
-        assertTrue("SETUP: ink up to the sign, ${start.ink()}", start.ink().last in 112..119)
-        for (align in 1..3) assertTrue("align $align", view(LIST, 120, align = align).picture().sameAs(start))
+        // "Internation" and the sign need 99 px, and the next letter does not fit in the 5 px that are left.
+        val word = "Internationalization"
+        val start = view(word, 104).picture()
+        assertTrue("SETUP: free room, ${start.ink()}", start.ink().last in 96..100)
+        for (align in 1..3) assertTrue("align $align", view(word, 104, align = align).picture().sameAs(start))
         // A text that fits still goes where `text-align` says.
         assertTrue("fits", view("Cache", 120, align = 2).picture().ink().first > 60)
     }
