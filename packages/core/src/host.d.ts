@@ -350,6 +350,17 @@ export declare function createListSlotPool(
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
+/** Work that waits for the end of the running commit: call `enter` and `leave` around each commit. */
+export declare function createLater(): {
+  enter(): void;
+  leave(): void;
+  readonly busy: boolean;
+  readonly waits: boolean;
+  run(): void;
+  push(work: () => void): void;
+  idle(work: () => void): void;
+  dispose(): void;
+};
 export declare function createMeasureRounds(list: {
   apply(row: number, key: string, height: number): boolean;
   hasRow(row: number, key: string): boolean;

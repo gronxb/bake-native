@@ -5,6 +5,7 @@
 
 import {
   createAdoptionSession,
+  createLater,
   createListSlotPool,
   HANDLER_INPUT,
   HANDLER_PRESS,
@@ -25,6 +26,17 @@ export function createOctaneSignalAdapter(bnOverride) {
     const bn = bnOverride || globalThis.__bn;
     if (!bn) throw new Error('BakeNative Octane adapter: globalThis.__bn is not installed');
     return bn;
+  };
+
+  // A host can bind a row in the middle of a commit, where the page takes no change.
+  const later = createLater();
+  const commit = () => {
+    later.enter();
+    try {
+      getBn().commit();
+    } finally {
+      later.leave();
+    }
   };
 
   const handlersByKey = new Map();
@@ -81,7 +93,7 @@ export function createOctaneSignalAdapter(bnOverride) {
       if (Object.is(v, value)) return;
       value = v;
       for (const fn of subs) fn(value);
-      getBn().commit();
+      commit();
     };
     read.subscribe = (fn) => {
       subs.add(fn);
@@ -260,7 +272,7 @@ export function createOctaneSignalAdapter(bnOverride) {
           if (!pool.bind(slot, row)) return;
           const bn = getBn();
           for (const slotNode of newSlots()) bn.insert(node.handle, slotNode.handle, null);
-          bn.commit();
+          commit();
         },
         onUnbind() {},
       },
@@ -276,23 +288,38 @@ export function createOctaneSignalAdapter(bnOverride) {
     const rootHandle = tree ? tree.root : bn.root();
     parent = rootHandle;
     adoption = tree && createAdoptionSession(bn, rootHandle, tree.children);
+    // Until the tree is in the page an event waits, as in a commit.
+    later.enter();
     try {
       const top = buildTree();
       if (top && !top.adopted) bn.insert(rootHandle, top.handle, null);
       adoption?.finish();
+      parent = null;
+      adoption = null;
+      // The first commit already binds the rows of a list.
+      globalThis.__bnDispatch = (key, type, payload, extra) => dispatch(key, type, payload, extra);
+      commit();
     } finally {
       parent = null;
       adoption = null;
+      later.leave();
     }
-    bn.commit();
-
-    globalThis.__bnDispatch = (key, type, payload, extra) => dispatch(key, type, payload, extra);
     return { hydrated, root: rootHandle };
   }
 
   function dispatch(key, type, payload, extra) {
     const entry = handlersByKey.get(key);
     if (!entry) return false;
+    // The host waits for the answer to a press. Everything else keeps the order of the host.
+    if (type === 'press' || !later.waits) return deliver(entry, type, payload, extra);
+    later.push(() => {
+      if (handlersByKey.get(key) === entry) deliver(entry, type, payload, extra);
+    });
+    if (!later.busy) later.run();
+    return true;
+  }
+
+  function deliver(entry, type, payload, extra) {
     if (type === 'press' && entry.onPress) {
       entry.onPress(payload);
       return true;
