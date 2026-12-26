@@ -132,8 +132,8 @@ export const operations: Operation[] = [
             ints: [
               word('run.argb'),
               small('run.weight'),
-              // Bit 0 is italic. Bits 1 and 2 are `font-synthesis`.
-              small('(run.italic | (run.synthesis << 1))'),
+              // Bit 0 is italic. Bits 1 and 2 are `font-synthesis`. Bit 3: the letters join those of the run before.
+              small('(run.italic | (run.synthesis << 1) | (u8::from(run.joins_previous) << 3))'),
               small('run.text_decoration'),
             ],
           },
