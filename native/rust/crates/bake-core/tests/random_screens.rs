@@ -249,7 +249,8 @@ impl Screen {
         line("image, control, custom", &(image, control, custom));
         line("sticky", sticky);
         line("list", &(list_config, list_scroll_to));
-        let scroll_to = scroll_to.filter(|&to| to != (0., 0., false) || !matches!(kind, HostNodeKind::Root | HostNodeKind::ScrollView));
+        // -0 is the same place as 0.
+        let scroll_to = scroll_to.map(|(x, y, animated)| (x + 0., y + 0., animated)).filter(|&to| to != (0., 0., false) || !matches!(kind, HostNodeKind::Root | HostNodeKind::ScrollView));
         line("scroll, focus, direct opacity", &(scroll_to, focused, opacity_direct));
         line("handlers", &handlers);
         line("accessibility", &a11y.as_ref().filter(|a| **a != unsafe { OwnedA11y::from_raw(&ResolvedA11y::default()) }));
