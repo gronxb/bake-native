@@ -22,6 +22,7 @@ import {
   listRowKey,
   encodeListFlags,
   listPageTop,
+  syncTimelineViewport,
   usesTimelineScrollport,
   validateListProps,
   mergeStyle,
@@ -361,14 +362,9 @@ function TimelineWebList({
   useLayoutEffect(() => {
     const node = el.current;
     if (!node) return;
-    const vh = node.clientHeight || 0;
-    if (vh !== layout.viewportHeight) {
-      layout.setViewport(vh);
-      syncDomScroll(layout.scrollY);
-      rerender();
-    } else {
-      syncDomScroll(layout.scrollY);
-    }
+    const changed = syncTimelineViewport(node, layout);
+    syncDomScroll(layout.scrollY);
+    if (changed) rerender();
     rounds.rendered();
   });
 
@@ -411,7 +407,7 @@ function TimelineWebList({
       rerender();
     };
     const onResize = () => {
-      layout.setViewport(node.clientHeight || 0);
+      syncTimelineViewport(node, layout);
       syncDomScroll(layout.scrollY);
       rerender();
     };
@@ -457,7 +453,7 @@ function TimelineWebList({
       key: keys[place],
       index: i,
       item: data[i],
-      top: layout.rowTop(i),
+      top: layout.rowTopInside(i),
       itemHeight: resolvedHeight,
       dynamic,
       keyExtractor,
@@ -466,7 +462,6 @@ function TimelineWebList({
       onMeasure: rounds.measure,
     }),
   );
-  const contentH = layout.contentHeight();
   return h(
     'div',
     {
@@ -474,7 +469,7 @@ function TimelineWebList({
       role: 'list',
       className: className ? 'bake-view ' + className : 'bake-view',
       style: mergeStyle(
-        { position: 'relative', overflowY: 'auto', '--bake-virtual-height': contentH + 'px' },
+        { position: 'relative', overflowY: 'auto', '--bake-virtual-height': layout.heightInside() + 'px' },
         hostStyle(listKind, style),
       ),
       'data-bake-virtual': `${resolvedHeight} ${data.length} ${Math.max(initialCount, rows.length)} ${overscan}`,
