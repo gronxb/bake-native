@@ -305,6 +305,8 @@ Web builds (`bake build --target web`) mount into `#root`. Put `#root` inside a 
 
 `<ScreenStack>` fills its parent (`height: 100%`) when the parent has a definite height. Full-page mounts fall back to `100vh` (minus any tab bar space). A [`<List>` without a `style` prop](/docs/guides/lists#page-scroll-lists) listens to the nearest vertically scrolling ancestor and updates as rows or container sizes change.
 
+An open `Modal` covers the page around the container, but does not block it. See [When a web page surrounds your app](/docs/reference/api-modal#layers-web).
+
 ## Measure embedding cost [#embedding-cost]
 
 Compare release builds on the same device with and without the embedded screen. Time the same host action until the first visible frame in each build and subtract the baseline. In the embedded build, `firstCommitMs` measures the snapshot commit alone.

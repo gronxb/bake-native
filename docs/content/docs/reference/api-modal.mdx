@@ -102,9 +102,11 @@ Use padding to inset the content. A margin moves the layer without making it sma
 
 `Overlay` is a `Modal` with a transparent background that lets taps through. Import it from the same package.
 
-An open `Modal` or `Overlay` is above everything else in your app. The `opacity`, `transform`, `overflow` and `zIndex` of its parent views do not change it.
+An open `Modal` or `Overlay` is above every view in your app. The `opacity`, `transform`, `overflow` and `zIndex` of its parent views do not change it.
 
 On the web, this is true from the next release. In version 0.13.0, the parent views can fade the layer, move it, clip it or put it under other content.
+
+An [`Alert`](/docs/reference/api-alert) that opens later is above the layer.
 
 To show a message above an open `Modal`, use an `Overlay` with a higher `level`:
 
@@ -116,23 +118,57 @@ To show a message above an open `Modal`, use an `Overlay` with a higher `level`:
 
 ### When a web page surrounds your app [#layers-web]
 
-From the next release, an open layer is also above the web page around your app. The background of a `Modal` then hides a toast that the page draws, whatever the toast's `z-index` is. Show the message from your app instead.
+From the next release, an open layer is also above the web page around your app. The white background of a `Modal` then hides a toast that the page draws, whatever the toast's `z-index` is. Show the message from your app instead.
 
-A `Modal` blocks only your app. The page around it is covered, but the keyboard and screen readers can still reach it. Set [`inert`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/inert) on that part of the page while the `Modal` is open.
+A popover or dialog that the page opens later is still above the layer.
+
+A `Modal` blocks only your app. The page around it is covered, but the keyboard and screen readers can still reach it.
+
+To block the page too, set [`inert`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/inert) on the elements beside your app, such as the page's header and menu. Remove it when the `Modal` closes.
+
+```ts title="src/blockPage.web.ts"
+export function blockPage(blocked: boolean) {
+  // The elements beside your app. Change the selector to match your page.
+  for (const element of document.querySelectorAll<HTMLElement>('body > header, body > nav')) {
+    element.inert = blocked; // [!code ++]
+  }
+}
+```
+
+```ts title="src/blockPage.ts"
+export function blockPage(_blocked: boolean) {} // The other platforms have no page.
+```
+
+Call it in the component that holds the `open` state of the `Modal`:
+
+```ts
+useEffect(() => {
+  blockPage(open);
+  return () => blockPage(false);
+}, [open]);
+```
+
+<Callout type="warn" title="Do not set inert around your app">
+  Do not set `inert` on an element that contains your app (`#root`). The `Modal` would stop working too, and the user could not close it.
+</Callout>
+
+To give your app only a part of the page, see [Embed inside a web page](/docs/guides/brownfield#web-container).
 
 | Browser | An open layer from the next release |
 |---|---|
 | Chrome 114, Firefox 125, Safari 17.4 or later | It is above the whole page. |
-| Chrome 105 to 113, Firefox 112 to 124 | It opens, but its parents can fade it, clip it or put it under other content. |
+| Chrome 105 to 113, Firefox 112 to 124 | It opens, but its parents can fade it, move it, clip it or put it under other content. |
 | Older versions | Not supported. |
 
 <Callout title="Always add a close button">
   The modal stays open until your state sets `visible` to `false`.
   `Modal` blocks outside taps by default. `Overlay` passes them through by default.
 
-  With the default `level`, an `Overlay` that opens after a `Modal` is drawn above it and still takes taps and clicks. The rest of your app behind the `Modal` does not. On the web, the same is true for the keyboard and screen readers.
+  With the default `level`, an `Overlay` that opens after a `Modal` is drawn above it and still takes taps and clicks. The rest of your app behind the `Modal` does not.
 
-  From the next release, that includes content that you add to your app while the `Modal` is open. In version 0.13.0, a screen reader can still read such content on the web.
+  On the web, from the next release, the keyboard and screen readers also reach the `Overlay`. They do not reach the rest of your app, including content that you add while the `Modal` is open.
+
+  In version 0.13.0, the keyboard cannot reach an `Overlay` above a `Modal`. A screen reader can still read content that you add while the `Modal` is open.
 
   Use `onPressOutside` for taps and `onRequestClose` for Back or Escape. Drags and cancelled taps trigger neither callback.
 
