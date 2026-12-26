@@ -122,10 +122,11 @@ impl<H: NativeHostConfig> Doc<H> {
         for i in 0..self.scroll_wishes.len() {
             let ScrollWish { node, to } = self.scroll_wishes[i];
             let Target::Offset { x, y, animated } = to else { continue };
+            let wanted = (x, y);
             let (x, y) = self.within_new_range(node, x, y);
             if (x, y) == ((*node).scroll_x, (*node).scroll_y) {
                 if (*node).kind == Tag::List && !self.scroll_moves.contains(&node) {
-                    self.tell_scroll(node, false);
+                    self.tell_list_wish(node, wanted);
                 }
                 continue;
             }
@@ -143,6 +144,18 @@ impl<H: NativeHostConfig> Doc<H> {
             self.note_unreported_scroll(node);
         }
         self.scroll_wishes.clear();
+    }
+
+    /// The rows of a new list count with their estimates, which can be lower than its box while the rows are not. So the
+    /// host hears of the wish as it is, and limits it by the heights that it knows. The offset of the document stays
+    /// within the range until the host reports another one.
+    unsafe fn tell_list_wish(&mut self, node: *mut Node, (x, y): (f32, f32)) {
+        if (*node).view.is_null() {
+            return;
+        }
+        let known = |wanted: f32, now: f32| if wanted.is_finite() { wanted.max(0.) } else { now };
+        let (x, y) = (known(x, (*node).scroll_x), known(y, (*node).scroll_y));
+        self.host.set_scroll_to(H::view_from_raw((*node).view), x, y, false);
     }
 
     pub(super) unsafe fn tell_scroll(&mut self, node: *mut Node, animated: bool) {
