@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use bake_core::doc::HostFontMetrics;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 use bake_host_gpui::host::DesktopDoc as Doc;
@@ -142,7 +143,14 @@ fn each_placed_piece_has_its_line_and_the_ellipsis_has_none() {
             ),
         ] {
             let mut doc = document();
-            doc.styled_measure = Some(|_, _, text, _, _, _, _, _, _, _| Some((text.chars().count() as f32 * 10., 20.)));
+            // The core places a plain text only when its host says that it needs more than one line.
+            doc.styled_measure = Some(|_, _, text, _, _, _, _, max_width, _, _| {
+                let width = text.chars().count() as f32 * 10.;
+                Some((width.min(max_width), 20. * (width / max_width).ceil().max(1.)))
+            });
+            doc.styled_font_metrics = Some(|_, _, _, _, _| {
+                Some(HostFontMetrics { ascent: 15., descent: 5., normal_line_height: 20., ..Default::default() })
+            });
             doc.set_stylesheet("test", &format!(
                 ".p {{ font-size: 16px; line-height: 20px; text-decoration: underline; {css} }} .box {{ background-color: red }}"
             ));
