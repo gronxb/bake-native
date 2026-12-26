@@ -604,3 +604,263 @@ fn a_shrunk_text_in_a_column_runs_a_layout_only_for_another_height() {
         }
     }
 }
+
+/// The same in a page as high as the window, where the text ends inside before and after: its box and the boxes below
+/// it still take their places from the number of lines.
+#[test]
+fn a_shrunk_text_that_ends_inside_the_page_runs_a_layout_for_another_height() {
+    unsafe {
+        let page = |words: &str| {
+            let mut doc = mock_doc();
+            doc.load_stylesheet("html, body, #root { height: 100% }");
+            let root = doc.root;
+            let column = node(&mut doc, root, Tag::View, "flex-shrink: 0; width: 100px; height: 64px");
+            let text = node(&mut doc, column, Tag::Text, "width: 60px; height: 90px; font-size: 15px; line-height: 16px");
+            let below = node(&mut doc, column, Tag::View, "width: 60px; height: 32px; flex-shrink: 0");
+            doc.set_text(text, words);
+            doc.commit(300., 900.);
+            (doc, [text, below])
+        };
+        let boxes = |doc: &Doc, nodes: [*mut Node; 2]| nodes.map(|n| {
+            let frame = doc.node_rect(n);
+            [frame.y, frame.h]
+        });
+        let (mut doc, nodes) = page("$100");
+        for (words, layouts) in [("$101", 0), ("one two three four five", 1), ("one two three four sixx", 0), ("$102", 1)] {
+            let runs = doc.layout_runs;
+            doc.set_text(nodes[0], words);
+            doc.commit(300., 900.);
+            let (new, new_nodes) = page(words);
+            assert!(boxes(&new, new_nodes)[0][1] < 90., "SETUP: shrunk, {words:?}");
+            assert_eq!(boxes(&doc, nodes), boxes(&new, new_nodes), "{words:?}");
+            assert_eq!(doc.host.page_heights.last(), new.host.page_heights.last(), "{words:?}");
+            assert_eq!(doc.layout_runs - runs, layouts, "{words:?}");
+        }
+    }
+}
+
+/// Lines for a text of `LINES`: each word fills one.
+fn lines(count: usize) -> String {
+    vec!["ten letter"; count].concat()
+}
+
+/// A box of 100 px with a text at its top: the page of a window, or a scroll view in it. The page has a height of its
+/// own, or grows with its content.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Around { FullPage, GrowingPage, Scroll }
+
+struct Low { doc: Box<Doc>, around: Around, scroll: *mut Node, text: *mut Node, below: *mut Node }
+
+impl Low {
+    /// `style`: of the text. `between`: of a box around it. `below`: of the box after that one.
+    unsafe fn new(around: Around, [style, between, below]: [&str; 3], words: &str) -> Self {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(if around == Around::GrowingPage { "body { margin: 0 }" } else { "html, body, #root { height: 100% }" });
+        let root = doc.root;
+        let scroll = match around {
+            Around::Scroll => node(&mut doc, root, Tag::ScrollView, "overflow: scroll; width: 200px; height: 100px; flex-shrink: 0"),
+            _ => root,
+        };
+        let between = node(&mut doc, scroll, Tag::View, between);
+        let text = node(&mut doc, between, Tag::Text, style);
+        let below = node(&mut doc, scroll, Tag::View, below);
+        doc.set_text(text, words);
+        doc.commit(300., 100.);
+        Self { doc, around, scroll, text, below }
+    }
+
+    /// Writes the words and returns how many layouts that took.
+    unsafe fn write(&mut self, words: &str) -> u64 {
+        let before = self.doc.layout_runs;
+        self.doc.set_text(self.text, words);
+        self.doc.commit(300., 100.);
+        self.doc.layout_runs - before
+    }
+
+    /// The height that the host scrolls the page by, and the range of the scroll view.
+    unsafe fn end(&self) -> (Option<f32>, (f32, f32)) {
+        let range = if self.around == Around::Scroll { self.doc.node_scroll_metrics(self.scroll).1 } else { (0., 0.) };
+        (self.doc.host.page_heights.last().copied(), range)
+    }
+}
+
+const PLAIN: [&str; 3] = [LINES, "flex-shrink: 0", "height: 0; flex-shrink: 0"];
+
+/// Each text is compared with that of the last layout, not with the last text.
+#[test]
+fn a_text_that_ends_inside_runs_no_layout_until_one_ends_below() {
+    unsafe {
+        for around in [Around::FullPage, Around::Scroll] {
+            let mut page = Low::new(around, PLAIN, &lines(1));
+            let start = page.end();
+            // Lines of 20 px in 100 px, and the layouts that they cost.
+            for (count, layouts) in [(2, 0), (4, 0), (5, 0), (7, 1), (3, 1), (7, 1), (7, 0), (9, 1), (1, 1), (4, 0)] {
+                // Seven lines again, with other words.
+                let words = if layouts == 0 && count == 7 { lines(7).replace('t', "T") } else { lines(count) };
+                assert_eq!(page.write(&words), layouts, "{around:?}: {count} lines");
+                assert_eq!(page.end(), Low::new(around, PLAIN, &words).end(), "{around:?}: {count} lines");
+                assert_eq!(page.end() == start, count <= 5, "{around:?}: {count} lines, the end of the start");
+            }
+        }
+    }
+}
+
+/// The first text runs out of its box, and nobody can scroll to its end.
+#[test]
+fn a_text_that_ran_out_of_its_box_and_ended_inside_costs_no_layout() {
+    unsafe {
+        for around in [Around::FullPage, Around::Scroll] {
+            let mut page = Low::new(around, PLAIN, &lines(4));
+            for count in [2, 5, 1] {
+                assert_eq!(page.write(&lines(count)), 0, "{around:?}: {count} lines");
+                assert_eq!(page.end(), Low::new(around, PLAIN, &lines(count)).end(), "{around:?}: {count} lines");
+            }
+        }
+    }
+}
+
+/// A page without a height of its own ends with the text, far above the end of the window too.
+#[test]
+fn a_page_that_grows_follows_a_text_that_ends_inside_the_window() {
+    unsafe {
+        let mut page = Low::new(Around::GrowingPage, PLAIN, &lines(1));
+        for count in [2, 4, 3, 1] {
+            let before = page.end();
+            assert_eq!(page.write(&lines(count)), 1, "{count} lines");
+            assert_ne!(page.end(), before, "SETUP: {count} lines");
+            assert_eq!(page.end(), Low::new(Around::GrowingPage, PLAIN, &lines(count)).end(), "{count} lines");
+        }
+    }
+}
+
+/// It ends inside, but far to the right.
+#[test]
+fn a_text_that_gets_wider_than_its_box_changes_the_range() {
+    unsafe {
+        let one_line = format!("{LINES}; white-space: nowrap");
+        let style = [one_line.as_str(), PLAIN[1], PLAIN[2]];
+        let mut page = Low::new(Around::Scroll, style, "one");
+        for (count, layouts) in [(3, 1), (4, 1), (1, 1)] {
+            let before = page.end();
+            assert_eq!(page.write(&lines(count)), layouts, "{count} words");
+            assert_ne!(page.end(), before, "SETUP: {count} words");
+            assert_eq!(page.end(), Low::new(Around::Scroll, style, &lines(count)).end(), "{count} words");
+        }
+    }
+}
+
+/// Boxes on the way up that move the text, by layout or only when they are drawn.
+#[test]
+fn a_moved_text_has_the_end_of_a_new_document() {
+    unsafe {
+        for around in [Around::FullPage, Around::GrowingPage, Around::Scroll] {
+            for between in [
+                "margin-top: -30px; flex-shrink: 0", "margin-top: 50px; flex-shrink: 0", "position: relative; top: 50px; flex-shrink: 0",
+                "position: absolute; top: 50px", "transform: translateY(50px); flex-shrink: 0", "padding-top: 50px; flex-shrink: 0",
+            ] {
+                let style = [LINES, between, PLAIN[2]];
+                let mut page = Low::new(around, style, &lines(1));
+                for count in [2, 3, 6, 4, 1, 5, 9, 2] {
+                    page.write(&lines(count));
+                    assert_eq!(page.end(), Low::new(around, style, &lines(count)).end(), "{around:?}, {between}: {count} lines");
+                }
+            }
+        }
+    }
+}
+
+/// The text ended inside, and in the commit of the next words the room for it gets smaller: a box below it that held
+/// more goes, or the window gets lower.
+#[test]
+fn a_room_that_gets_smaller_in_the_same_commit_counts_the_text() {
+    unsafe {
+        let high = [LINES, "flex-shrink: 0", "height: 300px; flex-shrink: 0"];
+        for around in [Around::FullPage, Around::GrowingPage, Around::Scroll] {
+            for (text_first, lower_window) in [(true, false), (false, false), (true, true), (false, true)] {
+                let mut page = Low::new(around, high, &lines(1));
+                assert_eq!(page.write(&lines(4)), 0, "SETUP: {around:?}: there is room");
+                let window = if lower_window { 60. } else { 100. };
+                if text_first { page.doc.set_text(page.text, &lines(8)) }
+                page.doc.set_attr(page.below, "style", Some(PLAIN[2]));
+                if !text_first { page.doc.set_text(page.text, &lines(8)) }
+                page.doc.commit(300., window);
+                let mut new = Low::new(around, PLAIN, &lines(8));
+                new.doc.commit(300., window);
+                assert_eq!(page.end(), new.end(), "{around:?}, text first: {text_first}, lower window: {lower_window}");
+            }
+        }
+    }
+}
+
+/// A host whose lines are 30 px high as soon as a letter is not ASCII, and 20 px else. Ten letters fill 100 px.
+unsafe fn two_fonts(doc: &mut Doc) {
+    doc.styled_measure = Some(|_, _, text, _, _, _, _, room, _, _| {
+        let (width, line) = (10. * text.chars().count() as f32, if text.is_ascii() { 20. } else { 30. });
+        Some((width.min(room), line * (width / room).ceil().max(1.)))
+    });
+}
+
+/// Without a `line-height` the letters decide how high a line is, and an empty text has no letters.
+#[test]
+fn letters_of_another_font_have_the_end_of_a_new_document() {
+    unsafe {
+        const STYLE: &str = "font-family: Two; font-size: 16px; width: 100px; height: 40px; flex-shrink: 0";
+        // Room below the text, and a text at the very end of the content.
+        for space in ["height: 60px; flex-shrink: 0", "height: 0; flex-shrink: 0"] {
+            let page = |words: &str| {
+                let mut doc = mock_doc();
+                two_fonts(&mut doc);
+                let root = doc.root;
+                let scroll = node(&mut doc, root, Tag::ScrollView, "overflow: scroll; width: 200px; height: 40px; flex-shrink: 0");
+                let text = node(&mut doc, scroll, Tag::Text, STYLE);
+                node(&mut doc, scroll, Tag::View, space);
+                doc.set_text(text, words);
+                doc.commit(300., 100.);
+                (doc, scroll, text)
+            };
+            let long = "품절".repeat(30);
+            for history in [["100", "품절", "100"], ["", "품절", ""], ["품절", "", "품절"], ["100", &long, "100"], ["", &long, "품절"]] {
+                let (mut doc, scroll, text) = page(history[0]);
+                for words in &history[1..] {
+                    let before = doc.layout_runs;
+                    doc.set_text(text, words);
+                    doc.commit(300., 100.);
+                    let (new, new_scroll, _) = page(words);
+                    let want = new.node_scroll_metrics(new_scroll).1;
+                    assert_eq!(doc.node_scroll_metrics(scroll).1, want, "{space}, {history:?}: {words}");
+                    let layouts = u64::from(history.contains(&long.as_str()));
+                    assert_eq!(doc.layout_runs - before, layouts, "{space}, {history:?}: {words}");
+                }
+            }
+        }
+    }
+}
+
+/// The last line ends exactly where the scroll view does, or one line below, at scales where neither is a whole pixel.
+#[test]
+fn a_text_that_ends_exactly_at_the_end_has_the_range_of_a_new_document() {
+    unsafe {
+        for scale in [1., 1.5, 2.625, 3.] {
+            let page = |words: &str| {
+                let mut doc = mock_doc();
+                doc.dpr = scale;
+                let root = doc.root;
+                let scroll = node(&mut doc, root, Tag::ScrollView, "overflow: scroll; width: 200px; height: 86.5px; flex-shrink: 0");
+                let style = "font-size: 16px; line-height: 17.3px; width: 100px; height: 20px; flex-shrink: 0";
+                let text = node(&mut doc, scroll, Tag::Text, style);
+                doc.set_text(text, words);
+                doc.commit(300., 100.);
+                (doc, scroll, text)
+            };
+            let (mut doc, scroll, text) = page(&lines(1));
+            for count in [4, 5, 6, 5, 4] {
+                doc.set_text(text, &lines(count));
+                doc.commit(300., 100.);
+                let (new, new_scroll, _) = page(&lines(count));
+                let want = new.node_scroll_metrics(new_scroll).1;
+                assert_eq!(want.1 > 1., count == 6, "SETUP: {count} lines at {scale}: {want:?}");
+                assert_eq!(doc.node_scroll_metrics(scroll).1, want, "{count} lines at {scale}");
+            }
+        }
+    }
+}

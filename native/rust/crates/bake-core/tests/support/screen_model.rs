@@ -36,6 +36,7 @@ pub const SHEETS: [(&str, &str); 7] = [
     ("late", "@media (max-height: 400px) { .leaf { margin-left: 13px } }"),
     ("late", ""),
 ];
+pub const FULL_PAGE: (&str, &str) = ("page", "html, body, #root { height: 100% }");
 /// `random` draws only the first ones, here and in `WINDOWS`, so a new one at the end changes no seed.
 pub const RANDOM_STYLES: usize = 15;
 pub const STYLES: [&str; 26] = [
@@ -94,6 +95,8 @@ pub enum Step {
     Label { node: usize, label: usize },
     Press { node: usize, on: bool },
     Sheet(usize),
+    /// The page gets the height of the window. `random` never draws it.
+    FullPage,
     Window(usize),
     Settings(usize),
     Commit,
@@ -136,6 +139,7 @@ pub enum Change {
     Label(usize),
     Press(usize),
     Sheet(usize),
+    FullPage,
     Settings,
 }
 
@@ -308,6 +312,11 @@ impl Page {
                     None => self.sheets.push((key, css)),
                 }
                 Change::Sheet(sheet)
+            }
+            Step::FullPage => {
+                self.sheets.retain(|sheet| sheet.0 != FULL_PAGE.0);
+                self.sheets.push(FULL_PAGE);
+                Change::FullPage
             }
             Step::Window(window) => {
                 self.window = WINDOWS[window];
