@@ -34,7 +34,11 @@ class DeviceMediaTest {
         root.destroy()
     }
 
-    private fun attachedRoot(): BakeNativeRootView {
+    private fun attachedRoot(): BakeNativeRootView = newRoot().also { root ->
+        activity.setContentView(FrameLayout(activity).apply { addView(root) })
+    }
+
+    private fun newRoot(): BakeNativeRootView {
         BakeNativeRootView.skipNativeInitForTest = true
         val root = try {
             BakeNativeRootView(activity)
@@ -43,7 +47,6 @@ class DeviceMediaTest {
         }
         root.nativeHandle = 7L
         openRoots += root
-        activity.setContentView(FrameLayout(activity).apply { addView(root) })
         return root
     }
 
@@ -81,6 +84,36 @@ class DeviceMediaTest {
 
         val closed = attachedRoot()
         close(closed)
+        assertEquals("closed", before, observers())
+    }
+
+    @Test
+    fun twoRootsAndOneInsideAnotherEachHearOnceAndLeaveNoObserver() {
+        fun observers() = shadowOf(resolver).getContentObservers(scale).size
+        val before = observers()
+        val first = newRoot()
+        val second = newRoot()
+        val inside = newRoot()
+        val page = FrameLayout(activity)
+        page.addView(first)
+        page.addView(second)
+        first.addView(inside)
+        activity.setContentView(page)
+        assertEquals("one for each root", before + 3, observers())
+        heard()
+        setAnimations(0f)
+        assertEquals("each hears it once", listOf(true, true, true), heard())
+
+        close(second)
+        assertEquals("the others stay", before + 2, observers())
+        setAnimations(1f)
+        assertEquals("a closed root hears nothing", listOf(false, false), heard())
+        page.removeView(first)
+        assertEquals("it takes the one inside with it", before, observers())
+        page.addView(first)
+        assertEquals("back in the window", before + 2, observers())
+        close(inside)
+        close(first)
         assertEquals("closed", before, observers())
     }
 
