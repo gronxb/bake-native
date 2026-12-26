@@ -23,7 +23,7 @@ extension BakeText {
       var padR = shadowPad.right
       var padB = shadowPad.bottom
       let sides = BakeTextLayoutLogic.sideOverflow(
-        of: inline.fragments.map(\.rect), insetLeft: contentInsets.left, width: bounds.width
+        of: inline.fragments.map(\.rect), insetLeft: 0, width: bounds.width
       )
       if sides.left > 0 { padL = max(padL, sides.left) }
       if sides.right > 0 { padR = max(padR, sides.right) }

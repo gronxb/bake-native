@@ -408,7 +408,7 @@ internal fun BakeText.ensureInlineTextCache() {
 /** The left edge in the view of the pieces of text that the core placed, at most 0. */
 internal fun BakeText.inlineTextLeftPx(): Float {
     var left = 0f
-    for (i in inlineFragments.indices) left = min(left, insetLeftPx + inlineFragments[i].x * density)
+    for (i in inlineFragments.indices) left = min(left, inlineFragments[i].x * density)
     return left
 }
 
@@ -416,7 +416,7 @@ internal fun BakeText.inlineTextLeftPx(): Float {
 internal fun BakeText.inlineTextRightPx(): Float {
     var right = 0f
     for (i in inlineFragments.indices) {
-        right = max(right, insetLeftPx + (inlineFragments[i].x + inlineFragments[i].w) * density)
+        right = max(right, (inlineFragments[i].x + inlineFragments[i].w) * density)
     }
     return right
 }
