@@ -452,7 +452,7 @@ fn a_box_as_wide_as_its_text_asks_the_host_for_no_line() {
             HostCall::MeasureText { req, .. } if req.text != WORDS => Some(req.text.as_str()),
             _ => None,
         }).collect();
-        assert_eq!(asked, [""; 0], "only the text is measured");
+        assert_eq!(asked, ["W"], "only the text is measured, and once a letter of its font");
     }
 }
 
@@ -489,8 +489,7 @@ fn a_balanced_text_with_letter_spacing_has_the_lines_of_the_core() {
         (SPACED, "balance", 60, FOUR, "ab cd\nef gh", true),
         // The host measured these letters itself.
         ("letter-spacing: 0", "balance", 60, FOUR, "ab cd\nef gh", false),
-        // A word that is wider than the box: the host decides.
-        (SPACED, "pretty", 40, "aa bb c abcdefghijk dd", "aa\nbb c\nabcdefghijk\ndd", false),
+        (SPACED, "pretty", 60, "aa bb cc dd", "aa bb\ncc dd", true),
     ] {
         unsafe {
             let mut doc = mock();
@@ -499,6 +498,32 @@ fn a_balanced_text_with_letter_spacing_has_the_lines_of_the_core() {
             commit(&mut doc);
             assert_eq!((*node).balanced_text.as_deref(), Some(lines), "SETUP: {spacing}, {wrap}");
             assert_eq!(told(&doc, node), expected, "{spacing}, {wrap}");
+        }
+    }
+}
+
+/// Chromium balances no text with a word that is wider than its box (`docs/design/narrow-text/text-wrap.cjs`).
+#[test]
+fn a_text_with_a_word_wider_than_its_box_has_the_same_lines_with_every_text_wrap() {
+    for (width, value, lines) in [
+        (40, "aa bb c abcdefghijk dd", ["aa bb", "c", "abcdefghijk", "dd"]),
+        // Balanced, the last two lines would be "ab cd" and "ef gh".
+        (60, "abcdefghijk ab cd ef gh", ["abcdefghijk", "ab cd ef", "gh", ""]),
+        (60, "aa bb cc abcdefghijk dd ee f", ["aa bb cc", "abcdefghijk", "dd ee f", ""]),
+    ] {
+        for wrap in ["wrap", "balance", "pretty"] {
+            unsafe {
+                let mut doc = mock();
+                let root = doc.root;
+                let node = text(&mut doc, root, value, &format!("{SPACED}; text-wrap: {wrap}; width: {width}px"));
+                commit(&mut doc);
+                let mut placed = [const { String::new() }; 4];
+                for piece in (*node).text_fragments() {
+                    placed[piece.line as usize].push_str(&piece.text);
+                }
+                assert_eq!(placed.each_ref().map(|line| line.trim_end()), lines, "{value}, {wrap}");
+                assert!(!told(&doc, node), "{value}, {wrap}");
+            }
         }
     }
 }
@@ -542,6 +567,27 @@ fn a_balanced_text_is_told_anew_for_each_width() {
             commit(&mut doc);
             assert_eq!(sent(&doc, node), lines, "{width} px");
             assert_eq!(told(&doc, node), expected, "{width} px");
+        }
+    }
+}
+
+/// Balanced lines of a wider box say nothing about a box that is narrower than a word: the core breaks the lines there.
+#[test]
+fn a_balanced_text_that_gets_too_narrow_for_a_word_is_told_of_its_broken_lines() {
+    unsafe {
+        let mut doc = mock();
+        let root = doc.root;
+        let column = add(&mut doc, root, Tag::View, "width: 65px");
+        let node = text(&mut doc, column, "abcdefgh ab cd efg hi", &format!("{SPACED}; text-wrap: balance"));
+        // The long word is 56 px wide and the widest balanced line. Balanced lines may be 0.05 px wider than their box.
+        for (width, lines, expected) in [
+            (65., "abcdefgh\nab cd\nefg hi", true),
+            (55.97, "abcdefgh ab cd efg hi", false),
+            (65., "abcdefgh\nab cd\nefg hi", true),
+        ] {
+            doc.set_attr(column, "style", Some(&format!("width: {width}px")));
+            commit(&mut doc);
+            assert_eq!((sent(&doc, node).as_str(), told(&doc, node)), (lines, expected), "{width} px");
         }
     }
 }
