@@ -245,7 +245,11 @@ final class BakeListEmptyRowsTests: XCTestCase {
       window.isHidden = true
     }
     _ = onScreen(list)
-    list.setContentOffset(CGPoint(x: 0, y: 350), animated: false)
+    // The first scroll measures the closed rows, and row 3 leaves its estimate above the reader then.
+    for _ in 0..<2 {
+      list.setContentOffset(CGPoint(x: 0, y: 350), animated: false)
+      _ = onScreen(list)
+    }
     XCTAssertEqual(onScreen(list), ["103 at -50", "104 at 50", "105 at 150"], "SETUP")
     root.sendEvent("openUntold")
     XCTAssertTrue(onScreen(list).contains("104 at 50"), "the reader stays")
