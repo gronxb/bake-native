@@ -178,7 +178,8 @@ mod tests {
     // `tests/text_lines.rs` holds both lines to the rows Chromium drew.
     #[test]
     fn a_text_keeps_its_lines_when_a_scale_was_multiplied_in() {
-        let scale = 172.0_f32 / 160.0;
+        // A display at 120 %. 30 device px is a size whose line is thinner by a whole px when 30 arrives as a little less.
+        let scale = 1.2_f32;
         let size = 30.0 / scale * scale;
         assert!(size < 30.0, "the case: {size}");
         assert_eq!(decoration_lines(100.0, size, 28.0, None, scale), decoration_lines(100.0, 30.0, 28.0, None, scale));
