@@ -15,6 +15,7 @@ import { serveAccess } from './access.ts';
 import { type Conversations, serveConversations } from './conversations.ts';
 import { serveCommandOutput } from './command-output.ts';
 import { serveFiles } from './files.ts';
+import { serveGit } from './git.ts';
 import { type Commands, serveCommands } from './commands.ts';
 import { PROVIDERS } from './providers.ts';
 import { addSampleMessages } from './sample-messages.ts';
@@ -57,6 +58,7 @@ export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<
   const commands = serveCommands(host, conversations);
   serveAccess(host);
   serveFiles(host);
+  serveGit(host);
   serveCommandOutput(host, conversations);
 
   /** What a tester can make happen with a request, such as `curl <url>/test/drop`. */
