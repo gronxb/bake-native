@@ -84,5 +84,113 @@ final class MemoryWarningTests: XCTestCase {
     wait(for: "the nodes of the page") { nodes(card) == before }
     NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
   }
+
+  // MARK: - When
+
+  private func scripted() -> (BakeMemoryTrim, Script) {
+    let memory = BakeMemoryTrim(), script = Script()
+    memory.trim = { root in
+      script.asked.append(ObjectIdentifier(root))
+      return !script.held.contains(ObjectIdentifier(root))
+    }
+    memory.soon = { script.tasks.append($0) }
+    memory.nextFrame = { script.frames.append($0) }
+    return (memory, script)
+  }
+
+  @MainActor private final class Script {
+    var asked: [ObjectIdentifier] = []
+    var held: Set<ObjectIdentifier> = []
+    var tasks: [@MainActor () -> Void] = []
+    var frames: [@MainActor () -> Void] = []
+
+    func runTasks() {
+      let now = tasks
+      tasks = []
+      for step in now { step() }
+    }
+
+    func runFrames() {
+      let now = frames
+      frames = []
+      for step in now { step() }
+    }
+
+    func take() -> [ObjectIdentifier] {
+      defer { asked = [] }
+      return asked
+    }
+  }
+
+  func testTheSystemAndTheAppTogetherGiveOneTrim() {
+    let (memory, script) = scripted()
+    let card = open(y: 120)
+    memory.want(card, onlyWhileHidden: true)
+    memory.want(card, onlyWhileHidden: false)
+    memory.shown(card)
+    XCTAssertEqual(script.take(), [])
+    script.runTasks()
+    XCTAssertEqual(script.take(), [ObjectIdentifier(card)], "the warning was real")
+    XCTAssertTrue(script.tasks.isEmpty && script.frames.isEmpty)
+
+    memory.want(card, onlyWhileHidden: true)
+    memory.shown(card)
+    script.runTasks()
+    XCTAssertEqual(script.take(), [], "the user is back")
+  }
+
+  func testAHeldRootWaitsForFramesAndTheOtherDoesNot() {
+    let (memory, script) = scripted()
+    let held = open(y: 120), free = open(y: 420)
+    script.held = [ObjectIdentifier(held)]
+    memory.want(held, onlyWhileHidden: false)
+    memory.want(free, onlyWhileHidden: false)
+    script.runTasks()
+    XCTAssertEqual(script.take(), [ObjectIdentifier(held), ObjectIdentifier(free)])
+    script.runTasks()
+    XCTAssertEqual(script.take(), [ObjectIdentifier(held)])
+    XCTAssertTrue(script.tasks.isEmpty, "no task in a loop")
+    script.held = []
+    script.runFrames()
+    XCTAssertEqual(script.take(), [ObjectIdentifier(held)])
+    XCTAssertTrue(script.tasks.isEmpty && script.frames.isEmpty)
+  }
+
+  func testATrimWaitsForTheCallThatUsesTheDocument() {
+    let card = open(y: 120)
+    XCTAssertEqual(card.doc?.use { _ in card.trimNow() }, false)
+    XCTAssertTrue(card.trimNow())
+    card.destroy()
+    XCTAssertTrue(card.trimNow(), "a closed root has nothing to wait for")
+  }
+
+  func testWhatTheUserDoesWithThePage() {
+    let card = open(y: 120)
+    XCTAssertEqual(card.trimScreen(scrolling: false), 1)
+    XCTAssertEqual(card.trimScreen(scrolling: true), 2)
+    card.touchStream.down(at: .zero, surface: .page, facts: [], place: nil)
+    XCTAssertEqual(card.trimScreen(scrolling: false), 2)
+    card.touchStream.cancel()
+    XCTAssertEqual(card.trimScreen(scrolling: false), 1)
+    card.touchStream.down(at: .zero, surface: .page, facts: [], place: nil)
+    card.touchStream.lift(at: .zero)
+    XCTAssertEqual(card.trimScreen(scrolling: false), 1)
+    card.isHidden = true
+    XCTAssertEqual(card.trimScreen(scrolling: true), 0)
+  }
+
+  func testARequestKeepsNoRootAlive() {
+    let (memory, script) = scripted()
+    weak var forgotten: BakeNativeRootView?
+    autoreleasepool {
+      let root = BakeNativeRootView(frame: .zero)
+      forgotten = root
+      memory.want(root, onlyWhileHidden: false)
+    }
+    XCTAssertNil(forgotten)
+    script.runTasks()
+    XCTAssertEqual(script.take(), [])
+    XCTAssertTrue(script.frames.isEmpty)
+  }
 }
 #endif
