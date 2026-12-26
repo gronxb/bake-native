@@ -190,14 +190,18 @@ final class NarrowTextTests: XCTestCase {
   }
 
   /// The lowest row with ink, in points below the top of `label`'s box: what UIKit draws, also outside the box.
-  private func lowestInk(_ label: BakeText) throws -> CGFloat {
+  private func lowestInk(_ label: BakeText) throws -> CGFloat { try ink(label).bottom }
+
+  /// The rows with ink, in points from the top of `label`'s box.
+  private func ink(_ label: BakeText) throws -> (top: CGFloat, bottom: CGFloat) {
     let scale = 3
     let format = UIGraphicsImageRendererFormat()
     format.scale = CGFloat(scale)
     format.opaque = false
     label.layer.displayIfNeeded()
     label.overflowTextView?.layer.displayIfNeeded()
-    let area = CGRect(x: -20, y: 0, width: 200, height: 100)
+    let above: CGFloat = 20
+    let area = CGRect(x: -20, y: -above, width: 200, height: 120)
     let image = UIGraphicsImageRenderer(bounds: area, format: format).image { label.layer.render(in: $0.cgContext) }
     let picture = try XCTUnwrap(image.cgImage)
     let (width, height) = (picture.width, picture.height)
@@ -209,8 +213,10 @@ final class NarrowTextTests: XCTestCase {
       ))
       ctx.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
     }
-    let last = try XCTUnwrap(alpha.lastIndex { $0 > 127 }, "no ink")
-    return CGFloat(last / width + 1) / CGFloat(scale)
+    let first = try XCTUnwrap(alpha.firstIndex { $0 > 127 }, "no ink")
+    let last = try XCTUnwrap(alpha.lastIndex { $0 > 127 })
+    let row = { (index: Int) in CGFloat(index / width) / CGFloat(scale) - above }
+    return (row(first), row(last) + 1 / CGFloat(scale))
   }
 
   // Its line is less than half as high as its letters. The box has no height of its own: in a box of fixed width
@@ -232,6 +238,47 @@ final class NarrowTextTests: XCTestCase {
     }
     try withText("$121.42", width: 96, css: price + "overflow: hidden;") { label in
       XCTAssertLessThanOrEqual(try lowestInk(label), 14, "a box that clips shows nothing below it")
+    }
+  }
+
+  /// An ordinary heading of two lines, broken by the host, with a line less than half as high as its letters. The same
+  /// heading with a padding of 20 px has all its ink inside the box, so it says where the ink belongs.
+  func testAHeadingOfTwoLinesIsDrawnAboveAndBelowTheBox() throws {
+    let heading = "font-size: 29.12px; line-height: 14px; font-weight: 600; box-sizing: content-box;"
+    var whole: (top: CGFloat, bottom: CGFloat) = (0, 0)
+    try withText("Big gap", width: 80, css: heading + "padding: 20px;") { label in
+      XCTAssertNil(label.inlinePaint, "the host breaks this text")
+      XCTAssertEqual(label.bounds.height, 68, accuracy: 0.01, "two lines and the padding")
+      let rows = try ink(label)
+      whole = (rows.top - 20, rows.bottom - 20)
+      XCTAssertLessThan(whole.top, -1, "the letters of the first line begin above their line")
+      XCTAssertGreaterThan(whole.bottom, 31, "the letters of the last line end below their line")
+    }
+    try withText("Big gap", width: 80, css: heading) { label in
+      XCTAssertNil(label.inlinePaint)
+      XCTAssertEqual(label.bounds.height, 28, accuracy: 0.01, "two lines")
+      let rows = try ink(label)
+      XCTAssertEqual(rows.top, whole.top, accuracy: 0.34)
+      XCTAssertEqual(rows.bottom, whole.bottom, accuracy: 0.34)
+    }
+    try withText("Big gap", width: 80, css: heading + "overflow: hidden;") { label in
+      let rows = try ink(label)
+      XCTAssertGreaterThanOrEqual(rows.top, 0, "a box that clips shows nothing above it")
+      XCTAssertLessThanOrEqual(rows.bottom, 28, "a box that clips shows nothing below it")
+    }
+  }
+
+  /// Text whose letters fit their line gets no second view: body text, a heading and a text with a padding.
+  func testAnOrdinaryTextOfTwoLinesGetsNoSecondView() throws {
+    for css in [
+      "line-height: normal;", "font-size: 14px; line-height: 20px;", "font-size: 16px; line-height: 24px;",
+      "font-size: 24px; line-height: 32px;", "font-size: 30px; line-height: 36px;", "padding: 3px 5px;",
+    ] {
+      try withText("Paid on Friday, 12 December", width: 170, css: css) { label in
+        XCTAssertNil(label.inlinePaint, css)
+        XCTAssertGreaterThan(label.bounds.height, 34, "more than one line, \(css)")
+        XCTAssertNil(label.overflowTextView, css)
+      }
     }
   }
 
