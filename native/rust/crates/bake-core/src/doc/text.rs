@@ -1,3 +1,4 @@
+use super::{Node, flex_trimmed_text};
 use std::borrow::Cow;
 
 pub fn apply_text_transform<'a>(text: &'a str, mode: u8) -> Cow<'a, str> {
