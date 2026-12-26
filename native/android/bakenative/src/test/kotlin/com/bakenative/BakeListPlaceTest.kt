@@ -102,6 +102,30 @@ class BakeListPlaceTest {
         }
     }
 
+    /** The host applies the flags of a commit before its rows. A row of 28 comes behind the one that was tapped. */
+    @Test
+    fun aListThatStopsBeingStickyInTheCommitThatAddsARowKeepsItsRows() {
+        for ((offset, tapped) in listOf(800f to 18, 1500f to 35)) {
+            val list = BakeListMetrics()
+            list.setFlags(LIST_FLAG_DYNAMIC_HEIGHT or LIST_FLAG_STICKY_BOTTOM)
+            list.setViewportExtent(500f)
+            list.setConfig(40, 100f)
+            for (row in 0 until 40) list.recordMeasuredExtent(row, 50f)
+            list.onUserScroll(offset)
+            fun top(row: Int) = list.rowTopDp(row) - list.currentScrollOffsetDp
+            val before = top(tapped)
+            val upper = (offset / 50f).toInt()
+
+            list.setFlags(LIST_FLAG_DYNAMIC_HEIGHT)
+            list.applyRows(BakeListRows(1, intArrayOf(tapped + 1, 0, 1), upper, upper), 41)
+            list.setConfig(41, 100f)
+            assertEquals("from $offset, before the new row is measured", before, top(tapped), 0.01f)
+            list.recordMeasuredExtent(tapped + 1, 28f)
+            assertEquals("from $offset", before, top(tapped), 0.01f)
+            assertEquals("from $offset, the row below", before + 78f, top(tapped + 2), 0.01f)
+        }
+    }
+
     /** `docs/design/list-place/hold.json`: which change of the rows ends the hold after a scroll of the app. */
     @Test
     fun theHoldEndsWhenRowsComeOrGoBetweenTheUpperRowAndTheKeptOne() {

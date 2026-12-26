@@ -208,6 +208,36 @@ fn rows_between_the_upper_row_and_the_kept_one_end_the_hold() {
     }
 }
 
+/// 40 rows of 50 in a viewport of 200. `stickyToBottom` goes off in the commit that adds a row between visible ones.
+/// The rows are measured by the new flags too, so another row would let the list jump by the new one.
+#[test]
+fn the_flags_of_the_same_commit_choose_the_row() {
+    let commit = |offset: f32, at: u32, flags: u32| unsafe {
+        let case = Case {
+            name: String::new(),
+            start: "end".into(),
+            offset,
+            edits: vec![at, 0, 1],
+            rows: vec![50.; 40],
+            added: vec![50.],
+            changed: Value::Null,
+            keep: (0, 0),
+            expected: 0.,
+        };
+        let mut doc = mock_doc();
+        let list = show(&mut doc, &case, 200., false);
+        doc.set_style(list, StyleKey::ListFlags, f64::from(flags), UNIT_POINT);
+        doc.set_style(list, StyleKey::ListItemCount, 41., UNIT_POINT);
+        doc.commit(200., 200.);
+        list_rows_command(list, 3).unwrap().keep.as_pair()
+    };
+    let (plain, sticky) = (BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_DYNAMIC_HEIGHT | BAKE_LIST_FLAG_STICKY_BOTTOM);
+    assert_eq!(commit(800., 18, sticky), (19, 20), "scrolled up, stays sticky: the lowest visible row");
+    assert_eq!(commit(800., 18, plain), (16, 16), "scrolled up, goes off: the highest one");
+    assert_eq!(commit(1800., 39, sticky), Keep::Start.as_pair(), "at the end, stays sticky: it follows");
+    assert_eq!(commit(1800., 39, plain), (36, 36), "at the end, goes off");
+}
+
 #[test]
 fn a_view_that_is_made_again_starts_at_the_newest_change() {
     let (viewport, cases) = table();
