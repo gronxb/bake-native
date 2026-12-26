@@ -78,7 +78,15 @@ internal struct BakeHeightIndex: Sendable {
     return CGFloat(height(row))
   }
 
+  #if DEBUG
+  /// How many rows were looked at, for the tests.
+  nonisolated(unsafe) static var looks = 0
+  #endif
+
   private func height(_ row: Int) -> Double {
+    #if DEBUG
+    Self.looks += 1
+    #endif
     let height = defaultExtent + deltas[row]
     return height <= 0 ? 0 : max(1.0, height)
   }
@@ -317,6 +325,8 @@ internal struct BakeListMetrics: Sendable {
   private var heights = BakeHeightIndex(count: 0, defaultExtent: 64.0, dynamic: false)
   /// The rows that are 0 high and have a cell, in order. UICollectionView would make one for each of them.
   var shownEmptyRows: [Int] = []
+  /// More of them, in order, for a run on the screen or one that is to be measured again.
+  var extraEmptyRows: [Int] = []
   /// What the core was asked last. It keeps its memory for the next choice.
   var emptyRuns = BakeListEmptyRuns()
 
@@ -332,16 +342,6 @@ internal struct BakeListMetrics: Sendable {
   func isMeasured(_ row: Int) -> Bool { heights.isMeasured(row) }
 
   func isMarked(_ row: Int) -> Bool { heights.isEmpty(row) && !heights.isMeasured(row) }
-
-  func hasCell(at row: Int) -> Bool {
-    guard heights.isEmpty(row) else { return true }
-    var (from, until) = (0, shownEmptyRows.count)
-    while from < until {
-      let middle = (from + until) / 2
-      if shownEmptyRows[middle] < row { from = middle + 1 } else { until = middle }
-    }
-    return from < shownEmptyRows.count && shownEmptyRows[from] == row
-  }
 
   mutating func measureAgain(_ rows: Range<Int>) { heights.measureAgain(rows) }
 
@@ -461,9 +461,12 @@ internal struct BakeListMetrics: Sendable {
 
   /// Whether every row in view has its own height, so that nothing there moves the goal of a scroll any more.
   func hasItsHeights(at offset: CGFloat) -> Bool {
-    let origin = horizontal ? CGPoint(x: offset, y: 0) : CGPoint(x: 0, y: offset)
-    let size = CGSize(width: viewportWidth, height: viewportHeight)
-    return !dynamicHeight || visibleRowRange(in: CGRect(origin: origin, size: size)).allSatisfy(heights.isMeasured)
+    guard dynamicHeight else { return true }
+    let rect = viewport(at: offset)
+    if markedRows > 0 { return visibleRowRange(in: rect).allSatisfy(heights.isMeasured) }
+    var known = true
+    forEachRowWithHeight(in: rowsWithHeight(in: rect)) { if !heights.isMeasured($0) { known = false } }
+    return known
   }
 
   /// Contiguous range of row indices intersecting `rect` in content space, with the empty rows at its edges.
@@ -473,7 +476,8 @@ internal struct BakeListMetrics: Sendable {
     return rows.isEmpty ? rows : heights.widened(rows)
   }
 
-  private func rowsWithHeight(in rect: CGRect) -> Range<Int> {
+  /// The same without those at its edges. There may be some between the rows.
+  func rowsWithHeight(in rect: CGRect) -> Range<Int> {
     guard itemCount > 0 else { return 0..<0 }
     let minCoord = horizontal ? rect.minX : rect.minY
     let maxCoord = horizontal ? rect.maxX : rect.maxY
@@ -488,11 +492,11 @@ internal struct BakeListMetrics: Sendable {
       if distEnd <= 0 || distStart >= total { return 0..<0 }
       var start = heights.rowAtOffset(distStart)
       while start < itemCount && heights.prefixSum(start + 1) <= distStart {
-        start += 1
+        start = isEmpty(start) ? run(of: start).upperBound : start + 1
       }
       var end = min(itemCount, heights.rowAtOffset(distEnd) + 1)
       while end > start && heights.prefixSum(end - 1) >= distEnd {
-        end -= 1
+        end = isEmpty(end - 1) ? run(of: end - 1).lowerBound : end - 1
       }
       return start..<max(start, end)
     }
@@ -503,11 +507,11 @@ internal struct BakeListMetrics: Sendable {
     if relEnd <= 0 || relStart >= total { return 0..<0 }
     var start = heights.rowAtOffset(relStart)
     while start < itemCount && heights.prefixSum(start + 1) <= relStart {
-      start += 1
+      start = isEmpty(start) ? run(of: start).upperBound : start + 1
     }
     var end = min(itemCount, heights.rowAtOffset(relEnd) + 1)
     while end > start && heights.prefixSum(end - 1) >= relEnd {
-      end -= 1
+      end = isEmpty(end - 1) ? run(of: end - 1).lowerBound : end - 1
     }
     return start..<max(start, end)
   }

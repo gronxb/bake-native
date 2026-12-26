@@ -1,105 +1,112 @@
 import CoreGraphics
 
-/// The rows of a list that are 0 high, as the core wants to know them.
+/// The rows of a list that are 0 high. `find` looks through all rows, when others are empty. A scroll only calls
+/// `look`, which looks at the rows on the screen and at the runs next to them.
 struct BakeListEmptyRuns {
   /// `from, until` for each run of them.
   private(set) var runs: [UInt32] = []
+  /// Where each run was when the core was asked.
   private(set) var tops: [Float] = []
   /// The rows that are to be measured again.
   private(set) var marked: [UInt32] = []
+
   /// How many other rows are on the screen.
   private(set) var inView = 0
-
+  /// How many runs are.
+  private(set) var runsInView = 0
   /// The height of each row in view is known.
   private(set) var knowsHeights = true
-  /// The answer.
-  fileprivate var chosen: [UInt32] = []
-  /// A run near the screen has no slot.
-  fileprivate(set) var isShort = false
-  /// Closed runs inside the viewport.
-  private(set) var runsInView = 0
-  /// The offsets from the one where the last of them comes into the viewport to the one where it leaves.
-  private var inViewFrom = CGFloat.infinity
-  private var inViewUntil = -CGFloat.infinity
   /// The empty rows whose cell reaches a viewport far, to tell that they grew before the reader is there.
   private(set) var reaching = 0..<0
   /// They do that upwards, from below the viewport.
   private(set) var reachUp = false
-  /// The slots may not go round, so which rows reach that far changes with the offset.
-  private(set) var isCrowded = false
-  fileprivate var chosenAt = CGFloat.nan
-  /// A run has more cells than the one that tells when it grows.
-  fileprivate var hasMore = false
+
+  /// A run near the screen has no slot.
+  fileprivate(set) var isShort = false
+  /// The answer of the core, and room to sort it.
+  fileprivate var chosen: [UInt32] = []
+  fileprivate var speakers: [Int] = []
+  fileprivate var extra: [Int] = []
 
   /// Only the row that tells when a run grows needs a cell: no height is open, and no run is inside the viewport.
   var rests: Bool { marked.isEmpty && runsInView == 0 }
 
-  /// Whether the choice may be another one at `offset`, with the same heights.
-  func dependsOn(offset: CGFloat) -> Bool {
-    if offset == chosenAt { return false }
-    return isCrowded || (hasMore && (offset < inViewFrom - 0.5 || offset > inViewUntil + 0.5))
-  }
-
-  mutating func find(in list: BakeListMetrics, offset: CGFloat) {
+  mutating func find(in list: BakeListMetrics) {
     runs.removeAll(keepingCapacity: true)
     tops.removeAll(keepingCapacity: true)
     marked.removeAll(keepingCapacity: true)
-    (inView, runsInView, knowsHeights, isShort) = (0, 0, true, false)
-    (inViewFrom, inViewUntil) = (.infinity, -.infinity)
-    let end = offset + list.viewportExtent
-    let (atStart, atEnd) = (offset <= 0.5, list.maxScroll - offset <= 0.5)
-    for row in 0..<list.itemCount {
-      let extent = list.rowExtent(at: row)
-      if extent > 0 {
-        let top = list.rowOrigin(at: row)
-        if top < end && top + extent > offset {
-          inView += 1
-          if !list.isMeasured(row) { knowsHeights = false }
-        }
-        continue
-      }
-      if list.isMarked(row) { marked.append(UInt32(row)) }
+    for row in 0..<list.itemCount where list.isEmpty(row) {
+      if !list.isMeasured(row) { marked.append(UInt32(row)) }
       if runs.last != UInt32(row) {
         runs += [UInt32(row), UInt32(row)]
-        let top = list.rowOrigin(at: row)
-        tops.append(Float(top))
-        if (atStart || top > offset + 0.5) && (atEnd || top < end - 0.5) && top <= end + 0.5 {
-          runsInView += 1
-          inViewFrom = min(inViewFrom, top - list.viewportExtent)
-          inViewUntil = max(inViewUntil, top)
-        }
+        tops.append(Float(list.rowOrigin(at: row)))
       }
       runs[runs.count - 1] = UInt32(row + 1)
     }
   }
 
-  /// Which runs reach out for the reader, after `find`: the nearest ones that `slots` are left for.
-  mutating func findReach(in list: BakeListMetrics, offset: CGFloat, slots: Int) {
-    isCrowded = inView + tops.count > slots
-    let lower = list.holdsLowerEdge
-    reachUp = lower
-    guard isCrowded else {
+  /// What is on the screen, and which runs reach out for the reader: the nearest ones that `slots` are left for.
+  /// `rows` are those on the screen, without the runs at its edges.
+  mutating func look(at rows: Range<Int>, in list: BakeListMetrics, offset: CGFloat, slots: Int) {
+    var row = rows.lowerBound
+    (inView, knowsHeights) = (0, true)
+    while row < rows.upperBound {
+      if list.isEmpty(row) {
+        row = run(of: row).upperBound
+        continue
+      }
+      inView += 1
+      if !list.isMeasured(row) { knowsHeights = false }
+      row += 1
+    }
+
+    // The runs before `first` are in front of the rows on the screen, and those from `last` on behind them.
+    let count = runs.count / 2
+    let (first, last) = (firstRun(from: rows.lowerBound), firstRun(from: rows.upperBound))
+    runsInView = last - first
+    if first > 0 && isInView(first - 1, in: list, offset) { runsInView += 1 }
+    if last < count && isInView(last, in: list, offset) { runsInView += 1 }
+
+    reachUp = list.holdsLowerEdge
+    guard inView + count > slots else {
       reaching = 0..<list.itemCount
       return
     }
-    var room = slots - inView - runsInView
-    let end = offset + list.viewportExtent
     // The rows of an inverted list go up.
-    let step = lower && !list.inverted ? 1 : -1
-    var run = step > 0 ? 0 : tops.count - 1
-    var (from, until) = (Int.max, 0)
-    while tops.indices.contains(run) {
-      let top = CGFloat(tops[run])
-      let distance = lower ? top - end : offset - top
-      if distance > list.viewportExtent { break }
-      if distance >= -0.5 {
-        room -= 1
-        if room < 0 { break }
-        (from, until) = (min(from, Int(runs[2 * run])), max(until, Int(runs[2 * run + 1])))
-      }
-      run += step
+    let step = reachUp && !list.inverted ? 1 : -1
+    let end = offset + list.viewportExtent
+    var room = slots - inView - runsInView
+    var next = step > 0 ? last : first - 1
+    reaching = 0..<0
+    while next >= 0 && next < count && room > 0 {
+      let run = Int(runs[2 * next])..<Int(runs[2 * next + 1])
+      let top = list.rowOrigin(at: run.lowerBound)
+      if (reachUp ? top - end : offset - top) > list.viewportExtent { break }
+      reaching = reaching.isEmpty ? run : min(reaching.lowerBound, run.lowerBound)..<max(reaching.upperBound, run.upperBound)
+      room -= 1
+      next += step
     }
-    reaching = from < until ? from..<until : 0..<0
+  }
+
+  private func isInView(_ run: Int, in list: BakeListMetrics, _ offset: CGFloat) -> Bool {
+    list.isInView(list.rowOrigin(at: Int(runs[2 * run])), offset: offset)
+  }
+
+  /// The first run at `row` or behind it.
+  private func firstRun(from row: Int) -> Int {
+    var (from, until) = (0, runs.count / 2)
+    while from < until {
+      let middle = (from + until) / 2
+      if runs[2 * middle] < row { from = middle + 1 } else { until = middle }
+    }
+    return from
+  }
+
+  /// The run that `row` is in. Only that row, when the run is not known yet.
+  func run(of row: Int) -> Range<Int> {
+    let index = firstRun(from: row + 1) - 1
+    if index >= 0, row < runs[2 * index + 1] { return Int(runs[2 * index])..<Int(runs[2 * index + 1]) }
+    return row..<row + 1
   }
 }
 
@@ -107,6 +114,13 @@ struct BakeListEmptyRuns {
 /// reader scrolls over it, or its content is never seen. So its cell, which shows nothing, reaches one viewport from
 /// there towards the reader: UIKit makes it as soon as the row is that near, and no scroll has to move it.
 extension BakeListMetrics {
+  /// How many empty rows have a cell.
+  var emptyRowsWithCell: Int { shownEmptyRows.count + extraEmptyRows.count }
+
+  func hasCell(at row: Int) -> Bool {
+    !isEmpty(row) || shownEmptyRows.contains(row) || extraEmptyRows.contains(row)
+  }
+
   private func reaches(_ row: Int) -> Bool { isEmpty(row) && emptyRuns.reaching.contains(row) }
 
   func cellFrame(at row: Int) -> CGRect {
@@ -119,11 +133,60 @@ extension BakeListMetrics {
     reaches(row) ? (emptyRuns.reachUp ? BakeListCellIndex.reachesUp : BakeListCellIndex.reachesDown) : 0
   }
 
-  /// Calls `body` for each row with a cell in `rect`.
+  /// Calls `body` for each row with a cell in `rect`. It does not look at the closed rows without one.
   func forEachCell(in rect: CGRect, _ body: (Int) -> Void) {
-    let rows = visibleRowRange(in: rect)
-    let near = emptyRows > 0 ? visibleRowRange(in: stretched(rect, up: !emptyRuns.reachUp)) : rows
-    for row in near where hasCell(at: row) && (rows.contains(row) || cellFrame(at: row).intersects(rect)) { body(row) }
+    let rows = rowsWithHeight(in: rect)
+    guard emptyRows > 0 else {
+      for row in rows { body(row) }
+      return
+    }
+    forEachRowWithHeight(in: rows, body)
+    let (at, near) = (withRuns(rows), withRuns(rowsWithHeight(in: stretched(rect, up: !emptyRuns.reachUp))))
+    func add(_ closed: [Int]) {
+      var place = closed.firstPlace(from: near.lowerBound)
+      while place < closed.count, closed[place] < near.upperBound {
+        let row = closed[place]
+        if isEmpty(row) && (at.contains(row) || cellFrame(at: row).intersects(rect)) { body(row) }
+        place += 1
+      }
+    }
+    add(shownEmptyRows)
+    add(extraEmptyRows)
+  }
+
+  func forEachRowWithHeight(in rows: Range<Int>, _ body: (Int) -> Void) {
+    var row = rows.lowerBound
+    while row < rows.upperBound {
+      if isEmpty(row) {
+        row = run(of: row).upperBound
+      } else {
+        body(row)
+        row += 1
+      }
+    }
+  }
+
+  /// `rows` with the empty rows next to them. All rows, when each one is empty.
+  private func withRuns(_ rows: Range<Int>) -> Range<Int> {
+    if emptyRows == itemCount { return 0..<itemCount }
+    if rows.isEmpty { return rows }
+    let from = isEmpty(rows.lowerBound - 1) ? run(of: rows.lowerBound - 1).lowerBound : rows.lowerBound
+    return from..<(isEmpty(rows.upperBound) ? run(of: rows.upperBound).upperBound : rows.upperBound)
+  }
+
+  func run(of row: Int) -> Range<Int> {
+    // Until the next choice the runs are the old ones.
+    emptyRowsChanged ? row..<row + 1 : emptyRuns.run(of: row)
+  }
+
+  func viewport(at offset: CGFloat) -> CGRect {
+    CGRect(origin: horizontal ? CGPoint(x: offset, y: 0) : CGPoint(x: 0, y: offset), size: CGSize(width: viewportWidth, height: viewportHeight))
+  }
+
+  /// Whether a closed run at `top` is inside the viewport. One at its edge is not, unless the list ends there.
+  func isInView(_ top: CGFloat, offset: CGFloat) -> Bool {
+    let end = offset + viewportExtent
+    return (offset <= 0.5 || top > offset + 0.5) && top <= end + 0.5 && (maxScroll - offset <= 0.5 || top < end - 0.5)
   }
 
   private func stretched(_ rect: CGRect, up: Bool) -> CGRect {
@@ -140,6 +203,18 @@ extension BakeListMetrics {
   }
 }
 
+extension [Int] {
+  /// The place of the first row at `row` or behind it, in rows that are in order.
+  fileprivate func firstPlace(from row: Int) -> Int {
+    var (from, until) = (0, count)
+    while from < until {
+      let middle = (from + until) / 2
+      if self[middle] < row { from = middle + 1 } else { until = middle }
+    }
+    return from
+  }
+}
+
 enum BakeListCellIndex {
   static let reachesDown = -1
   static let reachesUp = -2
@@ -152,7 +227,7 @@ struct BakeListEmptyNews {
 
   mutating func next(_ list: BakeListMetrics) -> [Int] {
     var news: [Int] = []
-    let asksNow = list.emptyRows > (asks ? 0 : list.shownEmptyRows.count)
+    let asksNow = list.emptyRows > (asks ? 0 : list.emptyRowsWithCell)
     if asksNow != asks { news.append(asksNow ? BakeEventFlagDecoder.listNewsAsk : BakeEventFlagDecoder.listNewsStop) }
     asks = asksNow
     if list.emptyRuns.isShort && !toldShort {
@@ -168,30 +243,39 @@ import CBakeNativeRust
 import UIKit
 
 extension BakeListMetrics {
-  /// Whether to choose for `offset`. The core chooses for the whole list, so a scroll asks again only in a crowded one, and
-  /// when a closed run that has more cells than it needs there left the screen.
-  func mustChooseEmptyRows(at offset: CGFloat) -> Bool {
-    if emptyRowsChanged { return true }
-    guard emptyRows > 0 else { return false }
-    return emptyRuns.reachUp != holdsLowerEdge || emptyRuns.dependsOn(offset: offset)
-  }
-
-  /// The empty rows that get a cell. False when the cells stay as they are.
+  /// The empty rows that get a cell. The core chooses for the whole list when other rows are empty, so a scroll does
+  /// not ask it. False when the cells stay as they are.
   mutating func chooseEmptyRows(offset: CGFloat, slots: Int) -> Bool {
-    guard mustChooseEmptyRows(at: offset) else { return false }
-    emptyRowsChanged = false
-    guard emptyRows > 0 else {
-      shownEmptyRows.removeAll(keepingCapacity: true)
-      emptyRuns = BakeListEmptyRuns()
-      return true
-    }
-    let (reached, reachedUp) = (emptyRuns.reaching, emptyRuns.reachUp)
+    if emptyRows == 0 && !emptyRowsChanged { return false }
+    let rows = rowsWithHeight(in: viewport(at: offset))
     // Taken out while it reads the rows, or its arrays would be copied.
     var empty = BakeListEmptyRuns()
     swap(&empty, &emptyRuns)
-    empty.find(in: self, offset: offset)
-    empty.findReach(in: self, offset: offset, slots: slots)
-    empty.chosenAt = offset
+    let reached = (empty.reaching, empty.reachUp)
+    let isOther = emptyRowsChanged ? askCore(&empty, rows, offset, slots) : follow(&empty, rows, offset, slots)
+    swap(&empty, &emptyRuns)
+    return isOther || reached != (emptyRuns.reaching, emptyRuns.reachUp)
+  }
+
+  /// After a scroll. A closed run that left the screen needs only the cell that tells when it grows.
+  private mutating func follow(_ empty: inout BakeListEmptyRuns, _ rows: Range<Int>, _ offset: CGFloat, _ slots: Int) -> Bool {
+    empty.look(at: rows, in: self, offset: offset, slots: slots)
+    guard empty.marked.isEmpty, !extraEmptyRows.isEmpty else { return false }
+    if extraEmptyRows.contains(where: { isInView(rowOrigin(at: $0), offset: offset) }) { return false }
+    extraEmptyRows.removeAll(keepingCapacity: true)
+    return true
+  }
+
+  private mutating func askCore(_ empty: inout BakeListEmptyRuns, _ rows: Range<Int>, _ offset: CGFloat, _ slots: Int) -> Bool {
+    emptyRowsChanged = false
+    guard emptyRows > 0 else {
+      shownEmptyRows.removeAll(keepingCapacity: true)
+      extraEmptyRows.removeAll(keepingCapacity: true)
+      empty = BakeListEmptyRuns()
+      return true
+    }
+    empty.find(in: self)
+    empty.look(at: rows, in: self, offset: offset, slots: slots)
     let limit = empty.rests ? 0 : max(0, slots - empty.inView)
     let room = empty.tops.count + limit
     if empty.chosen.count < room { empty.chosen = Array(repeating: 0, count: room * 3 / 2) }
@@ -200,16 +284,24 @@ extension BakeListMetrics {
       empty.runs, empty.tops, empty.tops.count, empty.marked, empty.marked.count,
       Float(offset), Float(viewportExtent), Float(maxScroll), inverted, limit, &empty.chosen, &isShort
     )
-    empty.hasMore = count > empty.tops.count
     empty.isShort = isShort && empty.knowsHeights && !empty.rests
-    let isSame = reached == empty.reaching && reachedUp == empty.reachUp
-      && shownEmptyRows.elementsEqual(empty.chosen[..<count]) { $0 == Int($1) }
-    if !isSame {
-      shownEmptyRows.removeAll(keepingCapacity: true)
-      for row in empty.chosen[..<count] { shownEmptyRows.append(Int(row)) }
+
+    empty.speakers.removeAll(keepingCapacity: true)
+    empty.extra.removeAll(keepingCapacity: true)
+    var place = 0
+    for run in empty.tops.indices {
+      let from = place
+      while place < count, empty.chosen[place] < empty.runs[2 * run + 1] { place += 1 }
+      if from == place { continue }
+      // The row that stays when the run leaves the screen: the one at the nearer end.
+      let speaker = CGFloat(empty.tops[run]) <= offset + 0.5 ? place - 1 : from
+      empty.speakers.append(Int(empty.chosen[speaker]))
+      for other in from..<place where other != speaker { empty.extra.append(Int(empty.chosen[other])) }
     }
-    swap(&empty, &emptyRuns)
-    return !isSame
+    if empty.speakers == shownEmptyRows && empty.extra == extraEmptyRows { return false }
+    swap(&empty.speakers, &shownEmptyRows)
+    swap(&empty.extra, &extraEmptyRows)
+    return true
   }
 }
 

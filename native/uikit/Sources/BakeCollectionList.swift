@@ -141,10 +141,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   /// JavaScript is asked to name the rows that get another item, until no row is 0 high.
   @discardableResult
   internal func chooseEmptyRows() -> Bool {
-    let offset = effectiveAlongAxisOffset
-    guard metrics.mustChooseEmptyRows(at: offset) else { return false }
+    guard metrics.emptyRows > 0 || metrics.emptyRowsChanged else { return false }
     defer { emptyCells.tell(metrics, slots.isBaked ? nil : onBindSlot) }
-    return metrics.chooseEmptyRows(offset: offset, slots: slots.count)
+    return metrics.chooseEmptyRows(offset: effectiveAlongAxisOffset, slots: slots.count)
   }
 
   /// The rows got another item.

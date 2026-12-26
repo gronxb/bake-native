@@ -61,7 +61,10 @@ final class BakeListEmptyRowsTests: XCTestCase {
     XCTAssertEqual((0..<8).filter { list.hasCell(at: $0) }, [1, 2, 3, 5, 6])
     XCTAssertEqual(metrics([0, 0, 0]).visibleRowRange(in: CGRect(x: 0, y: 0, width: 300, height: 200)), 0..<3)
     var empty = BakeListEmptyRuns()
-    for _ in 0..<2 { empty.find(in: list, offset: 0) }
+    for _ in 0..<2 {
+      empty.find(in: list)
+      empty.look(at: 2..<4, in: list, offset: 0, slots: 24)
+    }
     XCTAssertEqual(empty.runs, [0, 2, 4, 6, 7, 8])
     XCTAssertEqual(empty.tops, [0, 200, 300])
     XCTAssertEqual(empty.inView, 2)
@@ -80,8 +83,9 @@ final class BakeListEmptyRowsTests: XCTestCase {
       }
       func choose(slots: Int) {
         var empty = BakeListEmptyRuns()
-        empty.find(in: list, offset: offset)
-        empty.findReach(in: list, offset: offset, slots: slots)
+        empty.find(in: list)
+        empty.look(at: list.rowsWithHeight(in: list.viewport(at: offset)), in: list, offset: offset, slots: slots)
+        list.emptyRowsChanged = false
         XCTAssertTrue(empty.rests)
         list.emptyRuns = empty
         list.shownEmptyRows = [3]
@@ -376,10 +380,10 @@ final class BakeListEmptyRowsTests: XCTestCase {
     }
   }
 
-  /// A scroll lays out again only when other cells are needed. With more sections than slots that is when one leaves.
+  /// A scroll lays out again only when other cells are needed: once, when a section with more cells left the screen.
   @MainActor
   func testAScrollChoosesOtherCellsOnlyWhenASectionLeavesTheScreen() throws {
-    for (rows, height, most) in [(133, "row < 3 || row > 102 ? 100 : 0", 1), (660, "row % 11 ? 0 : 12", 2 * 20)] {
+    for (rows, height, most) in [(133, "row < 3 || row > 102 ? 100 : 0", 1), (660, "row % 11 ? 0 : 12", 0)] {
       let (window, root, list) = try makeRoot(rows: rows, height: height)
       defer {
         root.destroy()
@@ -397,6 +401,71 @@ final class BakeListEmptyRowsTests: XCTestCase {
       print("\(rows) rows: \(changes) of 240 steps choose other cells")
       XCTAssertLessThanOrEqual(changes, most)
     }
+  }
+
+  /// How many rows the list looks at in 60 steps of a scroll does not depend on how many rows it has.
+  @MainActor
+  func testAScrollLooksOnlyAtTheRowsNearTheScreen() throws {
+    #if DEBUG
+    @MainActor
+    func looks(rows: Int, height: String, isClosed: (Int) -> Bool, extent: CGFloat) throws -> (all: Int, forEmpty: Int) {
+      let (window, root, list) = try makeRoot(rows: rows, height: height)
+      defer {
+        root.destroy()
+        window.isHidden = true
+      }
+      // As if each row was on the screen once.
+      for row in 0..<rows {
+        list.metrics.recordMeasuredExtent(row: row, extent: isClosed(row) ? 0 : extent, currentScrollOffset: 0)
+      }
+      list.collectionViewLayout.invalidateLayout()
+      for offset in [200, 0] {
+        list.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+        _ = onScreen(list)
+      }
+      XCTAssertEqual(list.metrics.markedRows, 0, "SETUP")
+      BakeHeightIndex.looks = 0
+      for step in 1...60 {
+        list.setContentOffset(CGPoint(x: 0, y: 7 * step), animated: false)
+        list.layoutIfNeeded()
+      }
+      let all = BakeHeightIndex.looks
+      // What only a list with empty rows does.
+      var metrics = list.metrics
+      BakeHeightIndex.looks = 0
+      for step in 1...60 { _ = metrics.chooseEmptyRows(offset: CGFloat(7 * step), slots: 24) }
+      return (all, BakeHeightIndex.looks)
+    }
+    for (name, height, isClosed) in [
+      ("many closed sections", "row % 11 ? 0 : 40", { $0 % 11 != 0 }),
+      ("one closed section", "row > 2 && row < ROWS - 30 ? 0 : 40", nil),
+      ("no closed row", "40", { _ in false }),
+    ] as [(String, String, ((Int) -> Bool)?)] {
+      let counts = try [1000, 10000].map { rows in
+        try looks(
+          rows: rows, height: height.replacingOccurrences(of: "ROWS", with: "\(rows)"),
+          isClosed: isClosed ?? { $0 > 2 && $0 < rows - 30 }, extent: 40
+        )
+      }
+      print("\(name): \(counts.map { $0.all }) rows looked at in 60 steps with 1000 and 10000 rows, \(counts.map { $0.forEmpty }) to choose cells")
+      XCTAssertLessThanOrEqual(abs(counts[0].all - counts[1].all), 24, name)
+      if name == "no closed row" { XCTAssertEqual(counts.map { $0.forEmpty }, [0, 0], name) }
+    }
+    #endif
+  }
+
+  /// A list without rows that are 0 high does nothing for them.
+  func testAListWithoutEmptyRowsChoosesNoCells() {
+    var list = metrics([50, 50, 50, 50, 50, 50, 50, 50])
+    XCTAssertFalse(list.emptyRowsChanged)
+    var cells: [Int] = []
+    list.forEachCell(in: list.viewport(at: 100)) { cells.append($0) }
+    XCTAssertEqual(cells, [2, 3, 4, 5])
+    #if canImport(UIKit)
+    XCTAssertFalse((0...200).contains { list.chooseEmptyRows(offset: CGFloat($0), slots: 24) }, "no layout is asked for")
+    #endif
+    XCTAssertTrue(list.emptyRuns.runs.isEmpty)
+    XCTAssertTrue(list.emptyRuns.reaching.isEmpty)
   }
 
   /// The rows with a height that have a cell with their slot in the viewport.
