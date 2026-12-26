@@ -367,7 +367,6 @@ public final class BakeNativeRootView: UIView {
       layOutAgain { root, doc in
         let fits = root.fitsContent
         doc.use { core in bake_native_doc_set_external_chrome(core, fits ? 0 : 1, fits ? 0 : 1) }
-        doc.use { core in bake_native_doc_set_wraps_content(core, fits ? 1 : 0) }
         root.updateSafeAreaAndLayoutIfNeeded()
       }
     }

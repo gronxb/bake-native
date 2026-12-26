@@ -287,7 +287,6 @@ extension BakeNativeRootView {
     if let doc {
       doc.use { core in bake_native_doc_set_canvas_presenter(core, presentCanvas) }
       doc.use { core in bake_native_doc_set_external_chrome(core, fitsContent ? 0 : 1, fitsContent ? 0 : 1) }
-      doc.use { core in bake_native_doc_set_wraps_content(core, fitsContent ? 1 : 0) }
       host.installDocumentHooks(doc: doc)
     }
     host.docPtr = doc
