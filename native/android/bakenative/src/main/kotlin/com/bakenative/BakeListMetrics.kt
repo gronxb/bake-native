@@ -230,6 +230,12 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         currentScrollOffsetDp = if (stickyToBottom && isPinnedToBottom) end else minOf(currentScrollOffsetDp, end)
     }
 
+    /** The box and the padding of the list. */
+    fun setScrollport(viewportDp: Float, startPadDp: Float, endPadDp: Float): Boolean {
+        setPadding(startPadDp, endPadDp)
+        return setViewportExtent(viewportDp)
+    }
+
     fun clearMeasuredHeights() {
         measured.fill(0f)
         bit.fill(0.0)

@@ -3,7 +3,6 @@ use super::*;
 use serde_json::Value;
 
 const POOL: usize = 14;
-const BOX: (f32, f32) = (200.0, 150.0);
 /// The width that percent of a padding count from (CSS Box 4 §4).
 const PARENT: f32 = 400.0;
 /// The two with a sticky row test the sticky row, not the list. The host lays a row of rows out from left to right alone.
@@ -33,6 +32,12 @@ fn padding(value: &Value, rtl: bool) -> [f32; 4] {
     })
 }
 
+/// The box, from its padding box. It is higher than usual when its own padding needs that.
+fn box_of(case: &Value, at: &Value) -> (f32, f32) {
+    let height = number(&at["viewport"]) + 2.0 * number(&case["border"]);
+    (200.0, if case["across"] == true { 150.0 } else { height })
+}
+
 struct Page {
     list: GpuiVirtualListState,
     cfg: GpuiListConfig,
@@ -44,7 +49,6 @@ impl Page {
     fn new(case: &Value) -> Self {
         let border = [number(&case["border"]); 4];
         let edges = ListEdges { padding: padding(&case["padding"], case["rtl"] == true), border };
-        let [top, _, bottom, _] = edges.padding;
         let cfg = GpuiListConfig {
             item_count: case["count"].as_u64().unwrap() as usize,
             item_height: 50.0,
@@ -55,9 +59,8 @@ impl Page {
             inverted: case["start"] == "inverted",
             edges,
         };
-        // A box is never smaller than its own padding and border.
-        let size = (BOX.0, BOX.1.max(top + bottom + 2.0 * border[0]));
-        let mut page = Self { list: GpuiVirtualListState::new_with_config(cfg, POOL), cfg, size };
+        let list = GpuiVirtualListState::new_with_config(cfg, POOL);
+        let mut page = Self { list, cfg, size: box_of(case, &case["at"]) };
         page.sync();
         for row in 0..cfg.item_count {
             page.list.update_measured_size(row, 50.0, page.viewport());
@@ -74,7 +77,7 @@ impl Page {
         let _ = self.list.sync_config_with_viewport(self.cfg, POOL, viewport);
     }
 
-    fn step(&mut self, step: &Value) {
+    fn step(&mut self, case: &Value, step: &Value) {
         let viewport = self.viewport();
         if let Some(row) = step["row"].as_u64() {
             self.list.scroll_to_index(row as usize, viewport);
@@ -90,6 +93,7 @@ impl Page {
         }
         if step["padding"].is_array() {
             self.cfg.edges.padding = padding(&step["padding"], false);
+            self.size = box_of(case, &step["at"]);
             self.sync();
         }
         if let Some(rows) = step["add"].as_u64() {
@@ -138,7 +142,7 @@ fn wrong_steps(case: &Value) -> Vec<String> {
     check(&page, "at first", &case["at"]);
     let ours: Value = serde_json::from_str(OURS.1).unwrap();
     for step in case["steps"].as_array().unwrap() {
-        page.step(step);
+        page.step(case, step);
         let differs = case["name"] == OURS.0 && step["padding"].is_array();
         check(&page, &step.to_string(), if differs { &ours } else { &step["at"] });
     }
@@ -151,7 +155,7 @@ fn a_list_with_padding_is_where_chromium_puts_it() {
         serde_json::from_str(include_str!("../../../../../../docs/design/list-place/padding.json")).unwrap();
     let all = table["cases"].as_array().unwrap();
     let cases: Vec<_> = all.iter().filter(|case| !LEFT_OUT.iter().any(|name| case["name"] == *name)).collect();
-    assert_eq!((all.len(), cases.len()), (30, 27), "SETUP: the names in LEFT_OUT are those of the table");
+    assert_eq!((all.len(), cases.len()), (34, 31), "SETUP: the names in LEFT_OUT are those of the table");
     let wrong: Vec<_> = cases.iter().map(|case| wrong_steps(case)).filter(|wrong| !wrong.is_empty()).collect();
     assert!(wrong.is_empty(), "{} of {}: {wrong:#?}", wrong.len(), cases.len());
 }

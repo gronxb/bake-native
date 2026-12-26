@@ -7,9 +7,11 @@ import { fileURLToPath } from 'node:url';
 
 const { chromium } = createRequire(new URL('../../../tests/e2e/package.json', import.meta.url))('playwright');
 const ABOUT =
-  'A box of 200x150 in a parent 400 wide, with rows of 50. `padding` is top, right, bottom, left. After each step: `offset` from the start of the content, `content` and `viewport` along the list, `fromEnd` what is left to scroll, and `rows` as x, y, width, height from the outer corner of the box. `row` scrolls that row to the upper edge (the left one in a row, the lower one if inverted). `add` puts rows behind the last one, `heights` changes rows.';
+  'A box of 200x150 in a parent 400 wide, with rows of 50. `padding` is top, right, bottom, left. After each step: `offset` from the start of the content, `content` and `viewport` along the list, `fromEnd` what is left to scroll, and `rows` as x, y, width, height from the outer corner of the box. `row` scrolls that row to the upper edge (the left one in a row, the lower one if inverted). `add` puts rows behind the last one, `heights` changes rows. `height` is that of the box, where it is not 150, and a step with `height` and `padding` changes both at once.';
 const four = [10, 20, 30, 40];
 const none = [0, 0, 0, 0];
+// The home indicator, which a keyboard covers.
+const home = [0, 0, 34, 0];
 const plain = { border: 2, padding: four, count: 10, show: [0, 9] };
 const cases = [
   ['no padding and no border', { border: 0, padding: none, steps: [{ row: 5 }, { to: 'end' }] }],
@@ -39,6 +41,25 @@ const cases = [
   ['follows its end, the last row grows', { start: 'end', steps: [{ heights: { 9: 90 } }] }],
   ['not at its end, more padding below', { start: 'end', steps: [{ to: 200 }, { padding: [10, 20, 80, 40] }] }],
   ['not at its end, a column, more padding below', { steps: [{ to: 200 }, { padding: [10, 20, 80, 40] }] }],
+  [
+    'the box gets shorter and loses its padding below, at the end',
+    { border: 0, padding: home, steps: [{ to: 'end' }, { height: 100, padding: none }] },
+  ],
+  [
+    'the box gets higher and gets padding below, at the end',
+    { border: 0, padding: none, height: 100, steps: [{ to: 'end' }, { height: 150, padding: home }] },
+  ],
+  [
+    'the box and its padding below change with a border, at the end',
+    {
+      padding: home,
+      steps: [{ to: 'end' }, { height: 100, padding: none }, { to: 'end' }, { height: 150, padding: home }],
+    },
+  ],
+  [
+    'follows its end, the box and its padding below change',
+    { start: 'end', padding: home, steps: [{ height: 100, padding: none }, { height: 150, padding: home }] },
+  ],
   ['a row above gets its height', { steps: [{ to: 200 }, { heights: { 1: 80 } }] }],
   ['a row below gets its height', { steps: [{ to: 200 }, { heights: { 7: 80 } }, { to: 'end' }] }],
   ['a sticky row', { sticky: 0, steps: [{ to: 5 }, { to: 100 }, { to: 'end' }] }],
@@ -64,7 +85,7 @@ const measure = (c) =>
     const reverse = c.start !== 'top';
     const direction = (c.across ? 'row' : 'column') + (reverse ? '-reverse' : '');
     document.body.style.cssText = 'margin:0;width:400px';
-    document.body.innerHTML = `<div dir="${c.rtl ? 'rtl' : 'ltr'}" style="position:relative;display:flex;flex-direction:${direction};box-sizing:border-box;width:200px;height:150px;border:${c.border}px solid;overflow:auto;scrollbar-width:none"></div>`;
+    document.body.innerHTML = `<div dir="${c.rtl ? 'rtl' : 'ltr'}" style="position:relative;display:flex;flex-direction:${direction};box-sizing:border-box;width:200px;height:${c.height ?? 150}px;border:${c.border}px solid;overflow:auto;scrollbar-width:none"></div>`;
     const list = document.body.firstChild;
     const pad = (padding) => {
       const px = (value) => (typeof value === 'number' ? value + 'px' : value);
@@ -105,6 +126,7 @@ const measure = (c) =>
         const edge = c.start === 'inverted' ? 'end' : 'start';
         nodes[step.row].scrollIntoView(c.across ? { inline: edge, block: 'nearest' } : { block: edge });
       }
+      if (step.height) list.style.height = step.height + 'px';
       if (step.padding) pad(step.padding);
       for (const [i, height] of Object.entries(step.heights ?? {})) nodes[i].style.height = height + 'px';
       for (let i = 0; i < (step.add ?? 0); i++) {

@@ -114,6 +114,45 @@ fn the_host_gets_padding_and_border_in_px() {
     }
 }
 
+/// A host that applies each call at once limits its offset by both together: the keyboard opens, and the space for the
+/// home indicator goes with it.
+#[test]
+fn the_host_gets_the_padding_before_the_box_of_the_same_commit() {
+    unsafe {
+        let mut doc = mock_doc();
+        let (list, _) = list(&mut doc, "padding-bottom: 34px", 10, false);
+        doc.commit(300., 800.);
+        doc.host.calls.clear();
+        doc.set_attr(list, "style", Some("width: 300px; height: 150px"));
+        doc.commit(300., 800.);
+        let config = doc.host.calls.iter().position(|call| matches!(call, HostCall::SetListConfig { .. }));
+        let frame = doc.host.calls.iter().position(|call| {
+            matches!(call, HostCall::SetFrame { frame, .. } if frame.h == 150.)
+        });
+        assert!(config.expect("SETUP: a config") < frame.expect("SETUP: a frame"));
+    }
+}
+
+/// Rows scroll under the border and are cut there, so a tap on the border is one on the list, as in Chromium.
+#[test]
+fn a_tap_on_the_border_hits_the_list_and_not_the_row_under_it() {
+    unsafe {
+        let mut doc = mock_doc();
+        let (list, slots) = list(&mut doc, "border: 20px solid", 10, false);
+        doc.commit(300., 800.);
+        doc.set_list_content_size(list, 300., 440.);
+        for (row, slot) in slots.into_iter().enumerate() {
+            doc.set_list_slot_layout(slot, Some(row as u32), 20., 20. + 40. * row as f32);
+        }
+        doc.set_scroll_offset(list, 0., 25.);
+        assert_eq!(doc.hit_test(150., 10.), list, "row 0 is under the border");
+        assert_eq!(doc.hit_test(150., 30.), slots[0]);
+        assert_eq!(doc.hit_test(150., 40.), slots[1]);
+        assert_eq!(doc.hit_test(10., 40.), list);
+        assert_eq!(doc.hit_test(290., 40.), list);
+    }
+}
+
 /// `scrollWidth` and `scrollHeight` have the padding and not the border (CSSOM View §6), before the host has told the
 /// size of the content and after it.
 #[test]

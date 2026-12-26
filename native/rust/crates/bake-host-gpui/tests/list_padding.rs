@@ -69,6 +69,28 @@ fn the_wheel_scrolls_as_far_as_the_padding_goes() {
     assert_eq!(metrics, ((196.0, 540.0), (0.0, 394.0)), "scrollWidth and scrollHeight, and what is left to scroll");
 }
 
+/// The keyboard opens and closes at the end of a list with space for the home indicator. The numbers are those of "the
+/// box and its padding below change with a border, at the end".
+#[test]
+fn the_box_and_the_padding_of_one_commit_limit_the_offset_together() {
+    let style = |height, below| {
+        format!("width:200px;height:{height}px;margin:120px 0 0 40px;border:2px solid #000;padding-bottom:{below}px")
+    };
+    let mut host = host(&style(150, 34));
+    let list = unsafe { (&(*host.document().root).children)[0] };
+    let mut offset_after = |height, below, wheel| {
+        unsafe { host.document_mut().set_attr(list, "style", Some(&style(height, below))) };
+        let _ = painted(&mut host);
+        let offset = unsafe { (*list).scroll_y };
+        host.handle_scroll(AT.0 + 100.0, AT.1 + 50.0, 0.0, wheel);
+        let _ = painted(&mut host);
+        (offset, unsafe { (*list).scroll_y })
+    };
+    assert_eq!(offset_after(150, 34, 9999.0), (0.0, 388.0));
+    assert_eq!(offset_after(100, 0, 9999.0), (388.0, 404.0));
+    assert_eq!(offset_after(150, 34, 0.0).0, 388.0);
+}
+
 /// The offset stays, so the rows go down by what is new above them.
 #[test]
 fn more_padding_moves_the_rows_and_not_the_offset() {

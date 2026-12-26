@@ -1,5 +1,6 @@
 package com.bakenative
 
+import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.max
@@ -49,11 +50,17 @@ class ListPaddingTest {
     private fun BakeRecyclerList.row(row: Int): List<Float>? =
         view(row)?.let { listOf(it.left, it.top, it.width, it.height).map(Int::toFloat) }
 
-    private fun BakeRecyclerList.take(step: PaddingCase.Step) {
+    private fun BakeRecyclerList.take(case: PaddingCase, step: PaddingCase.Step) {
         if (step.row >= 0) applyScrollToIndex(++seq, step.row, false)
         if (step.toEnd) applyScrollToIndex(++seq, LIST_GOAL_END, false)
         if (!step.to.isNaN()) scrollToDp(step.to, step.to)
-        step.padding?.let(::setListEdges)
+        if (step.changesTheBox) {
+            applyFrameDeferred(40, 120, 240, 120 + case.heightOf(step.at).toInt())
+            step.padding?.let(::queueListEdges)
+            flushPendingUpdates()
+        } else {
+            step.padding?.let(::setListEdges)
+        }
         if (step.add > 0) setListConfig(metrics.itemCount + step.add, 50f, isAcross)
     }
 
@@ -62,7 +69,7 @@ class ListPaddingTest {
     private fun wrong(case: PaddingCase, list: BakeRecyclerList, at: PaddingCase.At): String? {
         val offset = list.currentScrollOffsetDp().let { if (case.across) it.first else it.second }
         if (abs(offset - at.offset) > 0.01f) return "offset $offset, not ${at.offset}"
-        val box = if (case.across) case.width else case.height
+        val box = if (case.across) case.width else case.heightOf(at)
         val size = max(box, if (case.across) content.first else content.second)
         if (abs(size - at.content - 2 * case.border) > 0.01f) return "content $size, not ${at.content} and the border"
         for ((row, want) in case.show.zip(at.rows)) {
@@ -79,11 +86,11 @@ class ListPaddingTest {
     @Test
     fun theRowsAreWhereChromiumPutsThem() {
         val cases = PaddingCase.all().filterNot { it.changesHeights }
-        assertEquals("SETUP: cases", 24, cases.size)
+        assertEquals("SETUP: cases", 28, cases.size)
         val wrong = cases.mapNotNull { case ->
             val list = list(case)
             val lines = listOfNotNull(wrong(case, list, case.at)?.let { "at first: $it" }) + case.steps.mapNotNull { step ->
-                list.take(step)
+                list.take(case, step)
                 wrong(case, list, step.at)?.let { "${step.text}: $it" }
             }
             if (lines.isEmpty()) null else "${case.name}: ${lines.joinToString("\n    ")}"
@@ -116,6 +123,38 @@ class ListPaddingTest {
         list.setListEdges(case.edges.copy())
         assertEquals(0, reports)
         assertFalse(list.isLayoutRequested)
+    }
+
+    /** JavaScript and the core hear no offset that was right only between the box and the padding of one commit. */
+    @Test
+    fun theBoxAndThePaddingOfOneCommitLimitTheOffsetTogether() {
+        val cases = PaddingCase.all().filter { it.changesTheBox }
+        assertEquals("SETUP: cases", 4, cases.size)
+        val wrong = cases.flatMap { case ->
+            val list = list(case)
+            case.steps.mapNotNull { step ->
+                val said = LinkedHashSet<Float>()
+                list.onScrollEvent = { _, y, _, _, _, _, _ -> said += y }
+                list.onScrollOffset = { _, y -> said += y }
+                list.take(case, step)
+                if ((said - step.at.offset).isEmpty()) null else "${case.name}, ${step.text}: $said"
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** A row scrolls under the border and is cut there, so a finger on the border is on the list. */
+    @Test
+    fun aFingerOnTheBorderIsOnTheListAndNotOnTheRowUnderIt() {
+        val list = list(named("padding and a border"))
+        list.scrollToDp(0f, 20f)
+        assertEquals("SETUP: row 0 is under the upper border", listOf(42f, -8f, 136f, 50f), list.row(0))
+        fun takes(x: Float, y: Float): Boolean {
+            val down = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, x, y, 0)
+            return list.onInterceptTouchEvent(down).also { down.recycle() }
+        }
+        assertEquals(listOf(true, false), listOf(takes(100f, 1f), takes(100f, 2f)))
+        assertEquals(listOf(true, true, true), listOf(takes(100f, 149f), takes(1f, 50f), takes(199f, 50f)))
     }
 
     /** One commit has the box, the padding and the rows. The last thing that JavaScript hears is where the list rests. */

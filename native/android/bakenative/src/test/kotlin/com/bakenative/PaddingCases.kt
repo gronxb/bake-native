@@ -22,9 +22,12 @@ internal class PaddingCase(json: JSONObject) {
     val steps = json.getJSONArray("steps").let { all -> List(all.length()) { Step(all.getJSONObject(it)) } }
     val width = 200f
 
-    /** A box is never smaller than its own padding and border. */
-    val height = maxOf(150f, edges.paddingTop + edges.paddingBottom + 2 * border)
+    val height = heightOf(at)
 
+    /** From the padding box. It is higher than usual when its own padding needs that. */
+    fun heightOf(at: At): Float = if (across) 150f else at.viewport + 2 * border
+
+    val changesTheBox: Boolean get() = steps.any { it.changesTheBox }
     val changesHeights: Boolean get() = steps.any { it.heights.isNotEmpty() }
 
     /** `rows` are x, y, width, height from the outer corner of the box, in the order of [show]. */
@@ -42,6 +45,7 @@ internal class PaddingCase(json: JSONObject) {
         val toEnd = json.optString("to") == "end"
         val to = if (toEnd) Float.NaN else json.optDouble("to").toFloat()
         val padding = json.opt("padding")?.let { edgesOf(it) }
+        val changesTheBox = json.has("height")
         val add = json.optInt("add")
         val heights = json.optJSONObject("heights")?.let { all ->
             all.keys().asSequence().associate { it.toInt() to all.getDouble(it).toFloat() }
@@ -74,7 +78,7 @@ internal class PaddingCase(json: JSONObject) {
         fun all(): List<PaddingCase> {
             val table = JSONObject(File("../../../docs/design/list-place/padding.json").readText()).getJSONArray("cases")
             val cases = List(table.length()) { PaddingCase(table.getJSONObject(it)) }.filter { it.name !in leftOut }
-            check(table.length() == 30 && cases.size == 27) { "SETUP: ${cases.size} of ${table.length()} cases" }
+            check(table.length() == 34 && cases.size == 31) { "SETUP: ${cases.size} of ${table.length()} cases" }
             return cases
         }
 
