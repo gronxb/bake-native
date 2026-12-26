@@ -3,6 +3,7 @@
 // `bake add file-system` (registry/modules/file-system); the app owns it.
 
 use crate::file_system_spec::*;
+use bake_runtime::app_directories::{create_folders, AppDirectories};
 use bake_runtime::modules::ModuleError;
 use std::collections::BTreeSet;
 use std::fs;
@@ -19,24 +20,37 @@ pub struct FileSystemModule {
 
 impl FileSystemModule {
     pub fn with_dirs(documents: PathBuf, cache: PathBuf, temp: PathBuf) -> Self {
-        let _ = fs::create_dir_all(&documents);
-        let _ = fs::create_dir_all(&cache);
-        let _ = fs::create_dir_all(&temp);
         Self { documents, cache, temp }
+    }
+
+    /// An app never loses a folder that it has from the start: neither the folder nor one above it is deleted,
+    /// moved or replaced.
+    fn keep_app_folders(&self, path: &Path, call: &str, uri: &str) -> Result<(), ModuleError> {
+        if self.has_app_folder(path) {
+            let why = "is a folder of the app, or has one in it";
+            return Err(ModuleError::new("E_ARGUMENT", format!("FileSystem.{call}: \"{uri}\" {why}")));
+        }
+        Ok(())
+    }
+
+    /// `path` is a folder of the app or one above it. Follows links, and only looks.
+    fn has_app_folder(&self, path: &Path) -> bool {
+        [&self.documents, &self.cache, &self.temp].iter().any(|folder| is_descendant(path, &folder.join("in it")))
+    }
+
+    /// Where `uri` is. An app finds its folders there from the start, so a call that names something in one
+    /// makes that folder first. When that fails, the call itself says why.
+    fn path(&self, uri: &str) -> Result<PathBuf, ModuleError> {
+        let path = resolve_path(uri)?;
+        let _ = create_folders(&[&self.documents, &self.cache, &self.temp], &path);
+        Ok(path)
     }
 }
 
 impl Default for FileSystemModule {
     fn default() -> Self {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("BakeNative");
-        Self::with_dirs(
-            base.join("Documents"),
-            base.join("Cache"),
-            std::env::temp_dir().join("bakenative-tmp"),
-        )
+        let own = AppDirectories::current();
+        Self::with_dirs(own.documents.clone(), own.cache.clone(), own.temporary.clone())
     }
 }
 
@@ -73,7 +87,7 @@ impl FileSystemSpec for FileSystemModule {
             }
             return Ok(file_info(&dest));
         }
-        let source = resolve_path(&uri)?;
+        let source = self.path(&uri)?;
         if !source.exists() {
             return Err(ModuleError::new("E_NOT_FOUND", format!("FileSystem.toTempFile: \"{uri}\" does not exist")));
         }
@@ -89,12 +103,12 @@ impl FileSystemSpec for FileSystemModule {
     }
 
     fn get_info(&self, uri: String) -> Result<FileInfo, ModuleError> {
-        let path = resolve_path(&uri)?;
+        let path = self.path(&uri)?;
         Ok(file_info(&path))
     }
 
     fn read_as_string(&self, uri: String, options: Option<ReadOptions>) -> Result<String, ModuleError> {
-        let path = resolve_path(&uri)?;
+        let path = self.path(&uri)?;
         if !path.exists() {
             return Err(ModuleError::new("E_NOT_FOUND", format!("FileSystem.readAsString: \"{uri}\" does not exist")));
         }
@@ -108,36 +122,39 @@ impl FileSystemSpec for FileSystemModule {
     }
 
     fn write_as_string(&self, uri: String, content: String, options: Option<WriteOptions>) -> Result<(), ModuleError> {
-        let path = resolve_path(&uri)?;
+        let path = self.path(&uri)?;
         let bytes = match options.and_then(|o| o.encoding).unwrap_or(FileEncoding::Utf8) {
             FileEncoding::Utf8 => content.into_bytes(),
             FileEncoding::Base64 => base64_decode(&content)
                 .map_err(|msg| ModuleError::new("E_ARGUMENT", format!("FileSystem.writeAsString: {msg}")))?,
         };
+        self.keep_app_folders(&path, "writeAsString", &uri)?;
         replace(&path, |part| fs::write(part, bytes))
             .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.writeAsString: {e}")))
     }
 
     fn delete(&self, uri: String, options: Option<DeleteOptions>) -> Result<(), ModuleError> {
-        let path = resolve_path(&uri)?;
+        let path = self.path(&uri)?;
         if !path.exists() {
             if options.and_then(|o| o.idempotent).unwrap_or(false) {
                 return Ok(());
             }
             return Err(ModuleError::new("E_NOT_FOUND", format!("FileSystem.delete: \"{uri}\" does not exist")));
         }
+        self.keep_app_folders(&path, "delete", &uri)?;
         remove(&path).map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.delete: {e}")))
     }
 
     fn copy(&self, from: String, to: String) -> Result<(), ModuleError> {
-        let src = resolve_path(&from)?;
-        let dst = resolve_path(&to)?;
+        let src = self.path(&from)?;
+        let dst = self.path(&to)?;
         if !src.exists() {
             return Err(ModuleError::new("E_NOT_FOUND", format!("FileSystem.copy: \"{from}\" does not exist")));
         }
         if paths_equal(&src, &dst) {
             return Ok(());
         }
+        self.keep_app_folders(&dst, "copy", &to)?;
         if src.is_dir() && is_descendant(&src, &dst) {
             return Err(ModuleError::new(
                 "E_ARGUMENT",
@@ -155,14 +172,16 @@ impl FileSystemSpec for FileSystemModule {
     }
 
     fn r#move(&self, from: String, to: String) -> Result<(), ModuleError> {
-        let src = resolve_path(&from)?;
-        let dst = resolve_path(&to)?;
+        let src = self.path(&from)?;
+        let dst = self.path(&to)?;
         if !src.exists() {
             return Err(ModuleError::new("E_NOT_FOUND", format!("FileSystem.move: \"{from}\" does not exist")));
         }
         if paths_equal(&src, &dst) {
             return Ok(());
         }
+        self.keep_app_folders(&src, "move", &from)?;
+        self.keep_app_folders(&dst, "move", &to)?;
         if src.is_dir() && is_descendant(&src, &dst) {
             return Err(ModuleError::new(
                 "E_ARGUMENT",
@@ -179,7 +198,7 @@ impl FileSystemSpec for FileSystemModule {
     }
 
     fn make_directory(&self, uri: String, options: Option<MakeDirOptions>) -> Result<(), ModuleError> {
-        let path = resolve_path(&uri)?;
+        let path = self.path(&uri)?;
         if path.exists() {
             if path.is_dir() {
                 return Ok(());
@@ -198,7 +217,7 @@ impl FileSystemSpec for FileSystemModule {
     }
 
     fn read_directory(&self, uri: String) -> Result<Vec<String>, ModuleError> {
-        let path = resolve_path(&uri)?;
+        let path = self.path(&uri)?;
         if !path.exists() {
             return Err(ModuleError::new("E_NOT_FOUND", format!("FileSystem.readDirectory: \"{uri}\" does not exist")));
         }
@@ -224,7 +243,8 @@ impl FileSystemSpec for FileSystemModule {
         options: Option<DownloadOptions>,
     ) -> Result<DownloadResult, ModuleError> {
         validate_http_url(&url)?;
-        let dest = resolve_path(&to)?;
+        let dest = self.path(&to)?;
+        self.keep_app_folders(&dest, "downloadFile", &to)?;
         let headers = options.and_then(|o| o.headers).unwrap_or_default();
         let (status, resp_headers, body) = wininet::download(&url, &headers)?;
         replace(&dest, |part| fs::write(part, &body))
@@ -776,8 +796,42 @@ mod tests {
 
     fn temp_fs(tag: &str) -> (PathBuf, FileSystemModule) {
         let root = std::env::temp_dir().join(format!("bakenative-fs-test-{tag}-{}", unique_stamp()));
+        let folders = ["docs", "cache", "tmp"].map(|name| root.join(name));
+        for folder in &folders {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let [docs, cache, tmp] = folders;
+        (root, FileSystemModule::with_dirs(docs, cache, tmp))
+    }
+
+    #[test]
+    fn a_folder_of_the_app_is_made_by_the_first_call_that_names_something_in_it() {
+        let root = std::env::temp_dir().join(format!("bakenative-fs-test-fresh-{}", unique_stamp()));
         let fs_mod = FileSystemModule::with_dirs(root.join("docs"), root.join("cache"), root.join("tmp"));
-        (root, fs_mod)
+        let (docs, cache) = (fs_mod.document_directory(), fs_mod.cache_directory());
+        assert!(!fs_mod.get_info(path_to_uri(&root)).unwrap().exists);
+        assert!(!fs_mod.get_info(path_to_uri(&root.join("other"))).unwrap().exists);
+        assert!(!root.exists(), "neither a constant nor a path outside makes a folder");
+
+        assert!(fs_mod.read_directory(docs.clone()).unwrap().is_empty());
+        assert!(!root.join("cache").exists());
+        fs_mod.make_directory(format!("{cache}images"), None).unwrap();
+        assert_eq!(fs_mod.read_directory(cache.clone()).unwrap(), ["images"]);
+
+        fs::remove_dir_all(root.join("cache")).unwrap();
+        assert!(fs_mod.get_info(cache.clone()).unwrap().exists, "a cleaned cache folder comes back");
+        fs_mod.write_as_string(format!("{cache}a.txt"), "a".into(), None).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Only compares paths: the folders of a real app are neither made nor read.
+    #[test]
+    fn an_app_gets_folders_of_its_own() {
+        let own = AppDirectories::current();
+        let real = FileSystemModule::default();
+        assert_eq!(real.document_directory(), dir_uri(&own.documents));
+        assert_eq!(real.cache_directory(), dir_uri(&own.cache));
+        assert_eq!(real.temp_directory(), dir_uri(&own.temporary));
     }
 
     #[test]
@@ -1207,6 +1261,45 @@ mod tests {
             assert_eq!(fs_mod.r#move(source, format!("{uri}a")).unwrap_err().code, "E_ARGUMENT");
         }
         assert_eq!(fs_mod.read_as_string(deep, None).unwrap(), "deep");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The folders an app starts with stay, and so does what is in them. `root` has all three.
+    /// Every call here gets a path inside `root`: a call that is not refused deletes what it is given.
+    #[test]
+    fn no_call_takes_away_a_folder_of_the_app() {
+        let (root, fs_mod) = temp_fs("own-folders");
+        let start = [fs_mod.document_directory(), fs_mod.cache_directory(), fs_mod.temp_directory()];
+        let file = format!("{}file.txt", start[0]);
+        fs_mod.write_as_string(file.clone(), "file".into(), None).unwrap();
+        for folder in &start {
+            fs_mod.write_as_string(format!("{folder}kept.txt"), "kept".into(), None).unwrap();
+        }
+        let others = [dir_uri(&root), format!("{}../docs", start[0])];
+        for taken in start.iter().chain(&others) {
+            let moved = format!("{}moved", start[0]);
+            let calls = [
+                fs_mod.delete(taken.clone(), None),
+                fs_mod.r#move(taken.clone(), moved),
+                fs_mod.r#move(file.clone(), taken.clone()),
+                fs_mod.copy(file.clone(), taken.clone()),
+                fs_mod.write_as_string(taken.clone(), "x".into(), None),
+                // Refused before anything is asked: nothing listens there.
+                fs_mod.download_file("http://127.0.0.1:9/x".into(), taken.clone(), None).map(|_| ()),
+            ];
+            for (i, call) in calls.into_iter().enumerate() {
+                assert_eq!(call.unwrap_err().code, "E_ARGUMENT", "call {i} of {taken}");
+            }
+        }
+        for folder in &start {
+            assert_eq!(fs_mod.read_as_string(format!("{folder}kept.txt"), None).unwrap(), "kept");
+            fs_mod.delete(format!("{folder}kept.txt"), None).unwrap();
+        }
+        fs_mod.copy(start[1].clone(), format!("{}copy", start[0])).unwrap();
+        fs_mod.delete(format!("{}copy", start[0]), None).unwrap();
+        // The root of the disk is asked about and never given to a call.
+        assert!(fs_mod.has_app_folder(root.ancestors().last().unwrap()));
+        assert!(!fs_mod.has_app_folder(&root.join("doc")));
         let _ = fs::remove_dir_all(&root);
     }
 

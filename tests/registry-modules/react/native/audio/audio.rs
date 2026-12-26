@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::audio_spec::*;
+use bake_runtime::app_directories::AppDirectories;
 use bake_runtime::modules::{ModuleError, Subscription};
 
 trait MciBackend: Send + Sync {
@@ -225,7 +226,10 @@ impl AudioSpec for AudioModule {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0);
-        let path = std::env::temp_dir()
+        let folder = &AppDirectories::current().temporary;
+        // When this fails, saving the recording says why.
+        let _ = std::fs::create_dir_all(folder);
+        let path = folder
             .join(format!("bakenative-recording-{ts}.wav"))
             .to_string_lossy()
             .into_owned();
@@ -441,6 +445,18 @@ mod tests {
         assert_eq!(direct.set_volume(f64::INFINITY).unwrap_err().code, "E_ARGUMENT");
         assert_eq!(direct.seek(f64::NAN).unwrap_err().code, "E_ARGUMENT");
         assert_eq!(direct.seek(f64::INFINITY).unwrap_err().code, "E_ARGUMENT");
+    }
+
+    #[test]
+    fn a_recording_is_in_a_folder_of_the_app() {
+        let mci = Arc::new(FakeMci::new());
+        let m = audio_module(AudioModule::with_backend(mci.clone()));
+        m.invoke_async("startRecording", &[]).unwrap();
+        m.invoke_async("stopRecording", &[]).unwrap();
+        let own = &bake_runtime::app_directories::AppDirectories::current().temporary;
+        let start = format!("save bn_rec \"{}", own.join("bakenative-recording-").display());
+        assert!(mci.cmds().iter().any(|cmd| cmd.starts_with(&start)), "{:?}", mci.cmds());
+        assert!(own.is_dir(), "the recorder saves only to a folder that is there");
     }
 
     #[test]

@@ -28,6 +28,11 @@ import {
   parseRatchetJson,
   readRatchetAtMergeBase,
 } from './file-size-ratchet.ts';
+import {
+  findModuleFolderViolations,
+  MODULE_FOLDERS_FIX,
+  MODULE_FOLDERS_RULE,
+} from './module-folders.ts';
 import { findUploadViolations, LISTED_WORKFLOWS, UPLOAD_FIX, UPLOAD_RULE } from './workflow-uploads.ts';
 import { findUnlistedSwift, XCODE_PROJECT, XCODE_PROJECT_FIX, XCODE_PROJECT_RULE } from './xcode-project-files.ts';
 
@@ -293,6 +298,7 @@ export const RULE_FIXES = new Map<string, string>([
   ...RULES.map((r): [string, string] => [r.id, r.fix]),
   [FLEX_RULE, FLEX_FIX],
   [UPLOAD_RULE, UPLOAD_FIX],
+  [MODULE_FOLDERS_RULE, MODULE_FOLDERS_FIX],
   [XCODE_PROJECT_RULE, XCODE_PROJECT_FIX],
   [FILE_SIZE_RULE_ID, FILE_SIZE_FIX],
 ]);
@@ -314,7 +320,10 @@ export function findViolations(file, text, rules = RULES, fileSizeOptions?) {
       }
     }
   }
-  if (rules === RULES) out.push(...findFlexViolations(path, text), ...findUploadViolations(path, text));
+  if (rules === RULES) {
+    out.push(...findFlexViolations(path, text), ...findUploadViolations(path, text));
+    out.push(...findModuleFolderViolations(path, text));
+  }
   if (rules === RULES || fileSizeOptions) {
     const ratchet = fileSizeOptions?.ratchet ?? FILE_SIZE_RATCHET;
     out.push(...findFileSizeViolations(path, text, { ...fileSizeOptions, ratchet }));
