@@ -3,7 +3,7 @@
 // `bake add file-system` (registry/modules/file-system); the app owns it.
 
 use crate::file_system_spec::*;
-use bake_runtime::app_directories::create_folders;
+use bake_runtime::app_directories::{create_folders, AppDirectories};
 use bake_runtime::modules::ModuleError;
 use std::collections::BTreeSet;
 use std::fs;
@@ -34,15 +34,8 @@ impl FileSystemModule {
 
 impl Default for FileSystemModule {
     fn default() -> Self {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("BakeNative");
-        Self::with_dirs(
-            base.join("Documents"),
-            base.join("Cache"),
-            std::env::temp_dir().join("bakenative-tmp"),
-        )
+        let own = AppDirectories::current();
+        Self::with_dirs(own.documents.clone(), own.cache.clone(), own.temporary.clone())
     }
 }
 
@@ -813,7 +806,7 @@ mod tests {
     /// Only compares paths: the folders of a real app are neither made nor read.
     #[test]
     fn an_app_gets_folders_of_its_own() {
-        let own = bake_runtime::app_directories::AppDirectories::current();
+        let own = AppDirectories::current();
         let real = FileSystemModule::default();
         assert_eq!(real.document_directory(), dir_uri(&own.documents));
         assert_eq!(real.cache_directory(), dir_uri(&own.cache));
