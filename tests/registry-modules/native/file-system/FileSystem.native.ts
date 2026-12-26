@@ -112,9 +112,10 @@ export interface FileSystem extends NativeModule {
   /** Creates a directory at `uri`. */
   makeDirectory(uri: string, options?: MakeDirOptions): Promise<void>;
   /**
-   * Lists direct entry names inside directory `uri`. Add a name to `uri` for its address, but not one with
-   * `#`, `?` or `%`: a `file://` address reads these differently. `tempDirectory` is left out where the
-   * system has it inside `cacheDirectory`.
+   * Lists direct entry names inside directory `uri`. Add a name to `uri` for its address if it has only
+   * English letters, digits, `.`, `_` and `-`. Other characters, such as a space, `#`, `?` or `%`, can make a
+   * call fail or point to a different file. `tempDirectory` is left out where the system has it inside
+   * `cacheDirectory`.
    */
   readDirectory(uri: string): Promise<string[]>;
   /** Downloads an HTTP(S) URL directly to `to`. */
