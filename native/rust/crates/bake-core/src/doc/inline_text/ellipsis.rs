@@ -63,7 +63,7 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
 
     let sign = measure_ellipsis(&*ptr, metrics, styled, own);
     let (block_ascent, block_descent) = hooks
-        .query_node_font_metrics(font, &*ptr)
+        .kept_font_metrics(font, &*ptr, metrics.fonts, metrics.dpr)
         .map(|fm| (fm.ascent, fm.descent))
         .unwrap_or_else(|| {
             let fs = (*ptr).computed.inherited.font_size;

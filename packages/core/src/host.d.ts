@@ -348,6 +348,14 @@ export declare function createListSlotPool(
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
+export declare function createMeasureRounds(list: {
+  apply(row: number, key: string, height: number): boolean;
+  hasRow(row: number, key: string): boolean;
+}): {
+  measure(row: number, key: string, height: number): void;
+  rendered(): void;
+  stop(): void;
+};
 export declare function virtualLast(
   scrollY: number,
   top: number,

@@ -362,8 +362,6 @@ func bakeDecodeLocalOrDataImage(src: String, bundleDirectory: URL?, scale: CGFlo
   let fileURL: URL?
   if let resolved = BakeResourceLoader.resolveURL(src, bundleDirectory: bundleDirectory), resolved.isFileURL {
     fileURL = resolved
-  } else if src.hasPrefix("file://") {
-    fileURL = URL(string: src) ?? URL(fileURLWithPath: String(src.dropFirst(7)))
   } else if FileManager.default.fileExists(atPath: src) {
     fileURL = URL(fileURLWithPath: src)
   } else {

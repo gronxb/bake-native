@@ -31,7 +31,7 @@ import { VARIANTS, out, repo } from './variants.ts';
 const here = dirname(fileURLToPath(import.meta.url));
 const artifacts = join(here, '../.e2e/parity5/a11y');
 
-/** The screens compared: every examples/app demo and every norrow tab. */
+/** The screens compared: every examples/app demo, every norrow tab, and the shared UI controls. */
 export const A11Y_VARIANTS = [
   'app-a11y',
   'app-starter',
@@ -47,6 +47,7 @@ export const A11Y_VARIANTS = [
   'react-view-defaults',
   'rn-migration',
   'rn-parity-suite',
+  'ui',
 ];
 
 /** Roles both sides list (ARIA names). Everything else is flattened. */
