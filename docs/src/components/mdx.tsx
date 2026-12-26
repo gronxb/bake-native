@@ -47,6 +47,7 @@ import { LaunchFrameDiagram } from './launch-frame-diagram';
 import { LaunchDiagram } from './launch-diagram';
 import { HostEventsMotion } from './motion/host-events-motion';
 import { StackSpacingMotion } from './motion/stack-spacing-motion';
+import { ViewportFitMotion } from './motion/viewport-fit-motion';
 import { NorrowDemos } from './norrow-demos';
 import { TeaserVideo } from './teaser-video';
 
@@ -55,13 +56,19 @@ function SupportTable({ columns, rows }: { columns: string[]; rows: string[][] }
     <div className="overflow-x-auto">
       <table>
         <thead>
-          <tr>{columns.map((name) => <th key={name} scope="col">{name}</th>)}</tr>
+          <tr>
+            {columns.map((name) => (
+              <th key={name} scope="col">
+                {name}
+              </th>
+            ))}
+          </tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
             <tr key={index}>
               {row.map((value, column) => (
-                <td key={column}>{value.split('`').map((part, i) => i % 2 ? <code key={i}>{part}</code> : part)}</td>
+                <td key={column}>{value.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</td>
               ))}
             </tr>
           ))}
@@ -134,6 +141,7 @@ export function getMDXComponents(components?: MDXComponents) {
     TabsTrigger,
     TeaserVideo,
     TypeTable,
+    ViewportFitMotion,
     ...components,
   } satisfies MDXComponents;
 }

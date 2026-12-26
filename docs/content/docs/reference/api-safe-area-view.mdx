@@ -102,13 +102,15 @@ The app's own screen already keeps some insets clear, so an edge pads only where
 | Android | None. The screen already keeps clear of the system bars and cutouts. |
 | Web | Whatever the browser reports, usually `0` on a screen without a notch. |
 
-With [`viewportFit: 'cover'`](#viewport-fit) every listed edge pads, because the page then gets all four insets. The same is true for a native host that sets `ignoresSafeArea`, such as the router starter's.
+An app's own page that [fills the screen](#viewport-fit) gets all four insets on iOS and on Android 11 or newer. Every listed edge then pads where a system bar or cutout covers it.
 
 The keyboard is not part of the safe area on any Android version. Use `KeyboardAvoidingView`, `KeyboardAwareScrollView` or the [keyboard API](/docs/reference/api-keyboard) to keep a field visible.
 
 ## Draw behind the status bar [#viewport-fit]
 
-By default the page of a new app starts below the status bar. To put a color, a picture or a shadow behind it, set `viewportFit` and pad the content yourself. This needs the next release of BakeNative.
+By default the page of a blank starter begins below the status bar. To put a color or a picture behind the bar, set `viewportFit` and pad the content yourself. This needs the next release of BakeNative.
+
+The router starter's page fills the screen already. Its native host sets `ignoresSafeArea`, and that wins over this field.
 
 ```ts title="bake.config.ts"
 import { defineConfig } from 'bake-native';
@@ -120,18 +122,42 @@ export default defineConfig({
 });
 ```
 
-```css title="src/styles.css"
-.page {
-  min-height: 100vh;
-  padding-top: env(safe-area-inset-top);
-  padding-right: env(safe-area-inset-right);
-  padding-bottom: env(safe-area-inset-bottom);
-  padding-left: env(safe-area-inset-left);
-  background-color: #dcebff;
+<FrameworkTabs label="Page behind the status bar">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { SafeAreaView, Text } from '@bake-native/react';
+
+export default function App() {
+  return (
+    <SafeAreaView style={{ minHeight: '100vh', backgroundColor: '#dcebff' }}>
+      <Text style={{ fontSize: 24 }}>Today</Text>
+    </SafeAreaView>
+  );
 }
 ```
 
-Build the app again. The blue now reaches the top edge of the screen, and the text stays below the clock.
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { SafeAreaView, Text } from '@bake-native/octane';
+
+export function App() @{
+  <SafeAreaView style={{ minHeight: '100vh', backgroundColor: '#dcebff' }}>
+    <Text style={{ fontSize: 24 }}>Today</Text>
+  </SafeAreaView>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+Build the app again. The blue reaches the top edge of the screen, and **Today** stays below the clock.
+
+<ViewportFitMotion />
+
+In a stylesheet, `padding-top: env(safe-area-inset-top)` does the same for one side.
 
 | | `'auto'` (default) | `'cover'` |
 | --- | --- | --- |
@@ -141,7 +167,7 @@ Build the app again. The blue now reaches the top edge of the screen, and the te
 | Web page | No `viewport-fit` | `viewport-fit=cover` in the viewport `<meta>` |
 
 - The values follow the device: turn the phone and `env()` changes with it.
-- An opaque `<Header>` lies over the page with `'cover'`. Start the content below it, or leave `viewportFit` out.
+- An opaque [`Header`](/docs/reference/ui-header) and a pinned [`TabBar`](/docs/reference/ui-tab-bar) lie over the page with `'cover'`. BakeNative has no value for their height yet, so leave `viewportFit` out of an app that uses them.
 - On Android 9 and 10, a new app's window ends at the bars. The page then looks the same as with `'auto'`.
 - macOS and Windows windows have no such edges, so nothing changes there.
 - A screen inside another app does not change. The host app decides with `ignoresSafeArea` on its root view, and a value it sets always wins.
