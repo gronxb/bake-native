@@ -79,7 +79,9 @@ final class BakeTabStacks {
       tabs[id] = Tab(navigation: nav, stack: stack)
       owner.addChild(nav)
       first.removeFromSuperview()
-      page.install(first, from: root, in: nav)
+      // This controller is ours, so it has a bar only while a page renders a `<Header>`.
+      nav.isNavigationBarHidden = true
+      page.install(first, from: root, in: nav, barWithoutHeader: BakeBarState(of: nav))
       nav.setViewControllers([page], animated: false)
       nav.view.frame = container.bounds
       nav.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
