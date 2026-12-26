@@ -260,8 +260,19 @@ const row = async (title) => {
   }
   await see(`${title}*`, clear);
 };
+/** The first two texts of the open thread and where they are, in one line. */
+const stands = async () =>
+  pick(
+    await all(),
+    '*',
+    (node) => !inList(node) && node.name && node.y > frame.y + 60 && node.y < frame.y + frame.h - 130,
+  )
+    .sort((a, b) => a.y - b.y)
+    .slice(0, 2)
+    .map((node) => `${Math.round(node.y - frame.y)} ${node.name.slice(0, 24)}`)
+    .join(', ');
 /** Turns the wheel until something is there, and lets each turn come to rest: on a slow machine turns pile up. */
-const reach = async (by, times, there) => {
+const reach = async (by, times, there, trail) => {
   const place = async () => JSON.stringify((await all()).map((node) => [node.name, Math.round(node.y)]));
   for (let turn = 0; turn < times && !(await there()); turn++) {
     await ask({ do: 'wheel', x: frame.x + 700, y: frame.y + frame.h / 2, by });
@@ -272,6 +283,7 @@ const reach = async (by, times, there) => {
       if (now === last) break;
       last = now;
     }
+    trail?.push(await stands());
   }
   return there();
 };
@@ -464,7 +476,15 @@ async function walk() {
     await until('the end of the work', async () => !(await running()), 60_000);
     // The answer is longer than the window: the message stands above it.
     const sent = (node) => !inList(node) && !node.field;
-    await reach(mac ? 200 : 240, 40, () => has('*Hello from the runner*', sent));
+    const there = () => has('*Hello from the runner*', sent);
+    const trail = [await stands()];
+    if (!(await reach(mac ? 200 : 240, 40, there, trail))) {
+      // Passed without being seen, or not drawn at all? The way down in small turns tells.
+      const down = await reach(mac ? -80 : -120, 60, there);
+      throw new Error(
+        `not seen on the way up, on the way down: ${down}; the way up: ${trail.slice(0, 14).join(' | ')}`,
+      );
+    }
     await see('*Hello from the runner*', sent);
     const mine = pick(
       await all(),
@@ -574,8 +594,23 @@ async function walk() {
     check(!(await send()).enabled, 'the button works without an answer');
     await click('In Redis*');
     check(!(await send()).enabled, 'the button works with one answer');
-    for (const choice of ['Home*', 'Search*']) await click(choice, (node) => !inList(node));
-    check((await send()).enabled, 'the button does not work with both answers');
+    for (const choice of ['Home*', 'Search*']) {
+      // In a low window the card scrolls: a choice under its lower edge takes no click.
+      const clearOf = async () => {
+        const [edge, node] = [await send(), pick(await all(), choice, (each) => !inList(each))[0]];
+        return Boolean(node) && node.y + node.h <= edge.y - 8;
+      };
+      const title = pick(await all(), 'Which pages*')[0] ?? pick(await all(), 'Where should*')[0];
+      for (let turn = 0; turn < 10 && !(await clearOf()); turn++) {
+        await ask({ do: 'wheel', x: title.x + 40, y: Math.min(title.y, (await send()).y - 40), by: mac ? -50 : -120 });
+        await sleep(400);
+      }
+      await click(choice, (node) => !inList(node));
+    }
+    const places = pick(await all(), /^(Home|Search|Submit answers)/, (node) => !inList(node)).map(
+      (node) => `${node.name} ${Math.round(node.y - frame.y)}+${Math.round(node.h)} ${node.role}`,
+    );
+    check((await send()).enabled, `the button does not work with both answers: ${places.join(', ')}`);
     await click('Submit answers');
     await gone('Submit answers');
   });
@@ -687,6 +722,26 @@ async function walk() {
     await until('the threads of both', async () => pick(await all(), 'Cache the*, *', inList).length === 2);
     return shown;
   });
+  await part(36, 'the changes, with their lines', async () => {
+    await thread('Cache the');
+    await click('Git controls');
+    await click('Review changes*');
+    const page = (node) => !inList(node);
+    const code = (words) => has(new RegExp(words), page);
+    // Three files: one changed, one new, one deleted, each with its header, its numbers and its code.
+    await see('src/products/cache.ts', page);
+    await until('a new line', () => code('const MINUTE = 60_000'));
+    check(await code('5 \\* 60_000'), 'the old line is not there');
+    check(await code('@@ -1,5'), 'the place of the change is not there');
+    await look('changes');
+    const shown = await names();
+    await click('src/products/cache.ts', (node) => page(node) && node.button);
+    await until('the file closing', async () => !(await code('const MINUTE = 60_000')));
+    check(await has('src/products/names.ts', page), 'the next file is not there');
+    await click('src/products/cache.ts', (node) => page(node) && node.button);
+    await until('the file opening', () => code('const MINUTE = 60_000'));
+    return shown;
+  });
   await part(4, 'closed and opened again', async () => {
     await stopApp();
     await startApp();
@@ -702,6 +757,8 @@ async function walk() {
       await sleep(1000);
       if (!(await has(/^Manage (Test|Second) server$/))) await click('Environments*');
       await click(/^Manage (Test|Second) server$/);
+      // The button stands in the first card, which is closed at first.
+      await click(/^Expand details for /);
       await reach(mac ? -200 : -240, 20, () =>
         has('Remove environment', (node) => node.y + node.h < frame.y + frame.h - 10),
       );
