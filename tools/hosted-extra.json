@@ -1,0 +1,62 @@
+{
+  "underline-red": {
+    "commit": "f2722c61c9b955221b6cf8c5f1aae577ce529f5a",
+    "rust": true,
+    "only": ["NarrowTextTests"],
+    "expected": {
+      "NarrowTextTests/testAWordThatDoesNotFitIsDrawnOutsideTheBox": "passed",
+      "NarrowTextTests/testAWordThatDoesNotFitBesideThePaddingIsDrawnOutsideTheBox": "passed",
+      "NarrowTextTests/testNarrowLinesBreakAsInChromium": "passed",
+      "NarrowTextTests/testACutAddressIsShapedOnce": "passed",
+      "NarrowTextTests/testEachPlacedPieceHasItsUnderline": "passed",
+      "NarrowTextTests/testAPieceThatIsCutInsideAWordHasItsUnderline": "passed",
+      "NarrowTextTests/testAnUnderlineBelowTheBoxOfPlacedPiecesIsDrawn": {
+        "must": [190]
+      },
+      "NarrowTextTests/testALabelCutsItsTextAgainWhenThePiecesAreGone": "passed",
+      "NarrowTextTests/testABoxThatClipsShowsNothingOutside": "passed",
+      "NarrowTextTests/testATextThatFitsKeepsTheLabel": "passed",
+      "NarrowTextTests/testOnlyAPieceThatSticksOutNeedsRoom": "passed",
+      "NarrowTextTests/testALineWithoutWidthHasOneCharacter": "passed"
+    }
+  },
+  "narrow-1376": {
+    "commit": "b486380acd0d59115124f1ca5fe7abd523965f8b",
+    "rust": false,
+    "only": ["NarrowTextTests"],
+    "expected": {
+      "NarrowTextTests/testAWordThatDoesNotFitIsDrawnOutsideTheBox": "passed",
+      "NarrowTextTests/testAWordThatDoesNotFitBesideThePaddingIsDrawnOutsideTheBox": "passed",
+      "NarrowTextTests/testNarrowLinesBreakAsInChromium": "passed",
+      "NarrowTextTests/testACutAddressIsShapedOnce": "passed",
+      "NarrowTextTests/testEachPlacedPieceHasItsUnderline": "passed",
+      "NarrowTextTests/testAPieceThatIsCutInsideAWordHasItsUnderline": "passed",
+      "NarrowTextTests/testAnUnderlineBelowTheBoxOfPlacedPiecesIsDrawn": "passed",
+      "NarrowTextTests/testALabelCutsItsTextAgainWhenThePiecesAreGone": "passed",
+      "NarrowTextTests/testABoxThatClipsShowsNothingOutside": "passed",
+      "NarrowTextTests/testATextThatFitsKeepsTheLabel": "passed",
+      "NarrowTextTests/testOnlyAPieceThatSticksOutNeedsRoom": "passed",
+      "NarrowTextTests/testALineWithoutWidthHasOneCharacter": "passed"
+    }
+  },
+  "narrow-nowrap": {
+    "commit": "966757f2f3acf50fec36e17325dcba66c829396c",
+    "rust": true,
+    "only": ["NarrowTextTests"],
+    "expected": {
+      "NarrowTextTests/testAWordThatDoesNotFitIsDrawnOutsideTheBox": "passed",
+      "NarrowTextTests/testAWordThatDoesNotFitBesideThePaddingIsDrawnOutsideTheBox": "passed",
+      "NarrowTextTests/testNarrowLinesBreakAsInChromium": "passed",
+      "NarrowTextTests/testACutAddressIsShapedOnce": "passed",
+      "NarrowTextTests/testALineNarrowerThanItsFirstWordIsCutAtTheSameLetter": "passed",
+      "NarrowTextTests/testEachPlacedPieceHasItsUnderline": "passed",
+      "NarrowTextTests/testAPieceThatIsCutInsideAWordHasItsUnderline": "passed",
+      "NarrowTextTests/testAnUnderlineBelowTheBoxOfPlacedPiecesIsDrawn": "passed",
+      "NarrowTextTests/testALabelCutsItsTextAgainWhenThePiecesAreGone": "passed",
+      "NarrowTextTests/testABoxThatClipsShowsNothingOutside": "passed",
+      "NarrowTextTests/testATextThatFitsKeepsTheLabel": "passed",
+      "NarrowTextTests/testOnlyAPieceThatSticksOutNeedsRoom": "passed",
+      "NarrowTextTests/testALineWithoutWidthHasOneCharacter": "passed"
+    }
+  }
+}
