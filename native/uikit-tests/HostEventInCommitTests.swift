@@ -27,7 +27,15 @@ final class HostEventInCommitTests: XCTestCase {
     controller.view.addSubview(root)
     root.loadBundle(
       baked: nil,
-      bundle: Data("__bn.insert(__bn.root(), __bn.create(0), null); __bn.commit();".utf8),
+      bundle: Data(
+        """
+        __bn.insert(__bn.root(), __bn.create(0), null); __bn.commit();
+        globalThis.__bnHostEvent = function (name) {
+          if (name !== "ask") return console.log(name);
+          __bn.invokeModule("Slow", "read", []).then(function (value) { console.log("settled " + value); });
+        };
+        """.utf8
+      ),
       initialSize: root.bounds.size,
       deferHermes: false
     )
@@ -43,6 +51,56 @@ final class HostEventInCommitTests: XCTestCase {
     window.isHidden = true
     root = nil
     window = nil
+  }
+
+  /// As the core does in a commit: the setter of the view runs inside the patch.
+  private func setPayload(of handle: UnsafeMutableRawPointer, in table: BakeCHostVTable) {
+    Array("{}".utf8).withUnsafeBufferPointer { bytes in
+      var payload = BakeCustomPayload()
+      payload.custom_type_id = Self.typeId
+      payload.utf8_ptr = bytes.baseAddress
+      payload.utf8_len = bytes.count
+      table.set_custom?(table.ctx, handle, &payload)
+    }
+  }
+
+  func testAPromiseIsSettledOnceAfterThePatchInOrderWithTheEvents() async throws {
+    let root = try XCTUnwrap(root)
+    var heard: [String] = []
+    root.onJsLog = { _, message in heard.append(message) }
+    root.registerAsyncModule("Slow") { _, _, done in done(.success("early")) }
+    // The module's own answer only tells which promise it is. The view below settles it.
+    let settle = try XCTUnwrap(root.host.onSettlePromise)
+    let asked = expectation(description: "JavaScript waits for a promise")
+    var promise: UInt32 = 0
+    root.host.onSettlePromise = { id, _, _, _ in
+      promise = id
+      asked.fulfill()
+    }
+    root.sendEvent("ask")
+    await fulfillment(of: [asked], timeout: 3)
+    root.host.onSettlePromise = settle
+    XCTAssertEqual(heard, [], "SETUP: still open")
+
+    let echo = Echo()
+    BakeNativeCustomViewRegistry.shared.register(typeId: Self.typeId) { echo }
+    let table = root.host.nativeHost.makeVTable()
+    let handle = try XCTUnwrap(table.create_view?(table.ctx, UInt8(BAKE_HOST_CUSTOM), Self.typeId) ?? nil)
+    defer { table.release_view?(table.ctx, handle) }
+    var inside: [String]?
+    echo.work = { [unowned root] in
+      root.sendEvent("one")
+      root.host.onSettlePromise?(promise, true, "a", nil)
+      root.sendEvent("two")
+      inside = heard
+    }
+    setPayload(of: handle, in: table)
+    XCTAssertEqual(inside, [], "JavaScript inside the commit")
+
+    root.host.flushPendingListUpdates()
+    XCTAssertEqual(heard, ["one", "settled a", "two"])
+    root.host.flushPendingListUpdates()
+    XCTAssertEqual(heard, ["one", "settled a", "two"], "once")
   }
 
   func testAnEventFromTheInitializerOfAViewWaitsForThePatch() throws {
@@ -78,13 +136,7 @@ final class HostEventInCommitTests: XCTestCase {
         inside.append(root.viewportCommitGate.commitCount - before)
       }
     }
-    Array("{}".utf8).withUnsafeBufferPointer { bytes in
-      var payload = BakeCustomPayload()
-      payload.custom_type_id = Self.typeId
-      payload.utf8_ptr = bytes.baseAddress
-      payload.utf8_len = bytes.count
-      table.set_custom?(table.ctx, handle, &payload)
-    }
+    setPayload(of: handle, in: table)
     XCTAssertEqual(inside, [0, 0], "a commit inside a commit")
 
     root.host.flushPendingListUpdates()

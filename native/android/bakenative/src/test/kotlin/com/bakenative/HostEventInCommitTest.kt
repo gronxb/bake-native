@@ -171,6 +171,33 @@ class HostEventInCommitTest {
         assertEquals(calls.toString(), listOf("ping 300.0 x 460.0", "scrolled 300.0 x 460.0"), sent)
     }
 
+    /** A native view answers a promise from its prop setter. */
+    @Test
+    fun aPromiseIsSettledOnceAfterTheBatchInOrderWithTheEvents() {
+        resize {
+            root.sendEvent("one")
+            root.settlePromise(7, true, "a")
+            root.sendEvent("two")
+        }
+        assertEquals(
+            listOf("one 300.0 x 460.0", "settle 7 true a", "two 300.0 x 460.0"),
+            NativeCalls.take().filter { "one" in it || "settle" in it || "two" in it },
+        )
+    }
+
+    @Test
+    fun aScriptRunsOnceAfterTheBatchInOrderWithTheEvents() {
+        resize {
+            root.sendEvent("one")
+            root.evalScript("work()")
+            root.sendEvent("two")
+        }
+        assertEquals(
+            listOf("one 300.0 x 460.0", "eval work()", "two 300.0 x 460.0"),
+            NativeCalls.take().filter { "one" in it || "eval" in it || "two" in it },
+        )
+    }
+
     /** Nobody can act on the answer any more, so it is 0, but the event is not lost. */
     @Test
     fun everyDoorKeepsTheOrder() {

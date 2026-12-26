@@ -212,6 +212,10 @@ class ShadowNativeRoot : ShadowViewGroup() {
     fun nativeEvalScript(handle: Long, code: String, url: String) = NativeCalls.enter("eval $code")
 
     @Implementation
+    fun nativeSettlePromise(handle: Long, promiseId: Long, ok: Boolean, value: Any?) =
+        NativeCalls.enter("settle $promiseId $ok $value")
+
+    @Implementation
     fun nativeLoadStylesheet(handle: Long, css: String): Boolean {
         NativeCalls.enter("css $css")
         return true
