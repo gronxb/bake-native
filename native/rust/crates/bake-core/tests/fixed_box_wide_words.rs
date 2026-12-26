@@ -169,3 +169,70 @@ fn a_text_whose_words_fit_or_may_break_stays_with_the_host() {
         }
     }
 }
+
+/// Who breaks the lines: the core where a word is wider than the box, with the same pieces as in a box whose height
+/// comes from its text, and the host where every word fits.
+#[test]
+fn the_core_places_a_text_in_a_fixed_box_only_when_a_word_is_wider() {
+    let mut wrong = Vec::new();
+    unsafe {
+        for case in CASES {
+            let parts = case.style.split("; ").filter(|part| !part.starts_with("height"));
+            let auto = parts.collect::<Vec<_>>().join("; ");
+            let (fixed, by_text) = (Page::new(case.style, case.text).lines(), Page::new(&auto, case.text).lines());
+            assert!(!by_text.is_empty(), "SETUP: {auto}");
+            if fixed != by_text {
+                wrong.push(format!("{}: {fixed:?}, not {by_text:?}", case.name));
+            }
+        }
+        for (width, by_core) in [(78., false), (78. - 1. / 64., true), (77., true), (200., false)] {
+            let lines = Page::new(&format!("width: {width}px; height: 12px"), LONG).lines();
+            if lines.is_empty() == by_core {
+                wrong.push(format!("{width}px: {lines:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// The price of a row in large text: 7 characters of 0.6 x 29.12px are 122.3px, in a box of 96 x 22px. Chromium
+/// starts it at the left edge though it is aligned to the right, and one can scroll to its end. At 15px it fits.
+#[test]
+fn a_price_in_large_text_is_drawn_whole() {
+    unsafe {
+        let price = |more: &str| {
+            let style = format!("width: 96px; height: 22px; line-height: normal; text-align: right; {more}");
+            let page = Page::new(&style, "$121.42");
+            let lines: Vec<_> = page.lines().into_iter().map(|(text, x, _)| (text, x)).collect();
+            (lines, page.doc.node_scroll_metrics(page.scroller).0.0)
+        };
+        assert_eq!(price("font-size: 15px"), (vec![], 96.), "it fits, and the host draws it");
+        let whole = vec![("$121.42".to_owned(), 0.)];
+        let (lines, width) = price("font-size: 29.12px");
+        assert_eq!(lines, whole);
+        assert!((width - 122.3).abs() < 0.5, "{width}");
+        assert_eq!(price("font-size: 29.12px; overflow: hidden"), (whole, 96.));
+    }
+}
+
+/// A new text runs no layout when its word starts or stops to be too wide, as long as nobody can scroll to the
+/// part that sticks out: the box hides it, or it ends inside the box around it that scrolls.
+#[test]
+fn a_word_that_starts_or_stops_to_be_too_wide_runs_no_layout_where_nobody_scrolls_to_it() {
+    for (name, style, around) in [
+        ("hidden", "width: 40px; height: 12px; overflow: hidden", "width: 20px; height: 10px"),
+        ("inside", BOX, "width: 200px; height: 100px"),
+    ] {
+        unsafe {
+            let mut page = Page::new(style, "a");
+            page.doc.set_attr(page.scroller, "style", Some(&format!("overflow: scroll; flex-shrink: 0; {around}")));
+            page.doc.commit(300., 100.);
+            let layouts = page.doc.layout_runs;
+            for (text, pieces) in [(LONG, 1), ("b", 0), ("incomprehensible", 1), (LONG, 1), ("c", 0)] {
+                page.write(text);
+                assert_eq!(page.lines().len(), pieces, "{name}: {text}");
+            }
+            assert_eq!(page.doc.layout_runs, layouts, "{name}");
+        }
+    }
+}
