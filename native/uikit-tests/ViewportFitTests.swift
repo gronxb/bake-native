@@ -28,6 +28,7 @@ final class ViewportFitTests: XCTestCase {
     var text: CGRect
   }
 
+  @MainActor
   private final class Screen {
     let window = UIWindow(frame: ViewportFitTests.screen)
     let controller = UIViewController()
