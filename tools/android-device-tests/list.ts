@@ -12,6 +12,7 @@ const PACKAGE = 'com.bakenative';
 
 const ANDROID_9 = [28];
 const ANDROID_9_AND_10 = [28, 29];
+const FROM_ANDROID_15 = [35, 36, 37];
 
 /** The API levels a test runs on, or 'all'. On any other level it has to be skipped, by an assumption that says why. */
 export type Levels = 'all' | readonly number[];
@@ -162,6 +163,17 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aViewThatIsMadeAgainTakesNoOldChange: 'all',
     theFirstLookAtRowsAsHighAsTheEstimateAllocatesNothing: 'all',
   },
+  NavigationButtonsDeviceTest: {
+    theButtonsFollowAPageThatChangesBetweenLightAndDark: FROM_ANDROID_15,
+    anAppThatStartsDarkHasWhiteButtons: FROM_ANDROID_15,
+    soHasAPageWithAGradientOverItsColour: FROM_ANDROID_15,
+    aPageThatFadesToDarkEndsWithWhiteButtons: FROM_ANDROID_15,
+    aWindowThatFadesInKeepsItsAlphaAndHasWhiteButtons: FROM_ANDROID_15,
+    aModalHasTheButtonsOfThePageBehindIt: FROM_ANDROID_15,
+    anEmbeddedRootLeavesTheButtonsToTheHost: FROM_ANDROID_15,
+    theHostGetsItsButtonsBack: FROM_ANDROID_15,
+  },
+  NavigationStripDeviceTest: { inALightWindow: FROM_ANDROID_15, inADarkWindow: FROM_ANDROID_15 },
   NestedStackBackDeviceTest: {
     theInnerStackGoesFirstThenTheOuterOneThenTheHost: 'all',
     anInnerStackAtItsFirstPageLeavesBackToTheOuterOne: 'all',
