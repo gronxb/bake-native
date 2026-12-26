@@ -352,9 +352,9 @@ let listed = 0;
 const tellLists = async (title) => {
   const written = fs.readFileSync(log).subarray(listed).toString().split('\n');
   listed = fs.statSync(log).size;
-  const lines = written.filter((line) => /PROBE|^LIST /.test(line) && !/sticky false/.test(line));
-  say(`SEEN ${title}: ${await stands()}; ${lines.length} lines of the list, the last 200`);
-  for (const line of lines.slice(-200)) say(`  ${line.slice(Math.max(0, line.indexOf('PROBE'))).trim()}`);
+  const lines = written.filter((line) => /PROBE|^LIST /.test(line));
+  say(`SEEN ${title}: ${await stands()}; ${lines.length} lines of the list, the last 400`);
+  for (const line of lines.slice(-400)) say(`  ${line.slice(Math.max(0, line.indexOf('PROBE'))).trim()}`);
 };
 const thread = async (title) => {
   await row(title);

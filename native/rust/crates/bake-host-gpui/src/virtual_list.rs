@@ -65,6 +65,7 @@ impl GpuiListConfig {
 pub struct GpuiVirtualListState {
     pub scroll_offset: f32,
     pub last_synced_scroll: f32,
+    pub last_logged_view: f32,
     /// The last change of the rows that this list has, `None` before it looked.
     pub last_rows_seq: Option<u32>,
     /// The last change of the items that this list has, `None` before it looked.
@@ -144,6 +145,7 @@ impl GpuiVirtualListState {
         Self {
             scroll_offset: 0.0,
             last_synced_scroll: 0.0,
+            last_logged_view: 0.0,
             last_rows_seq: None,
             last_items_seq: None,
             last_scroll_index_seq: 0,
@@ -180,6 +182,9 @@ impl GpuiVirtualListState {
         viewport_len: f32,
     ) -> Vec<SlotEvent> {
         let mut events = Vec::new();
+        if cfg.item_count != self.item_count {
+            self.log(viewport_len, &format!("count {} -> {}, estimate {}", self.item_count, cfg.item_count, cfg.item_height));
+        }
         let old_count = self.item_count;
         let old_content_len = self.content_len(viewport_len);
         let was_sticky = self.sticky_to_bottom;
@@ -274,6 +279,7 @@ impl GpuiVirtualListState {
     /// Rows came or went. The heights go with their rows, and the row that the core chose keeps its
     /// place. `item_count` is the new number of rows, so `sync_config_with_viewport` sees no change.
     pub fn apply_rows(&mut self, rows: &RowsCommand, item_count: usize, viewport_len: f32) -> Vec<SlotEvent> {
+        self.log(viewport_len, &format!("rows {:?}, count {} -> {item_count}", rows.edits, self.item_count));
         let distance = match rows.keep {
             Keep::Row { old, .. } => self.row_content_offset(old as usize, viewport_len) - self.scroll_offset,
             _ => 0.0,
@@ -353,6 +359,24 @@ impl GpuiVirtualListState {
         (start..end).all(|row| self.heights.is_measured(row))
     }
 
+    /// PROBE, never merge: what moves the offset. To the file in `BAKE_LIST_LOG`, or to stderr.
+    pub(crate) fn log(&self, viewport_len: f32, what: &str) {
+        use std::io::Write;
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() % 1_000_000);
+        let heights: Vec<String> = (0..self.item_count.min(60))
+            .map(|row| format!("{}{}", self.row_height(row).round(), if self.heights.is_measured(row) { "" } else { "?" }))
+            .collect();
+        let line = format!(
+            "LIST {ms} {what} | offset {} content {} view {viewport_len} sticky {} pinned {} holds_top {} goal {:?} rows [{}]\n",
+            self.scroll_offset, self.content_len(viewport_len), self.sticky_to_bottom, self.is_pinned_to_bottom, self.holds_top,
+            self.scroll_goal, heights.join(" "),
+        );
+        match std::env::var_os("BAKE_LIST_LOG").and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()) {
+            Some(mut file) => drop(file.write_all(line.as_bytes())),
+            None => eprint!("{line}"),
+        }
+    }
+
     /// Record a Taffy-measured size for `row` in dynamic-height mode and preserve the scroll anchor.
     /// Returns `true` when the slots have to be bound again: the row height changed by > 0.5px, or the row
     /// was measured again and others wait for a slot.
@@ -363,6 +387,10 @@ impl GpuiVirtualListState {
         let pushes = self.pushes_content(row, viewport_len);
         let was_empty = self.row_height(row) == 0.0;
         let was_asked_again = self.heights.waits(row);
+        let before = (self.row_height(row), self.heights.is_measured(row), self.row_content_offset(row, viewport_len));
+        if (before.0 - measured).abs() > 0.5 {
+            self.log(viewport_len, &format!("row {row} {} -> {measured}, measured before {}, top {}, pushes {pushes}", before.0, before.1, before.2));
+        }
         let delta = self.heights.set_measured(row, measured);
         if was_empty && delta.is_some() {
             self.measure_run_again(row);
@@ -379,6 +407,7 @@ impl GpuiVirtualListState {
                 self.scroll_offset
             };
             self.scroll_offset = offset.clamp(0.0, new_max);
+            self.log(viewport_len, "after the row");
         }
         // Also a height equal to the estimate may be the last one that the goal waits for.
         if self.scroll_goal.is_some() && self.rows_in_view_are_measured(viewport_len) {
@@ -489,6 +518,9 @@ impl GpuiVirtualListState {
     /// to cover newly visible rows. Returns exact `(Bind | Unbind)` events to dispatch to JS.
     pub fn scroll_to(&mut self, next_offset: f32, viewport_len: f32) -> Vec<SlotEvent> {
         let clamped = next_offset.clamp(0.0, self.max_scroll(viewport_len));
+        if (clamped - self.scroll_offset).abs() > 0.5 || (self.sticky_to_bottom && self.is_pinned_to_bottom) {
+            self.log(viewport_len, &format!("scroll to {next_offset}, limited to {clamped}"));
+        }
         self.scroll_offset = clamped;
         self.scroll_goal = None;
         self.holds_top = true;
@@ -502,8 +534,10 @@ impl GpuiVirtualListState {
     }
 
     pub fn scroll_by(&mut self, delta: f32, viewport_len: f32) -> Vec<SlotEvent> {
+        self.log(viewport_len, &format!("scroll by {delta}"));
         let events = self.scroll_to(self.scroll_offset + delta, viewport_len);
         self.holds_top = false;
+        self.log(viewport_len, "after the scroll");
         events
     }
 
