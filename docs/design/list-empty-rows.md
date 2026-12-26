@@ -1,6 +1,6 @@
 # A row of a List that renders nothing is 0 high
 
-> **TL;DR** A closed section takes no space in a `List`. Of its rows only a few have an element, and the core picks them so that every section can open again.
+> **TL;DR** A closed section takes no space in a `List`. Each closed section near the screen keeps one row with an element, which sees that the section opens. On native that needs a free slot.
 
 Status: Draft · Owner: List lane · Date: 2026-12-26 · Type: decision
 
@@ -17,22 +17,27 @@ Rows of height 0 that follow each other are a **run**. A row without an element 
 | A row gets another item in the data | that row |
 | A row of a run grows | the empty rows next to it |
 
-These rows get an element, in this order ([empty-rows.json](list-place/empty-rows.json) has the cases):
+Empty rows get an element in this order ([empty-rows.json](list-place/empty-rows.json) has the cases):
 
 1. One row of each run near the screen: a marked one if there is one, else the nearest one.
 2. The other marked rows.
-3. The rest, nearest run first, while there is room.
+3. The rest, nearest run first.
+
+| Target | How many empty rows get an element |
+|---|---|
+| web | `initialCount`, and more when there are more runs |
+| native | the slots that the rows with a height leave free |
 
 | Part | Where |
 |---|---|
 | The choice for iOS, Android, macOS and Windows | `list_empty_rows.rs` in `bake-core` |
-| The same choice in the browser | `list-empty-rows.js` in `@bake-native/core` |
-| Height 0 and the mark | the height index of each host |
+| The same choice in the browser, and its marks | `list-empty-rows.js` in `@bake-native/core` |
+| Height 0 and the mark | the height index of each native host |
 | The rows that got another item | `data-bake-list-items="number:from:count:..."` from the slot pool |
 
 JavaScript writes that attribute only after a host asked for it with a bind of slot `0xffff`. A host asks when an empty row has no slot. A list without empty rows does no work for them.
 
-The rows above the screen follow the rule of [list-place.md](list-place.md). [zero.json](list-place/zero.json) has Chromium's results for 27 changes with rows of height 0.
+The rows above the screen follow the rule of [list-place.md](list-place.md). [zero.json](list-place/zero.json) has Chromium's results for 27 changes with rows of height 0. The tests E1 to E4 of that page read it for every engine.
 
 ## Alternatives
 
@@ -48,9 +53,9 @@ The rows above the screen follow the rule of [list-place.md](list-place.md). [ze
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
 | E1 | closed sections in Chromium, React and Octane | `pnpm exec vitest run tests/style-order/list-empty-rows.test.ts` | 22 passed | ⏳ |
-| E2 | the choice is the one in the table | `cargo test -p bake-core list_empty_rows`, `pnpm exec vitest run packages/core/src/list-empty-rows.test.ts` | all tests pass | ⏳ |
-| E3 | the desktop list opens a row without a slot | `cargo test -p bake-host-gpui` | all tests pass | ⏳ |
-| E4 | Android binds no more rows than it has slots | `gradlew :bakenative:testDebugUnitTest --tests '*ListEmptyRowsTest'` | 0 failed | ⏳ |
+| E2 | the choice is the one in the table | in `native/rust`: `cargo test -p bake-core list_empty_rows`; at the root: `pnpm exec vitest run packages/core/src/list-empty-rows.test.ts` | 2 passed; 10 passed | ⏳ |
+| E3 | the desktop list opens a row without a slot | in `native/rust`: `cargo test -p bake-host-gpui` | all tests pass | ⏳ |
+| E4 | Android binds no more rows than it has slots | in `native/android`: `gradlew :bakenative:testDebugUnitTest --tests '*ListEmptyRowsTest'` | 0 failed | ⏳ |
 | E5 | iOS makes a cell for a row of height 0 | `xcodebuild test` with `-only-testing:BakeNativeKitTests/BakeListEmptyRowsTests` | 0 failures | ⏳ |
 | E6 | sections open and close on five targets | `pnpm e2e:<platform> scenarios/list-sections` | 6 passed | ⏳ |
 
@@ -64,4 +69,4 @@ The rows above the screen follow the rule of [list-place.md](list-place.md). [ze
 | Risk | Signal | Response |
 |---|---|---|
 | In one run some rows grow by state outside of the data, and the row with the element does not | Those rows stay closed | A known limit, in the public docs: put that state in the item |
-| More runs near the screen than free slots, on native | A section without a slot opens late | The public docs say what `initialCount` must cover |
+| More runs near the screen than free slots, on native | A section without a slot stays closed until a slot is free, also when its items change | A known limit: the slots are fixed. The public docs say what `initialCount` must cover |
