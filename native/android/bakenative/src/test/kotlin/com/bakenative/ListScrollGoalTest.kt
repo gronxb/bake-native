@@ -432,6 +432,30 @@ class ListScrollGoalTest {
         }
     }
 
+    /** These two have no row to go on to, so nothing would bring the list there after a stop on the way. */
+    @Test
+    fun aFingerFromBeforeThatLiftsDoesNotStopTheScroll() {
+        val wrong = mutableListOf<String>()
+        for (toEnd in listOf(false, true)) for (onButton in listOf(false, true)) {
+            for (last in listOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
+                val list = list(41, if (toEnd) LIST_FLAG_STICKY_BOTTOM else 0) { 40f }
+                if (toEnd) list.scrollBy(0, -200)
+                rest(list)
+                val start = offset(list)
+                slots.forEach { it.isClickable = onButton }
+                touch(list, MotionEvent.ACTION_DOWN)
+                if (toEnd) list.scrollToEnd(animated = true) else list.scrollToDp(0f, 200f, true)
+                repeat(6) { main.idleFor(Duration.ofMillis(16)) }
+                val name = "to the end $toEnd, on a button $onButton, ${MotionEvent.actionToString(last)}"
+                assertTrue("SETUP: $name: it is on its way", offset(list) in start + 1f..start + 199f)
+                touch(list, last)
+                rest(list)
+                if (abs(offset(list) - start - 200f) > 1f) wrong += "$name: ${offset(list) - start}, not 200"
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
     /** The rows get higher only after that, and row 39 comes to the upper edge only when the scroll still goes on. */
     private fun assertGoesOn(name: String, between: (BakeRecyclerList) -> Unit) {
         draws = false
