@@ -5,8 +5,7 @@
 //! A row without a slot cannot say that it grew. So a host marks it as not measured when something tells that
 //! it may have changed. The height stays 0 until the row has a slot and is measured again.
 //!
-//! **Slot order**, for every host: a row with a height takes a free slot, then one of a row off the screen, then
-//! one of an empty row. An empty row takes a free slot or one of a row off the screen, never one from the screen.
+//! **Slot order**, for every host: the rows with a height get their slots first, and empty rows get what is left.
 //! So a closed section cannot leave a visible row blank. When slots are short, empty rows go without.
 
 use crate::node::Node;
