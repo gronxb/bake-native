@@ -28,7 +28,7 @@ A `List` only noticed rows that came before its first row. A chat with a fixed f
 5. A new row has the estimate until it is measured. In a list that starts at its end, a measured row then moves the offset by the difference. A row cut by the lower edge, or below it, does not: an answer that streams stays in view.
 6. Our own decision, not Chromium's: after the app scrolls a `stickyToBottom` list, its upper edge holds. That ends when the reader scrolls, or at the end of the list. It also ends when rows change between that edge and the kept row ([hold.json](list-place/hold.json)). An `inverted` list always holds the lower edge, where `scrollToIndex` puts the row.
 7. `data-bake-scroll-index="number:index:animated:rows"` says in which rows the index counts. The core moves it with later rows of the same event.
-8. A scroll to a row ends at that row, also when rows become another height on the way.
+8. A scroll to a row ends at that row, also when rows change height, come or go on the way. It is over when the rows in view are measured, the reader scrolls, or its row is gone.
 
 The browser runs the same rule in `list-place.js`. [cases.json](list-place/cases.json) has Chromium's results for 59 changes, written by [measure.mjs](list-place/measure.mjs). Every engine is tested against both.
 
@@ -50,9 +50,9 @@ A row that leaves its order counts as removed and added. When no visible row sta
 
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
-| E1 | the web `List` is where Chromium is | `pnpm exec vitest run packages/core/src/list-place.test.ts` | all tests pass, 59 of them named `as Chromium` | ⏳ |
+| E1 | the web `List` is where Chromium is | `pnpm exec vitest run packages/core/src/list-place.test.ts packages/core/src/virtual-list-scroll-goal.test.ts` | all tests pass, 59 of them named `as Chromium` | ⏳ |
 | E2 | the core picks Chromium's row, and the desktop list moves to it | `cargo test -p bake-core --test list_place`, `cargo test -p bake-host-gpui chromium_has_it` | all tests pass | ⏳ |
-| E3 | the Android list is where Chromium is, API 28 and 34 | `gradlew :bakenative:testDebugUnitTest --tests '*BakeListPlaceTest'` | 0 failed | ⏳ |
+| E3 | the Android list is where Chromium is, API 28 and 34 | `gradlew :bakenative:testDebugUnitTest --tests '*BakeListPlaceTest' --tests '*ListScrollGoalTest'` | 0 failed | ⏳ |
 | E4 | the iOS list is where Chromium is | `xcodebuild test` with `-only-testing:` for `BakeNativeKitTests/BakeListPlaceTests` and `BakeNativeKitTests/BakeListScrollGoalTests` | 0 failures | ⏳ |
 | E5 | two changes in one event, a view that is made again, and no Java memory for a first look at a row | `ListRowsDeviceTest` on API 34 | `OK (4 tests)` | ⏳ |
 | E6 | rows and offset change in one frame, a drag and a fling go on, and a scroll ends at its row | `pnpm e2e:<platform> list-place` | 12 passed, on iOS and Android 18 | ⏳ |
@@ -61,8 +61,8 @@ A row that leaves its order counts as removed and added. When no visible row sta
 
 ## Not doing
 
-- A `List` without `style` scrolls with the page, which has its own scroll anchoring. It is not part of this law.
-- `overflow-anchor` as a style. It belongs to the list of CSS properties in issue 1160.
+- A `List` without `style` scrolls with the page, which has its own scroll anchoring.
+- `overflow-anchor` as a style: issue 1160.
 
 ## Risks
 
