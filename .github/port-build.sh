@@ -5,6 +5,8 @@ set -euo pipefail
 APP_REPO=https://github.com/gronxb/t3code-bake APP_COMMIT=e4e20a3b316d05c3232b7f78be8f571ee009a548
 case "$(uname)" in Darwin) TARGET=mac EXE= ;; MINGW*) TARGET=windows EXE=.exe ;; *) exit 9 ;; esac
 E=$PWD; T=$RUNNER_TEMP; [ $TARGET = windows ] && { T=$(cygpath -m "$T"); E=$(cygpath -m "$E"); }
+# Git's own /usr/bin/link would be taken for the linker of Visual Studio.
+[ $TARGET = windows ] && { export PATH="$(cygpath -u "$VCToolsInstallDir")bin/HostX64/x64:$PATH"; command -v link; }
 W=$T/port; mkdir -p "$W/packs/x"
 step() { echo "== $(date +%T) $*"; }
 quiet() { local log=$1; shift; "$@" >"$log" 2>&1 || { tail -60 "$log"; exit 1; }; }
