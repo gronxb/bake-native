@@ -182,6 +182,12 @@ mod tests {
         assert_eq!(m.get_item_sync("token".into(), o.clone()).unwrap().as_deref(), Some("s3cr3t ✓"));
         m.set_item("token".into(), "second".into(), o.clone()).unwrap();
         assert_eq!(m.get_item("token".into(), o.clone()).unwrap().as_deref(), Some("second"));
+        for key in ["missing", "token"] {
+            use std::io::Write as _;
+            let start = std::time::Instant::now();
+            (0..500).for_each(|_| drop(m.get_item_sync(key.into(), o.clone()).unwrap()));
+            let _ = writeln!(std::io::stderr(), "getItemSync, {key}: {} us", start.elapsed().as_micros() / 500);
+        }
         m.delete_item("token".into(), o.clone()).unwrap();
         assert_eq!(m.get_item_sync("token".into(), o.clone()).unwrap(), None);
         m.delete_item("token".into(), o).unwrap();
