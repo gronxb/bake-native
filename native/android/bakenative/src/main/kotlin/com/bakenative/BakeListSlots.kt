@@ -119,6 +119,12 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
         fresh.add(slot)
     }
 
+    /** Whether the last frame of the slot at [index] is 0 high. */
+    fun isFlat(index: Int, horizontal: Boolean): Boolean {
+        val frame = frames[items[index]] ?: return false
+        return (if (horizontal) frame.width else frame.height) == 0f
+    }
+
     fun consumeFrame(slot: S) {
         fresh.remove(slot)
     }

@@ -42,7 +42,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal val metrics = BakeListMetrics()
 
     private val pool = BakeListSlots<View, SlotViewHolder>()
-    internal val emptyRows = BakeListEmptyRows(metrics, pool, { post(it) }) { measureSlots(initial = false) }
+    internal val emptyRows = BakeListEmptyRows(metrics, pool, { post(it) }, ::bindEmptyRowsAgain) { measureSlots(initial = false) }
     private val slots = pool.items
     private val slotOwners = pool.owners
     private val pending = BakeListPendingState()
@@ -729,6 +729,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private fun attachSlotToHolder(slotIdx: Int, holder: SlotViewHolder) {
         val prevOwner = slotOwners[slotIdx]
         if (prevOwner != null && prevOwner !== holder) {
+            if (metrics.isEmpty(prevOwner.boundRow)) emptyRows.unbound()
             if (prevOwner.unbind(release = true)) reportUnbound(slotIdx)
         }
         val slotView = slots[slotIdx]
@@ -747,6 +748,28 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         val slotIdx = pool.slotFor(dataRow, holder, metrics::isEmpty) { it.container.parent == null || !it.container.isAttachedToWindow }
         if (slotIdx >= 0) attachSlotToHolder(slotIdx, holder)
         return slotIdx
+    }
+
+    private fun bindSlot(holder: SlotViewHolder, dataRow: Int): Boolean {
+        val slotIdx = acquireSlotFor(holder, dataRow)
+        if (slotIdx < 0) return false
+        holder.boundRow = dataRow
+        holder.isBound = true
+        pool.bound(holder)
+        reportBoundSlot(slotIdx, dataRow)
+        onBindSlot?.invoke(slotIdx, dataRow)
+        emptyRows.bound(dataRow, pool.isFlat(slotIdx, horizontal))
+        return true
+    }
+
+    private fun bindEmptyRowsAgain(): Boolean {
+        var waits = false
+        for (i in 0 until childCount) {
+            val holder = getChildViewHolder(getChildAt(i)) as SlotViewHolder
+            val row = metrics.adapterPosToDataRow(holder.bindingAdapterPosition)
+            if (!holder.isBound && metrics.isEmpty(row) && !bindSlot(holder, row)) waits = true
+        }
+        return waits
     }
 
     private inner class SlotAdapter : Adapter<SlotViewHolder>() {
@@ -772,14 +795,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             if (dataRow < 0) return
 
             applyHolderExtentPx(holder, metrics.rowExtentDp(dataRow))
-            val slotIdx = acquireSlotFor(holder, dataRow)
-            if (slotIdx < 0) return
-            holder.boundRow = dataRow
-            holder.isBound = true
-            pool.bound(holder)
-            reportBoundSlot(slotIdx, dataRow)
-            onBindSlot?.invoke(slotIdx, dataRow)
-            emptyRows.bound(dataRow)
+            if (!bindSlot(holder, dataRow)) emptyRows.unbound()
         }
 
         override fun onViewRecycled(holder: SlotViewHolder) {

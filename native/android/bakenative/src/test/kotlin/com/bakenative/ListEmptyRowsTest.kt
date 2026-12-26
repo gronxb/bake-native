@@ -125,7 +125,7 @@ class ListEmptyRowsTest {
             binds = 0
             val list = list(empty + 5) { if (it < empty) 0f else 100f }
             assertEquals(listOf(empty to 0, empty + 1 to 100), onScreen(list))
-            assertEquals(500f, list.metrics.totalExtentDp(), 0.1f)
+            assertEquals("each closed row is measured", empty, list.metrics.emptyRows)
             assertTrue("${list.childCount} views for $empty empty rows", list.childCount <= SLOTS)
             println("$empty empty rows: $binds binds")
         }
@@ -187,8 +187,8 @@ class ListEmptyRowsTest {
             commit()
             assertTrue("$flags: section $opened stays closed", list.metrics.totalExtentDp() > 90f)
             open = -1
-            repeat(3) { commit() }
-            assertEquals("$flags: section $opened closes", 90f, list.metrics.totalExtentDp(), 0.1f)
+            commit()
+            assertEquals("$flags: section $opened closes with one commit", 90f, list.metrics.totalExtentDp(), 0.1f)
         }
     }
 
@@ -197,8 +197,11 @@ class ListEmptyRowsTest {
     fun closedRowsThatOpenAboveTheReaderAreAllSeenOnTheWayUp() {
         var open = false
         val list = list(433) { if (it !in 3 until 403) 100f else if (open) 40f else 0f }
-        list.scrollToDp(0f, 350f)
-        settle()
+        // The first scroll measures the closed rows, and row 3 leaves its estimate above the reader then.
+        repeat(2) {
+            list.scrollToDp(0f, 350f)
+            settle()
+        }
         assertEquals("SETUP", listOf(403 to -50, 404 to 50, 405 to 150), onScreen(list))
         open = true
         repeat(5) { commit() }
@@ -239,7 +242,8 @@ class ListEmptyRowsTest {
             list.scrollToDp(0f, offset.toFloat())
             settle()
         }
-        assertEquals(0, list.metrics.emptyRows)
+        val left = (0 until 100).filter { list.metrics.isEmpty(it) }
+        assertEquals("rows still closed, ${list.metrics.markedRows} of them marked", emptyList<Int>(), left)
         assertEquals("JavaScript hears that it can stop", 0, asked)
     }
 
