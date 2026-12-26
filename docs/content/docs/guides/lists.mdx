@@ -130,6 +130,39 @@ Text typed into its page is lost, so open a page with a form on its own screen.
 
 With `recycleItems`, the page can stay and show that text under another item.
 
+## Add rows above the reader [#keep-the-place]
+
+Rows can come, go or change above the screen. A list with its own height then keeps the row the reader looks at in its place. Give every row a stable key.
+
+```tsx title="Load older messages"
+<List
+  style={{ height: 480 }}
+  data={messages}
+  itemHeight={64}
+  keyExtractor={(message) => message.id}
+  stickyToBottom // [!code ++]
+  renderItem={({ item }) => <Message message={item} />}
+/>
+```
+
+A list at its start stays at its start, so new rows push the others away. `List` starts at its first row, at offset 0. With `stickyToBottom` or `inverted` it starts at its end, so older messages above never move the ones on screen.
+
+### Go to a row [#go-to-a-row]
+
+The index of `scrollToIndex` counts in the rows that the list shows when you call it. To go to a row that you just added, call it in a layout effect, which runs after the new rows are there.
+
+```tsx title="Show the newest message"
+const list = useRef<ListHandle>(null);
+
+useLayoutEffect(() => {
+  list.current?.scrollToIndex({ index: messages.length - 1 });
+}, [messages]);
+
+return <List ref={list} data={messages} {...listProps} />;
+```
+
+In the event that adds the rows, the list still shows the old ones. An index past them goes to the last old row.
+
 ## List props [#list-props]
 
 Keep the default `initialCount` unless you need to tune rendering. For a native list with its own height, allow enough rows to cover the viewport, including partially visible rows.
@@ -145,6 +178,10 @@ Larger `overscan` values can keep more rows in memory.
   style: { type: 'object', description: 'Set a height for independent scrolling or omit for page scrolling.' },
 
   initialCount: { type: 'number', default: '24', description: 'Initial row count before measurement. For a native list with a height, this sets the reusable row count, capped by the data length.' },
+
+  stickyToBottom: { type: 'boolean', default: 'false', description: 'Start at the last row, and follow it while the reader is there. Needs a style.' },
+
+  inverted: { type: 'boolean', default: 'false', description: 'Put the first row at the bottom, where the list starts. Needs a style.' },
 
   overscan: { type: 'number', default: '1', description: 'Extra viewports around the visible rows. Applies to page scrolling and all web lists. Has no effect on a fixed-height native list.' },
 }} />

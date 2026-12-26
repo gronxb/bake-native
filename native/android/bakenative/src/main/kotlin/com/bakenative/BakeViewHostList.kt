@@ -29,14 +29,14 @@ internal fun BakeViewHost.setListConfigImpl(
     }
 }
 
-internal fun BakeViewHost.applyListPrependImpl(view: View, seq: Int, delta: Int) {
+internal fun BakeViewHost.applyListRowsImpl(view: View, rows: BakeListRows) {
     val list = view as? BakeRecyclerList ?: return
     activeLists.add(list)
     if (deferListSync) {
-        list.queuePrepend(seq, delta)
+        list.queueRows(rows)
         pendingListSyncs.add(list)
     } else {
-        list.applyPrepend(seq, delta)
+        list.applyRows(rows)
     }
 }
 
