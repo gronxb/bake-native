@@ -719,3 +719,32 @@ fn not_as_chromium(table: &str) -> Vec<String> {
     }
     wrong
 }
+
+/// The desktop list has no animation: also an animated scroll goes to its goal in one step.
+#[test]
+fn a_scroll_over_all_rows_binds_only_the_rows_it_arrives_at() {
+    let cfg = GpuiListConfig {
+        item_count: 1040,
+        item_height: 50.0,
+        horizontal: false,
+        dynamic_height: true,
+        sticky_to_bottom: false,
+        align_to_end: false,
+        inverted: false,
+    };
+    let mut vl = GpuiVirtualListState::new_with_config(cfg, 12);
+    let _ = vl.sync_config_with_viewport(cfg, 12, 200.0);
+    let rows = |events: Vec<SlotEvent>| -> Vec<usize> {
+        let bound = events.iter().filter_map(|event| match event {
+            SlotEvent::Bind { row_pos, .. } => Some(*row_pos),
+            SlotEvent::Unbind { .. } => None,
+        });
+        bound.collect()
+    };
+    let end = rows(vl.scroll_to(1040.0 * 50.0, 200.0));
+    assert!(end.contains(&1039), "{end:?}");
+    assert!(end.len() <= 17, "{} rows bound", end.len());
+    let middle = rows(vl.scroll_to_index(520, 200.0));
+    assert!(middle.contains(&520), "{middle:?}");
+    assert!(middle.len() <= 17, "{} rows bound", middle.len());
+}

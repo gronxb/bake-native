@@ -1,4 +1,5 @@
 use super::*;
+use bake_core::style_keys::{BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_STICKY_BOTTOM};
 
 #[test]
 fn gpui_virtual_list_scroll_recycles_slots_and_clips_viewport() {
@@ -326,82 +327,88 @@ fn an_empty_row_without_a_slot_opens_when_it_gets_another_item() {
     assert_eq!(tops, [Some(0.0), Some(50.0)], "after {frames} frames");
 }
 
+/// A list of 300 x 120 and below it a button that does the next one of `steps`. The 40 rows are 50 high, 10 more than
+/// their estimate.
+fn list_with_button(flags: u32, steps: &str) -> String {
+    format!(
+        r#"
+        var root = __bn.root(), list = __bn.create({tag_list}), slots = [], labels = [];
+        __bn.style(list, {k_w}, 300, 0);
+        __bn.style(list, {k_h}, 120, 0);
+        __bn.style(list, {k_cnt}, 40, 0);
+        __bn.style(list, {k_ih}, 40, 0);
+        __bn.style(list, {k_flags}, {flags}, 0);
+        __bn.handlers(list, {h_scroll});
+        for (var i = 0; i < 14; i++) {{
+            slots.push(__bn.create({tag_view}));
+            labels.push(__bn.create({tag_text}));
+            __bn.style(slots[i], {k_w}, 300, 0);
+            __bn.style(slots[i], {k_h}, 50, 0);
+            __bn.text(labels[i], "Row " + i);
+            __bn.insert(slots[i], labels[i], null);
+            __bn.insert(list, slots[i], null);
+        }}
+        var button = __bn.create({tag_view});
+        __bn.attr(button, "role", "button");
+        __bn.style(button, {k_w}, 300, 0);
+        __bn.style(button, {k_h}, 40, 0);
+        __bn.handlers(button, {h_press});
+        __bn.insert(root, list, null);
+        __bn.insert(root, button, null);
+        var steps = [{steps}];
+        globalThis.__bnDispatch = function(key, type, payload) {{
+            if (key === __bn.key(list) && type === "bind") {{
+                __bn.text(labels[Math.floor(payload / 16777216)], "Row " + payload % 16777216);
+                return true;
+            }}
+            if (key !== __bn.key(button) || type !== "press") return false;
+            steps.shift()();
+            __bn.commit();
+            return true;
+        }};
+        __bn.commit();
+        "#,
+        tag_list = Tag::List as u32,
+        tag_view = Tag::View as u32,
+        tag_text = Tag::Text as u32,
+        k_w = StyleKey::Width as u32,
+        k_h = StyleKey::Height as u32,
+        k_cnt = StyleKey::ListItemCount as u32,
+        k_ih = StyleKey::ListItemHeight as u32,
+        k_flags = StyleKey::ListFlags as u32,
+        h_scroll = HANDLER_SCROLL,
+        h_press = HANDLER_PRESS,
+    )
+}
+
+fn top_of(node: &bake_host_gpui::a11y::DesktopA11yNode, name: &str) -> Option<f32> {
+    if node.label == name { Some(node.frame.y) } else { node.children.iter().find_map(|child| top_of(child, name)) }
+}
+
+fn settle(host: &mut BakeDesktopHost) {
+    for _ in 0..30 {
+        let _ = host.build_scene(300.0, 160.0, 1.0);
+        host.flush_rafs();
+    }
+}
+
 /// Where row `target` is in a list of 300 x 120 after `scrollToIndex`, with and without animation. The rows are
 /// 50 high, 10 more than their estimate, and there are 40 of them, or 41 with `add`. A click on the button below the
 /// list does the next step.
 fn tops_after_scroll_to_index(add: bool, target: u32) -> Vec<(bool, Option<f32>)> {
-    fn top_of(node: &bake_host_gpui::a11y::DesktopA11yNode, name: &str) -> Option<f32> {
-        if node.label == name { Some(node.frame.y) } else { node.children.iter().find_map(|child| top_of(child, name)) }
-    }
     let run = |animated: bool| {
-        let js = format!(
-            r#"
-            var root = __bn.root(), list = __bn.create({tag_list}), slots = [], labels = [], rowsNumber = 0;
-            __bn.style(list, {k_w}, 300, 0);
-            __bn.style(list, {k_h}, 120, 0);
-            __bn.style(list, {k_cnt}, 40, 0);
-            __bn.style(list, {k_ih}, 40, 0);
-            __bn.style(list, {k_flags}, {flags}, 0);
-            __bn.handlers(list, {h_scroll});
-            for (var i = 0; i < 14; i++) {{
-                slots.push(__bn.create({tag_view}));
-                labels.push(__bn.create({tag_text}));
-                __bn.style(slots[i], {k_w}, 300, 0);
-                __bn.style(slots[i], {k_h}, 50, 0);
-                __bn.text(labels[i], "Row " + i);
-                __bn.insert(slots[i], labels[i], null);
-                __bn.insert(list, slots[i], null);
-            }}
-            var button = __bn.create({tag_view});
-            __bn.attr(button, "role", "button");
-            __bn.style(button, {k_w}, 300, 0);
-            __bn.style(button, {k_h}, 40, 0);
-            __bn.handlers(button, {h_press});
-            __bn.insert(root, list, null);
-            __bn.insert(root, button, null);
-            var steps = [
-                function() {{
-                    __bn.attr(list, "data-bake-scroll-index", "1:{target}:{animated}:" + rowsNumber);
-                }},
-            ];
-            if ({add}) steps.unshift(function() {{
-                rowsNumber = 1;
-                __bn.attr(list, "data-bake-list-rows", "1:40:0:1");
-                __bn.style(list, {k_cnt}, 41, 0);
-            }});
-            globalThis.__bnDispatch = function(key, type, payload) {{
-                if (key === __bn.key(list) && type === "bind") {{
-                    __bn.text(labels[Math.floor(payload / 16777216)], "Row " + payload % 16777216);
-                    return true;
-                }}
-                if (key !== __bn.key(button) || type !== "press") return false;
-                steps.shift()();
-                __bn.commit();
-                return true;
-            }};
-            __bn.commit();
-            "#,
-            tag_list = Tag::List as u32,
-            tag_view = Tag::View as u32,
-            tag_text = Tag::Text as u32,
-            k_w = StyleKey::Width as u32,
-            k_h = StyleKey::Height as u32,
-            k_cnt = StyleKey::ListItemCount as u32,
-            k_ih = StyleKey::ListItemHeight as u32,
-            k_flags = StyleKey::ListFlags as u32,
-            flags = bake_core::style_keys::BAKE_LIST_FLAG_DYNAMIC_HEIGHT,
-            h_scroll = HANDLER_SCROLL,
-            h_press = HANDLER_PRESS,
-            animated = u32::from(animated),
+        let (count, items) = (StyleKey::ListItemCount as u32, u32::from(add));
+        let add_step = format!(
+            r#"function() {{ __bn.attr(list, "data-bake-list-rows", "1:40:0:1"); __bn.style(list, {count}, 41, 0); }},"#
         );
+        let scroll = format!(
+            r#"function() {{ __bn.attr(list, "data-bake-scroll-index", "1:{target}:{}:{items}"); }}"#,
+            u32::from(animated)
+        );
+        let steps = if add { add_step + &scroll } else { scroll };
+        let js = list_with_button(BAKE_LIST_FLAG_DYNAMIC_HEIGHT, &steps);
         let mut host = BakeDesktopHost::new(300.0, 160.0, 1.0);
         host.boot_hermes_and_eval(js.as_bytes(), "scroll_goal.js").expect("list eval");
-        let settle = |host: &mut BakeDesktopHost| {
-            for _ in 0..30 {
-                let _ = host.build_scene(300.0, 160.0, 1.0);
-                host.flush_rafs();
-            }
-        };
         settle(&mut host);
         for _ in 0..1 + usize::from(add) {
             assert!(host.handle_click(150.0, 140.0), "SETUP: the button takes the click");
@@ -422,4 +429,31 @@ fn scroll_to_index_ends_at_a_row_when_the_rows_are_higher_than_their_estimate() 
 #[test]
 fn scroll_to_index_ends_at_a_new_last_row_when_the_rows_are_higher_than_their_estimate() {
     assert_eq!(tops_after_scroll_to_index(true, 40), [(true, Some(70.0)), (false, Some(70.0))]);
+}
+
+/// A part of a chat opens behind row 38, and the app turns `stickyToBottom` off in the same commit. The list no longer
+/// follows its end, so the rows on the screen stay.
+#[test]
+fn a_list_at_its_end_that_stops_being_sticky_keeps_its_rows_when_one_comes() {
+    let step = format!(
+        r#"function() {{
+            __bn.attr(list, "data-bake-list-rows", "1:39:0:1");
+            __bn.style(list, {}, 41, 0);
+            __bn.style(list, {}, {BAKE_LIST_FLAG_DYNAMIC_HEIGHT}, 0);
+        }}"#,
+        StyleKey::ListItemCount as u32,
+        StyleKey::ListFlags as u32,
+    );
+    let js = list_with_button(BAKE_LIST_FLAG_DYNAMIC_HEIGHT | BAKE_LIST_FLAG_STICKY_BOTTOM, &step);
+    let mut host = BakeDesktopHost::new(300.0, 160.0, 1.0);
+    host.boot_hermes_and_eval(js.as_bytes(), "sticky_off.js").expect("list eval");
+    settle(&mut host);
+    let tops = |host: &mut BakeDesktopHost| {
+        let tree = host.a11y_tree().expect("a11y tree");
+        ["Row 38", "Row 39"].map(|name| top_of(&tree, name))
+    };
+    assert_eq!(tops(&mut host), [Some(20.0), Some(70.0)], "SETUP: the list is at its end");
+    assert!(host.handle_click(150.0, 140.0), "SETUP: the button takes the click");
+    settle(&mut host);
+    assert_eq!(tops(&mut host), [Some(20.0), Some(70.0)]);
 }

@@ -345,6 +345,27 @@ final class BakeListPlaceTests: XCTestCase {
     }
   }
 
+  /// A part of a chat opens behind row 38, and the app turns `stickyToBottom` off in the same commit. The list no
+  /// longer follows its end, so the rows on the screen stay.
+  @MainActor
+  func testAListAtItsEndThatStopsBeingStickyKeepsItsRowsWhenOneComes() throws {
+    let (window, root) = try makeRoot(estimate: 100, first: 50, flags: .stickyToBottom)
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let list = try XCTUnwrap(list(in: root))
+    list.layoutIfNeeded()
+    let before = offsetAtRest(of: list)
+    XCTAssertEqual(before, list.metrics.maxScroll, accuracy: 0.5, "SETUP: the list is at its end")
+    XCTAssertEqual(list.metrics.rowOrigin(at: 38) - before, 100, accuracy: 0.5, "SETUP: the rows there are measured")
+    root.sendEvent("openAtTheEnd")
+    list.layoutIfNeeded()
+    let after = offsetAtRest(of: list)
+    XCTAssertEqual(list.metrics.itemCount, 41, "SETUP: the row came")
+    XCTAssertEqual(list.metrics.rowOrigin(at: 38) - after, 100, accuracy: 0.5)
+  }
+
   /// A root with a list, offset and smaller than its window. Row `high` is `first` high. As the renderers do,
   /// JavaScript makes slot i with row i, and commits after a bind only when the slot gets another row.
   @MainActor
@@ -409,6 +430,12 @@ final class BakeListPlaceTests: XCTestCase {
           __bn.attr(list, "data-bake-scroll-index", name === "glideThenAdd" ? "1:20:1:0" : "1:20:0:0");
           __bn.commit();
           change(2, "1:0:0:2");
+        } else if (name === "openAtTheEnd") {
+          count++;
+          __bn.attr(list, "data-bake-list-rows", "1:39:0:1");
+          __bn.style(list, 110, count, 0);
+          __bn.style(list, 113, \(BakeListFlags.dynamicHeight.rawValue), 0);
+          __bn.commit();
         } else if (name.indexOf("height ") === 0) {
           others = Number(name.slice(7));
           for (var i = 0; i < slots.length; i++) __bn.style(slots[i], 4, heightOf(shown[i]), 0);

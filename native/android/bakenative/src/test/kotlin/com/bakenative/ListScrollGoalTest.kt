@@ -170,7 +170,6 @@ class ListScrollGoalTest {
         assertEnds("horizontal") { 50f }
     }
 
-    /** Five rows come at the top after the jump, before the rows in view have their heights or the list has a size. */
     /** A chat that opens at its last message: the scroll comes with the first commit. */
     @Test
     fun aScrollBeforeTheListHasASizeEndsAtItsRow() {
@@ -183,6 +182,7 @@ class ListScrollGoalTest {
         }
     }
 
+    /** Five rows come at the top after the jump, before the rows in view have their heights or the list has a size. */
     @Test
     fun aJumpGoesWithItsRowWhenRowsComeBeforeItIsMeasured() {
         for (sized in listOf(true, false)) for (row in listOf(39, 40)) {
