@@ -1,6 +1,7 @@
 import { defineConfig } from 'bake-native';
 
 export default defineConfig({
+  app: { appId: 'com.bakenative.tests.registrymodules' },
   targets: ['web', 'ios', 'mac', 'android', 'windows'],
   permissions: {
     camera: 'Verify camera and activity-result modules in BakeNative.',

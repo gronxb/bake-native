@@ -1,3 +1,4 @@
+import { Platform } from '@bake-native/core';
 import { ActivityResult } from '../native/activity-result/ActivityResult.native';
 import { AppInfo } from '../native/app-info/AppInfo.native';
 import { Audio } from '../native/audio/Audio.native';
@@ -18,6 +19,7 @@ import { SecureStorage } from '../native/secure-storage/SecureStorage.native';
 import { Share } from '../native/share/Share.native';
 import { Sqlite } from '../native/sqlite/Sqlite.native';
 import { StoreReview } from '../native/store-review/StoreReview.native';
+import { folderProblem } from './app-folders.ts';
 
 export type ModuleSlug =
   | 'app-info'
@@ -304,14 +306,10 @@ async function verifyModuleImpl(slug: ModuleSlug): Promise<string> {
     }
 
     case 'file-system': {
-      const docDir = FileSystem.documentDirectory;
-      const cacheDir = FileSystem.cacheDirectory;
-      if (typeof docDir !== 'string' || !docDir.endsWith('/')) {
-        throw new Error(`invalid documentDirectory: ${String(docDir)}`);
-      }
-      if (typeof cacheDir !== 'string' || !cacheDir.endsWith('/')) {
-        throw new Error(`invalid cacheDirectory: ${String(cacheDir)}`);
-      }
+      const { documentDirectory, cacheDirectory: cacheDir, tempDirectory } = FileSystem;
+      // Before the first write: nothing here may touch a folder of the user.
+      const problem = folderProblem(Platform.OS, { documentDirectory, cacheDirectory: cacheDir, tempDirectory });
+      if (problem) throw new Error(problem);
       const dir = `${cacheDir}bake-e2e-fs-check/`;
       const fileA = `${dir}a.txt`;
       const fileB = `${dir}b.txt`;
