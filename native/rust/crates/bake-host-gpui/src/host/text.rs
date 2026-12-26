@@ -22,6 +22,13 @@ pub fn estimate_text_width(text: &str, font_size: f32, weight: u16) -> f32 {
     if w > 0.0 { w + 2.0 } else { 0.0 }
 }
 
+/// The size of a text for a host that has no font: [`measure_lines`] with the estimate.
+pub(crate) fn estimate_text_size(text: &str, font_size: f32, weight: u16, max_lines: u8, max_w: f32) -> (f32, f32) {
+    let measured = measure_lines(text, max_w, max_lines, 0, |s| Some(estimate_text_width(s, font_size, weight)));
+    let (width, lines) = measured.unwrap_or_default();
+    (width.ceil(), lines as f32 * (font_size * 1.25).ceil().max(1.0))
+}
+
 /// Wrap `text` into lines and return `(line_text, has_ellipsis)` pairs.
 pub fn wrap_text_lines_ex<F>(
     text: &str,
@@ -280,6 +287,44 @@ fn wrap_opportunities(para: &str, word_break: u8) -> Vec<usize> {
     ops.sort_unstable();
     ops.dedup();
     ops
+}
+
+/// The width of a box that hugs a text, CSS fit-content: the text's `own` width, without a soft line
+/// break (max-content), but no more than the space there is. `max_w` is not finite or 0: no limit.
+pub(crate) fn fit_content(own: f32, max_w: f32) -> f32 {
+    if max_w.is_finite() && max_w > 0.0 { own.min(max_w) } else { own }
+}
+
+/// The width ([`fit_content`]) and the number of lines of a text, broken as [`wrap_text_lines_styled`]
+/// breaks it for the paint. The lines that `max_lines` cuts off count for the width, as in Chromium.
+/// None: `measure` has no width for a paragraph.
+pub(crate) fn measure_lines(
+    text: &str,
+    max_w: f32,
+    max_lines: u8,
+    word_break: u8,
+    mut measure: impl FnMut(&str) -> Option<f32>,
+) -> Option<(f32, usize)> {
+    let (mut own, mut count) = (0.0f32, 0usize);
+    for para in text.split('\n') {
+        let mut width = measure(para)?;
+        if fit_content(width, max_w) < width {
+            let mut lines = Vec::new();
+            wrap_paragraph_pub(para, max_w, false, word_break, &mut |s| measure(s).unwrap_or(0.0), &mut lines);
+            // Only the space at its end, which hangs, did not fit.
+            if let [line] = lines.as_slice() {
+                width = measure(line)?;
+            }
+            count += lines.len();
+        } else {
+            count += 1;
+        }
+        own = own.max(width);
+    }
+    if max_lines > 0 {
+        count = count.min(usize::from(max_lines));
+    }
+    Some((fit_content(own, max_w), count))
 }
 
 pub(crate) fn wrap_paragraph_pub<F>(

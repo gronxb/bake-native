@@ -1,6 +1,6 @@
 {
   "name": "secure-storage",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Strings in the platform's secure store (Keychain, Android Keystore, Credential Manager), and reading what expo-secure-store wrote.",
   "bake": ">=0.0.1"
 }
