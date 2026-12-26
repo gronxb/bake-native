@@ -146,7 +146,11 @@ Elsewhere the tab shows only its label, and neither the build nor the app report
 
 iOS and Android draw the bar in the native host. macOS, Windows and web draw it with CSS. In version 0.13.0, macOS draws it in the native host too.
 
-On iOS, your app’s own navigation controller can show a page that has a `TabBar`. From the next release, the bar sits at the bottom of that page. A list or footer as high as the page is under the bar until the user scrolls the page.
+On iOS, from the next release, a `TabBar` in a screen pushed onto your app’s `UINavigationController` ([native stack](/docs/guides/ios#native-stack)) sits at the bottom of that screen. This includes screens that a starter app pushes with the [router](/docs/guides/router), outside its tabs.
+
+In version 0.13.0, the bar does not show there. Rebuild the native app after you update.
+
+If the content fills the screen’s height, the bar covers the bottom of it, such as a footer or the last rows of a list, until the user scrolls the screen.
 
 Appearance varies by host, so check the bar on each target you ship.
 
