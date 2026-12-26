@@ -90,10 +90,14 @@ class ShadowCountedLayouts {
     companion object {
         var built = 0
 
+        /** The letters in them. */
+        var letters = 0
+
         @JvmStatic
         @Implementation
         fun obtain(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int): StaticLayout.Builder {
             built++
+            letters += end - start
             return Shadow.directlyOn<StaticLayout.Builder, StaticLayout.Builder>(
                 StaticLayout.Builder::class.java,
                 "obtain",
