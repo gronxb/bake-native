@@ -40,7 +40,8 @@ class ListFrameTest {
                 list.queueScrollToIndex(2, 2, false)
             }
         }, onUnbind = null)
-        // Queue in reverse order. A bind during layout queues work for the next flush.
+        // The layout comes last here, and is applied first. Of the two scrolls the app asked for the offset last, so it wins.
+        // A bind during the layout asks later still, and that waits for the next flush.
         list.queueScrollToIndex(1, 5, false)
         list.queueScrollTo(50f, 0f, false)
         list.queueListConfig(20, 50f, true)
@@ -51,7 +52,7 @@ class ListFrameTest {
         assertEquals(20, list.metrics.itemCount)
         assertEquals(LIST_FLAG_DYNAMIC_HEIGHT, list.metrics.flags)
         assertEquals(200f, list.metrics.viewportExtentDp, 1f)
-        assertEquals(250f, list.currentScrollOffsetDp().first, 1f)
+        assertEquals(50f, list.currentScrollOffsetDp().first, 1f)
         assertEquals(0f, list.currentScrollOffsetDp().second, 0f)
 
         list.flushPendingUpdates()

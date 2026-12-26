@@ -455,7 +455,8 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
 
     for (idx, item) in rawItems.enumerated() {
       let id = ids[idx]
-      let title = labeled ? (item["title"] as? String ?? item["label"] as? String) : nil
+      let name = item["title"] as? String ?? item["label"] as? String
+      let title = labeled ? name : nil
       let iconName = (item["icon"] as? String) ?? (item["systemImage"] as? String)
       let selectedIconName = (item["selectedSystemImage"] as? String) ?? (item["selectedIcon"] as? String)
       let img = iconName.flatMap { Self.resolveSymbol($0) }
@@ -483,6 +484,9 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
         barItem.badgeValue = badgeVal
         uiItems.append(barItem)
       }
+      // UIKit names a tab after its label. Without one it has no name.
+      barItem.accessibilityLabel = labeled ? nil : name
+      barItem.isEnabled = item["disabled"] as? Bool != true
       if id == selectedId {
         selectedItem = barItem
       }
@@ -523,7 +527,7 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
   }
 
   func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
-    guard item.tag >= 0 && item.tag < tabIds.count else { return }
+    guard item.isEnabled, item.tag >= 0 && item.tag < tabIds.count else { return }
     onTabSelect?(tabIds[item.tag])
   }
 }

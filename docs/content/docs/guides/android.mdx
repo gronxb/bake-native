@@ -9,15 +9,14 @@ description: Load a BakeNative bundle in an activity or Jetpack Compose and rele
 npx bake build --target android
 ```
 
-Run this in your [BakeNative project](/docs/quick-start). Start with a screen that needs no custom native modules.
+In your [BakeNative project](/docs/quick-start), build a screen without custom native modules.
 
-Copy the **contents** of `dist/android/` to `app/src/main/assets/bakenative/my-app/` in the host app.
-Check that `app.hbc` sits directly inside `my-app/`.
+Copy the **contents** of `dist/android/` into the host’s `app/src/main/assets/bakenative/my-app/`. Check for `my-app/app.hbc`.
 
 ## Link the runtime
 
 Use your team's [Maven repository](/docs/guides/binary-distribution#android-aar) or a local build.
-Replace the example path and version with the ones you use. Keep your existing repositories and dependencies.
+Substitute your path and version. Keep your existing repositories and dependencies.
 
 ```kotlin title="settings.gradle.kts"
 dependencyResolutionManagement {
@@ -31,7 +30,7 @@ dependencyResolutionManagement {
 
 ```kotlin title="app/build.gradle.kts"
 android {
-    compileSdk = 37
+    compileSdk = 35 // or newer
     defaultConfig { minSdk = 28 } // 29 with version 0.13.0
 }
 dependencies {
@@ -39,11 +38,32 @@ dependencies {
 }
 ```
 
-From the next release, BakeNative needs Android 9 (API 28) or newer. Version 0.13.0 needs Android 10 (`minSdk = 29`). If your `minSdk` is higher, keep it.
+| Runtime | Minimum Android version | Kotlin compiler |
+| --- | --- | --- |
+| 0.13.0 (latest release) | Android 10 (`minSdk = 29`) | 2.1 or newer |
+| Next release (unpublished) | Android 9 (`minSdk = 28`) | 2.0 or newer |
 
-Sync Gradle. Use a phone or emulator with `arm64-v8a` or `x86_64`.
+Kotlin 2.0 builds fail because the compiler cannot read the [Kotlin 2.2 metadata](https://github.com/JetBrains/kotlin/blob/master/libraries/kotlinx-metadata/jvm/ReadMe.md#detailed-explanation) in the standard library 0.13.0 requests. Upgrade Kotlin or [build the runtime from source](/docs/installation#build-from-source).
 
-The runtime also contains the experimental `armeabi-v7a`. Your app includes it unless you [set `abiFilters`](/docs/guides/binary-distribution#choose-the-architectures).
+Use `compileSdk` 35 or newer and Android Gradle plugin 8.6.0 or newer. Keep higher versions.
+
+We built a small Views app against the upcoming runtime with R8, Kotlin 2.0.21 and JDK 17. We did not launch the APKs.
+
+| `compileSdk` | Android Gradle plugin | Gradle |
+| --- | --- | --- |
+| 35 | 8.6.1 | 8.7 |
+| 35 | 8.12.0 | 8.13 |
+
+Gradle normally upgrades older AndroidX versions to Fragment 1.8.9, [Transition 1.7.2](#native-stack), RecyclerView 1.3.2 and ProfileInstaller 1.4.1.
+
+Sync Gradle. Use an `arm64-v8a` or `x86_64` device. The experimental `armeabi-v7a` is included unless you [filter ABIs](/docs/guides/binary-distribution#choose-the-architectures).
+
+<Callout title="StrictMode on Android 9">
+  `detectNonSdkApiUsage()` may report `View.setAnimationMatrix`, `View.getTransitionAlpha`, `View.setTransitionAlpha` and `Paint.getTextRunAdvances`.
+  Android 10 made these calls public. BakeNative logs missing methods once and uses fallbacks.
+
+  These reports are harmless unless your policy uses [`penaltyDeath()`](https://developer.android.com/reference/android/os/StrictMode.VmPolicy.Builder#penaltyDeath()). Omit it on Android 9 or a report will terminate the app.
+</Callout>
 
 ## Open the screen [#jetpack-compose]
 
@@ -131,7 +151,7 @@ fun CheckoutScreen() {
 
 Also [set the keyboard mode](/docs/guides/brownfield#android-keyboard) of the activity to `adjustResize`.
 
-The app starts at the first layout with a width, so a view that you create but never lay out does not run.
+The app starts on the first layout with a width. A view without layout never runs.
 
 Open Checkout. Confirm that the screen responds to taps and that images appear.
 If images are missing, check the asset prefix and copy the entire bundle again.
@@ -145,7 +165,7 @@ With Views, call `root.destroy()` when you take a root out of an activity that s
 You can also call it from a native module method, on the main thread. See [what JavaScript can still do](/docs/guides/native-modules#release).
 
 <Callout type="info" title="When the host handles system bars">
-  The root keeps its content clear of the part of a system bar that covers it. A card that touches no bar gets no extra space.
+  The root reserves only the space covered by system bars. A card clear of the bars gets no extra space.
 
   The root uses its place from the layout, so a `translationY` that stays on the root or its parent does not count. The space then stays as it is until the place in the layout changes.
 
@@ -211,8 +231,9 @@ If the activity overrides `onBackPressed()`, first move that code to `onBackPres
 ```xml title="AndroidManifest.xml"
 <activity
     android:name=".CheckoutActivity"
-    android:enableOnBackInvokedCallback="true"
-    android:exported="false" />
+    android:exported="false"
+    android:windowSoftInputMode="adjustResize"
+    android:enableOnBackInvokedCallback="true" /> <!-- [!code ++] -->
 ```
 
 If the root is inside one of your Fragments, call `root.installScreenStack(requireActivity())` there.

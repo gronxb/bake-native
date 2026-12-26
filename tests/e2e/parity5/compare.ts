@@ -16,6 +16,7 @@
 // attributed to the deepest node that contains it, so a pixel failure also names nodes.
 // Only glyph pixels get an allowance (TEXT_AA, `textAA`); every other pixel is exact within the
 // channel threshold (no neighbour or blur tolerance: a 1 px box shift fails at 1x too).
+import { insideArticle } from './article-box.ts';
 import { explainControlBoxes, isRectDifference, notDisplayed } from './control-boxes.ts';
 import {
   type MeasuredNode,
@@ -200,20 +201,32 @@ const WEB_TAG = new Map([
   ['bake-header', 'header'],
   ['bake-tabbar', 'nav'],
 ]);
-/** The CSS header and tab bar: HTML's own elements on the web, plain ones on macOS and Windows, by class. */
-const BAR_TAGS = [
+/** Shared UI drawn with CSS: HTML's own elements on the web, plain ones on native, by class. Only the element is
+ *  accepted: box, paint and lines are compared, and a11y.ts compares the role. */
+const SHARED_UI_TAGS = [
   ['bake-container', 'header', 'bake-ui-header'],
   ['bake-container', 'button', 'bake-ui-header-item'],
   ['bake-text', 'div', 'bake-ui-header-title'],
   ['bake-text', 'div', 'bake-ui-header-subtitle'],
   ['bake-container', 'nav', 'bake-ui-tabbar'],
+  ['bake-text', 'div', 'bake-ui-text'],
+  ['bake-container', 'button', 'bake-ui-button'],
 ];
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'password', 'tel', 'url', 'number']);
 
-function sameElement(n, w) {
+/** The Markdown view: `bake-text` for a paragraph and for code in it, inside an <article> only. */
+const ARTICLE_TAGS = [
+  ['bake-text', 'p'],
+  ['bake-text', 'code'],
+];
+
+function sameElement(n, w, inArticle) {
   if (n.tag === w.tag) return true;
+  if (n.tag === 'bake-container' && w.tag === 'article') return true;
+  if (inArticle && ARTICLE_TAGS.some(([native, web]) => n.tag === native && w.tag === web)) return true;
   const classes = (w.sel?.split(' > ').at(-1) ?? '').replace(/:.*/, '').split('.').slice(1);
-  if (BAR_TAGS.some(([native, web, name]) => n.tag === native && w.tag === web && classes.includes(name))) return true;
+  if (SHARED_UI_TAGS.some(([native, web, name]) => n.tag === native && w.tag === web && classes.includes(name)))
+    return true;
   if (n.tag === 'bake-container' && w.tag === 'button') return classes.includes('bake-pressable');
   if (n.tag === 'bake-textinput')
     return w.tag === 'textarea' || (w.tag === 'input' && TEXT_INPUT_TYPES.has(w.inputType ?? 'text'));
@@ -302,7 +315,7 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     // Platform UI is a different element on each side by design (swiftui-host vs the web's HTML
     // approximation): only its box is compared.
     const platform = roles.has(n.role) || n.role === NATIVE_CONTAINER;
-    if (!sameElement(n, w) && !platform) {
+    if (!sameElement(n, w, insideArticle(n.path, webBy)) && !platform) {
       shape.push({ path: n.path, sel: w.sel, kind: 'different element', native: n.tag, web: w.tag });
       continue;
     }

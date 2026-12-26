@@ -212,8 +212,8 @@ internal object BakeImageLoader {
                         decodeBytes(bytes, src, targetWPx, targetHPx, density, decodeAnimated)
                     } else null
                 }
-                src.startsWith("file://") -> {
-                    val f = File(src.removePrefix("file://"))
+                BakeFileAddress.isOne(src) -> {
+                    val f = File(BakeFileAddress.path(src))
                     if (!f.isFile) null else decodeBytes(f.readBytes(), src, targetWPx, targetHPx, density, decodeAnimated)
                 }
                 src.startsWith("asset://") -> {
