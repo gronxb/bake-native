@@ -137,6 +137,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     directTransformsLeaveTheOwnerAlone: 'all',
     directOpacityRecordsTheOwnerOnceAFrameAtMost: 'all',
   },
+  FixedBoxWordDeviceTest: { aNewWordThatIsTooWideSticksOutInARootThatIsNotTheWindow: 'all' },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   HostHearsEachDragDeviceTest: { aPagerAroundTheRootStaysInThreeDrags: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
