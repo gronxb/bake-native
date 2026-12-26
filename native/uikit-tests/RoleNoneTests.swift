@@ -23,6 +23,26 @@ final class RoleNoneTests: XCTestCase {
     XCTAssertEqual(try page.stops(), ["Name", "Display name"])
   }
 
+  /// The host sets no element flag on a text field: UIKit answers for it. So a bare `UITextField` of this process
+  /// is the control, and what the host does own is checked here: the field is in the box, has a size, is not
+  /// hidden and has its name.
+  func testTheFieldInTheBoxIsAsReachableAsAnyFieldOfUIKit() throws {
+    let page = try Page(role: "none")
+    defer { page.root.destroy() }
+    let field = try page.view(page.field)
+    let bare = UITextField()
+    print("bare UITextField: element \(bare.isAccessibilityElement); field in the box: element "
+      + "\(field.isAccessibilityElement), hidden \(field.accessibilityElementsHidden), bounds \(field.bounds), "
+      + "label \(field.accessibilityLabel ?? "none")")
+    XCTAssertTrue(field is UITextField)
+    XCTAssertTrue(field.isDescendant(of: try page.view(page.box)))
+    XCTAssertFalse(field.bounds.isEmpty)
+    XCTAssertFalse(field.isHidden)
+    XCTAssertFalse(field.accessibilityElementsHidden)
+    XCTAssertEqual(field.accessibilityLabel, "Display name")
+    XCTAssertEqual(field.isAccessibilityElement, bare.isAccessibilityElement)
+  }
+
   func testAFingerStillPressesTheBox() throws {
     let page = try Page(role: "none")
     defer { page.root.destroy() }
@@ -43,6 +63,7 @@ final class RoleNoneTests: XCTestCase {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
     let doc: OpaquePointer
     let box: OpaquePointer
+    let field: OpaquePointer
 
     init(role: String, label: String? = nil) throws {
       doc = try XCTUnwrap(root.core)
@@ -50,7 +71,7 @@ final class RoleNoneTests: XCTestCase {
       XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
       box = try XCTUnwrap(bake_native_node_create(doc, 0))
       let text = try XCTUnwrap(bake_native_node_create(doc, 1))
-      let field = try XCTUnwrap(bake_native_node_create(doc, 5))
+      field = try XCTUnwrap(bake_native_node_create(doc, 5))
       set(box, "class", "box")
       set(box, "role", role)
       set(box, "data-testid", "name-row")
@@ -74,11 +95,12 @@ final class RoleNoneTests: XCTestCase {
       bakeMountedView(try XCTUnwrap(bake_native_node_view(node)))
     }
 
-    /// The names VoiceOver stops at, in the order of the tree. A stop hides what is in it.
+    /// The names VoiceOver stops at, in the order of the tree. A stop hides what is in it. A text field counts
+    /// by its class, because UIKit and not the host says that it is an element.
     func stops() throws -> [String] {
       func walk(_ view: UIView) -> [String] {
         if view.accessibilityElementsHidden { return [] }
-        if view.isAccessibilityElement { return [view.accessibilityLabel ?? ""] }
+        if view.isAccessibilityElement || view is UITextField { return [view.accessibilityLabel ?? ""] }
         return view.subviews.flatMap(walk)
       }
       return walk(try view(box))
