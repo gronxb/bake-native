@@ -243,10 +243,13 @@ unsafe fn place_to_keep(list: &Node, edits: &[RowEdit]) -> Keep {
 /// The rows with a part in the viewport and where they begin, by index, from what the host reported for its
 /// slots. A row ends where the next one begins: the height of a slot may be that of its new row already. One that
 /// is 0 high is not visible.
+/// A slot that came with the new rows has none of the old ones: the host reported the others, and not this one.
 unsafe fn visible_rows(list: &Node, across: bool, offset: f32, viewport: f32) -> Vec<(f32, u32)> {
     let mut rows: Vec<(f32, u32)> = Vec::with_capacity(list.children.len());
+    let reported = list.children.iter().any(|&slot| (*slot).list_slot_binding != ListSlotBinding::Default);
     for (index, &slot) in list.children.iter().enumerate() {
         let row = match (*slot).list_slot_binding {
+            ListSlotBinding::Default if reported => continue,
             ListSlotBinding::Unbound => continue,
             ListSlotBinding::Bound { row, .. } => row,
             ListSlotBinding::Default => index as u32,
