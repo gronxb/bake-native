@@ -560,7 +560,8 @@ class ListScrollGoalTest {
 
     /**
      * The goal is past the last row, or the rows there never keep a height. The same
-     * commits cost no more layouts than without a goal, neither one of them nor all together.
+     * commits cost no more layouts than without a goal, neither one of them nor all together. The list without a goal
+     * stands at the same place: which rows are in view, and which have a height already, also changes the layouts.
      */
     @Test
     fun aGoalThatIsNeverReachedMakesNoLoop() {
@@ -576,7 +577,7 @@ class ListScrollGoalTest {
                     // A task that posts itself again would never let `idleFor` end.
                     check(++layouts < 1000) { "$name: a loop of layouts" }
                 }
-                row?.let { list.applyScrollToIndex(++seq, it, false) }
+                if (row == null) list.scrollToDp(0f, 41 * 40f - 120f, false) else list.applyScrollToIndex(++seq, row, false)
                 main.idleFor(Duration.ofMillis(50))
                 val jump = layouts
                 val each = IntArray(50) { commit ->
@@ -592,7 +593,7 @@ class ListScrollGoalTest {
                     main.idleFor(Duration.ofMillis(16))
                     layouts - before
                 }
-                if (row != null && jump == 0) wrong += "SETUP: $name: the jump lays nothing out"
+                if (jump == 0) wrong += "SETUP: $name: the jump lays nothing out"
                 if (changes && each.max() == 0) wrong += "SETUP: $name: a commit lays nothing out"
                 if (row == null) {
                     plain = each
