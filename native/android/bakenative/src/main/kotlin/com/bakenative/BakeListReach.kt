@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.content.Context
+import android.view.View
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.ceil
@@ -149,6 +150,18 @@ internal class BakeListLayoutManager(
     private val emptyRows: BakeListEmptyRows,
 ) : LinearLayoutManager(context) {
     private val density = context.resources.displayMetrics.density
+
+    /**
+     * The first child that ends below the upper edge, or the last one. Each row is a whole number of pixels high, so
+     * a place that is counted from a row far above the edge is off by a part of a pixel for each row between.
+     */
+    fun firstInView(): View? {
+        for (i in 0 until childCount) {
+            val child = getChildAt(i) ?: continue
+            if ((if (orientation == RecyclerView.VERTICAL) child.bottom else child.right) > 0) return child
+        }
+        return getChildAt(childCount - 1)
+    }
 
     override fun onLayoutChildren(recycler: RecyclerView.Recycler, state: RecyclerView.State) {
         emptyRows.prepare(metrics.currentScrollOffsetDp)
