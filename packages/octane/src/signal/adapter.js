@@ -14,6 +14,7 @@ import {
   encodeExtraInlineCss,
   encodePropsStyles,
   resolveSignalTag,
+  validateListProp,
 } from '@bake-native/core/host';
 export { octaneRenderer } from '../octane-renderer.js';
 
@@ -234,6 +235,7 @@ export function createOctaneSignalAdapter(bnOverride) {
   }
 
   function list({ data = [], itemHeight = 64, poolSize = 20, renderSlot, style }) {
+    validateListProp('poolSize', poolSize, { allowOctaneExtras: true });
     const count = data.length;
     const pool = createListSlotPool(poolSize, true);
     const rows = pool.update(data).slots;

@@ -58,6 +58,11 @@ internal class BakeListEmptyRows(
 
     /** JavaScript took over a first screen that was there before it, and heard nothing until now. */
     fun jsListens() {
+        if (metrics.emptyRows == 0) return
+        asked = false
+        toldShort = false
+        metrics.emptyRowsChanged = true
+        postLook()
     }
 
     private fun postLook() {

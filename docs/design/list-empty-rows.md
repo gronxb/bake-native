@@ -35,7 +35,9 @@ Empty rows get an element in this order ([empty-rows.json](list-place/empty-rows
 | Height 0 and the mark | the height index of each native host |
 | The rows that got another item | `data-bake-list-changed="number:from:count:..."` from the slot pool |
 
-Once an empty row has no slot, a host asks for that attribute with a bind of slot `0xffff`. It ends that when the list has no empty row any more. In between, JavaScript compares the items of each new `data`.
+Once an empty row has no slot, a host asks for that attribute. It binds slot 65535, `LIST_ASKS_FOR_ITEMS` in the generated schema, so `initialCount` must be lower.
+
+It asks again after JavaScript took over a baked first screen, and ends that when the list has no empty row any more. In between, JavaScript compares the items of each new `data`.
 
 A list without empty rows never has the attribute.
 
