@@ -326,7 +326,13 @@ fn one_measurement_per_key_and_environment() {
             doc.set_style(n, StyleKey::Width, 120., UNIT_POINT);
             doc.set_text(n, "same");
         }
-        let count = |d: &Doc<MockHostConfig>| {
+        // The keys: the text of all three nodes, and the height of one line of their font.
+        let counts = |d: &Doc<MockHostConfig>| {
+            ["same", "W"].map(|text| {
+                d.host.calls.iter().filter(|c| matches!(c, HostCall::MeasureText { req, .. } if req.text == text)).count()
+            })
+        };
+        let total = |d: &Doc<MockHostConfig>| {
             d.host.calls.iter().filter(|c| matches!(c, HostCall::MeasureText { .. })).count()
         };
         assert_eq!(doc.text_cache.stats().capacity, 2048);
@@ -341,13 +347,12 @@ fn one_measurement_per_key_and_environment() {
             let hits = doc.text_cache.stats().hits;
             doc.commit(320., 480.);
             assert!(doc.text_cache.stats().hits > hits);
-            assert_eq!(count(&doc), step + 1);
+            assert_eq!((counts(&doc), total(&doc)), ([step + 1; 2], 2 * (step + 1)));
             // Explicit and Taffy measurements must share the same LRU.
             let (request, result) = doc.host.calls.iter().rev().find_map(|c| match c {
-                HostCall::MeasureText { req, result } => Some((req.clone(), *result)),
+                HostCall::MeasureText { req, result } if req.text == "same" => Some((req.clone(), *result)),
                 _ => None,
             }).unwrap();
-            assert_eq!(request.text, "same");
             let req = bake_host::TextMeasureReq {
                 text_ptr: request.text.as_ptr(),
                 text_len: request.text.len(),
@@ -362,11 +367,48 @@ fn one_measurement_per_key_and_environment() {
                 line_height: request.line_height,
             };
             assert_eq!(doc.measure_text(&req), result);
-            assert_eq!(count(&doc), step + 1);
+            assert_eq!((counts(&doc), total(&doc)), ([step + 1; 2], 2 * (step + 1)));
             let runs = doc.layout_runs;
             doc.commit(320., 500.);
             assert!(doc.layout_runs > runs);
-            assert_eq!(count(&doc), step + 1);
+            assert_eq!((counts(&doc), total(&doc)), ([step + 1; 2], 2 * (step + 1)));
+        }
+    }
+}
+
+#[test]
+fn a_second_text_in_the_same_font_measures_only_itself() {
+    unsafe {
+        let measured = |d: &Doc<MockHostConfig>| {
+            let mut texts: Vec<String> = d.host.calls.iter().filter_map(|c| match c {
+                HostCall::MeasureText { req, .. } => Some(req.text.to_string()),
+                _ => None,
+            }).collect();
+            texts.sort();
+            texts
+        };
+        // Both texts in one commit, and the second one in a later commit.
+        for commit_between in [false, true] {
+            let mut doc = direct();
+            let root = doc.root;
+            for text in ["same", "other"] {
+                let n = append(&mut doc, root, Tag::Text);
+                doc.set_style(n, StyleKey::Width, 120., UNIT_POINT);
+                doc.set_text(n, text);
+                if commit_between {
+                    doc.commit(320., 480.);
+                }
+                if commit_between && text == "same" {
+                    assert_eq!(measured(&doc), ["W", "same"]);
+                }
+            }
+            doc.commit(320., 480.);
+            assert_eq!(measured(&doc), ["W", "other", "same"], "commit between: {commit_between}");
+            // Another width measures the text again, and its font not.
+            let first = (&(*root).children)[0];
+            doc.set_style(first, StyleKey::Width, 100., UNIT_POINT);
+            doc.commit(320., 480.);
+            assert_eq!(measured(&doc), ["W", "other", "same", "same"], "commit between: {commit_between}");
         }
     }
 }

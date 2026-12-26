@@ -9,6 +9,8 @@ use std::{
 
 use bake_core::baked::load_baked_with_params;
 #[cfg(feature = "hermes")]
+use bake_core::doc::TrimScreen;
+#[cfg(feature = "hermes")]
 use bake_jsi::{BakeRuntime, JsiValue};
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JObject, JString};
@@ -220,17 +222,33 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
     stats_array(&env, [create_us, eval_us, baked_nodes])
 }
 
+/// Memory is short. False when this is a bad moment (`bake_jsi_trim_memory`), or when a function further out uses the
+/// document: Kotlin asks again in the next frame.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTrimMemory<'local>(
     _env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
-) {
+    screen: jint,
+) -> jboolean {
     if handle == 0 {
-        return;
+        return JNI_TRUE;
     }
-    let (_held, inst) = hold_mut(handle);
+    let (held, inst) = hold_mut(handle);
+    if held.is_shared() {
+        return JNI_FALSE;
+    }
     inst.doc.drain_release_queue();
+    #[cfg(feature = "hermes")]
+    if let Some(rt) = &inst.runtime {
+        if !rt.trim_memory(TrimScreen::from_u8(screen as u8)) {
+            return JNI_FALSE;
+        }
+        inst.doc.drain_release_queue();
+    }
+    #[cfg(not(feature = "hermes"))]
+    let _ = screen;
+    JNI_TRUE
 }
 
 /// Nothing enters the JavaScript runtime any more. Code that already runs in it goes on to its end.

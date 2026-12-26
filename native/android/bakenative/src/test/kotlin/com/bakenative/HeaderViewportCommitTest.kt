@@ -32,6 +32,8 @@ internal object NativeCalls {
     /** Height of the document (dp) once it is loaded; before that it has none. */
     var contentHeight = 0f
     var loaded = false
+    /** The color of the page's root box, as the core knows it. */
+    var pageBackground = 0
     /** What the host set on `globalThis` before the app starts. */
     val globals = mutableMapOf<String, Any?>()
     /** The manifest has one prefetch, and its URL holds the prop `user`. */
@@ -44,6 +46,12 @@ internal object NativeCalls {
     val fontScales = mutableListOf<Float>()
     /** Type and payload of every event of a node, in order. */
     val nodeEvents = mutableListOf<Pair<String, Any?>>()
+    /** The root and what the user does with it, for every trim that was asked for, in order. */
+    val trims = mutableListOf<Pair<Long, Int>>()
+    /** The roots whose document was given back, in order. */
+    val freed = mutableListOf<Long>()
+    /** A function further out uses the document of this root. */
+    var heldRoot = 0L
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -51,6 +59,7 @@ internal object NativeCalls {
 
     fun reset() {
         log.clear()
+        pageBackground = 0
         keyboard.clear()
         sizeInJs = 0f to 0f
         contentHeight = 0f
@@ -62,6 +71,9 @@ internal object NativeCalls {
         dark.clear()
         fontScales.clear()
         nodeEvents.clear()
+        trims.clear()
+        freed.clear()
+        heldRoot = 0L
         js = null
         inNextCommit = null
         depth = 0
@@ -89,7 +101,16 @@ class ShadowNativeRoot : ShadowViewGroup() {
 
     /** No JavaScript runs in these tests, so the document is always freed at once. False takes the page out of the root. */
     @Implementation
-    fun nativeDestroy(handle: Long): Boolean = true
+    fun nativeDestroy(handle: Long): Boolean = NativeCalls.freed.add(handle)
+
+    @Implementation
+    fun nativeTrimMemory(handle: Long, screen: Int): Boolean {
+        NativeCalls.trims += handle to screen
+        return handle != NativeCalls.heldRoot
+    }
+
+    @Implementation
+    fun nativePageBackgroundArgb(handle: Long): Int = NativeCalls.pageBackground
 
     @Implementation
     fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {
