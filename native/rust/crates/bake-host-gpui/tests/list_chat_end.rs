@@ -163,3 +163,23 @@ fn a_list_at_its_end_stays_there_when_its_view_gets_lower_and_higher_again() {
     chat.rest();
     assert_eq!(chat.place().1, 0.0, "three rows came");
 }
+
+/// The commit of the page lays the rows out, and the app scrolls to the end in the same turn, before the desktop has
+/// seen the list. In the next frame the list first measures its rows, which puts it at its end, and then reads the
+/// scroll. `scrollToEnd` is here what the renderers of this commit send: the offset of its end, by the estimates.
+#[test]
+fn a_chat_that_scrolls_to_its_end_right_after_the_commit_of_the_page_follows_new_rows() {
+    let mut chat = Chat::new();
+    unsafe {
+        let doc = chat.host.document_mut();
+        doc.commit(300.0, 800.0);
+        assert!(!doc.layout_dirty() && (*doc.root).dirty == 0, "SETUP: nothing waits for another commit");
+        assert!((*chat.list).list_content_extent.is_none(), "SETUP: the desktop has not seen the list");
+    }
+    chat.scroll_to_end_by_offset();
+    chat.rest();
+    assert_eq!(chat.place().1, 0.0, "opened");
+    chat.add(3);
+    chat.rest();
+    assert_eq!(chat.place().1, 0.0, "three rows came");
+}
