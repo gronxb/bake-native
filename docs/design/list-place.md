@@ -55,7 +55,7 @@ A row that leaves its order counts as removed and added. When no visible row sta
 | E3 | the Android list is where Chromium is, API 28 and 34 | `gradlew :bakenative:testDebugUnitTest --tests '*BakeListPlaceTest'` | 0 failed | ⏳ |
 | E4 | the iOS list is where Chromium is | `xcodebuild test` with `-only-testing:` for `BakeNativeKitTests/BakeListPlaceTests` and `BakeNativeKitTests/BakeListScrollGoalTests` | 0 failures | ⏳ |
 | E5 | two changes in one event, a view that is made again, and no Java memory for a first look at a row | `ListRowsDeviceTest` on API 34 | `OK (4 tests)` | ⏳ |
-| E6 | rows and offset change in one frame, a drag and a fling go on, and a scroll ends at its row | `pnpm e2e:<platform> list-place` | 12 passed, on iOS and Android 16 | ⏳ |
+| E6 | rows and offset change in one frame, a drag and a fling go on, and a scroll ends at its row | `pnpm e2e:<platform> list-place` | 12 passed, on iOS and Android 18 | ⏳ |
 | E7 | a streaming last row costs little in Hermes | [cost.js](list-place/cost.js) | at most 0.1 ms at 1,000 rows and 0.5 ms at 10,000 | ⏳ |
 | E8 | a search that hides every second row | [cost.js](list-place/cost.js) and `what_a_search_costs` in `bake-core` | together at most 2 ms at 1,000 rows | ⏳ |
 

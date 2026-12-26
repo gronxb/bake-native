@@ -14,13 +14,15 @@ const NOTE_ROW = 50;
 const chatRow = (row: string) => (Number(row.slice(1)) % 2 ? 40 : 56);
 
 /** What the feed does while it scrolls. `place` is its offset without the rows above r0, `height` the height of
- * its content in the same event, and `from` the last place before new rows were there. */
+ * its content in the same event, `from` the last place before new rows were there, and `called` the place where the
+ * app called the list back. */
 type Motion = {
-  arms: 'now' | 'later' | null;
+  arms: 'now' | 'later' | 'back' | null;
   place: number;
   height: number;
   start: number;
   from: number | null;
+  called: number | null;
   back: number;
 };
 
@@ -31,19 +33,25 @@ export default function App() {
   const [noteCount, setNoteCount] = useState(40);
   const [more, setMore] = useState(0);
   const [seen, setSeen] = useState('Still');
-  const motion = useRef<Motion>({ arms: null, place: 0, height: HEIGHT, start: 0, from: null, back: 0 });
+  const motion = useRef<Motion>({ arms: null, place: 0, height: HEIGHT, start: 0, from: null, called: null, back: 0 });
   const quiet = useRef<ReturnType<typeof setTimeout>>(undefined);
   const extra = Array.from({ length: more }, (_, i) => 'm' + (more - 1 - i));
 
   const add = () => setMore((n) => n + 2);
-  const arm = (arms: 'now' | 'later') => () => {
+  const arm = (arms: 'now' | 'later' | 'back') => () => {
     const { place, height } = motion.current;
-    motion.current = { arms, place, height, start: place, from: null, back: 0 };
+    motion.current = { arms, place, height, start: place, from: null, called: null, back: 0 };
     setSeen('Armed at ' + Math.round(place));
   };
   const report = () => {
-    const { place, start, from, back } = motion.current;
+    const { place, start, from, called, back } = motion.current;
+    if (called !== null) return setSeen(`Called at ${Math.round(called)}, rests at ${Math.round(place)}`);
     setSeen(`Went ${Math.round(place - start)}, on ${Math.round(place - from!)}, back ${Math.round(back)}`);
+  };
+  // The reader flings the feed down, and the app calls it up to row 2 before it stands still.
+  const goBack = () => {
+    motion.current.called = motion.current.place;
+    feed.current?.scrollToIndex({ index: more + 2, animated: true });
   };
   const onScroll = ({ scrollOffset, contentHeight }: { scrollOffset: number; contentHeight: number }) => {
     const m = motion.current;
@@ -55,10 +63,10 @@ export default function App() {
     m.place = place;
     if (m.arms && Math.abs(place - m.start) > 30) {
       if (m.arms === 'now') add();
-      else setTimeout(add, 150);
+      else setTimeout(m.arms === 'later' ? add : goBack, 150);
       m.arms = null;
     }
-    if (m.from === null) return;
+    if (m.from === null && m.called === null) return;
     clearTimeout(quiet.current);
     quiet.current = setTimeout(report, 500);
   };
@@ -99,6 +107,7 @@ export default function App() {
         )}
         {button('Add', () => setMore((n) => n + 2))}
         {button('Remove', () => setMore((n) => Math.max(0, n - 2)))}
+        {button('Row 2 on fling', arm('back'))}
       </View>
       <View className="buttons">
         {button('Glide', glide)}
