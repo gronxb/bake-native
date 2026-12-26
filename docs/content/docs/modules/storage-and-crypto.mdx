@@ -79,6 +79,38 @@ Missing keys return `null`. Use `getItemSync` only after the first render.
 | Web | Calls fail with `E_UNAVAILABLE`. Choose a separate web session strategy. |
 
 <Accordions type="single">
+<Accordion title="Reading values from version 1 on macOS and Windows">
+
+From version 2.0.0, each desktop app has its own values. Version 1 kept the values of all apps under one service name.
+
+After `npx bake module upgrade secure-storage`, `getItem('session')` returns `null` for a value that version 1 saved. Read the old value once, check it, and remember that you did. This needs [KvStorage](#keyvalue-storage) too.
+
+```ts title="src/session.ts"
+import { KvStorage } from '../native/kv-storage/KvStorage.native';
+import { SecureStorage } from '../native/secure-storage/SecureStorage.native';
+
+const migrations = { id: 'migrations' }; // clearAll() of the app's own store keeps it
+
+export async function readSession(isValid: (value: string) => Promise<boolean>) {
+  if (KvStorage.getString('old-session-read', migrations) === null) {
+    const current = await SecureStorage.getItem('session');
+    if (current === null) {
+      const old = await SecureStorage.getItem('session', { service: 'bakenative.secure-storage' });
+      if (old !== null && (await isValid(old))) await SecureStorage.setItem('session', old);
+    }
+    KvStorage.set('old-session-read', 'yes', migrations);
+  }
+  return SecureStorage.getItem('session');
+}
+```
+
+- **Read it only once.** When a user signs out, `deleteItem('session')` leaves the old value where it is. An app that reads it each time the new one is `null` finds the old token again.
+- **Check it first**, for example with your server. Another app may have written it. If the server does not answer, `isValid` must throw, so that the next call tries again.
+- **Leave the old value in place.** Another app may still use it, and deleting it signs that user out there.
+
+On macOS, `format: 'expo-secure-store'` without a `service` is still shared by all apps.
+
+</Accordion>
 <Accordion title="Android backups and restoring existing sessions">
 
 Exclude `bakenative.secure-storage.xml` from Android Auto Backup using `android:dataExtractionRules` and `android:fullBackupContent`.
