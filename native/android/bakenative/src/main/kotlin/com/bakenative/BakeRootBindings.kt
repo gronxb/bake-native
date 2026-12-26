@@ -99,6 +99,8 @@ internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
 
 internal fun BakeNativeRootView.bindViewHost() {
     // The launch drawable belongs to the window. Keep it visible until a page paints.
+    // A software canvas skips a view group without a background, and with it its overlay: the error panel.
+    setWillNotDraw(false)
     host.rootViewProvider = { pageScrollView }
     host.modalContainerProvider = { modalState.container }
     // A page opens with nothing focused (the body has the focus, as in a browser). Out of touch
