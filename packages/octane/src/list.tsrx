@@ -49,7 +49,7 @@ function NativeListSpacer(p) @{
   <bake-container style={p.style} aria-hidden={p['aria-hidden']}>{p.children}</bake-container>
 }
 const ListSpacer = WEB ? WebListSpacer : NativeListSpacer;
-// Its height is not a value on the List itself: each change would write the whole style of the List again.
+// Its height is not a value on the List itself: the browser would style the List again at each change.
 const spacerStyle = (height) => ({ gridArea: '1 / 1', height: height + 'px', width: '1px' });
 
 function scrollAreaStyle(style) {
