@@ -1,0 +1,140 @@
+#if canImport(UIKit)
+@testable import BakeNativeKit
+import CBakeNativeRust
+import UIKit
+import XCTest
+
+/// A text with more lines than its box is high. The lines below the box are drawn, unless the box clips them
+/// (CSS Overflow 3 §2.2). The host breaks these lines, as the core does not measure the words of such a box.
+@MainActor
+final class TextBelowBoxTests: XCTestCase {
+  private let terms = Array(repeating: "and more terms", count: 6).joined(separator: " ")
+  private let line = 20
+
+  /// The label of `text` in a box 120 px wide, in a root away from the window's corner. With `first`, the box
+  /// shows that text before it gets `text`.
+  private func withText(_ text: String, first: String? = nil, css: String, check: (BakeText) throws -> Void) throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    let root = BakeNativeRootView(frame: CGRect(x: 60, y: 200, width: 240, height: 220))
+    root.ignoresSafeArea = true
+    owner.view.addSubview(root)
+    root.layoutIfNeeded()
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let doc = try XCTUnwrap(root.core)
+    let node = try XCTUnwrap(bake_native_node_create(doc, 1))
+    bake_native_node_set_attr(node, "class", 5, "box", 3)
+    bake_native_node_insert(bake_native_doc_root(doc), node, nil)
+    let sheet = """
+      body { margin: 0 }
+      .box {
+        position: absolute; left: 60px; top: 20px; width: 120px; color: black;
+        font-size: 15px; line-height: \(line)px; \(css)
+      }
+      """
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, sheet, sheet.utf8.count), 0)
+    for value in [first, text].compactMap({ $0 }) {
+      bake_native_node_set_text(node, value, value.utf8.count)
+      _ = bake_native_doc_commit(doc, 240, 220)
+      root.layoutIfNeeded()
+    }
+    let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText)
+    XCTAssertEqual(label.rawText, text)
+    try check(label)
+  }
+
+  /// How many pixels have ink in each of the first 12 lines from the top of `label`'s box: what UIKit shows, also
+  /// below the box.
+  private func ink(_ label: BakeText) throws -> [Int] {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = false
+    label.layer.displayIfNeeded()
+    for view in label.subviews { view.layer.displayIfNeeded() }
+    let area = CGRect(x: 0, y: 0, width: 120, height: 12 * line)
+    let image = UIGraphicsImageRenderer(bounds: area, format: format).image { label.layer.render(in: $0.cgContext) }
+    let picture = try XCTUnwrap(image.cgImage)
+    let (width, height) = (picture.width, picture.height)
+    var alpha = [UInt8](repeating: 0, count: width * height)
+    try alpha.withUnsafeMutableBytes { bytes in
+      let ctx = try XCTUnwrap(CGContext(
+        data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
+      ))
+      ctx.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+    }
+    let pixels = alpha
+    return (0..<12).map { index in
+      pixels[(index * line * width)..<((index + 1) * line * width)].filter { $0 > 127 }.count
+    }
+  }
+
+  /// The ink of each line of `terms` in a box as high as its text.
+  private func wholeInk() throws -> [Int] {
+    var whole: [Int] = []
+    try withText(terms, css: "") { label in
+      whole = try ink(label)
+      let lines = Int(label.bounds.height) / line
+      XCTAssertGreaterThanOrEqual(lines, 4, "SETUP: more than one line below a box of one")
+      XCTAssertLessThan(lines, 12, "SETUP: all lines are in the picture")
+      XCTAssertEqual(whole.map { $0 > 50 }, (0..<12).map { $0 < lines }, "SETUP: \(lines) lines: \(whole)")
+    }
+    return whole
+  }
+
+  func testTheLinesBelowALowBoxAreDrawn() throws {
+    let whole = try wholeInk()
+    for height in [20, 50] {
+      try withText(terms, css: "height: \(height)px;") { label in
+        XCTAssertEqual(label.bounds.height, CGFloat(height))
+        XCTAssertEqual(try ink(label), whole, "a box \(height) px high")
+      }
+    }
+  }
+
+  /// The core runs no layout for a new text in such a box.
+  func testTheLinesOfANewTextBelowALowBoxAreDrawn() throws {
+    let whole = try wholeInk()
+    try withText(terms, first: "Terms", css: "height: 20px;") { label in
+      XCTAssertEqual(label.bounds.height, 20)
+      XCTAssertEqual(try ink(label), whole)
+    }
+    // The other way: nothing is left of the lines.
+    try withText("Terms", first: terms, css: "height: 20px;") { label in
+      XCTAssertEqual(try ink(label).map { $0 > 0 }, [true] + Array(repeating: false, count: 11))
+      XCTAssertTrue(label.subviews.filter { $0 is BakeOverflowTextView }.isEmpty)
+    }
+  }
+
+  func testALowBoxThatClipsCutsTheOtherLines() throws {
+    let whole = try wholeInk()
+    for first in [nil, "Terms"] {
+      try withText(terms, first: first, css: "height: 20px; overflow: hidden;") { label in
+        XCTAssertEqual(try ink(label), [whole[0]] + Array(repeating: 0, count: 11))
+      }
+    }
+  }
+
+  func testAClampedTextKeepsItsLines() throws {
+    let css = "height: 40px; overflow: hidden; -webkit-line-clamp: 2; text-overflow: ellipsis;"
+    try withText(terms, css: css) { label in
+      XCTAssertEqual(try ink(label).map { $0 > 50 }, [true, true] + Array(repeating: false, count: 10))
+      XCTAssertTrue(label.subviews.filter { $0 is BakeOverflowTextView }.isEmpty)
+    }
+  }
+
+  /// A box that holds its lines makes no second view, whether its height is its own or that of the text.
+  func testABoxThatHoldsItsLinesMakesNoSecondView() throws {
+    for css in ["", "height: 200px;", "min-height: 30px;"] {
+      try withText(terms, css: css) { label in
+        XCTAssertTrue(label.subviews.filter { $0 is BakeOverflowTextView }.isEmpty, css)
+      }
+    }
+  }
+}
+#endif
