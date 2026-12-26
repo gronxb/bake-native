@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { createTimelineLayout } from './virtual-list-engine.js';
+import { createTimelineLayout, moveSmoothScroll } from './virtual-list-engine.js';
 
 type Row = { id: string; height: number };
 const VIEWPORT = 120;
@@ -152,4 +152,115 @@ test('a scrollToOffset has no row to go to', () => {
   list.layout.scrollToOffset(0);
   list.settle();
   assert.equal(list.top('n0'), 0);
+});
+
+/** The browser under a list, as the renderers use it. It cuts a goal off where its content ends when it hears it. */
+function openPage(rows: Row[]) {
+  const { layout } = openList(rows);
+  let shown = rows;
+  let goal: number | null = null;
+  const measured = new Set<string>();
+  const node = {
+    scrollTop: 0,
+    clientHeight: VIEWPORT,
+    scrollHeight: layout.contentHeight(),
+    way: 0,
+    scrollTo({ top }: { top: number }) {
+      this.way = Math.max(0, Math.min(this.scrollHeight - this.clientHeight, top));
+    },
+  };
+  const sync = () => {
+    if (goal !== null) goal = moveSmoothScroll(node, goal, layout.scrollY);
+    else node.scrollTop = node.way = Math.min(node.scrollHeight - VIEWPORT, layout.scrollY);
+  };
+  /** The rows in the DOM and the height of its content are those of before the render that they start. */
+  const render = () => {
+    for (let changed = true; changed;) {
+      changed = false;
+      node.scrollHeight = Math.max(VIEWPORT, layout.contentHeight());
+      node.scrollTop = Math.min(node.scrollTop, node.scrollHeight - VIEWPORT);
+      node.way = Math.min(node.way, node.scrollHeight - VIEWPORT);
+      const { start, end } = layout.visibleRange();
+      for (let i = start; i < end; i++) {
+        const row = shown[i];
+        if (measured.has(row.id) || !layout.measureRow(i, row.id, row.height).changed) continue;
+        measured.add(row.id);
+        changed = true;
+        sync();
+      }
+      sync();
+    }
+  };
+  render();
+  return {
+    layout,
+    glideTo(index: number) {
+      goal = layout.scrollToIndex(index);
+      node.scrollTo({ top: goal! });
+      render();
+    },
+    show(next: Row[]) {
+      shown = next;
+      layout.syncConfig({
+        data: next,
+        keyExtractor: (row: Row) => row.id,
+        estimatedHeight: ESTIMATE,
+        dynamic: true,
+        overscan: 1,
+      });
+      render();
+    },
+    /** Frames until the browser is where it goes. The list hears each one. */
+    rest() {
+      for (let frame = 0; frame < 20; frame++) {
+        node.scrollTop += (node.way - node.scrollTop) / (frame < 10 ? 2 : 1);
+        if (goal !== null && Math.abs(node.scrollTop - goal) <= 2) goal = null;
+        render();
+      }
+      return { top: node.scrollTop, waits: goal !== null };
+    },
+  };
+}
+
+for (const [name, height] of [
+  ['higher than their estimate', () => 50],
+  ['lower than their estimate', () => 15],
+] as const)
+  test(`a smooth scroll to the last row ends there when the rows are ${name}`, () => {
+    const page = openPage(makeRows(41, height));
+    page.glideTo(40);
+    const { top, waits } = page.rest();
+    assert.equal(top, page.layout.maxScroll());
+    assert.equal(waits, false);
+    assert.ok(Math.abs(page.layout.rowTop(40) + height() - top - VIEWPORT) < 0.5);
+  });
+
+test('a smooth scroll does not wait for content that never comes', () => {
+  // The last rows are high when they are measured, and leave before the browser is there.
+  for (const left of [38, 20, 2, 0]) {
+    const page = openPage(notes);
+    page.glideTo(40);
+    page.show(notes.slice(0, left));
+    const { top, waits } = page.rest();
+    assert.equal(waits, false, `${left} rows are left`);
+    assert.ok(Math.abs(top - page.layout.scrollY) <= 2, `${left} rows are left: ${top} and ${page.layout.scrollY}`);
+  }
+});
+
+test('a goal that the content cannot reach waits, and half a pixel is no new goal', () => {
+  const calls: number[] = [];
+  const node = {
+    scrollTop: 0,
+    clientHeight: 120,
+    scrollHeight: 1700,
+    scrollTo: (to: { top: number }) => calls.push(to.top),
+  };
+  assert.equal(moveSmoothScroll(node, 1580, 1630), 1580);
+  assert.equal(moveSmoothScroll(node, 1580, 1580.4), 1580);
+  assert.deepEqual(calls, []);
+  node.scrollHeight = 1750;
+  assert.equal(moveSmoothScroll(node, 1580, 1630), 1630);
+  assert.deepEqual(calls, [1630]);
+  node.scrollTop = 400;
+  assert.equal(moveSmoothScroll(node, 1630, 400), null, 'the list is there already');
 });
