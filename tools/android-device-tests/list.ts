@@ -140,6 +140,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   HostHearsEachDragDeviceTest: { aPagerAroundTheRootStaysInThreeDrags: 'all' },
+  HostEventInCommitDeviceTest: {
+    aFieldThatATurnHidesTellsChangeAndBlurAndThePageWorksOn: 'all',
+    aFieldThatJavaScriptRemovesSaysNothing: 'all',
+    aPromiseIsSettledBehindAHandlerAndAScriptThatThrow: 'all',
+  },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
   JoinedWordWidthDeviceTest: {
     anArabicWordIsAsWideAsTheOneTextThatIsMeasured: 'all',

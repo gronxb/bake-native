@@ -140,7 +140,8 @@ test('each screen is baked from its own entry and held to the same reads', () =>
     'bake.config.ts':
       "export default { targets: ['mac'], screens: { home: { entry: './src/screens/Home.tsx', default: true }, about: { entry: './src/screens/About.tsx' } } };",
     'src/screens/Home.tsx': 'export default function Home() {\n  return <bake-text>Home</bake-text>;\n}\n',
-    'src/screens/About.tsx': 'export default function About() {\n  return <bake-text>{String(Date.now())}</bake-text>;\n}\n',
+    'src/screens/About.tsx':
+      'export default function About() {\n  return <bake-text>{String(Date.now())}</bake-text>;\n}\n',
   });
   assert.equal(r.ok, false, JSON.stringify(r.diagnostics));
   assert.deepEqual(r.reads, [['src/screens/About.tsx', 2, 'the first render reads Date.now()']]);
@@ -177,3 +178,48 @@ test.skipIf(!process.env.BAKE_HEADLESS && !existsSync(headless))(
     assert.deepEqual(adopted.postIdleTexts, fresh.postIdleTexts);
   },
 );
+
+for (const renderer of ['react', 'octane'] as const)
+  test.skipIf(!process.env.BAKE_HEADLESS && !existsSync(headless))(
+    `${renderer}: URL, URLSearchParams, AbortController and DOMException work in Hermes in a bundle without fetch()`,
+    () => {
+      const head = `import { useState } from '${renderer}';
+import { Pressable, Text } from '@bake-native/${renderer}';
+function answers() {
+  const url = new URL('/a?b=1', 'https://example.com');
+  url.searchParams.append('c', '2');
+  const controller = new AbortController();
+  let heard = 'nothing';
+  controller.signal.addEventListener('abort', () => { heard = 'abort'; });
+  controller.abort();
+  const error = new DOMException('x', 'DataCloneError');
+  return [
+    url.href,
+    new URLSearchParams('b=1').get('b'),
+    heard,
+    controller.signal.reason.name,
+    controller.signal instanceof AbortSignal,
+    error.name + error.code,
+  ].join(' ');
+}
+`;
+      const state = `const [text, setText] = useState('Run');`;
+      const view = `<Pressable onPress={() => setText(answers())}><Text>{text}</Text></Pressable>`;
+      const built = bake({
+        'package.json': JSON.stringify({ type: 'module', dependencies: { [renderer]: '*' } }),
+        'bake.config.ts': "export default { targets: ['mac'], resumable: false };",
+        ...(renderer === 'react'
+          ? { 'src/App.tsx': `${head}export function App() {\n  ${state}\n  return ${view};\n}\n` }
+          : { 'src/App.tsrx': `${head}export function App() @{\n  ${state}\n  ${view}\n}\n` }),
+      });
+      assert.equal(built.ok, true, JSON.stringify(built.errors));
+      assert.equal(built.webFetch, false);
+      const run = spawnSync(headless, ['--bundle', join(built.dist, 'app.hbc'), '--tap-text', 'Run'], {
+        encoding: 'utf8',
+      });
+      assert.equal(run.status, 0, run.error?.message ?? run.stderr);
+      assert.deepEqual(JSON.parse(run.stdout).postTapTexts, [
+        'https://example.com/a?b=1&c=2 1 abort AbortError true DataCloneError25',
+      ]);
+    },
+  );
