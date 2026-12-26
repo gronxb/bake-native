@@ -82,6 +82,15 @@
     flex-direction: column;
     box-sizing: border-box;
   }
+  /* A Pressable in another one (inner-button.js) starts with what a browser gives each <button>. */
+  :where(bakenative-button) {
+    cursor: default;
+    letter-spacing: normal;
+    text-indent: 0;
+    text-shadow: none;
+    text-transform: none;
+    word-spacing: normal;
+  }
   /* Pressable inherits typography and supplies its own zero-specificity reset. */
   button:where(:not(.native):not(.bake-pressable)) {
     appearance: none;
