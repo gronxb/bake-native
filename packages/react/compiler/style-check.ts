@@ -35,7 +35,7 @@ export interface ReactStyleCheckContext {
   source: string;
   loc: (file: string, source: string, start: number) => { file: string; line: number; column: number };
   report: (node: any, id: string, message: string, subject?: string) => void;
-  validateStyleProperty: (name: string, value: any, component: string) => void;
+  validateStyleProperty: (name: string, value: any) => void;
   styles: { file: string; line: number; column: number; css: string }[];
 }
 
@@ -96,7 +96,7 @@ export function checkReactStyle(
         for (const branch of alternatives(p.value, scope)) {
           try {
             // No property of a component takes a list (a React Native `transform` array).
-            validateStyleProperty(propName(p), branch?.type === 'ArrayExpression' ? [] : literal(branch), component);
+            validateStyleProperty(propName(p), branch?.type === 'ArrayExpression' ? [] : literal(branch));
           } catch (e: any) {
             report(p, 'react-style', e.message, propName(p));
           }
