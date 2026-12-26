@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.view.View
+import java.nio.ByteBuffer
 import java.util.IdentityHashMap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -169,6 +170,10 @@ class BlurWorkCountTest {
         count("letters, the shadow's blur", letters) { n ->
             letters.forEach { it.applyTextExtras("", FONT_SYNTHESIS_ALL, "0,2,${4 + n},${Color.RED}") }
         }
+        letters.forEach { it.applyTextExtras("", FONT_SYNTHESIS_ALL, "0,2,8,${Color.RED}") }
+        letters.forEach { it.applyEffectsBitmap(2f, 2f, 2f, 2f, 32, 34, ByteBuffer.allocateDirect(32 * 34 * 4)) }
+        assertTrue("SETUP: each letter has its overlay", letters.all { it.effectsOverlay?.isActive == true })
+        count("letters with a box effect, opacity", letters) { n -> letters.forEach { it.applyOpacity(0.2f + n / 20f) } }
     }
 
     @Test
