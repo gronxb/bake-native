@@ -156,7 +156,12 @@ extension BakeNativeRootView {
       self.updateMotionLink()
     }
     host.onSettlePromise = { [weak self] reqId, ok, value, err in
-      guard let self, let rt = self.runtime else { return }
+      guard let self else { return }
+      if self.host.applyingPatch {
+        self.host.enqueueCommand { [weak host = self.host] in host?.onSettlePromise?(reqId, ok, value, err) }
+        return
+      }
+      guard let rt = self.runtime else { return }
       if ok {
         let rawVal = BakeJsiValueCodec.toRaw(value)
         defer { bake_jsi_value_free(rawVal) }

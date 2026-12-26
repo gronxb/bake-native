@@ -148,7 +148,7 @@ extension BakeUIKitHost {
     }
     view.bakeTouchActionMask = flags.touchActionMask
 
-    // 1. Press gesture (BakeView, BakeText, BakeImageView, BakeSvgView)
+    // 1. Press gesture (BakeView, BakeScrollView, BakeText, BakeImageView, BakeSvgView)
     if let text = view as? BakeText, flags.wantsPress {
       text.setTextPressHandler { [weak self] gesture in
         guard let self else { return }
