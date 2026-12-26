@@ -25,24 +25,26 @@ vi.mock("./codex-relay-server-url-storage", () => ({
     set: (key: string, value: boolean) => storage.set(key, value),
   },
 }));
-vi.mock("@bake-native/react", () => ({
-  Platform: { OS: "ios" },
-  hasNative: () => true,
-  native: {
-    Permissions: { request: () => request() },
-    Notifications: {
-      onTokenChange(listener: typeof rotate) {
-        rotate = listener;
-        return stop;
+vi.mock("@bake-native/react", async () => {
+  const { mockRegistry } = await import("./mock-native-modules");
+  return {
+    Platform: { OS: "ios" },
+    NativeModuleRegistry: mockRegistry({
+      Permissions: { request: () => request() },
+      Notifications: {
+        onTokenChange(listener: typeof rotate) {
+          rotate = listener;
+          return stop;
+        },
+        onResponse(listener: typeof tap) {
+          tap = listener;
+          return stop;
+        },
+        getInitialResponse: () => initial(),
       },
-      onResponse(listener: typeof tap) {
-        tap = listener;
-        return stop;
-      },
-      getInitialResponse: () => initial(),
-    },
-  },
-}));
+    }),
+  };
+});
 const exchange = vi.fn(async () => "ExpoPushToken[initial]");
 vi.mock("../../native/notifications/push", () => ({
   createPushNotifications: () => ({ getPushToken: () => exchange() }),
