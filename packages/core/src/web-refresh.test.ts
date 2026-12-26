@@ -265,6 +265,13 @@ test('loading is announced once when it begins, and not again for the same value
   expect(place.writes).toEqual([]);
 });
 
+test('the spinner has the name of its scroller, if that has one', () => {
+  const [named, plain] = [inside(null), inside(null)];
+  named.setAttribute('aria-label', 'Messages');
+  for (const box of [named, plain]) attach(box, { refreshing: true });
+  expect([named, plain].map((box) => spinnerOf(box)!.getAttribute('aria-label'))).toEqual(['Messages', null]);
+});
+
 test('another commit of the page while the event runs does not take the spinner away', () => {
   const box = inside(null);
   let during: unknown;

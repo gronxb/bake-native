@@ -78,8 +78,12 @@ function createSpinner(box) {
       // Only when loading begins: a second write would announce it a second time.
       const loads = now === 'loads';
       if (loads === (place.getAttribute('role') === 'progressbar')) return;
-      if (loads) place.setAttribute('role', 'progressbar');
-      else place.removeAttribute('role');
+      if (loads) {
+        // The only words there are: we have none of our own in the reader's language.
+        const name = box.getAttribute('aria-label');
+        if (name) place.setAttribute('aria-label', name);
+        place.setAttribute('role', 'progressbar');
+      } else place.removeAttribute('role');
       place.setAttribute(loads ? 'aria-busy' : 'aria-hidden', 'true');
       place.removeAttribute(loads ? 'aria-hidden' : 'aria-busy');
     },
