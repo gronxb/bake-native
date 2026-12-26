@@ -114,6 +114,15 @@ class BakeListGlideTest {
     }
 
     @Test
+    fun aScrollIsFarWhenItIsLongerThanTwoViewports() {
+        val cases = listOf(
+            listOf(0f, 1000f, 200f) to 600f, listOf(1000f, 0f, 200f) to 400f, listOf(0f, 401f, 200f) to 1f,
+            listOf(0f, 400f, 200f) to null, listOf(400f, 0f, 200f) to null, listOf(0f, 1000f, 0f) to null,
+        )
+        assertEquals(cases.map { it.second }, cases.map { (at, _) -> farScrollStart(at[0], at[1], at[2]) })
+    }
+
+    @Test
     fun aNearScrollAnimatesAllOfTheWay() {
         rows()
         scrollTo(6, animated = true)
