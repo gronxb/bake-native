@@ -192,6 +192,51 @@ final class BakeListEmptyRowsTests: XCTestCase {
     XCTAssertTrue(list.metrics.emptyRuns.isShort)
   }
 
+  /// A list of a baked first screen has its rows before JavaScript runs, and nobody hears what it asks then.
+  @MainActor
+  func testAListAsksForItemsWhenJavaScriptTookOver() throws {
+    let host = BakeUIKitHost()
+    host.isRuntimeReady = false
+    let list = try XCTUnwrap(host.createView(kind: BAKE_VIEW_KIND_LIST) as? BakeCollectionList)
+    var asked: [Int] = []
+    list.setBindHandlers(onBind: { slot, row in if slot == 0xffff { asked.append(row) } }, onUnbind: nil)
+    let slots = (0..<24).map { _ in UIView() }
+    for (index, slot) in slots.enumerated() { list.registerSlot(slot, at: index) }
+    list.applyFrame(CGRect(x: 0, y: 0, width: 280, height: 200))
+    list.setListConfig(itemCount: 405, itemHeight: 50, flags: .dynamicHeight)
+    for _ in 0..<30 {
+      list.layoutIfNeeded()
+      for slot in slots { list.onSlotMeasuredExtent(slot, size: CGSize(width: 280, height: 0)) }
+    }
+    XCTAssertGreaterThan(list.metrics.emptyRows, list.metrics.shownEmptyRows.count, "SETUP: empty rows without a cell")
+    XCTAssertEqual(asked, [], "before JavaScript")
+    host.flushPendingCustomEvents()
+    list.layoutIfNeeded()
+    XCTAssertEqual(asked, [0])
+  }
+
+  /// A fling can move the list by almost its own height in one frame.
+  @MainActor
+  func testClosedRowsThatOpenAboveTheReaderAreAllSeenOnTheWayUp() throws {
+    let (window, root, list) = try makeRoot(rows: 133, height: "row < 3 || row > 102 ? 100 : open < 0 ? 0 : 40")
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    _ = onScreen(list)
+    list.setContentOffset(CGPoint(x: 0, y: 350), animated: false)
+    XCTAssertEqual(onScreen(list), ["103 at -50", "104 at 50", "105 at 150"], "SETUP")
+    root.sendEvent("openUntold")
+    XCTAssertTrue(onScreen(list).contains("104 at 50"), "the reader stays")
+    var seen = Set<Int>()
+    for _ in 0..<100 where list.contentOffset.y > 0 {
+      list.setContentOffset(CGPoint(x: 0, y: max(0, list.contentOffset.y - 150)), animated: false)
+      _ = onScreen(list)
+      seen.formUnion(list.indexPathsForVisibleItems.map(\.item).filter { list.metrics.rowExtent(at: $0) > 0 })
+    }
+    XCTAssertEqual((0..<105).filter { !seen.contains($0) }, [], "rows never seen")
+  }
+
   @MainActor
   func testAnEmptyRowWithoutACellOpensWhenItGetsAnotherItem() throws {
     for (event, expected) in [("open", ["200 at 0", "400 at 50", "401 at 150"]), ("openUntold", ["400 at 0", "401 at 100"])] {
