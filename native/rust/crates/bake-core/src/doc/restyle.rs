@@ -76,47 +76,8 @@ impl DocCore {
                     self.dpr,
                     None,
                 );
-                // When CSS stylesheets are active, the document root behaves as a standard block
-                // viewport container so page children (e.g. `<main class="app">`) are never
-                // flex-shrunk to fit the viewport height.
-                if (*node).is_root && has_css {
-                    resolved.display = DISPLAY_BLOCK;
-                    if (*node).style.get(StyleKey::BackgroundColor).is_none() {
-                        let bg = self.css.root_background_argb();
-                        if (bg >> 24) != 0 {
-                            resolved.background_color = bg;
-                        }
-                    }
-                    if (*node).style.get(StyleKey::Overflow).is_none()
-                        && (*node).style.get(StyleKey::OverflowY).is_none()
-                        && let Some(ov_y) = self.css.root_overflow_y()
-                    {
-                        resolved.overflow_y = ov_y;
-                    }
-                    if self.css.root_direction() == 1 {
-                        resolved.inherited.direction = 1;
-                    }
-                    if (*node).style.get(StyleKey::FontSize).is_none()
-                        && let Some(body_fs) = self.css.body_font_size()
-                    {
-                        resolved.inherited.font_size = body_fs;
-                    }
-                    // `body`'s margin: Chromium lays the page out inside it (8px unless reset).
-                    if let Some([t, r, bm, l]) = self.css.body_margin() {
-                        let own = |k| (*node).style.get(k).is_some();
-                        if !own(StyleKey::PaddingTop) {
-                            resolved.padding_top = t;
-                        }
-                        if !own(StyleKey::PaddingRight) {
-                            resolved.padding_right = r;
-                        }
-                        if !own(StyleKey::PaddingBottom) {
-                            resolved.padding_bottom = bm;
-                        }
-                        if !own(StyleKey::PaddingLeft) {
-                            resolved.padding_left = l;
-                        }
-                    }
+                if (*node).is_root {
+                    self.style_page(&mut resolved, eff_w, eff_h, eff_root_font_size);
                 }
                 resolved
             } else {

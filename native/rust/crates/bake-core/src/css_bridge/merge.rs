@@ -28,6 +28,53 @@ use crate::tags::{
     DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX, DISPLAY_NONE,
 };
 
+fn display_code(css: &CssComputed) -> u8 {
+    match css.display {
+        CssDisplay::Flex => DISPLAY_FLEX,
+        CssDisplay::Block | CssDisplay::ListItem => DISPLAY_BLOCK,
+        CssDisplay::Grid | CssDisplay::InlineGrid => DISPLAY_GRID,
+        CssDisplay::None => DISPLAY_NONE,
+        CssDisplay::Inline => DISPLAY_INLINE,
+        CssDisplay::InlineBlock => DISPLAY_INLINE_BLOCK,
+        CssDisplay::InlineFlex => DISPLAY_INLINE_FLEX,
+        CssDisplay::Contents => DISPLAY_CONTENTS,
+    }
+}
+
+fn box_sizing_code(css: &CssComputed) -> u8 {
+    match css.box_sizing {
+        CssBoxSizing::ContentBox => 0,
+        CssBoxSizing::BorderBox => 1,
+    }
+}
+
+fn flex_direction_code(css: &CssComputed) -> u8 {
+    match css.flex_direction {
+        CssFlexDirection::Row => 0,
+        CssFlexDirection::Column => 1,
+        CssFlexDirection::RowReverse => 2,
+        CssFlexDirection::ColumnReverse => 3,
+    }
+}
+
+/// The style of `html`, `body` or `#root`, which are elements and not views: what no rule says is as in CSS.
+pub(crate) fn page_box_style(
+    css: &CssComputed,
+    inherited: InheritedStyle,
+    viewport_w: f32,
+    viewport_h: f32,
+    root_font_size: f32,
+    dpr: f32,
+) -> StyleComputed {
+    let own = StyleSpecified::default();
+    StyleComputed {
+        display: if css.declared.contains_key("display") { display_code(css) } else { DISPLAY_BLOCK },
+        box_sizing: box_sizing_code(css),
+        flex_direction: flex_direction_code(css),
+        ..merge_css_and_inline(Tag::View, css, &own, inherited, viewport_w, viewport_h, root_font_size, dpr)
+    }
+}
+
 /// Apply the primitive UA rule below author CSS, then overlay numeric inline styles.
 pub fn merge_css_and_inline(
     tag: Tag,
@@ -46,36 +93,19 @@ pub fn merge_css_and_inline(
     let display = if !css_declared("display") {
         defs.display
     } else {
-        match css.display {
-            CssDisplay::Flex => DISPLAY_FLEX,
-            CssDisplay::Block | CssDisplay::ListItem => DISPLAY_BLOCK,
-            CssDisplay::Grid | CssDisplay::InlineGrid => DISPLAY_GRID,
-            CssDisplay::None => DISPLAY_NONE,
-            CssDisplay::Inline => DISPLAY_INLINE,
-            CssDisplay::InlineBlock => DISPLAY_INLINE_BLOCK,
-            CssDisplay::InlineFlex => DISPLAY_INLINE_FLEX,
-            CssDisplay::Contents => DISPLAY_CONTENTS,
-        }
+        display_code(css)
     };
 
     let box_sizing = if !css_declared("box-sizing") {
         defs.box_sizing
     } else {
-        match css.box_sizing {
-            CssBoxSizing::ContentBox => 0,
-            CssBoxSizing::BorderBox => 1,
-        }
+        box_sizing_code(css)
     };
 
     let flex_direction = if !css_declared("flex-direction") {
         defs.flex_direction
     } else {
-        match css.flex_direction {
-            CssFlexDirection::Row => 0,
-            CssFlexDirection::Column => 1,
-            CssFlexDirection::RowReverse => 2,
-            CssFlexDirection::ColumnReverse => 3,
-        }
+        flex_direction_code(css)
     };
 
     let flex_wrap = match css.flex_wrap {
