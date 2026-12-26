@@ -6,6 +6,7 @@ import {
   STICKY_BOTTOM_THRESHOLD,
   createListSlotPool,
   createTimelineLayout,
+  moveSmoothScroll,
   createWebListViewportObserver,
   defaultListKey,
   listRowKey,
@@ -329,9 +330,7 @@ export function BakeList(props) @{
       if (!node) return;
       // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
       if (smoothTargetRef.current !== null) {
-        if (Math.abs(smoothTargetRef.current - targetY) <= 0.5) return;
-        smoothTargetRef.current = Math.abs((node.scrollTop || 0) - targetY) > 1 ? targetY : null;
-        node.scrollTo({ top: targetY, behavior: 'smooth' });
+        smoothTargetRef.current = moveSmoothScroll(node, smoothTargetRef.current, targetY);
         return;
       }
       if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
