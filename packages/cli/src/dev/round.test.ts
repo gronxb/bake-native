@@ -133,6 +133,7 @@ describe('createDevRoundRunner (isolated in-memory)', () => {
     const fakePre = { report: { ok: true, diagnostics: [], targets: {} } } as unknown as Preflight;
     const web: WebRunner = {
       url: 'http://localhost:5180/',
+      hold: vi.fn(),
       build: vi.fn(async () => ({ ok: true, ms: 5 })),
       show: vi.fn(() => ({ shown: Promise.resolve(true), given: Promise.resolve() })),
       reload: vi.fn(),
@@ -251,6 +252,33 @@ describe('createDevRoundRunner (isolated in-memory)', () => {
     assert.equal(emitException.mock.calls.length, 1);
     assert.equal(showBuildError.mock.calls.length, 1);
     assert.equal(openDevToolsForUser.mock.calls.length, 0);
+  });
+
+  test('gives the web target the files of a round that the preflight refuses', async () => {
+    const web = { hold: vi.fn(), build: vi.fn() } as unknown as WebRunner;
+    const runner = createDevRoundRunner(
+      {
+        opts: makeBaseOpts({ targets: ['web'] }),
+        targets: ['web'],
+        natives: [],
+        emit: () => {},
+        web,
+        sessions: {},
+        devtools: null,
+        errorStore: makeFakeErrorStore(),
+        restoreNodeEnv: () => {},
+        openDevToolsForUser: async () => {},
+      },
+      {
+        env: {},
+        preflight: vi.fn(async () => ({ report: { ok: false, diagnostics: ['bad'], targets: {} } })) as any,
+        pruneDevBuilds: () => {},
+      },
+    );
+    const change = { at: 0, reason: 'save', files: ['src/new.ts'], structural: true };
+    assert.equal(await runner.runRound(change), false);
+    assert.deepEqual(vi.mocked(web.hold).mock.calls, [[change]]);
+    assert.equal(vi.mocked(web.build).mock.calls.length, 0);
   });
 
   test('runs --once native builds with injected env without mutating process.env and records settled promises', async () => {

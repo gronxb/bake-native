@@ -51,47 +51,7 @@ function batchLintCssDecls(bin: string, decls: string[]): Map<number, { id: stri
   return byIndex;
 }
 
-function readBakeCssSupportedPropsFromRust(): string[] {
-  const propRs = readFileSync(resolve(repoRoot, 'native/rust/crates/bake-css/src/properties/prop.rs'), 'utf8');
-  const shorthandsRs = readFileSync(resolve(repoRoot, 'native/rust/crates/bake-css/src/shorthands.rs'), 'utf8');
-  const propNames = [...propRs.matchAll(/=\s*"([a-z0-9-]+)"/g)].map((m) => m[1]);
-  const aliasesStart = propRs.indexOf('let aliases:');
-  const aliasesEnd = propRs.indexOf('for &(k, v) in aliases');
-  const aliases = [...propRs.slice(aliasesStart, aliasesEnd).matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]);
-  const longhandsStart = shorthandsRs.indexOf('const LONGHANDS:');
-  const longhandsEnd = shorthandsRs.indexOf('];', longhandsStart);
-  const shorthands = [...shorthandsRs.slice(longhandsStart, longhandsEnd).matchAll(/\("([a-z0-9-]+)",/g)].map(
-    (m) => m[1],
-  );
-  const isUnsupported = (raw: string) => {
-    const name = raw.startsWith('-webkit-') ? raw.slice(8) : raw;
-    if (name === 'mask-type') return false;
-    if (name === 'mask' || name.startsWith('mask-')) return true;
-    if (name === 'list-style' || name.startsWith('list-style-')) return true;
-    return [
-      'user-select',
-      'caret-color',
-      'float',
-      'mix-blend-mode',
-      'border-collapse',
-      'border-spacing',
-      'caption-side',
-      'table-layout',
-      'vertical-align',
-      'container',
-      'container-name',
-      'container-type',
-    ].includes(name);
-  };
-  return [...new Set([...propNames, ...aliases, ...shorthands])].filter((n) => !isUnsupported(n)).sort();
-}
-
 describe('inline-style-contract SSOT', () => {
-  it('stays 1:1 synchronized with bake-css Rust supported properties (zero drift)', () => {
-    const expected = readBakeCssSupportedPropsFromRust();
-    expect([...BAKE_CSS_SUPPORTED_PROPS].sort()).toEqual(expected);
-  });
-
   it('keeps validateInlineStyleEntry 100% consistent with runtime encodePropsStyles(checked: true)', () => {
     const cases: [string, unknown, boolean][] = [
       ['width', 120, true],

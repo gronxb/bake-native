@@ -28,6 +28,8 @@ mod runtime;
 mod image_sync;
 mod measurement;
 mod module_calls;
+#[cfg(test)]
+mod narrow_text_tests;
 pub(crate) use measurement::DesktopFonts;
 mod scene_sync;
 mod select_activation;
