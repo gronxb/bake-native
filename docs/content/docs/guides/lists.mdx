@@ -265,7 +265,7 @@ Most closed rows are not rendered. When other state opens only some rows of a se
 <Callout type="warn" title="Many closed sections on one screen">
   On iOS, Android, macOS and Windows, a list has 24 rows to use. The rows you see need one each, and so does each closed section up to one screen away. A section without one stays closed, even when you give it new items, until a row is free.
 
-  Set `initialCount` to six times the number of headers you can see at once with all sections closed, counting one that is cut off, and never below 24. For 20 headers, use 120. A development build warns when a section has no row.
+  Close all sections and count the headers you can see at once, also one that is cut off. Set `initialCount` to six times that number, and never below 24: for 20 headers, 120. A development build warns when a section has no row.
 </Callout>
 
 ## List props [#list-props]
