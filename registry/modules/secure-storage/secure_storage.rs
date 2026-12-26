@@ -4,14 +4,14 @@
 // (registry/modules/secure-storage); the app owns it.
 //
 // One credential per key: target name "<service>/<key>" (service default
-// "bakenative.secure-storage"), the value's UTF-8 bytes as its blob (at most 2560 bytes,
+// "bakenative.secure-storage.<app id>": all apps of a user share the store), the value's UTF-8 bytes as its blob (at most 2560 bytes,
 // CRED_MAX_CREDENTIAL_BLOB_SIZE), persisted on this machine for this user. Windows has one layout:
 // `format`, `accessible` and `accessGroup` are ignored (expo-secure-store has no Windows store).
 
 use crate::secure_storage_spec::*;
+use bake_runtime::app_directories::APP_ID;
 use bake_runtime::modules::ModuleError;
 
-pub const DEFAULT_SERVICE: &str = "bakenative.secure-storage";
 const MAX_BLOB: usize = 5 * 512;
 
 #[derive(Default)]
@@ -22,7 +22,11 @@ fn target(key: &str, options: &Option<SecureStorageOptions>) -> Result<String, M
     if key.is_empty() {
         return Err(ModuleError::new("E_ARGUMENT", "SecureStorage: the key is empty"));
     }
-    let service = options.as_ref().and_then(|o| o.service.clone()).unwrap_or_else(|| DEFAULT_SERVICE.to_string());
+    let named = options.as_ref().and_then(|o| o.service.clone());
+    let service = named.or_else(|| APP_ID.map(|id| format!("bakenative.secure-storage.{id}")));
+    let service = service.ok_or_else(|| {
+        ModuleError::new("E_FAILED", "SecureStorage: this program has no app id, so pass options.service")
+    })?;
     Ok(format!("{service}/{key}"))
 }
 
