@@ -10,6 +10,8 @@ A page whose stylesheet has such a rule can look different after the update. Loo
 
 A native view that is as high as its content (`fitsContent`) does not use `height`, `min-height` and `max-height` of `html`, `body` and `#root`: its window has no height of its own that they could follow.
 
+A card without a stylesheet that wraps its content did not grow with it, and stayed 1 px high on Android; it now follows its content.
+
 Pages without such a rule can look different too. They now look as in a browser:
 
 - The margin of the first and the last view joins the margin of `body` (8 px, if you do not set it).

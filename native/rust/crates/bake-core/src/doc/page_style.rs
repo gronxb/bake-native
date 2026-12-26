@@ -13,7 +13,8 @@ pub(super) struct PageStyle {
     styles: PageStyles,
 }
 
-/// The three boxes. Without a stylesheet each fills the one around it, and `#root` is a column.
+/// The three boxes. Without a stylesheet each fills the one around it, or is as high as its content in a root that
+/// wraps it, and `#root` is a column.
 fn page_styles(
     css: Option<[&CssComputed; 3]>,
     inherited: InheritedStyle,
@@ -24,7 +25,7 @@ fn page_styles(
 ) -> PageStyles {
     let Some(css) = css else {
         let column = StyleComputed {
-            height: Dim::Percent(100.),
+            height: if wraps_content { Dim::Auto } else { Dim::Percent(100.) },
             ..StyleComputed::resolve_with_dpr(Tag::View, &StyleSpecified::default(), inherited, w, h, root_font_size, dpr, None)
         };
         let block = StyleComputed { display: DISPLAY_BLOCK, ..column };
