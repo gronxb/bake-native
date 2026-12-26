@@ -30,11 +30,7 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
     if (view is BakeRecyclerList) {
         activeLists.remove(view)
         pendingListSyncs.remove(view)
-        view.onSlotRow = null
-        view.onSlotLayout = null
-        view.onContentSize = null
-        view.onScrollOffset = null
-        view.onScrollEvent = null
+        view.reports.forget()
     }
     listSlotParents.remove(view)
     if (view is BakeView) backdropBlurViews.remove(view)

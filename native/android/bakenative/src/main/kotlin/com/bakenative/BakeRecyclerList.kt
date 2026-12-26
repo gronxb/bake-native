@@ -44,7 +44,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private val slots = pool.items
     private val slotOwners = pool.owners
     private val pending = BakeListPendingState()
-    private val scrollEvents = BakeListScrollEvents()
+    internal val reports = BakeListReports(metrics)
     private val hasViewport get() = frameR > frameL && frameB > frameT
     private var relayoutPosted = false
     private var adapterPrimed = false
@@ -72,24 +72,6 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     private var onBindSlot: ((slotIndex: Int, position: Int) -> Unit)? = null
     private var onUnbindSlot: ((slotIndex: Int) -> Unit)? = null
-
-    /** The core places a slot in page coordinates (client rects, accessibility frames) at the row
-     *  this recycler bound it to, less the list's scroll (dp): the host reports both. */
-    internal var onSlotRow: ((slotIndex: Int, row: Int) -> Unit)? = null
-    internal var onSlotLayout: ((slotIndex: Int, row: Int, xDp: Float, yDp: Float) -> Unit)? = null
-    internal var onContentSize: ((widthDp: Float, heightDp: Float) -> Unit)? = null
-    internal var onScrollOffset: ((xDp: Float, yDp: Float) -> Unit)? = null
-    internal var onScrollEvent: (
-        (
-            xDp: Float,
-            yDp: Float,
-            contentWidthDp: Float,
-            contentHeightDp: Float,
-            viewportWidthDp: Float,
-            viewportHeightDp: Float,
-            isAtEnd: Boolean,
-        ) -> Unit
-    )? = null
 
     internal val coast = BakeListCoast(this)
     private val innerDrag = BakeInnerDrag(this)
@@ -261,7 +243,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             pending.next.geometry = true
             return
         }
-        if (shifted) reportBoundSlotLayouts()
+        if (shifted) reportSlots()
         if (configuredItemCount > 0 && !adapterPrimed && hasViewport) scheduleRelayout()
     }
 
@@ -275,11 +257,11 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         pool.forgetFrame(slotView)
         if (index < 0) return
         // Direct observers must see the old index unbound before later slots shift.
-        if (!deferred) reportSlotLayout(index, -1, 0f, 0f)
+        if (!deferred) reports.unbound(index)
         pool.remove(index) {
             if (deferred) pending.next.unbinds.add(it) else onUnbindSlot?.invoke(it)
         }
-        if (deferred) pending.next.geometry = true else reportBoundSlotLayouts()
+        if (deferred) pending.next.geometry = true else reportSlots()
         if (slots.isEmpty()) adapterPrimed = false
     }
 
@@ -653,66 +635,22 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         return metrics.scrollOffsetFromFirstVisible(adapterPos, childStartDp)
     }
 
-    private fun reportSlotLayout(slotIndex: Int, row: Int, xDp: Float, yDp: Float) {
-        val layoutCb = onSlotLayout
-        if (layoutCb != null) {
-            layoutCb(slotIndex, row, xDp, yDp)
-        } else {
-            onSlotRow?.invoke(slotIndex, row)
-        }
-    }
+    private fun reportSlots() = reports.slots(pool, horizontal)
 
-    private fun reportBoundSlot(index: Int, row: Int) {
-        val along = metrics.rowTopDp(row)
-        reportSlotLayout(index, row, if (horizontal) along else 0f, if (horizontal) 0f else along)
-    }
-
-    private fun reportBoundSlotLayouts() {
-        for (slotIdx in 0 until slots.size) {
-            val owner = slotOwners[slotIdx]
-            if (owner != null && owner.isBound && owner.boundRow in 0 until configuredItemCount) {
-                reportBoundSlot(slotIdx, owner.boundRow)
-            } else {
-                reportSlotLayout(slotIdx, -1, 0f, 0f)
-            }
-        }
-    }
-
-    private fun reportContentSize() {
-        val vpW = viewportWidthDp()
-        val vpH = viewportHeightDp()
-        val contentW = if (horizontal) metrics.contentExtentDp() else vpW
-        val contentH = if (horizontal) vpH else metrics.contentExtentDp()
-        onContentSize?.invoke(contentW, contentH)
-    }
+    private fun reportContentSize() = reports.content(horizontal, viewportWidthDp(), viewportHeightDp())
 
     private fun syncCoreGeometry(emitJsScroll: Boolean) {
         pending.active?.synced = true
         val scrollDp = liveOffset()
         metrics.currentScrollOffsetDp = scrollDp
-        val vpW = viewportWidthDp()
-        val vpH = viewportHeightDp()
-        val contentW = if (horizontal) metrics.contentExtentDp() else vpW
-        val contentH = if (horizontal) vpH else metrics.contentExtentDp()
-        onContentSize?.invoke(contentW, contentH)
-
-        val xDp = if (horizontal) scrollDp else 0f
-        val yDp = if (horizontal) 0f else scrollDp
-        onScrollOffset?.invoke(xDp, yDp)
-
-        reportBoundSlotLayouts()
-
-        if (emitJsScroll) {
-            val cb = onScrollEvent ?: return
-            val isAtEnd = metrics.isNearBottom(scrollDp)
-            if (scrollEvents.changed(xDp, yDp, contentW, contentH, vpW, vpH, isAtEnd)) {
-                cb(xDp, yDp, contentW, contentH, vpW, vpH, isAtEnd)
-            }
-        }
+        reportContentSize()
+        reports.offset(scrollDp, horizontal)
+        reportSlots()
+        if (emitJsScroll) reports.scrolled(scrollDp, horizontal, viewportWidthDp(), viewportHeightDp())
     }
 
     private fun reportUnbound(index: Int) {
-        reportSlotLayout(index, -1, 0f, 0f)
+        reports.unbound(index)
         onUnbindSlot?.invoke(index)
     }
 
@@ -806,7 +744,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             if (slotIdx < 0) return
             holder.boundRow = dataRow
             holder.isBound = true
-            reportBoundSlot(slotIdx, dataRow)
+            reports.bound(slotIdx, dataRow, horizontal)
             onBindSlot?.invoke(slotIdx, dataRow)
         }
 

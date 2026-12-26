@@ -222,11 +222,11 @@ class ListTimelineTest {
         val unboundSlots = ArrayList<Int>()
         var lastContentSize: Pair<Float, Float>? = null
 
-        list.onSlotLayout = { slotIdx, row, xDp, yDp ->
+        list.reports.onSlotLayout = { slotIdx, row, xDp, yDp ->
             latestLayouts[slotIdx] = Triple(row, xDp, yDp)
             if (row < 0) unboundSlots.add(slotIdx)
         }
-        list.onContentSize = { w, h -> lastContentSize = w to h }
+        list.reports.onContentSize = { w, h -> lastContentSize = w to h }
 
         list.setListConfig(20, 50f, false)
         list.applyFrame(0, 0, 300, 200)
@@ -281,8 +281,8 @@ class ListTimelineTest {
         val unbindCallbacks = ArrayList<Int>()
         var lastContentH = -1f
 
-        list.onSlotLayout = { slotIdx, row, _, _ -> slotRows[slotIdx] = row }
-        list.onContentSize = { _, h -> lastContentH = h }
+        list.reports.onSlotLayout = { slotIdx, row, _, _ -> slotRows[slotIdx] = row }
+        list.reports.onContentSize = { _, h -> lastContentH = h }
         list.setBindHandlers(onBind = null, onUnbind = { unbindCallbacks.add(it) })
 
         list.setListConfig(6, 50f, false)
@@ -303,7 +303,7 @@ class ListTimelineTest {
     fun registerAndUnregisterSlotKeepsOwnerIndicesConsistent() {
         val (list, slots) = makeListWithSlots(4)
         val boundRowsBySlot = HashMap<Int, Int>()
-        list.onSlotLayout = { slotIdx, row, _, _ -> boundRowsBySlot[slotIdx] = row }
+        list.reports.onSlotLayout = { slotIdx, row, _, _ -> boundRowsBySlot[slotIdx] = row }
 
         list.setListConfig(10, 50f, false)
         list.applyFrame(0, 0, 300, 150) // 3 visible rows -> slots 0, 1, 2 bound
@@ -425,7 +425,7 @@ class ListTimelineTest {
         // alignToEnd short list
         val (alignList, _) = makeListWithSlots(4)
         val alignPos = HashMap<Int, Float>()
-        alignList.onSlotLayout = { _, row, _, yDp -> if (row >= 0) alignPos[row] = yDp }
+        alignList.reports.onSlotLayout = { _, row, _, yDp -> if (row >= 0) alignPos[row] = yDp }
         alignList.setListFlags(LIST_FLAG_ALIGN_END)
         alignList.setListConfig(2, 50f, false)
         alignList.applyFrame(0, 0, 300, 300)
@@ -439,7 +439,7 @@ class ListTimelineTest {
         val (invList, _) = makeListWithSlots(4)
         val invPos = HashMap<Int, Float>()
         val boundOrder = ArrayList<Int>()
-        invList.onSlotLayout = { _, row, _, yDp -> if (row >= 0) invPos[row] = yDp }
+        invList.reports.onSlotLayout = { _, row, _, yDp -> if (row >= 0) invPos[row] = yDp }
         invList.setBindHandlers(onBind = { _, row -> boundOrder.add(row) }, onUnbind = null)
         invList.setListFlags(LIST_FLAG_INVERTED)
         invList.setListConfig(2, 50f, false)
@@ -514,7 +514,7 @@ class ListTimelineTest {
         val layoutLog = ArrayList<Triple<Int, Int, Float>>()
         val latestBySlot = HashMap<Int, Triple<Int, Float, Float>>()
 
-        list.onSlotLayout = { slotIdx, row, xDp, yDp ->
+        list.reports.onSlotLayout = { slotIdx, row, xDp, yDp ->
             layoutLog.add(Triple(slotIdx, row, yDp))
             latestBySlot[slotIdx] = Triple(row, xDp, yDp)
         }

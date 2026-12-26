@@ -6,8 +6,8 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
     when (view) {
         is BakeRecyclerList -> {
             activeLists.add(view)
-            view.onSlotRow = { slotIdx, row -> onSetListSlotRow(nodePtr, slotIdx, row) }
-            view.onSlotLayout = { slotIdx, row, xDp, yDp ->
+            view.reports.onSlotRow = { slotIdx, row -> onSetListSlotRow(nodePtr, slotIdx, row) }
+            view.reports.onSlotLayout = { slotIdx, row, xDp, yDp ->
                 val layoutCb = onSetListSlotLayout
                 if (layoutCb != null) {
                     layoutCb(nodePtr, slotIdx, row, xDp, yDp)
@@ -15,10 +15,10 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
                     onSetListSlotRow(nodePtr, slotIdx, row)
                 }
             }
-            view.onContentSize = { widthDp, heightDp ->
+            view.reports.onContentSize = { widthDp, heightDp ->
                 onSetListContentSize(nodePtr, widthDp, heightDp)
             }
-            view.onScrollOffset = { xDp, yDp -> onSetScrollOffset(nodePtr, xDp, yDp) }
+            view.reports.onScrollOffset = { xDp, yDp -> onSetScrollOffset(nodePtr, xDp, yDp) }
             if (hasHandlerFlag(mask, HANDLER_SCROLL)) {
                 view.setBindHandlers(
                     onBind = { slotIdx, rowPos ->
@@ -28,7 +28,7 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
                         onDispatchEvent(nodePtr, "unbind", slotIdx.toDouble(), null)
                     },
                 )
-                view.onScrollEvent = { xDp, yDp, contentW, contentH, viewportW, viewportH, isAtEnd ->
+                view.reports.onScrollEvent = { xDp, yDp, contentW, contentH, viewportW, viewportH, isAtEnd ->
                     val payloadJson = buildListScrollEventPayloadJson(
                         xDp, yDp, contentW, contentH, viewportW, viewportH, isAtEnd,
                     )
@@ -36,7 +36,7 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
                 }
             } else {
                 view.setBindHandlers(null, null)
-                view.onScrollEvent = null
+                view.reports.onScrollEvent = null
             }
         }
         is BakeScroll -> {
