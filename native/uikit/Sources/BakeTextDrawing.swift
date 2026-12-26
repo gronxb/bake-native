@@ -143,7 +143,8 @@ extension BakeText {
     let topEdge = underline.top - 1
     // Every line of the text has its underline this far below its baseline.
     let extraBelowBaseline = underline.bottom - firstBaselineY + 1
-    let lineClearance = min(CGFloat(descent), max(0, CGFloat(lineH) - (firstBaselineY - contentInsets.top)))
+    // Less than nothing when the line is so low that its baseline is below it.
+    let lineClearance = min(CGFloat(descent), CGFloat(lineH) - (firstBaselineY - contentInsets.top))
     let clearance = lineClearance + contentInsets.bottom
     return BakeTextOverflowPadding(
       left: padding.left,
