@@ -6,7 +6,7 @@
 export const TEST_APP_ID = 'com.example.registry.tests';
 
 type Folders = Record<'documents' | 'cache' | 'temporary' | 'databases', string> & { shared: string | null };
-type WindowsFolders = Folders & { keyValues: string; oldKeyValues: string | null };
+type WindowsFolders = Folders & { keyValues: string; secrets: string | null; oldKeyValues: string | null };
 
 interface Case<F = Folders> {
   name: string;
@@ -66,6 +66,7 @@ export const WINDOWS_CASES: Case<WindowsFolders>[] = [
       databases: 'Local/BakeNative/apps/com.example.one/sqlite',
       shared: 'Local/BakeNative/sqlite',
       keyValues: 'Local/BakeNative/apps/com.example.one/kv-storage',
+      secrets: 'Local/BakeNative/apps/com.example.one/secure-storage',
       oldKeyValues: 'Local/BakeNative/kv-storage',
     },
   },
@@ -74,6 +75,7 @@ export const WINDOWS_CASES: Case<WindowsFolders>[] = [
     expected: {
       ...MAC_CASES[1]!.expected,
       keyValues: 'Temp/bakenative-no-id-42/kv-storage',
+      secrets: null,
       oldKeyValues: null,
     },
   },
@@ -159,6 +161,7 @@ ${WINDOWS_CASES.map(
                 temporary: ${path(e.temporary)},
                 databases: ${path(e.databases)},
                 key_values: ${path(e.keyValues)},
+                secrets: ${e.secrets === null ? 'None' : `Some(${path(e.secrets)})`},
                 old_key_values: ${e.oldKeyValues === null ? 'None' : `Some(${path(e.oldKeyValues)})`},
                 shared_databases: ${e.shared === null ? 'None' : `Some(${path(e.shared)})`},
             },

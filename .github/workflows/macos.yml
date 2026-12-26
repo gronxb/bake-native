@@ -238,11 +238,26 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" table-cell-main
+      - name: 'Expected green: EmptyStackBarTests, 1 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" bar-place-head
+      - name: 'Expected green: EmptyStackBarTests, 1 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" bar-place-before
       - name: 'Expected green: the whole iOS suite, 840 tests, #1360, empty stack bar'
         if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" whole-suite-empty-stack-bar
+      - name: 'Expected green: the whole iOS suite, 834 tests, #1370, rows 0 high'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" whole-suite-zero-rows
       - name: 'Expected green: BakeFileAddressTests and 1 other classes, 7 tests'
         if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:
