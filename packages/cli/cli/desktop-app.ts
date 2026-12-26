@@ -539,32 +539,22 @@ export function desktopPackager(
           },
           undefined,
           () => {},
+          { app },
         );
         const intlDir = join(root, '.bake/native', target, 'gpui-intl');
         intl = existsSync(join(intlDir, 'sources.txt')) ? intlDir : undefined;
       } else {
+        const minOs = target === 'mac' ? (macPackage?.minimumSystemVersion ?? '14.0') : undefined;
+        const plugin = { root, target, minOs, arch, env, runTool };
         if (buildPlan.pluginModules.length > 0) {
           modulePlugin = buildDesktopModulePlugin({
-            root,
-            target,
+            ...plugin,
+            appId: app.appId,
             selectedModules: buildPlan.pluginModules,
-            minOs: target === 'mac' ? (macPackage?.minimumSystemVersion ?? '14.0') : undefined,
-            arch,
-            env,
-            runTool,
           });
         }
         if (buildPlan.dynamicIntl && bundleManifest?.intl && jsiInclude) {
-          intlPlugin = await buildDesktopIntlPlugin({
-            root,
-            target,
-            plan: bundleManifest.intl as any,
-            jsiInclude,
-            minOs: target === 'mac' ? (macPackage?.minimumSystemVersion ?? '14.0') : undefined,
-            arch,
-            env,
-            runTool,
-          });
+          intlPlugin = await buildDesktopIntlPlugin({ ...plugin, plan: bundleManifest.intl as any, jsiInclude });
         }
       }
       const intlNotices = intl || intlPlugin ? ['FormatJS_NOTICES.html'] : [];
