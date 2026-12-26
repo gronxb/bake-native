@@ -232,7 +232,7 @@ typedef struct bake_text_meta {
   uint8_t  max_lines;
   uint8_t  text_align;
   uint8_t  text_decoration;
-  uint8_t  text_overflow;
+  uint8_t  text_overflow;  // 0 no sign, 1 "…", 2 "..."; +4: one line, cut at a letter (CUT_AT_LETTER)
   uint8_t  direction;
   uint8_t  text_transform;
   float    line_height;

@@ -4,7 +4,7 @@
 use super::tests::{decoded_paint, fixed_measure};
 use super::*;
 use crate::baked::{encode_baked_from_doc, load_baked};
-use bake_host::{HostCall, MockHostConfig, NativeHostConfig, OwnedTextRuns};
+use bake_host::{CUT_AT_LETTER, HostCall, MockHostConfig, NativeHostConfig, OwnedTextRuns};
 use std::cell::{Cell, RefCell};
 
 const CSS: &str = r#"
@@ -81,6 +81,11 @@ unsafe fn add_paragraph(doc: &mut Doc, classes: &str, spans: &[(&str, &str)]) ->
     p
 }
 
+/// What is added to the sign for `classes`: `nowrap` texts are cut at a letter, clamped ones where their line ends.
+fn place(classes: &str) -> u8 {
+    if classes.contains("cut") { CUT_AT_LETTER } else { 0 }
+}
+
 unsafe fn sent(doc: &Doc, node: *mut Node) -> OwnedTextRuns {
     let view = MockHostConfig::view_from_raw((*node).view);
     doc.host.views[&view].text_runs.clone().expect("the host has the text")
@@ -126,8 +131,8 @@ fn the_host_is_told_which_sign_a_cut_text_ends_in() {
                 let plain = add_plain(&mut doc, classes, "several words that wrap past line one");
                 let spans = add_paragraph(&mut doc, classes, &[("", "several words that wrap past line one")]);
                 doc.commit(300., 200.);
-                assert_eq!(sent(&doc, plain).text_overflow, sign, "{classes}, lacks {lacks}: plain text");
-                assert_eq!(sent(&doc, spans).text_overflow, sign, "{classes}, lacks {lacks}: paragraph");
+                assert_eq!(sent(&doc, plain).text_overflow, sign | place(classes), "{classes}, lacks {lacks}: plain text");
+                assert_eq!(sent(&doc, spans).text_overflow, sign | place(classes), "{classes}, lacks {lacks}: paragraph");
             }
         }
     }
@@ -146,7 +151,7 @@ fn an_uncut_paragraph_has_no_sign() {
             // The sign comes when the text no longer fits.
             doc.set_text((&(*p).children)[0], "several words that wrap past line one");
             doc.commit(300., 200.);
-            assert_eq!(sent(&doc, p).text_overflow, 1, "{classes}, longer");
+            assert_eq!(sent(&doc, p).text_overflow, 1 | place(classes), "{classes}, longer");
         }
     }
 }
@@ -193,7 +198,7 @@ fn a_paragraph_that_is_cut_is_sent_once_with_its_sign() {
             doc.load_stylesheet(".fade { transition: color 200ms linear; }");
             let p = add_paragraph(&mut doc, &format!("{classes} fade"), &[("", words), ("own", words)]);
             doc.commit(300., 200.);
-            assert_eq!(overflows_sent(&mut doc, p), [1], "{classes}: first mount");
+            assert_eq!(overflows_sent(&mut doc, p), [1 | place(classes)], "{classes}: first mount");
 
             let [first, second] = [0, 1].map(|i| (&(*p).children)[i]);
             doc.set_text(first, "a");
@@ -202,7 +207,7 @@ fn a_paragraph_that_is_cut_is_sent_once_with_its_sign() {
             assert_eq!(overflows_sent(&mut doc, p), [0], "{classes}: it fits now");
             doc.set_text(second, words);
             doc.commit(300., 200.);
-            assert_eq!(overflows_sent(&mut doc, p), [1], "{classes}: it is cut again");
+            assert_eq!(overflows_sent(&mut doc, p), [1 | place(classes)], "{classes}: it is cut again");
 
             // A frame of a transition goes another way than a commit of the app.
             doc.set_style(p, StyleKey::Color, f64::from(0xff00_aa00u32), UNIT_POINT);
@@ -211,7 +216,7 @@ fn a_paragraph_that_is_cut_is_sent_once_with_its_sign() {
             doc.tick_motion_and_flush(100.);
             overflows_sent(&mut doc, p);
             doc.tick_motion_and_flush(200.);
-            assert_eq!(overflows_sent(&mut doc, p), [1], "{classes}: a frame of a transition");
+            assert_eq!(overflows_sent(&mut doc, p), [1 | place(classes)], "{classes}: a frame of a transition");
         }
     }
 }
@@ -297,7 +302,7 @@ fn a_plain_text_asks_once_for_a_font_and_not_again_for_a_size() {
         doc.set_text(second, "another text that is cut");
         doc.commit(300., 200.);
         assert_eq!(asked(), questions(&[]));
-        assert_eq!([first, second].map(|n| sent(&doc, n).text_overflow), [2, 2]);
+        assert_eq!([first, second].map(|n| sent(&doc, n).text_overflow), [2 | CUT_AT_LETTER; 2]);
     }
 }
 
@@ -309,13 +314,13 @@ fn a_font_that_is_registered_later_can_bring_the_sign() {
         let plain = add_plain(&mut doc, "p cut", LONG);
         let spans = add_paragraph(&mut doc, "p cut", &[("", LONG)]);
         doc.commit(300., 200.);
-        assert_eq!([plain, spans].map(|n| sent(&doc, n).text_overflow), [2, 2], "before");
+        assert_eq!([plain, spans].map(|n| sent(&doc, n).text_overflow), [2 | CUT_AT_LETTER; 2], "before");
         assert_eq!(sign_text(spans), "...", "before");
 
         LACKS.set(false);
         doc.invalidate_font_metrics();
         doc.commit(300., 200.);
-        assert_eq!([plain, spans].map(|n| sent(&doc, n).text_overflow), [1, 1], "after");
+        assert_eq!([plain, spans].map(|n| sent(&doc, n).text_overflow), [1 | CUT_AT_LETTER; 2], "after");
         assert_eq!(sign_text(spans), "…", "after");
         let (x, w) = sign_box(&doc, spans);
         assert!((x - 88.).abs() <= 0.05 && (w - 10.).abs() <= 0.05, "laid out again: {x}, {w}");
@@ -358,8 +363,49 @@ fn a_first_screen_from_a_file_asks_as_a_new_node_does() {
         let texts = (*doc.root).children.clone();
         assert_eq!(texts.len(), 2);
         assert_eq!(asked(), questions(&[("…", 16.), ("...", 16.)]));
-        for node in texts {
-            assert_eq!(sent(&doc, node).text_overflow, 2);
+        for (node, kind) in texts.into_iter().zip(["p cut", "p clamp1"]) {
+            assert_eq!(sent(&doc, node).text_overflow, 2 | place(kind), "{kind}");
+        }
+    }
+}
+
+/// Chromium 159.0.8154.6 (docs/design/cut-words/nowrap.cjs) cuts "Cache the product list and more" in 120px as
+/// "Cache the pro…" under `nowrap` and as "Cache the…" under a clamp of one line. The host cannot know which one it is.
+#[test]
+fn a_text_on_one_line_and_a_text_clamped_to_one_line_are_not_the_same_for_the_host() {
+    unsafe {
+        let text = "several words that wrap past line one";
+        let mut doc = new_doc(false);
+        doc.load_stylesheet(CSS);
+        let node = add_plain(&mut doc, "p clamp1", text);
+        doc.commit(300., 200.);
+        let clamped = sent(&doc, node);
+        doc.set_class_list(node, "p cut");
+        doc.commit(300., 200.);
+        let one_line = sent(&doc, node);
+        assert_eq!([clamped.max_lines, one_line.max_lines], [1, 1]);
+        assert_eq!([clamped.text_overflow, one_line.text_overflow], [1, 1 | CUT_AT_LETTER], "the change is sent");
+        doc.set_class_list(node, "p clamp1");
+        doc.commit(300., 200.);
+        assert_eq!(sent(&doc, node).text_overflow, 1, "and back");
+        // With both, `nowrap` leaves one line, and the clamp has nothing to cut.
+        doc.set_class_list(node, "p cut clamp2");
+        doc.commit(300., 200.);
+        assert_eq!(sent(&doc, node).text_overflow, 1 | CUT_AT_LETTER, "both");
+    }
+}
+
+/// Measured in the same script: the one line of a `nowrap` text is the last line of the clamp too, so the box clips it.
+#[test]
+fn a_clamp_gives_a_text_on_one_line_no_sign() {
+    unsafe {
+        for classes in ["p nowrap clamp1", "p nowrap clamp2"] {
+            let mut doc = new_doc(false);
+            doc.load_stylesheet(CSS);
+            let plain = add_plain(&mut doc, classes, LONG);
+            let spans = add_paragraph(&mut doc, classes, &[("", LONG)]);
+            doc.commit(300., 200.);
+            assert_eq!([plain, spans].map(|n| sent(&doc, n).text_overflow), [0, 0], "{classes}");
         }
     }
 }

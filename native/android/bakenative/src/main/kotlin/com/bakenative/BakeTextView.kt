@@ -90,6 +90,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var staticLayout: StaticLayout? = null
     /** The fonts of `staticLayout`'s text at their offsets in it, when it has several. */
     internal var layoutRuns: List<BakeFontRun>? = null
+    /** `staticLayout` is the start of one line that was too long. It stands at the start edge for every `text-align`. */
+    internal var layoutCutAtLetter = false
     internal var styledText: CharSequence? = null
     /** `styledText` is not built: the text has inline paint and is drawn from `inlineRuns`. */
     internal var styledTextPending = false

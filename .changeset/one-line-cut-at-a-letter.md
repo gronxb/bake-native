@@ -1,0 +1,5 @@
+---
+"@bake-native/core": patch
+---
+
+A text with `white-space: nowrap` and `text-overflow: ellipsis` is cut at a letter on iOS and Android, as in a browser: "Cache the pro…" and no longer "Cache the…" with room left. On iOS, Android, macOS and Windows an emoji or a letter with marks stays whole at the cut, the first letter stays in a very narrow box, and the cut line starts at the start edge whatever `text-align` says. `line-clamp` still cuts behind a word, and together with `white-space: nowrap` it adds no "…" of its own.
