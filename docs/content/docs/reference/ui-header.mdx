@@ -131,8 +131,8 @@ From the next release, the page decides the title color of an iOS header, in lig
 
 | On iOS | In version 0.13.0 | From the next release |
 | --- | --- | --- |
-| Title color | White over a dark page, and on pages pushed from a dark first page. Otherwise it follows the system's light or dark mode, so a light page in a dark system gets a white title. `color-scheme: dark` alone does not change it. | The first rule below that applies. |
-| Behind a pushed page without a color | The color of the first page. | The color of rule 4. |
+| Title color | White when `html` or `body` is dark, or, if neither has a color, when a dark box fills the first page. Pushed pages get the same title color, whatever their own color is. Otherwise it follows the system's light or dark mode, so a light page in a dark system gets a white title. `color-scheme: dark` alone does not change it. | The first rule below that applies. |
+| Behind a pushed page without a color | The color of the first page, else that of the root view. | The color of rule 4. |
 
 | Order | What is set | The title follows |
 | --- | --- | --- |
@@ -143,7 +143,7 @@ From the next release, the page decides the title color of an iOS header, in lig
 
 The canvas is white. It is dark when `html` has `color-scheme: dark`, or `light dark` in a dark system.
 
-A pushed page no longer takes the color of a dark first page, so its light text can stand on white. Put `color-scheme: dark` on `html`, or give `html`, `body` or that page a color.
+From the next release, a pushed page no longer takes the color of a dark first page, so its light text can stand on white. Put `color-scheme: dark` on `html`, or give `html`, `body` or that page a color.
 
 For light text, paint the page dark or put `color-scheme: dark` on `html`. A dark system alone does not do it, unless rule 4 gives a color that changes with the mode. To follow the system, give the page a color for each mode:
 
@@ -179,7 +179,7 @@ From the next release, some parts of an iOS header follow other rules. Set `titl
 
 A host app that fixes the mode of one view controller [changes the title too](/docs/reference/swift-api#fixed-look).
 
-From the next release, a header without colors keeps a bar the host app styled. In version 0.13.0, a dark page replaces that look.
+From the next release, a header without colors keeps a bar the host app styled. In version 0.13.0, a page that is dark by [the table above](#default-colors) replaces that look. Every header also removes an appearance set on the view controller's `navigationItem`.
 
 These props replace the host app's look while the header is shown: `backgroundColor`, `titleColor`, `transparent`, `blurEffect` and `shadowVisible={false}`. `tintColor` changes only the buttons.
 
