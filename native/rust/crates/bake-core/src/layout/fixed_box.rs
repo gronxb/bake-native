@@ -164,41 +164,72 @@ impl TaffyLayout {
 
     fn device_room(&self, id: LayoutNodeId) -> Option<f32> {
         let own = self.tree.layout(id).ok()?;
-        let old = self.leaf_content_height(id);
         // What runs out of a box that scrolls itself is its own range.
-        if self.scrolls(id) || own.size.height <= 0.0 || !self.runs_out_alike(id, (0.0, old)) {
+        if self.scrolls(id) || own.size.height <= 0.0 {
             return None;
         }
-        let fitted = self.runs_out_alike(id, (0.0, 0.0));
-        let mut start = own.border.top + own.padding.top;
-        let mut inner = id;
+        let content = own.scrollable_overflow_rect;
+        let width = own.size.width - own.border.left - own.border.right - own.scrollbar_size.width;
+        let out_beside = content.right() > width.max(0.0) + NOISE || content.left() < -NOISE;
+        // The old content has to end inside too, also a word that is wider than its box.
+        if out_beside && !self.ends_beside(id, own.border.left + content.right()) {
+            return None;
+        }
+        let height = own.size.height - own.border.top - own.border.bottom - own.scrollbar_size.height;
+        let out_below = content.bottom() > height.max(0.0) + NOISE;
+        Some(self.room_around(id, !out_below, false)? - (own.border.top + own.padding.top))
+    }
+
+    /// How far it is from the top of the box of `id`, or from its left side when `beside`, to the end of the next box around it
+    /// that scrolls, or of what that box holds without it. `fitted`: whether the old content did not run out that way.
+    /// `None` for a box that is placed: what runs out of it belongs to its containing block, which is not always the next box.
+    fn room_around(&self, id: LayoutNodeId, fitted: bool, beside: bool) -> Option<f32> {
+        let (mut start, mut inner) = (0.0, id);
         loop {
-            // What runs out of a placed box belongs to its containing block, which is not always the next box.
             if self.tree.style(inner).is_ok_and(|style| style.position.is_out_of_flow()) {
                 return None;
             }
             let outer = self.tree.parent(inner)?;
             let (l, m) = (self.tree.layout(outer).ok()?, self.tree.layout(inner).ok()?);
-            start += m.location.y;
+            start += if beside { m.location.x } else { m.location.y };
             let is_page = self.tree.parent(outer).is_none();
             if is_page || self.scrolls(outer) {
+                let (held, border, own_end) = if beside {
+                    let end = l.size.width - l.border.left - l.border.right - l.scrollbar_size.width;
+                    (l.scrollable_overflow_rect.right(), l.border.left, end)
+                } else {
+                    let end = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
+                    (l.scrollable_overflow_rect.bottom(), l.border.top, end)
+                };
                 // When the old content ran out, what the box holds can end where that one did.
-                let held = if fitted { l.scrollable_overflow_rect.bottom() } else { 0.0 };
-                // What a scroll box holds never ends above its own end, and a page with a height of its own counts only
+                let held = if fitted { held } else { 0.0 };
+                // What a scroll box holds never ends before its own end, and a page with a height of its own counts only
                 // what ends below the window. A page as high as its content ends with all that runs out of it, see
                 // [`Self::page_end`]. The boxes that hang on the window are not in what the window holds.
-                let own_end = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
-                let end = if is_page && !self.page_fills(outer) { held } else { held.max(own_end) };
-                return Some(end - (start - l.border.top));
+                let grows = is_page && !beside && !self.page_fills(outer);
+                return Some(if grows { held } else { held.max(own_end) } - (start - border));
             }
             inner = outer;
         }
     }
 
-    /// Whether content of the size `(w, h)`, measured at [`Self::leaf_width`], is no wider than the box of `id` and ends
-    /// inside `room`, the answer of [`Self::room_inside`]. That one looks at the old content.
+    /// Whether nobody can scroll to content of `id` that ends `end` from the left side of its box, in device px, nor to
+    /// the old one. From right to left it would end on the other side: then nobody looks, and a layout tells.
+    fn ends_beside(&self, id: LayoutNodeId, end: f32) -> bool {
+        let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return false };
+        let old = l.scrollable_overflow_rect;
+        let room = |fitted| self.room_around(id, fitted, true).unwrap_or(-1.0);
+        let fitted = old.right() <= l.size.width - l.border.left - l.border.right - l.scrollbar_size.width + NOISE;
+        !style.direction().is_rtl() && old.left() >= -NOISE && end.max(l.border.left + old.right()) <= room(fitted)
+    }
+
+    /// Whether content of the size `(w, h)`, measured at [`Self::leaf_width`], ends inside `room`, the answer of
+    /// [`Self::room_inside`], and is no wider than the box of `id` or ends inside to the side too. The answer looks at the
+    /// old content.
     pub(crate) fn ends_in_room(&self, id: LayoutNodeId, (w, h): (f32, f32), room: f32) -> bool {
-        w <= self.leaf_width(id) && self.grid.css(self.grid.measured(h)) <= room
+        let sides = || self.tree.layout(id).map_or(f32::INFINITY, |l| l.border.left + l.padding.left);
+        self.grid.css(self.grid.measured(h)) <= room
+            && (w <= self.leaf_width(id) || self.ends_beside(id, sides() + self.grid.measured(w)))
     }
 
     /// Whether content of the size `(w, h)`, measured at [`Self::leaf_width`], runs out of the box of `id` just as far

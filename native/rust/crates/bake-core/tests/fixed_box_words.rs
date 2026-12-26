@@ -1,6 +1,6 @@
-//! A word that is wider than its box of fixed width and height (#532, #1164). A new text there runs no layout, so nobody
-//! measures its words: the host breaks the lines, and the first text of a box looks like any later one. Only in a box
-//! without a width does the core break them. Every character is 6 px wide and every line 12 px high.
+//! A word that is wider than its box of fixed width and height (#532, #1164). The core breaks such a text, so that the word
+//! sticks out whole, and the first text of a box looks like any later one. A text whose words fit stays with its host.
+//! Every character is 6 px wide and every line 12 px high.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
@@ -80,29 +80,28 @@ fn a_new_text_looks_and_scrolls_as_in_a_new_document() {
 }
 
 #[test]
-fn only_without_a_width_does_the_core_break_the_lines() {
+fn the_core_breaks_the_lines_of_a_fixed_box_only_for_a_word_that_is_wider() {
     unsafe {
         for of_box in BOXES {
-            let pieces = Page::new(of_box, LONG).seen().0.len();
-            assert_eq!(pieces, if of_box.starts_with("width: 0") { 3 } else { 0 }, "{of_box}");
+            assert!(!Page::new(of_box, LONG).seen().0.is_empty(), "{of_box}");
+            let fits = Page::new(of_box, "a b c d e f g h").seen().0;
+            assert_eq!(fits.is_empty(), !of_box.starts_with("width: 0"), "{of_box}: {fits:?}");
         }
-        // The control: the height comes from the text, so a layout measures each new one.
-        assert!(!Page::new("width: 40px", LONG).seen().0.is_empty());
     }
 }
 
 #[test]
-fn a_box_whose_height_becomes_fixed_gives_its_lines_to_the_host() {
+fn a_box_whose_height_becomes_fixed_keeps_the_lines_of_a_word_that_is_wider() {
     unsafe {
-        for (of_box, by_core) in [("width: 40px; height: 12px", false), ("width: 0; height: 12px", true)] {
+        for of_box in ["width: 40px; height: 12px", "width: 0; height: 12px"] {
             let auto = of_box.split(';').next().unwrap();
             let mut page = Page::new(auto, LONG);
             assert!(!page.seen().0.is_empty(), "SETUP: {auto}");
-            for (style_of, core) in [(of_box, by_core), (auto, true), (of_box, by_core)] {
+            for style_of in [of_box, auto, of_box] {
                 page.doc.set_attr(page.text, "style", Some(&style(style_of)));
                 page.doc.commit(300., 100.);
                 assert_eq!(page.seen(), Page::new(style_of, LONG).seen(), "{style_of}");
-                assert_eq!(!page.seen().0.is_empty(), core, "{style_of}");
+                assert!(!page.seen().0.is_empty(), "{style_of}");
             }
         }
     }

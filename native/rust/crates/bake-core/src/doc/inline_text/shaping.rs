@@ -216,7 +216,7 @@ pub(super) unsafe fn shape_run(
 }
 
 /// The advances of a word from left to right, from the call the host has for it.
-pub(super) unsafe fn word_advances(n: &Node, word: &str, m: &Measurement<impl NativeHostConfig>) -> Option<Vec<f32>> {
+pub(in crate::doc) unsafe fn word_advances(n: &Node, word: &str, m: &Measurement<impl NativeHostConfig>) -> Option<Vec<f32>> {
     let i = &n.computed.inherited;
     let advances = match m.word_advances {
         Some(ask) => {

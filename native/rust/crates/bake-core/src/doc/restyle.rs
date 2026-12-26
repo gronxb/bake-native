@@ -317,6 +317,7 @@ impl DocCore {
                     paint::text_metrics_differ(&old_computed, &new_computed, css_diff.font_family);
                 if text_metrics_changed {
                     (*node).unbroken_from.set(f32::INFINITY);
+                    narrow_text::forget_width(&*node);
                     self.layout.mark_dirty((*node).layout_id);
                     // Another font can run out of a fixed box by another amount.
                     if !self.font_keeps_layout(node) {

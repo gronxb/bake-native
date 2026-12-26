@@ -1,0 +1,255 @@
+//! Text in a box of fixed width and height (#532). A new text there runs no layout, so the core
+//! has to find out by itself whether a word is wider than the box. A host cuts that word; CSS lets it stick out.
+//! Most of these boxes hold prices that tick. A tick has to stay free: no commit and no measure.
+use bake_core::doc::Doc;
+use bake_core::node::Node;
+use bake_core::tags::Tag;
+use bake_host::{HostCall, MockHostConfig};
+use std::cell::RefCell;
+use std::ffi::c_void;
+
+const CSS: &str = "
+.box { width: 96px; height: 22px; font-size: 20px; line-height: 22px; }
+.large { font-size: 24px; }
+.red { color: red; }
+";
+
+/// 4.5 em: 90px at 20px, and 108px at 24px.
+const PRICE: &str = "$64,231.50";
+
+type Screen = Box<Doc<MockHostConfig>>;
+
+thread_local! {
+    /// The texts the host was asked for, in order.
+    static ASKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// In em. Halves and quarters, so that every sum is exact.
+fn advance(c: char) -> f32 {
+    match c {
+        ',' | '.' | ' ' | 'i' | 'l' => 0.25,
+        '가'..='힣' | 'W' | 'M' => 1.,
+        _ => 0.5,
+    }
+}
+
+fn log(text: &str) {
+    ASKED.with_borrow_mut(|asked| asked.push(text.to_owned()));
+}
+
+unsafe extern "C" fn measure(
+    _: *mut c_void, text: *const u8, len: usize, size: f32, _: u16, _: u8, max_w: f32, w: *mut f32, h: *mut f32,
+) {
+    unsafe {
+        let text = std::str::from_utf8(std::slice::from_raw_parts(text, len)).unwrap();
+        log(text);
+        let whole = text.chars().map(advance).sum::<f32>() * size;
+        *w = whole.min(max_w);
+        *h = 22. * (whole / max_w).ceil().max(1.);
+    }
+}
+
+/// `advances`: the host tells the width of each character in one call.
+unsafe fn screen(advances: bool) -> Screen {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.hooks_mut().measure_text = Some(measure);
+        if advances {
+            doc.run_advances = Some(|_, text, size, _, _, _, _| {
+                log(text);
+                Some(text.chars().map(|c| advance(c) * size).collect())
+            });
+        }
+        doc.load_stylesheet(CSS);
+        doc
+    }
+}
+
+unsafe fn add(doc: &mut Screen, class: &str, text: &str) -> *mut Node {
+    unsafe {
+        let node = doc.create_node(Tag::Text);
+        doc.set_class_list(node, class);
+        doc.set_text(node, text);
+        let root = doc.root;
+        doc.insert_node(root, node, std::ptr::null_mut());
+        node
+    }
+}
+
+/// The asks since the last time, without "Ag" and "W", which are asked once for each font.
+fn asks() -> Vec<String> {
+    ASKED.take().into_iter().filter(|text| !matches!(&**text, "Ag" | "W")).collect()
+}
+
+/// Whether the new text reached the host at once, without a commit.
+unsafe fn ticks(doc: &mut Screen, node: *mut Node, text: &str) -> bool {
+    unsafe {
+        doc.host.calls.clear();
+        doc.set_text(node, text);
+        doc.host.calls.iter().any(|call| matches!(call, HostCall::SetText { .. }))
+    }
+}
+
+/// Whether the core lays the text out, so that no host cuts its words.
+unsafe fn by_core(node: *const Node) -> bool {
+    unsafe { !(*node).text_fragments().is_empty() }
+}
+
+#[test]
+fn a_word_wider_than_its_fixed_box_is_not_left_to_the_host() {
+    for advances in [false, true] {
+        unsafe {
+            let mut doc = screen(advances);
+            let fits = add(&mut doc, "box", PRICE);
+            let sticks_out = add(&mut doc, "box large", PRICE);
+            doc.commit(390., 844.);
+            assert!(!by_core(fits), "advances {advances}: 90px fit in 96px");
+            assert!(by_core(sticks_out), "advances {advances}: 108px do not fit in 96px");
+            assert_eq!(doc.node_rect(sticks_out).h, 22., "the box keeps its height");
+            let pieces = (*sticks_out).text_fragments();
+            assert_eq!((pieces.len(), &*pieces[0].text), (1, PRICE), "one line, whole");
+        }
+    }
+}
+
+#[test]
+fn a_fixed_box_is_too_narrow_from_one_layout_unit_on() {
+    for (width, core) in [(108., false), (108. - 1. / 64., true)] {
+        unsafe {
+            let mut doc = screen(true);
+            let node = add(&mut doc, "box large", PRICE);
+            doc.set_attr(node, "style", Some(&format!("width: {width}px")));
+            doc.commit(390., 844.);
+            assert_eq!(by_core(node), core, "at {width}px");
+        }
+    }
+}
+
+/// The direct way of a tick to the host must not skip the question.
+#[test]
+fn a_tick_to_a_word_that_is_too_wide_goes_to_the_core_and_back() {
+    unsafe {
+        let mut doc = screen(true);
+        let node = add(&mut doc, "box large", "$1.50");
+        doc.commit(390., 844.);
+        for (text, core) in [("$2.50", false), (PRICE, true), ("$3.50", false), ("$4.50", false), (PRICE, true)] {
+            doc.set_text(node, text);
+            doc.commit(390., 844.);
+            assert_eq!(by_core(node), core, "{text}");
+        }
+    }
+}
+
+/// The first tick may ask for the widths of the characters. All ticks after it ask nothing and need no commit.
+#[test]
+fn a_price_that_ticks_asks_nothing_after_its_first_tick() {
+    for (before, after) in [("$", ""), ("₩", ""), ("", "원"), ("+", "%"), ("", " USD")] {
+        unsafe {
+            let mut doc = screen(true);
+            let price = |n: usize| format!("{before}{},{:03}{after}", n % 9 + 1, n * 7919 % 1000);
+            let node = add(&mut doc, "box", &price(0));
+            ASKED.take();
+            doc.commit(390., 844.);
+            // Without this the test would pass for a core that never asks, and so never knows.
+            assert!(!asks().is_empty(), "{}: nobody asked whether it fits", price(0));
+            doc.set_text(node, &price(1));
+            doc.commit(390., 844.);
+            ASKED.take();
+            for n in 2..1000 {
+                assert!(ticks(&mut doc, node, &price(n)), "{} needs a commit", price(n));
+                assert_eq!(asks(), [""; 0], "{}", price(n));
+            }
+        }
+    }
+}
+
+/// Without that call the core still knows: it measures each new price once. Slower, and right.
+#[test]
+fn a_host_without_advances_measures_each_new_price_once() {
+    unsafe {
+        let mut doc = screen(false);
+        let node = add(&mut doc, "box large", "$1.50");
+        for (text, core) in [("$1.50", false), ("$2.50", false), (PRICE, true), ("$3.50", false)] {
+            doc.set_text(node, text);
+            doc.commit(390., 844.);
+            // The core may ask once more for a piece that it places itself.
+            let (asked, most) = (asks(), if core { 2 } else { 1 });
+            assert!((1..=most).contains(&asked.len()), "{text}: {asked:?}");
+            assert!(asked.iter().all(|asked| asked == text), "{text}: {asked:?}");
+            assert_eq!(by_core(node), core, "{text}");
+            doc.commit(390., 844.);
+            assert_eq!(asks(), [""; 0], "{text}: nothing new");
+        }
+    }
+}
+
+/// A text without a digit is a label. It is asked for when it is new, and not when something else changes.
+#[test]
+fn a_label_is_asked_for_once() {
+    unsafe {
+        let mut doc = screen(true);
+        let node = add(&mut doc, "box", "Wrapped");
+        let mut commit = |change: &dyn Fn(&mut Screen)| {
+            change(&mut doc);
+            doc.commit(390., 844.);
+            asks().len()
+        };
+        assert_eq!(commit(&|_| {}), 1, "a new text");
+        assert_eq!(commit(&|doc| doc.set_class_list(node, "box red")), 0, "a new color");
+        assert_eq!(commit(&|doc| doc.set_text(node, "Wrapped")), 0, "the same text");
+        assert_eq!(commit(&|doc| doc.set_attr(node, "style", Some("width: 90px"))), 1, "another width runs a layout");
+        assert_eq!(commit(&|doc| doc.set_text(node, "Bitcoin")), 1, "another text");
+        assert_eq!(commit(&|doc| doc.set_class_list(node, "box large")), 1, "another font size");
+    }
+}
+
+/// Each frame of an animated font size is a new font. It is worth one ask for each text, but no table of characters.
+#[test]
+fn an_animated_font_size_asks_only_for_the_texts_themselves() {
+    unsafe {
+        let mut doc = screen(true);
+        let texts = ["$1,234", "$5,678", "9,012원"];
+        let nodes = texts.map(|text| add(&mut doc, "box", text));
+        doc.commit(390., 844.);
+        for frame in 0..30 {
+            ASKED.take();
+            for node in nodes {
+                doc.set_attr(node, "style", Some(&format!("font-size: {}px", 10. + frame as f32 / 8.)));
+            }
+            doc.commit(390., 844.);
+            assert_eq!(asks(), texts, "frame {frame}");
+        }
+    }
+}
+
+/// An app's own font can have digits that are wider than 1 em and "W". Then only a measure or the font's own numbers tell.
+#[test]
+fn wide_digits_of_an_apps_own_font_do_not_pass_for_a_word_that_fits() {
+    for advances in [false, true] {
+        unsafe {
+            let mut doc = screen(advances);
+            // Digits of 1.5 em, all others 0.5 em.
+            fn of(c: char) -> f32 { if c.is_ascii_digit() { 1.5 } else { 0.5 } }
+            doc.styled_measure = Some(|_, _, text, size, _, _, _, room, _, _| {
+                let width = text.chars().map(of).sum::<f32>() * size;
+                Some((width.min(room), 22. * (width / room).ceil().max(1.)))
+            });
+            if advances {
+                doc.run_advances = Some(|_, text, size, _, _, _, _| Some(text.chars().map(|c| of(c) * size).collect()));
+            }
+            doc.load_stylesheet(
+                ".own { font-family: Own; width: 96px; font-size: 20px; line-height: 22px; } .fixed { height: 22px; }",
+            );
+            // 90 px, and 120 px: four characters are 80 px at 1 em each.
+            let nodes = ["own", "own fixed"].map(|class| add(&mut doc, class, "123"));
+            doc.commit(390., 844.);
+            for (text, core) in [("456", false), ("7890", true), ("123", false), ("4567", true), ("8901", true)] {
+                for node in nodes {
+                    doc.set_text(node, text);
+                }
+                doc.commit(390., 844.);
+                assert_eq!(nodes.map(|node| by_core(node)), [core; 2], "advances {advances}: {text}");
+            }
+        }
+    }
+}

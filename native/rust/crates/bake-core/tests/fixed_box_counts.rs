@@ -25,6 +25,11 @@ struct Counts { texts: usize, layouts: u64, measured: usize, cached: u64 }
 /// Writes `words(update)` to the texts of a list of `rows`, `height` px high, and commits, as often as `UPDATES` says.
 unsafe fn count<const N: usize>(height: u32, rows: usize, styles: [&str; N], words: impl Fn(usize, usize) -> [String; N]) -> Counts {
     let mut doc = mock_doc();
+    // The host tells how wide the characters of a number are, once for each font. This one draws bold letters 5 % wider.
+    doc.word_advances = Some(|_, _, text, size, weight, _, _| {
+        let one = 0.6 * size * if weight >= 600 { 1.05 } else { 1. };
+        Some(vec![one; text.encode_utf16().count()])
+    });
     let root = doc.root;
     let scroll = node(&mut doc, root, Tag::ScrollView, &format!("overflow: scroll; width: 390px; height: {height}px"));
     let mut texts = vec![];

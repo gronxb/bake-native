@@ -155,17 +155,8 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 return ((tw * dpr).ceil() / dpr, lines * line_h);
             }
         }
-        let raw_text = n.text.as_deref().unwrap_or("");
-        let transformed =
-            apply_text_transform(raw_text, n.computed.inherited.text_transform);
-        let tabbed = expand_tabs(
-            transformed.as_ref(),
-            n.computed.inherited.white_space,
-            n.computed.inherited.tab_size,
-        );
-        let trimmed = flex_trimmed_text(n, tabbed.as_ref());
-        let broken = apply_word_break_opportunities(trimmed, n.computed.inherited.word_break);
-        let text = broken.as_ref();
+        let laid_out = text::laid_out_text(n);
+        let text = laid_out.as_ref();
         if text.is_empty() {
             return (0.0, 0.0);
         }
@@ -288,6 +279,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 size
             }
             MeasureWidth::Definite(v) => {
+                narrow_text::prepare(n, text, metrics, styled_measure);
                 if !narrow_text::keeps_words_whole(n) {
                     measure_slice(metrics, text, if nowrap { f32::INFINITY } else { v }, max_lines)
                 } else if v <= 0.0 {

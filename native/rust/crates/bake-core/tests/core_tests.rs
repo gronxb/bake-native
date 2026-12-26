@@ -111,6 +111,8 @@ fn window_insets_relayout_views_using_safe_area_env() {
 #[test]
 fn fixed_box_text_skips_layout_and_measure() {
     let mut doc = mock_doc();
+    // As wide as the host measures: 0.6em for each character.
+    doc.word_advances = Some(|_, _, text, size, _, _, _| Some(vec![0.6 * size; text.encode_utf16().count()]));
     unsafe {
         let txt = doc.create_node(Tag::Text);
         doc.set_style(txt, StyleKey::Width, 104.0, UNIT_POINT);

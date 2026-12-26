@@ -4,11 +4,17 @@
 //! box. The line breakers of the hosts cut it instead, and take a width of 0 for no width at all. So the core
 //! breaks these lines itself and sends the hosts finished pieces, as it does for a text with inline boxes.
 //! Every other text stays with its host.
+//!
+//! Whether a word fits is mostly known without a measure: by the size of its font (`CharWidth`), or for a number by the
+//! widths of its characters (`number_widths`). Only the words left over are measured.
 use super::fixed_text::has_fixed_size;
+use super::font_cache::Font;
 use super::measurement::Measurement;
-use super::text::each_token;
-use super::text_measure::widest_token;
+use super::number_widths::is_number;
+use super::text::{each_token, laid_out_text};
+use super::text_measure::{measurer, node_font_families, widest_token};
 use super::*;
+use std::cell::RefCell;
 
 /// Whether a line of `n` may only break between words. Otherwise a word is cut where the box ends
 /// (`overflow-wrap`, `break-all`), or no line breaks at the box at all (`nowrap`, `pre`).
@@ -29,36 +35,105 @@ pub(super) fn is_narrow(width: f32, widest: f32, dpr: f32) -> bool {
 
 /// The whole text fits in `width`, and so does each word. This takes back what an older text or font needed.
 pub(super) fn fits(n: &Node, width: f32) {
+    // `min` with a width that nobody knows is the other one.
     n.narrow_below.set(n.narrow_below.get().min(width));
+}
+
+/// Gives `found` each word of `text` that could be wider than `width`. Asks nothing and allocates nothing.
+unsafe fn doubtful<'a>(
+    n: &Node, text: &'a str, width: f32, fonts: &RefCell<FontCache>, dpr: f32, mut found: impl FnMut(&'a str),
+) {
+    let i = &n.computed.inherited;
+    // A measured width is rounded up to a layout unit.
+    let room = width - 1. / (64. * dpr);
+    let fonts = fonts.borrow();
+    let (w, tables) = fonts.letters(Font::of(n, dpr));
+    let by_w = w.map(|w| CharWidth::new(i.font_size, w, i.letter_spacing));
+    // The digits of an app's own font can be wider than 1 em and "W".
+    let own_font = !node_font_families(n).is_empty();
+    each_token(text, false, i.word_break == 2, |word| {
+        let any_digit = own_font && word.bytes().any(|byte| byte.is_ascii_digit());
+        if !any_digit && by_w.is_some_and(|by_w| by_w.surely_fits(word, room)) {
+            return;
+        }
+        let known = !tables.is_empty() && is_number(word) && {
+            let numeric = crate::text_extras::inherited_font_variant_numeric(n);
+            let table = tables.iter().find(|table| table.numeric == numeric);
+            table.and_then(|table| table.bound(word, i.letter_spacing)).is_some_and(|bound| bound <= room)
+        };
+        if !known {
+            found(word);
+        }
+    });
+}
+
+/// Whether the core has to know the widest word of `n`.
+fn asks_for_words(n: &Node) -> bool {
+    keeps_words_whole(n) && n.shared_line_limit != Some(0) && n.text.as_deref().is_some_and(|text| !text.is_empty())
+}
+
+/// Whether no word of the text that `n` has now can be wider than its box, `width` wide. Asks nothing. "No" says only that
+/// the text has to be measured.
+pub(super) unsafe fn surely_fits(n: &Node, width: f32, fonts: &RefCell<FontCache>, dpr: f32) -> bool {
+    if !asks_for_words(n) {
+        return true;
+    }
+    let mut whole = true;
+    doubtful(n, &laid_out_text(n), width, fonts, dpr, |_| whole = false);
+    if whole {
+        fits(n, width);
+    }
+    whole
+}
+
+/// The same, and asks the host for the characters of a number that are new: once for each font.
+pub(super) unsafe fn learns_that_it_fits<H: NativeHostConfig>(n: &Node, width: f32, metrics: &mut Measurement<'_, H>) -> bool {
+    if surely_fits(n, width, metrics.fonts, metrics.dpr) {
+        return true;
+    }
+    let text = laid_out_text(n);
+    let mut numbers = Vec::new();
+    doubtful(n, &text, width, metrics.fonts, metrics.dpr, |word| numbers.extend(is_number(word).then_some(word)));
+    for word in &numbers {
+        metrics.learn_number(n, word);
+    }
+    !numbers.is_empty() && surely_fits(n, width, metrics.fonts, metrics.dpr)
+}
+
+/// The font of `n` changed, and nobody measured its words yet. The next layout does, or the next commit without one.
+pub(super) fn forget_width(n: &Node) {
+    n.narrow_below.set(f32::NAN);
+}
+
+/// A layout measures a text in a box of fixed width and height. The next text there is written without one, so what tells
+/// that it fits is asked for now: "W", once for each font. A number gets its table with a later text.
+pub(super) unsafe fn prepare<H: NativeHostConfig>(
+    n: &Node, text: &str, metrics: &mut Measurement<'_, H>, styled: Option<StyledMeasureFn>,
+) {
+    if has_fixed_size(n) && keeps_words_whole(n) {
+        metrics.widest_letter(n, styled);
+        if text.bytes().any(|byte| byte.is_ascii_digit()) {
+            metrics.fonts.borrow_mut().note_number(Font::of(n, metrics.dpr));
+        }
+    }
 }
 
 /// Whether a word of `text` does not fit in `width`, for a text that does not fit on one line there. Most texts have no
 /// word that could be too wide: they cost no measure and no allocation. Any other word is measured, so the answer is exact.
-///
-/// Known limit: in a box of fixed width and height the host breaks the lines, also inside a word (#702). A new text there runs
-/// no layout (`fixed_text`), so nobody measures its words. The first text of such a box has to look like any later one.
-/// Only without a width does the core break these lines, as no host can.
 pub(super) unsafe fn settle<H: NativeHostConfig>(
     n: &Node, text: &str, width: f32, metrics: &mut Measurement<'_, H>, styled: Option<StyledMeasureFn>,
     measure: &impl Fn(&mut Measurement<'_, H>, &str, f32, u8) -> (f32, f32),
 ) -> bool {
-    if has_fixed_size(n) {
-        return false;
-    }
     let (i, dpr) = (&n.computed.inherited, metrics.dpr);
-    let char_width = |w| CharWidth::new(i.font_size, w, i.letter_spacing);
-    // "W" is asked only for a word that fits at 1 em, and once for each font.
-    let (by_em, mut by_w) = (char_width(0.), None);
-    // A measured width is rounded up to a layout unit.
-    let room = width - 1. / (64. * dpr);
+    // "W" is asked only when a word fits at 1 em, and once for each font.
+    let by_em = CharWidth::new(i.font_size, 0., i.letter_spacing);
+    let mut any = false;
+    each_token(text, false, i.word_break == 2, |word| any |= by_em.surely_fits(word, width - 1. / (64. * dpr)));
+    if any {
+        metrics.widest_letter(n, styled);
+    }
     let mut words = Vec::new();
-    each_token(text, false, i.word_break == 2, |word| {
-        let fits = by_em.surely_fits(word, room)
-            && by_w.get_or_insert_with(|| char_width(metrics.widest_letter(n, styled).0)).surely_fits(word, room);
-        if !fits {
-            words.push(word);
-        }
-    });
+    doubtful(n, text, width, metrics.fonts, dpr, |word| words.push(word));
     if words.is_empty() {
         fits(n, width);
         return false;
@@ -84,8 +159,9 @@ impl CharWidth {
 
     /// Whether `word` is no wider than `room` in any case. "No" says only that it has to be measured.
     ///
-    /// Known limit: the average character of a word is taken to be no wider than 1 em and "W", twice that outside of ASCII.
-    /// A word that breaks this, such as "mmmm" in a font with an "m" of 2 em, can stay with its host, which cuts it.
+    /// Known limit, in every box: the average character of a word is taken to be no wider than 1 em and "W", twice that
+    /// outside of ASCII. A word that breaks this, such as "mmmm" in a font with an "m" of 2 em, can stay with its host,
+    /// which cuts it. The digits of such a font are measured.
     /// Other scripts, ligature signs such as U+FDFD and the icons of a font have no such bound.
     fn surely_fits(self, word: &str, room: f32) -> bool {
         let mut width = 0.;
@@ -145,8 +221,7 @@ unsafe fn state(ptr: *mut Node) {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// Decides for the final box who breaks the lines of a text, the core or its host. In a box of fixed width and height
-    /// that is the core only at a width of 0, see [`settle`].
+    /// Decides for the final box who breaks the lines of a text, the core or its host.
     pub(super) unsafe fn settle_narrow_text(&mut self, node: *mut Node, vk: u32, frame: Frame, dirty: &mut u16) {
         if (*node).paragraph.as_ref().is_some_and(|p| !p.plain) {
             return;
@@ -159,7 +234,11 @@ impl<H: NativeHostConfig> Doc<H> {
             && {
                 let [_, right, _, left] = self.text_insets(node);
                 let width = (frame.w - left - right).max(0.);
-                width == 0. || (!has_fixed_size(n) && is_narrow(width, n.narrow_below.get(), self.dpr))
+                if width > 0. && n.narrow_below.get().is_nan() {
+                    let (styled, fonts) = (self.styled_measure, self.styled_font_metrics);
+                    measurer(&mut self.measurement(), styled, fonts, &RefCell::default())(node, MeasureWidth::Definite(width));
+                }
+                width == 0. || is_narrow(width, n.narrow_below.get(), self.dpr)
             };
         if narrow {
             state(node);

@@ -29,7 +29,7 @@ mod placement;
 mod placement_doc_tests;
 #[cfg(test)]
 mod rtl_doc_tests;
-mod shaping;
+pub(super) mod shaping;
 #[cfg(test)]
 mod tests;
 pub use boxes::InlineBoxPaint;

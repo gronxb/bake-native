@@ -165,6 +165,7 @@ impl<H: NativeHostConfig> Doc<H> {
         self.tell_scroll_moves();
         self.finish_parked(&mut stats);
         self.sync_host_focus();
+        self.fonts.borrow_mut().next_commit();
         self.host.on_commit_end();
         stats
     }

@@ -101,10 +101,15 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
 
 /// Without `letter-spacing`: a ligature would have it once and its letters twice.
 fn shaped_letters(backend: &dyn TextBackend, text: &str, seam: &Seam<'_>) -> Vec<f32> {
+    shaped_advances(backend, text, seam.style, seam.rtl)
+}
+
+/// The advance of each UTF-16 unit of `text`, without letter spacing.
+pub(in crate::doc) fn shaped_advances(backend: &dyn TextBackend, text: &str, style: &TextStyle, rtl: bool) -> Vec<f32> {
     let units: Vec<u16> = text.encode_utf16().collect();
-    let style = TextStyle { letter_spacing: 0., ..seam.style.clone() };
+    let style = TextStyle { letter_spacing: 0., ..style.clone() };
     let run = ShapeRun { range: 0..units.len(), style: &style };
-    backend.shape_directed(&units, &[run], seam.rtl).advances.iter().map(|&advance| advance as f32).collect()
+    backend.shape_directed(&units, &[run], rtl).advances.iter().map(|&advance| advance as f32).collect()
 }
 
 #[cfg(test)]

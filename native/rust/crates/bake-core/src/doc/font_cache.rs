@@ -1,11 +1,14 @@
 //! What the host said about each font, kept until the fonts change: layout asks once, not for each text it lays out.
 use super::HostFontMetrics;
+use super::number_widths::NumberWidths;
 use super::text_measure::node_font_families;
 use crate::node::Node;
 use crate::text_field_size::CharWidths;
 
 /// Enough for the fonts of one screen. A miss past it replaces the oldest entry.
 const CAPACITY: usize = 32;
+/// One for each `font-variant-numeric` that the numbers of a font have.
+const NUMBER_TABLES: usize = 4;
 
 /// A font at a size, as a node asks for it.
 #[derive(Clone, Copy)]
@@ -38,6 +41,9 @@ struct Entry {
     /// The `font-variant-numeric` and the width of the sign of a cut line ("…" or "..."). Which sign it is, is not kept
     /// here: whoever forgets the signs (`forget_signs`) has to clear this cache too.
     ellipsis: Option<(u8, f32)>,
+    /// The first commit that laid out a number in a box of fixed width and height.
+    number_commit: Option<u32>,
+    numbers: Vec<NumberWidths>,
 }
 
 impl Entry {
@@ -57,6 +63,7 @@ pub(crate) struct FontCache {
     /// Changes when the fonts may have: a `DefaultWidth` of another generation is stale.
     pub(super) generation: u32,
     pub(super) default_widths: u64,
+    commit: u32,
 }
 
 impl FontCache {
@@ -64,6 +71,10 @@ impl FontCache {
         self.entries.clear();
         self.oldest = 0;
         self.generation = self.generation.wrapping_add(1);
+    }
+
+    pub(super) fn next_commit(&mut self) {
+        self.commit = self.commit.wrapping_add(1);
     }
 
     fn get(&self, font: Font) -> Option<&Entry> {
@@ -102,6 +113,34 @@ impl FontCache {
         self.entry(font).ellipsis = Some((numeric, width));
     }
 
+    /// How wide "W" is, and the tables of the numbers: what tells that a word fits without asking the host.
+    pub(super) fn letters(&self, font: Font) -> (Option<f32>, &[NumberWidths]) {
+        self.get(font).map_or((None, &[]), |e| (e.widest_letter.map(|size| size.0), e.numbers.as_slice()))
+    }
+
+    /// A number was laid out in `font`.
+    pub(super) fn note_number(&mut self, font: Font) {
+        let commit = self.commit;
+        self.entry(font).number_commit.get_or_insert(commit);
+    }
+
+    /// The table for `numeric`, which may be new. The first commit with a number has none: a font size that changes in
+    /// each frame would fill one in each.
+    pub(super) fn number_table(&mut self, font: Font, numeric: u8) -> Option<&mut NumberWidths> {
+        let commit = self.commit;
+        let entry = self.entry(font);
+        if *entry.number_commit.get_or_insert(commit) == commit {
+            return None;
+        }
+        let at = entry.numbers.iter().position(|table| table.numeric == numeric).or_else(|| {
+            (entry.numbers.len() < NUMBER_TABLES).then(|| {
+                entry.numbers.push(NumberWidths::new(numeric));
+                entry.numbers.len() - 1
+            })
+        })?;
+        Some(&mut entry.numbers[at])
+    }
+
     fn entry(&mut self, font: Font) -> &mut Entry {
         let Font { families, size, weight, italic, dpr } = font;
         let at = match self.entries.iter().position(|e| e.is(font)) {
@@ -110,6 +149,7 @@ impl FontCache {
                 let families = families.to_vec();
                 self.entries.push(Entry {
                     families, size, weight, italic, dpr, widths: None, metrics: None, widest_letter: None, ellipsis: None,
+                    number_commit: None, numbers: Vec::new(),
                 });
                 self.entries.len() - 1
             }
@@ -121,7 +161,8 @@ impl FontCache {
                 families.clone_into(&mut entry.families);
                 (entry.size, entry.weight, entry.italic, entry.dpr) = (size, weight, italic, dpr);
                 (entry.widths, entry.metrics) = (None, None);
-                (entry.widest_letter, entry.ellipsis) = (None, None);
+                (entry.widest_letter, entry.ellipsis, entry.number_commit) = (None, None, None);
+                entry.numbers.clear();
                 at
             }
         };

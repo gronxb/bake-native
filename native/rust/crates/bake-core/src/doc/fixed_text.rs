@@ -86,6 +86,13 @@ impl DocCore {
             && is_ascii(text)
     }
 
+    /// Whether no word of the text that `node` has now can be wider than its box. Asks nothing.
+    #[inline]
+    pub(super) unsafe fn words_surely_fit(&self, node: *const Node) -> bool {
+        let n = &*node;
+        narrow_text::surely_fits(n, self.layout.leaf_width(n.layout_id), &self.fonts, self.dpr)
+    }
+
     /// Asks the last layout how much room `node` has, and keeps the answer. `laid_out`: the text in that layout.
     unsafe fn ask_room(&mut self, node: *const Node, laid_out: Option<&str>) -> Room {
         let n = &*node;
@@ -129,7 +136,11 @@ impl DocCore {
         }
         let text = n.text.as_deref();
         let room = self.ask_room(node, text);
-        room.shrunk == Shrunk::No && ends_inside(n, room, Letters::of(text.unwrap_or("")), None)
+        if room.shrunk != Shrunk::No || !ends_inside(n, room, Letters::of(text.unwrap_or("")), None) {
+            return false;
+        }
+        // A word that is too wide in the new font can only stay outside of the scroll range when the box hides it.
+        self.words_surely_fit(node) || room.hides_overflow
     }
 
     /// Whether neither the size of `node` nor the place of its text depends on that text. Not for a text in a line: that
@@ -197,16 +208,23 @@ impl<H: NativeHostConfig> Doc<H> {
         let letters = Letters::of(text);
         // The last layout measured letters of the same font, so its height has at least one line of it.
         let known = room.ascii && letters.ascii && (room.content > 0.0 || text.is_empty());
-        if room.shrunk == Shrunk::No && ends_inside(n, room, letters, known.then_some(room.content)) {
+        let width = self.layout.leaf_width(id);
+        // A word that is too wide runs out sideways, and the core breaks the lines then. So the words are asked for first.
+        if room.shrunk == Shrunk::No
+            && ends_inside(n, room, letters, known.then_some(room.content))
+            && narrow_text::learns_that_it_fits(n, width, &mut self.measurement())
+        {
             return true;
         }
-        let width = MeasureWidth::Definite(self.layout.leaf_width(id));
+        let width = MeasureWidth::Definite(width);
         // Pieces that the core made are of the old text.
         narrow_text::refresh(node);
         let (styled, fonts) = (self.styled_measure, self.styled_font_metrics);
         let content = measurer(&mut self.measurement(), styled, fonts, &RefCell::default())(node, width);
         (room.shrunk == Shrunk::No || self.layout.is_as_high(id, content.1))
-            && (self.layout.ends_in_room(id, content, room.height) || self.layout.runs_out_alike(id, content))
+            && (room.hides_overflow
+                || self.layout.ends_in_room(id, content, room.height)
+                || self.layout.runs_out_alike(id, content))
     }
 }
 
@@ -258,7 +276,7 @@ mod tests {
     }
 
     /// The longest text that the kept number lets through, one letter more, and many more: each scrolls as far as in a
-    /// new document. The boxes are as wide as one letter, so each letter is a line.
+    /// new document. The boxes are as wide as one letter and a word may break, so each letter is a line.
     #[test]
     fn a_text_around_the_kept_number_scrolls_as_in_a_new_document() {
         type Page = (Box<Doc<MockHostConfig>>, *mut Node, *mut Node);
@@ -281,7 +299,8 @@ mod tests {
                         node
                     };
                     let list = add(root, Tag::ScrollView, "overflow: scroll; width: 390px; height: 333px");
-                    let text = add(list, Tag::Text, &format!("{style}; box-sizing: content-box; height: 40px; flex-shrink: 0"));
+                    let more = "box-sizing: content-box; height: 40px; flex-shrink: 0; overflow-wrap: anywhere";
+                    let text = add(list, Tag::Text, &format!("{style}; {more}"));
                     doc.set_text(text, words);
                     doc.commit(390., 844.);
                     (doc, list, text)

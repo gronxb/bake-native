@@ -353,11 +353,11 @@ impl<H: NativeHostConfig> Doc<H> {
         if node.is_null() || (*node).removed || (*node).text.as_deref() == Some(text) {
             return;
         }
-        let surely_fits = self.surely_fits(node, text);
-        let old = (*node).text.take().filter(|_| !surely_fits);
+        let ends_inside = self.surely_fits(node, text);
+        let old = (*node).text.take().filter(|_| !ends_inside);
         (*node).text = Some(text.into());
         (*node).pending_text_width = self.absolute_text_width(node);
-        let keeps_layout = surely_fits || self.text_keeps_layout(node, old.as_deref());
+        let keeps_layout = ends_inside && self.words_surely_fit(node) || self.text_keeps_layout(node, old.as_deref());
         if self.invalidate_text(node, keeps_layout) && self.host.supports(|h| h.set_text.is_some())
             && let Some(meta) = (*node).applied.text_meta
         {
