@@ -186,6 +186,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     stage.settle()
     XCTAssertFalse(stage.nav.backGestures.isEmpty, "SETUP: UIKit has no gesture")
     XCTAssertEqual(stage.areUIKits, all(stage, true), "SETUP: not UIKit's delegate")
+    XCTAssertFalse(stage.nav.backGestures.contains { $0.delegate is UIResponder }, "UIKit's delegate looks like a host's")
     let touch = Touch(try XCTUnwrap(stage.nav.topViewController?.view))
     let system = ProcessInfo.processInfo.operatingSystemVersionString
     for hidden in [false, true] {
@@ -308,20 +309,55 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     XCTAssertEqual(stage.takesASwipe(), all(stage, true))
   }
 
-  func testADelegateOfTheHostStays() {
-    let host = Host()
-    for early in [true, false] {
-      let stage = Stage(.hiddenByTheHost)
-      defer { stage.close() }
-      if early { for gesture in stage.nav.backGestures { gesture.delegate = host } }
-      stage.push("note")
-      if !early { for gesture in stage.nav.backGestures { gesture.delegate = host } }
-      let hosts = stage.nav.backGestures.map { _ in Optional(ObjectIdentifier(host)) }
-      stage.push("photo")
-      XCTAssertEqual(stage.delegates, hosts, "early \(early): over our page")
-      stage.pop()
-      stage.pop()
-      XCTAssertEqual(stage.delegates, hosts, "early \(early): after ours are gone")
+  /// A host can take an object of its own, or one of a UIKit class, such as its navigation controller.
+  func testADelegateOfTheHostStays() throws {
+    // It is a delegate at run time, but its header does not say so.
+    let scroller = try XCTUnwrap(UIScrollView() as AnyObject as? any UIGestureRecognizerDelegate)
+    for (name, host) in [("its own class", Host() as any UIGestureRecognizerDelegate), ("a class of UIKit", scroller)] {
+      for early in [true, false] {
+        let stage = Stage(.hiddenByTheHost)
+        defer { stage.close() }
+        if early { for gesture in stage.nav.backGestures { gesture.delegate = host } }
+        stage.push("note")
+        if !early { for gesture in stage.nav.backGestures { gesture.delegate = host } }
+        let expected = stage.nav.backGestures.map { _ in Optional(ObjectIdentifier(host)) }
+        stage.push("photo")
+        XCTAssertEqual(stage.delegates, expected, "\(name), early \(early): over our page")
+        stage.pop()
+        stage.pop()
+        XCTAssertEqual(stage.delegates, expected, "\(name), early \(early): after ours are gone")
+      }
+    }
+  }
+
+  /// The host lets the controller go and keeps its view. UIKit remembers which questions its delegate answers and asks
+  /// them without another look, so a question that is not answered any more ends the app.
+  func testTheGesturesOutliveTheController() throws {
+    var view: UIView?
+    var gestures: [UIGestureRecognizer] = []
+    weak var gone: UINavigationController?
+    autoreleasepool {
+      let nav = UINavigationController(rootViewController: UIViewController())
+      nav.loadViewIfNeeded()
+      let page = BakePageController()
+      nav.pushViewController(page, animated: false)
+      nav.setNavigationBarHidden(true, animated: false)
+      page.viewDidAppear(false)
+      (view, gestures, gone) = (nav.view, nav.backGestures, nav)
+    }
+    XCTAssertNil(gone, "SETUP: the controller still lives")
+    let touch = Touch(try XCTUnwrap(view))
+    let pan = UIPanGestureRecognizer()
+    // Without an object of ours UIKit's is gone with the controller, and nobody is asked.
+    for gesture in gestures {
+      guard let delegate = gesture.delegate else { continue }
+      XCTAssertEqual(delegate.gestureRecognizerShouldBegin?(gesture), false, "nowhere to go")
+      XCTAssertEqual(delegate.gestureRecognizer?(gesture, shouldReceive: Event(touch)), true)
+      XCTAssertEqual(delegate.gestureRecognizer?(gesture, shouldReceive: touch), true)
+      XCTAssertEqual(delegate.gestureRecognizer?(gesture, shouldReceive: UIPress()), true)
+      XCTAssertEqual(delegate.gestureRecognizer?(gesture, shouldRecognizeSimultaneouslyWith: pan), false)
+      XCTAssertEqual(delegate.gestureRecognizer?(gesture, shouldRequireFailureOf: pan), false)
+      XCTAssertEqual(delegate.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: pan), false)
     }
   }
 
@@ -347,13 +383,14 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     let pan = scroller.panGestureRecognizer
     for (gesture, uikit) in zip(stage.nav.backGestures, theirs) {
       let now = try XCTUnwrap(gesture.delegate)
-      func answers(_ delegate: any UIGestureRecognizerDelegate) -> [Bool?] {
+      // A question that a delegate does not answer has UIKit's default.
+      func answers(_ delegate: any UIGestureRecognizerDelegate) -> [Bool] {
         [
-          delegate.gestureRecognizer?(gesture, shouldRecognizeSimultaneouslyWith: pan),
-          delegate.gestureRecognizer?(gesture, shouldRequireFailureOf: pan),
-          delegate.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: pan),
-          delegate.gestureRecognizer?(gesture, shouldReceive: Touch(scroller)),
-          delegate.gestureRecognizer?(gesture, shouldReceive: Event(Touch(scroller))),
+          delegate.gestureRecognizer?(gesture, shouldRecognizeSimultaneouslyWith: pan) ?? false,
+          delegate.gestureRecognizer?(gesture, shouldRequireFailureOf: pan) ?? false,
+          delegate.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: pan) ?? false,
+          delegate.gestureRecognizer?(gesture, shouldReceive: Touch(scroller)) ?? true,
+          delegate.gestureRecognizer?(gesture, shouldReceive: Event(Touch(scroller))) ?? true,
         ]
       }
       XCTAssertEqual(answers(now), answers(uikit))
