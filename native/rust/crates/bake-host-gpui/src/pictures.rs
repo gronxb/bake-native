@@ -151,7 +151,7 @@ impl DecodedPictures {
     /// beside the image, and no window's list keeps them alive.
     pub fn forget_uncached(&mut self) {
         self.0.retain(|_, (picture, pixels)| {
-            pixels.strong_count() > 0 || picture.shown_in_last_frame()
+            pixels.strong_count() < usize::MAX || picture.shown_in_last_frame()
         });
     }
 
