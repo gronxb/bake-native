@@ -514,6 +514,8 @@ const removals = Object.entries(FAMILIES).flatMap(([family, pool]) =>
 
 // React writes the numbers of a text in rem, on their own and next to the shorthand.
 const textSizes = [
+  // One size alone: seed 1544241104 found that the model did not read it as rem.
+  [[2]],
   [[2], [2, 3]],
   [[0, 2, 3], [0]],
   [

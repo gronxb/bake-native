@@ -858,7 +858,7 @@ const checked = new Map<string, string | null>();
 /** The properties of the CSS engine, as the engine lists them, under their name in a style object. */
 const engineProps = new Map<string, string>(
   (JSON.parse(execFileSync(checker, ['--supported-features'], { encoding: 'utf8' })).properties as string[])
-    // Outside the subset. The engine reads them for a stylesheet.
+    // Outside the subset, though a stylesheet does not refuse them yet.
     .filter((css) => !css.startsWith('container'))
     .map((css) => [css.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase()), css]),
 );
@@ -934,7 +934,8 @@ oracleProperty({
   law: {
     statement:
       'For every property of the CSS engine, a checked style of a View, a Text and a TextInput takes it; for every other key and every unsupported value, it rejects the declaration.',
-    authority: 'Decision by Audit on #1160, 2026-12-26 (a style takes what a class takes), with ' + contract,
+    authority:
+      'Decision by Audit, 2026-12-26, approval of the plan (a style takes what a class takes), with ' + contract,
     limits:
       'One value for each property, and malformed neighbors of supported styles. No guarantee on exact diagnostic prose.',
   },
@@ -1505,7 +1506,8 @@ oracleProperty({
   law: {
     statement:
       'For every unchecked style, a property of the CSS engine reaches the host as written, on a View too; any other name drops out, with one warning for each name and run that holds no value.',
-    authority: 'Decision by Audit on #1160, 2026-12-26, with primitives.release.test.ts (values of a wrong type)',
+    authority:
+      'Decision by Audit, 2026-12-26, approval of the plan, with primitives.release.test.ts (values of a wrong type)',
     limits: 'A device with the engine. The host can still refuse a text, without a warning.',
   },
   histories: shapes(fc.record({ shape: fc.constantFrom(...releaseShapes), n: dp }), releaseShapes),

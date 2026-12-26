@@ -8,7 +8,7 @@ const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 const NATIVE = typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ !== 'web';
 
 const A_NAME = /^-?[a-z][a-z-]*$/i;
-// The parser reads `container-type` and the engine has no container queries.
+// Container queries are outside the CSS subset. A stylesheet does not refuse these names yet.
 const NOT_IN_A_STYLE = /^container/;
 
 /** What is wrong with the CSS property `prop`, or a falsy value. The answer is about the name, so no value is in it. */
