@@ -35,6 +35,8 @@ mod names;
 mod overlays;
 mod parked_views;
 pub use overlays::HostOverlayEntry;
+mod page_appearance;
+pub use page_appearance::PageLook;
 mod page_background;
 mod paint;
 mod display_list;

@@ -80,6 +80,10 @@ pub struct Node {
     pub doc: *mut c_void,
     pub kind: Tag,
     pub is_root: bool,
+    /// The host shows this page on a screen of its own, over the root's page.
+    pub(crate) on_own_screen: bool,
+    /// Somebody asked for the colour of this page, or of one in it (`doc::page_background`).
+    pub(crate) page_asked: std::cell::Cell<bool>,
     pub parent: *mut Node,
     pub children: Vec<*mut Node>,
     /// Expected child in a sequential FFI walk. Always check it against the live children.
@@ -222,6 +226,8 @@ impl Node {
             doc,
             kind,
             is_root,
+            on_own_screen: false,
+            page_asked: Default::default(),
             parent: std::ptr::null_mut(),
             children: Vec::new(),
             walk_index: std::cell::Cell::new(0),

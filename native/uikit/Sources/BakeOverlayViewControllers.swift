@@ -235,6 +235,13 @@ final class BakeSheetViewController: UIViewController, UISheetPresentationContro
     }
   }
 
+  /// The sheet is light or dark as the page under it is, not as the system is.
+  func follow(_ style: UIUserInterfaceStyle) {
+    guard overrideUserInterfaceStyle != style else { return }
+    overrideUserInterfaceStyle = style
+    setNeedsStatusBarAppearanceUpdate()
+  }
+
   func attach(view contentView: UIView, frame: CGRect) {
     loadViewIfNeeded()
     configureSheetIfNeeded()

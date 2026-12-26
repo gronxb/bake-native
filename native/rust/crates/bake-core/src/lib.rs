@@ -34,6 +34,7 @@ pub mod motion_policy;
 pub mod node;
 mod node_release;
 pub mod overlay;
+pub(crate) mod page_appearance;
 pub mod paint_effects;
 pub mod paint_order;
 pub mod place;

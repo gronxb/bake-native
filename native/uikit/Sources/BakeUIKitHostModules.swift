@@ -190,6 +190,7 @@ extension BakeUIKitHost {
         return .sync(["action": "shared"])
       }
       let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+      if let rootView = rootView as? BakeNativeRootView { sheet.overrideUserInterfaceStyle = rootView.presentedStyle }
       if let pop = sheet.popoverPresentationController {
         pop.sourceView = rootView ?? topVC.view
         pop.sourceRect = CGRect(x: (rootView?.bounds.midX ?? 160), y: (rootView?.bounds.midY ?? 240), width: 1, height: 1)

@@ -146,6 +146,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 h: self.viewport_h,
             };
             (*node).applied.frame = Some(rf);
+            let n = &(*node).computed;
+            self.page_painted(node, n.background_color, n.opacity, page_background::Change::Paint);
             (rf, PagePlace::ORIGIN, (0.0, 0.0), rf)
         } else if hidden {
             (Frame::default(), PagePlace::ORIGIN, (0., 0.), Frame::default())
@@ -235,8 +237,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.host_calls += 1;
             }
             (*node).view = std::ptr::null_mut();
+            self.page_box_changed(node, page_background::Change::Kind);
             (*node).applied = Applied::default();
-            self.page_background_changed(page_background::Change::Kind);
             (*node).dirty |= DIRTY_INITIAL;
             dirty = (*node).dirty;
             recreated_view = true;

@@ -23,8 +23,12 @@ __IOS_EDGE_TO_EDGE__
     view = rootView
   }
 
+  /// The status bar text follows the page, not the system's light or dark mode.
+  override var preferredStatusBarStyle: UIStatusBarStyle { rootView.preferredStatusBarStyle }
+
   override func viewDidLoad() {
     super.viewDidLoad()
+    rootView.onPreferredChromeStyleChanged = { [weak self] in self?.setNeedsStatusBarAppearanceUpdate() }
     rootView.installScreenStack(in: self)
     registerBakeViews()
     for module in bakeRegistryModules() {
@@ -53,6 +57,12 @@ __IOS_EDGE_TO_EDGE__
   }
 }
 
+/// Under a visible navigation bar UIKit asks the navigation controller for the status bar style. This
+/// one passes the question on to its screen, so the text follows the page with a `Header` too.
+final class NavigationController: UINavigationController {
+  override var childForStatusBarStyle: UIViewController? { topViewController }
+}
+
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
 
@@ -75,7 +85,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     #else
     let window = UIWindow(windowScene: scene)
     #endif
-    let nav = UINavigationController(rootViewController: RootViewController())
+    let nav = NavigationController(rootViewController: RootViewController())
     // Hide the empty navigation bar by default so headerless screens do not get a 44pt phantom top
     // inset; screens that mount `<Header>` reveal the bar via `BakeNativeRootView` / `BakeScreenStack`.
     nav.isNavigationBarHidden = true

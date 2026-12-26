@@ -49,6 +49,11 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
+  override func becomeFirstResponder() -> Bool {
+    keyboardAppearance = bakeKeyboardAppearance(for: self)
+    return super.becomeFirstResponder()
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     layer.cornerRadius = lastCornerRadius
