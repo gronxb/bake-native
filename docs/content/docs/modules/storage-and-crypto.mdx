@@ -77,7 +77,7 @@ Keys are case-sensitive: `Token` and `token` are two keys.
 
 Two limits on Windows:
 
-- Apps that pass the same `service` share values up to 2,560 bytes. Another app does not see a longer one, so keep the values of a shared key short.
+- Apps that pass the same `service` share values up to 2,560 bytes. Another app does not see a longer one, so keep the values of a shared key short. Write the key with the same letter case in each app.
 - When an app runs as two processes, a read during a write of the other process can return `null`.
 
 | Platform | Storage and limits |
