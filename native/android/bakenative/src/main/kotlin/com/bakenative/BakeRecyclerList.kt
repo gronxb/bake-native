@@ -186,7 +186,6 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         val resize = itemHeightPx != px || abs(metrics.defaultItemExtentDp - extent) > 0.01f
         val wasPinned = metrics.pinned
         val previous = liveOffset()
-        if (before != count) glide.endOfBefore()
         metrics.currentScrollOffsetDp = previous
         configuredItemCount = count
         itemHeightPx = px
@@ -196,6 +195,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         }
         updateViewportMetrics()
         metrics.setConfig(count, extent)
+        if (before != count) glide.endOfBefore()
         updateShortListPadding()
 
         val change = listConfigChange(before, count, adapterPrimed, slots.isNotEmpty() && hasViewport, rotate, resize)

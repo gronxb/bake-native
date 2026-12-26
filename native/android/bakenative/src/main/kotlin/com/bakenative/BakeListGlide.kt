@@ -38,16 +38,16 @@ internal class BakeListGlide(private val metrics: BakeListMetrics, private val l
 
     /** Rows came or went, maybe between here and the row. An animation goes on by an animation, a jump by a jump. */
     fun apply(rows: BakeListRows) {
-        endOfBefore()
+        if (goal == END) stop()
         if (!hasGoal) return
         goal = rows.rowAfter(goal)
         if (!hasGoal) return
         if (list.moves) list.animateBy(goalDp() - list.offsetDp) else go(goalDp())
     }
 
-    /** The number of rows is another one: the end of before is no longer one. */
+    /** The number of rows is another one: the end of before is no longer one, and the row may be gone. */
     fun endOfBefore() {
-        if (goal == END) stop()
+        if (goal >= metrics.itemCount) stop()
     }
 
     /** The animation is over, or rows got their heights. A list whose rows never stop changing does not go on for ever. */
