@@ -7,6 +7,9 @@ mod attributes;
 mod callbacks;
 mod char_widths;
 mod commit;
+mod committing;
+#[cfg(debug_assertions)]
+pub use committing::is_committing;
 mod restyle;
 mod scroll_limit;
 mod scroll_wish;
