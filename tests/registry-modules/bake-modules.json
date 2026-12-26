@@ -118,14 +118,14 @@
       "registry": "bakenative",
       "module": "FileSystem",
       "version": "2.1.0",
-      "sha256": "a2206584279203e656e1a6e999ab4a356af9cbeee2b06efd7f8433b36998c298",
+      "sha256": "6321c39ea5929d4073c837e5902e65c10c1ef4ae3dd95a3d7f9c1c58b90cde84",
       "files": {
         "FileSystem.kt": "44f494e23d8a2b3f8619dac88ab08cefb4645e43e837e598cbb5702a57702972",
         "FileSystem.native.ts": "bd40ddcba565906bc6c4cf18b526ff3d21f29cde294ea16ebbad091ac33eb566",
         "FileSystem.swift": "603f19cf350a59b2b8fe3f1b0ced4ae7ea4b062a8cd788867928fc2738bc2e2b",
         "FileSystem.web.ts": "0eb73d948fa4c530eea07c62ff5352c5a1055780442957c65fc8f5a6257014ba",
         "FileSystemTest.kt": "97d3a5ffab144e1b0da67838fcc738cd4323867c0ed56b132d788191349d4108",
-        "FileSystemTests.swift": "ac090fa2f828b81a29e74038f3acc7935085a472b73a2992166e4b6cb9379b82",
+        "FileSystemTests.swift": "463843355d6f5ee30d88a4c2aa51c8b0e4f92f76557f9e063073ce284a8180f7",
         "file_system.rs": "716161cf23bbd44b5f42c358fed2de8265781caaf00029eeb4864ce9159972a6"
       }
     },

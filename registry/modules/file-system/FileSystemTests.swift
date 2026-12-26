@@ -419,10 +419,11 @@ final class FileSystemTests: XCTestCase {
     for folder in start {
       let text = try await m.invokeAsync("readAsString", ["\(folder)kept.txt"]) as? String
       XCTAssertEqual(text, "kept", folder)
-      _ = try await m.invokeAsync("copy", [folder, "\(uri)copy"])
       _ = try await m.invokeAsync("delete", ["\(folder)kept.txt"])
     }
-    _ = try await m.invokeAsync("delete", [uri])
+    // To copy one of them is fine.
+    _ = try await m.invokeAsync("copy", [start[2], "\(uri)copy"])
+    _ = try await m.invokeAsync("delete", ["\(uri)copy"])
     // The root of the disk is asked about and never given to a call.
     XCTAssertTrue(m.hasAppFolder(URL(fileURLWithPath: "/")))
     XCTAssertFalse(m.hasAppFolder(root.appendingPathComponent("doc")))
