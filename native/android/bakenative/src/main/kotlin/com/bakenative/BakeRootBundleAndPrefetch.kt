@@ -478,7 +478,7 @@ internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = 
     host.waitsForJs = false
     host.activeLists.measureEach { list ->
         // The page can have taken it away in the event of an earlier one.
-        if (list.isActive) list.jsListens()
+        list.jsListens()
         false
     }
     noteDevShown("hydrated")
