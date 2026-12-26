@@ -26,8 +26,8 @@ const scrollers = `
   <ScrollView testID="scroll" style={{ position: 'absolute', top: 200, left: 10, width: 100, height: 100 }}>
     <View style={{ height: 2000 }}><Text>long</Text></View>
   </ScrollView>
-  <View style={{ position: 'absolute', top: 200, left: 120, width: 100, height: 100 }}>
-    <List testID="rows" data={numbers} itemHeight={20} keyExtractor={(n) => 'n' + n} style={{ height: 100 }}
+  <View testID="rows" style={{ position: 'absolute', top: 200, left: 120, width: 100, height: 100 }}>
+    <List data={numbers} itemHeight={20} keyExtractor={(n) => 'n' + n} style={{ height: 100 }}
       renderItem={({ item }) => <Text>{'n' + item}</Text>} />
   </View>`;
 
@@ -316,23 +316,21 @@ describe.each(renderers)('%s', (renderer) => {
 
   layers('a scrolled ScrollView and List in a layer stay where they are when a lower layer opens', async (page) => {
     await set(page, { high: true });
-    /** Per scroller: its offset, and what is drawn in its middle. */
-    const seen = () =>
+    // Per scroller: its offset, and what is drawn in its middle.
+    const seen = (scrollTo?: number) =>
       page.evaluate(
-        (selectors) =>
+        ([selectors, offset]) =>
           selectors.map((selector) => {
-            const inside = document.querySelector(selector)!;
-            const { x, y, width, height } = inside.getBoundingClientRect();
+            const place = document.querySelector(selector)!;
+            const box = [place, ...place.querySelectorAll('*')].find((el) => el.scrollHeight > el.clientHeight + 100)!;
+            if (offset !== undefined) box.scrollTop = offset;
+            const { x, y, width, height } = place.getBoundingClientRect();
             const drawn = document.elementFromPoint(x + width / 2, y + height / 2)!;
-            let box: Element | null = inside;
-            while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
-            return [box?.scrollTop, inside.contains(drawn), drawn.textContent];
+            return [box.scrollTop, place.contains(drawn), drawn.textContent];
           }),
-        ['scroll', 'rows'].map(at),
+        [['scroll', 'rows'].map(at), scrollTo] as const,
       );
-    await page.evaluate((selectors) => {
-      for (const selector of selectors) document.querySelector(selector)!.scrollTop = 735;
-    }, ['scroll', 'rows'].map(at));
+    await seen(735);
     await frames(page);
     const before = await seen();
     assert.deepEqual(
@@ -342,17 +340,16 @@ describe.each(renderers)('%s', (renderer) => {
         [735, true],
       ],
     );
-    assert.equal(before[1][2], 'n39');
+    assert.equal(before[1]![2], 'n39');
     await page.evaluate(() => {
-      (globalThis as any).seen = [];
-      const note = (e: Event) => (globalThis as any).seen.push((e.target as HTMLElement).dataset?.testid);
-      document.addEventListener('scroll', note, true);
+      const scrolled: unknown[] = ((globalThis as any).seen = []);
+      document.addEventListener('scroll', (e) => scrolled.push((e.target as Element).className), true);
     });
-    await set(page, { overlay: true });
-    assert.equal(await topmost(page), 'high');
-    assert.deepEqual(await seen(), before);
-    await set(page, { overlay: false });
-    assert.deepEqual(await seen(), before);
+    for (const overlay of [true, false]) {
+      await set(page, { overlay });
+      assert.equal(await topmost(page), 'high');
+      assert.deepEqual(await seen(), before, `overlay ${overlay}`);
+    }
     assert.deepEqual(await page.evaluate(() => (globalThis as any).seen), [], 'no scroll event');
   });
 
