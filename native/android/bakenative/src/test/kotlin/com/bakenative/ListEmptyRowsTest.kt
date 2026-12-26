@@ -245,6 +245,28 @@ class ListEmptyRowsTest {
         }
     }
 
+    /** A row of 30 is 79 pixels high here and not 78.75. The closed rows keep up to 8 of them laid out above the screen. */
+    @Test
+    @Config(qualifiers = "w800dp-h1200dp-420dpi")
+    fun theReaderStaysHoweverOftenARowAboveChangesItsHeight() {
+        inOneCommit = true
+        var high = 30f
+        val list = listOfTheFirstCommit(200, high = 260f) { if (it < 10) 0f else if (it == 17) high else 30f }
+        val density = activity.resources.displayMetrics.density
+        fun top() = (0 until list.childCount).map(list::getChildAt)
+            .firstOrNull { list.metrics.adapterPosToDataRow(list.getChildAdapterPosition(it)) == 18 }?.let { it.top / density } ?: Float.NaN
+        root.withDeferredListSync { root.host.applyListScrollToIndex(list, 1, 18, false) }
+        settle()
+        assertEquals("SETUP: row 18 is at the upper edge", 0f, top(), 0.5f)
+        assertTrue("SETUP: rows above are laid out", isShown(list, 12))
+        for (change in 1..40) {
+            high = if (change % 2 == 1) 34f else 30f
+            root.withDeferredListSync { root.host.batchRegistry.commit { for (slot in slots.indices) if (rows[slot] >= 0) draw(slot) } }
+            settle()
+            assertEquals("change $change", 0f, top(), 0.5f)
+        }
+    }
+
     @Test
     fun aSectionAboveTheReaderOpensAndClosesOnAScreenOfOnePixelForEachDp() = aSectionAboveTheReaderOpensAndCloses()
 
