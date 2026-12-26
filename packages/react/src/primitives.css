@@ -39,7 +39,7 @@
   }
   /* A web List that scrolls inside itself. Its rows are placed absolutely in one grid cell, which is the box inside
      the padding. The cell is as high as all the rows, without inserting a child, and an alignment of the app does
-     not move it. */
+     not move it. A List of Octane has a child around the rows instead (list.tsrx), where a grid was slower. */
   :where(.bake-view[data-bake-virtual]) {
     display: grid; grid-template: auto / minmax(0, 1fr); align-content: start !important; box-sizing: border-box;
   }

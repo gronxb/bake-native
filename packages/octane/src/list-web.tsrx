@@ -18,6 +18,6 @@ export function WebListBox(p) @{
   >{p.children}</div>
 }
 
-export function WebListSpacer(p) @{
-  <div style={p.style} aria-hidden={p['aria-hidden']}>{p.children}</div>
+export function WebListRows(p) @{
+  <div style={p.style}>{p.children}</div>
 }

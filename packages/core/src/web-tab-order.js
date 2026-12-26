@@ -24,7 +24,10 @@ export function isTabStop(el) {
 
 /** The two runs of slots, or null when the document has the rows in order. */
 function runs(list) {
-  const slots = [...list.children].filter((el) => el.hasAttribute('data-bake-slot'));
+  // The rows stand in the list itself or all in one child of it.
+  const first = list.firstElementChild;
+  const box = !first || first.hasAttribute('data-bake-slot') ? list : first;
+  const slots = [...box.children].filter((el) => el.hasAttribute('data-bake-slot'));
   const top = (el) => parseFloat(el.style.top);
   const cut = slots.findIndex((el, i) => i > 0 && top(el) < top(slots[i - 1]));
   return cut < 0 ? null : { lead: slots.slice(0, cut), tail: slots.slice(cut) };

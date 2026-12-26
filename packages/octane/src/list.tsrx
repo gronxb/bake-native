@@ -1,4 +1,4 @@
-import { WebSlotBox, WebListBox, WebListSpacer } from './list-web.tsrx';
+import { WebSlotBox, WebListBox, WebListRows } from './list-web.tsrx';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'octane';
 import { octaneStyle, withDefaults } from './style.js';
 import { host } from '@bake-native/core';
@@ -45,12 +45,17 @@ function NativeListBox(p) @{
 }
 const ListBox = WEB ? WebListBox : NativeListBox;
 
-function NativeListSpacer(p) @{
-  <bake-container style={p.style} aria-hidden={p['aria-hidden']}>{p.children}</bake-container>
+// The box inside the padding of a web List that scrolls inside itself. It is as high as all the rows, which are placed
+// in it. React has no such child, because the children of its List are counted as those of a native one, and lays its
+// rows in a grid cell (primitives.css). Here the grid made an update 3 to 5 % slower. The height is not a value on the
+// List itself: the browser would style the List again at each change.
+function NativeListRows(p) @{
+  <bake-container style={p.style}>{p.children}</bake-container>
 }
-const ListSpacer = WEB ? WebListSpacer : NativeListSpacer;
-// Its height is not a value on the List itself: the browser would style the List again at each change.
-const spacerStyle = (height) => ({ gridArea: '1 / 1', height: height + 'px', width: '1px' });
+const ListRows = WEB ? WebListRows : NativeListRows;
+const rowsStyle = (height) => ({
+  position: 'relative', flexShrink: 0, width: '100%', minHeight: '100%', height: height + 'px',
+});
 
 function scrollAreaStyle(style) {
   if (typeof style === 'string') return 'position:relative;overflow-y:auto;' + style;
@@ -110,6 +115,19 @@ function VirtualSlot(props) @{
         <>{props.renderItem({ item: props.data[i], index: i })}</>
       }
     </SlotBox>
+  }
+}
+
+function VirtualSlots(props) @{
+  @for (const slot of props.view.slots; key slot.id) {
+    <VirtualSlot
+      slot={slot}
+      data={props.data}
+      itemHeight={props.itemHeight}
+      view={props.view}
+      recycleViews={props.recycleViews}
+      renderItem={props.renderItem}
+    />
   }
 }
 
@@ -576,20 +594,21 @@ export function BakeList(props) @{
       style={scrollAreaStyle(style)}
       data-bake-virtual={h + ' ' + n + ' ' + Math.max(initialPool, timelineRows.length) + ' ' + overscan}
     >
-      <ListSpacer style={spacerStyle(rowsHeight)} aria-hidden="true" />
-      @for (const row of timelineRows; key row.key) {
-        <TimelineWebRow
-          index={row.index}
-          item={props.data[row.index]}
-          top={row.top}
-          itemHeight={h}
-          dynamic={dynamic}
-          keyExtractor={keyExtractor}
-          recycleItems={recycleItems}
-          renderItem={props.renderItem}
-          onMeasure={rounds?.measure}
-        />
-      }
+      <ListRows style={rowsStyle(rowsHeight)}>
+        @for (const row of timelineRows; key row.key) {
+          <TimelineWebRow
+            index={row.index}
+            item={props.data[row.index]}
+            top={row.top}
+            itemHeight={h}
+            dynamic={dynamic}
+            keyExtractor={keyExtractor}
+            recycleItems={recycleItems}
+            renderItem={props.renderItem}
+            onMeasure={rounds?.measure}
+          />
+        }
+      </ListRows>
     </ListBox>
   } @else {
     <ListBox
@@ -604,17 +623,11 @@ export function BakeList(props) @{
       }}
     >
       @if (scrollInside) {
-        <ListSpacer style={spacerStyle(rowsHeight)} aria-hidden="true" />
-      }
-      @for (const slot of slotWindow.slots; key slot.id) {
-        <VirtualSlot
-          slot={slot}
-          data={props.data}
-          itemHeight={h}
-          view={slotWindow}
-          recycleViews={recycleViews}
-          renderItem={props.renderItem}
-        />
+        <ListRows style={rowsStyle(rowsHeight)}>
+          <VirtualSlots data={props.data} itemHeight={h} view={slotWindow} recycleViews={recycleViews} renderItem={props.renderItem} />
+        </ListRows>
+      } @else {
+        <VirtualSlots data={props.data} itemHeight={h} view={slotWindow} recycleViews={recycleViews} renderItem={props.renderItem} />
       }
     </ListBox>
   }

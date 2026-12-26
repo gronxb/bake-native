@@ -24,13 +24,9 @@
     flex-direction: column;
     box-sizing: border-box;
   }
-  /* A web List that scrolls inside itself. Its rows are placed absolutely in one grid cell, which is the box inside
-     the padding. An alignment of the app does not move it. */
+  /* A web List that scrolls inside itself. */
   :where(.bake-view[data-bake-virtual]) {
-    display: grid; grid-template: auto / minmax(0, 1fr); align-content: start !important; box-sizing: border-box;
-  }
-  :where(.bake-view[data-bake-virtual] > [data-bake-slot]) {
-    grid-area: 1 / 1 / 2 / 2;
+    display: block; box-sizing: border-box;
   }
 
   :where(bake-container) {
