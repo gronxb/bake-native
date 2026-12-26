@@ -52,6 +52,18 @@ impl<H: NativeHostConfig> Doc<H> {
         }
     }
 
+    /// Nothing holds `node` at the edge of its scroller any more, and its view knows it. Returns the host calls.
+    pub(super) unsafe fn clear_sticky(&mut self, node: *mut Node) -> u32 {
+        if (*node).applied.sticky.take().is_none()
+            || (*node).view.is_null()
+            || !self.host.supports(|h| h.set_sticky.is_some())
+        {
+            return 0;
+        }
+        self.host.set_sticky(H::view_from_raw((*node).view), None);
+        1
+    }
+
     pub(super) unsafe fn sync_lifted_frame(
         &mut self,
         node: *mut Node,
