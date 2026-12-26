@@ -2,7 +2,9 @@ use super::*;
 
 impl DocCore {
     pub unsafe fn start_transition(&mut self, tr: ActiveTransition) {
-        self.motion.start_transition(tr);
+        if !(*tr.node).removed {
+            self.motion.start_transition(tr);
+        }
     }
 
     pub unsafe fn tick_motion(&mut self, now_ms: f64) -> Vec<MotionCompletion> {

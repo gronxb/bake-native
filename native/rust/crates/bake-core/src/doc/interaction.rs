@@ -286,6 +286,9 @@ impl DocCore {
     /// nothing. `input.host_focused` is what the host did, `input.focused` what the app wants. While a
     /// wish waits for its view the two differ, and a report does not undo the wish.
     pub unsafe fn focus_reported(&mut self, node: *mut Node, focused: bool) {
+        if !node.is_null() && (*node).removed {
+            return; // Late: its removal took the focus from it already.
+        }
         let input = &mut self.input;
         let waits = input.focused != input.host_focused;
         input.host_focused = match focused {

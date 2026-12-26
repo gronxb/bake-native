@@ -107,6 +107,42 @@ fn a_page_on_the_screen_stays_and_a_held_node_too() {
     });
 }
 
+#[test]
+fn javascript_reads_zeros_from_a_removed_node_and_its_writes_do_nothing() {
+    with_root(|doc, rt, _| {
+        eval(
+            rt,
+            r#"
+            function check(ok, what) { if (!ok) throw Error(what); }
+            open();
+            var kept = page[7], top = page[0];
+            b.attr(kept, "style", "width: 40px; height: 20px; flex-shrink: 0;");
+            b.commit();
+            var key = b.key(kept);
+            check(b.rect(kept).width === 40 && b.computedStyle(kept, "width") === "40px", "SETUP");
+            close();
+            for (var node of [kept, top]) {
+              b.attr(node, "style", "width: 50px");
+              b.opacity(node, 0.5);
+              check(!b.transform(node, 2, 0, 0, 2, 4, 8), "transform");
+              b.scrollTo(node, 0, 17, true);
+              b.focus(node, true);
+              b.insert(root, node, null);
+              b.insert(node, home, null);
+              b.remove(root, node);
+              b.commit();
+              var r = b.rect(node), s = b.scrollSize(node);
+              check(r.width === 0 && r.height === 0, "rect");
+              check(s.width === 0 && s.height === 0, "scroll size");
+              check(b.computedStyle(node, "width") === "", "style");
+            }
+            check(b.key(kept) === key, "late events are still told apart by it");
+        "#,
+        );
+        unsafe { assert_eq!((*doc.root).children.len(), 1, "only the page that stays") };
+    });
+}
+
 /// Hermes' own thread may still give nodes back while the runtime ends. Nobody may be woken for them then.
 #[test]
 fn the_runtime_can_end_right_after_a_trim() {

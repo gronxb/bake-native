@@ -538,7 +538,7 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
 /// Use [`bounding_client_rect_in_window`] (or `DocCore::measure_in_window`)
 /// for JS-facing `getBoundingClientRect()` and `measureInWindow()` OS window coordinates.
 pub unsafe fn bounding_client_rect(node: *const Node) -> Frame {
-    if node.is_null() || (*node).computed.display == crate::tags::DISPLAY_NONE {
+    if node.is_null() || (*node).removed || (*node).computed.display == crate::tags::DISPLAY_NONE {
         return Frame::default();
     }
     let f = (*node).applied.frame.unwrap_or_default();
@@ -577,7 +577,7 @@ pub unsafe fn bounding_client_rect_in_window(
     root_origin_x: f32,
     root_origin_y: f32,
 ) -> Frame {
-    if node.is_null() || (*node).computed.display == crate::tags::DISPLAY_NONE {
+    if node.is_null() || (*node).removed || (*node).computed.display == crate::tags::DISPLAY_NONE {
         return Frame::default();
     }
     let mut rect = bounding_client_rect(node);
