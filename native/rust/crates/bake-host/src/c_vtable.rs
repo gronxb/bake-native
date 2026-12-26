@@ -406,7 +406,7 @@ impl NativeHostConfig for CHostVTable {
     #[inline(always)]
     fn set_focus(&mut self, view: Self::View, change: FocusChange) {
         if let Some(f) = self.set_focus {
-            unsafe { f(self.ctx, view, change as u8) };
+            unsafe { f(self.ctx, view, if change as u8 == 2 { 1 } else { change as u8 }) };
         }
     }
 
