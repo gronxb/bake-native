@@ -155,6 +155,7 @@ export {
   registrationFiles,
   writeRegistration,
 } from './link/register.ts';
+export { appFolderProblem } from './link/app-directories.ts';
 export { desktopPluginFiles } from './link/desktop-plugin.ts';
 export { desktopPluginMacFiles } from './link/desktop-plugin-mac.ts';
 export { desktopPluginWindowsFiles } from './link/desktop-plugin-windows.ts';

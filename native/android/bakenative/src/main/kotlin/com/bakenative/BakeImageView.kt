@@ -461,7 +461,7 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
             natHDp = 0f
             setImageBitmap(null)
             loadState = 2
-            lastErrorMessage = "missing image: $src"
+            lastErrorMessage = BakeFileAddress.refusal(src) ?: "missing image: $src"
             scheduleLoadNotification(src)
         }
     }

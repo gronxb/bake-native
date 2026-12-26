@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { BakeConfig } from '../src/config.js';
-import { renderAndroidPermissionsManifest, type ResolvedPermissions } from '@bake-native/codegen';
+import { appFolderProblem, renderAndroidPermissionsManifest, type ResolvedPermissions } from '@bake-native/codegen';
 import { buildXcodeGenGreenfieldDeps, readGreenfieldAppleDeps } from '../src/ios-greenfield-deps.js';
 import { ANDROID_LAUNCH_THEME, androidSplash, iosSplash } from './splash-files.js';
 
@@ -260,6 +260,8 @@ export function standaloneApp(value: unknown, root: string, fail: (what: string)
     const { appId, icon } = target === 'mac' ? mac : windows;
     if (!appId || (target === 'mac' ? !APPLE_ID.test(appId) : appId.length > 128))
       fail(`set app.appId or app.${target}.appId to a reverse-DNS identifier valid on ${target}`);
+    const problem = appFolderProblem(target, appId);
+    if (problem) fail(`app.appId or app.${target}.appId: ${problem}`);
     return { appId, name, publisher, copyright, icon, window, tray: trayFields && { click, menu } };
   }
   return { resolveTarget, resolveDesktop };

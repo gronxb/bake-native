@@ -310,6 +310,8 @@ export interface ListWindow<T = unknown> {
   readonly count: number;
   readonly capacity: number;
   readonly first: number;
+  /** The value of `data-bake-list-rows` on a native list. */
+  readonly rows: string | undefined;
   row(slot: ListSlot): number;
   key(index: number): string;
   rowChange(slot: ListSlot): number | undefined;
@@ -340,16 +342,20 @@ export declare function createListSlotPool(
   waitWhile(inUse?: () => boolean): void;
   bind(slot: number, index: number, endPress?: () => void): void;
   onBind(event: { slot: number; position: number; endPress?: () => void }): void;
+  /** `data-bake-scroll-index` for a row of the data that the list shows now. */
+  scrollCommand(index: number, animated?: boolean): string;
   dispose(): void;
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
-export declare function detectPrependDelta(
-  data: readonly unknown[],
-  prevCount: number,
-  prevFirstKey: unknown,
-  keyExtractor?: (item: any, index: number) => unknown,
-): number;
+export declare function createMeasureRounds(list: {
+  apply(row: number, key: string, height: number): boolean;
+  hasRow(row: number, key: string): boolean;
+}): {
+  measure(row: number, key: string, height: number): void;
+  rendered(): void;
+  stop(): void;
+};
 export declare function virtualLast(
   scrollY: number,
   top: number,

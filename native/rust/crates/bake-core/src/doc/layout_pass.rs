@@ -11,6 +11,7 @@ impl DocCore {
             external_header: self.external_header,
             external_tabbar: self.external_tabbar,
             switch_size: self.switch_size.known(),
+            fonts: self.fonts.clone(),
         });
 
         // Release the cache borrow between passes so queries can restyle the document.
@@ -19,7 +20,8 @@ impl DocCore {
                 let mut metrics = measurement::Measurement {
                     hooks: self.hooks, run_advances: self.run_advances, word_advances: self.word_advances, host,
                     cache: &mut self.text_cache, dpr,
-                    char_advances: self.char_advances, field_fonts: &mut self.field_fonts, signs: &mut self.signs,
+                    char_advances: self.char_advances, fonts: &self.fonts, signs: &mut self.signs,
+                    kerning: &mut self.kerning,
                 };
                 let layout = &mut self.layout;
                 let clamps = {
@@ -60,7 +62,8 @@ impl DocCore {
         let mut metrics = measurement::Measurement {
             hooks: self.hooks, run_advances: self.run_advances, word_advances: self.word_advances, host,
             cache: &mut self.text_cache, dpr,
-            char_advances: self.char_advances, field_fonts: &mut self.field_fonts, signs: &mut self.signs,
+            char_advances: self.char_advances, fonts: &self.fonts, signs: &mut self.signs,
+            kerning: &mut self.kerning,
         };
         let mut measure = text_measure::measurer(
             &mut metrics,

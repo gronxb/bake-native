@@ -1,3 +1,5 @@
+use bake_core::list_place::{RowEdit, move_with_rows};
+
 /// Fenwick tree (Binary Indexed Tree) storing per-row height deltas from `default_height`.
 /// Provides O(log N) prefix sums, O(log N) height updates, and O(log^2 N) offset lookup.
 #[derive(Debug, Clone)]
@@ -5,6 +7,7 @@ pub struct HeightIndex {
     default_height: f32,
     count: usize,
     deltas: Vec<f32>,
+    measured: Vec<bool>,
     bit: Vec<f32>,
 }
 
@@ -16,6 +19,7 @@ impl HeightIndex {
             count,
             // Fixed-size lists need no per-row storage.
             deltas: Vec::new(),
+            measured: Vec::new(),
             bit: Vec::new(),
         }
     }
@@ -55,29 +59,35 @@ impl HeightIndex {
         let next_h = height.max(1.0);
         let cur_h = self.row_height(row);
         let diff = next_h - cur_h;
-        if diff.abs() <= 0.5 {
-            return None;
-        }
         if self.deltas.is_empty() {
             self.deltas.resize(self.count, 0.0);
+            self.measured.resize(self.count, false);
             self.bit.resize(self.count + 1, 0.0);
+        }
+        // Also a height equal to the default is a measured one.
+        self.measured[row] = true;
+        if diff.abs() <= 0.5 {
+            return None;
         }
         self.deltas[row] = next_h - self.default_height;
         self.bit_add(row + 1, diff);
         Some(diff)
     }
 
-    /// Shift all measured heights right by `delta` (when items are prepended at index 0),
-    /// filling `0..delta` with `default_height`.
-    pub fn prepend(&mut self, delta: usize) {
-        if delta == 0 || self.count == 0 {
+    /// Whether `row` has shown its own height already.
+    pub fn is_measured(&self, row: usize) -> bool {
+        self.measured.get(row).copied().unwrap_or(false)
+    }
+
+    /// Move the measured heights with their rows. New rows have the default height.
+    pub fn apply_edits(&mut self, edits: &[RowEdit], new_count: usize) {
+        self.count = new_count;
+        if self.measured.is_empty() {
             return;
         }
-        self.count += delta;
-        if !self.deltas.is_empty() {
-            self.deltas.splice(..0, std::iter::repeat_n(0.0, delta));
-            self.rebuild_bit();
-        }
+        self.deltas = move_with_rows(&self.deltas, edits, 0.0, new_count);
+        self.measured = move_with_rows(&self.measured, edits, false, new_count);
+        self.rebuild_bit();
     }
 
     /// Resize item count / default height. Preserves existing measured heights when `dynamic`
@@ -90,6 +100,7 @@ impl HeightIndex {
             self.count = new_count;
             if !self.deltas.is_empty() {
                 self.deltas.resize(new_count, 0.0);
+                self.measured.resize(new_count, false);
                 self.rebuild_bit();
             }
         }
@@ -203,20 +214,29 @@ mod tests {
             heights.row_window(20.0, 30.0, usize::MAX),
             (0, heights.len())
         );
-        assert_eq!(heights.deltas.capacity() + heights.bit.capacity(), 0);
+        assert_eq!(heights.deltas.capacity() + heights.measured.capacity() + heights.bit.capacity(), 0);
     }
 
     #[test]
-    fn prepend_and_truncation_preserve_only_surviving_measurements() {
+    fn edits_and_truncation_preserve_only_surviving_measurements() {
         let mut heights = HeightIndex::new(3, 10.0);
         heights.set_measured(0, 12.5);
         heights.set_measured(2, 18.0);
-        heights.prepend(2);
+        heights.apply_edits(&[RowEdit { at: 0, removed: 0, added: 2 }], 5);
         heights.resize(4, 10.0, true);
         heights.resize(5, 10.0, true);
         assert_eq!(heights.total_height(), 52.5);
         assert_eq!(heights.row_window(20.0, 32.5, 0), (2, 4));
         assert_eq!(heights.set_measured(5, 20.0), None);
         assert_eq!(heights.set_measured(1, f32::NAN), None);
+
+        // Rows [10, 10, 12.5, 10, 10]: the measured row leaves, and one comes behind the first.
+        assert!(heights.is_measured(2));
+        heights.apply_edits(
+            &[RowEdit { at: 1, removed: 0, added: 1 }, RowEdit { at: 2, removed: 1, added: 0 }],
+            5,
+        );
+        assert!((0..5).all(|row| !heights.is_measured(row)));
+        assert_eq!(heights.total_height(), 50.0);
     }
 }

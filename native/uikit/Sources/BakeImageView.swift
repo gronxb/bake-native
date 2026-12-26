@@ -323,7 +323,7 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
         var st = Darwin.stat()
         return stat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG
       }
-      if let dir = bundleDirectory, !src.hasPrefix("/"), !src.hasPrefix("file://"), !src.hasPrefix("asset://") {
+      if let dir = bundleDirectory, !src.hasPrefix("/"), !BakeFileAddress.isOne(src), !src.hasPrefix("asset://") {
         let rel = src.hasPrefix("./") ? String(src.dropFirst(2)) : src
         let direct = dir.appendingPathComponent(rel)
         if isRegularFile(direct.path) {
@@ -341,8 +341,6 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
         }
       } else if let resolved = BakeResourceLoader.resolveURL(src, bundleDirectory: bundleDirectory), resolved.isFileURL {
         fileURL = resolved
-      } else if src.hasPrefix("file://") {
-        fileURL = URL(string: src) ?? URL(fileURLWithPath: String(src.dropFirst(7)))
       } else if isRegularFile(src) {
         fileURL = URL(fileURLWithPath: src)
       }
@@ -406,7 +404,7 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
       applyDecodedImage(nil)
       layoutImageContent()
       loadState = 2
-      lastErrorMessage = "missing image: \(src)"
+      lastErrorMessage = BakeFileAddress.refusal(of: src) ?? "missing image: \(src)"
     }
     scheduleLoadNotification(expectedSrc: src)
   }
