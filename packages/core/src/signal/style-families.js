@@ -10,6 +10,8 @@
 // mask stays `0` and all unrelated families remain on the O(1) numeric `STYLE_KEY` fast path.
 
 // Each tuple: [memberKeys, directStyleKeysToStrip, independentLonghands?]
+import { isUnitless } from './extra-css.js';
+
 const FAMILY_DEFS = [
   [
     ['padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'paddingHorizontal', 'paddingVertical'],
@@ -221,22 +223,6 @@ const COLOR_FAMILY_KEYS = /* @__PURE__ */ new Set([
   'outlineColor',
 ]);
 
-const UNITLESS_FAMILY_KEYS = /* @__PURE__ */ new Set([
-  'flex',
-  'flexGrow',
-  'flexShrink',
-  'fontWeight',
-  'lineHeight',
-  'gridArea',
-  'gridRow',
-  'gridRowStart',
-  'gridRowEnd',
-  'gridColumn',
-  'gridColumnStart',
-  'gridColumnEnd',
-  'scale',
-]);
-
 const BARE_NUM_STR_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
 
 /** Family bit that `k` belongs to (`0` if standalone). */
@@ -289,14 +275,14 @@ export function serializeFamilyStyleDecl(k, v, toCssPropName, formatTransformCss
     const trimmed = v.trim();
     if (!trimmed) return '';
     formatted =
-      !UNITLESS_FAMILY_KEYS.has(k) && BARE_NUM_STR_RE.test(trimmed)
+      !isUnitless(toCssPropName(k)) && BARE_NUM_STR_RE.test(trimmed)
         ? trimmed === '0'
           ? '0'
           : `${trimmed}px`
         : trimmed;
   } else if (typeof v === 'number' && Number.isFinite(v)) {
     if (COLOR_FAMILY_KEYS.has(k)) formatted = formatArgb(v);
-    else if (UNITLESS_FAMILY_KEYS.has(k)) formatted = String(v);
+    else if (isUnitless(toCssPropName(k))) formatted = String(v);
     else formatted = v === 0 ? '0' : `${v}px`;
   } else {
     return '';

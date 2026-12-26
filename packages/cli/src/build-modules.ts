@@ -19,6 +19,7 @@ import {
   writeRegistration,
   type ResolvedPermissions,
 } from '@bake-native/codegen';
+import { desktopAppId, type AppIds } from './app-id.ts';
 import { materializeAppleRuntime } from './apple-runtime.ts';
 import { intlLibraryFiles } from './intl-library-files.ts';
 import { repo } from './toolchain.js';
@@ -65,6 +66,7 @@ export function linkModules(
   iosMinimumOSVersion?: string,
   permissions?: ResolvedPermissions,
   intl?: IntlLink,
+  appIds?: AppIds,
 ) {
   const dir = join(root, '.bake/native', target);
   const specs = appModuleSpecs(root);
@@ -97,6 +99,7 @@ export function linkModules(
     appModules,
     specs,
     out: dir,
+    appId: target === 'mac' || target === 'windows' ? desktopAppId(target, appIds, root) : undefined,
   });
   const result: Record<string, any> = {
     dir,

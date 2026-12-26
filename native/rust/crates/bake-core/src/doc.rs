@@ -12,6 +12,8 @@ mod scroll_limit;
 mod scroll_wish;
 mod computed_style;
 mod dump_paints;
+mod fixed_text;
+mod font_cache;
 mod font_metrics;
 mod host_apply;
 mod host_content;
@@ -52,20 +54,24 @@ pub use switch_size::SwitchSizeFn;
 mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
+mod text_sign;
 mod measurement;
 mod touch;
 pub use touch::*;
 mod transitions;
 mod tree;
+mod trim;
 mod unbroken;
 
 pub use callbacks::{
     CanvasPresenter, CharAdvancesFn, DocHooks, EllipsisWidthFn, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
 };
+pub(crate) use font_cache::FontCache;
 pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
 use layout_state::LayoutState;
 use paint::{build_applied_text_meta, build_applied_visual, painted_background};
 pub use text::apply_text_transform;
+pub use trim::{ReleaseWake, TRIM_MOTION_FRAMES, Trim, TrimScreen};
 pub use text_breaks::strip_display_trailing_hard_break;
 use text::{
     apply_word_break_opportunities, balance_text_lines, expand_tabs, min_content_token_weight,
@@ -138,6 +144,8 @@ unsafe impl Send for ReleasePtr {}
 pub(crate) struct PendingReleases {
     items: Vec<ReleasePtr>,
     closed: bool,
+    /// Set by a trim, see `DocCore::begin_trim`.
+    wake: Option<ReleaseWake>,
 }
 
 pub(crate) type ReleaseQueue = Arc<Mutex<PendingReleases>>;
@@ -175,7 +183,9 @@ pub struct DocCore {
     pub present_canvas: Option<CanvasPresenter>,
     hooks: DocHooks,
     pub text_cache: bake_services::TextMeasureCache,
-    field_fonts: char_widths::CharWidthCache,
+    fonts: std::rc::Rc<std::cell::RefCell<FontCache>>,
+    signs: text_sign::SignCache,
+    kerning: inline_text::kerning::KerningCache,
     pub keyboard: keyboard::KeyboardSignal,
     pub layout_runs: u64,
     pub paint_records: u64,
@@ -202,6 +212,8 @@ pub struct DocCore {
     /// While a `MediaQueryList` has a listener: the changes of the environment that JS was told of.
     media_watch: Option<u32>,
     scroll_moves: Vec<*mut Node>,
+    /// What the host has. `NAN` before the first layout, so every document sends its own once.
+    page_height: f32,
     scroll_wishes: Vec<scroll_wish::ScrollWish>,
     unreported_scrolls: Vec<u64>,
     page_background: page_background::PageBackground,
@@ -224,6 +236,10 @@ pub struct DocCore {
     banners: Vec<*mut Node>,
     has_visible_banner: bool,
     pub live_nodes: u32,
+    /// JavaScript still held a node when it was removed. A collection can free it.
+    removed_since_trim: bool,
+    /// Frames that the trim has waited for a motion.
+    trim_waited: u8,
     pub css: CssEngine,
     pub custom_views: CustomViewRegistry,
     pub overlays: OverlayStack,
@@ -255,7 +271,9 @@ impl DocCore {
     fn new(hooks: DocHooks) -> Self {
         Self {
             text_cache: bake_services::TextMeasureCache::new(2048),
-            field_fonts: Default::default(),
+            fonts: Default::default(),
+            signs: Default::default(),
+            kerning: Default::default(),
             keyboard: Default::default(),
             layout_runs: 0,
             paint_records: 0,
@@ -280,6 +298,7 @@ impl DocCore {
             layout_reported: 0,
             media_watch: None,
             scroll_moves: Vec::new(),
+            page_height: f32::NAN,
             scroll_wishes: Vec::new(),
             unreported_scrolls: Vec::new(),
             page_background: Default::default(),
@@ -297,6 +316,8 @@ impl DocCore {
             banners: Vec::new(),
             has_visible_banner: false,
             live_nodes: 0,
+            removed_since_trim: false,
+            trim_waited: 0,
             css: CssEngine::new(),
             custom_views: CustomViewRegistry::new(),
             overlays: OverlayStack::default(),

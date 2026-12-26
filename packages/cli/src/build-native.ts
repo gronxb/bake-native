@@ -37,6 +37,7 @@ import { rangeAccepts } from './third-party.js';
 import { LAZY_CHUNK_RUNTIME, sha256, type NativeExtraChunk } from './native-chunks.ts';
 import { throwErrors, webOnlyReport } from './build-checks.ts';
 import { appName } from './app-name.ts';
+import { manifestViewportFit } from './viewport-fit.ts';
 import { type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { buildNativeSources, type NativeSources } from './build-sources.ts';
 import { previewScreens, type NativePreviews } from './build-preview.ts';
@@ -640,6 +641,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         ...(opts.prefetch !== false && opts.prefetchTokenRefresh
           ? { prefetchTokenRefresh: opts.prefetchTokenRefresh }
           : {}),
+        ...manifestViewportFit(target, opts.viewportFit),
         frame,
         requires,
         ...screenMetadata,
@@ -667,6 +669,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     opts.iosMinimumOSVersion,
     opts.permissions,
     intlLink,
+    opts.appIds,
   );
   failUnpinned();
   // The third-party notices of what the bundle contains (the packages of its modules, the fonts

@@ -105,6 +105,7 @@ const DECL_POOL: Decl[] = [
   { key: 'paddingTop', val: 'calc(10px + 5px)' },
   { key: 'paddingBottom', val: 'var(--pad-b)' },
   { key: 'paddingLeft', val: 6 },
+  { key: 'paddingLeft', val: 'env(safe-area-inset-left)' },
   { key: 'paddingRight', val: '   ' },
   { key: 'paddingLeft', val: Number.NaN },
   { key: 'paddingBottom', val: {} },
@@ -113,6 +114,7 @@ const DECL_POOL: Decl[] = [
   { key: 'marginHorizontal', val: 14 },
   { key: 'marginVertical', val: 6 },
   { key: 'marginTop', val: '2vmin' },
+  { key: 'marginLeft', val: '2vmin' },
   { key: 'marginBottom', val: 8 },
   // Inset family
   { key: 'inset', val: 0 },
@@ -1042,13 +1044,13 @@ function reachedStates(h: InlineOrderHistory): OrderState[] {
     );
   if (
     hasAny(['padding', 'paddingHorizontal', 'paddingVertical', 'paddingTop', 'paddingBottom', 'paddingLeft']) &&
-    hasNonNumStr(['padding', 'paddingTop', 'paddingBottom'])
+    hasNonNumStr(['padding', 'paddingTop', 'paddingBottom', 'paddingLeft'])
   ) {
     out.add('padding-mixed');
   }
   if (
-    hasAny(['margin', 'marginHorizontal', 'marginVertical', 'marginTop', 'marginBottom']) &&
-    hasNonNumStr(['marginTop'])
+    hasAny(['margin', 'marginHorizontal', 'marginVertical', 'marginTop', 'marginBottom', 'marginLeft']) &&
+    hasNonNumStr(['marginTop', 'marginLeft'])
   ) {
     out.add('margin-mixed');
   }
@@ -1227,6 +1229,19 @@ const constructedHistories = [
       ],
     }),
   },
+  // An axis name beside text on the other axis: nothing of it is overwritten.
+  ...(
+    [
+      ['padding-mixed', 'paddingTop', 'env(safe-area-inset-top)', 'paddingHorizontal', 12],
+      ['padding-mixed', 'paddingLeft', 'env(safe-area-inset-left)', 'paddingVertical', 8],
+      ['margin-mixed', 'marginTop', '2vmin', 'marginHorizontal', 14],
+      ['margin-mixed', 'marginLeft', '2vmin', 'marginVertical', 6],
+    ] as const
+  ).map(([state, side, text, axis, value]) => ({
+    name: `${axis} keeps both its sides beside ${side} as text`,
+    enters: [state] as OrderState[],
+    build: (): InlineOrderHistory => ({ form: 'object', declIds: [idx(side, text), idx(axis, value)] }),
+  })),
   {
     name: 'delegated padding handles bare non-zero string, whitespace, NaN, and non-primitive safely',
     enters: ['padding-mixed'] as OrderState[],

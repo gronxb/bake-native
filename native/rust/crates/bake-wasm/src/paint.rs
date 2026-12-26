@@ -214,7 +214,7 @@ fn build_paint_content(
                 max_lines,
                 ellipsis: meta.map_or(
                     n.computed.text_overflow == 1 || n.computed.number_of_lines > 0,
-                    |m| m.text_overflow == 1,
+                    |m| m.text_overflow != 0,
                 ),
                 text_decoration: meta.map_or(n.computed.text_decoration, |m| m.text_decoration),
                 letter_spacing: clean_f32(
@@ -663,13 +663,14 @@ pub(crate) unsafe fn visit_paint(
             effective_clip
         };
 
+    let scroll = n.shown_scroll();
     let next_acc = if is_vp_fixed {
-        (n.scroll_x, n.scroll_y)
+        scroll
     } else {
-        (inherit.acc_scroll.0 + n.scroll_x, inherit.acc_scroll.1 + n.scroll_y)
+        (inherit.acc_scroll.0 + scroll.0, inherit.acc_scroll.1 + scroll.1)
     };
     let next_nearest = if vk == VIEW_KIND_SCROLL || vk == VIEW_KIND_LIST {
-        (n.scroll_x, n.scroll_y)
+        scroll
     } else {
         inherit.nearest_scroll
     };
@@ -686,8 +687,8 @@ pub(crate) unsafe fn visit_paint(
             b: 0.0,
             c: 0.0,
             d: 1.0,
-            tx: -n.scroll_x,
-            ty: -n.scroll_y,
+            tx: -scroll.0,
+            ty: -scroll.1,
         },
     );
 

@@ -2,6 +2,7 @@
 //! Borrow only the host and cache so Taffy may mutate its own tree during measurement.
 use super::*;
 use bake_services::{MeasuredSize, TextMeasureCache, text_cache::TextMeasureKeyRef};
+use std::cell::RefCell;
 
 pub(super) struct Measurement<'a, H> {
     pub host: &'a mut H,
@@ -9,7 +10,9 @@ pub(super) struct Measurement<'a, H> {
     pub run_advances: Option<RunAdvancesFn>,
     pub cache: &'a mut TextMeasureCache,
     pub char_advances: Option<CharAdvancesFn>,
-    pub field_fonts: &'a mut char_widths::CharWidthCache,
+    pub fonts: &'a RefCell<FontCache>,
+    pub signs: &'a mut text_sign::SignCache,
+    pub kerning: &'a mut inline_text::kerning::KerningCache,
     pub dpr: f32,
 }
 
@@ -36,6 +39,10 @@ impl DocHooks {
 }
 
 impl<H: NativeHostConfig> Measurement<'_, H> {
+    pub unsafe fn font_metrics(&self, styled: Option<StyledFontMetricsFn>, node: &Node) -> Option<HostFontMetrics> {
+        self.hooks.kept_font_metrics(styled, node, self.fonts, self.dpr)
+    }
+
     pub fn available(&self) -> bool {
         self.hooks.measure_text.is_some() || self.host.supports_measure_text()
     }
@@ -146,17 +153,17 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
         Some((w, h))
     }
 
-    /// The width of the "…" a cut line of `n` ends in, kept in the same cache.
-    pub unsafe fn ellipsis_width(&mut self, callback: EllipsisWidthFn, n: &Node, numeric: u8) -> Option<f32> {
+    /// The width of `sign`, which a cut line of `n` ends in, kept in the same cache.
+    pub unsafe fn ellipsis_width(&mut self, callback: EllipsisWidthFn, n: &Node, sign: &str, numeric: u8) -> Option<f32> {
         let i = &n.computed.inherited;
         let families = text_measure::node_font_families(n);
         let italic = i.font_style != 0;
-        let key = TextMeasureKeyRef::new("…", "", i.font_size, i.font_weight, italic, 1, f32::INFINITY, 0., 0., self.dpr)
+        let key = TextMeasureKeyRef::new(sign, "", i.font_size, i.font_weight, italic, 1, f32::INFINITY, 0., 0., self.dpr)
             .with_style(callback as usize, 0, numeric, families);
         if let Some(size) = self.cache.get_ref(&key) {
             return Some(size.width);
         }
-        let width = callback(self.hooks.ctx, families, i.font_size, i.font_weight, italic, numeric)?;
+        let width = callback(self.hooks.ctx, families, sign, i.font_size, i.font_weight, italic, numeric)?;
         self.cache.insert(key.into_owned(), MeasuredSize { width, height: 0. });
         Some(width)
     }
@@ -170,7 +177,9 @@ impl<H: NativeHostConfig> Doc<H> {
             host: &mut self.host,
             cache: &mut self.core.text_cache,
             char_advances: self.core.char_advances,
-            field_fonts: &mut self.core.field_fonts,
+            fonts: &self.core.fonts,
+            signs: &mut self.core.signs,
+            kerning: &mut self.core.kerning,
             dpr: self.core.dpr,
         }
     }
@@ -227,7 +236,9 @@ mod tests {
             host: &mut host,
             cache: &mut cache,
             char_advances: None,
-            field_fonts: &mut Default::default(),
+            fonts: &Default::default(),
+            signs: &mut Default::default(),
+            kerning: &mut Default::default(),
             dpr: 1.,
         };
         for (text, size, weight, lines, width) in [

@@ -9,7 +9,7 @@ export { TabBar } from './ui/navigation.js';
 const SCREEN_STYLE = { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', overflow: 'auto' };
 
 // On native the container of a screen lays out its page as a View does. On the web it is a `div`.
-export function ScreenStack({ screens, renderScreen, onDismiss, stackId, active = true }) {
+export function ScreenStack({ screens, renderScreen, onDismiss, onDismissPrevented, stackId, active = true }) {
   const native = useNativeHost();
   const containerRef = useRef(null);
   const [webHeight, setWebHeight] = useState('100%');
@@ -19,7 +19,10 @@ export function ScreenStack({ screens, renderScreen, onDismiss, stackId, active 
   useLayoutEffect(() => {
     if (stackId) host.activate(active);
   }, [host, stackId, active]);
-  useLayoutEffect(() => host.update(screens, onDismiss), [host, screens, onDismiss]);
+  useLayoutEffect(
+    () => host.update(screens, onDismiss, onDismissPrevented),
+    [host, screens, onDismiss, onDismissPrevented],
+  );
   useLayoutEffect(() => {
     if (native || !active) return;
     return observeWebScreenStackHeight(containerRef.current, setWebHeight);

@@ -309,12 +309,13 @@ unsafe fn hit_test_local<const ANY: bool>(
     }
     let self_matches = inside && pe != 1 && pe != 2 && !n.is_root;
     if pe != 3 && shows_content && !n.children.is_empty() {
-        let child_x = px + n.scroll_x;
-        let child_y = py + n.scroll_y;
+        let scroll = n.shown_scroll();
+        let child_x = px + scroll.0;
+        let child_y = py + scroll.1;
         let test_child = |child: *mut Node| {
             let (ox, oy) = crate::paint_order::lifted_parent_offset(child, node);
             hit_test_node::<ANY>(child, child_x - ox, child_y - oy,
-                acc_sx + n.scroll_x, acc_sy + n.scroll_y, overlays)
+                acc_sx + scroll.0, acc_sy + scroll.1, overlays)
         };
         // Outside release only asks if *any* child covers the point. Its
         // identity and paint rank cannot affect the answer.
@@ -439,8 +440,7 @@ pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
         let f = (*cur).applied.frame.unwrap_or_default();
         let (sdx, sdy) = if viewport_fixed { (0.0, 0.0) } else { sticky_offset_for_node(cur) };
         let (lx, ly) = crate::node::list_slot_offset(cur);
-        let sx = if viewport_fixed { 0.0 } else { (*cur).scroll_x };
-        let sy = if viewport_fixed { 0.0 } else { (*cur).scroll_y };
+        let (sx, sy) = if viewport_fixed { (0.0, 0.0) } else { (*cur).shown_scroll() };
         // The stored frame is relative to the DOM parent, but a top-layer layer
         // does not inherit transforms or scroll offsets from that parent.
         if in_top_layer {
@@ -513,8 +513,7 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
         } else {
             let (csdx, csdy) = if viewport_fixed { (0.0, 0.0) } else { sticky_offset_for_node(cur) };
             let (clx, cly) = crate::node::list_slot_offset(cur);
-            let sx = if viewport_fixed { 0.0 } else { (*cur).scroll_x };
-            let sy = if viewport_fixed { 0.0 } else { (*cur).scroll_y };
+            let (sx, sy) = if viewport_fixed { (0.0, 0.0) } else { (*cur).shown_scroll() };
             if sx != 0.0 || sy != 0.0 {
                 m = Transform2D::multiply(at(-sx, -sy), m);
             }

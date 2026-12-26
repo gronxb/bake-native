@@ -33,11 +33,11 @@ export interface ListProps<Item> {
   recycleViews?: boolean;
   initialCount?: number;
   overscan?: number;
-  /** Pin scroll to the latest/bottom edge and auto-follow streaming appends & height growth (requires `style`). */
+  /** Start at the last row, and follow it while new rows come and it grows (requires `style`). */
   stickyToBottom?: boolean;
   /** Align short content flush with the bottom edge of the scrollport (requires `style`). */
   alignToEnd?: boolean;
-  /** Place row 0 at the bottom and grow older items upward for reverse-chronological timelines (requires `style`). */
+  /** Place row 0 at the bottom, where the list starts, and later rows above it (requires `style`). */
   inverted?: boolean;
   /** Scroll progress callback for bounded `<List>` scrollports (requires `style`). */
   onScroll?: (event: ListScrollEvent) => void;

@@ -84,6 +84,10 @@ internal open class BakeStackFragment : Fragment() {
     /** [isInView] at the last [measure]. */
     private var wasInView = true
 
+    /** The page at a depth of this stack that Back must not remove, by its key. The first page has depth 0. */
+    var protectedPage: (depth: Int) -> String? = { null }
+    var onPrevented: (String) -> Unit = {}
+
     /** False for a tab that is not selected. It leaves Back alone, and so do the stacks in its pages. */
     private var isSelected = true
 
@@ -140,7 +144,7 @@ internal open class BakeStackFragment : Fragment() {
         override fun handleOnBackPressed() {
             sync()
             if (isEnabled) {
-                childFragmentManager.popBackStack()
+                if (!prevent()) childFragmentManager.popBackStack()
             } else {
                 requireActivity().onBackPressedDispatcher.onBackPressed()
             }
@@ -172,6 +176,8 @@ internal open class BakeStackFragment : Fragment() {
     private fun release() {
         onEnded = null
         onHidden = {}
+        protectedPage = { null }
+        onPrevented = {}
         attachedToRuntime = false
         isOpen = false
         marks.clear()
@@ -360,13 +366,27 @@ internal open class BakeStackFragment : Fragment() {
             }
             // The manager is running a transaction. After saved state `onStart` does it.
             if (!done && !manager.isStateSaved) syncLater()
-            back.isEnabled = top === this && !isReachedBySystemBack()
+            // AndroidX added its own callback before this one, so this one is asked first.
+            back.isEnabled = top === this && (topProtected() != null || !isReachedBySystemBack())
         } finally {
             syncing = false
         }
         if (before != wasInView) onHidden()
         if (pages != marks.size || wasOpen != isOpen) syncOthers(activity)
     }
+
+    /** Read from the back stack: a page that is animating out is no longer the top one. */
+    private fun topProtected(): String? =
+        if (isAdded) childFragmentManager.backStackEntryCount.takeIf { it > 0 }?.let(protectedPage) else null
+
+    /** Tells the app that the user tried to leave a page that stays. False when the top page may go. */
+    fun prevent(): Boolean {
+        onPrevented(topProtected() ?: return false)
+        return true
+    }
+
+    /** A page of this stack is protected now, or free again. */
+    fun protectionChanged() = sync()
 
     private fun syncOthers(activity: FragmentActivity?) {
         for (other in stacks.toList()) if (other !== this && other.activity === activity) other.sync()

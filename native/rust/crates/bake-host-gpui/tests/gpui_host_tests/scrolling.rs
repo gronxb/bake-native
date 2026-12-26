@@ -610,3 +610,31 @@ fn translatez_transform_establishes_fixed_containing_block_in_gpui_scene() {
         assert_eq!(unsafe { host.document().hit_test(50.0, 136.0 - scroll_y) }, badge);
     }
 }
+
+/// A scrolled box that stops to scroll draws its content where it starts, and one with `overflow: hidden` keeps it where
+/// it is (Chromium: 0 and 10). When the box scrolls again, the content stands where it was.
+#[test]
+fn gpui_a_box_that_stopped_scrolling_draws_its_content_at_the_start() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    let js = format!(
+        "var sc = __bn.create({view}); var it = __bn.create({view}); \
+         __bn.attr(it, 'style', 'height: 300px; flex-shrink: 0; background-color: red'); \
+         __bn.insert(sc, it, null); __bn.insert(__bn.root(), sc, null); __bn.commit();",
+        view = Tag::View as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "gpui_stopped.js").expect("eval");
+    let (sc, item) = unsafe {
+        let sc = (&(*host.document().root).children)[0];
+        (sc, (&(*sc).children)[0])
+    };
+    let drawn = |host: &mut BakeDesktopHost, overflow: &str| {
+        let style = format!("width: 200px; height: 100px; flex-shrink: 0; overflow: {overflow}");
+        unsafe { host.document_mut().set_attr(sc, "style", Some(&style)) };
+        let scene = host.build_scene(320.0, 480.0, 1.0);
+        scene.records.iter().find(|r| r.node_ptr == item as usize).expect("the item is drawn").bounds.y
+    };
+    let start = drawn(&mut host, "auto");
+    unsafe { host.document_mut().scroll_to(sc, 0.0, 10.0, false) };
+    let seen = ["auto", "visible", "auto", "hidden", "auto"].map(|overflow| start - drawn(&mut host, overflow));
+    assert_eq!(seen, [10.0, 0.0, 10.0, 10.0, 10.0]);
+}

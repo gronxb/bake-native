@@ -23,6 +23,15 @@ internal struct BakeListScrollEvent: Equatable, Sendable {
   let viewportWidth: CGFloat
   let viewportHeight: CGFloat
   let isAtEnd: Bool
+
+  /// Nothing that a listener could see changed.
+  func isClose(to other: BakeListScrollEvent) -> Bool {
+    let pairs = [
+      (x, other.x), (y, other.y), (contentWidth, other.contentWidth), (contentHeight, other.contentHeight),
+      (viewportWidth, other.viewportWidth), (viewportHeight, other.viewportHeight),
+    ]
+    return isAtEnd == other.isAtEnd && pairs.allSatisfy { abs($0 - $1) <= 0.01 }
+  }
 }
 
 /// Fenwick tree (Binary Indexed Tree) storing per-row extent deltas from `defaultExtent`.
@@ -35,6 +44,8 @@ internal struct BakeHeightIndex: Sendable {
   private(set) var defaultExtent: Double
   private(set) var dynamic: Bool
   private var deltas: [Double]
+  /// Whether a row was measured. Its height may be equal to the estimate.
+  private var measured: [Bool]
   private var bit: [Double]
 
   init(count: Int = 0, defaultExtent: CGFloat = 64.0, dynamic: Bool = false) {
@@ -45,9 +56,11 @@ internal struct BakeHeightIndex: Sendable {
     self.dynamic = dynamic
     if dynamic {
       self.deltas = Array(repeating: 0.0, count: n)
+      self.measured = Array(repeating: false, count: n)
       self.bit = Array(repeating: 0.0, count: n + 1)
     } else {
       self.deltas = []
+      self.measured = []
       self.bit = []
     }
   }
@@ -78,11 +91,13 @@ internal struct BakeHeightIndex: Sendable {
   }
 
   /// Updates `row`'s measured extent. Returns the delta (`hNew - hOld`) if changed by > 0.5pt.
+  /// With `mayChange` the row does not count as measured yet.
   @discardableResult
-  mutating func setMeasured(row: Int, extent: CGFloat) -> CGFloat? {
+  mutating func setMeasured(row: Int, extent: CGFloat, mayChange: Bool = false) -> CGFloat? {
     guard dynamic, row >= 0, row < count, extent.isFinite, extent > 0 else {
       return nil
     }
+    if !mayChange { measured[row] = true }
     let nextH = max(1.0, Double(extent))
     let curH = max(1.0, defaultExtent + deltas[row])
     let diff = nextH - curH
@@ -94,21 +109,16 @@ internal struct BakeHeightIndex: Sendable {
     return CGFloat(diff)
   }
 
-  /// Shifts all measured extents right by `delta` (when items are prepended at index 0),
-  /// filling `0..<delta` with `defaultExtent` (0 delta).
-  mutating func prepend(delta: Int) {
-    guard delta > 0 else { return }
-    let nextCount = count + delta
-    if !dynamic {
-      count = nextCount
-      return
-    }
-    var nextDeltas = Array(repeating: 0.0, count: nextCount)
-    for i in 0..<count {
-      nextDeltas[i + delta] = deltas[i]
-    }
+  func isMeasured(_ row: Int) -> Bool {
+    dynamic && row >= 0 && row < count && measured[row]
+  }
+
+  /// Rows came or went and there are `nextCount` now: the measured extents go with their rows.
+  mutating func apply(_ rows: BakeListRows, count nextCount: Int) {
     count = nextCount
-    deltas = nextDeltas
+    guard dynamic else { return }
+    deltas = rows.move(deltas, fill: 0.0, count: nextCount)
+    measured = rows.move(measured, fill: false, count: nextCount)
     rebuildBit()
   }
 
@@ -122,6 +132,7 @@ internal struct BakeHeightIndex: Sendable {
       self.defaultExtent = dh
       self.dynamic = false
       if !deltas.isEmpty { deltas.removeAll(keepingCapacity: false) }
+      if !measured.isEmpty { measured.removeAll(keepingCapacity: false) }
       if !bit.isEmpty { bit.removeAll(keepingCapacity: false) }
       return
     }
@@ -130,6 +141,7 @@ internal struct BakeHeightIndex: Sendable {
       self.defaultExtent = dh
       self.dynamic = true
       self.deltas = Array(repeating: 0.0, count: n)
+      self.measured = Array(repeating: false, count: n)
       self.bit = Array(repeating: 0.0, count: n + 1)
       return
     }
@@ -139,12 +151,14 @@ internal struct BakeHeightIndex: Sendable {
     }
     if n < oldCount {
       deltas.removeLast(oldCount - n)
+      measured.removeLast(oldCount - n)
       bit.removeLast(oldCount - n)
       self.count = n
       return
     }
     // Growing in dynamic mode: preserve existing measured rows and extend BIT.
     deltas.append(contentsOf: repeatElement(0.0, count: n - oldCount))
+    measured.append(contentsOf: repeatElement(false, count: n - oldCount))
     self.count = n
     if oldCount == 0 {
       bit = Array(repeating: 0.0, count: n + 1)
@@ -235,6 +249,9 @@ internal struct BakeListMetrics: Sendable {
   private(set) var scrollOffset: CGFloat = 0
   private(set) var isPinnedToBottom: Bool = false
   private(set) var initializedSticky: Bool = false
+  /// The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list. That ends
+  /// when the reader scrolls, and when rows came or went between the row there and the one that keeps its place.
+  private var holdsTop = false
 
   private var heights = BakeHeightIndex(count: 0, defaultExtent: 64.0, dynamic: false)
 
@@ -262,6 +279,9 @@ internal struct BakeListMetrics: Sendable {
       return CGSize(width: max(0, viewportWidth), height: contentExtent)
     }
   }
+
+  /// A `stickyToBottom` list at its end goes along with that end, whatever changes.
+  var followsItsEnd: Bool { stickyToBottom && isPinnedToBottom }
 
   var maxScroll: CGFloat {
     max(0, contentExtent - viewportExtent)
@@ -328,30 +348,38 @@ internal struct BakeListMetrics: Sendable {
     return max(0, min(maxScroll, rawTarget))
   }
 
-  /// Shifts measured extents right by `delta` when `delta` items are prepended at index 0,
-  /// updates `itemCount`, and preserves the visible scroll anchor for normal and inverted lists.
+  /// Rows came or went and there are `count` now. The measured extents go with their rows, and the row
+  /// that the core chose keeps its place. Returns the new scroll offset.
   @discardableResult
-  mutating func prepend(delta: Int, currentScrollOffset: CGFloat? = nil) -> CGFloat {
-    if let currentScrollOffset {
-      scrollOffset = max(0, currentScrollOffset)
+  mutating func apply(
+    _ rows: BakeListRows, count: Int, currentScrollOffset: CGFloat, onItsWay: Bool = false
+  ) -> CGFloat {
+    let distance = rows.keepsRow ? rowOrigin(at: rows.oldRow) - currentScrollOffset : 0
+    if holdsTop {
+      let upper = heights.rowAtOffset(currentScrollOffset - rowOrigin(at: 0) + 0.5)
+      holdsTop = rows.keepsRow && !rows.changeBetween(upper, rows.oldRow)
     }
-    guard delta > 0, itemCount > 0 else {
-      return scrollOffset
-    }
-    let oldContent = contentExtent
-    heights.prepend(delta: delta)
-    itemCount = heights.count
-    let newContent = contentExtent
-    let newMax = maxScroll
-    if stickyToBottom && isPinnedToBottom {
-      scrollOffset = newMax
-    } else if !inverted && !isPinnedToBottom {
-      let added = max(0, newContent - oldContent)
-      scrollOffset = max(0, min(newMax, scrollOffset + added))
+    heights.apply(rows, count: count)
+    itemCount = count
+    let end = maxScroll
+    let target: CGFloat = if followsItsEnd && !onItsWay {
+      end
+    } else if rows.atStart {
+      inverted || stickyToBottom ? end : 0
+    } else if rows.keepsRow {
+      rowOrigin(at: rows.newRow) - distance
     } else {
-      scrollOffset = max(0, min(newMax, scrollOffset))
+      currentScrollOffset
     }
+    scrollOffset = max(0, min(end, target))
     return scrollOffset
+  }
+
+  /// Whether every row in view has its own height, so that nothing there moves the goal of a scroll any more.
+  func hasItsHeights(at offset: CGFloat) -> Bool {
+    let origin = horizontal ? CGPoint(x: offset, y: 0) : CGPoint(x: 0, y: offset)
+    let size = CGSize(width: viewportWidth, height: viewportHeight)
+    return !dynamicHeight || visibleRowRange(in: CGRect(origin: origin, size: size)).allSatisfy(heights.isMeasured)
   }
 
   /// Contiguous range of row indices intersecting `rect` in content space.
@@ -443,9 +471,9 @@ internal struct BakeListMetrics: Sendable {
       initializedSticky = true
     } else if stickyToBottom && isPinnedToBottom && clampedCount > oldCount {
       scrollOffset = newMax
-    } else if inverted && clampedCount > oldCount && !isPinnedToBottom && viewportExtent > 0 {
-      let added = max(0, newContent - oldContent)
-      scrollOffset = min(newMax, max(0, scrollOffset + added))
+    } else if inverted && clampedCount != oldCount && !isPinnedToBottom && viewportExtent > 0 {
+      // Older rows came or went above the screen: an inverted list counts from its end.
+      scrollOffset = min(newMax, max(0, scrollOffset + newContent - oldContent))
     } else {
       scrollOffset = min(newMax, max(0, scrollOffset))
     }
@@ -473,24 +501,28 @@ internal struct BakeListMetrics: Sendable {
   }
 
   /// Records a measured extent for `row` in dynamic-height mode and computes the anchored scroll offset.
+  /// `mayChange`: the slot was read before a commit confirmed it, so the next height still is the first one.
+  /// `onItsWay`: the list is not at its end yet, it still scrolls there.
   @discardableResult
   mutating func recordMeasuredExtent(
     row: Int,
     extent: CGFloat,
-    currentScrollOffset: CGFloat
+    currentScrollOffset: CGFloat,
+    mayChange: Bool = false,
+    onItsWay: Bool = false
   ) -> (changed: Bool, nextScrollOffset: CGFloat, delta: CGFloat) {
     scrollOffset = max(0, currentScrollOffset)
     guard dynamicHeight, row >= 0, row < itemCount, extent.isFinite, extent > 0 else {
       return (false, scrollOffset, 0)
     }
-    let oldTop = rowOrigin(at: row)
-    guard let delta = heights.setMeasured(row: row, extent: extent) else {
+    let pushes = pushesContent(row)
+    guard let delta = heights.setMeasured(row: row, extent: extent, mayChange: mayChange) else {
       return (false, scrollOffset, 0)
     }
     let newMax = maxScroll
-    if stickyToBottom && isPinnedToBottom {
+    if followsItsEnd && !onItsWay {
       scrollOffset = newMax
-    } else if oldTop < scrollOffset {
+    } else if pushes {
       scrollOffset = min(newMax, max(0, scrollOffset + delta))
     } else {
       scrollOffset = min(newMax, max(0, scrollOffset))
@@ -498,9 +530,21 @@ internal struct BakeListMetrics: Sendable {
     return (true, scrollOffset, delta)
   }
 
+  /// Whether the offset goes along with a new extent of `row`, so that the rows in view stay.
+  private func pushesContent(_ row: Int) -> Bool {
+    let top = rowOrigin(at: row)
+    let bottom = top + rowExtent(at: row)
+    // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
+    if inverted || (stickyToBottom && !holdsTop) { return bottom <= scrollOffset + viewportExtent + 0.5 }
+    // The estimate of a row was never on the screen, so its first height moves nothing below it.
+    // A row that grows later keeps its own top, where it is the first one in view.
+    return top < scrollOffset && !(heights.isMeasured(row) && bottom > scrollOffset)
+  }
+
   /// Called when the user drags or scrolls to `offset` along the main axis.
   @discardableResult
   mutating func onUserScroll(offset: CGFloat) -> Bool {
+    holdsTop = false
     let clamped = min(maxScroll, max(0, offset))
     scrollOffset = clamped
     if stickyToBottom {
@@ -515,6 +559,7 @@ internal struct BakeListMetrics: Sendable {
   /// Called on programmatic `scrollTo` along the main axis.
   @discardableResult
   mutating func onProgrammaticScroll(offset: CGFloat) -> CGFloat {
+    holdsTop = true
     let clamped = min(maxScroll, max(0, offset))
     scrollOffset = clamped
     if stickyToBottom {

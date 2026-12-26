@@ -10,7 +10,7 @@ import okio.ByteString
 import okio.ByteString.Companion.toByteString
 
 internal object BakeWebSocketCloseArgs {
-    // OkHttp 5.3.2's RealWebSocket.close() calls WebSocketProtocol.validateCloseCode(code), which
+    // OkHttp 4.12.0's RealWebSocket.close() calls WebSocketProtocol.validateCloseCode(code), which
     // rejects 0 and 1005 and exposes no zero-arg close(). Synthesize RFC 6455 normal closure (1000)
     // on the wire and tag the close event with wireFallbackCode so JS core maps an echoed 1000 back
     // to 1005 while preserving any different server-chosen code.

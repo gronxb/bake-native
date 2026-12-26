@@ -64,7 +64,15 @@ export default defineConfig({
 
 Rebuild with `npx bake run ios` or `npx bake run android`. Close the app and tap its icon to see the logo.
 
-[Use different artwork on Android](/docs/reference/config-mobile#android-splash).
+[Use different artwork on Android](/docs/reference/config-mobile#android-splash) or [add a dark variant](/docs/reference/config-mobile#dark-splash).
+
+## Page and screen edges
+
+### Draw behind the status bar (`viewportFit`) [#viewport-fit]
+
+`'auto'`, the default, starts the page below the status bar. `'cover'` gives it the whole screen on iOS and on Android 11 or newer. Any other value is an error.
+
+It does not change a screen inside another app. This field needs the next release. [Pad the content when the page covers the screen](/docs/reference/api-safe-area-view#viewport-fit).
 
 ## Desktop packaging
 

@@ -14,8 +14,8 @@ use crate::doc::ReleaseQueue;
 use crate::layout::LayoutNodeId;
 use crate::style::{Applied, InheritedStyle, StyleComputed, StyleSpecified};
 use crate::tags::{
-    Tag, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_FLEX, VIEW_KIND_CONTROL, VIEW_KIND_SCROLL,
-    VIEW_KIND_TEXT, VIEW_KIND_VIEW,
+    Tag, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_FLEX, VIEW_KIND_CONTROL, VIEW_KIND_LIST,
+    VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
 };
 
 pub const DIRTY_STYLE: u16 = 1 << 0;
@@ -419,6 +419,25 @@ impl Node {
         }
         base
     }
+
+    /// The offset that moves the content of this box now (CSSOM View §4). `scroll_x` and `scroll_y` outlive a time in
+    /// which the box does not scroll, so that it stands there again after it. Until then its content is not moved.
+    /// A box with `overflow: hidden` is a scroll container without a scrollbar and keeps its content moved.
+    pub fn shown_scroll(&self) -> (f32, f32) {
+        let kept = (self.scroll_x, self.scroll_y);
+        if kept == (0.0, 0.0) || self.is_root || self.is_scroll_container() { kept } else { (0.0, 0.0) }
+    }
+
+    fn is_scroll_container(&self) -> bool {
+        // `computed` has one number for `hidden` and `clip`, which is none (CSS Overflow §3.1).
+        let clip = |css: &bake_css::ComputedStyle| {
+            use bake_css::CssOverflow::{Clip, Visible};
+            matches!((css.overflow_x, css.overflow_y), (Clip | Visible, Clip | Visible))
+        };
+        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST)
+            || ((self.computed.overflow_x != 0 || self.computed.overflow_y != 0)
+                && !self.css_computed.as_deref().is_some_and(clip))
+    }
 }
 
 /// Mark `node` with `bits` and bubble `DIRTY_SUBTREE` up to root.
@@ -469,19 +488,8 @@ pub unsafe fn is_in_unbound_list_slot(mut node: *const Node) -> bool {
     false
 }
 
-/// Parse `<bake-list data-bake-list-prepend="seq:delta">` into `(seq, delta)`.
-///
-/// # Safety
-/// `list` must be live.
-pub unsafe fn parse_list_prepend_attr(list: *const Node) -> Option<(u32, u32)> {
-    let raw = (*list).get_attr("data-bake-list-prepend")?;
-    let mut parts = raw.split(':');
-    let seq = parts.next()?.parse::<u32>().ok()?;
-    let delta = parts.next()?.parse::<u32>().ok()?;
-    if seq > 0 && delta > 0 { Some((seq, delta)) } else { None }
-}
-
-/// Parse `<bake-list data-bake-scroll-index="seq:index:animated">` into `(seq, index, animated)`.
+/// Parse `<bake-list data-bake-scroll-index="seq:index:animated:rows">` into `(seq, index, animated)`.
+/// JavaScript counted `index` in the rows after change `rows`. The one here counts in the rows of now.
 ///
 /// # Safety
 /// `list` must be live.
@@ -491,6 +499,8 @@ pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, u3
     let seq = parts.next()?.parse::<u32>().ok()?;
     let index = parts.next()?.parse::<u32>().ok()?;
     let animated = parts.next().is_some_and(|v| v == "1" || v == "true");
+    let rows = parts.next().and_then(|rows| rows.parse().ok());
+    let index = rows.map_or(index, |rows| crate::list_place::row_now(list, index, rows));
     if seq > 0 { Some((seq, index, animated)) } else { None }
 }
 

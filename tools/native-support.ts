@@ -12,12 +12,14 @@
 //                                                     (native/rust/crates/bake-css/src/support.rs)
 // Outputs:  docs/content/docs/reference/support.mdx    the whole page (do not edit it by hand)
 //           packages/core/src/native-globals.d.ts
+//           packages/core/src/engine-style.d.ts, src/signal/bake-css-props.js   the names a style object takes
 //           native/android/.../HeaderIcons.kt              header-icons.json for the Android host
 //           native/uikit/Sources/SwiftUI/SUIKind.swift             the SwiftUI registry (`swiftui-*` kinds) of the Apple hosts
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HEADER_ICONS, SUPPORT, nativeGlobalsDts, runtimeGlobals } from '../packages/compiler/src/index.ts';
+import { engineStyleDts, stylePropertiesJs } from './style-properties.ts';
 import { TAG_NAMES } from '../packages/core/src/signal/schema.js';
 import * as bakeModule from '../packages/cli/dist/internal.js';
 const { execTool, nativeTool } = bakeModule as Record<string, any>;
@@ -25,6 +27,9 @@ const { execTool, nativeTool } = bakeModule as Record<string, any>;
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DOC = join(repo, 'docs/content/docs/reference/support.mdx');
 const DTS = join(repo, 'packages/core/src/native-globals.d.ts');
+const STYLE_DTS = join(repo, 'packages/core/src/style.d.ts');
+const ENGINE_STYLE_DTS = join(repo, 'packages/core/src/engine-style.d.ts');
+const STYLE_PROPS_JS = join(repo, 'packages/core/src/signal/bake-css-props.js');
 const HEADER_ICONS_KT = join(repo, 'native/android/bakenative/src/main/kotlin/com/bakenative/HeaderIcons.kt');
 const SUI_KIND_SWIFT = join(repo, 'native/uikit/Sources/SwiftUI/SUIKind.swift');
 export const FIX = 'pnpm support-list (node tools/native-support.ts)';
@@ -352,7 +357,7 @@ export function supportMarkdown(css) {
       ],
     ),
     '',
-    'Anything else is an error, unless it is read as `typeof X` or tested as `globalThis.X` (feature detection):',
+    'Anything else is an error, unless your code asks first whether it exists. A test counts around the use: `typeof X`, or `globalThis.X` and a variable that holds it. So does a `try` around the use whose `catch` does not use the error:',
     '',
   );
   if (s.globals.members) {
@@ -491,6 +496,21 @@ export function supportMarkdown(css) {
     ),
     '',
   );
+  out.push('### `overflow-wrap` in nested text [#overflow-wrap-nested]', '');
+  out.push(
+    table(
+      ['`overflow-wrap` on', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          'A `Text` inside another `Text`',
+          'Counts for that part',
+          'No effect: the outermost `Text` decides for all of it, with its own or an inherited value',
+          'Set it on the outermost `Text` or on a parent of it',
+        ],
+      ],
+    ),
+    '',
+  );
   out.push('### Overflow and absolutely positioned children [#overflow-children]', '');
   out.push('An absolutely positioned child inside boxes without `position`:', '');
   out.push(
@@ -589,6 +609,8 @@ export function cssFeatures() {
   return JSON.parse(execTool(nativeTool('bake-css-lint'), ['--supported-features']));
 }
 
+const lintCss = (input: string) => execTool(nativeTool('bake-css-lint'), [], { input });
+
 /** The Android side of header-icons.json (the host has no JSON of the package). */
 function headerIconsKotlin() {
   const rows = Object.entries(HEADER_ICONS).map(
@@ -626,6 +648,8 @@ export function generated(css = cssFeatures()) {
   return [
     [DOC, supportMarkdown(css)],
     [DTS, nativeGlobalsDts()],
+    [STYLE_PROPS_JS, stylePropertiesJs(css)],
+    [ENGINE_STYLE_DTS, engineStyleDts(css, readFileSync(STYLE_DTS, 'utf8'), lintCss)],
     [HEADER_ICONS_KT, headerIconsKotlin()],
     [SUI_KIND_SWIFT, suiKindSwift()],
   ];

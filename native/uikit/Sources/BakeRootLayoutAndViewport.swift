@@ -20,6 +20,15 @@ extension BakeNativeRootView {
     BakeRootInsets.insetsEqual(a.bakeRootInsets, b.bakeRootInsets)
   }
 
+  /// The app's `viewportFit`, for a root whose host said nothing itself.
+  func applyViewportFit(_ manifest: Data?) {
+    guard let covers = BakeViewportFit.ignoresSafeArea(
+      manifest: manifest, isAppRoot: isAppRoot, setByHost: hasExplicitIgnoresSafeArea
+    ) else { return }
+    ignoresSafeArea = covers
+    hasExplicitIgnoresSafeArea = false
+  }
+
   /// The insets the page box keeps clear. The bottom is never one of them: the page runs to
   /// the bottom edge, under the home indicator, as a page does in mobile Safari, and
   /// env(safe-area-inset-bottom) (`cssSafeInsets()`) tells it how much to clear.
@@ -471,9 +480,8 @@ extension BakeNativeRootView {
     }
   }
 
-  public func trimMemory() {
-    if let doc { _ = doc.use({ core in bake_native_doc_drain_release_queue(core) }) }
-  }
+  /// Frees the memory of removed views soon. The root does it by itself when the system warns the app.
+  public func trimMemory() { BakeMemoryTrim.shared.want(self, onlyWhileHidden: false) }
 
   #if DEBUG
   public func scrollContainerForTest(testId: String?, x: CGFloat, y: CGFloat) -> CGPoint? {
@@ -604,10 +612,15 @@ extension BakeNativeRootView {
     defer { bake_core_string_free(cPtr) }
     let coreJson = String(cString: cPtr)
     #if BAKE_DRAWN_LINES
-    let jsonStr = BakeLayoutDumpLogic.addDrawnLines(jsonString: coreJson) { nodePtrVal in
+    let label = { (nodePtrVal: UInt) -> BakeText? in
       guard let rawView = doc.use({ core in bake_native_doc_node_view(core, nodePtrVal) }) else { return nil }
-      return (bakeMountedView(rawView) as? BakeText)?.drawnLines
+      return bakeMountedView(rawView) as? BakeText
     }
+    let jsonStr = BakeLayoutDumpLogic.addDrawnLines(
+      jsonString: coreJson,
+      fromCore: { label($0)?.drawsCoreLines == true },
+      resolve: { label($0)?.drawnLines }
+    )
     #else
     let jsonStr = coreJson
     #endif

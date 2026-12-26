@@ -15,7 +15,12 @@ impl<H: NativeHostConfig> Doc<H> {
         let (_, mut new) = self.layout.scroll_metrics((*node).layout_id);
         if (*node).is_root {
             // The hosts scroll the page by this height.
-            new.1 = (self.content_height() - self.viewport_h).max(0.);
+            let height = self.content_height();
+            if height != self.page_height && !(*node).view.is_null() {
+                self.page_height = height;
+                self.host.set_page_height(H::view_from_raw((*node).view), height);
+            }
+            new.1 = (height - self.viewport_h).max(0.);
             // A right-to-left page overflows to the left. The layout does not count that as a range.
             if (*node).computed.inherited.direction == 1 {
                 new.0 = self.root_rtl_shift;

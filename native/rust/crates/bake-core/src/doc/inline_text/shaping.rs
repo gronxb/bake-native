@@ -1,5 +1,6 @@
 //! Snapshot host measurements before passing an owned, thread-safe backend to bake-text.
 use super::*;
+use bake_text::inline::Seam;
 use bake_text::{FixedBackend, FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, Shaped, TextBackend};
 
 /// The direction of a text that a host shapes in one call.
@@ -52,7 +53,7 @@ impl Advances {
             return;
         }
         let i = &n.computed.inherited;
-        let metrics = m.hooks.query_node_font_metrics(font, n).unwrap_or_else(|| {
+        let metrics = m.font_metrics(font, n).unwrap_or_else(|| {
             let h = if m.available() {
                 m.measure(Some(n), "Ag", i.font_size, i.font_weight, 1, f32::INFINITY).1
             } else {
@@ -84,28 +85,52 @@ impl Advances {
         ));
     }
 
-    /// `levels`: the paragraph's embedding levels (`InlineParagraph::levels`).
+    /// `levels`: the paragraph's embedding levels (`InlineParagraph::levels`). `seam`: the one at the start of `text`.
+    /// A host that shapes a text in one call measures a pair that is not known yet in the same call.
     pub(super) unsafe fn append(
         &mut self,
         n: &Node,
         text: &str,
         levels: Option<&[u8]>,
+        seam: Option<&Seam<'_>>,
         m: &mut Measurement<impl NativeHostConfig>,
         styled: Option<StyledMeasureFn>,
     ) {
         if text.is_empty() {
             return;
         }
-        let direction = levels.map_or(RunDirection::One { rtl: false }, |levels| {
+        if let Some(shape) = m.run_advances {
             let first = self.widths.len();
-            RunDirection::of(&levels[first..first + text.encode_utf16().count()])
-        });
-        if let Some(widths) = m.run_advances.and_then(|shape| shape_run(n, text, direction, shape)) {
+            let units = text.encode_utf16().count();
+            let levels = levels.map(|levels| &levels[first..first + units]);
+            let pair = seam.filter(|seam| m.known_kerning(n, seam).is_none());
+            let widths = if let Some(seam) = pair {
+                let (text, levels) = with_pair(text, levels, seam);
+                shape_run(n, &text, RunDirection::Mixed(&levels), shape)
+            } else {
+                shape_run(n, text, levels.map_or(RunDirection::One { rtl: false }, RunDirection::of), shape)
+            };
+            let Some(mut widths) = widths else {
+                return self.append_prefixes(n, text, m, styled);
+            };
+            if let Some(seam) = pair {
+                let of_pair = widths.split_off(units);
+                let [first, second] = seam.letters.map(|letter| letter.encode_utf16().count());
+                let (both, apart) = of_pair.split_at(first + second);
+                let (first, second) = apart.split_at(first);
+                m.keep_shaped(n, seam, [both, first, second]);
+            }
             let spacing = n.computed.inherited.letter_spacing;
             self.widths
                 .extend(widths.into_iter().map(|w| if w == 0. { 0. } else { (w + spacing) as f64 }));
-            return;
+        } else {
+            self.append_prefixes(n, text, m, styled);
         }
+    }
+
+    unsafe fn append_prefixes(
+        &mut self, n: &Node, text: &str, m: &mut Measurement<impl NativeHostConfig>, styled: Option<StyledMeasureFn>,
+    ) {
         let i = &n.computed.inherited;
         let numeric = crate::text_extras::inherited_font_variant_numeric(n);
         // Prefix differences preserve kerning and ligatures within each shaped run.
@@ -132,6 +157,23 @@ impl Advances {
     }
 }
 
+/// `text` and behind it the pair of `seam`, its first letter and its second one, each a part that is shaped apart: no two
+/// parts beside each other have the same level.
+fn with_pair(text: &str, levels: Option<&[u8]>, seam: &Seam<'_>) -> (String, Vec<u8>) {
+    let mut levels = levels.map_or_else(|| vec![0; text.encode_utf16().count()], <[u8]>::to_vec);
+    let mut text = text.to_owned();
+    let [first, second] = seam.letters;
+    let level = u8::from(seam.rtl);
+    for part in [&[first, second][..], &[first], &[second]] {
+        let level = if levels.last() == Some(&level) { level + 2 } else { level };
+        for letter in part {
+            text.push_str(letter);
+            levels.resize(levels.len() + letter.encode_utf16().count(), level);
+        }
+    }
+    (text, levels)
+}
+
 /// The advance of each UTF-16 unit of `text`, in the font of `n`, without letter spacing.
 pub(super) unsafe fn shape_run(
     n: &Node, text: &str, direction: RunDirection<'_>, shape: RunAdvancesFn,
@@ -149,6 +191,10 @@ impl TextBackend for Advances {
         // The host has already rounded at its device scale and returned logical pixels.
         self.font_metrics(style)
     }
+    /// The host measures each text apart.
+    fn kerns_over_seams(&self) -> bool {
+        false
+    }
     fn shape(&self, _: &[u16], _: &[ShapeRun<'_>]) -> Shaped {
         Shaped {
             advances: self.widths.clone(),
@@ -163,7 +209,7 @@ impl TextBackend for Advances {
 
 #[cfg(test)]
 mod tests {
-    use super::RunDirection;
+    use super::{RunDirection, Seam, TextStyle, with_pair};
 
     #[test]
     fn a_run_is_cut_where_its_level_changes() {
@@ -174,6 +220,25 @@ mod tests {
         assert_eq!(cut(&[0, 0, 0, 1, 1, 2]), [(3, false), (5, true), (6, false)]);
         // Two parts in one direction that are not drawn side by side: "אב 12ab".
         assert_eq!(cut(&[1, 1, 1, 2, 2, 0, 0]), [(3, true), (5, false), (7, false)]);
+    }
+
+    #[test]
+    fn a_pair_is_shaped_apart_from_the_text_before_it() {
+        let style = TextStyle::default();
+        // "😀" is two UTF-16 units. The levels of the text stay as they are.
+        for (text, levels, letters, rtl, want) in [
+            ("Vx", None, ["A", "V"], false, vec![(2, false), (4, false), (5, false), (6, false)]),
+            ("Vx", None, ["😀", "V"], false, vec![(2, false), (5, false), (7, false), (8, false)]),
+            ("אב", Some(&[1, 1][..]), ["ג", "א"], true, vec![(2, true), (4, true), (5, true), (6, true)]),
+            ("אa", Some(&[1, 2][..]), ["ג", "א"], true, vec![(1, true), (2, false), (4, true), (5, true), (6, true)]),
+            ("aא", Some(&[2, 1][..]), ["b", "a"], false, vec![(1, false), (2, true), (4, false), (5, false), (6, false)]),
+        ] {
+            let seam = Seam { item: 0, at: 1, letters, style: &style, rtl };
+            let (all, levels) = with_pair(text, levels, &seam);
+            assert_eq!(all, format!("{text}{0}{1}{0}{1}", letters[0], letters[1]));
+            assert_eq!(levels.len(), all.encode_utf16().count());
+            assert_eq!(RunDirection::Mixed(&levels).parts(levels.len()).collect::<Vec<_>>(), want, "{text}");
+        }
     }
 
     #[test]

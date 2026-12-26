@@ -15,6 +15,7 @@ import {
   webAppFindings,
   webPlugins,
 } from '../build.ts';
+import { forgetRealpaths } from '../build-checks.ts';
 import { errorLines, failureResult } from '../build-errors.ts';
 import type { DevTiming, EmitFn } from '../dev-native-session.ts';
 import {
@@ -32,7 +33,8 @@ import { isAllowedDevToolsOrigin } from '../devtools/ws-server.ts';
 import { cliRoot, coreRoot } from '../package-root.ts';
 import { DEV_FAVICON_URL, withFavicon } from '../web-favicon.ts';
 import { publicFolder } from '../web-public-folder.ts';
-import type { RoundResult, WebRunner } from './types.ts';
+import type { PendingChange, RoundResult, WebRunner } from './types.ts';
+import { filesToCompile, isProjectConfig } from './web-changes.ts';
 import {
   buildWebFsAllowList,
   DEV_CLIENT,
@@ -75,7 +77,10 @@ export async function createWebRunner(
   let plugins: ReturnType<typeof webPlugins> | null = null;
   /** The files saved since the page last got a round (a failed round keeps them). */
   const held = new Set<string>();
+  /** Every module is compiled again and the page loads again. */
   let structural = false;
+  /** A file came or went, and the imports are not asked again yet. */
+  let cameOrWent = false;
   /** One resolver per file change handed to the dev server, settled when it has sent the update. */
   const handled: (() => void)[] = [];
   const waiting = new Map<number, { timing: DevTiming; resolve: (ok: boolean) => void }>();
@@ -273,7 +278,7 @@ export async function createWebRunner(
           .end(withFavicon(renderWebWaitingPage(failurePayload, failure, failureSeq), favicon));
         return;
       }
-      const html = renderWebDevIndexHtml(build, favicon);
+      const html = renderWebDevIndexHtml(build, favicon, opts.viewportFit);
       devSession.transformIndexHtml('/', html).then(
         (page: string) => res.writeHead(200, headers).end(page),
         (e: any) => res.writeHead(500, { 'content-type': 'text/plain' }).end(String(e?.message ?? e)),
@@ -390,15 +395,22 @@ export async function createWebRunner(
     return devSession!.walkModules([DEV_CLIENT_URL, WEB_ENTRY]);
   }
 
+  function hold(change: PendingChange): void {
+    const root = realPathOrSelf(opts.root);
+    for (const f of change.files) held.add(resolve(root, f).replaceAll('\\', '/'));
+    if (change.structural) cameOrWent = true;
+    if (change.reason === 'reload') structural = true;
+  }
+
   const inProject = (file: unknown): string | undefined => toProjectRelativePath(file, realPathOrSelf(opts.root));
 
   return {
     url,
+    hold,
     async build(n, change, pre) {
       const t0 = performance.now();
       const rootReal = realPathOrSelf(opts.root);
-      for (const f of change.files) held.add(resolve(rootReal, f).replaceAll('\\', '/'));
-      if (change.structural) structural = true;
+      hold(change);
       const fail = (lines: string[], errors?: any[]): RoundResult => {
         failure = lines;
         // Send BakeNative's structured source-mapped error payload so <bake-error-overlay>
@@ -429,6 +441,13 @@ export async function createWebRunner(
         if (refused.length) return findings(refused);
         await devServer(pre);
         const web = plugins!;
+        // Files may have come or gone since the last round.
+        web.platform.forget();
+        forgetRealpaths();
+        if ([...held].some((f) => isProjectConfig(inProject(f)))) {
+          structural = true;
+          web.tsconfig.reload();
+        }
         // The generated entry is no watched file: a round that wrote another one (the app gained
         // src/styles.css, a native module's web side) is one the page loads again for.
         const generated = readFileSync(join(pre.gen, 'web-entry.js'), 'utf8');
@@ -446,8 +465,19 @@ export async function createWebRunner(
             structural = true;
           }
           devSession!.onFileChange(file);
+          web.imports!.forget(file);
         }
-        if (structural) devSession!.invalidateAll();
+        if (structural) {
+          devSession!.invalidateAll();
+          web.imports!.forget();
+        } else if (cameOrWent) {
+          const app = { root: rootReal, imports: web.imports, ledger: web.ledger };
+          for (const file of await filesToCompile(devSession!, app, [...held])) {
+            devSession!.onFileChange(file);
+            held.add(file);
+          }
+        }
+        cameOrWent = false;
         let { errors, ids } = await walk();
         // The default stylesheets are in their layer while one of the app has a layer of its own.
         const baseline = web.baseline!;
@@ -508,12 +538,14 @@ export async function createWebRunner(
     session.resetHotStats();
     const files = [...held];
     held.clear();
-    if (structural) {
-      structural = false;
-      session.reload();
-    } else if (files.length) {
+    const all = structural;
+    structural = false;
+    // The dev server reads its own copy of the project's configuration again when it hears of it. A deleted file that
+    // no module imports any more would load the page again.
+    const told = files.filter((f) => (all ? isProjectConfig(inProject(f)) : existsSync(f) || session.isImported(f)));
+    if (told.length) {
       // The dev server takes each file as its own watcher would have reported it.
-      const updates = files.map(
+      const updates = told.map(
         (file) =>
           new Promise<void>((done) => {
             const timer = setTimeout(done, 5000);
@@ -527,6 +559,7 @@ export async function createWebRunner(
       await Promise.all(updates);
       handled.length = 0;
     }
+    if (all) session.reload();
     const sent = session.getHotStats();
     session.sendHot('bake:released', { build, updates: sent.updates, reload: sent.reload });
     if (opts.open && !opened) {

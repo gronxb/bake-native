@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // The regression gate: run before every commit that touches native/, packages/ or tools/.
-//   node tools/check.ts [--quick] [--full] [--base <ref>] [--jobs N] [--keep-going] [--plan] [--only a,b] [--no-cache]
-//   (pnpm check)
+//   node tools/check.ts --help   (pnpm check --help: the options and the stages, tools/check-options.ts)
 //
 // tools/check-plan.ts lists each stage and the areas it checks.
 //
@@ -53,6 +52,8 @@ import {
 } from './check-cache.ts';
 import { androidStages } from './check-android-stages.ts';
 import { cargoDirs } from './check-cargo-dirs.ts';
+import { programNotes } from './check-program-notes.ts';
+import { readOptions } from './check-options.ts';
 import { e2eStages } from './check-e2e-stages.ts';
 import { signalJsStage } from './check-signal-js-stage.ts';
 import { webStages } from './check-web-stages.ts';
@@ -62,6 +63,7 @@ import { niceAvailable, niceCommand, noNiceNote } from './check-process.ts';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const vitest = join(repo, 'node_modules/vitest/vitest.mjs');
 const argv = process.argv.slice(2);
+readOptions(argv, STAGES);
 const flag = (name) => argv.includes(name);
 const opt = (name, fallback?: any) => {
   const i = argv.indexOf(name);
@@ -393,6 +395,7 @@ const STEPS = {
         'packages/cli/test/lazy-chunks.test.ts',
         'packages/cli/test/vite-config.test.ts',
         'packages/cli/test/native-dev.test.ts',
+        'packages/cli/test/greenfield-mac.test.ts',
         '--maxWorkers=2',
       ],
       { env: { BAKE_HEADLESS: debugBinary('bake_headless'), BAKE_CSS_LINT: debugBinary('bake-css-lint') } },
@@ -566,6 +569,8 @@ const STEPS = {
         'tools/check-cache.test.ts',
         'tools/check-process.test.ts',
         'tools/check-cargo-dirs.test.ts',
+        'tools/check-options.test.ts',
+        'tools/check-desktop-tests.test.ts',
         'tools/build-xcframework/build.test.ts',
         'tools/check-no-objc.test.ts',
         'tools/check-ignored-imports.test.ts',
@@ -868,6 +873,8 @@ async function runStage(id, state) {
   }
   if (timer) clearTimeout(timer);
   await new Promise((r) => log.end(r));
+  // A passed stage's log is not printed; what a test program says about itself is.
+  for (const line of programNotes(readFileSync(file, 'utf8'))) console.log(`  ${line}`);
   if (STAGE[id].reportOnly && status !== 'ok' && !state.stopping) {
     console.warn(`${id} report unavailable (${status}), see ${file}`);
     status = 'ok';

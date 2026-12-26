@@ -12,7 +12,9 @@ const { reactRenderer } = await import('./native-reconciler.js');
 const { Pressable, SafeAreaView, Text, View } = await import('./primitives.js');
 const { ActivityIndicator, CustomView, ScrollView, Switch, TextInput, defineCustomView } =
   await import('./components.js');
-const { createMockHost, createSignalSession, HANDLER_BUTTON, HANDLER_PRESS } = await import('@bake-native/core/host');
+const { createMockHost, createSignalSession, HANDLER_BUTTON, HANDLER_PRESS, HANDLER_PRESS_STATE } =
+  await import('@bake-native/core/host');
+const { encodeExtraInlineCss } = await import('../../core/src/signal/style-keys.js');
 const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
 
@@ -199,7 +201,8 @@ test('every Pressable stands for a <button>; a View does not, whatever its role'
   assert.deepEqual(masks, [
     HANDLER_BUTTON | HANDLER_PRESS,
     HANDLER_BUTTON | HANDLER_PRESS,
-    HANDLER_BUTTON,
+    // It takes its press and the core sends it to no one, so a button around it does not run.
+    HANDLER_BUTTON | HANDLER_PRESS | HANDLER_PRESS_STATE,
     HANDLER_PRESS,
   ]);
   assert.ok(!attrs.includes('data-bake-button'));
@@ -246,12 +249,9 @@ test('a StyleSheet.create style is frozen and converted once for each primitive'
     flexBasis: 0,
   });
   assert.equal(hostStyle(view, styles.card), card);
-  // Another primitive checks the style for itself: a Text-only property on a View still fails.
+  // The text inside a View inherits its font size.
   assert.deepEqual(hostStyle(text, styles.title), { fontSize: '1.125rem' });
-  assert.throws(
-    () => hostStyle(view, styles.title),
-    /Unsupported View style "fontSize". Apply this property to a Text child\./,
-  );
+  assert.deepEqual(hostStyle(view, styles.title), { fontSize: '1.125rem' });
   // A style the sheet did not make is converted on each render, with what it holds then.
   const inline = { width: 10 };
   assert.notEqual(hostStyle(view, inline), hostStyle(view, inline));
@@ -293,8 +293,8 @@ test('unsupported input fails on a native target as on the web', (t) => {
   t.onTestFinished(() => vi.unstubAllGlobals());
   const { root } = nativeRoot();
   assert.throws(
-    () => root.render(() => h(View, { style: { fontSize: 22 } }), {}),
-    /Unsupported View style "fontSize". Apply this property to a Text child\./,
+    () => root.render(() => h(View, { style: { backfaceVisibility: 'hidden' } }), {}),
+    /Unsupported React Native style "backfaceVisibility"/,
   );
   assert.throws(
     () => root.render(() => h(Text, { style: { margin: 'wide' } }, 'x'), {}),
@@ -305,7 +305,10 @@ test('unsupported input fails on a native target as on the web', (t) => {
   root.dispose();
   // `bake build` calls these in the place of the components (host-calls.ts). A view it read in
   // full is checked first, by the same function, and then hands React its props.
-  assert.throws(() => View.$$bakeHost({ style: { fontSize: 22 } }), /Unsupported View style "fontSize"/);
+  assert.throws(
+    () => View.$$bakeHost({ style: { backfaceVisibility: 'hidden' } }),
+    /Unsupported React Native style "backfaceVisibility"/,
+  );
   assert.throws(
     () => View.$$bakeAsWritten({ style: { width: 'wide' } }),
     /Invalid inline style `width: "wide"`: `width: wide` is refused/,
@@ -748,13 +751,13 @@ test('dynamic Pressable follows the press that shows, not the finger', () => {
     fire('onPressOut', { heldMs: 40 });
     assert.deepEqual(take(), ['in', 'look on', 'onClick', 'out', 'look off']);
     // The long press counts from the touch, not from the look.
-    fire('onPressIn', { heldMs: 100 });
+    fire('onPressIn', { heldMs: 100, useUp: () => seen.push('used up') });
     vi.advanceTimersByTime(399);
     assert.deepEqual(take(), ['in', 'look on']);
     vi.advanceTimersByTime(1);
     fire('onPressOut', { heldMs: 600 });
-    fire('onClick');
-    assert.deepEqual(take(), ['long', 'out', 'look off'], 'a long press is no click');
+    // The core keeps the click of a press that is used up (tests/nested-press).
+    assert.deepEqual(take(), ['used up', 'long', 'out', 'look off'], 'a long press is no click');
     // Disabled by its own handler: the look still goes.
     fire('onPressIn', { heldMs: 0 });
     render({ disabled: true });
@@ -887,4 +890,26 @@ test('native View, Text, and Pressable refs expose measureInWindow on mount with
     root.dispose();
     delete globalThis.__bakeViewRefs;
   }
+});
+
+test('a style that an app component hands on keeps its CSS properties, also when they come later', () => {
+  const Wrapper = ({ style, ...props }) => h(View, { ...props, style });
+  const { root, batches } = nativeRoot();
+  const styles = StyleSheet.create({ card: { flex: 1 } });
+  /** The CSS text that the host gets for the last style. */
+  const drawn = () => {
+    const styled = batches.at(-1).commands.filter((c) => c.props?.style);
+    return styled.map((c) => encodeExtraInlineCss(c.props.style));
+  };
+  const render = (on) =>
+    root.render(
+      () => h(Wrapper, { style: [styles.card, on && { touchAction: 'pan-y', boxShadow: '0 1px 2px red' }] }),
+      {},
+    );
+  render(false);
+  assert.deepEqual(drawn(), ['']);
+  render(true);
+  assert.deepEqual(drawn(), ['touch-action:pan-y;box-shadow:0 1px 2px red;']);
+  render(false);
+  assert.deepEqual(drawn(), ['']);
 });

@@ -21,7 +21,6 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeClose();
     fn Java_com_bakenative_BakeNativeRootView_nativeCommit();
-    fn Java_com_bakenative_BakeNativeRootView_nativeContentHeight();
     fn Java_com_bakenative_BakeNativeRootView_nativeCreate();
     fn Java_com_bakenative_BakeNativeRootView_nativeDestroy();
     fn Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent();
@@ -99,7 +98,6 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeClearModalViewport", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport),
             (c"nativeClose", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeClose),
             (c"nativeCommit", c"(JFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeCommit),
-            (c"nativeContentHeight", c"(J)F", Java_com_bakenative_BakeNativeRootView_nativeContentHeight),
             (c"nativeCreate", c"(Lcom/bakenative/BakeViewHost;)J", Java_com_bakenative_BakeNativeRootView_nativeCreate),
             (c"nativeDestroy", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeDestroy),
             (c"nativeDispatchEvent", c"(JJLjava/lang/String;DLjava/lang/Object;)Z", Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent),
@@ -156,7 +154,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeTakeGlobalNumber", c"(JLjava/lang/String;D)D", Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber),
             (c"nativeTickMotion", c"(JD)I", Java_com_bakenative_BakeNativeRootView_nativeTickMotion),
             (c"nativeTouch", c"(JFFIJ)I", Java_com_bakenative_BakeNativeRootView_nativeTouch),
-            (c"nativeTrimMemory", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeTrimMemory),
+            (c"nativeTrimMemory", c"(JI)Z", Java_com_bakenative_BakeNativeRootView_nativeTrimMemory),
             (c"nativeViewById", c"(JLjava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewById),
             (c"nativeViewByIdWithin", c"(JLjava/lang/String;Ljava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin),
             (c"nativeViewForNode", c"(JJ)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewForNode),

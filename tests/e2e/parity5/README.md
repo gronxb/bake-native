@@ -190,14 +190,14 @@ the cell fails with `drawn lines`, whatever Chromium has. They are not compared 
 
 | Target | Text | Who breaks the lines that are drawn | `drawnLines` |
 | --- | --- | --- | --- |
-| Android | plain text, and paragraphs with inline children but no inline box | the host, again (`StaticLayout`, or one direct line) | yes |
+| Android | plain text, and paragraphs with a joined (Arabic) word that has two texts in it | the host, again (`StaticLayout`, or one direct line) | yes |
 | Android | field value | the host, again (`EditText`) | yes |
 | Android | field placeholder | the host, again | no: Android keeps that layout private |
-| iOS | plain text | the host, again (CoreText, while drawing) | no: the lines are not kept |
-| iOS | justified text, and paragraphs with inline children but no inline box | the host, again (`UILabel`) | no: it has no line count |
+| iOS | plain text | the host, again (CoreText, while drawing) | yes |
+| iOS | justified text, and paragraphs with a joined (Arabic) word that has two texts in it | the host, again (`UILabel`) | no: it has no line count |
 | iOS | text fields | the host, again (`UITextView`, `UITextField`) | no: `UITextView` lays out only the visible part |
-| iOS, Android | paragraphs with an inline box (padding, border or background) or an ellipsis from the core | the core: its lines are drawn directly | no |
-| macOS, Windows | paragraphs with inline children, text of several strings (`{count} items`) | the core: its lines are drawn directly | `coreLines` instead |
+| all | every other paragraph with inline children | the core: its lines are drawn directly | `coreLines` instead |
+| macOS, Windows | text of several strings (`{count} items`) | the core: its lines are drawn directly | `coreLines` instead |
 | macOS, Windows | plain text | the host, again (while painting) | yes |
 | macOS, Windows | text fields | the host, at line feeds only | yes |
 | macOS, Windows | a box with several texts, such as `::before` and its own | the host, each text again | `drawnTexts`: for each text the lines drawn and the lines the core laid out |
@@ -266,10 +266,17 @@ the same rect, paint and font checks. Exact geometry and pixel checks are unchan
 | `bake-slider` | `input[type=range]` |
 | `bake-spinner` | `span` |
 | `bake-webview` | `iframe` |
+| `bake-container` | `article`, the Markdown view |
+| `bake-text` in an `article` | `p`, `code` |
 
 The native layout dump already emits HTML names for some primitives, including
 `svg` and `img`. The table applies only when the dump retains a host tag.
 For example, `bake-image` against `span` still reports a different element.
+
+The desktop Markdown view has one box more than its `article`: it keeps the caller's `gap` and
+`alignItems` away from the blocks. `article-box.ts` leaves it out, and what is in it is compared as usual.
+It must be the only child, with the rect of the outer box, and paint, clip and fade nothing. If the dump
+does not say so (`clips`, `opacity`), the box is a different element.
 
 ## Pixels
 
