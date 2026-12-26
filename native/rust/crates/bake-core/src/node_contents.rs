@@ -7,26 +7,32 @@ use crate::style::{Applied, StyleSpecified};
 impl Node {
     /// Frees all that the node owns. What stays is its identity: a removed node cannot come back into the document,
     /// and each of its reads answers as if it was never laid out.
-    pub(crate) fn free_contents(&mut self) {
+    ///
+    /// # Safety
+    /// On the thread of the document, with a `node` that is not freed and no reference to one of the freed fields.
+    pub(crate) unsafe fn free_contents(node: *mut Self) {
+        // SAFETY: it borrows only the fields that it names, and only this thread uses those. Hermes' thread can count
+        // `refs` down at this moment, so there is no `&mut Node`: that would claim the counter too.
+        //
         // Without `..`, so that a new field cannot be forgotten: it has to be put in one of the two groups.
         let Self {
-            children,
-            style,
-            id,
-            classes,
-            attributes,
-            pending_pseudo_css,
-            css_computed,
-            text,
-            balanced_text,
-            image_src,
-            custom,
-            control,
-            paragraph,
-            a11y,
-            applied,
+            ref mut children,
+            ref mut style,
+            ref mut id,
+            ref mut classes,
+            ref mut attributes,
+            ref mut pending_pseudo_css,
+            ref mut css_computed,
+            ref mut text,
+            ref mut balanced_text,
+            ref mut image_src,
+            ref mut custom,
+            ref mut control,
+            ref mut paragraph,
+            ref mut a11y,
+            ref mut applied,
 
-            // Its identity. Hermes' thread may be counting `refs` down at this moment.
+            // Its identity.
             doc: _,
             kind: _,
             is_root: _,
@@ -80,7 +86,7 @@ impl Node {
             view: _,
             view_attached: _,
             host_view_args: _,
-        } = self;
+        } = *node;
         debug_assert!(children.is_empty(), "they are removed first");
         *children = Vec::new();
         *style = StyleSpecified::default();

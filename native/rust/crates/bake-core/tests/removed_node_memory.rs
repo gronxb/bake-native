@@ -5,6 +5,7 @@ mod support;
 use bake_core::{
     doc::Doc,
     node::Node,
+    style::StyleComputed,
     style_keys::{StyleKey, UNIT_POINT},
     tags::Tag,
 };
@@ -97,8 +98,8 @@ fn a_removed_page_keeps_little_more_than_its_nodes() {
         let node = size_of::<Node>();
         let row = |bytes: isize| bytes / ROWS as isize;
         println!(
-            "a node alone: {node} bytes. A row of two nodes: shown {}, removed and held {}, released {}",
-            row(shown), row(removed), row(released),
+            "a node alone: {node} bytes, {} of them its computed style. A row of two nodes: shown {}, removed and held {}, released {}",
+            size_of::<StyleComputed>(), row(shown), row(removed), row(released),
         );
         let nodes = (NODES * node) as isize;
         assert!(shown > nodes + nodes / 8, "SETUP: {shown} bytes for {nodes} of nodes");

@@ -159,17 +159,16 @@ impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn detach_view(&mut self, node: *mut Node) -> u32 {
         // Every node of a removed subtree comes here, and nearly always no view waits for a place.
         let calls = if self.parked.is_empty() { 0 } else { self.vacate(node) + self.detach_parked_view(node) };
-        let n = &mut *node;
-        if !n.view_attached {
+        if !(*node).view_attached {
             return calls;
         }
-        let parent = n.applied.lifted.map_or(n.parent, |(p, _)| p);
-        n.view_attached = false;
-        n.reordered = false;
-        n.applied.lifted = None;
+        let parent = (*node).applied.lifted.map_or((*node).parent, |(p, _)| p);
+        (*node).view_attached = false;
+        (*node).reordered = false;
+        (*node).applied.lifted = None;
         if self.host.supports(|h| h.remove_child.is_some()) {
-            if !parent.is_null() && !(*parent).view.is_null() && !n.view.is_null() {
-                self.host.remove_child(H::view_from_raw((*parent).view), H::view_from_raw(n.view));
+            if !parent.is_null() && !(*parent).view.is_null() && !(*node).view.is_null() {
+                self.host.remove_child(H::view_from_raw((*parent).view), H::view_from_raw((*node).view));
                 return calls + 1;
             }
         }
@@ -287,7 +286,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             self.removed_since_trim = true;
         }
-        (*node).free_contents();
+        Node::free_contents(node);
     }
 }
 

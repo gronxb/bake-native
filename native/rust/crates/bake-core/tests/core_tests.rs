@@ -324,6 +324,48 @@ fn layout_node_lifetime_across_finalizer_and_detach() {
     }
 }
 
+/// The other thread lets go of its handles while the page is removed, not before or after it. Miri runs it.
+#[test]
+fn handles_are_released_while_their_nodes_give_their_contents_back() {
+    for clear in [false, true] {
+        let mut doc = mock_doc();
+        unsafe {
+            let page = doc.create_node(Tag::View);
+            let mut nodes = vec![page];
+            for _ in 0..4 {
+                let text = doc.create_node(Tag::Text);
+                doc.set_text(text, "measure me");
+                doc.set_attr(text, "id", Some("row"));
+                doc.insert_node(page, text, std::ptr::null_mut());
+                nodes.push(text);
+            }
+            doc.insert_node(doc.root, page, std::ptr::null_mut());
+            doc.commit(400.0, 800.0);
+
+            let handles: Vec<_> = nodes.into_iter().map(std::sync::atomic::AtomicPtr::new).collect();
+            let start = std::sync::Barrier::new(2);
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    start.wait();
+                    for handle in handles {
+                        Doc::release_node_async(handle.into_inner());
+                    }
+                });
+                start.wait();
+                if clear {
+                    doc.clear_children(doc.root);
+                } else {
+                    doc.remove_node(doc.root, page);
+                }
+            });
+            doc.drain_release_queue();
+            assert_eq!(doc.live_nodes, 1);
+            assert_eq!(doc.host.views_released, 5);
+            doc.commit(400.0, 800.0);
+        }
+    }
+}
+
 #[test]
 fn cross_thread_release_queue_zero_leaks_10k_nodes() {
     let mut doc = mock_doc();
