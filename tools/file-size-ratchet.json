@@ -9,7 +9,7 @@
   "packages/cli/src/build.ts": 862,
   "packages/cli/src/dev-symbolicate.ts": 923,
   "packages/cli/src/devtools/cdp-server.ts": 1202,
-  "packages/cli/src/native-hmr-incremental.ts": 1476,
+  "packages/cli/src/native-hmr-incremental.ts": 1472,
   "packages/cli/src/xcframework.ts": 1060,
   "packages/core/src/dev-bridge.js": 959,
   "packages/core/src/screen.js": 1329,

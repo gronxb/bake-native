@@ -307,17 +307,28 @@ function isErrorInstance(val) {
 
 function findFileCtor(val, g) {
   const gFile = g?.File;
-  if (hasGetterBrand(val, gFile, 'name')) return gFile;
-  const globalFile = globalThis.File;
-  if (globalFile !== gFile && hasGetterBrand(val, globalFile, 'name')) return globalFile;
-  return null;
+  return hasGetterBrand(val, gFile, 'name') ? gFile : null;
 }
 
 function findBlobCtor(val, g) {
   const gBlob = g?.Blob;
-  if (hasGetterBrand(val, gBlob, 'size')) return gBlob;
-  const globalBlob = globalThis.Blob;
-  if (globalBlob !== gBlob && hasGetterBrand(val, globalBlob, 'size')) return globalBlob;
+  return hasGetterBrand(val, gBlob, 'size') ? gBlob : null;
+}
+
+/** The name of the platform class of a `Blob` or `File`, also when the realm has no such constructor. */
+function platformFileTag(val) {
+  for (
+    let proto = Object.getPrototypeOf(val);
+    proto && proto !== Object.prototype;
+    proto = Object.getPrototypeOf(proto)
+  ) {
+    const tag = getOwnPropDesc(proto, Symbol.toStringTag)?.value;
+    if (tag !== 'Blob' && tag !== 'File') continue;
+    try {
+      // The getter answers only for an object that the class made.
+      if (typeof readProtoGetter(val, { prototype: proto }, 'size') === 'number') return tag;
+    } catch {}
+  }
   return null;
 }
 
@@ -703,7 +714,11 @@ function runStructuredClone(value, options, g) {
       return clone;
     }
 
-    // 14. Plain object, class instance, Object.prototype, or non-revoked Proxy around object
+    // 14. A Blob or File without its constructor in this realm: its bytes are not own properties, so 15 would lose them
+    const fileTag = platformFileTag(val);
+    if (fileTag) throw makeDataCloneError(`${fileTag} could not be cloned.`, g);
+
+    // 15. Plain object, class instance, Object.prototype, or non-revoked Proxy around object
     let keys;
     try {
       keys = Object.keys(val);

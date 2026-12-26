@@ -36,17 +36,17 @@ export function collectMemberRead(node: any, parent: any, wanted: (name: string)
 
 /**
  * Those of `reads` whose object may be the global object. On native targets `window` never exists, and `self` exists only in
- * workers, which do not come here, and in an app with a canvas. There a global read only from `self` is not found.
+ * workers, which do not come here, and in an app with a `canvas`.
  */
-export function readsOfGlobalObject(program: any, reads: MemberRead[]): FreeReference[] {
+export function readsOfGlobalObject(program: any, reads: MemberRead[], canvas: boolean): FreeReference[] {
   if (!reads.length) return [];
-  const mayBeGlobal = globalObjectTest(singleWrites(program));
+  const mayBeGlobal = globalObjectTest(singleWrites(program), canvas);
   return reads
     .filter((read) => mayBeGlobal(read.object))
     .map(({ name, node }) => ({ name, node, member: true, guarded: false }));
 }
 
-function globalObjectTest({ names, writes, passed }: SingleWrites): (expr: any) => boolean {
+function globalObjectTest({ names, writes, passed }: SingleWrites, canvas: boolean): (expr: any) => boolean {
   const scopeAt = scopeLookup([...names.keys()]);
   const answers = new Map<any, boolean>();
 
@@ -67,7 +67,8 @@ function globalObjectTest({ names, writes, passed }: SingleWrites): (expr: any) 
     switch (n.type) {
       case 'Identifier': {
         const value = held(n);
-        return value === undefined ? n.name === 'globalThis' : value !== null && test(value);
+        if (value === undefined) return n.name === 'globalThis' || (canvas && n.name === 'self');
+        return value !== null && test(value);
       }
       case 'ConditionalExpression':
         return test(n.consequent) || test(n.alternate);

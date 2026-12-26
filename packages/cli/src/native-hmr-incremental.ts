@@ -1209,11 +1209,7 @@ export async function tryIncrementalNativeHmr(
   ) {
     return fallback('new-dom-capability');
   }
-  const usage = globalUsage(programs, (ref, i) => {
-    if (!react) return true;
-    const ch = patchRawChunks[i];
-    return react.needsWebGlobal(ref, sourcePosition(ch, opts.root, dirname(resolve(opts.root, 'dist', ch.fileName))));
-  });
+  const usage = globalUsage(programs, caps.canvas);
   if (
     (!caps.webSocket && usage.bundles.has('webSocket')) ||
     (!caps.webFetch && (usage.bundles.has('webFetch') || usage.bundles.has('webSocket'))) ||
