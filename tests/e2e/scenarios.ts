@@ -187,7 +187,8 @@ export const SCENARIOS = {
   'order-embed': scenario('octane/order', embedded),
   'order-embed-react': scenario('react/order', { ...english, ...embedded }),
   'home-embed': scenario('octane/home', { ...english, ...embedded }),
-  'offset-card-react': scenario('react/offset-card', { ...english, ...embedded }),
+  // Outside the mobile hosts the same card runs without a native scrolling parent.
+  'offset-card-react': scenario('react/offset-card', english),
   gallery: scenario('gallery', embedded),
 };
 

@@ -10,7 +10,8 @@ import {
   View,
   type ViewRef,
 } from '@bake-native/react';
-import { Header } from '@bake-native/react/ui';
+import { ScreenStack } from '@bake-native/react/screens';
+import { BottomSheet, Header } from '@bake-native/react/ui';
 import './styles.css';
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -46,7 +47,43 @@ function ViewportHeight({ testID, height }: { testID: string; height: number | n
   );
 }
 
+const home = [{ key: 'card' }];
+const details = [...home, { key: 'details' }];
+const sample = '한국어iiiiiiii';
+
 export default function App() {
+  const [screens, setScreens] = useState(home);
+  const back = () => setScreens(home);
+  return (
+    <ScreenStack
+      screens={screens}
+      onDismiss={back}
+      renderScreen={({ key }) =>
+        key === 'card' ? (
+          <Card onDetails={() => setScreens(details)} />
+        ) : (
+          <View style={{ flex: 1, padding: 12, gap: 8, backgroundColor: '#ffffff' }}>
+            <Header title="Card details" />
+            <Text>Card Korean</Text>
+            <Text testID="card-korean" className="sample korean">
+              {sample}
+            </Text>
+            <Text>Geist Mono</Text>
+            <Text testID="card-mono" className="sample">
+              {sample}
+            </Text>
+            <Pressable className="card-action" accessibilityLabel="Return to card" onPress={back}>
+              <Text>Return to card</Text>
+            </Pressable>
+          </View>
+        )
+      }
+    />
+  );
+}
+
+function Card({ onDetails }: { onDetails: () => void }) {
+  const [sheet, setSheet] = useState(false);
   const targetRef = useRef<ViewRef>(null);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [answers, setAnswers] = useState(false);
@@ -186,12 +223,28 @@ export default function App() {
           padding: 6,
         }}
       >
-        <Text style={{ height: 32, fontSize: 14 }}>Card row 1</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Pressable className="card-action" accessibilityLabel="Card sheet" onPress={() => setSheet(true)}>
+            <Text>Card sheet</Text>
+          </Pressable>
+          <Pressable className="card-action" accessibilityLabel="Card details" onPress={onDetails}>
+            <Text>Card details</Text>
+          </Pressable>
+        </View>
         <Text style={{ height: 32, fontSize: 14 }}>Card row 2</Text>
         <Text style={{ height: 32, fontSize: 14 }}>Card row 3</Text>
         <Text style={{ height: 32, fontSize: 14 }}>Card row 4</Text>
         <Text style={{ height: 32, fontSize: 14 }}>Card row 5</Text>
       </ScrollView>
+
+      <BottomSheet isPresented={sheet} onIsPresentedChange={setSheet} accessibilityLabel="Card options">
+        <View style={{ padding: 16, gap: 12 }}>
+          <Text>Card options</Text>
+          <Pressable className="card-action" accessibilityLabel="Dismiss card sheet" onPress={() => setSheet(false)}>
+            <Text>Dismiss card sheet</Text>
+          </Pressable>
+        </View>
+      </BottomSheet>
 
       {layerOpen ? (
         <Pressable

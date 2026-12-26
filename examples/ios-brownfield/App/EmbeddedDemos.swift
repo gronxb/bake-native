@@ -745,6 +745,7 @@ final class EmbeddedOffsetCardViewController: UIViewController {
     super.viewDidLayoutSubviews()
     if !didLoad && rootView.bounds.width > 0 && rootView.bounds.height > 0 {
       didLoad = true
+      rootView.installScreenStack(in: self)
       rootView.loadBundle(
         at: CatalogModel.bundleDirectory(for: entry),
         initialSize: CGSize(width: cardWidth, height: cardHeight)
