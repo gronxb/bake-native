@@ -486,7 +486,6 @@ public final class BakeNativeRootView: UIView {
 
   public override func didMoveToSuperview() {
     super.didMoveToSuperview()
-    if window != nil { askStyleAroundAgain() }
   }
 
   public override func safeAreaInsetsDidChange() {
