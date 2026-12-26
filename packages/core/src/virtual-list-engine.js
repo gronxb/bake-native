@@ -6,6 +6,7 @@ import { rowAfterEdits, rowsChangeBetween, rowThatStays } from './list-place.js'
 import { listRowEdits } from './list-row-edits.js';
 import { listRowKey } from './list-slot-pool.js';
 import { STICKY_BOTTOM_THRESHOLD } from './list-contract.js';
+import { onReaderInput } from './web-list-reader.js';
 
 /**
  * Fenwick tree (Binary Indexed Tree) storing per-row height deltas from `defaultHeight`.
@@ -496,6 +497,8 @@ export function createTimelineLayout({
     scrollToEnd,
     scrollToIndex,
     visibleRange,
+    moveSmoothScroll,
+    onReaderInput,
     // Timelines key the visible range by item, or by relative position
     // when the caller opts into recycling component state.
     slotRange(initialCount) {

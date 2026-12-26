@@ -6,8 +6,6 @@ import {
   STICKY_BOTTOM_THRESHOLD,
   createListSlotPool,
   createTimelineLayout,
-  moveSmoothScroll,
-  onReaderInput,
   createWebListViewportObserver,
   defaultListKey,
   listRowKey,
@@ -331,7 +329,7 @@ export function BakeList(props) @{
       if (!node) return;
       // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
       if (smoothTargetRef.current !== null) {
-        smoothTargetRef.current = moveSmoothScroll(node, smoothTargetRef.current, targetY);
+        smoothTargetRef.current = timelineRef.current.moveSmoothScroll(node, smoothTargetRef.current, targetY);
         return;
       }
       if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
@@ -437,7 +435,7 @@ export function BakeList(props) @{
     const tl = timelineRef.current;
     if (!node || !tl) return;
     // The scroll of the app ends where the browser has it now.
-    const stopReaderInput = onReaderInput(node, () => {
+    const stopReaderInput = tl.onReaderInput(node, () => {
       if (smoothTargetRef.current === null) return;
       smoothTargetRef.current = null;
       tl.onUserScroll(node.scrollTop || 0);

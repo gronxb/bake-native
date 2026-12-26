@@ -52,8 +52,7 @@ export {
   validateListProps,
 } from './list-contract.js';
 export { createListSlotPool, defaultListKey, listRowKey } from './list-slot-pool.js';
-export { createHeightIndex, createTimelineLayout, moveSmoothScroll } from './virtual-list-engine.js';
-export { onReaderInput } from './web-list-reader.js';
+export { createHeightIndex, createTimelineLayout } from './virtual-list-engine.js';
 export {
   checkElement,
   issue,
