@@ -10,6 +10,7 @@ import com.bakenative.batch.DecodedTextRuns
 import com.bakenative.batch.applyBatchText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -29,9 +30,16 @@ private const val LINE = 60f
  * (`docs/design/cut-words/joined.cjs`). This proves nothing about Android 9, which has a text library of its own.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 34], qualifiers = "xxhdpi")
+@Config(
+    sdk = [28, 34],
+    qualifiers = "xxhdpi",
+    shadows = [ShadowNativeRoot::class],
+    instrumentedPackages = ["com.bakenative"],
+)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class JoinedWordCutTest {
+    @get:Rule val core = CoreFontAnswers()
+
     private val parts = listOf(
         "\u0645\u062D\u0645\u062D", "\u062C\u062D\u0645\u0633\u062D", "\u0645\u0628\u062D\u0645\u062D",
     )
