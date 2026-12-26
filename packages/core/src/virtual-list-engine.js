@@ -114,7 +114,7 @@ export function createHeightIndex(count, defaultHeight) {
 /** Gives the smooth scroll of `node` to `goal` its new goal `top`. Returns the goal it has now, or null when it is
  * there. The browser cuts a goal off where the content ends, so one that needs the content of the next render waits. */
 export function moveSmoothScroll(node, goal, top) {
-  if (Math.abs(goal - top) <= 0.5) return goal;
+  if (Math.abs(goal - top) <= 0.5 || top > node.scrollHeight - node.clientHeight + 1) return goal;
   node.scrollTo({ top, behavior: 'smooth' });
   return Math.abs((node.scrollTop || 0) - top) > 1 ? top : null;
 }
