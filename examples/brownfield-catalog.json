@@ -1496,7 +1496,7 @@
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 118,
+      "order": 120,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
