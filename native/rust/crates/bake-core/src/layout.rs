@@ -15,7 +15,7 @@ use taffy::prelude::{
 };
 
 pub(crate) use device_grid::DeviceGrid;
-pub(crate) use fixed_box::Room;
+pub(crate) use fixed_box::{Room, Shrunk};
 pub(crate) use flex_text::flex_text_offset;
 use measure::{apply_leaf_baselines, measure_leaf_node};
 use style_map::{justify_self_to_taffy, set_math_grid, to_taffy_style};
