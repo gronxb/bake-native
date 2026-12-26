@@ -100,6 +100,39 @@ describe('between the runs of a scrolled list', () => {
       }));
   }
 
+  // Octane keeps the rows of a List with its own scroll area in one child of it.
+  const inChild = (html: string) =>
+    list(html)
+      .replace('height:200px">', 'height:200px"><div style="position:relative;height:400px">')
+      .replace(`</div>${button('after')}`, `</div></div>${button('after')}`);
+  // Its rows are not rows of the outer list.
+  const nested = `<div data-bake-virtual="" id="inner"><div>${slot(0, button('c'))}${slot(1, button('d'))}</div></div>`;
+  for (const [name, html, rows] of [
+    ['the rows in a child of the list', inChild(button('x')), ['a', 'x', 'b']],
+    ['the rows in a child of the list, one with a List in it', inChild(nested), ['a', 'c', 'd', 'b']],
+    ['the rows of the list, one with a List in it', list(nested), ['a', 'c', 'd', 'b']],
+  ] as const)
+    test.concurrent(`Tab goes through ${name}, and back`, () =>
+      withPage(html, async (page) => {
+        await keep(page);
+        await page.evaluate(() => {
+          const inner = document.getElementById('inner');
+          if (inner) (globalThis as any).core.keepTabOrder(inner);
+        });
+        const order = ['before', ...rows, 'after'];
+        const walk = async (key: string) => {
+          const at = [await focused(page)];
+          for (let i = 1; i < order.length; i++) {
+            await page.keyboard.press(key);
+            at.push(await focused(page));
+          }
+          return at;
+        };
+        await page.locator('#before').focus();
+        assert.deepEqual(await walk('Tab'), order);
+        assert.deepEqual(await walk('Shift+Tab'), order.toReversed());
+      }));
+
   test.concurrent('nothing stays inert, whatever happens to the Tab', () =>
     withPage(list(button('x')), async (page) => {
       await keep(page);
