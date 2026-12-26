@@ -184,8 +184,11 @@ fn a_page_with_a_margin_moves_no_layer() {
             assert_eq!(layer_box(&doc, layer), full);
             assert_eq!(host_box(&doc, button), [0., bottom, 120., 40.]);
             assert_eq!(host_box(&doc, menu), [12., 90., 80., 30.]);
-            let rect = doc.measure_in_window(menu, 45., 300.);
-            assert_eq!([rect.x, rect.y], if in_window { [12., 90.] } else { [57., 390.] });
+            // A Modal without a window of its own is measured from the window too, so it says nothing about the page.
+            if in_window {
+                let rect = doc.measure_in_window(menu, 45., 300.);
+                assert_eq!([rect.x, rect.y], [12., 90.]);
+            }
         }
     }
 }

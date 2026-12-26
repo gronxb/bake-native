@@ -113,6 +113,46 @@ fn the_page_scrolls_as_far_as_in_chromium() {
 }
 
 /// A root inside a native screen: its own size counts, not the window's, and its place changes no box in it.
+/// Seed 47 of `random_screens.rs`: a fixed box keeps its size, and what runs out of it can move the end of the page.
+/// In the flow the core asks the boxes around the text, a placed text has its containing block elsewhere.
+#[test]
+fn a_longer_text_in_a_fixed_box_moves_the_end_of_the_page() {
+    // The last value: whether the end moves. It stays where the page has a height of its own that holds the text.
+    for (css, wraps, window, moves) in [
+        ("body { margin: 0 }", false, 60., true),
+        ("body { margin: 0 }", true, 800., true),
+        (FLEX_PAGE, false, 60., true),
+        (FLEX_PAGE, true, 800., true),
+        (FLEX_PAGE, false, 800., false),
+        ("html { min-height: 100% } body { margin: 0 }", false, 800., false),
+    ] {
+        for style in ["position: absolute; right: 4px; bottom: 5px; width: 25%; height: 20px", "width: 25%; height: 20px"] {
+            unsafe {
+                let page_with = |words: &str| {
+                    let mut doc = page(css, &["transform: translateX(5px) rotate(10deg) > "]);
+                    doc.set_wraps_content(wraps);
+                    let turned = (&(*doc.root).children)[0];
+                    let inside = (&(*turned).children)[0];
+                    let text = doc.create_node(Tag::Text);
+                    doc.set_attr(text, "style", Some(style));
+                    doc.set_text(text, words);
+                    doc.insert_node(inside, text, null_mut());
+                    doc.commit(400., window);
+                    (doc, text)
+                };
+                let case = format!("{css}, wraps its content: {wraps}, window {window}, {style}");
+                let long = "a longer text that has to wrap on a small screen";
+                let (mut doc, text) = page_with("a");
+                let (before, new) = (doc.content_height(), page_with(long).0.content_height());
+                assert_eq!(before != new, moves, "SETUP: {before}, then {new}: {case}");
+                doc.set_text(text, long);
+                doc.commit(400., window);
+                assert_eq!(doc.content_height(), new, "{case}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_small_root_away_from_the_corner_fills_itself() {
     unsafe {
