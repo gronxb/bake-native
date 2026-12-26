@@ -23,25 +23,16 @@ final class FieldLineHeightTests: XCTestCase {
       });
       __bn.commit();
     """
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-    window.rootViewController = UIViewController()
-    window.makeKeyAndVisible()
-    // An embedded root: smaller than the window, and not at its corner.
-    let root = BakeNativeRootView(frame: CGRect(x: 30, y: 120, width: 300, height: 300))
-    try XCTUnwrap(window.rootViewController?.view).addSubview(root)
+    let (window, root) = try page(js)
     defer {
       root.destroy()
       window.isHidden = true
     }
-    var logs: [String] = []
-    root.onJsLog = { _, message in logs.append(message) }
-    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
-    root.layoutIfNeeded()
 
     let views = all(root)
-    let text = try XCTUnwrap(views.compactMap { $0 as? BakeText }.first, "no text, log: \(logs)")
+    let text = try XCTUnwrap(views.compactMap { $0 as? BakeText }.first, "no text")
     let fields = views.compactMap { $0 as? BakeTextInput }
-    XCTAssertEqual(fields.count, 2, "log: \(logs)")
+    XCTAssertEqual(fields.count, 2)
     let (one, high) = (try XCTUnwrap(fields.first), try XCTUnwrap(fields.last))
     XCTAssertGreaterThan(text.bounds.height, 42, "SETUP: a normal line is higher than the font size")
     let devicePixel = 1 / window.screen.scale
@@ -52,6 +43,51 @@ final class FieldLineHeightTests: XCTestCase {
     XCTAssertLessThan(whole, 95 * Self.scale, "SETUP: nothing but the letters is drawn")
     // The two fields may centre their letters at another part of a pixel, which can give one more soft row.
     XCTAssertEqual(Double(inkRows(one)), Double(whole), accuracy: 1, "the rows of the letters")
+  }
+
+  /// Six fields below each other: each is a whole number of device pixels high, and so is their sum, so no part of a
+  /// pixel is rounded away when the views get their frames.
+  func testAFieldWithANormalLineIsAWholeNumberOfDevicePixelsHigh() throws {
+    let js = """
+      var css = 'input { width: 200px; border-width: 0; padding: 0; line-height: normal; flex-shrink: 0 }';
+      if (!__bn.stylesheet(css, 'app.css')) throw new Error('SETUP: the style sheet was refused');
+      for (var size = 13; size <= 18; size++) {
+        var node = __bn.create(5);
+        __bn.attr(node, 'style', 'font-size: ' + size + 'px');
+        __bn.attr(node, 'value', 'Hg');
+        __bn.insert(__bn.root(), node, null);
+      }
+      __bn.commit();
+    """
+    let (window, root) = try page(js)
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let fields = all(root).compactMap { $0 as? BakeTextInput }.sorted { $0.frame.minY < $1.frame.minY }
+    XCTAssertEqual(fields.count, 6)
+    let scale = window.screen.scale
+    for field in fields {
+      let pixels = field.bounds.height * scale
+      XCTAssertGreaterThan(pixels, 13 * scale, "SETUP: the field has a line")
+      XCTAssertEqual(pixels, pixels.rounded(), accuracy: 0.01)
+    }
+    let sum = fields.reduce(0) { $0 + $1.bounds.height }
+    let (first, last) = (try XCTUnwrap(fields.first), try XCTUnwrap(fields.last))
+    XCTAssertEqual(last.frame.maxY - first.frame.minY, sum, accuracy: 0.01, "the heights add up")
+  }
+
+  /// A page in an embedded root: smaller than the window, and not at its corner.
+  private func page(_ js: String) throws -> (UIWindow, BakeNativeRootView) {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    window.rootViewController = UIViewController()
+    window.makeKeyAndVisible()
+    let root = BakeNativeRootView(frame: CGRect(x: 30, y: 120, width: 300, height: 300))
+    try XCTUnwrap(window.rootViewController?.view).addSubview(root)
+    root.onJsLog = { _, message in print("js:", message) }
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
+    root.layoutIfNeeded()
+    return (window, root)
   }
 
   private func all(_ view: UIView) -> [UIView] {
