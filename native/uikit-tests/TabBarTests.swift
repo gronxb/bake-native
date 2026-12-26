@@ -28,7 +28,7 @@ final class TabBarTests: XCTestCase {
     /// in one commit, `remove <id>` takes one away. `displayed <id> <yes>` shows or hides the outermost view over a bar, and
     /// more pairs of `set` can follow in the same commit.
     /// With `stack` the host's own navigation controller shows the pages, and `page <id> <payload> <room>` pushes one with a
-    /// bar. Its content has the padding of the docs with `room`. The root `fills` the screen or is smaller and offset in it.
+    /// bar. Its content has the padding of the docs with `room`. `paint <id> <class>` makes a page `dark` or takes that away. The root `fills` the screen or is smaller and offset in it.
     init(stack: Bool = false, fills: Bool = false, edgeToEdge: Bool = false) {
       window = UIWindow(frame: fills ? UIScreen.main.bounds : CGRect(x: 0, y: 0, width: 390, height: 844))
       root.ignoresSafeArea = edgeToEdge
@@ -45,18 +45,19 @@ final class TabBarTests: XCTestCase {
       window.layoutIfNeeded()
       root.onJsLog = { [weak self] level, message in if level >= 2 { self?.errors.append(message) } }
       let js = """
-        const bars = {}, parents = {}, outer = {}, holders = {};
+        const pages = {}, bars = {}, parents = {}, outer = {}, holders = {};
         __bn.stylesheet(`.stack { position: relative; width: 100%; height: 100vh }
           .page { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: auto }
           .body { flex-shrink: 0 } .room { padding-bottom: calc(50px + env(safe-area-inset-bottom)) }
-          .tall { flex-shrink: 0; width: 100px; height: 2000px }`);
+          .tall { flex-shrink: 0; width: 100px; height: 2000px }
+          .light { background-color: #ffffff } .dark { background-color: #101010 }`);
         const set = ([id, payload]) => __bn.customPayload(bars[id], JSON.stringify(payload));
         globalThis.__bakeHostEvent = (name, json) => {
           if (name === "BakeNativeScreen.popped") {
             __bn.remove(__bn.root(), holders[json]);
             __bn.commit();
           }
-          if (!["bar", "page", "set", "both", "displayed", "remove"].includes(name)) return;
+          if (!["bar", "page", "set", "both", "displayed", "remove", "paint"].includes(name)) return;
           const args = JSON.parse(json);
           if (name === "bar") {
             const [id, depth, payload] = args;
@@ -86,10 +87,11 @@ final class TabBarTests: XCTestCase {
             set([id, payload]);
             __bn.insert(body, tall, null);
             __bn.insert(page, body, null);
-            __bn.insert((parents[id] = page), bars[id], null);
+            __bn.insert((pages[id] = parents[id] = page), bars[id], null);
             __bn.insert(holder, page, null);
             __bn.insert(__bn.root(), (holders[id] = holder), null);
-          } else if (name === "set") set(args);
+          } else if (name === "paint") __bn.attr(pages[args[0]], "class", "page " + args[1]);
+          else if (name === "set") set(args);
           else if (name === "both") args.forEach(set);
           else if (name === "displayed") {
             const [id, yes, ...sets] = args;
@@ -192,6 +194,11 @@ final class TabBarTests: XCTestCase {
     var bar: BakeTabBarView? { root.subviews.lazy.compactMap { $0 as? BakeTabBarView }.first }
     func items(of bar: BakeTabBarView?) -> [UITabBarItem] {
       (bar?.subviews.first as? UITabBar)?.items ?? []
+    }
+    /// The mode the bar of a page is drawn in.
+    func style(in page: UIView) throws -> UIUserInterfaceStyle {
+      let bar = try XCTUnwrap(views(in: page).lazy.compactMap { $0 as? BakeTabBarView }.first, "SETUP: no bar")
+      return try XCTUnwrap(bar.subviews.first as? UITabBar).traitCollection.userInterfaceStyle
     }
     /// The names for VoiceOver: a tab without one of its own has its label's.
     var names: [String?] { items(of: bar).map { $0.accessibilityLabel ?? $0.title } }
@@ -307,6 +314,25 @@ final class TabBarTests: XCTestCase {
       XCTAssertTrue(try stage.page(1) === first, "SETUP")
       XCTAssertEqual(stage.pressed, "Home", "after a swipe, fills: \(fills)")
       XCTAssertEqual(stage.root.tabBarBottomInset, space, "after a swipe, fills: \(fills)")
+    }
+  }
+
+  /// The names of the tabs stay readable: the bar looks like the page it is in, or like its own background.
+  func testABarInAPageOfTheHostFollowsThatPage() throws {
+    for system in [UIUserInterfaceStyle.light, .dark] {
+      let stage = Stage(stack: true)
+      defer { stage.close() }
+      stage.window.overrideUserInterfaceStyle = system
+      try stage.send("page", ["note", Stage.payload("Note")])
+      let note = try stage.page(2)
+      for color in ["dark", "light", "dark"] {
+        try stage.send("paint", ["note", color])
+        XCTAssertEqual(try stage.style(in: note), color == "dark" ? .dark : .light, "\(color) page, system \(system.rawValue)")
+      }
+      try stage.send("set", ["note", Stage.payload("Note").merging(["backgroundColor": "#ffffff"]) { $1 }])
+      XCTAssertEqual(try stage.style(in: note), .light, "a white bar over a dark page, system \(system.rawValue)")
+      try stage.send("page", ["photo", Stage.payload("Photo")])
+      XCTAssertEqual(try stage.style(in: try stage.page(3)), .light, "the page over a dark one, system \(system.rawValue)")
     }
   }
 
