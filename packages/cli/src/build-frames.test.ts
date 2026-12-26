@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createMockHost } from '@bake-native/core/host';
+import { BAKED_FLAG_LIGHT_ONLY, createMockHost, decodeBaked } from '@bake-native/core/host';
 import { onTestFinished, test } from 'vitest';
 import { emitFrames, frameCss, framePlan, verifyFrames } from './build-frames.ts';
 
@@ -211,4 +211,34 @@ test('emitFrames keeps bake: false screens as dynamic(bake:false) without caught
   assert.deepEqual(res.metadata.screens?.live, { baked: false });
   assert.match(res.report?.log ?? '', /live=dynamic\(bake:false\)/);
   assert.ok(res.files['frame.baked']);
+});
+
+test('a first render that read the color scheme makes a file for light mode, and the build says so', () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'bake-frames-'));
+  onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+  const emit = (preview: any) => {
+    const previews = {
+      preview,
+      declaredScreens: null,
+      screenPreviews: new Map(),
+      notFoundPreview: null,
+      vp: [390, 844],
+    } as any;
+    const res = emitFrames(
+      { target: 'ios', outDir, appCss: APP_CSS, hbcFnv: '0', hbcIdentity: 0n, bake: true, excluded: false },
+      previews,
+      framePlan(previews, []),
+    );
+    return { notes: res.notes, flags: decodeBaked(readFileSync(join(outDir, 'frame.baked'))).header.flags };
+  };
+  const plain = emit(previewWithAppSheet());
+  assert.equal(plain.flags, 0);
+  assert.deepEqual(plain.notes, []);
+
+  const preview = previewWithAppSheet();
+  assert.equal(preview.mockBn.mediaMatches('(prefers-color-scheme: dark)'), false);
+  const scheme = emit(preview);
+  assert.equal(scheme.flags, BAKED_FLAG_LIGHT_ONLY);
+  assert.equal(scheme.notes.length, 1);
+  assert.match(scheme.notes[0], /^note: light mode only: frame\.baked\..*@media \(prefers-color-scheme: dark\)/);
 });

@@ -261,4 +261,5 @@ export const operations: Operation[] = [
     args: 'insets: [f32; 4], unbroken: bool',
     writes: [{ quad: 'insets' }, { ints: [small('unbroken')] }],
   },
+  { code: 20, name: 'set_page_height', inline: true, args: 'height: f32', writes: [{ floats: ['height'] }] },
 ];

@@ -1,6 +1,8 @@
 //! The grammar of Media Queries Level 4, section 3 (`<media-query>`, `<media-condition>`), and its logic
 //! (section 3.2, "Evaluating Media Queries"). It knows no feature: the caller answers those.
 
+use std::ops::Range;
+
 use crate::text;
 
 /// What a condition is: `None` is "unknown", the answer to a feature or value that nobody knows. `not` leaves it
@@ -14,22 +16,45 @@ pub(super) struct Invalid;
 /// Words that name no media type (`<media-type>`).
 const NO_TYPE: [&str; 5] = ["only", "not", "and", "or", "layer"];
 
+/// Hears the parts of a query while it is read. `()` keeps nothing, [`super::serialize`] writes the query again.
+pub(super) trait Out {
+    /// For the inside of a pair of parentheses.
+    fn inside(&self) -> Self;
+    /// A keyword or a media type.
+    fn word(&mut self, word: &str);
+    /// A pair of parentheses around the condition that `inside` heard.
+    fn group(&mut self, inside: Self);
+    /// Parentheses around `feature`, or anything else that is unknown (`<general-enclosed>`). `at`: its place in the
+    /// query, with the parentheses.
+    fn feature(&mut self, feature: &str, known: bool, at: Range<usize>);
+}
+
+impl Out for () {
+    fn inside(&self) {}
+    fn word(&mut self, _: &str) {}
+    fn group(&mut self, (): ()) {}
+    fn feature(&mut self, _: &str, _: bool, _: Range<usize>) {}
+}
+
 /// Whether one `<media-query>`, in lower case and without comments, matches. `feature` gets the inside of the
 /// parentheses around one feature.
-pub(super) fn matches(query: &str, feature: &dyn Fn(&str) -> Truth) -> Result<bool, Invalid> {
-    let mut p = Parser { s: query, i: 0, feature };
+pub(super) fn matches<O: Out>(query: &str, feature: &dyn Fn(&str) -> Truth, out: O) -> Result<(bool, O), Invalid> {
+    let mut p = Parser { s: query, i: 0, base: 0, feature, out };
     let truth = p.query()?;
     p.ws();
-    if p.i < query.len() { Err(Invalid) } else { Ok(truth == Some(true)) }
+    if p.i < query.len() { Err(Invalid) } else { Ok((truth == Some(true), p.out)) }
 }
 
-struct Parser<'a> {
+struct Parser<'a, O> {
     s: &'a str,
     i: usize,
+    /// Where `s` starts in the query.
+    base: usize,
     feature: &'a dyn Fn(&str) -> Truth,
+    out: O,
 }
 
-impl<'a> Parser<'a> {
+impl<'a, O: Out> Parser<'a, O> {
     fn ws(&mut self) {
         while self.s.as_bytes().get(self.i).is_some_and(|b| text::is_ws(*b)) {
             self.i += 1;
@@ -48,26 +73,30 @@ impl<'a> Parser<'a> {
         let found = self.name() == (word, false);
         if found {
             self.i += word.len();
+            self.out.word(word);
         }
         found
     }
 
     fn query(&mut self) -> Result<Truth, Invalid> {
         self.ws();
-        let start = self.i;
         let not = self.keyword("not");
         let only = !not && self.keyword("only");
         self.ws();
         let (media_type, function) = self.name();
         if media_type.is_empty() || function {
             // `only` needs a media type after it, `not` does not.
-            self.i = start;
-            return if only { Err(Invalid) } else { self.condition(true) };
+            return match (not, only) {
+                (true, _) => Ok(self.in_parens()?.map(|t| !t)),
+                (_, true) => Err(Invalid),
+                _ => self.condition(true),
+            };
         }
         if NO_TYPE.contains(&media_type) {
             return Err(Invalid);
         }
         self.i += media_type.len();
+        self.out.word(media_type);
         let mut truth = Some(matches!(media_type, "all" | "screen"));
         if self.keyword("and") {
             truth = and(truth, self.condition(false)?);
@@ -104,17 +133,28 @@ impl<'a> Parser<'a> {
             return Err(Invalid);
         }
         let end = text::matching_paren(self.s.as_bytes(), open);
-        let inner = text::trim(&self.s[open + 1..end.unwrap_or(self.s.len())]);
+        let inner = &self.s[open + 1..end.unwrap_or(self.s.len())];
+        let at = self.base + self.i..self.base + end.map_or(self.s.len(), |close| close + 1);
         self.i = end.map_or(self.s.len(), |close| close + 1);
         if !name.is_empty() {
+            self.out.feature(inner, false, at);
             return Ok(None);
         }
-        let mut nested = Parser { s: inner, i: 0, feature: self.feature };
+        let mut nested =
+            Parser { s: inner, i: 0, base: self.base + open + 1, feature: self.feature, out: self.out.inside() };
         let condition = nested.condition(true);
         nested.ws();
         match condition {
-            Ok(truth) if nested.i == inner.len() => Ok(truth),
-            _ => Ok((self.feature)(inner)),
+            Ok(truth) if nested.i == inner.len() => {
+                self.out.group(nested.out);
+                Ok(truth)
+            }
+            _ => {
+                let inner = text::trim(inner);
+                let truth = (self.feature)(inner);
+                self.out.feature(inner, truth.is_some(), at);
+                Ok(truth)
+            }
         }
     }
 }

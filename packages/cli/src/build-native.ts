@@ -195,6 +195,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     webCrypto,
     webSocket,
     dialogs,
+    matchMedia,
     visibility,
     customProperties,
   } = bundle;
@@ -565,6 +566,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       ...(webCrypto ? ['crypto'] : []),
       ...(webSocket ? ['websocket'] : []),
       ...(dialogs ? ['dialogs'] : []),
+      ...(matchMedia ? ['match-media'] : []),
       ...(visibility ? ['visibility'] : []),
       ...(customProperties ? ['custom-properties'] : []),
       ...(emittedChunks.length ? ['lazy-chunks'] : []),
@@ -599,6 +601,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     report,
     files: frameFiles,
     warnings: frameWarnings,
+    notes: frameNotes,
   } = emitFrames(frameInput, previews, plan, prefetches);
   res.frame = report;
   const hashes = { ...files, 'app.css': sha256(appCss), ...fontFiles, ...emitted.files, ...frameFiles };
@@ -650,6 +653,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   if (prefetches.warnings.length) res.warnings = [...(res.warnings ?? []), ...prefetches.warnings];
   const bakeWarnings = previews.warnings.length ? previews.warnings : frameWarnings;
   if (bakeWarnings.length) res.warnings = [...(res.warnings ?? []), ...bakeWarnings];
+  if (frameNotes.length) res.warnings = [...(res.warnings ?? []), ...frameNotes];
   if (opts.verifyAdoption) verifyFrames(frameInput, plan);
   res.registration = linkModules(
     opts.root,

@@ -173,6 +173,13 @@ export function globalAllowed(name: string): boolean {
   );
 }
 
+/** What to use instead of a global, and the question that makes the build accept the use. */
+function withQuestion(instead: string, ref: FreeReference): string {
+  if (ref.name === 'visualViewport') return instead; // refused behind a question too
+  const where = ref.uses?.length ? 'where the variable is used' : 'first';
+  return `${instead}, or test it ${where}: \`typeof ${ref.member ? 'globalThis.' : ''}${ref.name} !== 'undefined'\``;
+}
+
 /** Global findings of a program: [{ id, subject, message, start }]. Intl is the Intl lint's. */
 export function globalIssues(
   program: any,
@@ -194,12 +201,13 @@ export function globalIssues(
   const handledDocumentRefs = new Set<any>();
   const memberFindings = globalMemberIssues(program, dead, refs, scopes, guardedPaths, undefined, handledDocumentRefs);
   for (const r of refs) {
-    if (isDead(r.node.start)) continue;
+    if (isDead(r.node.start) || (r.uses?.length && r.uses.every((use) => isDead(use.start)))) continue;
     if (r.name === 'document' && handledDocumentRefs.has(r.node)) continue;
     if ((r.guarded && r.name !== 'visualViewport') || r.name === 'Intl' || globalAllowed(r.name)) continue;
     const e = g.unsupported[r.name];
-    const entry = typeof e?.instead === 'object' ? { ...e, instead: e.instead[renderer] } : e;
     const what = r.member ? `globalThis.${r.name}` : `the global \`${r.name}\``;
+    const instead = typeof e?.instead === 'object' ? e.instead[renderer] : e?.instead;
+    const entry = e && { ...e, instead: withQuestion(instead, r) };
     out.push({
       ...issue(
         e ? `global-${r.name}` : 'global-unknown',
@@ -207,7 +215,7 @@ export function globalIssues(
         what,
         entry,
         'the native runtime does not define it',
-        'guard it with typeof, or branch on import.meta.env.BAKE_TARGET',
+        withQuestion('branch on import.meta.env.BAKE_TARGET', r),
       ),
       start: r.node.start,
     });

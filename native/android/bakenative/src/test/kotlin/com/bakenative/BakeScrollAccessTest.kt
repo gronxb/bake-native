@@ -78,4 +78,23 @@ class BakeScrollAccessTest {
         assertFalse(locked.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null))
         assertEquals(0, locked.scrollY)
     }
+
+    /** The core counts the padding below the last child, for the finger, the app and assistive technology alike. */
+    @Test
+    fun aPageEndsWhereTheCoreSays() {
+        val (page, _) = page(1000)
+        val density = page.resources.displayMetrics.density
+        page.pageHeightDp = 1200 / density
+        assertTrue(page.canScrollVertically(1))
+        page.scrollToDp(0f, 10_000f, animated = false)
+        assertEquals(400, page.scrollY)
+        assertFalse(page.canScrollVertically(1))
+        assertTrue(page.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, null))
+        assertEquals(0, page.scrollY)
+        assertTrue(page.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null))
+        assertEquals(400, page.scrollY)
+
+        page.pageHeightDp = 600 / density
+        assertFalse(page.canScrollVertically(1))
+    }
 }

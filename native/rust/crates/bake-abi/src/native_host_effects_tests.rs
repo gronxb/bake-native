@@ -560,6 +560,43 @@ fn inline_accessibility_follows_the_paragraph_without_mounting_more_labels() {
     assert_eq!(updates[1], "");
 }
 
+/// `text-shadow` is inherited, and `none` ends it (Chromium 159).
+#[test]
+fn a_text_gets_the_shadow_of_its_own_style() {
+    use crate::native_host::*;
+    use bake_core::tags::Tag;
+    unsafe extern "C" fn typography(ctx: Ptr, _: Ptr, _: Str, _: usize, _: u8, sh: Str, count: usize, _: u8, _: f32) {
+        let shadows = String::from_utf8_lossy(std::slice::from_raw_parts(sh.cast(), count)).into_owned();
+        (*ctx.cast::<Vec<String>>()).push(shadows);
+    }
+    let mut host = bake_host::MockHostConfig::new();
+    let root = host.root_view().0 as Ptr;
+    host.with_c_vtable(|table| unsafe {
+        let mut seen = Vec::<String>::new();
+        let ctx = std::ptr::from_mut(&mut seen).cast();
+        let doc = bake_native_doc_new(table, root);
+        bake_native_doc_set_hooks(doc, ctx, None, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
+        (*doc).load_stylesheet(".outer { font-family: Latin; text-shadow: 1px 1px red } .flat { text-shadow: none }");
+        let outer = (*doc).create_node(Tag::View);
+        (*doc).set_class_list(outer, "outer");
+        (*doc).insert_node((*doc).core.root, outer, std::ptr::null_mut());
+        for class in ["", "flat"] {
+            let text = (*doc).create_node(Tag::Text);
+            (*doc).set_class_list(text, class);
+            (*doc).set_text(text, "Label");
+            (*doc).insert_node(outer, text, std::ptr::null_mut());
+        }
+        bake_native_doc_commit(doc, 390., 844.);
+        bake_native_doc_apply_effects(doc, state, 1., None, None, Some(typography));
+        let mut told = std::mem::take(&mut *ctx.cast::<Vec<String>>());
+        told.sort();
+        assert_eq!(told, ["", "1,1,0,4294901760"]);
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+}
+
 /// A text field draws its value and its placeholder with the fonts of `font-family`, as a text does (#458). As in a
 /// browser it does not take the fonts of the box around it by itself. The core's user agent style gives it `system-ui`.
 #[test]

@@ -15,7 +15,12 @@ impl<H: NativeHostConfig> Doc<H> {
         let (_, mut new) = self.layout.scroll_metrics((*node).layout_id);
         if (*node).is_root {
             // The hosts scroll the page by this height.
-            new.1 = (self.content_height() - self.viewport_h).max(0.);
+            let height = self.content_height();
+            if height != self.page_height && !(*node).view.is_null() {
+                self.page_height = height;
+                self.host.set_page_height(H::view_from_raw((*node).view), height);
+            }
+            new.1 = (height - self.viewport_h).max(0.);
             // A right-to-left page overflows to the left. The layout does not count that as a range.
             if (*node).computed.inherited.direction == 1 {
                 new.0 = self.root_rtl_shift;
@@ -37,13 +42,15 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Call at the end of a commit. The host gets each scroll view that the commit moved once, at its last offset.
     pub(super) unsafe fn tell_scroll_moves(&mut self) {
         while let Some(node) = self.scroll_moves.pop() {
-            if !(*node).view.is_null() {
-                self.host.set_scroll_to(H::view_from_raw((*node).view), (*node).scroll_x, (*node).scroll_y, false);
-            }
-            let id = u64::from((*node).layout_id);
-            if !H::REPORTS_SET_SCROLL && !self.unreported_scrolls.contains(&id) {
-                self.unreported_scrolls.push(id);
-            }
+            self.tell_scroll(node, false);
+            self.note_unreported_scroll(node);
+        }
+    }
+
+    pub(super) unsafe fn note_unreported_scroll(&mut self, node: *mut Node) {
+        let id = u64::from((*node).layout_id);
+        if !H::REPORTS_SET_SCROLL && !self.unreported_scrolls.contains(&id) {
+            self.unreported_scrolls.push(id);
         }
     }
 }

@@ -1,7 +1,10 @@
 //! Media Queries Level 4 subset evaluator, and the container conditions.
 
 mod features;
+mod serialize;
 mod syntax;
+
+pub use serialize::media_text;
 
 use crate::lengths::{self, LenCtx};
 use crate::text::{self, smax};
@@ -46,13 +49,13 @@ pub(crate) fn unknown_feature(list: &str) -> Option<String> {
 
 /// Whether a media query list matches: no query at all does, and a query with a syntax error is `not all`
 /// (Media Queries 4, section 3.2).
-pub(crate) fn matches(list: &str, env: &MediaEnvironment) -> bool {
-    let t = text::lower(text::trim(&text::strip_comments(list)));
-    if t.is_empty() {
+pub fn matches(list: &str, env: &MediaEnvironment) -> bool {
+    let t = text::strip_comments(list).to_ascii_lowercase();
+    if text::trim(&t).is_empty() {
         return true;
     }
     let feature = |s: &str| features::feature(s, env);
-    text::split_top_level(&t, b',').iter().any(|query| syntax::matches(query, &feature) == Ok(true))
+    text::split_top_level(&t, b',').iter().any(|query| matches!(syntax::matches(query, &feature, ()), Ok((true, ()))))
 }
 
 fn length(s: &str, env: &MediaEnvironment) -> Option<f64> {

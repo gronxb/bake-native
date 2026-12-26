@@ -13,6 +13,7 @@ import { createMockHost, createSignalSession, STYLE_KEY, TAG_ID } from '@bake-na
 import { lowerViews } from '../compiler/lower-views.ts';
 import { compileNative, buildNativeTemplates, loadPrimitives, primitiveModule } from '../test/native-templates.ts';
 import { createTestRoot } from '../test/host-commands.js';
+import { buildFlags } from '../../core/test/build-flags.ts';
 import { octaneRenderer } from './octane-renderer.js';
 import { pressableChildren } from './pressable-children.js';
 import { StyleSheet, mapRole, octaneStyle, wrapNativeLayoutHandler, wrapPressHandler } from './style.js';
@@ -344,23 +345,7 @@ export function App() {
 });
 
 test('Octane RN components mount directly onto Signal Engine native host tags (bake-scroll, bake-spinner, bake-switch, bake-modal, Pressable, onLayout)', async () => {
-  for (const flag of [
-    'DIALOGS',
-    'DIRECT',
-    'ELEMENT_API',
-    'HOST_TEMPLATES',
-    'CANVAS',
-    'MEDIA',
-    'PAGE_ELEMENTS',
-    'PHASE_TIMINGS',
-    'POPOVER',
-    'VIEW_REF',
-    'VISIBILITY',
-    'WEB_CRYPTO',
-    'WEB_FETCH',
-  ]) {
-    globalThis[`__BAKE_${flag}__`] = false;
-  }
+  Object.assign(globalThis, buildFlags());
   const bn = (globalThis.__bn = createMockHost());
   const { mount } = await import('./renderer.js');
 
@@ -708,10 +693,7 @@ for (const target of ['windows', 'web']) {
           assert.ok(listener, name);
           root.dispatchEvent(listener.id, {});
         }
-        assert.deepEqual(
-          seen.sort(),
-          [...names, ...(Component === Pressable ? ['in', 'out', 'press'] : [])].sort(),
-        );
+        assert.deepEqual(seen.sort(), [...names, ...(Component === Pressable ? ['in', 'out', 'press'] : [])].sort());
       } finally {
         root.unmount();
       }

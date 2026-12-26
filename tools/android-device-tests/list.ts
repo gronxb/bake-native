@@ -154,6 +154,13 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     twoSwipesMoveTheListAndNotThePage: 'all',
     theSwipeAfterTheEndOfTheListMovesThePage: 'all',
   },
+  NestedStackBackDeviceTest: {
+    theInnerStackGoesFirstThenTheOuterOneThenTheHost: 'all',
+    anInnerStackAtItsFirstPageLeavesBackToTheOuterOne: 'all',
+    afterTheInnerStackClosedBackIsForTheOuterOne: 'all',
+    theOuterStackUnmountsWhileTheInnerOneIsOpen: 'all',
+    aPageThatCoversTheInnerStackGoesFirst: 'all',
+  },
   PageColorDeviceTest: {
     aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
     soDoesOneInARootThatIsSmallerThanTheWindow: 'all',
@@ -163,6 +170,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     theFirstBoxThatFillsThePageGivesTheColour: 'all',
     aListThatFillsThePageGivesItsColour: 'all',
     aRowOfAListDoesNot: 'all',
+  },
+  PageEndDeviceTest: {
+    theMarginOfTheBodyBelongsToThePage: 'all',
+    aTallerRootHasItsOwnEnd: 'all',
+    aShorterPageHasItsOwnEnd: 'all',
+    aFingerReachesTheEnd: 'all',
   },
   ParagraphLinesDeviceTest: {
     aClampOfTwoLinesLosesNoWord: 'all',
