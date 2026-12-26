@@ -78,7 +78,10 @@ describe('a global read from a variable that may be the global object', () => {
   });
 
   test('adds no build error', () => {
-    for (const code of [NODE_FETCH, `const g = ${CHAIN}; use(g.Buffer, g.fetch);`])
-      expect(globalIssues(parseAst(code)).filter((e) => !['exports', 'module', 'use'].includes(e.subject))).toEqual([]);
+    for (const plain of [NODE_FETCH, `const g = ${CHAIN}; use(g.Buffer, g.fetch);`])
+      for (const code of [plain, minified(plain)]) {
+        const errors = globalIssues(parseAst(code)).filter((e) => !['exports', 'module', 'use'].includes(e.subject));
+        expect(errors, code).toEqual([]);
+      }
   });
 });
