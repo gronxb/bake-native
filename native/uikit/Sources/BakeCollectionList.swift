@@ -659,7 +659,10 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       offset: along, from: currentAlongAxisOffset, animated: animated && hasSize
     )
     if goal.isMoving || (metrics.dynamicHeight && goal.place != .offset) {
-      appScroll.start(goal) { [weak self] in self?.standAtAppScroll() }
+      appScroll.start(goal) { [weak self] in
+        guard let self else { return }
+        standAtAppScroll(isTouched: isTracking)
+      }
     }
     pendingScrollOffset = needsReload || !hasSize ? end : nil
     if goal.isMoving {
@@ -671,7 +674,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   }
 
   /// One frame of an animated scroll. The layout of this frame reports the offset.
-  func standAtAppScroll() {
+  func standAtAppScroll(isTouched: Bool) {
     guard let goal = appScroll.goal else { return }
     setAlongAxisOffset(goal.current)
     setNeedsLayout()

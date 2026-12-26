@@ -169,9 +169,9 @@ final class BakeListScrollGoalTests: XCTestCase {
   }
 
   @MainActor
-  private func step(_ list: BakeCollectionList, to time: TimeInterval) {
+  private func step(_ list: BakeCollectionList, to time: TimeInterval, isTouched: Bool = false) {
     list.appScroll.move(to: time)
-    list.standAtAppScroll()
+    list.standAtAppScroll(isTouched: isTouched)
     list.layoutIfNeeded()
   }
 
@@ -259,15 +259,124 @@ final class BakeListScrollGoalTests: XCTestCase {
     let height: CGFloat
     let rows: Int
     let cases: [Case]
+    let histories: [History]
+  }
+
+  /// Rule 8 step by step.
+  private struct History: Decodable {
+    struct Step: Decodable {
+      let view: CGFloat?
+      let row: Int?
+      let end: Bool?
+      let offset: CGFloat?
+      let reader: CGFloat?
+      let edits: [Int]?
+      let keep: [Int]?
+      let count: Int?
+      let measure: CGFloat?
+      let heights: [String: CGFloat]?
+    }
+    let name: String
+    let count: Int
+    let estimate: CGFloat
+    let sticky: Bool?
+    let inverted: Bool?
+    let fixed: Bool?
+    let steps: [Step]
+    let expected: CGFloat
+    /// With 2 or 3 pixels for each point an offset loses less than a point.
+    let exact: CGFloat?
+  }
+
+  private func goals() throws -> Goals {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    let file = repository.appendingPathComponent("docs/design/list-place/goals.json")
+    return try JSONDecoder().decode(Goals.self, from: Data(contentsOf: file))
+  }
+
+  @MainActor
+  private func measure(_ list: BakeCollectionList, _ heights: [String: CGFloat]) {
+    for case let cell as BakeListSlotCell in list.visibleCells {
+      guard let height = heights[String(cell.boundRow)] else { continue }
+      cell.hostedSlotView?.bakeLayoutFrame = CGRect(x: 0, y: 0, width: 300, height: height)
+    }
+    list.syncDynamicSlotMeasurements()
+    list.setNeedsLayout()
+    list.layoutIfNeeded()
+  }
+
+  @MainActor
+  private func take(_ step: History.Step, _ flags: BakeListFlags, _ estimate: CGFloat, in list: BakeCollectionList) {
+    if let edits = step.edits, let keep = step.keep, let count = step.count {
+      list.applyRows(BakeListRows(edits: edits, oldRow: keep[0], newRow: keep[1]), count: count)
+    }
+    if let count = step.count { list.setListConfig(itemCount: count, itemHeight: estimate, flags: flags) }
+    if let view = step.view { list.applyFrame(CGRect(x: 40, y: 120, width: 300, height: view)) }
+    if let row = step.row { list.scrollToIndex(row, animated: false) }
+    if step.end == true { scrollToEnd(list) }
+    if let offset = step.offset { list.scrollToProgrammatic(CGPoint(x: 0, y: offset), animated: false) }
+    if let offset = step.reader { list.contentOffset.y = offset }
+    list.setNeedsLayout()
+    list.layoutIfNeeded()
+    if let height = step.measure { measure(list, height: height) }
+    if let heights = step.heights { measure(list, heights) }
+  }
+
+  @MainActor
+  private func scrollToEnd(_ list: BakeCollectionList) {
+    list.scrollToProgrammatic(CGPoint(x: 0, y: list.metrics.maxScroll), animated: false)
+  }
+
+  @MainActor
+  func testAScrollEndsWhereTheHistoriesSay() throws {
+    let histories = try goals().histories
+    XCTAssertEqual(histories.count, 34)
+    for history in histories {
+      var flags: BakeListFlags = history.fixed == true ? [] : .dynamicHeight
+      if history.sticky == true { flags.insert(.stickyToBottom) }
+      if history.inverted == true { flags.insert(.inverted) }
+      let (window, list) = makeList(flags: flags, rows: history.count, estimate: history.estimate, viewport: 0)
+      defer { window.isHidden = true }
+      for step in history.steps { take(step, flags, history.estimate, in: list) }
+      XCTAssertEqual(list.contentOffset.y, history.exact ?? history.expected, accuracy: 0.5, history.name)
+    }
+  }
+
+  /// A list at its end follows the end from the call on, also while the scroll is on its way.
+  @MainActor
+  func testAnAnimatedScrollOfAStickyListToItsLastRowGoesToTheNewEnd() throws {
+    let (window, list) = makeList(flags: [.dynamicHeight, .stickyToBottom])
+    defer { window.isHidden = true }
+    list.contentOffset.y = 0
+    list.layoutIfNeeded()
+    list.scrollToIndex(39, animated: true)
+    step(list, to: 0.15)
+    _ = try change(list, [40, 0, 6], kept: 20)
+    list.layoutIfNeeded()
+    step(list, to: 0.3)
+    XCTAssertEqual(list.metrics.maxScroll, 2100, "SETUP: 46 rows of 50")
+    XCTAssertEqual(list.contentOffset.y, 2100, accuracy: 0.5)
+  }
+
+  /// The finger only stops the scroll and does not move the list.
+  @MainActor
+  func testATouchEndsAnAnimatedScrollWhereItIs() {
+    let (window, list) = makeList()
+    defer { window.isHidden = true }
+    list.scrollToIndex(20, animated: true)
+    step(list, to: 0.15)
+    XCTAssertEqual(list.contentOffset.y, 500, accuracy: 0.5, "SETUP: half of the way")
+    step(list, to: 0.2, isTouched: true)
+    XCTAssertNil(list.appScroll.goal)
+    step(list, to: 0.3)
+    XCTAssertEqual(list.contentOffset.y, 500, accuracy: 0.5, "nothing takes it on")
   }
 
   /// What a scroll goes to when rows change before their heights are known.
   @MainActor
   func testAScrollEndsWhereTheTableSays() throws {
-    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-      .deletingLastPathComponent()
-    let file = repository.appendingPathComponent("docs/design/list-place/goals.json")
-    let table = try JSONDecoder().decode(Goals.self, from: Data(contentsOf: file))
+    let table = try goals()
     XCTAssertEqual(table.cases.count, 14)
     for c in table.cases {
       let flags: BakeListFlags = c.inverted ? [.dynamicHeight, .inverted] : .dynamicHeight
@@ -276,7 +385,7 @@ final class BakeListScrollGoalTests: XCTestCase {
       )
       defer { window.isHidden = true }
       if c.goal < 0 {
-        list.scrollToProgrammatic(CGPoint(x: 0, y: list.metrics.maxScroll), animated: false)
+        scrollToEnd(list)
       } else {
         list.scrollToIndex(c.goal, animated: false)
       }

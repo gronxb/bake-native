@@ -159,6 +159,9 @@ final class BakeListPlaceTests: XCTestCase {
       }
       config(hold.rows)
       list.onProgrammaticScroll(offset: list.scrollOffsetForIndex(hold.upper))
+      for row in hold.upper..<hold.upper + Int(hold.viewport / hold.estimate) {
+        list.recordMeasuredExtent(row: row, extent: hold.estimate, currentScrollOffset: list.scrollOffset)
+      }
       let rows = BakeListRows(edits: c.edits, oldRow: c.keep[0], newRow: c.keep[1])
       let count = rows.countAfter(hold.rows)
       list.apply(rows, count: count, currentScrollOffset: list.scrollOffset)
