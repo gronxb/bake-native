@@ -150,7 +150,7 @@ fn javascript_reads_zeros_from_a_removed_node_and_its_writes_do_nothing() {
             check(b.key(kept) === key, "late events are still told apart by it");
         "#,
         );
-        unsafe { assert_eq!((*(*doc).root).children.len(), 1, "only the page that stays") };
+        unsafe { assert_eq!((&(*(&*doc).root).children).len(), 1, "only the page that stays") };
     });
 }
 
