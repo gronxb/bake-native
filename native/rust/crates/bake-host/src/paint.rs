@@ -34,6 +34,11 @@ pub const INLINE_TEXT: u32 = 12;
 /// Flags: four per-side border styles `[top, right, bottom, left]` as LE bytes.
 /// Payload: `[color_top, color_right, color_bottom, color_left, width_top..width_left (f32 bits)]`.
 pub const INLINE_BOX_BORDER: u32 = 13;
+/// Where the sides of a rounded solid border meet when they differ in color. For the last
+/// `INLINE_BOX` before it, or for the border of the view itself when there is none before it.
+/// Payload: for each corner, clockwise from the top left, how far the line between its two sides goes
+/// beyond the corner of the padding box, x and y, both towards the middle (f32 bits).
+pub const BORDER_JOINS: u32 = 14;
 
 /// Pack a non-negative logical width (px) into a 16-bit 1/64 px LayoutUnit (max 1023.98 px).
 #[inline]

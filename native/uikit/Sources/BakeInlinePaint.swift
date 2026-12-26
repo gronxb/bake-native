@@ -22,6 +22,8 @@ struct BakeInlineBoxPaint: Equatable {
   let opacity: Float
   let backgroundClip: UInt8
   let borderIsRing: Bool
+  /// `BakeBorderPaint.joins` of this box, from the `BORDER_JOINS` item (tag 14) after it.
+  var joins = SIMD8<Float>.zero
 
   static func decode(_ item: BakePaintItem) -> BakeInlineBoxPaint {
     let p = item.payload
@@ -257,6 +259,7 @@ extension BakeBorderPaint {
       max(0, box.radii.z - br), max(0, box.radii.z - bb),
       max(0, box.radii.w - bl), max(0, box.radii.w - bb)
     )
+    bp.joins = box.joins
     let half = maxW * 0.5
     bp.stroke = SIMD4(
       max(0, box.radii.x - half),
@@ -316,30 +319,14 @@ extension BakeBorderPaint {
     }
     if prepared.hasBorder {
       if let edges = prepared.edges {
-        // Same 4 corner-diagonal trapezoid partition as BakeViewAuxState.applyPaintEdges.
+        // The same parts as in BakeViewAuxState.applyPaintEdges.
         let ringPath = ring(visual, bounds: bounds, edge: inner)
-        let outerPts = [
-          CGPoint(x: bounds.minX, y: bounds.minY),
-          CGPoint(x: bounds.maxX, y: bounds.minY),
-          CGPoint(x: bounds.maxX, y: bounds.maxY),
-          CGPoint(x: bounds.minX, y: bounds.maxY),
-        ]
-        let innerPts = [
-          CGPoint(x: inner.minX, y: inner.minY),
-          CGPoint(x: inner.maxX, y: inner.minY),
-          CGPoint(x: inner.maxX, y: inner.maxY),
-          CGPoint(x: inner.minX, y: inner.maxY),
-        ]
         for i in 0..<4 {
           let kind = edges.kind(i)
           let width = CGFloat(edges.widths[i])
           guard width > 0, kind != 3, (edges.colors[i] >> 24) != 0 else { continue }
-          let next = (i + 1) % 4
-          let clip = CGMutablePath()
-          clip.addLines(between: [outerPts[i], outerPts[next], innerPts[next], innerPts[i]])
-          clip.closeSubpath()
           ctx.saveGState()
-          ctx.addPath(clip)
+          ctx.addPath(sidePath(i, in: bounds, inner: inner))
           ctx.clip()
           let color = bakeColor(edges.colors[i]).cgColor
           if kind == 1 || kind == 2 {

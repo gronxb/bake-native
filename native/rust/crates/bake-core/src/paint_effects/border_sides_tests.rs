@@ -131,6 +131,85 @@ fn a_side_of_width_zero_leaves_the_corner_to_its_neighbor() {
     );
 }
 
+/// A host cuts a side out with four points: two corners of the border box and the ends of the joins.
+/// At every point of the border it must give the same side as the exact outline.
+#[test]
+fn four_points_a_side_give_the_border_to_the_same_side_as_the_outline() {
+    for (size, widths, radii) in [
+        ([100., 60.], [10.; 4], [30.; 4]),
+        ([180., 120.], [4., 16., 8., 24.], [40.; 4]),
+        ([60., 24.], [1., 4., 3., 2.], [6.; 4]),
+        // The first, a middle and the last piece of a broken line.
+        ([100., 60.], [10., 0., 10., 10.], [30., 0., 0., 30.]),
+        ([100., 60.], [10., 0., 6., 0.], [0.; 4]),
+        ([100., 60.], [4., 12., 10., 0.], [0., 30., 30., 0.]),
+        ([180., 120.], [10., 0., 0., 0.], [40.; 4]),
+    ] {
+        let corners = radii.map(|r| [r; 2]);
+        let Some(border) = BorderSides::resolve(size[0], size[1], widths, SOLID, corners) else {
+            assert_eq!(radii, [0.; 4], "only a square box has no joins");
+            continue;
+        };
+        let joins = border.joins();
+        let ends: [[f32; 2]; 4] = std::array::from_fn(|corner| {
+            let start = border.corner_widths(corner);
+            border.from_corner(
+                corner,
+                [start[0] + joins[corner][0], start[1] + joins[corner][1]],
+            )
+        });
+        let outer: [[f32; 2]; 4] =
+            std::array::from_fn(|corner| border.from_corner(corner, [0.; 2]));
+        let InnerCurve::Rounded(inner) = border.inner else {
+            panic!("the curves fit")
+        };
+        let in_border = |[x, y]: [f32; 2]| {
+            let p = border.padding;
+            let inside = |[x, y]: [f32; 2], w: f32, h: f32, radii: [[f32; 2]; 4]| {
+                if x < 0. || y < 0. || x > w || y > h {
+                    return false;
+                }
+                (0..4).all(|i| {
+                    let [rx, ry] = radii[i];
+                    let dx = rx - if INWARD[i][0] > 0. { x } else { w - x };
+                    let dy = ry - if INWARD[i][1] > 0. { y } else { h - y };
+                    dx <= 0. || dy <= 0. || (dx / rx).powi(2) + (dy / ry).powi(2) <= 1.
+                })
+            };
+            inside([x, y], size[0], size[1], border.outer)
+                && !inside([x - p.x, y - p.y], p.w, p.h, inner)
+        };
+        let (mut seen, mut beyond) = (0, 0);
+        for i in 0..(size[0] * size[1]) as usize * 4 {
+            // Off the round numbers, so that no point is on a join.
+            let step = (size[0] * 2.) as usize;
+            let point = [(i % step) as f32 / 2. + 0.23, (i / step) as f32 / 2. + 0.19];
+            if !in_border(point) {
+                continue;
+            }
+            seen += 1;
+            let four: Vec<usize> = (0..4)
+                .filter(|&side| {
+                    let next = (side + 1) % 4;
+                    widths[side] > 0.
+                        && holds(&[outer[side], outer[next], ends[next], ends[side]], point)
+                })
+                .collect();
+            assert_eq!(
+                four,
+                owners(&border, point),
+                "{widths:?}, {radii:?} at {point:?}"
+            );
+            let p = border.padding;
+            beyond += usize::from(
+                point[0] > p.x && point[1] > p.y && point[0] < p.x + p.w && point[1] < p.y + p.h,
+            );
+        }
+        // Calibration: these are the points that a side which ends at the padding box leaves out.
+        assert!(seen > 0 && beyond > 0, "{widths:?}: {beyond} of {seen}");
+    }
+}
+
 #[test]
 fn a_side_without_a_style_counts_as_width_zero() {
     let corners = [[40.; 2]; 4];

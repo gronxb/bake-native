@@ -1,6 +1,7 @@
 //! Record a dirty slot into the host's final arena. Subtree properties and
 //! child links can change independently of the slot's local drawing commands.
 use super::{snap::SnappedCorner, *};
+use crate::paint_effects::border_sides::BorderSides;
 use crate::paint_effects::radii::{clamp_css_radii, spread_radii};
 use bake_host::{ResolvedVisual, paint::*};
 
@@ -126,7 +127,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let border = v.border_width > 0.;
         let span = PaintSpan {
             count: 2 + shadow as u32 + border as u32 + (stops > 0) as u32
-                + (border && v.radius != [0.; 4]) as u32 + (n.paint_ring.0 > 0.) as u32
+                + (border && v.radius != [0.; 4]) as u32 + sends_joins(n, v) as u32 + (n.paint_ring.0 > 0.) as u32
                 + n.inline_items,
             content_bytes: stops * 8,
             flat,
@@ -143,6 +144,28 @@ impl<H: NativeHostConfig> Doc<H> {
             record(n, v, span, words, corner);
         });
         1
+    }
+}
+
+/// The sides of the view's own border differ in color, are solid and have a rounded corner.
+fn sends_joins(n: &Node, v: &ResolvedVisual) -> bool {
+    v.border_width > 0.
+        && v.radius != [0.; 4]
+        && v.border_style & 15 == 0
+        && v.border_curve & 2 == 0
+        && (0..4).any(|i| v.border_widths[i] > 0. && n.paint_colors[i] != v.border_argb)
+}
+
+/// The `BORDER_JOINS` item of a border whose sides are all solid.
+fn joins_item(base: PaintItem, widths: [f32; 4], radii: [f32; 4]) -> PaintItem {
+    let [_, _, w, h] = base.xywh;
+    let sides = BorderSides::resolve(w, h, widths, [0; 4], radii.map(|r| [r; 2]));
+    let joins = sides.map_or([[0.; 2]; 4], |sides| sides.joins());
+    PaintItem {
+        tag: BORDER_JOINS,
+        flags: 0,
+        payload: std::array::from_fn(|i| joins[i / 2][i % 2].to_bits()),
+        ..base
     }
 }
 
@@ -253,6 +276,9 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32], corn
             };
             contour.payload = std::array::from_fn(|i| edge[i / 2][i % 2].to_bits());
         }
+        if sends_joins(n, v) {
+            *out.next().unwrap() = joins_item(base, v.border_widths, corners);
+        }
     }
     let (width, color) = n.paint_ring;
     if width > 0. {
@@ -323,6 +349,11 @@ pub(super) fn record_inline(
                     bx.border_widths[3].to_bits(),
                 ],
             };
+        }
+        if bx.sends_joins() {
+            // Of the box as it is sent: the rounded one.
+            let base = *item;
+            *out.next().unwrap() = joins_item(base, bx.border_widths, radii);
         }
     }
     for (slot, item) in out.zip(&p.text_paint) {
