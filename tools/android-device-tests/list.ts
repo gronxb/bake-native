@@ -91,6 +91,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     anAppWithAToolbarBarKeepsItsWindowAndAddsNothing: 'all',
     besideAParagraphWithAClampTheyAllocateNothingToo: 'all',
     aCommitThatMovesAParagraphWithALinkAllocatesNothing: 'all',
+    aCommitThatMovesAParagraphByAPartOfAPixelAllocatesNothing: 'all',
     oneNumberInEachCommitIsSeen: 'all',
   },
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
