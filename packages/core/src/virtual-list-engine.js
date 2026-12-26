@@ -137,6 +137,10 @@ export function moveSmoothScroll(node, goal, top) {
 const AT_START = 'start';
 const AT_END = 'end';
 
+/** A row is in view with more than this much of it, and a closed one this near to an edge is at the edge. The browser
+ * rounds the offset, so half a px of a row is nothing. A little more: a place is a sum of many heights. */
+const EDGE = 0.51;
+
 /**
  * Pure dynamic-height & chat-timeline layout engine.
  *
@@ -224,7 +228,10 @@ export function createTimelineLayout({
 
   const isEmpty = (row) => rowHeight(row) === 0;
   const isMeasured = (row) =>
-    keyOf !== undefined && keyedHeights.has(keyOf(lastDataRef[row], row)) && !(isEmpty(row) && emptyRows.isGuess(row));
+    !isDynamic ||
+    (keyOf !== undefined &&
+      keyedHeights.has(keyOf(lastDataRef[row], row)) &&
+      !(isEmpty(row) && emptyRows.isGuess(row)));
 
   /** Goes on to the goal with the heights known now. It is over when each row in view there is measured. */
   function followGoal() {
@@ -266,10 +273,9 @@ export function createTimelineLayout({
     return scrollY;
   }
 
-  /** The goal in new data. A list at its start stays there, one that went to its end has another end now, and in a
-   * `stickyToBottom` list the goal ends with the hold of the upper edge. */
+  /** The goal in new data. A list at its start stays there, and one that went to its end has another end now. */
   function goalIn(data, keyExtractor, stays) {
-    if (goal === AT_END || stays === AT_START || isPinnedToBottom || (isSticky && !holdsTop)) return null;
+    if (goal === AT_END || stays === AT_START || isPinnedToBottom) return null;
     if (!lastDataRef || !keyExtractor) return null;
     const row = rowAfterEdits(listRowEdits(lastDataRef, data, keyExtractor, goal + 1), goal);
     return row < 0 ? null : row;
@@ -288,7 +294,7 @@ export function createTimelineLayout({
     const edits = keyExtractor ? listRowEdits(lastDataRef, data, keyExtractor, last + 1) : null;
     const row = rowThatStays(edits, first, Math.min(last, lastDataRef.length - 1), sticky && !isInverted, isEmpty);
     if (holdsTop) {
-      const upper = heights.rowAtOffset(scrollY - rowTop(0) + 0.5);
+      const upper = heights.rowAtOffset(scrollY - rowTop(0) + EDGE);
       holdsTop = row !== null && !rowsChangeBetween(edits, upper, row[0]);
     }
     return row && [...row, rowTop(row[0]) - scrollY];
@@ -327,7 +333,11 @@ export function createTimelineLayout({
     }
     const nextCount = data.length;
     const stays = data === lastDataRef ? null : placeToKeep(data, keyExtractor, Boolean(nextSticky));
-    if (goal !== null && data !== lastDataRef) goal = goalIn(data, keyExtractor, stays);
+    if (goal !== null && data !== lastDataRef) {
+      goal = goalIn(data, keyExtractor, stays);
+      // The list goes on to the row of the app, so its upper edge still holds.
+      if (goal !== null) holdsTop = true;
+    }
     const wasSticky = isSticky;
     const wasInverted = isInverted;
     estH = Math.max(1, Number(nextEst) || 1);
@@ -366,6 +376,9 @@ export function createTimelineLayout({
       initializedSticky = true;
     } else if (isSticky ? isPinnedToBottom : isInverted && stays === AT_START) {
       scrollY = newMax;
+    } else if (goal !== null && isSticky && viewportHeight > 0) {
+      // Such a list kept the place of its lowest row, and the goal is another one.
+      scrollY = offsetOf(goal);
     } else {
       const target = Array.isArray(stays) ? rowTop(stays[1]) - stays[2] : scrollY;
       scrollY = Math.max(0, Math.min(newMax, target));
@@ -386,15 +399,15 @@ export function createTimelineLayout({
     // A row without a height at the edge where the list starts is not in view, unless the list is at its start.
     if (rowHeight(row) === 0) {
       if (isInverted || (isSticky && !holdsTop)) {
-        return bottom < scrollY + viewportHeight - 0.5 || maxScroll() - scrollY <= 0.5;
+        return bottom < scrollY + viewportHeight - EDGE || maxScroll() - scrollY <= 0.5;
       }
-      return scrollY > 0 && top <= scrollY + 0.5;
+      return scrollY > 0 && top <= scrollY + EDGE;
     }
     // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
-    if (isInverted || (isSticky && !holdsTop)) return bottom <= scrollY + viewportHeight + 0.5;
+    if (isInverted || (isSticky && !holdsTop)) return bottom <= scrollY + viewportHeight + EDGE;
     // The estimate of a row was never on the screen, so its first height moves nothing below it. A
     // row that grows later keeps its own top, where it is the first one in view.
-    return top < scrollY && !(isMeasured && bottom > scrollY);
+    return top < scrollY && !(isMeasured && bottom > scrollY + EDGE);
   }
 
   /** Whether `row` still is the one with `key`. */
@@ -486,7 +499,6 @@ export function createTimelineLayout({
   }
 
   function goTo(place) {
-    if (!isDynamic) return scrollY;
     goal = place;
     followGoal();
     return scrollY;
@@ -529,8 +541,8 @@ export function createTimelineLayout({
       const top = rowTop(from);
       // Between the viewport and the start of the list the last row of a run is the nearest one.
       const fromEnd = isInverted
-        ? top >= scrollY + viewportHeight - 0.5 && maxScroll() - scrollY > 0.5
-        : top <= scrollY + 0.5 && scrollY > 0;
+        ? top >= scrollY + viewportHeight - EDGE && maxScroll() - scrollY > 0.5
+        : top <= scrollY + EDGE && scrollY > 0;
       runs.push({
         from,
         to,

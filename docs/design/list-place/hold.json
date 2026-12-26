@@ -1,5 +1,5 @@
 {
-  "about": "A stickyToBottom list of 40 rows. The app scrolls to row 10, so rows 10 to 13 are on the screen. Then its rows change, and each row on the screen measures 70, not the 50 of the estimate. With the hold, row 10 keeps its top at the upper edge. Without it, the kept row keeps its bottom at the lower edge. This is our own decision, not Chromium's.",
+  "about": "A stickyToBottom list of 40 rows. The app scrolls to row 10, so rows 10 to 13 are on the screen. They measure 50, as the estimate says, so the list is there (before that, goals.json holds). Then its rows change, and each row on the screen measures 70. With the hold, row 10 keeps its top at the upper edge. Without it, the kept row keeps its bottom at the lower edge. This is our own decision, not Chromium's.",
   "viewport": 200,
   "estimate": 50,
   "height": 70,

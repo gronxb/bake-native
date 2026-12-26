@@ -488,6 +488,9 @@ fn the_hold_ends_when_rows_come_or_go_between_the_upper_row_and_the_kept_one() {
         let mut list = GpuiVirtualListState::new_with_config(cfg, 14);
         let _ = list.sync_config_with_viewport(cfg, 14, viewport);
         list.scroll_to_index(number("upper") as usize, viewport);
+        let (start, end) = list.window(viewport, 0);
+        (start..end).for_each(|row| _ = list.update_measured_size(row, estimate, viewport));
+        assert_eq!(list.goal, Goal::None, "SETUP: the list is there");
         let edits: Vec<_> =
             numbers("edits").chunks(3).map(|e| RowEdit { at: e[0], removed: e[1], added: e[2] }).collect();
         let (removed, added) = edits.iter().fold((0, 0), |(r, a), e| (r + e.removed, a + e.added));
