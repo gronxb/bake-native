@@ -18,6 +18,10 @@
 }
 
 @supports not (-bake-native: true) {
+  /* Only the `::after` of a List reads it. Inherited, each change would style every row again. */
+  @property --bake-virtual-height {
+    syntax: "*"; inherits: false;
+  }
   :where(.bake-image) {
     display: block; box-sizing: border-box; object-fit: cover;
   }
@@ -40,7 +44,7 @@
     display: grid; grid-template: auto / minmax(0, 1fr); align-content: start !important; box-sizing: border-box;
   }
   :where(.bake-view[data-bake-virtual])::after {
-    content: ""; display: block; grid-area: 1 / 1; width: 1px; height: var(--bake-virtual-height, 0px); flex-shrink: 0;
+    --bake-virtual-height: inherit; content: ""; display: block; grid-area: 1 / 1; width: 1px; height: var(--bake-virtual-height, 0px); flex-shrink: 0;
   }
   :where(.bake-view[data-bake-virtual] > [data-bake-slot]) {
     grid-area: 1 / 1 / 2 / 2;

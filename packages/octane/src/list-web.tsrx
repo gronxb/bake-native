@@ -17,3 +17,7 @@ export function WebListBox(p) @{
     onLayout={p.onLayout}
   >{p.children}</div>
 }
+
+export function WebListSpacer(p) @{
+  <div style={p.style} aria-hidden={p['aria-hidden']}>{p.children}</div>
+}
