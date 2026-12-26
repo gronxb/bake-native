@@ -1,7 +1,7 @@
 // Variables that are written once, with the expression they hold. Only such a variable stands for that expression
 // everywhere: the finished bundle writes a module's `const` as `var`, so the keyword does not tell.
-import { VISITOR_KEYS } from './ast-utils.ts';
 import { blockNames, functionNames, loopNames, patternNames, switchNames } from './bindings.ts';
+import { FUNCTION_TYPES, VISITOR_KEYS } from './ast-utils.ts';
 import { staticPropName, unwrapExpr } from './guards.ts';
 
 export interface SingleWrites {
@@ -13,6 +13,10 @@ export interface SingleWrites {
   inits: Map<any, any>;
   /** By the node that opens a scope: its declared functions, and the arguments of a function that is called at once. */
   passed: Map<any, Map<string, any>>;
+  /** By a function: its parameters that are plain names and never written again. */
+  params: Map<any, Map<string, any>>;
+  /** The functions with one name that is written once, whose calls return what they return. */
+  bound: Set<any>;
 }
 
 /** Nodes without a write, a scope or a child that could hold one. */
@@ -20,6 +24,14 @@ const LEAVES = new Set(['Identifier', 'Literal', 'TemplateElement', 'ThisExpress
 
 /** Kept apart from the values of variables, in `passed`. */
 class Passed {
+  node: any;
+  constructor(node: any) {
+    this.node = node;
+  }
+}
+
+/** A parameter that is a plain name; kept apart too, in `params`. */
+class Parameter {
   node: any;
   constructor(node: any) {
     this.node = node;
@@ -49,6 +61,9 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
   const all: Scope[] = [];
   const calledWith = new Map<any, any[]>();
   const declared: SingleWrites['names'] = new Map();
+  const exported = new Set<any>();
+  // `eval` and `with` can reach a function in ways nobody can see here.
+  let dynamic = false;
   const write = (name: string, value: any): void => {
     for (let i = scopes.length - 1; i >= 0; i--) {
       const { names, values } = scopes[i];
@@ -112,6 +127,7 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
         for (const [i, p] of node.params.entries()) {
           const argument = p.type === 'Identifier' && calledWith.get(node)?.[i];
           if (argument) write(p.name, new Passed(argument));
+          else if (p.type === 'Identifier') write(p.name, new Parameter(p));
           else writeUnknown(p);
           visit(p, node);
         }
@@ -158,6 +174,13 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
         if (node.source) return;
         for (const s of node.specifiers) if (s.local.type === 'Identifier') write(s.local.name, null);
         for (const d of node.declaration?.declarations ?? []) writeUnknown(d.id);
+        exported.add(node.declaration);
+        break;
+      case 'ExportDefaultDeclaration':
+        exported.add(node.declaration);
+        break;
+      case 'WithStatement':
+        dynamic = true;
         break;
       case 'VariableDeclarator':
         if (node.init) writePattern(node.id, node.init);
@@ -165,6 +188,7 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
       case 'CallExpression': {
         const call = argumentsOf(node);
         if (call) calledWith.set(call.fn, call.args);
+        if (node.callee.type === 'Identifier' && node.callee.name === 'eval') dynamic = true;
         break;
       }
       case 'UpdateExpression':
@@ -183,23 +207,38 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
   const writes: SingleWrites['writes'] = new Map();
   const inits: SingleWrites['inits'] = new Map();
   const passed: SingleWrites['passed'] = new Map();
+  const params: SingleWrites['params'] = new Map();
+  const bound: SingleWrites['bound'] = new Set();
+  const bind = (fn: any): void => {
+    // The name of a function expression is a second way to it.
+    const second = fn.type === 'FunctionExpression' && fn.id;
+    if (!dynamic && !fn.async && !fn.generator && !second && !exported.has(fn)) bound.add(fn);
+  };
   for (const { owner, values } of all) {
     for (const [name, value] of values) {
       if (value === null) {
         values.delete(name);
         continue;
       }
+      if (value instanceof Parameter) {
+        values.delete(name);
+        if (!params.has(owner)) params.set(owner, new Map());
+        params.get(owner)!.set(name, value.node);
+        continue;
+      }
       if (value instanceof Passed) {
         values.delete(name);
         if (!passed.has(owner)) passed.set(owner, new Map());
         passed.get(owner)!.set(name, value.node);
+        if (value.node.type === 'FunctionDeclaration') bind(value.node);
         continue;
       }
       const init = unwrapExpr(value);
-      if (init.type === 'MemberExpression' || init.type === 'Identifier')
+      if (FUNCTION_TYPES.has(init.type)) bind(init);
+      if (init.type === 'MemberExpression' || init.type === 'Identifier' || init.type === 'CallExpression')
         inits.set(init.fromPattern ? init.property : init, init);
     }
     if (values.size) writes.set(owner, values);
   }
-  return { names: declared, writes, inits, passed };
+  return { names: declared, writes, inits, passed, params, bound };
 }

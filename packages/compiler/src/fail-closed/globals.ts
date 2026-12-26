@@ -17,6 +17,7 @@ import { collectMemberRead, readsOfGlobalObject, type MemberRead } from './globa
 import { freeReferences, type FreeReference } from './scope.ts';
 import { SUPPORT } from './support.ts';
 import { unreachableBranches } from './unreachable.ts';
+import { handedOnFinding } from './value-flow.ts';
 
 // One index drives native global checks, conditional runtime imports and the support list.
 const bundleByGlobal = /* @__PURE__ */ (() =>
@@ -190,11 +191,14 @@ export function globalAllowed(name: string): boolean {
 /** What to use instead of a global, and the question that makes the build accept the use. */
 function withQuestion(instead: string, ref: FreeReference): string {
   if (ref.name === 'visualViewport') return instead; // refused behind a question too
-  const where = ref.uses?.length ? 'where the variable is used' : 'first';
+  const where = ref.uses?.some((use) => !use.from) ? 'where the variable is used' : 'first';
   return `${instead}, or test it ${where}: \`typeof ${ref.member ? 'globalThis.' : ''}${ref.name} !== 'undefined'\``;
 }
 
-/** Global findings of a program: [{ id, subject, message, start }]. Intl is the Intl lint's. */
+/**
+ * Global findings of a program: [{ id, subject, message, start }]. `readStart`: where the global is read, when the
+ * finding stands at a use of it in another place. Intl is the Intl lint's.
+ */
 export function globalIssues(
   program: any,
   renderer = 'octane',
@@ -215,16 +219,24 @@ export function globalIssues(
   const handledDocumentRefs = new Set<any>();
   const memberFindings = globalMemberIssues(program, dead, refs, scopes, guardedPaths, undefined, handledDocumentRefs);
   for (const r of refs) {
-    if (isDead(r.node.start) || (r.uses?.length && r.uses.every((use) => isDead(use.start)))) continue;
+    const uses = r.uses?.filter((use) => !isDead(use.node.start)) ?? [];
+    if (isDead(r.node.start) || (r.uses?.length && !uses.length)) continue;
     if (r.name === 'document' && handledDocumentRefs.has(r.node)) continue;
     if ((r.guarded && r.name !== 'visualViewport') || r.name === 'Intl' || globalAllowed(r.name)) continue;
     const e = g.unsupported[r.name];
     const what = r.member ? `globalThis.${r.name}` : `the global \`${r.name}\``;
     const instead = typeof e?.instead === 'object' ? e.instead[renderer] : e?.instead;
+    const id = e ? `global-${r.name}` : 'global-unknown';
+    const handedOn = handedOnFinding(uses, `globalThis.${r.name}`, id, instead);
+    if (handedOn) {
+      const { message, start = r.node.start } = handedOn;
+      out.push({ id, subject: r.name, message, start, ...(start !== r.node.start && { readStart: r.node.start }) });
+      continue;
+    }
     const entry = e && { ...e, instead: withQuestion(instead, r) };
     out.push({
       ...issue(
-        e ? `global-${r.name}` : 'global-unknown',
+        id,
         r.name,
         what,
         entry,
