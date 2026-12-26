@@ -659,28 +659,61 @@ fn direct_view_ref_writes_are_immediate_and_never_replayed() {
     }
 }
 
+/// Nobody can scroll further for any of these texts: the window is higher than all their lines.
 #[test]
 fn fixed_text_updates_only_text_without_layout() {
     unsafe {
         let mut doc = android();
         let node = fixed_text(&mut doc);
+        doc.set_style(node, StyleKey::LineHeight, 20., UNIT_POINT);
+        doc.commit(320., 8000.);
+        doc.host.sink.batches.clear();
         let before = doc.layout_runs;
         for text in ["short", "wide ".repeat(64).as_str(), "", "한글\0🌄"] {
             doc.set_text(node, text);
             assert!(doc.host.sink.batches.is_empty());
             assert!(doc.host.has_pending_commit());
-            doc.commit(320., 480.);
+            doc.commit(320., 8000.);
             assert!(!doc.host.has_pending_commit());
             assert_eq!(doc.layout_runs, before);
-            let batches = std::mem::take(&mut doc.host.sink.batches);
-            assert_eq!(batches.len(), 1);
-            let ops = decode_packed_batch(&batches[0]);
-            assert!(
-                matches!(&ops[..], [Op::SetText {view: MockViewId(2), runs}] if runs.runs.len() == 1 && runs.runs[0].text == text),
-                "{ops:?}"
-            );
+            assert!(after_text(&mut doc, text).is_empty());
         }
     }
+}
+
+/// The page ends with the text that runs out of the fixed box, so these texts run one layout each. The host gets
+/// the text and the new height of the page, and no frame.
+#[test]
+fn fixed_text_that_runs_out_of_the_page_updates_text_and_page_height() {
+    unsafe {
+        let mut doc = android();
+        let node = fixed_text(&mut doc);
+        let end = doc.content_height();
+        for (text, runs_out) in [("wide ".repeat(256).as_str(), true), ("short", false)] {
+            let before = doc.layout_runs;
+            doc.set_text(node, text);
+            assert!(doc.host.sink.batches.is_empty());
+            doc.commit(320., 480.);
+            assert!(!doc.host.has_pending_commit());
+            assert_eq!(doc.layout_runs, before + 1);
+            assert_eq!(doc.content_height() > end, runs_out);
+            let page = Op::SetPageHeight { view: MockViewId(1), height: doc.content_height() };
+            assert_eq!(after_text(&mut doc, text), [page]);
+        }
+    }
+}
+
+/// The last commit sent one batch, with `text` for the view of [`fixed_text`] first. Returns what came after it.
+fn after_text(doc: &mut Doc<Android>, text: &str) -> Vec<Op> {
+    let batches = std::mem::take(&mut doc.host.sink.batches);
+    assert_eq!(batches.len(), 1);
+    let mut ops = decode_packed_batch(&batches[0]);
+    let first = ops.remove(0);
+    assert!(
+        matches!(&first, Op::SetText {view: MockViewId(2), runs} if runs.runs.len() == 1 && runs.runs[0].text == text),
+        "{first:?}"
+    );
+    ops
 }
 
 #[test]

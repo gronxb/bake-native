@@ -84,7 +84,7 @@ impl DocCore {
         let id = n.layout_id;
         let font = &n.computed.inherited;
         let mut room = Room {
-            height: self.layout.room_inside(id, |page| self.sticks_in(page)),
+            height: self.layout.room_inside(id),
             content: self.layout.leaf_content_height(id),
             hides_overflow: self.layout.hides_overflow(id),
             ascii: laid_out.is_none_or(str::is_ascii),
@@ -115,14 +115,6 @@ impl DocCore {
         let text = n.text.as_deref();
         let room = self.ask_room(node, text);
         !room.shrunk && ends_inside(n, room, Letters::of(text.unwrap_or("")), None)
-    }
-
-    /// Whether a box in the page is sticky: its limit is the end of what the page holds, with all that runs out.
-    /// Deeper boxes have the limit of their parent, also in one with `display: contents`.
-    unsafe fn sticks_in(&self, page: LayoutNodeId) -> bool {
-        let root = &*self.root;
-        page != root.layout_id
-            || root.children.iter().any(|&child| (*child).computed.position == POSITION_STICKY)
     }
 
     /// Whether neither the size of `node` nor the place of its text depends on that text. Not for a text in a line: that

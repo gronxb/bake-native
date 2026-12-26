@@ -176,7 +176,8 @@ fn direct_gpu_and_fixed_text_never_relayout() {
         // Static leaves can cross full opacity without reordering descendants.
         doc.set_style(n, StyleKey::Position, 4., UNIT_POINT);
         doc.set_text(n, "initial");
-        doc.commit(320., 480.);
+        // The window holds each of the texts below, also with one letter in a line, so the page keeps its end.
+        doc.commit(320., 1200.);
         let before = doc.layout_runs;
         let paint_before = doc.paint_records;
         assert!(paint_before > 0);
@@ -190,9 +191,9 @@ fn direct_gpu_and_fixed_text_never_relayout() {
                 matches!(&doc.host.calls[..], [HostCall::SetTransformDirect{transform,..}, HostCall::SetOpacityDirect{opacity: o,..}] if *o == opacity && transform.tx == opacity + 1.)
             );
             assert_eq!(doc.layout_runs, before);
-            assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
+            assert_eq!(doc.commit(320., 1200.).layout_ms, 0.);
             assert_eq!(doc.layout_runs, before);
-            doc.commit(320.,480.);
+            doc.commit(320., 1200.);
             assert_eq!(doc.paint_records, paint_before);
             assert_eq!(doc.layout_runs, before);
             assert_eq!(doc.host.calls.len(), 2, "commit overwrote a direct write");
@@ -204,7 +205,7 @@ fn direct_gpu_and_fixed_text_never_relayout() {
         }
         for text in ["short", "a much longer line than this box can hold", ""] {
             doc.set_text(n, text);
-            assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
+            assert_eq!(doc.commit(320., 1200.).layout_ms, 0.);
             assert_eq!(doc.layout_runs, before);
             saw!(doc.host, HostCall::SetText { runs, .. } if runs.runs[0].text == text);
             doc.host.calls.clear();

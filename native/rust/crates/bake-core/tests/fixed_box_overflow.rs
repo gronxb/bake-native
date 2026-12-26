@@ -221,13 +221,13 @@ fn a_text_that_ended_inside_counts_in_the_next_layout() {
 }
 
 /// A page with a bar and a text below it, and the limit of the bar when it is sticky.
-unsafe fn bar_page(bar: &str, words: &str) -> (Box<Doc>, *mut Node, *mut Node) {
+unsafe fn bar_page(bar: &str, words: &str, window: f32) -> (Box<Doc>, *mut Node, *mut Node) {
     let mut doc = mock_doc();
     let root = doc.root;
     let above = node(&mut doc, root, Tag::View, bar);
     let text = node(&mut doc, root, Tag::Text, LINES);
     doc.set_text(text, words);
-    doc.commit(300., 100.);
+    doc.commit(300., window);
     (doc, above, text)
 }
 
@@ -238,25 +238,28 @@ unsafe fn bar_limit(doc: &Doc, bar: *mut Node) -> Option<f32> {
 const BAR: &str = "height: 10px; flex-shrink: 0";
 const STICKY_BAR: &str = "height: 10px; flex-shrink: 0; position: sticky; top: 0";
 
-/// A sticky box in the page moves as far as the text reaches. Without one nobody asks, so no layout runs.
+/// The page ends where the text does when that is below the window, so more lines run one layout there. In a window that
+/// holds them all none runs. A sticky box in the page moves as far as the box of `#root` in both.
 #[test]
-fn other_words_in_the_page_run_a_layout_only_for_a_sticky_box() {
+fn other_words_in_the_page_run_a_layout_only_when_they_move_its_end() {
     unsafe {
-        for (bar, layouts) in [(BAR, 0), (STICKY_BAR, 1)] {
-            let (mut doc, above, text) = bar_page(bar, "one");
-            let (before, runs) = (bar_limit(&doc, above), doc.layout_runs);
+        for (bar, window, layouts) in [(BAR, 100., 1), (STICKY_BAR, 100., 1), (BAR, 2000., 0), (STICKY_BAR, 2000., 0)] {
+            let (mut doc, above, text) = bar_page(bar, "one", window);
+            let (before, runs) = (doc.content_height(), doc.layout_runs);
             doc.set_text(text, LONG);
-            doc.commit(300., 100.);
-            assert_eq!(doc.layout_runs - runs, layouts, "{bar}");
-            let (new, new_above, _) = bar_page(bar, LONG);
+            doc.commit(300., window);
+            assert_eq!(doc.layout_runs - runs, layouts, "{bar} in {window}");
+            let (new, new_above, _) = bar_page(bar, LONG, window);
             let want = bar_limit(&new, new_above);
-            assert_eq!(before != want, bar == STICKY_BAR, "SETUP: {before:?} {want:?}");
-            assert_eq!(bar_limit(&doc, above), want, "{bar}");
+            assert_eq!(want, (bar == STICKY_BAR).then_some(window), "SETUP: the height of #root");
+            assert_eq!(bar_limit(&doc, above), want, "{bar} in {window}");
+            assert_eq!(before != new.content_height(), layouts == 1, "SETUP: {before} {}", new.content_height());
+            assert_eq!(doc.content_height(), new.content_height(), "{bar} in {window}");
         }
     }
 }
 
-/// A sticky box inside a box with `display: contents` does not read the end of the page, so no layout runs for it.
+/// A sticky box inside a box with `display: contents`. The one layout is for the end of the page.
 #[test]
 fn a_sticky_box_inside_contents_in_the_page_has_the_limit_of_a_new_document() {
     unsafe {
@@ -277,7 +280,7 @@ fn a_sticky_box_inside_contents_in_the_page_has_the_limit_of_a_new_document() {
         doc.commit(300., 100.);
         let (new, new_bar, _) = page(LONG);
         assert_eq!(bar_limit(&doc, bar), bar_limit(&new, new_bar));
-        assert_eq!(doc.layout_runs - runs, 0);
+        assert_eq!(doc.layout_runs - runs, 1);
     }
 }
 
@@ -285,11 +288,12 @@ fn a_sticky_box_inside_contents_in_the_page_has_the_limit_of_a_new_document() {
 #[test]
 fn a_box_in_the_page_that_becomes_sticky_gets_the_limit_of_the_new_words() {
     unsafe {
-        let (new, new_above, _) = bar_page(STICKY_BAR, LONG);
+        let (new, new_above, _) = bar_page(STICKY_BAR, LONG, 100.);
         let want = bar_limit(&new, new_above);
-        assert!(want.is_some_and(|limit| limit > 100.), "SETUP: {want:?}");
+        assert_eq!(want, Some(100.), "SETUP: the height of #root");
+        assert!(new.content_height() > 100., "SETUP: the new words run out of the page");
         for order in ["before", "after", "next commit"] {
-            let (mut doc, above, text) = bar_page(BAR, "one");
+            let (mut doc, above, text) = bar_page(BAR, "one", 100.);
             if order == "before" {
                 doc.set_attr(above, "style", Some(STICKY_BAR));
             }
@@ -302,6 +306,7 @@ fn a_box_in_the_page_that_becomes_sticky_gets_the_limit_of_the_new_words() {
             }
             doc.commit(300., 100.);
             assert_eq!(bar_limit(&doc, above), want, "{order}");
+            assert_eq!(doc.content_height(), new.content_height(), "{order}");
         }
     }
 }
@@ -312,6 +317,8 @@ fn other_words_change_the_height_of_a_page_without_boxes() {
     unsafe {
         let page = |words| {
             let mut doc = mock_doc();
+            // Without a stylesheet the page is as high as the window.
+            doc.load_stylesheet("body { margin: 0 }");
             let root = doc.root;
             let flat = node(&mut doc, root, Tag::View, "height: 0; flex-shrink: 0");
             let text = node(&mut doc, flat, Tag::Text, LINES);

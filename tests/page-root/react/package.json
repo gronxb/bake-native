@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-page-root",
+  "private": true,
+  "type": "module",
+  "description": "A page whose html, body and #root fill the window: a header, a middle that takes the rest, a footer. tests/e2e/scenarios/page-root drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

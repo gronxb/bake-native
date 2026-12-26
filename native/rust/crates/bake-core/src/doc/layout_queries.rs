@@ -1,6 +1,21 @@
 use super::*;
+use crate::layout::PlacedFrom;
 
 impl DocCore {
+    /// What the layout's place of `node` leaves out, in device pixels: a box that no other box of the document
+    /// contains is placed from a box of the page. Zero for every other box.
+    pub(super) unsafe fn page_offset_of(&self, node: *const Node, is_top_layer: bool) -> (f64, f64) {
+        let position = (*node).computed.position;
+        let from = match position {
+            _ if is_top_layer => return (0., 0.),
+            POSITION_ABSOLUTE => PlacedFrom::Absolute,
+            POSITION_FIXED => PlacedFrom::Fixed,
+            _ => PlacedFrom::Flow,
+        };
+        let block = if from == PlacedFrom::Flow { (*node).parent } else { containing_block_of(node, position) };
+        if block.is_null() || !(*block).is_root { (0., 0.) } else { self.layout.page_offset(from) }
+    }
+
     /// A box's layout (border) box in viewport coordinates, from the Taffy frames and the scroll
     /// offsets of what contains it; transforms and sticky offsets are not applied (CSS Anchor
     /// Positioning uses the anchor's layout box).
@@ -24,7 +39,9 @@ impl DocCore {
         } else {
             origin_of(self, (*node).parent)
         };
-        Frame { x: ox + raw.x, y: oy + raw.y, w: raw.w, h: raw.h }
+        let (px, py) = self.page_offset_of(node, false);
+        let css = |device: f64| self.layout.grid().exact(device) as f32;
+        Frame { x: ox + css(px) + raw.x, y: oy + css(py) + raw.y, w: raw.w, h: raw.h }
     }
 
     /// Resolve the `anchor()` insets and `anchor-size()` sizes of every positioned box against its
@@ -145,7 +162,12 @@ impl DocCore {
             } else {
                 // The padding box of the containing block, as the content in it scrolls.
                 let c = containing_block_of(n, (*n).computed.position);
-                let r = self.layout_viewport_rect(c);
+                let r = if (*c).is_root {
+                    let from = if (*n).computed.position == POSITION_FIXED { PlacedFrom::Fixed } else { PlacedFrom::Absolute };
+                    self.layout.page_frame(from, (vw, vh))
+                } else {
+                    self.layout_viewport_rect(c)
+                };
                 let s = &(*c).computed;
                 Frame {
                     x: r.x + s.border_width_left - (*c).scroll_x,

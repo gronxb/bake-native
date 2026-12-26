@@ -45,3 +45,4 @@ pub(crate) use inherit::{
     re_resolve_node_current_color, sync_current_color_on_color_change,
 };
 pub use merge::merge_css_and_inline;
+pub(crate) use merge::page_box_style;

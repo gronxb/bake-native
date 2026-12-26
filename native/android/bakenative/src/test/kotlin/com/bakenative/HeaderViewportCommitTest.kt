@@ -46,6 +46,8 @@ internal object NativeCalls {
     val fontScales = mutableListOf<Float>()
     /** Type and payload of every event of a node, in order. */
     val nodeEvents = mutableListOf<Pair<String, Any?>>()
+    /** Whether the root wraps its content, each time the host said so. */
+    val wrapsContent = mutableListOf<Boolean>()
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -65,6 +67,7 @@ internal object NativeCalls {
         dark.clear()
         fontScales.clear()
         nodeEvents.clear()
+        wrapsContent.clear()
         js = null
         inNextCommit = null
         depth = 0
@@ -128,6 +131,11 @@ class ShadowNativeRoot : ShadowViewGroup() {
     ): Boolean {
         NativeCalls.keyboard.add(height)
         return false
+    }
+
+    @Implementation
+    fun nativeSetWrapsContent(handle: Long, wraps: Boolean) {
+        NativeCalls.wrapsContent += wraps
     }
 
     @Implementation

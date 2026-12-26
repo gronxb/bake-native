@@ -1514,11 +1514,33 @@
       "bundle": "list-modal"
     },
     {
+      "id": "page-root",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 122,
+      "title": "Page that fills the window",
+      "description": "height and display: flex on html, body and #root: a header, a middle and a footer share the window (tests/e2e/scenarios/page-root)",
+      "example": "tests/page-root/react",
+      "bundle": "page-root"
+    },
+    {
+      "id": "page-root",
+      "renderer": "octane",
+      "category": "layout",
+      "section": "screen",
+      "order": 123,
+      "title": "Page that fills the window",
+      "description": "height and display: flex on html, body and #root: a header, a middle and a footer share the window (tests/e2e/scenarios/page-root)",
+      "example": "tests/page-root/octane",
+      "bundle": "page-root"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 122,
+      "order": 124,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

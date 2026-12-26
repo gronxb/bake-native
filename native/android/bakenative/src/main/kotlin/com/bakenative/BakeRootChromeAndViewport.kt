@@ -128,7 +128,12 @@ internal fun extractSafeAreaInsetsPx(insets: WindowInsets?, window: WindowInsets
 
 internal fun BakeNativeRootView.onFitsContentChanged(value: Boolean) {
     val h = nativeHandle
-    if (h != 0L) jniSetExternalChrome(h, !value, !value)
+    if (h != 0L) {
+        jniSetExternalChrome(h, !value, !value)
+        jniSetWrapsContent(h, value)
+        // The size of the root may stay the same, and no layout would follow.
+        scheduleIntrinsicCommit()
+    }
     if (!value) syncAutoSafeAreaInsets()
     screenStack?.syncPageHeaders()
     syncHeaderChrome()
