@@ -118,10 +118,10 @@
       "registry": "bakenative",
       "module": "FileSystem",
       "version": "2.1.0",
-      "sha256": "6321c39ea5929d4073c837e5902e65c10c1ef4ae3dd95a3d7f9c1c58b90cde84",
+      "sha256": "b68bc985025bcda8f31120ebfa1d918555389e4b5651571681c4fcc4d8a5583d",
       "files": {
         "FileSystem.kt": "44f494e23d8a2b3f8619dac88ab08cefb4645e43e837e598cbb5702a57702972",
-        "FileSystem.native.ts": "bd40ddcba565906bc6c4cf18b526ff3d21f29cde294ea16ebbad091ac33eb566",
+        "FileSystem.native.ts": "f6ad97729de36a540c495e11d43a16a4496761872bf75f9bcb45ceeba9a687f2",
         "FileSystem.swift": "603f19cf350a59b2b8fe3f1b0ced4ae7ea4b062a8cd788867928fc2738bc2e2b",
         "FileSystem.web.ts": "0eb73d948fa4c530eea07c62ff5352c5a1055780442957c65fc8f5a6257014ba",
         "FileSystemTest.kt": "97d3a5ffab144e1b0da67838fcc738cd4323867c0ed56b132d788191349d4108",
