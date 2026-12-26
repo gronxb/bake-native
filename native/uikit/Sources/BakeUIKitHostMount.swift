@@ -37,7 +37,7 @@ extension BakeUIKitHost {
       trackedLists.remove(list)
     }
     if v is BakeTabBarView {
-      tabBarViewCount = max(0, tabBarViewCount - 1)
+      tabBars.removeAll { $0 === v }
     } else if v is BakeHeaderView {
       headerViewCount = max(0, headerViewCount - 1)
     }
