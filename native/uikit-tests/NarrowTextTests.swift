@@ -385,6 +385,8 @@ final class NarrowTextTests: XCTestCase {
     for css in [
       "line-height: normal;", "font-size: 14px; line-height: 20px;", "font-size: 16px; line-height: 24px;",
       "font-size: 24px; line-height: 32px;", "font-size: 30px; line-height: 36px;", "padding: 3px 5px;",
+      // A box higher than its lines, by half a line and by less than one: it holds two lines and not three.
+      "min-height: 50px;", "height: 50px;", "min-height: 58px;",
     ] {
       try withText("Paid on Friday, 12 December", width: 170, css: css) { label in
         XCTAssertNil(label.inlinePaint, css)
@@ -450,6 +452,10 @@ final class NarrowTextTests: XCTestCase {
     XCTAssertEqual(room(lineHeight: 30, baseline: 20, height: 90), [0, 0])
     // The box is a third of a point lower than its lines, as after rounding to device pixels.
     XCTAssertEqual(room(lineHeight: 20, baseline: 15, height: 39.67), [0, 0])
+    // A box higher than its lines has room for the letters of the last one.
+    for height in stride(from: CGFloat(20), through: 120, by: 1) {
+      XCTAssertEqual(room(lineHeight: 20, baseline: 15, height: height), [0, 0], "\(height)")
+    }
     // The letters of a line of 10 begin 5 above it and end 5 below it.
     XCTAssertEqual(room(lineHeight: 10, baseline: 10, height: 30), [6, 6])
     XCTAssertEqual(room(lineHeight: 10, baseline: 10, inset: 3, height: 36), [3, 3])
