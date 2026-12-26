@@ -170,9 +170,9 @@ internal fun BakeViewHost.createCustomViewImpl(viewKind: Int, customTypeId: Int)
 internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int) {
     if (parent is BakeRecyclerList) {
         activeLists.add(parent)
-        listSlotParents[child] = parent
+        val isNew = listSlotParents.put(child, parent) !== parent
         // A new view gets its frame before its parent, and no other one while it stays as big.
-        if (child.isLaidOut) parent.recordSlotFrameDp(child, child.width / density, child.height / density)
+        if (isNew && child.isLaidOut) parent.recordSlotFrameDp(child, child.width / density, child.height / density)
         if (deferListSync) {
             parent.registerSlotDeferred(index, child)
             pendingListSyncs.add(parent)
