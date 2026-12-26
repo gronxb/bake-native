@@ -150,7 +150,7 @@ fn rows_at_the_front_shift_heights_and_scroll_to_index_uses_measured_offsets() {
         edits: vec![RowEdit { at: 0, removed: 0, added }],
         keep: Keep::Row { old, new: old + added },
     };
-    let events = vl.apply_rows(&front(2, 2), 6, 100.0);
+    let events = vl.apply_rows(&front(2, 2), GpuiListConfig { item_count: 6, ..cfg }, 100.0);
     assert!(
         events.iter().any(|e| matches!(e, SlotEvent::Bind { row_pos: 2, .. })),
         "the visible row 2 has another index: {events:?}"
@@ -185,7 +185,7 @@ fn rows_at_the_front_shift_heights_and_scroll_to_index_uses_measured_offsets() {
     // Prepend 1 newest item at index 0 while unpinned at scroll_offset = 100:
     // top-down rowTop(old + 1) is unchanged -> scroll_offset stays at 100!
     inv.scroll_to(100.0, 150.0);
-    inv.apply_rows(&front(1, 1), 5, 150.0);
+    inv.apply_rows(&front(1, 1), GpuiListConfig { item_count: 5, ..inv_cfg }, 150.0);
     assert_eq!(inv.row_height(1), 40.0);
     assert_eq!(inv.row_height(2), 100.0);
     assert_eq!(inv.scroll_offset, 100.0);
@@ -226,11 +226,11 @@ fn rows_that_get_their_height_after_scroll_to_index_leave_that_row_where_it_is()
         let message = RowsCommand { seq: 1, edits: vec![RowEdit { at, removed: 0, added: 1 }], keep };
         cfg.item_count = 31;
         if rows_first {
-            list.apply_rows(&message, 31, 200.0);
+            list.apply_rows(&message, cfg, 200.0);
             list.scroll_to_index(target, 200.0);
         } else {
             list.scroll_to_index(12, 200.0);
-            list.apply_rows(&message, 31, 200.0);
+            list.apply_rows(&message, cfg, 200.0);
         }
         let _ = list.sync_config_with_viewport(cfg, 14, 200.0);
         for row in 10..18 {
@@ -347,7 +347,7 @@ fn a_scroll_to_a_row_goes_along_with_that_row_when_rows_come_or_go() {
                     let keep = row_that_stays(edits, 38, 40, false);
                     cfg.item_count = 41 + edits[0].added as usize - edits[0].removed as usize;
                     let rows = RowsCommand { seq: 1, edits: edits.clone(), keep };
-                    list.apply_rows(&rows, cfg.item_count, viewport);
+                    list.apply_rows(&rows, cfg, viewport);
                     let _ = list.sync_config_with_viewport(cfg, 12, viewport);
                     let _ = list.sync_config_with_viewport(cfg, 12, 120.0);
                     measure_slots(&mut list, 50.0);
@@ -398,7 +398,7 @@ fn a_scroll_of_the_app_ends_where_the_table_says() {
             numbers("edits").chunks(3).map(|e| RowEdit { at: e[0], removed: e[1], added: e[2] }).collect();
         if !edits.is_empty() {
             let keep = Keep::Row { old: numbers("keep")[0], new: numbers("keep")[1] };
-            list.apply_rows(&RowsCommand { seq: 1, edits, keep }, cfg.item_count, 120.0);
+            list.apply_rows(&RowsCommand { seq: 1, edits, keep }, cfg, 120.0);
         }
         let _ = list.sync_config_with_viewport(cfg, 12, 120.0);
         measure_slots(&mut list, height);
@@ -476,7 +476,7 @@ fn the_hold_ends_when_rows_come_or_go_between_the_upper_row_and_the_kept_one() {
         let (removed, added) = edits.iter().fold((0, 0), |(r, a), e| (r + e.removed, a + e.added));
         cfg.item_count = count + added as usize - removed as usize;
         let keep = Keep::Row { old: numbers("keep")[0], new: numbers("keep")[1] };
-        list.apply_rows(&RowsCommand { seq: 1, edits, keep }, cfg.item_count, viewport);
+        list.apply_rows(&RowsCommand { seq: 1, edits, keep }, cfg, viewport);
         let _ = list.sync_config_with_viewport(cfg, 14, viewport);
         let top = |list: &GpuiVirtualListState, row: usize| list.row_content_offset(row, viewport) - list.scroll_offset;
         let visible = |&row: &usize| top(&list, row) + estimate > 0.0 && top(&list, row) < viewport;
@@ -706,7 +706,7 @@ fn not_as_chromium(table: &str) -> Vec<String> {
         list.scroll_by(case["offset"].as_f64().unwrap() as f32 - list.scroll_offset, viewport);
         cfg.item_count = rows.len();
         if !edits.is_empty() {
-            list.apply_rows(&RowsCommand { seq: 1, edits, keep }, rows.len(), viewport);
+            list.apply_rows(&RowsCommand { seq: 1, edits, keep }, cfg, viewport);
         }
         let _ = list.sync_config_with_viewport(cfg, 14, viewport);
         for (row, height) in rows.iter().enumerate() {

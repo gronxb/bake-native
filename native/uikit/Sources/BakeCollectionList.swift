@@ -542,12 +542,14 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   /// Rows came or went, and there are `count` now. The cells get their new rows with the next layout,
   /// which is in the same frame.
-  internal func applyRows(_ rows: BakeListRows, count: Int) {
+  internal func applyRows(_ rows: BakeListRows, count: Int, flags: BakeListFlags? = nil) {
     syncMetricsViewportIfNeeded()
     endAppScrollIfMoved()
-    appScroll.rowsChanged(rows, count: count, in: metrics)
+    appScroll.rowsChanged(rows, count: count, in: metrics, flags: flags)
     let current = effectiveAlongAxisOffset
-    let target = metrics.apply(rows, count: count, currentScrollOffset: current, onItsWay: appScroll.isMoving)
+    let target = metrics.apply(
+      rows, count: count, currentScrollOffset: current, onItsWay: appScroll.isMoving, flags: flags
+    )
     configuredItemCount = count
     for cell in slotOwners.values {
       cell.boundRow = -1

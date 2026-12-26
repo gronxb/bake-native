@@ -205,7 +205,7 @@ impl BakeDesktopHost {
                 }
 
                 if let Some(rows) = &rows {
-                    events.extend(vl.apply_rows(rows, cfg.item_count, vp_len));
+                    events.extend(vl.apply_rows(rows, cfg, vp_len));
                 }
 
                 // These count in the new rows. The slots are bound again below.

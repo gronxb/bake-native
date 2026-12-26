@@ -125,9 +125,9 @@ internal final class BakeListAppScroll {
 
   /// Rows came or went, and there are `count` now. A scroll goes on to the same row, also one that is there and
   /// waits for the heights of its rows. Such a one ends when its row left.
-  func rowsChanged(_ rows: BakeListRows?, count: Int, in list: BakeListMetrics) {
+  func rowsChanged(_ rows: BakeListRows?, count: Int, in list: BakeListMetrics, flags: BakeListFlags? = nil) {
     endIfDone(list)
-    goal?.rowsChanged(rows, count: count, followsEnd: list.stickyToBottom)
+    goal?.rowsChanged(rows, count: count, followsEnd: (flags ?? list.flags).contains(.stickyToBottom))
     if !isMoving && goal?.place == .offset { end() }
   }
 

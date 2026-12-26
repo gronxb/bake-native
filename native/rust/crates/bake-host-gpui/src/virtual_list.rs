@@ -282,8 +282,10 @@ impl GpuiVirtualListState {
     }
 
     /// Rows came or went. The heights go with their rows, and the row that the core chose keeps its
-    /// place. `item_count` is the new number of rows, so `sync_config_with_viewport` sees no change.
-    pub fn apply_rows(&mut self, rows: &RowsCommand, item_count: usize, viewport_len: f32) -> Vec<SlotEvent> {
+    /// place. It chose by the flags of `cfg`, which has the new number of rows too, so `sync_config_with_viewport`
+    /// sees no change of that.
+    pub fn apply_rows(&mut self, rows: &RowsCommand, cfg: GpuiListConfig, viewport_len: f32) -> Vec<SlotEvent> {
+        self.is_pinned_to_bottom &= cfg.sticky_to_bottom;
         let distance = match rows.keep {
             Keep::Row { old, .. } => self.row_content_offset(old as usize, viewport_len) - self.scroll_offset,
             _ => 0.0,
@@ -304,8 +306,8 @@ impl GpuiVirtualListState {
             }
             _ => None,
         };
-        self.heights.apply_edits(&rows.edits, item_count);
-        self.item_count = item_count;
+        self.heights.apply_edits(&rows.edits, cfg.item_count);
+        self.item_count = cfg.item_count;
 
         // Every slot shows another row, or its row has another index: JavaScript hears of each one.
         let mut events = Vec::new();
@@ -317,7 +319,7 @@ impl GpuiVirtualListState {
         self.row_to_slot.clear();
 
         let new_max = self.max_scroll(viewport_len);
-        let starts_at_end = self.inverted || self.sticky_to_bottom;
+        let starts_at_end = cfg.inverted || cfg.sticky_to_bottom;
         self.scroll_offset = match rows.keep {
             _ if self.sticky_to_bottom && self.is_pinned_to_bottom => new_max,
             Keep::Start if starts_at_end => new_max,
