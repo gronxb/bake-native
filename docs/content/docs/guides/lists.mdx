@@ -163,6 +163,27 @@ return <List ref={list} data={messages} {...listProps} />;
 
 In the event that adds the rows, the list still shows the old ones. An index past them goes to the last old row.
 
+## Close a section [#close-a-section]
+
+Return `null` for the rows of a closed section. They take no space, and the next section moves up. Use `estimatedItemHeight` instead of `itemHeight`, so that the list measures each row.
+
+```tsx title="Sections that open and close"
+const toggle = (section: string) =>
+  setRows((rows) => rows.map((row) => (row.section === section ? { ...row, open: !row.open } : row)));
+
+<List
+  style={{ height: 480 }}
+  data={rows}
+  estimatedItemHeight={48}
+  keyExtractor={(row) => row.id}
+  renderItem={({ item }) => (item.open ? <Row row={item} /> : null)} // [!code highlight]
+/>
+```
+
+Put `open` in the item, as above. Most closed rows are not rendered, so the list only looks at them again when they get a new item.
+
+On iOS, Android, macOS and Windows, the list has `initialCount` rows to use. That number must cover the rows on the screen and one more for each closed section near it.
+
 ## List props [#list-props]
 
 Keep the default `initialCount` unless you need to tune rendering. For a native list with its own height, allow enough rows to cover the viewport, including partially visible rows.

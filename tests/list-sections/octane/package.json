@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-list-sections-octane",
+  "private": true,
+  "type": "module",
+  "description": "A List of sections. A closed one has rows that render nothing. The list-sections scenario drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}
