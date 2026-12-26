@@ -30,7 +30,11 @@ struct Case {
 
 /// The size of the viewport and the cases with edits. The others send no command.
 fn table() -> (f32, Vec<Case>) {
-    let table: Value = serde_json::from_str(include_str!("../../../../../docs/design/list-place/cases.json")).unwrap();
+    let read = |text: &str| -> Value { serde_json::from_str(text).unwrap() };
+    let table = read(include_str!("../../../../../docs/design/list-place/cases.json"));
+    // The same for rows that are 0 high.
+    let zero = read(include_str!("../../../../../docs/design/list-place/zero.json"));
+    assert_eq!(table["viewport"], zero["viewport"]);
     let number = |value: &Value| value.as_f64().unwrap() as f32;
     let numbers = |value: &Value| value.as_array().unwrap().iter().map(number).collect::<Vec<_>>();
     let case = |case: &Value| Case {
@@ -44,7 +48,7 @@ fn table() -> (f32, Vec<Case>) {
         keep: (number(&case["keep"][0]) as i32, number(&case["keep"][1]) as i32),
         expected: number(&case["expected"]),
     };
-    let cases = table["cases"].as_array().unwrap().iter().map(case).filter(|case| !case.edits.is_empty());
+    let cases = [&table, &zero].into_iter().flat_map(|table| table["cases"].as_array().unwrap()).map(case).filter(|case| !case.edits.is_empty());
     (number(&table["viewport"]), cases.collect())
 }
 

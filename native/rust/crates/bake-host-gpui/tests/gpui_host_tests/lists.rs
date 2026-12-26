@@ -227,3 +227,67 @@ fn scrolling_rows_clip_to_the_padding_box_inside_the_list_border() {
         assert_eq!((clip.x, clip.y, clip.w, clip.h), (3.0, 3.0, 384.0, 194.0));
     }
 }
+
+/// 400 rows that render nothing, then rows of 100. Nobody touches the list: each frame that the host asks for
+/// measures more rows, until the screen is full.
+#[test]
+fn a_list_with_many_empty_rows_fills_without_another_event() {
+    let js = format!(
+        r#"
+        var root = __bn.root(), list = __bn.create({tag_list}), slots = [], labels = [];
+        __bn.style(list, {k_w}, 300, 0);
+        __bn.style(list, {k_h}, 200, 0);
+        __bn.style(list, {k_cnt}, 405, 0);
+        __bn.style(list, {k_ih}, 50, 0);
+        __bn.style(list, {k_flags}, {flags}, 0);
+        __bn.handlers(list, {h_scroll});
+        var listKey = __bn.key(list);
+        var show = function(slot, row) {{
+            __bn.style(slots[slot], {k_h}, row < 400 ? 0 : 100, 0);
+            __bn.text(labels[slot], row < 400 ? "" : "Row " + row);
+        }};
+        for (var i = 0; i < 24; i++) {{
+            slots.push(__bn.create({tag_view}));
+            labels.push(__bn.create({tag_text}));
+            __bn.style(slots[i], {k_w}, 300, 0);
+            __bn.insert(slots[i], labels[i], null);
+            __bn.insert(list, slots[i], null);
+            show(i, i);
+        }}
+        __bn.insert(root, list, null);
+        globalThis.__bnDispatch = function(key, type, payload) {{
+            if (key !== listKey || type !== "bind") return false;
+            show(Math.floor(payload / 16777216), payload % 16777216);
+            return true;
+        }};
+        __bn.commit();
+        "#,
+        tag_list = Tag::List as u32,
+        tag_view = Tag::View as u32,
+        tag_text = Tag::Text as u32,
+        k_w = StyleKey::Width as u32,
+        k_h = StyleKey::Height as u32,
+        k_cnt = StyleKey::ListItemCount as u32,
+        k_ih = StyleKey::ListItemHeight as u32,
+        k_flags = StyleKey::ListFlags as u32,
+        flags = bake_core::style_keys::BAKE_LIST_FLAG_DYNAMIC_HEIGHT,
+        h_scroll = HANDLER_SCROLL,
+    );
+    let mut host = BakeDesktopHost::new(300.0, 200.0, 1.0);
+    host.boot_hermes_and_eval(js.as_bytes(), "gpui_empty_rows.js").expect("empty rows eval");
+    let _ = host.build_scene(300.0, 200.0, 1.0);
+    let mut frames = 0;
+    while host.has_pending_rafs() {
+        frames += 1;
+        assert!(frames < 100, "the list still asks for frames");
+        host.flush_rafs();
+        let _ = host.build_scene(300.0, 200.0, 1.0);
+    }
+    fn place(node: &bake_host_gpui::a11y::DesktopA11yNode, name: &str) -> Option<(f32, f32)> {
+        let here = (node.label == name).then_some((node.frame.y, node.frame.h));
+        here.or_else(|| node.children.iter().find_map(|child| place(child, name)))
+    }
+    let tree = host.a11y_tree().expect("a11y tree");
+    let tops = ["Row 400", "Row 401"].map(|name| place(&tree, name).map(|(y, _)| y.round()));
+    assert_eq!(tops, [Some(0.0), Some(100.0)], "after {frames} frames");
+}
