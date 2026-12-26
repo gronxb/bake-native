@@ -351,7 +351,7 @@ impl GpuiVirtualListState {
         self.goal = started.goal;
         self.scroll_offset = target.clamp(0.0, end);
         self.holds_top = true;
-        self.is_pinned_to_bottom = started.pins;
+        self.is_pinned_to_bottom = started.pins && request != Request::End;
         self.initialized_sticky |= self.sticky_to_bottom || self.inverted;
         self.end_goal_when_there(viewport_len);
         self.rebind_window(viewport_len)
