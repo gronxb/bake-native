@@ -230,7 +230,7 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" goal-rule-red
-      - name: 'Expected green: the whole iOS suite, 826 tests, #1162'
+      - name: 'Expected green: the whole iOS suite, 827 tests, #1162'
         if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}

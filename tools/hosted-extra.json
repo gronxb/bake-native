@@ -25,7 +25,7 @@
     }
   },
   "whole-suite-goal-rule": {
-    "commit": "9b26506927a179437a989c0c224f25ec13b629f9",
+    "commit": "33dd687ef3053c17b9c3451bd02a470c63548542",
     "rust": false,
     "only": [],
     "expected": {
@@ -227,6 +227,7 @@
       "BakeListScrollGoalTests/testAFixedOffsetMissesTheRow": "passed",
       "BakeListScrollGoalTests/testAListThatFollowsItsEndGoesToTheNewEnd": "passed",
       "BakeListScrollGoalTests/testAScrollEndsWhereTheTableSays": "passed",
+      "BakeListScrollGoalTests/testAScrollIsOverWhenARowInViewIsMeasuredAndEmpty": "passed",
       "BakeListScrollGoalTests/testAScrollOfTheReaderEndsTheGoal": "passed",
       "BakeListScrollGoalTests/testAScrollWithoutAnimationEndsWhenItsRowGoes": "passed",
       "BakeListScrollGoalTests/testAnotherScrollReplacesTheGoal": "passed",
