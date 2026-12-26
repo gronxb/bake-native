@@ -61,24 +61,59 @@ final class BakeListEmptyRowsTests: XCTestCase {
     XCTAssertEqual((0..<8).filter { list.hasCell(at: $0) }, [1, 2, 3, 5, 6])
     XCTAssertEqual(metrics([0, 0, 0]).visibleRowRange(in: CGRect(x: 0, y: 0, width: 300, height: 200)), 0..<3)
     var empty = BakeListEmptyRuns()
-    for _ in 0..<2 { empty.find(in: list, offset: 0) }
+    for _ in 0..<2 {
+      empty.find(in: list)
+      empty.look(at: 2..<4, in: list, offset: 0, slots: 24)
+    }
     XCTAssertEqual(empty.runs, [0, 2, 4, 6, 7, 8])
     XCTAssertEqual(empty.tops, [0, 200, 300])
     XCTAssertEqual(empty.inView, 2)
+  }
+
+  /// Rows 2 and 3 are closed, the others 100 high. The reader is 150 past them.
+  func testTheCellOfAClosedRowReachesForTheReaderWhereTheOffsetGoesAlong() {
+    for flags in [BakeListFlags(), .inverted] {
+      var list = metrics([100, 100, 0, 0, 100, 100, 100, 100], flags: flags)
+      let up = flags.contains(.inverted)
+      let offset: CGFloat = up ? 50 : 350
+      func cells(_ y: CGFloat) -> [Int] {
+        var rows: [Int] = []
+        list.forEachCell(in: CGRect(x: 0, y: y, width: 300, height: 200)) { rows.append($0) }
+        return rows
+      }
+      func choose(slots: Int) {
+        var empty = BakeListEmptyRuns()
+        empty.find(in: list)
+        empty.look(at: list.rowsWithHeight(in: list.viewport(at: offset)), in: list, offset: offset, slots: slots)
+        list.emptyRowsChanged = false
+        XCTAssertTrue(empty.rests)
+        list.emptyRuns = empty
+        list.shownEmptyRows = [3]
+      }
+      choose(slots: 24)
+      XCTAssertEqual(list.cellFrame(at: 3), CGRect(x: 0, y: 200, width: 300, height: 200), "\(flags)")
+      XCTAssertEqual(list.cellIndex(at: 3), up ? BakeListCellIndex.reachesUp : BakeListCellIndex.reachesDown)
+      XCTAssertEqual(list.rowFrame(at: 3).height, 0, "the row has its height")
+      XCTAssertEqual(cells(offset), [3, 5, 6, 7], "\(flags)")
+      XCTAssertEqual(cells(up ? 0 : 400), [6, 7], "\(flags): more than a viewport away")
+      choose(slots: 3)
+      XCTAssertEqual(cells(offset), [5, 6, 7], "\(flags): each slot has a row with a height")
+      XCTAssertEqual(list.cellIndex(at: 3), 0)
+    }
   }
 
 #if canImport(UIKit)
   /// 400 rows that render nothing, then 5 of 100, in 24 slots. JavaScript commits after a bind only when the slot looks
   /// other than before. `open` gives row 200 another item, which is 50 high; `openUntold` says nothing of it.
   @MainActor
-  private func makeRoot(rows: Int = 405, height: String = "row < 400 ? 0 : 100") throws -> (window: UIWindow, root: BakeNativeRootView, list: BakeCollectionList) {
+  private func makeRoot(rows: Int = 405, height: String = "row < 400 ? 0 : 100", flags: BakeListFlags = []) throws -> (window: UIWindow, root: BakeNativeRootView, list: BakeCollectionList) {
     let js = """
       var root = __bn.root(), list = __bn.create(4), slots = [], rows = [], shown = [], asked = 0, open = -1;
       __bn.style(list, 3, 280, 0);
       __bn.style(list, 4, 200, 0);
       __bn.style(list, 110, \(rows), 0);
       __bn.style(list, 111, 50, 0);
-      __bn.style(list, 113, 1, 0);
+      __bn.style(list, 113, \(flags.union(.dynamicHeight).rawValue), 0);
       __bn.handlers(list, 2);
       function heightOf(row) { return row === open ? 50 : \(height); }
       function show(slot) {
@@ -148,7 +183,7 @@ final class BakeListEmptyRowsTests: XCTestCase {
     return last
   }
 
-  /// UIKit has to make a cell for an item that is 0 high. If this fails alone, the cell gets a height of its own.
+  /// UIKit has to make a cell for an item that is 0 high.
   @MainActor
   func testUIKitMakesACellForARowThatIsNotHigh() throws {
     let (window, root, list) = try makeRoot()
@@ -157,8 +192,8 @@ final class BakeListEmptyRowsTests: XCTestCase {
       window.isHidden = true
     }
     _ = onScreen(list)
-    let empty = list.visibleCells.filter { $0.frame.height == 0 }.count
-    print("cells 0 high: \(empty), chosen: \(list.metrics.shownEmptyRows), all: \(list.visibleCells.count)")
+    let empty = list.indexPathsForVisibleItems.filter { list.metrics.isEmpty($0.item) }.count
+    print("cells of empty rows: \(empty), chosen: \(list.metrics.shownEmptyRows), all: \(list.visibleCells.count)")
     XCTAssertGreaterThan(empty, 0)
     XCTAssertLessThanOrEqual(list.visibleCells.count, 24)
   }
@@ -171,7 +206,8 @@ final class BakeListEmptyRowsTests: XCTestCase {
       window.isHidden = true
     }
     XCTAssertEqual(onScreen(list), ["400 at 0", "401 at 100"])
-    XCTAssertEqual(list.contentSize.height, 500, accuracy: 0.5)
+    XCTAssertFalse(list.metrics.isMeasured(404), "it was never on the screen, so it has its estimate")
+    XCTAssertEqual(list.contentSize.height, 450, accuracy: 0.5)
   }
 
   /// 17 headers and 17 closed sections are on the screen.
@@ -246,21 +282,198 @@ final class BakeListEmptyRowsTests: XCTestCase {
       window.isHidden = true
     }
     _ = onScreen(list)
-    // The first scroll measures the closed rows, and row 3 leaves its estimate above the reader then.
-    for _ in 0..<2 {
-      list.setContentOffset(CGPoint(x: 0, y: 350), animated: false)
+    // Row 4 is at 300 with its estimate. The first scroll has it on the screen, and all closed rows are measured.
+    for offset in [340, 350] {
+      list.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
       _ = onScreen(list)
     }
     XCTAssertEqual(onScreen(list), ["103 at -50", "104 at 50", "105 at 150"], "SETUP")
     root.sendEvent("openUntold")
     XCTAssertTrue(onScreen(list).contains("104 at 50"), "the reader stays")
-    var seen = Set<Int>()
+    // The first step takes row 104 off the screen.
+    var seen = rowsInView(list)
     for _ in 0..<100 where list.contentOffset.y > 0 {
       list.setContentOffset(CGPoint(x: 0, y: max(0, list.contentOffset.y - 150)), animated: false)
       _ = onScreen(list)
-      seen.formUnion(list.indexPathsForVisibleItems.map(\.item).filter { list.metrics.rowExtent(at: $0) > 0 })
+      seen.formUnion(rowsInView(list))
+      XCTAssertLessThanOrEqual(list.visibleCells.count, 24)
+      // Some of these cells were the one of a closed row before.
+      for case let cell as BakeListSlotCell in list.visibleCells where list.metrics.rowExtent(at: cell.boundRow) > 0 {
+        XCTAssertEqual(cell.frame, list.metrics.rowFrame(at: cell.boundRow), "row \(cell.boundRow)")
+        XCTAssertEqual(cell.contentView.frame, cell.bounds, "row \(cell.boundRow)")
+        XCTAssertTrue(cell.isUserInteractionEnabled, "row \(cell.boundRow)")
+      }
     }
     XCTAssertEqual((0..<105).filter { !seen.contains($0) }, [], "rows never seen")
+  }
+
+  /// The same from its end: there the lower edge stays, and the reader comes back down to the start.
+  @MainActor
+  func testClosedRowsThatOpenBelowTheReaderOfAnInvertedListAreAllSeenOnTheWayDown() throws {
+    let height = "row < 3 || row > 102 ? 100 : open < 0 ? 0 : 40"
+    let (window, root, list) = try makeRoot(rows: 133, height: height, flags: .inverted)
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    _ = onScreen(list)
+    for fromEnd in [340, 350] {
+      list.setContentOffset(CGPoint(x: 0, y: list.metrics.maxScroll - CGFloat(fromEnd)), animated: false)
+      _ = onScreen(list)
+    }
+    XCTAssertEqual(onScreen(list), ["103 at 150", "104 at 50", "105 at -50"], "SETUP")
+    root.sendEvent("openUntold")
+    XCTAssertTrue(onScreen(list).contains("104 at 50"), "the reader stays")
+    var seen = rowsInView(list)
+    for _ in 0..<100 where list.contentOffset.y < list.metrics.maxScroll {
+      list.setContentOffset(CGPoint(x: 0, y: min(list.metrics.maxScroll, list.contentOffset.y + 150)), animated: false)
+      _ = onScreen(list)
+      seen.formUnion(rowsInView(list))
+    }
+    XCTAssertEqual((0..<105).filter { !seen.contains($0) }, [], "rows never seen")
+  }
+
+  /// The cell of a closed section lies under the rows on the screen. The list is 200 high in a window of 800.
+  @MainActor
+  func testTheCellThatReachesForTheReaderIsInNobodysWay() throws {
+    for flags in [BakeListFlags(), .inverted] {
+      let (window, root, list) = try makeRoot(rows: 133, height: "row < 3 || row > 102 ? 100 : 0", flags: flags)
+      defer {
+        root.destroy()
+        window.isHidden = true
+      }
+      _ = onScreen(list)
+      for distance in [340, 350] {
+        let offset = flags.contains(.inverted) ? list.metrics.maxScroll - CGFloat(distance) : CGFloat(distance)
+        list.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+        _ = onScreen(list)
+      }
+      let cells = list.visibleCells.compactMap { $0 as? BakeListSlotCell }
+      let closed = cells.filter { list.metrics.isEmpty($0.boundRow) }
+      XCTAssertEqual(closed.map(\.boundRow), [102], "\(flags): one cell for the section")
+      let cell = try XCTUnwrap(closed.first)
+      XCTAssertEqual(cell.frame.height, 200, "the list's viewport, not the window's")
+      XCTAssertTrue(cell.frame.intersects(list.bounds))
+      XCTAssertEqual(list.metrics.rowFrame(at: 102).height, 0)
+      XCTAssertEqual(list.metrics.prefixSum(103), list.metrics.prefixSum(3), "the section adds no height")
+
+      // A tap, a long press and a drag start at the view that this finds.
+      list.bringSubviewToFront(cell)
+      cell.layer.zPosition = 1
+      for y in stride(from: 5, to: 200, by: 10) {
+        let point = CGPoint(x: 140, y: list.bounds.minY + CGFloat(y))
+        var hit = list.hitTest(point, with: nil)
+        while let view = hit, !(view is BakeListSlotCell) { hit = view.superview }
+        let row = (hit as? BakeListSlotCell)?.boundRow
+        let expected = cells.first { $0 !== cell && $0.frame.contains(point) }?.boundRow
+        XCTAssertNotNil(expected)
+        XCTAssertEqual(row, expected, "\(flags): at \(y)")
+      }
+
+      XCTAssertFalse(cell.isAccessibilityElement)
+      XCTAssertEqual(cell.accessibilityFrame.height, 0, "no large element")
+      XCTAssertEqual(cell.contentView.frame.height, 0)
+      let place = UIAccessibility.convertToScreenCoordinates(list.metrics.rowFrame(at: 102), in: list)
+      XCTAssertEqual(cell.accessibilityFrame.minY, place.minY, accuracy: 0.5, "it is where its row is")
+      let order = cells.sorted { $0.accessibilityFrame.midY < $1.accessibilityFrame.midY }.map(\.boundRow)
+      XCTAssertEqual(order, flags.contains(.inverted) ? [105, 104, 103, 102] : [102, 103, 104, 105], "the order of the rows")
+    }
+  }
+
+  /// A scroll lays out again only when other cells are needed: once, when a section with more cells left the screen.
+  @MainActor
+  func testAScrollChoosesOtherCellsOnlyWhenASectionLeavesTheScreen() throws {
+    for (rows, height, most) in [(133, "row < 3 || row > 102 ? 100 : 0", 1), (660, "row % 11 ? 0 : 12", 0)] {
+      let (window, root, list) = try makeRoot(rows: rows, height: height)
+      defer {
+        root.destroy()
+        window.isHidden = true
+      }
+      for offset in [0, 340, 200] {
+        list.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+        _ = onScreen(list)
+      }
+      var metrics = list.metrics
+      metrics.emptyRowsChanged = true
+      _ = metrics.chooseEmptyRows(offset: 200, slots: 24)
+      var changes = 0
+      for offset in 201...440 where metrics.chooseEmptyRows(offset: CGFloat(offset), slots: 24) { changes += 1 }
+      print("\(rows) rows: \(changes) of 240 steps choose other cells")
+      XCTAssertLessThanOrEqual(changes, most)
+    }
+  }
+
+  /// How many rows the list looks at in 60 steps of a scroll does not depend on how many rows it has.
+  @MainActor
+  func testAScrollLooksOnlyAtTheRowsNearTheScreen() throws {
+    #if DEBUG
+    @MainActor
+    func looks(rows: Int, height: String, isClosed: (Int) -> Bool, extent: CGFloat) throws -> (all: Int, forEmpty: Int) {
+      let (window, root, list) = try makeRoot(rows: rows, height: height)
+      defer {
+        root.destroy()
+        window.isHidden = true
+      }
+      // As if each row was on the screen once.
+      for row in 0..<rows {
+        list.metrics.recordMeasuredExtent(row: row, extent: isClosed(row) ? 0 : extent, currentScrollOffset: 0)
+      }
+      list.collectionViewLayout.invalidateLayout()
+      for offset in [200, 0] {
+        list.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+        _ = onScreen(list)
+      }
+      XCTAssertEqual(list.metrics.markedRows, 0, "SETUP")
+      BakeHeightIndex.looks = 0
+      for step in 1...60 {
+        list.setContentOffset(CGPoint(x: 0, y: 7 * step), animated: false)
+        list.layoutIfNeeded()
+      }
+      let all = BakeHeightIndex.looks
+      // What only a list with empty rows does.
+      var metrics = list.metrics
+      BakeHeightIndex.looks = 0
+      for step in 1...60 { _ = metrics.chooseEmptyRows(offset: CGFloat(7 * step), slots: 24) }
+      return (all, BakeHeightIndex.looks)
+    }
+    for (name, height, isClosed) in [
+      ("many closed sections", "row % 11 ? 0 : 40", { $0 % 11 != 0 }),
+      ("one closed section", "row > 2 && row < ROWS - 30 ? 0 : 40", nil),
+      ("no closed row", "40", { _ in false }),
+    ] as [(String, String, ((Int) -> Bool)?)] {
+      let counts = try [1000, 10000].map { rows in
+        try looks(
+          rows: rows, height: height.replacingOccurrences(of: "ROWS", with: "\(rows)"),
+          isClosed: isClosed ?? { $0 > 2 && $0 < rows - 30 }, extent: 40
+        )
+      }
+      print("\(name): \(counts.map { $0.all }) rows looked at in 60 steps with 1000 and 10000 rows, \(counts.map { $0.forEmpty }) to choose cells")
+      XCTAssertLessThanOrEqual(abs(counts[0].all - counts[1].all), 24, name)
+      if name == "no closed row" { XCTAssertEqual(counts.map { $0.forEmpty }, [0, 0], name) }
+    }
+    #endif
+  }
+
+  /// A list without rows that are 0 high does nothing for them.
+  func testAListWithoutEmptyRowsChoosesNoCells() {
+    var list = metrics([50, 50, 50, 50, 50, 50, 50, 50])
+    XCTAssertFalse(list.emptyRowsChanged)
+    var cells: [Int] = []
+    list.forEachCell(in: list.viewport(at: 100)) { cells.append($0) }
+    XCTAssertEqual(cells, [2, 3, 4, 5])
+    #if canImport(UIKit)
+    XCTAssertFalse((0...200).contains { list.chooseEmptyRows(offset: CGFloat($0), slots: 24) }, "no layout is asked for")
+    #endif
+    XCTAssertTrue(list.emptyRuns.runs.isEmpty)
+    XCTAssertTrue(list.emptyRuns.reaching.isEmpty)
+  }
+
+  /// The rows with a height that have a cell with their slot in the viewport.
+  @MainActor
+  private func rowsInView(_ list: BakeCollectionList) -> Set<Int> {
+    let cells = list.visibleCells.compactMap { $0 as? BakeListSlotCell }
+    return Set(cells.filter { $0.boundRow >= 0 && $0.frame.height > 0 && $0.frame.intersects(list.bounds) }.map(\.boundRow)
+      .filter { list.metrics.rowExtent(at: $0) > 0 })
   }
 
   @MainActor

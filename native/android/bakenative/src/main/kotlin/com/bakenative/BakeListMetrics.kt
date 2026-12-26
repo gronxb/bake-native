@@ -242,6 +242,32 @@ internal class BakeListMetrics {
         measureAgain(from, until)
     }
 
+    /** Whether the lower edges of the rows in view stay when a row gets another height, and not the upper ones. */
+    val holdsLowerEdge: Boolean
+        get() = inverted || (stickyToBottom && !holdsTop)
+
+    /** The row at [offsetDp]: the lowest one that begins there or above. */
+    fun rowAtDp(offsetDp: Float): Int {
+        var lo = 0
+        var hi = itemCount - 1
+        while (lo < hi) {
+            val mid = (lo + hi + 1) ushr 1
+            if (rowTopDp(if (inverted) itemCount - 1 - mid else mid) <= offsetDp + 0.001f) lo = mid else hi = mid - 1
+        }
+        return if (inverted) itemCount - 1 - lo else lo
+    }
+
+    /** How many of the rows `from until until` are items. */
+    fun itemsBetween(from: Int, until: Int): Int {
+        val shown = shownRows ?: return until - from
+        return firstItemFrom(shown, until) - firstItemFrom(shown, from)
+    }
+
+    private fun firstItemFrom(shown: IntArray, row: Int): Int {
+        val at = shown.binarySearch(row)
+        return if (at < 0) at.inv() else at
+    }
+
     /** Whether each row in view at [offsetDp] was measured. */
     fun hasHeightsAt(offsetDp: Float): Boolean {
         if (!dynamicHeight || itemCount == 0) return true
@@ -498,11 +524,11 @@ internal class BakeListMetrics {
     private fun pushesContent(row: Int, top: Float, bottom: Float, scroll: Float): Boolean {
         // A row without a height at the edge where the list starts is not in view, unless the list is at its start.
         if (top == bottom) {
-            if (!inverted && (!stickyToBottom || holdsTop)) return scroll > 0f && top <= scroll + 0.5f
+            if (!holdsLowerEdge) return scroll > 0f && top <= scroll + 0.5f
             return maxScrollDp() - scroll <= 0.5f || bottom < scroll + viewportExtentDp - 0.5f
         }
         // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
-        if (inverted || (stickyToBottom && !holdsTop)) return bottom <= scroll + viewportExtentDp + 0.5f
+        if (holdsLowerEdge) return bottom <= scroll + viewportExtentDp + 0.5f
         // The estimate of a row was never on the screen, so its first height moves nothing below it.
         // A row that grows later keeps its own top, where it is the first one in view.
         return top < scroll && !(isMeasured(row) && bottom > scroll)

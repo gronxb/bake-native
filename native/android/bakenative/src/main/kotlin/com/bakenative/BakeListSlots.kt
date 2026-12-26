@@ -84,9 +84,12 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
 
     /**
      * A free slot for [row], or the one of another [view], in the slot order of `bake-core/src/list_empty_rows.rs`.
-     * The farthest row comes first. -1 when an empty row finds none.
+     * The farthest row comes first. -1 when an empty row finds none. A row that lost its slot looks [again]: it takes
+     * none of another row with a height, or the two would take turns for ever.
      */
-    inline fun slotFor(row: Int, view: H, isEmpty: (Int) -> Boolean, isOffscreen: (H) -> Boolean): Int {
+    inline fun slotFor(
+        row: Int, view: H, isEmpty: (Int) -> Boolean, again: Boolean = false, isOffscreen: (H) -> Boolean,
+    ): Int {
         val free = free()
         if (free >= 0) return free
         var bestIdx = -1
@@ -102,7 +105,7 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
                 bestDist = dist
             }
         }
-        return if (bestRank == 2 || !isEmpty(row)) bestIdx else -1
+        return if (bestRank >= (if (isEmpty(row)) 2 else if (again) 1 else 0)) bestIdx else -1
     }
 
     fun forgetFrame(slot: S) {
