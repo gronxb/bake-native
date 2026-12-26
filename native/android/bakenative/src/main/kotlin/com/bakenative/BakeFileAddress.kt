@@ -1,0 +1,117 @@
+package com.bakenative
+
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+
+/**
+ * What a `file:` address means: WHATWG URL, but an address that could reach another file than the one it was made for
+ * is refused. `tests/conformance/file-address/cases.json` has the cases of every host; the Rust hosts have the same
+ * reader in `bake-services/src/file_address.rs`.
+ */
+internal object BakeFileAddress {
+    class Refused(override val message: String) : Exception(message)
+
+    /** Whether [address] is for [path]. Everything else is a plain path or has another scheme. */
+    fun isOne(address: String): Boolean = address.startsWith("file:", start(address), ignoreCase = true)
+
+    /** The URL parser drops spaces and control characters before an address. No other file can be meant by them. */
+    private fun start(address: String): Int {
+        var i = 0
+        while (i < address.length && address[i] <= ' ') i += 1
+        return i
+    }
+
+    /** The path that the `file:` address [source] names. One without `%` and dot segments is only cut. */
+    fun path(source: String): String {
+        if (!isOne(source)) throw Refused("not a file: address")
+        val address = source.substring(start(source))
+        for (i in 5 until address.length) {
+            when (address[i]) {
+                '#', '?' -> throw Refused("write # as %23, ? as %3F")
+                '\\' -> throw Refused("write \\ as %5C")
+                // The URL parser drops these without a word.
+                '\t' -> throw Refused("write a tab as %09")
+                '\n' -> throw Refused("write a line break as %0A")
+                '\r' -> throw Refused("write a line break as %0D")
+                '\u0000' -> throw Refused("a name cannot have a NUL (%00)")
+            }
+        }
+        if (address.length > 5 && address.last() <= ' ') throw Refused("write a space at the end as %20")
+
+        val path = address.substring(pathStart(address))
+        if ('%' !in path && "/." !in path && '|' !in path) return path
+        val names = ArrayList<String>()
+        val segments = path.substring(1).split('/')
+        segments.forEachIndexed { i, segment ->
+            // The URL standard finds the dots before it decodes a name.
+            val dots = if ('%' in segment) segment.replace("%2E", ".", ignoreCase = true) else segment
+            when {
+                dots == "." || dots == ".." -> {
+                    val keepsDrive = names.size == 1 && isDrive(names[0])
+                    if (dots.length == 2 && names.isNotEmpty() && !keepsDrive) names.removeAt(names.lastIndex)
+                    if (i == segments.lastIndex) names.add("")
+                }
+                names.isEmpty() && isDrive(segment) -> names.add("${segment[0]}:")
+                else -> names.add(decode(segment))
+            }
+        }
+        return names.joinToString("/", prefix = "/")
+    }
+
+    /** Why [source] is refused, or null when it is taken or no `file:` address. */
+    fun refusal(source: String): String? = try {
+        if (isOne(source)) path(source)
+        null
+    } catch (refused: Refused) {
+        "${refused.message}: $source"
+    }
+
+    /** Where the path starts: behind the host, which can only be this device. */
+    private fun pathStart(address: String): Int {
+        val form = "write file:/// and an absolute path"
+        if (!address.startsWith("/", 5)) throw Refused(form)
+        if (!address.startsWith("//", 5)) return 5
+        val slash = address.indexOf('/', 7)
+        val host = if (slash < 0) address.substring(7) else address.substring(7, slash)
+        if (host.isNotEmpty() && !host.equals("localhost", ignoreCase = true)) {
+            throw Refused("a file: address cannot name another host")
+        }
+        if (slash < 0) throw Refused(form)
+        return slash
+    }
+
+    /** The URL standard keeps a first name like `C:` on every system. */
+    private fun isDrive(name: String): Boolean =
+        name.length == 2 && (name[0] in 'a'..'z' || name[0] in 'A'..'Z') && (name[1] == ':' || name[1] == '|')
+
+    private fun decode(name: String): String {
+        if ('%' !in name) return name
+        val bytes = name.toByteArray()
+        val out = ByteArrayOutputStream(bytes.size)
+        var i = 0
+        while (i < bytes.size) {
+            val high = if (bytes[i] == '%'.code.toByte()) hex(bytes, i + 1) else -1
+            val low = if (high >= 0) hex(bytes, i + 2) else -1
+            if (low < 0) {
+                out.write(bytes[i].toInt())
+                i += 1
+                continue
+            }
+            when (val byte = high * 16 + low) {
+                0 -> throw Refused("a name cannot have a NUL (%00)")
+                '/'.code -> throw Refused("a name cannot have a / (%2F)")
+                else -> out.write(byte)
+            }
+            i += 3
+        }
+        return try {
+            Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(out.toByteArray())).toString()
+        } catch (_: CharacterCodingException) {
+            throw Refused("the % signs are not UTF-8 text")
+        }
+    }
+
+    private fun hex(bytes: ByteArray, at: Int): Int =
+        if (at < bytes.size && bytes[at] > 0) Character.digit(bytes[at].toInt(), 16) else -1
+}
