@@ -68,6 +68,26 @@ final class SwiftUIMenuLabelTests: XCTestCase {
     return (nil, found.joined(separator: " < "))
   }
 
+  /// What VoiceOver finds in the window.
+  private func elements(_ window: UIWindow) -> [[String: Any]] {
+    eventually { () -> [[String: Any]]? in
+      let all = E2EAccessibility.elements(in: window)
+      return all.isEmpty ? nil : all
+    } ?? []
+  }
+
+  /// The same, after a control: SwiftUI may tell its names only while an assistive app runs. Then a plain button is
+  /// empty too, and an empty answer says nothing about the menu.
+  private func readable(_ window: UIWindow) -> [[String: Any]] {
+    let control = elements(open("""
+    {"id": 1, "kind": "host", "props": {"matchContents": true}, "text": "", "children": [
+      {"id": 2, "kind": "button", "props": {"label": "Control"}, "text": "", "children": []}
+    ]}
+    """).window)
+    XCTAssertEqual(control.map { $0["label"] as? String }, ["Control"], "control: no name of SwiftUI is readable here")
+    return elements(window)
+  }
+
   func testATapOnTheViewOfTheAppReachesTheMenu() throws {
     let plain = open(payload(children: ""))
     let own = menuControl(plain.window, plain.host, at: CGPoint(x: portalSize.width / 2, y: portalSize.height / 2))
@@ -98,20 +118,14 @@ final class SwiftUIMenuLabelTests: XCTestCase {
   func testTheMenuIsOneButtonWithTheNameOfLabel() throws {
     let app = appView()
     let (window, _) = open(payload(children: appLabel), portal: app.portal)
-    let seen = eventually { () -> [[String: Any]]? in
-      let all = E2EAccessibility.elements(in: window)
-      return all.isEmpty ? nil : all
-    } ?? []
+    let seen = readable(window)
     XCTAssertEqual(seen.map { $0["label"] as? String }, ["More"], "\(seen)")
   }
 
   func testWithoutLabelTheNameComesFromTheContent() throws {
     let app = appView()
     let (window, _) = open(payload(name: nil, children: appLabel), portal: app.portal)
-    let seen = eventually { () -> [[String: Any]]? in
-      let all = E2EAccessibility.elements(in: window)
-      return all.isEmpty ? nil : all
-    } ?? []
+    let seen = readable(window)
     XCTAssertEqual(seen.map { $0["label"] as? String }, ["Chat"], "\(seen)")
   }
 }
