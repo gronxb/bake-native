@@ -140,7 +140,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                     if (!coast.takesTouch) dismissKeyboardForUserInteraction(recyclerView)
                 } else if (newState == SCROLL_STATE_IDLE) {
                     if (userInitiatedScroll && !suppressPinUpdate) {
-                        computeCurrentScrollOffsetDp()?.let { metrics.onUserScroll(it) }
+                        val offset = computeCurrentScrollOffsetDp()
+                        if (!offset.isNaN()) metrics.onUserScroll(offset)
                     }
                     userInitiatedScroll = false
                     programmaticSmoothScroll = false
@@ -152,7 +153,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                 val moved = dx != 0 || dy != 0
                 if (moved && coast.scrolled(dx, dy)) dismissKeyboardForUserInteraction(recyclerView)
                 val offset = computeCurrentScrollOffsetDp()
-                if (offset != null) {
+                if (!offset.isNaN()) {
                     if (!suppressPinUpdate && !programmaticSmoothScroll && (userInitiatedScroll || moved)) {
                         glide.stop()
                         metrics.onUserScroll(offset)
@@ -250,7 +251,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             }
             change.anchor(metrics, wasPinned, previous, target)?.let { scrollToOffsetInternal(it) }
             layoutSelfNow()
-            if (change.correctAfterLayout(wasPinned, metrics) { computeCurrentScrollOffsetDp() ?: 0f }) {
+            if (change.correctAfterLayout(wasPinned, metrics) { computeCurrentScrollOffsetDp().orIfNaN(0f) }) {
                 scrollToOffsetInternal(metrics.maxScrollDp())
                 layoutSelfNow()
             }
@@ -502,7 +503,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     private fun applyDynamicMeasurementLayout(scrollDeltaDp: Float, targetScrollDp: Float) {
         if (!isComputingLayout) return applyMeasuredAnchor(scrollDeltaDp, targetScrollDp)
-        val now = computeCurrentScrollOffsetDp() ?: (targetScrollDp - scrollDeltaDp)
+        val now = computeCurrentScrollOffsetDp().orIfNaN(targetScrollDp - scrollDeltaDp)
         if (owedShift.add(scrollDeltaDp, targetScrollDp - now)) {
             post { owedShift.pay { moved, shift -> applyMeasuredAnchor(moved, liveOffset() + shift) } }
         }
@@ -514,7 +515,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         val moved = abs(scrollDeltaDp) > 0.5f || (!goal.isNaN() && abs(goal - liveOffset()) > 0.5f)
         val pinned = metrics.pinned
         withSuppressedPinUpdate {
-            if (pinned || moved) scrollToOffsetInternal(if (pinned) metrics.maxScrollDp() else if (goal.isNaN()) targetScrollDp else goal)
+            if (pinned || moved) scrollToOffsetInternal(if (pinned) metrics.maxScrollDp() else goal.orIfNaN(targetScrollDp))
             if (hasViewport) layoutSelfNow()
         }
         syncCoreGeometry(emitJsScroll = moved || pinned)
@@ -711,13 +712,14 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         linearLayoutManager.scrollToPositionWithOffset(target.adapterPosition, offsetPx)
     }
 
-    private fun liveOffset() = computeCurrentScrollOffsetDp() ?: metrics.currentScrollOffsetDp
+    private fun liveOffset() = computeCurrentScrollOffsetDp().orIfNaN(metrics.currentScrollOffsetDp)
 
-    private fun computeCurrentScrollOffsetDp(): Float? {
+    /** `NaN` when no row is laid out. A `Float?` would be an object for each question. */
+    private fun computeCurrentScrollOffsetDp(): Float {
         if (configuredItemCount <= 0) return 0f
-        val first = linearLayoutManager.firstInView() ?: return null
+        val first = linearLayoutManager.firstInView() ?: return Float.NaN
         val adapterPos = getChildAdapterPosition(first)
-        if (adapterPos == NO_POSITION) return null
+        if (adapterPos == NO_POSITION) return Float.NaN
         val childStartDp = (if (horizontal) first.left else first.top).toFloat() / density
         return metrics.scrollOffsetFromFirstVisible(adapterPos, childStartDp)
     }
