@@ -15,9 +15,9 @@ if [ -n "$proof" ]; then
   echo "proof, end $(date +%T), exit $r"; cat "$out.proof"
   if [ $r != 0 ] || ! grep -q '(b) can run' "$out.proof"; then echo "$part: NOT STARTED, the proof does not say that (b) can run"; exit 1; fi
 fi
-# Audit's rule: our processes are listed before the first pair; one that is not on the written list stops the part before it starts.
+# Audit's rule: our processes are listed before the first pair; one that is not on the written list stops the part before it starts. It is the one list that beside.mjs reads too.
 H=$HOME/bn-evidence/air-run-list; ps -axo pid=,ppid=,etime=,time=,user=,args= > "$H/host/$part-ps.txt"
-if ! node "$H/host/beside/host-processes.mjs" "$H/host/host-processes.txt" > "$H/host/$part-check.txt" 2>&1; then cat "$H/host/$part-check.txt"; echo "$part: NOT STARTED, a process is not on the list"; exit 3; fi
+if ! node "$H/host/beside/host-processes.mjs" "$H/host/beside/host-processes.txt" > "$H/host/$part-check.txt" 2>&1; then cat "$H/host/$part-check.txt"; echo "$part: NOT STARTED, a process is not on the list"; exit 3; fi
 cat "$H/host/$part-check.txt"
 bash $script "$serial" "$part" > "$out" 2>&1 & p=$!
 [ $script != d.sh ] || python3 -I "$H/proof/first-look.py" "$PWD/ad/$part-beside.json" $p &

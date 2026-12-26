@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Row (d) of #667 PR 2, API 28: d.sh <serial> d-control|d-verdict. Rules: RULES-D.md. Numbers 2 to 100 of a list in a warm process.
 # control: main against itself, 160 pairs. verdict: main against 97667d187, with the pairs that `d.py ad pairs` calculates from the control; refuses to start without it.
-# beside.mjs looks once before the first pair and once after each pair, never inside one; a part that breaks off gets a last look. Its last line is the first line
+# beside.mjs looks once before the first pair, after each pair and between its two sides, never while a side runs; a part that breaks off gets a last look. The first look waits until no agent exists, at most 10 minutes; else NOT STARTED, exit 78. Its last line is the first line
 # of the result. The script makes the verdict twice before anybody sees a number: with all pairs and without the marked ones (judge.py, twice.py). The same verdict holds, and both are printed.
 # Load of ours: void; a build that no lane of ours ran goes to Audit first. More than 15 % marked, or two different verdicts: no table, exit 3, so that no next part starts; the lines go to the coordinator. Audit's decision on the second kind
 # goes into <folder>/<part>-audit.txt, and then the table can be printed. If a look fails, the part stops with exit 78.
@@ -19,9 +19,9 @@ end() { trap '' INT TERM; [ -z "$looking" ] || { look && echo "the last look: $(
 shasum -a 256 -c d.sha256 > /dev/null || { echo "an APK or a script is not the one in d.sha256"; exit 2; }
 [ -e "$F" ] && { echo "$F is there already: a run never adds to another"; exit 2; }
 BESIDE=${BESIDE:-$HOME/bn-evidence/air-run-list/host/beside/beside.mjs}; LANES=${LANES:-$HOME/bn-evidence/air-run-list/host/lanes.txt}; B=$D/$what-beside; looking=
-look() { local l; l=$(node "$BESIDE" look "$B.json" "$LANES" 2>> "$B-error.txt") && [ -n "$l" ] && echo "$l" > "$B.txt"; }
+look() { local l; l=$(node "$BESIDE" look "$B.json" "$LANES" "$@" 2>> "$B-error.txt") && [ -n "$l" ] && echo "$l" > "$B.txt"; }
 marks() { node "$BESIDE" marks "$B.json" "$PAIRS" > "$D/$what-marks.json" 2>> "$B-error.txt"; }
-beside() { look || { echo "beside.mjs cannot look, the part stops: $(head -c 300 "$B-error.txt")"; code=78; looking=1; end; }; }
+beside() { look "$@" || { echo "beside.mjs cannot look, the part stops: $(head -c 300 "$B-error.txt")"; code=78; looking=1; end; }; }
 [ "$(cd "$(dirname "$BESIDE")" && shasum -a 256 beside.mjs host-processes.mjs)" = "$(cat beside.sha256)" ] || { echo "beside.mjs or host-processes.mjs is not the one in beside.sha256"; exit 2; }
 [ -e "$B.json" ] && { echo "$B.json is there already"; exit 2; }
 # Nothing is timed before the load of this machine is at or below 8, and a part needs its space.
@@ -34,7 +34,7 @@ one() { # one <label> <row>: a new process, its one line
 fresh $old; (F=$D/$what-first-start.txt; one "0 old" 8); [ -s "$D/$what-first-start.txt" ] || { echo "no first start"; code=1; }
 echo "beside.mjs and host-processes.mjs as in beside.sha256, host-processes.txt $(shasum -a 256 "$(dirname "$BESIDE")/host-processes.txt" | cut -d' ' -f1)"; beside; looking=1
 for i in $(seq "$PAIRS"); do [ $((i % 2)) = 1 ] && order="old new" || order="new old"
-  for v in $order; do [ $v = old ] && apk=$old || apk=$second
+  for v in $order; do [ $v = "${order%% *}" ] || beside inside; [ $v = old ] && apk=$old || apk=$second
     fresh $apk; for r in $ROWS; do one "$i $v" "$r"; done
   done
   stopped=$(python3 -I machine.py "$D/$what-machine.txt" "$LEAST") || { code=76; end; } # Between two pairs, never during one. The load first: the look starts two programs itself.

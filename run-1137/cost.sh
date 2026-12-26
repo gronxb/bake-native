@@ -3,7 +3,7 @@
 # Row 1: ko-control: base.apk (97667d187) against itself. ko-verdict: base.apk against head.apk (c7473903a); refuses to start without a complete control and without the counts of counts.sh.
 # Row 2: zh: head.apk alone, twice in each pair (sides a and b); the two against each other are its control.
 # zh-spread, before zh: the same with base.apk (97667d187), 14 pairs = 56 processes. It prints how far the values lie apart and how many pairs zh needs; no value, no verdict.
-# beside.mjs looks once before the first pair and once after each pair, never inside one; a part that breaks off gets a last look. Its last line is the first line
+# beside.mjs looks once before the first pair, after each pair and between its two sides, never while a side runs; a part that breaks off gets a last look. The first look waits until no agent exists, at most 10 minutes; else NOT STARTED, exit 78. Its last line is the first line
 # of the result. The script makes the verdict twice before anybody sees a number: with all pairs and without the marked ones (judge.py, twice.py). The same verdict holds, and both are printed.
 # Load of ours: void; a build that no lane of ours ran goes to Audit first. More than 15 % marked, or two different verdicts: no table, exit 3, so that no next part starts; the lines go to the coordinator. Audit's decision on the second kind
 # goes into <folder>/<part>-audit.txt, and then the table can be printed. If a look fails, the part stops with exit 78.
@@ -19,9 +19,9 @@ refuse() { echo "$1"; echo "cost $what: ran 0, passed 0, expected $expected"; ex
 shasum -a 256 -c on667.sha256 > /dev/null || refuse "a file is not the one in on667.sha256"
 [ -e "$F" ] && refuse "$F is there already: a run never adds to another"
 BESIDE=${BESIDE:-$HOME/bn-evidence/air-run-list/host/beside/beside.mjs}; LANES=${LANES:-$HOME/bn-evidence/air-run-list/host/lanes.txt}; B=$D/$what-beside; looking=
-look() { local l; l=$(node "$BESIDE" look "$B.json" "$LANES" 2>> "$B-error.txt") && [ -n "$l" ] && echo "$l" > "$B.txt"; }
+look() { local l; l=$(node "$BESIDE" look "$B.json" "$LANES" "$@" 2>> "$B-error.txt") && [ -n "$l" ] && echo "$l" > "$B.txt"; }
 marks() { node "$BESIDE" marks "$B.json" "$PAIRS" > "$D/$what-marks.json" 2>> "$B-error.txt"; }
-beside() { look || { echo "beside.mjs cannot look, the part stops: $(head -c 300 "$B-error.txt")"; code=78; looking=1; end; }; }
+beside() { look "$@" || { echo "beside.mjs cannot look, the part stops: $(head -c 300 "$B-error.txt")"; code=78; looking=1; end; }; }
 [ "$(cd "$(dirname "$BESIDE")" && shasum -a 256 beside.mjs host-processes.mjs)" = "$(cat beside.sha256)" ] || refuse "beside.mjs or host-processes.mjs is not the one in beside.sha256"
 [ -e "$B.json" ] && refuse "$B.json is there already"
 [ $what != ko-verdict ] || python3 -I cost.py $D "$PAIRS" ko-control --quiet || refuse "no complete control"
@@ -32,7 +32,7 @@ one() { # one <label> <kind>: a new process, its one line
   $adb shell "before=\$(pidof -s $P); logcat -c; am start -S -n $P/$P.CatalogActivity --es open no-touch --es renderer octane --es BakeE2EProps %7B%22cost%22%3A%22$2%22%7D > /dev/null; t=0; until { pid=\$(pidof -s $P); [ -n \"\$pid\" ] && [ \"\$pid\" != \"\$before\" ] && logcat -d --pid=\$pid | grep -oE 'INTLCOST .*'; } || [ \$t = 200 ]; do sleep 0.1; t=\$((t+1)); done" | tr -d '\r' | sed "s/^/$1 /" >> "$F"; }
 echo "beside.mjs and host-processes.mjs as in beside.sha256, host-processes.txt $(shasum -a 256 "$(dirname "$BESIDE")/host-processes.txt" | cut -d' ' -f1)"; beside; looking=1
 for i in $(seq "$PAIRS"); do [ $((i % 2)) = 1 ] && order="a b" || order="b a"; kinds="ko ko ko"; [ $each = 4 ] || { [ $(((i - 1) / 2 % 2)) = 0 ] && kinds="tw-1 tw-2" || kinds="tw-2 tw-1"; }
-  for v in $order; do [ $v = a ] && apk=$one.apk || apk=$two.apk
+  for v in $order; do [ $v = "${order%% *}" ] || beside inside; [ $v = a ] && apk=$one.apk || apk=$two.apk
     $adb uninstall $P > /dev/null 2>&1; $adb install $apk > /dev/null || { echo "install of $apk failed"; code=1; }
     one "$i first-start" ko # The first start after an install is not judged.
     for k in $kinds; do one "$i $v" $k; done
