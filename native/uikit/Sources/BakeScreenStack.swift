@@ -8,6 +8,9 @@ final class BakePageController: UIViewController {
   var isRightToLeft: Bool { root?.locale.isRightToLeft ?? false }
   var key: String?
   var hidesTabBar = false
+  /// The page is outside the root, so a bar in it cannot be at the bottom of the root.
+  var showsOwnTabBar = false
+  private weak var tabBar: BakeTabBarView?
   var suppressesAnimation = false
   var entered: (() -> Void)?
   var popped: (() -> Void)?
@@ -106,6 +109,23 @@ final class BakePageController: UIViewController {
     let insets = root?.ignoresSafeArea == true ? .zero : view.safeAreaInsets
     viewport.frame = view.bounds.inset(by: UIEdgeInsets(top: insets.top, left: insets.left, bottom: 0, right: insets.right))
     root?.layoutHostedTabBar(in: view)
+    layoutTabBar()
+  }
+
+  /// A bar in this page sits at its bottom and moves with it. The content ends above the bar.
+  func layoutTabBar() {
+    guard showsOwnTabBar, let root, !root.fitsContent else { return }
+    tabBar = root.activeTabBar(tabBar, in: viewport, page: self)
+    var top = CGFloat.infinity
+    if let tabBar, !tabBar.isHidden {
+      tabBar.isUserInteractionEnabled = true
+      tabBar.autoresizingMask = [.flexibleWidth, .flexibleTopMargin]
+      root.pin(tabBar, in: view, page: self, safeBottom: view.safeAreaInsets.bottom)
+      if !root.ignoresSafeArea { top = tabBar.frame.minY }
+    }
+    for case let content as BakeScrollView in viewport.subviews {
+      BakeNativeRootView.syncBottomInset(of: content, tabBar: max(0, viewport.convert(content.frame, to: view).maxY - top))
+    }
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -136,6 +156,8 @@ final class BakePageController: UIViewController {
   override func didMove(toParent parent: UIViewController?) {
     super.didMove(toParent: parent)
     if parent == nil {
+      // The root must not find them while JavaScript has not removed the page yet.
+      for tabBar in root?.host.tabBars ?? [] where tabBar.page === self { tabBar.removeFromSuperview() }
       releaseBackButtons()
       popped?()
       popped = nil
@@ -156,6 +178,8 @@ final class BakeScreenStack {
   private var interactivePop: BakeScreenInteractivePop?
   var hostsTabs: Bool { tabs?.isMounted == true }
   private let templates: [String: BakeScreenTemplate]
+  private let embedded: Bool
+  private var hadTabBars = false
 
   private final class Enter {
     let key: String
@@ -176,6 +200,7 @@ final class BakeScreenStack {
   init(root: BakeNativeRootView, owner: UIViewController, templates: [String: BakeScreenTemplate], embedded: Bool = false) {
     self.root = root
     self.owner = owner
+    self.embedded = embedded
     self.templates = BakeScreenTemplate.builtIns.merging(templates) { _, custom in custom }
     if embedded { return }
     tabs = BakeTabStacks(root: root, owner: owner, templates: templates)
@@ -326,6 +351,14 @@ final class BakeScreenStack {
     mount()
   }
 
+  /// The pages of a tab are in the root, and their bar is the root's.
+  func layoutTabBars() {
+    let hasTabBars = root?.host.tabBars.isEmpty == false
+    guard hasTabBars || hadTabBars else { return }
+    hadTabBars = hasTabBars
+    for page in owner?.navigationController?.viewControllers ?? [] { (page as? BakePageController)?.layoutTabBar() }
+  }
+
   func mount() {
     tabs?.mount()
     guard let root, let nav = owner?.navigationController else { return }
@@ -341,6 +374,7 @@ final class BakeScreenStack {
     let destination = BakePageController()
     destination.key = enter.key
     destination.hidesTabBar = enter.context["hideTabBar"] as? Bool == true
+    destination.showsOwnTabBar = !embedded
     destination.install(page, from: root, in: nav)
     destination.entered = { [weak root] in
       DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.entered", payload: enter.key) }

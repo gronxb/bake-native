@@ -268,17 +268,22 @@ extension BakeNativeRootView {
 
   func syncPageScrollBottomInset() {
     guard !fitsContent else { return }
+    Self.syncBottomInset(of: pageScrollView, tabBar: tabBarBottomInset)
+  }
+
+  /// Makes room for the part of a bar that covers the bottom of a page.
+  static func syncBottomInset(of scrollView: UIScrollView, tabBar: CGFloat) {
     // An adjusting scroll view (under a navigation bar) also adds the home indicator's inset;
     // the page clears that itself (env(safe-area-inset-bottom)), so it is taken back out.
     let targetBottom = BakeRootLayoutLogic.pageScrollBottomInset(
-      contentInsetAdjustmentIsNever: pageScrollView.contentInsetAdjustmentBehavior == .never,
-      scrollViewSafeAreaBottom: pageScrollView.safeAreaInsets.bottom,
-      tabBarBottomInset: tabBarBottomInset
+      contentInsetAdjustmentIsNever: scrollView.contentInsetAdjustmentBehavior == .never,
+      scrollViewSafeAreaBottom: scrollView.safeAreaInsets.bottom,
+      tabBarBottomInset: tabBar
     )
-    if abs(pageScrollView.contentInset.bottom - targetBottom) > 0.5 {
-      var inset = pageScrollView.contentInset
+    if abs(scrollView.contentInset.bottom - targetBottom) > 0.5 {
+      var inset = scrollView.contentInset
       inset.bottom = targetBottom
-      pageScrollView.contentInset = inset
+      scrollView.contentInset = inset
     }
   }
 
