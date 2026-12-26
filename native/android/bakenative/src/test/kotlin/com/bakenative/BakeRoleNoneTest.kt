@@ -42,7 +42,9 @@ class BakeRoleNoneTest {
     private fun assertNoStop() {
         val info = info()
         assertFalse(info.isClickable)
-        assertFalse(info.actionList.contains(AccessibilityAction.ACTION_CLICK))
+        assertFalse(info.isFocusable)
+        val stops = listOf(AccessibilityAction.ACTION_CLICK, AccessibilityAction.ACTION_FOCUS)
+        assertEquals(emptyList<AccessibilityAction>(), info.actionList.filter { it in stops })
         assertEquals(listOf<View>(text, field), arrayListOf<View>().also { box.addChildrenForAccessibility(it) })
         assertTrue(box.performClick())
         assertEquals(listOf("press"), events)
