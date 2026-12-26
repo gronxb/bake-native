@@ -120,12 +120,12 @@ final class ScrollBoxPressTests: XCTestCase {
     XCTAssertEqual(try pressed(), ["box"])
   }
 
-  /// The page's own scroll view is no box of the app, whatever the page asks for on its root.
-  func testThePageTakesNoPress() async throws {
+  /// The view of the page's root is the content inside its scroll view, so a press of the page is where it always was.
+  func testAPressOfThePageStaysOnItsContent() async throws {
     try await show("auto")
     XCTAssertEqual(presses(of: root.pageScrollView).count, 0)
     await tap(CGPoint(x: 220, y: 400))
-    XCTAssertEqual(try pressed(), [])
+    XCTAssertEqual(try pressed(), ["page"])
   }
 }
 #endif
