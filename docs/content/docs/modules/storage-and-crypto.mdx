@@ -83,7 +83,7 @@ Missing keys return `null`. Use `getItemSync` only after the first render.
 
 From version 2.0.0, each desktop app has its own values. Version 1 kept the values of all apps under one service name.
 
-After the upgrade, `getItem('session')` returns `null` for a value that version 1 saved. Your app reads it when it names that service:
+After `npx bake module upgrade secure-storage`, `getItem('session')` returns `null` for a value that version 1 saved. Your app reads it when it names that service:
 
 ```ts
 const old = await SecureStorage.getItem('session', { service: 'bakenative.secure-storage' });
