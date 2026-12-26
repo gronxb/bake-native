@@ -332,6 +332,14 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
     )
   }
 
+  static func source(_ uri: String) throws -> URL {
+    let trimmed = uri.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, let url = resolveURL(trimmed) else {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "Audio.load: invalid URI \"\(uri)\"")
+    }
+    return url
+  }
+
   private static func resolveURL(_ uri: String) -> URL? {
     if uri.hasPrefix("/") {
       return URL(fileURLWithPath: uri)

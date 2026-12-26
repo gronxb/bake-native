@@ -37,6 +37,36 @@ describe('FileSystem web module + generated webSpec + hasNative()', () => {
     expect(hasNative('FileSystem.nonexistent')).toBe(false);
   });
 
+  test('an address means what it means on every host', async () => {
+    await import('../../../registry/modules/file-system/FileSystem.web.ts');
+    const FS = NativeModuleRegistry.getEnforcing<FileSystemInterface>('FileSystem');
+    type Case = { os: string; address: string; path: string; error?: string };
+    const table = readFileSync(join(repo, 'tests/conformance/file-address/cases.json'), 'utf8');
+    const { read, write } = JSON.parse(table) as { read: Case[]; write: Case[] };
+    const mine = (cases: Case[]) => cases.filter((one) => one.os === 'posix');
+    const uri = async (given: string) => (await FS.getInfo(given)).uri;
+    for (const { address, path, error } of mine(read))
+      if (error) await expect(uri(address), address).rejects.toMatchObject({ code: 'E_ARGUMENT', message: expect.stringContaining(error) });
+      else expect(await uri(address), address).toBe(await uri(path));
+    // The files of the page have no folder of their own and no empty name, and a plain path may have dots.
+    for (const { address, path } of mine(write).filter((one) => one.address && !/\/$|\/\//.test(one.path)))
+      expect(await uri(path), path).toBe(address);
+  });
+
+  test('a name with signs of a URL stays one file', async () => {
+    await import('../../../registry/modules/file-system/FileSystem.web.ts');
+    const FS = NativeModuleRegistry.getEnforcing<FileSystemInterface>('FileSystem');
+    const name = 'a#b?c%d é 한.txt';
+    const folder = `${FS.documentDirectory}signs/`;
+    const uri = folder + encodeURIComponent(name);
+    await FS.writeAsString(uri, 'text');
+    expect(await FS.readAsString(`/documents/signs/${name}`)).toBe('text');
+    expect(await FS.readAsString(`${folder}a%23b%3Fc%25d é 한.txt`)).toBe('text');
+    expect(await FS.readDirectory(folder)).toEqual([name]);
+    await FS.makeDirectory(`${folder}b%20c`);
+    expect(await FS.readDirectory(folder)).toEqual([name, 'b c']);
+  });
+
   test('no call takes away a folder of the app', async () => {
     await import('../../../registry/modules/file-system/FileSystem.web.ts');
     const FS = NativeModuleRegistry.getEnforcing<FileSystemInterface>('FileSystem');

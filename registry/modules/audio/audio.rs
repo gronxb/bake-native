@@ -276,6 +276,10 @@ impl AudioSpec for AudioModule {
     }
 }
 
+fn mci_source(uri: &str) -> Result<String, ModuleError> {
+    Ok(resolve_mci_path(uri))
+}
+
 fn resolve_mci_path(uri: &str) -> String {
     match uri.strip_prefix("file:///") {
         Some(rest) => percent_decode(rest),
@@ -479,7 +483,7 @@ mod tests {
         assert_eq!(loaded.get("volume"), Some(&Any::from(0.5)));
         assert_eq!(loaded.get("positionSeconds"), Some(&Any::from(1.5)));
         assert_eq!(loaded.get("durationSeconds"), Some(&Any::from(12.0)));
-        assert!(mci.cmds().iter().any(|c| c == "open \"C:/Users/John Doe/song.mp3\" alias bn_audio"));
+        assert!(mci.cmds().iter().any(|c| c == r#"open "C:\Users\John Doe\song.mp3" alias bn_audio"#));
 
         m.invoke_async("play", &[]).unwrap();
         assert!(mci.cmds().iter().any(|c| c == "play bn_audio repeat"));
@@ -520,9 +524,16 @@ mod tests {
     }
 
     #[test]
-    fn file_uri_encoding_and_decoding_round_trip() {
-        let uri = path_to_file_uri(r"C:\Users\Ada Lovelace\track #1?.wav");
-        assert_eq!(uri, "file:///C:/Users/Ada%20Lovelace/track%20%231%3F.wav");
-        assert_eq!(resolve_mci_path(&uri), "C:/Users/Ada Lovelace/track #1?.wav");
+    fn a_file_address_is_read_as_a_path_and_every_other_source_stays() {
+        for (uri, source) in [
+            ("file:///C:/Users/Ada%20Lovelace/track%20%231%25.wav", r"C:\Users\Ada Lovelace\track #1%.wav"),
+            (r"C:\a#b.wav", r"C:\a#b.wav"),
+            (" https://example.com/a#b.mp3 ", "https://example.com/a#b.mp3"),
+        ] {
+            assert_eq!(mci_source(uri).unwrap(), source);
+        }
+        for bad in ["", "file:///C:/a#b.wav", "file:///C:/a.wav ", "file://nas/a.wav", "C:\\a\"b"] {
+            assert_eq!(mci_source(bad).unwrap_err().code, "E_ARGUMENT", "{bad}");
+        }
     }
 }

@@ -476,6 +476,10 @@ fn path_to_uri(path: &Path) -> String {
     }
 }
 
+fn uri_of(path: &Path) -> Result<String, ModuleError> {
+    Ok(path_to_uri(path))
+}
+
 fn dir_uri(path: &Path) -> String {
     let u = path_to_uri(path);
     if u.ends_with('/') { u } else { format!("{u}/") }
@@ -824,6 +828,32 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    #[test]
+    fn a_name_with_signs_of_a_url_stays_one_file() {
+        let (root, fs_mod) = temp_fs("signs");
+        let folder = root.join("docs");
+        let (name, written) = ("a#b%20c é 한.txt", "a%23b%2520c%20%C3%A9%20%ED%95%9C.txt");
+        let uri = format!("{}{written}", fs_mod.document_directory());
+        fs_mod.write_as_string(uri.clone(), "text".into(), None).unwrap();
+        assert_eq!(fs::read(folder.join(name)).unwrap(), b"text");
+        for given in [uri.clone(), folder.join(name).to_str().unwrap().into()] {
+            assert_eq!(fs_mod.get_info(given).unwrap().uri, uri);
+        }
+        assert_eq!(fs_mod.read_directory(fs_mod.document_directory()).unwrap(), [name]);
+        let raw = format!("{}a#b", fs_mod.document_directory());
+        assert_eq!(fs_mod.delete(raw, None).unwrap_err().code, "E_ARGUMENT");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Nothing is opened: only the text of the path is looked at.
+    #[test]
+    fn a_path_without_an_address_is_given_back_as_it_is() {
+        for path in [r"\\nas\photos\a#b.png", "a.txt"] {
+            assert_eq!(uri_of(Path::new(path)).unwrap(), path);
+            assert_eq!(resolve_path(path).unwrap(), Path::new(path));
+        }
+    }
+
     /// Only compares paths: the folders of a real app are neither made nor read.
     #[test]
     fn an_app_gets_folders_of_its_own() {
@@ -920,7 +950,7 @@ mod tests {
     fn rejects_invalid_uris_base64_and_download_urls() {
         let (root, fs_mod) = temp_fs("validation");
 
-        for bad_uri in ["", "file://", "file:///", "ftp://example.com/a", "data:text/plain,hi", "bad\0path"] {
+        for bad_uri in ["", "file://", "file:///", "file:///r/a", "file://nas/a", "ftp://example.com/a", "data:text/plain,hi", "bad\0path"] {
             assert_eq!(fs_mod.get_info(bad_uri.into()).unwrap_err().code, "E_ARGUMENT", "{bad_uri:?}");
         }
 

@@ -219,6 +219,10 @@ fn path_to_file_uri(path: &Path) -> String {
     }
 }
 
+fn uri_of(path: &Path) -> Result<String, ModuleError> {
+    Ok(path_to_file_uri(path))
+}
+
 fn mime_for_extension(ext: &str) -> Option<String> {
     let m = match ext.to_ascii_lowercase().as_str() {
         "png" => "image/png",
@@ -241,11 +245,11 @@ fn mime_for_extension(ext: &str) -> Option<String> {
     Some(m.to_string())
 }
 
-fn asset_from_path(path: &Path) -> PickedAsset {
+fn asset_from_path(path: &Path) -> Result<PickedAsset, ModuleError> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
     let mime_type = path.extension().and_then(|e| mime_for_extension(&e.to_string_lossy()));
     let size = std::fs::metadata(path).ok().map(|m| m.len() as i64);
-    PickedAsset {
+    Ok(PickedAsset {
         uri: path_to_file_uri(path),
         name,
         mimeType: mime_type,
@@ -253,7 +257,7 @@ fn asset_from_path(path: &Path) -> PickedAsset {
         height: None,
         size,
         duration: None,
-    }
+    })
 }
 
 fn document_from_path(path: &Path, copy_to_cache: bool) -> Result<PickedDocument, ModuleError> {
@@ -562,6 +566,15 @@ mod tests {
         assert_eq!(res.get("url"), Some(&Any::from("myapp://cb?code=xyz")));
     }
 
+    /// Nothing is opened: only the text of the path is looked at.
+    #[test]
+    fn a_picked_file_has_its_address_and_one_on_the_network_its_path() {
+        let asset = asset_from_path(Path::new(r"C:\r\a#b%20c é.png")).unwrap();
+        assert_eq!(asset.uri, "file:///C:/r/a%23b%2520c%20%C3%A9.png");
+        let network = r"\\nas\photos\a#b.png";
+        assert_eq!(uri_of(Path::new(network)).unwrap(), network);
+    }
+
     #[test]
     fn pickers_browser_capture_and_option_validation() {
         let tmp = std::env::temp_dir().join("bakenative-ar-test.pdf");
@@ -620,7 +633,7 @@ mod tests {
         assert_eq!(doc_res.get("canceled"), Some(&Any::from(false)));
         let copy = document_from_path(&tmp, true).unwrap().uri;
         let own = &bake_runtime::app_directories::AppDirectories::current().temporary;
-        assert!(copy.starts_with(&path_to_file_uri(own)), "{copy}");
+        assert!(copy.starts_with(&uri_of(own).unwrap()), "{copy}");
 
         // Cancel path when dialog returns empty
         *backend.files.lock().unwrap() = Vec::new();
