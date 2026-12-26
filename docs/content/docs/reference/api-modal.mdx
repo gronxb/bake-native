@@ -127,9 +127,15 @@ A `Modal` blocks only your app. The page around it is covered, but the keyboard 
 To block the page too, set [`inert`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/inert) on the elements beside your app, such as the page's header and menu. Remove it when the `Modal` closes.
 
 ```ts title="src/blockPage.web.ts"
+// A starter app has no browser types, so this names the one method it needs.
+interface Page {
+  querySelectorAll(selector: string): Iterable<{ inert: boolean }>;
+}
+const page = document as unknown as Page;
+
 export function blockPage(blocked: boolean) {
   // The elements beside your app. Change the selector to match your page.
-  for (const element of document.querySelectorAll<HTMLElement>('body > header, body > nav')) {
+  for (const element of page.querySelectorAll('body > header, body > nav')) {
     element.inert = blocked; // [!code ++]
   }
 }
@@ -141,12 +147,36 @@ export function blockPage(_blocked: boolean) {} // The other platforms have no p
 
 Call it in the component that holds the `open` state of the `Modal`:
 
+<FrameworkTabs label="Block the page">
+<FrameworkTab value="React">
+
 ```ts
+import { useEffect } from 'react';
+import { blockPage } from './blockPage'; // [!code ++]
+
+// Inside the component:
 useEffect(() => {
   blockPage(open);
   return () => blockPage(false);
 }, [open]);
 ```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```ts
+import { useEffect } from 'octane';
+import { blockPage } from './blockPage'; // [!code ++]
+
+// Inside the component:
+useEffect(() => {
+  blockPage(open);
+  return () => blockPage(false);
+}, [open]);
+```
+
+</FrameworkTab>
+</FrameworkTabs>
 
 <Callout type="warn" title="Do not set inert around your app">
   Do not set `inert` on an element that contains your app (`#root`). The `Modal` would stop working too, and the user could not close it.
