@@ -37,10 +37,11 @@ impl DocCore {
     /// `node` and its ancestors must be live.
     pub unsafe fn field_line(&self, node: *const Node) -> FieldLineBox {
         let n = &*node;
-        let metrics = self.hooks.kept_font_metrics(self.styled_font_metrics, node, &self.fonts, self.dpr);
-        let (normal, text) = match metrics {
+        let one_line = n.control.as_ref().is_some_and(|c| c.kind == ControlKind::TextInput);
+        let metrics = one_line.then(|| self.hooks.kept_font_metrics(self.styled_font_metrics, node, &self.fonts, self.dpr));
+        let (normal, text) = match metrics.flatten() {
             Some(m) => (m.normal_line_height.max(1.0), m.content_area().max(1.0)),
-            // The estimate that layout uses without a host.
+            // A `<textarea>`, or no host.
             None => {
                 let estimate = (n.computed.inherited.font_size * 1.25).ceil().max(1.0);
                 (estimate, estimate)
