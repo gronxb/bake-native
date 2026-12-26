@@ -12,8 +12,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -34,6 +37,34 @@ class MemoryWarningTest {
     private val app: Application = RuntimeEnvironment.getApplication()
     private val window = FrameLayout(activity)
     private val opened = ArrayList<BakeNativeRootView>()
+    private val notes = ArrayList<String>()
+
+    /** PROBE: a failed test says what it saw. */
+    @get:Rule
+    val say = TestRule { base, _ ->
+        object : Statement() {
+            override fun evaluate() = try {
+                base.evaluate()
+            } catch (e: AssertionError) {
+                throw AssertionError("${e.message}\n" + notes.joinToString("\n"), e)
+            }
+        }
+    }
+
+    private fun id(what: Any?) = what?.let { Integer.toHexString(System.identityHashCode(it)) }
+
+    /** PROBE */
+    private fun note(moment: String) {
+        val warnings = ReflectionHelpers.getStaticField<BakeMemoryWarnings>(BakeNativeRootView::class.java, "memoryWarnings")
+        val registered = ReflectionHelpers.getField<Any?>(warnings, "app")
+        val waiting = ReflectionHelpers.getField<Map<BakeNativeRootView, Boolean>>(BakeNativeRootView.memoryTrim, "waiting")
+        val step = ReflectionHelpers.getField<Any?>(BakeNativeRootView.memoryTrim, "next")
+        val layout = window.rootView.parent?.let { ReflectionHelpers.getField<Boolean>(it, "mTraversalScheduled") }
+        notes += "PROBE $moment: application of the test ${id(app)}, with the listener ${id(registered)}, " +
+            "of the roots ${opened.map { id(it.context.applicationContext) }}; roots that the warning reached and that wait " +
+            "${waiting.keys.map { it.nativeHandle }}; step posted ${step != null}; a layout waits for a frame $layout; " +
+            "trims ${NativeCalls.trims}"
+    }
 
     @Before
     fun setUp() {
@@ -50,6 +81,9 @@ class MemoryWarningTest {
 
     @After
     fun tearDown() {
+        note("at the end")
+        repeat(3) { frame() }
+        note("three frames later")
         opened.forEach { it.destroy() }
         NativeCalls.reset()
         // A step that still waits would be lost with this test, and the later ones would wait for it.
@@ -70,12 +104,14 @@ class MemoryWarningTest {
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
     /** What was asked for since the last call, without roots that another test class left open. */
-    private fun trims() =
+    private fun trims() = note("after the idle call").let {
         NativeCalls.trims.filter { it.first in A..C }.sortedBy { it.first }.also { NativeCalls.trims.clear() }
+    }
 
     private fun warn(level: Int): List<Pair<Long, Int>> {
         laidOut()
         app.onTrimMemory(level)
+        note("after onTrimMemory($level)")
         idle()
         return trims()
     }
