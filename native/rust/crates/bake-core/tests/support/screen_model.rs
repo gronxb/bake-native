@@ -48,8 +48,8 @@ pub const STYLES: [&str; 26] = [
     "flex-direction: row; flex-grow: 1; align-items: center",
     "height: 10%", "flex: 1 1 0; min-height: 0", "height: 10%; align-items: flex-start",
     "flex: 1 1 auto; min-width: 0; min-height: 0", "overflow: hidden",
-    // Around all of that, see `OUTER`.
-    "flex-direction: row; height: 100%", "height: 100%", "flex-direction: row; height: 100%; align-items: flex-start",
+    // Around all of that, see `OUTER`. The page itself is as high as its content, so a percentage of it is `auto`.
+    "flex-direction: row; height: 100vh", "height: 100vh", "flex-direction: row; height: 100vh; align-items: flex-start",
 ];
 const ROWS: [usize; 3] = [15, 16, 17];
 const COLUMNS: [usize; 3] = [18, 19, 20];

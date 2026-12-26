@@ -542,16 +542,22 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
 /// The same law for a paragraph whose room changes, most often only in its height. Always the same 60 seeds.
 #[test]
 fn a_paragraph_in_another_room_shows_what_a_new_one_shows() {
+    let mut red = Vec::new();
     for row in [true, false] {
         let around = if row { "row" } else { "column" };
         println!("\nin a {around}:");
         let (seen, failed) = try_all(1, 60, |seed| paragraph(seed, 30, row));
-        assert!(failed.is_empty(), "in a {around}, see above: {failed:?}");
+        if !failed.is_empty() {
+            red.push(format!("in a {around}, see above: {failed:?}"));
+        }
         for side in ["height", "width"] {
-            let tried = seen.get(&format!("Window {side} only, a paragraph wraps")).map_or(0, |n| n.0);
-            assert!(tried >= 60, "in a {around}: only the {side} changed {tried} times beside a paragraph that wraps");
+            let changed = seen.get(&format!("Window {side} only, a paragraph wraps")).map_or(0, |n| n.1);
+            if changed < 60 {
+                red.push(format!("in a {around}: a new {side} alone changed only {changed} screens with a paragraph that wraps"));
+            }
         }
     }
+    assert_eq!(red, [""; 0]);
 }
 
 /// Not every paragraph sends its pieces to the host. Other lines have to be another answer all the same.
