@@ -85,9 +85,9 @@ final class BackgroundClipTests: XCTestCase {
       let img = try render(page)
       return (0..<100).reduce(0) { sum, y in sum + (0..<160).filter { isRed(pixel(img, $0, y)) }.count }
     }
-    func box(clips: Bool, radius: Float = 0) -> BakeView {
+    func box(clips: Bool) -> BakeView {
       let view = BakeView(frame: .zero)
-      var v = visual(clip: 0, border: 0, radius: radius)
+      var v = visual(clip: 0, border: 0)
       v.bg_argb = 0
       v.overflow_clip = clips ? 1 : 0
       view.applyVisual(v)
@@ -97,10 +97,53 @@ final class BackgroundClipTests: XCTestCase {
     let thin = CGSize(width: 0, height: 60)
     XCTAssertEqual(try shown(box(clips: true), flat), 0, "no height")
     XCTAssertEqual(try shown(box(clips: true), thin), 0, "no width")
-    XCTAssertEqual(try shown(box(clips: true, radius: 8), flat), 0, "round corners, no height")
     XCTAssertEqual(try shown(BakeScrollView(frame: .zero), flat), 0, "a ScrollView without a height")
     XCTAssertEqual(try shown(box(clips: false), flat), 800, "visible overflow, no height")
     XCTAssertEqual(try shown(box(clips: false), thin), 800, "visible overflow, no width")
+  }
+
+  /// The same with round corners, through a document: the core makes a radius fit the box before it sends it, so an
+  /// empty box has none. A layer that kept its 8 px radius at height 0 would show a part of the child.
+  func testARoundBoxThatClosesShowsNoChild() throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    defer { root.destroy() }
+    let doc = try XCTUnwrap(root.core)
+    let css = """
+      .page { width: 160px; height: 100px; padding: 24px 40px }
+      .panel { border-radius: 8px } .clips { overflow: hidden }
+      .open { width: 60px; height: 20px } .flat { width: 60px; height: 0 } .thin { width: 0; height: 40px }
+      .child { width: 40px; height: 20px; flex-shrink: 0; background-color: #ff0000 }
+      """
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    func name(_ node: OpaquePointer, _ name: String) {
+      bake_native_node_set_attr(node, "class", 5, name, name.utf8.count)
+    }
+    func add(_ classes: String, to parent: OpaquePointer?) throws -> OpaquePointer {
+      let node = try XCTUnwrap(bake_native_node_create(doc, 0))
+      name(node, classes)
+      bake_native_node_insert(parent, node, nil)
+      return node
+    }
+    let page = try add("page", to: bake_native_doc_root(doc))
+    let panel = try add("panel", to: page)
+    _ = try add("child", to: panel)
+    func shown(_ classes: String) throws -> (red: Int, radius: CGFloat) {
+      name(panel, "panel \(classes)")
+      _ = bake_native_doc_commit(doc, 320, 480)
+      let img = try render(bakeMountedView(try XCTUnwrap(bake_native_node_view(page))))
+      let red = (0..<img.1).reduce(0) { sum, y in sum + (0..<img.0).filter { isRed(pixel(img, $0, y)) }.count }
+      return (red, bakeMountedView(try XCTUnwrap(bake_native_node_view(panel))).layer.cornerRadius)
+    }
+    let opened = try shown("clips open")
+    XCTAssertTrue((700..<800).contains(opened.red), "open: all but the two corners on the left, \(opened.red)")
+    XCTAssertEqual(opened.radius, 8, "open")
+    for empty in ["flat", "thin"] {
+      let closed = try shown("clips \(empty)")
+      XCTAssertEqual(closed.red, 0, "\(empty), clips")
+      XCTAssertEqual(closed.radius, 0, "\(empty), clips")
+      XCTAssertEqual(try shown(empty).red, 800, "\(empty), visible overflow")
+      XCTAssertEqual(try shown("clips open").red, opened.red, "open again after \(empty)")
+    }
   }
 
   /// Calibration: border-box (and padding-box set back to border-box) paints under the border.
