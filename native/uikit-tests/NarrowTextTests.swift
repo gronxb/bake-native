@@ -403,6 +403,25 @@ final class NarrowTextTests: XCTestCase {
     XCTAssertTrue(BakeTextLayoutLogic.rowOverflow(of: tight, insetTop: 10, height: 21) == (0, 11))
   }
 
+  func testOnlyLinesLowerThanTheirLettersNeedRoomAboveOrBelow() {
+    func room(lineHeight: Double, baseline: CGFloat, inset: CGFloat = 0, height: CGFloat) -> [CGFloat] {
+      let rows = BakeTextLayoutLogic.rowOverflow(
+        firstBaseline: inset + baseline, ascent: 15, descent: 5, lineHeight: lineHeight,
+        contentHeight: height - 2 * inset, height: height
+      )
+      return [rows.top, rows.bottom]
+    }
+    XCTAssertEqual(room(lineHeight: 20, baseline: 15, height: 40), [0, 0])
+    XCTAssertEqual(room(lineHeight: 30, baseline: 20, height: 90), [0, 0])
+    // The box is a third of a point lower than its lines, as after rounding to device pixels.
+    XCTAssertEqual(room(lineHeight: 20, baseline: 15, height: 39.67), [0, 0])
+    // The letters of a line of 10 begin 5 above it and end 5 below it.
+    XCTAssertEqual(room(lineHeight: 10, baseline: 10, height: 30), [6, 6])
+    XCTAssertEqual(room(lineHeight: 10, baseline: 10, inset: 3, height: 36), [3, 3])
+    XCTAssertEqual(room(lineHeight: 10, baseline: 10, inset: 5, height: 40), [0, 0])
+    XCTAssertEqual(room(lineHeight: 0, baseline: 5, height: 10), [11, 0])
+  }
+
   /// A line has at least one character, and never half of one.
   func testALineWithoutWidthHasOneCharacter() {
     let text = "a👍🏽b" as NSString

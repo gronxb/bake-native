@@ -130,6 +130,15 @@ extension BakeText {
         forceOverlay: padding.forceOverlay
       )
     }
+    let rows = BakeTextLayoutLogic.rowOverflow(
+      firstBaseline: firstBaselineY, ascent: ascent, descent: descent, lineHeight: lineH,
+      contentHeight: bounds.height - contentInsets.top - contentInsets.bottom, height: bounds.height
+    )
+    padding = BakeTextOverflowPadding(
+      left: padding.left, top: max(padding.top, rows.top),
+      right: padding.right, bottom: max(padding.bottom, rows.bottom),
+      forceOverlay: padding.forceOverlay
+    )
     guard let underline else { return padding }
     let topEdge = underline.top - 1
     // Every line of the text has its underline this far below its baseline.
