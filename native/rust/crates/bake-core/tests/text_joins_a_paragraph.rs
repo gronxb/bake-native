@@ -47,9 +47,11 @@ impl Page {
         self.doc.commit(390., 844.);
     }
 
+    /// It stands at the top of the page, so the scroll holds it at the edge.
     unsafe fn leave(&mut self) {
         let root = self.doc.root;
-        self.doc.insert_node(root, self.piece, null_mut());
+        let first = (&(*root).children)[0];
+        self.doc.insert_node(root, self.piece, first);
         self.doc.commit(390., 844.);
     }
 
@@ -75,26 +77,32 @@ impl Page {
     }
 }
 
-#[test]
-fn a_text_that_joins_a_paragraph_does_not_stick_any_more() {
-    for style in STYLES {
-        unsafe {
-            let mut new = Page::new(style);
-            new.join();
-            new.scroll();
-            let mut old = Page::new(style);
-            old.leave();
-            old.scroll();
-            assert!(old.sticks(), "{style}: without this the test proves nothing");
-            old.join();
+unsafe fn joins(style: &str) {
+    let mut new = Page::new(style);
+    new.join();
+    new.scroll();
+    let mut old = Page::new(style);
+    old.leave();
+    old.scroll();
+    assert!(old.sticks(), "SETUP: the host holds it");
+    assert_eq!(old.doc.node_rect(old.piece).y, if style == STYLES[0] { 0. } else { 2. }, "SETUP: at the edge");
+    old.join();
 
-            let taps = new.taps();
-            assert!(taps.contains(&true) && taps.contains(&false), "{style}: {taps:?}");
-            assert_eq!(old.taps(), taps, "{style}: taps");
-            assert_eq!(old.doc.node_rect(old.piece), new.doc.node_rect(new.piece), "{style}: rectangle");
-            assert_eq!(old.dump(), new.dump(), "{style}: dump");
-        }
-    }
+    let taps = new.taps();
+    assert!(taps.contains(&true) && taps.contains(&false), "SETUP: {taps:?}");
+    assert_eq!(old.taps(), taps, "taps");
+    assert_eq!(old.doc.node_rect(old.piece), new.doc.node_rect(new.piece), "rectangle");
+    assert_eq!(old.dump(), new.dump(), "dump");
+}
+
+#[test]
+fn a_sticky_text_that_joins_a_paragraph_does_not_stick_any_more() {
+    unsafe { joins(STYLES[0]) }
+}
+
+#[test]
+fn a_fixed_text_that_joins_a_paragraph_does_not_stick_any_more() {
+    unsafe { joins(STYLES[1]) }
 }
 
 #[test]
