@@ -774,6 +774,9 @@ async function walk() {
     check(await code('5 * 60_000'), 'the old line is not there');
     check(await code('@@ -1,5'), 'the place of the change is not there');
     await look('changes');
+    // With syntax colours a number is a text of its own.
+    const pieces = pick(await all(), '*', page).filter((node) => /^\s*(const|60_000)\s*$/.test(node.name ?? ''));
+    say(`SEEN 36, code in pieces of one colour: ${pieces.length}`);
     const shown = await names();
     await click('src/products/cache.ts', (node) => page(node) && node.button);
     await until('the file closing', async () => !(await code('const MINUTE = 60_000')));
