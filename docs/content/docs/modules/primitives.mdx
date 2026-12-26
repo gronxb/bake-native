@@ -143,6 +143,19 @@ export async function saveNote(body: string) {
 Call `saveNote('Hello')` from an event handler. The result should be `Hello`.
 On the web, files live in memory for the current page.
 
+From version 2.0.0 of this module, each app has its own folders on a desktop. The constants hold them as `file://` URIs:
+
+| | macOS | Windows |
+| --- | --- | --- |
+| `documentDirectory` | `~/Library/Application Support/<id>/Documents/` | `%LOCALAPPDATA%\BakeNative\apps\<id>\Documents\` |
+| `cacheDirectory` | `~/Library/Caches/<id>/` | `%LOCALAPPDATA%\BakeNative\apps\<id>\Cache\` |
+| `tempDirectory` | `$TMPDIR/<id>/` | `%TEMP%\BakeNative\<id>\` |
+
+- `<id>` is `app.mac.appId` or `app.windows.appId` if you set one, otherwise `app.appId`. See the [desktop settings](/docs/reference/config-desktop#macos-and-windows).
+- Without an id, `bake dev` makes one from the name in `package.json`: `@acme/my-app` becomes `com.bakenative.app.myapp`. Projects that get the same id share their folders. `bake package desktop` stops with an error until you set an id.
+- A sandboxed macOS app uses the folders of its container.
+- Version 1 used `~/Documents/`, `~/Library/Caches/` and `$TMPDIR/` on macOS, and one folder for all apps on Windows. `bake module upgrade file-system` prints the old paths and moves no files.
+
 | Task | FileSystem API |
 | --- | --- |
 | Pick a directory | `documentDirectory`, `cacheDirectory` or `tempDirectory` |

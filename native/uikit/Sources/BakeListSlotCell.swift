@@ -62,11 +62,22 @@ final class BakeListSlotCell: UICollectionViewCell {
 /// The cells that have a slot, by the slot.
 @MainActor
 extension Dictionary where Key == ObjectIdentifier, Value == BakeListSlotCell {
+  /// One of an empty row: first one that its run does not need to tell that it grew.
+  private func emptiest(in list: BakeListMetrics) -> BakeListSlotCell? {
+    var best: (cell: BakeListSlotCell, isExtra: Bool)?
+    for cell in values where list.isEmpty(cell.boundRow) {
+      let isExtra = list.isExtra(cell.boundRow)
+      if let best, best.isExtra != isExtra ? best.isExtra : best.cell.boundRow > cell.boundRow { continue }
+      best = (cell, isExtra)
+    }
+    return best?.cell
+  }
+
   /// The cell whose slot `row` takes over: one that is off the screen, or else one of an empty row when `row` has a
   /// height. That is the slot order of `bake-core/src/list_empty_rows.rs`.
   func toTakeOver(for row: Int, in list: BakeListMetrics, visible: Set<ObjectIdentifier>) -> BakeListSlotCell? {
     if let hidden = values.first(where: { !visible.contains(ObjectIdentifier($0)) }) { return hidden }
-    return list.isEmpty(row) ? nil : values.first { list.isEmpty($0.boundRow) }
+    return list.isEmpty(row) ? nil : emptiest(in: list)
   }
 }
 #endif

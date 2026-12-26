@@ -79,7 +79,8 @@ final class BakeListEmptyRowsTests: XCTestCase {
       func cells(_ y: CGFloat) -> [Int] {
         var rows: [Int] = []
         list.forEachCell(in: CGRect(x: 0, y: y, width: 300, height: 200)) { rows.append($0) }
-        return rows
+        // UIKit does not care for the order.
+        return rows.sorted()
       }
       func choose(slots: Int) {
         var empty = BakeListEmptyRuns()
@@ -372,10 +373,11 @@ final class BakeListEmptyRowsTests: XCTestCase {
 
       XCTAssertFalse(cell.isAccessibilityElement)
       XCTAssertEqual(cell.accessibilityFrame.height, 0, "no large element")
-      XCTAssertEqual(cell.contentView.frame.height, 0)
-      let place = UIAccessibility.convertToScreenCoordinates(list.metrics.rowFrame(at: 102), in: list)
-      XCTAssertEqual(cell.accessibilityFrame.minY, place.minY, accuracy: 0.5, "it is where its row is")
-      let order = cells.sorted { $0.accessibilityFrame.midY < $1.accessibilityFrame.midY }.map(\.boundRow)
+      // The window of a unit test is on no screen, so this looks at what the cell converts to a place on it.
+      func place(_ cell: BakeListSlotCell) -> CGRect { cell.convert(cell.contentView.frame, to: list) }
+      XCTAssertEqual(cell.accessibilityFrame, UIAccessibility.convertToScreenCoordinates(cell.contentView.frame, in: cell))
+      for cell in cells { XCTAssertEqual(place(cell), list.metrics.rowFrame(at: cell.boundRow), "row \(cell.boundRow)") }
+      let order = cells.sorted { place($0).midY < place($1).midY }.map(\.boundRow)
       XCTAssertEqual(order, flags.contains(.inverted) ? [105, 104, 103, 102] : [102, 103, 104, 105], "the order of the rows")
     }
   }
@@ -383,7 +385,11 @@ final class BakeListEmptyRowsTests: XCTestCase {
   /// A scroll lays out again only when other cells are needed: once, when a section with more cells left the screen.
   @MainActor
   func testAScrollChoosesOtherCellsOnlyWhenASectionLeavesTheScreen() throws {
-    for (rows, height, most) in [(133, "row < 3 || row > 102 ? 100 : 0", 1), (660, "row % 11 ? 0 : 12", 0)] {
+    // Headers of 12: no slot is left for a section beside the screen. Of 40: there is one for each. Of 20: for some.
+    for (rows, height, most) in [
+      (133, "row < 3 || row > 102 ? 100 : 0", 1), (660, "row % 11 ? 0 : 12", 0),
+      (660, "row % 11 ? 0 : 40", 0), (660, "row % 11 ? 0 : 20", 240 / 20),
+    ] {
       let (window, root, list) = try makeRoot(rows: rows, height: height)
       defer {
         root.destroy()
@@ -394,11 +400,17 @@ final class BakeListEmptyRowsTests: XCTestCase {
         _ = onScreen(list)
       }
       var metrics = list.metrics
+      if rows == 660 {
+        // As if each row was on the screen once. Rows with their estimate would need cells too.
+        let header = CGFloat(Int(height.suffix(2))!)
+        for row in 0..<rows { metrics.recordMeasuredExtent(row: row, extent: row % 11 == 0 ? header : 0, currentScrollOffset: 0) }
+        XCTAssertEqual(metrics.markedRows, 0, "SETUP")
+      }
       metrics.emptyRowsChanged = true
       _ = metrics.chooseEmptyRows(offset: 200, slots: 24)
       var changes = 0
       for offset in 201...440 where metrics.chooseEmptyRows(offset: CGFloat(offset), slots: 24) { changes += 1 }
-      print("\(rows) rows: \(changes) of 240 steps choose other cells")
+      print("\(rows) rows, \(height): \(changes) of 240 steps choose other cells")
       XCTAssertLessThanOrEqual(changes, most)
     }
   }
