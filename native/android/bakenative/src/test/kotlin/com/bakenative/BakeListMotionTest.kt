@@ -69,8 +69,8 @@ class BakeListMotionTest {
 
     @Test
     fun aMoveOfItsOwnEndsAlsoByAnError() {
-        val error = runCatching { motion.byItself { error("no layout") } }.exceptionOrNull()
-        assertEquals("no layout", error?.message)
+        val thrown = runCatching { motion.byItself { error("no layout") } }.exceptionOrNull()
+        assertEquals("no layout", thrown?.message)
         assertFalse(motion.isOwn)
     }
 }
