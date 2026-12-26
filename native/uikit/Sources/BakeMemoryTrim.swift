@@ -52,7 +52,10 @@ final class BakeMemoryTrim {
     posted = false
     endFrame()
     waiting.removeAll { $0.root == nil }
-    let done = waiting.first { request in request.root.map(trim) ?? true }
+    let done = waiting.first { request in
+      guard let root = request.root else { return true }
+      return trim(root)
+    }
     if let done { waiting.removeAll { $0 === done } }
     if !waiting.isEmpty, !posted { post(inNextFrame: done == nil) }
   }

@@ -47,14 +47,14 @@ internal class BakeMemoryTrim<R : Any>(
     }
 
     private fun post(inNextFrame: Boolean) {
-        val step = object : Runnable {
+        val task = object : Runnable {
             override fun run() {
                 if (next === this) step()
             }
         }
-        next = step
+        next = task
         waitsForFrame = inNextFrame
-        if (inNextFrame) nextFrame(step) else soon(step)
+        if (inNextFrame) nextFrame(task) else soon(task)
     }
 
     private fun step() {

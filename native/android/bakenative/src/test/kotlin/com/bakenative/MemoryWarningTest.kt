@@ -158,7 +158,7 @@ class MemoryWarningTest {
     fun theListenerLeavesWithTheLastRoot() {
         val listening = ArrayList<Boolean>()
         val stub = object : android.content.ContextWrapper(app) {
-            override fun getApplicationContext() = this
+            override fun getApplicationContext(): android.content.Context = this
             override fun registerComponentCallbacks(callback: android.content.ComponentCallbacks) { listening += true }
             override fun unregisterComponentCallbacks(callback: android.content.ComponentCallbacks) { listening += false }
         }
