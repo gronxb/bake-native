@@ -288,6 +288,39 @@ const reach = async (by, times, there, trail, tell = stands, pause = 0) => {
   }
   return there();
 };
+/**
+ * What a reader of the open thread sees: between the bar above and the text field. The tree also has rows that lie
+ * behind the two. Of a long text a part is enough, a line has to be whole.
+ */
+const inSight = async () => {
+  const [top, bottom] = [frame.y + 56, (await field('Ask anything')).y - 8];
+  return (node) =>
+    !inList(node) &&
+    !node.field &&
+    Math.min(node.y + node.h, bottom) - Math.max(node.y, top) >= Math.min(node.h, 40) - 1;
+};
+const hasInSight = async (pattern) => has(pattern, await inSight());
+/**
+ * How far the open thread stands above its end: what a wheel still moves, whatever the app believes. "Scroll to end"
+ * is no proof, for it stays away as long as the app believes that it follows.
+ */
+const leftBelow = async () => {
+  const texts = async () =>
+    new Map(pick(await all(), '*', await inSight()).map((node) => [`${node.role} ${node.name}`, node.y]));
+  let left = 0;
+  for (let turn = 0; turn < 40; turn++) {
+    const before = await texts();
+    await ask({ do: 'wheel', x: frame.x + 700, y: frame.y + frame.h / 2, by: mac ? -60 : -120 });
+    await sleep(600);
+    const after = await texts();
+    const moved = [...before].filter(([name]) => after.has(name)).map(([name, y]) => y - after.get(name));
+    check(moved.length > 0, 'no text is there before and after a small turn of the wheel');
+    const step = Math.round(moved.sort((a, b) => a - b)[moved.length >> 1]);
+    if (step <= 1) return left;
+    left += step;
+  }
+  return left;
+};
 /** Presses "Scroll to end" and says what is left when the button stays. */
 const toEnd = async (ms) => {
   await click('Scroll to end');
@@ -390,12 +423,20 @@ async function walk() {
     await thread('Upgrade the');
     check(!(await has('Scroll to end')), 'the button to the end is there');
     await look('thread');
+    const left = await leftBelow();
+    check(left === 0, `it opened ${left} above its end`);
   });
   await part(8, 'an answer with everything', async () => {
     await thread('Fix the login');
-    // From its end to its beginning: Korean, a task, a table, a quote, code.
-    for (const words of ['한국어 문장도', 'Unit tests', 'Signed out', 'The old cookies stay', 'Response.redirect']) {
-      const there = () => has(`*${words}*`, (node) => !inList(node));
+    // From its end to its beginning: Korean, a task, a table, a quote, code. Code with colours has a text for each colour.
+    for (const words of [
+      '한국어 문장도',
+      'Unit tests',
+      'Signed out',
+      'The old cookies stay',
+      /Response\.redirect|^redirect$/,
+    ]) {
+      const there = () => hasInSight(words instanceof RegExp ? words : `*${words}*`);
       await wheel(700, mac ? 200 : 240, 60, there);
       check(await there(), `not on the screen: ${words}`);
       await look(words);
@@ -408,6 +449,8 @@ async function walk() {
     await until('the work', running);
     await until('the end of the work', async () => !(await running()), 60_000);
     check(!(await has('Scroll to end')), 'the end went out of view');
+    const left = await leftBelow();
+    check(left === 0, `the thread stands ${left} above its end after the answer`);
   });
   await part(11, 'an answer comes in below', async () => {
     await thread('Cache the');
@@ -433,8 +476,14 @@ async function walk() {
   await part(12, 'the steps and an output', async () => {
     // Its first turn has the commands; the newest ones of the long thread have none.
     await thread('Fix the login');
-    const asked = () => has(/Can you find out why\?$/, (node) => !inList(node));
-    check(await reach(mac ? 200 : 240, 120, asked), 'the first message is not reached');
+    const asked = () => hasInSight(/Can you find out why\?$/);
+    const opened = await stands();
+    const way = [];
+    check(await reach(mac ? 200 : 240, 120, asked, way), 'the first message is not reached');
+    const found = await stands();
+    await sleep(1500);
+    // Where the thread stood: as it opened, as the first message came, 1.5 s later, and after the press.
+    say(`SEEN 12: opened ${opened} || ${way.length} turns, then ${found} || at rest ${await stands()}`);
     // The one of the first message: the next below it.
     const worked = async () => {
       const top = pick(await all(), /Can you find out why\?$/, (node) => !inList(node))[0]?.y ?? 0;
@@ -443,6 +492,7 @@ async function walk() {
     const row = await until('Worked for*', worked);
     await ask({ do: 'click', x: row.x + row.w / 2, y: row.y + row.h / 2 });
     await sleep(900);
+    say(`SEEN 12: pressed "${row.name}" at ${Math.round(row.y - frame.y)}, then ${await stands()}`);
     const now = await until('Worked for*', worked);
     // Steps of one kind may lie in one line, for example "Ran 2 commands, edited 1 file".
     if (!(await has(/pnpm test/))) await click(/^(Ran|Edited|Searched|Read)\b/, (node) => !inList(node));
@@ -450,11 +500,10 @@ async function walk() {
     await click(command.name);
     await sleep(1200);
     await look('output');
-    check(
-      (await all()).some((node) => /guard case|return redirect\(/.test(node.name)),
-      'the output is not there',
-    );
     check(Math.abs(now.y - row.y) <= 1, `the pressed row moved by ${now.y - row.y}`);
+    // It may open below the text field, as every row does that is opened: then a reader turns the wheel.
+    const output = /guard case|return redirect\(/;
+    check(await reach(mac ? -100 : -120, 20, () => hasInSight(output)), 'the output does not come in sight');
   });
   await part(15, 'six lines', async () => {
     await thread('Upgrade the');
@@ -469,6 +518,7 @@ async function walk() {
     return `heights ${one}, ${six}, ${again}`;
   });
   await part(16, 'a message', async () => {
+    let logged = fs.statSync(log).size;
     await thread('Upgrade the');
     await type('Ask anything', 'Hello from the runner');
     await enter();
@@ -477,7 +527,7 @@ async function walk() {
     await until('the end of the work', async () => !(await running()), 60_000);
     // The answer is longer than the window: the message stands above it.
     const sent = (node) => !inList(node) && !node.field;
-    const there = () => has('*Hello from the runner*', sent);
+    const there = () => hasInSight('*Hello from the runner*');
     // Each message of the thread with its place and height, and the time since the turn before.
     let before = Date.now();
     const places = async () => {
@@ -492,7 +542,6 @@ async function walk() {
         .map((node) => `${Math.round(node.y - frame.y)}+${Math.round(node.h)} ${node.name.slice(0, 7)}`);
       return `at ${before % 1_000_000}, ${passed} ms: ${[...new Set(each)].join(', ')}`;
     };
-    let logged = fs.statSync(log).size;
     // What the list wrote since then (the probe of port-build.sh): times, offsets and heights.
     const probes = () =>
       fs
@@ -504,10 +553,18 @@ async function walk() {
         .map((line) => line.slice(Math.max(0, line.indexOf('PROBE'))).trim());
     const show = (title) => {
       const lines = probes();
-      say(`SEEN 16, ${title}: ${lines.length} lines of the list, the last 150`);
-      for (const line of lines.slice(-150)) say(`  ${line}`);
+      say(`SEEN 16, ${title}: ${lines.length} lines of the list, the last 800`);
+      for (const line of lines.slice(-800)) say(`  ${line}`);
       logged = fs.statSync(log).size;
     };
+    // From the press on the thread to the end of the answer, before any turn of the wheel: where the list loses its end.
+    show('before the first turn');
+    // The list went along with the answer, so it stands at its end: the last answer is in sight.
+    const answers = pick(await all(), /^Worked for/, await inSight());
+    const button = await has('Scroll to end');
+    say(
+      `SEEN 16, after the answer, before any turn: ${answers.length} "Worked for" in sight, "Scroll to end" there: ${button}`,
+    );
     const trail = [await places()];
     if (!(await reach(mac ? 200 : 240, 40, there, trail, places))) {
       show('without a wait');
@@ -607,10 +664,17 @@ async function walk() {
     await call('ask?id=failed&kind=long');
     await see(/^approval needed$/i);
     await sleep(500);
-    check(
-      (await all()).some((node) => node.name.includes('rm -rf build')),
-      'the end of the command is not in the card',
-    );
+    // Its end may be cut in the card, and the tree tells all of it: only read, the picture shows it.
+    // The text is higher than its box, which scrolls: its middle can lie below the window, so `pick` leaves it out.
+    const nodes = await all();
+    const command = nodes.find((node) => node.name.includes('rm -rf build') && !inList(node));
+    check(command, 'the command is not in the card');
+    const [title, edge] = [pick(nodes, 'command', (node) => !inList(node))[0], pick(nodes, 'Allow once')[0]];
+    check(title && edge, 'the title or the first button is not in view');
+    const [top, room] = [title.y + title.h, edge.y - title.y - title.h];
+    check(command.y >= top - 1 && command.y < edge.y - 40, 'the command does not begin between the title and the buttons');
+    // The box is at most 160 high.
+    check(room >= 60 && room <= 200, `the room of the command is ${room} high`);
     check((await has('Decline')) && (await has('Allow once')), 'the buttons are not in view');
     await look('long command');
     const shown = await names();
@@ -688,10 +752,8 @@ async function walk() {
   });
   await part(9, 'the first of 1,040 messages', async () => {
     await thread('Cache the');
-    const turns = await wheel(700, mac ? 4000 : 4800, 900, () =>
-      has(/Can you find out why\?$/, (node) => !inList(node)),
-    );
-    check(await has(/Can you find out why\?$/, (node) => !inList(node)), 'not reached');
+    const turns = await wheel(700, mac ? 4000 : 4800, 900, () => hasInSight(/Can you find out why\?$/));
+    check(await hasInSight(/Can you find out why\?$/), 'not reached');
     const begin = Date.now();
     await toEnd(30_000);
     return `${turns} turns of the wheel; back at the end after ${Date.now() - begin} ms`;
@@ -703,7 +765,7 @@ async function walk() {
     await wheel(150, mac ? -200 : -240, 20, () => has('Finished task*', inList));
     await see('Finished task*', inList);
     await wheel(150, mac ? -600 : -720, 10);
-    check(pick(await all(), 'Finished task*', inList).length > 3, 'empty places in the list');
+    check(pick(await all(), 'Finished task*', clear).length > 3, 'empty places in the list');
     await look('settled');
     await wheel(150, mac ? 4000 : 4800, 10);
     await see('Cache the*', inList);
@@ -769,7 +831,7 @@ async function walk() {
     await click('Git controls');
     await click('Review changes*');
     // This page fills the window: its code begins where the list of threads was, so no place is left out.
-    const page = () => true;
+    const page = (node) => node.y >= frame.y + 44 && node.y + node.h <= frame.y + frame.h;
     // A line with colours is one text for each colour.
     const code = async (words) =>
       pick(await all(), '*', page)

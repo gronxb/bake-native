@@ -2,7 +2,7 @@
 # Never merged. The engine of this commit + the example app at APP_COMMIT -> $RUNNER_TEMP/port/out. Prints its SHA-256.
 [ "$RUNNER_ENVIRONMENT" = github-hosted ] || { echo "only on a hosted runner"; exit 9; }
 set -euo pipefail
-APP_REPO=https://github.com/gronxb/t3code-bake APP_COMMIT=7dd9a6ec3a6fc5b4bdd145b11dc5600a5bea125c
+APP_REPO=https://github.com/gronxb/t3code-bake APP_COMMIT=4db99a7de84fcc86af2dda6df1bf53cf0d24e9fc
 case "$(uname)" in Darwin) TARGET=mac EXE= ;; MINGW*) TARGET=windows EXE=.exe ;; *) exit 9 ;; esac
 E=$PWD; T=$RUNNER_TEMP; [ $TARGET = windows ] && { T=$(cygpath -m "$T"); E=$(cygpath -m "$E"); }
 # In a bash step Git's /usr/bin stands before the Visual Studio of msvc-dev-cmd, and Rust, which finds that environment,
@@ -82,6 +82,9 @@ put('        end.toEnd(animated);', `        end.toEnd(animated);
 fs.writeFileSync(file, text);
 JS
 node "$W/probe.mjs"
+step "syntax colours: the C and the WebAssembly over the files of the app's repository"
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/compare-highlights.mts
+if [ $TARGET = mac ]; then node scripts/build-highlights.mts ios | sed "s#$W/##g"; fi
 if [ $TARGET = mac ]; then export BAKE_MAC_HOST=$W/host/bakenative-app BAKE_HERMES_ARTIFACTS=$E/native/hermes/artifacts
 else export BAKE_WINDOWS_HOST=$W/host/bakenative-app.exe; fi
 quiet "$W/p.log" node node_modules/bake-native/dist/bake.js package desktop --target $TARGET --no-sign --out "$W/out"
