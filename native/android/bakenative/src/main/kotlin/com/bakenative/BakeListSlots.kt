@@ -94,7 +94,7 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
         var bestDist = -1
         for ((idx, owner) in owners) {
             if (idx !in items.indices || owner === view) continue
-            val rank = if (!owner.isBound || isOffscreen(owner)) 2 else if (isEmpty(owner.boundRow)) 1 else 0
+            val rank = if (!owner.isBound || isOffscreen(owner)) 2 else 0
             val dist = abs(owner.boundRow - row)
             if (rank > bestRank || (rank == bestRank && dist > bestDist)) {
                 bestIdx = idx
