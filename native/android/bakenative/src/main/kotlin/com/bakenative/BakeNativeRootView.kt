@@ -409,12 +409,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     /** Send a host event from native Android code to JS listeners (`host.on(name, cb)`). */
     fun sendEvent(name: String, payload: Any? = null) { sendHostEventValue(name, payload) }
 
-    /** Settle a pending JS promise created by an async native module call. */
+    /**
+     * Settle a pending JS promise created by an async native module call. Called while an update of the page is applied, as
+     * from the prop setter of a native view, it settles right after that update.
+     */
     fun settlePromise(promiseId: Long, ok: Boolean, value: Any?) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post { settlePromise(promiseId, ok, value) }
             return
         }
+        if (heldUntilTheBatchEnds { settlePromise(promiseId, ok, value) }) return
         val h = nativeHandle
         if (h != 0L) {
             withDeferredListSync { nativeSettlePromise(h, promiseId, ok, value) }
@@ -422,12 +426,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
     }
 
-    /** Evaluate an inline JS snippet in this root's Hermes runtime (queued if Hermes has not started yet). */
+    /**
+     * Evaluate an inline JS snippet in this root's Hermes runtime (queued if Hermes has not started yet). It gives nothing
+     * back. Called while an update of the page is applied, it runs right after that update, so not before this returns.
+     */
     fun evalScript(code: String, url: String = "eval.js") {
         pendingFirstLoad?.let {
             it.calls.add { evalScript(code, url) }
             return
         }
+        if (heldUntilTheBatchEnds { evalScript(code, url) }) return
         nativeHandle.takeIf { it != 0L }?.let { withDeferredListSync { nativeEvalScript(it, code, url) } }
     }
 
