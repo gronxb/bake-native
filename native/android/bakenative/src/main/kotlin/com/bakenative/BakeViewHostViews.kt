@@ -171,8 +171,9 @@ internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int)
     if (parent is BakeRecyclerList) {
         activeLists.add(parent)
         val isNew = listSlotParents.put(child, parent) !== parent
-        // A new view gets its frame before its parent, and no other one while it stays as big.
-        if (isNew && child.isLaidOut) parent.recordSlotFrameDp(child, child.width / density, child.height / density)
+        // A new view gets its frame before its parent, and no other one while it stays as big. `isLaidOut` is no help:
+        // a view that leaves the window forgets that, but keeps its size.
+        if (isNew && (child.width > 0 || child.height > 0)) parent.recordSlotFrameDp(child, child.width / density, child.height / density)
         if (deferListSync) {
             parent.registerSlotDeferred(index, child)
             pendingListSyncs.add(parent)
