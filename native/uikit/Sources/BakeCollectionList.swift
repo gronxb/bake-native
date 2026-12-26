@@ -371,7 +371,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       || oldFlags != flags
 
     guard changed else { return }
-    if nextCount != oldCount { appScroll.rowsChanged(nil, followsEnd: metrics.stickyToBottom) }
+    if nextCount != oldCount { appScroll.rowsChanged(nil, in: metrics) }
 
     let orientationOrModeChanged = oldHorizontal != horizontal
       || oldFlags != flags
@@ -542,7 +542,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   internal func applyRows(_ rows: BakeListRows, count: Int) {
     syncMetricsViewportIfNeeded()
     endAppScrollIfMoved()
-    appScroll.rowsChanged(rows, followsEnd: metrics.stickyToBottom)
+    appScroll.rowsChanged(rows, in: metrics)
     let current = effectiveAlongAxisOffset
     let target = metrics.apply(rows, count: count, currentScrollOffset: current, onItsWay: appScroll.isMoving)
     configuredItemCount = count
