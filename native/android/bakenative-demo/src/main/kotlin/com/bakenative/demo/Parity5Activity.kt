@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
+import android.graphics.Point
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -18,9 +20,13 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.inspector.WindowInspector
 import android.widget.FrameLayout
 import com.bakenative.BakeHeaderView
 import com.bakenative.BakeNativeRootView
+import com.bakenative.parityLayoutDumpJson
+import com.bakenative.presentedWindows
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -32,8 +38,9 @@ import kotlin.math.roundToInt
  *
  * Driven over adb by `tests/e2e/parity5/android.e2e.ts`:
  *   am start -W -n com.bakenative.demo/.Parity5Activity --es bundle <dir> --es out <dir>
- *     --es scheme light|dark [--es size WxH] [--ez hold true] [--es font "Bake Parity Sans"]
+ *     --es scheme light|dark [--es size WxH|window] [--ez hold true] [--es font "Bake Parity Sans"]
  *     [--es innerScroll id=x,y;...] [--es tap testid;...] [--es readyText text]
+ * `size window`: the root fills the window and the system bars are hidden (tests/e2e/parity5/full-window.ts).
  */
 class Parity5Activity : Activity() {
     private val main = Handler(Looper.getMainLooper())
@@ -47,6 +54,7 @@ class Parity5Activity : Activity() {
     private var taps: List<String> = emptyList()
     private var readyText: String? = null
     private var size: IntArray? = null
+    private var fullWindow = false
     private val opened = JSONObject()
     private var hasBaked = false
 
@@ -76,6 +84,17 @@ class Parity5Activity : Activity() {
         taps = (intent.getStringExtra("tap") ?: "").split(';').filter { it.isNotEmpty() }
         readyText = intent.getStringExtra("readyText")
         size = intent.getStringExtra("size")?.split('x')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }?.toIntArray()
+        fullWindow = intent.getStringExtra("size") == "window"
+        if (fullWindow) {
+            if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+        }
         val hold = intent.getBooleanExtra("hold", true)
         val family = intent.getStringExtra("font") ?: "Bake Parity Sans"
 
@@ -104,9 +123,10 @@ class Parity5Activity : Activity() {
         window.decorView.setBackgroundColor(if (dark) 0xff000000.toInt() else 0xffffffff.toInt())
         val frame = FrameLayout(this)
         frame.setOnApplyWindowInsetsListener { v, insets ->
-            val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            v.setPadding(b.left, b.top, b.right, b.bottom)
-            WindowInsets.CONSUMED
+            if (fullWindow) return@setOnApplyWindowInsetsListener allConsumed(insets)
+            val (left, top, right, bottom) = barInsets(insets)
+            v.setPadding(left, top, right, bottom)
+            allConsumed(insets)
         }
 
         val hbcFile = File(bundle, "app.hbc")
@@ -128,11 +148,13 @@ class Parity5Activity : Activity() {
         lp.gravity = Gravity.TOP or Gravity.START
         frame.addView(view, lp)
         setContentView(frame)
+        if (fullWindow) hideSystemBars()
 
         registerReceiver(receiver, IntentFilter(ACTION_NEXT), RECEIVER_EXPORTED)
 
-        val wantW = size?.get(0)?.toFloat() ?: (resources.displayMetrics.widthPixels / d)
-        val wantH = size?.get(1)?.toFloat() ?: (resources.displayMetrics.heightPixels / d)
+        val whole = if (fullWindow) windowBounds() else null
+        val wantW = size?.get(0)?.toFloat() ?: ((whole?.width() ?: resources.displayMetrics.widthPixels) / d)
+        val wantH = size?.get(1)?.toFloat() ?: ((whole?.height() ?: resources.displayMetrics.heightPixels) / d)
         val hbcBytes = hbcFile.readBytes()
         val bakedBytes = bakedFile?.readBytes()
 
@@ -148,7 +170,7 @@ class Parity5Activity : Activity() {
                 return@post
             }
             if (hold && hasBaked) {
-                main.postDelayed({ snapshotPhase() }, 450)
+                main.postDelayed({ barsHiddenThen { snapshotPhase() } }, 450)
             } else {
                 waitHydrated()
             }
@@ -178,7 +200,7 @@ class Parity5Activity : Activity() {
         val end = SystemClock.uptimeMillis() + 30_000
         fun poll() {
             if (view.isHydrated) {
-                main.postDelayed({ whenReady { tapThen(taps) { scrollThenDump() } } }, 600)
+                main.postDelayed({ whenReady { tapThen(taps) { barsHiddenThen { scrollThenDump() } } } }, 600)
                 return
             }
             if (SystemClock.uptimeMillis() > end) return fail("no hydrated screen after 30 s; errors: $errors")
@@ -309,6 +331,50 @@ class Parity5Activity : Activity() {
         return (group.childCount - 1 downTo 0).firstNotNullOfOrNull { group.getChildAt(it).deepestViewAt(x, y) } ?: this
     }
 
+    /** Every window of the app: an open Modal has one, and the bars are those the front window asks for. */
+    private fun ownWindows(): Set<View> {
+        // In onCreate the activity's own window is not in the list yet, and takes the request all the same.
+        if (Build.VERSION.SDK_INT >= 30) return WindowInspector.getGlobalWindowViews().toSet() + window.decorView
+        // A held first frame shows its Modal too.
+        return (if (view.isHydrated || view.isSnapshotHeld) view.presentedWindows() else emptySet()) + window.decorView
+    }
+
+    private fun hideSystemBars() {
+        for (decor in ownWindows()) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                decor.windowInsetsController?.hide(WindowInsets.Type.systemBars())
+            } else {
+                @Suppress("DEPRECATION")
+                decor.systemUiVisibility = (decor.systemUiVisibility or BARS_HIDDEN) and BARS_KEPT.inv()
+            }
+        }
+    }
+
+    /** All of the window, with what the system bars cover. The app has the whole display. */
+    private fun windowBounds(): Rect {
+        if (Build.VERSION.SDK_INT >= 30) return windowManager.currentWindowMetrics.bounds
+        @Suppress("DEPRECATION")
+        val size = Point().also(windowManager.defaultDisplay::getRealSize)
+        return Rect(0, 0, size.x, size.y)
+    }
+
+    /**
+     * Runs [then] once no window of the app has a system bar and each is laid out without them. Android says so when
+     * the bars begin to fade, which takes 1.5 s: before a capture the runner waits until their pixels stand still.
+     */
+    private fun barsHiddenThen(then: () -> Unit) {
+        if (!fullWindow) return then()
+        hideSystemBars()
+        val end = SystemClock.uptimeMillis() + 10_000
+        fun poll() {
+            val waiting = ownWindows().filter { it.isLayoutRequested || it.rootWindowInsets?.let(::hasSystemBars) != false }
+            if (waiting.isEmpty()) return then()
+            if (SystemClock.uptimeMillis() > end) return fail("the system bars are not hidden after 10 s, in ${waiting.size} window(s)")
+            main.postDelayed(::poll, 50)
+        }
+        main.postDelayed(::poll, 50)
+    }
+
     private fun scrollThenDump() {
         if (innerScroll.isEmpty()) return dumpPhase(0)
         val got = JSONObject()
@@ -323,7 +389,7 @@ class Parity5Activity : Activity() {
 
     private fun dumpPhase(i: Int) {
         val name = if (i == 0) "hydrated" else "hydrated-again"
-        val tree = JSONObject(view.layoutDumpJson())
+        val tree = JSONObject(view.parityLayoutDumpJson())
         val m = view.metrics
         val adopted = m.bakedLoaded && m.viewsCreatedOnAdopt == 0
         val phaseStr = if (m.bakedLoaded) "adopted" else "mounted"
@@ -342,6 +408,14 @@ class Parity5Activity : Activity() {
             .put("tree", tree)
             .put("launch", launch)
             .put("adoption", adoption)
+        // As on iOS: the window that a Modal fills, and the page's place in it.
+        (tree.remove("presented") as? JSONObject)?.let {
+            val (w, h) = it.getJSONArray("window").let { a -> a.getDouble(0) to a.getDouble(1) }
+            val (x, y) = it.getJSONArray("root").let { a -> a.getDouble(0) to a.getDouble(1) }
+            val page = d.getJSONArray("viewport")
+            d.put("window", JSONArray(listOf(r3(w), r3(h))))
+                .put("viewportInWindow", JSONArray(listOf(r3(x), r3(y + d.getDouble("pageInView")), page.get(0), page.get(1))))
+        }
         innerScrolled?.let { d.put("innerScrolled", it) }
         write("$name.json", d)
         next = if (i == 0) {
@@ -369,11 +443,12 @@ class Parity5Activity : Activity() {
             .put("fontScale", r3(resources.configuration.fontScale.toDouble()))
             .put("colorScheme", scheme)
             .put("os", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) ${Build.MODEL}")
-            .put("window", JSONArray(listOf(r3(view.width / d), r3(view.height / d))))
+            .put("window", windowDp(d))
             .put("screen", JSONArray(listOf(at[0], at[1], view.width, view.height)))
             .put("page", JSONArray(listOf(at[0], at[1] + topPx, view.width, pageH)))
             .put("pageInView", r3(topPx / d))
             .put("errors", errors)
+        if (fullWindow) window.decorView.rootWindowInsets?.let { o.put("barsPx", JSONArray(barSizes(it).toList())) }
         // Read the pinned view itself so the bar and page geometry are checked independently.
         for (i in 0 until view.childCount) {
             val header = view.getChildAt(i) as? BakeHeaderView ?: continue
@@ -386,6 +461,12 @@ class Parity5Activity : Activity() {
             o.put("tabBar", JSONArray(listOf(0.0, r3((view.height - tabPx) / d), r3(view.width / d), r3(tabPx / d))))
         }
         return o
+    }
+
+    /** The real window of a full-window cell, else the view. */
+    private fun windowDp(d: Double): JSONArray {
+        val whole = if (fullWindow) windowBounds() else null
+        return JSONArray(listOf(r3((whole?.width() ?: view.width) / d), r3((whole?.height() ?: view.height) / d)))
     }
 
     private fun fail(message: String) {
@@ -402,6 +483,16 @@ class Parity5Activity : Activity() {
     private companion object {
         const val TAG = "Parity5"
         const val ACTION_NEXT = "com.bakenative.parity5.NEXT"
+
+        /** Before Android 11: no bars, also after a touch, and the layout does not leave room for them. */
+        @Suppress("DEPRECATION")
+        const val BARS_HIDDEN = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+
+        /** With it, which the window of a Modal has, the insets are those of the bars also while they are hidden. */
+        @Suppress("DEPRECATION")
+        const val BARS_KEPT = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         fun r3(v: Double) = Math.round(v * 1000.0) / 1000.0
     }
 }

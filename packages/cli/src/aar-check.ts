@@ -2,6 +2,8 @@
 // (guides/packaging.mdx, "Third-party libraries"). Reads the AAR directly (zip, ELF, manifest XML),
 // with no Android tools, so it runs anywhere `bake` does.
 import { inflateRawSync } from 'node:zlib';
+import { INTL_EXPORTS, intlLibraryName } from './intl-library-files.ts';
+import { intlInstead, missingIntlLibrary } from './missing-intl-library.ts';
 import {
   ANDROID_RUNTIME,
   type AndroidPackageIdentity,
@@ -341,6 +343,14 @@ export function checkAar(aar: Buffer, pkg: AarCheckPackage, runtime: AndroidRunt
       fix: declare(pkg, 'its classes', `"packages": ["${g}"]`),
     });
 
+  const intl = missingIntlLibrary(entries, 'jni/');
+  if (intl)
+    errors.push({
+      code: 'intl-library-missing',
+      message: `${intl.apis.map((api) => `Intl.${api}`).join(', ')} would throw at the first use on the phone: the package has no ${intl.library}`,
+      fix: intlInstead(intl.apis),
+    });
+
   // ---- native libraries
   const soEntries = entries.filter((e) => /^jni\/[^/]+\/[^/]+\.so$/.test(e.name));
   const soFiles = new Set(soEntries.map((e) => e.name.split('/').pop()!));
@@ -430,6 +440,20 @@ export function checkAar(aar: Buffer, pkg: AarCheckPackage, runtime: AndroidRunt
         message: `${e.name}: SONAME is ${elf.soname}, not its file name; a library that needs ${elf.soname} would find another package's copy`,
         fix: `link it with -Wl,-soname,${file}`,
       });
+    const isIntl = file === intlLibraryName(own);
+    const lacks = isIntl ? INTL_EXPORTS.filter((name) => !elf.exports.includes(name)) : [];
+    if (lacks.length)
+      errors.push({
+        code: 'intl-library-exports',
+        message: `${e.name} does not export ${lacks.join(' and ')}, so the runtime cannot use it as the feature's Intl library`,
+        fix: 'build the package with `bake package android`, which writes this file',
+      });
+    if (isIntl && elf.needed.includes('libc++_shared.so'))
+      errors.push({
+        code: 'intl-library-cxx',
+        message: `${e.name} needs libc++_shared.so, which the runtime AAR does not have: it would not load`,
+        fix: 'link its C++ runtime statically (-static-libstdc++), as `bake package android` does',
+      });
     for (const need of elf.needed) {
       if (
         SYSTEM_SO.has(need) ||
@@ -452,7 +476,11 @@ export function checkAar(aar: Buffer, pkg: AarCheckPackage, runtime: AndroidRunt
       });
     }
     const foreign = elf.exports.filter(
-      (s) => !s.startsWith('Java_') && !/^JNI_On(Load|Unload)$/.test(s) && !s.toLowerCase().startsWith(stem),
+      (s) =>
+        !s.startsWith('Java_') &&
+        !/^JNI_On(Load|Unload)$/.test(s) &&
+        !s.toLowerCase().startsWith(stem) &&
+        !(isIntl && INTL_EXPORTS.includes(s)),
     );
     if (foreign.length && !linkedAgainst.has(file))
       warnings.push({

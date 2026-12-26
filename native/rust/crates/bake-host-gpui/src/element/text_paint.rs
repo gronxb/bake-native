@@ -5,22 +5,26 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, Corners, FontStyle, Pixels, SharedString, TextRun, Window, point, px, size,
+    App, Bounds, FontStyle, Pixels, SharedString, TextRun, Window, point, px, size,
 };
 
+use crate::drawn_text::{gpui_fonts, painted_with};
 use crate::host::wrap_text_lines_styled;
 use crate::images::SvgImageCache;
-use crate::scene::PaintRecord;
+use crate::scene::{PaintContent, PaintRecord};
+use crate::text_lines::{LineRule, PageLine, fits_one_line, spaced_width};
 
 mod decoration;
+#[cfg(target_os = "macos")]
+mod glyph_shadow;
 mod raster;
 use decoration::DecoratedLine;
 use super::geometry::{
     argb_to_hsla, blink_aligned_paint_y, inset_bounds,
-    letter_spaced_glyph_x, light_on_dark_gamma_boost, preblend_argb_over_backdrop, raw_glyph_id,
+    letter_spaced_glyph_x, light_on_dark_gamma_boost, raw_glyph_id,
 };
 
-pub(super) struct TextPaintParams<'a> {
+pub(crate) struct TextPaintParams<'a> {
     pub rec: &'a PaintRecord,
     pub bounds: Bounds<Pixels>,
     pub text: &'a str,
@@ -39,6 +43,8 @@ pub(super) struct TextPaintParams<'a> {
     /// The text is only the "…" a cut line ends in, placed by the core. The bake-text raster draws
     /// the glyph the core measured. The GPUI text system measures and draws it as any text.
     pub inserted_ellipsis: bool,
+    /// A piece the core placed: a line of its own.
+    pub placed: bool,
     pub preserve_spaces: bool,
     pub nowrap: bool,
     pub word_break: u8,
@@ -54,7 +60,104 @@ pub(super) struct TextPaintParams<'a> {
 }
 
 impl<'a> TextPaintParams<'a> {
-    pub(super) fn fragment(&self, fragment: &'a crate::scene::StyledFragment) -> Self {
+    /// The whole text of `rec` with its box at `bounds`. `None`: the record has no text.
+    pub(crate) fn of_record(
+        rec: &'a PaintRecord,
+        bounds: Bounds<Pixels>,
+        default_font: Option<&'a str>,
+        ellipsis_cmap_glyph: Option<u32>,
+    ) -> Option<Self> {
+        let PaintContent::Text {
+            text,
+            color_argb,
+            font_size,
+            font_family,
+            font_weight,
+            font_synthesis_weight,
+            font_synthesis_style,
+            smoothing,
+            italic,
+            line_height,
+            text_align,
+            max_lines,
+            ellipsis,
+            preserve_spaces,
+            nowrap,
+            word_break,
+            rtl,
+            bg_argb,
+            text_decoration,
+            font_variant_numeric,
+            underline_offset,
+            letter_spacing,
+            insets,
+            ..
+        } = &rec.content
+        else {
+            return None;
+        };
+        Some(Self {
+            rec,
+            bounds,
+            text,
+            color_argb: *color_argb,
+            font_size: *font_size,
+            font_family,
+            font_weight: *font_weight,
+            font_synthesis_weight: *font_synthesis_weight,
+            font_synthesis_style: *font_synthesis_style,
+            smoothing: *smoothing,
+            italic: *italic,
+            line_height: *line_height,
+            text_align: *text_align,
+            max_lines: *max_lines,
+            ellipsis: *ellipsis,
+            inserted_ellipsis: false,
+            placed: false,
+            preserve_spaces: *preserve_spaces,
+            nowrap: *nowrap,
+            word_break: *word_break,
+            rtl: *rtl,
+            bg_argb: *bg_argb,
+            text_decoration: *text_decoration,
+            font_variant_numeric: *font_variant_numeric,
+            underline_offset: *underline_offset,
+            letter_spacing: *letter_spacing,
+            insets: *insets,
+            default_font,
+            ellipsis_cmap_glyph,
+        })
+    }
+
+    /// The pieces the core placed, or `None` where the painter breaks the text itself.
+    pub(crate) fn pieces(&self) -> Option<impl Iterator<Item = Self> + '_> {
+        let PaintContent::Text { fragments, inline_boxes, .. } = &self.rec.content else {
+            return None;
+        };
+        let placed = !fragments.is_empty() || !inline_boxes.is_empty();
+        placed.then(|| fragments.iter().map(|fragment| self.fragment(fragment)))
+    }
+
+    /// The rule for the lines of a text without pieces.
+    pub(crate) fn line_rule(&self) -> LineRule {
+        LineRule {
+            max_lines: self.max_lines,
+            ellipsis: self.ellipsis,
+            preserve_spaces: self.preserve_spaces,
+            nowrap: self.nowrap,
+            word_break: self.word_break,
+            letter_spacing: self.letter_spacing,
+        }
+    }
+
+    /// Keeps a line that the page broke and drew `x` px into the content box, for the copy behind a blur.
+    fn keep_line(&self, svg_cache: &RefCell<SvgImageCache>, text: &str, ellipsis: bool, x: f32) {
+        if !self.placed {
+            svg_cache.borrow_mut().page_lines.push(self.rec.node_ptr, PageLine { text, ellipsis, x });
+        }
+    }
+
+    fn fragment(&self, fragment: &'a crate::scene::StyledFragment) -> Self {
         let run = &fragment.run;
         let f = fragment.frame;
         Self {
@@ -74,36 +177,13 @@ impl<'a> TextPaintParams<'a> {
             max_lines: 1,
             ellipsis: false,
             inserted_ellipsis: fragment.is_ellipsis,
+            placed: true,
             nowrap: true,
             preserve_spaces: true,
             rtl: fragment.rtl,
             default_font: fragment.families.first().map(String::as_str).or(self.default_font),
             ..*self
         }
-    }
-
-    fn colors(&self) -> (u32, u32, f32) {
-        let group = self.rec.opacity_group.filter(|_| {
-            self.rec.opacity_group_has_ancestor_bg || self.rec.bg_argb >> 24 != 0
-        });
-        if let Some(g) = group {
-            let blend = |color| preblend_argb_over_backdrop(color, g.backdrop_argb, g.group_opacity);
-            (blend(self.color_argb), blend(self.bg_argb), g.inner_opacity)
-        } else {
-            (self.color_argb, self.bg_argb, self.rec.opacity)
-        }
-    }
-
-    fn fits_single(&self, width: f32, w: f32, h: f32, lh: f32) -> bool {
-        width <= w || (self.max_lines != 1 && h <= lh * 1.65 && width <= w + 8.0)
-    }
-}
-
-fn spaced_width(text: &str, width: f32, spacing: f32) -> f32 {
-    if spacing.abs() > 0.01 {
-        (width + spacing * text.chars().count() as f32).max(0.0)
-    } else {
-        width
     }
 }
 
@@ -149,15 +229,15 @@ fn paint_gpui_text(
     window: &mut Window,
     cx: &mut App,
 ) -> u32 {
-    let (eff_fg_argb, eff_bg_argb, opacity) = p.colors();
-    let color = argb_to_hsla(eff_fg_argb, opacity);
+    let colors = p.rec.text_colors(p.color_argb);
+    let color = argb_to_hsla(colors.paint, colors.opacity);
     let gamma_boost = if cfg!(target_os = "macos")
         && matches!(
             p.smoothing,
             bake_css::CssFontSmoothing::Auto | bake_css::CssFontSmoothing::SubpixelAntialiased
         )
     {
-        light_on_dark_gamma_boost(eff_fg_argb, eff_bg_argb)
+        light_on_dark_gamma_boost(colors.paint, p.rec.text_colors(p.bg_argb).paint)
     } else {
         0.0
     };
@@ -189,6 +269,9 @@ fn paint_gpui_text(
         x, width, baseline, font_size: p.font_size, ascent, underline_offset: p.underline_offset, scale,
     };
 
+    // By the way of `color`, which cuts channels off: without a faded parent the two must be equal.
+    #[cfg(target_os = "macos")]
+    let ink = u32::from(argb_to_hsla(colors.ink, 1.0).to_rgb()) >> 8;
     let shape_single = |s: &str, window: &mut Window| {
         let run = TextRun {
             len: s.len(),
@@ -214,7 +297,7 @@ fn paint_gpui_text(
             let mut cache = svg_cache.borrow_mut();
             let SvgImageCache { glyphs, base_dir, .. } = &mut *cache;
             if glyphs
-                .paint(window, base_dir.as_deref(), pos, face, glyph, size, color, p.smoothing)
+                .paint(window, base_dir.as_deref(), pos, face, glyph, size, color, ink, p.smoothing)
                 .is_some()
             {
                 return;
@@ -246,6 +329,7 @@ fn paint_gpui_text(
         );
         let baseline_y =
             draw_y + (lh_f + f32::from(shaped.ascent) - f32::from(shaped.descent)) * 0.5;
+        painted_with(svg_cache, p.rec.node_ptr, &gpui_fonts(window, shaped, resolved_fid));
         if has_underline {
             decorated(f32::from(seg_x), seg_w, baseline_y).paint_underline(color, window);
         }
@@ -254,88 +338,7 @@ fn paint_gpui_text(
         } else {
             #[cfg(target_os = "macos")]
             if !p.rec.css_effects.text_shadow.is_empty() {
-                let mut masks: Vec<(i32, i32, u32, u32, Vec<u8>)> = Vec::new();
-                let (mut min_x, mut min_y) = (i32::MAX, i32::MAX);
-                let (mut max_x, mut max_y) = (i32::MIN, i32::MIN);
-                {
-                    let mut cache = svg_cache.borrow_mut();
-                    let SvgImageCache { glyphs, base_dir, .. } = &mut *cache;
-                    for run in &shaped.runs {
-                        for glyph in &run.glyphs {
-                            if glyph.is_emoji {
-                                continue;
-                            }
-                            let gx = seg_x
-                                + px(letter_spaced_glyph_x(
-                                    seg_text,
-                                    glyph.index,
-                                    f32::from(glyph.position.x),
-                                    ls,
-                                ));
-                            let pos = point(gx, px(baseline_y));
-                            if let Some((lx, ty, gw, gh, alpha)) = glyphs.glyph_alpha(
-                                window,
-                                base_dir.as_deref(),
-                                pos,
-                                run.font_id,
-                                glyph.id,
-                                shaped.font_size,
-                                p.smoothing,
-                            ) {
-                                min_x = min_x.min(lx);
-                                min_y = min_y.min(ty);
-                                max_x = max_x.max(lx + gw as i32);
-                                max_y = max_y.max(ty + gh as i32);
-                                masks.push((lx, ty, gw, gh, alpha));
-                            }
-                        }
-                    }
-                }
-                if !masks.is_empty() && max_x > min_x && max_y > min_y {
-                    let cw = (max_x - min_x) as u32;
-                    let ch = (max_y - min_y) as u32;
-                    let mut combined = vec![0u8; (cw as usize) * (ch as usize)];
-                    for (lx, ty, gw, gh, alpha) in masks {
-                        for row in 0..gh {
-                            let dy = (ty - min_y) as u32 + row;
-                            for col in 0..gw {
-                                let dx = (lx - min_x) as u32 + col;
-                                let dst_i = (dy * cw + dx) as usize;
-                                let a = alpha[(row * gw + col) as usize];
-                                if a > combined[dst_i] {
-                                    combined[dst_i] = a;
-                                }
-                            }
-                        }
-                    }
-                    if let Some((img, ox, oy)) = crate::effects::raster_text_shadows(
-                        &combined,
-                        cw,
-                        ch,
-                        &p.rec.css_effects.text_shadow,
-                        scale,
-                    ) {
-                        let sw = img.width() as f32 / scale;
-                        let sh = img.height() as f32 / scale;
-                        let render_img = std::sync::Arc::new(gpui::RenderImage::new(
-                            smallvec::smallvec![image::Frame::new(img)],
-                        ));
-                        let s_bounds = Bounds {
-                            origin: point(
-                                px((min_x + ox) as f32 / scale),
-                                px((min_y + oy) as f32 / scale),
-                            ),
-                            size: size(px(sw), px(sh)),
-                        };
-                        let _ = window.paint_image(
-                            s_bounds,
-                            Corners::all(px(0.0)),
-                            render_img,
-                            0,
-                            false,
-                        );
-                    }
-                }
+                glyph_shadow::paint_glyph_shadow(p, seg_text, shaped, seg_x, baseline_y, svg_cache, window);
             }
             for run in &shaped.runs {
                 for glyph in &run.glyphs {
@@ -403,6 +406,7 @@ fn paint_gpui_text(
             2 => px(extra_w),
             _ => px(0.0),
         };
+        p.keep_line(svg_cache, s, has_ell, x_off.into());
         if !s.is_empty() {
             paint_segment(
                 s,
@@ -453,7 +457,7 @@ fn paint_gpui_text(
 
     let fits_single = !p.text.contains('\n') && {
         let width = spaced_width(p.text, shape_single(p.text, window).width.into(), ls);
-        p.fits_single(width, content_w, content_h, lh.into())
+        fits_one_line(width, [content_w, content_h], lh.into(), p.max_lines)
     };
     if fits_single {
         paint_line_str(p.text, false, text_bounds.origin.y, window, cx);
@@ -492,23 +496,12 @@ fn paint_gpui_text(
         );
         for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
             if line.is_empty() && !*has_ell {
+                p.keep_line(svg_cache, "", false, 0.0);
                 continue;
             }
             let y_pos = text_bounds.origin.y + lh * (idx as f32);
             paint_line_str(line, *has_ell, y_pos, window, cx);
         }
         wrapped.len() as u32
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::spaced_width;
-
-    #[test]
-    fn spacing_counts_characters_and_never_makes_a_negative_advance() {
-        assert_eq!(spaced_width("a글", 10., 2.), 14.);
-        assert_eq!(spaced_width("a글", 10., -6.), 0.);
-        assert_eq!(spaced_width("abc", 10., 0.01), 10.);
     }
 }

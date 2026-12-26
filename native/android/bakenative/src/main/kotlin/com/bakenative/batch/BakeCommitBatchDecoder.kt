@@ -70,6 +70,8 @@ internal class BakeCommitBatchDecoder(
         else -> throw IllegalArgumentException("op $op invalid flag $value")
     }
 
+    private fun unknown(tag: Int): Nothing = throw IllegalArgumentException("op $op unknown Android batch opcode $tag")
+
     private fun wide(): Long {
         val lo = int().toLong() and 0xffff_ffffL
         val hi = int().toLong() and 0xffff_ffffL
@@ -113,7 +115,7 @@ internal class BakeCommitBatchDecoder(
             if (index == input.ops) break
             op = index
             val tag = input.tag(index)
-            require(tag in OP_CREATE_VIEW..OP_SET_TEXT_INSETS && tag != OP_APPLY_PAINT) { "op $op unknown Android batch opcode $tag" }
+            if (tag !in OP_CREATE_VIEW..OP_LAST) unknown(tag)
             val view = wide()
             when (tag) {
                 OP_CREATE_VIEW -> {
@@ -151,7 +153,10 @@ internal class BakeCommitBatchDecoder(
                 OP_SET_TEXT -> text(view, sink)
                 OP_SET_TEXT_INSETS -> {
                     val p = takeFloats(4)
-                    sink?.setTextInsets(view, input.float(p), input.float(p + 1), input.float(p + 2), input.float(p + 3))
+                    val unbroken = flag()
+                    sink?.setTextInsets(
+                        view, input.float(p), input.float(p + 1), input.float(p + 2), input.float(p + 3), unbroken,
+                    )
                 }
                 OP_SET_IMAGE -> {
                     val fit = byte()
@@ -205,6 +210,10 @@ internal class BakeCommitBatchDecoder(
                     val animated = flag()
                     sink?.setScrollTo(view, input.float(p), input.float(p + 1), animated)
                 }
+                OP_SET_PAGE_HEIGHT -> {
+                    val height = input.float(takeFloats(1))
+                    sink?.setPageHeight(view, height)
+                }
                 OP_SET_LIST_CONFIG -> {
                     val count = int()
                     val horizontal = byte()
@@ -246,6 +255,7 @@ internal class BakeCommitBatchDecoder(
                     val focused = flag()
                     sink?.setFocus(view, focused)
                 }
+                else -> unknown(tag)
             }
         }
         require(i == input.ints && f == input.floats && s == input.ids) {
@@ -259,6 +269,7 @@ internal class BakeCommitBatchDecoder(
         val align = byte()
         val overflow = byte()
         val direction = byte()
+        // Bits 0 to 3: text-transform. Bit 4: unbroken lines.
         val transform = byte()
         val insets = takeFloats(4)
         require(count >= 0 && count <= (input.ints - i) / 4 &&
@@ -270,7 +281,8 @@ internal class BakeCommitBatchDecoder(
             val argb = int()
             val weight = int()
             require(weight in 0..65535) { "op $op invalid weight $weight" }
-            val italic = byte()
+            // Bit 0: italic. Bits 1 and 2: font-synthesis. Bit 3: joins the run before.
+            val style = byte()
             val decoration = byte()
             val p = takeFloats(3)
             val t = takeStrings(2)
@@ -281,11 +293,13 @@ internal class BakeCommitBatchDecoder(
                 run.fontFamily = input.string(t + 1)
                 run.argb = argb
                 run.weight = weight
-                run.italic = italic
+                run.italic = style and 1
                 run.textDecoration = decoration
                 run.fontSize = input.float(p)
                 run.letterSpacing = input.float(p + 1)
                 run.lineHeight = input.float(p + 2)
+                run.synthesis = (style shr 1) and 3
+                run.joinsPrevious = style and 8 != 0
                 runs.add(run)
             }
         }
@@ -294,7 +308,8 @@ internal class BakeCommitBatchDecoder(
         text.textAlign = align
         text.textOverflow = overflow
         text.direction = direction
-        text.textTransform = transform
+        text.textTransform = transform and 15
+        text.unbroken = transform and 16 != 0
         quad(text.insets, insets)
         sink.setText(view, text)
     }

@@ -160,6 +160,8 @@ final class BakeUIKitHost {
   /// `setLocale`; empty: forget the choice.
   var onSaveLocale: ((String) -> Void)?
   weak var pendingBlur: UIView?
+  /// A field that waits for its Modal: UIKit takes the focus from a view that is in no window.
+  weak var pendingFocus: UIView?
   var onKeyboardCommand: ((String, [Any]) -> Any?)?
   var onLoadChunk: ((String) -> Data?)?
   var onDrainWorkerEvents: (() -> Void)?
@@ -196,6 +198,8 @@ final class BakeUIKitHost {
   var handlerBindings: [OpaquePointer: HandlerBinding] = [:]
   let trackedBundleViews = NSHashTable<UIView>.weakObjects()
   var pendingCustomEvents: [PendingCustomEvent] = []
+  /// Images that loaded or failed before JavaScript could hear it. Asked again when it can.
+  let earlyImages = NSHashTable<BakeImageView>.weakObjects()
   /// Managed by `BakeNativeRootView`: false while baked Frame 0 is displayed prior to Hermes
   /// hydration so custom view events emitted on Frame 0 (e.g. `contentSizeChange`) are buffered
   /// and replayed once JS adopts the views.

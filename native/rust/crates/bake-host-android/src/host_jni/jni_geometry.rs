@@ -1,5 +1,5 @@
 //! Viewport, scroll and RecyclerView geometry reported by the UI thread.
-use super::instance::{hold, hold_mut, try_hold};
+use super::instance::{hold_mut, try_hold};
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::{JNI_TRUE, jboolean, jfloat, jint, jlong};
@@ -115,19 +115,6 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRaste
         Ok(arr) => arr.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeContentHeight<'local>(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-) -> jfloat {
-    if handle == 0 {
-        return 0.0;
-    }
-    let (_held, inst) = hold(handle);
-    inst.doc.content_height()
 }
 
 #[unsafe(no_mangle)]

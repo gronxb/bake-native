@@ -214,7 +214,7 @@ fn build_paint_content(
                 max_lines,
                 ellipsis: meta.map_or(
                     n.computed.text_overflow == 1 || n.computed.number_of_lines > 0,
-                    |m| m.text_overflow == 1,
+                    |m| m.text_overflow != 0,
                 ),
                 text_decoration: meta.map_or(n.computed.text_decoration, |m| m.text_decoration),
                 letter_spacing: clean_f32(

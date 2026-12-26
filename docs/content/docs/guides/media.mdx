@@ -52,11 +52,63 @@ export function AlbumArt(props) @{
 Import `AlbumArt` in your root component. Render `<AlbumArt avatarUrl={avatarUrl} />` with an HTTPS image URL.
 [Launch the screen](/docs/quick-start#run-the-counter) to compare the cover and avatar on your platforms.
 
+### Put text on a picture [#image-background]
+
+`<ImageBackground>` draws a picture behind its children. The picture fills the box, so give the box a size.
+
+<FrameworkTabs label="Text on a picture">
+<FrameworkTab value="React">
+
+```tsx title="src/AlbumHeader.tsx"
+import { ImageBackground, Text } from '@bake-native/react';
+import cover from './cover.png';
+
+export function AlbumHeader() {
+  return (
+    <ImageBackground
+      source={cover}
+      style={{ height: 180, justifyContent: 'flex-end', padding: 16 }}
+      imageStyle={{ opacity: 0.6 }}
+    >
+      <Text style={{ fontSize: 24, fontWeight: '700' }}>Night Drive</Text>
+    </ImageBackground>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/AlbumHeader.tsrx"
+import { ImageBackground, Text } from '@bake-native/octane';
+import cover from './cover.png';
+
+export function AlbumHeader() @{
+  <ImageBackground
+    source={cover}
+    style={{ height: 180, justifyContent: 'flex-end', padding: 16 }}
+    imageStyle={{ opacity: 0.6 }}
+  >
+    <Text style={{ fontSize: 24, fontWeight: '700' }}>Night Drive</Text>
+  </ImageBackground>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+This uses the same `src/cover.png`. Render `<AlbumHeader />` in your root component and [launch the screen](/docs/quick-start#run-the-counter):
+the title stands at the bottom left, on top of the cover.
+
+`style` and your class apply to the box, `imageStyle` to the picture. To place the box, set `position: 'absolute'` as on any `<View>`.
+
+### Sources, sizes and loading [#image-options]
+
 | Feature | Behavior |
 |---|---|
 | **Sources & formats** | Local `./path` (content-hashed into `assets/`), `https://`, `data:image/…`; PNG, JPEG, WebP, GIF (frame 1), SVG (`image-format`/`image-missing`/`image-outside` and [`image-svg-text`](/docs/reference/support#svg-text) fail builds) |
 | **Sizing & clipping** | Give remote images `width`/`height` or `aspect-ratio`; supports `resizeMode` (`cover`/`contain`/`stretch`/`center`), `object-fit` and `object-position` (in React, only in a `className`), `border-radius`, single-layer `background-image` |
-| **Loading & callbacks** | Native decodes images off-thread; `onLoad` / `onError` report completion; React first screens still need visible text/foreground |
+| **Loading & callbacks** | Native decodes images off-thread; `onLoad` / `onError` on `<Image>` report completion. As on the web, `event.target.naturalWidth` / `naturalHeight` is the size of the file in CSS px on iOS, Android, macOS, Windows and the web; it is 0 after an error; React first screens still need visible text/foreground |
 
 ### Network images on Android [#network-images-on-android]
 

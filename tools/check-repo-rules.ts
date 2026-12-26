@@ -6,7 +6,7 @@
 // tools/check-repo-rules.test.ts (one fixture that breaks it, one look-alike that does not).
 // The run over the whole repository also fails on an entry of a closed list (the E2E config, the
 // legacy configs, the pipelines, the workflow uploads, generated files, and the file-size ratchet)
-// that names no tracked file.
+// that names no tracked file, and on a registry module's Swift file that the committed Xcode project does not name.
 import { FLEX_FIX, FLEX_RULE, findFlexViolations } from './check-flex-direction.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -28,7 +28,13 @@ import {
   parseRatchetJson,
   readRatchetAtMergeBase,
 } from './file-size-ratchet.ts';
+import {
+  findModuleFolderViolations,
+  MODULE_FOLDERS_FIX,
+  MODULE_FOLDERS_RULE,
+} from './module-folders.ts';
 import { findUploadViolations, LISTED_WORKFLOWS, UPLOAD_FIX, UPLOAD_RULE } from './workflow-uploads.ts';
+import { findUnlistedSwift, XCODE_PROJECT, XCODE_PROJECT_FIX, XCODE_PROJECT_RULE } from './xcode-project-files.ts';
 
 export {
   FILE_SIZE_FIX,
@@ -57,7 +63,8 @@ const SCRIPTS = /\.(mjs|cjs|js|ts|tsx|sh|bash|zsh|ps1|psm1|py|rb)$/;
 const NATIVE_CXX = /\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$/;
 const ANDROID_BUILD = /(\.gradle|\.gradle\.kts|\.kt|\.java|CMakeLists\.txt|\.cmake|\.toml|\.c|\.cc|\.cpp|\.h|\.hpp)$/;
 /** Third-party sources kept as published; the rules are about our own code. */
-const VENDORED = /^(vendor\/|native\/rust\/vendor\/|examples\/pretext\/src\/vendor\/)|\/node_modules\//;
+const VENDORED =
+  /^(vendor\/|native\/rust\/vendor\/|packages\/cli\/vendor\/|examples\/pretext\/src\/vendor\/)|\/node_modules\//;
 
 // Words assembled from parts so this file and its test do not match themselves.
 const w = (...parts) => parts.join('');
@@ -291,6 +298,8 @@ export const RULE_FIXES = new Map<string, string>([
   ...RULES.map((r): [string, string] => [r.id, r.fix]),
   [FLEX_RULE, FLEX_FIX],
   [UPLOAD_RULE, UPLOAD_FIX],
+  [MODULE_FOLDERS_RULE, MODULE_FOLDERS_FIX],
+  [XCODE_PROJECT_RULE, XCODE_PROJECT_FIX],
   [FILE_SIZE_RULE_ID, FILE_SIZE_FIX],
 ]);
 
@@ -311,7 +320,10 @@ export function findViolations(file, text, rules = RULES, fileSizeOptions?) {
       }
     }
   }
-  if (rules === RULES) out.push(...findFlexViolations(path, text), ...findUploadViolations(path, text));
+  if (rules === RULES) {
+    out.push(...findFlexViolations(path, text), ...findUploadViolations(path, text));
+    out.push(...findModuleFolderViolations(path, text));
+  }
   if (rules === RULES || fileSizeOptions) {
     const ratchet = fileSizeOptions?.ratchet ?? FILE_SIZE_RATCHET;
     out.push(...findFileSizeViolations(path, text, { ...fileSizeOptions, ratchet }));
@@ -569,6 +581,7 @@ if (isMainModule()) {
   if (!fileArgs.length) {
     const existingTracked = tracked.filter((file) => existsSync(join(root, file)));
     issues.push(...listEntriesWithoutFile(existingTracked, ratchet));
+    issues.push(...findUnlistedSwift(existingTracked, readFileSync(join(root, XCODE_PROJECT), 'utf8')));
   }
 
   // Enforce shrink-only monotonicity against the merge-base ratchet when git history is available.

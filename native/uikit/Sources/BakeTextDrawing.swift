@@ -69,6 +69,7 @@ extension BakeText {
         )?.font ?? (f as CTFont))
       : (f as CTFont)
     let (firstBaselineY, lineH, ascent, descent) = lineMetrics(activeCTFont, meta: meta, scale: scale)
+    let drawnBaselineY = BakeTextLayoutLogic.deviceRow(firstBaselineY, scale: scale)
     let availW = max(0, bounds.width - contentInsets.left - contentInsets.right)
     let isSingle: Bool
     if rawText.utf8.contains(0x0A) {
@@ -107,7 +108,7 @@ extension BakeText {
       baselineY: firstBaselineY, fontSize: meta.font_size, ascent: ascent, offset: underlineOffset, scale: scale
     ).underline : nil
     if isSingle {
-      return padding.includingLine(boundsHeight: bounds.height, baseline: firstBaselineY,
+      return padding.includingLine(boundsHeight: bounds.height, baseline: drawnBaselineY,
                                    ascent: ascent, descent: descent, underline: underline)
     }
     guard let underline else { return padding }
@@ -136,7 +137,8 @@ extension BakeText {
     )
   }
 
-  /// Blink's floored device-pixel baseline below the top of a line box of height `lineH` at `scale`.
+  /// Blink's floored device-pixel baseline below the top of a line box of height `lineH` at `scale`. The inset
+  /// above it stays exact: `deviceRow` rounds the baseline of each line once, with the lines above.
   private func lineMetrics(_ font: CTFont, meta: bake_text_meta, scale: Double)
     -> (baselineY: CGFloat, lineHeight: Double, ascent: Double, descent: Double) {
     let m = BakeTextMeasure.metrics(font, scale: scale)
@@ -183,21 +185,13 @@ extension BakeText {
   /// Draws a `CTLine` shaped without `.kern`/`.tracking` (preserving GPOS kerning tables) while
   /// adding CSS `letter-spacing` after each glyph and painting CSS `text-shadow` layers underneath.
   func drawCTLine(_ line: CTLine, at origin: CGPoint, letterSpacing: Float, color: UIColor, in ctx: CGContext) {
-    func strokeOrDraw(_ drawBlock: () -> Void) {
-      if !textShadows.isEmpty {
-        for s in textShadows.reversed() {
-          ctx.saveGState()
-          // CoreGraphics shadow offsets live in default user space (y-down in UIKit).
-          ctx.setShadow(offset: CGSize(width: s.dx, height: s.dy), blur: s.blur, color: bakeColor(s.argb).cgColor)
-          drawBlock()
-          ctx.restoreGState()
-        }
-      }
-      drawBlock()
+    func paint(_ drawGlyphs: () -> Void) {
+      ctx.setFillColor(color.cgColor)
+      drawTextShadows(baseline: origin.y, fontSize: CGFloat(lastMeta?.font_size ?? 0), in: ctx, drawGlyphs)
+      drawGlyphs()
     }
     if abs(letterSpacing) <= 0.01 {
-      strokeOrDraw {
-        ctx.setFillColor(color.cgColor)
+      paint {
         ctx.textPosition = origin
         CTLineDraw(line, ctx)
       }
@@ -205,8 +199,7 @@ extension BakeText {
     }
     let ls = CGFloat(letterSpacing)
     let runs = (CTLineGetGlyphRuns(line) as? [CTRun]) ?? []
-    strokeOrDraw {
-      ctx.setFillColor(color.cgColor)
+    paint {
       var glyphIndex = 0
       for run in runs {
         let count = CTRunGetGlyphCount(run)
@@ -276,12 +269,13 @@ extension BakeText {
     lineWidth: CGFloat,
     baselineY: CGFloat,
     ascent: Double,
+    scale: Double,
     in ctx: CGContext
   ) {
     guard (textDecoration & 3) != 0, lineWidth > 0.5 else { return }
     ctx.setFillColor(color.cgColor)
     let lines = BakeTextTypography.decorationLines(
-      baselineY: baselineY, fontSize: fontSize, ascent: ascent, offset: underlineOffset, scale: textScale
+      baselineY: baselineY, fontSize: fontSize, ascent: ascent, offset: underlineOffset, scale: scale
     )
     if (textDecoration & 1) != 0 { fill(lines.underline) }
     if (textDecoration & 2) != 0 { fill(lines.lineThrough) }
@@ -332,6 +326,7 @@ extension BakeText {
         lineHeight: lineH
       )
       if fitsSingleLine {
+        let baselineY = BakeTextLayoutLogic.deviceRow(firstBaselineY, scale: scale)
         let lineX = BakeTextLayoutLogic.alignedLineX(
           alignment: lastMaxLines == 1 && lineW > availW ? (meta.direction == 1 ? .right : .left) : alignKind,
           insetLeft: contentInsets.left,
@@ -351,7 +346,7 @@ extension BakeText {
         let drawX = lineX + (offset ?? 0)
         drawCTLine(
           line,
-          at: CGPoint(x: drawX, y: bounds.height - firstBaselineY),
+          at: CGPoint(x: drawX, y: bounds.height - baselineY),
           letterSpacing: meta.letter_spacing,
           color: color,
           in: ctx
@@ -366,6 +361,7 @@ extension BakeText {
             lineWidth: max(0, lineW - trailingW),
             baselineY: firstBaselineY,
             ascent: ascent,
+            scale: scale,
             in: ctx
           )
         }
@@ -437,7 +433,8 @@ extension BakeText {
         availWidth: availW,
         lineWidth: visibleW
       )
-      let baselineY = firstBaselineY + CGFloat(Double(idx) * lineH)
+      let exactBaselineY = firstBaselineY + CGFloat(Double(idx) * lineH)
+      let baselineY = BakeTextLayoutLogic.deviceRow(exactBaselineY, scale: scale)
       drawCTLine(
         line,
         at: CGPoint(x: lineX, y: bounds.height - baselineY),
@@ -452,8 +449,9 @@ extension BakeText {
           color: color,
           lineX: lineX,
           lineWidth: visibleW,
-          baselineY: baselineY,
+          baselineY: exactBaselineY,
           ascent: ascent,
+          scale: scale,
           in: ctx
         )
       }
@@ -529,7 +527,8 @@ extension BakeText {
         availWidth: availW,
         lineWidth: totalW
       )
-      let baselineY = firstBaselineY + CGFloat(Double(idx) * lineH)
+      let exactBaselineY = firstBaselineY + CGFloat(Double(idx) * lineH)
+      let baselineY = BakeTextLayoutLogic.deviceRow(exactBaselineY, scale: scale)
       let yUp = bounds.height - baselineY
       ctx.setFillColor(color.cgColor)
       if isLast && meta.direction == 1 {
@@ -557,8 +556,9 @@ extension BakeText {
           color: color,
           lineX: lineX,
           lineWidth: totalW,
-          baselineY: baselineY,
+          baselineY: exactBaselineY,
           ascent: ascent,
+          scale: scale,
           in: ctx
         )
       }

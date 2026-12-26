@@ -43,8 +43,11 @@ export const MEASURE = () => {
   // right by that overflow and starts scrolled by it).
   const de0 = document.documentElement;
   const left = getComputedStyle(de0).direction === 'rtl' ? Math.max(0, de0.scrollWidth - de0.clientWidth) : 0;
-  const sx = window.scrollX + left,
-    sy = window.scrollY;
+  // An app embedded in a larger window (`rootInWindow`): page coordinates start at the root's corner.
+  const embedded = (globalThis as any).__parity5Root as { x: number; y: number; width: number; height: number };
+  const shownBox = embedded ?? { x: 0, y: 0, width: innerWidth, height: innerHeight };
+  const sx = window.scrollX + left - shownBox.x,
+    sy = window.scrollY - shownBox.y;
   const SKIP = new Set(['STYLE', 'SCRIPT', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'TITLE']);
   // Skip web-only hidden form-submission inputs (`<input type="checkbox|radio"
   // aria-hidden="true" tabindex="-1">` at opacity:0, pointer-events:none); native omits them
@@ -270,6 +273,24 @@ export const MEASURE = () => {
     }
     return false;
   };
+  // The colour of a layer whose own box does nothing but dim `under` (layer-paint.ts `dims`), else null: one
+  // plain translucent colour on a box with square corners, which nothing up to the parent they share fades,
+  // filters, blends, clips or moves. (A parent that holds the point is the layer itself, and paints more.)
+  const dimmingOf = (layer, under) => {
+    const cs = getComputedStyle(layer),
+      color = hex(cs.backgroundColor);
+    const square = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(
+      (corner) => !(parseFloat(cs[`border${corner}Radius`]) > 0),
+    );
+    if (allPaintsOf(layer).join() !== 'background' || !/^#.{6}(?!00|ff)..$/.test(color) || !square) return null;
+    if (transformed(layer)) return null;
+    for (let e = layer; e && !e.contains(under); e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (s.opacity !== '1' || s.mixBlendMode !== 'normal' || [s.filter, s.clipPath, s.maskImage].some(active))
+        return null;
+    }
+    return color;
+  };
   // `clip`: the part of the document the element's overflow ancestors leave visible (their
   // padding boxes intersected), when it cuts the element: a row scrolled out of a list is laid
   // out but not drawn, so compare.ts does not judge pixels by it.
@@ -365,8 +386,12 @@ export const MEASURE = () => {
       const field = fieldOf(c);
       if (field) {
         n.field = { shows: field.shows, text: field.text };
-        // The placeholder's own color: `color` above is the value's.
-        if (field.shows === 'placeholder') n.field.color = hex(getComputedStyle(c, '::placeholder').color);
+        // The placeholder's own color, with its opacity in the alpha: `color` above is the value's.
+        if (field.shows === 'placeholder') {
+          const ps = getComputedStyle(c, '::placeholder');
+          const solid = hex(ps.color);
+          n.field.color = solid.slice(0, 7) + h(parseInt(solid.slice(7), 16) * Number(ps.opacity));
+        }
         n.bands = field.bands;
       } else if (text) n.bands = drawn(c, c.childNodes);
       else n.bands = null;
@@ -429,10 +454,10 @@ export const MEASURE = () => {
       // descendants, the outermost box of that element that does not contain the node covers it.
       // compare.ts gives the pixels the layer paints to it, not to this node (layer-paint.ts).
       if (n.text || n.ownText) {
-        const vx0 = Math.max(r.left, 0),
-          vy0 = Math.max(r.top, 0),
-          vx1 = Math.min(r.right, innerWidth),
-          vy1 = Math.min(r.bottom, innerHeight);
+        const vx0 = Math.max(r.left, shownBox.x),
+          vy0 = Math.max(r.top, shownBox.y),
+          vx1 = Math.min(r.right, shownBox.x + shownBox.width),
+          vy1 = Math.min(r.bottom, shownBox.y + shownBox.height);
         const seen = new Map();
         const scrimSeen = new Set();
         if (vx1 - vx0 > 1 && vy1 - vy0 > 1) {
@@ -504,7 +529,7 @@ export const MEASURE = () => {
             }
           }
         }
-        if (seen.size) layered.push([n, seen]);
+        if (seen.size) layered.push([n, seen, c]);
       }
       if (overlays.length) n.overlays = overlays;
       out.push(n);
@@ -526,6 +551,19 @@ export const MEASURE = () => {
   const bodyPE = document.body.style.getPropertyValue('pointer-events');
   const bodyPEPriority = document.body.style.getPropertyPriority('pointer-events');
   if (bodyPE === 'none') document.body.style.removeProperty('pointer-events');
+  // A scrim that lets taps through (`pointer-events: none`, a Modal with passThrough) still dims
+  // the text under it, but hit testing never finds it: let it be hit while the layers are sampled.
+  const passThrough = [...document.body.querySelectorAll<HTMLElement>('*')]
+    .filter((el) => {
+      const cs = getComputedStyle(el);
+      return cs.pointerEvents === 'none' && /^#.{6}(?!00|ff)..$/.test(hex(cs.backgroundColor));
+    })
+    .map((el) => ({
+      el,
+      value: el.style.getPropertyValue('pointer-events'),
+      priority: el.style.getPropertyPriority('pointer-events'),
+    }));
+  for (const { el } of passThrough) el.style.setProperty('pointer-events', 'auto', 'important');
   try {
     const rootCount = walkChildren(root.children, root, '', '', null, 0);
     // React/Radix portals append to `document.body` outside `#root`, while native renders portals
@@ -536,24 +574,51 @@ export const MEASURE = () => {
       (c) => c !== root && !SKIP.has(c.tagName.toUpperCase()) && !c.hasAttribute('data-radix-focus-guard'),
     );
     walkChildren(bodyPortals, document.body, '', '', null, rootCount);
-    for (const [n, seen] of layered)
+    for (const [n, seen, c] of layered)
       n.layers = [...seen].map(([top, paints]) => {
         const q = top.getBoundingClientRect();
-        return { path: pathOf.get(top) ?? null, rect: [q.left + sx, q.top + sy, q.width, q.height], paints };
+        const dims = paints && dimmingOf(top, c);
+        return {
+          path: pathOf.get(top) ?? null,
+          rect: [q.left + sx, q.top + sy, q.width, q.height],
+          paints,
+          ...(dims ? { dims } : {}),
+        };
       });
   } finally {
+    for (const { el, value, priority } of passThrough) {
+      if (value) el.style.setProperty('pointer-events', value, priority);
+      else el.style.removeProperty('pointer-events');
+    }
     if (bodyPE === 'none') document.body.style.setProperty('pointer-events', bodyPE, bodyPEPriority);
+  }
+  // Inside a window, `vh` measures the window, where the host measures the root: which elements use it.
+  const viewportUnits = [];
+  if (embedded) {
+    const unit = /\d(?:[dsl]?v(?:h|b|min|max))\b/;
+    const selectors = [];
+    const collect = (rules) => {
+      for (const rule of rules) {
+        if (rule.style && unit.test(rule.style.cssText)) selectors.push(rule.selectorText);
+        if (rule.cssRules?.length) collect(rule.cssRules);
+      }
+    };
+    for (const sheet of document.styleSheets) collect(sheet.cssRules);
+    for (const [el, path] of pathOf)
+      if (unit.test(el.getAttribute('style') ?? '') || selectors.some((s) => s && el.matches(s)))
+        viewportUnits.push(path);
   }
   const de = document.documentElement;
   // `scroll`: the page's own scroll offset; the viewport capture starts there (compare.ts
   // moves the document-space rects by it to find a node's pixels).
   return {
-    viewport: [innerWidth, innerHeight],
+    viewport: [shownBox.width, shownBox.height],
     scale: devicePixelRatio,
     nodes: out,
-    document: [Math.max(de.scrollWidth, innerWidth), Math.max(de.scrollHeight, innerHeight)],
-    scroll: [sx, sy],
+    document: [Math.max(de.scrollWidth, innerWidth) - shownBox.x, Math.max(de.scrollHeight, innerHeight) - shownBox.y],
+    scroll: [sx + shownBox.x, sy + shownBox.y],
     bodyBackground: getComputedStyle(document.body).backgroundColor,
+    ...(embedded ? { viewportUnits } : {}),
   };
 };
 
@@ -601,12 +666,31 @@ const REPAINT_ALL = async (css) => {
   await frames();
 };
 
-export async function chromiumSnap(o) {
+/** The page at `root` ([x, y, width, height]) of a window: in the flow, so a fixed layer still fills the window. */
+const embeddedCSS = ([x, y, width]: number[]) =>
+  `body { display: flow-root !important; } #root { margin: ${y}px 0 0 ${x}px !important; width: ${width}px !important; }`;
+
+interface SnapOptions {
+  /** `window`: [width, height], `root`: [x, y, width, height]. Null: the page is all there is. */
+  rootInWindow?: { window: number[]; root: number[] } | null;
+  [option: string]: any;
+}
+interface Clip {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** With `o.rootInWindow`, Chromium's viewport is the whole window, with the page at `root`; captured and
+ *  measured is the page's part of it. */
+export async function chromiumSnap(o: SnapOptions) {
   const server = await serve(o.webDir);
   const browser = o.browser ?? (await chromium.launch({ args: chromiumArgs(o.scale) }));
+  const around = o.rootInWindow;
   try {
     const context = await browser.newContext({
-      viewport: { width: o.width, height: o.height },
+      viewport: around ? { width: around.window[0], height: around.window[1] } : { width: o.width, height: o.height },
       deviceScaleFactor: o.scale,
       colorScheme: o.scheme,
       reducedMotion: 'reduce',
@@ -616,7 +700,21 @@ export async function chromiumSnap(o) {
     // The native target this page is compared with, for a variant whose app differs by target.
     if (o.target) await context.addInitScript((target) => (globalThis.__parity5Target = target), o.target);
     const page = await context.newPage();
-    const result = await snapPage(o, page, server.url + 'index.html', `chromium ${browser.version()}`);
+    // Playwright takes a clip or none, but not null.
+    const clip = around ? { x: around.root[0], y: around.root[1], width: o.width, height: o.height } : undefined;
+    // In place before the page's first script, which may measure.
+    if (around)
+      await context.addInitScript(
+        ([root, css]) => {
+          (globalThis as any).__parity5Root = root;
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(css as string);
+          document.adoptedStyleSheets = [sheet];
+        },
+        [clip, embeddedCSS(around.root)] as const,
+      );
+    const shot = (path) => viewportShot(page, path, clip);
+    const result = await snapPage(o, page, server.url + 'index.html', `chromium ${browser.version()}`, shot);
     await context.close();
     return result;
   } finally {
@@ -631,13 +729,14 @@ export async function chromiumSnap(o) {
  * scroll origin is negative), so such a page is captured with CDP's `Page.captureScreenshot`,
  * which shows what the viewport shows.
  */
-async function viewportShot(page, path) {
+async function viewportShot(page, path, clip?: Clip) {
   const leftOverflow = await page.evaluate(
     () =>
       getComputedStyle(document.documentElement).direction === 'rtl' &&
       document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
-  if (!leftOverflow) return page.screenshot({ path, animations: 'disabled', caret: 'hide', scale: 'device' });
+  if (!leftOverflow) return page.screenshot({ path, clip, animations: 'disabled', caret: 'hide', scale: 'device' });
+  if (clip) throw new Error('a right-to-left page wider than its root is not captured inside a window');
   const cdp = await page.context().newCDPSession(page);
   try {
     const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
@@ -823,6 +922,7 @@ export async function snapPage(o, page, url, engine, shot = (path) => viewportSh
       document: m.document,
       scroll: m.scroll,
       bodyBackground: m.bodyBackground,
+      ...(m.viewportUnits ? { viewportUnits: m.viewportUnits } : {}),
       nodes: m.nodes,
     };
     await writeFile(o.json, JSON.stringify(result, null, 2));

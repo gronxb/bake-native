@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use gpui::{
     App, Bounds, Context, ElementInputHandler, EntityInputHandler, FocusHandle,
     Focusable, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent, ParentElement, Pixels,
-    Point, Render, SharedString, Styled, Subscription, Task, UTF16Selection, Window, WindowAppearance,
+    Point, Render, SharedString, Styled, Subscription, Task, UTF16Selection, Window,
     div, point, px, size,
 };
 
@@ -33,11 +33,6 @@ mod titlebar;
 pub use launch::{DesktopAppConfig, DesktopWindowKind, run_desktop_window};
 pub use titlebar::{TITLEBAR_HEIGHT, desktop_modal_insets};
 use titlebar::{render_titlebar, titlebar_above_modal};
-
-#[inline]
-fn appearance_is_dark(appearance: WindowAppearance) -> bool {
-    matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark)
-}
 
 /// Tracks whether host mutations processed in `tick_task` still need an accessibility tree sync
 /// because `Render::render` has not run since the mutation (for example while an OS window is
@@ -166,10 +161,10 @@ impl BakeGpuiView {
 
         // Live sync OS Dark / Light appearance changes into CSS `@media (prefers-color-scheme: dark)`.
         let appearance_sub = cx.observe_window_appearance(window, move |view, window, cx| {
-            let dark = appearance_is_dark(window.appearance());
             let scale = window.scale_factor();
             {
                 let mut h = view.host.borrow_mut();
+                let dark = h.fixed_dark.unwrap_or_else(|| crate::color_scheme::window_is_dark(window));
                 let rtl = h.is_right_to_left();
                 h.set_environment(dark, scale, rtl, "en-US");
                 if !font_scale_locked {
@@ -343,8 +338,9 @@ impl BakeGpuiView {
     fn sync_document(host: &BakeDesktopHost, svg_cache: &RefCell<SvgImageCache>, seen: &mut u64) {
         if *seen != host.document_epoch() {
             *seen = host.document_epoch();
-            *svg_cache.borrow_mut() =
-                SvgImageCache::with_shared(host.bundle_dir.clone(), host.shared_media_cache());
+            svg_cache
+                .borrow_mut()
+                .start_document(host.bundle_dir.clone(), host.shared_media_cache());
         }
     }
 }
@@ -494,7 +490,7 @@ impl Render for BakeGpuiView {
             };
             (
                 h.detect_page_background_argb(),
-                !h.has_visible_native_header(),
+                !h.doc.has_visible_banner(),
                 quit,
                 needs_next,
                 h.focused_is_text_input(),

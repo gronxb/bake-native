@@ -21,6 +21,8 @@ pub struct OwnedTextRun {
     pub text_decoration: u8,
     pub letter_spacing: f32,
     pub line_height: f32,
+    pub synthesis: u8,
+    pub joins_previous: bool,
 }
 
 impl OwnedTextRun {
@@ -37,6 +39,8 @@ impl OwnedTextRun {
             text_decoration: run.text_decoration,
             letter_spacing: run.letter_spacing,
             line_height: run.line_height,
+            synthesis: run.synthesis,
+            joins_previous: run.joins_previous,
         }
     }
 }
@@ -49,6 +53,7 @@ pub struct OwnedTextRuns {
     pub text_overflow: u8,
     pub direction: u8,
     pub text_transform: u8,
+    pub unbroken: bool,
     pub insets: [f32; 4],
 }
 
@@ -68,6 +73,7 @@ impl OwnedTextRuns {
             text_overflow: runs.text_overflow,
             direction: runs.direction,
             text_transform: runs.text_transform,
+            unbroken: runs.unbroken,
             insets: runs.insets,
         }
     }
@@ -307,6 +313,7 @@ pub enum HostCall {
     SetTextInsets {
         view: MockViewId,
         insets: [f32; 4],
+        unbroken: bool,
     },
     SetImage {
         view: MockViewId,
@@ -329,6 +336,11 @@ pub enum HostCall {
         x: f32,
         y: f32,
         animated: bool,
+    },
+    /// Only from a decoded Android batch. The mock keeps its own in `page_heights`.
+    SetPageHeight {
+        view: MockViewId,
+        height: f32,
     },
     SetTransformDirect {
         view: MockViewId,
@@ -382,6 +394,8 @@ pub struct MockViewState {
     pub kind: HostNodeKind,
     pub custom_type: u32,
     pub children: Vec<MockViewId>,
+    /// The view that has this one in `children`.
+    pub(crate) parent: Option<MockViewId>,
     pub frame: Option<Frame>,
     pub visual: Option<ResolvedVisual>,
     pub transform: Option<(Transform2D, f32, f32)>,
@@ -406,6 +420,7 @@ impl MockViewState {
             kind,
             custom_type,
             children: Vec::new(),
+            parent: None,
             frame: None,
             visual: None,
             transform: None,

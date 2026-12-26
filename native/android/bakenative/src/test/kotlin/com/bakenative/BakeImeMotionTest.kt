@@ -45,7 +45,7 @@ class BakeImeMotionTest {
             root.reportImeBelow30(it)
             true
         }
-        root.imeState.below30.animationsAreOn = { true }
+        root.imeState.movement.animationsAreOn = { true }
         root.imeState.below30.visibleBottom = VisibleBottom { visibleBottom }
         decor.addView(root)
         val field = EditText(activity)
@@ -191,7 +191,7 @@ class BakeImeMotionTest {
     @Test
     fun withAnimationsOffThereIsOnlyTheEnd() {
         val root = root()
-        root.imeState.below30.animationsAreOn = { false }
+        root.imeState.movement.animationsAreOn = { false }
         tell(500)
         tell(800)
         pass(400)

@@ -17,6 +17,7 @@ import {
 import { transform } from '@bake-native/core';
 import { SUPPORT } from 'bake-native/compiler';
 import { lowerViews } from '../compiler/lower-views.ts';
+import { buildFlags } from '../../core/test/build-flags.ts';
 import { octaneStyle } from './style.js';
 import { primitiveName } from './native-primitives.js';
 
@@ -93,7 +94,8 @@ test('web Pressable inherits typography and resets button margins at zero specif
   const rule = /:where\(\.bake-pressable\)\s*\{([^}]*)\}/.exec(css);
   assert.ok(rule);
   const declarations = rule[1].split(';').map((entry) => entry.trim());
-  for (const entry of ['font: inherit', 'color: inherit', 'margin: 0']) assert.ok(declarations.includes(entry), entry);
+  for (const entry of ['font: inherit', 'color: inherit', 'margin: 0', 'border: none'])
+    assert.ok(declarations.includes(entry), entry);
 });
 
 test('web Modal resets focus outline at zero specificity without overriding border', () => {
@@ -180,25 +182,9 @@ test('lowercase pass-through tags preserve the direct $ signal host template', a
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
-  for (const flag of [
-    'DIALOGS',
-    'ELEMENT_API',
-    'HOST_TEMPLATES',
-    'CANVAS',
-    'MEDIA',
-    'PAGE_ELEMENTS',
-    'PHASE_TIMINGS',
-    'POPOVER',
-    'VIEW_REF',
-    'VISIBILITY',
-    'WEB_CRYPTO',
-    'WEB_FETCH',
-  ]) {
-    vi.stubGlobal('__BAKE_' + flag + '__', false);
-  }
+  for (const [flag, on] of Object.entries(buildFlags(['__BAKE_DIRECT__']))) vi.stubGlobal(flag, on);
   const host = createMockHost();
   host.tryStyleTranslate = vi.fn(() => true);
-  vi.stubGlobal('__BAKE_DIRECT__', true);
   vi.stubGlobal('__bn', host);
   const { mount } = await import('./renderer.js');
   const linked = code

@@ -6,7 +6,9 @@
 //! and native host view hierarchies (UIKit / Android) paint and route hits in CSS tree order.
 
 
-use crate::node::Node;
+use std::cmp::Ordering;
+
+use crate::node::{KeyboardCarries, Node};
 use crate::overlay::OverlayStack;
 use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC, POSITION_STICKY};
 use crate::style_keys::{StyleKey, UNIT_AUTO};
@@ -21,6 +23,7 @@ pub(crate) fn paints_above_flow(node: &Node) -> bool {
     style.position != POSITION_STATIC
         || style.opacity < 1.0
         || style.establishes_fixed_cb()
+        || node.transforms_without_commit()
         || node.css_computed.as_ref().is_some_and(|css| {
             css.c1.isolation == bake_css::CssIsolation::Isolate
         })
@@ -68,7 +71,7 @@ pub(crate) unsafe fn establishes_stacking_context(node: *const Node, overlays: &
     let style = &n.computed;
     n.is_root
         || style.establishes_fixed_cb()
-        || n.direct_transform.is_some()
+        || n.transforms_without_commit()
         || style.opacity < 1.0
         || style.z_index != 0
         || n.style.get(StyleKey::ZIndex).is_some_and(|e| e.unit != UNIT_AUTO)
@@ -83,16 +86,18 @@ pub(crate) unsafe fn establishes_stacking_context(node: *const Node, overlays: &
         || overlays.is_open(node)
 }
 
-unsafe fn is_stacking_barrier(node: *const Node, overlays: &OverlayStack, fixed: bool) -> bool {
+/// `passes`: the overflow and the scrolling of `node` do not reach the box that asks.
+unsafe fn is_stacking_barrier(node: *const Node, overlays: &OverlayStack, passes: bool) -> bool {
     let n = &*node;
     let style = &n.computed;
     establishes_stacking_context(node, overlays)
         || style.clip_path_empty
         || style.inherited.pointer_events == 3
-        || (!fixed
+        || (!passes
             && (style.overflow_x != 0
                 || style.overflow_y != 0
-                || n.effective_view_kind() == VIEW_KIND_SCROLL))
+                || n.effective_view_kind() == VIEW_KIND_SCROLL
+                || matches!(n.keyboard_carries, KeyboardCarries::Contained | KeyboardCarries::Scrolled)))
         || (!n.parent.is_null() && (*n.parent).effective_view_kind() == VIEW_KIND_LIST)
         || matches!(
             n.effective_view_kind(),
@@ -113,8 +118,17 @@ fn is_zero_level_stop(anc: &Node) -> bool {
         || matches!(anc.a11y.role_override, Some(crate::a11y::AxRole::Button | crate::a11y::AxRole::Link))
 }
 
+/// Whether `node` is the containing block of an absolute box in it that no nearer box contains.
+fn contains_absolute(node: &Node) -> bool {
+    node.computed.position != POSITION_STATIC || node.computed.establishes_fixed_cb()
+}
+
 /// Returns the enclosing paint/host ancestor (`target != node.parent`) that `node` lifts into,
 /// or `None` when `node` stays attached to its immediate DOM parent.
+///
+/// CSS Overflow 3 §3: a box clips and scrolls only what it contains, so a box whose containing block
+/// lies outside `p` passes the overflow of `p`. A stacking context that is no containing block
+/// (`opacity`, `isolation`, `z-index` on a flex item) still holds, clips and scrolls all that is in it.
 pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> Option<*mut Node> {
     let n = &*node;
     if !can_lift(n) || n.parent.is_null() {
@@ -136,6 +150,8 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
 
     let fixed = n.computed.position == POSITION_FIXED;
     let zero_level = !fixed && n.computed.z_index == 0;
+    // Whether what is carried up here is laid out by a positioned box further out.
+    let mut absolute = n.computed.position == POSITION_ABSOLUTE;
     let mut p = dom_parent;
     while !p.is_null() {
         if (*p).is_root {
@@ -144,8 +160,16 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
         if (*p).removed || (*p).computed.is_hidden() || (fixed && overlays.is_modal(p)) {
             return None;
         }
-        if is_stacking_barrier(p, overlays, fixed) || (zero_level && is_zero_level_stop(&*p)) {
+        let style = &(*p).computed;
+        let contains = !absolute || contains_absolute(&*p);
+        // The content of a scroll view has no position of its own, but it moves all that the view scrolls.
+        let scrolled = (*p).keyboard_carries == KeyboardCarries::Scrolled
+            && !fixed && !(*p).parent.is_null() && contains_absolute(&*(*p).parent);
+        if scrolled || is_stacking_barrier(p, overlays, fixed || !contains) || (zero_level && is_zero_level_stop(&*p)) {
             return (p != dom_parent).then_some(p);
+        }
+        if contains {
+            absolute = style.position == POSITION_ABSOLUTE;
         }
         p = (*p).parent;
     }
@@ -153,7 +177,8 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
 }
 
 /// Sum of layout frame origins for DOM ancestors strictly between `child` and `host_ancestor`.
-/// Every skipped ancestor on a non-top-layer lift path has no transform, scroll, or sticky offset.
+/// Outside the top layer a skipped ancestor has no transform and no sticky offset. It can be scrolled,
+/// but then it does not contain `child` and does not move it, so its scroll offset is left out here.
 pub unsafe fn lifted_parent_offset(child: *const Node, host_ancestor: *const Node) -> (f32, f32) {
     let mut ox = 0.0f32;
     let mut oy = 0.0f32;
@@ -167,73 +192,135 @@ pub unsafe fn lifted_parent_offset(child: *const Node, host_ancestor: *const Nod
     (ox, oy)
 }
 
+/// The node whose host view holds the view of `node`, as the last commit placed it.
+pub unsafe fn host_parent(node: *const Node) -> *mut Node {
+    (*node).applied.lifted.map_or((*node).parent, |(p, _)| p)
+}
+
+/// Whether the content of `scroller` holds `node`, so that scrolling it moves `node`.
+pub(crate) unsafe fn scrolls_with(node: *const Node, scroller: *const Node) -> bool {
+    let mut at = host_parent(node);
+    while !at.is_null() && at as *const Node != scroller {
+        at = host_parent(at);
+    }
+    !at.is_null()
+}
+
+/// The scroll offsets that move the DOM parent's content but not `node`: those of the boxes it was
+/// lifted out of. A sum of `frame - parent scroll` along the DOM parents adds this for each node.
+pub unsafe fn passed_scroll(node: *const Node) -> (f32, f32) {
+    let (mut x, mut y) = (0., 0.);
+    let Some((host, _)) = (*node).applied.lifted else { return (x, y) };
+    let mut at = (*node).parent;
+    while !at.is_null() && at != host {
+        x += (*at).scroll_x;
+        y += (*at).scroll_y;
+        // What a skipped box was lifted out of itself does not move it either. This never jumps over
+        // `host`: only a positioned box is lifted, and from there up it stops wherever `node` stops.
+        at = host_parent(at);
+    }
+    (x, y)
+}
+
 /// Painting and hit testing use the same back-to-front order (CSS 2.2 Appendix E).
-/// Plain wrappers do not trap a positioned element; viewport-fixed content and the top layer
-/// also escape overflow clips.
+/// Plain wrappers do not trap a positioned element; the top layer and what a clipping box does not
+/// contain also escape overflow clips.
 pub unsafe fn paint_children(parent: *const Node, overlays: &OverlayStack) -> Vec<*mut Node> {
     let mut items = Vec::new();
     collect_order(parent, overlays, &mut items);
-    items.into_iter().map(|(n, _, _)| n).collect()
+    items.into_iter().map(|(n, _)| n).collect()
 }
 
-pub(crate) unsafe fn stack_key(c: *mut Node, parent: *const Node, overlays: &OverlayStack, order: i32) -> (i32,bool,i32) {
+pub(crate) unsafe fn stack_key(c: *mut Node, parent: *const Node, overlays: &OverlayStack) -> (i32, bool) {
     let style = &(*c).computed;
     let positioned = paints_above_flow(&*c)
         || (matches!((*parent).computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID)
             && (*c).parent as *const Node == parent
             && (*c).css_computed.as_ref().is_some_and(|css| css.z_index.is_some()));
     let z = overlays.top_layer_rank(c).map_or(style.z_index, |rank| 100_000 + rank as i32 * 10);
-    (z, z == 0 && positioned, order)
+    (z, z == 0 && positioned)
 }
 
-pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack, items: &mut Vec<(*mut Node,i32,usize)>) {
+pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack, items: &mut Vec<(*mut Node, usize)>) {
     items.clear();
-    visit_children(parent, overlays, |child, order| items.push((child, order, items.len())));
+    let reordered = visit_children(parent, overlays, |child| items.push((child, items.len())));
     // At stack level zero, positioned boxes and stacking contexts paint after
-    // in-flow content. Flex and grid use order-modified document order for ties.
-    items.sort_unstable_by_key(|&(c, order, index)| (stack_key(c,parent,overlays,order), index));
+    // in-flow content. Ties use order-modified document order.
+    items.sort_unstable_by(|&(a, at), &(b, bt)| {
+        let level = stack_key(a, parent, overlays).cmp(&stack_key(b, parent, overlays));
+        let level = if reordered { level.then_with(|| flex_order(a, b, parent)) } else { level };
+        level.then(at.cmp(&bt))
+    });
 }
 
-/// Visit paint children including lifted descendants, without sorting or allocating.
+/// The `order` that counts for painting. A box out of the flow is painted as with `order: 0`
+/// (CSS Display 3 §3).
+pub(crate) fn paint_order_value(node: &Node) -> i32 {
+    if matches!(node.computed.position, POSITION_ABSOLUTE | POSITION_FIXED) { 0 } else { node.computed.order }
+}
+
+/// How `order` places two descendants of `top`: by the two children that hold them in the closest box
+/// that holds both. `Equal` when that box does not reorder its children, or when one holds the other.
+unsafe fn flex_order(mut a: *const Node, mut b: *const Node, top: *const Node) -> Ordering {
+    let depth = |mut node: *const Node| {
+        let mut depth = 0u32;
+        while node != top {
+            node = (*node).parent;
+            depth += 1;
+        }
+        depth
+    };
+    let (da, db) = (depth(a), depth(b));
+    for _ in db..da { a = (*a).parent; }
+    for _ in da..db { b = (*b).parent; }
+    if a == b {
+        return Ordering::Equal;
+    }
+    while (*a).parent != (*b).parent {
+        (a, b) = ((*a).parent, (*b).parent);
+    }
+    if (*(*a).parent).layout_reordered { paint_order_value(&*a).cmp(&paint_order_value(&*b)) } else { Ordering::Equal }
+}
+
+/// Visit paint children including lifted descendants in document order, without sorting or allocating.
+/// Returns whether a box on the way reorders its children.
 pub(crate) unsafe fn visit_children(
     parent: *const Node,
     overlays: &OverlayStack,
-    mut visit: impl FnMut(*mut Node, i32),
-) {
+    mut visit: impl FnMut(*mut Node),
+) -> bool {
     unsafe fn collect(
         cur: *const Node,
         target: *const Node,
         overlays: &OverlayStack,
-        visit: &mut impl FnMut(*mut Node, i32),
-        order: i32,
-    ) {
+        visit: &mut impl FnMut(*mut Node),
+    ) -> bool {
+        let mut reordered = (*cur).layout_reordered;
         for &child in &(*cur).children {
             if lift_target(child, overlays).is_some_and(|t| t as *const Node == target) {
-                visit(child, order);
+                visit(child);
             }
             if (*child).applied.has_lift_candidate
                 && (!overlays.entries.is_empty() || !is_stacking_barrier(child, overlays, true))
             {
-                collect(child, target, overlays, visit, order);
+                reordered |= collect(child, target, overlays, visit);
             }
         }
+        reordered
     }
 
-    let ordered = matches!(
-        (*parent).computed.display,
-        DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
-    );
+    let mut reordered = (*parent).layout_reordered;
     for &child in &(*parent).children {
-        let order = if ordered { (*child).computed.order } else { 0 };
         if lift_target(child, overlays).is_none() {
-            visit(child, order);
+            visit(child);
         }
         if (*child).applied.has_lift_candidate
             && (!overlays.entries.is_empty() || !is_stacking_barrier(child, overlays, true))
         {
-            collect(child, parent, overlays, &mut visit, order);
+            reordered |= collect(child, parent, overlays, &mut visit);
         }
     }
+    reordered
 }
 
 #[cfg(test)]

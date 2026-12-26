@@ -1,7 +1,10 @@
 package com.bakenative.batch
 
+import com.bakenative.FONT_SYNTHESIS_ALL
+import com.bakenative.FONT_SYNTHESIS_WEIGHT
 import com.bakenative.batch.DecodedBatchOp.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,13 +12,13 @@ import org.junit.Test
 class BakeCommitBatchDecoderTest {
     // Literal lanes from bake-host-android/src/batch/tests.rs, independent of Kotlin tags.
     private val name = "한글\u0000🌄"
-    private val ops = byteArrayOf(1, 3, 5, 8, 8, 9, 10, 11, 11, 17, 12, 12, 7, 13, 18, 19, 4, 2)
+    private val ops = byteArrayOf(1, 3, 5, 8, 8, 9, 10, 11, 11, 17, 12, 12, 7, 13, 18, 19, 20, 4, 2)
     private val ints = intArrayOf(
         2, 0, 12, 501,
         1, 0, 2, 0, 7,
         2, 0,
-        2, 0, 2, 4, 3, 2, 1, 0,
-        0xff00_0102.toInt(), 700, 1, 2, 0x80ee_aa22.toInt(), 500, 0, 1,
+        2, 0, 2, 4, 3, 2, 1, 3 or (1 shl 4),
+        0xff00_0102.toInt(), 700, 3, 2, 0x80ee_aa22.toInt(), 500, 14, 1,
         2, 0, 0, 0, 0, 0, 0, 0,
         2, 0, 2,
         2, 0, 3, 0xff00_0080.toInt(), 1, 0, 1, 0, 1,
@@ -26,7 +29,8 @@ class BakeCommitBatchDecoderTest {
         2, 0, 1, 15, 2, 0, 0,
         2, 0,
         2, 0, 1, 2, 0, 0,
-        2, 0,
+        2, 0, 1,
+        1, 0,
         1, 0, 2, 0, 2, 0,
     )
     private val floats = floatArrayOf(
@@ -39,6 +43,7 @@ class BakeCommitBatchDecoderTest {
         1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f,
         15f, 16f,
         17f, 18f, 19f, 20f,
+        21f,
     )
     private val strings = arrayOf(
         name, "serif", "Example", "", name, name, "Example", name, "", name, "42", "id", "Example",
@@ -56,10 +61,10 @@ class BakeCommitBatchDecoderTest {
             CreateView(2, HostNodeKind.Custom, 501),
             InsertChild(1, 2, 7),
             SetFrame(2, 11f, 12f, 13f, 14f),
-            SetText(2, DecodedTextRuns(4, 3, 2, 1, 0, quad, listOf(
-                DecodedTextRun(name, "serif", 0xff00_0102.toInt(), 700, 1, 2, 18.5f, -0.25f, 24f),
-                DecodedTextRun("Example", "", 0x80ee_aa22.toInt(), 500, 0, 1, 12f, 0.5f, 15f),
-            ))),
+            SetText(2, DecodedTextRuns(4, 3, 2, 1, 3, quad, listOf(
+                DecodedTextRun(name, "serif", 0xff00_0102.toInt(), 700, 1, 2, 18.5f, -0.25f, 24f, FONT_SYNTHESIS_WEIGHT),
+                DecodedTextRun("Example", "", 0x80ee_aa22.toInt(), 500, 0, 1, 12f, 0.5f, 15f, FONT_SYNTHESIS_ALL, true),
+            ), true)),
             SetText(2, DecodedTextRuns(0, 0, 0, 0, 0, FloatQuad(0f, 0f, 0f, 0f), emptyList())),
             SetImage(2, DecodedImage(2, name, 0.25f, 6f, 0.75f, -5f, FloatQuad(4f, 3f, 2f, 1f))),
             SetControl(2, DecodedControlPatch(
@@ -74,7 +79,8 @@ class BakeCommitBatchDecoderTest {
             SetTransform(2, DecodedTransform2D(1f, 2f, 3f, 4f, 5f, 6f), 7f, 8f),
             SetScrollTo(2, 15f, 16f, true),
             SetFocus(2, false),
-            SetTextInsets(2, 17f, 18f, 19f, 20f),
+            SetTextInsets(2, 17f, 18f, 19f, 20f, true),
+            SetPageHeight(1, 21f),
             RemoveChild(1, 2),
             ReleaseView(2),
         ), decoded)
@@ -172,12 +178,21 @@ class BakeCommitBatchDecoderTest {
         assertTrue(decodeCommitBatchToList(byteArrayOf(), intArrayOf(), floatArrayOf(), emptyArray()).isEmpty())
     }
 
+    /** The generator writes `OP_LAST` from the list that Rust writes its commands from. 6 is paint, which comes in the prefix. */
+    @Test
+    fun knowsEveryCommandOfRust() {
+        for (tag in (1..OP_LAST) - 6) {
+            val error = runCatching {
+                decodeCommitBatchToList(byteArrayOf(tag.toByte()), intArrayOf(1, 0), floatArrayOf(), emptyArray())
+            }.exceptionOrNull()
+            assertFalse("command $tag: $error", error?.message.orEmpty().contains("unknown"))
+        }
+    }
+
     @Test
     fun rejectsInvalidEnumsFlagsCountsAndNarrowIntegers() {
-        for (tag in listOf(0, 6, 20, 255)) {
-            assertTrue(reject(tags = ops + tag.toByte()).contains("opcode $tag"))
-        }
         fun bad(tag: Int, vararg data: Int) = reject(byteArrayOf(tag.toByte()), intArrayOf(1, 0) + data)
+        for (tag in listOf(0, 6, OP_LAST + 1, 255)) assertTrue(bad(tag).contains("opcode $tag"))
         assertTrue(bad(1, 14, 0).contains("view kind"))
         assertTrue(bad(10, 6).contains("control kind"))
         for (tag in listOf(12, 13, 15, 18)) assertTrue(bad(tag, 2).contains("flag"))
@@ -186,6 +201,7 @@ class BakeCommitBatchDecoderTest {
             assertTrue(bad(11, 0, 0, n).contains("float count"))
         }
         assertTrue(bad(14, 1, 256, 1).contains("byte"))
+        assertTrue(bad(19, 2).contains("flag"))
         assertTrue(bad(8, 1, 0, 0, 0, 0, 0, 0, 65536, 0, 0).contains("weight"))
     }
 

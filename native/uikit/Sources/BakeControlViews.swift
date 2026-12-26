@@ -10,6 +10,13 @@ final class BakeTransparentMask: CALayer {}
 
 @MainActor
 final class BakeControlContainer: UIView, BakeFramedView {
+  /// The size that this iOS draws a switch in, which it does not change: read once per process.
+  static let platformSwitchSize: CGSize = {
+    let toggle = UISwitch()
+    toggle.sizeToFit()
+    return toggle.bounds.size
+  }()
+
   private var activeKind: BakeControlKind = .toggle
   private var switchControl: UISwitch?
   private var checkButton: UIButton?
@@ -74,7 +81,6 @@ final class BakeControlContainer: UIView, BakeFramedView {
   /// progress bar), as on Android (BakeControlView) and the GPUI host.
   func applyVisual(_ visual: bake_applied_visual) {
     bakeApplyLayers(self, visual)
-    isUserInteractionEnabled = (visual.border_curve & 0x08) == 0
     // `opacity: 0` hides a control from sight only: Chromium still hit-tests it and exposes it to
     // accessibility (a transparent <select> laid over a drawn field opens the platform's menu).
     // UIKit drops a view under 0.01 alpha from both, so the control is drawn through an empty
@@ -141,6 +147,12 @@ final class BakeControlContainer: UIView, BakeFramedView {
   }
 
   private var lastRadioActivateTime: CFTimeInterval = 0
+
+  /// It asks for itself, as `BakeCollectionList` does, so it also works directly in a container view of an app.
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard let hit = super.hitTest(point, with: event), !bakeLeaves(hit) else { return nil }
+    return hit
+  }
 
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
     if activeKind == .radio || activeKind == .checkbox {

@@ -1,21 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import {
-  buildFindings,
-  reaching,
-  swiftUiSuspects,
-  withBuildSwiftUiFindings,
-} from '../src/swift-ui-dev.ts';
+import { buildFindings, reaching, swiftUiSuspects, withBuildSwiftUiFindings } from '../src/swift-ui-dev.ts';
 
 const finding = (id: string, file: string, line = 1) => ({ id, file, line, column: 1, message: id });
 
-test('a dev build suspects the files it reports SwiftUI in, and the Octane SwiftUI imports, off Apple targets', () => {
+test('a dev build suspects the files it reports SwiftUI in, and the Octane SwiftUI imports, off iOS', () => {
   const errors = [finding('ui-swift-ui-target', 'src/Menu.tsx', 3), finding('react-style', 'src/App.tsx')];
   const imports = [{ file: 'src/Menu.tsrx', line: 1, column: 1, module: '@bake-native/octane/ui/swift-ui' }];
   assert.deepEqual(swiftUiSuspects('android', errors, imports), ['src/Menu.tsx', 'src/Menu.tsrx']);
-  assert.deepEqual(swiftUiSuspects('windows', [finding('ui-swift-ui-target', 'src/Menu.tsx'), finding('ui-swift-ui-target', 'src/Menu.tsx', 4)], []), ['src/Menu.tsx']);
+  assert.deepEqual(
+    swiftUiSuspects(
+      'windows',
+      [finding('ui-swift-ui-target', 'src/Menu.tsx'), finding('ui-swift-ui-target', 'src/Menu.tsx', 4)],
+      [],
+    ),
+    ['src/Menu.tsx'],
+  );
   assert.deepEqual(swiftUiSuspects('ios', errors, imports), []);
-  assert.deepEqual(swiftUiSuspects('mac', errors, imports), []);
+  assert.deepEqual(swiftUiSuspects('mac', errors, imports), ['src/Menu.tsx', 'src/Menu.tsrx']);
   assert.deepEqual(swiftUiSuspects('android', [finding('react-style', 'src/App.tsx')], []), []);
 });
 
@@ -57,7 +59,11 @@ test('the modules that reach a target: its importers, theirs, and itself, throug
     ['/app/Menu.tsx', ['/app/Inner.tsx', '/app/Screen.tsx']],
     ['/app/Other.tsx', ['/app/util.ts']],
   ]);
-  assert.deepEqual([...reaching(imports, ['/app/Menu.tsx'])].sort(), ['/app/App.tsx', '/app/Menu.tsx', '/app/Screen.tsx']);
+  assert.deepEqual([...reaching(imports, ['/app/Menu.tsx'])].sort(), [
+    '/app/App.tsx',
+    '/app/Menu.tsx',
+    '/app/Screen.tsx',
+  ]);
   assert.deepEqual([...reaching(imports, ['/app/util.ts'])].sort(), ['/app/App.tsx', '/app/Other.tsx', '/app/util.ts']);
   assert.deepEqual([...reaching(imports, [])], []);
 });

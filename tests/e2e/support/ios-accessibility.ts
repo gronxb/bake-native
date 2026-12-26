@@ -11,6 +11,8 @@ interface UIKitNode {
   traits: string[];
   level?: number;
   containerType?: string;
+  /** Containers only, in window coordinates. */
+  frame?: { x: number; y: number; width: number; height: number };
   children?: UIKitNode[];
 }
 

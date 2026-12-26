@@ -1,7 +1,55 @@
 use super::*;
 
 impl DocCore {
+    /// Whether at least one connected `role="banner"` node is currently visible.
+    /// Maintained incrementally on banner add, remove, role change, and visibility transitions.
+    #[inline]
+    pub fn has_visible_banner(&self) -> bool {
+        self.has_visible_banner
+    }
+
+    pub(super) unsafe fn sync_banner_role(&mut self, node: *mut Node, is_banner: bool) {
+        if is_banner {
+            if !self.banners.contains(&node) {
+                self.banners.push(node);
+            }
+        } else if let Some(pos) = self.banners.iter().position(|&b| b == node) {
+            self.banners.swap_remove(pos);
+        }
+        self.recompute_visible_banner();
+    }
+
+    pub(super) unsafe fn recompute_visible_banner(&mut self) {
+        let root = self.root;
+        self.has_visible_banner = self.banners.iter().any(|&node| {
+            if node.is_null()
+                || (*node).removed
+                || (*node).a11y.role_override != Some(AxRole::Banner)
+                || (*node).computed.is_hidden()
+            {
+                return false;
+            }
+            if node == root {
+                return true;
+            }
+            let mut cur = (*node).parent;
+            while !cur.is_null() {
+                if (*cur).removed || (!(*cur).is_root && (*cur).computed.display == DISPLAY_NONE) {
+                    return false;
+                }
+                if cur == root {
+                    return true;
+                }
+                cur = (*cur).parent;
+            }
+            false
+        });
+    }
+
     unsafe fn clear_node_references(&mut self, node: *mut Node) {
+        if (*node).a11y.role_override == Some(AxRole::Banner) {
+            self.sync_banner_role(node, false);
+        }
         self.overlays.remove_node(node);
         self.place_layers();
         self.input.clear_node(node);
@@ -10,6 +58,8 @@ impl DocCore {
             self.parked.retain(|&(moved, _)| moved != node);
         }
         self.keyboard.remove(node);
+        self.forget_scroll_wish(node);
+        self.child_changes.forget(node);
     }
 
     /// Link a new child or finish a move after detaching its old view.
@@ -23,7 +73,7 @@ impl DocCore {
             (*child).attached_to_tree = true;
         }
         (*child).parent = parent;
-        let children = &mut (*parent).children;
+        let children = &(*parent).children;
         let index = if before.is_null() {
             // Appends precede the generated ::after box.
             children.len() - usize::from(children.last().is_some_and(|&c| {
@@ -32,14 +82,16 @@ impl DocCore {
         } else {
             children.iter().position(|&c| c == before).unwrap_or(children.len())
         };
-        children.insert(index, child);
+        let after = children.len() - index;
+        self.note_child_change(parent, index, after);
+        (*parent).children.insert(index, child);
 
         self.layout_state.invalidate();
         mark_dirty(child, DIRTY_INHERIT | DIRTY_LAYOUT);
         mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
-        if touches_label(parent, child, false) {
-            mark_dirty(parent, DIRTY_A11Y);
-            self.labels_dirty = true;
+        self.rename_by_child(child, false);
+        if !self.banners.is_empty() {
+            self.recompute_visible_banner();
         }
     }
 
@@ -139,11 +191,15 @@ impl<H: NativeHostConfig> Doc<H> {
             self.input.set_active(std::ptr::null_mut());
         }
         if !old_parent.is_null() {
+            self.page_background_changed(page_background::Change::Moved);
             self.forget_moved_press(child);
             if let Some(pos) = (*old_parent).children.iter().position(|&c| c == child) {
+                self.note_child_change(old_parent, pos, (*old_parent).children.len() - pos - 1);
                 (*old_parent).children.remove(pos);
             }
+            self.rename_by_child(child, old_parent != parent);
             if old_parent != parent {
+                self.restyle_moved(child);
                 (*child).list_slot_binding = crate::node::ListSlotBinding::Default;
             }
             // As the DOM's `moveBefore`: a move keeps the state of the view. A new order under the
@@ -166,12 +222,12 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         if let Some(pos) = (*parent).children.iter().position(|&c| c == child) {
+            self.note_child_change(parent, pos, (*parent).children.len() - pos - 1);
             (*parent).children.remove(pos);
         }
+        self.page_background_changed(page_background::Change::Removed);
         self.detach_view(child);
-        if touches_label(parent, child, true) {
-            self.labels_dirty = true;
-        }
+        self.rename_by_child(child, true);
         self.detach_subtree(child);
         self.layout_state.invalidate();
         mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
@@ -181,7 +237,10 @@ impl<H: NativeHostConfig> Doc<H> {
         if parent.is_null() {
             return;
         }
+        self.note_child_change(parent, 0, 0);
         let children: Vec<*mut Node> = std::mem::take(&mut (*parent).children);
+        self.page_background_changed(page_background::Change::Cleared);
+        self.rename_by_cleared(&children);
         for child in children {
             self.detach_view(child);
             self.detach_subtree(child);
@@ -364,6 +423,68 @@ mod tests {
             assert!(doc.host.calls.iter().any(|call| matches!(
                 call, bake_host::HostCall::SetCustom { payload, .. } if payload.floats == [3., 5.]
             )));
+        }
+    }
+
+    #[test]
+    fn has_visible_banner_tracks_add_hide_show_and_remove() {
+        let mut doc = Doc::new_with_host(bake_host::MockHostConfig::new(), bake_host::MockHostConfig::ROOT_ID);
+        unsafe {
+            let root = doc.root;
+            assert!(!doc.has_visible_banner());
+
+            // Detached banner does not count until connected.
+            let banner = doc.create_node(Tag::View);
+            doc.set_attr(banner, "role", Some("banner"));
+            assert!(!doc.has_visible_banner());
+
+            // Add: connecting makes it visible.
+            doc.insert_node(root, banner, std::ptr::null_mut());
+            doc.commit(390., 844.);
+            assert!(doc.has_visible_banner());
+
+            // Hide via display: none, then show again.
+            doc.update_style(banner, StyleKey::Display, DISPLAY_NONE as f64, UNIT_POINT);
+            doc.commit(390., 844.);
+            assert!(!doc.has_visible_banner());
+
+            doc.update_style(banner, StyleKey::Display, DISPLAY_FLEX as f64, UNIT_POINT);
+            doc.commit(390., 844.);
+            assert!(doc.has_visible_banner());
+
+            // Hide via visibility: hidden, then show again.
+            doc.update_style(banner, StyleKey::Visibility, 1.0, UNIT_POINT);
+            doc.commit(390., 844.);
+            assert!(!doc.has_visible_banner());
+
+            doc.update_style(banner, StyleKey::Visibility, 0.0, UNIT_POINT);
+            doc.commit(390., 844.);
+            assert!(doc.has_visible_banner());
+
+            // Hide via ancestor display: none, then show ancestor again.
+            let wrapper = doc.create_node(Tag::View);
+            doc.insert_node(root, wrapper, std::ptr::null_mut());
+            doc.insert_node(wrapper, banner, std::ptr::null_mut());
+            doc.commit(390., 844.);
+            assert!(doc.has_visible_banner());
+
+            doc.update_style(wrapper, StyleKey::Display, DISPLAY_NONE as f64, UNIT_POINT);
+            doc.commit(390., 844.);
+            assert!(!doc.has_visible_banner());
+
+            doc.update_style(wrapper, StyleKey::Display, DISPLAY_FLEX as f64, UNIT_POINT);
+            doc.commit(390., 844.);
+            assert!(doc.has_visible_banner());
+
+            // Role change off banner clears flag, back on restores it.
+            doc.set_attr(banner, "role", Some("region"));
+            assert!(!doc.has_visible_banner());
+            doc.set_attr(banner, "role", Some("banner"));
+            assert!(doc.has_visible_banner());
+
+            // Remove ancestor clears flag for descendant banner.
+            doc.remove_node(root, wrapper);
+            assert!(!doc.has_visible_banner());
         }
     }
 }

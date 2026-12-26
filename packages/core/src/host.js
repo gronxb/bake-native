@@ -14,6 +14,7 @@ export {
   encoderOrder,
   inSourceOrder,
   mergeStyle,
+  withPlaceholderColor,
   overlapsStyle,
   webSourceOrder,
 } from './style-order.js';
@@ -28,11 +29,13 @@ export {
   VIEW_UA_DECLARATIONS,
 } from './view-defaults.js';
 export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from './platform.js';
-export { submitOnKey } from './submit-key.js';
+export { activateOnKey, submitOnKey } from './submit-key.js';
+export { INNER_BUTTON, defineInnerButton, pressIsTaken } from './inner-button.js';
+export { pressEvent, startLongPress } from './press.js';
 export { spinWebElement, webSpinnerStyle } from './activity-indicator.js';
 export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.js';
 export { BUILTIN_VIEWS, customViewBindings } from './views.js';
-export { imageFit, imageSource } from './image-props.js';
+export { IMAGE_BACKGROUND_STYLE, imageFit, imageSource } from './image-props.js';
 export { transformFunctions, unitOpacity, viewRef, viewRefCallback, writtenStyle } from './view-ref.js';
 export { createLayoutEvent, listPageTop } from './layout-event.js';
 export { virtualFirst, virtualLast, virtualPool, virtualSlotRow } from './virtual-window.js';
@@ -51,7 +54,8 @@ export {
   validateListProps,
 } from './list-contract.js';
 export { createListSlotPool, defaultListKey, listRowKey } from './list-slot-pool.js';
-export { createHeightIndex, createTimelineLayout, detectPrependDelta } from './virtual-list-engine.js';
+export { createMeasureRounds } from './list-measure-rounds.js';
+export { createHeightIndex, createTimelineLayout } from './virtual-list-engine.js';
 export {
   checkElement,
   issue,
@@ -59,6 +63,8 @@ export {
   svgHasText,
   svgImageTextMessage,
   svgTextIssue,
+  unsentEventIssue,
+  unusedPropIssue,
   valueChecked,
 } from './markup-support.js';
 export { checkRuntimeCssVar, validateInlineCssVarValue } from './css-var-validation.js';
@@ -89,6 +95,7 @@ export {
   createHydrationDiagnostics,
 } from './signal/hydration-diagnostics.js';
 export {
+  BAKED_FLAG_LIGHT_ONLY,
   BAKED_MAGIC,
   BAKED_VERSION,
   HEADER_SIZE,

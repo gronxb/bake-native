@@ -8,8 +8,8 @@
 // needs a signed app with a keychain access group).
 //
 // Layouts (`format`):
-//   bake               service = options.service ?? "bakenative.secure-storage", account = the
-//                      key's UTF-8 bytes.
+//   bake               service = options.service ?? "bakenative.secure-storage" (on macOS
+//                      "bakenative.secure-storage.<app id>"), account = the key's UTF-8 bytes.
 //   expo-secure-store  expo-secure-store's: service = options.service ?? "app". Written to
 //                      "<service>:no-auth" with account and generic attribute = the key's UTF-8
 //                      bytes; read from "<service>:no-auth", then the bare "<service>" (what older
@@ -54,9 +54,26 @@ public final class SecureStorageModule: SecureStorageSpec {
       delete: { SecItemDelete($0 as CFDictionary) })
   }
 
-  public static let defaultService = "bakenative.secure-storage"
+  /// The service without `options.service`. An iPhone app has a keychain of its own. A Mac has one for all apps, so
+  /// there the service has the app id. An app reads a value that an earlier version wrote by naming the service
+  /// "bakenative.secure-storage".
+  static func defaultService() throws -> String {
+    let name = "bakenative.secure-storage"
+    #if os(macOS)
+    guard let id = AppDirectories.appID else {
+      throw BakeNativeModuleError(code: "E_FAILED", "SecureStorage: this program has no app id, so pass options.service")
+    }
+    return "\(name).\(id)"
+    #else
+    return name
+    #endif
+  }
   /// expo-secure-store's default `keychainService` on iOS.
   public static let expoService = "app"
+
+  /// A write and a delete are several Keychain calls each, so one waits for the other. One lock for the
+  /// process: each root has its own module, but they share the Keychain.
+  private static let changes = NSLock()
 
   private let keychain: Keychain
   public init(keychain: Keychain = .system) { self.keychain = keychain }
@@ -70,6 +87,10 @@ public final class SecureStorageModule: SecureStorageSpec {
   }
 
   public func setItem(key: String, value: String, options: SecureStorageOptions?) async throws {
+    try Self.changes.withLock { try write(key, value, options) }
+  }
+
+  private func write(_ key: String, _ value: String, _ options: SecureStorageOptions?) throws {
     let layout = try Layout(key, options)
     let query = layout.query(service: layout.writeService)
     let data = Data(value.utf8)
@@ -91,9 +112,11 @@ public final class SecureStorageModule: SecureStorageSpec {
 
   public func deleteItem(key: String, options: SecureStorageOptions?) async throws {
     let layout = try Layout(key, options)
-    for service in [layout.writeService] + layout.otherServices {
-      let status = keychain.delete(layout.query(service: service))
-      if status != errSecItemNotFound { try check(status, "delete \"\(key)\"") }
+    try Self.changes.withLock {
+      for service in [layout.writeService] + layout.otherServices {
+        let status = keychain.delete(layout.query(service: service))
+        if status != errSecItemNotFound { try check(status, "delete \"\(key)\"") }
+      }
     }
   }
 
@@ -139,7 +162,7 @@ public final class SecureStorageModule: SecureStorageSpec {
       guard !key.isEmpty else { throw BakeNativeModuleError(code: "E_ARGUMENT", "SecureStorage: the key is empty") }
       self.key = Data(key.utf8)
       expo = options?.format == .expoSecureStore
-      service = options?.service ?? (expo ? SecureStorageModule.expoService : SecureStorageModule.defaultService)
+      service = try options?.service ?? (expo ? SecureStorageModule.expoService : SecureStorageModule.defaultService())
       accessGroup = options?.accessGroup
     }
 

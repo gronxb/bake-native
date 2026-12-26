@@ -3,9 +3,7 @@
 //! edge is rounded first and the baseline a second time.
 //!
 //! The rows are texts of the parity cells "sticky" and "app-starter", with their measured baselines.
-//! The third link of "app-starter" is left out: with the line height the core gives today its exact
-//! baseline is 1642.494 px, only 0.006 px below the next rounding step. Its result depends on how a line
-//! height without a unit is computed, not on the frame.
+//! `device_lengths.rs` has the text of "app-starter" whose place depends on the lengths above it.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
@@ -134,8 +132,8 @@ fn rows() -> [Row; 4] {
             baseline: 232.,
             added: [0., 0.5],
         },
-        // The second line of a paragraph from 1204.703 to 1278.172 px in Chromium. The core keeps edges in 1/64 CSS px,
-        // so here it goes from 1204.6875 to 1278.15625 px.
+        // The second line of a paragraph from 1204.703125 to 1278.171875 px in Chromium 159 at 2x, started with
+        // `--force-device-scale-factor=2`.
         Row {
             name: "essentials.",
             scale: 2.,
@@ -143,7 +141,7 @@ fn rows() -> [Row; 4] {
             font: Font { ascent: 30., descent: 8., line: 36.734375 },
             line: 1,
             baseline: 1270.,
-            added: [-0.3125, -0.15625],
+            added: [-0.296875, -0.171875],
         },
     ]
 }
@@ -163,8 +161,12 @@ fn a_text_is_drawn_from_the_exact_edge_of_its_box() {
             let got = insets(&doc, node);
             let scale = f64::from(row.scale);
             let added = [got[0] - own.inset_top, got[2] - own.inset_bottom].map(|v| f64::from(v) * scale);
-            for (added, expected) in added.iter().zip(row.added) {
-                assert!((added - expected).abs() < 1e-4, "{}: added {added}, expected {expected}", row.name);
+            for (added, chromium) in added.iter().zip(row.added) {
+                assert!(
+                    (added - chromium).abs() < 1e-4,
+                    "{}: added {added}, Chromium {chromium}",
+                    row.name
+                );
             }
         }
     }
@@ -288,6 +290,53 @@ fn one_commit_sends_the_text_or_its_insets_but_never_both() {
     }
 }
 
+/// A move alone sends only the insets, and `font-synthesis` changes neither the text nor its size. Sent as a move,
+/// the old bold or slant would stay on the screen.
+#[test]
+fn a_text_that_moves_and_changes_its_font_synthesis_is_sent_with_both() {
+    const BLOCK: &str = "display: block; box-sizing: border-box; height: 20px";
+    for (runs, changed) in [(1, "the text"), (1, "its parent"), (2, "the text"), (2, "its parent"), (2, "a run")] {
+        let what = format!("{runs} runs, {changed}");
+        unsafe {
+            let mut doc = mock(ANDROID);
+            let root = doc.root;
+            let column = add(&mut doc, root, Tag::View, "width: 400px");
+            let above = add(&mut doc, column, Tag::View, "height: 112px");
+            let node = add(&mut doc, column, Tag::Text, BLOCK);
+            let mut run = node;
+            if runs == 1 {
+                doc.set_text(node, "Text");
+            } else {
+                for part in ["Text ", "run"] {
+                    run = add(&mut doc, node, Tag::Text, "display: inline");
+                    doc.set_text(run, part);
+                }
+            }
+            let synthesis = |doc: &MockDoc| -> Vec<u8> {
+                let view = MockViewId((*node).view as usize);
+                doc.host.views[&view].text_runs.as_ref().unwrap().runs.iter().map(|r| r.synthesis).collect()
+            };
+            commit(&mut doc);
+            assert_eq!(synthesis(&doc), vec![FONT_SYNTHESIS_ALL; runs], "{what}: the first commit");
+            near(insets(&doc, node).map(|v| v * ANDROID), [0., 0., 0.5, 0.], "the first commit");
+
+            doc.host.calls.clear();
+            let (target, style) = match changed {
+                "the text" => (node, BLOCK),
+                "its parent" => (column, "width: 400px"),
+                _ => (run, "display: inline"),
+            };
+            doc.set_attr(target, "style", Some(&format!("{style}; font-synthesis: none")));
+            doc.set_attr(above, "style", Some("height: 156px"));
+            commit(&mut doc);
+            assert_eq!(sent(&doc, node), (1, 0), "{what}: the text, once, with its insets");
+            let expected = if changed == "a run" { vec![FONT_SYNTHESIS_ALL, 0] } else { vec![0; runs] };
+            assert_eq!(synthesis(&doc), expected, "{what}");
+            near(insets(&doc, node).map(|v| v * ANDROID), [-0.5, 0., 0., 0.], &what);
+        }
+    }
+}
+
 #[test]
 fn nothing_is_sent_when_no_edge_changes_its_fraction() {
     unsafe {
@@ -366,7 +415,7 @@ impl NativeHostConfig for ExactHost {
         self.views + 1
     }
     fn set_text(&mut self, _: usize, runs: &ResolvedTextRuns) { self.texts.push(runs.insets); }
-    fn set_text_insets(&mut self, _: usize, _: [f32; 4]) -> bool { panic!("this host has no snapped edges") }
+    fn set_text_insets(&mut self, _: usize, _: [f32; 4], _: bool) -> bool { panic!("this host has no snapped edges") }
     fn measure_text(&mut self, _: &TextMeasureReq) -> Size { Size::new(30., 20.) }
     fn insert_child(&mut self, _: usize, _: usize, _: u32) {}
     fn remove_child(&mut self, _: usize, _: usize) {}

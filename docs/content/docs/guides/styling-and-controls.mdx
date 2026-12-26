@@ -67,7 +67,7 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 .settings-button-label { color: white; font-size: 1rem; text-align: center; }
 ```
 
-[Run the form](/docs/quick-start#run-the-counter) on native and web. Tap or click the **Weekly digest** switch to toggle it (web renders `<switch>` as a native checkbox with `role="switch"`).
+[Run the form](/docs/quick-start#run-the-counter) on native and web. Tap or click the **Weekly digest** switch to toggle it.
 The **Save preferences** button only illustrates the style.
 
 ![Web, React: settings form in Chromium with Weekly digest switch checked as a browser checkbox and a teal Save preferences button](/images/styling-web.jpg)
@@ -83,6 +83,8 @@ body { font-size: 1rem; color: light-dark(#111, #f4f4f6); }
 .card { transition: transform 180ms ease, opacity 180ms ease; }
 @supports not (-bake-native: true) { .card:hover { cursor: pointer; } }
 ```
+
+To read the scheme in JavaScript, use [`matchMedia`](/docs/guides/web-apis#media-queries).
 
 | Animation category | Properties | Behavior |
 |---|---|---|
@@ -122,6 +124,10 @@ Put the font in `src/fonts/` and declare it in the app stylesheet. You can also 
 Use TTF or OTF for all targets. Android rejects WOFF2 and `local()`.
 
 Import the stylesheet from JavaScript. A nested CSS `@import` causes `css-font-face-import`, and `@font-face` in a component `<style>` causes `css-font-face-scoped`.
+
+From the next release, text fields on iOS and Android also use `font-family`. Without `font-family`, a field there uses the system font and Chromium uses a different one, so set `font-family: inherit` to use the font around the field.
+
+An iOS text field does not limit a font to its `unicode-range`: it can draw every character that the font file has. To keep a character out of a font, remove it from the font file. The field then draws it with the next font in `font-family`.
 
 ## Choose a native control [#controls]
 
@@ -177,6 +183,148 @@ useEffect(() => {
 ```
 
 The topmost blocking layer receives the close request first. Without an active layer handling it, subscriptions run newest first until one returns `true`.
+
+### Ask before a screen with unsaved text closes [#prevent-dismiss]
+
+From the next release, on iOS and Android, a screen with unsaved text can stay when the user goes back. Rebuild the native app after you update.
+
+`ScreenStack` shows the last screen of a list that your app keeps.
+
+New apps with iOS or Android can use it at once. Others first run `npm install @bake-native/screens`. In your own native app, also install the native stack for [iOS](/docs/guides/ios#native-stack) and [Android](/docs/guides/android#native-stack).
+
+A swipe or the back button removes the top screen, then `onDismiss` runs. With `preventDismiss` the screen stays, and each try calls `onDismissPrevented`.
+
+<FrameworkTabs label="Keep a note with unsaved text">
+<FrameworkTab value="React">
+
+```tsx
+import { useState } from 'react';
+import { Pressable, Text, TextInput, View } from '@bake-native/react';
+import { ScreenStack } from '@bake-native/react/screens';
+
+export function Notes() {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [asking, setAsking] = useState(false);
+  const unsaved = text !== '';
+  const close = () => {
+    setOpen(false);
+    setText('');
+    setAsking(false);
+  };
+
+  const note = {
+    key: 'note',
+    preventDismiss: unsaved, // [!code ++]
+  };
+  const screens = open ? [{ key: 'notes' }, note] : [{ key: 'notes' }];
+
+  return (
+    <ScreenStack
+      screens={screens}
+      onDismiss={close}
+      onDismissPrevented={() => setAsking(true)} // [!code ++]
+      renderScreen={({ key }) =>
+        key === 'note' ? (
+          <View>
+            <TextInput accessibilityLabel="Note" value={text} onChangeText={setText} />
+            <Pressable onPress={() => (unsaved ? setAsking(true) : close())}>
+              <Text>Close</Text>
+            </Pressable>
+            {asking && (
+              <View>
+                <Text>Discard the text?</Text>
+                <Pressable onPress={() => setAsking(false)}>
+                  <Text>Keep writing</Text>
+                </Pressable>
+                <Pressable onPress={close}>
+                  <Text>Discard</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        ) : (
+          <Pressable onPress={() => setOpen(true)}>
+            <Text>Write a note</Text>
+          </Pressable>
+        )
+      }
+    />
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx
+import { useState } from 'octane';
+import { Pressable, Text, TextInput, View } from '@bake-native/octane';
+import { ScreenStack } from '@bake-native/octane/screens';
+
+export function Notes() @{
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [asking, setAsking] = useState(false);
+  const unsaved = text !== '';
+  const close = () => {
+    setOpen(false);
+    setText('');
+    setAsking(false);
+  };
+
+  const note = {
+    key: 'note',
+    preventDismiss: unsaved, // [!code ++]
+  };
+  const screens = open ? [{ key: 'notes' }, note] : [{ key: 'notes' }];
+
+  <ScreenStack
+    screens={screens}
+    onDismiss={close}
+    onDismissPrevented={() => setAsking(true)} // [!code ++]
+    renderScreen={({ key }) =>
+      key === 'note' ? (
+        <View>
+          <TextInput accessibilityLabel="Note" value={text} onChangeText={setText} />
+          <Pressable onPress={() => (unsaved ? setAsking(true) : close())}>
+            <Text>Close</Text>
+          </Pressable>
+          {asking && (
+            <View>
+              <Text>Discard the text?</Text>
+              <Pressable onPress={() => setAsking(false)}>
+                <Text>Keep writing</Text>
+              </Pressable>
+              <Pressable onPress={close}>
+                <Text>Discard</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+      ) : (
+        <Pressable onPress={() => setOpen(true)}>
+          <Text>Write a note</Text>
+        </Pressable>
+      )
+    }
+  />
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+To close the screen after the user answers, remove it from `screens`.
+
+| The user leaves by | What happens |
+| --- | --- |
+| Swipe back, the system back, the native header's back button | The screen stays and `onDismissPrevented` runs. On iOS, a long press on the button opens no list of the screens below meanwhile. On Android, the first back closes an open keyboard, and the next one asks |
+| Dragging or pinching a screen opened with [`zoom`](/docs/guides/transitions#zoom) (iOS 18+) | The same. A [custom iOS template](/docs/guides/custom-transitions#ios-configure) with UIKit's `.zoom` is not covered |
+| Back on the first screen | On Android it leaves the app, and `BackHandler` still works there. On iOS nothing happens. In an embedded app, both go to the host's screen |
+| Back in a `RouterProvider` | Call [`usePreventDismiss`](/docs/guides/router#prevent-dismiss) in the screen. It covers the same ways back and calls your function instead of `onDismissPrevented`. Do not put a `ScreenStack` inside a route |
+| Closing, reloading or leaving a web page | Not covered. Use the browser's [`beforeunload`](https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event) |
+| The example's Close button | It asks on every platform, also on the web and desktop, which have no native stack |
 
 ## Draw SVG and measure views [#element-apis]
 
@@ -345,6 +493,7 @@ export function AnchoredMenu() @{
 - Use `env()` in declarations. Native builds reject it in media queries and reject `keyboard-inset-*`.
 - Software keyboards can shrink the visible area while `vh` and fixed elements stay in place.
 - `onLayout` fires after mount once layout commits and again whenever the view's box changes.
+- If the box changes again in the same frame, `onLayout` can wait for the next frame. It then gets the newest box.
 
 </Accordion>
 </Accordions>

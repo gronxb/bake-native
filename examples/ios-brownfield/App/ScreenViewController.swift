@@ -122,6 +122,10 @@ final class ScreenViewController: UIViewController {
     rootView.translatesAutoresizingMaskIntoConstraints = false
     rootView.initialProps = initialProps
     rootView.ignoresSafeArea = edgeToEdge
+    #if DEBUG
+    // The page box keeps clear of the status bar, also with the navigation bar hidden.
+    if E2E.fullWindow { rootView.ignoresSafeArea = true }
+    #endif
     rootView.onPreferredChromeStyleChanged = { [weak self] in
       guard let self else { return }
       if self.edgeToEdge, let bg = self.rootView.backgroundColor {
@@ -223,6 +227,9 @@ final class ScreenViewController: UIViewController {
       navigationController?.setNavigationBarHidden(galleryRoute != "gallery", animated: animated)
       navigationController?.interactivePopGestureRecognizer?.delegate = nil
     }
+    #if DEBUG
+    if E2E.fullWindow { navigationController?.setNavigationBarHidden(true, animated: false) }
+    #endif
     if rootView.bounds.isEmpty {
       view.layoutIfNeeded()
     }
@@ -243,6 +250,13 @@ final class ScreenViewController: UIViewController {
       }
     }
   }
+
+  #if DEBUG
+  override func present(_ modal: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
+    E2E.clearSafeArea(of: modal, in: view.window)
+    super.present(modal, animated: animated, completion: completion)
+  }
+  #endif
 
   private func syncSafeAreaInsets() {
     #if DEBUG
@@ -438,7 +452,7 @@ final class ScreenViewController: UIViewController {
   /// What UIKit does with VoiceOver's escape: `accessibilityPerformEscape` on the focused
   /// element, then on each next responder until one handles it. Without VoiceOver running there
   /// is no focused element: the walk starts where VoiceOver's focus would be, the first element
-  /// it can reach (inside an open modal view, whose siblings it does not reach).
+  /// it can reach (inside an open modal view: it reaches nothing outside that one).
   private func performAccessibilityEscape() {
     guard let window = view.window else { return }
     var responder: UIResponder? = UIAccessibility.focusedElement(using: .notificationVoiceOver) as? UIResponder
@@ -706,77 +720,3 @@ enum GalleryScreenHost {
     presenter.present(nav, animated: true)
   }
 }
-
-#if DEBUG
-/// The accessibility elements UIKit exposes in a window (what VoiceOver and XCUITest read), as
-/// JSON for the E2E dump: nested `{kind, containerType, label, value, identifier, traits,
-/// children}`, where `kind` is `element` (an accessibility element) or `container` (a view with an
-/// accessibility container type, e.g. a dialog's semantic group). A view that is neither passes
-/// its children up; a view with `accessibilityViewIsModal` hides its siblings, as in VoiceOver.
-@MainActor
-enum E2EAccessibility {
-  static func elements(in window: UIWindow) -> [[String: Any]] {
-    children(of: window)
-  }
-
-  /// The first view VoiceOver reaches in the window (the same walk as `elements`).
-  static func firstElement(in v: UIView) -> UIView? {
-    if v.isHidden || v.alpha <= 0.01 || v.accessibilityElementsHidden { return nil }
-    if v.isAccessibilityElement, !(v is UIWindow) { return v }
-    let visible = v.subviews.filter { !$0.isHidden && $0.alpha > 0.01 }
-    let subs = visible.last(where: \.accessibilityViewIsModal).map { [$0] } ?? visible
-    for s in subs { if let hit = firstElement(in: s) { return hit } }
-    return nil
-  }
-
-  private static func children(of v: UIView) -> [[String: Any]] {
-    if let custom = v.accessibilityElements {
-      return custom.flatMap { e -> [[String: Any]] in
-        if let view = e as? UIView { return nodes(view) }
-        if let obj = e as? NSObject { return [describe(obj, kind: "element", children: [])] }
-        return []
-      }
-    }
-    let visible = v.subviews.filter { !$0.isHidden && $0.alpha > 0.01 }
-    let subs = visible.last(where: \.accessibilityViewIsModal).map { [$0] } ?? visible
-    return subs.flatMap(nodes)
-  }
-
-  private static func nodes(_ v: UIView) -> [[String: Any]] {
-    if v.isHidden || v.alpha <= 0.01 || v.accessibilityElementsHidden { return [] }
-    if v.isAccessibilityElement { return [describe(v, kind: "element", children: [])] }
-    let kids = children(of: v)
-    if v.accessibilityContainerType != .none {
-      return [describe(v, kind: "container", children: kids)]
-    }
-    return kids
-  }
-
-  private static func describe(_ o: NSObject, kind: String, children: [[String: Any]]) -> [String: Any] {
-    let traits: [(UIAccessibilityTraits, String)] = [
-      (.button, "button"), (.link, "link"), (.header, "header"), (.image, "image"), (.staticText, "staticText"),
-      (.searchField, "searchField"), (.selected, "selected"), (.notEnabled, "notEnabled"),
-      (.adjustable, "adjustable"), (.updatesFrequently, "updatesFrequently"), (.tabBar, "tabBar"),
-    ]
-    var d: [String: Any] = ["kind": kind, "traits": traits.filter { o.accessibilityTraits.contains($0.0) }.map(\.1)]
-    if kind == "container", let v = o as? UIView {
-      d["containerType"] = switch v.accessibilityContainerType {
-      case .dataTable: "dataTable"
-      case .list: "list"
-      case .landmark: "landmark"
-      case .semanticGroup: "semanticGroup"
-      default: "none"
-      }
-    }
-    if let l = o.accessibilityLabel { d["label"] = l }
-    if let label = o.accessibilityAttributedLabel, label.length > 0,
-       let level = label.attribute(.accessibilityTextHeadingLevel, at: 0, effectiveRange: nil) as? NSNumber {
-      d["level"] = level
-    }
-    if let v = o.accessibilityValue { d["value"] = v }
-    if let i = (o as? UIAccessibilityIdentification)?.accessibilityIdentifier, !i.isEmpty { d["identifier"] = i }
-    if !children.isEmpty { d["children"] = children }
-    return d
-  }
-}
-#endif

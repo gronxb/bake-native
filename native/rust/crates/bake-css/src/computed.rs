@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::border::MEDIUM_LINE_WIDTH;
 use crate::effects::{CssFilterOp, CssShadow};
 use crate::gradients::{ConicGradient, LinearGradient, RadialGradient};
 use crate::motion::{self, AnimationSpec, IndividualTransforms, TransformOp, TransitionSpec};
@@ -114,6 +115,9 @@ pub struct ComputedStyle {
     pub padding: Edges<Length>,
     /// px; already 0 for sides whose border-style is none/hidden.
     pub border_width: Edges<f64>,
+    /// px; the width as specified, whatever the side's border-style. For a later layer of styles that
+    /// sets the style alone.
+    pub border_width_specified: Edges<f64>,
     pub border_color: Edges<Rgba>,
     /// CSS keywords: none, hidden, solid, dashed, dotted, double, groove, ridge, inset, outset.
     pub border_style: Edges<String>,
@@ -209,6 +213,9 @@ pub struct ComputedStyle {
     /// Fraction of `medium` when the font size derives from a keyword (for WebKit's
     /// monospace 13px quirk). None when the size is absolute.
     pub font_size_keyword_factor: Option<f64>,
+    /// `font_size` has the element's [`crate::InlineFontSize`] in it. False when no value of this style needed the
+    /// size: then elements with other inline sizes share the style, and `font_size` is the one of the style sheets.
+    pub has_inline_font_size: bool,
 
     /// CSS c1 (aspect ratio, line clamp, wrapping, pointer events, anchors, `content`): rarely set.
     pub c1: Rare<C1Style>,
@@ -418,7 +425,7 @@ pub struct EffectsStyle {
     pub backdrop_filter: Vec<CssFilterOp>,
     /// `outline-style`; `none` makes the used width 0.
     pub outline_style: CssOutlineStyle,
-    /// `outline-width` as specified, px (`medium` = 3).
+    /// `outline-width` as specified, px (initially `medium`).
     pub outline_width: f64,
     /// `outline-color`; None == currentcolor.
     pub outline_color: Option<Rgba>,
@@ -435,7 +442,7 @@ impl RareGroup for EffectsStyle {
             filter: Vec::new(),
             backdrop_filter: Vec::new(),
             outline_style: CssOutlineStyle::None,
-            outline_width: 3.0,
+            outline_width: MEDIUM_LINE_WIDTH,
             outline_color: None,
             outline_offset: 0.0,
             accent_color: None,
@@ -509,6 +516,7 @@ impl Default for ComputedStyle {
             margin: Edges::all(Length::Px(0.0)),
             padding: Edges::all(Length::Px(0.0)),
             border_width: Edges::all(0.0),
+            border_width_specified: Edges::all(MEDIUM_LINE_WIDTH),
             border_color: Edges::all(Rgba::BLACK),
             border_style: Edges::all("none".to_owned()),
             border_radius: Corners::all(Length::Px(0.0)),
@@ -564,6 +572,7 @@ impl Default for ComputedStyle {
             custom_properties: Arc::new(HashMap::new()),
             declared: Declared::default(),
             font_size_keyword_factor: Some(1.0),
+            has_inline_font_size: false,
             c1: Rare::new(),
             svg: Rare::new(),
             motion: Rare::new(),
@@ -607,9 +616,10 @@ impl ComputedStyle {
     /// `scale` 0, no snapping: 1).
     pub fn snap_line_widths(&mut self, scale: f64) {
         self.device_scale = if scale > 0.0 { scale } else { 1.0 };
-        let b = &mut self.border_width;
-        for w in [&mut b.top, &mut b.right, &mut b.bottom, &mut b.left] {
-            *w = crate::snap_line_width(*w, scale);
+        for b in [&mut self.border_width, &mut self.border_width_specified] {
+            for w in [&mut b.top, &mut b.right, &mut b.bottom, &mut b.left] {
+                *w = crate::snap_line_width(*w, scale);
+            }
         }
         crate::rare_set!(self.fx, outline_width, crate::snap_line_width(self.fx.outline_width, scale));
     }
@@ -619,7 +629,8 @@ impl ComputedStyle {
         if self.device_scale != if scale > 0.0 { scale } else { 1.0 } {
             return false;
         }
-        let b = &self.border_width;
+        // The used widths are the specified ones or 0, which is snapped.
+        let b = &self.border_width_specified;
         [b.top, b.right, b.bottom, b.left, self.fx.outline_width].iter().all(|&w| crate::snap_line_width(w, scale) == w)
     }
 
@@ -647,54 +658,6 @@ impl ComputedStyle {
         self.line_height.resolve(self.font_size, normal_factor)
     }
 
-    /// Copy every inherited property from `p`.
-    /// Whether a child cascades the same against `self` as against `other`: equal in everything
-    /// a child's `compute` reads from its parent (the inherited properties `inherit_from`
-    /// copies, `display` for blockification, the decorations in effect). An explicit
-    /// `inherit` of a non-inherited property reads more: [`crate::StyleResolver::resolve_reporting`]
-    /// tells the caller. Keep in step with `inherit_from`.
-    pub fn same_for_children(&self, o: &ComputedStyle) -> bool {
-        self.color == o.color
-            && self.color_scheme == o.color_scheme
-            && self.font_family == o.font_family
-            && self.font_size == o.font_size
-            && self.font_size_keyword_factor == o.font_size_keyword_factor
-            && self.font_weight == o.font_weight
-            && self.italic == o.italic
-            && self.font_synthesis_weight == o.font_synthesis_weight
-            && self.font_synthesis_style == o.font_synthesis_style
-            && self.font_smoothing == o.font_smoothing
-            && self.line_height == o.line_height
-            && self.letter_spacing == o.letter_spacing
-            && self.text_align == o.text_align
-            && self.direction == o.direction
-            && self.text_transform == o.text_transform
-            && self.white_space == o.white_space
-            && self.visibility == o.visibility
-            && self.list_style_type == o.list_style_type
-            && self.cursor == o.cursor
-            && self.svg.fill == o.svg.fill
-            && self.svg.stroke == o.svg.stroke
-            && self.svg.stroke_width == o.svg.stroke_width
-            && self.svg.fill_opacity == o.svg.fill_opacity
-            && self.svg.stroke_opacity == o.svg.stroke_opacity
-            && self.fx.accent_color == o.fx.accent_color
-            && (std::sync::Arc::ptr_eq(&self.custom_properties, &o.custom_properties)
-                || self.custom_properties == o.custom_properties)
-            && self.c1.word_break == o.c1.word_break
-            && self.c1.overflow_wrap == o.c1.overflow_wrap
-            && self.c1.pointer_events == o.c1.pointer_events
-            && self.c1.border_collapse == o.c1.border_collapse
-            && self.c1.tab_size == o.c1.tab_size
-            && self.c1.text_wrap == o.c1.text_wrap
-            && self.c1.caption_side == o.c1.caption_side
-            && self.c1.text_underline_offset == o.c1.text_underline_offset
-            && self.c1.font_variant_numeric == o.c1.font_variant_numeric
-            && self.display == o.display
-            && self.underline_in_effect == o.underline_in_effect
-            && self.line_through_in_effect == o.line_through_in_effect
-    }
-
     /// Drops the rare groups whose fields are all initial again (a declaration that set a
     /// field and a later one that reset it): the end of every cascade, so equal styles hold
     /// equal pointers and an initial group costs nothing.
@@ -720,6 +683,7 @@ impl ComputedStyle {
             && n.grid.is_initial_ptr() == self.grid.is_initial_ptr()
     }
 
+    /// Copies every inherited property from `p` (`Prop::inherited`).
     pub(crate) fn inherit_from(&mut self, p: &ComputedStyle) {
         self.color = p.color;
         self.color_scheme = p.color_scheme;
@@ -743,6 +707,7 @@ impl ComputedStyle {
         // Every field of the SVG group is inherited: the child shares the parent's group.
         self.svg = p.svg.clone();
         crate::rare_set!(self.fx, accent_color, p.fx.accent_color);
+        crate::rare_set!(self.fx, text_shadow, p.fx.text_shadow.clone());
         crate::rare_set!(self.c1, word_break, p.c1.word_break);
         crate::rare_set!(self.c1, overflow_wrap, p.c1.overflow_wrap);
         crate::rare_set!(self.c1, pointer_events, p.c1.pointer_events);

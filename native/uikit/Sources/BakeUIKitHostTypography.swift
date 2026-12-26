@@ -193,7 +193,7 @@ extension BakeUIKitHost {
       (x.pointee, zero.pointee) = result
       return true
     }
-    let ellipsisWidth: BakeNativeEllipsisWidth = { ctx, family, count, size, weight, italic, numeric, w in
+    let ellipsisWidth: BakeNativeEllipsisWidth = { ctx, family, count, _, _, size, weight, italic, numeric, w in
       guard let ctx, let w else { return false }
       let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
       let names = BakeCStringWriter.decodeUTF8(family, length: count)
@@ -207,6 +207,14 @@ extension BakeUIKitHost {
     }
     styleContext = doc.use { core in bake_native_doc_set_styled_text_hooks(core, measure, styledMetrics, ellipsisWidth) }
     doc.use { core in bake_native_doc_set_char_advances_hook(core, styleContext, advances) }
+    let switchSize: BakeNativeSwitchSize = { width, height in
+      guard let width, let height else { return false }
+      let size = MainActor.assumeIsolated { BakeControlContainer.platformSwitchSize }
+      width.pointee = Float(size.width)
+      height.pointee = Float(size.height)
+      return true
+    }
+    doc.use { core in bake_native_doc_set_switch_size_hook(core, switchSize) }
   }
 
   /// The document is gone, and with it the last reader of what it registered here.

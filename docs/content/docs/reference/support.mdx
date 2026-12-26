@@ -20,9 +20,10 @@ See [porting React screens](/docs/guides/react-native#port-a-screen) and [Web AP
 <SupportTable
   columns={["What","Kind","Web","iOS","macOS","Android","Windows"]}
   rows={[
-    ["`<bake-tabbar>` (internal to Universal UI)","element","HTML","✓","✓","✓","✗"],
+    ["`<bake-header>` (internal to Universal UI)","element","HTML","✓","✗","✓","✗"],
+    ["`<bake-tabbar>` (internal to Universal UI)","element","HTML","✓","✗","✓","✗"],
     ["`<bake-webview>` (internal to WebView)","element","HTML","✓","✗","✓","✗"],
-    ["`<swiftui-*>` (internal to the SwiftUI adapters)","element","HTML","✓","✓","✗","✗"],
+    ["`<swiftui-*>` (internal to the SwiftUI adapters)","element","HTML","✓","✗","✗","✗"],
     ["`WebView`","built-in view","✓","✓","✗","✓","✗"],
     ["`CameraView`","built-in view","✓","✓","✗","✓","✗"],
     ["Text inside an SVG (`element-text`, `image-svg-text`)","element","✗","✗","✗","✗","✗"],
@@ -49,9 +50,10 @@ Use `Svg` (the `<svg>` binding) for vector graphics. Its descendants are seriali
   rows={[
     ["`<title>`","Not drawn, as in browsers"],
     ["`<desc>`","Not drawn, as in browsers"],
-    ["`<bake-tabbar>`","only on iOS, macOS, Android"],
+    ["`<bake-header>`","only on iOS, Android"],
+    ["`<bake-tabbar>`","only on iOS, Android"],
     ["`<bake-webview>`","only on iOS, Android"],
-    ["`<swiftui-*>`","only on iOS, macOS; `*` is one of `host`, `vstack`, `hstack`, `zstack`, `arrangementview`, `group`, `spacer`, `divider`, `scrollview`, `glasseffectcontainer`, `text`, `label`, `contentunavailableview`, `labeledcontent`, `link`, `image`, `progressview`, `button`, `toggle`, `slider`, `picker`, `textfield`, `securefield`, `menu`, `contextmenu`, `contextmenutrigger`, `contextmenuitems`, `contextmenupreview`, `form`, `list`, `section`, `swipeactions`, `swipeactiongroup`, `navigationstack`, `toolbaritem`, `bakeview`, `bottomsheet`, `tabview`, `tab` (any other is element-unknown)"],
+    ["`<swiftui-*>`","only on iOS; `*` is one of `host`, `vstack`, `hstack`, `zstack`, `arrangementview`, `group`, `spacer`, `divider`, `scrollview`, `glasseffectcontainer`, `text`, `label`, `contentunavailableview`, `labeledcontent`, `link`, `image`, `progressview`, `button`, `toggle`, `slider`, `picker`, `textfield`, `securefield`, `menu`, `contextmenu`, `contextmenutrigger`, `contextmenuitems`, `contextmenupreview`, `form`, `list`, `section`, `swipeactions`, `swipeactiongroup`, `navigationstack`, `toolbaritem`, `bakeview`, `bottomsheet`, `tabview`, `tab` (any other is element-unknown)"],
   ]}
 />
 
@@ -95,7 +97,7 @@ Not supported (a build error):
     ["`<h6>`","native targets do not render HTML document tags","Text with heading level 6, e.g. `<Text accessibilityRole=\"heading\" aria-level={6}>Title</Text>`"],
     ["`<header>`","native targets do not render HTML document tags","a landmark View, e.g. `<View accessibilityRole=\"banner\">{children}</View>`"],
     ["`<hgroup>`","native targets do not render HTML document tags","View, e.g. `<View>{children}</View>`"],
-    ["`<hr>`","native targets do not render HTML document tags","a View with a border, e.g. `<View role=\"separator\" style={{ borderTopWidth: 1 }} />`"],
+    ["`<hr>`","native targets do not render HTML document tags","a View with a border, e.g. `<View role=\"separator\" style={{ borderWidth: 0, borderTopWidth: 1, borderStyle: 'solid' }} />`"],
     ["`<i>`","native targets do not render HTML document tags","italic Text, e.g. `<Text style={{ fontStyle: \"italic\" }}>Note</Text>`"],
     ["`<img>`","native targets do not render HTML document tags","Image with one selected source, e.g. `<Image source={url} alt=\"Portrait\" />`"],
     ["`<input>`","native targets do not render HTML document tags","TextInput for text, Switch or Slider for other controls, e.g. `<TextInput value={name} onChangeText={setName} />`"],
@@ -315,42 +317,42 @@ Not supported (a build error; any other attribute is `attribute-unknown`, an unr
     ["`onPointerDown`","`pointerdown` (the core hit-tests (paint order, pointer-events, transforms); event.currentTarget.setPointerCapture(event.pointerId) works)","any element; only on Windows, macOS, iOS, Android, Web","`onPointerDownCapture`"],
     ["`onPointerMove`","`pointermove`","any element; only on Windows, macOS, iOS, Android, Web","`onPointerMoveCapture`"],
     ["`onPointerUp`","`pointerup`","any element; only on Windows, macOS, iOS, Android, Web","`onPointerUpCapture`"],
-    ["`onPointerCancel`","`pointercancel`","any element; only on Windows, macOS, iOS, Android, Web","`onPointerCancelCapture`"],
+    ["`onPointerCancel`","`pointercancel` (the system took the touch; Windows and macOS never cancel a mouse press)","any element; only on Windows, macOS, iOS, Android, Web","`onPointerCancelCapture`"],
     ["`onPointerOver`","`pointerover`","any element; only on Windows, macOS, iOS, Android, Web","`onPointerOverCapture`"],
     ["`onPointerOut`","`pointerout`","any element; only on Windows, macOS, iOS, Android, Web","`onPointerOutCapture`"],
     ["`onPointerEnter`","`pointerenter` (the element only (no bubbling))","any element; only on Windows, macOS, iOS, Android, Web",""],
     ["`onPointerLeave`","`pointerleave` (the element only (no bubbling))","any element; only on Windows, macOS, iOS, Android, Web",""],
-    ["`onGotPointerCapture`","`gotpointercapture`","any element; only on Windows, macOS, iOS, Android, Web","`onGotPointerCaptureCapture`"],
-    ["`onLostPointerCapture`","`lostpointercapture`","any element; only on Windows, macOS, iOS, Android, Web","`onLostPointerCaptureCapture`"],
-    ["`onContextMenu`","`contextmenu` (a secondary click (on release on Windows), or a touch held 500 ms without moving, as Chromium on Android (its release is no click); native shows no menu of its own)","any element; only on Windows, macOS, iOS, Android, Web","`onContextMenuCapture`"],
+    ["`onGotPointerCapture`","`gotpointercapture`","any element; only on Web. On native targets: no native host sends this event; setPointerCapture() itself works. Instead: do the work right after your setPointerCapture() call","`onGotPointerCaptureCapture`"],
+    ["`onLostPointerCapture`","`lostpointercapture`","any element; only on Web. On native targets: no native host sends this event; setPointerCapture() itself works. Instead: onPointerUp and onPointerCancel, where a capture ends","`onLostPointerCaptureCapture`"],
+    ["`onContextMenu`","`contextmenu`","any element; only on Web. On native targets: no native host sends this event. Instead: onLongPress on a Pressable for touch, and onPointerDown with event.button === 2 for the mouse on Windows and macOS","`onContextMenuCapture`"],
     ["`onWheel`","`wheel` (a mouse wheel or trackpad scroll, at the nearest element listening before anything scrolls; preventDefault() cancels the scroll. iOS sends no wheel (a touch scrolls))","any element; only on Windows, macOS, Android, Web","`onWheelCapture`"],
     ["`onCompositionStart`","`compositionstart`","`<bake-textinput>`",""],
     ["`onCompositionUpdate`","`compositionupdate`","`<bake-textinput>`",""],
     ["`onCompositionEnd`","`compositionend`","`<bake-textinput>`",""],
-    ["`onToggle`","`toggle`","any element",""],
-    ["`onCancel`","`cancel`","`<bake-modal>`",""],
+    ["`onToggle`","`toggle`","any element; only on Web. On native targets: no native host sends this event. Instead: onPress on the control that opens and closes the element",""],
+    ["`onCancel`","`cancel`","`<bake-modal>`; only on Web. On native targets: no native host sends this event. Instead: onRequestClose on Modal",""],
     ["`onClose`","`close`","`<bake-modal>`",""],
     ["`onParentLayout`","`parentlayout` (BakeNative: the element's rect within its parent after layout)","`<bake-container>`, `<bake-scroll>`",""],
     ["`onPressIn`","`pressin` (BakeNative: a press that can still become a click started; use the onPressIn prop of Pressable)","`<bake-container>`",""],
     ["`onPressOut`","`pressout` (BakeNative: that press ended; use the onPressOut prop of Pressable)","`<bake-container>`",""],
     ["`onLayout`","`layout` (BakeNative: the element's rect after layout)","any element",""],
     ["`onScroll`","`scroll` (fired by an overflow: auto / scroll element; event.currentTarget.scrollTop / scrollLeft / clientWidth / clientHeight)","any element",""],
-    ["`onItemPress`","`itempress`","`<bake-header>`",""],
-    ["`onTabSelect`","`tabselect`","`<bake-tabbar>`",""],
+    ["`onItemPress`","`itempress`","`<bake-header>`; only on iOS, Android, Web",""],
+    ["`onTabSelect`","`tabselect`","`<bake-tabbar>`; only on iOS, Android, Web",""],
     ["`onLoad`","`load` (The image loaded (its natural size is laid out))","`<bake-image>`",""],
-    ["`onError`","`error` (The image failed to load or decode; the video failed to load or play (event.target.error: { code, message }))","`<bake-image>`, `<bake-view-video>`",""],
-    ["`onLoadedMetadata`","`loadedmetadata` (duration and videoWidth / videoHeight are known (the natural size is laid out))","`<bake-view-video>`",""],
-    ["`onPlay`","`play` (playback started (play(), autoplay))","`<bake-view-video>`",""],
-    ["`onPause`","`pause` (playback paused (pause(), or the end without loop))","`<bake-view-video>`",""],
-    ["`onEnded`","`ended` (playback reached the end (not while looping))","`<bake-view-video>`",""],
-    ["`onTimeUpdate`","`timeupdate` (the position moved: at most every 250 ms, the last one always arrives (event.target.currentTime))","`<bake-view-video>`",""],
-    ["`onAnimationStart`","`animationstart` (the element only (no bubbling); at the injected clock, for animations that start while the listener is attached)","any element",""],
-    ["`onAnimationIteration`","`animationiteration` (the element only (no bubbling))","any element",""],
+    ["`onError`","`error` (The image failed to load or decode; on iOS and Android, the video failed to load or play (event.target.error: { code, message }))","`<bake-image>`, `<bake-view-video>`",""],
+    ["`onLoadedMetadata`","`loadedmetadata` (duration and videoWidth / videoHeight are known (the natural size is laid out); not on Windows and macOS, which play no video)","`<bake-view-video>`",""],
+    ["`onPlay`","`play` (playback started (play(), autoplay); not on Windows and macOS)","`<bake-view-video>`",""],
+    ["`onPause`","`pause` (playback paused (pause(), or the end without loop); not on Windows and macOS)","`<bake-view-video>`",""],
+    ["`onEnded`","`ended` (playback reached the end (not while looping); not on Windows and macOS)","`<bake-view-video>`",""],
+    ["`onTimeUpdate`","`timeupdate` (the position moved: at most every 250 ms, the last one always arrives (event.target.currentTime); not on Windows and macOS)","`<bake-view-video>`",""],
+    ["`onAnimationStart`","`animationstart`","any element; only on Web. On native targets: no native host sends this event. Instead: onAnimationEnd, or do the work where you start the animation",""],
+    ["`onAnimationIteration`","`animationiteration`","any element; only on Web. On native targets: no native host sends this event. Instead: onAnimationEnd, which reports the end of the last iteration",""],
     ["`onAnimationEnd`","`animationend` (the element only (no bubbling); wait for it to unmount after an exit animation)","any element",""],
-    ["`onTransitionRun`","`transitionrun` (the element only (no bubbling))","any element",""],
-    ["`onTransitionStart`","`transitionstart` (the element only (no bubbling))","any element",""],
+    ["`onTransitionRun`","`transitionrun`","any element; only on Web. On native targets: no native host sends this event. Instead: onTransitionEnd, or do the work where you change the style",""],
+    ["`onTransitionStart`","`transitionstart`","any element; only on Web. On native targets: no native host sends this event. Instead: onTransitionEnd, or do the work where you change the style",""],
     ["`onTransitionEnd`","`transitionend` (the element only (no bubbling))","any element",""],
-    ["`onTransitionCancel`","`transitioncancel` (the element only (no bubbling); a transition replaced before its end)","any element",""],
+    ["`onTransitionCancel`","`transitioncancel`","any element; only on Web. On native targets: no native host sends this event. Instead: onTransitionEnd, which reports a transition that ran to its end",""],
   ]}
 />
 
@@ -368,15 +370,13 @@ Not supported (a build error; any other handler is `event-unknown`):
     ["`onTouch*`","touch events are not delivered","onPointer* (event.pointerType is \"touch\")"],
     ["`onDrag*`","drag and drop is not implemented","nothing yet"],
     ["`onDrop*`","drag and drop is not implemented","nothing yet"],
-    ["`onAnimation*`","this animation event is not delivered","onAnimationStart / Iteration / End"],
-    ["`onTransition*`","this transition event is not delivered","onTransitionRun / Start / End / Cancel"],
+    ["`onAnimation*`","this animation event is not delivered","onAnimationEnd"],
+    ["`onTransition*`","this transition event is not delivered","onTransitionEnd"],
     ["`onCopy*`","clipboard events are not delivered","a native module"],
     ["`onCut*`","clipboard events are not delivered","a native module"],
     ["`onPaste*`","clipboard events are not delivered","a native module"],
     ["`onSelect*`","text selection events are not delivered","nothing yet"],
-    ["`onBefore*`","beforetoggle is not delivered","onToggle"],
-    ["`onGot*`","this event is not delivered on native targets","onGotPointerCapture"],
-    ["`onLost*`","this event is not delivered on native targets","onLostPointerCapture"],
+    ["`onBefore*`","beforetoggle is not delivered","onPress on the control that opens and closes the element"],
   ]}
 />
 
@@ -390,12 +390,13 @@ Not supported (a build error; any other handler is `event-unknown`):
     ["Regular expression flags","`d`, `g`, `i`, `m`, `s`, `u`, `y` (no `v`). Flags held in a variable are not checked."],
     ["OS random source","`crypto.{getRandomValues, randomUUID}` (no crypto.subtle)"],
     ["System dialogs (return promises)","`alert`, `confirm`, `prompt`"],
+    ["Media queries","`matchMedia`: every query of `@media`"],
     ["Logging","`console.{log, debug, info, warn, error, assert, count, countReset, group, groupCollapsed, groupEnd, table, time, timeEnd, timeLog, trace, dir, clear}`"],
     ["`Intl`","Every native target. Intl.Collator, Intl.DateTimeFormat, Intl.NumberFormat and Intl.getCanonicalLocales, over the platform's ICU (Foundation on iOS and macOS). Hermes has no Intl.PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat or supportedValuesOf, and the Intl lint names what to use instead"],
   ]}
 />
 
-Anything else is an error, unless it is read as `typeof X` or tested as `globalThis.X` (feature detection):
+Anything else is an error, unless your code asks first whether it exists. A test counts around the use: `typeof X`, or `globalThis.X` and a variable that holds it. So does a `try` around the use whose `catch` does not use the error:
 
 ### Partial global member allow-lists
 
@@ -448,7 +449,6 @@ The build checks dot access, literal keys, destructuring and const aliases. Guar
     ["`XMLHttpRequest`","there is no XMLHttpRequest on native targets","fetch"],
     ["`EventSource`","there is no EventSource on native targets","a native module"],
     ["`crypto.subtle`","there is no SubtleCrypto on native targets: crypto has only getRandomValues and randomUUID (from the OS random source)","a native module, or branch on import.meta.env.BAKE_TARGET"],
-    ["`matchMedia`","there is no matchMedia on native targets","CSS @media"],
     ["`ResizeObserver`","there are no DOM observers on native targets","onLayout"],
     ["`IntersectionObserver`","there are no DOM observers on native targets","List from @bake-native/react or List from @bake-native/octane"],
     ["`MutationObserver`","there are no DOM observers on native targets","update component state when the underlying data changes"],
@@ -479,7 +479,7 @@ Read [element handles](/docs/guides/styling-and-controls#element-apis) synchrono
     ["Geometry","getBoundingClientRect(), getClientRects(), offsetLeft, offsetTop, offsetWidth, offsetHeight, offsetParent, clientLeft, clientTop, clientWidth, clientHeight"],
     ["Scrolling","scrollLeft, scrollTop, scrollWidth, scrollHeight"],
     ["Focus","focus(), blur(), contains(), document.activeElement"],
-    ["addEventListener / removeEventListener (capture, once)","`click`, `change`, `pointerdown`, `pointerup`, `pointermove`, `pointercancel`, `pointerover`, `pointerout`, `pointerenter`, `pointerleave`, `gotpointercapture`, `lostpointercapture`, `mousedown`, `mouseup`, `mousemove`, `mouseover`, `mouseout`, `mouseenter`, `mouseleave`, `keydown`, `keyup`, `beforeinput`, `focus`, `blur`, `focusin`, `focusout`, `wheel`, `toggle`, `cancel`, `close`, `animationstart`, `animationiteration`, `animationend`, `animationcancel`, `transitionrun`, `transitionstart`, `transitionend`, `transitioncancel`"],
+    ["addEventListener / removeEventListener (capture, once)","`click`, `change`, `pointerdown`, `pointerup`, `pointermove`, `pointercancel`, `pointerover`, `pointerout`, `pointerenter`, `pointerleave`, `keydown`, `keyup`, `beforeinput`, `focus`, `blur`, `focusin`, `focusout`, `wheel`, `close`, `animationend`, `transitionend`"],
     ["getComputedStyle(element)","`display`, `position`, `visibility`, `opacity`, `overflow`, `overflowX`, `overflowY`, `pointerEvents`, `zIndex`, `transform`, `animationName`, `animationDuration`, `animationDelay`, `animationIterationCount`, `animationFillMode`, `animationDirection`, `transitionProperty`, `transitionDuration`, `transitionDelay`, `width`, `height`, `boxSizing`, `direction`, `borderTopWidth`, `borderRightWidth`, `borderBottomWidth`, `borderLeftWidth`, `paddingTop`, `paddingRight`, `paddingBottom`, `paddingLeft`, `translate`, `scale`, `rotate`, `perspective`, `containerType`, `backdropFilter`, `willChange`, `contain`, `getPropertyValue('--name')`"],
   ]}
 />
@@ -631,5 +631,29 @@ Not supported (a build error, with this id):
     ["`css-tab-size`","tab-size with a length value","native expands tabs in units of space characters (non-negative integer / number), not CSS lengths","a non-negative number (e.g. tab-size: 4)","every target, the web included"],
     ["`css-text-indent`","non-zero text-indent","first-line text indentation is not implemented on native targets","text-indent: 0, or padding-left on the block","every target, the web included"],
     ["`css-text-wrap`","text-wrap: stable","editing-stable line wrapping is not implemented on native targets","text-wrap: wrap, nowrap, balance or pretty","every target, the web included"],
+  ]}
+/>
+
+### `overflow-wrap` in nested text [#overflow-wrap-nested]
+
+<SupportTable
+  columns={["`overflow-wrap` on","In a browser","On native targets","What to do"]}
+  rows={[
+    ["A `Text` inside another `Text`","Counts for that part","No effect: the outermost `Text` decides for all of it, with its own or an inherited value","Set it on the outermost `Text` or on a parent of it"],
+  ]}
+/>
+
+### Overflow and absolutely positioned children [#overflow-children]
+
+An absolutely positioned child inside boxes without `position`:
+
+<SupportTable
+  columns={["Box without `position`","In a browser","On native targets","What to do"]}
+  rows={[
+    ["`ScrollView`, or a box with `overflow: hidden`","Does not scroll or cut the child","As in a browser","To hold the child, set `position: relative` on this box"],
+    ["The same box, or one between it and the child, with `opacity` below 1, `isolation: isolate`, or a `z-index` other than `auto`","Does not hold the child","Holds the child, which scrolls and is cut with it","`position: relative` on this box holds the child on every target. To free the child, move it out of this box"],
+    ["The same box, or one between it and the child, that is a native view of your app","Does not hold the child","Holds the child, which scrolls and is cut with it","`position: relative` on this box holds the child on every target. To free the child, move it out of this box"],
+    ["For a child without `z-index`, or with `z-index: 0`: the same box, or one between it and the child, that is a link or a button, such as a `Pressable` by default","Does not hold the child","Holds the child, which scrolls and is cut with it","`position: relative` on this box holds the child on every target. To free the child, move it out of this box"],
+    ["For a child with `visibility: visible`: the same box, one between it and the child, or one around both, with `visibility: hidden`","Does not hold the child","iOS and Android hold the child, and it takes no touch. macOS and Windows do not draw it","Move the child out of the hidden box"],
   ]}
 />

@@ -44,8 +44,10 @@ internal class StackDestroyHost : Fragment() {
 abstract class StackTestBase {
     /** With [saved], the activity is created again and waits for [start]. */
     internal class Stage(saved: Bundle? = null) {
-        val controller = Robolectric.buildActivity(FragmentActivity::class.java).also {
-            if (saved == null) it.setup() else it.create(saved)
+        val controller = withVisibleWindows {
+            Robolectric.buildActivity(FragmentActivity::class.java).also {
+                if (saved == null) it.setup() else it.create(saved)
+            }
         }
         val activity: FragmentActivity = controller.get()
         val manager = activity.supportFragmentManager
@@ -54,7 +56,16 @@ abstract class StackTestBase {
             activity.setContentView(it)
         }
 
-        fun start() = controller.start().resume().visible()
+        fun start() = withVisibleWindows { controller.start().resume().visible() }
+
+        /** The app leaves the screen and returns. The system also hides the view of the window meanwhile. */
+        fun background(meanwhile: () -> Unit = {}) {
+            controller.pause().stop()
+            activity.window.decorView.visibility = View.INVISIBLE
+            meanwhile()
+            controller.start().resume()
+            activity.window.decorView.visibility = View.VISIBLE
+        }
 
         fun stopAndSaveState() = Bundle().also {
             controller.pause().stop().saveInstanceState(it)
@@ -73,6 +84,7 @@ abstract class StackTestBase {
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(FRAME)
         frames(100)
+        assertVisible(stage.window)
     }
 
     @After
@@ -96,6 +108,10 @@ abstract class StackTestBase {
         val views = HashMap<String, View>()
         val entered = ArrayList<String>()
         val popped = ArrayList<String>()
+        val prevented = ArrayList<String>()
+
+        /** The pages that the header followed, in this order. */
+        val headerPages = ArrayList<View?>()
         private var content: BakeView
         private val stack: BakeScreenStack
 
@@ -110,12 +126,34 @@ abstract class StackTestBase {
             content = newContent()
             stack = BakeScreenStack(
                 activity, root, views::get, popped::add, entered::add,
-                onPageChanged = root::showScreenHeader,
+                onPageChanged = {
+                    headerPages.add(it)
+                    root.showScreenHeader(it)
+                },
                 onTabBarHostChanged = root::setTabBarHostView,
                 onBackToFirstTab = root::selectFirstTab,
                 onSyncPageHeader = root::syncPageHeader,
+                prevented = prevented::add,
             )
             root.screenStack = stack
+        }
+
+        /** What JavaScript sends for a stack with this `stackId`. */
+        fun inStack(id: String, action: String, payload: Map<String, Any> = emptyMap()): Any =
+            stack.call("stack", listOf(id, action, payload))
+
+        /** The slot of a new stack inside [page], as `<ScreenStack stackId>` in a page makes it, and its first page. */
+        fun addStack(id: String, page: String): ViewGroup = addSlot(id, views.getValue(page) as ViewGroup)
+
+        /** The view of a page of the stack [id]. JavaScript puts it into the slot, and the stack takes it at the push. */
+        fun addPage(id: String, key: String) = addTo(views.getValue("bn-tab-$id") as ViewGroup).also { views[key] = it }
+
+        /** Pushes a page into the stack [id]. */
+        fun pushIn(id: String, key: String) = apply {
+            if (key !in views) addPage(id, key)
+            assertEquals("SETUP: push $key", true, inStack(id, "push", mapOf("key" to key, "template" to "default")))
+            frames(1000)
+            assertTrue("SETUP: $key never entered", key in entered)
         }
 
         private fun BakeView.sized() = apply { applyFrame(0, 0, 320, 470) }
@@ -140,10 +178,28 @@ abstract class StackTestBase {
             frames(100)
         }
 
+        /** What the state machine of `@bake-native/screens` sends for an entry with `preventDismiss`. */
+        fun protect(key: String, on: Boolean = true) = apply { stack.call("preventDismiss", listOf(key, on)) }
+
+        fun protectInTab(key: String, on: Boolean = true, id: String = "home") = apply {
+            stack.call("stack", listOf(id, "preventDismiss", mapOf("key" to key, "on" to on)))
+        }
+
+        /** The app takes the top page out of its list. */
+        fun popByApp() = stack.call("pop", emptyList())
+
+        /** The back button of the header. */
+        fun popByHeader() = stack.popActive()
+
         fun push(key: String) = apply {
             views[key] = addTo(content)
             assertEquals("SETUP: push $key", true, stack.call("push", listOf(key, "default", emptyMap<String, Any>())))
             frames(1000)
+        }
+
+        fun startPush(key: String) {
+            views[key] = addTo(content)
+            assertEquals("SETUP: push $key", true, stack.call("push", listOf(key, "default", emptyMap<String, Any>())))
         }
 
         val pageCount get() = stack.pageManager?.backStackEntryCount ?: 0
@@ -163,12 +219,14 @@ abstract class StackTestBase {
             assertTrue("SETUP: the page in the tab never entered", "inTab" in entered)
         }
 
-        fun addTab(): ViewGroup = addTo(content).also {
-            views["bn-tab-home"] = it
-            views["bn-root-home"] = addTo(it)
+        fun addTab(id: String = "home"): ViewGroup = addSlot(id, content)
+
+        private fun addSlot(id: String, parent: ViewGroup): ViewGroup = addTo(parent).also {
+            views["bn-tab-$id"] = it
+            views["bn-root-$id"] = addTo(it)
         }
 
-        fun activateTab(): Any = stack.call("stack", listOf("home", "activate"))
+        fun activateTab(id: String = "home"): Any = stack.call("stack", listOf(id, "activate"))
 
         /** Something of JavaScript that Back closes, as `<Modal>` and `CloseWatcher` report it. Counts the closings. */
         fun openModal() {

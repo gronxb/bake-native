@@ -10,14 +10,10 @@ use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use bake_jsi::JsiValue;
 
 use crate::a11y::{A11yAnnouncement, DesktopA11yNode, build_desktop_a11y_tree};
-use crate::scene::{
-    SceneFrame, build_modal_overlay_scene, build_scene_frame_split,
-    collect_chrome_from_doc,
-};
+use crate::scene::{SceneFrame, build_modal_overlay_scene, build_scene_frame_split};
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState, SlotEvent};
 
 use super::BakeDesktopHost;
-use super::handle::ImageEvent;
 
 impl BakeDesktopHost {
     fn viewport_changed(&self, w: f32, h: f32, dpr: f32) -> bool {
@@ -44,38 +40,21 @@ impl BakeDesktopHost {
         let h = self.doc.viewport_h;
         let mut last_stats = CommitStats::default();
         for pass in 0..3 {
-            let img_events = self.sync_images();
+            // First what happened before there was a runtime to hear it.
+            let mut img_events = std::mem::take(&mut self.early_images);
+            img_events.append(&mut self.sync_images());
             last_stats = unsafe { self.doc.commit(w, h) };
             let list_mutated = self.sync_virtual_lists();
             if img_events.is_empty() && !list_mutated {
                 break;
             }
-            let Some(rt) = &self.runtime else {
+            if self.runtime.is_none() {
+                self.early_images = img_events;
                 break;
-            };
+            }
             let mut mutated = list_mutated;
-            for ev in img_events {
-                match ev {
-                    ImageEvent::Load { id, src, w: nw, h: nh } => {
-                        let Some(node) = self.live_image(id, &src) else { continue };
-                        let payload = JsiValue::Object(vec![
-                            ("naturalWidth".to_owned(), JsiValue::Number(nw as f64)),
-                            ("naturalHeight".to_owned(), JsiValue::Number(nh as f64)),
-                        ]);
-                        if rt.dispatch_event(node, "load", 0.0, Some(&payload)) {
-                            mutated = true;
-                        }
-                    }
-                    ImageEvent::Error { id, src, msg } => {
-                        let Some(node) = self.live_image(id, &src) else { continue };
-                        let payload = JsiValue::Object(vec![
-                            ("error".to_owned(), JsiValue::String(msg)),
-                        ]);
-                        if rt.dispatch_event(node, "error", 0.0, Some(&payload)) {
-                            mutated = true;
-                        }
-                    }
-                }
+            for event in img_events {
+                mutated |= self.send_image_event(event);
             }
             if !mutated || pass == 2 {
                 last_stats = unsafe { self.doc.commit(w, h) };
@@ -89,10 +68,23 @@ impl BakeDesktopHost {
             last_stats = unsafe { self.doc.commit(w, h) };
             let _ = self.sync_virtual_lists();
         }
-        unsafe { self.doc.blur_hidden_focus() };
-        // Focus the page moved itself (`element.focus()`, `blur()`, a dialog handing it back)
-        // reaches its blur and focus handlers too, which may change the page.
+        // Focus the page moved itself (`element.focus()`, `blur()`, a dialog handing it back) or
+        // that a commit took from a hidden node reaches its blur and focus handlers too, which may change the page.
         if self.report_focus() {
+            last_stats = unsafe { self.doc.commit(w, h) };
+            let _ = self.sync_virtual_lists();
+        }
+        // An `onLayout` handler may change the page too. If that changes another observed box in the
+        // host's commit, the next commit reports it.
+        if let Some(rt) = &self.runtime
+            && self.doc.take_layout_report()
+        {
+            rt.dispatch_layout();
+            last_stats = unsafe { self.doc.commit(w, h) };
+            let _ = self.sync_virtual_lists();
+        }
+        // A handler that answers with a shorter content is heard at the next commit.
+        if self.report_limited_scrolls() {
             last_stats = unsafe { self.doc.commit(w, h) };
             let _ = self.sync_virtual_lists();
         }
@@ -180,7 +172,10 @@ impl BakeDesktopHost {
                 // C2: Measure currently bound slots BEFORE applying any scroll/config rebinding so
                 // Taffy frames always belong to the row currently rendered in each slot (never
                 // poisoning a newly bound row with the previous row's height).
-                if vl.dynamic_height && vp_len > 0.0 {
+                // Not when rows came or went: a slot has the height of its new row, but still its old index.
+                let last_seq = vl.last_rows_seq.replace(bake_core::list_place::newest_rows_seq(node));
+                let rows = last_seq.and_then(|seq| bake_core::list_place::list_rows_command(node, seq));
+                if rows.is_none() && vl.dynamic_height && vp_len > 0.0 {
                     let mut any_resized = false;
                     for (slot_idx, &slot_child) in (*node).children.iter().enumerate() {
                         if let Some(row) = vl.slot_to_row.get(slot_idx).copied().flatten() {
@@ -198,12 +193,8 @@ impl BakeDesktopHost {
                     }
                 }
 
-                // M4: Apply prepend-at-index-0 height shift before syncing `item_count`.
-                if let Some((seq, delta)) = bake_core::node::parse_list_prepend_attr(node) {
-                    if seq != vl.last_prepend_seq {
-                        vl.last_prepend_seq = seq;
-                        events.extend(vl.apply_prepend(delta as usize, vp_len));
-                    }
+                if let Some(rows) = &rows {
+                    events.extend(vl.apply_rows(rows, cfg.item_count, vp_len));
                 }
 
                 // M2: Detect programmatic `bake_node_scroll_to` (including pre-first-commit non-zero scroll).
@@ -328,24 +319,6 @@ impl BakeDesktopHost {
                 win_h,
             )
         }
-    }
-
-    pub fn has_visible_native_header(&self) -> bool {
-        !self.chrome_headers().is_empty()
-    }
-
-    pub fn set_external_chrome(&mut self, external_header: bool, external_tabbar: bool) {
-        unsafe {
-            self.doc.set_external_chrome(external_header, external_tabbar);
-        }
-    }
-
-    pub fn chrome_headers(&self) -> Vec<crate::scene::HeaderPaint> {
-        unsafe { collect_chrome_from_doc(&self.doc) }.0
-    }
-
-    pub fn chrome_tab_bars(&self) -> Vec<crate::scene::TabBarPaint> {
-        unsafe { collect_chrome_from_doc(&self.doc) }.1
     }
 
     // ---- Desktop Accessibility (a11y) API ----
@@ -488,6 +461,11 @@ impl BakeDesktopHost {
     /// (`run_desktop_window` installs [`system_console_sink`](super::system_console_sink)).
     pub fn set_console_sink(&mut self, sink: Option<super::ConsoleSink>) {
         self.state.console_sink = sink;
+    }
+
+    /// Another clipboard than the computer's (`Clipboard::in_memory`).
+    pub fn set_clipboard(&mut self, clipboard: crate::platform::Clipboard) {
+        self.state.clipboard = clipboard;
     }
 
     pub fn views_created(&self) -> u32 {

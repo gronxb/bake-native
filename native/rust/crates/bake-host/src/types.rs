@@ -187,6 +187,9 @@ impl Default for ResolvedVisual {
     }
 }
 
+/// The initial value of CSS `font-synthesis`: a synthetic bold and a synthetic slant are allowed.
+pub const FONT_SYNTHESIS_ALL: u8 = 3;
+
 /// Single styled text run passed by pointer/length across the host boundary.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -202,6 +205,11 @@ pub struct ResolvedTextRun {
     pub text_decoration: u8,
     pub letter_spacing: f32,
     pub line_height: f32,
+    /// CSS `font-synthesis`: bit 0 allows a synthetic bold, bit 1 a synthetic slant.
+    pub synthesis: u8,
+    /// Its letters join those of the run before, as inside an Arabic word, and both have one font. A host that draws
+    /// the runs shapes the two as one text, as the core measured them. Every other run it shapes apart.
+    pub joins_previous: bool,
 }
 
 impl Default for ResolvedTextRun {
@@ -218,6 +226,8 @@ impl Default for ResolvedTextRun {
             text_decoration: 0,
             letter_spacing: 0.0,
             line_height: 0.0,
+            synthesis: FONT_SYNTHESIS_ALL,
+            joins_previous: false,
         }
     }
 }
@@ -250,7 +260,21 @@ impl ResolvedTextRun {
             text_decoration,
             letter_spacing,
             line_height,
+            synthesis: FONT_SYNTHESIS_ALL,
+            joins_previous: false,
         }
+    }
+
+    /// The run with another [`synthesis`](Self::synthesis) than the initial value.
+    #[inline]
+    pub fn with_synthesis(self, synthesis: u8) -> Self {
+        Self { synthesis, ..self }
+    }
+
+    /// The run with [`joins_previous`](Self::joins_previous).
+    #[inline]
+    pub fn with_joins_previous(self, joins_previous: bool) -> Self {
+        Self { joins_previous, ..self }
     }
 
     /// # Safety
@@ -276,9 +300,14 @@ pub struct ResolvedTextRuns {
     pub runs_len: usize,
     pub max_lines: u8,
     pub text_align: u8,
+    /// The sign a cut text ends in: 0 none, 1 "…", 2 "..." (the font has no "…"). A paragraph the core
+    /// lays out has one only when it is cut. The host cuts any other text and draws this sign then.
     pub text_overflow: u8,
     pub direction: u8,
     pub text_transform: u8,
+    /// The core made the box for unbroken lines: only the text's own line breaks end them. When `false`, a host with
+    /// [`BREAKS_LINES`](crate::NativeHostConfig::BREAKS_LINES) decides by the width of the text.
+    pub unbroken: bool,
     pub insets: [f32; 4],
 }
 
@@ -292,6 +321,7 @@ impl Default for ResolvedTextRuns {
             text_overflow: 0,
             direction: 0,
             text_transform: 0,
+            unbroken: false,
             insets: [0.0; 4],
         }
     }
@@ -317,8 +347,14 @@ impl ResolvedTextRuns {
             text_overflow,
             direction,
             text_transform,
+            unbroken: false,
             insets,
         }
+    }
+
+    #[inline]
+    pub fn with_unbroken(self, unbroken: bool) -> Self {
+        Self { unbroken, ..self }
     }
 
     /// # Safety

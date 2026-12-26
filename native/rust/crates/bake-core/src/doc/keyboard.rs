@@ -1,88 +1,18 @@
 use super::*;
+use crate::node::KeyboardCarries;
+use crate::paint_order::scrolls_with;
 
-// Scalar bridge values in CSS pixels and milliseconds. Phase order matches the JSI reader.
-#[derive(Default, Clone, Copy, Debug, PartialEq)]
-pub struct KeyboardFrame {
-    pub height: f64,
-    pub target: f64,
-    pub inset: f64,
-    pub progress: f64,
-    pub duration: f64,
-    pub phase: u8,
-    pub visible: bool,
-}
-
-const HIDDEN: u8 = 0;
-const SHOWN: u8 = 1;
-const WILL_SHOW: u8 = 2;
-const WILL_HIDE: u8 = 3;
-const MOVE: u8 = 4;
-const PADDING: u8 = 1;
-const HEIGHT: u8 = 2;
-const POSITION: u8 = 3;
-const STICKY: u8 = 4;
-const TOOLBAR: u8 = 5;
-const SCROLL: u8 = 6;
-const SCROLL_PLAN: u8 = 7;
-
-#[derive(Clone, Copy)]
-struct ScrollPlan {
-    from: f32,
-    to: f32,
-    clearance: f32,
-    hiding: bool,
-}
+mod binding;
+mod field_in_view;
+mod focus_scroll;
+pub use binding::KeyboardFrame;
+pub use focus_scroll::SCROLL_FOCUS;
+use binding::*;
 
 // Also emitted for JS scroll plans and Web by tools/codegen/keyboard.ts.
 fn reveal_delta(top: f32, bottom: f32, start: f32, end: f32, keyboard: f32, gap: f32) -> f32 {
     let below = bottom - (f32::min(end, keyboard) - gap);
     if below > 0. { below } else { f32::min(top - start, 0.) }
-}
-
-#[derive(Clone, Copy)]
-struct Binding {
-    node: *mut Node,
-    kind: u8,
-    offset: f32,
-    closed: f32,
-    layout: f32,
-    y: f32,
-    suspended: bool,
-    scroll: Option<ScrollPlan>,
-}
-
-impl Binding {
-    fn update(&mut self, frame: KeyboardFrame) {
-        let height = frame.height as f32;
-        let progress = frame.progress as f32;
-        let lift = (height - self.offset).max(0.);
-        self.y = match self.kind {
-            // Preserve the last settled box during motion. Translate only the residual.
-            PADDING | HEIGHT => {
-                if matches!(frame.phase, HIDDEN | SHOWN) {
-                    self.layout = lift;
-                }
-                self.layout - lift
-            }
-            POSITION => -lift,
-            TOOLBAR => -lift + self.closed * (1. - progress),
-            STICKY => -height + self.offset * progress + self.closed * (1. - progress),
-            SCROLL if frame.phase == MOVE => self.scroll.map_or(0., |plan| {
-                let fraction = if plan.hiding { 1. - progress } else { progress };
-                (plan.from - plan.to) * fraction
-            }),
-            SCROLL => {
-                self.scroll = None;
-                if frame.phase != WILL_HIDE {
-                    self.layout = if frame.visible {
-                        (frame.target.max(frame.height) as f32 + self.offset).max(0.)
-                    } else { 0. };
-                }
-                0.
-            }
-            _ => 0.,
-        };
-    }
 }
 
 #[derive(Default)]
@@ -95,13 +25,19 @@ pub struct KeyboardSignal {
 }
 
 impl KeyboardSignal {
-    pub(super) fn remove(&mut self, node: *mut Node) -> Option<f32> {
+    pub(super) fn remove(&mut self, node: *mut Node) -> Option<(f32, Option<f32>)> {
         let i = self.bindings.iter().position(|b| b.node == node)?;
-        Some(self.bindings.swap_remove(i).layout)
+        let old = self.bindings.swap_remove(i);
+        Some((old.layout, old.origin))
     }
 
     fn active(&self, node: *mut Node) -> Option<&Binding> {
         self.bindings.iter().find(|b| b.node == node && !b.suspended)
+    }
+
+    /// Whether `scroll` is a `KeyboardAwareScrollView`: its content has the binding.
+    pub(super) fn scrolls(&self, scroll: *mut Node) -> bool {
+        self.bindings.iter().any(|b| b.kind == SCROLL && unsafe { (*b.node).parent } == scroll)
     }
 
     pub(super) fn layout(&self, node: *mut Node, style: &mut StyleComputed, viewport: f32) {
@@ -135,6 +71,7 @@ impl DocCore {
             if suspended != b.suspended {
                 b.suspended = suspended;
                 b.scroll = None;
+                b.origin = None;
                 b.update(self.keyboard.frame);
                 (*node).keyboard_y = if suspended { 0. } else { b.y };
                 if b.layout != 0. { self.keyboard_layout_dirty(node); }
@@ -154,30 +91,46 @@ impl DocCore {
             if matches!(phase, WILL_SHOW | WILL_HIDE | MOVE) && offset.is_finite() && closed.is_finite() {
                 let (_, (_, max)) = self.node_scroll_metrics(node);
                 let hiding = self.keyboard.hiding;
+                let field = self.input.focused;
                 if let Some(b) = self.keyboard.bindings.iter_mut().find(|b|
                     b.kind == SCROLL && !b.suspended && (*b.node).parent == node
                 ) {
                     let from = (*node).scroll_y;
-                    let to = if hiding { closed } else { from + closed };
+                    let to = if hiding {
+                        closed
+                    } else if contains_node(b.node, field) && !scrolls_with(field, node) {
+                        from // Scrolling would move the page and not the field.
+                    } else {
+                        from + closed
+                    };
                     b.scroll = Some(ScrollPlan { from, to: to.clamp(0., max), clearance: offset, hiding });
                 }
             }
             return;
         }
-        let old = self.keyboard.remove(node);
+        let parent = (*node).parent;
+        let scrolled = !parent.is_null() && self.keyboard.scrolls(parent);
+        let (old, origin) = self.keyboard.remove(node).unwrap_or_default();
         (*node).keyboard_y = 0.;
+        (*node).keyboard_carries = KeyboardCarries::Nothing;
         let mut layout = 0.;
         if (PADDING..=SCROLL).contains(&kind) && offset.is_finite() && closed.is_finite()
             && (kind != TOOLBAR || (offset >= 0. && closed >= 0.))
         {
-            let mut b = Binding { node, kind, offset, closed, layout, y: 0., scroll: None,
+            let mut b = Binding { node, kind, offset, closed, layout, y: 0., scroll: None, origin,
                 suspended: crate::node::is_in_unbound_list_slot(node) };
             b.update(self.keyboard.frame);
             if !b.suspended { (*node).keyboard_y = b.y; }
             layout = b.layout;
+            (*node).keyboard_carries = match kind {
+                PADDING | HEIGHT => KeyboardCarries::Contained,
+                SCROLL => KeyboardCarries::Scrolled,
+                _ => KeyboardCarries::All,
+            };
             self.keyboard.bindings.push(b);
         }
-        if old.unwrap_or_default() != 0. || layout != 0. { self.keyboard_layout_dirty(node); }
+        if old != 0. || layout != 0. { self.keyboard_layout_dirty(node); }
+        if !parent.is_null() && scrolled != self.keyboard.scrolls(parent) { mark_dirty(parent, DIRTY_HANDLERS); }
         mark_dirty(node, DIRTY_TRANSFORM);
     }
 }
@@ -190,6 +143,7 @@ impl<H: NativeHostConfig> Doc<H> {
         fn round(v: f64, unit: f64) -> f64 { (v.max(0.) * unit).round() / unit }
         next.height = round(next.height, 100.);
         next.target = round(next.target, 100.);
+        next.pan = round(next.pan, 100.);
         next.inset = round(next.inset, 100.);
         next.progress = round(next.progress, 1000.).min(1.);
         next.duration = round(next.duration, 100.);
@@ -219,15 +173,12 @@ impl<H: NativeHostConfig> Doc<H> {
                     let current = (*parent).scroll_y;
                     let y = if next.phase == HIDDEN {
                         plan.to
-                    } else if !plan.hiding && contains_node(node, field) {
-                        let rect = self.node_rect(field);
-                        let port = self.node_rect(parent);
-                        current + reveal_delta(rect.y, rect.y + rect.h, port.y, port.y + port.h,
-                            window.1 - next.height as f32, plan.clearance)
-                    } else {
+                    } else if plan.hiding || !contains_node(node, field) {
                         plan.to.max(current)
+                    } else {
+                        current + self.reveal(field, parent, next.height, plan.clearance)
                     };
-                    self.scroll_to(parent, (*parent).scroll_x, y, false);
+                    self.scroll_now(parent, (*parent).scroll_x, y, false);
                     settled = true;
                 }
             } else if !resized && b.y != old.y && !(*node).view.is_null() {
@@ -249,10 +200,6 @@ mod tests {
     use super::*;
     use bake_host::MockHostConfig;
     use std::ptr::null_mut;
-
-    fn frame(phase: u8, height: f64) -> KeyboardFrame {
-        KeyboardFrame { height, phase, progress: height / 300., target: 300., visible: height > 0., ..Default::default() }
-    }
 
     unsafe fn view(doc: &mut Doc<MockHostConfig>, parent: *mut Node, kind: Tag) -> *mut Node {
         let n = doc.create_baked_node(kind);
@@ -282,32 +229,6 @@ mod tests {
     }
 
     #[test]
-    fn toolbar_tracks_both_directions_and_rejects_a_zero_closed_offset() {
-        for bar in [44., 63.5] {
-            for i in (0..=100).chain((0..100).rev()) {
-                let progress = i as f32 / 100.;
-                let height = 300. * progress;
-                let keyboard_top = 800. - height;
-                let valid = |y: f32| {
-                    let bottom = 800. + y;
-                    bottom - bar >= keyboard_top - bar * progress - 0.0001
-                        && (i != 100 || bottom == keyboard_top)
-                };
-                if i == 0 { assert!(!valid(0.)); }
-                for offset in [0., 12.] {
-                    let mut b = Binding { kind: TOOLBAR, offset, closed: bar, layout: 0.,
-                        y: 0., node: null_mut(), suspended: false, scroll: None };
-                    b.update(KeyboardFrame { progress: progress as f64, ..frame(MOVE, height as f64) });
-                    if offset == 0. { assert!(valid(b.y), "frame {i}, y={}", b.y); }
-                    let bottom = 800. + b.y;
-                    let expected = (keyboard_top + offset).min(800.) + bar - bar * progress;
-                    assert!((bottom - expected).abs() < 0.0001);
-                }
-            }
-        }
-    }
-
-    #[test]
     fn invalid_toolbar_binding_clears_previous_transform() {
         unsafe {
             let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
@@ -332,6 +253,10 @@ mod tests {
         assert_eq!(reveal_delta(50., 510., 100., 600., 500., 12.), 22.);
         assert_eq!(reveal_delta(50., 488., 100., 600., 500., 12.), -50.);
         assert_eq!(reveal_delta(100., 488., 100., 600., 500., 12.), 0.);
+        // A field that fits: the same cases as in Android's `BakeScrollMathTest`.
+        for (top, bottom, delta) in [(150., 200., 0.), (100., 468., 0.), (450., 500., 32.), (600., 650., 182.), (50., 90., -50.)] {
+            assert_eq!(reveal_delta(top, bottom, 100., 480., 600., 12.), delta, "{top}..{bottom}");
+        }
     }
 
     #[test]
@@ -356,7 +281,7 @@ mod tests {
                 let scroll = view(&mut doc, root, Tag::ScrollView);
                 let content = view(&mut doc, scroll, Tag::View);
                 let field = view(&mut doc, content, Tag::TextInput);
-                doc.set_attr(scroll, "style", Some("height:100%"));
+                doc.set_attr(scroll, "style", Some("position:relative;height:100%")); // holds the field
                 doc.set_attr(content, "style", Some("height:1200px;flex-shrink:0"));
                 doc.set_attr(field, "style", Some("position:absolute;box-sizing:border-box;height:40px"));
                 doc.set_style(field, StyleKey::Top, (bottom - 40.) as f64, UNIT_POINT);
@@ -385,6 +310,50 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_host_learns_which_scroll_view_follows_the_keyboard() {
+        use crate::style_keys::HANDLER_KEYBOARD_SCROLL;
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let plain = view(&mut doc, root, Tag::ScrollView);
+            view(&mut doc, plain, Tag::View);
+            let aware = view(&mut doc, root, Tag::ScrollView);
+            let content = view(&mut doc, aware, Tag::View);
+            let flag = |node: *mut Node| (*node).applied.handlers.unwrap_or(0) & HANDLER_KEYBOARD_SCROLL != 0;
+            doc.commit(390., 800.);
+            assert!(!flag(plain) && !flag(aware), "nothing is bound");
+            // `enabled` turns the binding on and off on a mounted view.
+            for (kind, expected) in [(SCROLL, true), (0, false), (SCROLL, true), (PADDING, false)] {
+                doc.bind_keyboard(content, kind, 24., 0.);
+                doc.commit(390., 800.);
+                assert_eq!(flag(aware), expected, "kind {kind}");
+                assert!(!flag(plain), "the other scroll view");
+            }
+        }
+    }
+
+    #[test]
+    fn a_bound_content_that_moves_takes_the_mark_to_the_other_scroll_view() {
+        use crate::style_keys::HANDLER_KEYBOARD_SCROLL;
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let (from, to) = (view(&mut doc, root, Tag::ScrollView), view(&mut doc, root, Tag::ScrollView));
+            let content = view(&mut doc, from, Tag::View);
+            doc.bind_keyboard(content, SCROLL, 24., 0.);
+            doc.commit(390., 800.);
+            let flags = || [from, to].map(|n| (*n).applied.handlers.unwrap_or(0) & HANDLER_KEYBOARD_SCROLL != 0);
+            assert_eq!(flags(), [true, false], "before the move");
+            doc.insert_node(to, content, null_mut());
+            doc.commit(390., 800.);
+            assert_eq!(flags(), [false, true], "after the move, without a new binding");
+            doc.remove_node(to, content);
+            doc.commit(390., 800.);
+            assert_eq!(flags(), [false, false], "after the content is gone");
+        }
+    }
+
     // Every motion frame places the field between its two settled screen positions.
     // The last translation and the real scroll must trade places in one host commit.
     #[test]
@@ -410,6 +379,7 @@ mod tests {
                 assert_eq!(doc.node_rect(field).h, 40.);
                 doc.focus_node(field, true);
                 doc.scroll_to(scroll, 0., 40., false);
+                doc.commit(390., 844.); // The focus has moved, so the scroll waits for the commit.
                 doc.keyboard.observers = 2;
                 let initial = doc.node_rect(field).y;
                 for opening in [true, false] {

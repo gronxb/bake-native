@@ -23,6 +23,15 @@ name = "bakenative-parity5"
 path = "src/bin/bakenative_parity5.rs"
 
 [[test]]
+name = "atlas_pictures"
+harness = false
+
+[[test]]
+name = "blurred_text"
+harness = false
+required-features = ["layout-dump"]
+
+[[test]]
 name = "last_window"
 harness = false
 
@@ -31,6 +40,10 @@ harness = false
 name = "text_lines_paint"
 harness = false
 test = false
+
+[[test]]
+name = "picture_edges"
+harness = false
 
 [features]
 default = []

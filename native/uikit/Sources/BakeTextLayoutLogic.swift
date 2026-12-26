@@ -88,6 +88,16 @@ enum BakeTextLayoutLogic {
     }
   }
 
+  /// How far the text of a field moves up in a line of `lineHeight`. TextKit puts the space that a CSS
+  /// line-height adds above the text; CSS puts half of it there, down to a whole device pixel. Negative
+  /// in a line that is lower than its text.
+  static func fieldLineShift(lineHeight: CGFloat, fontLineHeight: CGFloat, scale: CGFloat) -> CGFloat {
+    guard lineHeight.isFinite, lineHeight > 0, fontLineHeight.isFinite else { return 0 }
+    let s = scale.isFinite ? max(1, scale) : 1
+    let space = lineHeight - fontLineHeight
+    return space - (space / 2 * s).rounded(.down) / s
+  }
+
   /// Whether `NSParagraphStyle` explicit line-height should be applied (skipped for single-line boxes
   /// where UIKit's top-heavy leading would misplace the single line).
   static func shouldApplyLineHeight(
@@ -121,6 +131,28 @@ enum BakeTextLayoutLogic {
     let safeInsetTop = insetTop.isFinite ? insetTop : 0
     let baselineY = safeInsetTop + CGFloat(((blinkAbove + ascent) * s).rounded() / s)
     return BakeTextBaselineMetrics(baselineY: baselineY, lineHeight: lineH)
+  }
+
+  /// The device pixel in which Chromium draws a baseline that lies at `y` (pt): the exact sum of the box, the
+  /// lines above and the ascent, on the 1/64 px grid of the core (`snap.rs`), rounded once, a half towards the
+  /// bottom of the screen (Skia's `SkFont::setBaselineSnap`). Core Graphics draws a glyph where it is told,
+  /// between two pixels too.
+  static func deviceRow(_ y: CGFloat, scale: Double) -> CGFloat {
+    let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
+    return CGFloat((gridPx(y, s) + 0.5).rounded(.down) / s)
+  }
+
+  private static func gridPx(_ y: CGFloat, _ s: Double) -> Double {
+    (Double(y) * s * 64.0).rounded() / 64.0
+  }
+
+  /// `insets` for a text that `UILabel` paints in a view of `height`. It places the lines from the edges of its
+  /// box, so these are on device pixels.
+  static func onDeviceRows(_ insets: BakeViewEdgeInsets, height: CGFloat, scale: Double) -> BakeViewEdgeInsets {
+    BakeViewEdgeInsets(
+      top: deviceRow(insets.top, scale: scale), left: insets.left,
+      bottom: height - deviceRow(height - insets.bottom, scale: scale), right: insets.right
+    )
   }
 
   /// Vertical adjustment (pt) aligning single-line UILabel round-half-up centering with Blink's

@@ -5,6 +5,7 @@ import { emitProductionSymbols, type BundleSourceMapInput } from './symbolicatio
 import { BATCH_DIGEST } from '@bake-native/core/host';
 import { intlBootstrap } from '@bake-native/compiler';
 import { intlSdk } from '@bake-native/compiler';
+import { androidNdk, featureIntl, intlNotices, unnamedIntl } from './android-intl-library.ts';
 import {
   buildMultiScreenResumableQrlBundle,
   buildResumableQrlBootShell,
@@ -181,11 +182,12 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     nativeDeps,
     moduleCheck,
     sourceWarnings,
+    intlUses,
   } = inputs;
   const {
     images,
     viewList,
-    intl,
+    intl: bundleIntl,
     webFetch,
     elementApi,
     media,
@@ -193,9 +195,11 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     webCrypto,
     webSocket,
     dialogs,
+    matchMedia,
     visibility,
     customProperties,
   } = bundle;
+  const intl = featureIntl(bundleIntl, target, opts.appPackages);
   const ownModules = support.available;
   // A Swift package declared `from` a version: the generated package's Package.resolved pins it.
   // In a BakeNative checkout the build writes that package (below), even when this fails, so
@@ -212,6 +216,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   // bake check: the last fail-closed check is a packaged app's own native calls against its
   // modules (as below); then no bundle, bytecode or registration.
   const pkg = PACKAGED_TARGETS.includes(target) ? packageConfig(opts.root, support.absent) : null;
+  const unnamed = unnamedIntl(intl, { target, command: opts.command, packaged: !!pkg });
+  if (unnamed) sourceWarnings.push(unnamed);
   // A packaged app's native dependencies come from the host: each one is a shared thirdParty entry.
   if (pkg)
     withDepsFindings(target, () => {
@@ -453,6 +459,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   if (!fontsFinished) {
     ({ css: appCss, fonts: fontFaces, files: fontFiles, sources: fontSources } = fonts.finish(css, outDir));
   }
+  // The compiler of a feature's Intl library: missing, it stops the build here and not after the long part of it.
+  if (intl?.library) androidNdk(intl.apis, intlUses);
   const intlLink = intl && (await intlSdk(opts.root, target, intl));
   const { js: shell, qrlChunkCount, extraChunks: splitChunks } = prepareBootShell(inputs, previews, tools);
   const seenWorkerHbc = new Set<string>();
@@ -558,6 +566,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       ...(webCrypto ? ['crypto'] : []),
       ...(webSocket ? ['websocket'] : []),
       ...(dialogs ? ['dialogs'] : []),
+      ...(matchMedia ? ['match-media'] : []),
       ...(visibility ? ['visibility'] : []),
       ...(customProperties ? ['custom-properties'] : []),
       ...(emittedChunks.length ? ['lazy-chunks'] : []),
@@ -592,6 +601,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     report,
     files: frameFiles,
     warnings: frameWarnings,
+    notes: frameNotes,
   } = emitFrames(frameInput, previews, plan, prefetches);
   res.frame = report;
   const hashes = { ...files, 'app.css': sha256(appCss), ...fontFiles, ...emitted.files, ...frameFiles };
@@ -643,6 +653,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   if (prefetches.warnings.length) res.warnings = [...(res.warnings ?? []), ...prefetches.warnings];
   const bakeWarnings = previews.warnings.length ? previews.warnings : frameWarnings;
   if (bakeWarnings.length) res.warnings = [...(res.warnings ?? []), ...bakeWarnings];
+  if (frameNotes.length) res.warnings = [...(res.warnings ?? []), ...frameNotes];
   if (opts.verifyAdoption) verifyFrames(frameInput, plan);
   res.registration = linkModules(
     opts.root,
@@ -656,6 +667,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     opts.iosMinimumOSVersion,
     opts.permissions,
     intlLink,
+    opts.appIds,
   );
   failUnpinned();
   // The third-party notices of what the bundle contains (the packages of its modules, the fonts
@@ -669,10 +681,11 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     [
       ...nativeDepComponents(nativeDeps.libraries, `the ${target} host (app native modules)`),
       // Everything inside the FormatJS library, and the language data (tools/release/formatjs-notices.ts).
-      ...(intlLink ? placedAt(readNoticesJson(join(intlLink.sdk, NOTICES_JSON)), `the ${target} host`) : []),
+      ...(intlLink ? intlNotices(readNoticesJson(join(intlLink.sdk, NOTICES_JSON)), target, intl!.library) : []),
     ],
   );
   if (notices.warnings.length) res.warnings = [...(res.warnings ?? []), ...notices.warnings];
+  if (intlUses.length) res.intlUses = intlUses;
   // What a host ships (--json: tools copy these; the bundle directory is the OTA unit).
   res.artifacts = Object.fromEntries(
     [

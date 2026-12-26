@@ -16,13 +16,12 @@ pub(crate) struct Class {
 // Defined with #[no_mangle] across the host crates; declared here only for their addresses.
 unsafe extern "system" {
     fn Java_com_bakenative_BakeDecorationLines_nativeLines();
+    fn Java_com_bakenative_BakeFontMatch_nativeChain();
     fn Java_com_bakenative_BakeFontMatch_nativeMatch();
     fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror();
-    fn Java_com_bakenative_BakeNativeRootView_nativeCanvasArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeClose();
     fn Java_com_bakenative_BakeNativeRootView_nativeCommit();
-    fn Java_com_bakenative_BakeNativeRootView_nativeContentHeight();
     fn Java_com_bakenative_BakeNativeRootView_nativeCreate();
     fn Java_com_bakenative_BakeNativeRootView_nativeDestroy();
     fn Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent();
@@ -33,15 +32,18 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeEvalScript();
     fn Java_com_bakenative_BakeNativeRootView_nativeFireRaf();
     fn Java_com_bakenative_BakeNativeRootView_nativeFireTimer();
+    fn Java_com_bakenative_BakeNativeRootView_nativeFontsChanged();
     fn Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion();
     fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame();
     fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadBaked();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet();
+    fn Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown();
     fn Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView();
     fn Java_com_bakenative_BakeNativeRootView_nativeOverlayBackdropArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativeOverlayCount();
     fn Java_com_bakenative_BakeNativeRootView_nativeOverlayViewAt();
+    fn Java_com_bakenative_BakeNativeRootView_nativePageBackgroundArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativePreHermesInput();
     fn Java_com_bakenative_BakeNativeRootView_nativePrefetchInputKeys();
     fn Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgImage();
@@ -50,7 +52,6 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeResolveFetch();
     fn Java_com_bakenative_BakeNativeRootView_nativeResolvePrefetches();
     fn Java_com_bakenative_BakeNativeRootView_nativeResolveScreen();
-    fn Java_com_bakenative_BakeNativeRootView_nativeRootBgArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativeRootScrollLocked();
     fn Java_com_bakenative_BakeNativeRootView_nativeSavedLocaleKey();
     fn Java_com_bakenative_BakeNativeRootView_nativeScrollLimit();
@@ -93,6 +94,7 @@ pub(crate) static CLASSES: &[Class] = &[
     Class {
         name: c"com/bakenative/BakeFontMatch",
         methods: &[
+            (c"nativeChain", c"([Ljava/lang/String;[I[Ljava/lang/String;IZ)[I", Java_com_bakenative_BakeFontMatch_nativeChain),
             (c"nativeMatch", c"([IIZ)I", Java_com_bakenative_BakeFontMatch_nativeMatch),
         ],
     },
@@ -100,11 +102,9 @@ pub(crate) static CLASSES: &[Class] = &[
         name: c"com/bakenative/BakeNativeRootView",
         methods: &[
             (c"nativeBlurBackdropMirror", c"(Ljava/nio/ByteBuffer;IIF)V", Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror),
-            (c"nativeCanvasArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeCanvasArgb),
             (c"nativeClearModalViewport", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport),
             (c"nativeClose", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeClose),
             (c"nativeCommit", c"(JFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeCommit),
-            (c"nativeContentHeight", c"(J)F", Java_com_bakenative_BakeNativeRootView_nativeContentHeight),
             (c"nativeCreate", c"(Lcom/bakenative/BakeViewHost;)J", Java_com_bakenative_BakeNativeRootView_nativeCreate),
             (c"nativeDestroy", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeDestroy),
             (c"nativeDispatchEvent", c"(JJLjava/lang/String;DLjava/lang/Object;)Z", Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent),
@@ -115,15 +115,18 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeEvalScript", c"(JLjava/lang/String;Ljava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeEvalScript),
             (c"nativeFireRaf", c"(JID)V", Java_com_bakenative_BakeNativeRootView_nativeFireRaf),
             (c"nativeFireTimer", c"(JI)V", Java_com_bakenative_BakeNativeRootView_nativeFireTimer),
+            (c"nativeFontsChanged", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeFontsChanged),
             (c"nativeHasActiveMotion", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion),
-            (c"nativeKeyboardFrame", c"(JDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
+            (c"nativeKeyboardFrame", c"(JDDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),
             (c"nativeLoadBaked", c"(J[B[B)I", Java_com_bakenative_BakeNativeRootView_nativeLoadBaked),
             (c"nativeLoadStylesheet", c"(JLjava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet),
+            (c"nativeNoteKeyDown", c"(JZ)V", Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown),
             (c"nativeOpenSheetView", c"(J)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView),
             (c"nativeOverlayBackdropArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeOverlayBackdropArgb),
             (c"nativeOverlayCount", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeOverlayCount),
             (c"nativeOverlayViewAt", c"(JI[F)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeOverlayViewAt),
+            (c"nativePageBackgroundArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativePageBackgroundArgb),
             (c"nativePreHermesInput", c"(Ljava/lang/String;IZZZ)I", Java_com_bakenative_BakeNativeRootView_nativePreHermesInput),
             (c"nativePrefetchInputKeys", c"(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativePrefetchInputKeys),
             (c"nativeRasterizeSvgImage", c"(Ljava/lang/String;IIFFI)[B", Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgImage),
@@ -132,7 +135,6 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeResolveFetch", c"(JIILjava/lang/Object;[BLjava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeResolveFetch),
             (c"nativeResolvePrefetches", c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeResolvePrefetches),
             (c"nativeResolveScreen", c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeResolveScreen),
-            (c"nativeRootBgArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeRootBgArgb),
             (c"nativeRootScrollLocked", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeRootScrollLocked),
             (c"nativeSavedLocaleKey", c"(Ljava/lang/String;)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeSavedLocaleKey),
             (c"nativeScrollLimit", c"(JJZ)F", Java_com_bakenative_BakeNativeRootView_nativeScrollLimit),

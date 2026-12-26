@@ -20,7 +20,7 @@ class CoreDecorationLines : ExternalResource() {
             val ascentPx = round(ascent).toInt()
             val underline = ChromiumTextLines.underline(underlineOffset, fontSize, ascentPx, scale)
             val lineThrough = ChromiumTextLines.lineThrough(fontSize, ascentPx, scale)
-            val fromTop = round(baseline).toLong()
+            val fromTop = kotlin.math.floor(baseline + 0.5f).toLong()
             ((fromTop + underline.top) shl 40) or (((fromTop + lineThrough.top) and 0xFF_FFFF) shl 16) or
                 underline.thickness.toLong()
         }

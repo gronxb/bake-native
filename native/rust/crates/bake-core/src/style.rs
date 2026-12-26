@@ -3,6 +3,7 @@
 
 pub use crate::transform::Transform2D;
 
+use crate::border::{used_border, CascadedBorder};
 use crate::line_height::{
     resolve_inline_or_inherited_line_height, NO_LINE_HEIGHT_FACTOR_BITS,
 };
@@ -13,7 +14,9 @@ use crate::style_keys::{
 };
 use crate::tags::Tag;
 
+mod aspect_ratio;
 mod specified;
+pub use aspect_ratio::AspectRatio;
 pub use specified::{Dim, ResolveCtx, StyleEntry, StyleSpecified};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -117,7 +120,7 @@ pub struct StyleComputed {
     pub max_width: Dim,
     pub min_height: Dim,
     pub max_height: Dim,
-    pub aspect_ratio: Option<f32>,
+    pub aspect_ratio: AspectRatio,
     pub flex: Option<f32>,
     pub flex_grow: Option<f32>,
     pub flex_shrink: Option<f32>,
@@ -240,9 +243,11 @@ impl StyleComputed {
             viewport_h,
             root_font_size,
             1.0,
+            None,
         )
     }
 
+    /// `font_size`: the element's own size, where a cascade has decided it.
     pub fn resolve_with_dpr(
         tag: Tag,
         spec: &StyleSpecified,
@@ -251,18 +256,12 @@ impl StyleComputed {
         viewport_h: f32,
         root_font_size: f32,
         dpr: f32,
+        font_size: Option<f32>,
     ) -> Self {
         let defs = tag.defaults();
 
         let num_px = |k: StyleKey, font_size: f32| -> Option<f32> {
-            spec.get(k).and_then(|e| match e.unit {
-                UNIT_POINT => Some(e.value as f32),
-                UNIT_EM => Some((e.value as f32) * font_size),
-                UNIT_REM => Some((e.value as f32) * root_font_size),
-                UNIT_VW => Some((e.value as f32) * viewport_w * 0.01),
-                UNIT_VH => Some((e.value as f32) * viewport_h * 0.01),
-                _ => None,
-            })
+            spec.length_px(k, font_size, root_font_size, viewport_w, viewport_h)
         };
         let angle_rad = |k: StyleKey| -> f32 {
             match spec.get(k) {
@@ -278,7 +277,8 @@ impl StyleComputed {
             spec.get(k).map(|e| if e.unit == UNIT_AUTO { current } else { e.value as u32 }).unwrap_or(def)
         };
 
-        let font_size = num_px(StyleKey::FontSize, parent_inherited.font_size)
+        let font_size = font_size
+            .or_else(|| num_px(StyleKey::FontSize, parent_inherited.font_size))
             .unwrap_or(parent_inherited.font_size);
 
         let ctx = ResolveCtx {
@@ -348,7 +348,7 @@ impl StyleComputed {
             })
         };
         let base_r = radius_px(StyleKey::BorderRadius, font_size).unwrap_or(0.0);
-        let base_bw = num_px(StyleKey::BorderWidth, font_size).unwrap_or(0.0);
+        let border = used_border(CascadedBorder::default(), spec.border_style(), |k| num_px(k, font_size));
         let base_bc = color_val(StyleKey::BorderColor, inherited.color, 0x00000000);
 
         let default_ov = if tag.is_scroll_or_list() { 2 } else { 0 };
@@ -404,7 +404,7 @@ impl StyleComputed {
             max_width: Dim::from_entry(spec.get(StyleKey::MaxWidth), Dim::Auto, ctx),
             min_height: Dim::from_entry(spec.get(StyleKey::MinHeight), Dim::Auto, ctx),
             max_height: Dim::from_entry(spec.get(StyleKey::MaxHeight), Dim::Auto, ctx),
-            aspect_ratio: num_px(StyleKey::AspectRatio, font_size),
+            aspect_ratio: num_px(StyleKey::AspectRatio, font_size).map_or(AspectRatio::Auto, AspectRatio::Fixed),
             flex,
             flex_grow: Some(num_px(StyleKey::FlexGrow, font_size).unwrap_or(grow)),
             flex_shrink: Some(num_px(StyleKey::FlexShrink, font_size).unwrap_or(shrink)),
@@ -465,15 +465,15 @@ impl StyleComputed {
             border_radius_br: radius_px(StyleKey::BorderBottomRightRadius, font_size).unwrap_or(base_r),
             border_radius_bl: radius_px(StyleKey::BorderBottomLeftRadius, font_size).unwrap_or(base_r),
             border_curve: u8_val(StyleKey::BorderCurve, 0),
-            border_width_top: num_px(StyleKey::BorderTopWidth, font_size).unwrap_or(base_bw),
-            border_width_right: num_px(StyleKey::BorderRightWidth, font_size).unwrap_or(base_bw),
-            border_width_bottom: num_px(StyleKey::BorderBottomWidth, font_size).unwrap_or(base_bw),
-            border_width_left: num_px(StyleKey::BorderLeftWidth, font_size).unwrap_or(base_bw),
+            border_width_top: border.widths[0],
+            border_width_right: border.widths[1],
+            border_width_bottom: border.widths[2],
+            border_width_left: border.widths[3],
             border_color_top: color_val(StyleKey::BorderTopColor, inherited.color, base_bc),
             border_color_right: color_val(StyleKey::BorderRightColor, inherited.color, base_bc),
             border_color_bottom: color_val(StyleKey::BorderBottomColor, inherited.color, base_bc),
             border_color_left: color_val(StyleKey::BorderLeftColor, inherited.color, base_bc),
-            border_style: u8_val(StyleKey::BorderStyle, 0),
+            border_style: border.style,
             border_is_ring: false,
             ring_width: 0.0,
             ring_color: 0,
@@ -755,6 +755,7 @@ pub struct Applied {
     /// The text with the insets of its box. The host got them with `snapped_insets` added.
     pub text_meta: Option<AppliedTextMeta>,
     pub snapped_insets: [f32; 4],
+    pub unbroken: bool,
     pub text_applied: bool,
     pub image_spec: Option<(String, AppliedImageSpec)>,
     pub custom_floats_applied: bool,
@@ -765,7 +766,7 @@ pub struct Applied {
     pub handlers: Option<u32>,
     pub sticky: Option<crate::sticky::StickyConstraint>,
     pub has_lift_candidate: bool,
-    pub snapped_origin: (f32, f32),
+    pub place: crate::place::PagePlace,
     pub lifted: Option<(*mut crate::node::Node, (f32, f32))>,
     pub a11y: Option<crate::a11y::AppliedA11y>,
     pub background_image: Option<(String, AppliedBgImageSpec)>,

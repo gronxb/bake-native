@@ -13,6 +13,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var borderOverlayLayer: CAShapeLayer?
   var lastVisual: bake_applied_visual?
   var lastMeta: bake_text_meta?
+  private var fontGeneration = 0
   private(set) var hasStyledRuns = false
   var rawText: String = ""
   var clampedPrefix: String?
@@ -62,20 +63,26 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
 
   /// The name the core gave. Without one a text answers with all of its text, also when it is clamped.
   private var givenLabel: String?
+  /// The same name with its attributes (the level of a heading), nil for a plain one. It is kept here because
+  /// UIKit does not promise to give it back: it may answer from the plain label, which has no level.
+  private var givenAttributedLabel: NSAttributedString?
 
   override var accessibilityLabel: String? {
     get { givenLabel ?? (rawText.isEmpty ? nil : rawText) }
     set {
       givenLabel = newValue
+      givenAttributedLabel = nil
       super.accessibilityLabel = newValue
     }
   }
 
   override var accessibilityAttributedLabel: NSAttributedString? {
-    get { givenLabel == nil ? accessibilityLabel.map { NSAttributedString(string: $0) } : super.accessibilityAttributedLabel }
+    get { givenAttributedLabel ?? accessibilityLabel.map { NSAttributedString(string: $0) } }
     set {
       super.accessibilityAttributedLabel = newValue
+      // Last: UIKit may set the plain label on the way.
       givenLabel = newValue?.string
+      givenAttributedLabel = newValue
     }
   }
 
@@ -241,7 +248,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   /// Effective rect passed to `UILabel.drawText(in:)` after applying `contentInsets`,
   /// single-line tolerance widening, and CSS half-leading vertical alignment.
   func effectiveDrawTextRect(for rect: CGRect) -> CGRect {
-    let insets = BakeViewEdgeInsets(contentInsets)
+    let insets = BakeTextLayoutLogic.onDeviceRows(
+      BakeViewEdgeInsets(contentInsets), height: rect.height, scale: textScale
+    )
     let insetBox = insets.inset(rect)
     let widen = singleLineToleranceWidth(for: insetBox.width)
     var singleLineDeltaY: CGFloat = 0
@@ -320,7 +329,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       }
     }
     if hasStyledRuns {
-      super.drawText(in: rect.inset(by: contentInsets))
+      super.drawText(in: BakeTextLayoutLogic.onDeviceRows(
+        BakeViewEdgeInsets(contentInsets), height: rect.height, scale: textScale
+      ).inset(rect))
       return
     }
     if let ctx = UIGraphicsGetCurrentContext(),
@@ -364,7 +375,16 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     }
   }
 
+  /// Whether the app changed its default font since the last text: then the same text needs its fonts again.
+  private func takeFontChange() -> Bool {
+    guard fontGeneration != BakeFontRegistry.generation else { return false }
+    fontGeneration = BakeFontRegistry.generation
+    inlinePaint?.textDirty = true
+    return true
+  }
+
   func applyParagraph(_ value: NSAttributedString, meta: bake_text_meta) {
+    _ = takeFontChange()
     hasStyledRuns = true
     lastMeta = meta
     lastAttributedAttrs = nil
@@ -373,7 +393,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     rawText = value.string
     contentInsets = BakeTextLayoutLogic.textMetaEdgeInsets(meta).uiEdgeInsets
     lastMaxLines = meta.max_lines
-    lastEllipsis = meta.text_overflow == 1
+    lastEllipsis = meta.text_overflow != 0
     numberOfLines = Int(meta.max_lines)
     syncLineBreakMode()
     updateOverflowTextLayer()
@@ -396,7 +416,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   func applyText(_ str: String, meta: bake_text_meta) {
-    if hasStyledRuns {
+    if takeFontChange() || hasStyledRuns {
       hasStyledRuns = false
       lastMeta = nil
     }
@@ -497,7 +517,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     resolvedTextColor = resolvedColor
     textColor = resolvedColor
     lastMaxLines = meta.max_lines
-    lastEllipsis = meta.text_overflow == 1
+    lastEllipsis = meta.text_overflow != 0
     numberOfLines = Int(meta.max_lines)
     syncLineBreakMode()
 

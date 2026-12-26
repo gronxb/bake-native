@@ -1,5 +1,15 @@
 import { type ComponentRef, useLayoutEffect, useRef, useState } from 'react';
-import { Modal, Overlay, Pressable, ScrollView, Text, TextInput, View, type ViewRef } from '@bake-native/react';
+import {
+  Modal,
+  Overlay,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  useKeyboardState,
+  View,
+  type ViewRef,
+} from '@bake-native/react';
 import { Header } from '@bake-native/react/ui';
 import './styles.css';
 
@@ -7,6 +17,34 @@ type Rect = { x: number; y: number; width: number; height: number };
 
 const fmtRect = (r: Rect | null) =>
   r ? `${r.x.toFixed(2)},${r.y.toFixed(2)},${r.width.toFixed(2)},${r.height.toFixed(2)}` : 'Pending';
+
+/** The keyboard height that the page gets. */
+function KeyboardHeight({ testID }: { testID: string }) {
+  const { height } = useKeyboardState();
+  return (
+    <Text testID={testID} style={{ fontSize: 12 }}>
+      Keyboard {Math.round(height)}
+    </Text>
+  );
+}
+
+/** A strip that is `100vh` high. It says how high that is, and takes no room. */
+function ViewportStrip({ onHeight }: { onHeight: (height: number) => void }) {
+  return (
+    <View
+      onLayout={(e) => onHeight(e.nativeEvent.layout.height)}
+      style={{ position: 'absolute', left: 0, top: 0, width: 1, height: '100vh' }}
+    />
+  );
+}
+
+function ViewportHeight({ testID, height }: { testID: string; height: number | null }) {
+  return (
+    <Text testID={testID} style={{ fontSize: 12 }}>
+      100vh {height === null ? 'Pending' : height.toFixed(2)}
+    </Text>
+  );
+}
 
 export default function App() {
   const targetRef = useRef<ViewRef>(null);
@@ -16,26 +54,46 @@ export default function App() {
   const [modalText, setModalText] = useState('');
   const [measured, setMeasured] = useState<Rect | null>(null);
   const [cover, setCover] = useState<Rect | null>(null);
+  const [typedOpen, setTypedOpen] = useState(false);
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [layerOpen, setLayerOpen] = useState(false);
+  const [pageHeight, setPageHeight] = useState<number | null>(null);
+  const [modalHeight, setModalHeight] = useState<number | null>(null);
 
   useLayoutEffect(() => {
     targetRef.current?.measureInWindow((x, y, width, height) => setMeasured({ x, y, width, height }));
   }, []);
 
+  const openModal = (typed: boolean) => {
+    targetRef.current?.measureInWindow((x, y, width, height) => {
+      const rect = { x, y, width, height };
+      setMeasured(rect);
+      setCover(rect);
+      setTypedOpen(typed);
+    });
+  };
+
   return (
     <View style={{ flex: 1, padding: 12, gap: 8, backgroundColor: '#ffffff' }}>
       <Header title="Card header" />
+      <ViewportStrip onHeight={setPageHeight} />
       <TextInput
         ref={inputRef}
         testID="offset-card-input"
         placeholder="Card input"
         value={cardText}
-        onChangeText={setCardText}
+        // No suggestion bar: the Modal's field has the same keyboard, so the two heights can be compared.
+        autoCorrect={false}
+        // A word that ends in "z" opens the Modal, and closes it in the Modal's field: the keyboard stays up.
+        onChangeText={(text) => {
+          setCardText(text);
+          if (text.endsWith('z')) openModal(true);
+        }}
         style={{
           height: 32,
           paddingHorizontal: 8,
           borderWidth: 1,
+          borderStyle: 'solid',
           borderColor: '#cbd5e1',
           borderRadius: 6,
         }}
@@ -53,13 +111,7 @@ export default function App() {
             backgroundColor: '#e2e8f0',
             borderRadius: 6,
           }}
-          onPress={() => {
-            targetRef.current?.measureInWindow((x, y, width, height) => {
-              const rect = { x, y, width, height };
-              setMeasured(rect);
-              setCover(rect);
-            });
-          }}
+          onPress={() => openModal(false)}
         >
           <Text style={{ fontSize: 14 }}>Measure card target</Text>
         </Pressable>
@@ -82,6 +134,10 @@ export default function App() {
       <Text testID="offset-card-reading" style={{ fontSize: 12 }}>
         CardMeasure {fmtRect(measured)}
       </Text>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <KeyboardHeight testID="offset-card-keyboard" />
+        <ViewportHeight testID="offset-card-vh" height={pageHeight} />
+      </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Pressable
           testID="offset-card-overlay-btn"
@@ -124,6 +180,7 @@ export default function App() {
         style={{
           height: 84,
           borderWidth: 1,
+          borderStyle: 'solid',
           borderColor: '#e2e8f0',
           borderRadius: 6,
           padding: 6,
@@ -167,6 +224,7 @@ export default function App() {
 
       <Modal visible={cover !== null} transparent onRequestClose={() => setCover(null)}>
         <View style={{ flex: 1 }}>
+          <ViewportStrip onHeight={setModalHeight} />
           {cover ? (
             <View
               testID="offset-card-cover"
@@ -191,11 +249,12 @@ export default function App() {
             style={{
               position: 'absolute',
               left: 16,
-              bottom: 32,
+              top: cover ? cover.y + cover.height + 8 : 0,
               width: 200,
               padding: 8,
               backgroundColor: '#ffffff',
               borderWidth: 1,
+              borderStyle: 'solid',
               borderColor: '#cbd5e1',
               borderRadius: 8,
             }}
@@ -204,9 +263,16 @@ export default function App() {
               testID="offset-card-modal-input"
               placeholder="Modal input"
               value={modalText}
-              onChangeText={setModalText}
+              autoFocus={typedOpen}
+              autoCorrect={false}
+              onChangeText={(text) => {
+                setModalText(text);
+                if (text.endsWith('z')) setCover(null);
+              }}
               style={{ height: 30, paddingHorizontal: 6 }}
             />
+            <KeyboardHeight testID="offset-card-modal-keyboard" />
+            <ViewportHeight testID="offset-card-modal-vh" height={modalHeight} />
           </View>
         </View>
       </Modal>

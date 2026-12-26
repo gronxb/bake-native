@@ -58,6 +58,13 @@ fn advance(text: &str, font_size: f32, weight: u16) -> f32 {
         .iter()
         .find(|(t, fs, w, _)| *t == text && *fs == font_size && *w == weight)
         .map(|a| a.3)
+        // Two letters that a seam asks for. A space that is listed must not look like kerning beside another letter.
+        .or_else(|| {
+            let mut letters = text.char_indices();
+            let (_, (at, _)) = (letters.next()?, letters.next()?);
+            let pair = letters.next().is_none() && text.contains(' ');
+            pair.then(|| advance(&text[..at], font_size, weight) + advance(&text[at..], font_size, weight))
+        })
         .unwrap_or_else(|| text.chars().count() as f32 * font_size * 0.6)
 }
 
@@ -537,6 +544,8 @@ fn sub_device_pixel_border_snaps_to_one_device_px() {
             doc.set_environment(false, dpr, false, "en");
             let root = doc.root;
             let line = el(&mut doc, root, Tag::View, "");
+            doc.set_style(line, bake_core::style_keys::StyleKey::BorderStyle, 0., 0); // solid
+            doc.set_style(line, bake_core::style_keys::StyleKey::BorderWidth, 0., 0);
             doc.set_style(line, bake_core::style_keys::StyleKey::BorderBottomWidth, raw_bw as f64, 0);
             doc.set_style(line, bake_core::style_keys::StyleKey::BorderBottomColor, 0xFFCBD5E1u32 as f64, 0);
             doc.commit(390.0, 844.0);

@@ -74,6 +74,7 @@ export {
   type FreeReference,
   type GuardSets,
 } from './scope.ts';
+export { isNullishNode } from './guards.ts';
 export { decodeMappings, lineStartsOf, originalPosition, type DecodedSegment } from './source-maps.ts';
 export { builtinViewIssues, type BuiltinViewIssue } from './builtin-views.ts';
 export {
@@ -85,4 +86,4 @@ export {
   SYSTEM_MODULES,
   VIEW_ELEMENTS,
 } from './support.ts';
-export { hostEmitIssues, swiftUiIssues, swiftUiTargetMessage, uiIssues } from './ui-issues.ts';
+export { hostEmitIssues, swiftClassMessage, swiftUiIssues, swiftUiTargetMessage, uiIssues } from './ui-issues.ts';

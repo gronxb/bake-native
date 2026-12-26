@@ -86,13 +86,16 @@ test(
     const save = screen.getByRole('button', 'Save brief');
     await expect(save).toBeVisible(wait);
     const pageBefore = await save.boundingBox();
-    // A full swipe on a phone would take the button that shows the scroll off the screen.
-    const from = { x: pageBefore!.x + pageBefore!.width / 2, y: pageBefore!.y + pageBefore!.height / 2 };
     const saved = await saveBrief({ platform, screen });
     const before = await toastBox({ platform, screen }, saved);
-    if (isMobile(platform))
+    if (isMobile(platform)) {
+      // On the free page: the web library's toast takes a drag that starts on it, and the page stays then.
+      const free = await screen.getByText('Quality 80%').boundingBox();
+      const from = { x: free!.x + free!.width / 2, y: free!.y + free!.height / 2 };
+      expect(from.y, 'the drag starts above the toast').toBeLessThan(before.box.y - 2 * before.box.height);
+      // A full swipe would take the button that shows the scroll off the screen.
       await screen.swipe({ from, to: { ...from, y: from.y - pageBefore!.width / 3 }, duration: 350 });
-    else await screen.swipe({ direction: 'down' });
+    } else await screen.swipe({ direction: 'down' });
     const after = await toastBox({ platform, screen }, { ...before.saved, shown: 0 });
     await expect(screen.getByText('Brief saved')).not.toBeVisible(wait);
     expect(Date.now() - after.saved.from, 'the toast stays for 5 seconds').toBeGreaterThanOrEqual(TOAST_MS);

@@ -289,7 +289,8 @@ export function supportMarkdown(css) {
   out.push('## Event handlers', '');
   const on = (e) =>
     (e.elements ? e.elements.map((t) => code(`<${t}>`)).join(', ') : 'any element') +
-    (e.targets ? `; only on ${names(e.targets)}` : '');
+    (e.targets ? `; only on ${names(e.targets)}` : '') +
+    (e.why ? `. On native targets: ${e.why}. Instead: ${e.instead}` : '');
   out.push(
     table(
       ['Handler', 'Event', 'On', 'Capture'],
@@ -327,7 +328,7 @@ export function supportMarkdown(css) {
         [
           'BakeNative',
           runtimeGlobals
-            .filter((n) => !['crypto', 'alert', 'confirm', 'prompt'].includes(n))
+            .filter((n) => !['crypto', 'alert', 'confirm', 'prompt', 'matchMedia'].includes(n))
             .map(code)
             .join(', '),
         ],
@@ -340,6 +341,7 @@ export function supportMarkdown(css) {
         ],
         ['OS random source', code('crypto.{' + s.globals.crypto.join(', ') + '}') + ' (no crypto.subtle)'],
         ['System dialogs (return promises)', ['alert', 'confirm', 'prompt'].map(code).join(', ')],
+        ['Media queries', code('matchMedia') + ': every query of ' + code('@media')],
         ['Logging', code('console.{' + s.globals.console.join(', ') + '}')],
         [
           code('Intl'),
@@ -350,7 +352,7 @@ export function supportMarkdown(css) {
       ],
     ),
     '',
-    'Anything else is an error, unless it is read as `typeof X` or tested as `globalThis.X` (feature detection):',
+    'Anything else is an error, unless your code asks first whether it exists. A test counts around the use: `typeof X`, or `globalThis.X` and a variable that holds it. So does a `try` around the use whose `catch` does not use the error:',
     '',
   );
   if (s.globals.members) {
@@ -486,6 +488,61 @@ export function supportMarkdown(css) {
         r.instead,
         r.targets.length === NATIVE.length ? 'every target, the web included' : names(r.targets),
       ]),
+    ),
+    '',
+  );
+  out.push('### `overflow-wrap` in nested text [#overflow-wrap-nested]', '');
+  out.push(
+    table(
+      ['`overflow-wrap` on', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          'A `Text` inside another `Text`',
+          'Counts for that part',
+          'No effect: the outermost `Text` decides for all of it, with its own or an inherited value',
+          'Set it on the outermost `Text` or on a parent of it',
+        ],
+      ],
+    ),
+    '',
+  );
+  out.push('### Overflow and absolutely positioned children [#overflow-children]', '');
+  out.push('An absolutely positioned child inside boxes without `position`:', '');
+  out.push(
+    table(
+      ['Box without `position`', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          '`ScrollView`, or a box with `overflow: hidden`',
+          'Does not scroll or cut the child',
+          'As in a browser',
+          'To hold the child, set `position: relative` on this box',
+        ],
+        [
+          'The same box, or one between it and the child, with `opacity` below 1, `isolation: isolate`, or a `z-index` other than `auto`',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+        [
+          'The same box, or one between it and the child, that is a native view of your app',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+        [
+          'For a child without `z-index`, or with `z-index: 0`: the same box, or one between it and the child, that is a link or a button, such as a `Pressable` by default',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+        [
+          'For a child with `visibility: visible`: the same box, one between it and the child, or one around both, with `visibility: hidden`',
+          'Does not hold the child',
+          'iOS and Android hold the child, and it takes no touch. macOS and Windows do not draw it',
+          'Move the child out of the hidden box',
+        ],
+      ],
     ),
     '',
   );

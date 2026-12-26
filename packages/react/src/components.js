@@ -13,6 +13,7 @@ import {
   useState,
 } from 'react';
 import {
+  IMAGE_BACKGROUND_STYLE,
   overlayOptions,
   syncOverlay,
   customViewBindings,
@@ -21,6 +22,7 @@ import {
   webSpinnerStyle,
   inSourceOrder,
   mergeStyle,
+  withPlaceholderColor,
 } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { checked } from './checked.js';
@@ -64,17 +66,21 @@ function buildHostProps(name, kind, props, ref, { marker, extraStyle } = {}) {
 
 export const ImageBackground = forwardRef(function ImageBackground(props, ref) {
   validateComponentProps('ImageBackground', props);
-  const { source, resizeMode = 'cover', imageStyle, alt, style, children, onLoad, onError, ...rest } = props;
+  const { source, resizeMode = 'cover', imageStyle, alt, className, children, onLoad, onError, ...rest } = props;
   return createElement(
     View,
-    { ...rest, ref, style },
+    {
+      ...rest,
+      ref,
+      className: typeof className === 'string' ? `bake-image-background ${className}` : 'bake-image-background',
+    },
     createElement(Image, {
       source,
       resizeMode,
       alt,
       onLoad,
       onError,
-      style: [StyleSheet.absoluteFillObject, imageStyle],
+      style: [IMAGE_BACKGROUND_STYLE, imageStyle],
     }),
     children,
   );
@@ -221,6 +227,7 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
         onSubmitEditing({ nativeEvent: { text: e?.target?.value ?? e?.nativeEvent?.text ?? '' } });
     }
   } else {
+    hostProps.style = withPlaceholderColor(hostProps.style, placeholderTextColor);
     // React DOM uses one change listener for both callbacks. The native reconciler
     // already runs onInput and then onChange for the same edit.
     hostProps.onChange = onChangeText
@@ -286,6 +293,7 @@ export const Switch = forwardRef(function Switch(props, ref) {
     }
   } else {
     hostProps.type = 'checkbox';
+    hostProps['data-bake-switch'] = '';
     hostProps.role = hostProps.role ?? 'switch';
     hostProps.checked = Boolean(value);
     if (onValueChange) hostProps.onChange = (e) => onValueChange(Boolean(e.target.checked));
@@ -401,18 +409,13 @@ export function defineCustomView(spec) {
     const nextProps = {
       style: props.style,
       className: props.className ?? props.class,
-      testID: props.testID,
-      nativeID: props.nativeID,
       accessible: props.accessible,
-      accessibilityLabel: props.accessibilityLabel,
-      accessibilityHint: props.accessibilityHint,
-      accessibilityRole: props.accessibilityRole,
-      accessibilityState: props.accessibilityState,
       onLayout: props.onLayout,
       customTypeId: resolvedTypeId,
       ...bindings(props),
       ref,
     };
+    applyA11yProps(nextProps, props);
     return createElement(CustomView, nextProps, props.children);
   });
   DefinedCustomView.displayName = spec.name;

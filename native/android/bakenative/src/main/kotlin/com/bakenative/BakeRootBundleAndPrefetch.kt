@@ -369,7 +369,7 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
             if (dir != null) {
                 val file = File(dir, rawUrl)
                 if (file.isFile) {
-                    BakeTypefaceCache.registerFont(entry.family, file)
+                    BakeTypefaceCache.registerFont(entry.family, file, byApp = false)
                     parsedRules.add(
                         BakeFontFaceRule(
                             family = entry.family,
@@ -471,6 +471,7 @@ internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = 
     }
     flushPendingHostEvents()
     replayPendingPreHermesEvents()
+    host.earlyImages.tell()
     noteDevShown("hydrated")
 
     val pssSuffix = if (measureHermesPss) {

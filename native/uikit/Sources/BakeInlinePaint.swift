@@ -85,7 +85,7 @@ struct BakeInlineBoxPaint: Equatable {
   }
 }
 
-/// Decoded `INLINE_TEXT` (tag 12) command in paragraph-view coordinates.
+/// Decoded `INLINE_TEXT` (tag 12) command, from the corner of the content box.
 struct BakeInlineTextFragment: Equatable {
   let rect: CGRect
   let runIndex: Int
@@ -172,12 +172,14 @@ struct BakePreparedGlyphRun {
   let positions: [CGPoint]
 }
 
-/// Pre-shaped CoreText fragment cached outside `draw(_:)` for zero-allocation draws.
+/// Pre-shaped CoreText fragment cached outside `draw(_:)` for zero-allocation draws. Its place is from the corner of
+/// the content box: a paragraph that only moves gets new insets and keeps its fragments.
 struct BakePreparedInlineFragment {
   let line: CTLine?
   let primaryFont: CTFont
   let color: UIColor
   let originX: CGFloat
+  /// The exact baseline. It is rounded to a device pixel in the view, with the inset above it.
   let baselineY: CGFloat
   /// The one the core placed the baseline with.
   let ascent: Float
@@ -590,6 +592,7 @@ extension BakeText {
   func drawInlineFragments(in ctx: CGContext) -> Bool {
     ensureInlineTextCache()
     guard let prepared = inlinePaint?.preparedFragments, !prepared.isEmpty else { return false }
+    let scale = textScale
     ctx.saveGState()
     ctx.setShouldSubpixelPositionFonts(true)
     ctx.setShouldSubpixelQuantizeFonts(false)
@@ -598,10 +601,12 @@ extension BakeText {
     ctx.scaleBy(x: 1, y: -1)
 
     for frag in prepared {
-      let yUp = bounds.height - frag.baselineY
-      let origin = CGPoint(x: frag.originX, y: yUp)
-      let drawTextBlock = {
-        ctx.setFillColor(frag.color.cgColor)
+      // The insets at the time of drawing: they can come after the fragments, and without them.
+      let exactBaseline = contentInsets.top + frag.baselineY
+      let baselineY = BakeTextLayoutLogic.deviceRow(exactBaseline, scale: scale)
+      let yUp = bounds.height - baselineY
+      let origin = CGPoint(x: contentInsets.left + frag.originX, y: yUp)
+      let drawGlyphs = {
         if let ell = frag.cmapEllipsis {
           ctx.textPosition = origin
           var g = ell.glyph
@@ -619,25 +624,20 @@ extension BakeText {
           CTLineDraw(line, ctx)
         }
       }
-      if !textShadows.isEmpty {
-        for s in textShadows.reversed() {
-          ctx.saveGState()
-          ctx.setShadow(offset: CGSize(width: s.dx, height: s.dy), blur: s.blur, color: bakeColor(s.argb).cgColor)
-          drawTextBlock()
-          ctx.restoreGState()
-        }
-      }
-      drawTextBlock()
+      ctx.setFillColor(frag.color.cgColor)
+      drawTextShadows(baseline: yUp, fontSize: CGFloat(frag.fontSize), in: ctx, drawGlyphs)
+      drawGlyphs()
 
       if (frag.textDecoration & 3) != 0 {
         drawCoreTextDecorations(
           textDecoration: frag.textDecoration,
           fontSize: frag.fontSize,
           color: frag.color,
-          lineX: frag.originX,
+          lineX: origin.x,
           lineWidth: frag.width,
-          baselineY: frag.baselineY,
+          baselineY: exactBaseline,
           ascent: Double(frag.ascent),
+          scale: scale,
           in: ctx
         )
       }

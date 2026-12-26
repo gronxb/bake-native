@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { FIRST_PARTY_MODULES } from '@bake-native/compiler';
 import { linkNativeImports, nativeApiBindings, nativeBundleUses } from './native-bundle.ts';
@@ -25,6 +25,7 @@ import { execTool } from './tool-run.js';
 import { HERMES_TARGETS, intlMessage, intlUses } from '@bake-native/compiler';
 import { isExtension } from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
+import { createFileLookup } from './file-lookup.ts';
 import { CJS_FACTORY_HEAD, DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from './native-chunks.ts';
 import { validateWorkerProgram } from './native-workers.ts';
 
@@ -59,6 +60,18 @@ export interface SourcePos {
   abs?: string;
 }
 
+/** A read of an `Intl` API in the source. */
+export interface IntlUse extends SourcePos {
+  api: string;
+}
+
+/** Where a chunk reads the `Intl` APIs that the app's Intl library adds. */
+export function intlExtensionUses({ program, where }: Pick<PreparedBundleCheck, 'program' | 'where'>): IntlUse[] {
+  return intlUses(program)
+    .filter(({ name }) => isExtension(name))
+    .map(({ name, start }) => ({ ...where(start), api: name }));
+}
+
 /** Check the emitted chunks, including lazy modules, at the same positions as global checks. */
 export function intlLint(
   { program, where }: Pick<PreparedBundleCheck, 'program' | 'where'>,
@@ -72,7 +85,7 @@ export function intlLint(
 }
 
 /**
- * @bake-native/octane/ui/swift-ui on a target SwiftUI does not draw on (Android, Windows). Its swiftui-* hosts
+ * @bake-native/octane/ui/swift-ui on a target SwiftUI does not draw on (macOS, Android, Windows). Its swiftui-* hosts
  * in the bundle are element-target findings inside swift-ui/index.tsrx, one per element, whenever
  * the module is in the bundle. What matters is whether the app renders a SwiftUI component on
  * this target: `uses` are the live reads of its components from app code (checkBundle; reads in
@@ -563,6 +576,7 @@ export function failClosed(errors: BuildFinding[], root: string): BuildFinding[]
   return keep;
 }
 
+const lookup = createFileLookup();
 const realpathCache = new Map<string, string>();
 const MAX_REALPATH_CACHE = 20_000;
 
@@ -572,13 +586,19 @@ export function realpathOr(p: string): string {
   if (hit !== undefined) return hit;
   let resolved: string;
   try {
-    resolved = realpathSync(p);
+    resolved = lookup.realpath(p);
   } catch {
     resolved = p;
   }
   if (realpathCache.size >= MAX_REALPATH_CACHE) realpathCache.clear();
   realpathCache.set(p, resolved);
   return resolved;
+}
+
+/** Before each round of a dev server: a link may lead elsewhere by now. */
+export function forgetRealpaths(): void {
+  lookup.forget();
+  realpathCache.clear();
 }
 
 export function throwErrors(errors: BuildFinding[], target: string): void {

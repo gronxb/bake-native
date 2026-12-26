@@ -1,4 +1,5 @@
 import {
+  ariaHidden,
   extraHostAttrs,
   hostAttributes,
   NATIVE_BOX_EXPLICIT_ATTRS,
@@ -32,6 +33,7 @@ export function NativeBox(p) @{
     class={props.class ?? props.className}
     style={style}
     id={host.id}
+    data-bake-button={host['data-bake-button']}
     tabIndex={host.tabIndex}
     role={host.role}
     aria-label={host['aria-label']}
@@ -94,7 +96,6 @@ export function NativeBox(p) @{
     onPointerLeave={host.onPointerLeave}
     onPressIn={host.onPressIn}
     onPressOut={host.onPressOut}
-    onAnimationStart={host.onAnimationStart}
     onAnimationEnd={host.onAnimationEnd}
     onTransitionEnd={host.onTransitionEnd}
     onScroll={host.onScroll}
@@ -196,7 +197,6 @@ function BakeNativeTextNative(props) @{
     onPointerCancel={host.onPointerCancel}
     onPointerEnter={host.onPointerEnter}
     onPointerLeave={host.onPointerLeave}
-    onAnimationStart={host.onAnimationStart}
     onAnimationEnd={host.onAnimationEnd}
     onTransitionEnd={host.onTransitionEnd}
     onScroll={host.onScroll}
@@ -219,7 +219,7 @@ function BakeNativeImageNative(props) @{
     id={props.nativeID}
     data-testid={props.testID}
     aria-label={props['aria-label'] ?? props.accessibilityLabel}
-    aria-description={props.accessibilityHint}
+    aria-description={props['aria-description'] ?? props.accessibilityHint}
     data-bake-attrs={extraHostAttrs(props, NATIVE_IMAGE_EXPLICIT_ATTRS)}
     role={mapRole(props.accessibilityRole ?? props.role)}
     src={imageSource(props.source)}
@@ -265,8 +265,8 @@ export function Svg(props) @{
       style={props.style}
       id={props.id}
       role={props.role}
-      aria-hidden={props['aria-hidden']}
-      aria-label={props['aria-label']}
+      aria-hidden={ariaHidden(props)}
+      aria-label={props['aria-label'] ?? props.accessibilityLabel}
       data-testid={props['data-testid']}
       data-bake-attrs={extraHostAttrs(props, NATIVE_SVG_EXPLICIT_ATTRS)}
       viewBox={props.viewBox}

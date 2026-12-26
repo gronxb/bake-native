@@ -1,5 +1,7 @@
 package com.bakenative.batch
 
+import com.bakenative.FONT_SYNTHESIS_ALL
+
 // Ordinals are the bake-host discriminants. Android's view factory uses separate IDs.
 internal enum class HostNodeKind {
     View, Text, Image, ScrollView, List, TextInput, Switch, Slider,
@@ -74,6 +76,9 @@ internal data class DecodedTextRun(
     var fontSize: Float = 0f,
     var letterSpacing: Float = 0f,
     var lineHeight: Float = 0f,
+    var synthesis: Int = FONT_SYNTHESIS_ALL,
+    /** Its letters join those of the run before, in one font: the core measured both as one text. */
+    var joinsPrevious: Boolean = false,
 )
 
 internal data class DecodedTextRuns(
@@ -84,6 +89,8 @@ internal data class DecodedTextRuns(
     var textTransform: Int = 0,
     val insets: FloatQuad = FloatQuad(),
     val runs: List<DecodedTextRun>,
+    /** The core made the box for unbroken lines: only the text's own line breaks end them. */
+    var unbroken: Boolean = false,
 )
 
 internal data class DecodedImage(

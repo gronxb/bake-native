@@ -87,6 +87,9 @@ typedef struct bake_node bake_node;
 #define BAKE_HANDLER_LIST_BIND_ONLY    (1u << 18)
 #define BAKE_HANDLER_SCROLL_BOX_NONE   (1u << 19)
 #define BAKE_HANDLER_PRESS_STATE       (1u << 20)
+#define BAKE_HANDLER_KEYBOARD_SCROLL   (1u << 21)
+#define BAKE_HANDLER_PARENT_LAYOUT     (1u << 22)
+#define BAKE_HANDLER_BUTTON            (1u << 23)
 
 /* List behavior flags (StyleKey::ListFlags bitmask) */
 #define BAKE_LIST_FLAG_DYNAMIC_HEIGHT  (1u << 0)
@@ -133,6 +136,7 @@ typedef struct bake_node bake_node;
 #define BAKE_BAKED_ERR_BAD_STYLE_UNIT    12
 #define BAKE_BAKED_ERR_BAD_UTF8          13
 #define BAKE_BAKED_ERR_NULL_ARG          14
+#define BAKE_BAKED_ERR_LIGHT_ONLY        15
 
 typedef struct bake_commit_stats {
   uint32_t nodes_visited;

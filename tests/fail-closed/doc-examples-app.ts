@@ -44,7 +44,11 @@ export const AROUND: {
   inHost?: true;
   names?: Record<string, string>;
 }[] = [
-  { page: 'guides/lists.mdx', first: '<List', names: { names: `['Ada']` } },
+  {
+    page: 'guides/lists.mdx',
+    first: '<List',
+    names: { names: `['Ada']`, messages: `[{ id: '1', text: 'Hello' }]` },
+  },
   { page: 'guides/native-modules.mdx', first: '<Pressable', names: { showGreeting: '() => {}' } },
   {
     page: 'guides/styling-and-controls.mdx',
@@ -80,7 +84,13 @@ export const AROUND: {
   { page: 'guides/ui.mdx', first: '<Header', from: 'ui', names: { setEnabled: '(_on: boolean) => {}' } },
   { page: 'guides/ui.mdx', first: '<TabBar', from: 'ui', names: { tab: `'home'`, setTab: '(_id: string) => {}' } },
   { page: 'modules/registry.mdx', first: '<Pressable', names: { showConnection: '() => {}' } },
+  { page: 'reference/ui-header.mdx', first: '<Header', from: 'ui' },
   { page: 'reference/ui-text-input.mdx', first: '<TextInput', from: 'ui' },
+  {
+    page: 'reference/api-pressable.mdx',
+    first: '<Pressable onPress={openMessage}>',
+    names: { openMessage: '() => {}', openMenu: '() => {}' },
+  },
   { page: 'reference/api-pressable.mdx', first: '<Pressable', names: { insertBold: '() => {}' } },
   { page: 'reference/api-locale.mdx', first: '<Pressable', names: { setLocale: '(_locale: string | null) => {}' } },
 ];
@@ -90,6 +100,7 @@ export const NOT_RUN: { page: string; first: string; reason: string }[] = [
   { page: 'guides/brownfield.mdx', first: 'import { useEffect }', reason: 'a hook, no screen' },
   { page: 'guides/devtools.mdx', first: 'import { useState }', reason: 'needs the Rozenite controls package' },
   { page: 'guides/hydration.mdx', first: 'const [openedAt', reason: 'lines of a component body' },
+  { page: 'guides/lists.mdx', first: 'const list = useRef', reason: 'lines of a component body' },
   { page: 'guides/native-modules.mdx', first: 'import { BadgeView }', reason: 'a view the reader writes' },
   {
     page: 'guides/react-native.mdx',
@@ -101,8 +112,10 @@ export const NOT_RUN: { page: string; first: string; reason: string }[] = [
   { page: 'guides/shadcn.mdx', first: '<Button', reason: 'needs the installed shadcn button' },
   { page: 'guides/styling-and-controls.mdx', first: 'useEffect(', reason: 'lines of a component body' },
   { page: 'guides/web-apis.mdx', first: 'useEffect(', reason: 'lines of a component body' },
+  { page: 'guides/web-apis.mdx', first: 'import { watchTheme }', reason: 'lines of a component body' },
   { page: 'reference/api-locale.mdx', first: 'import { dir', reason: 'one import line' },
   { page: 'reference/api-measure-text.mdx', first: 'import { measureText }', reason: 'lines to change in the example' },
+  { page: 'reference/ui-bottom-sheet.mdx', first: 'const [saved', reason: 'lines to change in the example' },
   { page: 'reference/ui-picker.mdx', first: '<Picker selectedValue', reason: 'an opening tag to change' },
   { page: 'reference/ui-picker.mdx', first: 'const [size', reason: 'lines to change in the example' },
   { page: 'reference/ui-tab-bar.mdx', first: '{', reason: 'one entry of a list' },

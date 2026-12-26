@@ -112,7 +112,7 @@ fn run_scripted_sequence<H: NativeHostConfig>(
     ];
     let runs = ResolvedTextRuns::from_slice(&runs_buf, 2, 1, 1, 0, 0, [2.0, 4.0, 2.0, 4.0]);
     host.set_text(views[2], &runs);
-    assert!(host.set_text_insets(views[2], [2.5, 4.25, 1.5, -0.25]));
+    assert!(host.set_text_insets(views[2], [2.5, 4.25, 1.5, -0.25], false));
     host.set_text(views[2], &ResolvedTextRuns::default());
 
     let img_src = "https://cdn.example.invalid/hero.png";
@@ -338,7 +338,8 @@ fn run_prng_step<H: NativeHostConfig>(
                 (rng.next_u32() % 4) as u8,
                 rng.next_f32(-1.0, 3.0),
                 rng.next_f32(0.0, 40.0),
-            )];
+            )
+            .with_synthesis((rng.next_u32() % 4) as u8)];
             let runs = ResolvedTextRuns::from_slice(
                 &r,
                 (rng.next_u32() % 5) as u8,
@@ -347,7 +348,8 @@ fn run_prng_step<H: NativeHostConfig>(
                 (rng.next_u32() % 2) as u8,
                 (rng.next_u32() % 4) as u8,
                 [0.0, 2.0, 0.0, 2.0],
-            );
+            )
+            .with_unbroken(rng.next_bool());
             host.set_text(view, &runs);
         }
         8 => {

@@ -1,86 +1,33 @@
 package com.bakenative
 
 /**
- * Pure alpha compositing mode and state-transition logic for [BakeView].
+ * Who blends a translucent [BakeView] with what is behind it: the view itself, or Android.
  *
  * Android's hardware `RenderNode.setAlpha` creates an implicit offscreen layer clipped strictly
  * to the view's own bounds, which would clip overflowing children and paint-effects outsets.
  * [BakeView] therefore handles translucent alpha (`1..254`) via an expanded `saveLayerAlpha`
- * (`GROUP_LAYER`) when `overflowClip` is false or an `effectsOverlay` is active, and delegates
- * opaque (`255`), invisible (`0`), and clipped translucent views to `RenderNode` (`RENDER_NODE`).
+ * when `overflowClip` is false or an `effectsOverlay` is active, and delegates opaque (`255`),
+ * invisible (`0`), and clipped translucent views to `RenderNode`.
  *
  * Crucially, Android's `View.setAlphaNoInvalidation` and `View.setTransitionAlpha` only invoke
  * `onSetAlpha` while the effective alpha is strictly below `1.0f`, so returning to `1.0f` requires
- * an explicit post-alpha sync ([resolvePostAlphaSync]) to reset `groupAlpha` back to `255`.
+ * an explicit sync with [effectiveAlphaByte] after each change to reset `groupAlpha` back to [OPAQUE].
+ *
+ * An opacity animation asks this in each frame, so the answers are plain numbers and allocate nothing.
  */
-internal enum class BakeAlphaMode {
-    RENDER_NODE,
-    GROUP_LAYER,
-}
-
-internal data class BakeAlphaDecision(
-    val mode: BakeAlphaMode,
-    val nextGroupAlpha: Int,
-    val handledByView: Boolean,
-    val needsInvalidation: Boolean,
-)
-
 internal object BakeAlphaLogic {
+    /** The `groupAlpha` of a view that leaves its alpha to Android. */
+    const val OPAQUE = 255
+
     fun clampOpacity(opacity: Float): Float =
         if (opacity.isFinite()) opacity.coerceIn(0f, 1f) else 1f
 
-    fun resolveOnSetAlpha(
-        alphaByte: Int,
-        currentGroupAlpha: Int,
-        overflowClip: Boolean,
-        hasActiveEffectsOverlay: Boolean,
-    ): BakeAlphaDecision {
-        val clamped = alphaByte.coerceIn(0, 255)
-        if (clamped >= 255 || clamped == 0 || (overflowClip && !hasActiveEffectsOverlay)) {
-            return BakeAlphaDecision(
-                mode = BakeAlphaMode.RENDER_NODE,
-                nextGroupAlpha = 255,
-                handledByView = false,
-                needsInvalidation = currentGroupAlpha != 255,
-            )
-        }
-        return BakeAlphaDecision(
-            mode = BakeAlphaMode.GROUP_LAYER,
-            nextGroupAlpha = clamped,
-            handledByView = true,
-            needsInvalidation = currentGroupAlpha != clamped,
-        )
-    }
+    /** The alpha the view blends its group with, or [OPAQUE] when Android handles [alphaByte]. */
+    fun nextGroupAlpha(alphaByte: Int, overflowClip: Boolean, hasActiveEffectsOverlay: Boolean): Int =
+        if (alphaByte in 1 until OPAQUE && (!overflowClip || hasActiveEffectsOverlay)) alphaByte else OPAQUE
 
-    fun resolvePostAlphaSync(
-        viewAlpha: Float,
-        transitionAlpha: Float,
-        currentGroupAlpha: Int,
-        overflowClip: Boolean,
-        hasActiveEffectsOverlay: Boolean,
-    ): BakeAlphaDecision? {
-        val effective = clampOpacity(viewAlpha) * clampOpacity(transitionAlpha)
-        if (effective >= 1f || effective <= 0f) {
-            return if (currentGroupAlpha != 255) {
-                BakeAlphaDecision(
-                    mode = BakeAlphaMode.RENDER_NODE,
-                    nextGroupAlpha = 255,
-                    handledByView = false,
-                    needsInvalidation = true,
-                )
-            } else {
-                null
-            }
-        }
-        val expectedByte = (effective * 255f).toInt().coerceIn(0, 255)
-        val decision = resolveOnSetAlpha(
-            alphaByte = expectedByte,
-            currentGroupAlpha = currentGroupAlpha,
-            overflowClip = overflowClip,
-            hasActiveEffectsOverlay = hasActiveEffectsOverlay,
-        )
-        return decision.takeIf { it.needsInvalidation }
-    }
+    fun effectiveAlphaByte(viewAlpha: Float, transitionAlpha: Float): Int =
+        (clampOpacity(viewAlpha) * clampOpacity(transitionAlpha) * 255f).toInt()
 
     fun needsAlphaModeResync(
         prevOverflowClip: Boolean,

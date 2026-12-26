@@ -243,20 +243,6 @@
       "issue": 559
     },
     {
-      "file": "tests/fail-closed/renderer-rules.test.ts",
-      "test": "React checks props spread onto a host when the element is created",
-      "reason": "product bug: the error for a spread prop points to the wrong place",
-      "error": "the error for a spread prop points to",
-      "issue": 561
-    },
-    {
-      "file": "tests/fail-closed/renderer-rules.test.ts",
-      "test": "React checks an element type chosen at run time and cloneElement against the real host",
-      "reason": "product bug: the error for an element type chosen at run time points to the wrong place",
-      "error": "the error for <Tag",
-      "issue": 561
-    },
-    {
       "file": "tests/native-modules/registry-modules/enriched-markdown.test.ts",
       "test": "enriched-markdown registry view: spec, GFM parser, URL sanitization, and rendering > URL sanitization blocks XSS/disallowed schemes in isSafeLinkUrl, parseInline, and MarkdownBlocks",
       "reason": "it renders with the desktop renderer and expects an <a> tag",

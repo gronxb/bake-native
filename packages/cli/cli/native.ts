@@ -44,12 +44,14 @@ import {
   type ResolvedPermissions,
   type ViewCatalogEntry,
 } from '@bake-native/codegen';
+import { desktopAppId, type AppIds } from '../src/app-id.ts';
 import { loadRendererCompiler } from '../src/build-tools.js';
 import { coreSource as packageRoot, repo } from '../src/toolchain.js';
 import { materializeAppleRuntime } from '../src/apple-runtime.js';
 import { mergeIntlPlans } from '@bake-native/compiler';
 import { intlSdk } from '@bake-native/compiler';
 import { COMPAT } from '../src/compat.js';
+import { intlLibraryFiles } from '../src/intl-library-files.ts';
 import { writeCleanTree } from '../src/desktop-plugin-build.ts';
 import { loadBakeConfig } from './config.js';
 import { customViewBinding, viewNew, viewRenderer } from './views.js';
@@ -331,9 +333,10 @@ export async function nativeLink(
   o: Extract<InferValue<typeof native>, { command: 'native link' }>,
   minSdk?: number,
   log = console.log,
-  extra?: { iosMinimumOSVersion?: string; permissions?: ResolvedPermissions },
+  extra?: { iosMinimumOSVersion?: string; permissions?: ResolvedPermissions; app?: AppIds },
 ) {
   const root = resolve(o.root);
+  const appId = o.target === 'mac' || o.target === 'windows' ? desktopAppId(o.target, extra?.app, root) : undefined;
   const bundles = (o.bundle.length ? o.bundle : [join('dist', o.target)]).map((b) => resolve(root, b));
   const manifests = bundles.map((b) => {
     const file = join(b, 'manifest.json');
@@ -484,7 +487,7 @@ export async function nativeLink(
     const units = appUnits('windows', pluginApp);
     const crates = targetNativeDeps('windows', units, []).all.windows?.crates ?? [];
     const pluginOut = join(out, 'plugin/crate');
-    const pluginFiles = desktopPluginFiles('windows', units, specs, crates, pluginOut);
+    const pluginFiles = desktopPluginFiles('windows', units, specs, crates, pluginOut, appId);
     if (pluginFiles.length) {
       writeCleanTree(pluginOut, pluginFiles, ['Cargo.lock']);
     } else if (existsSync(pluginOut)) {
@@ -501,6 +504,7 @@ export async function nativeLink(
       desktopHost: host === 'desktop',
       customViews,
       intl: intl && (await intlSdk(root, o.target, intl)),
+      intlLibrary: intlLibraryFiles,
       bakenative,
       prebuilt: !!prebuilt,
       views,
@@ -511,6 +515,7 @@ export async function nativeLink(
       appModules: appModuleCalls,
       specs,
       out,
+      appId,
     }),
   );
   if (host === 'mobile' || host === 'prebuilt-ios') {

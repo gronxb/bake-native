@@ -116,6 +116,8 @@ public final class BakeNativeRootView: UIView {
   var screenGroupDefaultsKey: String = "bakenative.screenGroup.default"
 
   var keyboardOverlap: CGFloat = 0
+  /// Where the keyboard is or moves to, in the window. `nil` after a hide.
+  var keyboardWindowRect: CGRect?
   var keyboardLink: BakeNativeDisplayLink?
   var keyboardFrameDriver: ((@escaping (TimeInterval) -> Void) -> Void)?
   let keyboardMotion = UIView()
@@ -209,6 +211,8 @@ public final class BakeNativeRootView: UIView {
   var hoistedFixedForegroundViews: [HoistedFixedEntry] = []
 
   var presentedModalVC: BakeModalViewController?
+  /// Makes the controller that UIKit presents for a `<Modal>`. A test gives one that needs no scene.
+  var makeModalController: @MainActor () -> BakeModalViewController = { BakeModalViewController() }
   var hoistedModals: [HoistedOverlayRecord] = []
   var hoistedModalView: UIView? {
     get { hoistedModals.last?.view }
@@ -347,7 +351,7 @@ public final class BakeNativeRootView: UIView {
   public var isSnapshotHeld: Bool { metrics.bakedLoaded && !hermesStarted }
 
   public static func setDefaultFontFamily(_ family: String?) {
-    BakeFontRegistry.setDefaultFamily(family)
+    if BakeFontRegistry.setDefaultFamily(family) { layOutOpenRootsWithNewFonts() }
   }
 
   public var fitsContent: Bool = false {
@@ -404,7 +408,8 @@ public final class BakeNativeRootView: UIView {
   /// while the bundle ran, from an event, a timer, an animation frame or a settled promise. It is
   /// always logged; this hook gets it too.
   public var onUncaughtError: ((String) -> Void)?
-  /// Show uncaught errors over the page (default: debug builds), so a failure is not a blank screen.
+  /// Show uncaught errors over the page. The default is on only in a debug build of this framework.
+  /// The published one is a release build, so an app sets this itself under its own `#if DEBUG`.
   #if DEBUG
   public var showsUncaughtErrors = true
   #else
@@ -522,6 +527,11 @@ public final class BakeNativeRootView: UIView {
     syncPageScrollBottomInset()
     commitViewportIfNeeded()
     layoutUncaughtErrorPanel()
+  }
+
+  override public func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    noteKeyDown(presses)
+    super.pressesBegan(presses, with: event)
   }
 
   /// VoiceOver's escape (the two-finger scrub) is a close request, as Escape and Android's Back

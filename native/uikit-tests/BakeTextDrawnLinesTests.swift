@@ -129,10 +129,62 @@ final class BakeTextDrawnLinesTests: XCTestCase {
     XCTAssertEqual(try dumped("one")["drawnLines"] as? Int, 1)
   }
 
+  /// A text with texts inside is drawn from the pieces of the core. The dump says so once they are drawn, and gives
+  /// no count of an earlier draw.
+  func testAParagraphSaysThatItDrawsTheLinesOfTheCore() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    let root = BakeNativeRootView(frame: CGRect(x: 60, y: 200, width: 120, height: 300))
+    root.ignoresSafeArea = true
+    owner.view.addSubview(root)
+    root.layoutIfNeeded()
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+
+    let doc = try XCTUnwrap(root.core)
+    let paragraph = try XCTUnwrap(bake_native_node_create(doc, 1))
+    for piece in ["wwwwww ", "wwwwww wwwwww"] {
+      let child = try XCTUnwrap(bake_native_node_create(doc, 1))
+      bake_native_node_set_text(child, piece, piece.utf8.count)
+      bake_native_node_insert(paragraph, child, nil)
+    }
+    bake_native_node_insert(bake_native_doc_root(doc), paragraph, nil)
+    let css = "body { margin: 0 } bake-text { font-size: 16px; line-height: 20px }"
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    _ = bake_native_doc_commit(doc, 120, 300)
+
+    func dumped() throws -> [String: Any] {
+      let nodes = try XCTUnwrap(root.e2eLayoutDump()?["nodes"] as? [[String: Any]])
+      return try XCTUnwrap(nodes.first { $0["path"] as? String == "0" })
+    }
+    let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(paragraph))) as? BakeText)
+    label.inlinePaint?.textDirty = true
+    XCTAssertNil(try dumped()["coreLines"], "not drawn yet")
+    draw(label)
+    let drawn = try dumped()
+    XCTAssertEqual(drawn["coreLines"] as? Bool, true, "\(drawn)")
+    XCTAssertNil(drawn["drawnLines"])
+  }
+
+  /// A `left` that makes a view of `width` round down at `scale`. The left edge has to round up and the right
+  /// one down, so the fraction of the left edge lies from a half up to one and a half less the fraction of the
+  /// width, without that end itself. This takes the middle. The core cuts `left` to 1/64 CSS px, so only those count.
+  private func leftThatRoundsDown(_ width: Double, scale: Double) -> Double {
+    func fraction(_ v: Double) -> Double { v - v.rounded(.down) }
+    let middle = 1 - (fraction(width * scale) + 1.0 / 64) / 2
+    func distance(_ left: Double) -> Double { abs(fraction(left * scale) - middle) }
+    let lefts: [Double] = (0..<64).map { 20 + Double($0) / 64 }
+    return lefts.min { distance($0) < distance($1) } ?? 20
+  }
+
   /// Rounding to device pixels can make the view narrower than its text. The lines must stay the ones the
   /// core laid out in the exact box: `app-inline` lost "break" (144.245 in a view of 144) and `navigation`
-  /// lost "title" (90.14 in 90). Each text here is exactly as wide as its widest piece, and half a pixel to
-  /// the left of it makes the view round down whatever that width is.
+  /// lost "title" (90.14 in 90). Each text here is exactly as wide as its widest piece, and its left
+  /// edge makes the view round down.
   func testAViewRoundedNarrowerThanItsTextKeepsTheLinesOfTheCore() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let owner = UIViewController()
@@ -151,7 +203,6 @@ final class BakeTextDrawnLinesTests: XCTestCase {
     let node = try XCTUnwrap(bake_native_node_create(doc, 1))
     bake_native_node_insert(bake_native_doc_root(doc), node, nil)
     let scale = Double(window.screen.scale)
-    let left = (20 * scale + 0.5) / scale
     var widestGap = 0.0
     for (text, widest) in [("wraps\nafter a forced break", "after a forced break"), ("Large title", "Large")] {
       bake_native_node_set_text(node, text, text.utf8.count)
@@ -159,6 +210,7 @@ final class BakeTextDrawnLinesTests: XCTestCase {
         let font = bakeFont(size: CGFloat(size), weight: 400)
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: widest, attributes: [.font: font]))
         let width = BakeTextMeasure.width(advance: BakeTextMeasure.advance(line), scale: scale)
+        let left = leftThatRoundsDown(width, scale: scale)
         let css = """
           body { margin: 0 }
           bake-text {
@@ -170,7 +222,7 @@ final class BakeTextDrawnLinesTests: XCTestCase {
         _ = bake_native_doc_commit(doc, 320, 200)
 
         let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText)
-        let what = "\(text) at \(size)px, \(width) in \(label.bounds.width)"
+        let what = "\(text) at \(size)px, \(width) in \(label.bounds.width), left \(left)"
         XCTAssertLessThanOrEqual(Double(label.bounds.width), width + 0.001, what)
         widestGap = max(widestGap, width - Double(label.bounds.width))
         XCTAssertEqual(Double(label.bounds.height), 60, accuracy: 0.001, "the core has two lines: \(what)")
@@ -189,10 +241,11 @@ final class BakeTextDrawnLinesTests: XCTestCase {
         { "path": "0/1", "lines": 1, "node_ptr": 4 }
       ] }
       """
-    let out = BakeLayoutDumpLogic.addDrawnLines(jsonString: raw) { [1: 9, 2: 9, 3: 1][$0] }
+    let out = BakeLayoutDumpLogic.addDrawnLines(jsonString: raw, fromCore: { $0 == 1 || $0 == 4 }) { [1: 9, 2: 9, 3: 1][$0] }
     let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Any])
     let nodes = try XCTUnwrap(obj["nodes"] as? [[String: Any]])
     XCTAssertEqual(nodes.map { $0["drawnLines"] as? Int }, [nil, 1, nil])
+    XCTAssertEqual(nodes.map { $0["coreLines"] as? Bool }, [true, nil, true])
   }
 }
 #else

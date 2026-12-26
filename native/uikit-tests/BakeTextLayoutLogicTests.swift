@@ -55,6 +55,39 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     XCTAssertTrue(BakeTextLayoutLogic.shouldApplyLineHeight(lineHeight: 24, maxLines: 0, contentHeight: 48, fontLineHeight: 17, hasNewline: false))
   }
 
+  func testDeviceRowRoundsOnceAndAHalfGoesTowardsTheBottom() {
+    for (px, want) in [(-0.5, 0.0), (-0.51, -1), (0, 0), (0.49, 0), (0.5, 1), (91.5, 92), (122.015625, 122)] {
+      for scale in [1.0, 2, 2.625, 3] {
+        let row = BakeTextLayoutLogic.deviceRow(CGFloat(px / scale), scale: scale)
+        XCTAssertEqual(Double(row) * scale, want, accuracy: 1e-9, "\(px) px at \(scale)x")
+      }
+    }
+  }
+
+  /// A half device pixel goes down once, for an automatic gap and for a given offset.
+  func testAnAutomaticUnderlineCountsFromTheExactBaseline() {
+    func top(_ y: CGFloat, _ scale: Double, offset: CGFloat? = nil) -> CGFloat {
+      BakeTextTypography.decorationLines(
+        baselineY: y, fontSize: 16, ascent: 13, offset: offset, scale: scale
+      ).underline.top * CGFloat(scale)
+    }
+    XCTAssertEqual(top(24.25, 2), 51)
+    XCTAssertEqual(top(24.25, 2, offset: 0), 49)
+    let half = CGFloat(Float(10.5).nextDown)
+    XCTAssertEqual(top(half, 3), 35)
+  }
+
+  /// The insets of a snapped frame leave the frame itself. Padding stays.
+  func testInsetsOnDeviceRowsGiveTheSnappedFrame() {
+    let insets = BakeTextLayoutLogic.onDeviceRows(
+      BakeViewEdgeInsets(top: 4 - 0.4 / 3, left: 1.1, bottom: 2 + 0.3 / 3, right: 1.2), height: 40, scale: 3
+    )
+    XCTAssertEqual(insets.top, 4, accuracy: 1e-9)
+    XCTAssertEqual(insets.bottom, 2, accuracy: 1e-9)
+    XCTAssertEqual(insets.left, 1.1)
+    XCTAssertEqual(insets.right, 1.2)
+  }
+
   func testBlinkFirstLineBaselineAndHalfLeadingDelta() {
     // ascent=14, descent=4, normal=18, explicit line-height=24 at 2x -> leading=6 -> half=3 -> baseline=17 + insetTop(2) = 19.
     let res = BakeTextLayoutLogic.blinkFirstLineBaseline(
@@ -299,6 +332,17 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     )
     XCTAssertEqual(reused.displayed, "Fits")
     XCTAssertEqual(makeCalls, 0)
+  }
+
+  func testAFieldHasItsTextInTheMiddleOfItsLine() {
+    func shift(_ line: CGFloat, _ font: CGFloat, _ scale: CGFloat) -> CGFloat {
+      BakeTextLayoutLogic.fieldLineShift(lineHeight: line, fontLineHeight: font, scale: scale)
+    }
+    XCTAssertEqual(shift(20, 14, 2), 3, accuracy: 1e-5)
+    XCTAssertEqual(shift(19, 14, 2), 2.5, accuracy: 1e-5)
+    XCTAssertEqual(shift(19, 14, 1), 3, accuracy: 1e-5, "2 above and 3 below the text")
+    XCTAssertEqual(shift(10, 14, 2), -2, accuracy: 1e-5, "a line lower than its text")
+    XCTAssertEqual(shift(0, 14, 2), 0, "line-height: normal")
   }
 
   func testSingleLineFitAndAlignedLineX() {

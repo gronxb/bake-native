@@ -15,6 +15,7 @@ import { intlInstaller, intlSources } from '@bake-native/compiler';
 import { readLock } from '../registry/lock.ts';
 import { appModuleFiles, calledSpecs } from '../specs/emit.ts';
 import type { ModuleSpec } from '../specs/types.ts';
+import { appDirectoriesFile } from './app-directories.ts';
 import { androidFiles } from './android.ts';
 import { appleFiles } from './apple.ts';
 import { greenfieldDesktopFiles } from './greenfield-desktop.ts';
@@ -52,6 +53,7 @@ export function registrationFiles(
   names: readonly string[],
   {
     intl,
+    intlLibrary,
     desktopHost,
     bakenative,
     prebuilt = false,
@@ -64,6 +66,7 @@ export function registrationFiles(
     appModules,
     specs = new Map(),
     out,
+    appId,
   }: RegistrationOptions = {},
 ): { path: string; text: string }[] {
   const own = new Set(app.map((m) => m.module));
@@ -125,10 +128,14 @@ export function registrationFiles(
   ];
   const ownFiles = appModuleFiles(family, target, params, contracts);
   if (desktopHost && (target === 'mac' || target === 'windows'))
-    ownFiles.push(...greenfieldDesktopFiles(target, mods, specs), ...greenfieldDesktopViewFiles(customViews));
+    ownFiles.push(...greenfieldDesktopFiles(target, mods, specs, appId), ...greenfieldDesktopViewFiles(customViews));
+  if (target === 'mac')
+    ownFiles.push(
+      ...appDirectoriesFile('mac', 'Sources/BakeNativeAppModules/App/AppDirectories.swift', mods, appId),
+    );
   if (intl && (target === 'windows' || target === 'mac')) {
     ownFiles.push(
-      { path: 'gpui-intl/install.cpp', text: intlInstaller(intl, target === 'windows') },
+      { path: 'gpui-intl/install.cpp', text: intlInstaller(intl, { msvc: target === 'windows' }) },
       { path: 'gpui-intl/sources.txt', text: [intl.sdk, ...intlSources(intl), ''].join('\n') },
       {
         path: 'gpui-intl/FormatJS_NOTICES.html',
@@ -167,7 +174,20 @@ export function registrationFiles(
     ];
   if (family === 'android')
     return [
-      ...androidFiles(target, units, v, minSdk, mods, auto, deps, where, permissions, customViewUnits, intl),
+      ...androidFiles(
+        target,
+        units,
+        v,
+        minSdk,
+        mods,
+        auto,
+        deps,
+        where,
+        permissions,
+        customViewUnits,
+        intl,
+        intlLibrary,
+      ),
       ...ownFiles,
     ];
   return [...windowsFiles(target, units, bakenative!, v, mods, auto, contracts, deps, where), ...ownFiles];
