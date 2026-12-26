@@ -346,6 +346,10 @@ final class NarrowTextTests: XCTestCase {
     }
     // The letters of a line of 10 begin 5 above it and end 5 below it.
     XCTAssertEqual(room(lineHeight: 10, baseline: 10, height: 30), [6, 6])
+    // Rounding makes a box of three lines lower: by a layout unit, or by a device pixel at scale 3 and 2. It holds three.
+    for less in [1.0 / 64, 1.0 / 3, 0.5] {
+      XCTAssertEqual(room(lineHeight: 10, baseline: 10, height: CGFloat(30 - less)), [6, 7], "\(less)")
+    }
     XCTAssertEqual(room(lineHeight: 10, baseline: 10, inset: 3, height: 36), [3, 3])
     XCTAssertEqual(room(lineHeight: 10, baseline: 10, inset: 5, height: 40), [0, 0])
     XCTAssertEqual(room(lineHeight: 0, baseline: 5, height: 10), [11, 0])
