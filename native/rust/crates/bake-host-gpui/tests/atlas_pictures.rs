@@ -119,10 +119,11 @@ const CASES: &[Case] = &[
         reload: false,
     },
     Case {
+        // The cache rounds the transform, so angles that are closer together can share a picture.
         name: "more_turned_images_in_a_frame_than_the_limit",
         css: ".image { width: 8px; height: 8px; margin: 2px }",
         js: "for (var i = 0; i < 200; i++) { \
-               var image = make(IMAGE, 'image', page); __bn.image(image, png(0)); turn(image, 1 + i * 0.4); \
+               var image = make(IMAGE, 'image', page); __bn.image(image, png(0)); turn(image, 1 + i * 1.7); \
              }",
         frames: 10,
         at_least: 201,
