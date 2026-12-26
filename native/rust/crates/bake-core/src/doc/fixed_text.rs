@@ -199,7 +199,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_ascii, lines_in, most_lines, Doc, Letters, Tag};
+    use super::{ends_inside, is_ascii, lines_in, most_lines, Doc, Letters, Tag};
     use bake_host::MockHostConfig;
 
     fn lines(text: &str, limit: u8) -> Option<usize> {
@@ -240,6 +240,45 @@ mod tests {
             assert!(is_ascii(&plain), "{size}");
             for at in 0..size {
                 assert!(!is_ascii(&format!("{}\u{e9}{}", &plain[..at], &plain[at + 1..])), "{at} of {size}");
+            }
+        }
+    }
+
+    /// The longest text that the kept number lets through, and one letter more: both get the answer of the whole
+    /// question. Each letter counts as a line, so its width and what is around it are not in the number.
+    #[test]
+    fn the_kept_number_answers_as_the_whole_question() {
+        unsafe {
+            for (style, scale) in [
+                ("font-size: 16px; line-height: 20px", 1.0),
+                ("font-size: 16px", 1.0),
+                ("font-size: 13px; line-height: 17.3px; padding: 3px 5px", 3.0),
+                ("font-size: 13px; letter-spacing: 4px; word-spacing: 9px; text-transform: uppercase", 2.625),
+                ("font-size: 16px; line-height: 20px; border: 2px solid red; margin-top: 7px", 1.5),
+            ] {
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                doc.dpr = scale;
+                let root = doc.root;
+                let mut add = |parent, tag, style: &str| {
+                    let node = doc.create_node(tag);
+                    doc.insert_node(parent, node, std::ptr::null_mut());
+                    doc.set_attr(node, "style", Some(style));
+                    node
+                };
+                let list = add(root, Tag::ScrollView, "overflow: scroll; width: 390px; height: 333px");
+                let text = add(list, Tag::Text, &format!("{style}; width: 104px; height: 40px; flex-shrink: 0"));
+                doc.set_text(text, "one");
+                doc.commit(390., 844.);
+                doc.set_text(text, "two");
+                let room = doc.layout.kept_room((*text).layout_id).expect("SETUP: it asked");
+                assert!((5..100).contains(&room.letters), "SETUP: {style}: {room:?}");
+                for (letters, fits) in [(room.letters - 1, true), (room.letters, false)] {
+                    let words = "W".repeat(letters as usize);
+                    assert_eq!(doc.surely_fits(text, &words), fits, "{style}: {letters} letters");
+                    (*text).text = Some(words.as_str().into());
+                    let whole = ends_inside(&*text, room, Letters::of(&words), Some(room.content));
+                    assert_eq!(whole, fits, "{style}: {letters} letters, the whole question");
+                }
             }
         }
     }
