@@ -41,10 +41,42 @@ test('the slots that were there keep their rows and their identity', () => {
   const { slots } = pool.update(rows, 3);
   assert.deepEqual(slots.slice(0, 3), before);
   assert.equal(slots[0].index, 120);
-  // The bind that asked was for a slot that did not exist. The host binds the new one when it has it.
-  assert.equal(slots[9].index, 9);
-  assert.equal(pool.bind(9, 121), false);
   assert.equal(slots[9].index, 121);
+});
+
+test('a new slot starts with the row that the host named for it, if the data has that row', () => {
+  const pool = shownPool();
+  pool.bind(9, 121);
+  pool.bind(8, 120);
+  pool.bind(7, 199);
+  const { slots } = pool.update(rows.slice(0, 150), 3);
+  assert.deepEqual(
+    slots.slice(6, 11).map((slot) => slot.index),
+    [6, 7, 120, 121, 10],
+  );
+});
+
+test('a bind asks for as many keys after the pool has grown as before', () => {
+  const pool = createListSlotPool(3, true);
+  let keys = 0;
+  const key = (item) => {
+    keys++;
+    return String(item.id);
+  };
+  pool.update(rows, 3, key);
+  const keysOf = (slot, row) => {
+    keys = 0;
+    pool.bind(slot.id, row);
+    const view = pool.prepare(rows, 3, key).forSlots;
+    view.row(slot);
+    view.rowChange(slot);
+    return keys;
+  };
+  const before = keysOf(pool.prepare(rows, 3, key).slots[1], 60);
+  pool.bind(39, 39);
+  const { slots } = pool.update(rows, 3, key);
+  assert.equal(slots.length, 50);
+  assert.equal(keysOf(slots[1], 61), before);
 });
 
 test('a slot gets another window for new rows, and not for more slots', () => {

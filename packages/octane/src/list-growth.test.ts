@@ -31,6 +31,31 @@ test('a native Octane List shows more rows than initialCount once the host needs
   }
 });
 
+test('the row that the host had no slot for is drawn once in an Octane List', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const { root, commands } = createTestRoot();
+  const shown = [];
+  const renderItem = ({ item }) => {
+    shown.push(item);
+    return item;
+  };
+  try {
+    root.render(List, { data: rows, itemHeight: 20, initialCount: 3, style: { height: 600 }, renderItem });
+    shown.length = 0;
+    const bind = commands.find((c) => c.type === 'onBind').listener.id;
+    root.dispatchEvent(bind, { slot: 29, position: 150 });
+    await settled();
+    root.dispatchEvent(bind, { slot: 29, position: 150 });
+    await settled();
+    assert.deepEqual(
+      shown,
+      rows.slice(3, 38).map((row, at) => (at === 26 ? 'row-150' : row)),
+    );
+  } finally {
+    root.unmount();
+  }
+});
+
 /** A signal list with 3 slots. `inCommit` is what the host does while it commits. */
 function signalList() {
   const bn = createMockHost();

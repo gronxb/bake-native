@@ -53,6 +53,16 @@ test('a native List shows more rows than initialCount once the host needs them',
   assert.equal(madeSlots(), 38);
 });
 
+test('the row that the host had no slot for is drawn once', () => {
+  const { root, bind, shown } = mountList();
+  root.dispatchEvent(bind, { slot: 29, position: 150 });
+  root.dispatchEvent(bind, { slot: 29, position: 150 });
+  assert.deepEqual(
+    shown,
+    rows.slice(3, 38).map((row, at) => (at === 26 ? 'row-150' : row.id)),
+  );
+});
+
 test('an ask and new data in one event draw each row once', () => {
   const { root, bind, shown, show, madeSlots } = mountList();
   const next = rows.map((row) => ({ id: `new-${row.id}` }));
