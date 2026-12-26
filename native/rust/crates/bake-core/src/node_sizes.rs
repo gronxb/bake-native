@@ -7,7 +7,6 @@ use crate::node::Node;
 use crate::style::{Applied, AppliedVisual, StyleComputed};
 use crate::tags::Tag;
 use bake_host::MockHostConfig;
-use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::fmt::Debug;
 use std::mem::size_of;
@@ -15,29 +14,14 @@ use std::ptr::null_mut;
 
 type MockDoc = Doc<MockHostConfig>;
 
-/// Counts the bytes that each thread has: what another test frees or takes does not matter.
-struct CountBytes;
 thread_local! {
     static BYTES: Cell<isize> = const { Cell::new(0) };
 }
-#[global_allocator]
-static ALLOCATOR: CountBytes = CountBytes;
 
-fn count(bytes: isize) {
+/// Counts the bytes that each thread has. The one allocator of these tests (`placement_doc_tests.rs`) calls it.
+pub(crate) fn count(bytes: isize) {
     // A thread that ends frees memory after its counter is gone.
     let _ = BYTES.try_with(|b| b.set(b.get() + bytes));
-}
-
-// SAFETY: both operations forward the original pointer and layout to System.
-unsafe impl GlobalAlloc for CountBytes {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count(layout.size() as isize);
-        System.alloc(layout)
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        count(-(layout.size() as isize));
-        System.dealloc(ptr, layout);
-    }
 }
 
 fn size<O, F>(_: fn(&O) -> &F) -> usize {

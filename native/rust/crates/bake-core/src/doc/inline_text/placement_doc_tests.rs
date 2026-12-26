@@ -18,9 +18,11 @@ static ALLOCATOR: CountAllocations = CountAllocations;
 unsafe impl GlobalAlloc for CountAllocations {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         ALLOCATIONS.with(|count| count.set(count.get().map(|n| n + 1)));
+        crate::node_sizes::count(layout.size() as isize);
         System.alloc(layout)
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        crate::node_sizes::count(-(layout.size() as isize));
         System.dealloc(ptr, layout);
     }
 }
