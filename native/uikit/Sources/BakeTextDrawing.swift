@@ -22,17 +22,23 @@ extension BakeText {
       var padT = shadowPad.top
       var padR = shadowPad.right
       var padB = shadowPad.bottom
-      let sides = BakeTextLayoutLogic.sideOverflow(
-        of: inline.fragments.map(\.rect), insetLeft: contentInsets.left, width: bounds.width
-      )
+      let pieces = inline.fragments.map(\.rect)
+      let sides = BakeTextLayoutLogic.sideOverflow(of: pieces, insetLeft: contentInsets.left, width: bounds.width)
       if sides.left > 0 { padL = max(padL, sides.left) }
       if sides.right > 0 { padR = max(padR, sides.right) }
+      let rows = BakeTextLayoutLogic.rowOverflow(of: pieces, insetTop: contentInsets.top, height: bounds.height)
+      padT = max(padT, rows.top)
+      padB = max(padB, rows.bottom)
       for box in inline.boxes {
         guard box.rect.width > 0, box.rect.height > 0, box.opacity > 0.001 else { continue }
         if box.rect.minX < 0 { padL = max(padL, ceil(-box.rect.minX)) }
         if box.rect.minY < 0 { padT = max(padT, ceil(-box.rect.minY)) }
         if box.rect.maxX > bounds.width { padR = max(padR, ceil(box.rect.maxX - bounds.width)) }
         if box.rect.maxY > bounds.height { padB = max(padB, ceil(box.rect.maxY - bounds.height)) }
+      }
+      for underline in inline.underlines(insetTop: contentInsets.top, offset: underlineOffset, scale: textScale) {
+        if underline.top < 0 { padT = max(padT, ceil(-underline.top)) }
+        if underline.bottom > bounds.height { padB = max(padB, ceil(underline.bottom - bounds.height)) }
       }
       return BakeTextOverflowPadding(
         left: padL, top: padT, right: padR, bottom: padB,
@@ -108,10 +114,9 @@ extension BakeText {
         lineHeight: lineH
       )
     }
-    let underline = (meta.text_decoration & 1) != 0 ? BakeTextTypography.computeUnderlineRect(
-      baselineY: underlineBaseline(firstBaselineY, scale: scale), fontSize: CGFloat(meta.font_size),
-      explicitOffset: underlineOffset
-    ) : nil
+    let underline = (meta.text_decoration & 1) != 0 ? BakeTextTypography.decorationLines(
+      baselineY: firstBaselineY, fontSize: meta.font_size, ascent: ascent, offset: underlineOffset, scale: scale
+    ).underline : nil
     if isSingle {
       return padding.includingLine(boundsHeight: bounds.height, baseline: drawnBaselineY,
                                    ascent: ascent, descent: descent, underline: underline)
@@ -125,13 +130,21 @@ extension BakeText {
         forceOverlay: padding.forceOverlay
       )
     }
+    let rows = BakeTextLayoutLogic.rowOverflow(
+      firstBaseline: firstBaselineY, ascent: ascent, descent: descent, lineHeight: lineH,
+      contentHeight: bounds.height - contentInsets.top - contentInsets.bottom, height: bounds.height
+    )
+    padding = BakeTextOverflowPadding(
+      left: padding.left, top: max(padding.top, rows.top),
+      right: padding.right, bottom: max(padding.bottom, rows.bottom),
+      forceOverlay: padding.forceOverlay
+    )
     guard let underline else { return padding }
     let topEdge = underline.top - 1
-    let ul = BakeTextTypography.computeUnderlineRect(
-      baselineY: 0, fontSize: CGFloat(meta.font_size), explicitOffset: underlineOffset
-    )
-    let extraBelowBaseline = ul.bottom + 1
-    let lineClearance = min(CGFloat(descent), max(0, CGFloat(lineH) - (firstBaselineY - contentInsets.top)))
+    // Every line of the text has its underline this far below its baseline.
+    let extraBelowBaseline = underline.bottom - firstBaselineY + 1
+    // Less than nothing when the line is so low that its baseline is below it.
+    let lineClearance = min(CGFloat(descent), CGFloat(lineH) - (firstBaselineY - contentInsets.top))
     let clearance = lineClearance + contentInsets.bottom
     return BakeTextOverflowPadding(
       left: padding.left,
@@ -274,43 +287,29 @@ extension BakeText {
     return (NSAttributedString(string: str, attributes: baseAttrs), fallbackFont as CTFont, false)
   }
 
-  func underlineBaseline(_ exact: CGFloat, scale: Double) -> CGFloat {
-    BakeTextLayoutLogic.underlineBaseline(exact, scale: scale, givenOffset: underlineOffset != nil)
-  }
-
   /// Draws single-line or wrapped LTR/RTL text with CoreText and Blink's device-pixel
   /// baseline and line step, preventing UILabel from dropping the last line when a snapped box
   /// height is a subpixel shorter than `UIFont.lineHeight * lineCount`.
   func drawCoreTextDecorations(
     textDecoration: UInt8,
-    font: CTFont,
     fontSize: Float,
     color: UIColor,
     lineX: CGFloat,
     lineWidth: CGFloat,
     baselineY: CGFloat,
-    underlineBaselineY: CGFloat,
+    ascent: Double,
     scale: Double,
     in ctx: CGContext
   ) {
     guard (textDecoration & 3) != 0, lineWidth > 0.5 else { return }
-    let s = CGFloat(max(1.0, scale))
     ctx.setFillColor(color.cgColor)
-    if (textDecoration & 1) != 0 {
-      let ul = BakeTextTypography.computeUnderlineRect(
-        baselineY: underlineBaselineY,
-        fontSize: CGFloat(fontSize),
-        explicitOffset: underlineOffset
-      )
-      ctx.fill(CGRect(x: lineX, y: bounds.height - ul.top - ul.height, width: lineWidth, height: ul.height))
-    }
-    if (textDecoration & 2) != 0 {
-      let rawThick = max(1.0, CGFloat(CTFontGetUnderlineThickness(font)))
-      let thick = max(1.0, round(rawThick * s)) / s
-      let xH = CGFloat(CTFontGetXHeight(font))
-      let stMid = baselineY - (xH > 0 ? xH * 0.5 : CGFloat(fontSize) * 0.3)
-      let stTop = round((stMid - thick * 0.5) * s) / s
-      ctx.fill(CGRect(x: lineX, y: bounds.height - stTop - thick, width: lineWidth, height: thick))
+    let lines = BakeTextTypography.decorationLines(
+      baselineY: baselineY, fontSize: fontSize, ascent: ascent, offset: underlineOffset, scale: scale
+    )
+    if (textDecoration & 1) != 0 { fill(lines.underline) }
+    if (textDecoration & 2) != 0 { fill(lines.lineThrough) }
+    func fill(_ line: BakeDecorationLine) {
+      ctx.fill(CGRect(x: lineX, y: bounds.height - line.bottom, width: lineWidth, height: line.height))
     }
   }
 
@@ -337,7 +336,7 @@ extension BakeText {
     if !fullBuilt.isCustom {
       resolvedFontFamily = nil
     }
-    let (firstBaselineY, lineH, _, _) = lineMetrics(fullBuilt.primaryFont, meta: meta, scale: scale)
+    let (firstBaselineY, lineH, ascent, _) = lineMetrics(fullBuilt.primaryFont, meta: meta, scale: scale)
     let alignKind = BakeTextAlignmentKind(textAlignment)
 
     let hasNewline = rawText.utf8.contains(0x0A)
@@ -385,13 +384,12 @@ extension BakeText {
           let trailingW = CGFloat(CTLineGetTrailingWhitespaceWidth(line))
           drawCoreTextDecorations(
             textDecoration: meta.text_decoration,
-            font: fullBuilt.primaryFont,
             fontSize: meta.font_size,
             color: color,
             lineX: drawX,
             lineWidth: max(0, lineW - trailingW),
-            baselineY: baselineY,
-            underlineBaselineY: underlineBaseline(firstBaselineY, scale: scale),
+            baselineY: firstBaselineY,
+            ascent: ascent,
             scale: scale,
             in: ctx
           )
@@ -478,13 +476,12 @@ extension BakeText {
       if (meta.text_decoration & 3) != 0 {
         drawCoreTextDecorations(
           textDecoration: meta.text_decoration,
-          font: fullBuilt.primaryFont,
           fontSize: meta.font_size,
           color: color,
           lineX: lineX,
           lineWidth: visibleW,
-          baselineY: baselineY,
-          underlineBaselineY: underlineBaseline(exactBaselineY, scale: scale),
+          baselineY: exactBaselineY,
+          ascent: ascent,
           scale: scale,
           in: ctx
         )
@@ -512,7 +509,6 @@ extension BakeText {
       ps.baseWritingDirection = .rightToLeft
       attrs[.paragraphStyle] = ps
     }
-    if (meta.text_decoration & 2) != 0 { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
     if abs(meta.letter_spacing) > 0.01 { attrs[.tracking] = CGFloat(meta.letter_spacing) }
 
     let (attrStr, primaryCTFont, _) = makeCoreTextAttributedString(prefixStr, meta: meta, fallbackFont: f, baseAttrs: attrs)
@@ -520,7 +516,7 @@ extension BakeText {
 
     let availW = max(0, rect.width - contentInsets.left - contentInsets.right)
     let scale = textScale
-    let (firstBaselineY, lineH, _, _) = lineMetrics(primaryCTFont, meta: meta, scale: scale)
+    let (firstBaselineY, lineH, ascent, _) = lineMetrics(primaryCTFont, meta: meta, scale: scale)
     let alignKind = BakeTextAlignmentKind(textAlignment)
 
     let maxLines = max(1, Int(lastMaxLines))
@@ -584,16 +580,15 @@ extension BakeText {
           CTFontDrawGlyphs(ellFont, &g, &pos, 1, ctx)
         }
       }
-      if (meta.text_decoration & 1) != 0 {
+      if (meta.text_decoration & 3) != 0 {
         drawCoreTextDecorations(
-          textDecoration: 1,
-          font: primaryCTFont,
+          textDecoration: meta.text_decoration,
           fontSize: meta.font_size,
           color: color,
           lineX: lineX,
           lineWidth: totalW,
-          baselineY: baselineY,
-          underlineBaselineY: underlineBaseline(exactBaselineY, scale: scale),
+          baselineY: exactBaselineY,
+          ascent: ascent,
           scale: scale,
           in: ctx
         )

@@ -1,6 +1,7 @@
 //! UIKit document query entry points. Node handles must come from the native API.
 #![allow(unsafe_op_in_unsafe_fn)]
 use bake_core::style::Frame;
+use bake_core::text_extras::{DecorationLines, decoration_lines};
 use bake_core::{doc::NativeDoc, node::Node};
 use std::ffi::c_char;
 use std::ffi::c_void;
@@ -23,6 +24,19 @@ pub extern "C" fn bake_native_sticky_offset(
 ) -> StickyOffset {
     let (x, y) = constraint.offset_for_scroll(scroll_x, scroll_y, width, height);
     StickyOffset { x, y }
+}
+
+/// Where the lines of `text-decoration` go, in device px. The host gives the baseline of a line it broke itself and the
+/// ascent that placed it. `underline_offset` is CSS px, and `NAN` for `auto`.
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_native_decoration_lines(
+    baseline: f32,
+    font_size: f32,
+    ascent: f32,
+    underline_offset: f32,
+    scale: f32,
+) -> DecorationLines {
+    decoration_lines(baseline, font_size, ascent, Some(underline_offset).filter(|offset| offset.is_finite()), scale)
 }
 
 /// # Safety

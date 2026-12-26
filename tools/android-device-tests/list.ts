@@ -78,6 +78,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aButtonInAnOpenLayerClosesAndNoLayerComesBack: 'all',
     theOtherRootKeepsItsOpenModal: 'all',
   },
+  DecorationLinesDeviceTest: { theLibraryGivesTheRowsChromiumDrew: 'all' },
   CommitAllocationDeviceTest: {
     aCommitOfJavaScriptAllocatesNothing: 'all',
     aFrameOfAnAnimationAllocatesNothing: 'all',
