@@ -375,6 +375,15 @@ mod tests {
         assert!(!kept_path.exists());
     }
 
+    /// Compares paths only: a test that fails here has written nothing.
+    #[test]
+    fn no_unit_test_reaches_the_app_data_of_the_user() {
+        for folder in ["screen-group", "locale"] {
+            let path = store_path(folder, "some app");
+            assert!(path.starts_with(std::env::temp_dir()), "{}", path.display());
+        }
+    }
+
     #[test]
     fn default_screen_group_store_path_is_deterministic_and_distinct() {
         let dir_a = Path::new("/tmp/bakenative-demo-app-a");
