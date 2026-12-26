@@ -138,8 +138,10 @@ fn the_host_is_told_which_sign_a_cut_text_ends_in() {
 fn the_sign_goes_with_the_pieces_of_a_narrow_text_and_comes_back_without_them() {
     unsafe {
         let mut doc = new_doc(false);
+        // `fixed_measure` says one line at any width. The mock host wraps, and its glyphs are 9.6px wide: the first word
+        // is 124.8px, both together are 163.2px.
+        doc.styled_measure = None;
         doc.load_stylesheet(CSS);
-        // The first word is 104px wide, both together are 136px.
         let text = add_plain(&mut doc, "p clamp2", "extraordinary two");
         for (width, pieces, sign) in [(100., 2, 0), (200., 0, 1), (100., 2, 0)] {
             doc.set_style(text, StyleKey::Width, width, UNIT_POINT);

@@ -363,6 +363,8 @@ fn a_narrow_text_in_place_of_a_joined_word_has_its_pieces() {
         for part in std::mem::take(&mut w.parts) {
             w.doc.remove_node(w.p, part);
         }
+        // `fixed_measure` says one line at any width. The mock host wraps, and the first word is 124.8px wide there.
+        w.doc.styled_measure = None;
         w.doc.set_text(w.p, "extraordinary tale");
         w.doc.set_style(w.p, StyleKey::Width, 40., UNIT_POINT);
         w.commit();
