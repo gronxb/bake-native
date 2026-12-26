@@ -26,7 +26,7 @@ final class SeamKerningTests: XCTestCase {
     Pair(first: "A", second: "V", spacing: 2, chromium: 59.45, withoutKerning: 62.70),
     Pair(first: "A", second: "V", spacing: -1, chromium: 53.45, withoutKerning: 56.70),
     Pair(first: "P", second: ".", spacing: 2, chromium: 39.92, withoutKerning: 45.58),
-    Pair(first: "x", second: " A", spacing: 2, chromium: 67.16, withoutKerning: 69.58),
+    Pair(first: "x ", second: "A", spacing: 2, chromium: 67.16, withoutKerning: 69.58),
   ]
 
   func testTheBoxIsAsWideAsInChromium() throws {
@@ -88,10 +88,19 @@ final class SeamKerningTests: XCTestCase {
     let format = UIGraphicsImageRendererFormat()
     format.scale = CGFloat(scale)
     format.opaque = true
+    let blank = try columns(of: label, format, withText: false)
+    XCTAssertEqual(blank, [], "SETUP: a picture without the text is white to its edges")
+    let ink = try columns(of: label, format, withText: true)
+    return (label.bounds.width, try XCTUnwrap(ink.first)...(try XCTUnwrap(ink.last)))
+  }
+
+  /// The device columns with ink.
+  private func columns(of label: BakeText, _ format: UIGraphicsImageRendererFormat, withText: Bool) throws -> [Int] {
     let image = UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { context in
       UIColor.white.setFill()
-      context.fill(label.bounds)
-      label.drawText(in: label.bounds)
+      // A width that is no whole number of device pixels gets one more column.
+      context.fill(label.bounds.insetBy(dx: -1, dy: -1))
+      if withText { label.drawText(in: label.bounds) }
     }
     let picture = try XCTUnwrap(image.cgImage)
     let (width, height) = (picture.width, picture.height)
@@ -102,8 +111,7 @@ final class SeamKerningTests: XCTestCase {
     ))
     context.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
     // Dark and red ink both have little green.
-    let columns = (0..<width).filter { x in (0..<height).contains { bytes[($0 * width + x) * 4 + 1] < 128 } }
-    return (label.bounds.width, try XCTUnwrap(columns.first)...(try XCTUnwrap(columns.last)))
+    return (0..<width).filter { x in (0..<height).contains { bytes[($0 * width + x) * 4 + 1] < 128 } }
   }
 }
 #endif
