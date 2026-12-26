@@ -44,7 +44,11 @@ export const AROUND: {
   inHost?: true;
   names?: Record<string, string>;
 }[] = [
-  { page: 'guides/lists.mdx', first: '<List', names: { names: `['Ada']` } },
+  {
+    page: 'guides/lists.mdx',
+    first: '<List',
+    names: { names: `['Ada']`, messages: `[{ id: '1', text: 'Hello' }]` },
+  },
   { page: 'guides/native-modules.mdx', first: '<Pressable', names: { showGreeting: '() => {}' } },
   {
     page: 'guides/styling-and-controls.mdx',
@@ -96,6 +100,7 @@ export const NOT_RUN: { page: string; first: string; reason: string }[] = [
   { page: 'guides/brownfield.mdx', first: 'import { useEffect }', reason: 'a hook, no screen' },
   { page: 'guides/devtools.mdx', first: 'import { useState }', reason: 'needs the Rozenite controls package' },
   { page: 'guides/hydration.mdx', first: 'const [openedAt', reason: 'lines of a component body' },
+  { page: 'guides/lists.mdx', first: 'const list = useRef', reason: 'lines of a component body' },
   { page: 'guides/native-modules.mdx', first: 'import { BadgeView }', reason: 'a view the reader writes' },
   {
     page: 'guides/react-native.mdx',
