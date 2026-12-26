@@ -1,5 +1,515 @@
 # @bake-native/core
 
+## 0.14.0
+
+### Minor Changes
+
+- a9e01db: Android 9 (API 28) is the new minimum. Apps with `minSdk` 28 can now use the library: `android.minSdk` accepts 28 and defaults to it. To keep Android 10 as the minimum of your app, set `android: { minSdk: 29 }`.
+  
+  `bake package check` no longer refuses a package that needs a newer Android version than the runtime; it prints the version. `bake package host-check --min-sdk <API>` compares each package with your app and fails when one needs more.
+- e69e9ea: **Breaking change.** A border now needs a style on native, as on the web.
+  
+  - **A width alone draws nothing.** `borderWidth: 1` in a `style` prop drew a solid line on iOS, Android, macOS and Windows and none on the web. Add `borderStyle: 'solid'`. For a line on one side write `{ borderWidth: 0, borderBottomWidth: 1, borderStyle: 'solid' }`: a style without a width gives a border of 3 px, as in CSS.
+  - **`Text`, `TextInput`, `Image` and `Pressable` start with `border: none`**, like a `View`. Until now a width alone in a stylesheet showed on some of them. An Octane `TextInput` on the web no longer has the browser's own border.
+  
+  Base styles that give every element a style, such as Tailwind's, still win: `border`, `border-b-2` and `divide-y` look as before. `borderStyle` also takes `'none'` and `'hidden'`.
+  
+  An app bundle built before this change and run in a new native shell (over-the-air updates allow that) loses the borders that have only a width. Build the bundle again with a style for them.
+- ebbc9d2: `BottomSheet` of `@bake-native/react/ui` and `@bake-native/octane/ui` has a new prop, `preventDismiss`. While it is true, a pull, Back, Escape and a press outside leave the sheet open, so text that is not saved stays. `onIsPresentedChange` isn't called for these attempts, and there is no other event for them. Give the sheet its own button that sets `isPresented` to `false`. A sheet without the prop works as before.
+- 55c8dfc: **Breaking change.** The app's default font (`setDefaultFontFamily`) draws each `font-weight` with the file a browser would pick from the same family. Before, iOS ignored the weight, Android 9 used only the first file, and Android 10 and later, macOS and Windows took a regular file for some weights just above 500.
+  
+  On Android and Windows, text of weight 600 and more is now emboldened when the family has no file of weight 600 or more, as in a browser. To keep the old look, set `font-weight: normal` on that text, or add a bold file to the family. An app that sets no default font looks as before.
+  
+  iOS and macOS do not embolden a family that has no bold file, as a browser does.
+  
+  Android 9 now draws italic text with the italic file of the family, as Android 10 and later do. Before, it slanted the regular file. It still does that when the family has no italic file.
+  
+  The C ABI has a new function, `bake_native_match_font_faces`, and a new struct, `BakeNativeFontFace`. Nothing else in the ABI changed.
+- 921776d: **Breaking change.** In the module `file-system` 2.1.0, no call takes away a folder that the app has from the start, on every platform. `delete` and `move` refuse `documentDirectory`, `cacheDirectory`, `tempDirectory` and each folder above them with `E_ARGUMENT`. `copy`, `move`, `writeAsString` and `downloadFile` refuse to put something in the place of one. Before, `FileSystem.delete(FileSystem.documentDirectory)` deleted all files of the app, and `writeAsString` to that address put a file in the place of the folder on phones and desktops.
+  
+  To empty a directory, call `delete(directory + name)` for each name of `readDirectory(directory)`. On Android, that list no longer has the temporary directory in it, which is inside `cacheDirectory` there. To bring back a saved copy, copy its entries one by one.
+  
+  On macOS and Windows, three more modules use only folders of the app:
+  
+  - `kv-storage` 1.1.0 keeps its stores under the app id. On Windows they are in `%LOCALAPPDATA%\BakeNative\apps\<id>\kv-storage\`. Before, the folder had the name of the program. A packaged app copies its old stores once, before the first call, and changes nothing in the old folder. If it cannot copy them, the call fails and the next call tries again. A packaged macOS app keeps its stores. Apps that run with `bake dev` start with empty stores once, and no longer share them on macOS.
+  - `activity-result` 1.1.3 and `audio` 1.1.4 put copied documents and recordings in the temporary folder of the app.
+  
+  Run `bake module upgrade` to get these versions. The app owns its copies, so a new BakeNative version alone does not change them.
+- 1bfc244: **Breaking change.** On macOS and Windows, the modules `file-system` 2.0.0 and `sqlite` 2.0.0 keep the files of each app in folders of its own. Before, on macOS `documentDirectory` was the user's own Documents folder and `cacheDirectory` the user's own Caches folder, and all apps shared one folder for their databases. On Windows all apps shared one folder for everything. An app could read, replace and delete files of the user and of other apps.
+  
+  `<id>` is `app.appId` in `bake.config.ts`, or the `appId` of that platform if you set one.
+  
+  | macOS | Before | Now |
+  | --- | --- | --- |
+  | `documentDirectory` | `~/Documents/` | `~/Library/Application Support/<id>/Documents/` |
+  | `cacheDirectory` | `~/Library/Caches/` | `~/Library/Caches/<id>/` |
+  | `tempDirectory` | `$TMPDIR/` | `$TMPDIR/<id>/` |
+  | `Sqlite.open(name)` | `~/Library/Application Support/bakenative-sqlite/` | `~/Library/Application Support/<id>/sqlite/` |
+  
+  | Windows | Before | Now |
+  | --- | --- | --- |
+  | `documentDirectory` | `%LOCALAPPDATA%\BakeNative\Documents\` | `%LOCALAPPDATA%\BakeNative\apps\<id>\Documents\` |
+  | `cacheDirectory` | `%LOCALAPPDATA%\BakeNative\Cache\` | `%LOCALAPPDATA%\BakeNative\apps\<id>\Cache\` |
+  | `tempDirectory` | `%TEMP%\bakenative-tmp\` | `%TEMP%\BakeNative\<id>\` |
+  | `Sqlite.open(name)` | `%LOCALAPPDATA%\BakeNative\sqlite\` | `%LOCALAPPDATA%\BakeNative\apps\<id>\sqlite\` |
+  
+  iOS, Android, the web and sandboxed macOS apps keep their folders.
+  
+  **What you do:** run `bake module upgrade file-system` and `bake module upgrade sqlite`. Your app keeps the old folders until you do. BakeNative moves nothing, because the old folders also hold files of others. If your app already has files there, copy the ones that your app wrote. Copy a database together with its `-wal` and `-shm` files while no app has it open. In development, `Sqlite.open` writes one warning when the database is in the old folder and not in the new one.
+  
+  **Without an `appId`:** `bake dev` uses `com.bakenative.app.` and the name in your `package.json`, without its scope and punctuation. `@acme/my-app` becomes `com.bakenative.app.myapp`. Projects that get the same id share their folders, so set `app.appId`. A release build without an id is still refused. A program that was built without BakeNative's build uses a temporary folder and writes a warning that nothing is kept.
+  
+  A folder is now made by the first call that names something in it, not when the app starts.
+  
+  `module.json` can have `upgradeNotes`: `bake module upgrade` prints the text of each version that the app passes.
+- 11450cc: **Breaking change.** `<Header>` and `<TabBar>` on macOS and Windows are now drawn with the same CSS as on the web, so their titles, icons, colors and spacing match. Three things that worked there no longer do:
+  
+  - **A `transparent` header does not turn white by itself.** Its title and buttons had turned white; now they keep their normal colors, as on the web. Add two lines to a header over dark content:
+  
+    ```tsx
+    <Header
+      transparent
+      titleColor="#ffffff"
+      tintColor="#ffffff"
+    />
+    ```
+  
+  - **A large title does not shrink when the page scrolls.** A header with `largeTitle` stays 56 px high. There is no replacement; leave out `largeTitle` for a header of 44 px.
+  - **On macOS, the `systemImage` of a header item must be a name from BakeNative's icon table.** Before, any SF Symbol name was accepted there. Now `bake build` refuses a name that is not in the table, as it already does for web, Windows and Android. Use one of the names in `node_modules/@bake-native/core/src/header-icons.json`, or give the item a `title` without `systemImage`.
+  
+  Sizes that change on macOS and Windows:
+  
+  | Part | Before | Now |
+  |---|---|---|
+  | Header: large title | 26 px | 28 px |
+  | Header: subtitle | 11.5 px | 12 px |
+  | Header: text button | 13.5 px, medium weight | the page's text size and weight |
+  | Header: icon | 20 px | 24 px |
+  | Badge in a header | 10.5 px, bold | 11 px, normal weight |
+  | Tab bar on macOS: height | 50 px | 57 px, or 45 px with `labeled={false}` |
+  | Tab bar on macOS: icon | 22 px | 24 px |
+  | Tab bar on macOS: badge | 10.5 px, bold | 11 px, normal weight |
+  | Tab bar on macOS: label of the selected tab | semibold | normal weight |
+  | Tab bar on Windows, with React: label | 14 px | 11 px |
+  
+  A class of your app now wins over the CSS of both bars on macOS and Windows, wherever its stylesheet stands, as on the web. If one of your classes has the name of a part, such as `.bake-ui-header-title`, check how the bar looks.
+  
+  In dark mode the buttons of a header are now `#0a84ff` on web, macOS and Windows. Before, they were `#007aff` on the web and another color on macOS and Windows. Set `tintColor` to choose your own.
+  
+  On macOS and Windows a header's title is now centered in the space between its buttons, as on the web. Before, it was centered in the window. With buttons on one side only, the title moves a little toward the other side.
+  
+  Web, macOS and Windows also show the header's `subtitle` when `largeTitle` is off.
+  
+  The `badge` of a header button or a tab is now its description for screen readers on web, macOS and Windows.
+  
+  The title of a header is a heading of level 1 for screen readers on the web too, as on macOS and Windows. A header without a title has no heading.
+- 49f495c: **Breaking:** on macOS and Windows, a `TextInput` with no padding and no border no longer gets 6 px above and below and 8 px at the sides from the host. Its text starts at the edge of the field, as in a browser and on iOS and Android. If a field needs space there, give it a `padding` in your styles.
+- 49f495c: **Breaking:** a disabled text field and a disabled switch look as they do on the web.
+  
+  - **Text fields, on iOS, Android, macOS and Windows:** a disabled `TextInput` without colors of its own gets the browser's: gray text, a faint background and a faint border. Your own `color`, `background-color` and `border-color` win, each by itself. Until now iOS and Android showed no difference.
+  - **macOS and Windows:** a disabled `TextInput` is no longer drawn at 45 % on top of your styles, so its text and placeholder keep their color.
+  - **macOS and Windows:** a disabled `Switch` is drawn at 40 %, as on the web. `disabled:opacity-50` replaces that; before, the two were multiplied.
+  - **macOS and Windows:** `disabled` no longer dims a progress bar or a meter. In a browser it changes nothing there.
+  
+  To dim a disabled field with colors of its own, say so in your styles, for example with `disabled:opacity-50`.
+- 2367544: A debuggable Android app shows a JavaScript error that no code catches in a red panel over the page, as an iOS app can. Before, the saved first screen could look fine while its JavaScript had stopped, and the error was only in Logcat. Set `rootView.showsUncaughtErrors = false` before loading the bundle to turn it off. Release builds stay as they are.
+- 12df91c: **Breaking change.** A `file:` address in the `src` of an `Image` or a video, or in a background image, is read as a URL on iOS, Android, macOS and Windows, as in a browser: `%20` is a space and `%23` is `#`. Android, macOS and Windows used to take the text as the name of the file, so an address with an encoded name found nothing. An address that a URL would read as another file is refused: `onError` says what to write, for example "write # as %23, ? as %3F". A path without `file:` is still taken as it is.
+- ef01a2a: **Breaking change.** `<Host matchContents>` of Universal UI is as wide as its content on every target, and never wider than its parent. On iOS, Android, macOS and Windows it filled its parent before; on the web, where it was an `inline-block`, it now starts a line of its own. To keep the full width, leave `matchContents` out.
+  
+  On iOS, a SwiftUI `<Host matchContents>` in a box narrower than its content is now as tall as the wrapped content. Before, it had the height of the unwrapped content.
+- c931139: **Breaking change.** The size of a loaded image stands on `event.target`, as on the web.
+  
+  - **`onLoad` reads `event.target.naturalWidth` and `event.target.naturalHeight`**, in CSS px. On macOS and Windows the size stood on the event itself (`event.naturalWidth`), which no browser does; that is gone. After `onError` both are 0.
+  - **`onLoad` and `onError` of `<Image>` have a type**, `ImageLoadEvent`, in React and Octane. The event was `unknown`.
+  
+  iOS and Android do not send the size yet: there both are 0.
+- 289b768: On iOS a `<TabBar>` tab with `disabled` is dimmed and ignores presses, as on the other targets. With `labeled={false}` VoiceOver still gets each tab's name. A `<TabBar>` deep inside the page sits at the bottom of the root too, and a hidden `<TabBar>` no longer keeps a second one from showing.
+- 97a3f80: **Breaking change.** A `List` with its own scroll area keeps the row that the reader looks at in its place when rows come, go or change above it, as a scroll box in Chromium does. Before, only rows added before the first one were seen, so a list whose first row stays the same (a header, a "Load more" row) jumped. A list at its start now stays at its start and shows the new rows. A `stickyToBottom` or `inverted` list starts at its end. A finger on the list, a fling and an animated `scrollToIndex` go on while rows come.
+  
+  The index of `scrollToIndex` now counts in the rows that the list shows at the call, on every target. Before, on iOS, Android, macOS and Windows it counted in rows that the app added in the same event. To go to such a row, call `scrollToIndex` in a layout effect.
+  
+  On iOS, each row of a `List` with `estimatedItemHeight` now has its own height at once. The first rows, and rows that look like the ones before them, kept the estimate until the page changed again.
+  
+  In such a list `scrollToIndex` now ends at its row on every target, also when rows become higher or lower than the estimate on the way. Before, it could stop some rows before it, or above the end of the list. That also holds when rows are added before the rows there have their heights, as in a chat that opens at its last message. `scrollToEnd` ends at the real end in the same way on the web, iOS and Android.
+  
+  A `scrollToIndex` ends a fling that still runs. When the reader scrolls, the scroll of the app is over.
+- 424e96d: **Breaking change.** On iOS, Android, macOS and Windows a `<List>` with a `style` now shrinks when its column or row is too short, as on the web.
+  
+  Before, a `List` with a `height` kept it, so its end could lie outside the box around it, where nobody could scroll to it. With `height: 108` in a card of 108 px with a border of 1 px, the `List` is now 106 px high and scrolls its last 2 px into view.
+  
+  To keep the old size, add `flexShrink: 0` to the `style` of the `List`. For a lower limit, use `minHeight`. A `List` with `flex: 1` looks as before.
+- ef01a2a: **Breaking change.** Universal UI inside a `<Host>` has a new look on macOS: it draws the same buttons, switches, pickers and text fields as on Windows and the web, and a `<Checkbox>` is a box with a check mark, no longer a switch. Before, `style` on a component inside a `<Host>` took only the keys that SwiftUI draws; on macOS it now takes any supported CSS. `KeyboardController` also reaches the fields inside a `<Host>` on macOS.
+  
+  **Breaking change.** SwiftUI components (`@bake-native/react/ui/swift-ui`, `@bake-native/octane/ui/swift-ui`) are a build error on macOS (`ui-swift-ui-target`), in `bake build` and `bake dev`, as on Android and Windows. The macOS host has no SwiftUI: it drew an imitation that showed a closed sheet and every tab at once. Render them only where `import.meta.env.BAKE_TARGET === 'ios'`, or use the Universal components of `@bake-native/react/ui` or `@bake-native/octane/ui`, which run on every target.
+- 297decc: `matchMedia` works on iOS, Android, macOS and Windows, in plain JavaScript and in every renderer. It asks the engine that decides `@media`, so a query has one answer in CSS and in JavaScript. `change` events come after the styles have the new value.
+  
+  React's `useColorScheme()` and `Appearance` follow the device on native targets. They always said `'light'` before.
+  
+  - A first render that reads the color scheme makes a first screen for light mode only. In dark mode the app starts from JavaScript instead of showing light first, and the build says so. CSS `@media (prefers-color-scheme: dark)` keeps the instant first screen in both modes.
+  - macOS and Windows run the first render in the color scheme of the system. It was light, and the styles changed when the window opened.
+  - Android: a root with its own light or dark setting keeps it when the activity changes. A root that the app makes before it adds it takes a change that came in between.
+  - A bundle that uses `matchMedia` needs a host of this version. An older one refuses it.
+- bfa06cc: Upgrade your copies of two modules: run `bake module upgrade audio` and `bake module upgrade screen-utils`. Without the upgrade, the microphone can keep recording and the screen can stay awake after a BakeNative root view has closed.
+  
+  Closing a root view on iOS and Android, or a development reload, now stops a recording that is still running, deletes its unfinished file, and lets the screen sleep again. This works even if the app's JavaScript has failed or never cleaned up. `ScreenUtils.setKeepAwake(false)` leaves alone a keep-awake flag that the host app had already set. On iOS, a flag that the host app sets while the root view holds its own still goes off.
+  
+  A native module can override `releaseResources()` to let go of what it holds when its root view closes or reloads. Modules without it work as before.
+- 3bc5a22: **Breaking change.** iOS, Android, macOS and Windows apps open in the user's language, and the writing direction follows that language, never the device.
+  
+  - An app without a right-to-left language in `locales` stays left to right on an Arabic or Hebrew device. **What to do:** an app that translates by itself lists its languages in `locales`, for example `locales: ['en', 'ar']`, and picks its texts with `locale()`.
+  - `bake build` stops for a native target when an app with more than one language has no `name` in its `package.json`: the saved choice is stored under it. **What to do:** add a `name`. Apps made with `create-bake-app` have one.
+  
+  `locale()` is the first of the user's languages that `locales` in `bake.config.ts` has, and `setLocale()` saves the user's own choice for the next launch, as on the web. An app that embeds a BakeNative screen can give the language itself: `BakeNativeRootView.language` on iOS and Android, `DesktopAppConfig.language` on macOS and Windows.
+  
+  `Intl` without a language follows the system on every target. Pass `locale()` to format in the app's language.
+  
+  First screens are still baked in the first tag only. In another language the app shows its first screen when JavaScript has rendered it.
+- 6b9d98a: **Breaking change.** A native build now stops at `onContextMenu`, `onGotPointerCapture`, `onLostPointerCapture`, `onAnimationStart`, `onAnimationIteration`, `onTransitionRun`, `onTransitionStart`, `onTransitionCancel`, `onToggle` and `onCancel`. No native host ever sent these events, so the handlers never ran. Web builds accept them as before.
+  
+  What to do:
+  
+  - `onContextMenu`: use `onLongPress` on a `Pressable` for touch. For the right mouse button on Windows and macOS, use `onPointerDown` and check `event.button === 2`.
+  - `onGotPointerCapture`: do the work right after your `setPointerCapture()` call. `setPointerCapture()` itself works.
+  - `onLostPointerCapture`: use `onPointerUp` and `onPointerCancel`.
+  - `onAnimationStart` and `onAnimationIteration`: use `onAnimationEnd`.
+  - `onTransitionRun`, `onTransitionStart` and `onTransitionCancel`: use `onTransitionEnd`.
+  - `onToggle`: use `onPress` on the control that opens and closes the element.
+  - `onCancel`: use `onRequestClose` on `Modal`.
+  
+  To keep a handler for the web only, pass it when `import.meta.env.BAKE_TARGET === 'web'`.
+  
+  `addEventListener` on an element gives the same answer for these event names, and the build now also reports the `mouse*` names and `animationcancel`, which already failed at run time.
+- 08007e3: **Breaking change.** On iOS, Android, macOS and Windows, `overflow` cuts and scrolls only the boxes that the element contains, as in a browser. Before, it also cut absolutely positioned children that are laid out by a box further out.
+  
+  An absolutely positioned child of a `ScrollView` without `position: relative` no longer scrolls with it and is no longer cut by it. The same child of a box with `overflow: hidden` shows outside that box. The page of a `KeyboardAwareScrollView` no longer moves for a focused `TextInput` placed like that, since scrolling cannot bring it above the keyboard. On the web the page still scrolls for it. **What to do:** set `position: relative` on the parent that should hold the child:
+  
+  ```tsx
+  <ScrollView style={{ position: 'relative' }}>
+    <View style={{ position: 'absolute', top: 0, right: 0 }} />
+  </ScrollView>
+  ```
+  
+  Some boxes still hold such a child on these targets, also when they stand between the scroller and the child: a box with `opacity` below 1, a `Pressable`, a native view of your app, and the other cases in the support list.
+  
+  On iOS, while a `<Modal>` is open, `Keyboard` and the keyboard hooks report the part of the window that the keyboard covers, as on Android. Before, they reported the part of the BakeNative view, which is less when that view ends above the bottom of the window.
+- 07ced82: **Breaking change.** The placeholder of a `<TextInput>` has the same color on every platform. `placeholderTextColor` now works on iOS, Android, macOS, Windows and the web, where it was ignored before, and it wins over a `::placeholder` rule. Without a color of the app, the placeholder is `#757575`, as in browsers. Before, each platform used a color of its own, which was hard to read in dark mode on Android. To keep another color, set `placeholderTextColor` or `::placeholder { color }`.
+- 7fce243: A button inside a button can keep its press. The event of `onPress` has `stopPropagation()`:
+  
+  ```tsx
+  <Pressable onPress={openMessage}>
+    <Pressable onPress={(event) => { event.stopPropagation(); openMenu(); }} />
+  </Pressable>
+  ```
+  
+  It works in `onLongPress` too: it keeps the long press from a button around this one. After a handled `onLongPress`, no `onPress` follows, neither on the button nor on one around it. Before, the outer button was pressed when the finger lifted.
+- 7fce243: A `Pressable` can stand inside another one on the web. It used to render a `<button>` in a `<button>`, which HTML does not allow: React and Octane warned, and a browser that parsed the page took the inner button out of the outer one. The inner one now renders as `<bakenative-button role="button">`. Focus, Enter, Space, `:disabled` and its look are those of a `<button>`. A single `Pressable` stays a `<button>`.
+  
+  If your CSS or your tests find an inner `Pressable` by the tag `button`, use its class or its `testID` instead.
+  
+  A disabled `Pressable` inside another one now ends the press on iOS, Android, macOS and Windows too, as on the web. Before, the outer one ran.
+  
+  An enabled `Pressable` inside a disabled one no longer runs `onPress` or `onLongPress` on iOS, Android, macOS and Windows, by touch, mouse or key. The web does the same. Put the two side by side if the inner one has to stay usable.
+- aed2281: **Breaking change.** Native now refuses some styles that built before, in React and in `StyleSheet.create`: `borderStyle: 'dashed'`, `borderStyle: 'dotted'` and `textAlign: 'justify'`. Native drew a solid border and lines that were not justified. Use `borderStyle: 'solid'` and another `textAlign`. The types no longer offer the old values.
+  
+  A style object of a React component now takes the same values as a stylesheet: `{ height: '100vh', gap: '1rem', padding: '8px 16px', aspectRatio: '16 / 9', color: 'oklch(0.55 0.2 250)' }`. The build refused everything but numbers, percentages and a few keywords. `StyleSheet.create` in Octane had the same limit and takes them too. The types accept these values as well.
+  
+  A length without a unit (`'120'`), an unknown unit (`'12foo'`) and a negative size still stop the build. A native development bundle now refuses them at run time in React and Octane, with one message. It also refuses a value with an open quote, comment or bracket, a shadow number as text, and a `shadowOffset` with one number.
+  
+  A browser no longer checks most CSS text that is known only at run time. Written in the source, `transform: 'skewX(10deg)'` is refused for every target, a web build too. Known only at run time, the browser applies it. In development, React and `StyleSheet.create` still throw for a value of the wrong type, such as `NaN`.
+  
+  A font size or line height with a unit no longer becomes `NaNrem`, a text `flex` such as `'1 1 0%'` is no longer dropped, and a `padding` or `margin` of several sides no longer lands whole on each side.
+  
+  **Breaking change.** A style value can no longer contain `!important`. The build and a development bundle refuse it in React and Octane, in custom properties too. A server wrote it into the HTML, where it applied, and React's client ignored it. Put the declaration into a class.
+  
+  A text for `padding`, `margin`, `inset`, `gap`, `flex`, `overflow`, `borderRadius` or the border width, style and color now stays one value. On the web, one that is not valid CSS sets nothing: `{ paddingTop: 4, padding: 'wide' }` keeps the top padding of 4. Before, each side got a part of the text. A text that becomes invalid leaves the old value there, as on a plain `<div>`. In React too, a `var()` can stand next to a side of its own, such as `{ padding: 'var(--gap)', paddingTop: 4 }`: the later one wins. On the web, a change of one of the two no longer resets the other.
+  
+  In Octane on native, a `flex` text without a basis, such as `'1'` or `'2 1'`, now has the basis `0%`, as in a stylesheet and in React. It was `0px`, and an item with `overflow: 'hidden'` disappeared in a column without a height. A `flex` text that is not valid CSS, such as `'-1 1'`, now sets nothing there. The number `flex: 1` keeps the basis `0px`.
+  
+  On the web, a changed number for `flex` costs about 0.2 microseconds more per element in the browser. It is written as the whole `flex` text now, not as `flexGrow` alone, so a refused text after it keeps the number.
+- 344a6ec: A screen of a `ScreenStack` can stay when the user goes back with unsaved text. Set `preventDismiss` on its entry in `screens`: the swipe, the system back, the back button of the native header and the drags of a `zoom` screen on iOS leave the screen alone on iOS and Android, and each try calls the new `onDismissPrevented(key)`. Build the native app again to get it.
+  
+  On iOS, when the app removes a screen while the user swipes it away, only that screen goes. Before, the screen below could go too.
+- 913a1a8: On iOS and Android, a touch that stops a coasting scroll no longer presses what is under it: no `onPress`, long press, `:active`, focus change or keyboard dismissal. Before, such a touch ran `onPress` on Android and showed the pressed look on iOS.
+  
+  On iOS this includes the bounce at the end of a list, where a plain `UIButton` does press. Your app's own buttons keep that behavior.
+  
+  In content that can scroll, `:active`, the pressed style and `onPressIn` wait 100 ms and do not come if the touch becomes a scroll. After a quick tap, `onPress` runs at the lift and the pressed style shows for at least 150 ms. `onPressIn` and `onPressOut` now come with the pressed look; `pointerdown` and `pointerup` still come with the finger.
+  
+  **Check your code:**
+  
+  - **`onPress` can now run before `onPressOut`.** On iOS and Android this happens in content that can scroll, when the finger lifts in less than about 250 ms. Before, `onPressOut` always came first, as it still does on the web and on desktop. Do not read in `onPress` what `onPressOut` stores: use `onPress` alone for the action, and `onPointerUp` for the moment the finger lifts.
+  - **`event.preventDefault()` in `onPressIn` no longer keeps a text field focused,** and nothing reports it. Call it in `onPointerDown`. On macOS and Windows the button takes focus either way.
+- 1263316: **Breaking change.** On macOS and Windows, the module `secure-storage` 2.0.0 keeps the values of each app apart. All apps of a user share one keychain (macOS) or one Credential Manager (Windows), and every BakeNative app used the same service name in it. Two apps with the key `session` replaced each other's value, and could read it.
+  
+  The default service was `bakenative.secure-storage`. Now it is `bakenative.secure-storage.<id>`, where `<id>` is the desktop app id. iOS and Android do not change, and neither do calls that pass `service`. On macOS, `format: 'expo-secure-store'` keeps its own service names.
+  
+  **What you do:** run `bake module upgrade secure-storage`. Your app then no longer finds the values that it wrote before, so a user signs in again. To keep a value, read it with `getItem(key, { service: 'bakenative.secure-storage' })`, check it, and write it again without `service`. Do this only once and remember it, for example in `KvStorage`: `deleteItem` leaves the old value, so an app that reads it again finds an old session after a sign-out. Do not delete the old value, because another app may have written it or still use it.
+  
+  A program without an app id must pass `service`; without it, the call fails with `E_FAILED`.
+- 5676b35: **Breaking change.** On Windows, two keys of the module `secure-storage` 2.0.0 that differ only in letter case, such as `Token` and `token`, are now two keys, as on the other platforms. Before, one replaced the other. A value that is saved stays. Only a call with the letter case that its key was first written with finds it, and with the same `service`: the default `service` changes in this version too.
+  
+  Values may now have any length on Windows. Before, `setItem` failed with `E_ARGUMENT` above 2,560 bytes, because Credential Manager holds no more. A longer value is now in a file in the app's own folder, encrypted for the user. So is a value whose key differs only in letter case from one that is there. All others stay in Credential Manager.
+  
+  The errors of the module no longer name the key on Windows, because texts of errors reach logs.
+  
+  **What you do:** run `bake module upgrade secure-storage`. If your app writes a key as `Token` and reads it as `token`, use one letter case in both places. Read an old value with the letter case that its key was first written with; without a `service` of your own, pass `{ service: 'bakenative.secure-storage' }` for it. A program that `bake` did not build has no app id and no folder that lasts: there, a value that needs a file fails with `E_FAILED`.
+- 9ef8293: **Breaking change.** A prop that `Slider` does not have is now a build error when you import `Slider` from `@bake-native/react` or `@bake-native/octane`. Before, it was dropped without a message; only an import from `/ui` was checked. The message names what to use: `min` and `max` for `minimumValue` and `maximumValue`, `onValueChange` for `onSlidingComplete`. There is no color prop: each platform draws the slider in its own colors.
+- d3f5a7b: A style object takes CSS variables. `<View style={{ '--accent': '#2563eb' }}>` now builds in React, where `bake build` refused it before, on native targets and on the web. In React and Octane, `StyleSheet.create` takes variables too. Elements inside read them with `var(--accent)` and follow when the value changes. `ViewStyle` and `TextStyle` have no names for variables: write `StyleProp<ViewStyle>` for the type of a style that sets one.
+- 49f1101: **Breaking change.** A `style` prop and `StyleSheet.create` take every CSS property that native draws, such as `boxShadow`, `touchAction`, `paddingInline` or `borderTop`. Until now React knew a shorter list: `bake build` and a development app refused the other names, and a release app dropped them without a word.
+  
+  - **Look at your release app once.** A property that it dropped starts to apply. For example, a `boxShadow` in a style that a component gets at run time now draws its shadow. Remove the ones you do not want.
+  - Text properties on a `View`, such as `color` or `fontWeight`, apply to the text inside it, as in CSS. React's `Text` keeps its own `fontSize`, `fontFamily` and `whiteSpace`. The types allow them too: `TextStyle` and `ViewStyle` are the same now.
+  - A native release app logs one warning for each property name that has no effect. The warning holds the name and never the value. The warning about a CSS variable that cannot be read no longer holds its value either.
+  - `mask`, `maskImage` and `verticalAlign` in a style are errors in development, as they are in a class. Native never drew them.
+  - `WebkitFlex`, `WebkitFlexGrow` and `WebkitFlexShrink` as a number have no unit. They got `px`.
+- bfddae1: **Breaking change.** A `Picker` of `@bake-native/react/ui` or `@bake-native/octane/ui` with a `class` inside a `Host` throws on iOS when it is drawn. SwiftUI draws that picker, and the class did nothing without a word. Remove the class, or take the `Picker` outside the `Host`, where the class works. If the picker is in the first frame of a baked screen, the error stops the build; otherwise it happens in the running app. The type of React's `Picker` has `class` now, as Octane's does.
+- 4afb3c6: **Breaking change.** The role of a `Switch` never changes how it looks. With `accessibilityRole="radio"` or `"checkbox"` it is drawn as a switch and takes the room of a switch on every target. Before, the web showed the browser's own checkbox, and Octane a radio button; iOS, Android, macOS and Windows drew a switch in the box of a checkbox. The role still reaches screen readers.
+  
+  **What to do:** draw a radio button with a `Pressable`, and put the ring and the dot in it:
+  
+  ```tsx
+  <Pressable accessibilityRole="radio" accessibilityLabel="Compact" accessibilityState={{ checked: compact }} onPress={() => setCompact(true)}>
+  ```
+  
+  The browser no longer clears the other buttons of the same `name`, so the app's own state decides which one is checked. In a form that the browser submits, put the chosen value in the request yourself. To keep the browser's own checkbox on the web, give the `Switch` the class `native`.
+  
+  A plain `<input type="checkbox" role="switch">` on a web page is no longer drawn as a switch. Use `Switch`.
+  
+  `bake migrate` reports `<input type="radio">` as manual work. Before, it wrote a `Switch`.
+  
+  A checkbox that `bake migrate` turned into a `Switch` now looks like a switch on the web too, as it already did on native. The migration of a checkbox stays as it is.
+- 1d34e46: **Breaking change.** Octane's `Switch` from `@bake-native/octane` refuses a prop that it does not have, such as `label` or `onChange`, as React's `Switch` does. The lowercase tags `<switch>` and `<slider>` are checked in the same way. React's `Slider` refuses `appearance`, and React's `Picker` refuses `appearance="native"`: both did nothing there. Before, these props were dropped without a message.
+- 857686e: **Breaking change.** `trackColor`, `thumbColor` and `ios_backgroundColor` on `Switch` are now an error that says what to do. Before, they were dropped without a message. Each platform draws the switch in its own colors, so remove the prop.
+  
+  `hidesWhenStopped` on `ActivityIndicator` is an error for the same reason: a stopped indicator always renders nothing.
+- 12df91c: An app can draw behind the status bar. Set `viewportFit: 'cover'` in `bake.config.ts` and pad the content with `env(safe-area-inset-*)`. The app's own page then fills the screen on iOS and on Android 11 and newer, and the web page gets `viewport-fit=cover`. Without the key nothing changes. A screen inside another app does not change either: its host decides with `ignoresSafeArea`.
+- d150e20: On the web, a `TextInput` with `multiline` no longer shows the browser's handle to change its size. No native target has one. To get it back, add `@supports not (-bake-native: true) { .notes { resize: vertical; } }` to your CSS and give the field the class `notes`.
+
+### Patch Changes
+
+- d38877a: Android 10 and older: report the keyboard's height and whether it is open in a window with any `windowSoftInputMode`, with one movement for each change. The system gives only the final height there, so BakeNative moves to it in 160 ms, as AndroidX does. With animations turned off it reports only the end. Your mode is not changed. With `adjustNothing`, which tells a window nothing about the keyboard there, BakeNative adds an empty window of one pixel width that takes neither focus nor touches, only while one of its text fields has the focus.
+  
+  **Behavior change on Android 10 and older:** the keyboard is no longer part of the safe area, as on every newer version. An edge-to-edge page in a window with `adjustResize` used to move up by itself. Use `KeyboardAvoidingView`, `KeyboardAwareScrollView` or the keyboard API there. A window that is not edge-to-edge still shrinks.
+- 4617487: In a minified Android app, a page header uses AppCompat's action bar again. R8 had removed the methods that BakeNative calls on it, so the page could not find the bar.
+- e97262f: Android: `setDefaultFontFamily` finds a font of a bundle that ships in the APK. Text kept the system font before, also text that named the family in CSS. Fonts of such a bundle now also fill missing characters, as fonts of a bundle in a folder do.
+- afa3d8c: On Android, Back now goes to the innermost active `ScreenStack` that can go back. With a stack in a page of another one, such as a sheet with screens of its own, Back left the app while the outer stack still had a page. The back button of the header follows the same rule. In development, two active stacks beside each other now log an error.
+- e97262f: On Android, the icons of the status bar and the navigation bar no longer turn white when a `Modal` opens over a page with dark icons, and the starter app sets them to fit the page on Android 9 and 10 too.
+  
+  If an app has dark icons and turns both bars white only through `WindowInsetsController`, Android 11 to 14 do not report that, so a `Modal` still gets dark icons there. `WindowInsetsControllerCompat` has no such limit.
+- 51a0adf: On Android, an embedded root keeps clear only of the part of a system bar that covers it, with or without `mount()`. A card that touches no bar no longer gets space for the status and navigation bars.
+- 07d5cf2: On Android, a view that an update adds, removes, moves or hides is painted at once. Before, a new button could be in place and take taps while the screen still showed the old picture, until something else drew that area again.
+- 7fce243: On Android, a cut text ends in the sign that Chromium draws: three full stops when the first font of `font-family` that has a space has no "…". The sign no longer changes its font with the letter before it, and it takes no `letter-spacing`.
+- ef99e45: On Android, `onLoad` and `onError` of an `<Image>` on the first screen also fire when the picture loaded or failed before JavaScript started. Before, that event was lost.
+- d297aa7: On Android the letters of a text field stand at the same places as in a `<Text>` and in Chromium. Android rounded the width of each letter to whole pixels, so a line in a field was too wide or too narrow, most in Korean.
+- 55c8dfc: Fix a `<TextInput>` on Android that never scrolled: in a text longer than the field, one line or many, the caret stayed out of view while typing. An edit, a caret move by key and the focus now show the caret, as in Chromium. A tap and a value that the app sets leave the scroll where it is, and a single line without the focus shows its start.
+- ad4dba3: On Android each character takes the first font of `font-family` that has it, as in CSS and on the other platforms. Before, the first family that the app declares drew the whole text, and a font named after it was used only by chance.
+- 4617487: Android: a text no longer gets the font of another file. Bold or italic text made from a regular font file could be drawn with a font that the app had used before.
+- 197284b: Android: `font-synthesis: none` also holds in a text of several runs and in a font that draws characters the first font lacks. An `<em>` was slanted, and a regular Hebrew file next to a bold Latin one was drawn bold. When the first font had only a regular file, a real bold or italic file of a later font was not used either.
+- 8f164db: Android: a root that the host has hidden no longer takes Back, whether the host hides its Fragment or uses `GONE` or `INVISIBLE` on the root or a view around it. The event goes to the visible root with the last pushed screen, and then to the host. A card that is only scrolled off screen, or covered by another view, still counts as visible, because Android has not hidden it.
+- 251900d: Android: a pager of the host app around a BakeNative root is told about each drag on a `List` or `ScrollView` in the root. Before, only the first drag was reported, and later swipes could move the pager while the list was scrolling.
+- 782ef24: On Android, `event.target.naturalWidth` and `event.target.naturalHeight` in `onLoad` of an `<Image>` hold the size of the file in CSS px, as on the web. Before, both were 0.
+- c77a35b: Android: a finger now moves the innermost scroller that can still move. Before, a page that could scroll by even a few pixels kept the drag, so a `List` or a text field with several lines inside it did not scroll. The same goes for a scroller inside a row of a `List`. At the end of the inner one, the next drag moves the one around it, as in a browser.
+- 289b768: Android: a page hears that its keyboard closed, once, also when Back is pressed before Android has told the page. Before, the page could keep the height and the room of a keyboard that was gone.
+- 79541c5: Android: the keyboard API, `KeyboardStickyView`, `KeyboardToolbar`, `KeyboardAvoidingView` and `KeyboardAwareScrollView` work in every window, also in one that is not edge-to-edge and in a host that uses up the window insets. On Android 11 and newer the page was told nothing where no insets reached it. An example is a window that is not edge-to-edge and has no action bar. The height is now read from the window itself, and BakeNative moves to it in 160 ms, as on Android 10 and older. In a window that is not edge-to-edge but has an action bar, the page still hears only the end of each opening and closing.
+  
+  When the system moves the window up for the focused field (`adjustPan`), the height that the page is told is what the keyboard still covers after that move. Bars stand on the keyboard and are no longer lifted twice.
+  
+  **Behavior change:** on Android 11 and newer `Keyboard.isVisible()` is now `true` while the keyboard is open in a window that passes no insets on. Before it stayed `false`. With `adjustResize` the window has already made the page shorter, so `isVisible()` is `true` and the height is 0: use `isVisible()` and not the height to ask whether the keyboard is open.
+- cb0bc11: Android 11 and newer: a page whose keyboard closes because a `Modal` opens always hears that it closed, once. If Android told the Modal's window late, the page kept the height and the room of a keyboard that was gone.
+- ce312bf: Android apps using Kotlin 2.0 could not compile with the runtime AAR because its WebSocket library pulled in the Kotlin 2.2 standard library. The runtime now uses OkHttp 4.12.0. On a network with a broken IPv6 route, a WebSocket can take longer to open because this version tries addresses one at a time.
+- 289b768: Android keeps the launch screen or the host's background visible until the first page paints. When a bundle reloads, the previous page's background stays in place until the new page is ready.
+- d6992d6: Android: a line that is up to 1/64 device pixel wider than its box stays whole, and a wider one breaks, as in Chromium. A text of one line stayed whole up to 0.05 dp.
+- d6992d6: On Android, a text with `letter-spacing` has the lines that its box was made for. A text that needed two lines could be drawn on one, and a text of one line in a higher box could be broken. In a one-line box of fixed size, a text with `letter-spacing` that is up to 3 dp too wide now breaks or ends in "…"; it used to stay whole.
+- a680e79: Android: a screen reader can scroll a `List` that has a role or a label. Before, the list did not say that it scrolls, and the screen reader could not move it.
+- 51a0adf: On Android, a root that something else moves (a list, a bottom sheet, a sliding screen) no longer changes its page while it moves. When it rests, it hears once of the bars that cover it. A keyboard that opens during the movement gets its right height at rest too. The first picture of a bottom sheet already has the space of its real place.
+- e69e9ea: On Android, an app's own native view (`com.bakenative.NativeView`) is laid out again when it asks for it. Content that grew after the page was shown, such as a label that goes from one line to two, no longer stays cut off. The children of a `ViewGroup` registered with a factory now get a size too.
+- e69e9ea: A screen reader on Android stops once on a switch, checkbox, radio button, slider, select, progress bar or date, time and color field. It stopped twice, and an action on the first stop often did nothing.
+- 0314dd4: Android: an opacity between 0 and 1 no longer creates short-lived objects. An opacity animation made some for each box in each frame.
+- a680e79: Android: an app with a dark page no longer shows a white window and white system bars until its second update. The colour of the first box that fills the page is known from the first update on. A list that fills the page gives its own colour now, and its rows no longer do. The height of the page counts without the system bars.
+- 344a6ec: **On Android the page scrolls to its real end.** Before, the bottom margin or padding of `body` did not count, so the last part of the page stayed below the edge for a finger, for `scrollTo` and for TalkBack. A native host that calls `contentHeightDp()` gets the height of the last update without a call into the core.
+- 7fce243: On Android, the letters of a text with a text inside have the same edges in every color, like those of a plain text. Light words on a dark background were drawn with other edges than dark words on a light one.
+- d297aa7: On Android a name given to `BakeNativeRootView.registerFont` is found in `font-family` like a font of the bundle, on every Android version. Before, Android 9 drew such a text in the system font. Text that is already on screen is measured and drawn again when the app registers a font or changes the default one.
+- 7fce243: Android: a box is as wide as the Arabic or Hebrew text in it. Some Arabic words had half the width they are drawn with, and centered, right-aligned and underlined lines started or ended at the wrong place.
+- fd3aa95: Upgrade your copy of the `secure-storage` module: run `bake module upgrade secure-storage`. The app owns its copy, so a new BakeNative version alone does not change it. The command merges your own edits; you can also take over the change in `SecureStorage.kt` and `SecureStorage.swift` by hand.
+  
+  On Android, two first `setItem` calls at the same time could each create the key of the store. The second key replaced the first, so one of the two values could never be read again, although both calls succeeded. Now they share one key. A value that was lost this way stays lost, and `getItem` returns `null` for it: the app has to store it again.
+  
+  On iOS and macOS, a `deleteItem` during a `setItem` of the same name could make the write fail with `E_FAILED`. Now one waits for the other.
+- 07d5cf2: Upgrade your copy of the `sqlite` module: run `bake module upgrade sqlite`. The app owns its copy, so a new BakeNative version alone does not change it. The command merges your own edits; you can also take over the change in `Sqlite.kt` by hand.
+  
+  On Android, a call after `execute(db, 'BEGIN')` could wait forever, because Android ties a transaction to one thread and the module's calls ran on several. Each open database now has one thread for all its calls, until `close`. When the module goes away with its root, it closes the databases that the app left open.
+  
+  **Code that relied on a transaction inside a transaction on Android now gets an error.** A second `BEGIN`, or `executeBatch` after `BEGIN`, fails with `E_FAILED`, as SQLite does on iOS, macOS and Windows. Before, an inner transaction that failed made the outer `COMMIT` drop all changes without an error. `COMMIT` without `BEGIN` now fails with `E_FAILED` instead of `E_NATIVE`. `SAVEPOINT` and `RELEASE` work inside a transaction.
+- 12df91c: On Android, a `<TabBar>` that shows when another one is hidden now sits at the bottom of the screen, also when both change at the same time. Before, the hidden bar kept its place and the new one stayed in the page.
+- 3e90048: Android: a color transition on a text no longer creates a bitmap for each new color. All texts now share one single-pixel bitmap.
+- 4afb3c6: Android: a phone with English and Korean now draws Chinese characters in their Korean form, as Android's own text does. BakeNative used only one language of the phone to pick the font.
+- 857686e: On Android, a text without other elements inside is as wide as in Chromium. It was up to 0.08 device pixels too narrow, because Android rounds the width of each letter.
+- 4afb3c6: Android: a `transform` that moves, scales or rotates a view no longer creates a short-lived object. A transform animation made one for each view in each frame.
+- d38877a: Android: a value the app sets while the user is still typing a Korean, Japanese or Chinese syllable no longer brings back letters it removed.
+- 857686e: On Android, a word no longer loses its last letter to a line of its own in a box that is exactly as wide as the word, and a line that is too wide for its box by up to a sixteenth of a dp is broken.
+- d6992d6: macOS and Windows: a view with `overflow: hidden` that lies on a part of a device pixel no longer cuts the last pixel off its content. A border on the right or bottom edge of such a child was missing.
+- 913a1a8: iOS and Android: `root.destroy()` no longer crashes when code that the page itself called closes it, such as a native module method or a native view that gets another size. The page disappears at once. The function that is running goes on and can still call your modules, and then everything is freed. Code after an `await` or in a `.then` may not run any more, and new timers, frames, requests, sockets and dialogs do not start. One line in the log says so.
+- f0c1a92: Android: a commit that moves a view, and each frame of an animation that does, no longer create small Java objects to look for a full-screen layer.
+- 7e69b58: On iOS, Android, macOS and Windows, `overflow-wrap: anywhere` and `overflow-wrap: break-word` now also cut a long word in a `Text` that has other `Text` components inside, as in a browser. Before, a long address with a bold part went past the edge of its box, whether the value came from a class, from `style` or from a parent. A `Text` without others inside was right already. Set the value on the outermost `Text` or on a parent: on an inner `Text` it still has no effect there.
+  
+  With `anywhere`, such a text can now also shrink below its longest word, for example in a row. With `break-word` it does not shrink that far by itself, but a narrower box still cuts the word.
+- ad4dba3: macOS and Windows: an app no longer uses more and more graphics memory while it runs. Text with a `text-shadow` made a new picture in every frame and kept the old ones. The same happened to icons and images that turn, to pages with many different images or many blurred boxes, and at each reload in development. A shadow that does not change is now drawn once.
+- b18ff28: macOS and Windows: text behind an element with `backdrop-filter: blur()` keeps the lines it has on the page. Before, the blurred copy broke the text again. On Windows, a title with a negative `letter-spacing` could take two lines behind a header and one line on the page. On macOS, only text in a custom font that is up to 8 px wider than its box could break differently. Text with other text or icons inside is now blurred with the colors, sizes and places of its parts.
+- b5e501a: On Windows and macOS a mouse click now goes where a browser sends it: to the nearest common ancestor of the pressed and the released element. So a press that is dragged off a button and released on the button beside it now clicks their common parent, as on the web. The same holds for a press on a header or tab bar item that is released on the page. A click is no longer lost when the mouse moves more than 6 px inside a button, and a button that was not pressed is no longer clicked when the mouse is released on it. Text selected with the mouse in a text field stays selected after the release.
+- d6992d6: On macOS and Windows, `onLoad` and `onError` of an `<Image>` on the first screen also fire when the picture loaded or failed before JavaScript started. Before, that event was lost.
+- 950271e: macOS and Windows: a small picture that is drawn larger than its pixels no longer shows a thin line of another picture's colours at its edges. This holds for pictures of up to 256 × 256 pixels, as an `Image` or a `background-image`. A larger picture that is enlarged can still show such a line, and so can a page with very many enlarged pictures.
+- c791998: macOS: text with a background color no longer looks thinner when a parent has `opacity`. The edges of the letters now have the same strength as without `opacity`, as in Chromium. Behind a `backdrop-filter` blur the same now holds on Windows, and on macOS for the fonts of the app.
+- 0068cfa: macOS and Windows: a text field with more text than fits now scrolls, so the caret stays in view while you type, move it or select. The mouse wheel scrolls the text too. Up and Down keep their horizontal place, and a click in a password field puts the caret where you clicked.
+- a9e01db: Desktop: a native module call that is still running when the app ends now gets the time to finish. Until now, closing the last window on Windows, quitting, or signing out stopped the process at once, so a file or database write started just before was lost. The window closes at once as before, and the process ends as soon as the last call is done, after at most 5 seconds. A call that is not done by then is named in the log.
+- 782ef24: On macOS and Windows, Tab and screen readers meet the rows of a scrolled `List` from top to bottom. Before, they could start in the middle of the screen or leave the list there.
+- 55c8dfc: On macOS and Windows, a screen reader finds a `<Modal>` or `<Overlay>` that is inside another `<Modal>` where the window shows it. Its reported position was too high by the height of the title bar.
+- aed2281: On macOS and Windows, a screen reader no longer reaches the page behind an open `<Modal>`, or an `<Overlay>` below it, as on the web. Changes in an `aria-live` region of that page are not announced while the modal is open, nor when it closes.
+- ad4dba3: macOS and Windows: an image on screen no longer goes blank after the app has loaded more than 256 others, for example in a long feed. When the image cache is full, the images not used for the longest time go first, and never one that is on screen. A remote image that was thrown out is loaded again when it comes back.
+- ad4dba3: macOS and Windows: a large SVG that turns or changes its size no longer fills the main memory. An SVG keeps pixels there only while a blurred box is above it, and all of them together stay within 64 MiB. Before, up to 129 drawings were kept, whatever their size.
+- fd3aa95: A text on macOS and Windows is as wide as in CSS: a text that wraps takes the width there is, and a text with only your own line breaks is as wide as its longest line.
+- f8ac9cd: Native layout keeps every length in 1/64 of a device pixel, as Chromium does. Margins, paddings, sizes, gaps, aspect ratios and `line-height` factors no longer add up to a text one device pixel off, and a layout follows a window that moves to a screen with another scale.
+  
+  In a `calc()` that has a percentage, the fixed part now ends at 262,144 device pixels, about 74,900 CSS pixels at a scale of 3.5. A longer one is used as that length.
+  
+  A picture with an `aspect-ratio` of its own now has the right size in a column; it could be twice as wide, or a third as wide, as it should be.
+  A picture or an `<svg>` with `aspect-ratio: auto <ratio>` now takes its own ratio as soon as that is known, as in browsers. The written ratio was used even then.
+- d3f5a7b: Show the focus ring as Chromium does when a dialog opens or closes, or when a script moves focus. A dialog that is open on load or opened from the keyboard now rings its first control; one opened by a mouse or touch does not. A `<Pressable>` counts as a `<button>` whatever its role, so a dialog opened by pressing a tab or a checkbox does not ring either, while a `<View onPress>` behaves as a `<div>`. The rule is in the native core, so every renderer and platform shares it. The `.baked` first screen now keeps every event handler flag, where it used to drop those above the first sixteen, so a control in a dialog that is open on load has its focus before JavaScript runs. Focus that a script moves with `focus()` or `blur()`, or a tap moves in a native text field, now shows at once instead of with the next change on the page.
+- c931139: On iOS, Android, macOS and Windows, `fetch` with `redirect: 'error'` or `'manual'` ignored the option; the request followed the redirect. Now `'error'` stops at the first redirect and rejects with a `TypeError`, and no other address sees the request. `'manual'` rejects with a `TypeError` before anything is sent, because native targets do not support it yet.
+  
+  Rebuild the native app. In an app from before this release, `redirect: 'error'` rejects with a `TypeError` that says the installed app is too old, and nothing is sent.
+- 07ced82: On iOS and Android, `<input>`, `<textarea>` and `<TextInput>` draw their value and their placeholder with the fonts of `font-family`, as `<Text>` does. Each character takes the first font of the list that has it. Before, a field was always drawn in the app's default font. On iOS, a placeholder that the app removes from a `<textarea>` now goes away; before, the old one stayed.
+- 7e69b58: Upgrade your copy of the `file-system` module: run `bake module upgrade file-system`. The app owns its copy, so a new BakeNative version alone does not change it. The command merges your own edits.
+  
+  `copy`, `move` and `downloadFile` removed or emptied the old file first. When the call then failed, or the app was killed, the old file was gone or incomplete. On Android and Windows, `writeAsString` had the same gap. Now the new file takes its place only when it is complete, and calls for the same file wait for each other.
+  
+  - On Android and Windows, a download whose connection breaks is now an error. Before, the incomplete file could count as a success.
+  - On Windows, several calls that write the same file at the same time no longer fail with error 5. When another program has the file open and does not allow to replace it, the call fails with `E_FAILED` after about half a second and the old file stays. Before, a write could go into such a file when the other program allowed writing.
+  - On iOS and macOS, a move that changes only the case of a name keeps the files.
+  - `copy` and `move` refuse to replace a folder by something in it, with `E_ARGUMENT`. Before, this deleted what was copied.
+  - `readDirectory` leaves out names that start with `.bake-part-`. The module uses them for files that are not complete yet.
+  - Replacing a folder takes two steps. An app that is killed between them leaves the old folder under such a name.
+- 5676b35: A new text in a box with a fixed width and height now changes how far you can scroll when the text runs out of its box, also in a box that scrolls itself. Before, the scroll range and the limit of a sticky box stayed those of the old text. A text that ends inside the box around it still costs no layout and no measurement.
+  
+  A text that is centered in a flex box of fixed size, such as a badge, stays centered when its words change.
+- 8f164db: A new text in a `<Text>` with a fixed width and height takes less time again: BakeNative no longer works out the full accessibility role of a plain text for each update.
+- 13ad5b7: Keep a dark `position: fixed` layer inside an embedded card on iOS and Android. It dimmed the whole screen and took the taps on the app's own views around the card. A root that is the whole page still dims the status, navigation and tab bars. An app's own toolbar above the page is not dimmed any more, because the page does not own it.
+- 05277da: VoiceOver and TalkBack read the new text when the text of a `<Text>` with a fixed width and height changes. They read the old one until now. A button also gets its new name when a box with a `role` stands between it and the text.
+- f5fc4db: iOS, Android, macOS and Windows: the ring around an element with keyboard focus has the shape it has in Chromium. Its white line no longer gets thin at round corners, a square box gets a ring with round corners, and the ring of a box with a border of 1 px or more on every side lies 1 px further in. `outline-offset` moves the ring, and its round corners grow with it. It also has Chromium's widths at display scales such as 125 % and 150 %. In a dark color scheme on Windows, the inner line is `#eeeeee` instead of white.
+- 0314dd4: Android: a focused text field in a plain `<ScrollView>` stays visible when the keyboard makes the window shorter. That happens only with `adjustResize` in a window that is not edge-to-edge. Apps from `create-bake-app` use `adjustNothing`, so the field can still be behind the keyboard there; use `KeyboardAwareScrollView`. In every app, focusing a field or typing in it now scrolls a plain `<ScrollView>` when the caret is outside its box.
+- 2528938: **A focused text field stays in view when its `ScrollView` gets shorter above the keyboard.** While the on-screen keyboard is shown, a plain `ScrollView` that `KeyboardAvoidingView` or your own layout makes shorter now scrolls as little as needed to show the whole field, on every native platform. Only a field that was visible is followed, and nothing scrolls back afterwards. Two limits: a field that is taller than the `ScrollView` is not followed on iOS, macOS and Windows, and a `ScrollView` that keeps its size behind the keyboard does not scroll. Use `KeyboardAwareScrollView` for that.
+- 5438b33: On Android, a commit that changes the box of a text makes no Java objects for its font any more: the core asks for the metrics of each font once, until the fonts change. It asked twice for each text with a `line-height` that it laid out again.
+- 9644335: Two repairs for a button that is held. A button that becomes disabled while it is held no longer runs `onLongPress`. On native targets, a long press whose finger lifts outside the button no longer swallows the next press by a key or a screen reader.
+- 1c12327: `scrollTo` does nothing on a box that is hidden (`display: none` on it or around it) or that does not scroll at that moment, as in a browser. An app that scrolled a hidden box before it showed it now has to scroll after the box is shown. A box that is hidden and shown again, or that gets `overflow: auto` back, stands where it was before. On iOS and Android the second case started at the top again.
+- 4afb3c6: A focused field that becomes hidden (`display: none` or `visibility: hidden`, on itself or from a parent) loses the focus in the same update on every native target, as in a browser. On Android the keyboard now closes too when the field is hidden after a key such as Enter, and no other field gets the focus then, also not one of the host app.
+- c855c86: Call `onLayout` when the host itself changes a box, for example when an image has loaded or a full-screen `<Modal>` gets the window's size. On iOS, Android, macOS and Windows it was called only after the next change from JavaScript. While a transition changes a box's size, `onLayout` is now called in every frame there. A listener that does much work should wait for `onTransitionEnd`.
+- ad4dba3: `<ImageBackground>` keeps its picture inside its own box and behind its children, on every target. The box had no `position`, so the picture filled a box further out and covered text and other children without a `position` of their own. On the web the picture also kept its natural size. The box now has `position: relative` and `isolation: isolate` as defaults. A `position` of yours wins, from `style` and from a class.
+- 2b4b781: A background or border inside a line of text has sharp edges on iOS and Android, as in Chromium. It was drawn at a fraction of a pixel, which left a pale row or column beside it. The text of such a paragraph also starts at its exact place now; it could be up to half a device pixel off.
+- 11a5caf: On native targets, `em`, `ch`, `ex` and percentages of the font size in a class now count from the inline `font-size` of the same element, as in a browser. Before, `padding: 1em` in a class with `style={{ fontSize: 20 }}` was 16px and not 20px. This covers lengths of the box, `line-height`, `letter-spacing`, `calc()` and CSS variables. A `font-size` with `!important` in a class now wins over the inline size. An inline `font-size` in `em` or `%` on a monospace element now counts from the 13px of that family. Boxes and lines on pages that use both get a new size.
+- 99f3771: On native targets, an element now takes the inline `font-size` of the element around it, as in a browser. Before, an element without a fixed size of its own went back to 16px, and `em`, `%`, `larger` and `smaller` counted from 16px. An inline `font-size` in `%` now works too; it had no effect. An inline `font-size` that is negative, or `auto`, is ignored, as in a browser. A change that keeps the pixels, such as from no size to `16px`, now reaches the elements inside, from an inline size and from a class. Text inside a parent with an inline size gets smaller or larger on pages that relied on this. In Octane apps and apps without a renderer this can be any text. In React apps it is only text that is not in a `<Text>`, because the outer `<Text>` has a size of its own.
+- 78d8f44: `getBoundingClientRect()` of a `Text` with `position: sticky` tells the place where it is drawn after the text moved into another `Text`. Before, it could stay at the edge of the scroller.
+- 0773cba: An inline value of an inherited property now reaches the elements inside, as in a browser. Before, `pointerEvents`, `visibility`, `whiteSpace`, `wordBreak`, `overflowWrap`, `textTransform` and `cursor` in `style` stopped at the element itself as soon as the page had a stylesheet. That was so for every child, with or without a class. From a class they always worked.
+  
+  - A press now goes through a layer with `style={{ pointerEvents: 'none' }}` and through what is in it. A child with `pointer-events: auto` still gets the press.
+  - `style={{ visibility: 'hidden' }}` now hides the children too, except one with `visibility: visible`.
+  - Text inside an element with one of the four text properties can now break in other places, or show in other letters.
+  
+  `text-shadow: none` now ends the shadow of an element further out. A new `text-shadow`, `accent-color`, `color-scheme` or `-webkit-font-smoothing` on an element now also reaches the children that are already on the screen.
+- 7c69509: On iOS, `onLoad` and `onError` of an `<Image>` on the first screen also fire when the picture loaded or failed before JavaScript started. Before, that event was lost.
+- f45241d: On iOS, a text in the system font or in the app's default font now has its exact `font-size`. Before, two sizes like 13.2px and 13.3px shared one font, so a text could get another width after a page with a near size, and a long line could lose its last word (#620).
+  
+  `setDefaultFontFamily` now also changes the pages that are open: their texts and text fields take the new font and are laid out again.
+- 6f83dbf: iOS: a heading made of a `<Text>` tells its level to VoiceOver again.
+- e97262f: Send `onBlur` on iOS when a `TextInput` is hidden in its own `onFocus`. A single-line field lost the focus there without telling the app.
+- 63ca4e3: On iOS, `event.target.naturalWidth` and `event.target.naturalHeight` in `onLoad` of an `<Image>` hold the size of the file in CSS px, as on the web. Before, both were 0.
+- 8f164db: iOS: text whose `font-family` names a font of the system (`Times`, `Helvetica Neue`) is drawn bold and italic. `font-weight` and `font-style` had no effect on such a font before. Each weight takes the file that a browser would pick from the family.
+- 2528938: iOS: `pointer-events: none` now works on every view. `Image`, `Svg`, `TextInput`, `List`, charts, headers, tab bars, `WebView`, the camera, SwiftUI views and your own native views used to take the touch, so what lay under them heard nothing. So did a `Switch` or `Slider` with a pointer listener. A field with `pointer-events: none` can still get the focus from your code, and VoiceOver still finds every view.
+- 4617487: Draw borders and gradients in iOS release builds as in debug builds. In a release build with 0.13.0 a border with different sides was missing, and a gradient with a direction such as `linear-gradient(90deg, …)` ran from top to bottom.
+- d297aa7: A `<Switch>` on iOS takes the room that the system draws it in. The switch of iOS 26 is wider than the 51 × 31 px box it had before, so it covered the end of the text beside it. A `width` or `height` of your own still wins, and the web's switch keeps its size.
+- 7779667: iOS paints a text with a `text-shadow` once, as Chromium does. The text was painted again for every shadow, so a half-transparent text was too dark, its shadow was too weak, and the edges of an opaque text were too heavy.
+- 1bfc244: Giving a part of a text another color no longer moves its letters or its line breaks on iOS, Android, macOS and Windows. The two letters at the edge of the color, such as "A" and a red "V", keep their kerning, as in browsers. Letters that a font joins into one sign ("fi") are still drawn as two there, and a paragraph with an Arabic word that has a color inside is laid out as before.
+  
+  An empty text between two others in a right-to-left paragraph no longer changes their order on native targets.
+- 5be0c9b: **A `ScrollView` in a `KeyboardStickyView` moves with it.** On native, a positioned box in a view that follows the keyboard stayed where it was when the keyboard opened. In a `KeyboardStickyView`, a `KeyboardToolbar` and a `KeyboardAvoidingView` with `behavior="position"` it now moves with the view, which is a stacking context, open or closed, as with `will-change: transform`: a `z-index` in it counts only in it, and it is painted above the boxes in the flow beside it, also while the keyboard is closed. In a `KeyboardAvoidingView` with `padding` or `height` and in a `KeyboardAwareScrollView` it no longer stays behind while the keyboard moves.
+- c855c86: An `onLayout` handler that changes the layout on every call no longer stops the app on iOS, Android, macOS and Windows. As with `ResizeObserver` in a browser, only nodes deeper than the shallowest one just told are told again in the same frame. The rest waits for the next frame and then gets the newest box. If a handler caused that, the console shows `ResizeObserver loop completed with undelivered notifications.` once per frame.
+  
+  **Behavior change:** a second commit that changes the box of an observed parent, or of the same node, in the same frame calls `onLayout` in the next frame, once, with the last box. Before, every commit called it at once. A listener that only moves another box, by a transform or a scroll, causes no `onLayout` call for that box in the same round.
+- 4128a8a: A text with `letter-spacing` that needs more than one line now gets a box for the lines that Chromium makes, also with a font of the app and with a negative spacing. Before, the box of a longer text was often too high, and with a font of the app or a negative spacing it was too low.
+- c287536: A box with `z-index` keeps its place when a scroll box around it stops scrolling. A box that lost its content while it was hidden no longer shows its old shadow.
+- 7c69509: A paragraph with inline text or boxes breaks its lines beside brackets, quotes, currency signs, percent signs and no-break characters as in Chromium. Before, "가격(부가세 포함)" could leave "(" at the end of a line, and a no-break space beside a Korean, Chinese or Japanese letter did not hold. A Hangul syllable written in its parts, as in the file names of macOS, a kana with a separate voicing mark and the flags of England and Scotland stay whole. On macOS and Windows this also holds for a plain text.
+- d6992d6: A text of several styles, and one with `letter-spacing` that the core measures, breaks as in Chromium on a screen with more than one device pixel per CSS pixel: a line that is 1/64 device pixel wider than its box stays, and one that is 2/64 wider breaks. The step was 1/64 CSS pixel for the first, and the second had none.
+- d8a60f3: An animated `scrollToEnd`, `scrollToOffset` or `scrollToIndex` of a `List` no longer blocks Android when the goal is
+  far away. The list bound and rendered every row on the way, which took about 10 seconds for 1,040 messages. Now it
+  goes to two viewports before the goal at once and animates the rest. It also ends exactly at its goal when rows get
+  their own heights, come or go on the way.
+  
+  `FlatList` and `SectionList` no longer call `onEndReached` twice when the rows near the end turn out higher than their
+  estimate.
+- 1263316: On the web, a `List` with `estimatedItemHeight` no longer stops with a "maximum update depth" error when many rows are much smaller than the estimate. It measures them over several frames.
+- 91a04d4: Android: a commit and a frame of an animation no longer create Java objects because the page has a list, or because the app colours its window like the page.
+- cb0bc11: A `List` on the web no longer jumps when `stickyToBottom` turns off in the same render that adds a row. The rows above
+  the new one moved up by its estimated height.
+- 3bc5a22: A very long `<svg>` no longer freezes the app: a rounded `<rect>`, an `<ellipse>` or a closed `<path>` taller than 32,767 device pixels never finished drawing. Shapes longer than 8,191 device pixels are now also drawn in the right place, on iOS, Android, macOS and Windows.
+- 6b9d98a: Upgrade your copy of the Markdown module: run `bake module upgrade enriched-markdown`.
+  
+  - **macOS and Windows:** a right click on a link now calls `onLinkLongPress`. It never did before.
+  - **Every native target:** older copies use `onContextMenu`, which a native build no longer accepts.
+- d3f5a7b: Upgrade your copy of the Markdown module: run `bake module upgrade enriched-markdown`.
+  
+  - **iOS and Android:** the height of `EnrichedMarkdown` now has the space below its last block in it, as on the web: the block's own `marginBottom` in `markdownStyle`, else the web's default. For text without this space, set `markdownStyle.paragraph.marginBottom` to `0`.
+- ebbc9d2: `@media` gives the answers of Chromium for what it does not know. `not (prefers-color-scheme: purple)` and `not (foo: bar)` no longer match, and `and` and `or` in one condition without parentheses match nothing. `(aspect-ratio: 1/2)`, `(grid: 0)`, `(max-color: 8)`, `(min-device-aspect-ratio: 1/2)` and lengths with `min()`, `max()` or `clamp()` now work. `(color: 7)` no longer matches, because the engine has 8 bits per color. `(scripting)`, `(update)`, `(display-mode)`, `(color-gamut)` and `(dynamic-range)` without a value now match. `@container` reads the same lengths and ratios: `min()`, `max()` and `clamp()` work, a negative ratio matches nothing, and a ratio over 0 is infinite.
+- 5d94bfd: iOS and Android: when the system reports short memory, or the app goes to the background, every open root frees the memory of the views its page has removed. Before, that memory could stay until JavaScript happened to collect garbage. The root listens by itself, so an app made with `create-bake-app` needs no new line. An app that stays on version 0.13.0 should call `root.onTrimMemory()` or `root.trimMemory()` itself, which there frees only the views that JavaScript has already let go of; after the update the call can stay. From Android 14, the system does not warn an app that is on the screen.
+- 1263316: A `Modal` opened from a row of a `List` was moved by the place of the `List`; a tap near the window's edge did nothing. It covers the window now, as it does everywhere else in the page.
+- 7c69509: Screen readers now get the new name of a button, link or heading after each change of the text inside it: a text that is added, removed, hidden or moved, a new `aria-label` or `alt`, and `text-transform`. Before, they kept the old name when the change was more than one level below the button.
+- 6ee4dfa: `numberOfLines` ends a word that is too wide for the box in "…", also where no further line is hidden, on the web and on every native target. Set `textOverflow: 'clip'` on the `Text` to cut the word without it. React's `Text` takes `textOverflow` in `style` now, as Octane's does; a checked build refused it.
+  
+  `numberOfLines` no longer shows a `Text` whose `style` has `display: 'none'`.
+  
+  A CSS line clamp without `text-overflow`, such as Tailwind's `line-clamp-1`, now cuts such a word without "…" on native targets, as Chromium does. Add `text-overflow: ellipsis` (Tailwind's `text-ellipsis`) to get it back.
+  
+  `text-overflow: ellipsis` now ends every line with a too wide word in "…" on native targets, as in Chromium. Before, only the last line got it.
+- d515f63: Fix an Octane app on iOS and Android that threw or hung when an effect called `focus()` or `blur()` on a button or another element that is not a text field, and its `onFocus` or `onBlur` set state. The effect now runs once and the new state is shown, as on the web.
+- 6ee4dfa: One line of text that ends in "…" is cut inside a word that is too wide for it at the same character as in Chromium. On iOS an address was cut after a slash before ("github.com/sponsors/…"). A `Text` with a fixed width and a fixed height is still cut as before.
+- a631b52: Fix the focus of a `<Modal>`, `<Overlay>` or sheet that opens on Android, and of the first `<Modal>` that opens on iOS. The control that got the focus lost it at once, because the system takes the focus from a view that moves out of its window, and a `<TextInput>` there told `onBlur` and opened no keyboard. The control now keeps the focus without an extra event, and the keyboard opens as soon as the new window can show it. The keyboard also comes back when a `<Modal>` closes and gives the focus back to a field.
+  
+  So a `<Modal>` whose first control is a `<TextInput>` now opens with the keyboard up, on both systems, and on Android a `BottomSheet` does too. On iOS a `BottomSheet` inside a `Host` is a SwiftUI sheet: it still opens without the keyboard, which comes when the user taps the field. The keyboard covers the lower part of the screen. A layer whose first field stands there, such as a `<Modal>` with its content at the bottom or a `BottomSheet`, opens with that field behind the keyboard, so wrap its content in `KeyboardAvoidingView`. Only the SwiftUI sheet on iOS makes room by itself. To open a layer without the keyboard, put another control first, such as a close button. To start in another field, give that field `autoFocus`.
+- ad4dba3: iOS and Android: a changed `order` no longer ends the press, the focus or the scrolling of a positioned box inside the element that moves.
+  
+  iOS, Android, macOS and Windows: when the last changed `order` in a flex or grid box goes back to 0, for example after a media query ends, its children go back to their places in document order. Before, they stayed in the old order.
+  
+  iOS, Android, macOS and Windows: `order` also decides which of two overlapping positioned boxes is on top when the flex box that uses the `order` is not the box that paints them, for example with `position: fixed` boxes in a `ScrollView`. The `order` of an absolutely positioned or fixed box itself no longer changes what is on top, as in a browser.
+- aed2281: In a root embedded in a native page, an `<Overlay>` opened above a `<Modal>` now covers the window with the modal on iOS, Android, macOS and Windows. It used to be placed and sized in the card. An overlay without a modal below it stays in the card.
+  
+  When a layer closes, the focus goes back through the layers that opened it, and focus in another open layer does not move. On Android, a field in the overlay keeps its focus when the modal below it closes, and the overlay is back in the card at once.
+- 7fce243: A text with a text inside is drawn with the lines that its box was made for. iOS and Android could break it into more lines, which stood below the box, and left out its `text-shadow`.
+  
+  Where the text inside starts or ends within a joined word, as in Arabic, iOS and Android still break the lines. The letters join over the edge of a color; on Android they did not. A box that takes its width from such a word has room for it: it was measured in parts, and iOS cut it off.
+  
+  One limit on iOS: a paragraph that has both an Arabic word with a color inside it and a Latin pair such as "AV" split by a color gets a box that is too wide, by up to 5.7 px at a font size of 44 px. That is up to 2.7 px more than before. No text is cut, but a line can break early, and centered or right-aligned text is off by a part of it.
+- 0314dd4: Let the `class` of a `Picker` change its field on every target. On iOS, Android, macOS and Windows the default look won over the app's class, so `height: 36px` gave a field of 34px. In React the class did not reach the field at all, on the web either. A `Picker` without a class looks as before.
+- 7c69509: Styles that depend on the place of an element now follow each change of the list: `:first-child`, `:last-child`, `:nth-child()`, `a + b`, `a ~ b`, and Tailwind's `space-y-*`, `divide-*`, `first:` and `last:`. An element that moves to another parent also takes the styles of its new ancestors. Before, these kept the look of the old place until something else restyled them.
+- 4458bce: macOS and Windows: a box with `border-radius` and borders that differ in color, or that has only some of its sides, draws them along its rounded corners, as browsers do. Before, each side was a straight strip that filled the corners. This also covers an inline box whose border continues on the next line. Dashed and dotted sides are drawn as before.
+- 0773cba: **A `scrollTo` in the event that creates a `ScrollView`, or adds rows to a `ScrollView` or `List`, now reaches its place.** Before, on the native platforms, it was limited by the content from before the change: a new box stayed at 0, and "add rows, then scroll to the end" stopped at the old end. The scroll now waits for the update of that event, and `onScroll` tells the final offset once. With several scroll calls in one event the last one wins, also between `scrollToOffset`, `scrollToEnd` and `scrollToIndex` of a `List`. `scrollToIndex` also reaches a `List` on Android and iOS when nothing else changes and the app has no stylesheet, and it runs no layout. A native host that calls `bake_node_scroll_to` itself has to commit after it when other changes wait.
+- 2528938: On Android, macOS and Windows a `ScrollView` or a page that gets taller, or whose content gets shorter, no longer keeps an offset past its end with empty space below the content. The offset moves to the new end in the same commit, and `onScroll` of the `ScrollView` tells it once. iOS already did this. On Android a fling away from the new end and an animated `scrollTo` to a place that still exists go on, as in Chromium. A right-to-left page keeps its distance from the right edge.
+- 0773cba: Rules such as `.row:first-child`, `:last-child`, `:nth-child(odd)` and `.a ~ .b` need much less work in a long list. Each row now reads the list of its siblings at most once for such a rule. Before, it searched the list again for each sibling, so twice the rows took eight times the reads.
+- 820ab47: The soft edges of boxes, borders, outlines and shadows that BakeNative rasters itself have Chromium's colors. Pixels that a shape covers in part were up to 2 of 255 off.
+- 525249a: `border-left`, `padding-left`, `margin-left` and their right-hand counterparts stay on their own side of a span in right-to-left text, also when the span mixes directions or continues on a second line.
+- 4050586: A tap, `getBoundingClientRect()` and the accessibility tree find the content of a box where it is drawn after its `overflow` went from `auto` or `scroll` to `visible`. Before, they moved it by the old scroll offset. On desktop the content was also drawn there. The offset is back when the box scrolls again.
+- 7c69509: A string beside elements no longer counts for `:first-child`, `:nth-child()`, `a + b` and the other selectors that ask for the place of an element, as in a browser. In `<View>Hello<Text className="first:font-bold">…</Text></View>` the `Text` is the first child.
+- d6992d6: On Android, a line can end at the space before a sign, as on the other platforms. In "mount and the .tsrx parts" the word "the" went to the next line together with ".tsrx".
+- d297aa7: Android and iOS draw text from the exact edge of its box, as Chromium does. The box starts and ends on whole device pixels. When its exact edge lies between two pixels, or its height is not a whole number of pixels, the text was drawn up to one pixel too low.
+- c287536: An `onPress` or another handler that a text inside a `<Text>` gets after the first screen now works. One that is taken off a `<Text>` no longer keeps taking the tap.
+- 857686e: On Android, one line of text in a box that is higher than the line is drawn at the top of the box, as CSS does. It was drawn in the middle. A `<Text>` that a row stretches, or one with its own `height`, is such a box: center it with `align-items: center`.
+- 857686e: On Android, a text is drawn with the lines it was laid out with. A text up to 3 dp wider than its box was drawn on one line, past the edge of the box, while the layout made room for two, and a text in a box of a fraction of a pixel could get one line more than the layout. A text that is cut with an ellipsis now gets it as soon as it does not fit.
+- 6ee4dfa: Text in a box that is narrower than its longest word, also in a box without any width, breaks between words only, as in Chromium. The word that does not fit is drawn outside the box unless `overflow` clips it. Before, the text stayed on one line or was cut inside the word, and in a box without width it was not drawn. A word that is too wide for a `Text` with a fixed width and a fixed height is still cut inside the word on native targets. On iOS, a word that is wider than its box by one layout step, 1/64 of a device pixel, now stays on one line, as in Chromium. It took two.
+- 08007e3: iOS, Android, macOS and Windows: the lines of a multi-line `<TextInput>` are its CSS `line-height` apart, as in browsers. Before, each platform used a height of its own, so the text and the caret did not fit the box. The text stands in the middle of its line. `line-height: normal` is drawn as before.
+- c287536: A `<Text>` inside a `<Text>` shows its new words, transform and size when an icon beside it comes or goes.
+- 642b827: macOS and Windows: a turned image or SVG could be painted with the angle of another one. At 182 degrees it could show the picture drawn for 178 degrees, and a large image shown small turned in visible steps. Each angle has its own picture now.
+- 950271e: The universal `TextInput` looks the same on every target: no background of its own, and the text color and font of the place it is in. On native targets it was white with black text, also in the dark theme, and it ignored the font of your app. Your own `style` still wins, and so does a rule or a utility of your app that reaches the field, for the background, color, font and border.
+- 9c5cf95: Web: a text field in an `<Overlay>` above an open `<Modal>` can be typed in, and Tab goes through both. When several modals close at once, or an `<Overlay>` closes with the focus in it, the focus goes back to the control that opened it. Other controls in the same part of the page as that `<Overlay>` are now hidden from screen readers while the `<Modal>` is open.
+- 8762e65: On the web, a `List` that got rows above while it was scrolled does not move its rows in the document at the top while one of them has the focus, a text selection or a press. A syllable that is being typed goes on, the selection stays, and the click arrives. The next scroll or render after that puts the rows in order.
+- 8762e65: On the web, Tab and Shift+Tab meet the rows of a scrolled `List` in the order of the screen. No row moves in the document for it.
+- 8762e65: On the web, Tab in a `Modal` also stops at editable text without a `tabindex`, and selects the text of the one-line field it comes to, as the browser does.
+
 ## 0.13.0
 
 ### Minor Changes

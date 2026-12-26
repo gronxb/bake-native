@@ -1,5 +1,405 @@
 # @bake-native/octane
 
+## 0.14.0
+
+### Minor Changes
+
+- e69e9ea: **Breaking change.** A border now needs a style on native, as on the web.
+  
+  - **A width alone draws nothing.** `borderWidth: 1` in a `style` prop drew a solid line on iOS, Android, macOS and Windows and none on the web. Add `borderStyle: 'solid'`. For a line on one side write `{ borderWidth: 0, borderBottomWidth: 1, borderStyle: 'solid' }`: a style without a width gives a border of 3 px, as in CSS.
+  - **`Text`, `TextInput`, `Image` and `Pressable` start with `border: none`**, like a `View`. Until now a width alone in a stylesheet showed on some of them. An Octane `TextInput` on the web no longer has the browser's own border.
+  
+  Base styles that give every element a style, such as Tailwind's, still win: `border`, `border-b-2` and `divide-y` look as before. `borderStyle` also takes `'none'` and `'hidden'`.
+  
+  An app bundle built before this change and run in a new native shell (over-the-air updates allow that) loses the borders that have only a width. Build the bundle again with a style for them.
+- ebbc9d2: `BottomSheet` of `@bake-native/react/ui` and `@bake-native/octane/ui` has a new prop, `preventDismiss`. While it is true, a pull, Back, Escape and a press outside leave the sheet open, so text that is not saved stays. `onIsPresentedChange` isn't called for these attempts, and there is no other event for them. Give the sheet its own button that sets `isPresented` to `false`. A sheet without the prop works as before.
+- 11450cc: **Breaking change.** `<Header>` and `<TabBar>` on macOS and Windows are now drawn with the same CSS as on the web, so their titles, icons, colors and spacing match. Three things that worked there no longer do:
+  
+  - **A `transparent` header does not turn white by itself.** Its title and buttons had turned white; now they keep their normal colors, as on the web. Add two lines to a header over dark content:
+  
+    ```tsx
+    <Header
+      transparent
+      titleColor="#ffffff"
+      tintColor="#ffffff"
+    />
+    ```
+  
+  - **A large title does not shrink when the page scrolls.** A header with `largeTitle` stays 56 px high. There is no replacement; leave out `largeTitle` for a header of 44 px.
+  - **On macOS, the `systemImage` of a header item must be a name from BakeNative's icon table.** Before, any SF Symbol name was accepted there. Now `bake build` refuses a name that is not in the table, as it already does for web, Windows and Android. Use one of the names in `node_modules/@bake-native/core/src/header-icons.json`, or give the item a `title` without `systemImage`.
+  
+  Sizes that change on macOS and Windows:
+  
+  | Part | Before | Now |
+  |---|---|---|
+  | Header: large title | 26 px | 28 px |
+  | Header: subtitle | 11.5 px | 12 px |
+  | Header: text button | 13.5 px, medium weight | the page's text size and weight |
+  | Header: icon | 20 px | 24 px |
+  | Badge in a header | 10.5 px, bold | 11 px, normal weight |
+  | Tab bar on macOS: height | 50 px | 57 px, or 45 px with `labeled={false}` |
+  | Tab bar on macOS: icon | 22 px | 24 px |
+  | Tab bar on macOS: badge | 10.5 px, bold | 11 px, normal weight |
+  | Tab bar on macOS: label of the selected tab | semibold | normal weight |
+  | Tab bar on Windows, with React: label | 14 px | 11 px |
+  
+  A class of your app now wins over the CSS of both bars on macOS and Windows, wherever its stylesheet stands, as on the web. If one of your classes has the name of a part, such as `.bake-ui-header-title`, check how the bar looks.
+  
+  In dark mode the buttons of a header are now `#0a84ff` on web, macOS and Windows. Before, they were `#007aff` on the web and another color on macOS and Windows. Set `tintColor` to choose your own.
+  
+  On macOS and Windows a header's title is now centered in the space between its buttons, as on the web. Before, it was centered in the window. With buttons on one side only, the title moves a little toward the other side.
+  
+  Web, macOS and Windows also show the header's `subtitle` when `largeTitle` is off.
+  
+  The `badge` of a header button or a tab is now its description for screen readers on web, macOS and Windows.
+  
+  The title of a header is a heading of level 1 for screen readers on the web too, as on macOS and Windows. A header without a title has no heading.
+- ef01a2a: **Breaking change.** `<Host matchContents>` of Universal UI is as wide as its content on every target, and never wider than its parent. On iOS, Android, macOS and Windows it filled its parent before; on the web, where it was an `inline-block`, it now starts a line of its own. To keep the full width, leave `matchContents` out.
+  
+  On iOS, a SwiftUI `<Host matchContents>` in a box narrower than its content is now as tall as the wrapped content. Before, it had the height of the unwrapped content.
+- c931139: **Breaking change.** The size of a loaded image stands on `event.target`, as on the web.
+  
+  - **`onLoad` reads `event.target.naturalWidth` and `event.target.naturalHeight`**, in CSS px. On macOS and Windows the size stood on the event itself (`event.naturalWidth`), which no browser does; that is gone. After `onError` both are 0.
+  - **`onLoad` and `onError` of `<Image>` have a type**, `ImageLoadEvent`, in React and Octane. The event was `unknown`.
+  
+  iOS and Android do not send the size yet: there both are 0.
+- 97a3f80: **Breaking change.** A `List` with its own scroll area keeps the row that the reader looks at in its place when rows come, go or change above it, as a scroll box in Chromium does. Before, only rows added before the first one were seen, so a list whose first row stays the same (a header, a "Load more" row) jumped. A list at its start now stays at its start and shows the new rows. A `stickyToBottom` or `inverted` list starts at its end. A finger on the list, a fling and an animated `scrollToIndex` go on while rows come.
+  
+  The index of `scrollToIndex` now counts in the rows that the list shows at the call, on every target. Before, on iOS, Android, macOS and Windows it counted in rows that the app added in the same event. To go to such a row, call `scrollToIndex` in a layout effect.
+  
+  On iOS, each row of a `List` with `estimatedItemHeight` now has its own height at once. The first rows, and rows that look like the ones before them, kept the estimate until the page changed again.
+  
+  In such a list `scrollToIndex` now ends at its row on every target, also when rows become higher or lower than the estimate on the way. Before, it could stop some rows before it, or above the end of the list. That also holds when rows are added before the rows there have their heights, as in a chat that opens at its last message. `scrollToEnd` ends at the real end in the same way on the web, iOS and Android.
+  
+  A `scrollToIndex` ends a fling that still runs. When the reader scrolls, the scroll of the app is over.
+- 424e96d: **Breaking change.** On iOS, Android, macOS and Windows a `<List>` with a `style` now shrinks when its column or row is too short, as on the web.
+  
+  Before, a `List` with a `height` kept it, so its end could lie outside the box around it, where nobody could scroll to it. With `height: 108` in a card of 108 px with a border of 1 px, the `List` is now 106 px high and scrolls its last 2 px into view.
+  
+  To keep the old size, add `flexShrink: 0` to the `style` of the `List`. For a lower limit, use `minHeight`. A `List` with `flex: 1` looks as before.
+- ef01a2a: **Breaking change.** Universal UI inside a `<Host>` has a new look on macOS: it draws the same buttons, switches, pickers and text fields as on Windows and the web, and a `<Checkbox>` is a box with a check mark, no longer a switch. Before, `style` on a component inside a `<Host>` took only the keys that SwiftUI draws; on macOS it now takes any supported CSS. `KeyboardController` also reaches the fields inside a `<Host>` on macOS.
+  
+  **Breaking change.** SwiftUI components (`@bake-native/react/ui/swift-ui`, `@bake-native/octane/ui/swift-ui`) are a build error on macOS (`ui-swift-ui-target`), in `bake build` and `bake dev`, as on Android and Windows. The macOS host has no SwiftUI: it drew an imitation that showed a closed sheet and every tab at once. Render them only where `import.meta.env.BAKE_TARGET === 'ios'`, or use the Universal components of `@bake-native/react/ui` or `@bake-native/octane/ui`, which run on every target.
+- de0b5e4: `TextInput`, `Switch`, `ScrollView`, `ActivityIndicator`, `Modal`, `Chart`, `CustomView` and `Image` of Octane pass on every accessibility prop, as React's do. On iOS, Android, macOS and Windows they lost `accessibilityHint`, `accessibilityState`, `accessibilityValue`, `accessibilityLiveRegion`, `accessibilityElementsHidden` and `importantForAccessibility`. On the web they also lost `aria-*` and `data-*` attributes such as `aria-describedby` and `aria-required`. `ScrollView`, `Modal` and `CustomView` now have the role of `accessibilityRole` too. An `aria-*` attribute still wins over the prop with the same meaning.
+- 7fce243: A button inside a button can keep its press. The event of `onPress` has `stopPropagation()`:
+  
+  ```tsx
+  <Pressable onPress={openMessage}>
+    <Pressable onPress={(event) => { event.stopPropagation(); openMenu(); }} />
+  </Pressable>
+  ```
+  
+  It works in `onLongPress` too: it keeps the long press from a button around this one. After a handled `onLongPress`, no `onPress` follows, neither on the button nor on one around it. Before, the outer button was pressed when the finger lifted.
+- 7fce243: A `Pressable` can stand inside another one on the web. It used to render a `<button>` in a `<button>`, which HTML does not allow: React and Octane warned, and a browser that parsed the page took the inner button out of the outer one. The inner one now renders as `<bakenative-button role="button">`. Focus, Enter, Space, `:disabled` and its look are those of a `<button>`. A single `Pressable` stays a `<button>`.
+  
+  If your CSS or your tests find an inner `Pressable` by the tag `button`, use its class or its `testID` instead.
+  
+  A disabled `Pressable` inside another one now ends the press on iOS, Android, macOS and Windows too, as on the web. Before, the outer one ran.
+  
+  An enabled `Pressable` inside a disabled one no longer runs `onPress` or `onLongPress` on iOS, Android, macOS and Windows, by touch, mouse or key. The web does the same. Put the two side by side if the inner one has to stay usable.
+- aed2281: **Breaking change.** Native now refuses some styles that built before, in React and in `StyleSheet.create`: `borderStyle: 'dashed'`, `borderStyle: 'dotted'` and `textAlign: 'justify'`. Native drew a solid border and lines that were not justified. Use `borderStyle: 'solid'` and another `textAlign`. The types no longer offer the old values.
+  
+  A style object of a React component now takes the same values as a stylesheet: `{ height: '100vh', gap: '1rem', padding: '8px 16px', aspectRatio: '16 / 9', color: 'oklch(0.55 0.2 250)' }`. The build refused everything but numbers, percentages and a few keywords. `StyleSheet.create` in Octane had the same limit and takes them too. The types accept these values as well.
+  
+  A length without a unit (`'120'`), an unknown unit (`'12foo'`) and a negative size still stop the build. A native development bundle now refuses them at run time in React and Octane, with one message. It also refuses a value with an open quote, comment or bracket, a shadow number as text, and a `shadowOffset` with one number.
+  
+  A browser no longer checks most CSS text that is known only at run time. Written in the source, `transform: 'skewX(10deg)'` is refused for every target, a web build too. Known only at run time, the browser applies it. In development, React and `StyleSheet.create` still throw for a value of the wrong type, such as `NaN`.
+  
+  A font size or line height with a unit no longer becomes `NaNrem`, a text `flex` such as `'1 1 0%'` is no longer dropped, and a `padding` or `margin` of several sides no longer lands whole on each side.
+  
+  **Breaking change.** A style value can no longer contain `!important`. The build and a development bundle refuse it in React and Octane, in custom properties too. A server wrote it into the HTML, where it applied, and React's client ignored it. Put the declaration into a class.
+  
+  A text for `padding`, `margin`, `inset`, `gap`, `flex`, `overflow`, `borderRadius` or the border width, style and color now stays one value. On the web, one that is not valid CSS sets nothing: `{ paddingTop: 4, padding: 'wide' }` keeps the top padding of 4. Before, each side got a part of the text. A text that becomes invalid leaves the old value there, as on a plain `<div>`. In React too, a `var()` can stand next to a side of its own, such as `{ padding: 'var(--gap)', paddingTop: 4 }`: the later one wins. On the web, a change of one of the two no longer resets the other.
+  
+  In Octane on native, a `flex` text without a basis, such as `'1'` or `'2 1'`, now has the basis `0%`, as in a stylesheet and in React. It was `0px`, and an item with `overflow: 'hidden'` disappeared in a column without a height. A `flex` text that is not valid CSS, such as `'-1 1'`, now sets nothing there. The number `flex: 1` keeps the basis `0px`.
+  
+  On the web, a changed number for `flex` costs about 0.2 microseconds more per element in the browser. It is written as the whole `flex` text now, not as `flexGrow` alone, so a refused text after it keeps the number.
+- 913a1a8: On iOS and Android, a touch that stops a coasting scroll no longer presses what is under it: no `onPress`, long press, `:active`, focus change or keyboard dismissal. Before, such a touch ran `onPress` on Android and showed the pressed look on iOS.
+  
+  On iOS this includes the bounce at the end of a list, where a plain `UIButton` does press. Your app's own buttons keep that behavior.
+  
+  In content that can scroll, `:active`, the pressed style and `onPressIn` wait 100 ms and do not come if the touch becomes a scroll. After a quick tap, `onPress` runs at the lift and the pressed style shows for at least 150 ms. `onPressIn` and `onPressOut` now come with the pressed look; `pointerdown` and `pointerup` still come with the finger.
+  
+  **Check your code:**
+  
+  - **`onPress` can now run before `onPressOut`.** On iOS and Android this happens in content that can scroll, when the finger lifts in less than about 250 ms. Before, `onPressOut` always came first, as it still does on the web and on desktop. Do not read in `onPress` what `onPressOut` stores: use `onPress` alone for the action, and `onPointerUp` for the moment the finger lifts.
+  - **`event.preventDefault()` in `onPressIn` no longer keeps a text field focused,** and nothing reports it. Call it in `onPointerDown`. On macOS and Windows the button takes focus either way.
+- 9ef8293: **Breaking change.** A prop that `Slider` does not have is now a build error when you import `Slider` from `@bake-native/react` or `@bake-native/octane`. Before, it was dropped without a message; only an import from `/ui` was checked. The message names what to use: `min` and `max` for `minimumValue` and `maximumValue`, `onValueChange` for `onSlidingComplete`. There is no color prop: each platform draws the slider in its own colors.
+- 49f1101: **Breaking change.** A `style` prop and `StyleSheet.create` take every CSS property that native draws, such as `boxShadow`, `touchAction`, `paddingInline` or `borderTop`. Until now React knew a shorter list: `bake build` and a development app refused the other names, and a release app dropped them without a word.
+  
+  - **Look at your release app once.** A property that it dropped starts to apply. For example, a `boxShadow` in a style that a component gets at run time now draws its shadow. Remove the ones you do not want.
+  - Text properties on a `View`, such as `color` or `fontWeight`, apply to the text inside it, as in CSS. React's `Text` keeps its own `fontSize`, `fontFamily` and `whiteSpace`. The types allow them too: `TextStyle` and `ViewStyle` are the same now.
+  - A native release app logs one warning for each property name that has no effect. The warning holds the name and never the value. The warning about a CSS variable that cannot be read no longer holds its value either.
+  - `mask`, `maskImage` and `verticalAlign` in a style are errors in development, as they are in a class. Native never drew them.
+  - `WebkitFlex`, `WebkitFlexGrow` and `WebkitFlexShrink` as a number have no unit. They got `px`.
+- bfddae1: **Breaking change.** A `Picker` of `@bake-native/react/ui` or `@bake-native/octane/ui` with a `class` inside a `Host` throws on iOS when it is drawn. SwiftUI draws that picker, and the class did nothing without a word. Remove the class, or take the `Picker` outside the `Host`, where the class works. If the picker is in the first frame of a baked screen, the error stops the build; otherwise it happens in the running app. The type of React's `Picker` has `class` now, as Octane's does.
+- 297decc: **Breaking change.** `class` and `className` on the `Slider` of `@bake-native/react/ui` and `@bake-native/octane/ui` are a build error on iOS. Inside a `Host`, SwiftUI draws that slider, and the class did nothing without a word. Use `style`, or `Slider` from `@bake-native/react` or `@bake-native/octane` outside a `Host`. The other targets take the class as before.
+- 4afb3c6: **Breaking change.** The role of a `Switch` never changes how it looks. With `accessibilityRole="radio"` or `"checkbox"` it is drawn as a switch and takes the room of a switch on every target. Before, the web showed the browser's own checkbox, and Octane a radio button; iOS, Android, macOS and Windows drew a switch in the box of a checkbox. The role still reaches screen readers.
+  
+  **What to do:** draw a radio button with a `Pressable`, and put the ring and the dot in it:
+  
+  ```tsx
+  <Pressable accessibilityRole="radio" accessibilityLabel="Compact" accessibilityState={{ checked: compact }} onPress={() => setCompact(true)}>
+  ```
+  
+  The browser no longer clears the other buttons of the same `name`, so the app's own state decides which one is checked. In a form that the browser submits, put the chosen value in the request yourself. To keep the browser's own checkbox on the web, give the `Switch` the class `native`.
+  
+  A plain `<input type="checkbox" role="switch">` on a web page is no longer drawn as a switch. Use `Switch`.
+  
+  `bake migrate` reports `<input type="radio">` as manual work. Before, it wrote a `Switch`.
+  
+  A checkbox that `bake migrate` turned into a `Switch` now looks like a switch on the web too, as it already did on native. The migration of a checkbox stays as it is.
+- 1d34e46: **Breaking change.** Octane's `Switch` from `@bake-native/octane` refuses a prop that it does not have, such as `label` or `onChange`, as React's `Switch` does. The lowercase tags `<switch>` and `<slider>` are checked in the same way. React's `Slider` refuses `appearance`, and React's `Picker` refuses `appearance="native"`: both did nothing there. Before, these props were dropped without a message.
+- 857686e: **Breaking change.** `trackColor`, `thumbColor` and `ios_backgroundColor` on `Switch` are now an error that says what to do. Before, they were dropped without a message. Each platform draws the switch in its own colors, so remove the prop.
+  
+  `hidesWhenStopped` on `ActivityIndicator` is an error for the same reason: a stopped indicator always renders nothing.
+- 9dbfcf8: **Breaking change.** On the web, each screen of a `ScreenStack` is now a flex column, as on iOS, Android, macOS and Windows: the root of a page can shrink to the screen, so put content that is taller than the screen in a `ScrollView`. The same is true for the screens of both router packages.
+  
+  Before, a page with `flex: 1` at its root was only as high as its content. Now it fills the screen.
+  
+  Some other pages look different on the web. They now look as on the other targets:
+  
+  | Root of the page | Before | Now |
+  | --- | --- | --- |
+  | `overflow: auto` with long content | as high as the content | as high as the screen, and scrolls itself |
+  | `height: 2000px` with little content | 2000 px | as high as the screen |
+  | `display: inline-block` | as wide as its content | as wide as the screen |
+  
+  To keep the old height, add `flexShrink: 0` to the root of the page. For the old width, add `alignSelf: 'flex-start'`.
+  
+  A page with long content and no `height` or `overflow` at its root keeps its height, and the screen on the web scrolls as before.
+- d150e20: On the web, a `TextInput` with `multiline` no longer shows the browser's handle to change its size. No native target has one. To get it back, add `@supports not (-bake-native: true) { .notes { resize: vertical; } }` to your CSS and give the field the class `notes`.
+- 297decc: A view made with `defineCustomView` passes on every accessibility prop, `aria-*` and `data-*` attribute. React lost `accessibilityValue`, `accessibilityLiveRegion`, `accessibilityElementsHidden`, `importantForAccessibility`, `aria-*` and `data-*`; Octane lost all of them. Octane's `TouchableOpacity`, `TouchableHighlight` and `ImageBackground` pass on the props of `Pressable` and `View`, as React's do.
+
+### Patch Changes
+
+- d3f5a7b: Show the focus ring as Chromium does when a dialog opens or closes, or when a script moves focus. A dialog that is open on load or opened from the keyboard now rings its first control; one opened by a mouse or touch does not. A `<Pressable>` counts as a `<button>` whatever its role, so a dialog opened by pressing a tab or a checkbox does not ring either, while a `<View onPress>` behaves as a `<div>`. The rule is in the native core, so every renderer and platform shares it. The `.baked` first screen now keeps every event handler flag, where it used to drop those above the first sixteen, so a control in a dialog that is open on load has its focus before JavaScript runs. Focus that a script moves with `focus()` or `blur()`, or a tap moves in a native text field, now shows at once instead of with the next change on the page.
+- 9644335: Two repairs for a button that is held. A button that becomes disabled while it is held no longer runs `onLongPress`. On native targets, a long press whose finger lifts outside the button no longer swallows the next press by a key or a screen reader.
+- ad4dba3: `<ImageBackground>` keeps its picture inside its own box and behind its children, on every target. The box had no `position`, so the picture filled a box further out and covered text and other children without a `position` of their own. On the web the picture also kept its natural size. The box now has `position: relative` and `isolation: isolate` as defaults. A `position` of yours wins, from `style` and from a class.
+- d8a60f3: An animated `scrollToEnd`, `scrollToOffset` or `scrollToIndex` of a `List` no longer blocks Android when the goal is
+  far away. The list bound and rendered every row on the way, which took about 10 seconds for 1,040 messages. Now it
+  goes to two viewports before the goal at once and animates the rest. It also ends exactly at its goal when rows get
+  their own heights, come or go on the way.
+  
+  `FlatList` and `SectionList` no longer call `onEndReached` twice when the rows near the end turn out higher than their
+  estimate.
+- 1263316: On the web, a `List` with `estimatedItemHeight` no longer stops with a "maximum update depth" error when many rows are much smaller than the estimate. It measures them over several frames.
+- 6ee4dfa: `numberOfLines` ends a word that is too wide for the box in "…", also where no further line is hidden, on the web and on every native target. Set `textOverflow: 'clip'` on the `Text` to cut the word without it. React's `Text` takes `textOverflow` in `style` now, as Octane's does; a checked build refused it.
+  
+  `numberOfLines` no longer shows a `Text` whose `style` has `display: 'none'`.
+  
+  A CSS line clamp without `text-overflow`, such as Tailwind's `line-clamp-1`, now cuts such a word without "…" on native targets, as Chromium does. Add `text-overflow: ellipsis` (Tailwind's `text-ellipsis`) to get it back.
+  
+  `text-overflow: ellipsis` now ends every line with a too wide word in "…" on native targets, as in Chromium. Before, only the last line got it.
+- d515f63: Fix an Octane app on iOS and Android that threw or hung when an effect called `focus()` or `blur()` on a button or another element that is not a text field, and its `onFocus` or `onBlur` set state. The effect now runs once and the new state is shown, as on the web.
+- 07ced82: **Breaking change.** The placeholder of a `<TextInput>` has the same color on every platform. `placeholderTextColor` now works on iOS, Android, macOS, Windows and the web, where it was ignored before, and it wins over a `::placeholder` rule. Without a color of the app, the placeholder is `#757575`, as in browsers. Before, each platform used a color of its own, which was hard to read in dark mode on Android. To keep another color, set `placeholderTextColor` or `::placeholder { color }`.
+- 0773cba: **A `scrollTo` in the event that creates a `ScrollView`, or adds rows to a `ScrollView` or `List`, now reaches its place.** Before, on the native platforms, it was limited by the content from before the change: a new box stayed at 0, and "add rows, then scroll to the end" stopped at the old end. The scroll now waits for the update of that event, and `onScroll` tells the final offset once. With several scroll calls in one event the last one wins, also between `scrollToOffset`, `scrollToEnd` and `scrollToIndex` of a `List`. `scrollToIndex` also reaches a `List` on Android and iOS when nothing else changes and the app has no stylesheet, and it runs no layout. A native host that calls `bake_node_scroll_to` itself has to commit after it when other changes wait.
+- c991577: `rows` of a multiline `TextInput` from `@bake-native/react/ui` and `@bake-native/octane/ui` now works on every target. On Android, macOS and Windows, and on iOS outside a `Host`, such a field was always two lines tall. A field with `rows={3}` or more gets taller there, and one with `rows={1}` gets shorter.
+- 8762e65: On the web, a `List` that got rows above while it was scrolled does not move its rows in the document at the top while one of them has the focus, a text selection or a press. A syllable that is being typed goes on, the selection stays, and the click arrives. The next scroll or render after that puts the rows in order.
+- Updated dependencies [d38877a]
+- Updated dependencies [a9e01db]
+- Updated dependencies [4617487]
+- Updated dependencies [e97262f]
+- Updated dependencies [afa3d8c]
+- Updated dependencies [e97262f]
+- Updated dependencies [51a0adf]
+- Updated dependencies [07d5cf2]
+- Updated dependencies [7fce243]
+- Updated dependencies [ef99e45]
+- Updated dependencies [334bb9c]
+- Updated dependencies [d297aa7]
+- Updated dependencies [55c8dfc]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [4617487]
+- Updated dependencies [197284b]
+- Updated dependencies [8f164db]
+- Updated dependencies [251900d]
+- Updated dependencies [782ef24]
+- Updated dependencies [c77a35b]
+- Updated dependencies [289b768]
+- Updated dependencies [79541c5]
+- Updated dependencies [cb0bc11]
+- Updated dependencies [ce312bf]
+- Updated dependencies [289b768]
+- Updated dependencies [d6992d6]
+- Updated dependencies [d6992d6]
+- Updated dependencies [a680e79]
+- Updated dependencies [51a0adf]
+- Updated dependencies [e69e9ea]
+- Updated dependencies [e69e9ea]
+- Updated dependencies [0314dd4]
+- Updated dependencies [a680e79]
+- Updated dependencies [344a6ec]
+- Updated dependencies [7fce243]
+- Updated dependencies [d297aa7]
+- Updated dependencies [7fce243]
+- Updated dependencies [fd3aa95]
+- Updated dependencies [07d5cf2]
+- Updated dependencies [12df91c]
+- Updated dependencies [3e90048]
+- Updated dependencies [4afb3c6]
+- Updated dependencies [857686e]
+- Updated dependencies [4afb3c6]
+- Updated dependencies [d38877a]
+- Updated dependencies [857686e]
+- Updated dependencies [e69e9ea]
+- Updated dependencies [ebbc9d2]
+- Updated dependencies [d6992d6]
+- Updated dependencies [913a1a8]
+- Updated dependencies [f0c1a92]
+- Updated dependencies [7e69b58]
+- Updated dependencies [55c8dfc]
+- Updated dependencies [921776d]
+- Updated dependencies [1bfc244]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [b18ff28]
+- Updated dependencies [b5e501a]
+- Updated dependencies [11450cc]
+- Updated dependencies [d6992d6]
+- Updated dependencies [950271e]
+- Updated dependencies [c791998]
+- Updated dependencies [49f495c]
+- Updated dependencies [0068cfa]
+- Updated dependencies [a9e01db]
+- Updated dependencies [782ef24]
+- Updated dependencies [55c8dfc]
+- Updated dependencies [aed2281]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [fd3aa95]
+- Updated dependencies [642b827]
+- Updated dependencies [49f1101]
+- Updated dependencies [f8ac9cd]
+- Updated dependencies [d3f5a7b]
+- Updated dependencies [49f495c]
+- Updated dependencies [2367544]
+- Updated dependencies [c931139]
+- Updated dependencies [07ced82]
+- Updated dependencies [12df91c]
+- Updated dependencies [7e69b58]
+- Updated dependencies [5676b35]
+- Updated dependencies [8f164db]
+- Updated dependencies [13ad5b7]
+- Updated dependencies [05277da]
+- Updated dependencies [f5fc4db]
+- Updated dependencies [0314dd4]
+- Updated dependencies [2528938]
+- Updated dependencies [289b768]
+- Updated dependencies [5438b33]
+- Updated dependencies [bfa06cc]
+- Updated dependencies [97a3f80]
+- Updated dependencies [154e449]
+- Updated dependencies [9644335]
+- Updated dependencies [1c12327]
+- Updated dependencies [4afb3c6]
+- Updated dependencies [c855c86]
+- Updated dependencies [ef01a2a]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [c931139]
+- Updated dependencies [2b4b781]
+- Updated dependencies [11a5caf]
+- Updated dependencies [99f3771]
+- Updated dependencies [78d8f44]
+- Updated dependencies [913a1a8]
+- Updated dependencies [0773cba]
+- Updated dependencies [4afb3c6]
+- Updated dependencies [a631b52]
+- Updated dependencies [7c69509]
+- Updated dependencies [f45241d]
+- Updated dependencies [6f83dbf]
+- Updated dependencies [e97262f]
+- Updated dependencies [63ca4e3]
+- Updated dependencies [8f164db]
+- Updated dependencies [2528938]
+- Updated dependencies [4617487]
+- Updated dependencies [d297aa7]
+- Updated dependencies [289b768]
+- Updated dependencies [7779667]
+- Updated dependencies [1bfc244]
+- Updated dependencies [5be0c9b]
+- Updated dependencies [c855c86]
+- Updated dependencies [4128a8a]
+- Updated dependencies [c287536]
+- Updated dependencies [7c69509]
+- Updated dependencies [d6992d6]
+- Updated dependencies [d8a60f3]
+- Updated dependencies [1263316]
+- Updated dependencies [91a04d4]
+- Updated dependencies [97a3f80]
+- Updated dependencies [424e96d]
+- Updated dependencies [cb0bc11]
+- Updated dependencies [3bc5a22]
+- Updated dependencies [ef01a2a]
+- Updated dependencies [6b9d98a]
+- Updated dependencies [d3f5a7b]
+- Updated dependencies [297decc]
+- Updated dependencies [ebbc9d2]
+- Updated dependencies [5d94bfd]
+- Updated dependencies [7e69b58]
+- Updated dependencies [1263316]
+- Updated dependencies [bfa06cc]
+- Updated dependencies [7c69509]
+- Updated dependencies [3bc5a22]
+- Updated dependencies [6b9d98a]
+- Updated dependencies [6ee4dfa]
+- Updated dependencies [d515f63]
+- Updated dependencies [6ee4dfa]
+- Updated dependencies [a631b52]
+- Updated dependencies [ad4dba3]
+- Updated dependencies [08007e3]
+- Updated dependencies [aed2281]
+- Updated dependencies [7fce243]
+- Updated dependencies [0314dd4]
+- Updated dependencies [07ced82]
+- Updated dependencies [7c69509]
+- Updated dependencies [7fce243]
+- Updated dependencies [7fce243]
+- Updated dependencies [aed2281]
+- Updated dependencies [4458bce]
+- Updated dependencies [820ab47]
+- Updated dependencies [344a6ec]
+- Updated dependencies [0773cba]
+- Updated dependencies [2528938]
+- Updated dependencies [913a1a8]
+- Updated dependencies [1263316]
+- Updated dependencies [5676b35]
+- Updated dependencies [0773cba]
+- Updated dependencies [9ef8293]
+- Updated dependencies [820ab47]
+- Updated dependencies [525249a]
+- Updated dependencies [7e69b58]
+- Updated dependencies [5f250a4]
+- Updated dependencies [4050586]
+- Updated dependencies [7c69509]
+- Updated dependencies [d3f5a7b]
+- Updated dependencies [49f1101]
+- Updated dependencies [bfddae1]
+- Updated dependencies [297decc]
+- Updated dependencies [4afb3c6]
+- Updated dependencies [1d34e46]
+- Updated dependencies [d6992d6]
+- Updated dependencies [d297aa7]
+- Updated dependencies [c287536]
+- Updated dependencies [857686e]
+- Updated dependencies [857686e]
+- Updated dependencies [6ee4dfa]
+- Updated dependencies [08007e3]
+- Updated dependencies [c287536]
+- Updated dependencies [642b827]
+- Updated dependencies [950271e]
+- Updated dependencies [857686e]
+- Updated dependencies [d297aa7]
+- Updated dependencies [12df91c]
+- Updated dependencies [9c5cf95]
+- Updated dependencies [8762e65]
+- Updated dependencies [8762e65]
+- Updated dependencies [8762e65]
+- Updated dependencies [f5fc4db]
+- Updated dependencies [d150e20]
+  - @bake-native/core@0.14.0
+  - @bake-native/screens@0.4.0
+  - bake-native@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes
