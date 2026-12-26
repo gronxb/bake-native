@@ -256,6 +256,32 @@ fn other_words_in_the_page_run_a_layout_only_for_a_sticky_box() {
     }
 }
 
+/// A sticky box inside a box with `display: contents`, which has no place of its own.
+#[test]
+fn a_sticky_box_inside_contents_in_the_page_has_the_limit_of_a_new_document() {
+    unsafe {
+        let page = |words: &str| {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let around = node(&mut doc, root, Tag::View, "display: contents");
+            let bar = node(&mut doc, around, Tag::View, STICKY_BAR);
+            let text = node(&mut doc, root, Tag::Text, LINES);
+            doc.set_text(text, words);
+            doc.commit(300., 100.);
+            (doc, bar, text)
+        };
+        let (mut doc, bar, text) = page("one");
+        assert!(bar_limit(&doc, bar).is_some(), "SETUP: a sticky box");
+        let (before, runs) = (bar_limit(&doc, bar), doc.layout_runs);
+        doc.set_text(text, LONG);
+        doc.commit(300., 100.);
+        let (new, new_bar, _) = page(LONG);
+        println!("limit {before:?}, in a new document {:?}", bar_limit(&new, new_bar));
+        assert_eq!(bar_limit(&doc, bar), bar_limit(&new, new_bar));
+        assert_eq!(doc.layout_runs - runs, 1);
+    }
+}
+
 /// The box becomes sticky in the commit of the new words, before them or after them, or in the commit after it.
 #[test]
 fn a_box_in_the_page_that_becomes_sticky_gets_the_limit_of_the_new_words() {
