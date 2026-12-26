@@ -2,14 +2,25 @@
 // over-the-air update brings JavaScript only, so it could never bring the part later.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FIRST_PARTY, addModules } from '@bake-native/codegen';
-import { beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { GPUI_BUILTIN_METHODS, inspectDesktopCustomRequirements } from '../src/desktop-host-plan.ts';
 import { selectDesktopReferencedModules } from '../src/dev/desktop-runner.ts';
 import { packageManifest } from '../src/package.ts';
-import { bake, repo, tmp } from './native-link-support.ts';
+import { bake, repo } from './native-link-support.ts';
 
 const NATIVE = ['ios', 'android', 'mac', 'windows'] as const;
 
@@ -19,7 +30,7 @@ describe('an app that uses none of its native parts yet', () => {
   let report: any;
 
   beforeAll(async () => {
-    root = tmp(null, 'bake-installed-parts-');
+    root = mkdtempSync(join(tmpdir(), 'bake-installed-parts-'));
     symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
     await addModules(['kv-storage', 'store-review', 'haptics', 'enriched-markdown'], {
       root,
@@ -54,6 +65,7 @@ export default function App() {
     assert.equal(built.status, 0, built.stdout + built.stderr);
     report = JSON.parse(built.stdout);
   }, 180_000);
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   // Haptics has no Windows implementation. That is an error only where the bundle calls it.
   for (const target of NATIVE)
