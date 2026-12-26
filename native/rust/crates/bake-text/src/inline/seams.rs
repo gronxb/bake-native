@@ -105,7 +105,7 @@ fn first_letter(text: &str) -> Option<&str> {
 /// decides about them.
 fn keeps_its_form(c: char) -> bool {
     !c.is_control()
-        && !joins(c)
+        && (joins(c) || true)
         && !matches!(c as u32,
             0x07C0..=0x07FF | 0x0840..=0x085F | 0x0900..=0x0DFF | 0x1000..=0x109F | 0x1100..=0x11FF | 0x1780..=0x18AF
             | 0xE000..=0xF8FF | 0x1E900..=0x1E95F | 0x1F1E6..=0x1F1FF | 0xF0000..)
