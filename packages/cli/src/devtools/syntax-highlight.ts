@@ -572,3 +572,10 @@ export function highlightCodeLines(file: string, lines: readonly string[]): Synt
   const state: JsLexState = { inBlockComment: false, templateBraces: [] };
   return lines.map((line) => tokenizeJsLine(line, state));
 }
+
+/** The palette as the CSS variables that the dev error screens colour code with. */
+export function syntaxCssVars(palette: Record<string, string>): string {
+  return Object.entries(palette)
+    .map(([k, v]) => `--tk-${k}: ${v};`)
+    .join('\n      ');
+}
