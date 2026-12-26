@@ -66,9 +66,12 @@ fn letters_of_a_taller_font_leave_the_line_as_high_as_the_first_font_says() {
         let (_, wrapped) = layout(text, &both).measure(Some(width / 2.0));
         assert_eq!(wrapped, layout(text, &both).lines(Some(width / 2.0)).len() as f64 * line, "{text}");
     }
-    // The letters are those of the second font.
-    assert_eq!(layout("words", &both).measure(None).0, layout("words", &["Tall"]).measure(None).0);
-    assert_ne!(layout("12", &both).measure(None).0, layout("12", &["Tall"]).measure(None).0);
+    let drawn = |text: &str, families: &[&str]| {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        b.drawn_families(&b.shape(&units, &[ShapeRun { range: 0..units.len(), style: &style(families) }]).paragraph)
+    };
+    assert_eq!(drawn("words", &both), drawn("words", &["Tall"]), "the letters are those of the second font");
+    assert_ne!(drawn("12", &both), drawn("12", &["Tall"]), "the digits are those of the first");
 }
 
 /// The app's own font files take the face Chromium draws for the weight, not the nearest one.
