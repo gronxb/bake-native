@@ -15,7 +15,7 @@ import { intlInstaller, intlSources } from '@bake-native/compiler';
 import { readLock } from '../registry/lock.ts';
 import { appModuleFiles, calledSpecs } from '../specs/emit.ts';
 import type { ModuleSpec } from '../specs/types.ts';
-import { appDirectoriesFile } from './app-directories.ts';
+import { desktopModuleFiles } from './app-directories.ts';
 import { androidFiles } from './android.ts';
 import { appleFiles } from './apple.ts';
 import { greenfieldDesktopFiles } from './greenfield-desktop.ts';
@@ -130,9 +130,7 @@ export function registrationFiles(
   if (desktopHost && (target === 'mac' || target === 'windows'))
     ownFiles.push(...greenfieldDesktopFiles(target, mods, specs, appId), ...greenfieldDesktopViewFiles(customViews));
   if (target === 'mac')
-    ownFiles.push(
-      ...appDirectoriesFile('mac', 'Sources/BakeNativeAppModules/App/AppDirectories.swift', mods, appId),
-    );
+    ownFiles.push(...desktopModuleFiles('mac', 'Sources/BakeNativeAppModules/App/', mods, appId));
   if (intl && (target === 'windows' || target === 'mac')) {
     ownFiles.push(
       { path: 'gpui-intl/install.cpp', text: intlInstaller(intl, { msvc: target === 'windows' }) },

@@ -2,15 +2,17 @@ package com.bakenative
 
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import java.nio.CharBuffer
 import java.nio.charset.CharacterCodingException
 
 /**
- * What a `file:` address means: WHATWG URL, but an address that could reach another file than the one it was made for
- * is refused. `tests/conformance/file-address/cases.json` has the cases of every host; the Rust hosts have the same
- * reader in `bake-services/src/file_address.rs`.
+ * What a `file:` address means, and the address of a path: WHATWG URL, but an address that could reach another file
+ * than the one it was made for is refused, with an [IllegalArgumentException] that says what to write. Native modules
+ * read and write their addresses here. `tests/conformance/file-address/cases.json` has the cases of every host; the Rust hosts have the same
+ * in `bake-services/src/file_address.rs`.
  */
-internal object BakeFileAddress {
-    class Refused(override val message: String) : Exception(message)
+object BakeFileAddress {
+    internal class Refused(override val message: String) : IllegalArgumentException(message)
 
     /** Whether [address] is for [path]. Everything else is a plain path or has another scheme. */
     fun isOne(address: String): Boolean = address.startsWith("file:", start(address), ignoreCase = true)
@@ -60,10 +62,35 @@ internal object BakeFileAddress {
     }
 
     /** The `file:` address of [path], or an [IllegalArgumentException] that says why there is none. */
-    fun address(path: String): String = "file://$path"
+    fun address(path: String): String {
+        if (!path.startsWith('/')) throw Refused("write an absolute path")
+        if ('\u0000' in path) throw Refused("a name cannot have a NUL")
+        if ("/." in path && path.split('/').any { it == "." || it == ".." }) {
+            throw Refused("write the path without . or .. in it")
+        }
+        val bytes = try {
+            Charsets.UTF_8.newEncoder().encode(CharBuffer.wrap(path))
+        } catch (_: CharacterCodingException) {
+            throw Refused("the path is not UTF-8 text")
+        }
+        val address = StringBuilder(path.length + 16).append("file://")
+        while (bytes.hasRemaining()) {
+            val byte = bytes.get().toInt() and 0xFF
+            if (byte in 0x21..0x7E && byte.toChar() !in ENCODED) {
+                address.append(byte.toChar())
+            } else {
+                address.append('%').append(HEX[byte shr 4]).append(HEX[byte and 15])
+            }
+        }
+        return address.toString()
+    }
+
+    /** What the URL standard encodes in a path, and `%`, `\` and `|`, which would have a meaning there. */
+    private const val ENCODED = "\"#%<>?\\^`{|}"
+    private const val HEX = "0123456789ABCDEF"
 
     /** Why [source] is refused, or null when it is taken or no `file:` address. */
-    fun refusal(source: String): String? = try {
+    internal fun refusal(source: String): String? = try {
         if (isOne(source)) path(source)
         null
     } catch (refused: Refused) {

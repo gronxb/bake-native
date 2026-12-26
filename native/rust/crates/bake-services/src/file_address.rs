@@ -1,5 +1,5 @@
-//! What a `file:` address means: WHATWG URL, but an address that could reach another file than the one it was
-//! made for is refused. `tests/conformance/file-address/cases.json` has the cases of every host.
+//! What a `file:` address means, and the address of a path: WHATWG URL, but an address that could reach another file
+//! than the one it was made for is refused. `tests/conformance/file-address/cases.json` has the cases of every host.
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -129,10 +129,39 @@ fn decode(name: &str, windows: bool) -> Result<Cow<'_, str>, &'static str> {
 
 /// The `file:` address of `path`, or why there is none.
 pub fn file_address(path: &Path) -> Result<String, &'static str> {
-    address_on(&path.to_string_lossy(), cfg!(windows))
+    address_on(path.to_str().ok_or("the path is not UTF-8 text")?, cfg!(windows))
 }
 
-/// As [`file_address`], with the system named.
+/// As [`file_address`], with the system named. Every host writes the same address: it encodes what the URL standard
+/// encodes in a path, and `%`, `\` and `|`, which would have a meaning there.
 pub fn address_on(path: &str, windows: bool) -> Result<String, &'static str> {
-    Ok(if windows { format!("file:///{}", path.replace('\\', "/")) } else { format!("file://{path}") })
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let path = if windows { Cow::Owned(path.replace('\\', "/")) } else { Cow::Borrowed(path) };
+    if windows && path.starts_with("//") {
+        return Err("a network path has no file: address here");
+    }
+    let absolute = match path.as_bytes() {
+        [letter, b':', b'/', ..] if windows => letter.is_ascii_alphabetic(),
+        bytes => !windows && bytes.first() == Some(&b'/'),
+    };
+    if !absolute {
+        return Err("write an absolute path");
+    }
+    if path.contains('\0') {
+        return Err("a name cannot have a NUL");
+    }
+    if has_dot_segment(&path) {
+        return Err("write the path without . or .. in it");
+    }
+    let mut address = String::with_capacity(path.len() + 16);
+    address.push_str(if windows { "file:///" } else { "file://" });
+    for byte in path.bytes() {
+        if byte.is_ascii_graphic() && !b"\"#%<>?\\^`{|}".contains(&byte) {
+            address.push(char::from(byte));
+        } else {
+            let digits = [b'%', HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 15)]];
+            address.extend(digits.map(char::from));
+        }
+    }
+    Ok(address)
 }

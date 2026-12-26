@@ -1,6 +1,6 @@
 import { swiftSpec } from '../specs/swift.ts';
 import type { ModuleSpec } from '../specs/types.ts';
-import { appDirectoriesFile } from './app-directories.ts';
+import { desktopModuleFiles } from './app-directories.ts';
 import { DESKTOP_PLUGIN_SWIFT_BRIDGE, DESKTOP_PLUGIN_SWIFT_SPEC } from './desktop-plugin-swift-runtime.ts';
 import type { AppModuleUnit } from './types.ts';
 
@@ -16,7 +16,7 @@ export function desktopPluginMacFiles(
   const files: { path: string; text: string }[] = [
     { path: 'BakeModuleSpec.swift', text: DESKTOP_PLUGIN_SWIFT_SPEC },
     { path: 'BakePluginBridge.swift', text: DESKTOP_PLUGIN_SWIFT_BRIDGE },
-    ...appDirectoriesFile('mac', 'AppDirectories.swift', units, appId),
+    ...desktopModuleFiles('mac', '', units, appId),
   ];
 
   const manifest: { name: string; members: { name: string; kind: string }[] }[] = [];

@@ -1,3 +1,4 @@
+import { FILE_ADDRESS_RUST, FILE_ADDRESS_SWIFT } from './file-address.ts';
 import type { AppModuleUnit } from './types.ts';
 
 /** Windows takes a folder whose name before its first dot is one of these for a device. */
@@ -222,13 +223,22 @@ pub fn create_folders(folders: &[&Path], path: &Path) -> io::Result<()> {
 `;
 }
 
-/** The generated file beside the sources of `modules` under `path`; none when there are no modules. */
-export function appDirectoriesFile(
+/** The generated files that the native modules of a desktop app share, in `folder`; none when there are no modules. */
+export function desktopModuleFiles(
   target: 'mac' | 'windows',
-  path: string,
+  folder: string,
   modules: readonly AppModuleUnit[],
   appId?: string,
 ): { path: string; text: string }[] {
   if (!modules.length) return [];
-  return [{ path, text: target === 'mac' ? appDirectoriesSwift(appId) : appDirectoriesRust(appId) }];
+  if (target === 'mac')
+    return [
+      { path: `${folder}AppDirectories.swift`, text: appDirectoriesSwift(appId) },
+      // On iOS the core has this type, and the app's modules import the core.
+      { path: `${folder}BakeFileAddress.swift`, text: `#if os(macOS)\n${FILE_ADDRESS_SWIFT}#endif\n` },
+    ];
+  return [
+    { path: `${folder}app_directories.rs`, text: appDirectoriesRust(appId) },
+    { path: `${folder}file_address.rs`, text: `#![allow(dead_code)]\n${FILE_ADDRESS_RUST}` },
+  ];
 }

@@ -3,6 +3,7 @@
 // so it only needs a reason.
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { COPY, fileAddressCopy } from './file-address-copy.ts';
 
 type Case = { os: 'posix' | 'windows'; address: string; path?: string; error?: string };
 const file = new URL('../tests/conformance/file-address/cases.json', import.meta.url);
@@ -48,4 +49,8 @@ test('an address that is written is the path again, and the URL parser changes n
   }
   for (const one of write) expect((one.address === undefined) !== (one.error === undefined), JSON.stringify(one)).toBe(true);
   expect(new Set(write.map((one) => `${one.os} ${one.path}`)).size).toBe(write.length);
+});
+
+test('the desktop plugins of an app get the text of the core', () => {
+  expect(readFileSync(COPY, 'utf8'), 'run node tools/file-address-copy.ts').toBe(fileAddressCopy());
 });

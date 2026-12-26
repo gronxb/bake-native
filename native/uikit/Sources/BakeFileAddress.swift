@@ -1,12 +1,14 @@
 import Foundation
 
-/// What a `file:` address means: WHATWG URL, but an address that could reach another file than the one it was made
-/// for is refused. `tests/conformance/file-address/cases.json` has the cases of every host; the Rust hosts have the
-/// same reader in `bake-services/src/file_address.rs`.
-enum BakeFileAddress {
-  struct Refused: Error, Equatable {
+/// What a `file:` address means, and the address of a path: WHATWG URL, but an address that could reach another file
+/// than the one it was made for is refused. Native modules read and write their addresses here. `tests/conformance/file-address/cases.json` has the cases of every host; the Rust hosts have the
+/// same in `bake-services/src/file_address.rs`.
+public enum BakeFileAddress {
+  /// Why there is no path or no address. Its `localizedDescription` says what to write.
+  public struct Refused: LocalizedError, Equatable {
     let message: String
     init(_ message: String) { self.message = message }
+    public var errorDescription: String? { message }
   }
 
   /// The URL parser drops spaces and control characters before an address. No other file can be meant by them.
@@ -15,7 +17,7 @@ enum BakeFileAddress {
   }
 
   /// Whether `address` is for `path(of:)`. Everything else is a plain path or has another scheme.
-  static func isOne(_ address: String) -> Bool {
+  public static func isOne(_ address: String) -> Bool {
     let scheme = trimmed(address).prefix(5)
     return scheme.count == 5 && zip(scheme, "file:".utf8).allSatisfy { ($0 | 0x20) == $1 || $0 == $1 }
   }
@@ -32,7 +34,7 @@ enum BakeFileAddress {
   }
 
   /// The path that a `file:` address names.
-  static func path(of address: String) throws -> String {
+  public static func path(of address: String) throws -> String {
     guard isOne(address) else { throw Refused("not a file: address") }
     let rest = trimmed(address).dropFirst(5)
     for byte in rest {
@@ -70,9 +72,28 @@ enum BakeFileAddress {
   }
 
   /// The `file:` address of `path`, or an error that says why there is none.
-  static func address(of path: String) throws -> String {
-    "file://" + path
+  public static func address(of path: String) throws -> String {
+    guard path.utf8.first == UInt8(ascii: "/") else { throw Refused("write an absolute path") }
+    if path.utf8.contains(0) { throw Refused("a name cannot have a NUL") }
+    let names = path.utf8.split(separator: UInt8(ascii: "/"))
+    if names.contains(where: { $0.elementsEqual(".".utf8) || $0.elementsEqual("..".utf8) }) {
+      throw Refused("write the path without . or .. in it")
+    }
+    let hex = Array("0123456789ABCDEF".utf8)
+    var address = Array("file://".utf8)
+    address.reserveCapacity(path.utf8.count + 16)
+    for byte in path.utf8 {
+      if (0x21...0x7E).contains(byte) && !encoded.contains(byte) {
+        address.append(byte)
+      } else {
+        address += [UInt8(ascii: "%"), hex[Int(byte >> 4)], hex[Int(byte & 15)]]
+      }
+    }
+    return String(decoding: address, as: UTF8.self)
   }
+
+  /// What the URL standard encodes in a path, and `%`, `\` and `|`, which would have a meaning there.
+  private static let encoded = Array("\"#%<>?\\^`{|}".utf8)
 
   /// The part behind the host, which can only be this device.
   private static func pathPart(of rest: Substring.UTF8View) throws -> Substring.UTF8View {
