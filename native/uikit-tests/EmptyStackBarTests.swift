@@ -111,6 +111,24 @@ final class EmptyStackBarTests: XCTestCase {
       XCTAssertEqual(nav?.viewControllers.count, pages, "SETUP: back")
     }
 
+    /// The bar can still change after the transition. Waits until the bar and the safe area of the page have kept their
+    /// places for half a second, and says where they were before and are now.
+    func rest() -> String {
+      var place: String {
+        guard let bar = nav?.navigationBar, let page = nav?.topViewController?.view else { return "no bar" }
+        return "bar \(bar.convert(bar.bounds, to: nil)), safe area \(page.safeAreaInsets.top)"
+      }
+      let first = place
+      var last = first, since = Date()
+      let end = Date().addingTimeInterval(5)
+      while Date() < end && Date().timeIntervalSince(since) < 0.5 {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        window.layoutIfNeeded()
+        if place != last { (last, since) = (place, Date()) }
+      }
+      return "after the push: \(first); at rest: \(last)"
+    }
+
     /// The top edge of a page in the window.
     func top(_ id: String) throws -> CGFloat {
       let view = try XCTUnwrap(root.transitionSource(id: id), "SETUP: \(id)")
@@ -137,8 +155,9 @@ final class EmptyStackBarTests: XCTestCase {
     screen.send("open", "detail header", pages: 2)
     XCTAssertFalse(nav.isNavigationBarHidden, "a page with a Header has no bar")
     XCTAssertEqual(nav.topViewController?.navigationItem.title, "detail")
+    let places = screen.rest()
     let bar = nav.navigationBar.convert(nav.navigationBar.bounds, to: nil)
-    XCTAssertEqual(try screen.top("detail"), bar.maxY, accuracy: 0.5)
+    XCTAssertEqual(try screen.top("detail"), bar.maxY, accuracy: 0.5, places)
     screen.back(to: 1)
     XCTAssertTrue(nav.isNavigationBarHidden, "the bar stays after the page with the Header is gone")
     XCTAssertEqual(try screen.top("bn-root-home"), before, accuracy: 0.5, "the content jumped")
