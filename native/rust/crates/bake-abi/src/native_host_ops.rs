@@ -10,7 +10,7 @@ pub use effects::*;
 type Ptr = *mut c_void;
 type Str = *const c_char;
 type Measure = unsafe extern "C" fn(Ptr, Str, usize, Str, usize, f32, u16, u8, u8, f32, u8, *mut f32, *mut f32) -> bool;
-type EllipsisWidth = unsafe extern "C" fn(Ptr, Str, usize, f32, u16, u8, u8, *mut f32) -> bool;
+type EllipsisWidth = unsafe extern "C" fn(Ptr, Str, usize, Str, usize, f32, u16, u8, u8, *mut f32) -> bool;
 type Metrics = unsafe extern "C" fn(Ptr, Str, usize, f32, u16, u8, *mut f32, *mut f32, *mut f32) -> bool;
 type Advances = unsafe extern "C" fn(Ptr, Str, usize, f32, u16, u8, *mut f32, *mut f32) -> bool;
 type WordAdvances =
@@ -152,13 +152,15 @@ unsafe fn word_advances(
 }
 
 unsafe fn ellipsis_width(
-    ctx: Ptr, families: &[String], size: f32, weight: u16, italic: bool, numeric: u8,
+    ctx: Ptr, families: &[String], sign: &str, size: f32, weight: u16, italic: bool, numeric: u8,
 ) -> Option<f32> {
     let s = ctx.cast::<NativeStyle>().as_ref()?;
     let ellipsis = s.ellipsis?;
     let csv = families.join(",");
     let mut width = 0.;
-    ellipsis(s.ctx, csv.as_ptr().cast(), csv.len(), size, weight, italic.into(), numeric, &mut width).then_some(width)
+    let (families, text) = (csv.as_ptr().cast(), sign.as_ptr().cast());
+    ellipsis(s.ctx, families, csv.len(), text, sign.len(), size, weight, italic.into(), numeric, &mut width)
+        .then_some(width)
 }
 
 #[cfg(test)]

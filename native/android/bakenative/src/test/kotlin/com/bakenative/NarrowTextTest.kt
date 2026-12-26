@@ -65,5 +65,9 @@ class NarrowTextTest {
         assertEquals(0f, view(0, 0f).inlineTextLeftPx(), 0.01f)
         assertEquals(-30f * density, view(0, -30f).inlineTextLeftPx(), 0.01f)
         assertEquals(0f, view(0, -30f).inlineTextRightPx(), 0.01f)
+        // The pieces are placed from the corner of the content box: the padding moves them.
+        fun padded(x: Float) = view(10, x).also { it.applyTextInsets(0f, 0f, 0f, 10f * density) }
+        assertEquals(40f * density, padded(0f).inlineTextRightPx(), 0.01f)
+        assertEquals(-20f * density, padded(-30f).inlineTextLeftPx(), 0.01f)
     }
 }

@@ -19,9 +19,11 @@ internal fun scaleInlineAlpha(argb: Int, opacity: Float): Int {
     return (a shl 24) or (argb and 0x00FF_FFFF)
 }
 
-/** Pure text extraction for a fragment (`"…"` when core emitted an ellipsis fragment). */
-internal fun sliceInlineFragmentText(text: String, utf16Start: Int, utf16End: Int, isEllipsis: Boolean): String {
-    if (isEllipsis) return "…"
+/** Pure text extraction for a fragment ([sign] when core emitted an ellipsis fragment). */
+internal fun sliceInlineFragmentText(
+    text: String, utf16Start: Int, utf16End: Int, isEllipsis: Boolean, sign: String = ELLIPSIS,
+): String {
+    if (isEllipsis) return sign
     if (utf16Start < 0 || utf16End <= utf16Start || utf16End > text.length) return ""
     return text.substring(utf16Start, utf16End)
 }
@@ -81,7 +83,7 @@ internal data class BakeInlineBoxPaint(
     }
 }
 
-/** Decoded `INLINE_TEXT` (tag 12) command in paragraph-view logical coordinates (dp). */
+/** Decoded `INLINE_TEXT` (tag 12) command in logical coordinates (dp) from the corner of the content box. */
 internal data class BakeInlineTextFragment(
     var x: Float = 0f,
     var y: Float = 0f,
@@ -129,6 +131,7 @@ internal data class BakeInlineRun(
     var letterSpacingDp: Float = 0f,
     var lineHeightDp: Float = 0f,
     var synthesis: Int = FONT_SYNTHESIS_ALL,
+    var joinsPrevious: Boolean = false,
 ) {
     /** Takes the values of `from`. False when they were equal. */
     fun set(from: BakeInlineRun): Boolean {
@@ -143,6 +146,7 @@ internal data class BakeInlineRun(
         letterSpacingDp = from.letterSpacingDp
         lineHeightDp = from.lineHeightDp
         synthesis = from.synthesis
+        joinsPrevious = from.joinsPrevious
         return true
     }
 }
@@ -156,7 +160,10 @@ internal class PreparedInlineBox(
     val hPx: Float,
 )
 
-/** Pre-sliced, pre-resolved text fragment cached outside `onDraw` for zero-alloc draws. */
+/**
+ * Pre-sliced, pre-resolved text fragment cached outside `onDraw` for zero-alloc draws. Its place is from the corner of
+ * the content box: a paragraph that only moves gets new insets and keeps its fragments.
+ */
 internal class PreparedInlineFragment(
     val text: String,
     val paint: TextPaint,
@@ -167,12 +174,44 @@ internal class PreparedInlineFragment(
     val rtl: Boolean,
     val argb: Int,
     val hasUnderline: Boolean,
-    val underlineTopPx: Float,
-    val underlineBottomPx: Float,
     val hasStrike: Boolean,
-    val strikeTopPx: Float,
-    val strikeBottomPx: Float,
-)
+) {
+    private var linesBaselinePx = Float.NaN
+    var underlineTopPx = 0f
+        private set
+    var underlineBottomPx = 0f
+        private set
+    var strikeTopPx = 0f
+        private set
+    var strikeBottomPx = 0f
+        private set
+
+    /** The lines are rounded from the baseline in the view, so another inset can move them by another amount. */
+    fun placeLines(baselinePx: Float, underlineOffsetDp: Float, density: Float) {
+        if (!hasUnderline && !hasStrike || linesBaselinePx == baselinePx) return
+        linesBaselinePx = baselinePx
+        if (hasUnderline) {
+            val ul = computeUnderlineRectPx(
+                baselinePx = baselinePx,
+                fontSizePx = paint.textSize,
+                explicitOffsetCssPx = underlineOffsetDp.takeIf { it.isFinite() },
+                density = density,
+            )
+            underlineTopPx = ul.topPx
+            underlineBottomPx = ul.topPx + ul.heightPx
+        }
+        if (hasStrike) {
+            val metrics = BakeTextLayoutMath.computeDecorationMetrics(
+                baselineY = baselinePx,
+                textSizePx = paint.textSize,
+                strikePosPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikePosition(paint) else 0f,
+                strikeThickPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikeThickness(paint) else 0f,
+            )
+            strikeTopPx = metrics.strikeTop
+            strikeBottomPx = metrics.strikeTop + metrics.strikeThickness
+        }
+    }
+}
 
 /**
  * Independent box vs text dirty-state tracker (`fontGeneration` is `Long`).
@@ -327,89 +366,59 @@ internal fun BakeText.ensureInlineTextCache() {
         return
     }
     val numericFeatures = fontFeatureSettingsForNumeric(fontVariantNumeric)
-    val explicitUnderline = underlineOffsetDp.takeIf { it.isFinite() }
+    val sign = signOf(textOverflow) ?: ELLIPSIS
     val nextFrags = ArrayList<PreparedInlineFragment>(inlineFragments.size)
     for (i in inlineFragments.indices) {
         val frag = inlineFragments[i]
         if (frag.runIndex !in activeRuns.indices) continue
         val run = activeRuns[frag.runIndex]
-        val slice = sliceInlineFragmentText(run.text, frag.utf16Start, frag.utf16End, frag.isEllipsis)
+        val slice = sliceInlineFragmentText(run.text, frag.utf16Start, frag.utf16End, frag.isEllipsis, sign)
         if (slice.isEmpty()) continue
         val families = if (run.fontFamily.isNotEmpty()) parseCssFamilyList(run.fontFamily) else fontFamilies
-        val resolved = BakeFontRegistry.resolve(families, run.weight, run.italic, run.synthesis, slice)
+        val resolved = if (frag.isEllipsis) null
+        else BakeFontRegistry.resolve(families, run.weight, run.italic, run.synthesis, slice)
         val fp = TextPaint(paint)
-        fp.shader = null
         fp.color = run.argb
         fp.textSize = run.fontSizeDp * d
         fp.letterSpacing = if (!frag.isEllipsis && run.fontSizeDp > 0f) run.letterSpacingDp / run.fontSizeDp else 0f
         fp.fontFeatureSettings = numericFeatures
-        fp.typeface = resolved?.primaryTypeface
-            ?: BakeTypefaceCache.getForText(slice, run.weight, run.italic, run.synthesis)
+        fp.typeface = if (frag.isEllipsis) signTypeface(sign, families, run.weight, run.italic, run.synthesis)
+        else resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(slice, run.weight, run.italic, run.synthesis)
         val fontRuns = resolved?.runs
-        val drawX = frag.x * d
-        val baselineY = frag.baseline * d
         val fragW = frag.w * d
         val deco = if (frag.isEllipsis) 0 else (run.textDecoration and 3)
-        val hasUl = (deco and 1) != 0 && fragW > 0.5f
-        val hasSt = (deco and 2) != 0 && fragW > 0.5f
-        var ulTop = 0f
-        var ulBot = 0f
-        if (hasUl) {
-            val ul = computeUnderlineRectPx(
-                baselinePx = baselineY,
-                fontSizePx = fp.textSize,
-                explicitOffsetCssPx = explicitUnderline,
-                density = d,
-            )
-            ulTop = ul.topPx
-            ulBot = ul.topPx + ul.heightPx
-        }
-        var stTop = 0f
-        var stBot = 0f
-        if (hasSt) {
-            val metrics = BakeTextLayoutMath.computeDecorationMetrics(
-                baselineY = baselineY,
-                textSizePx = fp.textSize,
-                strikePosPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikePosition(fp) else 0f,
-                strikeThickPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikeThickness(fp) else 0f,
-            )
-            stTop = metrics.strikeTop
-            stBot = metrics.strikeTop + metrics.strikeThickness
-        }
         nextFrags.add(
             PreparedInlineFragment(
                 text = slice,
                 paint = fp,
                 fontRuns = fontRuns,
-                xPx = drawX,
-                baselinePx = baselineY,
+                xPx = frag.x * d,
+                baselinePx = frag.baseline * d,
                 widthPx = fragW,
                 rtl = frag.rtl,
                 argb = run.argb,
-                hasUnderline = hasUl,
-                underlineTopPx = ulTop,
-                underlineBottomPx = ulBot,
-                hasStrike = hasSt,
-                strikeTopPx = stTop,
-                strikeBottomPx = stBot,
+                hasUnderline = (deco and 1) != 0 && fragW > 0.5f,
+                hasStrike = (deco and 2) != 0 && fragW > 0.5f,
             ),
         )
     }
     preparedInlineFragments = nextFrags
 }
 
-/** The left edge of the pieces of text that the core placed, at most 0. */
+/** The left edge in the view of the pieces of text that the core placed, at most 0. */
 internal fun BakeText.inlineTextLeftPx(): Float {
     var left = 0f
-    for (i in inlineFragments.indices) left = min(left, inlineFragments[i].x)
-    return left * density
+    for (i in inlineFragments.indices) left = min(left, insetLeftPx + inlineFragments[i].x * density)
+    return left
 }
 
-/** The right edge of the pieces of text that the core placed, at least 0. */
+/** The right edge in the view of the pieces of text that the core placed, at least 0. */
 internal fun BakeText.inlineTextRightPx(): Float {
     var right = 0f
-    for (i in inlineFragments.indices) right = max(right, inlineFragments[i].x + inlineFragments[i].w)
-    return right * density
+    for (i in inlineFragments.indices) {
+        right = max(right, insetLeftPx + (inlineFragments[i].x + inlineFragments[i].w) * density)
+    }
+    return right
 }
 
 internal fun BakeText.drawInlineBoxes(canvas: Canvas) {
@@ -434,6 +443,9 @@ internal fun BakeText.drawInlineFragments(canvas: Canvas): Boolean {
     var rp: TextPaint? = null
     for (i in frags.indices) {
         val frag = frags[i]
+        // The insets at the time of drawing: they can come after the fragments, and without them.
+        val x = insetLeftPx + frag.xPx
+        val baseline = insetTopPx + frag.baselinePx
         val fp = frag.paint
         val runs = frag.fontRuns
         if (runs == null) {
@@ -441,30 +453,31 @@ internal fun BakeText.drawInlineFragments(canvas: Canvas): Boolean {
                 drawBakeTextShadows(canvas, textShadows, fp, sp) { c, p, ox, oy ->
                     c.drawTextRun(
                         frag.text, 0, frag.text.length, 0, frag.text.length,
-                        frag.xPx + ox, frag.baselinePx + oy, frag.rtl, p,
+                        x + ox, baseline + oy, frag.rtl, p,
                     )
                 }
             }
             canvas.drawTextRun(
                 frag.text, 0, frag.text.length, 0, frag.text.length,
-                frag.xPx, frag.baselinePx, frag.rtl, fp,
+                x, baseline, frag.rtl, fp,
             )
         } else {
             val runP = rp ?: runPaint ?: TextPaint(fp).also { runPaint = it }.also { rp = it }
             if (hasShadows && sp != null) {
                 drawBakeTextShadows(canvas, textShadows, fp, sp) { c, p, ox, oy ->
-                    drawPreparedFontRuns(c, frag, runs, p, runP, ox, oy)
+                    drawPreparedFontRuns(c, frag, runs, p, runP, x + ox, baseline + oy)
                 }
             }
-            drawPreparedFontRuns(canvas, frag, runs, fp, runP, 0f, 0f)
+            drawPreparedFontRuns(canvas, frag, runs, fp, runP, x, baseline)
         }
+        frag.placeLines(baseline, underlineOffsetDp, density)
         if (frag.hasUnderline) {
             decorationPaint.color = frag.argb
-            canvas.drawRect(frag.xPx, frag.underlineTopPx, frag.xPx + frag.widthPx, frag.underlineBottomPx, decorationPaint)
+            canvas.drawRect(x, frag.underlineTopPx, x + frag.widthPx, frag.underlineBottomPx, decorationPaint)
         }
         if (frag.hasStrike) {
             decorationPaint.color = frag.argb
-            canvas.drawRect(frag.xPx, frag.strikeTopPx, frag.xPx + frag.widthPx, frag.strikeBottomPx, decorationPaint)
+            canvas.drawRect(x, frag.strikeTopPx, x + frag.widthPx, frag.strikeBottomPx, decorationPaint)
         }
     }
     return true
@@ -476,12 +489,11 @@ private fun drawPreparedFontRuns(
     runs: List<BakeFontRun>,
     basePaint: TextPaint,
     scratchPaint: TextPaint,
-    ox: Float,
-    oy: Float,
+    x: Float,
+    baselineY: Float,
 ) {
     scratchPaint.set(basePaint)
-    var curX = frag.xPx + ox
-    val baselineY = frag.baselinePx + oy
+    var curX = x
     // A piece has one direction. Its fonts follow each other from the right in right-to-left text.
     for (j in runs.indices) {
         val r = runs[if (frag.rtl) runs.lastIndex - j else j]

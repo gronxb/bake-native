@@ -183,10 +183,11 @@ fn the_platform_switch_size_reaches_the_layout_until_the_hooks_are_replaced() {
 }
 
 unsafe extern "C" fn fake_ellipsis(
-    ctx: *mut c_void, _: *const c_char, families_len: usize, font_size: f32, weight: u16, italic: u8, numeric: u8,
-    out_w: *mut f32,
+    ctx: *mut c_void, _: *const c_char, families_len: usize, text: *const c_char, text_len: usize, font_size: f32,
+    weight: u16, italic: u8, numeric: u8, out_w: *mut f32,
 ) -> bool {
     MEASURE_CTX.set(ctx as usize);
+    assert_eq!(std::slice::from_raw_parts(text.cast::<u8>(), text_len), "...".as_bytes());
     // `italic` and `numeric` have one type, so only their values tell them apart.
     let in_place = (weight, italic, numeric) == (700, 1, 8);
     *out_w = if in_place { font_size + families_len as f32 } else { 0. };
@@ -206,9 +207,9 @@ fn the_inserted_ellipsis_has_a_callback_of_its_own() {
         let state = bake_native_doc_set_styled_text_hooks(doc, None, None, Some(fake_ellipsis));
         assert!((*doc).core.ellipsis_width.is_some() && (*doc).core.styled_measure.is_none());
         MEASURE_CTX.set(0);
-        assert_eq!(ellipsis_width(state.cast(), &["Ab".into()], 10., 700, true, 8), Some(12.));
+        assert_eq!(ellipsis_width(state.cast(), &["Ab".into()], "...", 10., 700, true, 8), Some(12.));
         assert_eq!(MEASURE_CTX.get(), ctx as usize);
-        assert_eq!(ellipsis_width(state.cast(), &[], 10., 700, true, 8), None);
+        assert_eq!(ellipsis_width(state.cast(), &[], "...", 10., 700, true, 8), None);
         // Installing other hooks drops it.
         bake_native_doc_set_hooks(doc, ctx, None, None, None);
         assert!((*doc).core.ellipsis_width.is_none());

@@ -55,6 +55,17 @@ final class NarrowTextTests: XCTestCase {
     }
   }
 
+  /// The core places the lines from the corner of the content box, so the padding moves what sticks out.
+  func testAWordThatDoesNotFitBesideThePaddingIsDrawnOutsideTheBox() throws {
+    try withText(width: 40, css: "box-sizing: border-box; padding-left: 30px;") { label in
+      XCTAssertEqual(label.bounds.width, 40)
+      let widest = try XCTUnwrap(label.inlinePaint).fragments.map(\.rect.maxX).max() ?? 0
+      XCTAssertGreaterThan(widest, 20)
+      let overlay = try XCTUnwrap(label.overflowTextView, "nothing draws outside the box")
+      XCTAssertGreaterThanOrEqual(overlay.frame.maxX, 30 + widest)
+    }
+  }
+
   private struct Case {
     let name: String
     let css: String
@@ -170,10 +181,12 @@ final class NarrowTextTests: XCTestCase {
 
   func testOnlyAPieceThatSticksOutNeedsRoom() {
     let pieces = [CGRect(x: 0, y: 0, width: 100.4, height: 20), CGRect(x: 0, y: 20, width: 60, height: 20)]
-    XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: pieces, width: 100) == (0, 0))
-    XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: pieces, width: 30) == (0, 71))
+    XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: pieces, insetLeft: 0, width: 100) == (0, 0))
+    XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: pieces, insetLeft: 0, width: 30) == (0, 71))
+    XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: pieces, insetLeft: 30, width: 100) == (0, 31))
     let fromTheRight = [CGRect(x: -24.2, y: 0, width: 24.2, height: 20)]
-    XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: fromTheRight, width: 0) == (25, 0))
+    XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: fromTheRight, insetLeft: 0, width: 0) == (25, 0))
+    XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: fromTheRight, insetLeft: 10, width: 10) == (15, 0))
   }
 
   /// A line has at least one character, and never half of one.

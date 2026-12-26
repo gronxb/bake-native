@@ -305,11 +305,13 @@ enum BakeTextLayoutLogic {
     return count > 0 ? count : NSMaxRange(text.rangeOfComposedCharacterSequence(at: start)) - start
   }
 
-  /// How far the pieces of text that the core placed stick out of the sides of a box `width` wide. Half a
-  /// point is no ink.
-  static func sideOverflow(of pieces: [CGRect], width: CGFloat) -> (left: CGFloat, right: CGFloat) {
-    let left = pieces.reduce(0) { max($0, -$1.minX) }
-    let right = pieces.reduce(0) { max($0, $1.maxX - width) }
+  /// How far the pieces of text that the core placed stick out of the sides of a box `width` wide, whose content
+  /// box begins at `insetLeft`. The pieces are placed from there. Half a point is no ink.
+  static func sideOverflow(
+    of pieces: [CGRect], insetLeft: CGFloat, width: CGFloat
+  ) -> (left: CGFloat, right: CGFloat) {
+    let left = pieces.reduce(0) { max($0, -insetLeft - $1.minX) }
+    let right = pieces.reduce(0) { max($0, insetLeft + $1.maxX - width) }
     return (left > 0.5 ? ceil(left) : 0, right > 0.5 ? ceil(right) : 0)
   }
 

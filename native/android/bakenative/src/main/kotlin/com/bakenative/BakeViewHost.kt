@@ -426,6 +426,10 @@ class BakeViewHost(
         fontFamilyCsv, text, fontSizeDp, weight, italic, maxLines, maxWidthDp, fontSynthesis, fontVariantNumeric,
     )
 
+    private fun signWidth(
+        fontFamilyCsv: String, sign: String, fontSizeDp: Float, weight: Int, italic: Boolean, fontVariantNumeric: Int,
+    ): Float = measurer.signWidth(fontFamilyCsv, sign, fontSizeDp, weight, italic, fontVariantNumeric)
+
     private fun styledFontMetrics(
         fontFamilyCsv: String, fontSizeDp: Float, weight: Int, italic: Boolean, fontSynthesis: Int,
     ): FloatArray? = measurer.lineMetricsStyled(fontFamilyCsv, fontSizeDp, weight, italic, fontSynthesis)

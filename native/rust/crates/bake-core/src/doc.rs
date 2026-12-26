@@ -52,6 +52,7 @@ pub use switch_size::SwitchSizeFn;
 mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
+mod text_sign;
 mod measurement;
 mod narrow_text;
 mod touch;
@@ -179,6 +180,7 @@ pub struct DocCore {
     hooks: DocHooks,
     pub text_cache: bake_services::TextMeasureCache,
     field_fonts: char_widths::CharWidthCache,
+    signs: text_sign::SignCache,
     pub keyboard: keyboard::KeyboardSignal,
     pub layout_runs: u64,
     pub paint_records: u64,
@@ -263,6 +265,7 @@ impl DocCore {
         Self {
             text_cache: bake_services::TextMeasureCache::new(2048),
             field_fonts: Default::default(),
+            signs: Default::default(),
             keyboard: Default::default(),
             layout_runs: 0,
             paint_records: 0,

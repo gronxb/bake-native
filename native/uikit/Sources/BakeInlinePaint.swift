@@ -85,7 +85,7 @@ struct BakeInlineBoxPaint: Equatable {
   }
 }
 
-/// Decoded `INLINE_TEXT` (tag 12) command in paragraph-view coordinates.
+/// Decoded `INLINE_TEXT` (tag 12) command, from the corner of the content box.
 struct BakeInlineTextFragment: Equatable {
   let rect: CGRect
   let runIndex: Int
@@ -172,15 +172,15 @@ struct BakePreparedGlyphRun {
   let positions: [CGPoint]
 }
 
-/// Pre-shaped CoreText fragment cached outside `draw(_:)` for zero-allocation draws.
+/// Pre-shaped CoreText fragment cached outside `draw(_:)` for zero-allocation draws. Its place is from the corner of
+/// the content box: a paragraph that only moves gets new insets and keeps its fragments.
 struct BakePreparedInlineFragment {
   let line: CTLine?
   let primaryFont: CTFont
   let color: UIColor
   let originX: CGFloat
+  /// The exact baseline. It is rounded to a device pixel in the view, with the inset above it.
   let baselineY: CGFloat
-  /// The exact baseline, also for a given offset. `computeUnderlineRect` rounds it once, to whole CSS px (#1007).
-  let underlineBaselineY: CGFloat
   let width: CGFloat
   let fontSize: Float
   let letterSpacing: Float
@@ -490,8 +490,7 @@ extension BakeText {
           primaryFont: ellPrimaryFont,
           color: color,
           originX: frag.rect.minX,
-          baselineY: BakeTextLayoutLogic.deviceRow(CGFloat(frag.baseline), scale: scale),
-          underlineBaselineY: CGFloat(frag.baseline),
+          baselineY: CGFloat(frag.baseline),
           width: frag.rect.width,
           fontSize: run.fontSize,
           letterSpacing: 0,
@@ -568,8 +567,7 @@ extension BakeText {
         primaryFont: primaryFont,
         color: color,
         originX: frag.rect.minX,
-        baselineY: BakeTextLayoutLogic.deviceRow(CGFloat(frag.baseline), scale: scale),
-        underlineBaselineY: CGFloat(frag.baseline),
+        baselineY: CGFloat(frag.baseline),
         width: frag.rect.width,
         fontSize: run.fontSize,
         letterSpacing: run.letterSpacing,
@@ -600,8 +598,11 @@ extension BakeText {
     ctx.scaleBy(x: 1, y: -1)
 
     for frag in prepared {
-      let yUp = bounds.height - frag.baselineY
-      let origin = CGPoint(x: frag.originX, y: yUp)
+      // The insets at the time of drawing: they can come after the fragments, and without them.
+      let exactBaseline = contentInsets.top + frag.baselineY
+      let baselineY = BakeTextLayoutLogic.deviceRow(exactBaseline, scale: scale)
+      let yUp = bounds.height - baselineY
+      let origin = CGPoint(x: contentInsets.left + frag.originX, y: yUp)
       let drawGlyphs = {
         if let ell = frag.cmapEllipsis {
           ctx.textPosition = origin
@@ -630,10 +631,11 @@ extension BakeText {
           font: frag.primaryFont,
           fontSize: frag.fontSize,
           color: frag.color,
-          lineX: frag.originX,
+          lineX: origin.x,
           lineWidth: frag.width,
-          baselineY: frag.baselineY,
-          underlineBaselineY: frag.underlineBaselineY,
+          baselineY: baselineY,
+          // Exact, also for a given offset: `computeUnderlineRect` rounds it once, to whole CSS px (#1007).
+          underlineBaselineY: exactBaseline,
           scale: scale,
           in: ctx
         )

@@ -19,7 +19,8 @@ pub trait NativeHostConfig {
     type View: Copy + Eq + std::fmt::Debug;
 
     /// Text is drawn from the frame of `set_frame`, not from the exact one. The core then adds the
-    /// distance between the two to the insets of a text.
+    /// distance between the two to the insets of a text. The pieces of a paragraph (`paint::INLINE_TEXT`)
+    /// are then counted from its content box: the host adds the insets it has when it draws.
     const DRAWS_IN_SNAPPED_FRAMES: bool = true;
 
     /// The host breaks the lines of a text itself. The core then tells it when it made the

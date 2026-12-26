@@ -12,6 +12,7 @@ impl DocCore {
     /// Call on the document thread between commits with a live tree.
     pub unsafe fn invalidate_font_metrics(&mut self) {
         self.clear_measurements();
+        self.forget_signs();
         self.layout_state.invalidate();
         let mut stack = vec![self.root];
         while let Some(node) = stack.pop() {
@@ -62,6 +63,7 @@ impl DocCore {
     /// once no stylesheet is left, the `bake-css` styles of nodes back on the direct path.
     unsafe fn stylesheets_changed(&mut self) {
         self.clear_measurements();
+        self.forget_signs();
         if self.css.is_empty() {
             self.mark_all_dirty_reset_css();
         } else {

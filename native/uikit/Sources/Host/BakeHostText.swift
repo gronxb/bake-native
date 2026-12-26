@@ -84,7 +84,7 @@ enum BakeHostText {
                 textAlign: runs.text_align, direction: runs.direction
               ).nsTextAlignment
               paragraph.baseWritingDirection = runs.direction == 1 ? .rightToLeft : .leftToRight
-              paragraph.lineBreakMode = runs.text_overflow == 1 ? .byTruncatingTail : .byWordWrapping
+              paragraph.lineBreakMode = runs.text_overflow != 0 ? .byTruncatingTail : .byWordWrapping
             }
             attrs[.foregroundColor] = bakeColor(part.argb)
             if part.text_decoration & 1 != 0 { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }

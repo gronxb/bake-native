@@ -6,6 +6,7 @@ use super::known_widths::{CutBox, KnownWidths, WordCut, WordWidths};
 use super::shaping::word_advances;
 use super::{measure_inline_str, style, PaintFragment, ParagraphState};
 use crate::doc::measurement::Measurement;
+use crate::doc::text_sign::Sign;
 use crate::doc::{DocHooks, EllipsisWidthFn, StyledFontMetricsFn, StyledMeasureFn};
 use crate::node::Node;
 use crate::style::Frame;
@@ -17,31 +18,33 @@ use std::ops::Range;
 /// How much wider than its room a part may be when it was measured alone: each measure has a rounding of its own.
 const PROBE_SLACK: f32 = 0.05;
 
-/// The width of the "…" a cut line of `n` ends in, as Blink sets it up: the font's glyph for it
+/// The sign a cut line of `n` ends in and its width, as Blink sets it up: the font's glyphs for it
 /// without the forms of a script, and no letter spacing.
 unsafe fn measure_ellipsis(
     n: &Node,
     m: &mut Measurement<impl NativeHostConfig>,
     styled: Option<StyledMeasureFn>,
     own: Option<EllipsisWidthFn>,
-) -> f32 {
+) -> (Sign, f32) {
     if TextSystem::installed().is_some() {
-        return TextSystem::ellipsis(&style(n, m.dpr).text).1 as f32;
+        return Sign::installed(&style(n, m.dpr).text);
     }
+    let sign = m.sign(n, own);
     let i = &n.computed.inherited;
     let numeric = crate::text_extras::inherited_font_variant_numeric(n);
-    m.ellipsis(n, numeric, |m| {
-        if let Some(width) = own.and_then(|width| m.ellipsis_width(width, n, numeric)) {
+    let width = m.ellipsis(n, numeric, |m| {
+        if let Some(width) = own.and_then(|width| m.ellipsis_width(width, n, sign.text(), numeric)) {
             return width;
         }
         styled
-            .and_then(|measure| m.styled(measure, n, "…", 1, f32::INFINITY, numeric))
-            .unwrap_or_else(|| m.measure(Some(n), "…", i.font_size, i.font_weight, 1, f32::INFINITY))
+            .and_then(|measure| m.styled(measure, n, sign.text(), 1, f32::INFINITY, numeric))
+            .unwrap_or_else(|| m.measure(Some(n), sign.text(), i.font_size, i.font_weight, 1, f32::INFINITY))
             .0
-    })
+    });
+    (sign, width)
 }
 
-/// Measures the block's `"…"` and font metrics and runs `apply_inline_ellipsis` in place, only when
+/// Measures the block's sign and font metrics and runs `apply_inline_ellipsis` in place, only when
 /// a line needs an ellipsis. A paragraph without one is not measured.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn apply_paragraph_ellipsis(
@@ -63,7 +66,7 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
     let needs = |(i, line): (usize, &InlineLine)| needs_ellipsis(line, width, clamped && i == last, text_overflow);
     let Some(first) = p.layout.lines.iter().enumerate().position(needs) else { return false };
     let rtl = (*ptr).computed.inherited.direction == 1;
-    let ell_w = measure_ellipsis(&*ptr, metrics, styled, own);
+    let sign = measure_ellipsis(&*ptr, metrics, styled, own);
     let (block_ascent, block_descent) = hooks
         .query_node_font_metrics(font, &*ptr)
         .map(|fm| (fm.ascent, fm.descent))
@@ -72,7 +75,7 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
             (fs * 0.8, fs * 0.25)
         });
     // Another width of the box cuts the same word again, without a layout of its text before.
-    let cut_box = CutBox { width, ellipsis: ell_w, dpr: metrics.dpr };
+    let cut_box = CutBox { width, ellipsis: sign.1, dpr: metrics.dpr };
     let known = match p.word_cut.filter(|cut| cut.in_box == cut_box) {
         _ if !p.one_word => None,
         Some(cut) => Some(WordWidths::Cut(cut)),
@@ -106,7 +109,7 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
             rtl,
             clamped && i == last,
             text_overflow,
-            ell_w,
+            sign,
             runs.len(),
             slack,
             |run, part, rtl| match &known {
@@ -233,7 +236,7 @@ pub(super) fn apply_inline_ellipsis(
     rtl: bool,
     clamped: bool,
     text_overflow_ellipsis: bool,
-    ellipsis_w: f32,
+    (sign, sign_w): (Sign, f32),
     block_run: usize,
     slack: f32,
     mut measure_part: impl FnMut(usize, &str, bool) -> f32,
@@ -247,7 +250,7 @@ pub(super) fn apply_inline_ellipsis(
         return false;
     }
 
-    let ell_w = ellipsis_w.max(0.0);
+    let ell_w = sign_w.max(0.0);
     let (line_start, line_end) = to_inline(line.x as f32, line_width, content_width, rtl);
     let cut = line_start + (content_width - ell_w).max(0.0);
     let ell_start = if line_end <= cut + 0.25 {
@@ -328,7 +331,7 @@ pub(super) fn apply_inline_ellipsis(
     let (ell_x, _) = to_physical(ell_start, ell_start + ell_w, content_width, rtl);
     fragments.push(PaintFragment {
         run: block_run,
-        text: "…".to_owned(),
+        text: sign.text().to_owned(),
         frame: Frame {
             x: ell_x,
             y: line_baseline - block_ascent,
@@ -499,7 +502,7 @@ mod tests {
         let (no_boxes, no_frags) = (vec![None; boxes.len()], vec![None; frags.len()]);
         apply_inline_ellipsis(
             frags, boxes, &mut Vec::new(), &no_boxes, &no_frags, 0, &l, 14.0, 4.0,
-            content_width, rtl, clamped, true, 10.0, 9, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
+            content_width, rtl, clamped, true, (Sign::Ellipsis, 10.0), 9, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         )
     }
 
@@ -616,7 +619,7 @@ mod tests {
         let mut hidden = Vec::new();
         assert!(apply_inline_ellipsis(
             &mut frags, &boxes, &mut hidden, &[Some(0), Some(1)], &[None], 0, &line(0.0, 170.0, 16.0), 14.0, 4.0,
-            100.0, false, false, true, 10.0, 9, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
+            100.0, false, false, true, (Sign::Ellipsis, 10.0), 9, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         ));
         assert_eq!(hidden, [0, 1]);
         assert_eq!(frags[1].frame.x, 40.0);
@@ -632,7 +635,7 @@ mod tests {
         }];
         let ok = apply_inline_ellipsis(
             &mut frags, &boxes, &mut Vec::new(), &[None], &[None], 0, &line(0.0, 108.0, 18.0), 13.0, 4.0,
-            70.0, false, false, true, 10.0, 99, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
+            70.0, false, false, true, (Sign::Ellipsis, 10.0), 99, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(ok);
         assert_eq!(frags.len(), 2);
@@ -652,7 +655,7 @@ mod tests {
         }];
         let rok = apply_inline_ellipsis(
             &mut rfrags, &rboxes, &mut Vec::new(), &[None], &[None], 0, &line(-24.0, 104.0, 18.0), 13.0, 4.0,
-            80.0, true, false, true, 10.0, 99, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
+            80.0, true, false, true, (Sign::Ellipsis, 10.0), 99, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(rok);
         assert_eq!(rfrags[0].text, "0123456");
@@ -673,7 +676,7 @@ mod tests {
         }];
         let ok = apply_inline_ellipsis(
             &mut frags, &boxes, &mut hidden, &[Some(0)], &[None, Some(0)], 0, &line(0.0, 102.0, 16.0), 14.0, 4.0,
-            70.0, false, false, true, 10.0, 2, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
+            70.0, false, false, true, (Sign::Ellipsis, 10.0), 2, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(ok);
         assert_eq!(hidden, [0], "overflowing atomic inline-block must be hidden whole");
@@ -686,7 +689,7 @@ mod tests {
         let mut nfrags = vec![frag(0.0, 40.0, "WXYZ", 0, false)];
         let nok = apply_inline_ellipsis(
             &mut nfrags, &[], &mut Vec::new(), &[], &[None], 0, &line(0.0, 40.0, 16.0), 14.0, 4.0,
-            15.0, false, false, true, 10.0, 1, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
+            15.0, false, false, true, (Sign::Ellipsis, 10.0), 1, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(nok);
         assert_eq!(nfrags.len(), 2);
@@ -703,7 +706,7 @@ mod tests {
         }];
         let aok = apply_inline_ellipsis(
             &mut afrags, &aboxes, &mut ahidden, &[Some(0)], &[Some(0)], 0, &line(0.0, 50.0, 16.0), 14.0, 4.0,
-            20.0, false, false, true, 10.0, 1, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
+            20.0, false, false, true, (Sign::Ellipsis, 10.0), 1, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(aok);
         assert!(ahidden.is_empty(), "first atomic inline on line must be kept (clipped, not hidden)");

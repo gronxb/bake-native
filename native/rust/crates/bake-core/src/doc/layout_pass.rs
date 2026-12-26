@@ -19,7 +19,7 @@ impl DocCore {
                 let mut metrics = measurement::Measurement {
                     hooks: self.hooks, run_advances: self.run_advances, word_advances: self.word_advances, host,
                     cache: &mut self.text_cache, dpr,
-                    char_advances: self.char_advances, field_fonts: &mut self.field_fonts,
+                    char_advances: self.char_advances, field_fonts: &mut self.field_fonts, signs: &mut self.signs,
                 };
                 let layout = &mut self.layout;
                 let clamps = {
@@ -60,7 +60,7 @@ impl DocCore {
         let mut metrics = measurement::Measurement {
             hooks: self.hooks, run_advances: self.run_advances, word_advances: self.word_advances, host,
             cache: &mut self.text_cache, dpr,
-            char_advances: self.char_advances, field_fonts: &mut self.field_fonts,
+            char_advances: self.char_advances, field_fonts: &mut self.field_fonts, signs: &mut self.signs,
         };
         let mut measure = text_measure::measurer(
             &mut metrics,
@@ -128,7 +128,8 @@ impl DocCore {
         if paragraph {
             let needs_layout = changed
                 || (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN) != 0
-                || subtree_needs_paragraph_layout(node);
+                || subtree_needs_paragraph_layout(node)
+                || (*node).paragraph.as_ref().is_some_and(|p| p.joined_word_is_stale(node));
             if needs_layout {
                 let state = (*node).paragraph.get_or_insert_with(Box::default);
                 (state.refresh, state.plain) = (true, false);

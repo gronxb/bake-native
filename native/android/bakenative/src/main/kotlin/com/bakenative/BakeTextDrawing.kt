@@ -3,7 +3,6 @@ package com.bakenative
 import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Typeface
 import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
@@ -57,7 +56,8 @@ private fun BakeText.styledLayout(styled: CharSequence, widthPx: Float): StaticL
     if (textAlign == 3) builder.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
     if (clampLines() > 0) {
         builder.setMaxLines(clampLines())
-        if (endsInEllipsis()) builder.setEllipsize(TextUtils.TruncateAt.END)
+        // Without it, `setMaxLines` keeps the lines after the clamp.
+        if (textOverflow != 0 || clampLines() > 1) builder.setEllipsize(TextUtils.TruncateAt.END)
     }
     return builder.build()
 }
@@ -65,10 +65,7 @@ private fun BakeText.styledLayout(styled: CharSequence, widthPx: Float): StaticL
 private fun BakeText.directionHeuristic() =
     if (textDirection == 1) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR
 
-private fun BakeText.clampLines(): Int = if (maxLines > 0) maxLines else if (textOverflow == 1) 1 else 0
-
-/** A clamp to several lines always ends in `…`: `setMaxLines` alone keeps the lines after it. */
-private fun BakeText.endsInEllipsis(): Boolean = clampLines() > 0 && (textOverflow == 1 || clampLines() > 1)
+private fun BakeText.clampLines(): Int = if (maxLines > 0) maxLines else if (textOverflow != 0) 1 else 0
 
 /**
  * True when only the text's own line breaks end its lines: one line in any box, a box that the core made
@@ -100,34 +97,42 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val lineRuns = runs?.let { BakeTextLineBreaker.lineRuns(textValue, layoutText, it) }
     layoutRuns = lineRuns
     val layoutSource = if (lineRuns != null) BakeFontRegistry.toSpannable(layoutText, lineRuns) else layoutText
-    if (!endsInEllipsis()) return buildLayout(layoutSource, clampLines)
-    // Wrap at word boundaries first, then clamp to `clampLines` with a trailing `…`,
+    val sign = signOf(textOverflow)
+    if (sign == null && clampLines <= 1) return buildLayout(layoutSource, clampLines)
+    // Wrap at word boundaries first, then clamp to `clampLines` with a trailing sign,
     // matching Chromium `-webkit-line-clamp` (and GPUI `wrap_text_lines`).
     val unclamped = buildLayout(layoutSource, 0)
     if (unclamped.lineCount <= clampLines) return unclamped
     val lineStart = unclamped.getLineStart(clampLines - 1)
     val lineEnd = unclamped.getLineEnd(clampLines - 1)
+    if (sign == null) {
+        // `setMaxLines` alone keeps the lines after the clamp.
+        var end = lineEnd
+        while (end > lineStart && (layoutText[end - 1] == '\n' || layoutText[end - 1] == '\r')) end--
+        return buildLayout(layoutSource.subSequence(0, end), clampLines)
+    }
     val prefix = layoutText.substring(0, lineStart)
-    // No line ends inside the last one, and an added character in it would take room and let `…` go to a line
+    // No line ends inside the last one, and an added character in it would take room and let the sign go to a line
     // of its own.
     var last = withoutLineBreakMarks(layoutText, lineStart, lineEnd).trimEnd('\n', '\r')
     val clampedRuns = lineRuns?.let { BakeTextLineBreaker.runsWithoutBreaks(layoutText, lineStart, it) }
-    layoutRuns = clampedRuns
-    val rtl = textDirection == 1
+    val signFace = signTypeface(sign, fontFamilies, if (lastWeight > 0) lastWeight else 400, lastItalic, fontSynthesis)
+    // The letters and the sign at the size the lines are broken at. Chromium rounds each up to a step of 1/64 px.
     BakeTextLineBreaker.atLayoutSize(paint) {
+        val limit = widthUnits - ceil(signAdvance(sign, signFace))
         while (last.isNotEmpty()) {
-            val candidate = "$last…"
-            val adv = paint.getRunAdvance(candidate, 0, candidate.length, 0, candidate.length, rtl, candidate.length)
-            if (adv <= widthUnits) break
+            if (ceil(paint.drawnAdvance(last, 0, last.length)) <= limit) break
             last = BakeTextLayoutMath.dropLastCodePoint(last)
         }
     }
     fun clamped(): StaticLayout {
-        val clampedText = "$prefix$last…"
-        val source = if (clampedRuns != null) BakeFontRegistry.toSpannable(clampedText, clampedRuns) else clampedText
+        val clampedText = "$prefix$last$sign"
+        val signRuns = runsWithSign(clampedRuns, prefix.length + last.length, sign, signFace)
+        layoutRuns = signRuns
+        val source = if (signRuns != null) BakeFontRegistry.toSpannable(clampedText, signRuns) else clampedText
         return buildLayout(source, clampLines)
     }
-    // `paint` measures one font; with several, `…` can still wrap onto a line of its own.
+    // `paint` measures one font; with several, the sign can still wrap onto a line of its own.
     var fitted = clamped()
     while (fitted.lineCount > clampLines && last.isNotEmpty()) {
         last = BakeTextLayoutMath.dropLastCodePoint(last)
@@ -291,12 +296,9 @@ private fun BakeText.drawMultiLineLayout(
                 hasBreaks -> {
                     // As it is drawn: the paint adds its spacing to an added character too.
                     val shown = withoutLineBreakMarks(src, start, sl.getLineVisibleEnd(i))
-                    paint.getRunAdvance(shown, 0, shown.length, 0, shown.length, false, shown.length)
+                    paint.drawnAdvance(shown, 0, shown.length)
                 }
-                else -> {
-                    val visibleEnd = sl.getLineVisibleEnd(i)
-                    paint.getRunAdvance(src, start, visibleEnd, start, visibleEnd, false, visibleEnd)
-                }
+                else -> paint.drawnAdvance(src, start, sl.getLineVisibleEnd(i))
             }
             val lineX = lineOrigin(if (textAlign == 0) 0f else advance)
             if (runs != null) {
@@ -392,9 +394,10 @@ private fun BakeText.measureMixedRunsAdvance(
     val rp = runPaint ?: TextPaint(paint).also { runPaint = it }
     rp.set(paint)
     var total = 0f
-    forEachDrawnPart(src, start, end, runs) { from, to, typeface ->
-        rp.typeface = typeface
-        total += rp.getRunAdvance(src, from, to, from, to, false, to)
+    forEachDrawnPart(src, start, end, runs) { from, to, run ->
+        rp.typeface = run.typeface
+        rp.letterSpacing = if (run.spaced) paint.letterSpacing else 0f
+        total += rp.drawnAdvance(src, from, to)
     }
     return total
 }
@@ -405,14 +408,14 @@ private inline fun forEachDrawnPart(
     start: Int,
     end: Int,
     runs: List<BakeFontRun>,
-    part: (from: Int, to: Int, typeface: Typeface) -> Unit,
+    part: (from: Int, to: Int, run: BakeFontRun) -> Unit,
 ) {
     for (run in runs) {
         var from = max(start, run.start)
         val runEnd = min(end, run.end)
         while (from < runEnd) {
             val to = nextLineBreakMark(src, from, runEnd)
-            if (to > from) part(from, to, run.typeface)
+            if (to > from) part(from, to, run)
             from = to + 1
         }
     }
@@ -478,9 +481,10 @@ private fun BakeText.drawMixedRunsSegment(
     val rp = runPaint ?: TextPaint(basePaint).also { runPaint = it }
     rp.set(basePaint)
     var curX = x
-    forEachDrawnPart(src, start, end, runs) { from, to, typeface ->
-        rp.typeface = typeface
+    forEachDrawnPart(src, start, end, runs) { from, to, run ->
+        rp.typeface = run.typeface
+        rp.letterSpacing = if (run.spaced) basePaint.letterSpacing else 0f
         canvas.drawText(src, from, to, curX, baselineY, rp)
-        curX += rp.getRunAdvance(src, from, to, from, to, false, to)
+        curX += rp.drawnAdvance(src, from, to)
     }
 }
