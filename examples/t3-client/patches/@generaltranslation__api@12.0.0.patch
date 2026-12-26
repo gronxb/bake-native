@@ -1,0 +1,13 @@
+diff --git a/dist/translateContent.gen-DTxxHcq0.mjs b/dist/translateContent.gen-DTxxHcq0.mjs
+index 2053b8e..aeb13de 100644
+--- a/dist/translateContent.gen-DTxxHcq0.mjs
++++ b/dist/translateContent.gen-DTxxHcq0.mjs
+@@ -110,7 +110,7 @@ function createCompressingFetch(fetchImplementation) {
+ 		signal.throwIfAborted();
+ 		const bytes = await request.clone().arrayBuffer();
+ 		if (bytes.byteLength < COMPRESSION_THRESHOLD_BYTES) return fetchImplementation(request, { signal });
+-		const body = await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"), { signal })).arrayBuffer();
++		const body = await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"), { signal })).arrayBuffer(); // bake-allow global-blob-stream
+ 		const headers = new Headers(request.headers);
+ 		headers.set("Content-Encoding", "gzip");
+ 		headers.delete("Content-Length");

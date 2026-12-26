@@ -1,0 +1,52 @@
+diff --git a/dist/Scheduler.js b/dist/Scheduler.js
+index c32a5cb..24333dd 100644
+--- a/dist/Scheduler.js
++++ b/dist/Scheduler.js
+@@ -76,7 +76,7 @@ const setTimer = typeof globalThis.setImmediate === "function" ? f => {
+   // @ts-ignore
+   const timer = globalThis.setImmediate(f);
+   // @ts-ignore
+-  return () => globalThis.clearImmediate(timer);
++  return () => globalThis.clearImmediate(timer); // bake-allow global-unknown
+ } : f => {
+   const scheduler = globalThis.scheduler;
+   if (typeof scheduler?.postTask === "function") return postTask(scheduler, f);
+diff --git a/dist/Stream.js b/dist/Stream.js
+index fd4a2fc..41b5734 100644
+--- a/dist/Stream.js
++++ b/dist/Stream.js
+@@ -8027,7 +8027,7 @@ export const toReadableStreamWith = /*#__PURE__*/dual(args => isStream(args[0]),
+   const signal = options?.signal;
+   // Interrupting the fiber directly also stops a consumer waiting for a pull.
+   const onAbort = () => fiber.interruptUnsafe();
+-  return new ReadableStream({
++  return new ReadableStream({ // bake-allow global-unknown
+     start(controller) {
+       fiber = Effect.runFork(Effect.provideContext(Channel.runForEach(Channel.transformPull(self.channel, pull => Effect.succeed(latch.whenOpen(pull))), chunk => Effect.sync(() => {
+         latch.closeUnsafe();
+diff --git a/dist/http/FetchHttpClient.js b/dist/http/FetchHttpClient.js
+index 8ace7fc..fed90a5 100644
+--- a/dist/http/FetchHttpClient.js
++++ b/dist/http/FetchHttpClient.js
+@@ -80,7 +80,7 @@ let supportsStreamBody;
+ const detectStreamBodySupport = () => {
+   try {
+     let duplexAccessed = false;
+-    const body = new ReadableStream();
++    const body = new ReadableStream(); // bake-allow global-unknown
+     const request = new Request("https://example.com", {
+       method: "POST",
+       body,
+diff --git a/dist/http/HttpBody.js b/dist/http/HttpBody.js
+index fdbbf4c..2e4d8dc 100644
+--- a/dist/http/HttpBody.js
++++ b/dist/http/HttpBody.js
+@@ -189,7 +189,7 @@ export class Uint8Array extends Proto {
+ export const uint8Array = (body, contentType) => new Uint8Array(body, contentType ?? "application/octet-stream", body.length);
+ const encoder = /*#__PURE__*/new TextEncoder();
+ // Buffer encodes UTF-8 faster than TextEncoder when available.
+-const buffer = globalThis.Buffer;
++const buffer = globalThis.Buffer; // bake-allow global-Buffer
+ const encodeText = buffer !== undefined ? body => buffer.from(body, "utf8") : body => encoder.encode(body);
+ /**
+  * Creates a UTF-8 encoded text HTTP body.

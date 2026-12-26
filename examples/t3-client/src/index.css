@@ -1,0 +1,56 @@
+@import 'tailwindcss/utilities.css' source(none);
+@import 'tailwindcss/theme.css' theme(reference);
+@source './';
+/* The word "table" in ordinary code makes Tailwind write its .table class, which stops the native
+   build although nothing uses it. */
+@source not inline('table');
+
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#ffffff, #151618);
+  --side: light-dark(#f5f6f7, #1b1d20);
+  --raised: light-dark(#eceef0, #282b2f);
+  --line: light-dark(#dcdfe3, #33373c);
+  --ink: light-dark(#17191c, #eceef0);
+  --soft: light-dark(#5c636b, #a0a7b0);
+  --accent: light-dark(#0b6b5d, #4cc3ae);
+  --on-accent: light-dark(#ffffff, #0c1f1b);
+  --warn: light-dark(#8a4b00, #f0b35e);
+  --bad: light-dark(#b3261e, #ff8a80);
+  --good: light-dark(#1b6e37, #7bd394);
+  --code-keyword: light-dark(#8b2fa8, #d79bf0);
+  --code-string: light-dark(#1b6e37, #9bd6a5);
+  --code-number: light-dark(#8a4b00, #f0b35e);
+  --code-call: light-dark(#1c5fb0, #8dbdf7);
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-side: var(--side);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-good: var(--good);
+  --color-code-keyword: var(--code-keyword);
+  --color-code-string: var(--code-string);
+  --color-code-number: var(--code-number);
+  --color-code-call: var(--code-call);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+body {
+  font-family: system-ui, sans-serif;
+  background-color: var(--page);
+  color: var(--ink);
+}

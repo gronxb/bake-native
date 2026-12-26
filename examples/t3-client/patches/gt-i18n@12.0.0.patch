@@ -1,0 +1,15 @@
+diff --git a/dist/globals/createGlobalSingleton.mjs b/dist/globals/createGlobalSingleton.mjs
+index 07aca53..12c4c46 100644
+--- a/dist/globals/createGlobalSingleton.mjs
++++ b/dist/globals/createGlobalSingleton.mjs
+@@ -2,8 +2,8 @@
+ function getNamespace(namespace) {
+ 	const globalObj = globalThis;
+ 	globalObj.__generaltranslation ??= {};
+-	globalObj.__generaltranslation[namespace] ??= {};
+-	return globalObj.__generaltranslation[namespace];
++	globalObj.__generaltranslation[namespace] ??= {}; // bake-allow global-unknown
++	return globalObj.__generaltranslation[namespace]; // bake-allow global-unknown
+ }
+ /**
+ * Creates a global singleton backed by `globalThis.__generaltranslation`.

@@ -1,0 +1,46 @@
+{
+  "name": "@bake-native/example-t3-client",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "source": "node scripts/fetch-source.ts",
+    "build": "bake build",
+    "build:web": "bake build --target web",
+    "build:ios": "bake build --target ios",
+    "build:android": "bake build --target android",
+    "build:mac": "bake build --target mac --viewport 1280x800",
+    "build:windows": "bake build --target windows --viewport 1280x800",
+    "types": "tsc --noEmit",
+    "test-server": "node test-server/server.ts",
+    "test": "node --import ./test-server/native-globals.ts --test test-server/*.spec.ts"
+  },
+  "dependencies": {
+    "@noble/hashes": "1.8.0",
+    "effect": "4.2.0",
+    "get-east-asian-width": "^1.6.0",
+    "gt-i18n": "12.0.0",
+    "micromark-util-decode-string": "2.0.1",
+    "react": "catalog:react",
+    "react-dom": "catalog:react",
+    "remark-gfm": "4.0.1",
+    "remark-parse": "11.0.0",
+    "tailwindcss": "4.3.5",
+    "unified": "11.0.5"
+  },
+  "devDependencies": {
+    "@bake-native/core": "workspace:*",
+    "@bake-native/react": "workspace:*",
+    "@bake-native/react-router": "workspace:*",
+    "@bake-native/screens": "workspace:*",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/hast": "^3.0.4",
+    "@types/mdast": "4.0.4",
+    "@types/node": "catalog:devtools",
+    "@types/react": "catalog:react",
+    "@types/ws": "8.18.2",
+    "bake-native": "workspace:*",
+    "postcss": "8.5.33",
+    "vite": "catalog:devtools",
+    "ws": "8.23.2"
+  }
+}
