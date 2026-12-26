@@ -94,7 +94,9 @@ A `style` array merges from left to right: when two entries set the same propert
 
 ## Values [#values]
 
-A style object, inline or in `StyleSheet.create`, takes the properties and values of a stylesheet. Write `box-shadow` as `boxShadow`. Text properties on a `View`, such as `color`, apply to the text inside it.
+A style object, inline or in `StyleSheet.create`, takes every CSS property that native draws, with the values of a stylesheet. Write `box-shadow` as `boxShadow`.
+
+Text inside a `View` inherits text properties such as `color` and `fontWeight`. React's `Text` has its own `fontSize`, `fontFamily` and `whiteSpace`, so set those on the `Text`.
 
 A length written as a number is in density-independent pixels, the same as `px`.
 
@@ -143,7 +145,7 @@ Native supports a subset of CSS. It refuses `transform: 'skewX(10deg)'`, `border
 | --- | --- |
 | Written in your source | `bake build`, with the native rules for every target. A web build refuses `'skewX(10deg)'` too. |
 | Known only at run time, in a native development app | The app throws an error. |
-| Known only at run time, in a browser | Most CSS text is not checked, and the browser applies it if it knows it. In development, React and `StyleSheet.create` still throw for a value of the wrong type, such as `NaN`. |
+| Known only at run time, in a browser | Most CSS text is not checked, and the browser applies it if it knows it. In development, React and `StyleSheet.create` still throw for a value of the wrong type, such as `NaN`, and for a property that native does not draw. |
 
 ### A shorthand next to one side [#shorthand-order]
 
@@ -176,7 +178,9 @@ A value cannot contain `!important`. Put such a declaration into a class.
 
 In `bake dev`, `StyleSheet.create` checks property names and the type of each value on every target. It checks CSS text in full only on a native target, and while `bake build` renders the first screen of a native app.
 
-A release app skips these checks. It drops a value it cannot read without a warning, and logs one warning for each unknown property name. `bake build` still checks the names and values written in your source, in release as in dev.
+A release app skips these checks. `bake build` still checks the names and values written in your source, in release as in dev.
+
+A native release app logs one warning for each property name it does not know. It also warns about a CSS variable whose value it cannot read. It drops any other value it cannot read and logs nothing.
 
 To read the device pixel ratio yourself, see [PixelRatio](/docs/reference/api-pixel-ratio).
 
