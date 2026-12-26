@@ -12,6 +12,7 @@ import { list } from 'e2e/runner';
 import { beforeEach, test, vi } from 'vitest';
 import { load } from '../../examples/brownfield-catalog.ts';
 import { SCENARIOS, type ScenarioSpec } from './scenarios.ts';
+import { HOSTED_ONLY } from './support/hosted-only.ts';
 import { PLATFORMS, type Platform } from './support/platform.ts';
 
 /**
@@ -30,6 +31,7 @@ beforeEach(() => {
   for (const name of [
     'E2E_CONTROL',
     'E2E_AGENT_QA',
+    'E2E_HOSTED_DESKTOP',
     'E2E_WORKERS',
     'E2E_IOS_CLOUD_SESSIONS',
     'E2E_IOS_CLOUD',
@@ -148,6 +150,21 @@ test('a common spec declares no platform, a bound spec declares it through only(
     assert.doesNotMatch(source, skipped, `${file}: no skipped tests`);
     assert.doesNotMatch(source, focused, `${file}: no focused tests`);
   }
+});
+
+test('each test of HOSTED_ONLY exists once and asks hostedOnly before anything else', async () => {
+  const { pairs } = await collect();
+  const sources = [...specSources('scenarios'), ...specSources('platform')];
+  for (const [what, { test, why }] of Object.entries(HOSTED_ONLY)) {
+    assert.ok(why.trim(), what);
+    const found = new Set(pairs.filter((pair) => pair.titlePath.at(-1) === test).map(label));
+    assert.equal(found.size, 1, `${what}: no one test is named ${JSON.stringify(test)}`);
+    const { source } = sources.find(({ source }) => source.includes(`test('${test}'`))!;
+    const body = source.slice(source.indexOf(`test('${test}'`)).split('=> {')[1]!;
+    assert.ok(body.trimStart().startsWith(`hostedOnly(platform, '${what}');`), `${test}: hostedOnly is its first line`);
+  }
+  const calls = sources.flatMap(({ source }) => source.match(/hostedOnly\(/g) ?? []);
+  assert.equal(calls.length, Object.keys(HOSTED_ONLY).length, 'each call belongs to one entry');
 });
 
 test('every runnable test belongs to one catalog screen, with no model steps', async () => {
