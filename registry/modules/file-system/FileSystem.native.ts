@@ -69,17 +69,20 @@ export interface DownloadResult {
  */
 export interface FileSystem extends NativeModule {
   /**
-   * Writable persistent documents directory URI (trailing slash).
+   * Writable persistent documents directory URI (trailing slash). A folder of this app: on a desktop
+   * its path has the app id, and it is not the user's own Documents folder.
    * Read in an effect or event handler, never during initial render.
    */
   readonly documentDirectory: string;
   /**
    * Writable cache directory URI that the OS may reclaim under storage pressure (trailing slash).
+   * A folder of this app, as `documentDirectory`.
    * Read in an effect or event handler, never during initial render.
    */
   readonly cacheDirectory: string;
   /**
    * Writable temporary directory URI for ephemeral handoff files (trailing slash).
+   * A folder of this app, as `documentDirectory`.
    * Read in an effect or event handler, never during initial render.
    */
   readonly tempDirectory: string;
