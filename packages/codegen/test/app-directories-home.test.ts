@@ -52,8 +52,11 @@ test.runIf(hosted)(
       execFileSync('xcrun', ['swiftc', join(root, 'AppDirectories.swift'), join(root, 'main.swift'), '-o', program]);
 
       const { BAKE_DEV_SERVER: _, CFFIXED_USER_HOME: __, ...outer } = process.env;
+      // macOS links /var to /private/var. Foundation writes the short form, realpath the long one.
       const ask = (env: NodeJS.ProcessEnv): Record<string, string> =>
-        JSON.parse(execFileSync(program, { encoding: 'utf8', env: { ...outer, ...env } }));
+        JSON.parse(execFileSync(program, { encoding: 'utf8', env: { ...outer, ...env } }), (_key, value) =>
+          typeof value === 'string' ? value.replace(/^\/var\//, '/private/var/') : value,
+        );
       const moved = ask({ HOME: home, CFFIXED_USER_HOME: home, TMPDIR: tmp });
       const onlyHome = ask({ HOME: home, TMPDIR: tmp });
       console.log('MOVED', JSON.stringify(moved).replaceAll(root, '<root>'));
