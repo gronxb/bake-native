@@ -259,8 +259,8 @@ fn an_edge_inside_a_joined_word_costs_no_measuring_call() {
             CALLS.get()
         };
         for parts in [&[MEEM, HAH_MEEM, DAL][..], &["a", "bc", "d"]] {
-            assert!(calls(parts) > 0, "SETUP");
-            assert_eq!(calls(parts), calls(&[&parts.concat()]), "{parts:?}");
+            assert_eq!(calls(&[&parts.concat()]), 4, "SETUP: one for each letter");
+            assert_eq!(calls(parts), 4, "{parts:?}");
         }
     }
 }
@@ -444,8 +444,9 @@ fn a_background_in_another_text_is_no_new_layout() {
     }
 }
 
-/// The host breaks a paragraph without pieces, one with a joined word in two fonts, itself, and can get more lines than the core. It has to know the sign
-/// for the words that a clamp then cuts. With the pieces it draws the lines of the core, which are all there.
+/// The host breaks a paragraph without pieces itself, one with a joined word in two fonts, and can get more lines than
+/// the core. It has to know the sign for the words that a clamp then cuts. With the pieces it draws the lines of the
+/// core, which are all there.
 #[test]
 fn a_host_that_breaks_the_lines_gets_the_sign_of_a_clamp() {
     unsafe {

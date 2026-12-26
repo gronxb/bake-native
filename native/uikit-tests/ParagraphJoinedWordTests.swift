@@ -38,11 +38,11 @@ final class ParagraphJoinedWordTests: XCTestCase {
     }
   }
 
-  /// The core cannot break one word, so it cuts nothing in a box that is too narrow. UILabel cuts the word there, and
-  /// has to draw the sign of the clamp.
+  /// The core gives a joined word in two fonts no pieces. It cannot break one word, so it cuts nothing in a box that is
+  /// too narrow. UILabel cuts the word there, and has to draw the sign of the clamp.
   func testAWordThatUILabelCutsEndsInTheSignOfTheClamp() throws {
     let css = "width: 40px; -webkit-line-clamp: 1; overflow: hidden"
-    let (root, label) = try mount(["\u{645}", "\u{62D}\u{645}", "\u{62F}"], css)
+    let (root, label) = try mount(["\u{645}", "\u{62D}\u{645}", "\u{62F}"], css, inner: "font-weight: 700")
     defer { root.destroy() }
     XCTAssertNil(label.inlinePaint, "SETUP: no pieces from the core")
     let text = try XCTUnwrap(label.attributedText)
@@ -87,12 +87,12 @@ final class ParagraphJoinedWordTests: XCTestCase {
   }
 
   /// A paragraph of `parts` in a root that is smaller than a window and away from its corner.
-  private func mount(_ parts: [String], _ style: String) throws -> (BakeNativeRootView, BakeText) {
+  private func mount(_ parts: [String], _ style: String, inner: String = "") throws -> (BakeNativeRootView, BakeText) {
     let root = BakeNativeRootView(frame: CGRect(x: 40, y: 200, width: 300, height: 120))
     let doc = try XCTUnwrap(root.core)
     root.host.textScale = CGFloat(scale)
     bake_native_doc_set_environment(doc, 0, Float(scale), 0, "en", 2)
-    let css = ".p { font-size: 44px; line-height: 76px; color: #111111; \(style) } .b { color: #cc0000 }"
+    let css = ".p { font-size: 44px; line-height: 76px; color: #111111; \(style) } .b { color: #cc0000; \(inner) }"
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
     let paragraph = try XCTUnwrap(bake_native_node_create(doc, 1))
     bake_native_node_set_attr(paragraph, "class", 5, "p", 1)

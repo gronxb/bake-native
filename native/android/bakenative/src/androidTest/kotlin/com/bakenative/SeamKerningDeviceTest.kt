@@ -125,6 +125,50 @@ class SeamKerningDeviceTest {
         }
     }
 
+    /**
+     * A color inside a joined word leaves each letter the form and the place it has in one color, as in Chromium
+     * 159.0.8154.6. Lam and alef can be one sign of the font: it is drawn whole, in the color of the lam.
+     */
+    @Test
+    fun aColorInsideAJoinedWordMovesNoLetter() {
+        open()
+        val words = listOf(
+            "\u0645" to "\u062D\u0645\u062F", "\u0645\u062D" to "\u0645\u062F", "\u0645\u064F" to "\u062D\u0645",
+            "see \u0645" to "\u062D\u0645\u062F now", "\u0644" to "\u0627", "\u0628\u0644" to "\u0627\u0645",
+        )
+        read { show(words.flatMap { (a, b) -> listOf(listOf(a + b), listOf(a, b)) }) }
+        SystemClock.sleep(500)
+        read {
+            val views = texts(root)
+            assertEquals("SETUP: the texts", 2 * words.size, views.size)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = views[0].paint.textSize }
+            val (first, second) = words[0]
+            val apart = paint.measureText(first) + paint.measureText(second)
+            assertTrue("SETUP: joined letters have other widths", abs(apart - paint.measureText(first + second)) > 1f)
+            val wrong = words.indices.mapNotNull { i ->
+                val (one, two) = views[2 * i] to views[2 * i + 1]
+                assertTrue("SETUP: word $i has pieces from the core", two.hasInlinePaint)
+                val (missing, added) = inkBeside(one, two) to inkBeside(two, one)
+                if (missing == 0 && added == 0 && abs(one.width - two.width) <= 1) null
+                else "${words[i]}: ${two.width} px, in one color ${one.width} px, $missing pixels are missing and $added are new"
+            }
+            assertEquals(emptyList<String>(), wrong)
+        }
+    }
+
+    /** How many pixels of [text] have ink where [other] has none, also not in a pixel beside it. */
+    private fun inkBeside(text: BakeText, other: BakeText): Int {
+        val (own, others) = listOf(text, other).map { view ->
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+        }
+        fun near(x: Int, y: Int) = (y - 1..y + 1).any { b ->
+            (x - 1..x + 1).any { a -> a in 0 until others.width && b in 0 until others.height && Color.alpha(others.getPixel(a, b)) > 64 }
+        }
+        return (0 until own.height).sumOf { y ->
+            (0 until own.width).count { x -> Color.alpha(own.getPixel(x, y)) > 128 && !near(x, y) }
+        }
+    }
+
     /** One paragraph for each list of texts. The second text of a paragraph is red. */
     private fun show(paragraphs: List<List<String>>) {
         val dp = activity.resources.displayMetrics.density

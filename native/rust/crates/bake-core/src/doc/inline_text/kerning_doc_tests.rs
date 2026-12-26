@@ -51,7 +51,7 @@ thread_local! {
 fn ink(text: &str, size: f32, weight: u16) -> f32 {
     let kerning = |at: usize| KERNING.iter().find(|(pair, _)| text[at..].starts_with(pair)).map_or(0., |(_, k)| *k);
     let pairs: f32 = if weight < 700 { text.char_indices().map(|(at, _)| kerning(at)).sum() } else { 0. };
-    text.chars().count() as f32 * size * 0.5 + pairs * size / 16.
+    text.chars().filter(|&c| c != '\u{200D}').count() as f32 * size * 0.5 + pairs * size / 16.
 }
 
 unsafe fn kerned(
@@ -322,30 +322,44 @@ fn a_box_without_an_edge_on_the_line_keeps_the_kerning() {
     }
 }
 
-/// The host draws such a paragraph as one text and breaks its lines itself. Android does not kern over a color there,
-/// so a narrower box would break the line.
+/// The host draws a paragraph with a joined word in two fonts as one text and breaks its lines itself. Android does not
+/// kern over a color there, so a narrower box would break the line. Limit: such a paragraph has no kerning over an edge
+/// with a painted box either, which makes pieces of it.
 #[test]
 fn a_paragraph_that_the_host_draws_as_one_text_has_no_kerning_of_its_own() {
     unsafe {
-        let mut para = para("fit", &[("", "\u{645}"), ("tint", "\u{62D}"), ("", " A"), ("tint", "V")]);
+        let mut para = para("fit", &[("", "\u{645}"), ("bold", "\u{62D}"), ("", " A"), ("tint", "V")]);
         near(para.width(), 40., "the box");
         assert_eq!((*para.p).inline_items, 0, "SETUP: no pieces");
         // A box that is painted makes pieces of it.
         let last = *(*para.p).children.last().unwrap();
         para.doc.set_class_list(last, "frame");
         para.doc.commit(300., 200.);
-        near(para.width(), 37., "the box of the pieces");
+        assert!((*para.p).inline_items > 0, "SETUP: pieces");
+        near(para.width(), 40., "the box of the pieces");
     }
 }
 
-/// The width of two letters of a joining script says how they join, not how they are kerned.
+/// With a color alone the core places the pieces of the joined word, and "AV" beside it is kerned.
 #[test]
-fn letters_of_a_joining_script_are_not_kerned_over_the_seam() {
+fn a_paragraph_with_a_joined_word_in_one_font_is_kerned() {
     unsafe {
-        // Without the box the host draws the two letters as one text, and no kerning is asked for.
-        let para = para("fit", &[("", "\u{62F}"), ("frame", "\u{645}")]);
-        assert_eq!(para.pieces().len(), 2, "SETUP: drawn in pieces");
-        near(para.width(), 16., "the box, and 19px with what the font says about the two letters");
+        let para = para("fit", &[("", "\u{645}"), ("tint", "\u{62D}"), ("", " A"), ("tint", "V")]);
+        near(para.width(), 37., "the box");
+    }
+}
+
+/// Two letters of a joining script in one font are measured as one text, 19px here, over every edge of an inline box:
+/// Chromium 159.0.8154.6 joins over padding and a border too, where CSS Text has the other rule. Only an inline-block
+/// ends the word (`docs/design/cut-words/box-edges.cjs`).
+#[test]
+fn letters_of_a_joining_script_are_one_text_over_the_edge_of_a_box() {
+    unsafe {
+        for (inner, width) in [("tint", 19.), ("frame", 19.), ("pad", 23.), ("block", 16.)] {
+            let para = para("fit", &[("", "\u{62F}"), (inner, "\u{645}")]);
+            assert_eq!(para.pieces().len(), 2, "SETUP: {inner}: drawn in pieces");
+            near(para.width(), width, inner);
+        }
     }
 }
 

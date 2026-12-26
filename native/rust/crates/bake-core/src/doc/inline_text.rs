@@ -17,6 +17,8 @@ mod ellipsis_sign_tests;
 mod fragments;
 mod geometry;
 #[cfg(test)]
+mod joined_cut_tests;
+#[cfg(test)]
 mod joined_doc_tests;
 pub(super) mod kerning;
 #[cfg(test)]
