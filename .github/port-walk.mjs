@@ -17,7 +17,15 @@ const KEY = mac
 const PORT = 4180;
 const SECOND = 4181;
 const at = (port) => `http://127.0.0.1:${port}`;
-const secrets = [/https?:\/\/[^\s"'|]+/g, /127\.0\.0\.1(:\d+)?/g, /TESTCODE|WRONGCODE/g];
+// The test server hands out "access-<number>-<its id>" as a token (FakeHost.ts); the last one takes any other long secret.
+const secrets = [
+  /https?:\/\/[^\s"'|]+/g,
+  /127\.0\.0\.1(:\d+)?/g,
+  /TESTCODE|WRONGCODE/g,
+  /(Bearer|DPoP)\s+\S+/gi,
+  /access-\d+-[\w-]+/g,
+  /[A-Za-z0-9]{24,}/g,
+];
 const say = (line) =>
   console.log(secrets.reduce((text, secret) => text.replace(secret, '***'), String(line)).slice(0, 1500));
 const env = { ...process.env };
@@ -32,9 +40,13 @@ for (const name of Object.keys(env)) if (/^(BAKE_|GITHUB_|ACTIONS_|RUNNER_)/.tes
 
 const servers = new Map();
 async function startServer(port) {
-  const child = spawn(process.execPath, [serverFile, String(port), '127.0.0.1'], {
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
+  const child = spawn(
+    process.execPath,
+    [serverFile, String(port), '127.0.0.1', port === PORT ? 'Test server' : 'Second server'],
+    {
+      stdio: ['ignore', 'pipe', 'inherit'],
+    },
+  );
   servers.set(port, child);
   await new Promise((resolve, reject) => {
     child.stdout.once('data', resolve); // This line has the code in it: it is not printed.
@@ -212,7 +224,9 @@ async function part(number, title, does) {
   try {
     const detail = await does();
     results.push([number, true]);
-    say(`PASS ${number} ${title}${detail ? `: ${detail}` : ''}`);
+    say(`PASS ${number} ${title}`);
+    // Only read, not judged.
+    if (detail) say(`SEEN ${number}: ${detail}`);
   } catch (error) {
     results.push([number, false]);
     say(`FAIL ${number} ${title}: ${error.message}`);
@@ -298,8 +312,14 @@ async function walk() {
   });
   await part(8, 'an answer with everything', async () => {
     await thread('Fix the login');
-    await look('rich text');
-    return names();
+    // From its end to its beginning: Korean, a task, a table, a quote, code.
+    for (const words of ['한국어 문장도', 'Unit tests', 'Signed out', 'The old cookies stay', 'Response.redirect']) {
+      const there = () => has(`*${words}*`, (node) => !inList(node));
+      await wheel(700, mac ? 200 : 240, 60, there);
+      check(await there(), `not on the screen: ${words}`);
+      await look(words);
+    }
+    return 'whether words touch or are cut is not judged here';
   });
   await part(10, 'an answer comes in at the end', async () => {
     await thread('Upgrade the');
@@ -350,7 +370,11 @@ async function walk() {
     await click(command.name);
     await sleep(1200);
     await look('output');
-    return `the pressed row moved by ${now.y - row.y}; ${await names()}`;
+    check(
+      (await all()).some((node) => /guard case|return redirect\(/.test(node.name)),
+      'the output is not there',
+    );
+    check(Math.abs(now.y - row.y) <= 1, `the pressed row moved by ${now.y - row.y}`);
   });
   await part(15, 'six lines', async () => {
     await thread('Upgrade the');
@@ -382,10 +406,12 @@ async function walk() {
     await call('write?id=failed&ms=400');
     await click('Stop*', (node) => node.button);
     await see('Stop agent?');
-    const behind = (await all()).filter((node) => /^Prepare the/.test(node.name));
+    const behind = (await all()).filter((node) => node.name.startsWith('Prepare the'));
     await ask({ do: 'click', x: frame.x + 150, y: frame.y + 300 });
     await sleep(700);
+    // The question may stay or close, as a dialog of Android does; the page behind it may not hear the click.
     const open = await has('Stop agent?');
+    check(await running(), 'a click beside the question ended the answer or left the thread');
     if (!open) await click('Stop*', (node) => node.button);
     await click('Cancel');
     await gone('Stop agent?');
@@ -396,7 +422,8 @@ async function walk() {
     await gone('Stop agent?');
     await until('the end of the work', async () => !(await running()));
     await see('Upgrade the*', (node) => !inList(node));
-    return `rows behind the question in the tree: ${behind.length}; a click beside it leaves it open: ${open}`;
+    check(behind.length === 0, `a screen reader reaches ${behind.length} rows behind the question; all else passed`);
+    return `a click beside the question leaves it open: ${open}`;
   });
   await part(18, 'a refused message', async () => {
     await call('refuse');
@@ -406,9 +433,8 @@ async function walk() {
       'the text in the field again',
       async () => ((await field('Ask anything')).value ?? '') === 'Please refuse this',
     );
-    const said = await names();
+    await see(/turned this down/);
     await type('Ask anything', '');
-    return said;
   });
   await part(19, 'another model', async () => {
     await click('Model and reasoning*');
@@ -437,6 +463,10 @@ async function walk() {
     await call('ask?id=failed&kind=long');
     await see(/^approval needed$/i);
     await sleep(500);
+    check(
+      (await all()).some((node) => node.name.includes('rm -rf build')),
+      'the end of the command is not in the card',
+    );
     check((await has('Decline')) && (await has('Allow once')), 'the buttons are not in view');
     await look('long command');
     const shown = await names();
@@ -554,25 +584,27 @@ async function walk() {
     await pair('TESTCODE', SECOND);
     await click('Connect anyway');
     await gone('Connect anyway');
-    await sleep(3000);
-    return names();
+    await see('Second server*');
+    const shown = await names();
+    await chats();
+    await until('the threads of both', async () => pick(await all(), 'Cache the*', inList).length === 2);
+    return shown;
   });
   await part(4, 'closed and opened again', async () => {
     await stopApp();
     await startApp();
     await resize(1100, 760);
     await see('Back again*', inList, 20_000);
-    const both = pick(await all(), 'Cache the*', inList).length;
+    await until('the threads of both servers', async () => pick(await all(), 'Cache the*', inList).length === 2);
     await look('second start');
-    return `"Cache the …" is there ${both} times, one for each server`;
   });
   await part(34, 'the servers removed', async () => {
     await click('Settings*');
     for (const _ of [PORT, SECOND]) {
       await sleep(1000);
       if (!(await has('Remove environment'))) {
-        if (!(await has('Test server*', (node) => node.button))) await click('Environments*');
-        if (!(await has('Remove environment'))) await click('Test server*');
+        if (!(await has(/^(Test|Second) server/))) await click('Environments*');
+        if (!(await has('Remove environment'))) await click(/^(Test|Second) server/);
       }
       await click('Remove environment');
       await click('Remove', (node) => node.button);
