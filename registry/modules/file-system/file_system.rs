@@ -810,6 +810,16 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    /// Only compares paths: the folders of a real app are neither made nor read.
+    #[test]
+    fn an_app_gets_folders_of_its_own() {
+        let own = bake_runtime::app_directories::AppDirectories::current();
+        let real = FileSystemModule::default();
+        assert_eq!(real.document_directory(), dir_uri(&own.documents));
+        assert_eq!(real.cache_directory(), dir_uri(&own.cache));
+        assert_eq!(real.temp_directory(), dir_uri(&own.temporary));
+    }
+
     #[test]
     fn round_trips_utf8_base64_copy_move_and_delete() {
         let (root, fs_mod) = temp_fs("roundtrip");

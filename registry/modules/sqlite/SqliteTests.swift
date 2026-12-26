@@ -130,6 +130,13 @@ final class SqliteTests: XCTestCase {
     _ = try await m.invokeAsync("close", [hRo])
   }
 
+  #if os(macOS)
+  /// Only compares paths: the folder of a real app is neither made nor read.
+  func testAMacAppGetsAFolderOfItsOwn() {
+    XCTAssertEqual(SqliteModule().databaseDirectory, AppDirectories.current.databases)
+  }
+  #endif
+
   func testExecuteBatchCommitsAndRollsBackAtomically() async throws {
     let handleRaw = try await m.invokeAsync("open", [":memory:"])
     let handle = try XCTUnwrap(handleRaw as? String)

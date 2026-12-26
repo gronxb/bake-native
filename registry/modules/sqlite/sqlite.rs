@@ -517,6 +517,13 @@ mod tests {
         }
     }
 
+    /// Only compares paths: the folder of a real app is neither made nor read.
+    #[test]
+    fn an_app_gets_a_folder_of_its_own() {
+        let own = bake_runtime::app_directories::AppDirectories::current();
+        assert_eq!(default_db_dir(), own.databases);
+    }
+
     #[test]
     fn validate_sql_rejects_empty_and_nul_bytes() {
         assert!(validate_sql("Sqlite.query", "SELECT 1").is_ok());
