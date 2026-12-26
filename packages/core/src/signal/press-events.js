@@ -12,13 +12,21 @@
 //
 // A `pressin` handler can use the press up with `event.useUp()`, as a long press does (../press.js). The
 // click that a host sends at the lift then reaches no one, if that node hears clicks. If it does not, the
-// click goes to a node around it, and there it could also be a later tap. `event.press` is the same object
-// for every node that hears one press.
+// click goes to a node around it, and there it could also be a later tap. `useUp()` answers false, and does
+// nothing, if a disabled button takes the press by now. `event.press` is the same object for every node that
+// hears one press.
 import { disabledButtonAround, isDisabledRec } from './focus-tree.js';
 import { isToggleableRec } from './input-props.js';
 
 /** Counts how often new data put another row in a slot. The core ends the touch there when it changes. */
 const ROW_CHANGE = 'data-bake-row-change';
+
+/**
+ * How long after `pressout` the click of that lift can still come, in ms: Android posts it. The core waits as
+ * long for a click in a slot with another row (MIN_SHOWN_MS in press_intent.rs). After a lift outside the
+ * button no click comes, and the next one can be of a key or a screen reader, without a `pressin`.
+ */
+const CLICK_AFTER_PRESSOUT = 150;
 
 const listens = (rec) =>
   ['pressin', 'pressout'].some(
@@ -34,6 +42,14 @@ export function createPressEvents(send, scope) {
   let pressed = null;
   // The node that used the press up, until the click comes or another press begins.
   let used = null;
+  // A timer, not a time: it stands behind a click that a slow frame holds back.
+  let forgets;
+
+  function setUsed(rec) {
+    if (forgets !== undefined) clearTimeout(forgets);
+    forgets = undefined;
+    used = rec;
+  }
 
   function tell(rec, type, fields, root, elementFn) {
     if (rec.destroyed) return undefined;
@@ -59,8 +75,11 @@ export function createPressEvents(send, scope) {
   return {
     dispatch(type, target, fields, root, elementFn) {
       const ended = end(fields, root, elementFn);
-      if (type === 'pressout') return ended;
-      used = null;
+      if (type === 'pressout') {
+        if (used && forgets === undefined) forgets = setTimeout(() => setUsed(null), CLICK_AFTER_PRESSOUT);
+        return ended;
+      }
+      setUsed(null);
       const path = [];
       for (let rec = target; rec; rec = rec.parent) path.push(rec);
       const nodes = disabledButtonAround(target) ? [] : path.filter((rec) => listens(rec) && !isDisabledRec(rec));
@@ -68,7 +87,12 @@ export function createPressEvents(send, scope) {
       const rowEnds = [];
       pressed = { root, path, nodes, rowEnds, end: (inside) => end(fields, root, elementFn, inside) };
       for (const rec of nodes) {
-        const start = { ...fields, press: path, useUp: () => void (used = rec) };
+        const useUp = () => {
+          if (isDisabledRec(rec) || disabledButtonAround(target)) return false;
+          setUsed(rec);
+          return true;
+        };
+        const start = { ...fields, press: path, useUp };
         rowEnds.push(tell(rec, 'pressin', start, root, elementFn)?.rowEnd);
       }
       return 1;
@@ -84,7 +108,7 @@ export function createPressEvents(send, scope) {
       let rec = target;
       while (rec && rec !== used) rec = rec.parent;
       if (!rec) return false;
-      used = null;
+      setUsed(null);
       return true;
     },
 
