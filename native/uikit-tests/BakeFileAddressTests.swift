@@ -17,11 +17,15 @@ final class BakeFileAddressTests: XCTestCase {
     let mine = cases.filter { $0.os == "posix" }
     XCTAssertGreaterThan(mine.count, 60)
     for one in mine {
+      // Outside the assertion: XCTAssertEqual reports an error itself and does not pass it on.
+      let path: String
       do {
-        XCTAssertEqual(try BakeFileAddress.path(of: one.address), one.path, one.address)
+        path = try BakeFileAddress.path(of: one.address)
       } catch let refused as BakeFileAddress.Refused {
         XCTAssertTrue(one.error.map(refused.message.contains) ?? false, "\(one.address) gave \(refused.message)")
+        continue
       }
+      XCTAssertEqual(path, one.path, one.address)
     }
   }
 
