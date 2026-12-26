@@ -12,7 +12,8 @@ const { reactRenderer } = await import('./native-reconciler.js');
 const { Pressable, SafeAreaView, Text, View } = await import('./primitives.js');
 const { ActivityIndicator, CustomView, ScrollView, Switch, TextInput, defineCustomView } =
   await import('./components.js');
-const { createMockHost, createSignalSession, HANDLER_BUTTON, HANDLER_PRESS } = await import('@bake-native/core/host');
+const { createMockHost, createSignalSession, HANDLER_BUTTON, HANDLER_PRESS, HANDLER_PRESS_STATE } =
+  await import('@bake-native/core/host');
 const { encodeExtraInlineCss } = await import('../../core/src/signal/style-keys.js');
 const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
@@ -200,7 +201,8 @@ test('every Pressable stands for a <button>; a View does not, whatever its role'
   assert.deepEqual(masks, [
     HANDLER_BUTTON | HANDLER_PRESS,
     HANDLER_BUTTON | HANDLER_PRESS,
-    HANDLER_BUTTON,
+    // It takes its press and the core sends it to no one, so a button around it does not run.
+    HANDLER_BUTTON | HANDLER_PRESS | HANDLER_PRESS_STATE,
     HANDLER_PRESS,
   ]);
   assert.ok(!attrs.includes('data-bake-button'));
@@ -749,13 +751,13 @@ test('dynamic Pressable follows the press that shows, not the finger', () => {
     fire('onPressOut', { heldMs: 40 });
     assert.deepEqual(take(), ['in', 'look on', 'onClick', 'out', 'look off']);
     // The long press counts from the touch, not from the look.
-    fire('onPressIn', { heldMs: 100 });
+    fire('onPressIn', { heldMs: 100, useUp: () => seen.push('used up') });
     vi.advanceTimersByTime(399);
     assert.deepEqual(take(), ['in', 'look on']);
     vi.advanceTimersByTime(1);
     fire('onPressOut', { heldMs: 600 });
-    fire('onClick');
-    assert.deepEqual(take(), ['long', 'out', 'look off'], 'a long press is no click');
+    // The core keeps the click of a press that is used up (tests/nested-press).
+    assert.deepEqual(take(), ['used up', 'long', 'out', 'look off'], 'a long press is no click');
     // Disabled by its own handler: the look still goes.
     fire('onPressIn', { heldMs: 0 });
     render({ disabled: true });
