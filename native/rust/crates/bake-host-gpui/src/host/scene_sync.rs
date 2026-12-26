@@ -38,6 +38,16 @@ impl BakeDesktopHost {
     }
 
     pub fn commit_current(&mut self) -> CommitStats {
+        self.commit_page(false)
+    }
+
+    /// The commit of a drawn frame. Only it tells the app of scrolls, so there is one event per frame.
+    pub fn commit_frame(&mut self) -> CommitStats {
+        self.doc.host.scrolled.frame_starts();
+        self.commit_page(true)
+    }
+
+    fn commit_page(&mut self, frame: bool) -> CommitStats {
         let w = self.doc.viewport_w;
         let h = self.doc.viewport_h;
         let mut last_stats = CommitStats::default();
@@ -85,8 +95,8 @@ impl BakeDesktopHost {
             last_stats = unsafe { self.doc.commit(w, h) };
             self.sync_lists_for_this_frame();
         }
-        // A handler that answers with a shorter content is heard at the next commit.
-        if self.report_limited_scrolls() {
+        // A handler that scrolls is heard in the next frame.
+        if frame && self.tell_scrolls() {
             last_stats = unsafe { self.doc.commit(w, h) };
             self.sync_lists_for_this_frame();
         }
@@ -316,7 +326,7 @@ impl BakeDesktopHost {
         if self.viewport_changed(w, h, dpr) {
             self.set_viewport(w, h, dpr);
         }
-        self.commit_current();
+        self.commit_frame();
         unsafe {
             build_scene_frame_split(
                 &self.doc,
