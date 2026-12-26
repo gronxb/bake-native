@@ -15,14 +15,12 @@ pub use height_index::HeightIndex;
 use std::collections::HashMap;
 
 use bake_core::list_empty_rows::{EmptyRows, EmptyRun, ListPlace};
-use bake_core::list_place::{Keep, RowsCommand, row_after_edits, rows_change_between};
+use bake_core::list_goal::{self, Goal, Request, STICKY_BOTTOM_THRESHOLD};
+use bake_core::list_place::{Keep, RowsCommand, rows_change_between};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED,
     BAKE_LIST_FLAG_STICKY_BOTTOM, LIST_NEWS_ASK, LIST_NEWS_NO_SLOT, LIST_NEWS_STOP,
 };
-
-/// Distance in logical px from the bottom edge within which `stickyToBottom` stays pinned.
-pub const STICKY_BOTTOM_THRESHOLD: f32 = 24.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SlotEvent {
@@ -100,15 +98,10 @@ pub struct GpuiVirtualListState {
     /// ends when the reader scrolls, and when rows came or went between the row there and the one that
     /// keeps its place.
     holds_top: bool,
-    /// Where a scroll of the app goes on to when an end of the content limited it, when its row is to be measured
-    /// again, or when it came before the list had a size. It ends when the rows in view have their height.
-    scroll_goal: Option<ScrollGoal>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum ScrollGoal {
-    Row(usize),
-    End,
+    /// Where a scroll of the app goes on to ([`list_goal`]).
+    goal: Goal,
+    /// [`list_goal::view_edge`]
+    edge: f32,
 }
 
 impl Default for GpuiVirtualListState {
@@ -172,8 +165,14 @@ impl GpuiVirtualListState {
             told_short: false,
             initialized_sticky: false,
             holds_top: false,
-            scroll_goal: None,
+            goal: Goal::None,
+            edge: list_goal::view_edge(1.0),
         }
+    }
+
+    /// The size of a device pixel in the unit of the offsets.
+    pub(crate) fn set_pixel(&mut self, pixel: f32) {
+        self.edge = list_goal::view_edge(pixel);
     }
 
     /// Synchronize config, pool size, and viewport, returning any `(Bind | Unbind)` events.
@@ -201,6 +200,7 @@ impl GpuiVirtualListState {
         if cfg.sticky_to_bottom && !was_sticky {
             self.is_pinned_to_bottom = true;
             self.initialized_sticky = false;
+            self.goal = Goal::None;
         } else if !cfg.sticky_to_bottom {
             self.is_pinned_to_bottom = false;
         }
@@ -224,11 +224,9 @@ impl GpuiVirtualListState {
         // Update height index while preserving measured heights in dynamic mode.
         self.heights.resize(self.item_count, self.item_height, self.dynamic_height);
 
-        // Rows at the end leave a row where it is. The end of before is no longer one.
-        self.scroll_goal = self.scroll_goal.filter(|goal| match goal {
-            ScrollGoal::Row(row) => *row < self.item_count,
-            ScrollGoal::End => self.item_count == old_count,
-        });
+        if self.item_count != old_count {
+            self.goal = list_goal::after_rows(self.goal, &[], self.item_count as u32, false);
+        }
 
         // Unbind any slot whose bound row is now out of range (including `item_count == 0`).
         for (slot_idx, row_opt) in self.slot_to_row.iter_mut().enumerate() {
@@ -259,14 +257,10 @@ impl GpuiVirtualListState {
         } else if self.sticky_to_bottom && self.is_pinned_to_bottom && self.item_count > old_count {
             // Streaming append while pinned: advance immediately to the new bottom.
             self.scroll_offset = new_max;
-        } else if let Some(goal) = self.scroll_goal
-            && viewport_len > 0.0
-            && !(self.sticky_to_bottom && self.is_pinned_to_bottom)
+        } else if viewport_len > 0.0
+            && let Some((request, target)) = self.target_of_goal(viewport_len)
         {
-            events.extend(match goal {
-                ScrollGoal::Row(row) => self.scroll_to_index(row, viewport_len),
-                ScrollGoal::End => self.scroll_to(new_max, viewport_len),
-            });
+            events.extend(self.go(request, target, viewport_len));
         } else if self.inverted && self.item_count != old_count && !self.is_pinned_to_bottom && viewport_len > 0.0 {
             // Older rows came or went above the screen: an inverted list counts from its end.
             let added = new_content_len - old_content_len;
@@ -291,7 +285,7 @@ impl GpuiVirtualListState {
             _ => 0.0,
         };
         if self.holds_top {
-            let upper = self.scroll_offset - self.row_content_offset(0, viewport_len) + 0.5;
+            let upper = self.scroll_offset - self.row_content_offset(0, viewport_len) + self.edge;
             let upper = self.heights.row_at_offset(upper) as u32;
             self.holds_top = match rows.keep {
                 Keep::Row { old, .. } => !rows_change_between(&rows.edits, upper, old),
@@ -299,13 +293,8 @@ impl GpuiVirtualListState {
             };
         }
         // `sync_config_with_viewport` scrolls to the new place of the goal.
-        let follows_end = self.sticky_to_bottom && self.is_pinned_to_bottom;
-        self.scroll_goal = match self.scroll_goal {
-            Some(ScrollGoal::Row(row)) if !follows_end => {
-                row_after_edits(&rows.edits, row as u32).map(|row| ScrollGoal::Row(row as usize))
-            }
-            _ => None,
-        };
+        let stays_at_start = rows.keep == Keep::Start && viewport_len > 0.0;
+        self.goal = list_goal::after_rows(self.goal, &rows.edits, cfg.item_count as u32, stays_at_start);
         self.heights.apply_edits(&rows.edits, cfg.item_count);
         self.item_count = cfg.item_count;
 
@@ -341,14 +330,44 @@ impl GpuiVirtualListState {
             return Vec::new();
         }
         let row = index.min(self.item_count - 1);
-        let target = self.offset_of_row(row, viewport_len);
-        let events = self.scroll_to(target, viewport_len);
-        let limited = (target - self.scroll_offset).abs() > 0.5;
-        // An empty row that is to be measured again pushes the others away, and not itself.
-        let moves = limited || self.heights.waits(row);
-        self.scroll_goal =
-            (moves && self.waits_for_heights(viewport_len) || viewport_len <= 0.0).then_some(ScrollGoal::Row(row));
-        events
+        self.go(Request::Row(row as u32), self.offset_of_row(row, viewport_len), viewport_len)
+    }
+
+    pub fn scroll_to_end(&mut self, viewport_len: f32) -> Vec<SlotEvent> {
+        if self.item_count == 0 {
+            return Vec::new();
+        }
+        self.go(Request::End, self.max_scroll(viewport_len), viewport_len)
+    }
+
+    /// Where the goal is with the heights known now.
+    fn target_of_goal(&self, viewport_len: f32) -> Option<(Request, f32)> {
+        match self.goal {
+            Goal::None => None,
+            Goal::Row(row) => Some((Request::Row(row), self.offset_of_row(row as usize, viewport_len))),
+            Goal::End => Some((Request::End, self.max_scroll(viewport_len))),
+        }
+    }
+
+    /// Scrolls to `target`, as near as the ends of the content let it, and binds the slots again.
+    fn go(&mut self, request: Request, target: f32, viewport_len: f32) -> Vec<SlotEvent> {
+        let end = self.max_scroll(viewport_len);
+        let started = list_goal::start(request, self.sticky_to_bottom, target, end);
+        self.goal = started.goal;
+        self.scroll_offset = target.clamp(0.0, end);
+        self.holds_top = true;
+        self.is_pinned_to_bottom = started.pins;
+        self.initialized_sticky |= self.sticky_to_bottom || self.inverted;
+        self.end_goal_when_there(viewport_len);
+        self.rebind_window(viewport_len)
+    }
+
+    fn end_goal_when_there(&mut self, viewport_len: f32) {
+        if self.goal != Goal::None
+            && list_goal::is_over(self.goal, false, viewport_len, self.rows_in_view_are_measured(viewport_len))
+        {
+            self.goal = Goal::None;
+        }
     }
 
     /// Where `scrollToIndex` puts `row`, before the ends of the content limit it.
@@ -357,11 +376,10 @@ impl GpuiVirtualListState {
         if self.inverted { top + self.row_height(row) - viewport_len.max(0.0) } else { top }
     }
 
-    fn waits_for_heights(&self, viewport_len: f32) -> bool {
-        self.dynamic_height && (viewport_len <= 0.0 || !self.rows_in_view_are_measured(viewport_len))
-    }
-
     fn rows_in_view_are_measured(&self, viewport_len: f32) -> bool {
+        if !self.dynamic_height {
+            return true;
+        }
         let (start, end) = self.window(viewport_len, 0);
         // The window has the empty rows at one edge alone.
         let start = (0..start).rev().take_while(|&row| self.row_height(row) == 0.0).last().unwrap_or(start);
@@ -386,11 +404,8 @@ impl GpuiVirtualListState {
             let new_max = self.max_scroll(viewport_len);
             let offset = if self.sticky_to_bottom && self.is_pinned_to_bottom {
                 new_max
-            } else if let Some(goal) = self.scroll_goal {
-                match goal {
-                    ScrollGoal::Row(row) => self.offset_of_row(row, viewport_len),
-                    ScrollGoal::End => new_max,
-                }
+            } else if let Some((_, target)) = self.target_of_goal(viewport_len) {
+                target
             } else if pushes {
                 self.scroll_offset + delta
             } else {
@@ -399,9 +414,7 @@ impl GpuiVirtualListState {
             self.scroll_offset = offset.clamp(0.0, new_max);
         }
         // Also a height equal to the estimate may be the last one that the goal waits for.
-        if self.scroll_goal.is_some() && self.rows_in_view_are_measured(viewport_len) {
-            self.scroll_goal = None;
-        }
+        self.end_goal_when_there(viewport_len);
         delta.is_some() || (was_asked_again && self.empty_row_waits)
     }
 
@@ -437,17 +450,17 @@ impl GpuiVirtualListState {
         if self.row_height(row) == 0.0 {
             if self.inverted || (self.sticky_to_bottom && !self.holds_top) {
                 let at_start = self.max_scroll(viewport_len) - self.scroll_offset <= 0.5;
-                return at_start || bottom < self.scroll_offset + viewport_len.max(0.0) - 0.5;
+                return at_start || bottom < self.scroll_offset + viewport_len.max(0.0) - self.edge;
             }
-            return self.scroll_offset > 0.0 && top <= self.scroll_offset + 0.5;
+            return self.scroll_offset > 0.0 && top <= self.scroll_offset + self.edge;
         }
         // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
         if self.inverted || (self.sticky_to_bottom && !self.holds_top) {
-            return bottom <= self.scroll_offset + viewport_len.max(0.0) + 0.5;
+            return bottom <= self.scroll_offset + viewport_len.max(0.0) + self.edge;
         }
         // The estimate of a row was never on the screen, so its first height moves nothing below it.
         // A row that grows later keeps its own top, where it is the first one in view.
-        top < self.scroll_offset && !(self.heights.is_measured(row) && bottom > self.scroll_offset)
+        top < self.scroll_offset && !(self.heights.is_measured(row) && bottom > self.scroll_offset + self.edge)
     }
 
     #[inline]
@@ -505,26 +518,12 @@ impl GpuiVirtualListState {
 
     /// Update scroll offset (clamped to `[0, max_scroll]`) and recycle any out-of-window slots
     /// to cover newly visible rows. Returns exact `(Bind | Unbind)` events to dispatch to JS.
-    /// `scrollToEnd` sends an offset at or below the end.
     pub fn scroll_to(&mut self, next_offset: f32, viewport_len: f32) -> Vec<SlotEvent> {
-        let end = self.max_scroll(viewport_len);
-        let clamped = next_offset.clamp(0.0, end);
-        self.scroll_offset = clamped;
-        let to_end = next_offset > 0.0 && next_offset >= end - 0.5;
-        self.scroll_goal = (to_end && self.waits_for_heights(viewport_len)).then_some(ScrollGoal::End);
-        self.holds_top = true;
-        if self.sticky_to_bottom {
-            self.is_pinned_to_bottom = self.is_at_bottom(viewport_len);
-            self.initialized_sticky = true;
-        } else if self.inverted {
-            self.initialized_sticky = true;
-        }
-        self.rebind_window(viewport_len)
+        self.go(Request::Offset, next_offset, viewport_len)
     }
 
     pub fn scroll_by(&mut self, delta: f32, viewport_len: f32) -> Vec<SlotEvent> {
         let events = self.scroll_to(self.scroll_offset + delta, viewport_len);
-        self.scroll_goal = None;
         self.holds_top = false;
         events
     }
@@ -646,6 +645,7 @@ impl GpuiVirtualListState {
             viewport: viewport_len.max(0.0),
             max_scroll: self.max_scroll(viewport_len),
             inverted: self.inverted,
+            edge: self.edge,
         };
         let (mut empty, mut from) = (std::mem::take(&mut self.empty), start);
         empty.runs.clear();

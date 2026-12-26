@@ -13,18 +13,18 @@ pub(super) struct ScrollWish {
 #[derive(Clone, Copy)]
 enum Target {
     Offset { x: f32, y: f32, animated: bool },
-    /// `scrollToIndex` of a list. The host reads the attribute after the commit and knows the heights of the rows.
+    /// `scrollToIndex` or `scrollToEnd` of a list. The host reads the attribute after the commit and knows the heights
+    /// of the rows.
     Row,
 }
 
 impl DocCore {
-    /// Keeps `to` for the next commit and returns the wish that it replaces.
-    fn wish(&mut self, node: *mut Node, to: Target) -> Option<Target> {
-        if let Some(wish) = self.scroll_wishes.iter_mut().find(|wish| wish.node == node) {
-            return Some(std::mem::replace(&mut wish.to, to));
+    /// Keeps `to` for the next commit, in place of the wish before it.
+    fn wish(&mut self, node: *mut Node, to: Target) {
+        match self.scroll_wishes.iter_mut().find(|wish| wish.node == node) {
+            Some(wish) => wish.to = to,
+            None => self.scroll_wishes.push(ScrollWish { node, to }),
         }
-        self.scroll_wishes.push(ScrollWish { node, to });
-        None
     }
 
     /// Call after a list got a new `data-bake-scroll-index`.
@@ -32,6 +32,14 @@ impl DocCore {
         if (*node).get_attr(SCROLL_INDEX).is_some() {
             self.wish(node, Target::Row);
             visit_list(node);
+        }
+    }
+
+    /// An offset for a list came later than the command in its attribute. The host may not have read that yet, or may
+    /// still be on the way to its row.
+    unsafe fn end_scroll_index(&mut self, node: *mut Node) {
+        if (*node).kind == Tag::List && (*node).get_attr(SCROLL_INDEX).is_some() {
+            (*node).set_attr(SCROLL_INDEX, None);
         }
     }
 
@@ -87,10 +95,8 @@ impl<H: NativeHostConfig> Doc<H> {
             self.scroll_now(node, x, y, animated);
             return false;
         }
-        if let Some(Target::Row) = self.wish(node, Target::Offset { x, y, animated }) {
-            // The hosts have not read it yet. This wish came later.
-            (*node).set_attr(SCROLL_INDEX, None);
-        }
+        self.end_scroll_index(node);
+        self.wish(node, Target::Offset { x, y, animated });
         true
     }
 
@@ -105,17 +111,22 @@ impl<H: NativeHostConfig> Doc<H> {
         // would leave `node.scroll_x/scroll_y` permanently out of sync with the painted view.
         let (x, y) = self.within_scroll_range(node, x, y);
         self.forget_scroll_wish(node);
+        self.end_scroll_index(node);
         self.set_scroll_offset(node, x, y);
         self.tell_scroll(node, animated);
     }
 
-    /// Call at the end of a commit, before `tell_scroll_moves`. A wish that changes nothing tells the host nothing.
+    /// Call at the end of a commit, before `tell_scroll_moves`. A wish that changes nothing tells the host nothing,
+    /// but a list may be on the way to a row, and that ends.
     pub(super) unsafe fn settle_scroll_wishes(&mut self) {
         for i in 0..self.scroll_wishes.len() {
             let ScrollWish { node, to } = self.scroll_wishes[i];
             let Target::Offset { x, y, animated } = to else { continue };
             let (x, y) = self.within_new_range(node, x, y);
             if (x, y) == ((*node).scroll_x, (*node).scroll_y) {
+                if (*node).kind == Tag::List && !self.scroll_moves.contains(&node) {
+                    self.tell_scroll(node, false);
+                }
                 continue;
             }
             if !animated {

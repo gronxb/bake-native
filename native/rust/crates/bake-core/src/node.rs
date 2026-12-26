@@ -12,6 +12,7 @@ use crate::controls::{ControlKind, ControlState};
 use crate::custom_view::CustomViewData;
 use crate::doc::ReleaseQueue;
 use crate::layout::LayoutNodeId;
+use crate::list_goal::Request;
 use crate::style::{Applied, InheritedStyle, StyleComputed, StyleSpecified};
 use crate::tags::{
     Tag, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_FLEX, VIEW_KIND_CONTROL, VIEW_KIND_SCROLL,
@@ -469,20 +470,25 @@ pub unsafe fn is_in_unbound_list_slot(mut node: *const Node) -> bool {
     false
 }
 
-/// Parse `<bake-list data-bake-scroll-index="seq:index:animated:rows">` into `(seq, index, animated)`.
-/// JavaScript counted `index` in the rows after change `rows`. The one here counts in the rows of now.
+/// Parse `<bake-list data-bake-scroll-index="seq:index:animated:rows">` into `(seq, row, animated)`. `index` is `end`
+/// for the end. JavaScript counted it in the rows after change `rows`. The one here counts in the rows of now.
 ///
 /// # Safety
 /// `list` must be live.
-pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, u32, bool)> {
+pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, Request, bool)> {
     let raw = (*list).get_attr("data-bake-scroll-index")?;
     let mut parts = raw.split(':');
     let seq = parts.next()?.parse::<u32>().ok()?;
-    let index = parts.next()?.parse::<u32>().ok()?;
+    let index = parts.next()?;
     let animated = parts.next().is_some_and(|v| v == "1" || v == "true");
     let rows = parts.next().and_then(|rows| rows.parse().ok());
-    let index = rows.map_or(index, |rows| crate::list_place::row_now(list, index, rows));
-    if seq > 0 { Some((seq, index, animated)) } else { None }
+    let request = if index == "end" {
+        Request::End
+    } else {
+        let index = index.parse::<u32>().ok()?;
+        Request::Row(rows.map_or(index, |rows| crate::list_place::row_now(list, index, rows)))
+    };
+    if seq > 0 { Some((seq, request, animated)) } else { None }
 }
 
 /// Where a virtualized `<List>`'s slot sits in the list's content: either the exact content-space

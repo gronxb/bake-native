@@ -305,7 +305,7 @@ fn a_scroll_to_an_empty_row_with_a_new_item_waits_for_its_height() {
         list.update_measured_size(20, 40.0, 120.0);
         let top = list.row_content_offset(20, 120.0) - list.scroll_offset;
         assert_eq!(top, if inverted { 80.0 } else { 0.0 }, "inverted {inverted}");
-        assert!(list.scroll_goal.is_none(), "it is over");
+        assert_eq!(list.goal, Goal::None, "it is over");
     }
 }
 
@@ -334,7 +334,7 @@ fn a_scroll_to_a_row_before_the_list_has_a_size_ends_at_that_row() {
 fn a_scroll_to_the_end_before_the_list_has_a_size_ends_at_the_end() {
     let (cfg, _) = list_of_41(false);
     let mut list = GpuiVirtualListState::new_with_config(cfg, 12);
-    list.scroll_to(1640.0, 0.0);
+    list.scroll_to_end(0.0);
     let _ = list.sync_config_with_viewport(cfg, 12, 120.0);
     measure_slots(&mut list, 50.0);
     assert_eq!(list.scroll_offset, list.max_scroll(120.0));
@@ -407,7 +407,7 @@ fn a_scroll_of_the_app_ends_where_the_table_says() {
         };
         let (mut cfg, mut list) = list_of_41(case["inverted"] == true);
         match case["goal"].as_i64().unwrap() {
-            -1 => list.scroll_to(list.max_scroll(120.0), 120.0),
+            -1 => list.scroll_to_end(120.0),
             row => list.scroll_to_index(row as usize, 120.0),
         };
         cfg.item_count = case["count"].as_u64().unwrap() as usize;
@@ -645,10 +645,10 @@ fn a_closed_section_opens_whatever_the_number_of_sections() {
 fn a_scroll_to_a_row_is_over_when_a_row_in_view_is_measured_and_empty() {
     let (_, mut list) = list_of_41(false);
     list.scroll_to_index(40, 120.0);
-    assert!(list.scroll_goal.is_some(), "SETUP: no row there has its height");
+    assert_ne!(list.goal, Goal::None, "SETUP: no row there has its height");
     settle(&mut list, 120.0, &|row| if row == 39 { 0.0 } else { 50.0 });
     assert_eq!(list.row_height(39), 0.0, "SETUP");
-    assert_eq!(list.scroll_goal, None);
+    assert_eq!(list.goal, Goal::None);
     assert_eq!(list.scroll_offset, list.max_scroll(120.0));
 }
 

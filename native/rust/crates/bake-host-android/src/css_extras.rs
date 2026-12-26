@@ -421,7 +421,9 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
         );
         inst.list_rows_seq_cache.borrow_mut().insert(view_key, (first, rows.seq));
     }
-    if let Some((seq, index, animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
+    if let Some((seq, bake_core::list_goal::Request::Row(index), animated)) =
+        bake_core::node::parse_list_scroll_index_attr(node)
+    {
         let prev = inst
             .list_scroll_index_seq_cache
             .borrow()

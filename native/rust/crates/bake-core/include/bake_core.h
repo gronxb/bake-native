@@ -104,6 +104,12 @@ typedef struct bake_node bake_node;
 #define BAKE_LIST_NEWS_STOP      1u
 #define BAKE_LIST_NEWS_NO_SLOT   2u
 
+/* The goal of a scroll in a list, in place of a row: none, the end, "the list follows its end now", an offset. */
+#define BAKE_LIST_GOAL_NONE      (-1)
+#define BAKE_LIST_GOAL_END       (-2)
+#define BAKE_LIST_GOAL_PINNED    (-3)
+#define BAKE_LIST_GOAL_OFFSET    (-4)
+
 /* Accessibility flags bitmask for bake_a11y_props.flags */
 #define BAKE_A11Y_HIDDEN       (1u << 0)
 #define BAKE_A11Y_DISABLED     (1u << 1)

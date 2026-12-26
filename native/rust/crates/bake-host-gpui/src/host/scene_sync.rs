@@ -5,6 +5,7 @@
 
 use bake_core::doc::CommitStats;
 use bake_core::list_empty_rows::{changed_items, newest_items_seq};
+use bake_core::list_goal::Request;
 use bake_core::node::Node;
 use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, LIST_ASKS_FOR_ITEMS};
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
@@ -177,6 +178,7 @@ impl BakeDesktopHost {
                 let is_new = slot.list.is_none();
                 let mut vl = slot.list.take().unwrap_or_else(|| Box::new(GpuiVirtualListState::new_with_config(cfg, pool)));
 
+                vl.set_pixel(1.0 / self.doc.dpr);
                 let mut events = Vec::new();
 
                 // C2: Measure currently bound slots BEFORE applying any scroll/config rebinding so
@@ -230,11 +232,14 @@ impl BakeDesktopHost {
                     events.extend(vl.scroll_to(offset, vp_len));
                 }
 
-                // C4: Apply dynamic `ListHandle.scrollToIndex` command using exact measured heights.
-                if let Some((seq, index, _animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
+                // C4: Apply the dynamic `scrollToIndex` and `scrollToEnd` using exact measured heights.
+                if let Some((seq, request, _animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
                     if seq != vl.last_scroll_index_seq {
                         vl.last_scroll_index_seq = seq;
-                        events.extend(vl.scroll_to_index(index as usize, vp_len));
+                        events.extend(match request {
+                            Request::Row(row) => vl.scroll_to_index(row as usize, vp_len),
+                            _ => vl.scroll_to_end(vp_len),
+                        });
                     }
                 }
 

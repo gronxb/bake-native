@@ -8,6 +8,7 @@ use bake_core::list_place::{
     Keep, RowEdit, RowsCommand, list_rows_command, move_with_rows, newest_rows_seq, row_after_edits, row_that_stays,
     rows_change_between,
 };
+use bake_core::list_goal::Request;
 use bake_core::node::{Node, parse_list_scroll_index_attr};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED, BAKE_LIST_FLAG_STICKY_BOTTOM, StyleKey, UNIT_POINT,
@@ -183,12 +184,13 @@ fn the_index_of_a_scroll_counts_in_the_rows_that_javascript_had() {
             doc.set_attr(list, "data-bake-scroll-index", Some(command));
             parse_list_scroll_index_attr(list).unwrap()
         };
-        assert_eq!(index("1:20:1:6"), (1, 20, true), "nothing came after it");
-        assert_eq!(index("2:20:0:5"), (2, 19, false));
-        assert_eq!(index("3:20:1:4"), (3, 21, true), "two changes came after it");
-        assert_eq!(index("4:1:1:5"), (4, 1, true), "the row went, and another is in its place");
-        assert_eq!(index("5:20:1:2"), (5, 20, true), "a change is missing");
-        assert_eq!(index("6:20:1"), (6, 20, true), "it does not say which rows");
+        assert_eq!(index("1:20:1:6"), (1, Request::Row(20), true), "nothing came after it");
+        assert_eq!(index("2:20:0:5"), (2, Request::Row(19), false));
+        assert_eq!(index("3:20:1:4"), (3, Request::Row(21), true), "two changes came after it");
+        assert_eq!(index("4:1:1:5"), (4, Request::Row(1), true), "the row went, and another is in its place");
+        assert_eq!(index("5:20:1:2"), (5, Request::Row(20), true), "a change is missing");
+        assert_eq!(index("7:end:1:6"), (7, Request::End, true));
+        assert_eq!(index("6:20:1"), (6, Request::Row(20), true), "it does not say which rows");
     }
 }
 

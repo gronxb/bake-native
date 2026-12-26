@@ -34,6 +34,7 @@ fn rest_after(history: &Value) -> f32 {
         inverted: history["inverted"] == true,
     };
     let mut list = GpuiVirtualListState::new_with_config(cfg, POOL);
+    list.set_pixel(1.0 / history["pixels"].as_f64().unwrap_or(1.0) as f32);
     let mut viewport = 0.0;
     let _ = list.sync_config_with_viewport(cfg, POOL, viewport);
     for step in history["steps"].as_array().unwrap() {
@@ -56,7 +57,7 @@ fn rest_after(history: &Value) -> f32 {
             list.scroll_to_index(row as usize, viewport);
         }
         if step["end"] == true {
-            list.scroll_to(list.max_scroll(viewport), viewport);
+            list.scroll_to_end(viewport);
         }
         if let Some(offset) = step["offset"].as_f64() {
             list.scroll_to(offset as f32, viewport);

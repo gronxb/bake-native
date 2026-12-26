@@ -29,6 +29,8 @@ pub struct ListPlace {
     pub viewport: f32,
     pub max_scroll: f32,
     pub inverted: bool,
+    /// [`crate::list_goal::view_edge`]
+    pub edge: f32,
 }
 
 impl ListPlace {
@@ -41,9 +43,9 @@ impl ListPlace {
             distance: (self.offset - top).max(top - end).max(0.0),
             // Between the viewport and the start of the list the last row of a run is the nearest one.
             from_end: if self.inverted {
-                self.max_scroll - self.offset > 0.5 && top >= end - 0.5
+                self.max_scroll - self.offset > 0.5 && top >= end - self.edge
             } else {
-                self.offset > 0.0 && top <= self.offset + 0.5
+                self.offset > 0.0 && top <= self.offset + self.edge
             },
         }
     }
@@ -166,7 +168,7 @@ mod tests {
 
     #[test]
     fn a_run_far_away_has_one_item() {
-        let place = ListPlace { offset: 1000.0, viewport: 200.0, max_scroll: 5000.0, inverted: false };
+        let place = ListPlace { offset: 1000.0, viewport: 200.0, max_scroll: 5000.0, inverted: false, edge: 0.5 };
         let runs = vec![place.run(0, 50, 100.0), place.run(60, 90, 1000.0), place.run(95, 99, 1300.0)];
         let mut empty = EmptyRows { runs, ..EmptyRows::default() };
         let found: Vec<_> = empty.runs.iter().map(|run| (run.distance, run.from_end)).collect();

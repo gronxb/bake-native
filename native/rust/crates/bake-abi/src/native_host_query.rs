@@ -439,7 +439,7 @@ pub unsafe extern "C" fn bake_native_list_empty_rows(
     out_rows: *mut u32,
     out_short: *mut bool,
 ) -> usize {
-    let place = bake_core::list_empty_rows::ListPlace { offset, viewport, max_scroll, inverted };
+    let place = bake_core::list_empty_rows::ListPlace { offset, viewport, max_scroll, inverted, edge: 0.5 };
     let runs = (0..run_count).map(|i| place.run(*runs.add(2 * i), *runs.add(2 * i + 1), *tops.add(i)));
     let marked = if marked_count == 0 { &[] } else { std::slice::from_raw_parts(marked, marked_count) };
     let is_marked = |row: u32| marked.binary_search(&row).is_ok();
@@ -477,7 +477,9 @@ pub unsafe extern "C" fn bake_native_node_list_commands(
     if list.is_null() || (*list).removed {
         return;
     }
-    if let Some((seq, index, animated)) = bake_core::node::parse_list_scroll_index_attr(list) {
+    if let Some((seq, bake_core::list_goal::Request::Row(index), animated)) =
+        bake_core::node::parse_list_scroll_index_attr(list)
+    {
         if !out_scroll_seq.is_null() {
             *out_scroll_seq = seq;
         }

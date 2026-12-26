@@ -6,6 +6,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
+use bake_core::list_goal::Request;
 use bake_core::node::Node;
 use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
@@ -445,7 +446,7 @@ fn the_last_wish_wins_in_a_list_without_a_stylesheet() {
         doc.scroll_to(list, 0., 100., false);
         doc.set_attr(list, "data-bake-scroll-index", Some("1:20:0"));
         assert!(doc.commit(W, H).nodes_visited > 0, "to 100, then to row 20: the host looks");
-        assert_eq!(bake_core::node::parse_list_scroll_index_attr(list), Some((1, 20, false)));
+        assert_eq!(bake_core::node::parse_list_scroll_index_attr(list), Some((1, Request::Row(20), false)));
 
         doc.host.calls.clear();
         doc.set_attr(list, "data-bake-scroll-index", Some("2:30:0"));
