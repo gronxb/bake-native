@@ -760,12 +760,3 @@ export function reactChecks(root, target, catalog = []) {
   };
   return { ...result, wrappers, plugin, lowerViews, intrinsicComponent };
 }
-
-// Reconciler probes an optional AbortController and supplies its own cache cancellation fallback.
-export function needsWebGlobal(ref, where) {
-  return !(
-    ref.guarded &&
-    ref.name === 'AbortController' &&
-    /\/react-reconciler\/cjs\/react-reconciler\.production\.js$/.test(where(ref.node.start).file)
-  );
-}

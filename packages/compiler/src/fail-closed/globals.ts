@@ -31,32 +31,30 @@ export const runtimeGlobals: string[] = /* @__PURE__ */ (() => [
   ...bundleByGlobal.keys(),
 ])();
 
-type Include = (ref: FreeReference, chunk: number) => boolean;
-
 /** The globals of a program that a bundle includes on demand. */
-function usageCollector(include?: Include) {
+function usageCollector() {
   const bundles = new Set<string>();
   const names = new Set<string>();
   return {
     usage: { bundles, names },
     /** Whether a read of this name could add something. */
     wanted: (name: string): boolean => bundleByGlobal.has(name) && !names.has(name),
-    add(ref: FreeReference, chunk: number): void {
+    add(ref: FreeReference): void {
       const bundle = bundleByGlobal.get(ref.name);
-      if (!bundle || (include && !include(ref, chunk))) return;
+      if (!bundle) return;
       bundles.add(bundle);
       names.add(ref.name);
     },
   };
 }
 
-export function globalUsage(programs: any[], include?: Include) {
-  const { usage, wanted, add } = usageCollector(include);
-  for (const [i, program] of programs.entries()) {
-    for (const ref of freeReferences(program)) add(ref, i);
+export function globalUsage(programs: any[]) {
+  const { usage, wanted, add } = usageCollector();
+  for (const program of programs) {
+    for (const ref of freeReferences(program)) add(ref);
     const reads: MemberRead[] = [];
     walkAst(program, (n, parent) => collectMemberRead(n, parent, wanted, reads));
-    for (const ref of readsOfGlobalObject(program, reads)) add(ref, i);
+    for (const ref of readsOfGlobalObject(program, reads)) add(ref);
   }
   return usage;
 }
@@ -66,20 +64,19 @@ export function globalUsage(programs: any[], include?: Include) {
  * `viewRef`, `visibility`, `customProperties`, and `globalUsage` in one `freeReferences`
  * + one `walkAst` per chunk instead of six separate full-bundle AST traversals.
  */
-export function scanBundleCapabilities(programs: any[], include?: Include) {
-  const { usage, wanted, add } = usageCollector(include);
+export function scanBundleCapabilities(programs: any[]) {
+  const { usage, wanted, add } = usageCollector();
   let elementApi = false;
   let viewRef = false;
   let visibility = false;
   let customProperties = false;
 
-  for (let i = 0; i < programs.length; i++) {
-    const program = programs[i];
+  for (const program of programs) {
     for (const ref of freeReferences(program)) {
       const rname = ref.name;
       if (rname === 'getComputedStyle' || rname === '__bakeActiveElement') elementApi = true;
       else if (rname === '__bakeDocument') visibility = true;
-      add(ref, i);
+      add(ref);
     }
     const reads: MemberRead[] = [];
     walkAst(program, (n, parent) => {
@@ -106,7 +103,7 @@ export function scanBundleCapabilities(programs: any[], include?: Include) {
         if (s === undefined || s.startsWith('--')) customProperties = true;
       }
     });
-    for (const ref of readsOfGlobalObject(program, reads)) add(ref, i);
+    for (const ref of readsOfGlobalObject(program, reads)) add(ref);
   }
 
   return {

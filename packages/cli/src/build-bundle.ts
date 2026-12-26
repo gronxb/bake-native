@@ -23,7 +23,7 @@ import {
   nativeWorkersPlugin,
   type CompiledWorkerChunk,
 } from './native-workers.ts';
-import { failClosed, throwErrors, type BuildFinding, sourcePosition, realpathOr } from './build-checks.ts';
+import { failClosed, throwErrors, type BuildFinding, realpathOr } from './build-checks.ts';
 import { toBundlerPlugins } from './plugin.ts';
 import {
   appViews,
@@ -337,25 +337,12 @@ export async function bundleNative(
   }
   const canvas = startCaps.canvas || renderedViews.has('canvas');
   const media = startCaps.media || renderedViews.has('bake-view-video');
-  // Decode a source map only when the renderer asks where a global came from.
-  const positions: ReturnType<typeof sourcePosition>[] = [];
-  const scanned = scanBundleCapabilities(programs, (ref, i) => {
-    if (!react) return true;
-    const chunk = initialChunks[i];
-    return react.needsWebGlobal(ref, (offset: number) => {
-      const locate = (positions[i] ??= sourcePosition(
-        chunk,
-        opts.root,
-        dirname(resolve(opts.root, 'dist', chunk.fileName)),
-      ));
-      return locate(offset);
-    });
-  });
+  const scanned = scanBundleCapabilities(programs);
   const elementApi = startCaps.elementApi || canvas || scanned.elementApi;
   const viewRef = startCaps.viewRef || scanned.viewRef;
   const usage = scanned.usage;
   const webSocket = startCaps.webSocket || usage.bundles.has('webSocket');
-  if (webSocket) webFetch = true; // WebSocket shares URL, DOMException and Blob with fetch.
+  if (webSocket) webFetch = true; // WebSocket shares Blob with fetch.
   else if (forced !== '1' && forced !== '0') webFetch = startWebFetch || usage.bundles.has('webFetch');
   const webCrypto = startCaps.webCrypto || usage.bundles.has('webCrypto');
   const dialogs = startCaps.dialogs || usage.bundles.has('dialogs');
