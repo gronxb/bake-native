@@ -26,7 +26,8 @@ import org.junit.Test
 
 /**
  * A page goes away while its pictures still load, its Modal is open and an exit runs. JavaScript keeps all handles, and
- * the memory is trimmed (#547). The root is smaller than the window and not at its corner. Needs the JNI libraries.
+ * the memory is trimmed (#547). The root is smaller than the window and not at its corner. It counts no nodes: only
+ * `RemovedPageTests` on iOS sees that they are freed in the end. Needs the JNI libraries.
  */
 class RemovedPageDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()

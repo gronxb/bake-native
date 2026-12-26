@@ -190,6 +190,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aParagraphWithoutAClampStaysInItsBox: 'all',
     aShadowIsDrawnUnderTwoStylesWithoutAClamp: 'all',
   },
+  RemovedPageDeviceTest: { aPageThatIsRemovedInTheMiddleOfItAllLeavesNothing: 'all' },
   ScrollBeforeLayoutDeviceTest: {
     aNewScrollViewTakesTheScrollOfItsFirstEvent: 'all',
     aScrollAfterNewRowsReachesTheNewEnd: 'all',
