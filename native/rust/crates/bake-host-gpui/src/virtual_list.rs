@@ -14,7 +14,7 @@ pub use height_index::HeightIndex;
 
 use std::collections::HashMap;
 
-use bake_core::list_empty_rows::{EmptyRows, ListPlace};
+use bake_core::list_empty_rows::{EmptyRows, EmptyRun, ListPlace};
 use bake_core::list_place::{Keep, RowsCommand, rows_change_between};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED,
@@ -513,7 +513,8 @@ impl GpuiVirtualListState {
         self.choose_empty_rows(start, end, viewport_len);
         let empty = &self.empty.rows;
         let shows = |row: usize| {
-            (start..end).contains(&row) && (self.heights.row_height(row) > 0.0 || empty.contains(&(row as u32)))
+            let in_window = (start..end).contains(&row) && self.heights.row_height(row) > 0.0;
+            in_window || empty.contains(&(row as u32))
         };
 
         // 1. Collect free/recyclable slots whose bound row is not shown.
@@ -560,7 +561,7 @@ impl GpuiVirtualListState {
         asks.into_iter().chain(short)
     }
 
-    /// Finds the empty rows in `start..end` that get one of the slots which the rows with a height leave.
+    /// Finds the empty rows that get one of the slots which the rows with a height in `start..end` leave.
     fn choose_empty_rows(&mut self, start: usize, end: usize, viewport_len: f32) {
         self.empty_row_waits = false;
         if self.heights.empty_rows() == 0 {
@@ -588,14 +589,43 @@ impl GpuiVirtualListState {
             from = to;
         }
         let limit = self.slot_to_row.len().saturating_sub(with_height);
-        let again = |row: u32| !self.heights.is_measured(row as usize);
+        let is_short = empty.runs.len() > limit;
+        if self.heights.waiting_rows() > 0 {
+            self.add_waiting_runs(place, start, end, &mut empty.runs);
+        }
+        let again = |row: u32| self.heights.waits(row as usize);
         empty.choose(again, limit);
         // The slots are what there is: a run too many has none.
         self.empty_row_waits = empty.waits || empty.rows.iter().skip(limit).any(|&row| again(row));
         empty.rows.truncate(limit);
         self.asks_for_items |= self.heights.empty_rows() > empty.rows.len();
-        self.short = empty.short && knows_heights;
+        self.short = is_short && knows_heights;
         self.empty = empty;
+    }
+
+    /// The runs outside `start..end` with a row to measure again, up to a viewport away. They may have a height
+    /// before the reader is there: a scroll that goes over them in one frame would never show their rows.
+    fn add_waiting_runs(&self, place: ListPlace, start: usize, end: usize, runs: &mut Vec<EmptyRun>) {
+        let empty = |row: &usize| self.row_height(*row) == 0.0;
+        let mut add = |from: usize, to: usize| {
+            if (from..to).any(|row| self.heights.waits(row)) {
+                runs.push(place.run(from as u32, to as u32, self.row_content_offset(from, place.viewport)));
+            }
+        };
+        let (mut to, mut left) = (start, place.viewport);
+        while to > 0 && left > 0.0 {
+            let from = (0..to).rev().take_while(empty).last().unwrap_or(to);
+            add(from, to);
+            to = from.saturating_sub(1);
+            left -= self.row_height(to);
+        }
+        let (mut from, mut left) = (end, place.viewport);
+        while from < self.item_count && left > 0.0 {
+            let to = (from..self.item_count).find(|row| !empty(row)).unwrap_or(self.item_count);
+            add(from, to);
+            from = to + 1;
+            left -= self.row_height(to);
+        }
     }
 
     pub(crate) fn viewport_len(&self, w: f32, h: f32) -> f32 {

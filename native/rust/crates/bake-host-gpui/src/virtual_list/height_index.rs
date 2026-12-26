@@ -11,6 +11,8 @@ pub struct HeightIndex {
     measured: Vec<bool>,
     bit: Vec<f32>,
     empty_rows: usize,
+    /// The empty rows that are to be measured again.
+    waiting_rows: usize,
 }
 
 impl HeightIndex {
@@ -24,6 +26,7 @@ impl HeightIndex {
             measured: Vec::new(),
             bit: Vec::new(),
             empty_rows: 0,
+            waiting_rows: 0,
         }
     }
 
@@ -67,6 +70,7 @@ impl HeightIndex {
             self.measured.resize(self.count, false);
             self.bit.resize(self.count + 1, 0.0);
         }
+        self.waiting_rows -= usize::from(self.waits(row));
         // Also a height equal to the default is a measured one.
         self.measured[row] = true;
         if diff.abs() <= 0.5 {
@@ -88,10 +92,21 @@ impl HeightIndex {
         self.empty_rows
     }
 
-    /// `row` may have another height now. It keeps the old one until it is measured.
+    /// Whether `row` is 0 high and to be measured again.
+    pub fn waits(&self, row: usize) -> bool {
+        self.row_height(row) == 0.0 && !self.is_measured(row)
+    }
+
+    /// How many rows are 0 high and to be measured again.
+    pub fn waiting_rows(&self) -> usize {
+        self.waiting_rows
+    }
+
+    /// The empty `row` may have a height now. It stays empty until it is measured.
     pub fn measure_again(&mut self, row: usize) {
-        if let Some(measured) = self.measured.get_mut(row) {
-            *measured = false;
+        if self.row_height(row) == 0.0 && self.is_measured(row) {
+            self.measured[row] = false;
+            self.waiting_rows += 1;
         }
     }
 
@@ -185,6 +200,7 @@ impl HeightIndex {
         self.bit.clear();
         self.bit.resize(self.count + 1, 0.0);
         self.empty_rows = self.deltas.iter().filter(|&&delta| self.default_height + delta == 0.0).count();
+        self.waiting_rows = (0..self.count).filter(|&row| self.waits(row)).count();
         for i in 1..=self.count {
             self.bit[i] += self.deltas[i - 1];
             let parent = i + (i & i.wrapping_neg());
@@ -251,6 +267,24 @@ mod tests {
             (0, heights.len())
         );
         assert_eq!(heights.deltas.capacity() + heights.measured.capacity() + heights.bit.capacity(), 0);
+    }
+
+    #[test]
+    fn the_waiting_rows_are_the_empty_ones_to_measure_again() {
+        let mut heights = HeightIndex::new(4, 10.0);
+        (0..3).for_each(|row| _ = heights.set_measured(row, 0.0));
+        assert_eq!((heights.empty_rows(), heights.waiting_rows()), (3, 0));
+        for row in [0, 1, 1, 2, 3, 9] {
+            heights.measure_again(row);
+        }
+        assert_eq!(heights.waiting_rows(), 3, "row 3 has a height");
+        heights.set_measured(0, 0.0);
+        heights.set_measured(1, 20.0);
+        assert_eq!((heights.empty_rows(), heights.waiting_rows()), (2, 1));
+        heights.apply_edits(&[RowEdit { at: 0, removed: 0, added: 1 }], 5);
+        assert_eq!((heights.empty_rows(), heights.waiting_rows(), heights.waits(3)), (2, 1, true));
+        heights.apply_edits(&[RowEdit { at: 3, removed: 1, added: 0 }], 4);
+        assert_eq!((heights.empty_rows(), heights.waiting_rows()), (1, 0));
     }
 
     #[test]
