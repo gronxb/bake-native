@@ -94,7 +94,7 @@ impl Offsets {
             offset.at = (after(from.0, old.0, new.0, pixel, now.0), after(from.1, old.1, new.1, pixel, now.1));
             if item == 0 && (rtl || self.rtl) {
                 // A right-to-left page starts at its right end, and x counts from the left. The way from the start
-                // stays. A page that turns around was not scrolled sideways: no history does that (undecided limit).
+                // stays. A page that turns around stands at its start (Chromium 159.0.8154.6, at scales 1 and 2.625).
                 let way = if rtl == self.rtl { (old.0 - from.0).min(new.0) } else { 0. };
                 let x = if rtl { new.0 - way } else { 0. };
                 // The sum of three numbers is not the same in all bits.
@@ -135,8 +135,6 @@ pub fn with_scrolls(seed: u64, history: Vec<Step>) -> Vec<Step> {
     let mut pick = picker(seed + 1_000_000);
     let (mut scrollers, mut all) = (vec![0, 0], Vec::new());
     for step in history {
-        // No page turns to right-to-left here, see `scrollers` for the ones that always are.
-        let step = if step == Step::Settings(RTL) { Step::Settings(0) } else { step };
         if let Step::Create { id, kind: Kind::Scroll, .. } = step { scrollers.push(id) }
         all.push(step);
         if step == Step::Commit && pick(2) == 0 {
@@ -148,7 +146,8 @@ pub fn with_scrolls(seed: u64, history: Vec<Step>) -> Vec<Step> {
     all
 }
 
-/// A page with a scroller, which half of the time holds another one. Each fourth page is right-to-left from its first commit on.
+/// A page with a scroller, which half of the time holds another one. Each fourth page is right-to-left from its
+/// first commit on, and each fourth one turns around.
 pub fn scrollers(seed: u64, commits: usize) -> Vec<Step> {
     let mut pick = picker(seed);
     let create = |id, kind, parent, text| Step::Create { id, kind, parent, at: 9, class: 0, text };
@@ -195,7 +194,7 @@ pub fn scrollers(seed: u64, commits: usize) -> Vec<Step> {
                 }
                 18..=19 => Step::Move { node: scroller, parent: if scroller == 7 { [3, 5][pick(2)] } else { [0, 1, 5][pick(3)] }, at: pick(3) },
                 20 => Step::Window(pick(4)),
-                21 => Step::Settings(if rtl { RTL } else { [0, 1, 2, 4][pick(4)] }),
+                21 => Step::Settings(if rtl { RTL } else { [0, 1, 2, 4, RTL][pick(if seed % 4 == 1 { 5 } else { 4 })] }),
                 22 => {
                     id += 1;
                     create(id, Kind::Text, content, 1 + pick(4))
