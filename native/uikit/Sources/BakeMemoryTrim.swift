@@ -61,8 +61,8 @@ final class BakeMemoryTrim {
     endFrame()
     posted = true
     waitsForFrame = inNextFrame
-    turn += 1
-    let turn = turn
+    self.turn += 1
+    let turn = self.turn
     if !inNextFrame {
       soon { [weak self] in self?.step(turn) }
     } else if let nextFrame {
