@@ -72,6 +72,16 @@ impl Chat {
         unsafe { self.host.document_mut().set_attr(self.list, "data-bake-scroll-index", Some("1:end:0:0")) };
     }
 
+    /// The answer in the last row gets longer.
+    fn last_row_grows(&mut self, by: f32) {
+        unsafe {
+            let slots = (*self.list).children.clone();
+            let last = slots.into_iter().find(|&slot| (*slot).list_slot_row() == Some(self.rows - 1));
+            let last = last.expect("SETUP: the last row has a slot");
+            self.host.document_mut().set_style(last, StyleKey::Height, f64::from(ROW + by), 0);
+        }
+    }
+
     fn rest(&mut self) {
         for _ in 0..20 {
             let _ = self.host.build_scene(300.0, 200.0, 1.0);
@@ -88,12 +98,9 @@ impl Chat {
 }
 
 /// How far the end is below the list when the message is there, and when the answer came in a later commit.
-fn below(scroll: fn(&mut Chat), first: bool) -> [f32; 2] {
+fn below_new_rows(scroll: fn(&mut Chat)) -> [f32; 2] {
     let mut chat = Chat::at_its_end();
     scroll(&mut chat);
-    if !first {
-        chat.rest();
-    }
     chat.add(3);
     chat.rest();
     let message = chat.place().1;
@@ -102,22 +109,34 @@ fn below(scroll: fn(&mut Chat), first: bool) -> [f32; 2] {
     [message, chat.place().1]
 }
 
-#[test]
-fn a_scroll_to_the_end_by_offset_follows_rows_of_the_same_commit() {
-    assert_eq!(below(Chat::scroll_by_offset, true), [0.0, 0.0]);
+/// How far the end is below the list when the last row grew by 40 after the scroll. New rows would not show whether the
+/// list follows: a list that stands at its end goes to the new end with them in any case.
+fn below_a_row_that_grew(scroll: fn(&mut Chat)) -> f32 {
+    let mut chat = Chat::at_its_end();
+    scroll(&mut chat);
+    chat.rest();
+    chat.last_row_grows(40.0);
+    chat.rest();
+    assert_eq!(chat.place().0 + chat.place().1, ROWS as f32 * ROW + 40.0 - VIEW, "SETUP: the row has its new height");
+    chat.place().1
 }
 
 #[test]
-fn a_scroll_to_the_end_by_offset_follows_rows_of_a_later_commit() {
-    assert_eq!(below(Chat::scroll_by_offset, false), [0.0, 0.0]);
+fn a_scroll_to_the_end_by_offset_follows_rows_of_the_same_commit() {
+    assert_eq!(below_new_rows(Chat::scroll_by_offset), [0.0, 0.0]);
+}
+
+#[test]
+fn a_scroll_to_the_end_by_offset_follows_a_row_that_grows_later() {
+    assert_eq!(below_a_row_that_grew(Chat::scroll_by_offset), 0.0);
 }
 
 #[test]
 fn scroll_to_end_follows_rows_of_the_same_commit() {
-    assert_eq!(below(Chat::scroll_by_command, true), [0.0, 0.0]);
+    assert_eq!(below_new_rows(Chat::scroll_by_command), [0.0, 0.0]);
 }
 
 #[test]
-fn scroll_to_end_follows_rows_of_a_later_commit() {
-    assert_eq!(below(Chat::scroll_by_command, false), [0.0, 0.0]);
+fn scroll_to_end_follows_a_row_that_grows_later() {
+    assert_eq!(below_a_row_that_grew(Chat::scroll_by_command), 0.0);
 }
