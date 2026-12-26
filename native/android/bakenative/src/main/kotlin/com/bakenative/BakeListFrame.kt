@@ -28,6 +28,11 @@ internal class BakeListFrame(private val density: Float) : BakeListBox {
     /** The side of the scrollport along which the list scrolls. The scrollport is the padding box. */
     val alongDp: Float get() = max(0f, (if (horizontal) widthDp else heightDp) - edges.borders(horizontal))
 
+    /** Whether a point is on the border. It counts in px from the outer corner of the list. */
+    fun isOnBorder(x: Float, y: Float): Boolean =
+        x < px(edges.borderLeft) || y < px(edges.borderTop) ||
+            x >= width - px(edges.borderRight) || y >= height - px(edges.borderBottom)
+
     /** Whether that is another box than before. */
     fun set(l: Int, t: Int, r: Int, b: Int): Boolean {
         val changed = left != l || top != t || right != r || bottom != b
