@@ -1,13 +1,16 @@
 package com.bakenative
 
 import android.os.Looper
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import com.bakenative.batch.HostNodeKind
 import java.time.Duration
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
@@ -20,7 +23,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
-/** A page of 300 x 240 px at (24, 100) in its window has a text field and opens a `Modal` with a button. */
+/**
+ * A page of 300 x 240 px at (24, 100) in its window has a text field and opens a `Modal` with a button. The core gives
+ * the focus to the button while it still is in the page, then the `Modal` goes to a window of its own.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [28, 34],
@@ -40,6 +46,8 @@ class ModalFocusLeavesThePageTest {
     private val layer: View
     private val field: BakeTextInput
     private val button: View
+    private val modalField: BakeTextInput
+    private val fieldEvents = ArrayList<String>()
 
     init {
         root.nativeHandle = 1L
@@ -55,11 +63,16 @@ class ModalFocusLeavesThePageTest {
             views.createView(BUTTON, HostNodeKind.View, 0)
             views.insertChild(LAYER, BUTTON, 0)
             views.setFrame(BUTTON, 20f, 80f, 200f, 40f)
+            views.createView(MODAL_FIELD, HostNodeKind.TextInput, 0)
+            views.insertChild(LAYER, MODAL_FIELD, 1)
+            views.setFrame(MODAL_FIELD, 20f, 140f, 200f, 40f)
         }
         rest()
         field = views.lookup(FIELD) as BakeTextInput
         layer = views.lookup(LAYER)!!
         button = views.lookup(BUTTON)!!
+        modalField = views.lookup(MODAL_FIELD) as BakeTextInput
+        field.setFocusHandlers({ fieldEvents.add("focus") }, { fieldEvents.add("blur") })
     }
 
     @After
@@ -83,48 +96,129 @@ class ModalFocusLeavesThePageTest {
         rest()
     }
 
-    private fun openModal() {
+    private fun openModal(focus: Long? = BUTTON) {
+        if (focus != null) views.setFocus(focus, true)
         ShadowRootWithLayers.layers = listOf(ShadowRootWithLayers.Layer(layer, true, 300f, 240f))
         root.syncOverlayAndScrollLock()
         assertNotSame("SETUP: the Modal has a window of its own", decor, button.rootView)
+        if (focus != null) assertTrue("SETUP: its control has the focus", views.lookup(focus)!!.isFocused)
         tellWindowFocus(root, false)
         tellWindowFocus(button, true)
     }
 
-    /** Nothing in the `Modal` has the focus, so no view that leaves the page can hand it to the field. */
-    private fun closedModalGivesTheFocusBack(keyboardIsOpen: Boolean) {
+    private fun closeModal() {
+        views.setFocus(BUTTON, false)
+        ShadowRootWithLayers.layers = emptyList()
+        root.syncOverlayAndScrollLock()
+        tellWindowFocus(root, true)
+    }
+
+    @Test
+    fun aFieldThatNobodyTappedGetsNoFocusFromAModal() {
+        openModal()
+        assertFalse("the field shows a cursor", field.isFocused)
+        assertEquals("what the app hears", emptyList<String>(), fieldEvents)
+        closeModal()
+        assertFalse("the Modal has closed", field.isFocused)
+        assertEquals("what the app hears", emptyList<String>(), fieldEvents)
+    }
+
+    /** The window belongs to the host app, so its own fields are none of our business either. */
+    @Test
+    fun aFieldOfTheHostAppGetsNoFocusFromAModal() {
+        val hostField = EditText(activity)
+        window.addView(hostField, 0, FrameLayout.LayoutParams(300, 60))
+        rest()
+        openModal()
+        assertFalse("the host app's field shows a cursor", hostField.isFocused)
+        assertFalse("ours does", field.isFocused)
+    }
+
+    /**
+     * The field has the focus, and the keyboard is open or the user has closed it. A `Modal` opens, its control [focus]
+     * takes the focus, or nothing does, and it closes.
+     */
+    private fun closedModalGivesTheFocusBack(keyboardIsOpen: Boolean, focus: Long?, inTheModal: () -> Unit = {}) {
         views.setFocus(FIELD, true)
         rest()
         assertTrue("SETUP: the keyboard is open", keyboardIsOpen())
-        if (!keyboardIsOpen) keyboard.hideSoftInputFromWindow(field.windowToken, 0)
+        if (!keyboardIsOpen) closeKeyboard(field)
         assertTrue("SETUP: Back leaves the focus", field.isFocused)
         views.setFocus(FIELD, false)
-        openModal()
-        assertFalse("SETUP: the Modal has no field, so the keyboard is closed", keyboardIsOpen())
-        assertFalse("SETUP: the field lost the focus", field.isFocused)
+        fieldEvents.clear()
+        openModal(focus)
+        assertEquals("SETUP: only a field needs the keyboard", focus == MODAL_FIELD, keyboardIsOpen())
+        assertFalse("the page's field lost the focus", field.isFocused)
+        inTheModal()
+        if (focus != null) views.setFocus(focus, false)
         // What the core sends: `bake-core/tests/modal_keyboard.rs`.
         views.setFocus(FIELD, true, keyboard = keyboardIsOpen)
         ShadowRootWithLayers.layers = emptyList()
         root.syncOverlayAndScrollLock()
         tellWindowFocus(root, true)
         assertTrue("the field has the focus again", field.isFocused)
+        assertEquals("what the app hears", listOf("focus"), fieldEvents)
+    }
+
+    private fun closeKeyboard(of: View) = keyboard.hideSoftInputFromWindow(of.windowToken, 0)
+
+    private fun tap(view: View) {
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(0L, 20L, action, view.width / 2f, view.height / 2f, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        rest()
     }
 
     @Test
     fun aClosedKeyboardStaysClosedWhenTheFieldGetsTheFocusBack() {
-        closedModalGivesTheFocusBack(keyboardIsOpen = false)
+        closedModalGivesTheFocusBack(keyboardIsOpen = false, focus = null)
         assertFalse("the user had closed it", keyboardIsOpen())
     }
 
     @Test
     fun anOpenKeyboardComesBackWithTheFocus() {
-        closedModalGivesTheFocusBack(keyboardIsOpen = true)
+        closedModalGivesTheFocusBack(keyboardIsOpen = true, focus = null)
         assertTrue("it was open when the Modal opened", keyboardIsOpen())
+    }
+
+    @Test
+    fun soItIsWhenTheModalHasAButton() {
+        closedModalGivesTheFocusBack(keyboardIsOpen = false, focus = BUTTON)
+        assertFalse("the user had closed it", keyboardIsOpen())
+    }
+
+    @Test
+    fun anOpenKeyboardComesBackFromAButtonInTheModal() {
+        closedModalGivesTheFocusBack(keyboardIsOpen = true, focus = BUTTON)
+        assertTrue("it was open when the Modal opened", keyboardIsOpen())
+    }
+
+    @Test
+    fun aFieldInTheModalHandsAnOpenKeyboardBack() {
+        closedModalGivesTheFocusBack(keyboardIsOpen = true, focus = MODAL_FIELD)
+        assertTrue("it was open when the Modal opened", keyboardIsOpen())
+    }
+
+    @Test
+    fun soItIsWhenTheUserClosedItInTheModal() {
+        closedModalGivesTheFocusBack(keyboardIsOpen = true, focus = MODAL_FIELD) { closeKeyboard(modalField) }
+        assertTrue("it was open when the Modal opened", keyboardIsOpen())
+    }
+
+    @Test
+    fun aKeyboardThatTheModalOpenedClosesWithItAndTheNextTapOpensIt() {
+        closedModalGivesTheFocusBack(keyboardIsOpen = false, focus = MODAL_FIELD)
+        assertFalse("the user had closed it", keyboardIsOpen())
+        tap(field)
+        assertTrue("a tap on the field that has the focus", keyboardIsOpen())
     }
 
     private companion object {
         const val FIELD = 2L
         const val LAYER = 3L
         const val BUTTON = 4L
+        const val MODAL_FIELD = 5L
     }
 }

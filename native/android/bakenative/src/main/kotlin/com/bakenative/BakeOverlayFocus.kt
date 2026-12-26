@@ -30,6 +30,8 @@ internal fun BakeNativeRootView.focusThatMoves(
 /**
  * Runs [move], which gives a layer around [focused] another parent. Android takes the focus from a view that
  * leaves its parent, but the core keeps it there: [focused] gets it back, and the app sees no blur and no focus event.
+ * Android then gives the focus to the first field of the window that the layer leaves, also to one of the host app.
+ * When the layer goes to another window, that field would keep it and show a cursor, so nothing takes it meanwhile.
  */
 internal fun BakeNativeRootView.keepFocus(focused: View, move: () -> Unit) {
     val field = focused as? EditText
@@ -38,8 +40,9 @@ internal fun BakeNativeRootView.keepFocus(focused: View, move: () -> Unit) {
     val selectionEnd = field?.selectionEnd ?: -1
     val listener = focused.onFocusChangeListener
     focused.onFocusChangeListener = null
+    val left = focused.rootView
     try {
-        move()
+        if (left is ViewGroup) left.withBlockedDescendants(move) else move()
         focused.requestFocus()
     } finally {
         focused.onFocusChangeListener = listener
