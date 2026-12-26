@@ -6,7 +6,7 @@
       "registry": "bakenative",
       "module": "ActivityResult",
       "version": "1.1.3",
-      "sha256": "7a38c21ebd6361a5b3ba181f00fa9b3fd92f07383dfd26a7756aaa113420b387",
+      "sha256": "127c73948f16e6758497b40a0247448722a074f009260c5899865755d6e3fcea",
       "files": {
         "ActivityResult.ios.swift": "bfdd64bf2cac70f30378a0038fe82fe0f04abfdef91d2dd346729af21fcab430",
         "ActivityResult.kt": "7cd6d80fa9d7d99676e7883b831e4ffc7b3f34f25feb46f5005bef90d0051063",
@@ -14,7 +14,7 @@
         "ActivityResult.native.ts": "d9212a904a76efa26022363eef4148a5d24ca8ab357804d5c8433ffa35bef223",
         "ActivityResult.web.ts": "cf8030b2376dc7894648e80e6f7be09c2781de7614404757a83e793d7fcc68ab",
         "ActivityResultTest.kt": "0637566033ca5e8c6b72bc0862a60fd9d212538cf4b85311316e61e8900be1aa",
-        "ActivityResultTests.swift": "420c819c8d579e59e53156de0aa86285865587dcfcab37e71dfdc30532ea262a",
+        "ActivityResultTests.swift": "1c323420bf910a72737ef3693d060e4923f839c516e18bbfb6c25fe74118be67",
         "activity_result.rs": "484115ad16025e8952c623f0c6ecfba29ef01a2ac266d47f0c88e897164a5600"
       }
     },

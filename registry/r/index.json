@@ -376,7 +376,7 @@
                 "ios",
                 "mac"
               ],
-              "sha256": "420c819c8d579e59e53156de0aa86285865587dcfcab37e71dfdc30532ea262a"
+              "sha256": "1c323420bf910a72737ef3693d060e4923f839c516e18bbfb6c25fe74118be67"
             },
             {
               "path": "activity_result.rs",
@@ -387,7 +387,7 @@
               "sha256": "484115ad16025e8952c623f0c6ecfba29ef01a2ac266d47f0c88e897164a5600"
             }
           ],
-          "sha256": "7a38c21ebd6361a5b3ba181f00fa9b3fd92f07383dfd26a7756aaa113420b387"
+          "sha256": "127c73948f16e6758497b40a0247448722a074f009260c5899865755d6e3fcea"
         }
       }
     },
