@@ -475,7 +475,7 @@ size_t bake_native_node_list_items(
 /// Which of the rows that are 0 high have a cell, in order. `runs` has `[from, until]` for each run of them and
 /// `tops` its place. `marked` has the rows that are to be measured again, in order. Returns how many rows it
 /// wrote: never more than `run_count + limit`, which `out_rows` has room for. `out_short` says that a run near the
-/// screen has none of the `limit` slots.
+/// screen has none of the `limit` slots. `edge` is the answer of `bake_native_list_view_edge`.
 size_t bake_native_list_empty_rows(
     const uint32_t *runs,
     const float *tops,
@@ -486,15 +486,37 @@ size_t bake_native_list_empty_rows(
     float viewport,
     float max_scroll,
     bool inverted,
+    float edge,
     size_t limit,
     uint32_t *out_rows,
     bool *out_short);
 
-/// Reads the optional `<bake-list>` scroll-to-index command.
+/// What a scroll of the app goes on to while the rows on the way get their heights. `request` is a row,
+/// `BAKE_LIST_GOAL_END` or `BAKE_LIST_GOAL_OFFSET`. The answer is a row, `BAKE_LIST_GOAL_NONE`, `BAKE_LIST_GOAL_END`
+/// or `BAKE_LIST_GOAL_PINNED`.
+int32_t bake_native_list_goal_start(int32_t request, bool sticky, float target, float max_scroll);
+
+/// The goal after rows came or went, or after their number changed. `edits` has `[at, removed, added]` for each run,
+/// `numbers` in all.
+int32_t bake_native_list_goal_after_rows(
+    int32_t goal,
+    const uint32_t *edits,
+    size_t numbers,
+    uint32_t count,
+    bool stays_at_start);
+
+/// Whether the list is at its goal for good. `measured`: each row in view has its own height.
+bool bake_native_list_goal_is_over(int32_t goal, bool moving, float viewport, bool measured);
+
+/// A row is in view with more than this much of it. `pixel` is the size of a device pixel for a host that loses one
+/// when it rounds an offset, and 0 for the others.
+float bake_native_list_view_edge(float pixel);
+
+/// Reads the optional `<bake-list>` command of `scrollToIndex` and `scrollToEnd`: a row, or `BAKE_LIST_GOAL_END`.
 void bake_native_node_list_commands(
     const bake_node *list,
     uint32_t *out_scroll_seq,
-    uint32_t *out_scroll_index,
+    int32_t *out_scroll_goal,
     uint8_t *out_scroll_animated);
 
 /* The store copies all inputs. Callbacks are synchronous, non-reentrant, and

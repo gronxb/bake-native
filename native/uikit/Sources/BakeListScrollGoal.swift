@@ -1,3 +1,4 @@
+import CBakeNativeRust
 import CoreGraphics
 import Foundation
 
@@ -47,25 +48,67 @@ internal struct BakeListScrollGoal {
   mutating func follow(_ list: BakeListMetrics, contentMovedBy delta: CGFloat) {
     let now = current + delta
     let left = offset - current
-    switch place {
-    case .row(let row): offset = list.scrollOffsetForIndex(row)
-    case .end: offset = list.maxScroll
-    case .offset: offset = min(list.maxScroll, max(0, offset + delta))
-    }
+    offset = list.offset(of: place) ?? min(list.maxScroll, max(0, offset + delta))
     if isMoving && (offset - now) * left <= 0 { finish() }
     if isMoving { start = offset - (offset - now) / (1 - done) }
   }
 
   /// Rows came or went, and there are `count` now. `rows` is nil when that was at the end. What stays of a row that
   /// left, or of an end that is no longer one, is its offset. A list that `followsEnd` goes to its new end.
-  mutating func rowsChanged(_ rows: BakeListRows?, count: Int = .max, followsEnd: Bool) {
-    switch place {
-    case .row(let row):
-      let now = rows.map { $0.rowAfter(row) } ?? row
-      place = now.flatMap { $0 < count ? .row($0) : nil } ?? .offset
-    case .end: if !followsEnd { place = .offset }
-    case .offset: break
+  mutating func rowsChanged(_ rows: BakeListRows?, count: Int = .max, followsEnd: Bool, hasSize: Bool = true) {
+    if place == .end && followsEnd { return }
+    place = place.after(rows, count: count, staysAtStart: rows?.atStart == true && hasSize && !isMoving)
+  }
+}
+
+/// The rule is in the core (`list_goal.rs`), which counts a row or one of `BAKE_LIST_GOAL_*`.
+extension BakeListScrollGoal.Place {
+  init(number: Int32) {
+    switch number {
+    case 0...: self = .row(Int(number))
+    case BAKE_LIST_GOAL_END, BAKE_LIST_GOAL_PINNED: self = .end
+    default: self = .offset
     }
+  }
+
+  var number: Int32 {
+    switch self {
+    case .row(let row): Int32(clamping: row)
+    case .end: BAKE_LIST_GOAL_END
+    case .offset: BAKE_LIST_GOAL_OFFSET
+    }
+  }
+
+  func after(_ rows: BakeListRows?, count: Int, staysAtStart: Bool) -> Self {
+    let edits = (rows?.edits ?? []).map(UInt32.init)
+    return Self(
+      number: bake_native_list_goal_after_rows(number, edits, edits.count, UInt32(clamping: count), staysAtStart)
+    )
+  }
+}
+
+extension BakeListMetrics {
+  /// How much of a row is not in view yet. A point has 2 or 3 pixels, so an offset loses less than half a point.
+  static let viewEdge = CGFloat(bake_native_list_view_edge(0))
+
+  /// Where `place` is with the heights known now. An offset has none.
+  func offset(of place: BakeListScrollGoal.Place) -> CGFloat? {
+    switch place {
+    case .row(let row): scrollOffsetForIndex(row)
+    case .end: maxScroll
+    case .offset: nil
+    }
+  }
+
+  /// What a scroll to `place` goes on to. A `stickyToBottom` list that comes to its end follows the end from now on.
+  func started(_ place: BakeListScrollGoal.Place, at offset: CGFloat) -> BakeListScrollGoal.Place {
+    .init(number: bake_native_list_goal_start(place.number, stickyToBottom, Float(offset), Float(maxScroll)))
+  }
+
+  func isOver(_ goal: BakeListScrollGoal) -> Bool {
+    bake_native_list_goal_is_over(
+      goal.place.number, goal.isMoving, Float(viewportExtent), hasItsHeights(at: goal.offset)
+    )
   }
 }
 
@@ -116,7 +159,7 @@ internal final class BakeListAppScroll {
 
   /// The list is there, and nothing in view moves the goal any more.
   func endIfDone(_ list: BakeListMetrics) {
-    if let goal, !goal.isMoving, list.followsItsEnd || list.hasItsHeights(at: goal.offset) { end() }
+    if let goal, !goal.isMoving, list.followsItsEnd || list.isOver(goal) { end() }
   }
 
   func follow(_ list: BakeListMetrics, contentMovedBy delta: CGFloat = 0) {
@@ -127,13 +170,28 @@ internal final class BakeListAppScroll {
   /// waits for the heights of its rows. Such a one ends when its row left.
   func rowsChanged(_ rows: BakeListRows?, count: Int, in list: BakeListMetrics, flags: BakeListFlags? = nil) {
     endIfDone(list)
-    goal?.rowsChanged(rows, count: count, followsEnd: (flags ?? list.flags).contains(.stickyToBottom))
+    goal?.rowsChanged(
+      rows, count: count, followsEnd: (flags ?? list.flags).contains(.stickyToBottom), hasSize: list.viewportExtent > 0
+    )
     if !isMoving && goal?.place == .offset { end() }
   }
 
   private func stop() {
     link?.invalidate()
     link = nil
+  }
+}
+
+extension BakeCollectionList {
+  @discardableResult
+  func scrollToIndex(_ index: Int, animated: Bool) -> CGPoint { scroll(to: .row(index), animated: animated) }
+
+  @discardableResult
+  func scrollToEnd(animated: Bool) -> CGPoint { scroll(to: .end, animated: animated) }
+
+  @discardableResult
+  func scrollToProgrammatic(_ target: CGPoint, animated: Bool) -> CGPoint {
+    scroll(to: .offset, target, animated: animated)
   }
 }
 #endif

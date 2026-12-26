@@ -124,7 +124,7 @@ extension BakeUIKitHost {
 
     for list in liveLists {
       guard let scroll = forLists[ObjectIdentifier(list)]?.scroll else { continue }
-      _ = list.scrollToIndex(scroll.index, animated: scroll.animated)
+      _ = list.scroll(to: scroll.place, animated: scroll.animated)
       didWork = true
     }
 
@@ -136,7 +136,7 @@ extension BakeUIKitHost {
     var rows: BakeListRows?
     /// The rows that got another item. They count in the new rows.
     var items: [Range<Int>]?
-    var scroll: (index: Int, animated: Bool)?
+    var scroll: (place: BakeListScrollGoal.Place, animated: Bool)?
   }
 
   /// The commands of the lists that have one. This reads each node before any list calls JavaScript.
@@ -151,12 +151,12 @@ extension BakeUIKitHost {
         found[ObjectIdentifier(list), default: ListCommands()].items = items
       }
       var seq: UInt32 = 0
-      var index: UInt32 = 0
+      var goal: Int32 = 0
       var animated: UInt8 = 0
-      bake_native_node_list_commands(node, &seq, &index, &animated)
+      bake_native_node_list_commands(node, &seq, &goal, &animated)
       if seq > 0 && seq != list.lastScrollIndexSeq {
         list.lastScrollIndexSeq = seq
-        found[ObjectIdentifier(list), default: ListCommands()].scroll = (Int(index), animated != 0)
+        found[ObjectIdentifier(list), default: ListCommands()].scroll = (.init(number: goal), animated != 0)
       }
     }
     return found

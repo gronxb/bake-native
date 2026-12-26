@@ -5,6 +5,14 @@ import XCTest
 import UIKit
 #endif
 
+extension BakeListRows {
+  /// The new index of an old row, or nil when it went.
+  func rowAfter(_ row: Int) -> Int? {
+    let place = BakeListScrollGoal.Place.row(row).after(self, count: .max, staysAtStart: false)
+    return if case .row(let now) = place { now } else { nil }
+  }
+}
+
 /// A scroll of the app ends at its row, also when rows become another height on the way.
 final class BakeListScrollGoalTests: XCTestCase {
   /// 100 rows with an estimate of 40 in a view of 200.
@@ -314,18 +322,13 @@ final class BakeListScrollGoalTests: XCTestCase {
     if let count = step.count { list.setListConfig(itemCount: count, itemHeight: estimate, flags: flags) }
     if let view = step.view { list.applyFrame(CGRect(x: 40, y: 120, width: 300, height: view)) }
     if let row = step.row { list.scrollToIndex(row, animated: false) }
-    if step.end == true { scrollToEnd(list) }
+    if step.end == true { list.scrollToEnd(animated: false) }
     if let offset = step.offset { list.scrollToProgrammatic(CGPoint(x: 0, y: offset), animated: false) }
     if let offset = step.reader { list.contentOffset.y = offset }
     list.setNeedsLayout()
     list.layoutIfNeeded()
     if let height = step.measure { measure(list, height: height) }
     if let heights = step.heights { measure(list, heights) }
-  }
-
-  @MainActor
-  private func scrollToEnd(_ list: BakeCollectionList) {
-    list.scrollToProgrammatic(CGPoint(x: 0, y: list.metrics.maxScroll), animated: false)
   }
 
   @MainActor
@@ -385,7 +388,7 @@ final class BakeListScrollGoalTests: XCTestCase {
       )
       defer { window.isHidden = true }
       if c.goal < 0 {
-        scrollToEnd(list)
+        list.scrollToEnd(animated: false)
       } else {
         list.scrollToIndex(c.goal, animated: false)
       }

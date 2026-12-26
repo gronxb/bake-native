@@ -1,5 +1,7 @@
 //! UIKit document query entry points. Node handles must come from the native API.
 #![allow(unsafe_op_in_unsafe_fn)]
+use bake_core::list_goal::{self, Goal, Request};
+use bake_core::list_place::RowEdit;
 use bake_core::style::Frame;
 use bake_core::{doc::NativeDoc, node::Node};
 use std::cell::RefCell;
@@ -435,11 +437,12 @@ pub unsafe extern "C" fn bake_native_list_empty_rows(
     viewport: f32,
     max_scroll: f32,
     inverted: bool,
+    edge: f32,
     limit: usize,
     out_rows: *mut u32,
     out_short: *mut bool,
 ) -> usize {
-    let place = bake_core::list_empty_rows::ListPlace { offset, viewport, max_scroll, inverted, edge: 0.5 };
+    let place = bake_core::list_empty_rows::ListPlace { offset, viewport, max_scroll, inverted, edge };
     let runs = (0..run_count).map(|i| place.run(*runs.add(2 * i), *runs.add(2 * i + 1), *tops.add(i)));
     let marked = if marked_count == 0 { &[] } else { std::slice::from_raw_parts(marked, marked_count) };
     let is_marked = |row: u32| marked.binary_search(&row).is_ok();
@@ -454,7 +457,44 @@ pub unsafe extern "C" fn bake_native_list_empty_rows(
     })
 }
 
-/// Reads the optional `<bake-list>` scroll-to-index command.
+/// `bake_core::list_goal::start`: what a scroll goes on to, as a number. `request` is a row, `LIST_GOAL_END` or
+/// `LIST_GOAL_OFFSET`. The answer is a row, `LIST_GOAL_NONE`, `LIST_GOAL_END` or `LIST_GOAL_PINNED`.
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_native_list_goal_start(request: i32, sticky: bool, target: f32, max_scroll: f32) -> i32 {
+    list_goal::start(Request::from_number(request), sticky, target, max_scroll).number()
+}
+
+/// `bake_core::list_goal::after_rows`: the goal after rows came or went, or after their number changed. `edits` has
+/// `[at, removed, added]` for each run, `numbers` in all.
+/// # Safety
+/// `edits` must be readable for `numbers` values, or `numbers` be 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_list_goal_after_rows(
+    goal: i32,
+    edits: *const u32,
+    numbers: usize,
+    count: u32,
+    stays_at_start: bool,
+) -> i32 {
+    let numbers = if numbers == 0 { &[] } else { std::slice::from_raw_parts(edits, numbers) };
+    let edits: Vec<RowEdit> =
+        numbers.chunks_exact(3).map(|e| RowEdit { at: e[0], removed: e[1], added: e[2] }).collect();
+    list_goal::after_rows(Goal::from_number(goal), &edits, count, stays_at_start).number()
+}
+
+/// `bake_core::list_goal::is_over`.
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_native_list_goal_is_over(goal: i32, moving: bool, viewport: f32, measured: bool) -> bool {
+    list_goal::is_over(Goal::from_number(goal), moving, viewport, measured)
+}
+
+/// `bake_core::list_goal::view_edge`.
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_native_list_view_edge(pixel: f32) -> f32 {
+    list_goal::view_edge(pixel)
+}
+
+/// Reads the optional `<bake-list>` command of `scrollToIndex` and `scrollToEnd`: a row, or `LIST_GOAL_END`.
 /// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
@@ -462,14 +502,14 @@ pub unsafe extern "C" fn bake_native_list_empty_rows(
 pub unsafe extern "C" fn bake_native_node_list_commands(
     list: *const Node,
     out_scroll_seq: *mut u32,
-    out_scroll_index: *mut u32,
+    out_scroll_goal: *mut i32,
     out_scroll_animated: *mut u8,
 ) {
     if !out_scroll_seq.is_null() {
         *out_scroll_seq = 0;
     }
-    if !out_scroll_index.is_null() {
-        *out_scroll_index = 0;
+    if !out_scroll_goal.is_null() {
+        *out_scroll_goal = 0;
     }
     if !out_scroll_animated.is_null() {
         *out_scroll_animated = 0;
@@ -477,14 +517,12 @@ pub unsafe extern "C" fn bake_native_node_list_commands(
     if list.is_null() || (*list).removed {
         return;
     }
-    if let Some((seq, bake_core::list_goal::Request::Row(index), animated)) =
-        bake_core::node::parse_list_scroll_index_attr(list)
-    {
+    if let Some((seq, request, animated)) = bake_core::node::parse_list_scroll_index_attr(list) {
         if !out_scroll_seq.is_null() {
             *out_scroll_seq = seq;
         }
-        if !out_scroll_index.is_null() {
-            *out_scroll_index = index;
+        if !out_scroll_goal.is_null() {
+            *out_scroll_goal = request.number();
         }
         if !out_scroll_animated.is_null() {
             *out_scroll_animated = u8::from(animated);

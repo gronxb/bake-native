@@ -269,13 +269,13 @@ final class BakeListPlaceTests: XCTestCase {
     XCTAssertEqual(list.contentOffset.y, before + 100, accuracy: 0.5, "it goes on from where it was")
   }
 
-  /// The scrolls of the app that have a row or the end as their goal. `scrollToEnd` sends an offset below the content.
+  /// The scrolls of the app that have a row or the end as their goal.
   @MainActor
   private func scroll(_ list: BakeCollectionList, to goal: String, animated: Bool) {
     switch goal {
     case "row 20": list.scrollToIndex(20, animated: animated)
     case "last row": list.scrollToIndex(39, animated: animated)
-    default: _ = list.scrollToProgrammatic(CGPoint(x: 0, y: 99_999), animated: animated)
+    default: list.scrollToEnd(animated: animated)
     }
   }
 
