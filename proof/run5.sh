@@ -9,7 +9,7 @@ case $part in
   *) echo "no such part: $part"; exit 2;;
 esac
 cd "$K/$dir" || exit 2
-from=$(date +%H:%M); out=/tmp/b015-run5-$part.txt
+from=$(date +%H:%M); out=${RUN5_OUT:-/tmp/b015-run5}-$part.txt
 if [ -n "$proof" ]; then
   OUT=$proof bash $script "$serial" proof > "$out.proof" 2>&1; r=$?
   echo "proof, end $(date +%T), exit $r"; cat "$out.proof"
@@ -30,8 +30,15 @@ if [ $r = 76 ]; then tail -n 1 "$out"; exit 76; fi
 # The part did not start, for an agent, an unknown program, the load or the space: nothing was timed, so there is no number to keep closed. Every other failed look stays closed below.
 if [ $script:$r = d.sh:78 ] && why=$(grep -m 1 '^NOT STARTED' "ad/$part-beside-error.txt" 2>/dev/null); then echo "$part: $why"; exit 78; fi
 line=$(cat "ad/$part-beside.txt" 2>/dev/null)
+# d.sh has judged twice. Its verdict holds when only agents of the list were seen beside it (Audit, 26 December 2026); it ends with 0 only when both verdicts are the same.
+only_agents() { python3 -I -c '
+import json, sys
+found, marks = (json.load(open(f"ad/{sys.argv[1]}-{x}.json", encoding="utf8")) for x in ("beside", "marks"))
+seen = [x for x in found["found"] if x.get("load") or not x.get("listed")]
+sys.exit(not (seen and all(x.get("agent") and not x.get("load") for x in seen) and marks["closed"] is None))' "$part" 2>/dev/null; }
 case $script:$line in
   d.sh:'nothing of ours was seen beside it'*) ;;
+  d.sh:'SOMETHING RAN BESIDE IT'*) if [ $r != 0 ] || ! only_agents; then echo "$line"; echo "nobody opens $out before the audit has decided"; exit 79; fi;;
   d.sh:*) echo "${line:-NOT KNOWN what ran beside it}"; echo "nobody opens $out before the audit has decided"; exit 79;;
 esac
 cat "$out"; exit $r
