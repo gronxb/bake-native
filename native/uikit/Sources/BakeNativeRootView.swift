@@ -472,8 +472,7 @@ public final class BakeNativeRootView: UIView {
         chromeSyncSuspended = false
       }
       BakeReadyQueue.shared.drain()
-      // The style around may have changed while this view was in no window, where UIKit tells it nothing.
-      handleEnvironmentColorAppearanceChange()
+      askStyleAroundAgain()
       handleEnvironmentFontScaleChange()
       updateSafeAreaAndLayoutIfNeeded()
       if bounds.width > 0 && pendingDeferredHermes {
@@ -483,6 +482,11 @@ public final class BakeNativeRootView: UIView {
     } else {
       restoreSavedSystemChrome()
     }
+  }
+
+  public override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    if window != nil { askStyleAroundAgain() }
   }
 
   public override func safeAreaInsetsDidChange() {

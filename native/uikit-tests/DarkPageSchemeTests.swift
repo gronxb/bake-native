@@ -164,6 +164,37 @@ final class DarkPageSchemeTests: XCTestCase {
     XCTAssertEqual(told(root), "light", "the new stack changes")
   }
 
+  /// The root itself goes to the screen of another controller, in the same window and with no commit after it.
+  func testADarkPageThatMovesToAnotherViewIsToldItsStyle() throws {
+    let (first, root) = try makeScreen()
+    let second = UIViewController()
+    second.overrideUserInterfaceStyle = .dark
+    let both = UIViewController()
+    for child in [second, first] {
+      both.addChild(child)
+      child.view.frame = window.bounds
+      both.view.addSubview(child.view)
+      child.didMove(toParent: both)
+    }
+    show(both)
+    assertDarkScreen(root)
+    XCTAssertEqual(told(root), "light", "SETUP")
+
+    both.view.bringSubviewToFront(second.view)
+    second.view.addSubview(root)
+    XCTAssertEqual(told(root), "dark", "in the dark controller, at once")
+    for style in [UIUserInterfaceStyle.light, .dark, .light] {
+      second.overrideUserInterfaceStyle = style
+      settle()
+      XCTAssertEqual(told(root), name(style), "the new controller changes")
+    }
+    let atEnd = root.environmentCalls
+    first.overrideUserInterfaceStyle = .dark
+    settle()
+    XCTAssertEqual(told(root), "light", "the old controller says nothing any more")
+    XCTAssertEqual(root.environmentCalls, atEnd)
+  }
+
   /// UIKit takes the lower page out of the window. It has the right scheme at the latest when it is back.
   func testADarkPageUnderAnotherScreenHasTheNewSchemeWhenItIsBack() throws {
     let (controller, root) = try makeScreen()

@@ -332,6 +332,14 @@ extension BakeNativeRootView {
     }
   }
 
+  /// This view is at another place, or back in a window, and UIKit told it nothing of the style there. A dark page
+  /// watches the view above it from now on, also when nothing else makes the bars sync.
+  func askStyleAroundAgain() {
+    guard doc != nil else { return }
+    if styleBeforeDarkPage != nil { watchStyleAround() }
+    handleEnvironmentColorAppearanceChange()
+  }
+
   func stopWatchingStyleAround() {
     windowWatch.stop()
     aboveWatch.stop()
