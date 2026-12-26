@@ -159,8 +159,7 @@ extension BakeUIKitHost {
         }
         self.onDispatchEvent?(target, "press", 0, nil)
       }
-    } else if view !== (rootView as? BakeNativeRootView)?.pageScrollView, let pressable = view as? BakePressableView {
-      // The root scrolls the page and takes no press of a node.
+    } else if let pressable = view as? BakePressableView {
       if flags.wantsPress {
         pressable.setPressHandler { [weak self] in
           self?.onDispatchEvent?(node, "press", 0, nil)
