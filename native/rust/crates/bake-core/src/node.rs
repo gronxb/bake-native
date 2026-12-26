@@ -14,8 +14,8 @@ use crate::doc::ReleaseQueue;
 use crate::layout::LayoutNodeId;
 use crate::style::{Applied, InheritedStyle, StyleComputed, StyleSpecified};
 use crate::tags::{
-    Tag, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_FLEX, VIEW_KIND_CONTROL, VIEW_KIND_SCROLL,
-    VIEW_KIND_TEXT, VIEW_KIND_VIEW,
+    Tag, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_FLEX, VIEW_KIND_CONTROL, VIEW_KIND_LIST,
+    VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
 };
 
 pub const DIRTY_STYLE: u16 = 1 << 0;
@@ -124,6 +124,9 @@ pub struct Node {
     /// The default width of a text field. Only layout fills it, and only when it needs one.
     pub(crate) default_width: std::cell::Cell<Option<crate::text_field_size::DefaultWidth>>,
     pub(crate) paragraph: Option<Box<crate::doc::inline_text::ParagraphState>>,
+    /// In a content box narrower than this, a word of the text sticks out (`doc::narrow_text`). Layout sets
+    /// it when it measures the text and needs to know. 0: every word fits, or nobody asked.
+    pub(crate) narrow_below: std::cell::Cell<f32>,
     /// The text of a flex container is its anonymous flex item: the item's box from the content
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
     /// the text in it.
@@ -249,6 +252,7 @@ impl Node {
             custom: None,
             control: None,
             paragraph: None,
+            narrow_below: Default::default(),
             text_item_insets: [0.0; 4],
             unbroken_from: std::cell::Cell::new(f32::INFINITY),
             balanced_from: f32::INFINITY,
@@ -404,7 +408,7 @@ impl Node {
             return VIEW_KIND_CONTROL;
         }
         let mut base = self.kind.host_view_kind();
-        if base == VIEW_KIND_TEXT && self.paragraph.is_none()
+        if base == VIEW_KIND_TEXT && self.paragraph.as_ref().is_none_or(|p| p.plain)
             && (!self.children.is_empty()
                 || (self.text.as_deref().unwrap_or("").is_empty()
                     && matches!(
@@ -418,6 +422,25 @@ impl Node {
             return VIEW_KIND_SCROLL;
         }
         base
+    }
+
+    /// The offset that moves the content of this box now (CSSOM View §4). `scroll_x` and `scroll_y` outlive a time in
+    /// which the box does not scroll, so that it stands there again after it. Until then its content is not moved.
+    /// A box with `overflow: hidden` is a scroll container without a scrollbar and keeps its content moved.
+    pub fn shown_scroll(&self) -> (f32, f32) {
+        let kept = (self.scroll_x, self.scroll_y);
+        if kept == (0.0, 0.0) || self.is_root || self.is_scroll_container() { kept } else { (0.0, 0.0) }
+    }
+
+    fn is_scroll_container(&self) -> bool {
+        // `computed` has one number for `hidden` and `clip`, which is none (CSS Overflow §3.1).
+        let clip = |css: &bake_css::ComputedStyle| {
+            use bake_css::CssOverflow::{Clip, Visible};
+            matches!((css.overflow_x, css.overflow_y), (Clip | Visible, Clip | Visible))
+        };
+        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST)
+            || ((self.computed.overflow_x != 0 || self.computed.overflow_y != 0)
+                && !self.css_computed.as_deref().is_some_and(clip))
     }
 }
 

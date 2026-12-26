@@ -90,6 +90,20 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             post = { Handler(Looper.getMainLooper()).post(it) },
             tell = { synchronized(roots) { roots.keys.toList() }.forEach { it.layOutWithNewFonts() } },
         )
+        internal val memoryTrim = BakeMemoryTrim<BakeNativeRootView>(
+            soon = { Handler(Looper.getMainLooper()).post(it) },
+            nextFrame = { step -> Choreographer.getInstance().postFrameCallback { step.run() } },
+            trim = { it.trimNow() },
+        )
+        private val memoryWarnings = BakeMemoryWarnings(
+            roots = { roots.isNotEmpty() },
+            warn = { hidden -> synchronized(roots) { roots.keys.toList() }.forEach { memoryTrim.want(it, hidden) } },
+        )
+
+        internal fun closed(root: BakeNativeRootView) {
+            roots.remove(root)
+            memoryWarnings.stopIfUnused()
+        }
 
         internal fun ensureLibsLoaded() {
             if (libsLoaded) return
@@ -323,6 +337,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         if (!skipNativeInitForTest) ensureLibsLoaded()
         bindViewHost()
         roots[this] = Unit
+        memoryWarnings.start(context)
         syncLayoutDirection()
         activePress.stream = touchStream
         if (!skipNativeInitForTest) {
@@ -462,7 +477,15 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         loadBundleBytesImpl(bakedBytes, hbcBytes, initialWidthDp, initialHeightDp)
     }
 
-    fun onTrimMemory() { nativeHandle.takeIf { it != 0L }?.let { nativeTrimMemory(it) } }
+    /** Frees the memory of removed views soon. The root does it by itself when the system warns the app. */
+    fun onTrimMemory() { memoryTrim.want(this, onlyWhileHidden = false) }
+
+    private fun trimNow(): Boolean {
+        val h = nativeHandle
+        val visible = devState.visibilityTracker.currentState == "visible" && isAttachedToWindow
+        return h == 0L || nativeTrimMemory(h, trimScreen(visible, touchStream.touching, BakeCoasting.any))
+    }
+
     fun destroy() { destroyImpl() }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -564,7 +587,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeFireTimer(handle: Long, timerId: Int)
     @PublishedApi internal external fun nativeFireRaf(handle: Long, rafId: Int, nowMs: Double)
     @PublishedApi internal external fun nativeResolveFetch(handle: Long, reqId: Int, status: Int, headers: Any?, body: ByteArray, err: String?)
-    private external fun nativeTrimMemory(handle: Long)
+    private external fun nativeTrimMemory(handle: Long, screen: Int): Boolean
     @PublishedApi internal external fun nativeClose(handle: Long)
     @PublishedApi internal external fun nativeDestroy(handle: Long): Boolean
     @PublishedApi internal external fun nativeTickMotion(handle: Long, nowMs: Double): Int

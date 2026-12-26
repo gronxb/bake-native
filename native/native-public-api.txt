@@ -269,6 +269,7 @@ c bake_jsi_c.h typedef struct bake_jsi_finalizer_stats { uint64_t main_thread_ha
 c bake_jsi_c.h typedef struct bake_jsi_runtime bake_jsi_runtime
 c bake_jsi_c.h typedef struct bake_jsi_value bake_jsi_value
 c bake_jsi_c.h uint32_t bake_jsi_bytecode_version ( void )
+c bake_jsi_c.h uint8_t bake_jsi_trim_memory ( bake_jsi_runtime * rt , uint8_t screen )
 c bake_jsi_c.h uint8_t bake_jsi_value_get_bool ( const bake_jsi_value * v )
 c bake_jsi_c.h void bake_jsi_collect_garbage ( bake_jsi_runtime * rt )
 c bake_jsi_c.h void bake_jsi_dispatch_host_event ( bake_jsi_runtime * rt , const char * name , const bake_jsi_value * payload )

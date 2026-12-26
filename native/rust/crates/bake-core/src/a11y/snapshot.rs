@@ -335,7 +335,8 @@ pub unsafe fn build_a11y_snapshot(
     let (child_x, child_y) = if n.parent.is_null() {
         (abs_frame.x, abs_frame.y)
     } else {
-        (abs_frame.x - n.scroll_x, abs_frame.y - n.scroll_y)
+        let scroll = n.shown_scroll();
+        (abs_frame.x - scroll.0, abs_frame.y - scroll.1)
     };
     let mut children = Vec::new();
     for &c in crate::reading_order::reading_order(n).iter() {
