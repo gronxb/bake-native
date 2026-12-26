@@ -480,6 +480,15 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     /** Frees the memory of removed views soon. The root does it by itself when the system warns the app. */
     fun onTrimMemory() { memoryTrim.want(this, onlyWhileHidden = false) }
 
+    /** PROBE for one measurement (#547), never on `main`: a line in the log every 30 seconds. */
+    private val probe = object : Runnable {
+        override fun run() {
+            val counts = nativeHandle.takeIf { it != 0L }?.let { nativeProbeCounts(it) }
+            if (counts != null) android.util.Log.i("BakeProbe", "root ${System.identityHashCode(this@BakeNativeRootView)} live ${counts[0]} held ${counts[1]} layout ${counts[2]}")
+            postDelayed(this, 30_000)
+        }
+    }
+
     private fun trimNow(): Boolean {
         val h = nativeHandle
         val visible = devState.visibilityTracker.currentState == "visible" && isAttachedToWindow
@@ -565,9 +574,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         onAttachedToWindowImpl()
+        removeCallbacks(probe)
+        postDelayed(probe, 5_000)
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(probe)
         backDispatcher.onDetached()
         restoreWindowChrome()
         unregisterLifecycleAndImeObservers()
@@ -588,6 +600,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeFireRaf(handle: Long, rafId: Int, nowMs: Double)
     @PublishedApi internal external fun nativeResolveFetch(handle: Long, reqId: Int, status: Int, headers: Any?, body: ByteArray, err: String?)
     private external fun nativeTrimMemory(handle: Long, screen: Int): Boolean
+    private external fun nativeProbeCounts(handle: Long): LongArray?
     @PublishedApi internal external fun nativeClose(handle: Long)
     @PublishedApi internal external fun nativeDestroy(handle: Long): Boolean
     @PublishedApi internal external fun nativeTickMotion(handle: Long, nowMs: Double): Int

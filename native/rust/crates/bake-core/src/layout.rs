@@ -97,7 +97,6 @@ impl TaffyLayout {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn entries(&self) -> usize {
         self.tree.total_node_count()
     }

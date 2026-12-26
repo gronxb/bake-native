@@ -222,6 +222,23 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
     stats_array(&env, [create_us, eval_us, baked_nodes])
 }
 
+/// PROBE for one measurement (#547), never on `main`. Null when a function further out uses the document.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeProbeCounts<'local>(
+    env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    handle: jlong,
+) -> jlongArray {
+    if handle == 0 {
+        return std::ptr::null_mut();
+    }
+    let (held, inst) = hold_mut(handle);
+    if held.is_shared() {
+        return std::ptr::null_mut();
+    }
+    stats_array(&env, inst.doc.probe_counts())
+}
+
 /// Memory is short. False when this is a bad moment (`bake_jsi_trim_memory`), or when a function further out uses the
 /// document: Kotlin asks again in the next frame.
 #[unsafe(no_mangle)]

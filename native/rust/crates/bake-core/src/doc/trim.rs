@@ -77,6 +77,21 @@ impl DocCore {
     }
 }
 
+impl DocCore {
+    /// PROBE for one measurement (#547), never on `main`: live nodes, removed nodes that JavaScript still holds, and
+    /// entries of the layout table. It walks the page.
+    pub fn probe_counts(&self) -> [i64; 3] {
+        let mut on_page = 0i64;
+        let mut open = vec![self.root];
+        while let Some(node) = open.pop() {
+            on_page += 1;
+            open.extend(unsafe { (&*node).children.iter().copied() });
+        }
+        let live = i64::from(self.live_nodes);
+        [live, live - on_page, self.layout.entries() as i64]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,6 +126,7 @@ mod tests {
             doc.clear_children(doc.root);
             doc.commit(320., 480.);
             assert_eq!(doc.live_nodes, 4, "JavaScript still holds them");
+            assert_eq!(doc.probe_counts(), [4, 3, 1]);
             assert_eq!(doc.begin_trim(TrimScreen::Visible, wake), Trim::Collect);
             assert_eq!(doc.begin_trim(TrimScreen::Visible, wake), Trim::Nothing);
 
