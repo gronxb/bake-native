@@ -89,6 +89,9 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     anAppCompatAppThatColoursItsWindowAddsNothing: 'all',
     anAppWithAHiddenToolbarBarAddsNothing: 'all',
     anAppWithAToolbarBarKeepsItsWindowAndAddsNothing: 'all',
+    besideAParagraphWithAClampTheyAllocateNothingToo: 'all',
+    aCommitThatMovesAParagraphWithALinkAllocatesNothing: 'all',
+    aCommitThatMovesAParagraphByAPartOfAPixelAllocatesNothing: 'all',
     oneNumberInEachCommitIsSeen: 'all',
   },
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
@@ -135,6 +138,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   HostHearsEachDragDeviceTest: { aPagerAroundTheRootStaysInThreeDrags: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
+  JoinedWordWidthDeviceTest: {
+    anArabicWordIsAsWideAsTheOneTextThatIsMeasured: 'all',
+    aLatinWordIsAsWideAsItsParts: 'all',
+  },
   InnerDragAllocationDeviceTest: { aMoveThatNoScrollerInsideFollowsMakesNoObject: 'all' },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
   LinesOfTheCoreDeviceTest: {
@@ -169,6 +176,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aTallerRootHasItsOwnEnd: 'all',
     aShorterPageHasItsOwnEnd: 'all',
     aFingerReachesTheEnd: 'all',
+  },
+  ParagraphLinesDeviceTest: {
+    aClampOfTwoLinesLosesNoWord: 'all',
+    aParagraphWithoutAClampStaysInItsBox: 'all',
+    aShadowIsDrawnUnderTwoStylesWithoutAClamp: 'all',
   },
   ScrollLimitDeviceTest: {
     aTallerBoxAndShorterContentMoveTheOffsetToTheNewEnd: 'all',

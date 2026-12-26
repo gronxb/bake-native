@@ -257,7 +257,7 @@ class BakeFontListTest {
 
     /** A `line-height` of half the font's own height moves the lines together and changes nothing else. */
     @Test
-    fun aSmallLineHeightKeepsTheLinesAndTheEllipsis() {
+    fun aSmallLineHeightKeepsTheLinesAndTheThreeFullStopsOfTheFirstFont() {
         val text = "HI 국규 12 국규 HI 국 34 HI 국규"
         fun drawn(lineHeight: Float, maxLines: Int): Triple<Int, String, Int> {
             val view = view(text, 120, 600)
@@ -265,6 +265,8 @@ class BakeFontListTest {
             view.insetTopPx = 50f
             view.lineHeightPx = lineHeight
             view.maxLines = maxLines
+            // The first font has a space and no "…", so the core asks for three full stops.
+            view.textOverflow = if (maxLines > 0) 2 else 0
             view.layoutDirty = true
             val layout = view.ensureLayout(120f)
             val bitmap = Bitmap.createBitmap(120, 600, Bitmap.Config.ARGB_8888)
@@ -280,7 +282,7 @@ class BakeFontListTest {
             assertEquals("text with a limit of $maxLines", large.second, small.second)
             assertEquals("each line is 40px higher up", 40 * (small.first - 1), large.third - small.third)
         }
-        assertTrue("SETUP: the second one is cut", drawn(20f, 2).second.endsWith("…"))
+        assertTrue("SETUP: the second one is cut", drawn(20f, 2).second.endsWith("..."))
     }
 
     private fun view(text: String, width: Int, height: Int = 100): BakeText {
