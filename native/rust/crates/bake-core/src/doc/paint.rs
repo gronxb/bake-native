@@ -131,8 +131,9 @@ pub(super) fn build_applied_text_meta(node: &Node, insets: [f32; 4]) -> AppliedT
         text_align: node.computed.inherited.text_align,
         text_decoration: node.computed.text_decoration,
         // A line clamp ends its last line in an ellipsis whatever `text-overflow` says. Under
-        // `white-space: nowrap` there is no line after the first, so a clamp cuts nothing and
+        // `white-space: nowrap` a text has no line after the first, so a clamp cuts nothing and
         // only `text-overflow` gives a sign (docs/design/cut-words/nowrap.cjs, Chromium 159.0.8154.6).
+        // `text_meta` adds the sign of a paragraph that has a line break in it.
         text_overflow: if node.computed.number_of_lines > 0 && node.computed.inherited.white_space != 1 {
             1
         } else {

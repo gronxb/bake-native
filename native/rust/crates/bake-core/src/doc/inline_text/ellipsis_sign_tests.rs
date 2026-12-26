@@ -410,15 +410,16 @@ fn a_clamp_gives_a_text_on_one_line_no_sign() {
     }
 }
 
-/// Measured in the same script ("wrapping part"): the part has lines of its own, and the clamp cuts them behind a word.
+/// Measured in the same script ("line break in a part"): the text goes on after the clamp's last line, so that line ends
+/// in the sign.
 #[test]
-fn a_clamp_cuts_the_wrapping_part_of_a_text_on_one_line() {
+fn a_clamp_cuts_a_text_on_one_line_at_a_line_break_in_a_part() {
     unsafe {
         for (lacks, sign) in [(false, 1), (true, 2)] {
             let mut doc = new_doc(lacks);
             doc.load_stylesheet(CSS);
-            doc.load_stylesheet(".wraps { white-space: normal; }");
-            let p = add_paragraph(&mut doc, "p nowrap clamp1", &[("wraps", "several words that wrap past line one")]);
+            doc.load_stylesheet(".pre { white-space: pre; }");
+            let p = add_paragraph(&mut doc, "p nowrap clamp1", &[("pre", "one line\nand a second")]);
             doc.commit(300., 200.);
             assert_eq!(sign_text(p), if lacks { "..." } else { "…" }, "SETUP: the core cuts it");
             assert_eq!(sent(&doc, p).text_overflow, sign, "lacks {lacks}");
