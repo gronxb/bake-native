@@ -149,38 +149,17 @@ jobs:
           shared-key: ci-signal-rust
           cache-on-failure: true
           save-if: ${{ env.SAVE_CACHES == 'true' }}
-      - name: Restore Playwright Chromium (Bake Inspector)
-        id: playwright
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/Library/Caches/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --filter @bake-native/parity-tests exec playwright install chromium
-      - name: Save Playwright Chromium (Bake Inspector)
-        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/Library/Caches/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: pnpm check (signal-engine + live conformance:hermes)
-        run: pnpm check --only signal-engine --no-cache
-      - name: Reclaim debug/tools targets before Rust workspace tests
+      # Only for one hosted run, not for main: this program needs a window that may be captured, so it runs by name.
+      - name: The lines of a text in a real window (text_lines_paint)
         run: |
-          rm -rf native/rust/target/debug native/rust/target/tools docs/dist
-          df -h .
-      - name: pnpm check (rust workspace via unit-perf)
-        run: pnpm check --only rust --no-cache
-      - name: Files and tests of this job
-        run: node tools/ci-tests-cli.ts counts --job signal-engine-and-rust
+          cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint 2>&1 | tee "$RUNNER_TEMP/lines.log"
+          # Both painters: a system font and an app font.
+          test "$(grep -c '^ok   ' "$RUNNER_TEMP/lines.log")" = 2
 
   apple-host:
     name: Apple Host & iOS Simulator (macOS)
     needs: [plan, hermes]
-    if: >-
-      always() && !cancelled() &&
-      needs.plan.result == 'success' &&
-      needs.plan.outputs.apple_host == 'true' &&
-      (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
+    if: false # Only for one hosted run, not for main: this job has run.
     runs-on: xcode-27
     timeout-minutes: 60
     env:
