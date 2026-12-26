@@ -1,9 +1,6 @@
 package com.bakenative
 
-import android.content.Context
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListUpdateCallback
-import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.max
 
 /** `EmptyRows::choose_in_list` of the core. It writes the rows in order to `out` and returns how many, at most one for each run and `limit` more. The answer is `count.inv()` when a run near the screen has none of the `limit` slots. */
@@ -23,11 +20,16 @@ internal class BakeListEmptyRows(
     private val metrics: BakeListMetrics,
     private val slots: BakeListSlots<*, *>,
     private val post: (() -> Unit) -> Unit,
-    /** Tries the rows on the screen without a slot again. True when one still has none. */
+    /** Tries the rows that are laid out without a slot again. True when one still has none. */
     private val bindAgain: () -> Boolean,
     private val look: () -> Unit,
 ) {
     var choice: BakeEmptyRowChoice? = null
+    val reach = BakeListReach(metrics)
+
+    /** The offset of the last choice, and whether a run has more than the one item it always has. */
+    private var chosenAt = Float.NaN
+    private var hasMore = false
     private var asked = false
 
     /** A run near the screen has no slot, and whether JavaScript heard that. */
@@ -35,7 +37,7 @@ internal class BakeListEmptyRows(
     private var toldShort = false
     private var posted = false
 
-    /** A row that is 0 high on the screen has no slot. One may be free when other rows opened or went. */
+    /** A row that is laid out has no slot. One may be free when other rows opened or went. */
     private var waits = false
     private var binds = 0
     private var bindsAtLook = 0
@@ -55,7 +57,7 @@ internal class BakeListEmptyRows(
         if (mayBeEmptyNow || (metrics.emptyRows > 0 && !metrics.isMeasured(row))) postLook()
     }
 
-    /** A row that is 0 high got no slot, or lost it to a higher one. */
+    /** A row that is laid out got no slot, or lost it. */
     fun unbound() {
         waits = true
         postLook()
@@ -89,12 +91,32 @@ internal class BakeListEmptyRows(
         }
     }
 
+    /** Whether the items are to be chosen for the scroll [offset]: others are empty now, or the slots do not go round there. */
+    fun mustChooseAt(offset: Float): Boolean {
+        if (metrics.emptyRowsChanged) return true
+        return hasMore && offset != chosenAt && isCutAt(offset)
+    }
+
+    private fun isCutAt(offset: Float): Boolean {
+        reach.find(offset, slots.items.size, toChoose = false)
+        return reach.isCut
+    }
+
+    /** Before rows are laid out for the scroll [offset]. While the list scrolls, the items can change only after that. */
+    fun prepare(offset: Float) {
+        if (!isCutAt(offset) || !hasMore || offset == chosenAt) return
+        metrics.emptyRowsChanged = true
+        postLook()
+    }
+
     /** Chooses again for the scroll [offset] and tells [changes]. False when the items stay as they are. */
     fun sync(offset: Float, changes: ListUpdateCallback, onBind: ((Int, Int) -> Unit)?): Boolean {
         metrics.emptyRowsChanged = false
+        chosenAt = offset
         metrics.awaitedRow = -1
         val old = metrics.shownRows
         short = false
+        hasMore = false
         val size = if (metrics.emptyRows > 0) findShownRows(slots.items.size, offset) else -1
         val same = if (size < 0) old == null else old != null && isShown(old, size)
         val next = if (same) old else if (size < 0) null else shown.copyOf(size)
@@ -138,7 +160,6 @@ internal class BakeListEmptyRows(
         }
         var runCount = 0
         var markedCount = 0
-        var inView = 0
         var unknown = -1
         val end = offset + metrics.viewportExtentDp
         // How far the row is from row 0, which an inverted list has at its end.
@@ -150,10 +171,7 @@ internal class BakeListEmptyRows(
             val top = if (metrics.inverted) content - before - extent else pad + before
             before += extent
             if (extent > 0f) {
-                if (top < end && top + extent > offset) {
-                    inView++
-                    if (unknown < 0 && !metrics.isMeasured(row)) unknown = row
-                }
+                if (unknown < 0 && top < end && top + extent > offset && !metrics.isMeasured(row)) unknown = row
                 continue
             }
             if (!metrics.isMeasured(row)) marked[markedCount++] = row
@@ -163,7 +181,11 @@ internal class BakeListEmptyRows(
             }
             runs[2 * runCount - 1] = row + 1
         }
-        val limit = max(0, slots - inView)
+        reach.find(offset, slots, toChoose = true)
+        // A closed run beside the viewport needs only the row that tells when it grows. More would change with each row
+        // that the reader scrolls by.
+        val rests = markedCount == 0 && reach.runsInView == 0
+        val limit = if (rests) 0 else max(0, slots - reach.rows)
         if (chosen.size < runCount + limit) chosen = IntArray((runCount + limit) * 3 / 2)
         val answer = choice.choose(
             runs, tops, runCount, marked, markedCount,
@@ -171,7 +193,8 @@ internal class BakeListEmptyRows(
         )
         if (answer == -1) return -1
         val chosenCount = if (answer < 0) answer.inv() else answer
-        short = answer < 0 && unknown < 0
+        hasMore = chosenCount > runCount
+        short = answer < 0 && unknown < 0 && !rests
         if (answer < 0) metrics.awaitedRow = unknown
         if (shown.size < count - metrics.emptyRows + chosenCount) shown = IntArray(count)
         var at = 0
@@ -205,13 +228,5 @@ internal fun tellShownRows(old: IntArray, next: IntArray, inverted: Boolean, cha
             i--
             j--
         }
-    }
-}
-
-internal class BakeListLayoutManager(context: Context, private val metrics: BakeListMetrics) : LinearLayoutManager(context) {
-    /** An empty row at an edge of the viewport is laid out only when there is room behind it. */
-    override fun calculateExtraLayoutSpace(state: RecyclerView.State, extra: IntArray) {
-        super.calculateExtraLayoutSpace(state, extra)
-        if (metrics.emptyRows > 0) for (side in 0..1) extra[side] = max(1, extra[side])
     }
 }

@@ -155,5 +155,7 @@ class BakeListSlotsTest {
         assertEquals("the empty row 1 gives its slot", 1, slots.slotFor(2, view, isEmpty) { false })
         assertEquals("an empty row takes none from the screen", -1, slots.slotFor(7, view, isEmpty) { false })
         assertEquals(2, slots.slotFor(7, view, isEmpty) { it.slotIndex == 2 })
+        assertEquals("a row that lost its slot looks again", 1, slots.slotFor(2, view, isEmpty, again = true) { false })
+        assertEquals("and takes none of a row with a height", -1, slots.slotFor(2, view, { false }, again = true) { false })
     }
 }
