@@ -349,7 +349,8 @@ fn composite_text<'l>(
             composite_text_with_bake_text(
                 canvas,
                 &cache,
-                lines.map(raster_line),
+                // PLANTED: the copy behind the blur misses the first line.
+                lines.map(raster_line).skip(1),
                 &families,
                 *font_size,
                 *font_weight,
