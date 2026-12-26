@@ -1,6 +1,6 @@
 {
   "whole-suite-980": {
-    "commit": "fc03aa884aacc5d62a562881289e1e07aae9e84f",
+    "commit": "46e55302801d2aa0d6f07eb9703a7db41d761780",
     "rust": true,
     "only": [],
     "expected": {
@@ -568,6 +568,8 @@
       "LayerOpensWithFocusTests/testTheFirstFieldOfAFirstModalWithoutAutoFocusKeepsTheFocus": "passed",
       "LineBreaksAtMarksTests/testNoBracketIsDrawnAtTheEndOfTheFirstLine": "passed",
       "LineBreaksAtMarksTests/testThePressedWordIsBehindItsBracket": "passed",
+      "MatchMediaTests/testARootMadeBeforeItsWindowTakesTheSchemeOfTheWindow": "passed",
+      "MatchMediaTests/testAnOpenRootHearsEachChangeOfTheSchemeOnce": "passed",
       "ModuleDefinitionTests/testImmediateCompletionWaitsForThePromiseAndOnlySettlesOnce": "passed",
       "ModuleDefinitionTests/testInstanceClosuresAndTypedPromisesShareOneRoot": "passed",
       "ModuleRegistrationTests/testRegisteredInstanceHandlesSyncAndAsyncCallsAndRejectsBadArguments": "passed",
@@ -756,6 +758,7 @@
       "TextSnappedInsetsTests/testTextComparesWithTheInsetsTheViewReallyHas": "passed",
       "UncaughtErrorTests/testAnErrorThrownFromATimerIsReportedAndShown": "passed",
       "UncaughtErrorTests/testAnErrorThrownWhileTheBundleRunsIsReported": "passed",
+      "UncaughtErrorTests/testTheAppDecidesWhetherTheErrorIsShown": "passed",
       "ViewDefinitionTests/testAViewCanBeRegisteredAfterTheBundleLoadedAndBeforeItsFirstUse": "passed",
       "ViewDefinitionTests/testPayloadUpdatesAndEventsBelongToEachMountedView": "passed",
       "ViewDefinitionTests/testUnregisterRequiresTheSameNameEvenWhenViewIDsCollide": "passed",
