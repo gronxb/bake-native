@@ -119,6 +119,8 @@ export async function addNote(body: string) {
 }
 ```
 
+Each app has its own database folder. On macOS it is `~/Library/Application Support/<id>/sqlite/`, on Windows `%LOCALAPPDATA%\BakeNative\apps\<id>\sqlite\`, where `<id>` is your `app.appId`.
+
 Each row in `rows` follows the order of `columns`. BLOBs are Base64 strings.
 Writes return `changes` and `lastInsertRowId`.
 

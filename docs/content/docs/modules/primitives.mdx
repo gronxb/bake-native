@@ -143,6 +143,17 @@ export async function saveNote(body: string) {
 Call `saveNote('Hello')` from an event handler. The result should be `Hello`.
 On the web, files live in memory for the current page.
 
+Each app has its own folders. On a desktop, their paths contain your `app.appId`:
+
+| | macOS | Windows |
+| --- | --- | --- |
+| `documentDirectory` | `~/Library/Application Support/<id>/Documents/` | `%LOCALAPPDATA%\BakeNative\apps\<id>\Documents\` |
+| `cacheDirectory` | `~/Library/Caches/<id>/` | `%LOCALAPPDATA%\BakeNative\apps\<id>\Cache\` |
+| `tempDirectory` | `$TMPDIR/<id>/` | `%TEMP%\BakeNative\<id>\` |
+
+A sandboxed macOS app uses the folders of its container.
+Without an `appId`, `bake dev` uses `com.bakenative.app.` and the name in your `package.json`. Two projects with the same name then share their folders.
+
 | Task | FileSystem API |
 | --- | --- |
 | Pick a directory | `documentDirectory`, `cacheDirectory` or `tempDirectory` |
