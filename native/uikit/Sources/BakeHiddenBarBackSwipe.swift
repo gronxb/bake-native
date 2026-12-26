@@ -17,9 +17,12 @@ final class BakeHiddenBarBackSwipe: NSObject, UIGestureRecognizerDelegate {
     original = gesture.delegate
   }
 
-  /// After each change of the top page or its bar.
+  /// After each change of the top page or its bar. UIKit asks for a hidden bar in a private question, so this object
+  /// cannot hand that question on: it has to be away whenever UIKit's own answer counts.
   static func sync(_ nav: UINavigationController) {
-    let wanted = nav.isNavigationBarHidden && nav.topViewController is BakePageController
+    // A page that just left its controller can still be named as the top.
+    let page = nav.topViewController as? BakePageController
+    let wanted = nav.isNavigationBarHidden && page?.parent != nil
     for gesture in nav.backGestures {
       if let ours = gesture.delegate as? BakeHiddenBarBackSwipe {
         if !wanted { ours.remove() }

@@ -94,8 +94,13 @@ final class BakePageController: UIViewController {
     nav.navigationBar.prefersLargeTitles = base.largeTitles || spec?.largeTitle == true
     let hidden = spec?.hidden ?? base.hidden
     if nav.isNavigationBarHidden != hidden { nav.setNavigationBarHidden(hidden, animated: animated) }
-    // While a page moves, `viewDidAppear` and `viewDidDisappear` follow. A swipe that runs keeps its delegate.
-    if nav.transitionCoordinator == nil { BakeHiddenBarBackSwipe.sync(nav) }
+    syncBackSwipe()
+  }
+
+  /// While a page moves, `viewDidAppear` and `viewDidDisappear` follow. A swipe that runs keeps its delegate.
+  private func syncBackSwipe() {
+    guard let nav = navigationController, nav.transitionCoordinator == nil else { return }
+    BakeHiddenBarBackSwipe.sync(nav)
   }
 
   override func viewWillAppear(_ animated: Bool) {
@@ -121,6 +126,8 @@ final class BakePageController: UIViewController {
 
   override func viewSafeAreaInsetsDidChange() {
     super.viewSafeAreaInsetsDidChange()
+    // The host can hide or show the bar itself, and only the insets tell.
+    syncBackSwipe()
     view.setNeedsLayout()
     root?.syncSafeAreaFromHostedPage()
   }
@@ -169,6 +176,8 @@ final class BakePageController: UIViewController {
   override func didMove(toParent parent: UIViewController?) {
     super.didMove(toParent: parent)
     if parent == nil {
+      // A page that goes while a modal of the host covers it hears nothing else.
+      if let stack { BakeHiddenBarBackSwipe.sync(stack) }
       releaseBackButtons()
       popped?()
       popped = nil
