@@ -9,6 +9,7 @@
 | `text-fits-*` | 500 | one line, cut, every word fits the box | word measures, then the host's cut as before |
 | `text-address-*` | 500 | one line, cut, an address that is wider than the box | word measures, and the core lays the line out |
 | `text-wrapped-update` | 100 | the rows of `text-wrapped-*`; all texts change 60 times, each time to new words | for #1008: a text update |
+| `text-kerned-*`, `text-repeated-*` | 1,000, or 100 for `-update` | two colors that change inside a word | the kerning between two colors, see [rules-kerning.md](rules-kerning.md) |
 | `text-wrapped-keep` | 100 | the same, but only the digits at the start of each text change, so its width stays | for the "…" rules: a text update that moves nothing |
 
 `fits` and `address` are the two halves of the cut rows. They are reported apart. Every word is used once, so no size comes from a measure cache.
