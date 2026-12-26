@@ -36,7 +36,7 @@ test.each([
   ['one wrong number', 'primaryHoverType=1,availableHoverTypes=2,primaryPointerType=2,availablePointerTypes=2'],
   [
     'a name that Blink does not know',
-    // The right name says "mouse" beside it: a machine without a mouse says "none" by itself.
+    // The right name says "mouse" beside it. Without it the machine answers, and one without a mouse says "none".
     'primaryHoverType=2,mainHoverType=1,availableHoverTypes=1,primaryPointerType=2,availablePointerTypes=2',
   ],
 ])('%s stops the run', async (_, settings) => {

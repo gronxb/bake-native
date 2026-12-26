@@ -1,12 +1,13 @@
 // The Chromium that a native screen is compared with. `hover`, `pointer`, `any-hover` and `any-pointer` have to say what
-// the device says. A plain Chromium answers for the machine that runs it: a mouse, also beside a phone.
+// the device says. Playwright starts a headless Chromium with a mouse on every machine, also beside a phone.
 import { chromium, type Browser, type LaunchOptions } from 'playwright';
 
 export type ReferencePointer = 'finger' | 'mouse';
 
 /**
  * Blink's own numbers (`ui/base/pointer/pointer_device.h`): 1 none; for hover 2 yes; for a pointer 2 coarse, 4 fine. No
- * API of Playwright sets them. Measured with Chromium 159.0.8154.6: MEASURE THEM AGAIN when Playwright brings another
+ * API of Playwright changes them: it passes the ones of a mouse in this same flag, and the last flag counts as a whole.
+ * What is missing in it comes from the machine. Measured with Playwright 1.65.1 and Chromium 159.0.8154.6: MEASURE THEM AGAIN when Playwright brings another
  * version. A setting that Blink does not know, or a number that means something else, is told by no error, so
  * `launchReference` asks the page.
  */
