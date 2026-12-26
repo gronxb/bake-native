@@ -111,6 +111,28 @@
     "unknown": false
   },
   {
+    "name": "an agent that is there at the end of a pair marks the next pair too, and one between the two sides does not",
+    "looks": [
+      [{ "process": "an agent", "agent": true, "at": "14:23:09", "worked": 0.7, "listed": false, "load": false }],
+      [],
+      [
+        {
+          "process": "an agent",
+          "agent": true,
+          "at": "14:40:09",
+          "worked": 0.7,
+          "listed": false,
+          "load": false,
+          "inside": true
+        }
+      ],
+      []
+    ],
+    "pairs": [1, 2, 3],
+    "load": false,
+    "unknown": false
+  },
+  {
     "name": "a look that failed",
     "looks": [
       [],

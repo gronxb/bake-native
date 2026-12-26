@@ -10,6 +10,7 @@ import {
   judgedTwice,
   lanesOf,
   lastLook,
+  main,
   look,
   marksOf,
   newSince,
@@ -136,7 +137,7 @@ function runLease({
   free?: () => number;
   boot?: () => string;
   known?: () => void;
-  beside?: () => object[];
+  beside?: (inside?: boolean) => object[];
 } = {}) {
   const lines: Record<string, unknown>[] = [];
   const said: string[] = [];
@@ -271,7 +272,7 @@ const agentWatcher = (states: string[]) => {
     return look({ lanes: lanesOf('lane-a agent\nlane-b agent'), patterns, ps, user: 'me', self: 71 });
   };
   const clock = { now: () => at, sleep: (ms: number) => (at += ms) };
-  return { next: watcher('', now, clock), waited: () => at };
+  return { next: watcher('', now, clock), waited: () => at, from: { now, clock } };
 };
 /** The marks of a row with one look after each pair. The first state is that of the start. */
 const agentRow = (...states: string[]) => {
@@ -309,6 +310,35 @@ test('no row starts while an agent runs, also when it is the one that started th
     const never = agentWatcher([agent('2:00.00', parent ? 95 : 1, parent)]);
     expect(() => never.next()).toThrow('NOT STARTED');
     expect(never.waited()).toBe(600_000);
+  }
+});
+
+test('the command of the shell scripts has the same rule, and after a start that failed it does not wait again', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'beside-'));
+  try {
+    const command = (states: string[]) => {
+      const kept = join(folder, `${states.length}.json`);
+      const { from, waited } = agentWatcher(states);
+      const said: string[] = [];
+      const run = (...args: string[]) => {
+        main(args.toSpliced(1, 0, kept), { ...from, say: (line: string) => said.push(line) });
+        return said.at(-1)!;
+      };
+      return { run, waited };
+    };
+    const row = command([agent('1:10.00'), '', agent('0:00.70'), '', '', '']);
+    expect(row.run('look', 'lanes')).toBe(CLEAN);
+    expect(row.waited()).toBe(10_000);
+    expect(row.run('look', 'lanes', 'inside')).toContain('an agent since 13:00:00, 0.70 s of work');
+    row.run('look', 'lanes');
+    row.run('look', 'lanes');
+    expect(JSON.parse(row.run('marks', '20'))).toMatchObject({ pairs: [1], looks: 2, closed: null });
+
+    const never = command([agent('2:00.00')]);
+    for (const _ of [1, 2]) expect(() => never.run('look', 'lanes')).toThrow('NOT STARTED');
+    expect(never.waited()).toBe(600_000);
+  } finally {
+    rmSync(folder, { recursive: true });
   }
 });
 
@@ -356,7 +386,7 @@ const CLEAN = 'nothing of ours was seen beside it';
 
 test('what ran beside a lease is in the line of its round, and stands before the answer', () => {
   const looks: object[][] = [[], [], [WOKE]];
-  const { lines, said } = runLease({ beside: () => looks.shift() ?? [] });
+  const { lines, said } = runLease({ beside: (inside) => (inside ? [] : (looks.shift() ?? [])) });
   expect(lines.filter((line) => line.beside)).toMatchObject([{ round: 1, beside: [WOKE] }]);
   expect(said.at(-1)).toBe(ALARM);
   const text = (all: object[]) => all.map((line) => JSON.stringify(line)).join('\n') + '\n';
@@ -367,9 +397,16 @@ test('what ran beside a lease is in the line of its round, and stands before the
   expect(besideOf([text(runLease().lines)])).toEqual({ line: `lease 1: ${CLEAN}`, alarm: false });
 });
 
+test('a lease looks between two sides too, and an agent that was there only then marks its round', () => {
+  // The looks: the start, then for each round one after each side.
+  const states = Array.from({ length: 60 }, (_, i) => (i === 2 ? agent('0:00.70') : ''));
+  const { lines } = runLease({ beside: agentWatcher(states).next });
+  expect(lines.filter((line) => line.beside)).toMatchObject([{ round: 0, beside: [{ agent: true, inside: true }] }]);
+});
+
 test('a round that breaks off names what ran beside it, though it has no line', () => {
   const looks: object[][] = [[], [], [WOKE]]; // the first one remembers, the second is after round 1, the third after the error
-  const { lines, said } = runLease({ breaks: 5, beside: () => looks.shift()! });
+  const { lines, said } = runLease({ breaks: 5, beside: (inside) => (inside ? [] : looks.shift()!) });
   expect(lines.at(-1)).toMatchObject({
     end: 'broke off',
     finished: 1,
@@ -381,8 +418,8 @@ test('a round that breaks off names what ran beside it, though it has no line', 
 
 test('a last look that fails is "not known", and the first error stays the reason', () => {
   let looks = 0;
-  const beside = () => {
-    if (looks++ === 2) throw new Error('ps failed');
+  const beside = (inside?: boolean) => {
+    if (!inside && looks++ === 2) throw new Error('ps failed');
     return [];
   };
   const { lines, said } = runLease({ breaks: 5, beside });
@@ -476,7 +513,7 @@ test('a build, a test, an install and a new device are load; a shell, an agent a
 function leaseBeside(programs: Record<number, string>, woke: number[] = []) {
   let looks = 0;
   const next = watcher('', () => {
-    const round = looks++;
+    const round = looks;
     const lines = Object.entries(programs).filter(([, line]) => round >= Number(line.split(' ')[0]));
     const alive = lines
       .filter(([until]) => round <= Number(until))
@@ -486,7 +523,14 @@ function leaseBeside(programs: Record<number, string>, woke: number[] = []) {
       '/a/two.jsonl': woke.filter((one) => one <= round).length,
     });
   });
-  return runLease({ beside: next }).lines;
+  // A look between two sides sees what the look after the last round saw.
+  const beside = (inside?: boolean) => {
+    if (inside) looks--;
+    const found = next(inside);
+    looks++;
+    return found;
+  };
+  return runLease({ beside }).lines;
 }
 const asText = (lines: object[]) => lines.map((line) => JSON.stringify(line)).join('\n') + '\n';
 const program = (from: number, command: string) => `${from} 90 1 me Fri Dec 25 14:23:09 2026 ${command}`;

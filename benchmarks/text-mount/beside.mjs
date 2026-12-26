@@ -1,17 +1,21 @@
-// Did something of ours run beside a timed row? Read only between two pairs or rounds, as the load is, and never inside one.
-//   beside.mjs look <state.json> <lanes>    for run.py and other scripts: one line, all that was seen since the first look with this state
+// Did something of ours run beside a timed row? It looks once before the first pair, after each pair and between the two sides of a pair: never while a side runs.
+//   beside.mjs look <state.json> <lanes> [inside]    for run.py and other scripts: one line, all that was seen since the first look with this state.
+//                                         `inside` for a look between the two sides: it counts for the pair that runs
 //   beside.mjs marks <state.json> <pairs>    for a script that looks once before the first pair and once after each: { "pairs": [the marked ones],
 //                                         "load", "unknown", "looks", "closed": why nobody may see a number, or null }. See marksOf and judgedTwice
 // It sees three things, and each one misses what the others see:
-//   - our own processes that started since the last look and still run. A command that starts and ends inside a pair is not there.
-//   - how long an agent on the list worked since the last look, see AGENT_WOKE. It stands there all the time, so its start says nothing.
+//   - the agents of the list of programs. THE FIRST LOOK WAITS UNTIL NONE EXISTS, at most 10 minutes, and then the row does not start: `NOT STARTED`.
+//     Later a pair is marked when an agent exists at one of its ends or between its sides, whether it works or not. Its processor time is only told.
+//     An agent that comes and goes between two looks is missed.
+//   - our own processes that started since the last look and still run. A command that starts and ends between two looks is not there.
 //   - the time of the last change of each lane's session file. An agent that wakes writes to it, also when its commands are over.
 //     Only the last entry shows, so the time is read after each pair and not once at the end.
 // <lanes> has a line for each lane on the machine: "<short name> <absolute path of its session file>". Each lane names its own file, and the lane that
 // times is on the list too: its own agent can wake beside its row. Nothing else is looked at: no folder is searched and no file is opened.
 // Of a program's path it only asks whether a file is there, since the path can have a space. The list stays on the machine that measures, like the filled host-processes.txt.
-// A lane without a file that it can name has the line "<short name> agent": then the agent on the list of programs is watched for it. One agent can
-// serve several lanes, so its work does not say which of them woke. A line with a file that nobody writes to any more would see nothing: put none there.
+// A lane without a file that it can name has the line "<short name> agent": then only the agents of the list of programs are watched for it. One of them can
+// serve several lanes, so it does not say which one woke. A line with a file that nobody writes to any more would see nothing: put none there.
+// THE AGENT THAT STARTS A ROW IS AN AGENT TOO: start the row detached and end the turn, or the first look waits for that agent in vain.
 // A LANE'S OWN WATCH CAN WAKE IT DURING A LEASE: a monitor, a timer, a watched pull request or a message. So before a lease the lane that times asks
 // every lane to end its watches and timers, and its start line names the lanes that answered.
 import { execFileSync } from 'node:child_process';
@@ -39,22 +43,26 @@ export function lanesOf(text) {
   return lanes;
 }
 
-/** Seconds of processor time of an agent between two looks, without its commands: `ps` of macOS does not count them. Below the first it stood still. From the second on it is load. */
-export const AGENT_WOKE = 0.2;
-export const AGENT_LOAD = 1;
+/** The agents that exist now. Each one is told in each look: that it exists marks a pair. Its work since the last look is only for information. */
+const agentsNow = (before, now) =>
+  Object.entries(now).map(([key, worked]) => ({
+    process: 'an agent',
+    agent: true,
+    at: key.split(' ').at(-2),
+    worked: worked - (before[key] ?? 0),
+    listed: false,
+    load: false,
+  }));
 
-/** The agents that worked, came or went between two looks. */
-function agentsSince(before, now) {
-  const item = (worked) => ({ process: 'an agent', agent: true, worked, listed: false, load: worked >= AGENT_LOAD });
-  return [
-    ...Object.entries(now)
-      .map(([key, worked]) => ({ ...item(worked - (before[key] ?? 0)), came: !(key in before) }))
-      .filter(({ worked, came }) => came || worked >= AGENT_WOKE)
-      .map(({ came, ...one }) => one),
-    ...Object.keys(before)
-      .filter((key) => !(key in now))
-      .map(() => item(0)),
-  ];
+/** No row starts while an agent runs. It ends by itself some minutes after its last turn, so the start waits for that. */
+const START_WAIT = 600_000;
+const CLOCK = { now: Date.now, sleep: (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) };
+function withoutAgent(now, { now: time, sleep }) {
+  for (const began = time(); ; sleep(10_000)) {
+    const at = now();
+    if (!Object.keys(at.agents ?? {}).length) return at;
+    if (time() - began >= START_WAIT) throw new Error('NOT STARTED: an agent still runs after 10 minutes');
+  }
 }
 
 const clock = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour12: false });
@@ -69,7 +77,7 @@ export function newSince(before, now) {
     ...Object.entries(now.files)
       .filter(([lane, ms]) => ms !== before.files[lane])
       .map(([lane, ms]) => ({ lane, at: clock(ms) })),
-    ...agentsSince(before.agents ?? {}, now.agents ?? {}),
+    ...agentsNow(before.agents ?? {}, now.agents ?? {}),
     ...now.processes
       .filter(({ key }) => !known.has(key))
       .map(({ name, listed, since, load }) => ({ process: name, at: since, listed, ...(load && { load }) })),
@@ -95,8 +103,6 @@ export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtim
       return [`${pid} ${since}`, worked];
     }),
   );
-  if (lanes.some((lane) => !lane.file) && !Object.keys(agents).length)
-    throw new Error('a lane is on the list as an agent, and no agent of the list of programs runs');
   const others = ours(all, { user, self }).filter((one) => !isAgent(one));
   const processes = others.map(({ pid, since, command }) => {
     if (!since) throw new Error('ps does not say when a process started');
@@ -128,16 +134,28 @@ const state = (lanes) =>
     self: process.pid,
   });
 
-/** A function that gives what is new since its last call. The first call gives nothing. */
-export function watcher(lanes, now = () => state(lanes)) {
+/**
+ * A function that gives what is new since its last call. The first call waits until no agent runs, and gives nothing. `inside`: a look between the
+ * two sides of a pair. What it finds comes with the next look that ends a pair.
+ */
+export function watcher(lanes, now = () => state(lanes), clock = CLOCK) {
   let before;
-  return () => {
-    const at = now();
+  let between = [];
+  return (inside = false) => {
+    const at = before ? now() : withoutAgent(now, clock);
     const found = before ? newSince(before, at) : [];
     before = at;
-    return found;
+    if (inside) {
+      between.push(...found.map(seenInside));
+      return [];
+    }
+    const all = [...between, ...found];
+    between = [];
+    return all;
   };
 }
+/** An agent of a look inside a pair says nothing about the next pair: the look at the end of this one does. */
+const seenInside = (one) => (one.agent ? { ...one, inside: true } : one);
 
 /** The look after a run that broke off. When it fails too, that is said, and the first error stays the reason. */
 export function lastLook(beside) {
@@ -166,7 +184,7 @@ export function marksOf(looks) {
   const pairs = new Set();
   looks.forEach((found, i) => {
     if (found.some(alarm)) pairs.add(i + 1);
-    if (found.some((one) => one.process && alarm(one)) && i + 1 < looks.length) pairs.add(i + 2);
+    if (found.some((one) => one.process && !one.inside && alarm(one)) && i + 1 < looks.length) pairs.add(i + 2);
   });
   return {
     pairs: [...pairs].sort((a, b) => a - b),
@@ -213,7 +231,7 @@ const counted = (known) =>
 /** The first line of a result. */
 export function besideLine(found) {
   const said = (one) => {
-    if (one.agent) return `${one.process}, ${one.worked.toFixed(1)} s of work`;
+    if (one.agent) return `${one.process} since ${one.at}, ${one.worked.toFixed(2)} s of work`;
     return one.lane ? `lane ${one.lane} at ${one.at}` : `${one.process} at ${one.at}`;
   };
   const seen = found.filter((one) => alarm(one) && !one.unknown && !heavy(one));
@@ -235,20 +253,31 @@ export function printed({ line, alarm, decided, file, numbers }) {
     : `${line}\n${numbers()}`;
 }
 
-function main([action, kept, given]) {
+export function main([action, kept, given, ...more], { now: from = state, clock = CLOCK, say = console.log } = {}) {
   if (action === 'marks' && Number(given) > 0) {
     const { looks } = JSON.parse(readFileSync(kept, 'utf8'));
     const marks = marksOf(looks);
-    console.log(JSON.stringify({ ...marks, looks: looks.length, closed: closedBy(marks, Number(given)) ?? null }));
+    say(JSON.stringify({ ...marks, looks: looks.length, closed: closedBy(marks, Number(given)) ?? null }));
     return;
   }
   if (action !== 'look' || !given) throw new Error('see the first lines of this file');
-  const now = state(given);
   const before = existsSync(kept) ? JSON.parse(readFileSync(kept, 'utf8')) : undefined;
-  const looks = before ? [...before.looks, newSince(before, now)] : [];
-  const found = looks.flat();
-  writeFileSync(kept, JSON.stringify({ ...now, looks, found }));
-  console.log(besideLine(found));
+  if (before?.notStarted) throw new Error(before.notStarted);
+  let now;
+  try {
+    now = before ? from(given) : withoutAgent(() => from(given), clock);
+  } catch (error) {
+    // A script that looks once more at its end must not wait again.
+    if (!before && !error.code) writeFileSync(kept, JSON.stringify({ notStarted: error.message }));
+    throw error;
+  }
+  const fresh = before ? newSince(before, now) : [];
+  const inside = more[0] === 'inside';
+  const between = [...(before?.between ?? []), ...(inside ? fresh.map(seenInside) : [])];
+  const looks = [...(before?.looks ?? []), ...(before && !inside ? [[...between, ...fresh]] : [])];
+  const found = [...looks.flat(), ...(inside ? between : [])];
+  writeFileSync(kept, JSON.stringify({ ...now, looks, found, between: inside ? between : [] }));
+  say(besideLine(found));
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)

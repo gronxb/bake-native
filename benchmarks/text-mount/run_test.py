@@ -50,12 +50,18 @@ class Parse(unittest.TestCase):
             looked("android-mount", "old")
         self.assertEqual(notes[2], "pair 2 load 1.50 free 30999 MiB")
 
-    def test_our_own_programs_are_looked_at_before_each_pair(self):
-        notes, looks = [], iter(["nothing", "SOMETHING at 14:23:10"])
-        looked = run.between_pairs(lambda kind, out: [kind, out], notes.append, 0, lambda: 1, lambda: (1.5, 2, 3), lambda: next(looks))
+    def test_our_own_programs_are_looked_at_before_each_pair_and_between_its_sides(self):
+        notes, looks, asked = [], iter(["nothing", "", "SOMETHING at 14:23:10", ""]), []
+
+        def ours(*inside):
+            asked.append(inside)
+            return next(looks)
+
+        looked = run.between_pairs(lambda kind, out: [kind, out], notes.append, 0, lambda: 1, lambda: (1.5, 2, 3), ours)
         for side in ("old", "new", "new", "old"):
             looked("android-mount", side)
         self.assertEqual(notes, ["pair 0 load 1.50 free 1 MiB; nothing", "pair 1 load 1.50 free 1 MiB; SOMETHING at 14:23:10"])
+        self.assertEqual(asked, [(), ("inside",)] * 2)
 
     def test_the_last_look_never_hides_what_broke_a_row_off(self):
         def fails():

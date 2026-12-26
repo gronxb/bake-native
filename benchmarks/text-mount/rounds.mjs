@@ -73,7 +73,10 @@ export function lease(plan, { run, free, load, boot, known, beside, write, say, 
       const [space, busy] = [free(), load()];
       if (space < STOP_MIB) throw new Error(`${space} MiB free, the limit is ${STOP_MIB}`);
       const times = {};
-      for (const side of orderOf(finished)) times[side] = timeOf(plan, run(side, finished));
+      for (const [i, side] of orderOf(finished).entries()) {
+        if (i) beside(true); // between two sides: an agent that came and went is not missed
+        times[side] = timeOf(plan, run(side, finished));
+      }
       if (boot() !== first) throw new Error('another boot');
       write({ round: finished, load: busy, free: space, times, ...looked() });
       say(`round ${finished + 1} of ${rounds} done`);
