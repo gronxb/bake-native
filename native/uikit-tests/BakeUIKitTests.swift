@@ -670,7 +670,7 @@ final class BakeUIKitTests: XCTestCase {
       slotSpecs.append(BakedNodeSpec(
         kind: BakeTag.view,
         styles: [
-          (BakeKey.flexDirection, 0, 1), // FlexDirection row
+          (BakeKey.flexDirection, 0, 1), // A column: its children are higher than 64 together, so they shrink.
           (BakeKey.width, 0, Double(W)),
           (BakeKey.height, 0, Double(ROW_H)),
         ],
