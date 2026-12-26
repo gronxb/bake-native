@@ -143,7 +143,7 @@
       "registry": "bakenative",
       "module": "KvStorage",
       "version": "1.1.0",
-      "sha256": "afab02199acfbf7f1f255684c13953c4b5eff0edcb9a6f0d18e4c3a422b31e3a",
+      "sha256": "b8a425300ca3c521d56dafe3b06fc776a8b6544e731ec5f380bc21d1b06abe02",
       "files": {
         "KvStorage.kt": "976ce26fc0302fc74ff719406116879088c333d31b4e9dfc77cc520f6ed47eca",
         "KvStorage.native.ts": "b74e34080128a73be609e0963e79967e939f1a5796426d1a5be0227b24b5898b",
@@ -152,7 +152,7 @@
         "KvStorageTest.kt": "064a5832faaa3bbe194b85ae06e16d75438f64bc3a53489af8d38c0c21ca5969",
         "KvStorageTests.swift": "9b15d37fb9b1f537f3ca9a865e93bcf085ae7f17d73b77fe5588a62c2158ef11",
         "createKvStorage.ts": "09c09ef819c518ca654e4fffef7484808a160b6b6497e2b2df1edb86bbbc6705",
-        "kv_storage.rs": "7b120573d3557ff234c8499500e92f704b979553557522652488950045f6d4c9"
+        "kv_storage.rs": "8f46415dfef8e4c54dfdaa3e7686cd495b7d392f8a87909360dbc3519807d034"
       }
     },
     "lifecycle": {

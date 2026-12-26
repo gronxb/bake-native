@@ -34,9 +34,10 @@ pub struct KvStorageModule {
     old: Option<PathBuf>,
 }
 
+#[cfg(test)]
 impl KvStorageModule {
-    /// Stores in `dir` (tests pass a directory of their own).
-    pub fn with_dir(dir: PathBuf) -> Self {
+    /// Stores in a directory of the test.
+    fn with_dir(dir: PathBuf) -> Self {
         Self { dir, old: None }
     }
 }
