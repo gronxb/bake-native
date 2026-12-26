@@ -27,6 +27,8 @@ if grep -q 'NOT ON THE LIST' "ad/$part-beside-first.txt" 2>/dev/null; then echo 
 echo "$part, start $from, end $(date +%T), exit $r"
 bash "$HOME/bn-evidence/air-run-list/proof/foreign.sh" "$from"
 if [ $r = 76 ]; then tail -n 1 "$out"; exit 76; fi
+# The first look found an agent for 10 minutes: nothing ran, so there is no number to keep closed. Every other failed look stays closed below.
+if [ $script:$r = d.sh:78 ] && why=$(grep -m 1 '^NOT STARTED' "ad/$part-beside-error.txt" 2>/dev/null); then echo "$part: $why"; exit 78; fi
 line=$(cat "ad/$part-beside.txt" 2>/dev/null)
 case $script:$line in
   d.sh:'nothing of ours was seen beside it'*) ;;
