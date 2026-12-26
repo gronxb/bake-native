@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.app.Activity
+import android.os.Looper
 import androidx.fragment.app.FragmentActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -9,6 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -104,6 +106,56 @@ class ListAndWindowAllocationTest {
         val end = list.metrics.maxScrollDp()
         assertTrue("SETUP: the rows there are higher than their estimate, $end", end > 830f)
         assertEquals("SETUP: it was still on its way", end, list.currentScrollOffsetDp().second, 1f)
+    }
+
+    /**
+     * Bytes of a commit that brings another height for a row in view. The rows next to it never get one, so the scroll of
+     * the app is not over in any of the commits. Few turns: the compiler that comes after many takes a short-lived object
+     * out, which Android's need not do.
+     */
+    private fun bytesOfNewHeights(toARow: Boolean): Long {
+        val host = host(Robolectric.buildActivity(Activity::class.java).setup().get())
+        val list = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
+        val slots = List(8) { i -> host.createView(VIEW_KIND_VIEW).also { host.insertChild(list, it, i) } }
+        host.setListFlags(list, LIST_FLAG_DYNAMIC_HEIGHT)
+        host.setListConfig(list, 20, 50f, false)
+        host.setFrame(list, 40f, 120f, 300f, 200f)
+        host.flushPendingListUpdates()
+        if (toARow) list.applyScrollToIndex(1, 10, false) else list.scrollToDp(0f, 500f)
+        host.flushPendingListUpdates()
+        val slot = slots[slots.indices.first { list.boundRowForSlotForTest(it) == 12 }]
+        var high = false
+        fun commits() {
+            var i = 0
+            while (i < 100) {
+                high = !high
+                host.setFrame(slot, 0f, 0f, 300f, if (high) 62f else 60f)
+                host.flushPendingListUpdates()
+                i++
+            }
+        }
+        repeat(3) { commits() }
+        var lowest = Long.MAX_VALUE
+        repeat(5) {
+            val start = bean.currentThreadAllocatedBytes
+            commits()
+            lowest = minOf(lowest, bean.currentThreadAllocatedBytes - start)
+        }
+        assertEquals("SETUP: the list took the height", 60f, list.metrics.rowExtentDp(12), 0f)
+        assertEquals("SETUP: the list is at the row", 500f, list.currentScrollOffsetDp().second, 1f)
+        val asked = coreListGoals.questions
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("SETUP: the scroll of the app is not over", toARow, coreListGoals.questions > asked)
+        return lowest
+    }
+
+    /** A new height makes objects in every list, for its row and for the layout. A scroll that is not over adds none. */
+    @Test
+    fun newHeightsInAListThatIsOnItsWayToARow() {
+        val without = bytesOfNewHeights(toARow = false)
+        val onItsWay = bytesOfNewHeights(toARow = true)
+        println("bytes of 100 commits with a new height: $without without a goal, $onItsWay with one")
+        assertTrue("bytes of 100 commits: $onItsWay with a goal, $without without one", onItsWay <= without)
     }
 
     private fun checkActionBar(name: String, activity: Activity, shows: Boolean) {
