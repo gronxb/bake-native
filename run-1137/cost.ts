@@ -14,7 +14,7 @@ const other: Record<string, string> = { tw: 'zh-TW', hant: 'zh-Hant-TW' };
 export const cost = (what: string): string => {
   now();
   if (what === 'ko') {
-    const start = now(); // Nothing used Intl before: the list of locales is part of this number.
+    const start = now(); // First ko-KR number after the startup probe has used en-US and ja-JP.
     const f = new Intl.NumberFormat('ko-KR'); let length = f.format(12345.5).length;
     const first = now();
     for (let i = 1; i < 100; i++) length += f.format(12345.5 + i * 98765).length;
