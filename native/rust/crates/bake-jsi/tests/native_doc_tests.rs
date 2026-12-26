@@ -48,8 +48,8 @@ fn history<H: NativeHostConfig>(doc: *mut Doc<H>) {
     );
     load_baked(unsafe { &mut *doc }, &snapshot(), Some(42)).unwrap();
     unsafe {
-        (*doc).set_font_scale(1.25);
-        (*doc).commit(320., 480.);
+        (&mut *doc).set_font_scale(1.25);
+        (&mut *doc).commit(320., 480.);
     }
     let now = || unsafe { &*doc };
     let adopted = unsafe { (&(*now().root).children)[0] };
@@ -210,7 +210,7 @@ fn history<H: NativeHostConfig>(doc: *mut Doc<H>) {
     for remaining in [2, 1] {
         while now().live_nodes > remaining && Instant::now() < deadline {
             rt.collect_garbage();
-            freed += unsafe { (*doc).drain_release_queue() };
+            freed += unsafe { (&mut *doc).drain_release_queue() };
         }
         assert_eq!(now().live_nodes, remaining);
         if remaining == 2 {
@@ -410,11 +410,11 @@ fn reject_foreign_nodes_including_secondary_arguments() {
 }
 
 fn collect_until(rt: &BakeRuntime, doc: *mut Doc<MockHostConfig>, count: u32) {
-    let live = || unsafe { (*doc).live_nodes };
+    let live = || unsafe { (&*doc).live_nodes };
     let deadline = Instant::now() + Duration::from_secs(3);
     while live() > count && Instant::now() < deadline {
         rt.collect_garbage();
-        unsafe { (*doc).drain_release_queue() };
+        unsafe { (&mut *doc).drain_release_queue() };
     }
     assert_eq!(live(), count);
 }
