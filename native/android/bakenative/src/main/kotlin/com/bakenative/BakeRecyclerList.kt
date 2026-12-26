@@ -99,6 +99,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     private val slotAdapter = SlotAdapter()
     private val shownChanges = AdapterListUpdateCallback(slotAdapter)
+    private val owedShift = BakeListOwedShift()
     private val linearLayoutManager = BakeListLayoutManager(context, metrics, emptyRows)
 
     init {
@@ -457,10 +458,10 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     }
 
     private fun applyDynamicMeasurementLayout(scrollDeltaDp: Float, targetScrollDp: Float) {
-        if (isComputingLayout) {
-            post { applyMeasuredAnchor(scrollDeltaDp, targetScrollDp) }
-        } else {
-            applyMeasuredAnchor(scrollDeltaDp, targetScrollDp)
+        if (!isComputingLayout) return applyMeasuredAnchor(scrollDeltaDp, targetScrollDp)
+        val now = computeCurrentScrollOffsetDp() ?: (targetScrollDp - scrollDeltaDp)
+        if (owedShift.add(scrollDeltaDp, targetScrollDp - now)) {
+            post { owedShift.pay { moved, shift -> applyMeasuredAnchor(moved, liveOffset() + shift) } }
         }
     }
 
@@ -705,14 +706,6 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         }
     }
 
-    private class SlotViewHolder(
-        val container: FrameLayout,
-        override var slotIndex: Int,
-        override var boundRow: Int,
-        override var isBound: Boolean,
-        override var boundAt: Int = 0,
-    ) : ViewHolder(container), BakeSlotOwner
-
     private fun attachSlotToHolder(slotIdx: Int, holder: SlotViewHolder) {
         val prevOwner = slotOwners[slotIdx]
         if (prevOwner != null && prevOwner !== holder) {
@@ -756,7 +749,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private fun bindRowsAgain(): Boolean {
         var waits = false
         for (i in 0 until childCount) {
-            val holder = getChildViewHolder(getChildAt(i)) as SlotViewHolder
+            // A row that says its height at once lays the list out: the next look goes on.
+            val holder = getChildViewHolder(getChildAt(i) ?: return true) as SlotViewHolder
             val row = metrics.adapterPosToDataRow(holder.bindingAdapterPosition)
             if (!holder.isBound && row >= 0 && !bindSlot(holder, row, again = true)) waits = true
         }

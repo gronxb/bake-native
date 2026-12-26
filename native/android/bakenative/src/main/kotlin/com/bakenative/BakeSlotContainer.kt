@@ -3,6 +3,7 @@ package com.bakenative
 import android.content.Context
 import android.view.View
 import android.widget.FrameLayout
+import androidx.recyclerview.widget.RecyclerView
 
 /**
  * Holds one row of a list. A list that is not in a window yet lays its rows out already, and Compose
@@ -25,3 +26,11 @@ internal class BakeSlotContainer(context: Context, private val passOf: (View) ->
         pass.run()
     }
 }
+
+internal class SlotViewHolder(
+    val container: FrameLayout,
+    override var slotIndex: Int,
+    override var boundRow: Int,
+    override var isBound: Boolean,
+    override var boundAt: Int = 0,
+) : RecyclerView.ViewHolder(container), BakeSlotOwner
