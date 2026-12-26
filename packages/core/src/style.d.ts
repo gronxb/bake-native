@@ -1,3 +1,4 @@
+import type { EngineStyle } from './engine-style.js';
 import type { Transform } from './transform.js';
 /** The units of the supported CSS subset. A number without a unit is dp (`px` in CSS). */
 type LengthUnit =
@@ -53,7 +54,11 @@ type Position = 'flex-start' | 'flex-end' | 'start' | 'end' | 'center' | 'normal
 type Alignment = Position | 'self-start' | 'self-end' | 'stretch' | 'baseline' | 'first baseline' | 'last baseline';
 type Distribution = Position | 'space-between' | 'space-around' | 'space-evenly';
 
-export interface ViewStyle {
+/**
+ * The style of an element: every property of the CSS engine. Text properties such as `color` are for a `View` too,
+ * and the text inside it inherits them.
+ */
+export interface ViewStyle extends EngineStyle {
   display?: 'flex' | 'none' | 'block' | 'contents' | 'grid' | 'inline-flex' | 'inline-grid' | 'inline-block' | Global;
   position?: 'static' | 'relative' | 'absolute' | 'fixed' | 'sticky' | Global;
   /** The four sides at once. */
@@ -132,9 +137,6 @@ export interface ViewStyle {
   shadowRadius?: number;
   shadowOpacity?: number;
   elevation?: number;
-}
-
-export interface TextStyle extends ViewStyle {
   color?: string;
   fontSize?: Dimension | FontSize;
   fontFamily?: string;
@@ -151,6 +153,9 @@ export interface TextStyle extends ViewStyle {
   textTransform?: 'none' | 'uppercase' | 'lowercase' | 'capitalize' | Global;
   whiteSpace?: 'normal' | 'nowrap' | 'pre' | 'pre-wrap' | 'pre-line' | 'break-spaces' | Global;
 }
+
+/** The style of a `Text` or `TextInput`, which has the same properties. */
+export type TextStyle = ViewStyle;
 
 /**
  * CSS variables, which `var(--name)` reads in this element and inside it. A number has no unit.
@@ -189,7 +194,7 @@ export interface StyleSheetStatic {
 }
 
 export const ABSOLUTE_FILL_OBJECT: StyleSheetStatic['absoluteFillObject'];
-export function validateStyleProperty(key: string, value: unknown, component?: string): void;
+export function validateStyleProperty(key: string, value: unknown): void;
 export function passesThrough(component: string, name: string): boolean;
 export function createStyleEngine(checked: boolean): {
   StyleSheet: StyleSheetStatic;

@@ -360,7 +360,11 @@ fn a_new_parent_at_the_address_of_an_old_one_starts_without_a_past() {
         let root = doc.root;
         let mut came_back = 0;
         for _ in 0..200 {
+            // A node that stays on each side of the list: an allocator that joins free neighbours (glibc) then keeps the
+            // gap of the list as it is, and gives it to the next node.
+            let before = baked(&mut doc, root, "stays", null_mut());
             let old = baked(&mut doc, root, "list", null_mut());
+            let after = baked(&mut doc, root, "stays", null_mut());
             let first = baked(&mut doc, old, "a", null_mut());
             (0..7).for_each(|_| _ = baked(&mut doc, old, "a", null_mut()));
             doc.commit(400., 800.);
@@ -378,6 +382,8 @@ fn a_new_parent_at_the_address_of_an_old_one_starts_without_a_past() {
                 assert_eq!(shown, [0.25, 1.]);
                 doc.remove_node(root, list);
             }
+            doc.remove_node(root, before);
+            doc.remove_node(root, after);
         }
         assert!(came_back > 0, "no address came back, so this shows nothing");
     }

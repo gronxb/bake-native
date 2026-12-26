@@ -40,6 +40,7 @@ export function createFindingLedger<T>(collectors: readonly FindingCollector<T>[
       for (const id of ids) out.push(...(found.get(clean(id)) ?? []));
       return out;
     },
+    files: () => [...found].filter(([, list]) => list.length).map(([key]) => key),
     reset: {
       name: 'bake-finding-ledger',
       enforce: 'pre',

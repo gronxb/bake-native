@@ -11,7 +11,8 @@ hostStyle(view, { marginLeft: 0, marginHorizontal: 3, margin: 5 }) // → 5 on e
 hostStyle(view, { margin: 5, marginHorizontal: 3, marginLeft: 0 }) // → left 0, right 3, top and bottom 5
 hostStyle(view, { flex: -1 }) // → grow 0, shrink 1, basis 'auto' with the view defaults
 hostStyle(text, [title, { fontSize: 18 }]) // → title with fontSize '1.125rem', even on a cache hit
-validateStyleProperty('width', '12px', 'View') // → passes; '12', '12foo' and -8 throw an error naming width
+validateStyleProperty('width', '12px') // → passes; '12', '12foo' and -8 throw an error naming width
+hostStyle(view, { boxShadow: 'none', color: 'red' }) // → as written, on a View too; `maskImage` throws, or warns in a release app
 encodePropsStyles({ style: { transform: transform().translate(10, 0).rotate(45).translate(10, 0) } })
 // → no direct transform keys; encodeExtraInlineCss emits ordered CSS text whose matrix matches Chromium within 0.001
 ```
@@ -41,8 +42,14 @@ On the web each of the two carries a comment with both, so a change of one write
 (style-order.oracle.test.ts checks the update).
 For every sheet and patch, cached conversion owes the same fields as fresh conversion,
 even across repeated writes, skipped declarations and different component defaults.
-For every checked declaration, only supported names, components and values pass. A value is
-supported when the CSS grammar of the subset has it (Values 4, Sizing 3, Box 4, Text 3).
+For every property of the CSS engine, a checked style of a View, a Text and a TextInput takes it;
+for every other key and every unsupported value, it rejects the declaration. A property of the CSS
+engine is a name that its inline parser accepts and the support list does not refuse, so `maskImage`
+is none. Container queries are outside the CSS subset (AGENTS.md), so `containerType` is none either.
+Text properties are for a View too, because the text inside inherits them (CSS Cascade 5).
+A value is supported when the CSS grammar of the subset has it (Values 4, Sizing 3, Box 4, Text 3).
+For every unchecked style, a property of the CSS engine reaches the host as written, on a View too;
+any other name drops out, with one warning for each name and run that holds no value.
 Numbers remain dp except for font size and line height in sixteenths of a rem, and text stays
 as written.
 For every shadow, native preserves its fields and web combines offset, blur and opacity
@@ -73,6 +80,7 @@ import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracl
 import { execFileSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 import fc from 'fast-check';
+import { vi } from 'vitest';
 import { getStyleOverlay } from './direct-style.js';
 import {
   STYLE_KEY,
@@ -777,19 +785,8 @@ const invalid: Record<string, unknown[]> = {
     { width: 0, height: Infinity },
   ],
 };
-const textValues = {
-  fontSize: 12,
-  lineHeight: 18,
-  color: 'red',
-  fontStyle: 'normal',
-  fontFamily: 'System',
-  fontWeight: 400,
-  letterSpacing: -1,
-  textAlign: 'auto',
-  textDecorationLine: 'none',
-  textTransform: 'uppercase',
-};
-const badShapes = [...Object.keys(invalid), 'text on view', 'nonplain'];
+const badShapes = [...Object.keys(invalid), 'engine property', 'other name', 'nonplain'];
+const components = ['View', 'Text', 'TextInput'];
 
 // The lengths of the supported CSS subset, from the value definitions of the specifications. `words` are
 // the keywords, `percent` and `negative` say which numbers the definition allows (`<length [0,∞]>` has no
@@ -858,6 +855,22 @@ function supported({ words: keywords, percent, negative, plain }: Lengths, { amo
 /** The CSS checker of the native hosts, as `__bn.lintInlineStyle` gives it to a development bundle. */
 const checker = nativeTool('bake-css-lint');
 const checked = new Map<string, string | null>();
+/** The properties of the CSS engine, as the engine lists them, under their name in a style object. */
+const engineProps = new Map<string, string>(
+  (JSON.parse(execFileSync(checker, ['--supported-features'], { encoding: 'utf8' })).properties as string[])
+    // Outside the subset, though a stylesheet does not refuse them yet.
+    .filter((css) => !css.startsWith('container'))
+    .map((css) => [css.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase()), css]),
+);
+const isEngineProp = (name: string) => engineProps.has(name);
+/** CSS properties that the support list refuses, names outside CSS, and each engine property with a letter more. */
+const otherNames = [
+  ...['maskImage', 'verticalAlign', 'userSelect', 'textDecorationColor', 'containerType', 'container', 'float'],
+  ...['backfaceVisibility', 'writingDirection', 'resizeMode', 'translateX'],
+  ...[...engineProps.keys()].map((name) => name + 'x'),
+];
+/** A value of every property. The checks do not take `unset` for these two, although CSS does. */
+const anyValue = (name: string) => (name === 'transitionProperty' || name === 'transform' ? 'none' : 'unset');
 const declaration = (css: string) => css.replaceAll(/\s*([:;])\s*/g, '$1').replace(/;$/, '');
 function lintAll(styles: string[]) {
   const input = styles.map((css, i) => ({ file: String(i), line: 1, css: `x { ${css} }` }));
@@ -869,6 +882,7 @@ function lintAll(styles: string[]) {
 }
 const sizes = [0.5, 8, 120];
 // One run of the checker for every declaration the histories can write.
+lintAll([...engineProps].map(([name, css]) => `${css}:${anyValue(name)}`));
 lintAll(
   Object.values(lengths).flatMap(({ css }) =>
     sizes.flatMap((size) =>
@@ -893,6 +907,14 @@ function onHost<T>(run: () => T) {
     else delete globals.__bn;
   }
 }
+function accepts(call: () => unknown) {
+  try {
+    call();
+    return true;
+  } catch {
+    return false;
+  }
+}
 function rejection(call: () => unknown, key: string) {
   try {
     call();
@@ -910,9 +932,12 @@ oracleProperty({
   id: 'style-checked',
   owns: ['packages/core/src/style.js'],
   law: {
-    statement: 'For every unsupported key, component or value, checked style APIs reject the offending declaration.',
-    authority: contract + ', packages/react/src/primitives.release.test.ts (unsupported names)',
-    limits: 'Malformed neighbors of supported styles. No guarantee on exact diagnostic prose.',
+    statement:
+      'For every property of the CSS engine, a checked style of a View, a Text and a TextInput takes it; for every other key and every unsupported value, it rejects the declaration.',
+    authority:
+      'Decision by Audit, 2026-12-26, approval of the plan (a style takes what a class takes), with ' + contract,
+    limits:
+      'One value for each property, and malformed neighbors of supported styles. No guarantee on exact diagnostic prose.',
   },
   work: { ratio: 1 },
   histories: shapes(fc.record({ shape: fc.constantFrom(...badShapes), n: dp }), badShapes),
@@ -923,25 +948,26 @@ oracleProperty({
       'return',
       capture(() => {
         const { StyleSheet, styleKind, hostStyle, validateStyleProperty } = engine(true);
-        const view = shape === 'text on view';
-        const name = view ? 'View' : 'Text';
-        const kind = styleKind(name);
-        const entries: [string, unknown][] = view
-          ? Object.entries(textValues)
+        const names = shape === 'engine property' ? [...engineProps.keys()] : shape === 'other name' ? otherNames : [];
+        const entries: [string, unknown][] = names.length
+          ? names.map((name) => [name, anyValue(name)])
           : shape === 'nonplain'
             ? [
                 ['plain object', n],
                 ['plain object', new Date(n)],
               ]
             : invalid[shape].map((v) => [shape, v]);
+        // Whether each API does what the law says about the declaration.
+        const right = isEngineProp(names[0]) ? accepts : rejection;
+        const kinds = components.map((name) => styleKind(name));
         const checks = entries.map(([key, value]) =>
           onHost(() => {
-            const bad = shape === 'nonplain' ? value : { [key]: value };
+            const one = shape === 'nonplain' ? value : { [key]: value };
             return {
-              direct: rejection(() => hostStyle(kind, bad), key),
-              nested: rejection(() => hostStyle(kind, [{ width: n }, [bad]]), key),
-              create: view || rejection(() => StyleSheet.create({ bad } as Record<string, Style>), key),
-              validation: shape === 'nonplain' || rejection(() => validateStyleProperty(key, value, name), key),
+              direct: kinds.every((kind) => right(() => hostStyle(kind, one), key)),
+              nested: kinds.every((kind) => right(() => hostStyle(kind, [{ width: n }, [one]]), key)),
+              create: right(() => StyleSheet.create({ one } as Record<string, Style>), key),
+              validation: shape === 'nonplain' || right(() => validateStyleProperty(key, value), key),
             };
           }),
         );
@@ -950,10 +976,14 @@ oracleProperty({
     );
   },
   check: check('checked rejection'),
-  calibrations: calibration('checked rejection', 'constructor', 'accepts prototype key', (v) => ({
-    ...v,
-    validation: false,
-  })),
+  calibrations: [
+    ...calibration('checked rejection', 'constructor', 'accepts prototype key', (v) => ({ ...v, validation: false })),
+    ...calibration('checked rejection', 'engine property', 'refuses color on a View', (v) => ({
+      ...v,
+      direct: false,
+      nested: false,
+    })),
+  ],
 });
 
 const lengthShapes = Object.keys(lengths);
@@ -980,7 +1010,8 @@ oracleProperty({
   id: 'style-checked-lengths',
   owns: ['packages/core/src/style.js'],
   law: {
-    statement: 'For every unsupported key, component or value, checked style APIs reject the offending declaration.',
+    statement:
+      'For every property of the CSS engine, a checked style of a View, a Text and a TextInput takes it; for every other key and every unsupported value, it rejects the declaration.',
     authority: 'issue #746 (one set of values, from the CSS check), CSS Values 4, Sizing 3, Box 4, Align 3 and Text 3',
     limits: 'Numbers, one length or one keyword per property, on a native host with its CSS checker.',
   },
@@ -1006,7 +1037,7 @@ oracleProperty({
             direct: taken(all, shape, (value) => hostStyle(kind, { [shape]: value })),
             nested: taken(all, shape, (value) => hostStyle(kind, [{ opacity: 1 }, [{ [shape]: value }]])),
             create: taken(all, shape, (value) => StyleSheet.create({ a: { [shape]: value } } as Record<string, Style>)),
-            validation: taken(all, shape, (value) => validateStyleProperty(shape, value, 'Text')),
+            validation: taken(all, shape, (value) => validateStyleProperty(shape, value)),
           };
         }),
       ),
@@ -1253,7 +1284,14 @@ oracleProperty({
       textDecoration: special.textDecorationLine,
       transform: numeric ? 'scale(' + n + ')' : 'translate(4px, 8px) rotate(45deg)',
     };
-    return { host, input: host, passThrough: true, registered: true };
+    // The names that this law converts, and the shorthands that a style splits into their longhands.
+    const converted = [
+      ...Object.keys(special),
+      'flex',
+      ...['margin', 'padding'].flatMap((box) => [box, ...boxSides(box)]),
+    ];
+    const passThrough = [...engineProps.keys(), '--gap'].filter((name) => !converted.includes(name));
+    return { host, input: host, passThrough, registered: true };
   },
   driver({ shape, plain, text, special, n, numeric }, observe) {
     observe(
@@ -1273,12 +1311,9 @@ oracleProperty({
           });
           return { ...Object.fromEntries(bare), transform: String(host?.transform) };
         }
-        const passThrough =
-          [...Object.keys(plain), 'transform'].every((k) => passesThrough('View', k)) &&
-          Object.keys(text).every((k) => passesThrough('Text', k) && !passesThrough('View', k)) &&
-          [...Object.keys(special), 'constructor', 'flex', 'marginTop', 'padding', 'shadowOffset'].every(
-            (k) => !passesThrough('Text', k),
-          );
+        const passThrough = [...engineProps.keys(), '--gap', 'constructor', 'shadowOffset', ...otherNames].filter((k) =>
+          components.every((component) => passesThrough(component, k)),
+        );
         const host = read('Text');
         const input = read('TextInput');
         if (shape === 'unset') Object.assign(host, hostStyle(styleKind('Text'), { fontSize: null, top: undefined }));
@@ -1421,7 +1456,42 @@ oracleProperty({
 // Release conversion discards declarations of the wrong type. In particular
 // an offset is a width/height record and a transform may be a Transform builder
 // instance even though other properties are scalars.
+/** The module as a release app on a device has it. It asks about a name once, so each history has names of its own. */
+const release = await onRelease(async () => {
+  vi.resetModules();
+  return Promise.all([import('./style.js'), import('./transform.js')]).then(
+    ([style, { transform }]) => ({ ...style, transform }),
+    (error: unknown) => ({ error }),
+  );
+});
+async function onRelease<T>(run: () => Promise<T>) {
+  const globals = globalThis as Style;
+  globals.__BAKE_DEV__ = false;
+  globals.__BAKE_TARGET__ = 'android';
+  try {
+    return await run();
+  } finally {
+    delete globals.__BAKE_DEV__;
+    delete globals.__BAKE_TARGET__;
+  }
+}
+/** What a release app reports while `run` runs. */
+function reports(run: () => void) {
+  const globals = globalThis as Style;
+  const said: string[] = [];
+  globals.__bakeReportWarning = ({ message }: { message: string }) => said.push(message);
+  try {
+    run();
+  } finally {
+    delete globals.__bakeReportWarning;
+  }
+  return said;
+}
+let histories = 0;
+const letters = (n: number) => [...String(n)].map((digit) => 'abcdefghij'[Number(digit)]).join('');
+
 const releaseShapes = [
+  'engine property',
   'invalid sheet',
   'offset array',
   'offset number',
@@ -1435,9 +1505,11 @@ oracleProperty({
   id: 'style-release',
   owns: ['packages/core/src/style.js'],
   law: {
-    statement: 'For every unchecked style, unsupported declarations drop out while usable fields retain their values.',
-    authority: 'packages/react/src/primitives.release.test.ts (unsupported input and StyleSheet.create)',
-    limits: 'Type filtering only. A string can still be rejected later by the host.',
+    statement:
+      'For every unchecked style, a property of the CSS engine reaches the host as written, on a View too; any other name drops out, with one warning for each name and run that holds no value.',
+    authority:
+      'Decision by Audit, 2026-12-26, approval of the plan, with primitives.release.test.ts (values of a wrong type)',
+    limits: 'A device with the engine. The host can still refuse a text, without a warning.',
   },
   histories: shapes(fc.record({ shape: fc.constantFrom(...releaseShapes), n: dp }), releaseShapes),
   reached,
@@ -1454,23 +1526,36 @@ oracleProperty({
     return { shape, n, offset, tr, flex: shape === 'nonfinite' ? NaN : undefined };
   },
   model({ offset, n, tr }) {
-    const host: Style = { width: n, '--gap': n, '--accent': 'red' };
+    const host: Style = { width: n, '--gap': n, '--accent': 'red', color: 'red' };
     if (offset && typeof offset === 'object' && 'height' in offset) host.shadowOffset = offset;
     if (tr === 'instance') host.transform = `translate(${n}px, ${-n}px)`;
-    return { host, broken: true, own: true, mutable: true };
+    return {
+      host,
+      // One for each name in two renders, by the name and without the value.
+      warned: ['unknown', '-unknown'].map((name) => ({ name, value: false })),
+      dropped: otherNames.length,
+      reached: [...engineProps.keys()],
+      broken: true,
+      own: true,
+      mutable: true,
+    };
   },
   driver({ n, offset, tr, flex }, observe) {
     observe(
       'return',
       capture(() => {
-        const { StyleSheet, styleKind, hostStyle, flatten } = onTarget('android', () => engine(false));
+        if ('error' in release) throw release.error;
+        const { StyleSheet, styleKind, hostStyle, flatten } = onTarget('android', () =>
+          release.createStyleEngine(false),
+        );
         const kind = styleKind('View');
-        const transformVal = tr === 'instance' ? transform().translate(n, -n) : tr === 'plain' ? {} : undefined;
+        const mine = letters(histories++);
+        const transformVal = tr === 'instance' ? release.transform().translate(n, -n) : tr === 'plain' ? {} : undefined;
         const style = {
           width: n,
           height: {},
-          unknown: n,
-          '-unknown': n,
+          ['unknown' + mine]: 'a secret',
+          ['-unknown' + mine]: 'a secret',
           '--gap': n,
           '--accent': 'red',
           '--object': {},
@@ -1481,11 +1566,28 @@ oracleProperty({
         };
         const sheet = StyleSheet.create({ good: style, bad: new Date(n) } as unknown as Record<string, Style>);
         const proto = flatten([{ ['__proto__']: n } as Style]) as Style;
-        const rawHost = hostStyle(kind, [sheet.good, 'bad']);
+        let rawHost: Style | undefined;
+        const said = onHost(() =>
+          reports(() => {
+            for (let render = 0; render < 2; render++) rawHost = hostStyle(kind, [{ ...sheet.good }, 'bad']);
+          }),
+        );
+        const warned = said.map((message) => ({
+          name: /"([^"]*)"/.exec(message)?.[1].replace(mine, ''),
+          value: message.includes('secret'),
+        }));
+        // Alone, each name leaves a declaration or nothing.
+        const left = (name: string) =>
+          onHost(() => Object.values(hostStyle(kind, { [name]: anyValue(name) }) ?? {}).includes(anyValue(name)));
+        const reached = [...engineProps.keys()].filter(left);
+        const dropped = otherNames.filter((name) => !left(name)).length;
         const host =
           rawHost && rawHost.transform !== undefined ? { ...rawHost, transform: String(rawHost.transform) } : rawHost;
         return {
           host,
+          warned,
+          dropped,
+          reached,
           broken:
             !Object.isFrozen(sheet.bad) &&
             Reflect.apply(StyleSheet.create, StyleSheet, [null]) === null &&
@@ -1498,6 +1600,15 @@ oracleProperty({
   },
   check: check('release filtering'),
   calibrations: [
+    ...calibration('release filtering', 'engine property', 'drops color on a View', (v) => {
+      const { color, ...host } = v.host as Style;
+      return { ...v, host };
+    }),
+    ...calibration('release filtering', 'engine property', 'drops a name in silence', (v) => ({ ...v, warned: [] })),
+    ...calibration('release filtering', 'engine property', 'puts the value into the warning', (v) => ({
+      ...v,
+      warned: (v.warned as Style[]).map((one) => ({ ...one, value: true })),
+    })),
     ...calibration('release filtering', 'offset record', 'drops usable offset', (v) => ({
       ...v,
       host: { width: (v.host as Style).width },
