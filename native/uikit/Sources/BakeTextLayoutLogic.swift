@@ -326,12 +326,12 @@ enum BakeTextLayoutLogic {
   }
 
   /// The same for lines that the host breaks, in a box `height` high with `contentHeight` for its lines: from the
-  /// ascent of the first line and the descent of the last one. The box says how many lines it holds, so no text is
-  /// measured for it.
+  /// ascent of the first line and the descent of the last one. The box says how many whole lines it holds, so
+  /// no text is measured for it. Half a point is for a box that rounding to device pixels made lower than its lines.
   static func rowOverflow(
     firstBaseline: CGFloat, ascent: Double, descent: Double, lineHeight: Double, contentHeight: CGFloat, height: CGFloat
   ) -> (top: CGFloat, bottom: CGFloat) {
-    let lines = lineHeight > 0 ? max(1, (Double(contentHeight) / lineHeight).rounded()) : 1
+    let lines = lineHeight > 0 ? max(1, ((Double(contentHeight) + 0.5) / lineHeight).rounded(.down)) : 1
     let lastBaseline = firstBaseline + CGFloat((lines - 1) * lineHeight)
     return (rowRoom(CGFloat(ascent) - firstBaseline), rowRoom(lastBaseline + CGFloat(descent) - height))
   }
