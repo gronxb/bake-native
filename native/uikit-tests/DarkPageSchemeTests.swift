@@ -187,6 +187,22 @@ final class DarkPageSchemeTests: XCTestCase {
     }
   }
 
+  /// The window and the view above the page both tell of one change.
+  func testOneChangeIsSentToThePageOnce() throws {
+    let (controller, root) = try makeScreen()
+    let nav = UINavigationController(rootViewController: controller)
+    show(nav)
+    assertDarkScreen(root)
+    let atStart = root.environmentCalls
+    XCTAssertEqual(fourChanges(root, above: nav), ["dark", "light", "dark", "light"], "\(seen)")
+    XCTAssertEqual(root.environmentCalls - atStart, 4, "four changes")
+    nav.pushViewController(UIViewController(), animated: false)
+    settle()
+    nav.popViewController(animated: false)
+    settle()
+    XCTAssertEqual(root.environmentCalls - atStart, 4, "back in the window, and nothing changed")
+  }
+
   func testTwoDarkPagesInOneStackHearEveryChange() throws {
     let (lower, lowerRoot) = try makeScreen()
     let (upper, upperRoot) = try makeScreen()

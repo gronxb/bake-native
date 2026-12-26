@@ -89,6 +89,8 @@ public final class BakeNativeRootView: UIView {
   var syncedBars: BakeBarInputs?
   /// Incremented only when the core is asked about a page (tests: zero on other commits).
   var pageLookCalls = 0
+  /// How often the core was told the page's light or dark style, scale and direction.
+  var environmentCalls = 0
   /// Incremented when the look of a bar is worked out (tests: zero on commits that change none).
   var barLookCalls = 0
   let touchStream = BakeTouchStream()
@@ -284,8 +286,8 @@ public final class BakeNativeRootView: UIView {
   var savedSystemChrome: SavedSystemChrome?
   /// The style the host gave this view, while a dark page makes it dark (`setDarkTraits`).
   var styleBeforeDarkPage: UIUserInterfaceStyle?
-  var windowTraitObservation: AnyObject?
-  weak var observedTraitWindow: UIWindow?
+  let windowWatch = BakeTraitWatch()
+  let aboveWatch = BakeTraitWatch()
   var chromeSyncSuspended: Bool = false
   var lastAppliedHeaderSpec: BakeHeaderSpec?
   var lastAppliedHeaderStyle: BakeBarStyle = .system
@@ -470,6 +472,8 @@ public final class BakeNativeRootView: UIView {
         chromeSyncSuspended = false
       }
       BakeReadyQueue.shared.drain()
+      // The style around may have changed while this view was in no window, where UIKit tells it nothing.
+      handleEnvironmentColorAppearanceChange()
       handleEnvironmentFontScaleChange()
       updateSafeAreaAndLayoutIfNeeded()
       if bounds.width > 0 && pendingDeferredHermes {
