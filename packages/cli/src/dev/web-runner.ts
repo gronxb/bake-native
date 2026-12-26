@@ -444,7 +444,10 @@ export async function createWebRunner(
         // Files may have come or gone since the last round.
         web.platform.forget();
         forgetRealpaths();
-        if ([...held].some((f) => isProjectConfig(inProject(f)))) structural = true;
+        if ([...held].some((f) => isProjectConfig(inProject(f)))) {
+          structural = true;
+          web.tsconfig.reload();
+        }
         // The generated entry is no watched file: a round that wrote another one (the app gained
         // src/styles.css, a native module's web side) is one the page loads again for.
         const generated = readFileSync(join(pre.gen, 'web-entry.js'), 'utf8');

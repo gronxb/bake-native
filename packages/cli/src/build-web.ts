@@ -122,12 +122,13 @@ export function webPlugins(
   const baseline = dev ? devBaselineLayer(postcss, adapterStyles) : null;
   const ledger = dev ? createFindingLedger<BuildFinding>([platform, removed, moved, ui, images]) : null;
   const imports = dev ? createImportLedger(realPathOrSelf(opts.root)) : null;
+  const tsconfig = tsconfigPathsPlugin(opts.root);
   const own = <T extends Record<string, any> | null | undefined | false>(plugin: T): T =>
     ledger ? ledger.wrap(plugin) : plugin;
   const plugins = [
     ...(imports ? [imports.plugin] : []),
     ...(ledger ? [ledger.reset] : []),
-    tsconfigPathsPlugin(opts.root),
+    tsconfig,
     own(platform.plugin),
     ...(checks ? [sharedHtml(opts.root, checks.errors, templates, jsx?.intrinsicComponent ?? rendererCompiler?.intrinsicComponent)] : []),
     nativeSpecModules(opts.root, { dev }),
@@ -148,7 +149,7 @@ export function webPlugins(
     ...(dev ? [] : [sources.plugin]),
     ...(Array.isArray(opts.plugins) && opts.plugins.length ? toBundlerPlugins(opts.plugins) : []),
   ];
-  return { plugins, images, checks, moved, ui, removed, jsx, sources, platform, baseline, ledger, imports };
+  return { plugins, images, checks, moved, ui, removed, jsx, sources, platform, baseline, ledger, imports, tsconfig };
 }
 
 /**

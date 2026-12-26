@@ -310,6 +310,13 @@ function steps(renderer: Renderer): Step[] {
       refused: true,
     },
     { name: 'the app is back', change: { [`src/${App}`]: files[`src/${App}`]! }, refused: false },
+    {
+      name: 'other paths',
+      change: { 'tsconfig.json': paths({ '@/words/*': ['./src/others/*'], '@/*': ['./src/*'] }) },
+    },
+    { name: 'the aliased file goes', change: { 'src/others/one.ts': null } },
+    { name: 'the paths go', change: { 'tsconfig.json': null }, refused: true },
+    { name: 'the paths are back', change: { 'tsconfig.json': paths({ '@/*': ['./src/*'] }) } },
   ];
 }
 
@@ -379,6 +386,8 @@ function randomHistory(renderer: Renderer, seed: number, length: number): Step[]
       if (goes) here.delete(name);
       else here.add(name);
     }
+    if (next(6) === 0)
+      change['tsconfig.json'] = paths({ ...(next(2) && { '@/words/*': ['./src/others/*'] }), '@/*': ['./src/*'] });
     if (next(6) === 0) change[`src/Leaf.${ext}`] = view(renderer, 'Leaf', `leaf ${n}`);
     return { name: `seed ${seed}, step ${n}: ${JSON.stringify(change)}`, change };
   });
