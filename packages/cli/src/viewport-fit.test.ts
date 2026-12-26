@@ -8,7 +8,7 @@ const TODAY = '<meta name="viewport" content="width=device-width, initial-scale=
 describe('viewportFit', () => {
   test('takes auto and cover, and says what is wrong with the rest', () => {
     for (const value of [undefined, 'auto', 'cover']) assert.equal(viewportFitError(value), undefined);
-    assert.match(viewportFitError('contain')!, /no 'contain'.*'auto'.*inside the safe area/);
+    assert.match(viewportFitError('contain')!, /no 'contain'.*'auto'.*starts below the status bar/);
     for (const value of ['Cover', '', true, null, 1, { ios: 'cover' }])
       assert.match(viewportFitError(value)!, /viewportFit must be 'auto' or 'cover', received /);
   });

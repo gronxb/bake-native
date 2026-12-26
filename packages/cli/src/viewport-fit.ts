@@ -9,7 +9,7 @@ export type BakeViewportFit = 'auto' | 'cover';
 export function viewportFitError(value: unknown): string | undefined {
   if (value === undefined || value === 'auto' || value === 'cover') return undefined;
   if (value === 'contain')
-    return "viewportFit has no 'contain'. Leave it out or write 'auto': the page then already stays inside the safe area.";
+    return "viewportFit has no 'contain'. Leave it out or write 'auto': the page then already starts below the status bar.";
   return `viewportFit must be 'auto' or 'cover', received ${JSON.stringify(value) ?? String(value)}`;
 }
 

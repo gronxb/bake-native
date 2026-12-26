@@ -317,7 +317,7 @@ export interface BakeConfig {
    * `viewport-fit` of a web page. With `'cover'` the page starts at the top edge of the screen and
    * keeps its content clear with `env(safe-area-inset-*)`. It is for the app's own page on web, iOS
    * and Android. A bundle inside another app, and a host that sets `ignoresSafeArea` itself, do not
-   * change. Default: `'auto'`, a page inside the safe area.
+   * change. Default: `'auto'`, a page that starts below the status bar.
    */
   viewportFit?: BakeViewportFit;
   /** The Android target's settings. */
