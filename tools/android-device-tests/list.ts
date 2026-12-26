@@ -203,6 +203,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aListWithNewRowsReachesItsNewEnd: 'all',
     aNewListTakesASmoothScrollOfItsFirstEvent: 'all',
     theLastOfScrollToAndScrollToIndexWins: 'all',
+    aScrollToTheTopEndsTheRowOfAnEarlierCommit: 'all',
   },
   ScrollLimitDeviceTest: {
     aTallerBoxAndShorterContentMoveTheOffsetToTheNewEnd: 'all',

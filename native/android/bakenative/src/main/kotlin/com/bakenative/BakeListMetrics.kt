@@ -12,6 +12,9 @@ internal const val LIST_FLAG_INVERTED: Int = 1 shl 3
 internal const val STICKY_BOTTOM_THRESHOLD_DP: Float = 24f
 internal const val HEIGHT_EPSILON_DP: Float = 0.5f
 
+/** Offsets that may be missing are `NaN` and not null: a `Float?` is an object. */
+internal fun Float.orIfNaN(other: Float): Float = if (isNaN()) other else this
+
 internal data class RowMeasureUpdate(
     val changed: Boolean,
     val oldExtentDp: Float,
