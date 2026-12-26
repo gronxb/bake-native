@@ -356,9 +356,11 @@ impl DocCore {
                     paint::text_metrics_differ(&old_computed, &new_computed, css_diff.font_family);
                 if text_metrics_changed {
                     (*node).unbroken_from.set(f32::INFINITY);
-                    // Also in a fixed box: another font can run out of it by another amount.
                     self.layout.mark_dirty((*node).layout_id);
-                    self.layout_state.invalidate();
+                    // Another font can run out of a fixed box by another amount.
+                    if !self.has_fixed_box(node) || !self.text_ends_inside(node, None) {
+                        self.layout_state.invalidate();
+                    }
                 }
             }
             if (*node).kind == Tag::TextInput {

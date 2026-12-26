@@ -20,11 +20,11 @@ unsafe fn node(doc: &mut Doc, parent: *mut Node, tag: Tag, style: &str) -> *mut 
 #[derive(Debug, PartialEq)]
 struct Counts { texts: usize, layouts: u64, measured: usize }
 
-/// Writes `words(update)` to the texts of a list of `rows` and commits, as often as `UPDATES` says.
-unsafe fn count<const N: usize>(rows: usize, styles: [&str; N], words: impl Fn(usize, usize) -> [String; N]) -> Counts {
+/// Writes `words(update)` to the texts of a list of `rows`, `height` px high, and commits, as often as `UPDATES` says.
+unsafe fn count<const N: usize>(height: u32, rows: usize, styles: [&str; N], words: impl Fn(usize, usize) -> [String; N]) -> Counts {
     let mut doc = mock_doc();
     let root = doc.root;
-    let scroll = node(&mut doc, root, Tag::ScrollView, "overflow: scroll; width: 390px; height: 800px");
+    let scroll = node(&mut doc, root, Tag::ScrollView, &format!("overflow: scroll; width: 390px; height: {height}px"));
     let mut texts = vec![];
     for row in 0..rows {
         let line = node(&mut doc, scroll, Tag::View, "height: 64px; flex-shrink: 0; align-items: flex-end");
@@ -56,10 +56,19 @@ unsafe fn count<const N: usize>(rows: usize, styles: [&str; N], words: impl Fn(u
 #[test]
 fn a_counter_that_fits_runs_no_layout() {
     let style = "font-size: 16px; line-height: 20px; width: 104px; height: 20px";
-    let counts = unsafe { count(1, [style], |update, _| [format!("{update}")]) };
+    let counts = unsafe { count(800, 1, [style], |update, _| [format!("{update}")]) };
     println!("counter that fits: {counts:?}");
-    assert_eq!((counts.texts, counts.layouts), (UPDATES, 0));
-    assert!(counts.measured <= UPDATES, "{counts:?}");
+    assert_eq!(counts, Counts { texts: UPDATES, layouts: 0, measured: 0 });
+}
+
+/// The box around it is so low that more lines could change what it scrolls, so each text is measured. Not one of two
+/// digits: in three lines it still ends inside.
+#[test]
+fn a_counter_at_the_end_of_the_content_runs_no_layout() {
+    let style = "font-size: 16px; line-height: 20px; width: 104px; height: 20px";
+    let counts = unsafe { count(64, 1, [style], |update, _| [format!("{update}")]) };
+    println!("counter at the end of the content: {counts:?}");
+    assert_eq!(counts, Counts { texts: UPDATES, layouts: 0, measured: UPDATES - 99 });
 }
 
 #[test]
@@ -67,7 +76,7 @@ fn a_text_that_does_not_fit_runs_a_layout_only_for_other_lines() {
     let style = "font-size: 16px; line-height: 20px; width: 104px; height: 20px";
     // Two lines, and every tenth time three.
     let words = |update: usize, _| [format!("some more {update:04}{}", if update % 10 == 0 { " and more" } else { "" })];
-    let counts = unsafe { count(1, [style], words) };
+    let counts = unsafe { count(40, 1, [style], words) };
     println!("text that does not fit: {counts:?}");
     assert_eq!((counts.texts, counts.layouts), (UPDATES, 200));
     assert!(counts.measured <= UPDATES, "{counts:?}");
@@ -82,8 +91,7 @@ fn the_quotes_of_a_coin_list_run_no_layout() {
         let step = (update * 7919 + row * 104_729) % 2003;
         [format!("${}.{:02}", 100 * (row + 1) + step / 100, step % 100), format!("+{}.{:02}%", step / 400, step % 100)]
     };
-    let counts = unsafe { count(4, [price, badge], words) };
+    let counts = unsafe { count(800, 4, [price, badge], words) };
     println!("coin list, 4 rows: {counts:?}");
-    assert_eq!(counts.layouts, 0);
-    assert!(counts.measured <= counts.texts, "{counts:?}");
+    assert_eq!((counts.layouts, counts.measured), (0, 0));
 }

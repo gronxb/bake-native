@@ -18,13 +18,58 @@ impl TaffyLayout {
         self.tree.layout(id).is_ok_and(|l| l.size.width == 0.0 && l.size.height == 0.0)
     }
 
+    /// The height of the content of `id` in the last layout.
+    pub(crate) fn leaf_content_height(&self, id: LayoutNodeId) -> f32 {
+        self.tree.layout(id).map_or(0.0, |l| {
+            let end = if self.scrolls(id) { l.padding.bottom } else { 0.0 };
+            self.grid.css((l.scrollable_overflow_rect.bottom() - l.padding.top - end).max(0.0))
+        })
+    }
+
+    /// Whether the box is a scroll container (CSS Overflow 3 §3.1).
+    pub(crate) fn scrolls(&self, id: LayoutNodeId) -> bool {
+        self.tree.style(id).is_ok_and(|style| {
+            let overflow = style.overflow();
+            overflow.x.is_scroll_container() || overflow.y.is_scroll_container()
+        })
+    }
+
+    /// Whether no scroll range can change when the content of `id` gets up to `height` high and no wider than its box:
+    /// it ends inside the next box around it that scrolls, as the content before it did, or above the end of what that
+    /// box holds without it. Asks the last layout only. False where this is not certain.
+    pub(crate) fn ends_inside(&self, id: LayoutNodeId, height: f32) -> bool {
+        let old = self.leaf_content_height(id);
+        let Ok(own) = self.tree.layout(id) else { return false };
+        if own.size.height <= 0.0 || !self.runs_out_alike(id, (0.0, old)) {
+            return false;
+        }
+        let fitted = self.runs_out_alike(id, (0.0, 0.0));
+        let mut end = own.border.top + own.padding.top + self.grid.measured(height.max(old));
+        let mut inner = id;
+        loop {
+            // What runs out of a placed box belongs to its containing block, which is not always the next box.
+            if self.tree.style(inner).is_ok_and(|style| style.position.is_out_of_flow()) {
+                return false;
+            }
+            let Some(outer) = self.tree.parent(inner) else { return false };
+            let (Ok(l), Ok(m)) = (self.tree.layout(outer), self.tree.layout(inner)) else { return false };
+            end += m.location.y;
+            if self.scrolls(outer) || self.tree.parent(outer).is_none() {
+                let room = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
+                // When the old content ran out, what the box holds can end where that one did.
+                let held = if fitted { l.scrollable_overflow_rect.bottom() } else { 0.0 };
+                return end - l.border.top <= room.max(held);
+            }
+            inner = outer;
+        }
+    }
+
     /// Whether content of the size `(w, h)`, measured at [`Self::leaf_width`], runs out of the box of `id` just as far
     /// as the content of the last layout. Two contents that fit do.
     pub(crate) fn runs_out_alike(&self, id: LayoutNodeId, (w, h): (f32, f32)) -> bool {
         let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return false };
-        let overflow = style.overflow();
         // The end padding of a scroll container is a part of what it scrolls.
-        let scrolls = overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
+        let scrolls = self.scrolls(id);
         let end = |start: f32, size: f32, padding: f32| start + size + if scrolls { padding } else { 0.0 };
         let (before, after) = if style.direction().is_rtl() {
             (l.padding.right, l.padding.left)

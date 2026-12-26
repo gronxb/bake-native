@@ -199,3 +199,23 @@ fn a_text_that_is_not_shown_is_not_measured() {
         assert_eq!((page.range(), page.limit()), (new.range(), new.limit()));
     }
 }
+
+/// Nobody can scroll to its end, so nothing is measured. When a box below it goes, its end is the end of the content.
+#[test]
+fn a_text_that_ended_inside_counts_in_the_next_layout() {
+    unsafe {
+        let below = |doc: &mut Doc, scroll| node(doc, scroll, Tag::View, "height: 600px; flex-shrink: 0");
+        let mut page = Page::of(Place::Flow(LINES), "one", 16.);
+        let last = below(&mut page.doc, page.scroll);
+        page.doc.commit(300., 100.);
+        let words = "one two three four five";
+        let (runs, measured, range) = (page.doc.layout_runs, page.measured(), page.range());
+        page.write(words);
+        assert_eq!((page.doc.layout_runs, page.measured(), page.range()), (runs, measured, range));
+        page.doc.remove_node(page.scroll, last);
+        page.doc.commit(300., 100.);
+        let new = Page::of(Place::Flow(LINES), words, 16.);
+        assert!(new.range().1 > 0., "SETUP: the text runs out");
+        assert_eq!((page.range(), page.limit()), (new.range(), new.limit()));
+    }
+}
