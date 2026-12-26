@@ -47,7 +47,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     case hiddenHeader
     /// The controller that BakeNative makes for a stack, with `<Header hidden>` in the page.
     case hiddenHeaderInOurStack
-    /// The same controller, with a page that has no `<Header>` at all.
+    /// The same controller, with no `<Header>` in any page.
     case noHeaderInOurStack
   }
 
@@ -108,7 +108,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
         if (OURS) {
           const tab = page("bn-tab-home");
           const first = page("bn-root-home");
-          header(first, "first", true);
+          if (\(place == .hiddenHeaderInOurStack)) header(first, "first", true);
           __bn.insert(tab, first, null);
           __bn.insert(__bn.root(), tab, null);
           __bn.commit();
