@@ -36,7 +36,8 @@ test.each([
   ['one wrong number', 'primaryHoverType=1,availableHoverTypes=2,primaryPointerType=2,availablePointerTypes=2'],
   [
     'a name that Blink does not know',
-    'mainHoverType=1,availableHoverTypes=1,primaryPointerType=2,availablePointerTypes=2',
+    // The right name says "mouse" beside it: a machine without a mouse says "none" by itself.
+    'primaryHoverType=2,mainHoverType=1,availableHoverTypes=1,primaryPointerType=2,availablePointerTypes=2',
   ],
 ])('%s stops the run', async (_, settings) => {
   await expect(launchReference({}, 'finger', settings)).rejects.toThrow(/does not say \((any-)?hover: none\)/);
