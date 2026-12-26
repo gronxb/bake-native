@@ -1,6 +1,6 @@
 // The Git state of every project of the test server: made up, and nothing touches a repository.
 import type { VcsRef, VcsStatusLocalResult, VcsStatusRemoteResult } from '@t3tools/contracts/git';
-import type { ReviewDiffPreviewInput } from '@t3tools/contracts/review';
+import type { ReviewDiffPreviewInput, ReviewDiffPreviewSource } from '@t3tools/contracts/review';
 import { WS_METHODS } from '@t3tools/contracts/rpc';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
@@ -152,7 +152,7 @@ export function serveGit(host: FakeHost) {
   reply(WS_METHODS.reviewGetBranchCommits, () => ({ commits: [], truncated: false }));
   reply<ReviewDiffPreviewInput>(WS_METHODS.reviewGetDiffPreview, ({ cwd, metadataOnly, file, files, sourceKind }) => {
     const wanted = files ?? (file ? [file] : null);
-    const source = (kind: 'working-tree' | 'branch-range', changes: typeof CHANGES, id: string = kind) => ({
+    const source = (kind: ReviewDiffPreviewSource['kind'], changes: typeof CHANGES, id: string = kind) => ({
       id,
       kind,
       title: kind === 'working-tree' ? 'Uncommitted' : 'Changes vs main',
