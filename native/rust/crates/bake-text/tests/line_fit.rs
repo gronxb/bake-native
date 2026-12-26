@@ -97,7 +97,9 @@ fn text_runs_keep_their_own_width_at_every_scale() {
             let p = TextLayout::new(Arc::new(FixedBackend), runs, BlockStyle { text: style(), ..Default::default() });
             let (width, name) = (p.measure(None).0, format!("{size}px at scale {scale}"));
             let advances = 7.0 * size / 2.0;
-            assert!(width >= advances && width < advances + 3.0 / 64.0 / scale, "{width} for {advances}, {name}");
+            // As a host sends them.
+            assert!(width as f32 >= advances as f32, "{width} for {advances}, {name}");
+            assert!(width < advances + 3.0 / 64.0 / scale, "{width} for {advances}, {name}");
             let sent = |units: f64| Some(f64::from((width + units / 64.0 / scale) as f32));
             assert_eq!([0.0, -1.0, -2.0].map(|units| p.lines(sent(units)).len()), [1, 1, 2], "{name}");
         }

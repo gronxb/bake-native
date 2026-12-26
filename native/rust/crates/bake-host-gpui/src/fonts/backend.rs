@@ -296,7 +296,7 @@ pub(crate) fn measure_wrapped_with_backend(
     if text.is_empty() {
         return (0.0, line_h);
     }
-    let measured = crate::host::measure_lines(text, max_w, max_lines, word_break, |s| {
+    let measured = crate::host::measure_lines(text, max_w, max_lines, word_break, scale, |s| {
         Some(measure_line_width_with_backend(
             cache, s, families, default_font, font_size, weight, italic, font_variant_numeric, scale,
         ))

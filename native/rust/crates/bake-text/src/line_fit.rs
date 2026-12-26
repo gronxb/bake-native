@@ -39,9 +39,20 @@ pub fn ceil_px(v: f64, scale: f64) -> f64 {
     if on_css_px(scale) { (v * 64.0).ceil() / 64.0 } else { snapped_width(v, scale) }
 }
 
+/// How far a width that came as `f32` can be off the grid.
+fn off_grid(scale: f64) -> f64 {
+    if on_css_px(scale) { 0.0 } else { layout_unit(scale) * OFF_GRID }
+}
+
 /// How far a line may pass its box: what [`line_fits`] allows.
 pub(crate) fn past_the_box(scale: f64) -> f64 {
-    if on_css_px(scale) { layout_unit(scale) } else { layout_unit(scale) * (1.0 + OFF_GRID) }
+    layout_unit(scale) + off_grid(scale)
+}
+
+/// The widest line of a host that is no wider than a box of `room`. The width of a text and that of the box made for it
+/// both come as `f32`, so one of them can be the wider one by the last digit.
+pub fn host_room(room: f32, scale: f64) -> f32 {
+    (f64::from(room) + off_grid(scale)) as f32
 }
 
 #[cfg(test)]
@@ -96,6 +107,32 @@ mod tests {
                 assert_eq!(seen, [on_grid, on_grid + 1.0, on_grid + 1.0], "at scale {scale}");
             }
         }
+    }
+
+    /// The two edges of the box are `f32` too, and it can be far from the left.
+    #[test]
+    fn a_text_fits_the_box_that_was_made_for_it() {
+        let mut seed = 5_u32;
+        let mut below = |end: f64| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            f64::from(seed >> 8) / f64::from(1 << 24) * end
+        };
+        for scale in [1.0, 1.25, 1.5, 2.0, 2.625, 3.0] {
+            let unit = layout_unit(scale);
+            for _ in 0..20_000 {
+                // On a step, next to one, and anywhere.
+                let on_grid = ((1.0 + below(1000.0)) / unit).round() * unit;
+                for text in [on_grid as f32, (on_grid as f32).next_up(), (on_grid as f32).next_down(), below(1000.0) as f32] {
+                    let left = (below(4000.0) / unit).round() * unit;
+                    let own = ceil_px(text.into(), scale) as f32;
+                    let room = (left + f64::from(own)) as f32 - left as f32;
+                    assert!(text <= host_room(own, scale) && text <= host_room(room, scale), "{text} in {room} at {scale}");
+                    assert!(text > host_room((f64::from(own) - 2.0 * unit) as f32, scale), "{text} in two units less at {scale}");
+                }
+            }
+        }
+        assert_eq!(host_room(100.3, 1.0), 100.3);
+        assert_eq!(host_room(f32::INFINITY, 2.0), f32::INFINITY);
     }
 
     #[test]
