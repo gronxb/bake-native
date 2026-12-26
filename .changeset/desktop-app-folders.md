@@ -26,7 +26,7 @@ iOS, Android, the web and sandboxed macOS apps keep their folders.
 
 **What you do:** run `bake module upgrade file-system` and `bake module upgrade sqlite`. Your app keeps the old folders until you do. BakeNative moves nothing, because the old folders also hold files of others. If your app already has files there, copy the ones that your app wrote. Copy a database together with its `-wal` and `-shm` files while no app has it open. In development, `Sqlite.open` writes one warning when the database is in the old folder and not in the new one.
 
-**Without an `appId`:** `bake dev` uses `com.bakenative.app.` and the name in your `package.json`, without its scope and punctuation. Two projects with the same name share their folders, so set `app.appId`. A release build without an id is still refused. A program that was built without BakeNative's build uses a temporary folder and writes a warning that nothing is kept.
+**Without an `appId`:** `bake dev` uses `com.bakenative.app.` and the name in your `package.json`, without its scope and punctuation. `@acme/my-app` becomes `com.bakenative.app.myapp`. Projects that get the same id share their folders, so set `app.appId`. A release build without an id is still refused. A program that was built without BakeNative's build uses a temporary folder and writes a warning that nothing is kept.
 
 A folder is now made by the first call that names something in it, not when the app starts.
 

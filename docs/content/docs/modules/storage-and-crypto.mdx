@@ -119,12 +119,21 @@ export async function addNote(body: string) {
 }
 ```
 
-Each app has its own database folder. On macOS it is `~/Library/Application Support/<id>/sqlite/`, on Windows `%LOCALAPPDATA%\BakeNative\apps\<id>\sqlite\`, where `<id>` is your `app.appId`.
-
 Each row in `rows` follows the order of `columns`. BLOBs are Base64 strings.
 Writes return `changes` and `lastInsertRowId`.
 
 Use `executeBatch(db, statements)` for a transaction that rolls back if a statement fails.
+
+From version 2.0.0 of this module, each app has its own database folder on a desktop:
+
+| | Now | Version 1, shared by all apps |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/<id>/sqlite/` | `~/Library/Application Support/bakenative-sqlite/` |
+| Windows | `%LOCALAPPDATA%\BakeNative\apps\<id>\sqlite\` | `%LOCALAPPDATA%\BakeNative\sqlite\` |
+
+- `<id>` is the desktop id of your app, [as for files](/docs/modules/primitives#file-system).
+- An upgrade moves nothing. Copy each database of your app with its `-wal` and `-shm` files while no app has it open.
+- A sandboxed macOS app keeps using `Library/Application Support/bakenative-sqlite/` in its container.
 
 To decide between statements, start the transaction yourself. Here `db` is the handle from `Sqlite.open`, and the `notes` table exists:
 
