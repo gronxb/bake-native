@@ -56,13 +56,11 @@ internal struct BakeListScrollGoal {
     if isMoving { start = offset - (offset - now) / (1 - done) }
   }
 
-  /// Rows came or went, and there are `count` now. `rows` is nil when that was at the end. What stays of a row that
-  /// left, or of an end that is no longer one, is its offset. A list that `followsEnd` goes to its new end.
-  mutating func rowsChanged(_ rows: BakeListRows?, count: Int = .max, followsEnd: Bool) {
+  /// Rows came or went, `rows` is nil when that was at the end. What stays of a row that left, or of an end
+  /// that is no longer one, is its offset. A list that `followsEnd` goes to its new end.
+  mutating func rowsChanged(_ rows: BakeListRows?, followsEnd: Bool) {
     switch place {
-    case .row(let row):
-      let now = rows.map { $0.rowAfter(row) } ?? row
-      place = now.flatMap { $0 < count ? .row($0) : nil } ?? .offset
+    case .row(let row): if let rows { place = rows.rowAfter(row).map(Place.row) ?? .offset }
     case .end: if !followsEnd { place = .offset }
     case .offset: break
     }
@@ -123,11 +121,12 @@ internal final class BakeListAppScroll {
     goal?.follow(list, contentMovedBy: delta)
   }
 
-  /// Rows came or went, and there are `count` now. A scroll goes on to the same row, also one that is there and
-  /// waits for the heights of its rows. Such a one ends when its row left.
-  func rowsChanged(_ rows: BakeListRows?, count: Int, in list: BakeListMetrics, flags: BakeListFlags? = nil) {
+  /// Rows came or went. A scroll goes on to the same row, also one that is there and waits for the heights of
+  /// its rows. Such a one ends when its row left, and when only the count changed.
+  func rowsChanged(_ rows: BakeListRows?, in list: BakeListMetrics) {
     endIfDone(list)
-    goal?.rowsChanged(rows, count: count, followsEnd: (flags ?? list.flags).contains(.stickyToBottom))
+    guard isMoving || rows != nil else { return end() }
+    goal?.rowsChanged(rows, followsEnd: list.stickyToBottom)
     if !isMoving && goal?.place == .offset { end() }
   }
 

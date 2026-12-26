@@ -83,11 +83,7 @@ extension BakeUIKitHost {
     for list in liveLists {
       guard let rows = forLists[ObjectIdentifier(list)]?.rows else { continue }
       let config = pendingListConfigs[ObjectIdentifier(list)]
-      list.applyRows(
-        rows,
-        count: config.map { max(0, $0.itemCount) } ?? rows.countAfter(list.metrics.itemCount),
-        flags: config.map { BakeListFlags(rawValue: $0.flags) }
-      )
+      list.applyRows(rows, count: config.map { max(0, $0.itemCount) } ?? rows.countAfter(list.metrics.itemCount))
       didWork = true
     }
 

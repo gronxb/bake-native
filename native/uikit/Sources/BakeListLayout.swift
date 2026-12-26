@@ -433,15 +433,11 @@ internal struct BakeListMetrics: Sendable {
   }
 
   /// Rows came or went and there are `count` now. The measured extents go with their rows, and the row
-  /// that the core chose keeps its place. The core chose by the `flags` of the same commit, which the list gets later.
-  /// Returns the new scroll offset.
+  /// that the core chose keeps its place. Returns the new scroll offset.
   @discardableResult
   mutating func apply(
-    _ rows: BakeListRows, count: Int, currentScrollOffset: CGFloat, onItsWay: Bool = false,
-    flags next: BakeListFlags? = nil
+    _ rows: BakeListRows, count: Int, currentScrollOffset: CGFloat, onItsWay: Bool = false
   ) -> CGFloat {
-    let next = next ?? flags
-    if !next.contains(.stickyToBottom) { isPinnedToBottom = false }
     let distance = rows.keepsRow ? rowOrigin(at: rows.oldRow) - currentScrollOffset : 0
     if holdsTop {
       let upper = heights.rowAtOffset(currentScrollOffset - rowOrigin(at: 0) + 0.5)
@@ -453,7 +449,7 @@ internal struct BakeListMetrics: Sendable {
     let target: CGFloat = if followsItsEnd && !onItsWay {
       end
     } else if rows.atStart {
-      next.isDisjoint(with: [.inverted, .stickyToBottom]) ? 0 : end
+      inverted || stickyToBottom ? end : 0
     } else if rows.keepsRow {
       rowOrigin(at: rows.newRow) - distance
     } else {

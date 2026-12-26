@@ -377,7 +377,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       || oldFlags != flags
 
     guard changed else { return }
-    if nextCount != oldCount { appScroll.rowsChanged(nil, count: nextCount, in: metrics) }
+    if nextCount != oldCount { appScroll.rowsChanged(nil, in: metrics) }
 
     let orientationOrModeChanged = oldHorizontal != horizontal
       || oldFlags != flags
@@ -439,19 +439,24 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
           y: targetPt.y - adjustedContentInset.top
         )
       }
-      let insert = { UIView.performWithoutAnimation { self.insertItems(at: indexPaths) } }
+      let prevProg = isApplyingProgrammaticOffset
       if adjustInverted {
-        programmatically(insert)
+        isApplyingProgrammaticOffset = true
+      }
+      UIView.performWithoutAnimation {
+        self.insertItems(at: indexPaths)
+      }
+      if adjustInverted {
+        isApplyingProgrammaticOffset = prevProg
         listLayout.pendingContentOffsetAdjustment = .zero
         listLayout.pendingTargetContentOffset = nil
+      }
+      if adjustInverted {
         moveContentOffset(by: deltaAlong, done: currentAlongAxisOffset - currentAlong)
-      } else {
-        insert()
-        if appScroll.goal != nil {
-          moveContentOffset(by: 0)
-        } else if abs(currentAlongAxisOffset - targetAlong) > 0.25 {
-          applyContentOffsetProgrammatically(pointForAlongAxis(targetAlong))
-        }
+      } else if appScroll.goal != nil {
+        moveContentOffset(by: 0)
+      } else if abs(currentAlongAxisOffset - targetAlong) > 0.25 {
+        applyContentOffsetProgrammatically(pointForAlongAxis(targetAlong))
       }
       syncContentSizeToCoreIfNeeded()
       syncBoundSlotLayoutsToCore()
@@ -535,21 +540,17 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   }
 
   private func endAppScrollIfMoved() {
-    // The list itself moves its offset while rows come in above the screen.
-    if isApplyingProgrammaticOffset { return }
     if pendingScrollOffset == nil && !needsPostLayoutPass { appScroll.endIfMoved(to: currentAlongAxisOffset) }
   }
 
   /// Rows came or went, and there are `count` now. The cells get their new rows with the next layout,
   /// which is in the same frame.
-  internal func applyRows(_ rows: BakeListRows, count: Int, flags: BakeListFlags? = nil) {
+  internal func applyRows(_ rows: BakeListRows, count: Int) {
     syncMetricsViewportIfNeeded()
     endAppScrollIfMoved()
-    appScroll.rowsChanged(rows, count: count, in: metrics, flags: flags)
+    appScroll.rowsChanged(rows, in: metrics)
     let current = effectiveAlongAxisOffset
-    let target = metrics.apply(
-      rows, count: count, currentScrollOffset: current, onItsWay: appScroll.isMoving, flags: flags
-    )
+    let target = metrics.apply(rows, count: count, currentScrollOffset: current, onItsWay: appScroll.isMoving)
     configuredItemCount = count
     for cell in slotOwners.values {
       cell.boundRow = -1
