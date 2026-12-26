@@ -1,0 +1,46 @@
+package com.bakenative
+
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * The box that the core gave a list on its page, in pixels, and what that is in dp. Also how a length of its content
+ * becomes pixels. [horizontal] says along which of its two sides the list scrolls.
+ */
+internal class BakeListFrame(private val density: Float) : BakeListBox {
+    var left = 0
+        private set
+    var top = 0
+        private set
+    var right = 0
+        private set
+    var bottom = 0
+        private set
+    override var horizontal = false
+
+    val width: Int get() = right - left
+    val height: Int get() = bottom - top
+    val hasSize: Boolean get() = width > 0 && height > 0
+    override val widthDp: Float get() = max(0, width).toFloat() / density
+    override val heightDp: Float get() = max(0, height).toFloat() / density
+
+    /** The side along which the list scrolls. */
+    val alongDp: Float get() = if (horizontal) widthDp else heightDp
+
+    /** Whether that is another box than before. */
+    fun set(l: Int, t: Int, r: Int, b: Int): Boolean {
+        val changed = left != l || top != t || right != r || bottom != b
+        left = l
+        top = t
+        right = r
+        bottom = b
+        return changed
+    }
+
+    fun px(dp: Float): Int = (dp * density).roundToInt()
+
+    fun dp(px: Int): Float = px.toFloat() / density
+
+    /** The pixels of a row that is [extentDp] high: a row with a height has one at least. */
+    fun rowPx(extentDp: Float): Int = if (extentDp > 0f) max(1, px(extentDp)) else 0
+}
