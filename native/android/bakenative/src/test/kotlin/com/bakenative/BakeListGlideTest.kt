@@ -1,5 +1,8 @@
 package com.bakenative
 
+import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -163,6 +166,47 @@ class BakeListGlideTest {
         repeat(4) { draw(50f) }
         assertEquals(metrics.rowTopDp(25), list.offsetDp, 0.5f)
         assertFalse(glide.hasGoal)
+    }
+
+    /** `docs/design/list-place/goals.json`: what a scroll goes to when rows change before their heights are known. */
+    @Test
+    fun aScrollEndsWhereTheTableSays() {
+        val table = JSONObject(File("../../../docs/design/list-place/goals.json").readText())
+        assertEquals("SETUP", listOf(120, 40, COUNT), listOf("viewport", "estimate", "rows").map(table::getInt))
+        fun JSONArray.ints() = IntArray(length()) { getInt(it) }
+        val all = table.getJSONArray("cases")
+        val wrong = (0 until all.length()).map { all.getJSONObject(it) }.mapNotNull { case ->
+            metrics.setConfig(0, 40f)
+            rows(if (case.getBoolean("inverted")) LIST_FLAG_INVERTED else 0)
+            val goal = case.getInt("goal")
+            if (goal < 0) {
+                glide.start(metrics.onProgrammaticScroll(metrics.maxScrollDp()), BakeListGlide.NONE, animated = false)
+            } else {
+                scrollTo(goal, animated = false)
+            }
+            val count = case.getInt("count")
+            val edits = case.getJSONArray("edits").ints()
+            metrics.currentScrollOffsetDp = list.offsetDp
+            if (edits.isNotEmpty()) {
+                val (old, new) = case.getJSONArray("keep").ints()
+                val change = BakeListRows(1, edits, old, new)
+                list.offsetDp = metrics.applyRows(change, count)
+                glide.apply(change)
+            } else if (count != COUNT) {
+                metrics.setConfig(count, 40f)
+                glide.endOfBefore()
+                list.offsetDp = metrics.currentScrollOffsetDp
+            }
+            repeat(6) { draw(table.getInt("height").toFloat()) }
+            val row = case.getInt("row")
+            val got = metrics.rowTopDp(row) - list.offsetDp
+            val want = case.getInt("top").toFloat()
+            val name = case.getString("name")
+            if (glide.hasGoal) "$name: the scroll is not over"
+            else if (kotlin.math.abs(got - want) < 0.5f) null else "$name: row $row is at $got, not $want"
+        }
+        assertEquals(emptyList<String>(), wrong)
+        assertEquals(14, all.length())
     }
 
     @Test

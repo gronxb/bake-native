@@ -130,14 +130,16 @@ final class BakeListScrollGoalTests: XCTestCase {
 #if canImport(UIKit)
   /// 40 rows of 50 in a list of 300 x 200 that is offset in its window.
   @MainActor
-  private func makeList(flags: BakeListFlags = []) -> (window: UIWindow, list: BakeCollectionList) {
+  private func makeList(flags: BakeListFlags = [], rows: Int = 40, estimate: CGFloat = 50, viewport: CGFloat = 200)
+    -> (window: UIWindow, list: BakeCollectionList)
+  {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
     let list = BakeCollectionList()
-    list.frame = CGRect(x: 40, y: 120, width: 300, height: 200)
+    list.frame = CGRect(x: 40, y: 120, width: 300, height: viewport)
     window.addSubview(list)
     window.isHidden = false
     for _ in 0..<10 { list.registerSlot(UIView(), at: -1) }
-    list.setListConfig(itemCount: 40, itemHeight: 50, flags: flags)
+    list.setListConfig(itemCount: rows, itemHeight: estimate, flags: flags)
     list.layoutIfNeeded()
     return (window, list)
   }
@@ -226,21 +228,68 @@ final class BakeListScrollGoalTests: XCTestCase {
   }
 
   @MainActor
-  func testAScrollWithoutAnimationEndsWhenItsRowGoesOrOnlyTheCountChanges() throws {
+  func testAScrollWithoutAnimationEndsWhenItsRowGoes() throws {
     for flags in [BakeListFlags.dynamicHeight, [.dynamicHeight, .inverted]] {
-      for edits in [[20, 1, 0], nil] {
-        let (window, list) = makeList(flags: flags)
-        defer { window.isHidden = true }
-        list.scrollToIndex(20, animated: false)
-        list.layoutIfNeeded()
-        XCTAssertNotNil(list.appScroll.goal, "SETUP: no row has its height")
-        if let edits {
-          _ = try change(list, edits, kept: 21)
-        } else {
-          list.setListConfig(itemCount: 42, itemHeight: 50, flags: flags)
-        }
-        XCTAssertNil(list.appScroll.goal, "inverted \(flags.contains(.inverted)), \(edits ?? [])")
+      let (window, list) = makeList(flags: flags)
+      defer { window.isHidden = true }
+      list.scrollToIndex(20, animated: false)
+      list.layoutIfNeeded()
+      XCTAssertNotNil(list.appScroll.goal, "SETUP: no row has its height")
+      _ = try change(list, [20, 1, 0], kept: 21)
+      XCTAssertNil(list.appScroll.goal, "inverted \(flags.contains(.inverted))")
+    }
+  }
+
+  /// `docs/design/list-place/goals.json`.
+  private struct Goals: Decodable {
+    struct Case: Decodable {
+      let name: String
+      let inverted: Bool
+      let goal: Int
+      let edits: [Int]
+      let keep: [Int]
+      let count: Int
+      let row: Int
+      let top: CGFloat
+    }
+    let viewport: CGFloat
+    let estimate: CGFloat
+    let height: CGFloat
+    let rows: Int
+    let cases: [Case]
+  }
+
+  /// What a scroll goes to when rows change before their heights are known.
+  @MainActor
+  func testAScrollEndsWhereTheTableSays() throws {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    let file = repository.appendingPathComponent("docs/design/list-place/goals.json")
+    let table = try JSONDecoder().decode(Goals.self, from: Data(contentsOf: file))
+    XCTAssertEqual(table.cases.count, 14)
+    for c in table.cases {
+      let flags: BakeListFlags = c.inverted ? [.dynamicHeight, .inverted] : .dynamicHeight
+      let (window, list) = makeList(
+        flags: flags, rows: table.rows, estimate: table.estimate, viewport: table.viewport
+      )
+      defer { window.isHidden = true }
+      if c.goal < 0 {
+        list.scrollToProgrammatic(CGPoint(x: 0, y: list.metrics.maxScroll), animated: false)
+      } else {
+        list.scrollToIndex(c.goal, animated: false)
       }
+      list.layoutIfNeeded()
+      XCTAssertNotNil(list.appScroll.goal, "SETUP: no row has its height: \(c.name)")
+      if c.edits.isEmpty {
+        list.setListConfig(itemCount: c.count, itemHeight: table.estimate, flags: flags)
+      } else {
+        list.applyRows(BakeListRows(edits: c.edits, oldRow: c.keep[0], newRow: c.keep[1]), count: c.count)
+      }
+      list.layoutIfNeeded()
+      measure(list, height: table.height)
+      let top = list.metrics.rowOrigin(at: c.row) - list.contentOffset.y
+      XCTAssertEqual(top, c.top, accuracy: 0.5, c.name)
+      XCTAssertNil(list.appScroll.goal, "it is over: \(c.name)")
     }
   }
 

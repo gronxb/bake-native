@@ -1,0 +1,23 @@
+{
+  "about": "Rule 8. The app scrolls a list of 41 rows to a row, or to its end, without animation. Before any row there has its height, the rows change as `edits` say, and there are `count` of them. Empty edits: only the number changed. Then each row on the screen measures 50, not the 40 of the estimate. `goal` and `after` are rows, or -1 for the end; null says that the scroll is over. `keep` is the row that the core picks, before and after. In the end the top of row `row` is `top` below the upper edge.",
+  "viewport": 120,
+  "estimate": 40,
+  "height": 50,
+  "rows": 41,
+  "cases": [
+    {"name":"to the end","inverted":false,"goal":-1,"edits":[],"keep":[38,38],"count":41,"after":-1,"row":40,"top":70},
+    {"name":"to the last row","inverted":false,"goal":40,"edits":[],"keep":[38,38],"count":41,"after":40,"row":40,"top":70},
+    {"name":"to the last row, many rows come after it","inverted":false,"goal":40,"edits":[],"keep":[38,38],"count":46,"after":40,"row":40,"top":0},
+    {"name":"to the last row, one row comes after it","inverted":false,"goal":40,"edits":[],"keep":[38,38],"count":42,"after":40,"row":40,"top":20},
+    {"name":"to the last row, rows come after it and the edits say so","inverted":false,"goal":40,"edits":[41,0,2],"keep":[38,38],"count":43,"after":40,"row":40,"top":0},
+    {"name":"to the last row, rows come at the start","inverted":false,"goal":40,"edits":[0,0,2],"keep":[38,40],"count":43,"after":42,"row":42,"top":70},
+    {"name":"to the last row, which goes","inverted":false,"goal":40,"edits":[40,1,0],"keep":[38,38],"count":40,"after":null,"row":37,"top":0},
+    {"name":"to the last row, and only 30 rows are left","inverted":false,"goal":40,"edits":[],"keep":[38,38],"count":30,"after":null,"row":27,"top":0},
+    {"name":"to a row near the end, and the row after it goes","inverted":false,"goal":39,"edits":[],"keep":[38,38],"count":40,"after":39,"row":39,"top":70},
+    {"name":"to the end, rows come after it","inverted":false,"goal":-1,"edits":[],"keep":[38,38],"count":46,"after":null,"row":38,"top":0},
+    {"name":"to the end, rows come at the start","inverted":false,"goal":-1,"edits":[0,0,2],"keep":[38,40],"count":43,"after":null,"row":40,"top":0},
+    {"name":"inverted, to the oldest row","inverted":true,"goal":40,"edits":[],"keep":[38,38],"count":41,"after":40,"row":40,"top":0},
+    {"name":"inverted, to the oldest row, many older rows come","inverted":true,"goal":40,"edits":[],"keep":[38,38],"count":46,"after":40,"row":40,"top":70},
+    {"name":"inverted, to the oldest row, one older row comes","inverted":true,"goal":40,"edits":[],"keep":[38,38],"count":42,"after":40,"row":40,"top":50}
+  ]
+}

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { createTimelineLayout, moveSmoothScroll } from './virtual-list-engine.js';
 
@@ -122,6 +123,34 @@ test('rows that come on the way of a scrollToIndex do not change its row', () =>
     assert.equal(list.top('n' + index), index === 40 ? 70 : 0, `row ${index}`);
   }
 });
+
+type GoalCase = {
+  name: string;
+  inverted: boolean;
+  goal: number;
+  edits: number[];
+  count: number;
+  after: number | null;
+  row: number;
+  top: number;
+};
+const goals = JSON.parse(readFileSync(new URL('../../../docs/design/list-place/goals.json', import.meta.url), 'utf8'));
+assert.deepEqual([goals.viewport, goals.estimate, goals.height, goals.rows], [VIEWPORT, ESTIMATE, 50, notes.length]);
+
+for (const c of goals.cases as GoalCase[])
+  test(`a scroll before the heights are known, ${c.name}`, () => {
+    const list = openList(notes, { inverted: c.inverted });
+    if (c.goal < 0) list.layout.scrollToEnd();
+    else list.layout.scrollToIndex(c.goal);
+    const next = [...notes];
+    const [at, removed, added] = c.edits;
+    if (c.edits.length > 0) next.splice(at, removed, ...makeRows(added, () => 50, 'new'));
+    next.push(...makeRows(Math.max(0, c.count - next.length), () => 50, 'later'));
+    next.length = c.count;
+    if (c.edits.length > 0 || c.count !== notes.length) list.show(next);
+    list.settle();
+    assert.equal(list.top(next[c.row].id), c.top);
+  });
 
 test('a scroll of the reader ends the one of the app', () => {
   const list = openList(notes);
