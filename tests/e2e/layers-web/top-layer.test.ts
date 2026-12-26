@@ -331,8 +331,13 @@ describe.each(renderers)('%s', (renderer) => {
         [['scroll', 'rows'].map(at), scrollTo] as const,
       );
     await seen(735);
+    // The list draws the rows there after the scroll event, which WebKit can send some frames later.
+    let before = await seen();
+    for (let i = 0; i < 60 && before[1]![2] !== 'n39'; i++) {
+      await frames(page);
+      before = await seen();
+    }
     await frames(page);
-    const before = await seen();
     assert.deepEqual(
       before.map(([offset, inside]) => [offset, inside]),
       [
