@@ -24,7 +24,11 @@
 /** Rules, first match wins. `test` is a RegExp on the repo-relative path with forward slashes. */
 export const RULES = [
   // The gate itself: a change to how stages are chosen or run is checked by running all of them.
-  { test: /^tools\/check(-plan|-process|-cache|-cargo-dirs)?(\.test)?\.ts$/, areas: ['full'], why: 'the check itself' },
+  {
+    test: /^tools\/check(-plan|-process|-cache|-cargo-dirs|-options|-program-notes)?(\.test)?\.ts$/,
+    areas: ['full'],
+    why: 'the check itself',
+  },
   // The rust stage runs it against the Rust workspace's manifests.
   { test: /^tools\/check-cargo-outputs(\.test)?\.ts$/, areas: ['js', 'rust'], why: 'run by the rust stage' },
   // The Windows Rust embedding and consumer C API list, its checker and the C headers it reads:
