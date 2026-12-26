@@ -323,7 +323,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 rect.x -= origin.x;
                 rect.y -= origin.y;
             }
-            stats.host_calls += self.detach_view(child);
+            stats.host_calls += self.detach_view(child) + self.clear_sticky(child);
             let changed = (*child).applied.frame != Some(rect);
             self.note_layout_box((*child).handlers, changed, changed);
             (*child).applied.frame = Some(rect);
