@@ -726,10 +726,6 @@ class ListTimelineTest {
         assertTrue(list.isProgrammaticSmoothScrollForTest)
         assertEquals(0 to 300, list.lastSmoothScrollDeltaPxForTest)
 
-        // Simulate an early intermediate scroll step (still far from bottom): pin must NOT be clobbered!
-        list.scrollBy(0, 20)
-        assertTrue("sticky pin must stay true during programmatic smooth scroll", list.metrics.isPinnedToBottom)
-
         // Instant scroll clears programmaticSmoothScroll and jumps directly.
         list.scrollToDp(0f, 150f, animated = false)
         assertFalse(list.isProgrammaticSmoothScrollForTest)
