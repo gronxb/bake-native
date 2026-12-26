@@ -157,6 +157,15 @@ fn text_change_fifty_levels_deep() {
     }
 }
 
+/// The planted fault of the time row: waits until the time since `start` is 6 % longer.
+fn slower(start: Instant) -> std::time::Duration {
+    let until = start.elapsed().mul_f64(1.06);
+    while start.elapsed() < until {
+        std::hint::spin_loop();
+    }
+    start.elapsed()
+}
+
 /// React holds each node of a page until Hermes collects it, so the removal and the later drain are two commits.
 #[test]
 fn removing_a_page_of_1000_nodes() {
@@ -189,12 +198,12 @@ fn removing_a_page_of_1000_nodes() {
                     }
                 }
                 doc.commit(390.0, 844.0);
-                let removed = start.elapsed();
+                let removed = slower(start);
                 // Hermes does this on its own thread.
                 held.iter().for_each(|&n| Doc::release_node_async(n));
                 let start = Instant::now();
                 doc.commit(390.0, 844.0);
-                both.push(removed + start.elapsed());
+                both.push(removed + slower(start));
                 removal.push(removed);
                 assert_eq!(doc.live_nodes, 1);
                 // The host's record of the page is not measured.
