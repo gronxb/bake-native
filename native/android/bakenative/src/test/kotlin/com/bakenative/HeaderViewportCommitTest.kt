@@ -44,10 +44,12 @@ internal object NativeCalls {
     val textLanguages = mutableListOf<String>()
     val dark = mutableListOf<Boolean>()
     val fontScales = mutableListOf<Float>()
+    /** The types of [nodeEvents] that came while another native call still ran. */
+    val nestedNodeEvents = mutableListOf<String>()
+    /** The handler of the page. */
+    var onNodeEvent: ((node: Long, type: String, number: Double) -> Unit)? = null
     /** Type and payload of every event of a node, in order. */
     val nodeEvents = mutableListOf<Pair<String, Any?>>()
-    /** What the page does with an event of a node: the node, the type and the payload. */
-    var onNodeEvent: ((Long, String, Double) -> Unit)? = null
     /** The root and what the user does with it, for every trim that was asked for, in order. */
     val trims = mutableListOf<Pair<Long, Int>>()
     /** The roots whose document was given back, in order. */
@@ -72,14 +74,26 @@ internal object NativeCalls {
         textLanguages.clear()
         dark.clear()
         fontScales.clear()
-        nodeEvents.clear()
+        nestedNodeEvents.clear()
         onNodeEvent = null
+        nodeEvents.clear()
         trims.clear()
         freed.clear()
         heldRoot = 0L
         js = null
         inNextCommit = null
         depth = 0
+    }
+
+    fun nodeEvent(node: Long, type: String, number: Double, payload: Any?) {
+        nodeEvents += type to payload
+        if (depth > 0) nestedNodeEvents += type
+        depth++
+        try {
+            onNodeEvent?.invoke(node, type, number)
+        } finally {
+            depth--
+        }
     }
 
     fun take(): List<String> = log.toList().also { log.clear() }
@@ -201,6 +215,10 @@ class ShadowNativeRoot : ShadowViewGroup() {
     fun nativeEvalScript(handle: Long, code: String, url: String) = NativeCalls.enter("eval $code")
 
     @Implementation
+    fun nativeSettlePromise(handle: Long, promiseId: Long, ok: Boolean, value: Any?) =
+        NativeCalls.enter("settle $promiseId $ok $value")
+
+    @Implementation
     fun nativeLoadStylesheet(handle: Long, css: String): Boolean {
         NativeCalls.enter("css $css")
         return true
@@ -209,14 +227,13 @@ class ShadowNativeRoot : ShadowViewGroup() {
     // jni_events.rs drops an event without a node unless it is pointerover or closerequest.
     @Implementation
     fun nativeDispatchEvent(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean {
-        NativeCalls.nodeEvents += type to extra
-        NativeCalls.onNodeEvent?.invoke(nodePtr, type, payload)
+        NativeCalls.nodeEvent(nodePtr, type, payload, extra)
         return false
     }
 
     @Implementation
     fun nativeDispatchEventFlags(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Int {
-        NativeCalls.nodeEvents += type to extra
+        NativeCalls.nodeEvent(nodePtr, type, payload, extra)
         return 0
     }
 
