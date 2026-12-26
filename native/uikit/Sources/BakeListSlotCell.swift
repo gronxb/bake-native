@@ -65,8 +65,7 @@ extension Dictionary where Key == ObjectIdentifier, Value == BakeListSlotCell {
   /// The cell whose slot `row` takes over: one that is off the screen, or else one of an empty row when `row` has a
   /// height. That is the slot order of `bake-core/src/list_empty_rows.rs`.
   func toTakeOver(for row: Int, in list: BakeListMetrics, visible: Set<ObjectIdentifier>) -> BakeListSlotCell? {
-    if let hidden = values.first(where: { !visible.contains(ObjectIdentifier($0)) }) { return hidden }
-    return list.isEmpty(row) ? nil : values.first { list.isEmpty($0.boundRow) }
+    values.first { !visible.contains(ObjectIdentifier($0)) }
   }
 }
 #endif
