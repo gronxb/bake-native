@@ -661,3 +661,8 @@ fn a_field_has_its_own_text_shadow_and_none_from_the_page() {
         assert_eq!(field.css_effects.text_shadow.len(), shadows, "{css}");
     }
 }
+
+// The numbers are of Chromium on Windows.
+#[cfg(target_os = "windows")]
+#[path = "text_field_line_tests.rs"]
+mod line;
