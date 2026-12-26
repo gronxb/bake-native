@@ -43,14 +43,6 @@ impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn tell_scroll_moves(&mut self) {
         while let Some(node) = self.scroll_moves.pop() {
             self.tell_scroll(node, false);
-            self.note_unreported_scroll(node);
-        }
-    }
-
-    pub(super) unsafe fn note_unreported_scroll(&mut self, node: *mut Node) {
-        let id = u64::from((*node).layout_id);
-        if !H::REPORTS_SET_SCROLL && !self.unreported_scrolls.contains(&id) {
-            self.unreported_scrolls.push(id);
         }
     }
 }
@@ -62,12 +54,6 @@ impl DocCore {
         if !self.scroll_moves.contains(&node) {
             self.scroll_moves.push(node);
         }
-    }
-
-    /// The scroll views that commits moved since the last call. Only a host without `REPORTS_SET_SCROLL`
-    /// gets any, and sends their `scroll` events.
-    pub fn take_unreported_scrolls(&mut self) -> Vec<u64> {
-        std::mem::take(&mut self.unreported_scrolls)
     }
 }
 

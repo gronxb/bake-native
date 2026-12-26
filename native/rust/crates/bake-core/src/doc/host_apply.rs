@@ -608,6 +608,7 @@ impl<H: NativeHostConfig> Doc<H> {
         // A new view stands at 0. Nobody scrolled, so this is no `scroll` event.
         if recreated_view
             && vk == VIEW_KIND_SCROLL
+            && !(*node).view.is_null()
             && ((*node).scroll_x, (*node).scroll_y) != (0.0, 0.0)
             && !self.scroll_moves.contains(&node)
         {

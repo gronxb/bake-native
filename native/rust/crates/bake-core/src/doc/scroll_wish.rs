@@ -165,7 +165,6 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             self.set_scroll_offset(node, x, y);
             self.tell_scroll(node, true);
-            self.note_unreported_scroll(node);
         }
         self.scroll_wishes.clear();
     }
