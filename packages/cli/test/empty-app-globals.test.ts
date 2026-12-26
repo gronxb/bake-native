@@ -13,16 +13,20 @@ import { onTestFinished, test } from 'vitest';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-/** What the native bundle of an app carries whose button runs `code`. */
-async function carried(renderer: 'react' | 'octane', code: string): Promise<{ fetch: boolean; dialogs: boolean }> {
+/** What the native bundle of an app carries whose button runs `code` and whose text is the result of `hook`. */
+async function carried(
+  renderer: 'react' | 'octane',
+  code: string,
+  hook = '',
+): Promise<{ fetch: boolean; dialogs: boolean; matchMedia: boolean }> {
   const root = mkdtempSync(join(tmpdir(), 'bake-empty-app-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
   mkdirSync(join(root, 'src'));
   const dependencies = { [`@bake-native/${renderer}`]: 'workspace:*', [renderer]: '*' };
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'empty-app', type: 'module', dependencies }));
-  const head = `import { Pressable, Text } from '@bake-native/${renderer}';\nconst run = () => { ${code} };\n`;
-  const body = `<Pressable onPress={run}><Text>Run</Text></Pressable>`;
+  const head = `import { Pressable, Text${hook && `, ${hook}`} } from '@bake-native/${renderer}';\nconst run = () => { ${code} };\n`;
+  const body = `<Pressable onPress={run}><Text>${hook ? `{${hook}()}` : 'Run'}</Text></Pressable>`;
   if (renderer === 'react')
     writeFileSync(join(root, 'src/App.tsx'), `${head}export function App() {\n  return ${body};\n}\n`);
   else writeFileSync(join(root, 'src/App.tsrx'), `${head}export function App() @{\n  ${body}\n}\n`);
@@ -34,7 +38,8 @@ async function carried(renderer: 'react' | 'octane', code: string): Promise<{ fe
   const report = JSON.parse(stdout).targets.mac;
   assert.equal(report.ok, true, JSON.stringify(report.errors));
   const { requires } = JSON.parse(readFileSync(join(root, 'dist/mac/manifest.json'), 'utf8'));
-  return { fetch: report.webFetch, dialogs: requires.globals.includes('dialogs') };
+  const has = (name: string) => requires.globals.includes(name);
+  return { fetch: report.webFetch, dialogs: has('dialogs'), matchMedia: has('match-media') };
 }
 
 for (const renderer of ['react', 'octane'] as const)
@@ -50,7 +55,12 @@ for (const renderer of ['react', 'octane'] as const)
       ),
       carried(renderer, `fetch('https://example.com').then(() => alert('Done'));`),
     ]);
-    assert.deepEqual(empty, { fetch: false, dialogs: false });
-    assert.deepEqual(always, { fetch: false, dialogs: false });
-    assert.deepEqual(used, { fetch: true, dialogs: true });
+    assert.deepEqual(empty, { fetch: false, dialogs: false, matchMedia: false });
+    assert.deepEqual(always, { fetch: false, dialogs: false, matchMedia: false });
+    assert.deepEqual(used, { fetch: true, dialogs: true, matchMedia: false });
   }, 60_000);
+
+test('react: useColorScheme() brings matchMedia, which answers it', async () => {
+  const used = await carried('react', '', 'useColorScheme');
+  assert.deepEqual(used, { fetch: false, dialogs: false, matchMedia: true });
+}, 60_000);
