@@ -680,6 +680,7 @@ export async function main() {
       return nativeLink(input, config?.androidMinSdk, console.log, {
         iosMinimumOSVersion: config?.iosTarget?.minimumOSVersion,
         permissions: config?.permissions,
+        app: config?.config.app,
       });
     }
     case 'view new':

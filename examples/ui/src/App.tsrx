@@ -42,6 +42,8 @@ export function App() @{
   const [presses, setPresses] = useState(0);
   const [contextAction, setContextAction] = useState('idle');
   const [showSliderDemo, setShowSliderDemo] = useState(false);
+  const [iconsOnly, setIconsOnly] = useState(false);
+  const [controlsOff, setControlsOff] = useState(false);
   const [sliderWide, setSliderWide] = useState(true);
   const [widthSlider, setWidthSlider] = useState(50);
   const closeSheet = async () => {
@@ -168,6 +170,8 @@ export function App() @{
               </Text>
             </>
           }
+          <Button label={iconsOnly ? 'Tabs with names' : 'Tabs as icons'} onPress={() => setIconsOnly(!iconsOnly)} />
+          <Button label={controlsOff ? 'Turn Controls on' : 'Turn Controls off'} onPress={() => setControlsOff(!controlsOff)} />
         </View>
         @if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'web') {
           <SwiftHost matchContents={{ vertical: true }}>
@@ -226,9 +230,10 @@ export function App() @{
     }
     <TabBar
       tabs={[
-        { id: 'controls', title: 'Controls', icon: 'settings' },
+        { id: 'controls', title: 'Controls', icon: 'settings', disabled: controlsOff },
         { id: 'about', title: 'About', icon: 'star', badge: notify ? 1 : undefined },
       ]}
+      labeled={!iconsOnly}
       selected={tab}
       onSelect={(id) => setTab(id)}
     />

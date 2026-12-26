@@ -210,6 +210,15 @@ impl DocCore {
         color.or_else(|| opaque(self.css.root_background_argb()))
     }
 
+    /// A host can lay out its viewport before a bundle arrives. Leave the host's own
+    /// background visible until the document has content, a stylesheet or root paint.
+    pub unsafe fn page_background_if_present(&self) -> Option<u32> {
+        // Android loads app.css and mounts an unbaked first screen in the same UI
+        // turn. A page can style just html or body without ever adding a child.
+        let absent = (*self.root).children.is_empty() && self.css.is_empty() && self.root_bg_argb() == 0;
+        (!absent).then(|| self.page_background_argb())
+    }
+
     /// What the host paints behind and around the page (ARGB, opaque): its colour, else the canvas.
     pub unsafe fn page_background_argb(&self) -> u32 {
         self.page_color(self.root).unwrap_or_else(|| self.css.canvas_color_argb())

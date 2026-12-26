@@ -33,6 +33,14 @@ final class KvStorageTests: XCTestCase {
     }
   }
 
+  #if os(macOS)
+  /// Only the name is compared: no store of a real app is opened.
+  func testAMacAppGetsStoresOfItsOwn() throws {
+    let id = try XCTUnwrap(AppDirectories.appID)
+    XCTAssertEqual(KvStorageModule().suitePrefix, "\(id).bakenative.kv.")
+  }
+  #endif
+
   func testSetGetDeleteContains() throws {
     XCTAssertTrue(try m.invoke("getString", ["theme"]) is NSNull)
     XCTAssertEqual(try m.invoke("contains", ["theme"]) as? Bool, false)

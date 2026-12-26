@@ -1,8 +1,8 @@
 {
   "name": "audio",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "description": "Audio playback, seeking, volume control, looping, status events, and microphone recording.",
-  "bake": ">=0.13.0",
+  "bake": ">=0.14.0",
   "dependencies": [
     "permissions"
   ]

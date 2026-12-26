@@ -237,6 +237,10 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
         self.finish_command();
     }
 
+    fn set_page_height(&mut self, view: AndroidViewId, height: f32) {
+        self.batch.set_page_height(view, height);
+    }
+
     fn set_transform_direct(&mut self, view: AndroidViewId, t: &Transform2D, ox: f32, oy: f32) {
         if self.creation_pending(view) || self.pending_geometry.contains(&view) {
             self.flush_pending();

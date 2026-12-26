@@ -90,9 +90,13 @@ export const SectionList = /* @__PURE__ */ forwardRef(function SectionList(props
   function scroll(event) {
     if (!onEndReached) return;
     const distance = distanceFromEnd(event, inverted);
-    if (distance > event.viewportHeight * onEndReachedThreshold) sent.current = null;
-    else if (sent.current !== itemCount) {
-      sent.current = itemCount;
+    const threshold = event.viewportHeight * onEndReachedThreshold;
+    // The end can move away from the reader too: rows get their own heights when they come into view.
+    if (sent.current !== null) {
+      const grown = Math.max(0, event.contentHeight - sent.current);
+      if (distance - grown > threshold) sent.current = null;
+    } else if (distance <= threshold) {
+      sent.current = event.contentHeight;
       onEndReached({ distanceFromEnd: distance });
     }
   }

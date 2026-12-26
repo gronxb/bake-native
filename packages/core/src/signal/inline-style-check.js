@@ -1,7 +1,7 @@
 // The check of one style declaration at run time: in a development bundle and while the build renders the
 // first screen. The build checks what it reads in the source with the same tables and the same CSS engine.
 
-import { RN_ONLY_NON_CSS_KEYS, UNITLESS_EXTRA_CSS_PROPS, styleKey, toCssPropName } from './extra-css.js';
+import { RN_ONLY_NON_CSS_KEYS, isUnitless, styleKey, toCssPropName } from './extra-css.js';
 import {
   DIRECT_KEY_KIND,
   DIRECT_KIND_DIM,
@@ -36,7 +36,7 @@ function checkedDeclaration(k, value) {
   // number from zero up, and those are the numbers of nearly every commit.
   if (typeof value !== 'number' || COLOR_KEYS.has(k) || k === 'background') return '';
   if (value >= 0 && Number.isInteger(value) && (k in STYLE_KEY || INLINE_SHORTHAND_KEYS.has(k))) return '';
-  return `${prop}: ${value}${value === 0 || UNITLESS_EXTRA_CSS_PROPS.has(prop) ? '' : 'px'}`;
+  return `${prop}: ${value}${value === 0 || isUnitless(prop) ? '' : 'px'}`;
 }
 
 /** A whole number from zero up in a length or factor, which are the numbers of nearly every commit. */

@@ -54,7 +54,9 @@ final class BakeTabStacks {
     default:
       guard let tab = tabs[id] else { return false }
       let payload = args[2] as? [String: Any] ?? [:]
-      return tab.stack.call(action, [payload["key"] as? String ?? "", payload["template"] as? String ?? "default", payload])
+      let key = payload["key"] as? String ?? ""
+      if action == "preventDismiss" { return tab.stack.call(action, [key, payload["on"] as? Bool ?? false]) }
+      return tab.stack.call(action, [key, payload["template"] as? String ?? "default", payload])
     }
     return nil
   }

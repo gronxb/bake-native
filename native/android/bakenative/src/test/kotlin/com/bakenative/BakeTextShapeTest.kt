@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.text.SpannableString
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -72,7 +73,7 @@ class BakeTextShapeTest {
     }
 
     @Test
-    fun aTextDrawnFromTheCoresLinesGivesNoCountOfAnOlderLayout() {
+    fun aTextDrawnFromTheCoresLinesSaysSoAndGivesNoCountOfAnOlderLayout() {
         val view = BakeText(RuntimeEnvironment.getApplication())
         val canvas = Canvas(Bitmap.createBitmap(320, 400, Bitmap.Config.ARGB_8888))
         view.applyText("one two", Color.BLACK, 16f, 400, 0, 0)
@@ -83,12 +84,18 @@ class BakeTextShapeTest {
             BakeInlineTextFragment(w = 40f, h = 20f, baseline = 16f, utf16Start = 0, utf16End = 4, line = 0),
             BakeInlineTextFragment(y = 20f, w = 40f, h = 20f, baseline = 36f, utf16Start = 4, utf16End = 7, line = 1),
         )
+        assertFalse("its own layout", view.drawsCoreLines())
         view.applyInlinePaint(emptyList(), fragments)
+        assertFalse("not drawn yet", view.drawsCoreLines())
         view.drawBakeText(canvas)
         assertNull(view.drawnLines())
+        assertTrue("drawn from the pieces of the core", view.drawsCoreLines())
+        view.applyInlinePaint(emptyList(), fragments.dropLast(1))
+        assertFalse("other pieces, not drawn yet", view.drawsCoreLines())
         view.applyInlinePaint(emptyList(), emptyList())
         view.drawBakeText(canvas)
         assertEquals(1, view.drawnLines())
+        assertFalse("its own layout again", view.drawsCoreLines())
     }
 
     @Test

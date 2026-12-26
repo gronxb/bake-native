@@ -267,6 +267,11 @@ impl TextBackend for CallbackBackend {
         }
     }
 
+    /// The Core Text package shapes the paragraph as one attributed string.
+    fn kerns_over_seams(&self) -> bool {
+        true
+    }
+
     fn shape(&self, text: &[u16], runs: &[ShapeRun<'_>]) -> Shaped {
         self.shape_directed(text, runs, false)
     }

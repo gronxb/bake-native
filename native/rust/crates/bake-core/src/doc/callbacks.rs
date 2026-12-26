@@ -166,16 +166,24 @@ pub type CanvasPresenter = unsafe extern "C" fn(*mut c_void, *mut c_void, u32, u
 pub type StyledMeasureFn =
     unsafe fn(*mut c_void, &[String], &str, f32, u16, bool, u8, f32, u8, u8) -> Option<(f32, f32)>;
 
-/// The width of the "…" that a cut line ends in: `font-family` list, size, weight, `italic` and
-/// `font-variant-numeric`. A font can have another glyph for it than for a "…" in the text: Blink
+/// The width of the sign that a cut line ends in ("…"): `font-family` list, the sign, size, weight,
+/// `italic` and `font-variant-numeric`. A font can have another glyph for it than for a "…" in the text: Blink
 /// shapes it on its own, without the forms of the script around it. A host that draws the font's
 /// plain glyph measures that one here. It is a call of its own, so no text and no CSS value can be
-/// taken for this "…". A host without it measures the "…" as text.
-pub type EllipsisWidthFn = unsafe fn(*mut c_void, &[String], f32, u16, bool, u8) -> Option<f32>;
+/// taken for this "…". `None`: the first available font of the list has no glyph for the sign, at any
+/// size. The core then asks for "...", and measures "…" as text when that has no answer either, as it
+/// does for a host without this function.
+pub type EllipsisWidthFn = unsafe fn(*mut c_void, &[String], &str, f32, u16, bool, u8) -> Option<f32>;
 
 /// Optional Rust-host font metrics callback receiving CSS `font-family` and `italic`.
 pub type StyledFontMetricsFn =
     unsafe fn(*mut c_void, &[String], f32, u16, bool) -> Option<HostFontMetrics>;
+
+/// The advance of each UTF-16 unit of a text from left to right, in CSS px and in the order of the text: `font-family` list,
+/// text, size, weight, `italic` and `font-variant-numeric`. The text is shaped as a whole, so an advance has the kerning with
+/// the next letter. Letter spacing is not in it. The first unit of a glyph that stands for several has all of its advance, and
+/// the others have 0. These are the numbers of `RunAdvancesFn` for such a text, for a host that measures everything else.
+pub type WordAdvancesFn = unsafe fn(*mut c_void, &[String], &str, f32, u16, bool, u8) -> Option<Vec<f32>>;
 
 /// The advances of `'x'` and `'0'` in CSS px, for a host whose text measuring rounds them: a text
 /// field multiplies them by its `size`, and the rounding with them.

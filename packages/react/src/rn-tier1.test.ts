@@ -114,6 +114,44 @@ test('SectionList reports threshold crossings only once per visit', () => {
   expect(onEndReached.mock.calls).toEqual([[{ distanceFromEnd: 20 }], [{ distanceFromEnd: 0 }]]);
 });
 
+test('SectionList reports the end once when the rows near it turn out higher than their estimate', () => {
+  const { root, commands } = mount();
+  const onEndReached = vi.fn();
+  root.render(() => h(SectionList, { sections, renderItem: () => null, onEndReached }), {});
+  const scroll = commands.find((c) => c.type === 'scroll').listener.id;
+  // A far scroll jumps to two viewports before the end, which is the threshold, and goes on from there.
+  for (const [y, height] of [
+    [0, 1000],
+    [700, 1000],
+    [720, 1090],
+    [900, 1130],
+    [1030, 1130],
+  ]) {
+    root.dispatchEvent(scroll, {
+      nativeEvent: { contentOffset: { y }, contentSize: { height }, layoutMeasurement: { height: 100 } },
+    });
+  }
+  expect(onEndReached).toHaveBeenCalledTimes(1);
+});
+
+test('SectionList reports the end once when rows above the reader turn out lower than their estimate', () => {
+  const { root, commands } = mount();
+  const onEndReached = vi.fn();
+  root.render(() => h(SectionList, { sections, renderItem: () => null, onEndReached }), {});
+  const scroll = commands.find((c) => c.type === 'scroll').listener.id;
+  // The list keeps its place, so the reader stays 190 before the end while the content gets 90 lower.
+  for (const [y, height] of [
+    [710, 1000],
+    [620, 910],
+    [621, 910],
+  ]) {
+    root.dispatchEvent(scroll, {
+      nativeEvent: { contentOffset: { y }, contentSize: { height }, layoutMeasurement: { height: 100 } },
+    });
+  }
+  expect(onEndReached.mock.calls).toEqual([[{ distanceFromEnd: 190 }]]);
+});
+
 test('SectionList re-arms the end callback on count changes, not new render functions', () => {
   const { root, commands } = mount();
   const onEndReached = vi.fn();
@@ -173,7 +211,7 @@ test('SectionList scrollToLocation accounts for list and section decorations', (
   const ref = createRef<SectionListHandle>();
   root.render(() => h(SectionList, { ref, sections, ...renderers, ListHeaderComponent: h('span', null, 'all') }), {});
   root.runInput(() => ref.current!.scrollToLocation({ sectionIndex: 1, itemIndex: 0, animated: true }));
-  expect(commands.some((c) => c.props?.['data-bake-scroll-index'] === '1:6:1')).toBe(true);
+  expect(commands.some((c) => c.props?.['data-bake-scroll-index'] === '1:6:1:0')).toBe(true);
   ref.current!.scrollToOffset({ offset: 12 });
   expect(scrollTo).toHaveBeenCalledWith({ left: 0, top: 12, behavior: 'auto' });
 });

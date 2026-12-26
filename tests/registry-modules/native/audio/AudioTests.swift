@@ -185,6 +185,9 @@ final class AudioTests: XCTestCase {
     let files = Files()
     let module = AudioModule { file in
       XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "the recorder must get a new file")
+      #if os(macOS)
+      XCTAssertEqual(file.deletingLastPathComponent().path, AppDirectories.current.temporary.path)
+      #endif
       try Data("a recording".utf8).write(to: file)
       files.add(file)
       return AudioModule.RecorderHandle(currentTime: { 1 }, stop: {})

@@ -132,6 +132,27 @@ impl Font {
         }
     }
 
+    /// The family of the face itself. `family` is the one it was asked for with: for a system fallback
+    /// that is the font without the glyph.
+    pub fn drawn_family(&self) -> String {
+        if self.app.is_some() {
+            return String::from_utf16_lossy(&self.family).trim_end_matches('\0').to_owned();
+        }
+        let name = || -> windows::core::Result<String> {
+            unsafe {
+                let names = self.font.GetFontFamily()?.GetFamilyNames()?;
+                let (mut index, mut found) = (0, BOOL(0));
+                names.FindLocaleName(windows::core::w!("en-us"), &mut index, &mut found)?;
+                let index = if found.as_bool() { index } else { 0 };
+                let mut name = vec![0; names.GetStringLength(index)? as usize + 1];
+                names.GetString(index, &mut name)?;
+                name.pop();
+                Ok(String::from_utf16_lossy(&name))
+            }
+        };
+        name().unwrap_or_else(|_| "unnamed font".to_owned())
+    }
+
     /// The same face (and instance): characters of both may share a shaped item.
     pub fn same(&self, other: &Font) -> bool {
         self.font == other.font && self.app == other.app

@@ -119,7 +119,7 @@ fn write_payloads<H: NativeHostConfig>(host: &mut H, view: H::View) {
     let hint = String::from("Example");
     let runs = [
         ResolvedTextRun::from_str(&name, "serif", 0xff00_0102, 18.5, 700, 1, 2, -0.25, 24.).with_synthesis(1),
-        ResolvedTextRun::from_str(&hint, "", 0x80ee_aa22, 12., 500, 0, 1, 0.5, 15.),
+        ResolvedTextRun::from_str(&hint, "", 0x80ee_aa22, 12., 500, 0, 1, 0.5, 15.).with_joins_previous(true),
     ];
     host.set_text(
         view,
@@ -248,7 +248,7 @@ fn write_payloads<H: NativeHostConfig>(host: &mut H, view: H::View) {
 
 #[test]
 fn wire_layout_for_tree_and_view_mutations() {
-    // Together with the list and handler fixture, pin all 19 numeric tags and
+    // Together with the list and handler fixture, pin all 20 numeric tags and
     // operands independently of both the tag constants and the Rust decoder.
     let mut host = Bridge::new(RecordingAndroidSink::default());
     let root = AndroidViewId::ROOT;
@@ -260,13 +260,14 @@ fn wire_layout_for_tree_and_view_mutations() {
     host.set_scroll_to(view, 15., 16., true);
     host.set_focus(view, false);
     assert!(host.set_text_insets(view, [17., 18., 19., 20.], true));
+    host.set_page_height(root, 21.);
     host.remove_child(root, view);
     host.release_view(view);
     host.on_commit_end();
     let batch = &host.sink.batches[0];
     assert_eq!(
         batch.ops,
-        [1, 3, 5, 8, 8, 9, 10, 11, 11, 17, 6, 12, 12, 7, 13, 18, 19, 4, 2]
+        [1, 3, 5, 8, 8, 9, 10, 11, 11, 17, 6, 12, 12, 7, 13, 18, 19, 20, 4, 2]
     );
     let ints = [
         &[2, 0, 12, 501][..],      // create
@@ -280,7 +281,7 @@ fn wire_layout_for_tree_and_view_mutations() {
             2,
             0x80ee_aa22u32 as i32,
             500,
-            0b11_0, // font-synthesis: weight style
+            0b1_11_0, // joins the run before, font-synthesis: weight style
             1,
         ],
         &[2, 0, 0, 0, 0, 0, 0, 0],                        // empty text
@@ -303,6 +304,7 @@ fn wire_layout_for_tree_and_view_mutations() {
         &[2, 0],                 // transform
         &[2, 0, 1, 2, 0, 0],     // scroll and focus
         &[2, 0, 1],              // text insets, unbroken lines
+        &[1, 0],                 // page height
         &[1, 0, 2, 0, 2, 0],     // remove and release
     ]
     .concat();
@@ -317,6 +319,7 @@ fn wire_layout_for_tree_and_view_mutations() {
         &[1., 2., 3., 4., 5., 6., 7., 8.],                    // transform
         &[15., 16.],                                          // scroll
         &[17., 18., 19., 20.],                                // text insets
+        &[21.],                                               // page height
     ]
     .concat();
     assert_float_bits(&batch.floats, &floats);

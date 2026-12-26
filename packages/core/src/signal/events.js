@@ -19,6 +19,7 @@ import {
   syncUncontrolledCheckableChange,
 } from './input-props.js';
 import {
+  disabledButtonAround,
   findAutoFocus,
   findFirstFocusable,
   isAriaModalActive as isRecAriaModalActive,
@@ -586,9 +587,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       targetRec.customTypeId >= 100 && !(type in EVENT_TO_MASK) && type !== 'press' && type !== 'click';
     let resolvedEventType = type === 'press' ? 'click' : isCustomViewEvent ? String(rawType || type) : type;
     if (targetRec.customTypeId >= 100) matchTypes.push('customevent');
-    if (type === 'press') matchTypes.push('click');
-    if (type === 'click') matchTypes.push('press');
     if (type === 'press' || type === 'click') {
+      matchTypes.push(type === 'press' ? 'click' : 'press');
       let f = targetRec;
       while (f && f !== rootRec) {
         if (isFocusableRec(f)) {
@@ -597,6 +597,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         }
         f = f.parent;
       }
+      if (pressEvents.takesClick(targetRec)) return 1;
     }
     if (type === 'focus') {
       matchTypes.push('focusin');
@@ -942,11 +943,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     // Build ancestor path for bubbling events
     const path = [targetRec];
     if (BUBBLING_EVENTS.has(type)) {
-      let cur = targetRec.parent;
-      while (cur) {
-        path.push(cur);
-        cur = cur.parent;
-      }
+      const stays = (type === 'press' || type === 'click') && disabledButtonAround(targetRec);
+      for (let cur = stays ? null : targetRec.parent; cur; cur = cur.parent) path.push(cur);
     }
 
     const invokeListenersPhase = (rec, phaseSuffix, fired) => {

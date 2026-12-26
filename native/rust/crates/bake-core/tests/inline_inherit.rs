@@ -360,8 +360,8 @@ enum Change {
     Class,
     /// `pointer-events: none` inline.
     Inline,
-    /// Another inline value, with this inline `pointer-events` before and after it.
-    OpacityWith(Option<u8>),
+    /// Another inline value, with these inline values before and after it.
+    OpacityWith(&'static [(StyleKey, f64)]),
 }
 
 /// The allocations of the commit with `change` for a parent of `count` children.
@@ -373,8 +373,10 @@ unsafe fn allocations(change: Change, count: usize) -> usize {
     for _ in 0..count {
         append(&mut doc, parent, Tag::View, "other");
     }
-    if let Change::OpacityWith(Some(value)) = change {
-        doc.set_style(parent, StyleKey::PointerEvents, f64::from(value), UNIT_POINT);
+    if let Change::OpacityWith(values) = change {
+        for &(key, value) in values {
+            doc.set_style(parent, key, value, UNIT_POINT);
+        }
     }
     let mut apply = |on: bool| {
         match change {
@@ -410,11 +412,26 @@ fn a_child_costs_no_more_than_under_a_class() {
 #[test]
 fn a_parent_without_a_new_value_for_its_children_costs_nothing_more() {
     unsafe {
-        let plain = allocations(Change::OpacityWith(None), 20);
-        let none = allocations(Change::OpacityWith(Some(1)), 20);
+        let plain = allocations(Change::OpacityWith(&[]), 20);
+        let none = allocations(Change::OpacityWith(&[(StyleKey::PointerEvents, 1.)]), 20);
         println!("another inline value: {plain} without pointer-events, {none} with `none`");
-        assert_eq!(allocations(Change::OpacityWith(None), 220), plain, "no child is restyled");
-        assert_eq!(allocations(Change::OpacityWith(Some(0)), 20), plain, "`auto` is what the children have already");
-        assert_eq!(allocations(Change::OpacityWith(Some(1)), 220), none, "one copy, however many children");
+        assert_eq!(allocations(Change::OpacityWith(&[]), 220), plain, "no child is restyled");
+        assert_eq!(allocations(Change::OpacityWith(&[(StyleKey::PointerEvents, 0.)]), 20), plain, "`auto` is what the children have already");
+        assert_eq!(allocations(Change::OpacityWith(&[(StyleKey::PointerEvents, 1.)]), 220), none, "one copy, however many children");
+    }
+}
+
+/// The color goes into the copy the other values are in. A transition of it may need a copy of its own.
+#[test]
+fn a_color_beside_another_inherited_value_costs_no_second_copy() {
+    const COLOR: (StyleKey, f64) = (StyleKey::Color, 0xff01_0203u32 as f64);
+    const WEIGHT: (StyleKey, f64) = (StyleKey::FontWeight, 700.);
+    unsafe {
+        let none = allocations(Change::OpacityWith(&[]), 20);
+        let weight = allocations(Change::OpacityWith(&[WEIGHT]), 20);
+        let both = allocations(Change::OpacityWith(&[WEIGHT, COLOR]), 20);
+        println!("another inline value: {none} alone, {weight} with a weight, {both} with a weight and a color");
+        assert!(weight > none, "a new value for the children needs a copy");
+        assert_eq!(both, weight, "one copy holds both");
     }
 }

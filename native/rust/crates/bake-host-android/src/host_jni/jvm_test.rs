@@ -355,9 +355,59 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
         crate::batch::tests::builtins::check(&batches);
         check_direct_reuse(&mut env, &host, &mut inst);
         check_order_commit(&mut env, &host, &mut inst);
+        check_page_height_after_a_reset(&mut env, &host, &mut inst);
     }
     check_holds(&mut env, &host);
     check_locale_of_a_closed_root(&mut env, &host);
+    check_first_page_color(&mut env, &host);
+}
+
+/// The activity can already have a viewport and a launch background before the bundle arrives.
+fn check_first_page_color(env: &mut JNIEnv, host: &JObject) {
+    use super::Java_com_bakenative_BakeNativeRootView_nativePageBackgroundArgb as query;
+
+    let handle = create_instance(env, host);
+    assert_ne!(handle, 0);
+    let color = |env: &JNIEnv, inst: &AndroidDirectInstance| unsafe {
+        query(
+            env.unsafe_clone(),
+            JObject::null().into(),
+            super::encode::handle_from_ptr(inst),
+        ) as u32
+    };
+    unsafe {
+        let mut inst = Box::from_raw(handle as usize as *mut AndroidDirectInstance);
+        for phase in ["cold start", "reload"] {
+            assert_eq!(color(env, &inst), 0, "{phase}: before layout");
+            inst.commit(320., 480.);
+            assert_eq!(color(env, &inst), 0, "{phase}: viewport only");
+            let doc = &mut inst.doc;
+            let page = doc.create_baked_node(Tag::View);
+            doc.insert_node(doc.root, page, null_mut());
+            doc.commit(320., 480.);
+            assert_eq!(color(env, &inst), 0xffff_ffff, "{phase}: unstyled page");
+            let outside = inst.doc.create_node(Tag::View);
+            inst.doc.insert_node(outside, page, null_mut());
+            inst.commit(320., 480.);
+            assert_eq!(color(env, &inst), 0, "{phase}: last child parked");
+            let root = inst.doc.root;
+            inst.doc.insert_node(root, page, null_mut());
+            inst.commit(320., 480.);
+            assert_eq!(color(env, &inst), 0xffff_ffff, "{phase}: child back");
+            inst.doc
+                .load_stylesheet("body { background-color: transparent }");
+            inst.commit(320., 480.);
+            assert_eq!(color(env, &inst), 0xffff_ffff, "{phase}: transparent body");
+            inst.doc.set_attr(
+                page,
+                "style",
+                Some("width:320px;height:480px;background:#0a0a0a"),
+            );
+            inst.commit(320., 480.);
+            assert_eq!(color(env, &inst), 0xff0a_0a0a, "{phase}: dark page");
+            inst.reset_document(env).unwrap();
+        }
+    }
 }
 
 /// Kotlin closes the root while functions further out still use the instance. The last one that returns frees it, once,
@@ -367,11 +417,30 @@ fn check_holds(env: &mut JNIEnv, host: &JObject) {
     use super::{
         Java_com_bakenative_BakeNativeRootView_nativeDestroy as destroy,
         Java_com_bakenative_BakeNativeRootView_nativeReset as reset,
+        Java_com_bakenative_BakeNativeRootView_nativeTrimMemory as trim,
     };
     let freed = |env: &mut JNIEnv| env.get_field(host, "freed", "I").unwrap().i().unwrap();
     let end = |env: &mut JNIEnv, handle| unsafe {
         destroy(env.unsafe_clone(), JObject::null().into(), handle) != 0
     };
+
+    // A trim frees nodes that a function further out can still use, so it waits. The other root does not.
+    let (used, other) = (create_instance(env, host), create_instance(env, host));
+    unsafe {
+        let trimmed = |handle| trim(env.unsafe_clone(), JObject::null().into(), handle, 0) != 0;
+        let (outer, instance) = hold_mut(used);
+        let node = instance.doc.create_node(Tag::View);
+        bake_core::doc::Doc::release_node_async(node);
+        let nodes = instance.doc.live_nodes;
+        assert!(!trimmed(used));
+        assert_eq!(instance.doc.live_nodes, nodes);
+        assert!(trimmed(other));
+        drop(outer);
+        assert!(trimmed(used));
+        assert_eq!(hold_mut(used).1.doc.live_nodes, nodes - 1);
+        assert!(trimmed(0), "a closed root has nothing to wait for");
+    }
+    assert!(end(env, used) && end(env, other));
 
     let alone = create_instance(env, host);
     assert!(end(env, alone), "nothing uses it");
@@ -586,6 +655,29 @@ fn check_direct_reuse(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirect
         sink.flush_batch(&input);
     });
     assert!(totals[500] - totals[499] >= 24, "the planted array was not counted");
+}
+
+/// A reload makes a new document, and the host forgets the old height. The same page has to tell it again.
+unsafe fn check_page_height_after_a_reset(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirectInstance) {
+    unsafe {
+        for time in ["first", "after a reset"] {
+            inst.reset_document(env).unwrap();
+            let doc = &mut inst.doc;
+            let line = doc.create_baked_node(Tag::View);
+            doc.set_attr(line, "style", Some("height:40px;flex-shrink:0"));
+            doc.insert_node(doc.root, line, null_mut());
+            doc.commit(320., 480.);
+            let heights: Vec<_> = decode_packed_batch(&batch(env, host))
+                .iter()
+                .filter_map(|op| match op {
+                    HostCall::SetPageHeight { height, .. } => Some(*height),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(heights, [40.], "{time}");
+        }
+        inst.reset_document(env).unwrap();
+    }
 }
 
 /// A commit that changes the `order` of a wrapper moves the box painted out of it too. Both are moves

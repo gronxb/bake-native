@@ -130,11 +130,20 @@ Use `photos`, `microphone`, `location`, `locationAlways`, `notifications`, `biom
 
 <Availability module="file-system" />
 
+<Callout type="warn" title="Version 1 on macOS and Windows">
+  BakeNative 0.13 gives you version 1 of this module. Its folders are not your app's own:
+
+  - macOS, without a sandbox: `~/Documents/`, `~/Library/Caches/` and `$TMPDIR/`, with the files of the user and of other programs.
+  - Windows: the same three folders for all BakeNative apps.
+
+  Never empty one of these three folders there. Keep your files in a folder with a name that only your app uses, because writing replaces a file with the same name.
+</Callout>
+
 ```ts title="src/notes.ts"
 import { FileSystem } from '../native/file-system/FileSystem.native';
 
 export async function saveNote(body: string) {
-  const path = FileSystem.documentDirectory + 'note.txt';
+  const path = FileSystem.documentDirectory + 'com.example.notes/note.txt';
   await FileSystem.writeAsString(path, body);
   return FileSystem.readAsString(path);
 }
@@ -142,6 +151,19 @@ export async function saveNote(body: string) {
 
 Call `saveNote('Hello')` from an event handler. The result should be `Hello`.
 On the web, files live in memory for the current page.
+
+From version 2.0.0 of this module, each app has its own folders on a desktop. The constants hold them as `file://` URIs:
+
+| | macOS | Windows |
+| --- | --- | --- |
+| `documentDirectory` | `~/Library/Application Support/<id>/Documents/` | `%LOCALAPPDATA%\BakeNative\apps\<id>\Documents\` |
+| `cacheDirectory` | `~/Library/Caches/<id>/` | `%LOCALAPPDATA%\BakeNative\apps\<id>\Cache\` |
+| `tempDirectory` | `$TMPDIR/<id>/` | `%TEMP%\BakeNative\<id>\` |
+
+- `<id>` is `app.mac.appId` or `app.windows.appId` if you set one, otherwise `app.appId`. See the [desktop settings](/docs/reference/config-desktop#macos-and-windows).
+- Without an id, `bake dev` makes one from the name in `package.json`: `@acme/my-app` becomes `com.bakenative.app.myapp`. Projects that get the same id share their folders. `bake package desktop` stops with an error until you set an id.
+- A sandboxed macOS app uses the folders of its container.
+- Version 1 used `~/Documents/`, `~/Library/Caches/` and `$TMPDIR/` on macOS, and one folder for all apps on Windows. `bake module upgrade file-system` prints the old paths and moves no files.
 
 | Task | FileSystem API |
 | --- | --- |
@@ -151,6 +173,29 @@ On the web, files live in memory for the current page.
 | Manage files | `copy(from, to)`, `move(from, to)`, `delete(uri)` |
 | Manage folders | `makeDirectory(uri, { intermediates: true })`, `readDirectory(uri)` |
 | Save an HTTP response | `downloadFile(url, to)` returns `uri`, `status` and `headers` |
+
+From version 2.1.0 of this module, an app cannot lose its three directories. A call that would delete, move or replace one of them, or a folder above one, fails with `E_ARGUMENT`.
+
+**The next example needs version 2.1.0**, which needs BakeNative 0.14.0. That release is not out yet. Check your version in `bake-modules.json`.
+
+With version 1 on macOS and Windows, the loop below deletes the files of other programs. Never run it there.
+
+With version 1, delete only the folder of your app: `FileSystem.delete(FileSystem.cacheDirectory + 'com.example.receipts', { idempotent: true })`. A folder that is not there is no error then.
+
+With version 2.1.0, empty a directory like this:
+
+```ts title="src/clear-cache.ts"
+import { FileSystem } from '../native/file-system/FileSystem.native';
+
+export async function clearCache() {
+  const directory = FileSystem.cacheDirectory; // ends with "/"
+  for (const name of await FileSystem.readDirectory(directory)) {
+    await FileSystem.delete(directory + name);
+  }
+}
+```
+
+This works for names of English letters, digits, `.`, `_` and `-`. Other characters, such as a space, `#`, `?` or `%`, can make the call fail or point to a different file. Keep such files in a folder of their own, and delete that folder: `delete(directory + 'com.example.images')`.
 
 ## Refresh when the app returns [#lifecycle]
 

@@ -129,6 +129,7 @@ export function Slider(p) {
 
 export function Picker(p) {
   if (!useContext(InHost)) return h(E.Picker, p);
+  S.refusePickerClass(p);
   const values = new Map();
   return h(
     'swiftui-picker',

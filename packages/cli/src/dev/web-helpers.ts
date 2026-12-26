@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, isAbsolute, join, relative } from 'node:path';
-import { withFavicon } from '../web-favicon.ts';
+import type { BakeViewportFit } from '../viewport-fit.ts';
+import { webPage } from '../web-page.ts';
 
 export const WEB_MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -133,14 +134,9 @@ export function buildWebFsAllowList(
 }
 
 /** Renders the HTML shell for a passing web dev build. */
-export function renderWebDevIndexHtml(build: number, favicon: string | undefined): string {
-  return withFavicon(
-    `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>window.__bakeBuild = ${build};</script><script type="module" src="${DEV_CLIENT_URL}"></script></head>
-<body><div id="root"></div><script type="module" src="${WEB_ENTRY}"></script></body></html>
-`,
-    favicon,
-  );
+export function renderWebDevIndexHtml(build: number, favicon?: string, viewportFit?: BakeViewportFit): string {
+  const head = `<script>window.__bakeBuild = ${build};</script><script type="module" src="${DEV_CLIENT_URL}"></script>`;
+  return webPage({ entry: WEB_ENTRY, favicon, viewportFit, head });
 }
 
 /** Computes the OS command and arguments to open `url` in the default browser. */

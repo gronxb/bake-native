@@ -47,6 +47,10 @@ Missing keys return `null`. This store is for non-sensitive strings.
 
 Store IDs accept 1–64 letters, digits, dots, underscores or hyphens. The default ID is `default`.
 
+Each app has its own stores. From version 1.1.0, this includes apps that you run with `bake dev` on macOS or Windows. Each uses its [desktop app id](/docs/modules/primitives#file-system).
+
+After the upgrade to version 1.1.0, which needs BakeNative 0.14.0, `bake dev` on macOS and Windows starts with empty stores once. Packaged apps keep their values.
+
 ## Store a token [#secure-storage]
 
 <Availability module="secure-storage" />
@@ -67,14 +71,69 @@ Read it with `await SecureStorage.getItem('session')` and delete it with `await 
 
 Missing keys return `null`. Use `getItemSync` only after the first render.
 
+The store is for small secrets such as tokens. Put larger data in a [file](/docs/modules/primitives#file-system).
+
+Desktop apps differ between the two versions of this module. Check yours in `bake-modules.json`:
+
+| | Version 1 | Version 2.0.0 |
+| --- | --- | --- |
+| How to get it | `bake add` with BakeNative 0.13 | Needs BakeNative 0.14.0, which is not out yet |
+| macOS and Windows: `session` without a `service` | One value, shared by all apps | Each app has its own value |
+| Windows: `Token` and `token` | One key | Two keys |
+| Windows: a value above 2,560 bytes | `setItem` fails with `E_ARGUMENT` | Works, within the limits below |
+| In a new desktop app | Pass a `service` with your app's name in every call: `{ service: 'com.example.app' }` | A `service` is not needed |
+
+Do not add a `service` to an app that is already in use. On every platform it no longer finds the values that it saved without one.
+
+Two limits on Windows from version 2.0.0:
+
+- Apps that pass the same `service` share values up to 2,560 bytes. Another app does not see a longer one, so keep the values of a shared key short. Write the key with the same letter case in each app.
+- When an app runs as two processes, a read during a write of the other process can return `null`.
+
 | Platform | Storage and limits |
 | --- | --- |
 | iOS and macOS | Keychain. Use `accessible` to set when data can be read and `accessGroup` for entitled extensions. |
 | Android | Android Keystore protects the key for encrypted preferences. |
-| Windows | Credential Manager limits values to 2,560 bytes. |
+| Windows | Credential Manager. From version 2.0.0, a value above 2,560 bytes is in an encrypted file of the app. |
 | Web | Calls fail with `E_UNAVAILABLE`. Choose a separate web session strategy. |
 
 <Accordions type="single">
+<Accordion title="Reading values from version 1 on macOS and Windows">
+
+After the upgrade to 2.0.0, `getItem('session')` returns `null` for a value that version 1 saved without a `service`. Read the old value once and check it:
+
+```ts title="src/session.ts"
+import { SecureStorage } from '../native/secure-storage/SecureStorage.native';
+
+export async function readSession(isValid: (value: string) => Promise<boolean>) {
+  if ((await SecureStorage.getItem('old-session-read')) === null) {
+    const current = await SecureStorage.getItem('session');
+    if (current === null) {
+      const old = await SecureStorage.getItem('session', { service: 'bakenative.secure-storage' });
+      if (old !== null && (await isValid(old))) await SecureStorage.setItem('session', old);
+    }
+    await SecureStorage.setItem('old-session-read', 'yes');
+  }
+  return SecureStorage.getItem('session');
+}
+
+export async function endSession() {
+  await SecureStorage.setItem('old-session-read', 'yes'); // Never read the old token after a sign-out.
+  await SecureStorage.deleteItem('session');
+}
+```
+
+- **Add this code no later than the release with version 2.0.0.**
+- **Call `endSession` on sign-out.** A later read would find the old value again.
+- **Keep `old-session-read` in SecureStorage.** Version 2.0.0 does not see a mark that version 1 made.
+- **Check it first**, for example with your server. Another app may have written it. If the server does not answer, `isValid` must throw, so that the next call tries again.
+- **Leave the old value in place.** Another app may still use it.
+
+On macOS, `format: 'expo-secure-store'` without a `service` is still shared by all apps.
+
+On Windows, read an old value with the letter case that its key was first written with. This also holds for an app that passes its own `service`. Use one letter case wherever your app names the key.
+
+</Accordion>
 <Accordion title="Android backups and restoring existing sessions">
 
 Exclude `bakenative.secure-storage.xml` from Android Auto Backup using `android:dataExtractionRules` and `android:fullBackupContent`.
@@ -122,6 +181,8 @@ export async function addNote(body: string) {
 Each row in `rows` follows the order of `columns`. BLOBs are Base64 strings.
 Writes return `changes` and `lastInsertRowId`.
 
+Before version 2.0.0, all desktop apps share one folder. In a new app, use a database name that only your app has, such as `com.example.app.db`. In an app in use, another name opens an empty one.
+
 Use `executeBatch(db, statements)` for a transaction that rolls back if a statement fails.
 
 To decide between statements, start the transaction yourself. Here `db` is the handle from `Sqlite.open`, and the `notes` table exists:
@@ -153,7 +214,18 @@ export async function addNoteOnce(db: string, body: string) {
 
 On Android this needs version 1.2.0 of this module. Before it, a call after `BEGIN` could wait forever, and a transaction inside another one was accepted. Run `npx bake module upgrade sqlite` if yours is older.
 
-The module uses the SQLite of the system, so newer SQL functions can be missing on older devices. For example, `octet_length` needs SQLite 3.43 or newer, which Android has from API level 35. Android lists [the version of each API level](https://developer.android.com/reference/android/database/sqlite/package-summary); a few manufacturers ship another one.
+From version 2.0.0 of this module, which needs BakeNative 0.14.0, each app has its own database folder on a desktop:
+
+| | Version 2.0.0 | Version 1, shared by all apps |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/<id>/sqlite/` | `~/Library/Application Support/bakenative-sqlite/` |
+| Windows | `%LOCALAPPDATA%\BakeNative\apps\<id>\sqlite\` | `%LOCALAPPDATA%\BakeNative\sqlite\` |
+
+- `<id>` is the desktop id of your app, [as for files](/docs/modules/primitives#file-system).
+- An upgrade moves nothing. Copy each database of your app with its `-wal` and `-shm` files while no app has it open.
+- A sandboxed macOS app keeps using `Library/Application Support/bakenative-sqlite/` in its container.
+
+The module uses the SQLite of the system, so newer SQL functions can be missing on older devices. For example, `octet_length` needs SQLite 3.43, which Android has [from API level 35](https://developer.android.com/reference/android/database/sqlite/package-summary).
 
 Close every handle that you open. On Android an open database keeps a thread of its own until `close`.
 

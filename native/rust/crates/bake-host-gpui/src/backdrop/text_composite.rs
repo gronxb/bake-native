@@ -10,6 +10,7 @@ use gpui::{Bounds, Pixels, Window, point, px, size};
 use gpui::{FontStyle, SharedString, TextRun};
 
 use super::canvas::BackdropCanvas;
+use crate::drawn_text::DrawnFonts;
 use crate::element::TextPaintParams;
 #[cfg(target_os = "macos")]
 use crate::element::{
@@ -26,7 +27,8 @@ use crate::text_lines::spaced_width;
 /// Draws the text of `rec` in the pieces the core placed, else in the lines the page has drawn. It breaks, measures
 /// and aligns nothing itself.
 ///
-/// Returns the number of the page's lines it drew, 0 when it drew the core's pieces or nothing.
+/// Returns the number of the page's lines it drew, 0 when it drew the core's pieces or nothing. Adds the faces
+/// it drew with to `fonts`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn composite_record_text(
     canvas: &mut BackdropCanvas,
@@ -40,6 +42,7 @@ pub(crate) fn composite_record_text(
     app_fonts: &Rc<RefCell<AppFontRegistry>>,
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
+    fonts: &mut DrawnFonts,
 ) -> u32 {
     if rec.opacity <= 0.001 {
         return 0;
@@ -53,11 +56,11 @@ pub(crate) fn composite_record_text(
     if let Some(pieces) = whole.pieces() {
         for piece in pieces {
             let line = std::iter::once(PageLine { text: piece.text, ellipsis: false, x: 0.0 });
-            composite_text(canvas, &piece, line, origin, scale, scissor, app_fonts, svg_cache, window);
+            composite_text(canvas, &piece, line, origin, scale, scissor, app_fonts, svg_cache, window, fonts);
         }
         return 0;
     }
-    composite_text(canvas, &whole, page_lines.of(rec.node_ptr), origin, scale, scissor, app_fonts, svg_cache, window)
+    composite_text(canvas, &whole, page_lines.of(rec.node_ptr), origin, scale, scissor, app_fonts, svg_cache, window, fonts)
 }
 
 /// Returns the number of lines drawn, 0 when there is nothing to draw them with.
@@ -72,6 +75,7 @@ fn composite_text<'l>(
     app_fonts: &Rc<RefCell<AppFontRegistry>>,
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
+    fonts: &mut DrawnFonts,
 ) -> u32 {
     let (rec, text, font_family) = (p.rec, p.text, p.font_family);
     let (default_font, ellipsis_cmap_glyph) = (p.default_font, p.ellipsis_cmap_glyph);
@@ -150,6 +154,7 @@ fn composite_text<'l>(
                 *rtl,
                 *font_variant_numeric,
             ) {
+                fonts.add(&rl.fonts);
                 let dx = (x_snapped.floor() + rl.offset_x * scale).round() as i32;
                 let dy = ((target_baseline + rl.offset_y) * scale).round() as i32;
                 canvas.blit_straight_bgra(
@@ -213,12 +218,12 @@ fn composite_text<'l>(
         let origin_x_px = (f32::from(origin.x) * scale).round() as i32;
         let origin_y_px = (f32::from(origin.y) * scale).round() as i32;
 
-        let blit_shaped = |canvas: &mut BackdropCanvas,
-                           seg_text: &str,
-                           shaped: &gpui::ShapedLine,
-                           seg_x: f32,
-                           y_f: f32,
-                           window: &mut Window| {
+        let mut blit_shaped = |canvas: &mut BackdropCanvas,
+                               seg_text: &str,
+                               shaped: &gpui::ShapedLine,
+                               seg_x: f32,
+                               y_f: f32,
+                               window: &mut Window| {
             let draw_y = blink_aligned_paint_y(
                 y_f,
                 lh_f,
@@ -230,6 +235,7 @@ fn composite_text<'l>(
             );
             let baseline_y =
                 draw_y + (lh_f + f32::from(shaped.ascent) - f32::from(shaped.descent)) * 0.5;
+            fonts.add(&crate::drawn_text::gpui_fonts(window, shaped, fid));
             let mut cache = svg_cache.borrow_mut();
             let SvgImageCache {
                 glyphs, base_dir, ..
@@ -361,6 +367,7 @@ fn composite_text<'l>(
                 eff_opacity,
                 scale,
                 scissor,
+                fonts,
             )
         } else {
             0
@@ -394,6 +401,7 @@ fn composite_text_with_bake_text<'l>(
     eff_opacity: f32,
     scale: f32,
     scissor: [i32; 4],
+    fonts: &mut DrawnFonts,
 ) -> u32 {
     if eff_opacity <= 0.001 {
         return 0;
@@ -444,6 +452,9 @@ fn composite_text_with_bake_text<'l>(
             s,
             color_rgba,
         ) {
+            fonts.add(&DrawnFonts::from_painter(|names| {
+                *names = cache.backend().drawn_families(shaped.paragraph());
+            }));
             for m in masks {
                 canvas.blit_alpha_mask(
                     m.left,

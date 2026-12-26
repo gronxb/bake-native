@@ -26,6 +26,7 @@ export function scopedDriver(driver, id) {
       return result;
     },
     pop: () => send('pop'),
+    preventDismiss: (key, on) => send('preventDismiss', key, '', { on }),
     beside: () => send('beside'),
     reset() {
       if (active === scoped) active = undefined;

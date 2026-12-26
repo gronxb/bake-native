@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.os.Build
@@ -89,6 +90,20 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             post = { Handler(Looper.getMainLooper()).post(it) },
             tell = { synchronized(roots) { roots.keys.toList() }.forEach { it.layOutWithNewFonts() } },
         )
+        internal val memoryTrim = BakeMemoryTrim<BakeNativeRootView>(
+            soon = { Handler(Looper.getMainLooper()).post(it) },
+            nextFrame = { step -> Choreographer.getInstance().postFrameCallback { step.run() } },
+            trim = { it.trimNow() },
+        )
+        private val memoryWarnings = BakeMemoryWarnings(
+            roots = { roots.isNotEmpty() },
+            warn = { hidden -> synchronized(roots) { roots.keys.toList() }.forEach { memoryTrim.want(it, hidden) } },
+        )
+
+        internal fun closed(root: BakeNativeRootView) {
+            roots.remove(root)
+            memoryWarnings.stopIfUnused()
+        }
 
         internal fun ensureLibsLoaded() {
             if (libsLoaded) return
@@ -113,6 +128,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         fun load(root: BakeNativeRootView, widthDp: Float, heightDp: Float)
     }
 
+    internal var hasExplicitIgnoresSafeArea = false
+
     /** Set before loading only for the standalone application's root. */
     var isAppRoot: Boolean = false
     internal var isContainerMounted = false
@@ -133,6 +150,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var windowSafeLeftPx = 0
     internal var savedWindowChrome: SavedWindowChromeState? = null
     internal var lastSyncedWindowChromeBg: Int = 0
+    internal var lastSyncedBarColor: Int = 0
     internal var lastSyncedPageBg: Int = 0
     internal var hermesStarted = false
     internal var hermesStarting = false
@@ -206,10 +224,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
      * When false (default), automatically insets the page viewport (and pads pinned `<Header>` /
      * `<TabBar>` chrome) away from system bars and display cutouts reported via
      * [onApplyWindowInsets], while reporting `0dp` on protected edges to CSS `env(safe-area-inset-*)`.
-     * Set to true for opt-in edge-to-edge screens that draw behind system bars.
+     * Set to true for opt-in edge-to-edge screens that draw behind system bars. A value set here wins
+     * over the app's own `viewportFit` (bake.config.ts), which only an app root reads.
      */
     var ignoresSafeArea: Boolean = false
         set(value) {
+            hasExplicitIgnoresSafeArea = true
             if (field != value) {
                 field = value
                 onIgnoresSafeAreaChanged()
@@ -258,6 +278,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             field = value
             host.onPrepareRequest = value
         }
+    /**
+     * Show a JavaScript error that no code catches in a red panel over the page. The default is on in a
+     * debuggable app only. Set it before loading.
+     */
+    var showsUncaughtErrors: Boolean = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    internal var uncaughtErrorPanel: BakeUncaughtErrorPanel? = null
     /** When true, holds the baked snapshot frame until [hydrate] is called explicitly. */
     var holdHydration: Boolean = false
     /** Optional text-size multiplier override (0.5..4.0). Null or non-positive follows Android `Configuration.fontScale`. */
@@ -311,6 +337,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         if (!skipNativeInitForTest) ensureLibsLoaded()
         bindViewHost()
         roots[this] = Unit
+        memoryWarnings.start(context)
         syncLayoutDirection()
         activePress.stream = touchStream
         if (!skipNativeInitForTest) {
@@ -420,7 +447,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     }
 
     /** Current intrinsic document content height in dp. */
-    fun contentHeightDp(): Float = nativeHandle.let { if (it != 0L) nativeContentHeight(it) else 0f }
+    fun contentHeightDp(): Float = pageScrollView.pageHeightDp.let { if (nativeHandle == 0L || it.isNaN()) 0f else it }
 
     /** Dispatch an Android Back press to JS `CloseWatcher` / overlays (`closerequest`). */
     fun handleBackPress(): Boolean = handleBackPressImpl()
@@ -450,7 +477,15 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         loadBundleBytesImpl(bakedBytes, hbcBytes, initialWidthDp, initialHeightDp)
     }
 
-    fun onTrimMemory() { nativeHandle.takeIf { it != 0L }?.let { nativeTrimMemory(it) } }
+    /** Frees the memory of removed views soon. The root does it by itself when the system warns the app. */
+    fun onTrimMemory() { memoryTrim.want(this, onlyWhileHidden = false) }
+
+    private fun trimNow(): Boolean {
+        val h = nativeHandle
+        val visible = devState.visibilityTracker.currentState == "visible" && isAttachedToWindow
+        return h == 0L || nativeTrimMemory(h, trimScreen(visible, touchStream.touching, BakeCoasting.any))
+    }
+
     fun destroy() { destroyImpl() }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -504,6 +539,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         onLayoutImpl(r - l, b - t)
         fieldInView.keep(this)
+        uncaughtErrorPanel?.place()
     }
 
     private val fieldInView = BakeFieldInView()
@@ -551,12 +587,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeFireTimer(handle: Long, timerId: Int)
     @PublishedApi internal external fun nativeFireRaf(handle: Long, rafId: Int, nowMs: Double)
     @PublishedApi internal external fun nativeResolveFetch(handle: Long, reqId: Int, status: Int, headers: Any?, body: ByteArray, err: String?)
-    private external fun nativeTrimMemory(handle: Long)
+    private external fun nativeTrimMemory(handle: Long, screen: Int): Boolean
     @PublishedApi internal external fun nativeClose(handle: Long)
     @PublishedApi internal external fun nativeDestroy(handle: Long): Boolean
     @PublishedApi internal external fun nativeTickMotion(handle: Long, nowMs: Double): Int
     @PublishedApi internal external fun nativeHasActiveMotion(handle: Long): Boolean
-    @PublishedApi internal external fun nativeContentHeight(handle: Long): Float
     private external fun nativeLoadStylesheet(handle: Long, css: String): Boolean
     @PublishedApi internal external fun nativeSetStylesheet(handle: Long, key: String, css: String): Boolean
     @PublishedApi internal external fun nativeEvalPatch(handle: Long, code: ByteArray, url: String): String?

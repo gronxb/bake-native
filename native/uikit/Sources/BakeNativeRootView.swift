@@ -154,8 +154,6 @@ public final class BakeNativeRootView: UIView {
   nonisolated(unsafe) var visibilityObservers: [NSObjectProtocol] = []
 
   weak var pinnedTabBar: BakeTabBarView?
-  weak var pinnedTabBarOriginalParent: UIView?
-  var pinnedTabBarOriginalIndex: Int = 0
   weak var tabBarHostView: UIView?
   var tabBarBottomInset: CGFloat = 0
 
@@ -297,6 +295,7 @@ public final class BakeNativeRootView: UIView {
   var isHostingExternalHeader: Bool = false
   var viewportCommitGate = BakeViewportCommitGate()
   var hasExplicitSafeAreaInsets: Bool = false
+  var hasExplicitIgnoresSafeArea = false
   var appliedLayoutSafeInsets: UIEdgeInsets = .zero
   var lastReportedCssSafeInsets: UIEdgeInsets = .zero
   var pendingDeferredHermes: Bool = false
@@ -304,8 +303,8 @@ public final class BakeNativeRootView: UIView {
   var deferredHermesDisplayLink: BakeNativeDisplayLink?
   var chromeSyncScheduled: Bool = false
   var lastSystemBarBg: UIColor?
-  /// The background this view gave itself; any other one is the host app's.
-  var paintedBackground: UIColor?
+  /// Whether the background is one this view painted, or the host app's.
+  var background = BakeRootBackground()
   var lastSystemBarStyle: BakeBarStyle?
   var lastSystemBarExternalHeader: Bool = false
   var lastSystemBarNavVisible: Bool = false
@@ -387,8 +386,11 @@ public final class BakeNativeRootView: UIView {
       }
     }
   }
+  /// The page fills the root and reads all four `env(safe-area-inset-*)`. A value set here wins over
+  /// the app's own `viewportFit` (bake.config.ts), which only an app root reads.
   public var ignoresSafeArea: Bool = false {
     didSet {
+      hasExplicitIgnoresSafeArea = true
       guard oldValue != ignoresSafeArea else { return }
       if pinnedTabBar != nil { layoutPinnedTabBarIfNeeded() }
       updateSafeAreaAndLayoutIfNeeded()
@@ -440,7 +442,7 @@ public final class BakeNativeRootView: UIView {
     // (matching Chromium and `bake_native_doc_canvas_argb`; syncSystemBarsToPageBackground updates it
     // whenever the page paints its own background).
     backgroundColor = .white
-    paintedBackground = backgroundColor
+    background = BakeRootBackground(painted: backgroundColor)
     setupEngine()
   }
 
@@ -595,7 +597,6 @@ public final class BakeNativeRootView: UIView {
     teardownFixedOverlay()
     pinnedTabBar?.bakeIsPinnedChrome = false
     pinnedTabBar = nil
-    pinnedTabBarOriginalParent = nil
     tabBarHostView = nil
     motionDisplayLink?.invalidate()
     motionDisplayLink = nil

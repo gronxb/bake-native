@@ -1,6 +1,9 @@
 {
   "name": "sqlite",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "description": "Local SQLite database access with parameterized queries, executions, and transactional batches.",
-  "bake": ">=0.0.1"
+  "bake": ">=0.14.0",
+  "upgradeNotes": {
+    "2.0.0": "On a desktop, databases are now in a folder of this app. macOS: ~/Library/Application Support/<app id>/sqlite/, before: ~/Library/Application Support/bakenative-sqlite/. Windows: %LOCALAPPDATA%\\BakeNative\\apps\\<app id>\\sqlite\\, before: %LOCALAPPDATA%\\BakeNative\\sqlite\\. Nothing is moved: copy the databases of your app, each with its -wal and -shm file, while no app has them open. iOS, Android, the web and sandboxed macOS apps keep their folder."
+  }
 }

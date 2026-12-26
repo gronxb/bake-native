@@ -101,6 +101,8 @@ export declare function Slider(props: SliderProps): ReactNode;
 
 export interface PickerProps<T extends string | number = string | number> {
   children?: Children;
+  /** CSS classes. A Picker inside a Host on iOS throws with one: SwiftUI draws it. */
+  class?: string;
   selectedValue?: T;
   onValueChange?: (value: T) => void;
   appearance?: 'menu' | 'wheel';

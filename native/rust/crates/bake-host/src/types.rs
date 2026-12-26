@@ -207,6 +207,9 @@ pub struct ResolvedTextRun {
     pub line_height: f32,
     /// CSS `font-synthesis`: bit 0 allows a synthetic bold, bit 1 a synthetic slant.
     pub synthesis: u8,
+    /// Its letters join those of the run before, as inside an Arabic word, and both have one font. A host that draws
+    /// the runs shapes the two as one text, as the core measured them. Every other run it shapes apart.
+    pub joins_previous: bool,
 }
 
 impl Default for ResolvedTextRun {
@@ -224,6 +227,7 @@ impl Default for ResolvedTextRun {
             letter_spacing: 0.0,
             line_height: 0.0,
             synthesis: FONT_SYNTHESIS_ALL,
+            joins_previous: false,
         }
     }
 }
@@ -257,6 +261,7 @@ impl ResolvedTextRun {
             letter_spacing,
             line_height,
             synthesis: FONT_SYNTHESIS_ALL,
+            joins_previous: false,
         }
     }
 
@@ -264,6 +269,12 @@ impl ResolvedTextRun {
     #[inline]
     pub fn with_synthesis(self, synthesis: u8) -> Self {
         Self { synthesis, ..self }
+    }
+
+    /// The run with [`joins_previous`](Self::joins_previous).
+    #[inline]
+    pub fn with_joins_previous(self, joins_previous: bool) -> Self {
+        Self { joins_previous, ..self }
     }
 
     /// # Safety
@@ -289,6 +300,8 @@ pub struct ResolvedTextRuns {
     pub runs_len: usize,
     pub max_lines: u8,
     pub text_align: u8,
+    /// The sign a cut text ends in: 0 none, 1 "…", 2 "..." (the font has no "…"). A paragraph the core
+    /// lays out has one only when it is cut. The host cuts any other text and draws this sign then.
     pub text_overflow: u8,
     pub direction: u8,
     pub text_transform: u8,

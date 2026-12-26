@@ -391,25 +391,51 @@ pub unsafe extern "C" fn bake_native_doc_node_view(
     find_view(doc_ref.root, node_ptr)
 }
 
-/// Reads optional `<bake-list>` prepend and scroll-to-index command attributes.
+/// The rows of a `<bake-list>` that came or went since the command `last_seq`. Writes the number of the
+/// newest command, which is where a new view starts (it asks with `UINT32_MAX`), the old and the new index
+/// of the row that keeps its place (-1 for none, -2 when the list stays at its start), and
+/// `[at, removed, added]` for each run. Returns how many numbers the runs have, or -1 when nothing changed.
+/// With too little room the runs are not written; call again with enough.
+/// # Safety
+/// Use a live native document and its borrowed nodes or null, serialized without
+/// reentry. `out_edits` must be writable for `capacity` numbers and the other outputs for one.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_node_list_rows(
+    list: *const Node,
+    last_seq: u32,
+    out_seq: *mut u32,
+    out_old_row: *mut i32,
+    out_new_row: *mut i32,
+    out_edits: *mut u32,
+    capacity: usize,
+) -> i32 {
+    if list.is_null() || (*list).removed {
+        return -1;
+    }
+    *out_seq = bake_core::list_place::newest_rows_seq(list);
+    let Some(rows) = bake_core::list_place::list_rows_command(list, last_seq) else { return -1 };
+    let numbers = rows.edits.iter().flat_map(|edit| [edit.at, edit.removed, edit.added]);
+    let count = rows.edits.len() * 3;
+    if count <= capacity {
+        (*out_old_row, *out_new_row) = rows.keep.as_pair();
+        for (i, number) in numbers.enumerate() {
+            *out_edits.add(i) = number;
+        }
+    }
+    count as i32
+}
+
+/// Reads the optional `<bake-list>` scroll-to-index command.
 /// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_node_list_commands(
     list: *const Node,
-    out_prepend_seq: *mut u32,
-    out_prepend_delta: *mut u32,
     out_scroll_seq: *mut u32,
     out_scroll_index: *mut u32,
     out_scroll_animated: *mut u8,
 ) {
-    if !out_prepend_seq.is_null() {
-        *out_prepend_seq = 0;
-    }
-    if !out_prepend_delta.is_null() {
-        *out_prepend_delta = 0;
-    }
     if !out_scroll_seq.is_null() {
         *out_scroll_seq = 0;
     }
@@ -421,14 +447,6 @@ pub unsafe extern "C" fn bake_native_node_list_commands(
     }
     if list.is_null() || (*list).removed {
         return;
-    }
-    if let Some((seq, delta)) = bake_core::node::parse_list_prepend_attr(list) {
-        if !out_prepend_seq.is_null() {
-            *out_prepend_seq = seq;
-        }
-        if !out_prepend_delta.is_null() {
-            *out_prepend_delta = delta;
-        }
     }
     if let Some((seq, index, animated)) = bake_core::node::parse_list_scroll_index_attr(list) {
         if !out_scroll_seq.is_null() {

@@ -28,6 +28,7 @@ internal class BakeTabStacks(
     private val onBackToFirstTab: (() -> Boolean)? = null,
     private val onSyncPageHeader: ((BakePageContainer, View, Boolean) -> Unit)? = null,
     private val findWithin: (scope: String, id: String) -> View? = { _, id -> find(id) },
+    private val prevented: (String) -> Unit = {},
 ) {
     private class Tab(val id: String, val host: BakeTabFragment) {
         lateinit var stack: BakeScreenStack
@@ -97,7 +98,7 @@ internal class BakeTabStacks(
     /** Pops the innermost stack that can go back. False when none can. */
     fun pop(): Boolean {
         val tab = activeAndAround().firstOrNull { it.stack.canPop() } ?: return false
-        tab.stack.call("pop", emptyList())
+        tab.stack.popByUser()
         return true
     }
 
@@ -143,7 +144,7 @@ internal class BakeTabStacks(
         }, host, onTabBarHostChanged = { hostView ->
             if (active === tab) onTabBarHostChanged(hostView)
         }, isActive = { active === tab }, onStackChanged = ::follow, onSyncPageHeader = onSyncPageHeader,
-            findWithin = findWithin)
+            findWithin = findWithin, prevented = prevented)
         if (!host.mount(manager, slot, "bn-tab-" + id, onEnded = tab.stack::hostEnded)) return null
         host.onHidden = ::follow
         host.tabs = { tabs.values.map { it.host } }
@@ -187,7 +188,8 @@ internal class BakeTabStacks(
             return Unit
         }
         val payload = args.getOrNull(2) as? Map<*, *> ?: emptyMap<String, Any>()
-        val result = tab.stack.call(action, listOf(payload["key"], payload["template"], payload))
+        val option = if (action == "preventDismiss") payload["on"] else payload["template"]
+        val result = tab.stack.call(action, listOf(payload["key"], option, payload))
         follow()
         return result
     }

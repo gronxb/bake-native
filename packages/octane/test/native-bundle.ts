@@ -12,8 +12,11 @@ const renderer = {
   capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
 };
 
-/** Compiles a `.tsrx` file of `src/` and what it imports for a native target, as `bake build` does. */
-export async function bundleNative(entry: string, target: string): Promise<string> {
+/**
+ * Compiles a `.tsrx` file (a path from `src/`) and what it imports for a native target, as `bake build` does. Packages
+ * of BakeNative stay imports, except those that `inline` matches: their entry is a `.tsrx` file, which Node cannot load.
+ */
+export async function bundleNative(entry: string, target: string, inline?: RegExp): Promise<string> {
   const output = await build({
     logLevel: 'silent',
     define: { 'import.meta.env.BAKE_TARGET': JSON.stringify(target) },
@@ -31,7 +34,10 @@ export async function bundleNative(entry: string, target: string): Promise<strin
       write: false,
       minify: false,
       lib: { entry: fileURLToPath(new URL('../src/' + entry, import.meta.url)), formats: ['es'] },
-      rollupOptions: { external: ['octane', 'bake:renderer', /^@bake-native\//] },
+      rollupOptions: {
+        external: (id) =>
+          id === 'octane' || id === 'bake:renderer' || (id.startsWith('@bake-native/') && !inline?.test(id)),
+      },
     },
   });
   const [chunk] = [output].flat().flatMap((o) => ('output' in o ? o.output : []));

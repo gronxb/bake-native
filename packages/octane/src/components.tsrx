@@ -1,12 +1,15 @@
 // Unified React Native-compatible components for `@bake-native/octane`.
 // Exported directly from `@bake-native/octane`, matching `@bake-native/react` component for component.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'octane';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'octane';
 import { pressableChildren } from './pressable-children.js';
 import {
   VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
   IMAGE_BACKGROUND_STYLE, overlayOptions, syncOverlay, customViewBindings,
+  defineInnerButton,
   spinWebElement,
+  startLongPress,
+  pressIsTaken,
   submitOnKey,
   viewRefCallback,
   webSpinnerStyle,
@@ -41,6 +44,8 @@ import { useKeyboardFrame, useWebLayout, useWebPressableDisplay } from './hooks.
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 const DEV_WEB = WEB && (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__);
 
+const InsideButton = WEB ? createContext(false) : undefined;
+
 export function ImageBackground(props) @{
   const cls = props.class ?? props.className;
   const input = { ...props, class: cls ? 'bake-image-background ' + cls : 'bake-image-background' };
@@ -58,17 +63,12 @@ export function ImageBackground(props) @{
 export function Pressable(props) @{
   const [pressed, setPressed] = useState(false);
   const elRef = useRef(null);
-  const longPressTimerRef = useRef(null);
-  const longPressedRef = useRef(false);
-  useEffect(
-    () => () => {
-      if (longPressTimerRef.current != null) {
-        clearTimeout(longPressTimerRef.current);
-        longPressTimerRef.current = null;
-      }
-    },
-    [],
-  );
+  const longPressRef = useRef(null);
+  const cancelLongPress = () => {
+    longPressRef.current?.();
+    longPressRef.current = null;
+  };
+  useEffect(() => cancelLongPress, []);
   if (WEB) useWebLayout(elRef, props.onLayout);
   const state = props.accessibilityState;
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
@@ -80,17 +80,9 @@ export function Pressable(props) @{
   const style = octaneStyle(resolvedStyle);
   const cls = props.class ?? props.className;
   if (DEV_WEB) useWebPressableDisplay(elRef, cls, style?.display);
-  const delayLongPress =
-    typeof props.delayLongPress === 'number' && props.delayLongPress >= 0 ? props.delayLongPress : 500;
-  const cancelLongPress = () => {
-    if (longPressTimerRef.current != null) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
   const host = hostAttributes(props, WEB ? undefined : NATIVE_BOX_EXPLICIT_ATTRS);
   if (!WEB) {
-    host['data-bake-button'] = true;
+    host['data-bake-button'] = isDisabled ? 'disabled' : true;
     host.role ??= 'button';
   }
   if (typeof disabled === 'boolean') host['aria-disabled'] = String(disabled);
@@ -104,39 +96,17 @@ export function Pressable(props) @{
     ? (e) => {
         // The finger is gone, also where the pressed look stays a moment longer.
         cancelLongPress();
-        if (longPressedRef.current) {
-          longPressedRef.current = false;
-          return;
-        }
         host.onClick?.(e);
         wrappedPress?.(e);
       }
     : undefined;
-  // `heldMs`: how long the finger was down before the press showed.
-  const begin = (e, heldMs) => {
+  const begin = (e) => {
     cancelLongPress();
-    longPressedRef.current = false;
     if (isDisabled) return;
     setPressed(true);
-    if (typeof props.onLongPress !== 'function') return;
-    const pressEv = {
-      type: 'press',
-      nativeEvent: {
-        locationX: e?.offsetX,
-        locationY: e?.offsetY,
-        pageX: e?.pageX,
-        pageY: e?.pageY,
-        timestamp: e?.timeStamp ?? Date.now(),
-      },
-    };
-    longPressTimerRef.current = setTimeout(
-      () => {
-        longPressTimerRef.current = null;
-        longPressedRef.current = true;
-        props.onLongPress?.(pressEv);
-      },
-      Math.max(0, delayLongPress - heldMs),
-    );
+    if (typeof props.onLongPress === 'function') {
+      longPressRef.current = startLongPress(e, props.onLongPress, props.delayLongPress);
+    }
   };
   const end = () => {
     cancelLongPress();
@@ -152,14 +122,15 @@ export function Pressable(props) @{
         ...host,
         onClick,
         onPointerDown: (e) => {
-          begin(e, 0);
+          const own = !pressIsTaken(e);
+          if (own) begin(e);
           host.onPointerDown?.(e);
-          if (!isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
+          if (own && !isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
         },
         onPointerUp: (e) => {
           end();
           host.onPointerUp?.(e);
-          if (!isDisabled && typeof props.onPressOut === 'function') props.onPressOut(e);
+          if (!isDisabled && typeof props.onPressOut === 'function' && !pressIsTaken(e)) props.onPressOut(e);
         },
         onPointerCancel: (e) => {
           end();
@@ -174,7 +145,7 @@ export function Pressable(props) @{
         ...host,
         onClick,
         onPressIn: isDisabled ? undefined : (e) => {
-          begin(e, e.heldMs);
+          begin(e);
           props.onPressIn?.(e);
           // For the case that a List row leaves its slot while it is pressed.
           e.rowEnd = pressOut;
@@ -182,17 +153,36 @@ export function Pressable(props) @{
         onPressOut: pressOut,
       };
   @if (WEB) {
-    <button
-      {...handlers}
-      ref={props.ref == null ? elRef : (node) => {
-        elRef.current = node;
-        return node == null ? undefined : viewRefCallback(props.ref)(node);
-      }}
-      type="button"
-      class={cls ? 'bake-pressable ' + cls : 'bake-pressable'}
-      style={props.ref == null ? style : keepMark(writtenStyle(style), resolvedStyle)}
-      disabled={typeof disabled === 'boolean' ? disabled : undefined}
-    >{resolvedChildren}</button>
+    const ref = props.ref == null ? elRef : (node) => {
+      elRef.current = node;
+      return node == null ? undefined : viewRefCallback(props.ref)(node);
+    };
+    const webClass = cls ? 'bake-pressable ' + cls : 'bake-pressable';
+    const webStyle = props.ref == null ? style : keepMark(writtenStyle(style), resolvedStyle);
+    // HTML allows no <button> in a <button>, so one inside another is an element of our own (core's inner-button.js).
+    @if (useContext(InsideButton)) {
+      defineInnerButton();
+      <bakenative-button
+        role="button"
+        tabIndex={isDisabled ? undefined : 0}
+        {...handlers}
+        ref={ref}
+        class={webClass}
+        style={webStyle}
+        disabled={isDisabled ? '' : undefined}
+      >{resolvedChildren}</bakenative-button>
+    } @else {
+      <button
+        {...handlers}
+        ref={ref}
+        type="button"
+        class={webClass}
+        style={webStyle}
+        disabled={typeof disabled === 'boolean' ? disabled : undefined}
+      >
+        <InsideButton value={true} children={resolvedChildren} />
+      </button>
+    }
   } @else {
     <NativeBox input={props} handlers={handlers} style={style}>{resolvedChildren}</NativeBox>
   }

@@ -63,18 +63,23 @@ extension BakeNativeRootView {
 
   /// Paints the color of the root's own page around it, where the page does not reach: under the
   /// status bar, and while it is pulled past its end. The core names it, so it is the color the bars
-  /// were chosen for. A page without one gets its canvas, or keeps the color the host app gave this
+  /// were chosen for. A page without one gets its canvas, or shows the color the host app gave this
   /// view, and the answer is nil.
   private func paintAroundOwnPage() -> UIColor? {
     let look = pageLook(nil, bar: nil)
     let argb = argbBehind(look)
-    guard argb != 0 else { return nil }
-    let color = bakeColor(argb)
-    if backgroundColor != color {
+    let color = argb == 0 ? nil : bakeColor(argb)
+    let before = backgroundColor
+    if let color, before != color {
       backgroundColor = color
-      paintedBackground = backgroundColor
-      syncedBars?.look.rootColor = backgroundColor // Ours: no reason to work the bars out again.
+      background.painted(backgroundColor, over: before)
+    } else if color == nil {
+      let hosts = background.uncovered(from: before)
+      if before != hosts { backgroundColor = hosts }
     }
+    // Ours: no reason to work the bars out again.
+    if backgroundColor != before { syncedBars?.look.rootColor = backgroundColor }
+    // It lies over this view, so it has no color where the host's shows.
     if pageScrollView.backgroundColor != color { pageScrollView.backgroundColor = color }
     return look.page_argb == 0 ? nil : color
   }
