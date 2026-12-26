@@ -1,130 +1,32 @@
+# Never merged: one measurement in place of the E2E workflow, because GitHub starts by hand only a file that `main` has.
+# Builds a public example app from its own repository with the engine of this commit and walks through it on a hosted
+# runner, against a test server with made-up data on 127.0.0.1. It prints lines only. No upload, no picture, no secret.
 name: E2E
-
-# The E2E suite (tests/e2e/e2e.config.ts) on its five targets, one job per platform, each running the
-# same command a maintainer runs locally: pnpm e2e:web | e2e:windows | e2e:macos | e2e:ios | e2e:android.
-# Every job runs the common scenarios (tests/e2e/scenarios/**) plus the tests that platform/** binds to
-# it with only([...], reason). Following e2e.com's CI guide (docs/ci.mdx, docs/ci/github-actions.mdx):
-# one job per platform, `--reporter list,junit`, and .e2e/ uploaded whatever the result.
-#
-# Manual only, like the other heavy suites (parity.yml): each target builds every catalog example
-# (74 bundles) and, on the desktop targets, the GPUI host with Hermes, which is far more than a pull
-# request check should spend, and the desktop and hosted-device jobs are not proven reliable on
-# GitHub's runners yet. Choose the platforms with the `platforms` input.
-#
-# Where the app runs (the control layer) is the only difference from a local run:
-#   web       Chromium on ubuntu-latest.
-#   windows   the GPUI host on a windows-2022 runner (the runner's desktop session), driven through UI
-#             Automation. Hermes comes from the same cache release.yml builds for win32-x64.
-#   macos     the GPUI host app on the Mac named by the repository variable E2E_MACOS_RUNNER (a
-#             runner label, e.g. a self-hosted Mac). The desktop engine needs Accessibility and Screen
-#             Recording for the process that starts e2e (System Settings > Privacy & Security), and a
-#             GitHub-hosted macOS runner gives a job no way to grant them, so without the variable the
-#             job is skipped rather than run to fail. `e2e doctor` checks the permissions first.
-#   ios       hosted simulators from Expo (E2E_CONTROL=expo, @e2e-dev/eas): a Linux runner is enough,
-#   android   because Expo installs an Expo Build of the Brownfield host on each device. The job runs
-#             only when EXPO_TOKEN, E2E_EXPO_PROJECT_ID and that platform's build id
-#             (E2E_IOS_BUILD_ID / E2E_ANDROID_BUILD_ID) are set as secrets (the ids may be repository
-#             variables instead); otherwise it is skipped, so forks and runs without paid devices stay
-#             green. Expo sessions last at most 40 minutes: E2E_EXPO_WORKERS (variable, default 2)
-#             sets how many run at once.
 on:
   workflow_dispatch:
     inputs:
-      platforms:
-        description: Platforms to run (comma-separated)
-        type: string
-        default: web,windows,macos,ios,android
-
-concurrency:
-  group: e2e-${{ github.ref }}
-  cancel-in-progress: false
-
+      platform:
+        type: choice
+        options: [windows, macos]
+        required: true
 permissions:
   contents: read
-
 env:
-  E2E_TELEMETRY_DISABLED: '1'
-  CARGO_TERM_COLOR: never
-
+  CARGO_INCREMENTAL: 0
+  NX_DAEMON: 'false'
 jobs:
-  # Job-level `if` cannot read secrets, so this job says which hosted-device jobs have what they need.
-  hosted-devices:
-    name: Hosted devices available?
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      ios: ${{ steps.check.outputs.ios }}
-      android: ${{ steps.check.outputs.android }}
-    steps:
-      - id: check
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          PROJECT_ID: ${{ secrets.E2E_EXPO_PROJECT_ID || vars.E2E_EXPO_PROJECT_ID }}
-          IOS_BUILD_ID: ${{ secrets.E2E_IOS_BUILD_ID || vars.E2E_IOS_BUILD_ID }}
-          ANDROID_BUILD_ID: ${{ secrets.E2E_ANDROID_BUILD_ID || vars.E2E_ANDROID_BUILD_ID }}
-        run: |
-          base=false
-          if [ -n "$EXPO_TOKEN" ] && [ -n "$PROJECT_ID" ]; then base=true; fi
-          ios=false; android=false
-          if [ "$base" = true ] && [ -n "$IOS_BUILD_ID" ]; then ios=true; fi
-          if [ "$base" = true ] && [ -n "$ANDROID_BUILD_ID" ]; then android=true; fi
-          echo "ios=$ios" >> "$GITHUB_OUTPUT"
-          echo "android=$android" >> "$GITHUB_OUTPUT"
-          echo "Expo Simulators: ios=$ios android=$android (needs EXPO_TOKEN, E2E_EXPO_PROJECT_ID and the platform's build id)"
-
-  web:
-    name: e2e:web
-    if: contains(inputs.platforms, 'web')
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Install browser packages (Ubuntu)
-        run: node tools/ci-browser-packages.ts @bake-native/e2e-tests chromium
-      - name: Install Chromium
-        run: pnpm --filter @bake-native/e2e-tests exec e2e-web install chromium
-
-      - name: Build the catalog examples for the web
-        run: node tests/e2e/prepare.ts web
-      - name: pnpm e2e:web
-        run: pnpm e2e:web --reporter list,junit
-
-      - name: Upload the report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-web
-          path: tests/e2e/.e2e/
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 14
-
   windows:
-    name: e2e:windows
-    if: contains(inputs.platforms, 'windows')
+    if: inputs.platform == 'windows'
     runs-on: windows-2022
-    timeout-minutes: 150
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-
       - run: choco install ninja -y --no-progress
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -132,98 +34,51 @@ jobs:
       - name: Rust
         shell: bash
         run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
-
-      # hermesvm.dll, bakenative_hermes.dll and hermesc.exe in native/hermes/artifacts/windows/x64, which
-      # prepare.ts and `bake build` find there. Same key as release.yml's win32-x64 toolchain job, so
-      # either workflow reuses the other's build.
-      - name: Hermes pin
+      - name: Hermes cache key, as in e2e:windows on main
         id: pin
         shell: bash
         run: |
           inputs=$(node tools/ci-hermes-inputs.ts windows)
-          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
-          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
-      - name: Restore the Hermes VM
+          commit=$(node -p "require('./packages/core/compat.json').hermes.commit")
+          echo "key=hermes-vm-win32-x64-macosx-$commit-$inputs" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
         id: hermes
-        uses: actions/cache/restore@v4
         with:
           path: native/hermes/artifacts
-          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
-      - name: Build the Hermes VM (hermesvm.dll)
+          key: ${{ steps.pin.outputs.key }}
+      - name: Build Hermes
         if: steps.hermes.outputs.cache-hit != 'true'
         shell: pwsh
         run: tools/build-hermes/windows.ps1 -SkipSmoke
-      - name: Save the Hermes VM
-        if: steps.hermes.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: native/hermes/artifacts
-          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: native/rust -> target
-          shared-key: e2e-windows
-          cache-on-failure: true
-
-      # The host (bakenative-app), its UI Automation probe and the Hermes DLLs in
-      # tests/e2e/.out/desktop/windows/, and every catalog example's dist/windows bundle.
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/AppData/Local/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Install Chromium (for --tag parity)
-        shell: pwsh
-        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
-      - name: Build the desktop host and the catalog examples for Windows
-        shell: pwsh
-        run: node tests/e2e/prepare.ts windows
-      - name: pnpm e2e:windows
-        shell: pwsh
-        run: pnpm e2e:windows --reporter list,junit
-
-      - name: Upload the report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-windows
-          path: tests/e2e/.e2e/
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 14
-
+      - name: Build the app
+        shell: bash
+        run: bash .github/port-build.sh
+      - name: Walk through it
+        shell: bash
+        run: bash .github/port-walk.sh
   macos:
-    name: e2e:macos
-    if: contains(inputs.platforms, 'macos') && vars.E2E_MACOS_RUNNER != ''
-    runs-on: ${{ vars.E2E_MACOS_RUNNER }}
-    timeout-minutes: 150
+    if: inputs.platform == 'macos'
+    runs-on: xcode-27
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-
-      # Fails here, before any build, when the runner lacks Accessibility or Screen Recording.
-      - name: e2e doctor (desktop permissions)
-        working-directory: tests/e2e
-        run: pnpm exec e2e doctor --target macos
-
-      # The Hermes VM the host links (hermesvm.xcframework/macos-arm64), built as parity.yml builds it.
-      - name: Hermes cache key (pinned SHA + our build files)
+      - name: Select Xcode 27.2
+        run: sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer && xcodebuild -version && sw_vers
+      - name: Hermes cache key, as in e2e:macos on main
         id: key
         run: |
           sha=$(sed -n 's/.*pinnedSHA = "\([0-9a-f]*\)".*/\1/p' tools/build-hermes/Plugins/BuildHermes/plugin.swift)
-          test -n "$sha" || { echo "::error::no pinnedSHA in the build-hermes plugin"; exit 1; }
+          test -n "$sha"
           inputs=$(node tools/ci-hermes-inputs.ts apple)
           echo "key=hermes-$sha-$inputs-macosx-iphoneos-iphonesimulator-static-${{ runner.os }}-${{ runner.arch }}" >> "$GITHUB_OUTPUT"
-      - name: Restore Hermes
+      - uses: actions/cache/restore@v4
         id: hermes
-        uses: actions/cache/restore@v4
         with:
           path: native/hermes/artifacts
           key: ${{ steps.key.outputs.key }}
@@ -231,122 +86,8 @@ jobs:
         if: steps.hermes.outputs.cache-hit != 'true'
         run: |
           swift package --package-path tools/build-hermes --allow-writing-to-package-directory \
-            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms macosx,iphoneos,iphonesimulator --static
-      - name: Save Hermes
-        if: steps.hermes.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: native/hermes/artifacts
-          key: ${{ steps.key.outputs.key }}
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: native/rust -> target
-          shared-key: e2e-macos
-          cache-on-failure: true
-
-      # tests/e2e/.out/desktop/mac/BakeNative E2E.app and every catalog example's dist/mac bundle.
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/Library/Caches/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Install Chromium (for --tag parity)
-        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
-      - name: Build the desktop host and the catalog examples for macOS
-        run: node tests/e2e/prepare.ts macos
-      - name: pnpm e2e:macos
-        run: pnpm e2e:macos --reporter list,junit
-
-      - name: Upload the report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-macos
-          path: tests/e2e/.e2e/
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 14
-
-  ios:
-    name: e2e:ios
-    needs: hosted-devices
-    if: contains(inputs.platforms, 'ios') && needs.hosted-devices.outputs.ios == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      E2E_CONTROL: expo
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      E2E_EXPO_PROJECT_ID: ${{ secrets.E2E_EXPO_PROJECT_ID || vars.E2E_EXPO_PROJECT_ID }}
-      E2E_IOS_BUILD_ID: ${{ secrets.E2E_IOS_BUILD_ID || vars.E2E_IOS_BUILD_ID }}
-      E2E_WORKERS: ${{ vars.E2E_EXPO_WORKERS || '2' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Install browser packages (Ubuntu)
-        run: node tools/ci-browser-packages.ts @bake-native/e2e-tests chromium
-      - name: Install Chromium (for --tag parity)
-        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
-      - name: pnpm e2e:ios
-        run: pnpm e2e:ios --reporter list,junit
-      - name: Upload the report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-ios
-          path: tests/e2e/.e2e/
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 14
-
-  android:
-    name: e2e:android
-    needs: hosted-devices
-    if: contains(inputs.platforms, 'android') && needs.hosted-devices.outputs.android == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      E2E_CONTROL: expo
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      E2E_EXPO_PROJECT_ID: ${{ secrets.E2E_EXPO_PROJECT_ID || vars.E2E_EXPO_PROJECT_ID }}
-      E2E_ANDROID_BUILD_ID: ${{ secrets.E2E_ANDROID_BUILD_ID || vars.E2E_ANDROID_BUILD_ID }}
-      E2E_WORKERS: ${{ vars.E2E_EXPO_WORKERS || '2' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Install browser packages (Ubuntu)
-        run: node tools/ci-browser-packages.ts @bake-native/e2e-tests chromium
-      - name: Install Chromium (for --tag parity)
-        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
-      - name: pnpm e2e:android
-        run: pnpm e2e:android --reporter list,junit
-      - name: Upload the report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-android
-          path: tests/e2e/.e2e/
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 14
+            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms macosx --static
+      - name: Build the app
+        run: bash .github/port-build.sh
+      - name: Walk through it
+        run: bash .github/port-walk.sh
