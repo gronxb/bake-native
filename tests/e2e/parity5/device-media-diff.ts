@@ -10,13 +10,20 @@ import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { serve } from '../../parity/lib/serve.ts';
 import { launchReference } from '../support/reference-browser.ts';
+import { variantOf } from './cell.ts';
 import { out } from './variants.ts';
 import { chromiumArgs } from './web.ts';
 
 type Motion = 'reduce' | 'no-preference';
 
 /** One line for each computed value of each element and of its `::before` and `::after`. */
-async function styles(browser: Browser, url: string, colorScheme: 'light' | 'dark', reducedMotion: Motion) {
+async function styles(
+  browser: Browser,
+  url: string,
+  colorScheme: 'light' | 'dark',
+  reducedMotion: Motion,
+  readyText?: string,
+) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     colorScheme,
@@ -30,6 +37,8 @@ async function styles(browser: Browser, url: string, colorScheme: 'light' | 'dar
     await page.waitForFunction(() => (document.getElementById('root')?.children.length ?? 0) > 0, null, {
       timeout: 15_000,
     });
+    // A page that is still loading has other sizes: the canvas of `webgpu` is 360x640 until its GPU view is there.
+    if (readyText) await page.getByText(readyText, { exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
     await page.evaluate(() => document.fonts.ready);
     return await page.evaluate(() => {
       const found: Record<string, string> = {};
@@ -63,16 +72,16 @@ function differences(a: Record<string, string>, b: Record<string, string>): stri
 }
 
 /** The differences of the page in `dir`, light and dark. */
-async function compare(mouse: Browser, finger: Browser, dir: string) {
+async function compare(mouse: Browser, finger: Browser, dir: string, readyText?: string) {
   const server = await serve(dir);
   try {
     const pointer: string[] = [];
     const motion: string[] = [];
     for (const scheme of ['light', 'dark'] as const) {
       const [before, touched, moving] = await Promise.all([
-        styles(mouse, server.url, scheme, 'reduce'),
-        styles(finger, server.url, scheme, 'reduce'),
-        styles(finger, server.url, scheme, 'no-preference'),
+        styles(mouse, server.url, scheme, 'reduce', readyText),
+        styles(finger, server.url, scheme, 'reduce', readyText),
+        styles(finger, server.url, scheme, 'no-preference', readyText),
       ]);
       const named = (all: string[]) => all.map((line) => `${scheme}: ${line}`);
       pointer.push(...named(differences(before, touched)));
@@ -135,7 +144,12 @@ try {
   await Promise.all(
     Array.from({ length: 4 }, async () => {
       for (let name = queue.shift(); name; name = queue.shift()) {
-        const { pointer, motion } = await compare(mouse, finger, join(variants, name, 'dist/web'));
+        const { pointer, motion } = await compare(
+          mouse,
+          finger,
+          join(variants, name, 'dist/web'),
+          variantOf(name).readyText,
+        );
         found.push(...pointer.map((line) => `${name}: pointer: ${line}`));
         found.push(...motion.filter((line) => !isMotion(line)).map((line) => `${name}: motion: ${line}`));
       }
