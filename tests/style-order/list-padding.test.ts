@@ -13,7 +13,14 @@ const { chromium } = createRequire(join(import.meta.dirname, '../e2e/package.jso
 const read = (path: string) => readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
 
 type Place = { offset: number; content: number; viewport: number; fromEnd: number; rows: number[][] };
-type Step = { to?: number | 'end'; row?: number; height?: number; padding?: (number | string)[]; heights?: object; add?: number };
+type Step = {
+  to?: number | 'end';
+  row?: number;
+  height?: number;
+  padding?: (number | string)[];
+  heights?: object;
+  add?: number;
+};
 type Case = {
   name: string;
   start: 'top' | 'inverted' | 'end';
