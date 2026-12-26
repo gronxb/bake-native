@@ -5,6 +5,7 @@ const rows = Array.from({ length: 40 }, (_, i) => 'r' + i);
 const FEED_ROW = 50;
 const HEIGHT = rows.length * FEED_ROW;
 const NOTE_ROW = 50;
+const keyRows = Array.from({ length: 10 }, (_, i) => 'k' + i);
 const chatRow = (row) => (Number(row.slice(1)) % 2 ? 40 : 56);
 
 function Button({ label, onPress }) @{
@@ -20,6 +21,9 @@ export function App() @{
   const chat = useRef(null);
   const feed = useRef(null);
   const notes = useRef(null);
+  const keys = useRef(null);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [low, setLow] = useState(false);
   const [noteCount, setNoteCount] = useState(40);
   const [more, setMore] = useState(0);
   const [seen, setSeen] = useState('Still');
@@ -104,6 +108,20 @@ export function App() @{
           renderItem={({ item }) => <Row name="feed" item={item} height={FEED_ROW} />} />
       </View>
     </View>
+    @if (keysOpen) {
+      <View class="lists">
+        <View>
+          <Text class="edge" testID="key-edge">{low ? 'Low' : 'High'}</Text>
+          <List ref={keys} class={low ? 'keys low' : 'keys high'} style={{}} data={keyRows}
+            keyExtractor={(item) => item} estimatedItemHeight={50}
+            renderItem={({ item }) => <Row name="key" item={item} height={50} />} />
+        </View>
+        <View class="beside">
+          <Button label="Last key" onPress={() => keys.current?.scrollToEnd({ animated: false })} />
+          <Button label="Change box" onPress={() => setLow((v) => !v)} />
+        </View>
+      </View>
+    } @else {
     <View class="lists">
       <View>
         <Text class="edge" testID="note-edge">Notes</Text>
@@ -116,7 +134,9 @@ export function App() @{
         <Button label="Add note" onPress={() => setNoteCount((n) => n + 1)} />
         <Button label="Last note" onPress={toNote(noteCount - 1, true)} />
         <Button label="Last note now" onPress={toNote(noteCount - 1, false)} />
+        <Button label="Keys" onPress={() => setKeysOpen(true)} />
       </View>
     </View>
+    }
   </View>
 }

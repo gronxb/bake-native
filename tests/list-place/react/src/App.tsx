@@ -6,11 +6,14 @@ import { useRef, useState } from 'react';
 // Issue 1170: a List keeps the row that the reader looks at in its place when rows come or go above it.
 // The chat starts at its last row, its first row is always the same, and older rows come behind that.
 // The feed starts at its first row, and newer rows come before that one.
+// The keys take the place of the notes. Their box and the padding below their rows change in one commit, as when a
+// keyboard opens.
 // The rows of the notes are higher than their estimate, so a scroll learns their height on its way.
 const rows = Array.from({ length: 40 }, (_, i) => 'r' + i);
 const FEED_ROW = 50;
 const HEIGHT = rows.length * FEED_ROW;
 const NOTE_ROW = 50;
+const keyRows = Array.from({ length: 10 }, (_, i) => 'k' + i);
 const chatRow = (row: string) => (Number(row.slice(1)) % 2 ? 40 : 56);
 
 /** What the feed does while it scrolls. `place` is its offset without the rows above r0, `height` the height of
@@ -30,6 +33,9 @@ export default function App() {
   const chat = useRef<ListHandle>(null);
   const feed = useRef<ListHandle>(null);
   const notes = useRef<ListHandle>(null);
+  const keys = useRef<ListHandle>(null);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [low, setLow] = useState(false);
   const [noteCount, setNoteCount] = useState(40);
   const [more, setMore] = useState(0);
   const [seen, setSeen] = useState('Still');
@@ -150,28 +156,52 @@ export default function App() {
           />
         </View>
       </View>
-      <View className="lists">
-        <View>
-          <Text className="edge" testID="note-edge">
-            Notes
-          </Text>
-          <List
-            ref={notes}
-            className="notes"
-            style={{}}
-            data={Array.from({ length: noteCount }, (_, i) => 'n' + i)}
-            keyExtractor={(item) => item}
-            estimatedItemHeight={40}
-            renderItem={row('note', () => NOTE_ROW)}
-          />
+      {keysOpen ? (
+        <View className="lists">
+          <View>
+            <Text className="edge" testID="key-edge">
+              {low ? 'Low' : 'High'}
+            </Text>
+            <List
+              ref={keys}
+              className={low ? 'keys low' : 'keys high'}
+              style={{}}
+              data={keyRows}
+              keyExtractor={(item) => item}
+              estimatedItemHeight={50}
+              renderItem={row('key', () => 50)}
+            />
+          </View>
+          <View className="beside">
+            {button('Last key', () => keys.current?.scrollToEnd({ animated: false }))}
+            {button('Change box', () => setLow((v) => !v))}
+          </View>
         </View>
-        <View className="beside">
-          {button('Note 20', toNote(20, true))}
-          {button('Add note', () => setNoteCount((n) => n + 1))}
-          {button('Last note', toNote(noteCount - 1, true))}
-          {button('Last note now', toNote(noteCount - 1, false))}
+      ) : (
+        <View className="lists">
+          <View>
+            <Text className="edge" testID="note-edge">
+              Notes
+            </Text>
+            <List
+              ref={notes}
+              className="notes"
+              style={{}}
+              data={Array.from({ length: noteCount }, (_, i) => 'n' + i)}
+              keyExtractor={(item) => item}
+              estimatedItemHeight={40}
+              renderItem={row('note', () => NOTE_ROW)}
+            />
+          </View>
+          <View className="beside">
+            {button('Note 20', toNote(20, true))}
+            {button('Add note', () => setNoteCount((n) => n + 1))}
+            {button('Last note', toNote(noteCount - 1, true))}
+            {button('Last note now', toNote(noteCount - 1, false))}
+            {button('Keys', () => setKeysOpen(true))}
+          </View>
         </View>
-      </View>
+      )}
     </View>
   );
 }

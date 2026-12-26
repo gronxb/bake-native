@@ -2,6 +2,7 @@ import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { cssBox, cssScale } from '../../support/css-box.ts';
 import { expectKeyboardWindow, keyboardTop } from '../../support/keyboard/frame.ts';
+import { expectBoxAndPaddingTogether } from '../../support/list-box.ts';
 import { only } from '../../support/platform.ts';
 import { typeFocused } from '../../support/type-focused.ts';
 
@@ -261,5 +262,22 @@ test(
         message: 'the Modal closed: the card reads its own part again',
       })
       .toBe(inCard);
+  },
+);
+
+test(
+  'a List in a card keeps its rows in place when its box and its padding change together',
+  {
+    tags: scenarioTags('offset-card-react'),
+    ...only(['ios', 'android'], 'a card that is smaller than the window exists only in the iOS and Android host apps'),
+  },
+  async ({ device, platform, screen }: Fixtures) => {
+    await openScenario({ device, platform }, 'offset-card-react');
+    await screen.getByRole('button', 'Keys').tap();
+    const scale = await cssScale(platform, device);
+    const edge = cssBox(await screen.getByTestId('key-edge').boundingBox(), scale);
+    expect(edge.x, 'the card is not at the left edge').toBeGreaterThan(24);
+    expect(edge.y, 'the card is below native views').toBeGreaterThan(100);
+    await expectBoxAndPaddingTogether(screen, scale);
   },
 );

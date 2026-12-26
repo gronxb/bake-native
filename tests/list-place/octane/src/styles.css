@@ -7,3 +7,6 @@
 .row { border-bottom: 1px solid #93c5fd; }
 .notes { width: 160px; height: 120px; background-color: #dcfce7; }
 .beside { gap: 6px; }
+.keys { width: 160px; border: 2px solid #15803d; background-color: #dcfce7; }
+.high { height: 150px; padding: 0 20px 34px 40px; }
+.low { height: 100px; padding: 0 20px 0 40px; }

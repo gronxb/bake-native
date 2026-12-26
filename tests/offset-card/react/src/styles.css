@@ -3,3 +3,11 @@
   inset: 0;
   background-color: rgba(0, 0, 0, 0.5);
 }
+.keys-open { width: 56px; height: 20px; align-items: center; background-color: #e2e8f0; border-radius: 6px; }
+.keys-page { position: absolute; inset: 0; padding: 12px; background-color: #ffffff; }
+.keys-buttons { flex-direction: row; gap: 6px; margin-bottom: 8px; }
+.keys-button { height: 36px; padding: 0 8px; justify-content: center; background-color: #e2e8f0; border-radius: 6px; }
+.keys-edge { height: 20px; line-height: 20px; }
+.keys { width: 160px; border: 2px solid #15803d; background-color: #dcfce7; }
+.high { height: 150px; padding: 0 20px 34px 40px; }
+.low { height: 100px; padding: 0 20px 0 40px; }

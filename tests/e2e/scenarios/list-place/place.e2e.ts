@@ -1,6 +1,7 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { cssScale } from '../../support/css-box.ts';
+import { expectBoxAndPaddingTogether } from '../../support/list-box.ts';
 
 // Issue 1170: two Lists of 160 x 260, below and beside other views, with 40 rows r0 to r39. Every number is
 // what Chromium does with a scroll box of the same rows (docs/design/list-place). The chat has one row more
@@ -67,6 +68,16 @@ for (const id of ['list-place', 'list-place-react'] as const) {
         await expect.poll(place).toBe(0);
       },
     );
+
+  test(
+    `${id} keeps its rows in place when its box and its padding change together`,
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      await screen.getByRole('button', 'Keys').tap();
+      await expectBoxAndPaddingTogether(screen, await cssScale(platform, device));
+    },
+  );
 
   // 40 rows of 50 with an estimate of 40, in a List of 160 x 120. A row gets its height when it comes into view.
   for (const [button, add, last, expected] of [

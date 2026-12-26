@@ -1,5 +1,7 @@
 import { type ComponentRef, useLayoutEffect, useRef, useState } from 'react';
 import {
+  List,
+  type ListHandle,
   Modal,
   Overlay,
   Pressable,
@@ -46,6 +48,44 @@ function ViewportHeight({ testID, height }: { testID: string; height: number | n
   );
 }
 
+const keyRows = Array.from({ length: 10 }, (_, i) => 'k' + i);
+
+/** A List over the whole card. Its box and the padding below its rows change in one commit, as when a keyboard opens. */
+function Keys({ onClose }: { onClose: () => void }) {
+  const list = useRef<ListHandle>(null);
+  const [low, setLow] = useState(false);
+  const button = (label: string, onPress: () => void) => (
+    <Pressable className="keys-button" accessibilityLabel={label} onPress={onPress}>
+      <Text>{label}</Text>
+    </Pressable>
+  );
+  return (
+    <View className="keys-page">
+      <View className="keys-buttons">
+        {button('Last key', () => list.current?.scrollToEnd({ animated: false }))}
+        {button('Change box', () => setLow((v) => !v))}
+        {button('Close', onClose)}
+      </View>
+      <Text className="keys-edge" testID="key-edge">
+        {low ? 'Low' : 'High'}
+      </Text>
+      <List
+        ref={list}
+        className={low ? 'keys low' : 'keys high'}
+        style={{}}
+        data={keyRows}
+        keyExtractor={(item) => item}
+        estimatedItemHeight={50}
+        renderItem={({ item }) => (
+          <View style={{ height: 50 }}>
+            <Text testID={'key-' + item}>{item}</Text>
+          </View>
+        )}
+      />
+    </View>
+  );
+}
+
 export default function App() {
   const targetRef = useRef<ViewRef>(null);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -56,6 +96,7 @@ export default function App() {
   const [cover, setCover] = useState<Rect | null>(null);
   const [typedOpen, setTypedOpen] = useState(false);
   const [overlayOpen, setOverlayOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [layerOpen, setLayerOpen] = useState(false);
   const [pageHeight, setPageHeight] = useState<number | null>(null);
   const [modalHeight, setModalHeight] = useState<number | null>(null);
@@ -137,6 +178,9 @@ export default function App() {
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <KeyboardHeight testID="offset-card-keyboard" />
         <ViewportHeight testID="offset-card-vh" height={pageHeight} />
+        <Pressable accessibilityLabel="Keys" className="keys-open" onPress={() => setKeysOpen(true)}>
+          <Text style={{ fontSize: 12 }}>Keys</Text>
+        </Pressable>
       </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Pressable
@@ -192,6 +236,8 @@ export default function App() {
         <Text style={{ height: 32, fontSize: 14 }}>Card row 4</Text>
         <Text style={{ height: 32, fontSize: 14 }}>Card row 5</Text>
       </ScrollView>
+
+      {keysOpen ? <Keys onClose={() => setKeysOpen(false)} /> : null}
 
       {layerOpen ? (
         <Pressable
