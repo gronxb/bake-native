@@ -98,6 +98,31 @@ class ScrollBoxPressTest {
         assertEquals("outside the box", listOf(5L), presses())
     }
 
+    /** The click waits for its turn on the main thread, and a commit can come first. */
+    @Test
+    fun aCommitBetweenTheLiftAndTheClickDropsIt() {
+        val commits = mapOf<String, (BakeScroll) -> Unit>(
+            "the box is gone" to { box: BakeScroll -> root.removeView(box) },
+            "its press is gone" to { box: BakeScroll -> host.setHandlers(box, 1L, 0) },
+            "its view has another node" to { box: BakeScroll -> host.setHandlers(box, 2L, HANDLER_PRESS) },
+            "nothing" to { _: BakeScroll -> },
+        )
+        for ((name, commit) in commits) {
+            val box = box(rows = 10)
+            val start = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(start, start, action, 300f, 80f, 0)
+                root.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            assertEquals("SETUP: the click waits", emptyList<Long>(), presses())
+            commit(box)
+            main.idleFor(Duration.ofMillis(50))
+            assertEquals(name, if (name == "nothing") listOf(1L) else emptyList(), presses())
+            root.removeView(box)
+        }
+    }
+
     /** From the empty part, from a row without a press and from one with a press. */
     @Test
     fun aDragScrollsAndCoastsAsWithoutAPress() {
