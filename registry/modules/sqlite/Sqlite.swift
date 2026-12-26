@@ -48,6 +48,14 @@ public final class SqliteModule: SqliteSpec, @unchecked Sendable {
     }
   }
 
+  /// Where a database without a path is. Nothing is created or read here.
+  var databaseDirectory: URL {
+    if let baseDirectory { return baseDirectory }
+    let baseDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    return baseDir.appendingPathComponent("bakenative-sqlite", isDirectory: true)
+  }
+
   private static func validateDatabaseName(_ name: String) throws {
     guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.open: database name is empty")
@@ -73,14 +81,7 @@ public final class SqliteModule: SqliteSpec, @unchecked Sendable {
     if name == ":memory:" || name.hasPrefix("/") {
       path = name
     } else {
-      let dbDir: URL
-      if let baseDirectory {
-        dbDir = baseDirectory
-      } else {
-        let baseDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-          ?? FileManager.default.temporaryDirectory
-        dbDir = baseDir.appendingPathComponent("bakenative-sqlite", isDirectory: true)
-      }
+      let dbDir = databaseDirectory
       do {
         try FileManager.default.createDirectory(at: dbDir, withIntermediateDirectories: true)
       } catch {
