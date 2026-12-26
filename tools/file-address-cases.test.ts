@@ -1,0 +1,37 @@
+// The cases of the `file:` readers (tests/conformance/file-address/cases.json) against the URL standard: an address
+// that a host takes means what the WHATWG parser of Node says. A refused one is our own rule, so it only needs a reason.
+import { readFileSync } from 'node:fs';
+import { expect, test } from 'vitest';
+
+type Case = { os: 'posix' | 'windows'; address: string; path?: string; error?: string };
+const file = new URL('../tests/conformance/file-address/cases.json', import.meta.url);
+const { read }: { read: Case[] } = JSON.parse(readFileSync(file, 'utf8'));
+
+/** WHATWG percent-decode: a `%` without two hex digits stays. */
+function percentDecode(text: string): string {
+  const bytes: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const hex = /^%([0-9a-f]{2})/i.exec(text.slice(i, i + 3))?.[1];
+    if (hex) i += 2;
+    bytes.push(hex ? Number.parseInt(hex, 16) : text.charCodeAt(i));
+  }
+  return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes));
+}
+
+function standardPath({ os, address }: Case): string {
+  const url = new URL(address);
+  expect([url.protocol, url.host, url.search, url.hash], address).toEqual(['file:', '', '', '']);
+  const path = percentDecode(url.pathname);
+  return os === 'windows' ? path.slice(1).replaceAll('/', '\\') : path;
+}
+
+test('an address that is taken means what the URL standard says', () => {
+  const taken = read.filter((one) => one.path !== undefined);
+  expect(taken.length).toBeGreaterThan(80);
+  for (const one of taken) expect(standardPath(one), JSON.stringify(one)).toBe(one.path);
+});
+
+test('every case has one result, and no case stands twice', () => {
+  for (const one of read) expect((one.path === undefined) !== (one.error === undefined), JSON.stringify(one)).toBe(true);
+  expect(new Set(read.map((one) => `${one.os} ${one.address}`)).size).toBe(read.length);
+});
