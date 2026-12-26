@@ -34,6 +34,9 @@ jobs:
       - name: Rust
         shell: bash
         run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
+      - name: A small Rust program first
+        shell: bash
+        run: bash .github/port-build.sh linker
       - name: Hermes cache key, as in e2e:windows on main
         id: pin
         shell: bash
