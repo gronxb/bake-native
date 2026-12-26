@@ -135,6 +135,40 @@ class BakeOverflowHitTestTest {
         assertEquals("sibling behind must receive tap when child is clipped", 1, siblingClicks)
     }
 
+    /** The child fills the place of the tap, and its box has no height or no width there. */
+    @Test
+    fun anEmptyClippedBoxGivesNoTouchToItsChild() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        fun clipped() = BakeView(activity).apply {
+            applyVisual(0, 0f, 0f, 0f, 0f, 0f, 0, 1f, overflowClip = true, elevationPx = 0f)
+        }
+        val boxes = listOf(
+            Triple("no height", clipped(), 100 to 0),
+            Triple("no width", clipped(), 0 to 100),
+            Triple("a ScrollView without a height", BakeScroll(activity), 100 to 0),
+        )
+        for ((name, box, size) in boxes) {
+            val root = BakeView(activity)
+            val behind = BakeView(activity)
+            val child = BakeView(activity)
+            var behindClicks = 0
+            var childClicks = 0
+            behind.setOnClickListener { behindClicks++ }
+            child.setOnClickListener { childClicks++ }
+            box.addView(child)
+            root.addView(behind)
+            root.addView(box)
+            activity.setContentView(root)
+            root.applyFrame(0, 0, 300, 300)
+            behind.applyFrame(0, 0, 200, 80)
+            box.applyFrame(0, 0, size.first, size.second)
+            child.applyFrame(0, 0, 120, 60)
+            tap(root, 50f, 30f)
+            assertEquals("$name: the child", 0, childClicks)
+            assertEquals("$name: what is behind", 1, behindClicks)
+        }
+    }
+
     @Test
     fun siblingInFrontOfOverflowingChildStillWinsInReversePaintOrder() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()

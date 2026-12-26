@@ -53,6 +53,9 @@ class EmptyBoxClipTest {
         assertEquals(0, shownOf(boxOf(0, clips = true, radius = 8f), width = 60, height = 0))
 
     @Test
+    fun aScrollViewWithoutAHeightShowsNoChild() = assertEquals(0, shownOf(BakeScroll(context), width = 60, height = 0))
+
+    @Test
     fun aBoxThatIsOnlyItsBorderShowsNoChild() =
         assertEquals(0, shownOf(boxOf(0, clips = true, border = 4f), width = 60, height = 8))
 

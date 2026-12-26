@@ -163,6 +163,47 @@ unsafe fn append(d: &mut Desktop, parent: *mut Node, class: &str) -> *mut Node {
     }
 }
 
+/// Measured in Chromium 159.0.8154.6: a box without a height or a width shows nothing of its child when its `overflow`
+/// clips, and all of it when it is visible. The touch goes where the picture is.
+#[test]
+fn an_empty_box_that_clips_shows_and_hits_no_child() {
+    for (class, shown) in [
+        ("flat", 800.),
+        ("thin", 800.),
+        ("flat hidden", 0.),
+        ("thin hidden", 0.),
+        ("flat round hidden", 0.),
+        ("flat scroll", 0.),
+    ] {
+        let mut d = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+        unsafe {
+            d.load_stylesheet("body {margin:0} .flat {width:60px;height:0} .thin {width:0;height:60px} .round {border-radius:8px}
+                .hidden {overflow:hidden} .scroll {overflow:scroll} .child {width:40px;height:20px;flex-shrink:0;background:red}");
+            let root = d.root;
+            let panel = append(&mut d, root, class);
+            let child = append(&mut d, panel, "child");
+            d.set_handlers(child, HANDLER_PRESS);
+            d.commit(300., 240.);
+            let frame = (*child).applied.frame.unwrap();
+            assert_eq!((frame.w, frame.h), (40., 20.), "SETUP {class}");
+            let scene = build_scene_frame(&d, &Default::default());
+            let seen: f32 = scene
+                .records
+                .iter()
+                .filter(|r| r.bg_argb == 0xffff0000)
+                .map(|r| {
+                    let (b, c) = (r.bounds, r.clip_rect.unwrap_or(r.bounds));
+                    let w = (b.x + b.w).min(c.x + c.w) - b.x.max(c.x);
+                    let h = (b.y + b.h).min(c.y + c.h) - b.y.max(c.y);
+                    w.max(0.) * h.max(0.)
+                })
+                .sum();
+            assert_eq!(seen, shown, "{class}: the child's visible area");
+            assert_eq!(hit_test(root, &d.overlays, 10., 10.) == child, shown > 0., "{class}: the touch");
+        }
+    }
+}
+
 #[test]
 fn flattened_slots_keep_their_offsets_clips_focus_and_hit_target() {
     let mut d = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
