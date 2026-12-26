@@ -32,6 +32,18 @@ fn breaks_after_every_space_run() {
     assert_eq!(block_ws("a\n  b c", 10.0, WhiteSpace::PreWrap).break_opportunities(), &[4, 6]);
 }
 
+/// UAX #14 LB8a, LB11 and LB12. Chromium 159.0.8154.6 keeps each of these on one line in a box without width, and breaks "가나".
+#[test]
+fn no_line_breaks_beside_a_joiner_or_a_no_break_character() {
+    for glue in ['\u{2060}', '\u{FEFF}', '\u{A0}', '\u{202F}', '\u{2011}', '\u{200D}'] {
+        for (left, right) in [("가", "나"), ("a", "😀"), ("😀", "a"), ("中", "a"), ("a", "中")] {
+            let text = format!("{left}{glue}{right}");
+            assert_eq!(block(&text).break_opportunities(), &[] as &[usize], "{text:?}");
+        }
+    }
+    assert_eq!(block("가나").break_opportunities(), &[1]);
+}
+
 #[test]
 fn long_word_overflows_on_its_own_line() {
     let t = block("Supercalifragilisticexpialidocious word");

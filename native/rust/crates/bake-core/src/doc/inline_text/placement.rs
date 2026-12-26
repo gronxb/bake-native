@@ -114,6 +114,7 @@ impl ParagraphState {
         self.run_families = old.run_families;
         self.block_font_family = old.block_font_family;
         self.ellipsis_paint = old.ellipsis_paint;
+        self.plain = old.plain;
     }
 
     /// Whether what the host has of the runs is out of date: a color, an opacity,
@@ -239,7 +240,7 @@ impl<H: NativeHostConfig> Doc<H> {
     ) -> HostChanges {
         let insets = self.text_insets(ptr);
         let [top, right, _, left] = insets;
-        let width = (frame.w - left - right).max(0.);
+        let width = narrow_text::line_width(&*ptr, (frame.w - left - right).max(0.));
         let styled = self.styled_measure;
         let font = self.styled_font_metrics;
         layout(

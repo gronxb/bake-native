@@ -18,6 +18,8 @@ private final class TextCallbackCalls {
   }
   var ellipsis: [Font] = []
   var advances: [Font] = []
+  var words: [Font] = []
+  var wordTexts: [String] = []
 }
 
 @MainActor
@@ -348,15 +350,27 @@ final class BakeInlinePaintTests: XCTestCase {
       (x.pointee, zero.pointee) = (10, 12)
       return true
     }
+    let wordAdvances: BakeNativeWordAdvances = { ctx, family, count, text, len, size, weight, italic, numeric, out, units in
+      guard let ctx, let out else { return false }
+      let names = BakeCStringWriter.decodeUTF8(family, length: count)
+      let calls = Unmanaged<TextCallbackCalls>.fromOpaque(ctx).takeUnretainedValue()
+      calls.words.append(.init(families: names, size: size, weight: weight, italic: italic, numeric: numeric))
+      calls.wordTexts.append(BakeCStringWriter.decodeUTF8(text, length: len))
+      for unit in 0..<units { out[unit] = 10 }
+      return true
+    }
     let style = bake_native_doc_set_styled_text_hooks(doc, nil, nil, ellipsis)
+    bake_native_doc_set_word_advances_hook(doc, style, wordAdvances)
     bake_native_doc_set_char_advances_hook(doc, style, advances)
     // The document goes first, then the handle it uses.
     defer { withExtendedLifetime(calls) { root.destroy(); bake_native_style_free(style) } }
 
     let css = """
-      .p, .field { font-family: Probe; font-size: 17px; font-weight: 700; font-style: italic }
+      .p, .word, .field { font-family: Probe; font-size: 17px; font-weight: 700; font-style: italic }
       .p { width: 120px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
            font-variant-numeric: tabular-nums }
+      .word { width: 120px; overflow: hidden; -webkit-line-clamp: 1; text-overflow: ellipsis;
+              font-variant-numeric: tabular-nums }
       .pill { padding: 2px 6px }
       .field { padding: 0; border-width: 0 }
       .column { display: flex; flex-direction: column; align-items: flex-start }
@@ -372,6 +386,8 @@ final class BakeInlinePaintTests: XCTestCase {
     let column = try add(0, "column", nil, to: bake_native_doc_root(doc))
     let paragraph = try add(1, "p", nil, to: column)
     _ = try add(1, "pill", "a pill that is far too long for its line", to: paragraph)
+    let word = "extraordinarilyextraordinarily"
+    let address = try add(1, "word", word, to: column)
     let field = try add(5, "field", nil, to: column)
     _ = bake_native_doc_commit(doc, 320, 480)
 
@@ -380,6 +396,11 @@ final class BakeInlinePaintTests: XCTestCase {
     let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(paragraph))) as? BakeText)
     let drawn = try XCTUnwrap(label.inlinePaint?.fragments.first { $0.isEllipsis })
     XCTAssertEqual(drawn.rect.width, 23, accuracy: 0.01)
+    XCTAssertEqual(calls.wordTexts, [word])
+    XCTAssertEqual(calls.words, [.init(families: "Probe", size: 17, weight: 700, italic: 1, numeric: 8)])
+    // 120px less the "…" has room for nine letters of 10px.
+    let cut = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(address))) as? BakeText)
+    XCTAssertEqual(cut.inlinePaint?.fragments.first?.utf16End, 9)
     // 20 characters of 'x' (10px), and less than two more. Of '0' (12px) they would be at least 240px.
     var frame = bake_frame()
     bake_native_node_get_rect(field, &frame)

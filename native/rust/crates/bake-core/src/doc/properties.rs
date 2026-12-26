@@ -416,6 +416,7 @@ impl DocCore {
         // when no style/layout/a11y ancestor work is pending. A text that the host got as a name
         // (a heading, a press, `break-all`) takes the commit, which sends the new name.
         if keeps_layout
+            && (*node).paragraph.is_none()
             && !marked_a11y_anc
             && ((*node).a11y.label.is_some() || crate::a11y::shown_text_is_name(&*node))
             && !(*node).is_root

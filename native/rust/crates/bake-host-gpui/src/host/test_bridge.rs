@@ -459,11 +459,22 @@ mod tests {
     use super::*;
     use crate::drawn_text::{DrawnFonts, NotDrawn};
 
+    unsafe extern "C" fn measure_nothing(
+        _: *mut std::ffi::c_void, _: *const u8, _: usize, _: f32, _: u16, _: u8, _: f32, w: *mut f32, h: *mut f32,
+    ) {
+        unsafe { (*w, *h) = (0., 0.) };
+    }
+
     #[test]
     fn the_layout_dump_keeps_the_error_of_a_failed_line_count() {
         let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
-        host.load_stylesheet("body { margin: 0 } .none { display: block; width: 0 }");
+        host.load_stylesheet("body { margin: 0 } .none { display: block }");
         unsafe {
+            // A font without height.
+            (host.doc.styled_measure, host.doc.styled_font_metrics) = (None, None);
+            let hooks = host.doc.hooks_mut();
+            hooks.font_metrics = None;
+            hooks.measure_text = Some(measure_nothing);
             let root = host.doc.root;
             let text = host.doc.create_node(Tag::Text);
             host.doc.set_class_list(text, "none");
@@ -473,7 +484,7 @@ mod tests {
         host.commit_current();
         let dump: serde_json::Value = serde_json::from_str(&host.layout_dump_json()).unwrap();
         let node = &dump["nodes"][0];
-        assert_eq!(node["linesError"], "no content width", "{dump}");
+        assert_eq!(node["linesError"], "no line height", "{dump}");
         assert!(node.get("lines").is_none(), "{dump}");
     }
 
