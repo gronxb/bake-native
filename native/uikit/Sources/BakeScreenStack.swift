@@ -46,6 +46,8 @@ final class BakePageController: UIViewController {
   private(set) var barWithoutHeader: BakeBarState?
   /// The bar of the host's page under this one and the pages of ours below it, which can all leave at once.
   private var barBefore: BakeBarState?
+  /// How often this page was laid out once more under its bar. For tests.
+  private(set) var barLayouts = 0
 
   func install(_ page: UIView, from root: BakeNativeRootView, in nav: UINavigationController, barWithoutHeader: BakeBarState) {
     self.root = root

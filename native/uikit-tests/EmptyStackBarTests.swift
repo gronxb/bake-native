@@ -5,7 +5,7 @@ import XCTest
 
 /// A page has a navigation bar only when it renders a `<Header>`.
 final class EmptyStackBarTests: XCTestCase {
-  /// `open <page> [header|red]` pushes a page, `replace` puts it in the place of the top one, `reset` leaves all pages, `header <page> [red]` gives a page a `<Header>`; `red` has a tint and
+  /// `open <page> [header|red] [template]` pushes a page, `replace` puts it in the place of the top one, `reset` leaves all pages, `header <page> [red]` gives a page a `<Header>`; `red` has a tint and
   /// a large title.
   private static let script = """
     const pages = {};
@@ -22,12 +22,12 @@ final class EmptyStackBarTests: XCTestCase {
       __bn.insert(pages[key], view, null);
     };
     globalThis.__bakeHostEvent = (name, payload) => {
-      const [key, look] = String(payload).split(" ");
+      const [key, look, template = "default"] = String(payload).split(" ");
       if (name === "header") header(key, look);
       if (name === "reset") __bn.invokeModule("BakeNativeScreen", "reset", []);
       if (name === "open" || name === "replace") {
-        if (STACK) __bn.invokeModule("BakeNativeScreen", "stack", [STACK, "push", { key, template: "default" }]);
-        else __bn.invokeModule("BakeNativeScreen", name === "open" ? "push" : name, [key, "default", {}]);
+        if (STACK) __bn.invokeModule("BakeNativeScreen", "stack", [STACK, "push", { key, template }]);
+        else __bn.invokeModule("BakeNativeScreen", name === "open" ? "push" : name, [key, template, {}]);
         const holder = __bn.create(0);
         __bn.insert(holder, page(key, WIDTH, HEIGHT), null);
         if (look) header(key, look);
@@ -129,6 +129,15 @@ final class EmptyStackBarTests: XCTestCase {
       return "after the push: \(first); at rest: \(last)"
     }
 
+    /// The page on top starts where the bar ends, once both rest.
+    func assertPageStartsAtTheBar(_ id: String, _ what: String, line: UInt = #line) throws {
+      let nav = try XCTUnwrap(nav, line: line)
+      XCTAssertFalse(nav.isNavigationBarHidden, "SETUP: \(what)", line: line)
+      let places = rest()
+      let bar = nav.navigationBar.convert(nav.navigationBar.bounds, to: nil)
+      XCTAssertEqual(try top(id), bar.maxY, accuracy: 0.5, "\(what): \(places)", line: line)
+    }
+
     /// The top edge of a page in the window.
     func top(_ id: String) throws -> CGFloat {
       let view = try XCTUnwrap(root.transitionSource(id: id), "SETUP: \(id)")
@@ -188,9 +197,72 @@ final class EmptyStackBarTests: XCTestCase {
     screen.send("open", "detail header", pages: 2)
     XCTAssertFalse(nav.isNavigationBarHidden)
     XCTAssertGreaterThan(try screen.top("detail"), card.minY)
+    try screen.assertPageStartsAtTheBar("detail", "in a card")
     screen.back(to: 1)
     XCTAssertTrue(nav.isNavigationBarHidden)
     XCTAssertEqual(try screen.top("bn-root-home"), card.minY, accuracy: 0.5)
+  }
+
+  /// A page that rises has a transition of ours and not the one of UIKit.
+  @MainActor
+  func testPageThatRisesStartsWhereItsBarEnds() throws {
+    for frame in [nil, CGRect(x: 16, y: 180, width: 280, height: 360)] {
+      let screen = Screen(stack: true, frame: frame)
+      defer { screen.end() }
+      let what = frame == nil ? "whole screen" : "card"
+      let before = try screen.top("bn-root-home")
+      screen.send("open", "detail header slideFromBottom", pages: 2)
+      XCTAssertNotNil((screen.nav?.topViewController as? BakePageController)?.animator, "SETUP: \(what)")
+      try screen.assertPageStartsAtTheBar("detail", "\(what), slideFromBottom")
+      screen.back(to: 1)
+      XCTAssertEqual(try screen.top("bn-root-home"), before, accuracy: 0.5, "\(what), after the way back")
+    }
+  }
+
+  /// The bar slides in with the page that comes back, as it does with a pushed one.
+  @MainActor
+  func testPageThatComesBackWithItsBarStartsWhereTheBarEnds() throws {
+    for frame in [nil, CGRect(x: 16, y: 180, width: 280, height: 360)] {
+      let screen = Screen(stack: true, frame: frame)
+      defer { screen.end() }
+      let what = frame == nil ? "whole screen" : "card"
+      screen.send("header", "bn-root-home", pages: 1)
+      try screen.assertPageStartsAtTheBar("bn-root-home", "\(what), before")
+      screen.send("open", "plain", pages: 2)
+      screen.back(to: 1)
+      try screen.assertPageStartsAtTheBar("bn-root-home", "\(what), after the way back")
+    }
+  }
+
+  /// UIKit works out the page's safe area while the bar slides in, and moves the bar after that when the stack starts
+  /// below the window's top. Only then the page is laid out once more.
+  @MainActor
+  func testOnlyAPageUnderTheBarIsLaidOutOnceMore() throws {
+    var barMovesLater = false
+    if #available(iOS 26.0, *) { barMovesLater = true }
+    for stack in [true, false] {
+      let screen = Screen(stack: stack, frame: nil)
+      defer { screen.end() }
+      func count() -> Int { (screen.nav?.topViewController as? BakePageController)?.barLayouts ?? -1 }
+      screen.send("open", "detail header", pages: 2)
+      _ = screen.rest()
+      XCTAssertEqual(count(), stack && barMovesLater ? 1 : 0, "the bar slides in, own stack: \(stack)")
+      // The page is covered and seen again, as under a modal of the host. The bar stays.
+      let page = try XCTUnwrap(screen.nav?.topViewController)
+      let before = count()
+      for appears in [false, true] {
+        page.beginAppearanceTransition(appears, animated: true)
+        page.endAppearanceTransition()
+      }
+      _ = screen.rest()
+      XCTAssertEqual(count(), before, "covered and seen again, own stack: \(stack)")
+      screen.send("open", "next header", pages: 3)
+      _ = screen.rest()
+      XCTAssertEqual(count(), 0, "the bar was there, own stack: \(stack)")
+      screen.send("open", "plain", pages: 4)
+      _ = screen.rest()
+      XCTAssertEqual(count(), 0, "no bar, own stack: \(stack)")
+    }
   }
 
   /// The ways to the host's page that pass by a page of ours, from two pages of ours. That page then hears nothing.
