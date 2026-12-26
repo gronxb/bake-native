@@ -76,11 +76,11 @@ import UIKit
 
 extension BakeCollectionList {
   /// A row on the screen or a closed run near it has no slot.
-  var lacksSlots: Bool { cellsWait || metrics.emptyRuns.isShort }
+  var lacksSlots: Bool { cells.isShort || metrics.emptyRuns.isShort }
 
   func registerSlot(_ slotView: UIView, at index: Int) {
-    guard slots.insert(slotView, at: index), metrics.itemCount > 0 else { return }
-    if lacksSlots && hasPerformedInitialLoad && !needsReload && slots.index(of: slotView) == slots.count - 1 {
+    guard cells.insert(slotView, at: index), metrics.itemCount > 0 else { return }
+    if lacksSlots && hasPerformedInitialLoad && !needsReload && cells.slots.index(of: slotView) == registeredSlotCount - 1 {
       // The rows that have a slot keep it. The layout gives the new slots to the others.
       if metrics.emptyRows > 0 { metrics.emptyRowsChanged = true }
       setNeedsLayout()
@@ -92,27 +92,27 @@ extension BakeCollectionList {
   /// It asks when the rows that have a slot have their heights: before that nobody knows how many rows are in view, and
   /// rows that turn out 0 high need none.
   func askForSlots() {
-    guard lacksSlots, !slotNeed.waitsForLayout, let onAskForSlot, !slots.isBaked else { return }
+    guard lacksSlots, !slotNeed.waitsForLayout, let onAskForSlot, !cells.slots.isBaked else { return }
     // The next layout gives the new slots to the cells that wait.
-    if cellsWait && slots.hasFree { return }
+    if cells.isShort && cells.slots.hasFree { return }
     guard hasPerformedInitialLoad, !needsReload, !metrics.emptyRowsChanged else { return }
-    let cells = visibleCells
-    let bare = cells.reduce(0) { count, cell in
+    let shown = visibleCells
+    let bare = shown.reduce(0) { count, cell in
       guard let cell = cell as? BakeListSlotCell, cell.hostedSlotView != nil, cell.boundRow >= 0 else { return count + 1 }
       return count
     }
     let short = metrics.emptyRuns.short
-    guard slotNeed.canGrow(bare: bare, short: short, slots: slots.count) else { return }
-    let bound = Set(slotOwners.values.map(\.boundRow).filter { $0 >= 0 })
+    guard slotNeed.canGrow(bare: bare, short: short, slots: registeredSlotCount) else { return }
+    let bound = Set(cells.owners.values.map(\.boundRow).filter { $0 >= 0 })
     if metrics.dynamicHeight && !bound.allSatisfy({ metrics.isMeasured($0) }) { return }
     slotNeed.startLook()
-    for row in cells.compactMap({ indexPath(for: $0)?.item }).sorted() where row < metrics.itemCount {
+    for row in shown.compactMap({ indexPath(for: $0)?.item }).sorted() where row < metrics.itemCount {
       let closedRun = metrics.isEmpty(row) ? metrics.run(of: row) : nil
       slotNeed.visit(row, hasSlot: bound.contains(row), closedRun: closedRun)
     }
-    let asks = slotNeed.ask(closed: metrics.emptyRuns.shortRows, bound: bound, short: short, slots: slots.count)
+    let asks = slotNeed.ask(closed: metrics.emptyRuns.shortRows, bound: bound, short: short, slots: registeredSlotCount)
     // JavaScript may render at the first bind. The slots that are there then get their rows from the list.
-    for ask in asks where ask.slot >= slots.count { onAskForSlot(ask.slot, ask.row) }
+    for ask in asks where ask.slot >= registeredSlotCount { onAskForSlot(ask.slot, ask.row) }
   }
 }
 #endif
