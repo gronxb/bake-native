@@ -16,7 +16,11 @@ import org.robolectric.annotation.Config
 class BakeListPlaceTest {
     private val table = JSONObject(File("../../../docs/design/list-place/cases.json").readText())
     private val viewport = table.getDouble("viewport").toFloat()
-    private val cases = table.getJSONArray("cases").let { all -> List(all.length()) { all.getJSONObject(it) } }
+    private val cases = table.objects("cases")
+    /** The same with rows that are 0 high. */
+    private val zero = JSONObject(File("../../../docs/design/list-place/zero.json").readText())
+
+    private fun JSONObject.objects(name: String) = getJSONArray(name).let { all -> List(all.length()) { all.getJSONObject(it) } }
 
     private fun JSONArray.floats() = List(length()) { getDouble(it).toFloat() }
 
@@ -58,7 +62,8 @@ class BakeListPlaceTest {
 
     @Test
     fun theListIsWhereChromiumHasIt() {
-        for (case in cases) {
+        assertEquals("SETUP", viewport, zero.getDouble("viewport").toFloat(), 0f)
+        for (case in cases + zero.objects("cases")) {
             val offset = offsetAfter(case) { it.getInt(0) to it.getInt(1) }
             val name = "${case.getString("start")}: ${case.getString("name")}"
             assertEquals(name, case.getDouble("expected").toFloat(), offset, 0.01f)
@@ -125,17 +130,6 @@ class BakeListPlaceTest {
         }
         assertEquals(emptyList<String>(), wrong)
         assertEquals(13, all.length())
-    }
-
-    @Test
-    fun aRowThatIsNotHighKeepsTheEstimateAndAsksForNothing() {
-        val list = BakeListMetrics()
-        list.setFlags(LIST_FLAG_DYNAMIC_HEIGHT)
-        list.setViewportExtent(viewport)
-        list.setConfig(30, 50f)
-        repeat(3) { assertTrue(!list.recordMeasuredExtent(3, 0f).changed) }
-        assertTrue(!list.isMeasured(3))
-        assertEquals(30 * 50f, list.totalExtentDp(), 0.01f)
     }
 
     @Test
