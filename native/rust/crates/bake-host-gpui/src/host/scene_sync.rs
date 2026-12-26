@@ -4,6 +4,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use bake_core::doc::CommitStats;
+use bake_core::list_empty_rows::{LIST_ASKS_FOR_ITEMS, changed_items, newest_items_seq};
 use bake_core::node::Node;
 use bake_core::style_keys::HANDLER_LIST_BIND_ONLY;
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
@@ -207,6 +208,11 @@ impl BakeDesktopHost {
                     events.extend(vl.apply_rows(rows, cfg.item_count, vp_len));
                 }
 
+                // These count in the new rows. The slots are bound again below.
+                if let Some(seq) = vl.last_items_seq.replace(newest_items_seq(node)) {
+                    changed_items(node, seq).for_each(|rows| vl.items_changed(rows));
+                }
+
                 // M2: Detect programmatic `bake_node_scroll_to` (including pre-first-commit non-zero scroll).
                 let node_scroll = if horiz { (*node).scroll_x } else { (*node).scroll_y };
                 let scroll_changed = if is_new {
@@ -230,6 +236,11 @@ impl BakeDesktopHost {
                         vl.last_scroll_index_seq = seq;
                         events.extend(vl.scroll_to_index(index as usize, vp_len));
                     }
+                }
+
+                if vl.asks_for_items && !vl.asked_for_items && self.runtime.is_some() {
+                    vl.asked_for_items = true;
+                    events.push(SlotEvent::Bind { slot_index: LIST_ASKS_FOR_ITEMS as usize, row_pos: 0 });
                 }
 
                 self.sync_list_geometry(node, &mut vl, frame);

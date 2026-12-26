@@ -67,6 +67,8 @@ pub struct GpuiVirtualListState {
     pub last_synced_scroll: f32,
     /// The last change of the rows that this list has, `None` before it looked.
     pub last_rows_seq: Option<u32>,
+    /// The last change of the items that this list has, `None` before it looked.
+    pub last_items_seq: Option<u32>,
     pub last_scroll_index_seq: u32,
     pub item_count: usize,
     pub item_height: f32,
@@ -84,6 +86,10 @@ pub struct GpuiVirtualListState {
     heights: HeightIndex,
     /// An empty row that is to be measured again has no slot.
     empty_row_waits: bool,
+    /// An empty row has no slot, so JavaScript has to say when it gets another item.
+    pub(crate) asks_for_items: bool,
+    /// JavaScript heard that.
+    pub(crate) asked_for_items: bool,
     initialized_sticky: bool,
     /// The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list. That
     /// ends when the reader scrolls, and when rows came or went between the row there and the one that
@@ -130,6 +136,7 @@ impl GpuiVirtualListState {
             scroll_offset: 0.0,
             last_synced_scroll: 0.0,
             last_rows_seq: None,
+            last_items_seq: None,
             last_scroll_index_seq: 0,
             item_count: cfg.item_count,
             item_height,
@@ -144,6 +151,8 @@ impl GpuiVirtualListState {
             row_to_slot,
             heights: HeightIndex::new(cfg.item_count, item_height),
             empty_row_waits: false,
+            asks_for_items: false,
+            asked_for_items: false,
             initialized_sticky: false,
             holds_top: false,
         }
@@ -334,6 +343,18 @@ impl GpuiVirtualListState {
         for other in above..=below {
             if other != row && !self.row_to_slot.contains_key(&other) {
                 self.heights.measure_again(other);
+            }
+        }
+    }
+
+    /// These rows got another item. An empty one that has no slot gets one, to be measured again.
+    pub fn items_changed(&mut self, rows: std::ops::Range<u32>) {
+        if self.heights.empty_rows() == 0 {
+            return;
+        }
+        for row in rows.start as usize..self.item_count.min(rows.end as usize) {
+            if self.row_height(row) == 0.0 && !self.row_to_slot.contains_key(&row) {
+                self.heights.measure_again(row);
             }
         }
     }
@@ -557,6 +578,7 @@ impl GpuiVirtualListState {
         // The slots are what there is: a run too many has none.
         self.empty_row_waits = chosen.waits || chosen.rows.iter().skip(limit).any(|&row| again(row));
         chosen.rows.truncate(limit);
+        self.asks_for_items |= self.heights.empty_rows() > chosen.rows.len();
         chosen.rows.into_iter().map(|row| row as usize).collect()
     }
 

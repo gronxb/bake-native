@@ -3,6 +3,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
+use bake_core::list_empty_rows::{changed_items, newest_items_seq};
 use bake_core::list_place::{
     Keep, RowEdit, RowsCommand, list_rows_command, move_with_rows, newest_rows_seq, row_after_edits, row_that_stays,
     rows_change_between,
@@ -217,6 +218,20 @@ fn a_view_that_is_made_again_starts_at_the_newest_change() {
         assert_eq!(list_rows_command(list, newest_rows_seq(list)), None);
         doc.set_attr(list, "data-bake-list-rows", None);
         assert_eq!(newest_rows_seq(list), 0);
+    }
+}
+
+#[test]
+fn a_list_hears_once_which_rows_got_another_item() {
+    unsafe {
+        let mut doc = mock_doc();
+        let list = doc.create_node(Tag::List);
+        assert_eq!((newest_items_seq(list), changed_items(list, 0).count()), (0, 0));
+        doc.set_attr(list, "data-bake-list-items", Some("3:1:2:40:1"));
+        assert_eq!(newest_items_seq(list), 3);
+        assert_eq!(changed_items(list, 2).collect::<Vec<_>>(), [1..3, 40..41]);
+        assert_eq!(changed_items(list, 3).count(), 0, "once");
+        assert_eq!(changed_items(list, 1).collect::<Vec<_>>(), [0..u32::MAX], "change 2 is missing");
     }
 }
 

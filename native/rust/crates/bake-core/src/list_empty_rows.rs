@@ -5,6 +5,13 @@
 //! A row without a slot cannot say that it grew. So a host marks it as not measured when something tells that
 //! it may have changed. The height stays 0 until the row has a slot and is measured again.
 
+use crate::node::Node;
+use std::ops::Range;
+
+/// A host binds this slot, which does not exist, once a list has an empty row without a slot. From then on
+/// JavaScript says in `data-bake-list-items` which rows get another item (`LIST_ASKS_FOR_ITEMS` there).
+pub const LIST_ASKS_FOR_ITEMS: u32 = 0xffff;
+
 /// Empty rows `from..to` that follow each other.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EmptyRun {
@@ -58,6 +65,32 @@ pub fn choose_empty_rows(runs: &mut [EmptyRun], marked: impl Fn(u32) -> bool, li
     }
     let waits = again.iter().any(|row| !rows.contains(row));
     Chosen { rows, waits }
+}
+
+/// The number of the newest change of the items, 0 without one. A view that is new starts at this number.
+///
+/// # Safety
+/// `list` must be live.
+pub unsafe fn newest_items_seq(list: *const Node) -> u32 {
+    (*list).get_attr("data-bake-list-items").and_then(|items| items.split(':').next()?.parse().ok()).unwrap_or(0)
+}
+
+/// The rows that got another item after change `last_seq`, from
+/// `data-bake-list-items="seq:from:count:from:count:..."`. They count in the rows of now. The attribute has the
+/// newest change alone: with one missing it is every row.
+///
+/// # Safety
+/// `list` must be live.
+pub unsafe fn changed_items(list: *const Node, last_seq: u32) -> impl Iterator<Item = Range<u32>> {
+    let newest = newest_items_seq(list);
+    let all = (newest > last_seq.saturating_add(1)).then_some(0..u32::MAX);
+    let items = if newest == last_seq.saturating_add(1) { (*list).get_attr("data-bake-list-items") } else { None };
+    let mut numbers = items.unwrap_or("").split(':').skip(1).map_while(|part| part.parse::<u32>().ok());
+    let runs = std::iter::from_fn(move || {
+        let from = numbers.next()?;
+        Some(from..from.saturating_add(numbers.next()?))
+    });
+    all.into_iter().chain(runs)
 }
 
 #[cfg(test)]
