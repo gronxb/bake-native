@@ -220,7 +220,7 @@ internal object BakeFontRegistry {
             val start = at
             while (at < order.size && order[at] >= 0 && manifestRules[order[at]].familyLower == family) at++
             if (at - start == 1 && BakeTypefaceCache.isDefaultFont(family)) {
-                fonts.add(defaultFont(family, weight, italic))
+                fonts.add(defaultFont(weight, italic))
             } else {
                 for (i in start until at) fonts.add(bundledFont(manifestRules[order[i]], weight, italic, fontSynthesis))
             }
@@ -236,21 +236,22 @@ internal object BakeFontRegistry {
         ) { instantiateRule(rule, weight, italic, fontSynthesis) }
     }
 
-    private fun defaultFont(family: String, weight: Int, italic: Boolean): BakeListedFont {
+    /** Its name is the one the app set, as for a text that needs no other font. */
+    private fun defaultFont(weight: Int, italic: Boolean): BakeListedFont {
         val glyphs by lazy(LazyThreadSafetyMode.NONE) { BakeTypefaceCache.glyphs(weight, italic) }
-        return BakeListedFont(family, { glyphs.has(it) }, hasSpace = true, isDefault = true) { null }
+        return BakeListedFont(BakeTypefaceCache.currentDefaultFamily(), { glyphs.has(it) }, hasSpace = true, isDefault = true) { null }
     }
 
     /** A font that the app registered itself, or a generic family. */
     private fun platformFont(family: String, weight: Int, italic: Boolean, fontSynthesis: Int): BakeListedFont? {
         val lower = family.lowercase(Locale.US)
-        if (BakeTypefaceCache.isDefaultFont(lower)) return defaultFont(lower, weight, italic)
+        if (BakeTypefaceCache.isDefaultFont(lower)) return defaultFont(weight, italic)
         val generic = lower.removePrefix("ui-")
         val base = when (generic) {
             "monospace" -> Typeface.MONOSPACE
             "serif" -> Typeface.SERIF
             "sans-serif" -> Typeface.SANS_SERIF
-            else -> return BakeTypefaceCache.registeredFont(lower, weight, italic, fontSynthesis)
+            else -> return BakeTypefaceCache.registeredFont(family, weight, italic, fontSynthesis)
         }
         val typeface = resolveGenericTypeface(lower, base, weight, italic)
         return BakeListedFont(lower, BakeSystemGlyphs(generic, typeface), hasSpace = true, isDefault = false) { typeface }

@@ -146,7 +146,7 @@ pub(super) fn paint_custom_face_text(
             }
         }
         if let Some((img, ox, oy, iw, ih, _, _, _)) =
-            svg_cache.borrow_mut().get_or_raster_font_line(key, || {
+            svg_cache.borrow_mut().get_or_raster_font_line(p.rec.node_ptr, key, || {
                 raster_line(eff_argb, colors.ink)
             })
         {
