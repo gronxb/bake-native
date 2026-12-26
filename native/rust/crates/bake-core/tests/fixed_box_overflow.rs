@@ -517,6 +517,8 @@ fn other_words_change_the_size_of_a_text_that_its_flex_box_shrinks() {
             ("width: 100px; height: 20px", format!("width: 60px; height: 80px; {lines}"), "one two three four five", 1),
             ("width: 40px; height: 120px; flex-direction: row", format!("width: 100px; height: 100px; min-width: 0; {font}"), "aaaaaaaa", 0),
             ("width: 100px; height: 20px", format!("width: 60px; height: 80px; min-height: 0; {lines}"), "one two three four five", 0),
+            // Its maximum makes it smaller, not the row.
+            ("width: 40px; height: 120px; flex-direction: row", format!("width: 100px; max-width: 30px; height: 100px; {font}"), "aaaa", 0),
         ] {
             let page = |words: &str| {
                 let mut doc = mock_doc();

@@ -89,7 +89,7 @@ impl DocCore {
             hides_overflow: self.layout.hides_overflow(id),
             ascii: laid_out.is_none_or(str::is_ascii),
             letters: 0,
-            shrunk: self.layout.is_shrunk(id, n.computed.width, n.computed.height),
+            shrunk: self.layout.is_shrunk(id, &n.computed),
         };
         // Without words a flex container has no item, and with words it has one that needs a place. Of the other kinds
         // of nodes nobody says when their font changes, and in other white space a tab is more than one letter.

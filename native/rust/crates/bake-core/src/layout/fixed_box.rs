@@ -2,7 +2,7 @@
 //! by another amount than the content of the last layout. That amount is in the scroll range of every box around it
 //! (CSS Overflow 3 §2.2).
 use super::*;
-use crate::style::Dim;
+use crate::style::{Dim, StyleComputed};
 use taffy::style::{CoreStyle, FlexDirection, Overflow};
 
 /// What the last layout says about the content of a leaf.
@@ -96,7 +96,7 @@ impl TaffyLayout {
 
     /// Whether a flex container made the box smaller than its style says, but not smaller than its longest word, or than
     /// its lines in a column (CSS Flexbox §4.5): then its size depends on its words.
-    pub(crate) fn is_shrunk(&self, id: LayoutNodeId, width: Dim, height: Dim) -> bool {
+    pub(crate) fn is_shrunk(&self, id: LayoutNodeId, css: &StyleComputed) -> bool {
         let Some(outer) = self.tree.parent(id) else { return false };
         let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return false };
         let (Ok(o), Ok(around)) = (self.tree.layout(outer), self.tree.style(outer)) else { return false };
@@ -112,16 +112,18 @@ impl TaffyLayout {
                 l.padding.top + l.padding.bottom + l.border.top + l.border.bottom
             }
         };
-        let (used, room, min, declared) = if row {
-            (l.size.width, o.size.width, style.min_size.width, width)
+        let (used, room, min, declared, max) = if row {
+            (l.size.width, o.size.width, style.min_size.width, css.width, css.max_width)
         } else {
-            (l.size.height, o.size.height, style.min_size.height, height)
+            (l.size.height, o.size.height, style.min_size.height, css.height, css.max_height)
         };
-        let declared = match declared {
+        let length = |size: Dim| match size {
             Dim::Point(size) => self.grid.cut(size),
             Dim::Percent(part) => (room - sides(o)) * part / 100.0,
-            _ => return false,
+            _ => f32::INFINITY,
         };
+        // A box at its maximum is not shrunk.
+        let declared = length(declared).min(length(max));
         let own = if style.box_sizing == taffy::BoxSizing::ContentBox { sides(l) } else { 0.0 };
         min.is_auto() && used + NOISE < declared + own
     }
