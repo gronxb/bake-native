@@ -371,6 +371,15 @@ extension BakeNativeRootView {
     }
   }
 
+  func handleReduceMotionChange() {
+    let before = lastEnvMedia
+    syncEnvironment()
+    guard lastEnvMedia != before, let doc, viewportSize.width > 0 && viewportSize.height > 0 else { return }
+    _ = doc.use { core in bake_native_doc_commit(core, Float(viewportSize.width), Float(viewportSize.height)) }
+    _ = settlePendingLayoutUpdates(doc: doc)
+    syncPostCommitChrome()
+  }
+
   private func environmentFontScale() -> Float {
     let effectiveTraits = window?.traitCollection ?? traitCollection
     let bodyPt = UIFont.preferredFont(forTextStyle: .body, compatibleWith: effectiveTraits).pointSize
@@ -403,6 +412,11 @@ extension BakeNativeRootView {
     host.textScale = CGFloat(scale)
     let rtl: UInt8 = locale.isRightToLeft ? 1 : 0
     let fontScale = environmentFontScale()
+    let media = BakeRootLayoutLogic.deviceMedia(reducedMotion: UIAccessibility.isReduceMotionEnabled)
+    if lastEnvMedia != media {
+      lastEnvMedia = media
+      doc.use { core in bake_native_doc_set_device_media(core, media) }
+    }
     let envChanged = lastEnvDark != dark || lastEnvScale != scale || lastEnvRtl != rtl
     let fontChanged = abs(lastEnvFontScale - fontScale) > 0.0001
     if !envChanged && !fontChanged {

@@ -14,6 +14,7 @@ pub mod dialogs;
 pub mod element;
 pub mod console;
 pub mod color_scheme;
+mod device_media;
 mod control_paint;
 mod decorations;
 pub mod drawn_text;

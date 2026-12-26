@@ -177,6 +177,15 @@ pub unsafe extern "C" fn bake_native_doc_set_environment(
 
 /// # Safety
 /// Use a live doc or null. Serialize calls without reentry and keep the host alive through free.
+/// `bits` is that of [`bake_css::DeviceMedia::from_bits`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_set_device_media(doc: *mut NativeDoc, bits: u8) {
+    let Some(doc) = doc.as_mut() else { return };
+    doc.set_device_media(bake_css::DeviceMedia::from_bits(bits));
+}
+
+/// # Safety
+/// Use a live doc or null. Serialize calls without reentry and keep the host alive through free.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_doc_invalidate_font_metrics(doc: *mut NativeDoc) {
     if let Some(doc) = doc.as_mut() {

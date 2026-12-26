@@ -238,6 +238,9 @@ bake_commit_stats bake_native_doc_commit(BakeNativeDoc *, float w, float h);
 int32_t bake_native_doc_load_baked(BakeNativeDoc *, const uint8_t *, size_t);
 void bake_native_doc_set_environment(BakeNativeDoc *, uint8_t dark, float dpr, uint8_t rtl,
                                     const char *locale, size_t locale_len);
+/* Before a first screen is loaded, and again when it changes: 1 reduced motion; hover 2, fine 4 and
+ * coarse 8 of the primary pointer; hover 16, fine 32 and coarse 64 of any pointer. */
+void bake_native_doc_set_device_media(BakeNativeDoc *, uint8_t bits);
 /* Separate from BakeCHostVTable.ctx. Keep ctx and callbacks live through replacement
  * or free. Copy borrowed inputs and dispatch motion events only after tick returns. */
 typedef uint8_t (*BakeNativeFontMetrics)(void *, float, uint16_t, float *, float *, float *);

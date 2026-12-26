@@ -25,6 +25,11 @@ impl DocCore {
         env
     }
 
+    /// What the host said last with [`DocCore::set_device_media`].
+    pub fn device_media(&self) -> bake_css::DeviceMedia {
+        self.css.environment().0.device
+    }
+
     /// `on`: a `MediaQueryList` has a listener. Nothing is noted for JavaScript without one.
     pub fn watch_media(&mut self, on: bool) {
         self.media_watch = on.then(|| self.css.environment().1);

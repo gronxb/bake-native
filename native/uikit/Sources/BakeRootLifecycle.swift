@@ -163,7 +163,16 @@ extension BakeNativeRootView {
         self.sendHostEventValue("__bakeAppState", payload: "active")
       }
     }
-    visibilityObservers = [appBgObs, appFgObs, sceneBgObs, sceneFgObs, appResignObs, appActiveObs]
+    let motionObs = NotificationCenter.default.addObserver(
+      forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.handleReduceMotionChange()
+      }
+    }
+    visibilityObservers = [appBgObs, appFgObs, sceneBgObs, sceneFgObs, appResignObs, appActiveObs, motionObs]
   }
 
   #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
@@ -194,6 +203,7 @@ extension BakeNativeRootView {
     lastEnvScale = 0
     lastEnvRtl = 255
     lastEnvFontScale = 0
+    lastEnvMedia = nil
     createDocument()
     if hasExplicitSafeAreaInsets, let doc {
       let insets = lastReportedCssSafeInsets

@@ -396,6 +396,15 @@ impl BakeDesktopHost {
         unsafe { self.doc.set_environment(dark, dpr, rtl, locale) };
     }
 
+    /// Returns whether it is new. The caller commits.
+    pub fn set_device_media(&mut self, device: bake_css::DeviceMedia) -> bool {
+        let new = self.doc.device_media() != device;
+        if new {
+            unsafe { self.doc.set_device_media(device) };
+        }
+        new
+    }
+
     pub fn set_font_scale(&mut self, font_scale: f32) -> bool {
         let prev = self.doc.font_scale;
         unsafe { self.doc.set_font_scale(font_scale) };

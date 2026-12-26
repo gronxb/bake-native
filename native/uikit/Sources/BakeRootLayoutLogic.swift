@@ -125,6 +125,13 @@ enum BakeRootLayoutLogic {
     return tabBarBottomInset - systemBottom
   }
 
+  /// The media features of the device, in the bits of `bake_native_doc_set_device_media`. A finger is the only pointer, as
+  /// in Safari: a mouse or a trackpad on an iPad changes nothing.
+  static func deviceMedia(reducedMotion: Bool) -> UInt8 {
+    let coarse: UInt8 = 8, anyCoarse: UInt8 = 64
+    return coarse | anyCoarse | (reducedMotion ? 1 : 0)
+  }
+
   static func clampedFontScale(override: Float?, bodyPointSize: CGFloat) -> Float {
     if let override, override.isFinite, override > 0 {
       return min(max(override, 0.5), 4.0)

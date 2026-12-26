@@ -132,6 +132,7 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
     host.fixed_dark = config.dark;
     let starts_dark = config.dark.unwrap_or_else(crate::color_scheme::system_is_dark);
     host.set_environment(starts_dark, 2.0, false, "en-US");
+    host.set_device_media(crate::device_media::read());
     let font_scale_locked = crate::font_scale::has_explicit_font_scale(config.font_scale);
     let initial_font_scale = crate::font_scale::resolve_font_scale(config.font_scale);
     host.set_font_scale(initial_font_scale);

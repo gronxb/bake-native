@@ -304,6 +304,7 @@ public final class BakeNativeRootView: UIView {
   var lastEnvScale: Float = 0
   var lastEnvRtl: UInt8 = 255
   var lastEnvFontScale: Float = 0
+  var lastEnvMedia: UInt8?
   static let cachedLocaleIdentifier: String = Locale.current.identifier
 
   var lastDispatchedScrollX: CGFloat = -.greatestFiniteMagnitude

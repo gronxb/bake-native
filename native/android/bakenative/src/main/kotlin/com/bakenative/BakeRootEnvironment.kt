@@ -11,6 +11,8 @@ import android.graphics.Color
 internal class BakeRootEnvironment {
     var dark = false
     var fontScale = 1f
+    var media = -1
+    val motion = BakeMotionWatch()
 }
 
 private fun BakeNativeRootView.isNight(): Boolean =
@@ -28,6 +30,8 @@ internal fun BakeNativeRootView.syncEnvironmentFromContext(): Boolean {
     // All of them: the core measures the text again when this value changes.
     val languages = context.resources.configuration.locales.toLanguageTags().ifEmpty { "en-US" }
     nativeSetEnvironment(h, environment.dark, density, locale.rtl, languages)
+    environment.media = deviceMediaNow(context)
+    nativeSetDeviceMedia(h, environment.media)
     return withDeferredListSync { nativeSetFontScale(h, environment.fontScale) }
 }
 
@@ -41,5 +45,7 @@ internal fun BakeNativeRootView.followConfiguration() {
 /** Before it was in the window the root heard of no change. Its texts look for themselves. */
 internal fun BakeNativeRootView.catchUpWithConfiguration() {
     val languages = host.measurer.useLanguagesOf(context)
-    if (languages || environment.dark != isNight() || environment.fontScale != fontScaleNow()) followConfiguration()
+    if (languages || environment.dark != isNight() || environment.fontScale != fontScaleNow() ||
+        environment.media != deviceMediaNow(context)
+    ) followConfiguration()
 }
