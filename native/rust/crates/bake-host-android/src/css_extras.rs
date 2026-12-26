@@ -112,6 +112,7 @@ pub(crate) unsafe fn sync_android_css_extras(inst: &AndroidDirectInstance) {
         inst.effects_cache.borrow_mut().remove(&id);
         inst.text_extras_cache.borrow_mut().remove(&id);
         inst.list_rows_seq_cache.borrow_mut().remove(&id);
+        inst.list_items_seq_cache.borrow_mut().remove(&id);
         inst.list_scroll_index_seq_cache.borrow_mut().remove(&id);
     }
     let root = inst.doc.root;
@@ -139,6 +140,7 @@ unsafe fn walk_node(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: *mut N
         sync_text_extras(inst, env, node);
         if n.effective_view_kind() == VIEW_KIND_LIST {
             sync_list_commands_for_view(inst, env, n);
+            sync_list_items(inst, env, n);
         }
     }
 
@@ -347,6 +349,34 @@ unsafe fn sync_text_extras(inst: &AndroidDirectInstance, env: &mut JNIEnv, node:
     } else {
         cache.insert(view_key, next);
     }
+}
+
+/// The rows that got another item, after the rows that came or went: they count in the new rows.
+unsafe fn sync_list_items(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: &Node) {
+    let newest = bake_core::list_empty_rows::newest_items_seq(node);
+    let sent = *inst.list_items_seq_cache.borrow_mut().entry(node.view as usize).or_insert(newest);
+    if newest <= sent {
+        return;
+    }
+    let number = |row: u32| jint::try_from(row).unwrap_or(jint::MAX);
+    let rows: Vec<jint> = bake_core::list_empty_rows::changed_items(node, sent)
+        .flat_map(|rows| [number(rows.start), number(rows.end)])
+        .collect();
+    let view_obj = inst.view(env, node.view);
+    if view_obj.is_null() {
+        return;
+    }
+    let v = env.auto_local(view_obj);
+    let Ok(array) = env.new_int_array(rows.len() as jint) else { return };
+    let array = env.auto_local(array);
+    let _ = env.set_int_array_region(&array, 0, &rows);
+    let _ = env.call_method_unchecked(
+        inst.host_ref.as_obj(),
+        METHODS.get().unwrap().apply_list_items,
+        ReturnType::Primitive(Primitive::Void),
+        &[JValue::Object(&v).as_jni(), JValue::Object(&array).as_jni()],
+    );
+    inst.list_items_seq_cache.borrow_mut().insert(node.view as usize, newest);
 }
 
 unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: &Node) {

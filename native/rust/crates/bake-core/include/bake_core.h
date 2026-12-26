@@ -97,6 +97,13 @@ typedef struct bake_node bake_node;
 #define BAKE_LIST_FLAG_ALIGN_END       (1u << 2)
 #define BAKE_LIST_FLAG_INVERTED        (1u << 3)
 
+/* The slot that a host binds to say something of the empty rows of a list. No list has it. */
+#define BAKE_LIST_ASKS_FOR_ITEMS 0xffffu
+/* What it says, in place of the row: an empty row has no slot, no row is empty any more, a closed section stays closed. */
+#define BAKE_LIST_NEWS_ASK       0u
+#define BAKE_LIST_NEWS_STOP      1u
+#define BAKE_LIST_NEWS_NO_SLOT   2u
+
 /* Accessibility flags bitmask for bake_a11y_props.flags */
 #define BAKE_A11Y_HIDDEN       (1u << 0)
 #define BAKE_A11Y_DISABLED     (1u << 1)

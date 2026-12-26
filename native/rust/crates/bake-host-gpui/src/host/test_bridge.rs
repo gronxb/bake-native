@@ -7,7 +7,6 @@ use bake_core::node::Node;
 use bake_core::paint_order::passed_scroll;
 use bake_core::style_keys::HANDLER_PRESS;
 use bake_core::tags::Tag;
-use bake_jsi::JsiValue;
 
 use super::BakeDesktopHost;
 use crate::drawn_text::DrawnText;
@@ -334,31 +333,12 @@ impl BakeDesktopHost {
             return None;
         }
         let id = unsafe { u64::from((*target).layout_id) };
-        let (old_x, old_y) = unsafe { ((*target).scroll_x, (*target).scroll_y) };
-        unsafe {
-            if (*target).is_root {
-                self.set_live_scroll(target, x, y);
-            } else {
-                self.doc.scroll_to(target, x, y, false);
-            }
-        }
+        unsafe { self.doc.scroll_to(target, x, y, false) };
         self.commit_current();
         let target = self.live_node(id)?;
         let offset = unsafe { ((*target).scroll_x, (*target).scroll_y) };
-        if target == self.doc.root {
-            if offset.1 != old_y {
-                self.notify_page_scroll(offset.1);
-            }
-        } else if offset.0 != old_x || offset.1 != old_y {
-            if let Some(rt) = &self.runtime {
-                let payload = JsiValue::Object(vec![
-                    ("x".to_owned(), JsiValue::Number(offset.0 as f64)),
-                    ("y".to_owned(), JsiValue::Number(offset.1 as f64)),
-                ]);
-                rt.dispatch_event(target, "scroll", offset.1 as f64, Some(&payload));
-            }
-            self.commit_current();
-        }
+        // The app hears of it in a frame.
+        self.commit_frame();
         Some(offset)
     }
 

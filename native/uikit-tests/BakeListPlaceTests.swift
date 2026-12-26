@@ -57,6 +57,9 @@ final class BakeListPlaceTests: XCTestCase {
 
   private func table() throws -> Table { try decode("cases.json") }
 
+  /// The same with rows that are 0 high.
+  private func zeroTable() throws -> Table { try decode("zero.json") }
+
   private func decode<Value: Decodable>(_ name: String) throws -> Value {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent()
@@ -171,8 +174,10 @@ final class BakeListPlaceTests: XCTestCase {
 
   func testTheListIsWhereChromiumHasIt() throws {
     let table = try table()
-    XCTAssertEqual(table.cases.count, 59)
-    for c in table.cases {
+    let zero = try zeroTable()
+    XCTAssertEqual([table.cases.count, zero.cases.count], [59, 30])
+    XCTAssertEqual(table.viewport, zero.viewport, "SETUP")
+    for c in table.cases + zero.cases {
       let got = offset(after: c, viewport: table.viewport, keep: c.keep)
       XCTAssertEqual(got, c.expected, accuracy: 0.01, "\(c.start): \(c.name)")
     }

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
+import { LIST_ASKS_FOR_ITEMS } from './signal/schema.js';
 import {
   LIST_FLAG_ALIGN_END,
   LIST_FLAG_DYNAMIC_HEIGHT,
   LIST_FLAG_INVERTED,
   LIST_FLAG_STICKY_BOTTOM,
   encodeListFlags,
+  validateListProp,
   validateListProps,
 } from './list-contract.js';
 
@@ -62,4 +64,14 @@ test('validateListProps fails closed on missing, conflicting, or invalid props',
     () => validateListProps({ ...base, itemHeight: 48, horizontal: true } as any),
     /Unsupported List prop "horizontal"/,
   );
+});
+
+test('no List has the slot that a host binds to speak of its empty rows', () => {
+  for (const key of ['initialCount', 'poolSize']) {
+    const set = (value: number) => () => validateListProp(key, value, { allowOctaneExtras: true });
+    assert.doesNotThrow(set(LIST_ASKS_FOR_ITEMS - 1));
+    for (const value of [LIST_ASKS_FOR_ITEMS, LIST_ASKS_FOR_ITEMS + 1]) {
+      assert.throws(set(value), new RegExp(`${key} must be a positive integer below 65535`));
+    }
+  }
 });

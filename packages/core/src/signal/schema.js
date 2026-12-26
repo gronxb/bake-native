@@ -36,6 +36,10 @@ export const HANDLER_PRESS_STATE = 1 << 20;
 export const HANDLER_KEYBOARD_SCROLL = 1 << 21;
 export const HANDLER_PARENT_LAYOUT = 1 << 22;
 export const HANDLER_BUTTON = 1 << 23;
+export const LIST_ASKS_FOR_ITEMS = 0xffff;
+export const LIST_NEWS_ASK = 0;
+export const LIST_NEWS_STOP = 1;
+export const LIST_NEWS_NO_SLOT = 2;
 export const KIND_TABLE_VERSION = 4;
 
 export const TAG_NAMES = [

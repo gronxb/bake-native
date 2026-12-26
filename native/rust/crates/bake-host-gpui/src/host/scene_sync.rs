@@ -4,9 +4,11 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use bake_core::doc::CommitStats;
+use bake_core::list_empty_rows::{changed_items, newest_items_seq};
 use bake_core::node::Node;
-use bake_core::style_keys::HANDLER_LIST_BIND_ONLY;
+use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, LIST_ASKS_FOR_ITEMS};
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
+use bake_host::NativeHostConfig;
 use bake_jsi::JsiValue;
 
 use crate::a11y::{A11yAnnouncement, DesktopA11yNode, build_desktop_a11y_tree};
@@ -36,6 +38,16 @@ impl BakeDesktopHost {
     }
 
     pub fn commit_current(&mut self) -> CommitStats {
+        self.commit_page(false)
+    }
+
+    /// The commit of a drawn frame. Only it tells the app of scrolls, so there is one event per frame.
+    pub fn commit_frame(&mut self) -> CommitStats {
+        self.doc.host.scrolled.frame_starts();
+        self.commit_page(true)
+    }
+
+    fn commit_page(&mut self, frame: bool) -> CommitStats {
         let w = self.doc.viewport_w;
         let h = self.doc.viewport_h;
         let mut last_stats = CommitStats::default();
@@ -58,7 +70,7 @@ impl BakeDesktopHost {
             }
             if !mutated || pass == 2 {
                 last_stats = unsafe { self.doc.commit(w, h) };
-                let _ = self.sync_virtual_lists();
+                self.sync_lists_for_this_frame();
                 break;
             }
         }
@@ -66,13 +78,13 @@ impl BakeDesktopHost {
         // Handing focus back runs the page's blur and focus handlers, which may change the page.
         if self.return_focus_after_sheet() {
             last_stats = unsafe { self.doc.commit(w, h) };
-            let _ = self.sync_virtual_lists();
+            self.sync_lists_for_this_frame();
         }
         // Focus the page moved itself (`element.focus()`, `blur()`, a dialog handing it back) or
         // that a commit took from a hidden node reaches its blur and focus handlers too, which may change the page.
         if self.report_focus() {
             last_stats = unsafe { self.doc.commit(w, h) };
-            let _ = self.sync_virtual_lists();
+            self.sync_lists_for_this_frame();
         }
         // An `onLayout` handler may change the page too. If that changes another observed box in the
         // host's commit, the next commit reports it.
@@ -81,12 +93,12 @@ impl BakeDesktopHost {
         {
             rt.dispatch_layout();
             last_stats = unsafe { self.doc.commit(w, h) };
-            let _ = self.sync_virtual_lists();
+            self.sync_lists_for_this_frame();
         }
-        // A handler that answers with a shorter content is heard at the next commit.
-        if self.report_limited_scrolls() {
+        // A handler that scrolls is heard in the next frame.
+        if frame && self.tell_scrolls() {
             last_stats = unsafe { self.doc.commit(w, h) };
-            let _ = self.sync_virtual_lists();
+            self.sync_lists_for_this_frame();
         }
         let doc = &self.doc;
         self.text_edits.retain(|&id, _| unsafe {
@@ -121,6 +133,14 @@ impl BakeDesktopHost {
                 let cur_x = (*root).scroll_x;
                 self.set_live_scroll(root, cur_x, clamped_y);
             }
+        }
+    }
+
+    /// The last look at the lists in a commit. Rows that got a slot in it are measured in the next frame, also
+    /// when nobody touches the page.
+    fn sync_lists_for_this_frame(&mut self) {
+        if self.sync_virtual_lists() {
+            self.doc.host.request_frame();
         }
     }
 
@@ -180,9 +200,10 @@ impl BakeDesktopHost {
                     for (slot_idx, &slot_child) in (*node).children.iter().enumerate() {
                         if let Some(row) = vl.slot_to_row.get(slot_idx).copied().flatten() {
                             if row < vl.item_count {
-                                let sf = (*slot_child).applied.frame.unwrap_or_default();
+                                // Without a frame the slot was never laid out. A frame that is 0 high is a height.
+                                let Some(sf) = (*slot_child).applied.frame else { continue };
                                 let measured = if horiz { sf.w } else { sf.h };
-                                if measured > 0.0 && vl.update_measured_size(row, measured, vp_len) {
+                                if vl.update_measured_size(row, measured, vp_len) {
                                     any_resized = true;
                                 }
                             }
@@ -195,6 +216,11 @@ impl BakeDesktopHost {
 
                 if let Some(rows) = &rows {
                     events.extend(vl.apply_rows(rows, cfg.item_count, vp_len));
+                }
+
+                // These count in the new rows. The slots are bound again below.
+                if let Some(seq) = vl.last_items_seq.replace(newest_items_seq(node)) {
+                    changed_items(node, seq).for_each(|rows| vl.items_changed(rows));
                 }
 
                 // M2: Detect programmatic `bake_node_scroll_to` (including pre-first-commit non-zero scroll).
@@ -219,6 +245,15 @@ impl BakeDesktopHost {
                     if seq != vl.last_scroll_index_seq {
                         vl.last_scroll_index_seq = seq;
                         events.extend(vl.scroll_to_index(index as usize, vp_len));
+                    }
+                }
+
+                if self.runtime.is_some() {
+                    for news in vl.news_of_empty_rows() {
+                        let news =
+                            SlotEvent::Bind { slot_index: LIST_ASKS_FOR_ITEMS as usize, row_pos: news as usize };
+                        // Before all binds: a render for one of them can bring new data.
+                        pending_dispatches.insert(0, (u64::from((*node).layout_id), (*node).handlers, vec![news]));
                     }
                 }
 
@@ -291,7 +326,7 @@ impl BakeDesktopHost {
         if self.viewport_changed(w, h, dpr) {
             self.set_viewport(w, h, dpr);
         }
-        self.commit_current();
+        self.commit_frame();
         unsafe {
             build_scene_frame_split(
                 &self.doc,

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createListSlotPool, createTimelineLayout, defaultListKey, listRowKey } from '@bake-native/core/host';
+import { LIST_ASKS_FOR_ITEMS, LIST_NEWS_ASK, LIST_NEWS_NO_SLOT, LIST_NEWS_STOP } from './signal/schema.js';
 
 test('plain JS mounts, scrolls and edits a keyed window without replacing physical slots', () => {
   const pool = createListSlotPool(3);
@@ -168,16 +169,16 @@ test('timeline slots follow keys by default and relative positions when recycled
   const data = Array.from({ length: 20 }, (_, id) => ({ id: 'row-' + id }));
   const layout = createTimelineLayout({ count: data.length, estimatedHeight: 40 });
   layout.syncConfig({ data, keyExtractor: defaultListKey, estimatedHeight: 40, overscan: 0 });
-  assert.deepEqual(layout.slotRange(3), { start: 0, end: 3 });
+  assert.deepEqual(layout.slotRows(3), [0, 1, 2]);
   layout.setViewport(80);
   layout.onUserScroll(200);
-  const range = layout.slotRange(3);
-  assert.equal(range.start, 5);
-  assert.equal(layout.slotKeys(range, defaultListKey, false)[1], 'row-6');
-  assert.equal(layout.slotKeys(range, defaultListKey, true)[1], '1');
-  const twins = layout.slotKeys(range, () => 'same', false);
+  const rows = layout.slotRows(3);
+  assert.equal(rows[0], 5);
+  assert.equal(layout.slotKeys(rows, defaultListKey, false)[1], 'row-6');
+  assert.equal(layout.slotKeys(rows, defaultListKey, true)[1], '1');
+  const twins = layout.slotKeys(rows, () => 'same', false);
   assert.equal(twins[0], 'same');
-  assert.equal(new Set(twins).size, range.end - range.start);
+  assert.equal(new Set(twins).size, rows.length);
 });
 
 test('a host bind during first mount or regrowth reaches the new slot exactly once', () => {
@@ -604,4 +605,93 @@ test('slots of a list in a page hear of no rows', () => {
   const pool = createListSlotPool(2);
   pool.update([{ id: 'a' }]);
   assert.equal(pool.update([{ id: 'x' }, { id: 'a' }]).rows, undefined);
+});
+
+test('a native list with an empty row that has no slot hears which rows get another item', () => {
+  const data = [...'abcdef'].map((id) => ({ id }));
+  const again = (rows, at) => rows.map((row, i) => (i === at ? { ...row } : row));
+  const pool = createListSlotPool(3, true);
+  pool.update(data);
+  // Nobody asked: no item is compared.
+  const second = again(data, 4);
+  assert.equal(pool.update(second).items, undefined);
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_ASK });
+  assert.deepEqual(
+    pool.update(second).slots.map((slot) => slot.index),
+    [0, 1, 2],
+  );
+  const third = again(second, 4);
+  assert.equal(pool.prepare(third).items, '1:4:1');
+  assert.equal(pool.prepare(third).items, '1:4:1', 'a render that is thrown away uses up no number');
+  assert.equal(pool.update(third).items, '1:4:1');
+  assert.equal(pool.update([...third]).items, '1:4:1', 'the same items are no new change');
+  assert.equal(pool.update([{ id: 'x' }, ...again(third, 5)]).items, '2:0:1:6:1');
+});
+
+test('a native list without empty rows never hears of items, and one that has none any more stops', () => {
+  const pool = createListSlotPool(3, true);
+  let data = Array.from({ length: 40 }, (_, id) => ({ id }));
+  pool.update(data);
+  const change = (at) => pool.update((data = data.map((row, i) => (i === at ? { ...row } : row)))).items;
+  // The host binds rows far from each other, as during a fling.
+  [0, 20, 39].forEach((position, slot) => pool.onBind({ slot, position }));
+  for (const at of [1, 20, 39]) assert.equal(change(at), undefined);
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_ASK });
+  assert.equal(change(30), '1:30:1');
+  assert.equal(change(39), '2:39:1', 'behind the last slot too: a closed section can be the last one');
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_STOP });
+  assert.equal(change(30), '2:39:1', 'nothing new');
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_ASK });
+  assert.equal(change(5), '3:5:1');
+});
+
+test('a list that is made again, or gets a new host view, hears of items when it is asked again', () => {
+  const ask = { slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_ASK };
+  let data = Array.from({ length: 40 }, (_, id) => ({ id }));
+  const change = (pool) => pool.update((data = data.map((row, i) => (i === 30 ? { ...row } : row)))).items;
+  for (let made = 0; made < 2; made++) {
+    const pool = createListSlotPool(3, true);
+    pool.update(data);
+    assert.equal(change(pool), undefined, 'a new list was not asked yet');
+    pool.onBind(ask);
+    assert.equal(change(pool), '1:30:1');
+    // A new view of the same list asks too. The numbers go on, so it sees which change is new.
+    pool.onBind(ask);
+    assert.equal(change(pool), '2:30:1');
+    // React takes the effects away and runs them again. The view is the same and does not ask twice.
+    pool.dispose();
+    pool.update(data);
+    assert.match(change(pool), /^\d+:30:1$/);
+    pool.onBind({ ...ask, position: 1 });
+    const last = pool.update(data).items;
+    assert.equal(change(pool), last, 'one end is enough');
+  }
+});
+
+test('a closed section without a slot is a warning, and changes nothing', () => {
+  const pool = createListSlotPool(3, true);
+  const data = Array.from({ length: 40 }, (_, id) => ({ id }));
+  pool.update(data);
+  const [warn, warnings] = [console.warn, []];
+  console.warn = (text) => warnings.push(text);
+  try {
+    pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_ASK });
+    pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_NO_SLOT });
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /has no slot.*initialCount/);
+  assert.equal(pool.update(data.map((row) => ({ ...row }))).items, '1:0:40');
+});
+
+test('a row that streams names no row of a closed section', () => {
+  const pool = createListSlotPool(24, true);
+  let data = Array.from({ length: 401 }, (_, id) => ({ id }));
+  pool.update(data);
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_ASK });
+  for (let n = 1; n <= 50; n++) {
+    data = [...data.slice(0, 400), { id: 400, text: n }];
+    assert.equal(pool.update(data).items, `${n}:400:1`);
+  }
 });

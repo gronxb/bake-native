@@ -1,6 +1,8 @@
 // Shared fail-closed <List> prop contract and bitflag encoder used by both
 // @bake-native/react and @bake-native/octane (and their build-time compiler checks).
 
+import { LIST_ASKS_FOR_ITEMS } from './signal/schema.js';
+
 export const LIST_FLAG_DYNAMIC_HEIGHT = 1 << 0;
 export const LIST_FLAG_STICKY_BOTTOM = 1 << 1;
 export const LIST_FLAG_ALIGN_END = 1 << 2;
@@ -76,8 +78,14 @@ export function validateListProp(key, value, { allowOctaneExtras = false } = {})
   if (key === 'overscan' && !(Number.isFinite(value) && value >= 0)) {
     throw new Error('List overscan must be a finite nonnegative number of viewports.');
   }
-  if ((key === 'initialCount' || key === 'poolSize') && !(Number.isSafeInteger(value) && value > 0)) {
-    throw new Error(`List ${key} must be a positive integer. Use a deterministic row count for the first frame.`);
+  // One slot number is no slot: with it a host asks for the rows that get another item.
+  if (
+    (key === 'initialCount' || key === 'poolSize') &&
+    !(Number.isSafeInteger(value) && value > 0 && value < LIST_ASKS_FOR_ITEMS)
+  ) {
+    throw new Error(
+      `List ${key} must be a positive integer below ${LIST_ASKS_FOR_ITEMS}. Use a deterministic row count for the first frame.`,
+    );
   }
   if (
     (key === 'renderItem' || key === 'keyExtractor' || key === 'onScroll' || key === 'renderSlot') &&

@@ -3,6 +3,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
+use bake_core::list_empty_rows::{changed_items, newest_items_seq};
 use bake_core::list_place::{
     Keep, RowEdit, RowsCommand, list_rows_command, move_with_rows, newest_rows_seq, row_after_edits, row_that_stays,
     rows_change_between,
@@ -30,7 +31,11 @@ struct Case {
 
 /// The size of the viewport and the cases with edits. The others send no command.
 fn table() -> (f32, Vec<Case>) {
-    let table: Value = serde_json::from_str(include_str!("../../../../../docs/design/list-place/cases.json")).unwrap();
+    let read = |text: &str| -> Value { serde_json::from_str(text).unwrap() };
+    let table = read(include_str!("../../../../../docs/design/list-place/cases.json"));
+    // The same for rows that are 0 high.
+    let zero = read(include_str!("../../../../../docs/design/list-place/zero.json"));
+    assert_eq!(table["viewport"], zero["viewport"]);
     let number = |value: &Value| value.as_f64().unwrap() as f32;
     let numbers = |value: &Value| value.as_array().unwrap().iter().map(number).collect::<Vec<_>>();
     let case = |case: &Value| Case {
@@ -44,7 +49,7 @@ fn table() -> (f32, Vec<Case>) {
         keep: (number(&case["keep"][0]) as i32, number(&case["keep"][1]) as i32),
         expected: number(&case["expected"]),
     };
-    let cases = table["cases"].as_array().unwrap().iter().map(case).filter(|case| !case.edits.is_empty());
+    let cases = [&table, &zero].into_iter().flat_map(|table| table["cases"].as_array().unwrap()).map(case).filter(|case| !case.edits.is_empty());
     (number(&table["viewport"]), cases.collect())
 }
 
@@ -198,7 +203,7 @@ fn rows_between_the_upper_row_and_the_kept_one_end_the_hold() {
         let edits: Vec<_> =
             numbers("edits").chunks(3).map(|e| RowEdit { at: e[0], removed: e[1], added: e[2] }).collect();
         let (old, new) = (numbers("keep")[0], numbers("keep")[1]);
-        assert_eq!(row_that_stays(&edits, upper, upper + 3, true), Keep::Row { old, new }, "{}", case["name"]);
+        assert_eq!(row_that_stays(&edits, upper..=upper + 3, true), Keep::Row { old, new }, "{}", case["name"]);
         assert_eq!(!rows_change_between(&edits, upper, old), case["holds"] == true, "{}", case["name"]);
     }
 }
@@ -213,6 +218,20 @@ fn a_view_that_is_made_again_starts_at_the_newest_change() {
         assert_eq!(list_rows_command(list, newest_rows_seq(list)), None);
         doc.set_attr(list, "data-bake-list-rows", None);
         assert_eq!(newest_rows_seq(list), 0);
+    }
+}
+
+#[test]
+fn a_list_hears_once_which_rows_got_another_item() {
+    unsafe {
+        let mut doc = mock_doc();
+        let list = doc.create_node(Tag::List);
+        assert_eq!((newest_items_seq(list), changed_items(list, 0).count()), (0, 0));
+        doc.set_attr(list, "data-bake-list-changed", Some("3:1:2:40:1"));
+        assert_eq!(newest_items_seq(list), 3);
+        assert_eq!(changed_items(list, 2).collect::<Vec<_>>(), [1..3, 40..41]);
+        assert_eq!(changed_items(list, 3).count(), 0, "once");
+        assert_eq!(changed_items(list, 1).collect::<Vec<_>>(), [0..u32::MAX], "change 2 is missing");
     }
 }
 

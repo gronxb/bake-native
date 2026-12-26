@@ -14,10 +14,11 @@ pub use height_index::HeightIndex;
 
 use std::collections::HashMap;
 
+use bake_core::list_empty_rows::{EmptyRows, EmptyRun, ListPlace};
 use bake_core::list_place::{Keep, RowsCommand, row_after_edits, rows_change_between};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED,
-    BAKE_LIST_FLAG_STICKY_BOTTOM,
+    BAKE_LIST_FLAG_STICKY_BOTTOM, LIST_NEWS_ASK, LIST_NEWS_NO_SLOT, LIST_NEWS_STOP,
 };
 
 /// Distance in logical px from the bottom edge within which `stickyToBottom` stays pinned.
@@ -66,6 +67,8 @@ pub struct GpuiVirtualListState {
     pub last_synced_scroll: f32,
     /// The last change of the rows that this list has, `None` before it looked.
     pub last_rows_seq: Option<u32>,
+    /// The last change of the items that this list has, `None` before it looked.
+    pub last_items_seq: Option<u32>,
     pub last_scroll_index_seq: u32,
     pub item_count: usize,
     pub item_height: f32,
@@ -81,12 +84,24 @@ pub struct GpuiVirtualListState {
     /// Maps row index -> slot_index currently displaying it.
     pub row_to_slot: HashMap<usize, usize>,
     heights: HeightIndex,
+    /// The empty rows that get a slot. It keeps its memory for the next frame.
+    empty: EmptyRows,
+    /// An empty row that is to be measured again has no slot.
+    empty_row_waits: bool,
+    /// An empty row has no slot, so JavaScript has to say when it gets another item.
+    pub(crate) asks_for_items: bool,
+    /// JavaScript heard that.
+    asked_for_items: bool,
+    /// A run near the screen has no slot, and whether JavaScript heard that.
+    short: bool,
+    told_short: bool,
     initialized_sticky: bool,
     /// The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list. That
     /// ends when the reader scrolls, and when rows came or went between the row there and the one that
     /// keeps its place.
     holds_top: bool,
-    /// The row of a `scrollToIndex` that an end of the content limited, or that came before the list had a size.
+    /// The row of a `scrollToIndex` that an end of the content limited, that is to be measured again, or that came
+    /// before the list had a size.
     /// It ends when the rows in view have their height.
     scroll_goal: Option<usize>,
 }
@@ -130,6 +145,7 @@ impl GpuiVirtualListState {
             scroll_offset: 0.0,
             last_synced_scroll: 0.0,
             last_rows_seq: None,
+            last_items_seq: None,
             last_scroll_index_seq: 0,
             item_count: cfg.item_count,
             item_height,
@@ -143,6 +159,12 @@ impl GpuiVirtualListState {
             slot_to_row,
             row_to_slot,
             heights: HeightIndex::new(cfg.item_count, item_height),
+            empty: EmptyRows::default(),
+            empty_row_waits: false,
+            asks_for_items: false,
+            asked_for_items: false,
+            short: false,
+            told_short: false,
             initialized_sticky: false,
             holds_top: false,
             scroll_goal: None,
@@ -309,7 +331,9 @@ impl GpuiVirtualListState {
         let target = self.offset_of_row(row, viewport_len);
         let events = self.scroll_to(target, viewport_len);
         let limited = (target - self.scroll_offset).abs() > 0.5;
-        let waits = limited && self.dynamic_height && !self.rows_in_view_are_measured(viewport_len);
+        // An empty row that is to be measured again pushes the others away, and not itself.
+        let moves = limited || self.heights.waits(row);
+        let waits = moves && self.dynamic_height && !self.rows_in_view_are_measured(viewport_len);
         if waits || viewport_len <= 0.0 {
             self.scroll_goal = Some(row);
         }
@@ -324,17 +348,25 @@ impl GpuiVirtualListState {
 
     fn rows_in_view_are_measured(&self, viewport_len: f32) -> bool {
         let (start, end) = self.window(viewport_len, 0);
+        // The window has the empty rows at one edge alone.
+        let start = (0..start).rev().take_while(|&row| self.row_height(row) == 0.0).last().unwrap_or(start);
         (start..end).all(|row| self.heights.is_measured(row))
     }
 
     /// Record a Taffy-measured size for `row` in dynamic-height mode and preserve the scroll anchor.
-    /// Returns `true` when the row height changed by > 0.5px.
+    /// Returns `true` when the slots have to be bound again: the row height changed by > 0.5px, or the row
+    /// was measured again and others wait for a slot.
     pub fn update_measured_size(&mut self, row: usize, measured: f32, viewport_len: f32) -> bool {
-        if !self.dynamic_height || row >= self.item_count || !measured.is_finite() || measured <= 0.0 {
+        if !self.dynamic_height || row >= self.item_count || !measured.is_finite() || measured < 0.0 {
             return false;
         }
         let pushes = self.pushes_content(row, viewport_len);
+        let was_empty = self.row_height(row) == 0.0;
+        let was_asked_again = self.heights.waits(row);
         let delta = self.heights.set_measured(row, measured);
+        if was_empty && delta.is_some() {
+            self.measure_run_again(row);
+        }
         if let Some(delta) = delta {
             let new_max = self.max_scroll(viewport_len);
             let offset = if self.sticky_to_bottom && self.is_pinned_to_bottom {
@@ -352,13 +384,45 @@ impl GpuiVirtualListState {
         if self.scroll_goal.is_some() && self.rows_in_view_are_measured(viewport_len) {
             self.scroll_goal = None;
         }
-        delta.is_some()
+        delta.is_some() || (was_asked_again && self.empty_row_waits)
+    }
+
+    /// The empty row `row` grew: the empty rows next to it that have no slot may have grown with it.
+    fn measure_run_again(&mut self, row: usize) {
+        let empty = |row: &usize| self.row_height(*row) == 0.0;
+        let above = (0..row).rev().take_while(empty).last().unwrap_or(row);
+        let below = (row + 1..self.item_count).take_while(empty).last().unwrap_or(row);
+        for other in above..=below {
+            if other != row && !self.row_to_slot.contains_key(&other) {
+                self.heights.measure_again(other);
+            }
+        }
+    }
+
+    /// These rows got another item. An empty one that has no slot gets one, to be measured again.
+    pub fn items_changed(&mut self, rows: std::ops::Range<u32>) {
+        if self.heights.empty_rows() == 0 {
+            return;
+        }
+        for row in rows.start as usize..self.item_count.min(rows.end as usize) {
+            if self.row_height(row) == 0.0 && !self.row_to_slot.contains_key(&row) {
+                self.heights.measure_again(row);
+            }
+        }
     }
 
     /// Whether the offset goes along with a new height of `row`, so that the rows in view stay.
     fn pushes_content(&self, row: usize, viewport_len: f32) -> bool {
         let top = self.row_content_offset(row, viewport_len);
         let bottom = top + self.row_height(row);
+        // A row without a height at the edge where the list starts is not in view, unless the list is at its start.
+        if self.row_height(row) == 0.0 {
+            if self.inverted || (self.sticky_to_bottom && !self.holds_top) {
+                let at_start = self.max_scroll(viewport_len) - self.scroll_offset <= 0.5;
+                return at_start || bottom < self.scroll_offset + viewport_len.max(0.0) - 0.5;
+            }
+            return self.scroll_offset > 0.0 && top <= self.scroll_offset + 0.5;
+        }
         // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
         if self.inverted || (self.sticky_to_bottom && !self.holds_top) {
             return bottom <= self.scroll_offset + viewport_len.max(0.0) + 0.5;
@@ -495,13 +559,19 @@ impl GpuiVirtualListState {
             return events;
         }
         let (start, end) = self.visible_range(viewport_len);
+        self.choose_empty_rows(start, end, viewport_len);
+        let empty = &self.empty.rows;
+        let shows = |row: usize| {
+            let in_window = (start..end).contains(&row) && self.heights.row_height(row) > 0.0;
+            in_window || empty.contains(&(row as u32))
+        };
 
-        // 1. Collect free/recyclable slots whose bound row is outside [start, end)
+        // 1. Collect free/recyclable slots whose bound row is not shown.
         let mut free_slots = Vec::new();
         for (slot_idx, row_opt) in self.slot_to_row.iter_mut().enumerate() {
             match *row_opt {
                 None => free_slots.push(slot_idx),
-                Some(r) if r < start || r >= end => {
+                Some(r) if !shows(r) => {
                     self.row_to_slot.remove(&r);
                     *row_opt = None;
                     free_slots.push(slot_idx);
@@ -511,8 +581,9 @@ impl GpuiVirtualListState {
             }
         }
 
-        // 2. Assign free slots to any visible row not yet bound
-        for row in start..end {
+        // 2. Assign free slots to any shown row not yet bound. `choose_empty_rows` leaves enough for rows with a height.
+        let with_height = (start..end).filter(|&row| self.heights.row_height(row) > 0.0);
+        for row in with_height.chain(empty.iter().map(|&row| row as usize)) {
             if self.row_to_slot.contains_key(&row) {
                 continue;
             }
@@ -528,6 +599,83 @@ impl GpuiVirtualListState {
         }
 
         events
+    }
+
+    /// The `LIST_NEWS_*` to bind `LIST_ASKS_FOR_ITEMS` to, each one once.
+    pub(crate) fn news_of_empty_rows(&mut self) -> impl Iterator<Item = u32> + use<> {
+        let asks = if self.asks_for_items { LIST_NEWS_ASK } else { LIST_NEWS_STOP };
+        let asks = (self.asks_for_items != self.asked_for_items).then_some(asks);
+        let short = (self.short && !self.told_short).then_some(LIST_NEWS_NO_SLOT);
+        self.asked_for_items = self.asks_for_items;
+        self.told_short |= self.short;
+        asks.into_iter().chain(short)
+    }
+
+    /// Finds the empty rows that get one of the slots which the rows with a height in `start..end` leave.
+    fn choose_empty_rows(&mut self, start: usize, end: usize, viewport_len: f32) {
+        self.empty_row_waits = false;
+        if self.heights.empty_rows() == 0 {
+            (self.asks_for_items, self.short) = (false, false);
+            self.empty.rows.clear();
+            return;
+        }
+        let place = ListPlace {
+            offset: self.scroll_offset,
+            viewport: viewport_len.max(0.0),
+            max_scroll: self.max_scroll(viewport_len),
+            inverted: self.inverted,
+        };
+        let (mut empty, mut from) = (std::mem::take(&mut self.empty), start);
+        empty.runs.clear();
+        let (mut with_height, mut knows_heights) = (0, true);
+        while from < end {
+            if self.row_height(from) > 0.0 {
+                knows_heights &= self.heights.is_measured(from);
+                (from, with_height) = (from + 1, with_height + 1);
+                continue;
+            }
+            let to = (from..end).find(|&row| self.row_height(row) > 0.0).unwrap_or(end);
+            empty.runs.push(place.run(from as u32, to as u32, self.row_content_offset(from, viewport_len)));
+            from = to;
+        }
+        let limit = self.slot_to_row.len().saturating_sub(with_height);
+        let is_short = empty.runs.len() > limit;
+        if self.heights.waiting_rows() > 0 {
+            self.add_waiting_runs(place, start, end, &mut empty.runs);
+        }
+        let again = |row: u32| self.heights.waits(row as usize);
+        empty.choose(again, limit);
+        // The slots are what there is: a run too many has none.
+        self.empty_row_waits = empty.waits || empty.rows.iter().skip(limit).any(|&row| again(row));
+        empty.rows.truncate(limit);
+        self.asks_for_items |= self.heights.empty_rows() > empty.rows.len();
+        self.short = is_short && knows_heights;
+        self.empty = empty;
+    }
+
+    /// The runs outside `start..end` with a row to measure again, up to a viewport away. They may have a height
+    /// before the reader is there: a scroll that goes over them in one frame would never show their rows.
+    fn add_waiting_runs(&self, place: ListPlace, start: usize, end: usize, runs: &mut Vec<EmptyRun>) {
+        let empty = |row: &usize| self.row_height(*row) == 0.0;
+        let mut add = |from: usize, to: usize| {
+            if (from..to).any(|row| self.heights.waits(row)) {
+                runs.push(place.run(from as u32, to as u32, self.row_content_offset(from, place.viewport)));
+            }
+        };
+        let (mut to, mut left) = (start, place.viewport);
+        while to > 0 && left > 0.0 {
+            let from = (0..to).rev().take_while(empty).last().unwrap_or(to);
+            add(from, to);
+            to = from.saturating_sub(1);
+            left -= self.row_height(to);
+        }
+        let (mut from, mut left) = (end, place.viewport);
+        while from < self.item_count && left > 0.0 {
+            let to = (from..self.item_count).find(|row| !empty(row)).unwrap_or(self.item_count);
+            add(from, to);
+            from = to + 1;
+            left -= self.row_height(to);
+        }
     }
 
     pub(crate) fn viewport_len(&self, w: f32, h: f32) -> f32 {

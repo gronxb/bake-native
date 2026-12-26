@@ -20,7 +20,7 @@ fn pump_once(host: &mut BakeDesktopHost) {
     let _ = host.tick_motion();
     let _ = host.flush_due_timers();
     let _ = host.flush_rafs();
-    host.commit_current();
+    host.commit_frame();
 }
 
 fn scene_contains_text(host: &mut BakeDesktopHost, w: f32, h: f32, dpr: f32, needle: &str) -> bool {

@@ -1,0 +1,83 @@
+package com.bakenative
+
+/**
+ * Which slot shows which row, and who hears of it. A view asks for a slot when it gets a row, and the core and
+ * JavaScript are told. It knows no view: [attach] puts a slot into one, and [isOffscreen] says that one is not laid out.
+ */
+internal class BakeListBinder<S : Any, H : BakeSlotOwner>(
+    private val pool: BakeListSlots<S, H>,
+    private val metrics: BakeListMetrics,
+    private val reports: BakeListReports,
+    private val emptyRows: BakeListEmptyRows,
+    private val attach: (S, H) -> Unit,
+    private val isOffscreen: (H) -> Boolean,
+) {
+    /** JavaScript draws a row in a slot, and hears that a slot shows none. */
+    var onBind: ((slotIndex: Int, row: Int) -> Unit)? = null
+    var onUnbind: ((slotIndex: Int) -> Unit)? = null
+
+    /** False when an empty row finds no slot. */
+    fun bind(view: H, row: Int, again: Boolean = false): Boolean {
+        val slot = slotOf(view, row, again)
+        if (slot < 0) return false
+        view.boundRow = row
+        view.isBound = true
+        pool.bound(view)
+        reports.bound(slot, row)
+        onBind?.invoke(slot, row)
+        emptyRows.bound(row, pool.isFlat(slot, reports.horizontal))
+        return true
+    }
+
+    private fun slotOf(view: H, row: Int, again: Boolean): Int {
+        if (view.slotIndex in 0 until pool.items.size) return view.slotIndex
+        val slot = pool.slotFor(row, view, metrics::isEmpty, again, isOffscreen)
+        if (slot >= 0) give(slot, view)
+        return slot
+    }
+
+    /** The slot [index] goes to [view], away from the view that has it. */
+    fun give(index: Int, view: H) {
+        val before = pool.owners[index]
+        if (before != null && before !== view) {
+            if (before.isBound && metrics.emptyRows > 0) emptyRows.unbound()
+            if (before.unbind(release = true)) unbound(index)
+        }
+        attach(pool.items[index], view)
+        view.slotIndex = index
+        pool.owners[index] = view
+    }
+
+    /** RecyclerView took [view] off the screen for good. */
+    fun recycled(view: H) {
+        val slot = view.slotIndex
+        if (view.unbind() && slot >= 0) unbound(slot)
+    }
+
+    /** The rows from [fromRow] on lose their slots, or all of them. */
+    fun unbindAll(fromRow: Int = -1) {
+        for ((index, view) in pool.owners) {
+            if (view.boundRow >= fromRow && view.unbind() && index in pool.items.indices) unbound(index)
+        }
+    }
+
+    private fun unbound(index: Int) {
+        reports.unbound(index)
+        onUnbind?.invoke(index)
+    }
+
+    /** Tells the core again where each slot is. */
+    fun report() {
+        for (index in 0 until pool.items.size) {
+            val view = pool.owners[index]
+            if (view != null && view.isBound && view.boundRow in 0 until metrics.itemCount) reports.bound(index, view.boundRow)
+            else reports.unbound(index)
+        }
+    }
+
+    /** JavaScript took over a first screen, and heard of no bind before. */
+    fun jsListens() {
+        pool.tellRows { slot, row -> onBind?.invoke(slot, row) }
+        emptyRows.jsListens()
+    }
+}

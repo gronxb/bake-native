@@ -292,6 +292,23 @@ fn a_scroll_to_a_row_near_the_end_ends_at_that_row_when_the_heights_arrive() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Row 20 is 0 high, and its item changes while the reader is far away.
+#[test]
+fn a_scroll_to_an_empty_row_with_a_new_item_waits_for_its_height() {
+    for inverted in [false, true] {
+        let (_, mut list) = list_of_41(inverted);
+        (0..41).for_each(|row| _ = list.update_measured_size(row, if row == 20 { 0.0 } else { 40.0 }, 120.0));
+        list.scroll_to_index(if inverted { 0 } else { 40 }, 120.0);
+        list.items_changed(20..21);
+        list.scroll_to_index(20, 120.0);
+        assert!(list.row_to_slot.contains_key(&20), "SETUP: the row has a slot");
+        list.update_measured_size(20, 40.0, 120.0);
+        let top = list.row_content_offset(20, 120.0) - list.scroll_offset;
+        assert_eq!(top, if inverted { 80.0 } else { 0.0 }, "inverted {inverted}");
+        assert!(list.scroll_goal.is_none(), "it is over");
+    }
+}
+
 #[test]
 fn a_scroll_to_a_row_before_the_list_has_a_size_ends_at_that_row() {
     let mut wrong = Vec::new();
@@ -334,7 +351,7 @@ fn a_scroll_to_a_row_goes_along_with_that_row_when_rows_come_or_go() {
                     if !by_row {
                         list.scroll_to(list.scroll_offset, viewport);
                     }
-                    let keep = row_that_stays(edits, 38, 40, false);
+                    let keep = row_that_stays(edits, 38..=40, false);
                     cfg.item_count = 41 + edits[0].added as usize - edits[0].removed as usize;
                     let rows = RowsCommand { seq: 1, edits: edits.clone(), keep };
                     list.apply_rows(&rows, cfg.item_count, viewport);
@@ -453,8 +470,192 @@ fn the_hold_ends_when_rows_come_or_go_between_the_upper_row_and_the_kept_one() {
 /// `docs/design/list-place/cases.json`: what Chromium does. The core chose the row in `keep`.
 #[test]
 fn the_list_is_where_chromium_has_it_after_rows_came_or_went() {
-    let table: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../../../docs/design/list-place/cases.json")).unwrap();
+    let wrong = not_as_chromium(include_str!("../../../../../../docs/design/list-place/cases.json"));
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+const ZERO: &str = include_str!("../../../../../../docs/design/list-place/zero.json");
+
+/// `docs/design/list-place/zero.json`: the same for rows that are 0 high, or become so.
+#[test]
+fn the_list_is_where_chromium_has_it_with_empty_rows() {
+    let wrong = not_as_chromium(ZERO);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_scroll_to_an_empty_row_ends_where_chromium_has_it() {
+    let table: serde_json::Value = serde_json::from_str(ZERO).unwrap();
+    let viewport = table["viewport"].as_f64().unwrap() as f32;
+    let mut wrong = Vec::new();
+    for case in table["scrolls"].as_array().unwrap() {
+        let rows = case["rows"].as_array().unwrap();
+        let mut cfg = GpuiListConfig::from_node_fields(rows.len(), 50.0, false, BAKE_LIST_FLAG_DYNAMIC_HEIGHT);
+        cfg.inverted = case["start"] == "inverted";
+        let mut list = GpuiVirtualListState::new_with_config(cfg, 14);
+        let _ = list.sync_config_with_viewport(cfg, 14, viewport);
+        for (row, height) in rows.iter().enumerate() {
+            list.update_measured_size(row, height.as_f64().unwrap() as f32, viewport);
+        }
+        list.scroll_to_index(case["index"].as_u64().unwrap() as usize, viewport);
+        // Chromium rounds the edge of a row without a height to the next pixel.
+        let want = case["expected"].as_f64().unwrap() as f32;
+        if (list.scroll_offset - want).abs() > 1.0 {
+            wrong.push(format!("{} {}: {}, not {want}", case["start"], case["name"], list.scroll_offset));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What the host does at each commit, with rows whose heights are state of the app: it reads the slots, binds
+/// them again, and JavaScript renders each bound row at once. Ends when no slot gets another row.
+fn settle(list: &mut GpuiVirtualListState, viewport: f32, height: &dyn Fn(usize) -> f32) {
+    for _ in 0..5_000 {
+        let mut resized = false;
+        for row in list.slot_to_row.clone().into_iter().flatten() {
+            resized |= list.update_measured_size(row, height(row), viewport);
+        }
+        if list.rebind_window(viewport).is_empty() && !resized {
+            return;
+        }
+    }
+    panic!("the list still binds rows");
+}
+
+/// The rows on the screen, from the top down, with their place in the viewport.
+fn on_screen(list: &GpuiVirtualListState, viewport: f32) -> Vec<(usize, f32)> {
+    let mut rows: Vec<_> = list
+        .slot_to_row
+        .iter()
+        .flatten()
+        .map(|&row| (row, list.row_content_offset(row, viewport) - list.scroll_offset))
+        .filter(|&(row, top)| list.row_height(row) > 0.0 && top + list.row_height(row) > 0.0 && top < viewport)
+        .collect();
+    rows.sort_by(|a, b| a.1.total_cmp(&b.1));
+    rows
+}
+
+fn list_of(count: usize, pool: usize) -> GpuiVirtualListState {
+    let cfg = GpuiListConfig::from_node_fields(count, 177.0, false, BAKE_LIST_FLAG_DYNAMIC_HEIGHT);
+    let mut list = GpuiVirtualListState::new_with_config(cfg, pool);
+    let _ = list.sync_config_with_viewport(cfg, pool, 600.0);
+    list
+}
+
+#[test]
+fn empty_rows_in_front_take_no_place_and_the_screen_fills() {
+    for empty in [400, 3000] {
+        let mut list = list_of(empty + 5, 24);
+        settle(&mut list, 600.0, &|row| if row < empty { 0.0 } else { 300.0 });
+        assert_eq!(on_screen(&list, 600.0), [(empty, 0.0), (empty + 1, 300.0)], "{empty} empty rows");
+        assert_eq!(list.total_content_len(), 1500.0);
+    }
+}
+
+#[test]
+fn closed_rows_that_open_by_state_of_the_app_keep_the_place_of_the_reader() {
+    let height = |open: bool| move |row: usize| if (3..403).contains(&row) { if open { 40.0 } else { 0.0 } } else { 100.0 };
+    let mut list = list_of(433, 24);
+    settle(&mut list, 600.0, &height(false));
+    // Row 404 is the second one behind the closed rows.
+    list.scroll_by(350.0, 600.0);
+    settle(&mut list, 600.0, &height(false));
+    let place = |list: &GpuiVirtualListState| on_screen(list, 600.0).into_iter().find(|&(row, _)| row == 404);
+    assert_eq!(place(&list), Some((404, 50.0)));
+    assert!(list.asks_for_items, "empty rows without a slot");
+    settle(&mut list, 600.0, &height(true));
+    assert_eq!(place(&list), Some((404, 50.0)));
+    // Up to the start, every row is there.
+    let mut seen = std::collections::BTreeSet::new();
+    while list.scroll_offset > 0.0 {
+        list.scroll_by(-300.0, 600.0);
+        settle(&mut list, 600.0, &height(true));
+        seen.extend(on_screen(&list, 600.0).into_iter().map(|(row, _)| row));
+    }
+    assert!((0..404).all(|row| seen.contains(&row)), "{} rows", seen.len());
+    assert!(!list.asks_for_items, "no empty row any more");
+}
+
+/// Sections of a header and 100 rows. Which one is open is state of the app. There is a slot for each header on
+/// the screen and for one row of each section.
+#[test]
+fn a_closed_section_opens_whatever_the_number_of_sections() {
+    for (count, pool, header, opened) in [(5, 24, 60.0, 1), (5, 24, 60.0, 4), (30, 64, 20.0, 0), (30, 64, 20.0, 29)] {
+        let height = |open: Option<usize>| {
+            move |row: usize| match row % 101 {
+                0 => header,
+                _ if open == Some(row / 101) => 40.0,
+                _ => 0.0,
+            }
+        };
+        let mut list = list_of(count * 101, pool);
+        settle(&mut list, 600.0, &height(None));
+        let closed = list.total_content_len();
+        assert_eq!(closed, count as f32 * header, "{count} sections");
+        settle(&mut list, 600.0, &height(Some(opened)));
+        assert!(list.total_content_len() > closed, "{count} sections: {opened} stays closed");
+        settle(&mut list, 600.0, &height(None));
+        assert_eq!(list.total_content_len(), closed, "{count} sections: {opened} closes");
+    }
+}
+
+/// 15 headers and 15 closed sections on the screen, and 24 slots.
+#[test]
+fn a_header_on_the_screen_has_a_slot_before_any_closed_section() {
+    let height = |row: usize| if row % 101 == 0 { 40.0 } else { 0.0 };
+    let mut list = list_of(15 * 101, 24);
+    settle(&mut list, 600.0, &height);
+    let headers: Vec<_> = (0..15).map(|section| (section * 101, section as f32 * 40.0)).collect();
+    assert_eq!(on_screen(&list, 600.0), headers);
+    assert_eq!(list.news_of_empty_rows().collect::<Vec<_>>(), [0, 2], "JavaScript hears of the missing slots");
+    assert_eq!(list.news_of_empty_rows().count(), 0, "once");
+    let mut enough = list_of(15 * 101, 30);
+    settle(&mut enough, 600.0, &height);
+    assert_eq!(enough.news_of_empty_rows().collect::<Vec<_>>(), [0]);
+}
+
+/// The public docs say which `initialCount` a screen of 20 headers needs, with more sections above and below it.
+#[test]
+fn a_slot_for_each_closed_section_near_the_screen_is_enough() {
+    for (pool, enough) in [(40, false), (120, true)] {
+        let height = |open: Option<usize>| {
+            move |row: usize| match row % 101 {
+                0 => 30.0,
+                _ if open == Some(row / 101) => 40.0,
+                _ => 0.0,
+            }
+        };
+        let mut list = list_of(60 * 101, pool);
+        settle(&mut list, 600.0, &height(None));
+        let mut told = list.news_of_empty_rows().any(|news| news == LIST_NEWS_NO_SLOT);
+        list.scroll_to(600.0, 600.0);
+        settle(&mut list, 600.0, &height(None));
+        told |= list.news_of_empty_rows().any(|news| news == LIST_NEWS_NO_SLOT);
+        assert_eq!(told, !enough, "{pool} slots");
+        if enough {
+            // Section 39 is the last one on the screen.
+            settle(&mut list, 600.0, &height(Some(39)));
+            assert!(list.row_to_slot.contains_key(&(39 * 101 + 1)));
+            assert_eq!(list.row_height(39 * 101 + 1), 40.0);
+        }
+    }
+}
+
+/// What JavaScript heard is state of the view: when the host makes the view again, the new one asks again.
+#[test]
+fn a_new_view_of_a_list_asks_for_the_items_again() {
+    for view in 0..2 {
+        let mut list = list_of(405, 24);
+        settle(&mut list, 200.0, &|row| if row < 400 { 0.0 } else { 100.0 });
+        assert_eq!(list.news_of_empty_rows().collect::<Vec<_>>(), [0], "view {view}");
+        assert_eq!(list.news_of_empty_rows().count(), 0, "once");
+    }
+}
+
+/// The cases of a table that end at another offset than in Chromium.
+fn not_as_chromium(table: &str) -> Vec<String> {
+    let table: serde_json::Value = serde_json::from_str(table).unwrap();
+    let mut wrong = Vec::new();
     let numbers = |value: &serde_json::Value| -> Vec<f32> {
         value.as_array().unwrap().iter().map(|n| n.as_f64().unwrap() as f32).collect()
     };
@@ -502,6 +703,10 @@ fn the_list_is_where_chromium_has_it_after_rows_came_or_went() {
         for (row, height) in rows.iter().enumerate() {
             list.update_measured_size(row, *height, viewport);
         }
-        assert_eq!(list.scroll_offset, case["expected"].as_f64().unwrap() as f32, "{} {}", case["start"], case["name"]);
+        let want = case["expected"].as_f64().unwrap() as f32;
+        if list.scroll_offset != want {
+            wrong.push(format!("{} {}: {}, not {want}", case["start"], case["name"], list.scroll_offset));
+        }
     }
+    wrong
 }

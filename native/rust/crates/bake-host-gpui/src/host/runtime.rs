@@ -504,6 +504,8 @@ mod layout_report_tests;
 #[cfg(test)]
 mod regressions;
 #[cfg(test)]
+mod scroll_event_tests;
+#[cfg(test)]
 mod scroll_limit_tests;
 #[cfg(test)]
 mod tests;
