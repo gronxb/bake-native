@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.app.Activity
 import android.content.ContextWrapper
+import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -64,7 +65,9 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
     if (!syncsHostWindowChrome || !isAttachedToWindow) return
     val act = hostActivity() ?: return
     if (hasHostActionBar(act)) return
-    if (bg == lastSyncedWindowChromeBg && savedWindowChrome != null) return
+    // An opaque bar would hide the page that is under it. The window behind both has the page's color.
+    val barColor = if (ignoresSafeArea) Color.TRANSPARENT else bg
+    if (bg == lastSyncedWindowChromeBg && barColor == lastSyncedBarColor && savedWindowChrome != null) return
     val win = act.window ?: return
     if (savedWindowChrome == null) {
         val existingBg = win.decorView.background
@@ -79,6 +82,7 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
         )
     }
     lastSyncedWindowChromeBg = bg
+    lastSyncedBarColor = barColor
     val isDark = isDarkLuminance(bg)
     // Preserve the existing DecorView background alpha (and drawable instance when possible):
     // Android's Activity Transition framework sets decorView.background.alpha = 0 while an
@@ -97,8 +101,8 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
     }
     @Suppress("DEPRECATION")
     if (Build.VERSION.SDK_INT < 35) {
-        win.statusBarColor = bg
-        win.navigationBarColor = bg
+        win.statusBarColor = barColor
+        win.navigationBarColor = barColor
     }
     BakeBarIcons.set(win, if (isDark) BakeBarIcons.WHITE else BakeBarIcons.DARK)
     syncModalBarIcons()
@@ -138,6 +142,7 @@ internal fun BakeNativeRootView.onFitsContentChanged(value: Boolean) {
 
 internal fun BakeNativeRootView.onIgnoresSafeAreaChanged() {
     if (!fitsContent) syncAutoSafeAreaInsets()
+    if (lastSyncedPageBg != 0) syncSystemBarsToPageBackground(lastSyncedPageBg)
     screenStack?.syncPageHeaders()
     requestLayout()
     if (width > 0 && height > 0) {

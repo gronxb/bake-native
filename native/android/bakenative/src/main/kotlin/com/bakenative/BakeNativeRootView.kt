@@ -136,6 +136,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var windowSafeLeftPx = 0
     internal var savedWindowChrome: SavedWindowChromeState? = null
     internal var lastSyncedWindowChromeBg: Int = 0
+    internal var lastSyncedBarColor: Int = 0
     internal var lastSyncedPageBg: Int = 0
     internal var hermesStarted = false
     internal var hermesStarting = false
