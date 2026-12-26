@@ -93,7 +93,7 @@ The tab bar does not switch your content for you. Render the screen that matches
 | `tabs` | `Tab[]` | required | The tabs, in order. |
 | `selected` | `string` | none | The ID of the tab you render. |
 | `onSelect` | `(id, { reselect }) => void` | none | Receives the pressed tab’s ID. `reselect` is `true` when it already matches `selected`. |
-| `labeled` | `boolean` | `true` | Set `false` to show icons only. |
+| `labeled` | `boolean` | `true` | Set `false` to show icons only. A screen reader still reads each tab’s name. |
 | `hidden` | `boolean` | `false` | Hides the bar. |
 | `tintColor`, `inactiveTintColor` | `string` | host default | The selected and unselected tab colors. |
 | `backgroundColor` | `string` | host default | The bar color. |
@@ -108,9 +108,7 @@ The tab bar does not switch your content for you. Render the screen that matches
 | `icon` | name or object | A `TAB_ICONS` name, or custom artwork. See [Icons](#icons). |
 | `systemImage` | `string` | An SF Symbol name. See [Icons](#icons). |
 | `badge` | `string \| number` | A small count or label on the tab. |
-| `disabled` | `boolean` | Dims the tab and ignores presses, except on iOS. |
-
-iOS ignores `disabled`: the tab still selects and calls `onSelect`. Android, macOS, Windows and web dim the tab and skip the press.
+| `disabled` | `boolean` | Dims the tab and ignores presses. |
 
 ## Icons [#icons]
 
