@@ -23,6 +23,21 @@ impl FileSystemModule {
         Self { documents, cache, temp }
     }
 
+    /// An app never loses a folder that it has from the start: neither the folder nor one above it is deleted,
+    /// moved or replaced.
+    fn keep_app_folders(&self, path: &Path, call: &str, uri: &str) -> Result<(), ModuleError> {
+        if self.has_app_folder(path) {
+            let why = "is a folder of the app, or has one in it";
+            return Err(ModuleError::new("E_ARGUMENT", format!("FileSystem.{call}: \"{uri}\" {why}")));
+        }
+        Ok(())
+    }
+
+    /// `path` is a folder of the app or one above it. Follows links, and only looks.
+    fn has_app_folder(&self, path: &Path) -> bool {
+        [&self.documents, &self.cache, &self.temp].iter().any(|folder| is_descendant(path, &folder.join("in it")))
+    }
+
     /// Where `uri` is. An app finds its folders there from the start, so a call that names something in one
     /// makes that folder first. When that fails, the call itself says why.
     fn path(&self, uri: &str) -> Result<PathBuf, ModuleError> {
@@ -113,6 +128,7 @@ impl FileSystemSpec for FileSystemModule {
             FileEncoding::Base64 => base64_decode(&content)
                 .map_err(|msg| ModuleError::new("E_ARGUMENT", format!("FileSystem.writeAsString: {msg}")))?,
         };
+        self.keep_app_folders(&path, "writeAsString", &uri)?;
         replace(&path, |part| fs::write(part, bytes))
             .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.writeAsString: {e}")))
     }
@@ -125,6 +141,7 @@ impl FileSystemSpec for FileSystemModule {
             }
             return Err(ModuleError::new("E_NOT_FOUND", format!("FileSystem.delete: \"{uri}\" does not exist")));
         }
+        self.keep_app_folders(&path, "delete", &uri)?;
         remove(&path).map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.delete: {e}")))
     }
 
@@ -137,6 +154,7 @@ impl FileSystemSpec for FileSystemModule {
         if paths_equal(&src, &dst) {
             return Ok(());
         }
+        self.keep_app_folders(&dst, "copy", &to)?;
         if src.is_dir() && is_descendant(&src, &dst) {
             return Err(ModuleError::new(
                 "E_ARGUMENT",
@@ -162,6 +180,8 @@ impl FileSystemSpec for FileSystemModule {
         if paths_equal(&src, &dst) {
             return Ok(());
         }
+        self.keep_app_folders(&src, "move", &from)?;
+        self.keep_app_folders(&dst, "move", &to)?;
         if src.is_dir() && is_descendant(&src, &dst) {
             return Err(ModuleError::new(
                 "E_ARGUMENT",
@@ -224,6 +244,7 @@ impl FileSystemSpec for FileSystemModule {
     ) -> Result<DownloadResult, ModuleError> {
         validate_http_url(&url)?;
         let dest = self.path(&to)?;
+        self.keep_app_folders(&dest, "downloadFile", &to)?;
         let headers = options.and_then(|o| o.headers).unwrap_or_default();
         let (status, resp_headers, body) = wininet::download(&url, &headers)?;
         replace(&dest, |part| fs::write(part, &body))
@@ -1276,6 +1297,9 @@ mod tests {
         }
         fs_mod.copy(start[1].clone(), format!("{}copy", start[0])).unwrap();
         fs_mod.delete(format!("{}copy", start[0]), None).unwrap();
+        // The root of the disk is asked about and never given to a call.
+        assert!(fs_mod.has_app_folder(root.ancestors().last().unwrap()));
+        assert!(!fs_mod.has_app_folder(&root.join("doc")));
         let _ = fs::remove_dir_all(&root);
     }
 

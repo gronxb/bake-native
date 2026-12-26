@@ -423,6 +423,10 @@ final class FileSystemTests: XCTestCase {
       _ = try await m.invokeAsync("delete", ["\(folder)kept.txt"])
     }
     _ = try await m.invokeAsync("delete", [uri])
+    // The root of the disk is asked about and never given to a call.
+    XCTAssertTrue(m.hasAppFolder(URL(fileURLWithPath: "/")))
+    XCTAssertFalse(m.hasAppFolder(root.appendingPathComponent("doc")))
+    XCTAssertFalse(m.hasAppFolder(root.appendingPathComponent("docs/x")))
   }
 
   func testBadUrisUrlsAndSpecArgumentsFailClosed() async throws {

@@ -360,6 +360,9 @@ class FileSystemTest {
         }
         m.invokeAsync("copy", start[2], subUri("copy"))
         m.invokeAsync("delete", subUri("copy"))
+        // The root of the disk is asked about and never given to a call.
+        assertTrue(m.hasAppFolder(File("/")))
+        assertFalse(m.hasAppFolder(testSubdir))
     }
 
     /** Shared storage and a Mac take `case` and `Case` for one name. */
