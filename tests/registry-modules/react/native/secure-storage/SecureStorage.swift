@@ -58,6 +58,10 @@ public final class SecureStorageModule: SecureStorageSpec {
   /// expo-secure-store's default `keychainService` on iOS.
   public static let expoService = "app"
 
+  /// A write and a delete are several Keychain calls each, so one waits for the other. One lock for the
+  /// process: each root has its own module, but they share the Keychain.
+  private static let changes = NSLock()
+
   private let keychain: Keychain
   public init(keychain: Keychain = .system) { self.keychain = keychain }
 
@@ -70,6 +74,10 @@ public final class SecureStorageModule: SecureStorageSpec {
   }
 
   public func setItem(key: String, value: String, options: SecureStorageOptions?) async throws {
+    try Self.changes.withLock { try write(key, value, options) }
+  }
+
+  private func write(_ key: String, _ value: String, _ options: SecureStorageOptions?) throws {
     let layout = try Layout(key, options)
     let query = layout.query(service: layout.writeService)
     let data = Data(value.utf8)
@@ -91,9 +99,11 @@ public final class SecureStorageModule: SecureStorageSpec {
 
   public func deleteItem(key: String, options: SecureStorageOptions?) async throws {
     let layout = try Layout(key, options)
-    for service in [layout.writeService] + layout.otherServices {
-      let status = keychain.delete(layout.query(service: service))
-      if status != errSecItemNotFound { try check(status, "delete \"\(key)\"") }
+    try Self.changes.withLock {
+      for service in [layout.writeService] + layout.otherServices {
+        let status = keychain.delete(layout.query(service: service))
+        if status != errSecItemNotFound { try check(status, "delete \"\(key)\"") }
+      }
     }
   }
 

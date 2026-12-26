@@ -202,6 +202,8 @@ pub struct DocCore {
     /// While a `MediaQueryList` has a listener: the changes of the environment that JS was told of.
     media_watch: Option<u32>,
     scroll_moves: Vec<*mut Node>,
+    /// What the host has. `NAN` before the first layout, so every document sends its own once.
+    page_height: f32,
     scroll_wishes: Vec<scroll_wish::ScrollWish>,
     unreported_scrolls: Vec<u64>,
     page_background: page_background::PageBackground,
@@ -280,6 +282,7 @@ impl DocCore {
             layout_reported: 0,
             media_watch: None,
             scroll_moves: Vec::new(),
+            page_height: f32::NAN,
             scroll_wishes: Vec::new(),
             unreported_scrolls: Vec::new(),
             page_background: Default::default(),
