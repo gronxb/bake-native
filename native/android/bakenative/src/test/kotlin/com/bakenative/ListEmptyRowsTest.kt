@@ -171,6 +171,30 @@ class ListEmptyRowsTest {
         }
     }
 
+    /** The core sends no frame for a slot that is as big in the other list as it was in this one. */
+    @Test
+    fun aSlotThatMovesToAnotherListHasTheSizeThatTheCoreGaveIt() {
+        val from = list(40) { 40f }
+        val slot = slots.first { it.parent != null }
+        // A row of 100 takes the slot, and JavaScript has not drawn it yet: the holder gives the slot its own size.
+        val holder = slot.parent as View
+        fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
+        holder.measure(exactly(300), exactly(100))
+        holder.layout(0, 0, 300, 100)
+        assertEquals("SETUP: the slot is as high as its holder", 100, slot.height)
+        from.setBindHandlers(null, null)
+        val host = root.host
+        host.removeChild(from, slot)
+        val to = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
+        root.pageScrollView.addView(to)
+        host.insertChild(to, slot, 0)
+        host.setListFlags(to, LIST_FLAG_DYNAMIC_HEIGHT)
+        host.setListConfig(to, 1, 50f, false)
+        host.setFrame(to, 40f, 400f, 300f, 200f)
+        settle()
+        assertEquals(40f, to.metrics.totalExtentDp(), 0f)
+    }
+
     /** The page of the E2E test `list-sections`: three headers, each before 100 closed rows. No frame comes for a row that stays 0 high. */
     @Test
     fun rowsThatAreEmptyInTheFirstCommitTakeNoPlace() {
