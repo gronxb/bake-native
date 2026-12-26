@@ -16,6 +16,7 @@ export {
   VENDOR_CHUNK_PATTERN,
 } from './native-build.ts';
 export { createFindingLedger } from './plugins/finding-ledger.ts';
+export { createImportLedger } from './plugins/import-ledger.ts';
 export {
   matchTsconfigPath,
   parseTsconfigPathRules,
@@ -34,6 +35,7 @@ export {
   type FindingCollector,
   type FindingLedger,
   type HotSendStats,
+  type ImportLedger,
   type ManagedViteBuildKey,
   type NativeBuildParams,
   type PostcssModule,

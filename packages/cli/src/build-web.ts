@@ -1,7 +1,7 @@
 import { appSourcePath } from './app-source.ts';
 import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { buildWebBundle, createFindingLedger, normalizeBuildOutputs } from '@bake-native/bundler-vite';
+import { buildWebBundle, createFindingLedger, createImportLedger, normalizeBuildOutputs } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
 import { htmlSourceIssues, markSource, markupIssues, parseSync, refineLine, webIntl } from '@bake-native/compiler';
 import { LOCK_FILE, verifyModules } from '@bake-native/codegen';
@@ -25,6 +25,7 @@ import { cssSources, baselineLayer, devBaselineLayer } from './build-css.ts';
 import { noticeSources, writeBundleNotices } from './build-notices.ts';
 import { injectWebPrefetch } from './build-web-prefetch.ts';
 import { toBundlerPlugins } from './plugin.ts';
+import { realPathOrSelf } from './dev/web-helpers.ts';
 import { isWebModule, webModules } from './web-modules.ts';
 import { publicFolder, publicFolderFindings } from './web-public-folder.ts';
 
@@ -120,9 +121,11 @@ export function webPlugins(
   const platform = platformFiles(opts.root, 'web');
   const baseline = dev ? devBaselineLayer(postcss, adapterStyles) : null;
   const ledger = dev ? createFindingLedger<BuildFinding>([platform, removed, moved, ui, images]) : null;
+  const imports = dev ? createImportLedger(realPathOrSelf(opts.root)) : null;
   const own = <T extends Record<string, any> | null | undefined | false>(plugin: T): T =>
     ledger ? ledger.wrap(plugin) : plugin;
   const plugins = [
+    ...(imports ? [imports.plugin] : []),
     ...(ledger ? [ledger.reset] : []),
     tsconfigPathsPlugin(opts.root),
     own(platform.plugin),
@@ -145,7 +148,7 @@ export function webPlugins(
     ...(dev ? [] : [sources.plugin]),
     ...(Array.isArray(opts.plugins) && opts.plugins.length ? toBundlerPlugins(opts.plugins) : []),
   ];
-  return { plugins, images, checks, moved, ui, removed, jsx, sources, platform, baseline, ledger };
+  return { plugins, images, checks, moved, ui, removed, jsx, sources, platform, baseline, ledger, imports };
 }
 
 /**
