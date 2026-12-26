@@ -488,7 +488,7 @@ function PressableDynamic(props) {
     host.onPointerLeave = compose(end, host.onPointerLeave);
   }
   if (!direct) {
-    useHostLayout(host, props.onLayout);
+    useHostLayout(host, props.onLayout, hasNoRole(host.role));
     usePressableDisplayCheck(host, props.className);
     if (written) host.ref = hostRef(ref, host.ref);
   }
@@ -507,7 +507,7 @@ export const Pressable = /* @__PURE__ */ primitive(function Pressable(props) {
   const ref = props.ref;
   const written = isRef(ref);
   const host = pressableAttributes(props, false, written);
-  useHostLayout(host, props.onLayout);
+  useHostLayout(host, props.onLayout, hasNoRole(host.role));
   usePressableDisplayCheck(host, props.className);
   if (written) host.ref = hostRef(ref, host.ref);
   return useWebButton(host);

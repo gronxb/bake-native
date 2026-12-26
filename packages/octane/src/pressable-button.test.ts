@@ -16,8 +16,8 @@ async function load(entry: string) {
   return import('data:text/javascript,' + encodeURIComponent(code));
 }
 
-/** The handler masks and attribute names the host is sent when `Component` mounts. */
-function mounted(Component: any, props: object) {
+/** The handler masks and attribute names the host is sent when `Component` mounts, and then gets each of `next`. */
+function mounted(Component: any, props: object, ...next: object[]) {
   const masks: number[] = [];
   const attrs: string[] = [];
   const sent: Record<string, unknown> = {};
@@ -28,8 +28,10 @@ function mounted(Component: any, props: object) {
     attr: (h, name, value) => (attrs.push(name), (sent[name] = value), host.attr(h, name, value)),
   });
   const { root, commands } = createTestRoot();
-  root.render(Component, props);
-  session.applyBatch({ commands: [...commands] }, { dispatchEvent() {} }, (id) => ({ id }));
+  for (const given of [props, ...next]) {
+    root.render(Component, given);
+    session.applyBatch({ commands: commands.splice(0) }, { dispatchEvent() {} }, (id) => ({ id }));
+  }
   root.unmount();
   return { masks, attrs, sent };
 }
@@ -69,4 +71,18 @@ test('a Pressable with accessible={false} is a box with the role none, and no bu
   assert.equal(mounted(Pressable, { accessible: true, onPress }).sent.role, 'button');
   assert.equal(mounted(View, { accessible: false }).sent.role, 'none');
   assert.equal(mounted(View, {}).sent.role, undefined);
+});
+
+test('accessible that changes at run time gives the host what a fresh mount gives', async () => {
+  const { Pressable } = await load('components.tsrx');
+  const onPress = () => {};
+  const last = (first: boolean, ...next: boolean[]) => {
+    const props = (accessible: boolean) => ({ accessible, onPress });
+    const { masks, sent } = mounted(Pressable, props(first), ...next.map(props));
+    return { sent, mask: masks.at(-1) ?? 0 };
+  };
+  assert.deepEqual([last(false).sent.role, last(false).mask & HANDLER_BUTTON], ['none', 0]);
+  assert.deepEqual([last(true).sent.role, last(true).mask & HANDLER_BUTTON], ['button', HANDLER_BUTTON]);
+  assert.deepEqual(last(false, true), last(true));
+  assert.deepEqual(last(true, false), last(false));
 });

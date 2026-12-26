@@ -24,6 +24,8 @@ mod locale;
 mod pointer;
 mod pointer_stream;
 mod press_events;
+#[cfg(test)]
+mod role_none_tests;
 mod runtime;
 mod image_sync;
 mod measurement;

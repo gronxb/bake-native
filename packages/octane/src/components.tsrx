@@ -70,7 +70,6 @@ export function Pressable(props) @{
     longPressRef.current = null;
   };
   useEffect(() => cancelLongPress, []);
-  if (WEB) useWebLayout(elRef, props.onLayout);
   const state = props.accessibilityState;
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
   const isDisabled = disabled === true;
@@ -84,6 +83,7 @@ export function Pressable(props) @{
   const host = hostAttributes(props, WEB ? undefined : NATIVE_BOX_EXPLICIT_ATTRS);
   // No button: `accessible={false}` or a written role none. The core's role.js says what that means.
   const noRole = hasNoRole(host.role);
+  if (WEB) useWebLayout(elRef, props.onLayout, noRole);
   if (!WEB) {
     // A disabled one takes the press from a button around it, whatever its role.
     if (isDisabled) host['data-bake-button'] = 'disabled';

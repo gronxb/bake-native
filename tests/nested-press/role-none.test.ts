@@ -10,16 +10,21 @@ import { bundle } from '../style-order/bundle.ts';
 const { chromium } = createRequire(join(import.meta.dirname, '../e2e/package.json'))('playwright');
 const read = (path: string) => readFileSync(join(import.meta.dirname, '../../packages', path), 'utf8');
 
-const SCREEN = `<Pressable testID="box" {...p.box} onPress={() => globalThis.log.push('box')}>
+const SCREEN = `<Pressable testID="box" {...p.box} onLayout={onLayout} onPress={() => globalThis.log.push('box')}>
     <Text>Name</Text><TextInput aria-label="Display name" />
     <Pressable testID="inner" onPress={(event) => { globalThis.log.push('inner'); event.stopPropagation(); }}><Text>Clear</Text></Pressable>
   </Pressable>`;
+const SHARED = `const roots = new WeakMap();
+const rootOf = (to) => roots.get(to) ?? (roots.set(to, createRoot(to)), roots.get(to));
+const onLayout = (event) => globalThis.widths.push(event.nativeEvent.layout.width);`;
 const SOURCES = {
   react: `import { Pressable, Text, TextInput } from '@bake-native/react'; import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom';
-globalThis.mount = (to, props) => flushSync(() => createRoot(to).render(((p) => ${SCREEN})(props)));`,
+${SHARED}
+globalThis.mount = (to, props) => flushSync(() => rootOf(to).render(((p) => ${SCREEN})(props)));`,
   octane: `import { Pressable, Text, TextInput } from '@bake-native/octane'; import { createRoot, flushSync } from 'octane';
+${SHARED}
 function App(p) @{ ${SCREEN} }
-globalThis.mount = (to, props) => flushSync(() => createRoot(to).render(App, props));`,
+globalThis.mount = (to, props) => flushSync(() => rootOf(to).render(App, props));`,
 };
 
 let browser: any;
@@ -43,9 +48,12 @@ for (const name of ['react', 'octane'] as const) {
       await page.waitForFunction(() => (globalThis as any).mount);
       await page.evaluate((box: object) => {
         (globalThis as any).log = [];
-        (globalThis as any).mount(document.querySelector('main'), { box });
+        (globalThis as any).widths = [];
       }, box);
+      await update(box);
     }
+    const update = (box: object) =>
+      page.evaluate((box: object) => (globalThis as any).mount(document.querySelector('main'), { box }), box);
     const log = () => page.evaluate(() => (globalThis as any).log.splice(0).join(', '));
     /** The element with focus after one press of Tab from the start of the page. */
     async function firstStop() {
@@ -79,11 +87,46 @@ for (const name of ['react', 'octane'] as const) {
       await show({ accessible: false });
       await page.getByText('Name').click();
       assert.equal(await log(), 'box');
+      // As a <div> with a click listener, it takes no focus from the mouse.
+      assert.equal(await page.evaluate(() => document.activeElement!.localName), 'body');
       await page.getByTestId('inner').click();
       assert.equal(await log(), 'inner');
       await show({ accessible: false, disabled: true });
       await page.getByText('Name').click({ force: true });
       assert.equal(await log(), '');
+    });
+
+    /** Everything a user or an app notices of the box. */
+    async function observed() {
+      const html = await page.evaluate(() => document.querySelector('main')!.innerHTML);
+      const tree = await page.locator('main').ariaSnapshot();
+      await page.getByText('Name').click();
+      const pressed = await log();
+      await page.evaluate(() => {
+        (globalThis as any).widths.length = 0;
+        document.querySelector<HTMLElement>('[data-testid=box]')!.style.width = '333px';
+      });
+      await page.waitForFunction(() => (globalThis as any).widths.length, null, { timeout: 2000 }).catch(() => {});
+      const widths = await page.evaluate(() => (globalThis as any).widths);
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      return { html, tree, pressed, widths };
+    }
+
+    test('accessible that changes at run time gives what a fresh mount gives', async () => {
+      const off = { accessible: false };
+      const on = { accessible: true };
+      for (const path of [
+        [off, on],
+        [on, off],
+        [off, on, off],
+      ]) {
+        await show(path.at(-1)!);
+        const fresh = await observed();
+        assert.deepEqual(fresh.widths, [333]);
+        await show(path[0]);
+        for (const box of path.slice(1)) await update(box);
+        assert.deepEqual(await observed(), fresh, JSON.stringify(path));
+      }
     });
 
     test('a written role wins, and a Pressable stays a <button> otherwise', async () => {

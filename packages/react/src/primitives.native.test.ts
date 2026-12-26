@@ -941,3 +941,26 @@ test('a Pressable with accessible={false} is a box with the role none, and no bu
   assert.equal(props(Text, { accessible: false }).role, 'none');
   assert.equal(props(View, {}).role, undefined);
 });
+
+test('accessible that changes at run time gives the host what a fresh mount gives', () => {
+  const run = (steps) => {
+    const { root, batches } = nativeRoot();
+    const host = createMockHost();
+    const last: any = {};
+    const session = createSignalSession({
+      ...host,
+      attr: (node, name, value) => ((last[name] = value), host.attr(node, name, value)),
+      handlers: (node, mask) => ((last.mask = mask), host.handlers(node, mask)),
+    });
+    for (const accessible of steps) {
+      root.render(() => h(Pressable, { accessible, onPress() {} }), {});
+      session.applyBatch(batches.at(-1), root, (id) => ({ id }));
+    }
+    root.dispose();
+    return last;
+  };
+  assert.deepEqual([run([false]).role, run([false]).mask], ['none', HANDLER_PRESS]);
+  assert.deepEqual([run([true]).role, run([true]).mask], ['button', HANDLER_PRESS | HANDLER_BUTTON]);
+  assert.deepEqual(run([false, true]), run([true]));
+  assert.deepEqual(run([true, false]), run([false]));
+});
