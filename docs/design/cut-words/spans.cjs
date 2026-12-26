@@ -15,7 +15,7 @@ const CASES = [
   ['keep-all', `${ANY};word-break:keep-all`, '[한국][사람들이]'],
   ['break-all', `${ANY};word-break:break-all`, 'ab [extra][ordinary] cd'],
   ['marks', ANY, '[e\u0301e\u0301][e\u0301e\u0301e\u0301]', 2.2], ['a mark in the next span', ANY, '[ae][\u0301bc]', 1.2],
-  ['an atomic box', ANY, 'abcdefgh#[ijkl]mnopq'], ['a forced break', ANY, '[abcdefgh]<br>[ij]'],
+  ['an atomic box', ANY, 'abcdefgh # [ijkl]mnopq'], ['an atomic box between letters', ANY, 'abcdefgh#[ijkl]mnopq'], ['a forced break', ANY, '[abcdefgh]<br>[ij]'],
   ['pre-wrap', `${ANY};white-space:pre-wrap`, '[abcdef\n][gh]'], ['nowrap block', `${ANY};white-space:nowrap`, 'ab [extra][ordinary] cd'],
   ['right to left', `${ANY};direction:rtl`, '[שלוםעו][לםטוב]'],
 ];

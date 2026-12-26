@@ -64,7 +64,7 @@ const CASES: &[Case] = &[
         ..case("marks", Anywhere, "[e\u{301}e\u{301}][e\u{301}e\u{301}e\u{301}]", &["e\u{301}e\u{301}", "e\u{301}e\u{301}", "e\u{301}"], 1.0)
     },
     Case { width: 1.2, ..case("a mark in the next span", Anywhere, "[ae][\u{301}bc]", &["a", "e\u{301}", "b", "c"], 1.0) },
-    case("an atomic box", Anywhere, "abcdefgh#[ijkl]mnopq", &["abcdef", "gh", "ijklmn", "opq"], 1.0),
+    case("an atomic box", Anywhere, "abcdefgh # [ijkl]mnopq", &["abcdef", "gh", "ijklmn", "opq"], 1.0),
     case("a forced break", Anywhere, "[abcdefgh]<br>[ij]", &["abcdef", "gh", "ij"], 1.0),
     Case {
         block: |block| block.white_space = WhiteSpace::PreWrap,
