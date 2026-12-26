@@ -469,18 +469,21 @@ fn a_new_layout_takes_the_kept_room_away() {
     }
 }
 
+/// Each word fits in the box in both fonts: a word that does not is measured in any case, whatever was kept.
 #[test]
 fn a_new_font_takes_the_kept_line_away() {
     unsafe {
+        let words = "a b c d e f g h i j";
         let below = "height: 400px; flex-shrink: 0";
         let (mut page, _) = asked(TEXT, 8., below);
         page.doc.set_style(page.scroll, StyleKey::FontSize, 60., UNIT_POINT);
         page.doc.commit(300., 100.);
         let before = page.range();
-        page.write(WORDS);
-        let mut new = Page::of(Place::Flow(TEXT), WORDS, 60.);
+        page.write(words);
+        let mut new = Page::of(Place::Flow(TEXT), words, 60.);
         node(&mut new.doc, new.scroll, Tag::View, below);
         new.doc.commit(300., 100.);
+        println!("a new font: {before:?} before, {:?} after, {:?} in a new page", page.range(), new.range());
         assert_ne!(before, new.range(), "SETUP");
         assert_eq!((page.range(), page.limit()), (new.range(), new.limit()));
     }
