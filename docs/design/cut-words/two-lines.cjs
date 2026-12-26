@@ -16,6 +16,19 @@ const M = '\u0645', H = '\u062D', D = '\u062F', J = '\u200D';
     console.log(f);
     for (const [n, w, h] of [['one line', '400px', M+H+M+D], ['narrow plain', '105px', M+H+M+D], ['narrow, color at the break', '105px', `${M+H}<span>${M+D}</span>`], ['narrow, color beside the break', '105px', `${M}<span>${H+M}</span>${D}`], ['first half alone', '400px', M+H], ['first half joined', '400px', M+H+J], ['second half alone', '400px', M+D], ['second half joined', '400px', J+M+D]])
       console.log('  ' + n + ': ' + await show(f, w, h));
+    // One text without a color, broken inside the word, in a paragraph that also has a painted box. Each line is compared
+    // as a picture with the same letters in the forms of a joined word and in those of a word's end.
+    const picture = async (html, line) => {
+      await page.evaluate(([f, h]) => { document.body.innerHTML = `<div style="font-family:${f};width:75px;word-break:break-all">${h}</div>`; }, [f, html]);
+      return (await page.screenshot({ clip: { x: 0, y: 80 * line, width: 75, height: 80 } })).toString('base64');
+    };
+    const broken = `${M+H+M+D}<br><i style="background:#def">ab</i>`;
+    console.log('  break-all, one text: ' + await show(f, '75px', `<p style="margin:0;word-break:break-all">${broken}</p>`));
+    for (const [line, joined, alone] of [[0, M+H+J, M+H], [1, J+M+D, M+D]]) {
+      const got = await picture(broken, line);
+      console.log(`    line ${line + 1}: as in a joined word ${got === await picture(joined, 0)}, as a word of its own ${got === await picture(alone, 0)}`);
+    }
+    await page.evaluate(() => { document.body.innerHTML = ''; });
   }
   await b.close();
 })();

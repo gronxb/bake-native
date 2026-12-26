@@ -208,7 +208,8 @@ unsafe fn shaped_with(w: &Word) -> Vec<(usize, (usize, usize), [usize; 2])> {
 }
 
 /// The core says which letters around a piece shape it: those of its word, over the edge of a color and the end of a
-/// line, and nothing of the other words, the Latin letters and the digits of the same runs.
+/// line, and nothing of the other words, the Latin letters and the digits of the same runs. A word of one text that
+/// breaks inside keeps its joined letters too, as in Chromium 159.0.8154.6 (`docs/design/cut-words/two-lines.cjs`).
 #[test]
 fn a_piece_names_the_letters_of_its_word_and_no_others() {
     const LONG: &[&str] = &[
@@ -221,6 +222,8 @@ fn a_piece_names_the_letters_of_its_word_and_no_others() {
                 &[(0, (0, 1), [0, 3]), (1, (0, 1), [1, 2]), (1, (1, 2), [2, 1]), (2, (0, 1), [3, 0])]),
             ("the edge is the break", "p narrow", "color", &["\u{645}\u{62D}", "\u{645}\u{62F}"],
                 &[(0, (0, 2), [0, 2]), (1, (0, 2), [2, 0])]),
+            ("one text that breaks in the word", "p narrow", "fill", &["\u{645}\u{62D}\u{645}\u{62F}", " a"],
+                &[(0, (0, 2), [0, 2]), (0, (2, 4), [2, 0])]),
             ("an edge at a space", "p", "fill", &["\u{645}\u{62D} ", HAH_MEEM], &[]),
             ("a non-joiner", "p", "fill", &["\u{645}\u{200C}", HAH_MEEM], &[]),
             ("an inline-block ends the word", "p", "block", &[MEEM, HAH_MEEM, DAL], &[]),
