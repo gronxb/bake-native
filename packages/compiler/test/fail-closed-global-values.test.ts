@@ -1,5 +1,5 @@
-// A library may reach a global through a variable that holds the global object. The bundle must then include that
-// global, or the app gets the small start-up `fetch` without a word.
+// Code may reach a global through a variable that holds the global object. The bundle must then include that global, or
+// the app finds nothing there: `new root.WebSocket()` failed when the app ran.
 import { minifySync, parseAst } from 'vite';
 import { describe, expect, test } from 'vitest';
 import { globalIssues, globalUsage, scanBundleCapabilities } from '../src/fail-closed/globals.ts';

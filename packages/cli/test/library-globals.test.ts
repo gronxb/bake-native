@@ -1,7 +1,8 @@
-// The full fetch() goes into a bundle also when a library reads it from a variable that holds the global object.
+// A bundle includes a global also when it is read from a variable that holds the global object, and its manifest asks
+// the host app for it.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,8 +29,8 @@ exports.Request = globalObject.Request;
 exports.Response = globalObject.Response;
 `;
 
-/** Whether `bake build` puts the full fetch() into an app whose button runs `src/load.js`. */
-async function includesFullFetch(load: string): Promise<boolean> {
+/** Those of the globals below that `bake build` finds in an app whose button runs `src/load.js`. */
+async function requiredGlobals(load: string): Promise<string[]> {
   const root = mkdtempSync(join(tmpdir(), 'bake-library-globals-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
@@ -60,19 +61,20 @@ async function includesFullFetch(load: string): Promise<boolean> {
   );
   const report = JSON.parse(stdout).targets.mac;
   assert.equal(report.ok, true, JSON.stringify(report.errors));
-  return report.webFetch;
+  const { requires } = JSON.parse(readFileSync(join(root, 'dist/mac/manifest.json'), 'utf8'));
+  return ['binary-fetch', 'match-media', 'websocket'].filter((name) => requires.globals.includes(name));
 }
 
-test('a library that reads fetch from the global object gets the full fetch()', { timeout: 60_000 }, async () => {
-  const [library, app, other] = await Promise.all([
-    includesFullFetch(`import fetch from 'node-fetch';
-      export const load = (url) => fetch(url).then((r) => r.headers.get('etag'));`),
-    includesFullFetch(`const root = typeof window !== 'undefined' ? window : globalThis;
-      export const load = (url) => root.fetch(url).then((r) => r.headers.get('etag'));`),
-    includesFullFetch(`const api = { fetch: (url) => url.length };
-      export const load = (url) => api.fetch(url);`),
+test('a global read from the global object is in the bundle', { timeout: 60_000 }, async () => {
+  const [variable, library, other] = await Promise.all([
+    requiredGlobals(`const root = typeof window !== 'undefined' ? window : globalThis;
+      export const load = (url) => root.matchMedia('(min-width: 600px)').matches && new root.WebSocket(url);`),
+    requiredGlobals(`import fetch from 'node-fetch';
+      export const load = (url) => fetch(url).then((r) => r.arrayBuffer());`),
+    requiredGlobals(`const api = { fetch: (url) => url, matchMedia: (query) => query, WebSocket: class {} };
+      export const load = (url) => [api.fetch(url), api.matchMedia(url), new api.WebSocket(url)];`),
   ]);
-  assert.equal(library, true, 'node-fetch');
-  assert.equal(app, true, 'a variable of the app');
-  assert.equal(other, false, 'a method that is only called fetch');
+  assert.deepEqual(variable, ['match-media', 'websocket'], 'WebSocket and matchMedia of a variable');
+  assert.deepEqual(library, ['binary-fetch'], 'node-fetch');
+  assert.deepEqual(other, [], 'an object with methods of the same names');
 });
