@@ -248,7 +248,7 @@ final class BakeListPlaceTests: XCTestCase {
     return last
   }
 
-  /// UIKit runs no animated scroll in this host, so this reads the goal. `place.e2e.ts` sees the scroll itself.
+  /// This reads the goal, right after the rows came. `place.e2e.ts` sees the scroll on the screen.
   @MainActor
   func testRowsThatComeDuringAnAnimatedScrollToIndexMoveItsGoalWithItsRow() {
     let (window, list) = makeList(at: 225)
