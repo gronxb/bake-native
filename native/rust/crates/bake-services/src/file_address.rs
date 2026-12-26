@@ -166,3 +166,10 @@ pub fn address_on(path: &str, windows: bool) -> Result<String, &'static str> {
     }
     Ok(address)
 }
+
+/// What a native module gives to an app for `path`: its address, or the path itself when it has none, as a file on a
+/// network drive of Windows (`\\server\share`). Every reader here takes both. A name that is no text has neither, and
+/// the error says which file it was.
+pub fn address_or_path(path: &Path) -> Result<String, String> {
+    file_address(path).or_else(|why| path.to_str().map(String::from).ok_or_else(|| format!("{why}: {}", path.display())))
+}

@@ -139,9 +139,8 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
     )
   }
 
-  /// A path with `..` has no address, because a link can lead elsewhere. The path itself names the file then.
   private static func uri(of file: URL) -> String {
-    let uri = (try? BakeFileAddress.address(of: file.path)) ?? file.path
+    let uri = BakeFileAddress.addressOrPath(of: file.path)
     return file.hasDirectoryPath && !uri.hasSuffix("/") ? uri + "/" : uri
   }
 

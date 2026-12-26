@@ -92,6 +92,12 @@ public enum BakeFileAddress {
     return String(decoding: address, as: UTF8.self)
   }
 
+  /// What a native module gives to an app for `path`: its address, or the path itself when it has none, as one with
+  /// `..`, where a link can lead elsewhere. Every reader here takes both.
+  public static func addressOrPath(of path: String) -> String {
+    (try? address(of: path)) ?? path
+  }
+
   /// What the URL standard encodes in a path, and three signs that it leaves: `%` starts a code, `\` is a `/` there, and
   /// it reads a first name `C|` as the drive `C:`.
   private static let encoded = Array("\"#%<>?\\^`{|}".utf8)

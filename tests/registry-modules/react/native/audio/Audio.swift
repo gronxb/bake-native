@@ -264,7 +264,7 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
     let recTime = rec.currentTime()
     let duration = recTime > 0 ? recTime : Date().timeIntervalSince(started ?? Date())
     rec.stop()
-    return AudioRecordingResult(uri: try BakeFileAddress.address(of: url.path), durationSeconds: max(0.0, duration))
+    return AudioRecordingResult(uri: BakeFileAddress.addressOrPath(of: url.path), durationSeconds: max(0.0, duration))
   }
 
   /// The screen closed: frees the microphone and deletes the recording that nobody can receive.

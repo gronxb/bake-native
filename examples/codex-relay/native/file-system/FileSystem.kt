@@ -405,12 +405,11 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             status != 204 && status != 304 && (encoding == null || encoding.equals("identity", ignoreCase = true)) &&
                 received < length
 
-        /** A path with `..` has no address, because a link can lead elsewhere. The calls here take the path too. */
         private fun uriOf(file: File): String {
             val uri = try {
-                BakeFileAddress.address(file.absolutePath)
-            } catch (_: IllegalArgumentException) {
-                file.absolutePath
+                BakeFileAddress.addressOrPath(file.absolutePath)
+            } catch (e: IllegalArgumentException) {
+                throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: ${e.message}")
             }
             return if (file.isDirectory) ensureSlash(uri) else uri
         }

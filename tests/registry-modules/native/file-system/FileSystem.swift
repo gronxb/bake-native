@@ -389,9 +389,8 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     guard rename(from.path, to.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
   }
 
-  /// A path with `..` has no address, because a link can lead elsewhere. The calls here take the path too.
   private static func uri(of url: URL) -> String {
-    let uri = (try? BakeFileAddress.address(of: url.path)) ?? url.path
+    let uri = BakeFileAddress.addressOrPath(of: url.path)
     return url.hasDirectoryPath ? ensureTrailingSlash(uri) : uri
   }
 

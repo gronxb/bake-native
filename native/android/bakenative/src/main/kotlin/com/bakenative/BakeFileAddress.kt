@@ -71,7 +71,7 @@ object BakeFileAddress {
         val bytes = try {
             Charsets.UTF_8.newEncoder().encode(CharBuffer.wrap(path))
         } catch (_: CharacterCodingException) {
-            throw Refused("the path is not UTF-8 text")
+            throw Refused("$NOT_TEXT: $path")
         }
         val address = StringBuilder(path.length + 16).append("file://")
         while (bytes.hasRemaining()) {
@@ -84,6 +84,19 @@ object BakeFileAddress {
         }
         return address.toString()
     }
+
+    /**
+     * What a native module gives to an app for [path]: its address, or the path itself when it has none, as one with
+     * `..`, where a link can lead elsewhere. Every reader here takes both. A name that is no text has neither.
+     */
+    fun addressOrPath(path: String): String = try {
+        address(path)
+    } catch (refused: Refused) {
+        if (refused.message.startsWith(NOT_TEXT)) throw refused
+        path
+    }
+
+    private const val NOT_TEXT = "the path is not UTF-8 text"
 
     /**
      * What the URL standard encodes in a path, and three signs that it leaves: `%` starts a code, `\` is a `/` there,

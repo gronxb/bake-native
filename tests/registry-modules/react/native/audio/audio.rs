@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::audio_spec::*;
 use bake_runtime::app_directories::AppDirectories;
-use bake_runtime::file_address::{file_address, file_path, is_file_address};
+use bake_runtime::file_address::{address_or_path, file_path, is_file_address};
 use bake_runtime::modules::{ModuleError, Subscription};
 
 trait MciBackend: Send + Sync {
@@ -249,7 +249,7 @@ impl AudioSpec for AudioModule {
         let _ = self.mci.send("close bn_rec");
         save_res.map_err(|e| ModuleError::new("E_FAILED", format!("Audio.stopRecording save failed: {e}")))?;
         Ok(AudioRecordingResult {
-            uri: file_address(Path::new(&path)).unwrap_or(path),
+            uri: address_or_path(Path::new(&path)).unwrap_or(path),
             durationSeconds: duration,
         })
     }
@@ -483,6 +483,7 @@ mod tests {
         for (uri, source) in [
             ("file:///C:/Users/Ada%20Lovelace/track%20%231%25.wav", r"C:\Users\Ada Lovelace\track #1%.wav"),
             (r"C:\a#b.wav", r"C:\a#b.wav"),
+            (r"\\nas\photos\a#b.wav", r"\\nas\photos\a#b.wav"),
             (" https://example.com/a#b.mp3 ", "https://example.com/a#b.mp3"),
         ] {
             assert_eq!(mci_source(uri).unwrap(), source);

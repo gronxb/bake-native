@@ -66,4 +66,14 @@ fn a_name_that_is_no_text_has_no_address() {
     use std::os::unix::ffi::OsStrExt;
     let path = std::path::Path::new(std::ffi::OsStr::from_bytes(b"/r/a\xffb"));
     assert_eq!(file_address(path), Err("the path is not UTF-8 text"));
+    assert_eq!(address_or_path(path).unwrap_err(), "the path is not UTF-8 text: /r/a\u{fffd}b");
+}
+
+#[test]
+fn a_file_without_an_address_is_given_as_its_path() {
+    for path in [r"\\nas\photos\a#b.png", "a.txt"] {
+        assert_eq!(address_or_path(std::path::Path::new(path)).as_deref(), Ok(path));
+    }
+    let own = std::env::temp_dir().join("a#b.png");
+    assert_eq!(address_or_path(&own).unwrap(), file_address(&own).unwrap());
 }

@@ -4,7 +4,7 @@
 
 use crate::file_system_spec::*;
 use bake_runtime::app_directories::{create_folders, AppDirectories};
-use bake_runtime::file_address::{file_address, file_path, is_file_address};
+use bake_runtime::file_address::{address_or_path, file_path, is_file_address};
 use bake_runtime::modules::ModuleError;
 use std::collections::BTreeSet;
 use std::fs;
@@ -468,13 +468,13 @@ fn url_extension(url: &str) -> &str {
     last.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("")
 }
 
-/// A network path has no address. The readers take the path too.
 fn uri_of(path: &Path) -> Result<String, ModuleError> {
-    file_address(path).or_else(|why| path.to_str().map(String::from).ok_or_else(|| ModuleError::new("E_ARGUMENT", why)))
+    address_or_path(path).map_err(|why| ModuleError::new("E_ARGUMENT", why))
 }
 
 fn dir_uri(path: &Path) -> String {
-    // A folder of the system that is no text cannot be named in JS, so its name here leads nowhere.
+    // A constant cannot fail. A folder whose name is no text gives its path with a sign for what is no letter, and
+    // calls with that path find nothing.
     let u = uri_of(path).unwrap_or_else(|_| path.to_string_lossy().into_owned());
     if u.ends_with('/') { u } else { format!("{u}/") }
 }

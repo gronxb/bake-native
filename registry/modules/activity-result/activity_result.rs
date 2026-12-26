@@ -4,7 +4,7 @@
 
 use crate::activity_result_spec::*;
 use bake_runtime::app_directories::AppDirectories;
-use bake_runtime::file_address::file_address;
+use bake_runtime::file_address::address_or_path;
 use bake_runtime::modules::ModuleError;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -211,9 +211,8 @@ fn validate_redirect_url(raw: &str, context: &str) -> Result<(), ModuleError> {
     Ok(())
 }
 
-/// A network path has no address. The readers take the path too.
 fn uri_of(path: &Path) -> Result<String, ModuleError> {
-    file_address(path).or_else(|why| path.to_str().map(String::from).ok_or_else(|| ModuleError::new("E_ARGUMENT", why)))
+    address_or_path(path).map_err(|why| ModuleError::new("E_ARGUMENT", why))
 }
 
 fn mime_for_extension(ext: &str) -> Option<String> {
@@ -330,7 +329,7 @@ fn document_filter(mimes: &[String]) -> Vec<u16> {
 }
 
 mod win32 {
-    use bake_runtime::file_address::file_address;
+    use bake_runtime::file_address::address_or_path;
 use bake_runtime::modules::ModuleError;
     use std::ffi::c_void;
     use std::path::PathBuf;

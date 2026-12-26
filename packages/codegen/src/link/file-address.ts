@@ -95,6 +95,12 @@ public enum BakeFileAddress {
     return String(decoding: address, as: UTF8.self)
   }
 
+  /// What a native module gives to an app for \`path\`: its address, or the path itself when it has none, as one with
+  /// \`..\`, where a link can lead elsewhere. Every reader here takes both.
+  public static func addressOrPath(of path: String) -> String {
+    (try? address(of: path)) ?? path
+  }
+
   /// What the URL standard encodes in a path, and three signs that it leaves: \`%\` starts a code, \`\\\` is a \`/\` there, and
   /// it reads a first name \`C|\` as the drive \`C:\`.
   private static let encoded = Array("\\"#%<>?\\\\^\`{|}".utf8)
@@ -322,5 +328,12 @@ pub fn address_on(path: &str, windows: bool) -> Result<String, &'static str> {
         }
     }
     Ok(address)
+}
+
+/// What a native module gives to an app for \`path\`: its address, or the path itself when it has none, as a file on a
+/// network drive of Windows (\`\\\\server\\share\`). Every reader here takes both. A name that is no text has neither, and
+/// the error says which file it was.
+pub fn address_or_path(path: &Path) -> Result<String, String> {
+    file_address(path).or_else(|why| path.to_str().map(String::from).ok_or_else(|| format!("{why}: {}", path.display())))
 }
 `;

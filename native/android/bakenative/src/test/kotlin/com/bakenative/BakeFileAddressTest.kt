@@ -48,8 +48,15 @@ class BakeFileAddressTest {
     fun aNameThatIsNoTextHasNoAddress() {
         for (half in listOf("/r/a\uD83D", "/r/\uDE00b")) {
             val got = runCatching { BakeFileAddress.address(half) }.exceptionOrNull()
-            assertEquals("the path is not UTF-8 text", (got as? IllegalArgumentException)?.message)
+            assertEquals("the path is not UTF-8 text: $half", (got as? IllegalArgumentException)?.message)
+            assertTrue(runCatching { BakeFileAddress.addressOrPath(half) }.exceptionOrNull() is IllegalArgumentException)
         }
+    }
+
+    @Test
+    fun aPathWithoutAnAddressIsGivenAsItIs() {
+        assertEquals("/r/../a#b", BakeFileAddress.addressOrPath("/r/../a#b"))
+        assertEquals("file:///r/a%23b", BakeFileAddress.addressOrPath("/r/a#b"))
     }
 
     private fun cases(part: String): List<JSONObject> {

@@ -6,16 +6,16 @@
       "registry": "bakenative",
       "module": "ActivityResult",
       "version": "1.1.3",
-      "sha256": "127c73948f16e6758497b40a0247448722a074f009260c5899865755d6e3fcea",
+      "sha256": "d9af1188db9fcc4909e62ffcd4cbb946c76b818191f523acd55c6daa1c4adbc2",
       "files": {
-        "ActivityResult.ios.swift": "bfdd64bf2cac70f30378a0038fe82fe0f04abfdef91d2dd346729af21fcab430",
-        "ActivityResult.kt": "7cd6d80fa9d7d99676e7883b831e4ffc7b3f34f25feb46f5005bef90d0051063",
-        "ActivityResult.mac.swift": "90115da2c0653f6e3f5e96a6421caa7533f33b30428cfbd71f01f0b85880eb15",
+        "ActivityResult.ios.swift": "d07e10bf25007fa6e5bf259c359fee8c1ee676f54d17e38687793da9eba4fcea",
+        "ActivityResult.kt": "9e9f70e99612a5b32e58cd83a6b8b13b875bd68410bf60534ef6bd1af0f20897",
+        "ActivityResult.mac.swift": "697da5838be126b01659b2f74a061a3be53a7a58939d51ffad97ad5ae390db8a",
         "ActivityResult.native.ts": "d9212a904a76efa26022363eef4148a5d24ca8ab357804d5c8433ffa35bef223",
         "ActivityResult.web.ts": "cf8030b2376dc7894648e80e6f7be09c2781de7614404757a83e793d7fcc68ab",
         "ActivityResultTest.kt": "0637566033ca5e8c6b72bc0862a60fd9d212538cf4b85311316e61e8900be1aa",
         "ActivityResultTests.swift": "1c323420bf910a72737ef3693d060e4923f839c516e18bbfb6c25fe74118be67",
-        "activity_result.rs": "484115ad16025e8952c623f0c6ecfba29ef01a2ac266d47f0c88e897164a5600"
+        "activity_result.rs": "5225dad120ea15aceb8663e15bfae9dae844832186c0669afa21aab5e7d14b36"
       }
     },
     "app-info": {
@@ -113,15 +113,15 @@
       "registry": "bakenative",
       "module": "FileSystem",
       "version": "2.1.0",
-      "sha256": "4ea156b1c0d1c9d22d3f36718eab306e5d92f670c7f8245fb8b2e9d7200210f8",
+      "sha256": "e0c0071b98bdc6e56f1c50b945137aebc981202fbb7da25dc83e9a22a258ff13",
       "files": {
-        "FileSystem.kt": "29cb1800131a980e24bf561a23256e92eebfffcb5633442e5d7aaf2a4219d641",
-        "FileSystem.native.ts": "f6ad97729de36a540c495e11d43a16a4496761872bf75f9bcb45ceeba9a687f2",
-        "FileSystem.swift": "3b155d7f9960b846f2dc7f88950218802d5e214d09ed1b2ab26c8c34895a5080",
+        "FileSystem.kt": "6e9db750f726d045694f203c31bef39ddcffd341fe50bdf9ea4b68f059cada91",
+        "FileSystem.native.ts": "139f105551f180d455e67c1725986cd35541bc04aa9cfe205a6121b1717e7ea4",
+        "FileSystem.swift": "bdd90c7bc3f523b207b87ec73d7e29d189a0ef59e46c2ffd8e8cb19a417d5793",
         "FileSystem.web.ts": "1fa9358b7b7ed0d46d21c08dee4ee3b0fc83ce7c7dc4a0fdeae4596961f662cb",
         "FileSystemTest.kt": "f737102dd536229673b15768ea8dad710162814a4f921cf227ec94351c0459e1",
         "FileSystemTests.swift": "41e77385f783129ddc902117255497463494828b7853a8d334a39acef989655b",
-        "file_system.rs": "0271a88915e9abf6e79be918354ab65338ebae8c21ec71d7e598e8398b6ee1bf"
+        "file_system.rs": "37f8a33b1f19e5ba13f6ab2cd40b8a3ff1d562314cd8842ac34829ee30ccd05c"
       }
     },
     "haptics": {

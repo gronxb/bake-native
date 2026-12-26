@@ -45,6 +45,11 @@ final class BakeFileAddressTests: XCTestCase {
     }
   }
 
+  func testAPathWithoutAnAddressIsGivenAsItIs() {
+    XCTAssertEqual(BakeFileAddress.addressOrPath(of: "/r/../a#b"), "/r/../a#b")
+    XCTAssertEqual(BakeFileAddress.addressOrPath(of: "/r/a#b"), "file:///r/a%23b")
+  }
+
   private func cases(_ part: String) throws -> [Case] {
     let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("tests/conformance/file-address/cases.json")

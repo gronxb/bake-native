@@ -262,7 +262,7 @@ class ActivityResultModule(
                 input.use { src ->
                     dest.outputStream().use { output -> src.copyTo(output) }
                 }
-                outUri = BakeFileAddress.address(dest.absolutePath)
+                outUri = BakeFileAddress.addressOrPath(dest.absolutePath)
                 outSize = dest.length()
             } catch (e: BakeNativeModuleError) {
                 throw e

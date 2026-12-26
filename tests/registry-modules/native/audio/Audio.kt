@@ -232,7 +232,7 @@ class AudioModule(
             rec.release()
         }
         return AudioRecordingResult(
-            uri = BakeFileAddress.address(file.absolutePath),
+            uri = BakeFileAddress.addressOrPath(file.absolutePath),
             durationSeconds = durationSec,
         )
     }
