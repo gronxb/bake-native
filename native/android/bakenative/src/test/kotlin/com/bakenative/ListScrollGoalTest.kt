@@ -1,6 +1,5 @@
 package com.bakenative
 
-import android.app.Activity
 import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
@@ -19,7 +18,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -33,8 +31,9 @@ import org.robolectric.shadows.ShadowChoreographer
 @Config(sdk = [28, 34], qualifiers = "w800dp-h1200dp-mdpi")
 class ListScrollGoalTest {
     @get:Rule val coreListGoals = CoreListGoals()
+    @get:Rule val shownActivity = ShownActivity()
 
-    private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val activity = shownActivity.activity
     private val root = run {
         BakeNativeRootView.skipNativeInitForTest = true
         try { BakeNativeRootView(activity) } finally { BakeNativeRootView.skipNativeInitForTest = false }
@@ -563,8 +562,8 @@ class ListScrollGoalTest {
     @Test
     fun aGoalThatIsNeverReachedMakesNoLoop() {
         val wrong = mutableListOf<String>()
-        for (row in listOf(40, 500, LIST_GOAL_END)) for (changes in listOf(false, true)) {
-            val name = "goal $row, the rows ${if (changes) "get another height in each commit" else "have no height yet"}"
+        for (row in listOf(null, 40, 500, LIST_GOAL_END)) for (changes in listOf(false, true)) {
+            val name = "goal ${row ?: "none"}, the rows ${if (changes) "get another height in each commit" else "have no height yet"}"
             draws = false
             val list = list(41)
             var layouts = 0
@@ -572,7 +571,7 @@ class ListScrollGoalTest {
                 // A task that posts itself again would never let `idleFor` end.
                 check(++layouts < 1000) { "$name: a loop of layouts" }
             }
-            list.applyScrollToIndex(++seq, row, false)
+            row?.let { list.applyScrollToIndex(++seq, it, false) }
             main.idleFor(Duration.ofMillis(50))
             val jump = layouts
             val each = IntArray(50) { commit ->
@@ -589,7 +588,7 @@ class ListScrollGoalTest {
                 layouts - before
             }
             println("PROBE $name: $jump layouts for the jump, then in each commit ${each.joinToString(" ")}")
-            if (jump == 0) wrong += "SETUP: $name: the jump lays nothing out"
+            if (row != null && jump == 0) wrong += "SETUP: $name: the jump lays nothing out"
             if (changes && each.max() == 0) wrong += "SETUP: $name: a commit lays nothing out"
             if (each.max() > if (changes) 4 else 0) wrong += "$name: ${each.max()} layouts in one commit"
         }
