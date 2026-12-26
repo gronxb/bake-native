@@ -667,6 +667,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     opts.iosMinimumOSVersion,
     opts.permissions,
     intlLink,
+    opts.appIds,
   );
   failUnpinned();
   // The third-party notices of what the bundle contains (the packages of its modules, the fonts

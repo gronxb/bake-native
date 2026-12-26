@@ -1,6 +1,9 @@
 {
   "name": "secure-storage",
-  "version": "1.0.5",
+  "version": "2.0.0",
   "description": "Strings in the platform's secure store (Keychain, Android Keystore, Credential Manager), and reading what expo-secure-store wrote.",
-  "bake": ">=0.0.1"
+  "bake": ">=0.14.0",
+  "upgradeNotes": {
+    "2.0.0": "On macOS and Windows, the default service has the app id: bakenative.secure-storage.<app id>, before: bakenative.secure-storage for all apps. Your app no longer finds values that it wrote before. To keep one, read it once with { service: \"bakenative.secure-storage\" }, check it, write it again without service, and remember that you did: deleteItem leaves the old value, so an app that reads it again finds an old session after a sign-out. Another app may have written it or still use it. iOS and Android do not change."
+  }
 }

@@ -125,6 +125,11 @@ describe('validateConfig (in-memory ConfigFs, zero disk I/O)', () => {
       /not valid for a Windows NSIS installer/,
     );
 
+    // The app's folder has the id as its name, and Windows keeps some names for devices.
+    const device = { app: { name: 'Demo', appId: 'con.example' } };
+    assert.throws(() => validateConfig({ targets: ['windows'], ...device }, file, { fs }), /Windows keeps "con" for a device/);
+    assert.ok(validateConfig({ targets: ['mac'], ...device }, file, { fs }).app);
+
     // Default ios & android resolved targets when listed as strings
     const mobile = validateConfig({ targets: ['ios', 'android'] }, file, { fs });
     assert.deepEqual(mobile.iosTarget, {
