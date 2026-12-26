@@ -248,6 +248,7 @@ impl BakeDesktopHost {
                 }
 
                 self.sync_list_geometry(node, &mut vl, frame);
+                let events = vl.events_for_javascript(events, self.runtime.is_some());
                 self.doc.host.list_slot((*node).view).unwrap().list = Some(vl);
                 if !events.is_empty() {
                     pending_dispatches.push((u64::from((*node).layout_id), (*node).handlers, events));

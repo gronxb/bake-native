@@ -104,6 +104,8 @@ pub struct GpuiVirtualListState {
     /// before the list had a size.
     /// It ends when the rows in view have their height.
     scroll_goal: Option<usize>,
+    /// There is no JavaScript yet: it draws row `i` in slot `i` when it starts.
+    unheard: bool,
 }
 
 impl Default for GpuiVirtualListState {
@@ -168,7 +170,28 @@ impl GpuiVirtualListState {
             initialized_sticky: false,
             holds_top: false,
             scroll_goal: None,
+            unheard: false,
         }
+    }
+
+    /// What JavaScript hears of `events`: nothing before it runs, and then each slot that has another row than
+    /// JavaScript draws there.
+    pub(crate) fn events_for_javascript(&mut self, events: Vec<SlotEvent>, runs: bool) -> Vec<SlotEvent> {
+        if !runs {
+            self.unheard = true;
+            return Vec::new();
+        }
+        if !std::mem::take(&mut self.unheard) {
+            return events;
+        }
+        let slots = self.slot_to_row.iter().enumerate();
+        slots
+            .filter_map(|(slot_index, row)| match *row {
+                Some(row_pos) if row_pos == slot_index => None,
+                Some(row_pos) => Some(SlotEvent::Bind { slot_index, row_pos }),
+                None => Some(SlotEvent::Unbind { slot_index }),
+            })
+            .collect()
     }
 
     /// Synchronize config, pool size, and viewport, returning any `(Bind | Unbind)` events.
