@@ -15,13 +15,13 @@ internal data class BakeListEdges(
     var borderBottom: Float = 0f,
     var borderLeft: Float = 0f,
 ) {
-    fun paddingStart(horizontal: Boolean): Float = 0f
+    fun paddingStart(horizontal: Boolean): Float = if (horizontal) paddingLeft else paddingTop
 
-    fun paddingEnd(horizontal: Boolean): Float = 0f
+    fun paddingEnd(horizontal: Boolean): Float = if (horizontal) paddingRight else paddingBottom
 
-    fun borderStart(horizontal: Boolean): Float = 0f
+    fun borderStart(horizontal: Boolean): Float = if (horizontal) borderLeft else borderTop
 
-    fun borderEnd(horizontal: Boolean): Float = 0f
+    fun borderEnd(horizontal: Boolean): Float = if (horizontal) borderRight else borderBottom
 
     fun borders(horizontal: Boolean): Float = borderStart(horizontal) + borderEnd(horizontal)
 
