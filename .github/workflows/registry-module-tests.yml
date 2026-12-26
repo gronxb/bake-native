@@ -1,6 +1,11 @@
 # Not for main. Rust tests that need no Mac, for up to six commits, on Linux or on Windows, started by hand:
 #   gh workflow run registry-module-tests.yml --ref keep/hosted-rust-any -f os=windows-2022 \
 #     -f commits="<sha> <sha>" -f run="-p bake-host-gpui -p bake-text-windows --no-fail-fast"
+# picture_edges and blurred_text open a window. They have no "test result:" line, so the last step reads their own
+# lines, and they count from here (Audit, 26 Dec). Name them alone, with --features layout-dump:
+#   -f run="-p bake-host-gpui --features layout-dump --test picture_edges --test blurred_text --no-fail-fast"
+# Limits: a virtual display (Hyper-V) at window scale 1. A real graphics card and other scales are not tried here;
+# they stay the one run per release on a PC.
 # Nothing secret, nothing uploaded. The one cache is the built Hermes for Windows, which only runs of this branch can
 # read. The inputs reach the scripts through `env` only.
 name: Registry module tests (Windows)
@@ -138,6 +143,14 @@ jobs:
           "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$linker" >> $env:GITHUB_ENV
           "CARGO_TARGET_DIR=C:/t" >> $env:GITHUB_ENV
           "CARGO_BUILD_BUILD_DIR=C:/t" >> $env:GITHUB_ENV
+      # Nobody sits in front of a hosted machine. On any other one the variable stays away and the test is skipped.
+      - name: The screen
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted' && contains(inputs.run, '--test picture_edges')
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'not a hosted machine' }
+          "BAKE_CHECK_DESKTOP_TESTS=1" >> $env:GITHUB_ENV
+          Get-CimInstance Win32_VideoController | Format-List Name, DriverVersion, CurrentHorizontalResolution, CurrentVerticalResolution
       - name: Free space before
         run: df -h
       - name: Compile
@@ -168,7 +181,30 @@ jobs:
           df -h
           # A program without the usual test frame (last_window, atlas_pictures) counts in no number, only here.
           echo "cargo test: $OUTCOME"
-          awk -v sha="$COMMIT" '
+          # The programs with a window: each line has to be there, and no FAIL. The exit code of cargo counts too.
+          windows=0 bad=0
+          wants() {
+            windows=1
+            local program=$1 name; shift
+            for name in "$@"; do
+              grep -qE "^$name" "$log" || { echo "$program: no line \"$name\""; bad=1; }
+            done
+          }
+          if [[ " $RUN " == *" --test picture_edges "* ]]; then
+            wants picture_edges "ok   4 times: " "ok   4 times, rounded: " "ok   1.5 times: " \
+              "ok   4 times, as a background: " "ok   more than fit: " "RAN picture_edges on windows: passed"
+          fi
+          if [[ " $RUN " == *" --test blurred_text "* ]]; then
+            wants blurred_text "ok   a_title_under_a_header: " "ok   in_a_smaller_root_with_an_offset: " \
+              "ok   in_a_scrolled_view: " "ok   in_a_scrolled_view_with_an_offset: " "ok   a_title_of_several_lines: " \
+              "ok   only_the_dialog_is_painted_again: "
+          fi
+          if (( windows )); then
+            grep -E '^(ok  |FAIL) |window.s scale' "$log" || true
+            if grep -qE '^FAIL ' "$log" || [[ $OUTCOME != success ]]; then bad=1; fi
+            echo "WINDOWS $( (( bad )) && echo red || echo green )"
+          fi
+          awk -v sha="$COMMIT" -v windows="$windows" -v bad="$bad" '
             /^test result:/ {
               for (i = 2; i <= NF; i++) {
                 if ($i == "passed;") passed += $(i - 1)
@@ -179,5 +215,5 @@ jobs:
             END {
               printf "ignored %d\n", ignored
               printf "RESULT %s passed %d failed %d\n", sha, passed, failed
-              if (failed || !(passed + failed)) exit 1
+              if (failed || bad || !(passed + failed + windows)) exit 1
             }' "$log"
