@@ -14,6 +14,11 @@ const CSS: &str = r#"
 .w37 { width: 37px; }
 .w36 { width: 36px; }
 .w30 { width: 30px; }
+.w28 { width: 28px; }
+.w13 { width: 13px; }
+.w12 { width: 12px; }
+.end { text-align: right; }
+.anywhere { overflow-wrap: anywhere; }
 .rtl { direction: rtl; }
 .spaced { letter-spacing: 2px; }
 .tight { letter-spacing: -1px; }
@@ -31,7 +36,7 @@ const CSS: &str = r#"
 /// "\u{62F}\u{645}" are Arabic letters that do not join.
 const KERNING: &[(&str, f32)] = &[
     ("AV", -3.), ("VA", -3.), ("To", -2.), ("LT", -2.), ("P.", -3.), (" T", -1.), ("T ", -1.), ("qj", 2.),
-    ("가,", -2.), ("fi", -4.), ("\u{5DC}\u{5D5}", -4.), ("\u{62F}\u{645}", 3.), ("A\u{5D5}", -3.),
+    ("가,", -2.), ("가나", -3.), ("fi", -4.), ("\u{5DC}\u{5D5}", -4.), ("\u{62F}\u{645}", 3.), ("A\u{5D5}", -3.),
 ];
 
 thread_local! {
@@ -196,6 +201,62 @@ fn a_line_that_breaks_at_the_seam_has_no_kerning_there() {
         let broken = para("fit", &[("", "A\n"), ("tint", "V")]);
         near(broken.width(), 8., "the box");
         assert_eq!(broken.pieces().last().unwrap().x, 0.);
+    }
+}
+
+/// The line ends inside a word, exactly between the two texts: neither line has a part of the kerning.
+#[test]
+fn a_word_cut_at_the_seam_has_no_kerning_there() {
+    unsafe {
+        for (class, first, second, places) in [
+            ("p w12 anywhere", "A", "V", [0., 0.]),
+            ("p w28 anywhere", "abA", "Vab", [0., 0.]),
+            // Each line is 24px wide in a box of 28px.
+            ("p w28 anywhere end", "abA", "Vab", [4., 4.]),
+            // Korean breaks between two syllables without `overflow-wrap`.
+            ("p w12", "가", "나", [0., 0.]),
+        ] {
+            let pieces = para(class, &[("", first), ("tint", second)]).pieces();
+            let got: Vec<_> = pieces.iter().map(|piece| (piece.text.as_str(), piece.line, piece.x)).collect();
+            assert_eq!(got, [(first, 0, places[0]), (second, 1, places[1])], "{class}");
+        }
+    }
+}
+
+/// "AV" is 13px wide with its kerning, so it is not cut in a box of 13px.
+#[test]
+fn a_word_that_fits_with_its_kerning_is_not_cut() {
+    unsafe {
+        let pieces = para("p w13 anywhere", &[("", "A"), ("tint", "V")]).pieces();
+        assert_eq!(pieces.iter().map(|piece| (piece.line, piece.x)).collect::<Vec<_>>(), [(0, 0.), (0, 5.)]);
+    }
+}
+
+/// An update, not a mount: a text gets a color, another one and none after the first layout.
+#[test]
+fn a_color_that_changes_later_moves_no_letter() {
+    unsafe {
+        for (class, first, second, width) in [("fit", "A", "V", 13.), ("p w37", "ab A", "V", 37.)] {
+            let text = format!("{first}{second}");
+            let mut para = para(class, &[("", first), ("", second)]);
+            let node = *(*para.p).children.as_ptr().add(1);
+            for step in ["the first layout", "tint", "a color of its own", ""] {
+                match step {
+                    "the first layout" => {}
+                    "a color of its own" => {
+                        para.doc.set_style(node, StyleKey::Color, f64::from(0xff11_2233u32), UNIT_POINT)
+                    }
+                    class => para.doc.set_class_list(node, class),
+                }
+                para.doc.commit(300., 200.);
+                let what = format!("{class}: {step:?}");
+                near(para.width(), width, &format!("{what}: the box"));
+                for piece in para.pieces() {
+                    assert_eq!(piece.line, 0, "{what}: {piece:?}");
+                    near(piece.x, start(&text, piece.at, 0.), &format!("{what}: {:?}", piece.text));
+                }
+            }
+        }
     }
 }
 
