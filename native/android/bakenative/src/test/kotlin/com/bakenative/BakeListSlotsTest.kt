@@ -143,6 +143,26 @@ class BakeListSlotsTest {
     }
 
     @Test
+    fun beforeJavaScriptASlotShowsTheRowWithItsNumber() {
+        slots.waitsForJs = true
+        slots.owners.getValue(1).boundRow = 8
+        for (i in 0..2) slots.recordFrame("slot$i", 50f, if (i == 0) 30f else 0f)
+        for (owner in slots.owners.values) slots.bound(owner)
+        assertTrue(measure(initial = false))
+        assertEquals("not row 8, whose slot shows row 1", setOf(0 to 30f, 2 to 0f), resized.toSet())
+        val told = mutableListOf<Pair<Int, Int>>()
+        slots.tellRows { slot, row ->
+            assertTrue("until all are told", slots.waitsForJs)
+            told += slot to row
+        }
+        assertEquals(listOf(1 to 8), told)
+        assertFalse(measure(initial = false))
+        slots.recordFrame("slot1", 50f, 40f)
+        assertTrue("JavaScript drew it", measure(initial = false))
+        assertEquals(8 to 40f, resized.last())
+    }
+
+    @Test
     fun aRowTakesAFreeSlotThenOneThatIsNotOnTheScreenThenTheFarthest() {
         val view = Owner(-1, -1, false)
         slots.owners.remove(1)

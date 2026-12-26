@@ -432,7 +432,11 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun syncInitialSlotMeasurementsIfNeeded(): Boolean = measureSlots(initial = true)
 
     internal fun beginTurn() = pool.beginTurn()
-    internal fun jsListens() = emptyRows.jsListens()
+    internal var waitsForJs by pool::waitsForJs
+    internal fun jsListens() {
+        pool.tellRows { slot, row -> onBindSlot?.invoke(slot, row) }
+        emptyRows.jsListens()
+    }
 
     private fun measureSlots(initial: Boolean): Boolean {
         val changed = pool.measure(

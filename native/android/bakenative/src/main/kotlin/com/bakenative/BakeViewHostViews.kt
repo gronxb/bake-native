@@ -72,6 +72,7 @@ internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
         VIEW_KIND_LIST -> BakeRecyclerList(context).also {
             activeLists.add(it)
             it.passOf = { view -> factoryPasses[view] }
+            it.waitsForJs = waitsForJs
         }
         VIEW_KIND_IMAGE -> BakeImageView(context).apply {
             bundleAssetPrefix = this@createViewImpl.bundleAssetPrefix
