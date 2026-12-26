@@ -1,9 +1,22 @@
 // Octane's hooks in plain modules of a native bundle.
-import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { createRequire, findPackageJSON } from 'node:module';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /** The module a native bundle runs Octane from: its universal runtime and Bake's style registry. */
 export const RENDERER_REQUEST = 'bake:renderer';
+
+/**
+ * The file for browsers of one of Octane's own `#octane/` imports. The other file is for a server, which
+ * a native app is not. Undefined when Octane has the same file for both.
+ */
+export function octaneClientFile(name: string, importer: string): string | undefined {
+  const path = findPackageJSON(pathToFileURL(importer.split('?')[0]))!;
+  const manifest = JSON.parse(readFileSync(path, 'utf8'));
+  const file = manifest.name === 'octane' && manifest.imports?.[name]?.browser;
+  return file ? join(dirname(path), file) : undefined;
+}
 
 const nameOf = (node: any): string => node.name ?? node.value;
 

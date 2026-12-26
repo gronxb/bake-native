@@ -123,6 +123,23 @@ describe('a package with a file for browsers', () => {
     assert.equal(browserFileOf(join(root, 'app.js')), undefined);
   });
 
+  test('its own `#` import with a file for browsers gives a notice', async () => {
+    const { code, notices } = await bundle({
+      manifest: {
+        exports: './index.js',
+        imports: { '#env': { browser: './browser.js', default: './plain.js' }, '#same': './same.js' },
+      },
+      files: {
+        'index.js': `import { same } from '#same';\nimport { from as own } from '#env';\nexport const from = own + same;\n`,
+        'same.js': `export const same = '';\n`,
+        'browser.js': BROWSER,
+        'plain.js': plain('PLAIN_FILE'),
+      },
+    });
+    assert.deepEqual(taken(code), ['PLAIN_FILE']);
+    assert.deepEqual(notices, [{ name: 'pkg', version: '1.2.3', file: 'plain.js', browser: 'browser.js' }]);
+  });
+
   test('two imports of the package give one notice', async () => {
     const { notices } = await bundle({
       entry: `import { from } from 'pkg';\nimport { from as other } from 'pkg/other';\nglobalThis.out = [from, other];\n`,

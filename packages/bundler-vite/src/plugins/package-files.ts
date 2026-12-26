@@ -207,6 +207,11 @@ export function nativePackageFiles(report?: (notice: PlainFileNotice) => void): 
         if (other && !reported.has(inside.dir)) tell(inside, key, other);
         if (taken) return taken;
       }
+      if (inside && report && source.startsWith('#') && !reported.has(inside.dir)) {
+        const file = importedFile(inside.manifest, source, plain);
+        const browser = importedFile(inside.manifest, source, new Set([...plain, 'browser']));
+        if (file && browser && file !== browser) tell(inside, file, browser);
+      }
 
       if (!name) return null;
       const found = packages.installed(name, from);
