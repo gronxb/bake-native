@@ -71,10 +71,9 @@ internal class BakeListEmptyRows(
 
     /** JavaScript took over a first screen that was there before it, and heard nothing until now. */
     fun jsListens() {
-        if (metrics.emptyRows == 0) return
         asked = false
         toldShort = false
-        metrics.emptyRowsChanged = true
+        if (metrics.emptyRows > 0) metrics.emptyRowsChanged = true
         postLook()
     }
 
@@ -177,7 +176,9 @@ internal class BakeListEmptyRows(
             if (!metrics.isMeasured(row)) marked[markedCount++] = row
             if (runCount == 0 || runs[2 * runCount - 1] != row) {
                 runs[2 * runCount] = row
-                tops[runCount++] = top
+                // The core knows no pixels. A run that less than one keeps from the upper edge is at that edge, so its
+                // last row is the nearest one, and the rows that open there open above the reader.
+                tops[runCount++] = if (!metrics.inverted && top > offset && top <= offset + metrics.edgeDp) offset else top
             }
             runs[2 * runCount - 1] = row + 1
         }

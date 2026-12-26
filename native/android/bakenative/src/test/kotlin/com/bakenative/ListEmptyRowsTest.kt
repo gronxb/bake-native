@@ -5,12 +5,15 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.ListUpdateCallback
+import com.bakenative.batch.DecodedListConfig
+import com.bakenative.batch.HostNodeKind
 import java.io.File
 import java.time.Duration
 import kotlin.random.Random
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,7 +64,13 @@ class ListEmptyRowsTest {
     private var binds = 0
     private var asked = 0
     private var short = 0
+    private var lost = 0
+    private var inOneCommit = false
+    private var nextView = 2L
     private var height: (Int) -> Float = { 0f }
+
+    /** Off: the first screen is there before JavaScript, and an event for it is lost. */
+    private var jsRuns = true
 
     private fun draw(slot: Int) {
         val now = height(rows[slot])
@@ -70,7 +79,7 @@ class ListEmptyRowsTest {
         root.host.setFrame(slots[slot], 0f, 0f, 300f, now)
     }
 
-    private fun list(count: Int, flags: Int = 0, choice: BakeEmptyRowChoice? = core, height: (Int) -> Float): BakeRecyclerList {
+    private fun openPage(height: (Int) -> Float) {
         shown?.let {
             it.setBindHandlers(null, null)
             (it.parent as ViewGroup).removeView(it)
@@ -82,27 +91,61 @@ class ListEmptyRowsTest {
         activity.setContentView(root, ViewGroup.LayoutParams(600, 800))
         main.idleFor(Duration.ofMillis(50))
         root.pageScrollView.applyFrame(0, 0, 600, 800)
+    }
+
+    private fun list(count: Int, flags: Int = 0, choice: BakeEmptyRowChoice? = core, height: (Int) -> Float): BakeRecyclerList {
+        openPage(height)
         val host = root.host
         val list = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
         root.pageScrollView.addView(list)
-        shown = list
         for (i in 0 until SLOTS) slots += host.createView(VIEW_KIND_VIEW).also { host.insertChild(list, it, i) }
-        list.emptyRows.choice = choice
-        list.setBindHandlers(
-            onBind = { slot, row ->
-                if (slot == LIST_ASKS_FOR_ITEMS) { if (row == LIST_NEWS_NO_SLOT) short++ else asked += if (row == LIST_NEWS_ASK) 1 else -1 } else {
-                    binds++
-                    rows[slot] = row
-                    draw(slot)
-                }
-            },
-            onUnbind = null,
-        )
+        listen(list, choice)
         host.setListFlags(list, LIST_FLAG_DYNAMIC_HEIGHT or flags)
         host.setListConfig(list, count, 50f, false)
         host.setFrame(list, 40f, 120f, 300f, 200f)
         settle()
         return list
+    }
+
+    /** The first commit as the core sends it: JavaScript has drawn a row in each slot, and a slot has its frame before the list has the slot. */
+    private fun listOfTheFirstCommit(count: Int, flags: Int = 0, high: Float = 200f, height: (Int) -> Float): BakeRecyclerList {
+        openPage(height)
+        val batch = root.host.batchRegistry
+        val first = nextView
+        nextView += 1 + SLOTS
+        batch.commit {
+            batch.createView(first, HostNodeKind.List, 0)
+            batch.lists.setListConfig(first, DecodedListConfig(count, 0, LIST_FLAG_DYNAMIC_HEIGHT or flags, 40f))
+            batch.setFrame(first, 40f, 120f, 300f, high)
+            for (i in 0 until SLOTS) {
+                batch.createView(first + 1 + i, HostNodeKind.View, 0)
+                slots += checkNotNull(batch.lookup(first + 1 + i))
+                rows[i] = i
+                draw(i)
+            }
+            for (i in 0 until SLOTS) batch.insertChild(first, first + 1 + i, i)
+        }
+        val list = batch.lookup(first) as BakeRecyclerList
+        root.pageScrollView.addView(list)
+        listen(list, core)
+        settle()
+        return list
+    }
+
+    private fun listen(list: BakeRecyclerList, choice: BakeEmptyRowChoice?) {
+        shown = list
+        list.emptyRows.choice = choice
+        list.setBindHandlers(
+            onBind = { slot, row ->
+                if (!jsRuns) lost++ else if (slot == LIST_ASKS_FOR_ITEMS) { if (row == LIST_NEWS_NO_SLOT) short++ else asked += if (row == LIST_NEWS_ASK) 1 else -1 } else {
+                    binds++
+                    rows[slot] = row
+                    // As `onDispatchEvent` of the root: the lists hear of the commit when JavaScript is done.
+                    if (inOneCommit) root.withDeferredListSync { root.host.batchRegistry.commit { draw(slot) } } else draw(slot)
+                }
+            },
+            onUnbind = null,
+        )
     }
 
     private fun settle() = main.idleFor(Duration.ofSeconds(5))
@@ -132,6 +175,183 @@ class ListEmptyRowsTest {
             assertEquals("each closed row is measured", empty, list.metrics.emptyRows)
             assertTrue("${list.childCount} views for $empty empty rows", list.childCount <= SLOTS)
             println("$empty empty rows: $binds binds")
+        }
+    }
+
+    /** The core sends no frame for a slot that is as big in the other list as it was in this one. A closed row is that big too. */
+    @Test
+    fun aSlotThatMovesToAnotherListHasTheSizeThatTheCoreGaveIt() {
+        for (high in listOf(40, 0)) {
+            val from = list(40) { if (it == 0) high.toFloat() else 40f }
+            val slot = slots[slots.indices.first { from.boundRowForSlotForTest(it) == 0 }]
+            assertEquals("SETUP: the size of the slot", listOf(300, high), listOf(slot.width, slot.height))
+            from.setBindHandlers(null, null)
+            val host = root.host
+            host.removeChild(from, slot)
+            val to = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
+            root.pageScrollView.addView(to)
+            host.insertChild(to, slot, 0)
+            host.setListFlags(to, LIST_FLAG_DYNAMIC_HEIGHT)
+            host.setListConfig(to, 1, 50f, false)
+            host.setFrame(to, 40f, 400f, 300f, 200f)
+            // The end of the commit.
+            host.flushPendingListUpdates()
+            settle()
+            assertEquals("a slot of $high", high.toFloat(), to.metrics.totalExtentDp(), 0f)
+            root.pageScrollView.removeView(to)
+        }
+    }
+
+    /** A slot that was 0 high shows a row that JavaScript has not drawn yet. Its place among the slots says nothing about that row. */
+    @Test
+    fun aSlotThatMovesInItsListSaysNothingAboutTheRowItGotLast() {
+        val list = list(450) { if (it in 1..400) 0f else 100f }
+        jsRuns = false
+        list.scrollToDp(0f, 2000f)
+        val slot = slots.indices.firstOrNull {
+            val row = list.boundRowForSlotForTest(it)
+            sizes[it] == 0f && row > 400 && !list.metrics.isMeasured(row)
+        } ?: error("SETUP: no slot that was 0 high has a new row")
+        val row = list.boundRowForSlotForTest(slot)
+        root.host.insertChild(list, slots[slot], slot)
+        list.syncDynamicSlotMeasurements()
+        assertFalse("row $row is closed", list.metrics.isEmpty(row))
+    }
+
+    /** The page of the E2E test `list-sections`: three headers, each before 100 closed rows. No frame comes for a row that stays 0 high. */
+    @Test
+    fun rowsThatAreEmptyInTheFirstCommitTakeNoPlace() {
+        var open = -1
+        val list = listOfTheFirstCommit(3 * 101) { if (it % 101 == 0) 40f else if (it / 101 == open) 30f else 0f }
+        assertEquals(listOf(0 to 0, 101 to 40, 202 to 80), onScreen(list))
+        assertEquals(120f, list.metrics.totalExtentDp(), 0.1f)
+        open = 1
+        commit()
+        assertEquals("the second section is open", listOf(0 to 0, 101 to 40, 102 to 80, 103 to 110), onScreen(list).take(4))
+    }
+
+    /** A list whose first screen stands for a while before JavaScript takes it over, with the rows 0 to 23 in the slots. */
+    private fun listBeforeJavaScript(count: Int, flags: Int = 0, height: (Int) -> Float): BakeRecyclerList {
+        jsRuns = false
+        root.host.waitsForJs = true
+        val list = try { listOfTheFirstCommit(count, flags, height = height) } finally { jsRuns = true }
+        root.host.waitsForJs = false
+        list.jsListens()
+        settle()
+        for (slot in 0 until SLOTS) {
+            val row = list.boundRowForSlotForTest(slot)
+            if (row >= 0) assertEquals("the row that JavaScript drew in slot $slot", row, rows[slot])
+        }
+        return list
+    }
+
+    @Test
+    fun rowsThatGotASlotBeforeJavaScriptAreDrawn() {
+        val list = listBeforeJavaScript(3 * 101) { if (it % 101 == 0) 40f else 0f }
+        assertEquals(listOf(0 to 0, 101 to 40, 202 to 80), onScreen(list))
+        assertEquals(120f, list.metrics.totalExtentDp(), 0.1f)
+    }
+
+    /** Without any row that is 0 high: a chat stands at its end before JavaScript runs. */
+    @Test
+    fun aListThatStartsAtItsEndHasItsLastRowsWhenJavaScriptRuns() {
+        for (count in listOf(20, 100)) {
+            val list = listBeforeJavaScript(count, LIST_FLAG_STICKY_BOTTOM) { 50f + it % 3 }
+            assertEquals(count - 1, onScreen(list).last().first)
+            assertEquals("the end", 200, onScreen(list).last().second + 50 + (count - 1) % 3)
+        }
+    }
+
+    /** A row of 30 is 79 pixels high here and not 78.75. The closed rows keep up to 8 of them laid out above the screen. */
+    @Test
+    @Config(qualifiers = "w800dp-h1200dp-420dpi")
+    fun theReaderStaysHoweverOftenARowAboveChangesItsHeight() {
+        inOneCommit = true
+        var high = 30f
+        val list = listOfTheFirstCommit(200, high = 260f) { if (it < 10) 0f else if (it == 17) high else 30f }
+        val density = activity.resources.displayMetrics.density
+        fun top() = (0 until list.childCount).map(list::getChildAt)
+            .firstOrNull { list.metrics.adapterPosToDataRow(list.getChildAdapterPosition(it)) == 18 }?.let { it.top / density } ?: Float.NaN
+        root.withDeferredListSync { root.host.applyListScrollToIndex(list, 1, 18, false) }
+        settle()
+        assertEquals("SETUP: row 18 is at the upper edge", 0f, top(), 0.5f)
+        assertTrue("SETUP: rows above are laid out", isShown(list, 12))
+        for (change in 1..40) {
+            high = if (change % 2 == 1) 34f else 30f
+            root.withDeferredListSync { root.host.batchRegistry.commit { for (slot in slots.indices) if (rows[slot] >= 0) draw(slot) } }
+            settle()
+            assertEquals("change $change", 0f, top(), 0.5f)
+        }
+    }
+
+    /**
+     * The end of the list is at 39.81 dp when the scroll starts, because most rows of B have no height yet, and
+     * at 104 pixels. Then more rows open, and row 101 can stand at the edge: at 105 pixels.
+     */
+    @Test
+    @Config(qualifiers = "w800dp-h1200dp-420dpi")
+    fun aRowThatTheAppScrollsToStandsAtTheEdgeToThePixel() {
+        inOneCommit = true
+        var open = false
+        val list = listOfTheFirstCommit(3 * 101, high = 260f) { if (it % 101 == 0) 40f else if (open && it / 101 == 1) 30f else 0f }
+        open = true
+        root.withDeferredListSync { root.host.batchRegistry.commit { for (slot in slots.indices) if (rows[slot] >= 0) draw(slot) } }
+        settle()
+        root.withDeferredListSync { root.host.applyListScrollToIndex(list, 1, 101, false) }
+        settle()
+        assertEquals("the pixels above row 101", 0, onScreen(list).toMap()[101])
+    }
+
+    @Test
+    fun aSectionAboveTheReaderOpensAndClosesOnAScreenOfOnePixelForEachDp() = aSectionAboveTheReaderOpensAndCloses()
+
+    @Test
+    @Config(qualifiers = "w800dp-h1200dp-420dpi")
+    fun aSectionAboveTheReaderOpensAndClosesWhereAPixelIsNoWholeDp() = aSectionAboveTheReaderOpensAndCloses()
+
+    /** A list rarely stands at the edge of a row: here one pixel of the row above B is on the screen, 0.38 dp. */
+    @Test
+    @Config(qualifiers = "w800dp-h1200dp-420dpi")
+    fun aSectionWithOnePixelOnTheScreenOpensAndClosesAboveTheReader() = aSectionAboveTheReaderOpensAndCloses(pixels = 1)
+
+    /** The pixel is 0.67 dp. */
+    @Test
+    @Config(qualifiers = "w800dp-h1200dp-hdpi")
+    fun aSectionWithOnePixelOnAScreenOfFewPixelsOpensAndClosesAboveTheReader() = aSectionAboveTheReaderOpensAndCloses(pixels = 1)
+
+    /** The third test of the E2E test `list-sections`, with its sizes. B begins [pixels] below the upper edge. */
+    private fun aSectionAboveTheReaderOpensAndCloses(pixels: Int = 0) {
+        inOneCommit = true
+        var open = setOf<Int>()
+        val list = listOfTheFirstCommit(3 * 101, high = 260f) { if (it % 101 == 0) 40f else if (it / 101 in open) 30f else 0f }
+        val density = activity.resources.displayMetrics.density
+        fun show(sections: Set<Int>) {
+            open = sections
+            root.withDeferredListSync { root.host.batchRegistry.commit { for (slot in slots.indices) if (rows[slot] >= 0) draw(slot) } }
+            settle()
+        }
+        fun check(what: String) {
+            val tops = (0 until list.childCount).map(list::getChildAt).filter { it.height > 0 }.associate { child ->
+                list.metrics.adapterPosToDataRow(list.getChildAdapterPosition(child)) to child.top / density
+            }
+            val high = (1..100).count { !list.metrics.isEmpty(it) }
+            println("$density, $what: offset ${list.currentScrollOffsetDp().second}, $high rows of A with a height, tops $tops")
+            assertEquals("$density, $what: the pixels above B", pixels, onScreen(list).toMap()[101])
+            for ((row, top) in listOf(102 to 40f, 103 to 70f)) assertEquals("$density, $what: row $row", top, tops[row] ?: Float.NaN, 1f)
+        }
+        show(setOf(1))
+        root.withDeferredListSync { root.host.applyListScrollToIndex(list, 1, 101, false) }
+        settle()
+        if (pixels > 0) {
+            list.scrollToDp(0f, 40f - pixels / density)
+            settle()
+        }
+        check("at B")
+        repeat(3) { round ->
+            show(setOf(0, 1))
+            check("A open, round $round")
+            show(setOf(1))
+            check("A closed, round $round")
         }
     }
 
@@ -308,6 +528,27 @@ class ListEmptyRowsTest {
             assertTrue("$offset: no slot for $bare", bare.isEmpty())
         }
         assertEquals("JavaScript hears of the missing slots, once", 1, short)
+    }
+
+    /** The public docs ask for six slots for each header on the screen, also one that is cut off: at most 4 here. */
+    @Test
+    fun sixSlotsForEachHeaderOnTheScreenAreEnough() {
+        var open = -1
+        val list = list(60 * 11) { if (it % 11 == 0) 70f else if (it / 11 == open) 40f else 0f }
+        for (offset in 0..1400 step 25) {
+            list.scrollToDp(0f, offset.toFloat())
+            settle()
+            assertTrue("SETUP: $offset", onScreen(list).size in 3..4)
+            assertEquals("$offset: every section has a slot", 0, short)
+        }
+        // The last section whose rows are on the screen. No row below the screen has its own height yet.
+        assertEquals("SETUP: its header, and the next one", listOf(21 * 11 to 70, 22 * 11 to 140), onScreen(list).takeLast(2))
+        open = 21
+        repeat(5) { commit() }
+        assertEquals("each section above is closed", 21 * 70f, list.metrics.rowTopDp(21 * 11), 0.1f)
+        assertEquals("its header stays", 21 * 11 to 70, onScreen(list).first { (row, _) -> row == 21 * 11 })
+        assertTrue("it opens: ${onScreen(list)}", onScreen(list).any { (row, _) -> row / 11 == 21 && row % 11 != 0 })
+        assertEquals(0, short)
     }
 
     /** A chat with a closed section, whose last row grows with each change. */

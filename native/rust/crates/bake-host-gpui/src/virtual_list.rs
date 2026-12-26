@@ -100,8 +100,8 @@ pub struct GpuiVirtualListState {
     /// ends when the reader scrolls, and when rows came or went between the row there and the one that
     /// keeps its place.
     holds_top: bool,
-    /// Where a scroll of the app goes on to when an end of the content limited it, or when it came before the list
-    /// had a size. It ends when the rows in view have their height.
+    /// Where a scroll of the app goes on to when an end of the content limited it, when its row is to be measured
+    /// again, or when it came before the list had a size. It ends when the rows in view have their height.
     scroll_goal: Option<ScrollGoal>,
 }
 
@@ -344,8 +344,10 @@ impl GpuiVirtualListState {
         let target = self.offset_of_row(row, viewport_len);
         let events = self.scroll_to(target, viewport_len);
         let limited = (target - self.scroll_offset).abs() > 0.5;
-        self.scroll_goal = (limited && self.waits_for_heights(viewport_len) || viewport_len <= 0.0)
-            .then_some(ScrollGoal::Row(row));
+        // An empty row that is to be measured again pushes the others away, and not itself.
+        let moves = limited || self.heights.waits(row);
+        self.scroll_goal =
+            (moves && self.waits_for_heights(viewport_len) || viewport_len <= 0.0).then_some(ScrollGoal::Row(row));
         events
     }
 
@@ -361,6 +363,8 @@ impl GpuiVirtualListState {
 
     fn rows_in_view_are_measured(&self, viewport_len: f32) -> bool {
         let (start, end) = self.window(viewport_len, 0);
+        // The window has the empty rows at one edge alone.
+        let start = (0..start).rev().take_while(|&row| self.row_height(row) == 0.0).last().unwrap_or(start);
         (start..end).all(|row| self.heights.is_measured(row))
     }
 

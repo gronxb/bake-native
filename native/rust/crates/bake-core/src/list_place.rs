@@ -6,6 +6,8 @@
 use crate::node::{ListSlotBinding, Node, list_slot_offset};
 use crate::style_keys::{BAKE_LIST_FLAG_INVERTED, BAKE_LIST_FLAG_STICKY_BOTTOM};
 
+pub(crate) const LIST_ROWS: &str = "data-bake-list-rows";
+
 /// `removed` old rows from `at` on went, and `added` new ones came in their place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowEdit {
@@ -42,10 +44,13 @@ pub struct RowsCommand {
     pub keep: Keep,
 }
 
-/// The new index of each old row from `first` to `last`, `None` when it went. One walk over the edits.
-fn rows_after_edits(edits: &[RowEdit], first: u32, last: u32) -> impl Iterator<Item = (u32, Option<u32>)> {
+/// The new index of each of the old `rows`, which go up, `None` when it went. One walk over the edits.
+fn rows_after_edits(
+    edits: &[RowEdit],
+    rows: impl IntoIterator<Item = u32>,
+) -> impl Iterator<Item = (u32, Option<u32>)> {
     let (mut edits, mut moved) = (edits.iter().peekable(), 0i64);
-    (first..=last).map(move |old| {
+    rows.into_iter().map(move |old| {
         while let Some(edit) = edits.next_if(|edit| edit.at.saturating_add(edit.removed) <= old) {
             moved += i64::from(edit.added) - i64::from(edit.removed);
         }
@@ -56,7 +61,7 @@ fn rows_after_edits(edits: &[RowEdit], first: u32, last: u32) -> impl Iterator<I
 
 /// The index of an old row after the edits, `None` when it went.
 pub fn row_after_edits(edits: &[RowEdit], row: u32) -> Option<u32> {
-    rows_after_edits(edits, row, row).next()?.1
+    rows_after_edits(edits, [row]).next()?.1
 }
 
 /// Whether rows came or went between two old rows, or the `upper` one went. A row that is replaced or
@@ -65,10 +70,9 @@ pub fn rows_change_between(edits: &[RowEdit], upper: u32, kept: u32) -> bool {
     edits.iter().any(|edit| edit.at <= kept && edit.at.saturating_add(edit.removed) > upper)
 }
 
-/// The first of the visible rows, counted from the start of the list, that is still there.
-pub fn row_that_stays(edits: &[RowEdit], first: u32, last: u32, from_last_row: bool) -> Keep {
-    let mut stays =
-        rows_after_edits(edits, first, last).filter_map(|(old, new)| Some(Keep::Row { old, new: new? }));
+/// The first of the `visible` rows, which go up, that is still there, or the last one.
+pub fn row_that_stays(edits: &[RowEdit], visible: impl IntoIterator<Item = u32>, from_last_row: bool) -> Keep {
+    let mut stays = rows_after_edits(edits, visible).filter_map(|(old, new)| Some(Keep::Row { old, new: new? }));
     if from_last_row { stays.last() } else { stays.next() }.unwrap_or(Keep::Offset)
 }
 
@@ -155,7 +159,7 @@ fn number_of(change: &str) -> Option<u32> {
 /// # Safety
 /// `list` must be live.
 pub unsafe fn newest_rows_seq(list: *const Node) -> u32 {
-    (*list).get_attr("data-bake-list-rows").and_then(|changes| number_of(changes.rsplit(';').next()?)).unwrap_or(0)
+    (*list).get_attr(LIST_ROWS).and_then(|changes| number_of(changes.rsplit(';').next()?)).unwrap_or(0)
 }
 
 /// The changes of the rows in `data-bake-list-rows="seq:at:removed:added:...;seq:..."` that came after
@@ -169,7 +173,7 @@ pub unsafe fn list_rows_command(list: *const Node, last_seq: u32) -> Option<Rows
     if newest <= last_seq {
         return None;
     }
-    let changes = (*list).get_attr("data-bake-list-rows")?;
+    let changes = (*list).get_attr(LIST_ROWS)?;
     if changes.split(';').next().and_then(number_of)? > last_seq + 1 {
         // JavaScript keeps no long history. With a change missing nothing is known of the old rows.
         let rows = (*list).computed.list_item_count;
@@ -194,7 +198,7 @@ pub unsafe fn row_now(list: *const Node, row: u32, last_seq: u32) -> u32 {
     if newest_rows_seq(list) <= last_seq {
         return row;
     }
-    let Some(changes) = (*list).get_attr("data-bake-list-rows") else { return row };
+    let Some(changes) = (*list).get_attr(LIST_ROWS) else { return row };
     if changes.split(';').next().and_then(number_of).is_none_or(|first| first > last_seq + 1) {
         return row;
     }
@@ -232,15 +236,14 @@ unsafe fn place_to_keep(list: &Node, edits: &[RowEdit]) -> Keep {
     if at_start {
         return Keep::Start;
     }
-    match visible_rows(list, across, offset, viewport) {
-        Some((first, last)) => row_that_stays(edits, first, last, sticky && !inverted),
-        None => Keep::Offset,
-    }
+    let visible = visible_rows(list, across, offset, viewport);
+    row_that_stays(edits, visible.into_iter().map(|(_, row)| row), sticky && !inverted)
 }
 
-/// The lowest and the highest row with a part in the viewport, from what the host reported for its
-/// slots. A row ends where the next one begins: the height of a slot may be that of its new row already.
-unsafe fn visible_rows(list: &Node, across: bool, offset: f32, viewport: f32) -> Option<(u32, u32)> {
+/// The rows with a part in the viewport and where they begin, by index, from what the host reported for its
+/// slots. A row ends where the next one begins: the height of a slot may be that of its new row already. One that
+/// is 0 high is not visible.
+unsafe fn visible_rows(list: &Node, across: bool, offset: f32, viewport: f32) -> Vec<(f32, u32)> {
     let mut rows: Vec<(f32, u32)> = Vec::with_capacity(list.children.len());
     for (index, &slot) in list.children.iter().enumerate() {
         let row = match (*slot).list_slot_binding {
@@ -255,10 +258,21 @@ unsafe fn visible_rows(list: &Node, across: bool, offset: f32, viewport: f32) ->
     let inverted = list.computed.list_flags & BAKE_LIST_FLAG_INVERTED != 0;
     let down = |a: u32, b: u32| if inverted { b.cmp(&a) } else { a.cmp(&b) };
     rows.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| down(a.1, b.1)));
-    let ends = rows.iter().skip(1).map(|next| next.0).chain([f32::INFINITY]);
-    let visible = rows.iter().zip(ends).filter(|((top, _), end)| *top < offset + viewport && *end > offset);
-    visible.map(|((_, row), _)| (*row, *row)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    let mut visible = 0;
+    for at in 0..rows.len() {
+        let (top, end) = (rows[at].0, rows.get(at + 1).map_or(f32::INFINITY, |next| next.0));
+        if top < offset + viewport && end > offset && end - top > NO_HEIGHT {
+            rows[visible] = rows[at];
+            visible += 1;
+        }
+    }
+    rows.truncate(visible);
+    rows.sort_unstable_by_key(|&(_, row)| row);
+    rows
 }
+
+/// Two rows at the same place can be this far from each other: a place is a sum of many heights.
+const NO_HEIGHT: f32 = 0.1;
 
 #[cfg(test)]
 mod tests {
@@ -279,9 +293,10 @@ mod tests {
     #[test]
     fn the_first_row_that_stays_is_counted_from_the_start_of_the_list() {
         let between = edits(&[19, 0, 2]);
-        assert_eq!(row_that_stays(&between, 17, 21, true), Keep::Row { old: 21, new: 23 });
-        assert_eq!(row_that_stays(&between, 17, 21, false), Keep::Row { old: 17, new: 17 });
-        assert_eq!(row_that_stays(&edits(&[4, 5, 0]), 4, 8, false), Keep::Offset);
+        assert_eq!(row_that_stays(&between, 17..=21, true), Keep::Row { old: 21, new: 23 });
+        assert_eq!(row_that_stays(&between, 17..=21, false), Keep::Row { old: 17, new: 17 });
+        assert_eq!(row_that_stays(&edits(&[4, 5, 0]), 4..=8, false), Keep::Offset);
+        assert_eq!(row_that_stays(&edits(&[4, 1, 0]), [4, 6, 7], false), Keep::Row { old: 6, new: 5 });
     }
 
     #[test]

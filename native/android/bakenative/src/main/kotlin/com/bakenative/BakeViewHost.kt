@@ -86,6 +86,9 @@ class BakeViewHost(
     internal val listSlotParents = WeakHashMap<View, BakeRecyclerList>()
     internal var deferListSync: Boolean = false
 
+    /** A bundle is on the screen, and its JavaScript has not drawn yet. An event for it would be lost. */
+    internal var waitsForJs: Boolean = false
+
     /** False while Rust holds the document, for a batch or another JNI call. */
     internal fun canCallNative(): Boolean = !deferListSync && !batchRegistry.applying
     internal val activeLists = BakeActiveLists()

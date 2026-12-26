@@ -14,6 +14,7 @@ const mixed = Array.from({ length: 30 }, (_, i) => 30 + ((i * 37) % 90));
 // `edits` is [at, removed, added, ...] in old rows, `added` the heights of the new rows in order,
 // `changed` new heights of old rows. `offset` is the distance from the top of the content. `keep` is the
 // first visible row from the start that is still there, as [old, new]: [-1, -1] for none, [-2, -2] at the start.
+// A row that is 0 high is not visible.
 // With `text` a row is as high as its lines of 10 px, and Chromium keeps the line that is in view.
 const top = [
   ['2 rows at the front', { edits: [0, 0, 2] }],
@@ -87,6 +88,7 @@ const zeroTop = [
   ['2 rows of 0 come above', { edits: [1, 0, 2], added: [0, 0] }],
   ['2 rows come above a run of 0 rows', { rows: withZeros(1, 3), offset: 175, edits: [1, 0, 2] }],
   ['a run of 0 rows above leaves', { rows: withZeros(1, 3), offset: 175, edits: [1, 2, 0] }],
+  ['the first visible row leaves, and a row comes behind a 0 row', { rows: withZeros(5), edits: [4, 1, 0, 6, 0, 1] }],
 ];
 const zeroEnd = [
   ['a row below becomes 0', { offset: 875, edits: [], changed: zeros(1) }],
@@ -96,6 +98,10 @@ const zeroEnd = [
   ['at the start, the newest row is 0 and grows', { rows: withZeros(0), offset: 1250, edits: [], changed: { 0: 50 } }],
   ['a 0 row above the screen grows', { rows: withZeros(25), offset: 875, edits: [], changed: { 25: 50 } }],
   ['2 newest rows of 0', { offset: 875, edits: [0, 0, 2], added: [0, 0] }],
+  [
+    'the lowest visible row leaves, and a row comes behind a 0 row',
+    { rows: withZeros(8), offset: 875, edits: [7, 1, 0, 9, 0, 1] },
+  ],
 ];
 // Where `scrollToIndex` ends: the row at the upper edge, in an `inverted` list at the lower one.
 const scrolls = [
@@ -158,7 +164,7 @@ const measure = (c) =>
       const box = list.getBoundingClientRect();
       const visible = nodes.filter((node) => {
         const { top, bottom } = node.getBoundingClientRect();
-        return bottom > box.top && top < box.bottom;
+        return bottom > top && bottom > box.top && top < box.bottom;
       });
       const atStart = list.scrollTop === 0;
       const next = [];

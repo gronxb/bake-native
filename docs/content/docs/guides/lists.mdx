@@ -169,44 +169,103 @@ In the event that adds the rows, the list still shows the old ones. An index pas
 
 Return `null` for the rows of a closed section. They take no space, and the next section moves up. Use `estimatedItemHeight` instead of `itemHeight`, so that rows can have different heights.
 
-```tsx title="Sections that open and close"
+<FrameworkTabs label="Sections that open and close">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { List, Pressable, Text } from '@bake-native/react';
+
 type Item = { id: string; section: string; header?: boolean; open?: boolean };
-const fruit: Item[] = [
+
+const groceries: Item[] = [
   { id: 'fruit', section: 'Fruit', header: true },
   { id: 'Apple', section: 'Fruit' },
   { id: 'Pear', section: 'Fruit' },
+  { id: 'bread', section: 'Bread', header: true },
+  { id: 'Bagel', section: 'Bread' },
+  { id: 'Rye', section: 'Bread' },
 ];
 
-const [items, setItems] = useState(fruit);
+export default function App() {
+  const [items, setItems] = useState(groceries);
+  const toggle = (section: string) =>
+    setItems((all) => all.map((it) => (it.section === section ? { ...it, open: !it.open } : it)));
 
-const toggle = (section: string) =>
-  setItems((all) => all.map((it) => (it.section === section ? { ...it, open: !it.open } : it)));
+  return (
+    <List
+      style={{ height: 480 }}
+      data={items}
+      estimatedItemHeight={48}
+      keyExtractor={(item) => item.id}
+      renderItem={({ item }) =>
+        item.header ? (
+          <Pressable accessibilityRole="button" aria-expanded={!!item.open} onPress={() => toggle(item.section)}>
+            <Text>{item.section}</Text>
+          </Pressable>
+        ) : item.open ? (
+          <Text>{item.id}</Text>
+        ) : null // [!code highlight]
+      }
+    />
+  );
+}
+```
 
-return (
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { List, Pressable, Text } from '@bake-native/octane';
+
+type Item = { id: string; section: string; header?: boolean; open?: boolean };
+
+const groceries: Item[] = [
+  { id: 'fruit', section: 'Fruit', header: true },
+  { id: 'Apple', section: 'Fruit' },
+  { id: 'Pear', section: 'Fruit' },
+  { id: 'bread', section: 'Bread', header: true },
+  { id: 'Bagel', section: 'Bread' },
+  { id: 'Rye', section: 'Bread' },
+];
+
+export function App() @{
+  const [items, setItems] = useState(groceries);
+  const toggle = (section: string) =>
+    setItems((all) => all.map((it) => (it.section === section ? { ...it, open: !it.open } : it)));
+
   <List
-    style={{ height: 480 }}
+    style={{ height: '480px' }}
     data={items}
     estimatedItemHeight={48}
     keyExtractor={(item) => item.id}
     renderItem={({ item }) =>
       item.header ? (
-        <Pressable onPress={() => toggle(item.section)}><Text>{item.section}</Text></Pressable>
+        <Pressable accessibilityRole="button" aria-expanded={!!item.open} onPress={() => toggle(item.section)}>
+          <Text>{item.section}</Text>
+        </Pressable>
       ) : item.open ? (
         <Text>{item.id}</Text>
       ) : null // [!code highlight]
     }
   />
-);
+}
 ```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+Press **Fruit**: Apple and Pear appear, and **Bread** moves down. Press it again to close the section.
 
 Put `open` in the item, as above, not in state beside the data. A new item tells the list to measure its row again.
 
 Most closed rows are not rendered. When other state opens only some rows of a section, the list may not notice, and those rows stay closed.
 
 <Callout type="warn" title="Many closed sections on one screen">
-  On iOS, Android, macOS and Windows, a list has 24 rows to use. Each closed section near the screen needs one, next to the rows you see. A section without one stays closed until a row is free, also with new items.
+  On iOS, Android, macOS and Windows, a list has 24 rows to use. The rows you see need one each, and so does each closed section up to one screen away. A section without one stays closed, even when you give it new items, until a row is free.
 
-  With 20 headers on the screen and all sections closed, set `initialCount` to 40 or more. A development build warns when a section has no row.
+  Close all sections and count the headers you can see at once, also one that is cut off. Set `initialCount` to six times that number, and never below 24: for 20 headers, 120. A development build warns when a section has no row.
 </Callout>
 
 ## List props [#list-props]

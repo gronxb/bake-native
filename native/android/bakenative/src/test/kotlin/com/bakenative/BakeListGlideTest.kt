@@ -97,6 +97,24 @@ class BakeListGlideTest {
         }
     }
 
+    /** The empty row is at the edge that the goal is about. It was measured before, and its item changed since. */
+    @Test
+    fun aGoalWaitsForTheHeightOfItsEmptyRow() {
+        for (flags in listOf(0, LIST_FLAG_INVERTED)) {
+            rows(flags)
+            for (row in 0 until COUNT) metrics.recordMeasuredExtent(row, if (row == 20) 0f else 40f, 0f)
+            metrics.measureAgain(20, 21)
+            scrollTo(20, animated = false)
+            assertTrue("flags $flags", glide.hasGoal)
+            list.offsetDp = metrics.recordMeasuredExtent(20, 40f, list.offsetDp).newScrollOffsetDp
+            glide.settle()
+            assertEquals("flags $flags", if (flags == 0) 0f else 80f, metrics.rowTopDp(20) - list.offsetDp, 0f)
+            assertFalse("flags $flags", glide.hasGoal)
+            metrics.setConfig(0, 40f)
+            list.offsetDp = 0f
+        }
+    }
+
     /** With fewer items than rows the last item in view is the last one. */
     @Test
     fun aGoalNearTheEndIsOverWhenEmptyRowsAreNoItems() {
@@ -130,6 +148,51 @@ class BakeListGlideTest {
         }
         assertEquals(3, list.animations)
         assertTrue(list.jumps > 0)
+    }
+
+    /** 41 rows of 40 in a viewport of 120: the last place is 1520, and two viewports are 240. */
+    @Test
+    fun aFarScrollAnimatesOnlyTheLastTwoViewports() {
+        rows()
+        scrollTo(20, animated = true)
+        assertEquals("down to 800", listOf(560f, 1f, 1f), listOf(list.offsetDp, list.jumps * 1f, list.animations * 1f))
+        list.arrive()
+        repeat(4) { draw(40f) }
+        assertEquals(800f, list.offsetDp, 0.5f)
+        scrollTo(1, animated = true)
+        assertEquals("up to 40", 280f, list.offsetDp, 0f)
+        list.arrive()
+        repeat(4) { draw(40f) }
+        assertEquals(40f, list.offsetDp, 0.5f)
+        assertFalse(glide.hasGoal)
+    }
+
+    @Test
+    fun aScrollIsFarWhenItIsLongerThanTwoViewports() {
+        val cases = listOf(
+            listOf(0f, 1000f, 200f) to 600f, listOf(1000f, 0f, 200f) to 400f, listOf(0f, 401f, 200f) to 1f,
+            listOf(0f, 400f, 200f) to null, listOf(400f, 0f, 200f) to null, listOf(0f, 1000f, 0f) to null,
+        )
+        assertEquals(cases.map { it.second }, cases.map { (at, _) -> farScrollStart(at[0], at[1], at[2]) })
+    }
+
+    @Test
+    fun aNearScrollAnimatesAllOfTheWay() {
+        rows()
+        scrollTo(6, animated = true)
+        assertEquals("240 is not far", listOf(0f, 0f, 1f), listOf(list.offsetDp, list.jumps * 1f, list.animations * 1f))
+    }
+
+    /** 100 rows come between here and the row while the list moves. */
+    @Test
+    fun aGoalThatMovedFarAwayIsAFarScrollToo() {
+        rows()
+        scrollTo(5, animated = true)
+        val added = BakeListRows(1, intArrayOf(2, 0, 100), 0, 0)
+        metrics.applyRows(added, COUNT + 100)
+        glide.apply(added)
+        assertEquals(105 * 40f - 240f, list.offsetDp, 0f)
+        assertTrue(list.moves)
     }
 
     @Test

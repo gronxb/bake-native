@@ -204,6 +204,26 @@ test('a scrollToIndex is over when a row in view is measured and 0 high', () => 
   assert.equal(list.top('n20'), -1, 'no goal pulls the list back');
 });
 
+for (const inverted of [false, true]) {
+  test(`a scrollToIndex to an empty row with a new item waits for its height${inverted ? ', inverted' : ''}`, () => {
+    const rows = makeRows(41, (i) => (i === 20 ? 0 : 40));
+    const list = openList(rows, { inverted });
+    list.layout.scrollToIndex(20);
+    list.settle();
+    list.layout.scrollToIndex(inverted ? 40 : 0);
+    list.settle();
+    list.show(rows.map((row, i) => (i === 20 ? { ...row } : row)));
+    list.layout.scrollToIndex(20);
+    list.grow('n20', 40);
+    assert.equal(list.top('n20'), inverted ? VIEWPORT - 40 : 0);
+    list.grow('n19', 70);
+    list.layout.onUserScroll(list.layout.scrollY + 2);
+    const before = list.layout.scrollY;
+    list.grow(inverted ? 'n21' : 'n22', 70);
+    assert.equal(list.layout.scrollY - before, inverted ? 30 : 0, 'the goal is over');
+  });
+}
+
 test('a scrollToOffset has no row to go to', () => {
   const list = openList(notes);
   list.layout.scrollToIndex(40);

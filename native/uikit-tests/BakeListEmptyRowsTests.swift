@@ -415,6 +415,46 @@ final class BakeListEmptyRowsTests: XCTestCase {
     }
   }
 
+  /// The same scrolls in the real list: in the layout of each step, each row on the screen has its slot and its content.
+  @MainActor
+  func testEachStepOfAScrollHasEveryRowOnTheScreen() throws {
+    for (rows, height) in [
+      (133, "row < 3 || row > 102 ? 100 : 0"), (660, "row % 11 ? 0 : 12"), (660, "row % 11 ? 0 : 40"),
+      (660, "row % 11 ? 0 : 20"),
+    ] {
+      let (window, root, list) = try makeRoot(rows: rows, height: height)
+      defer {
+        root.destroy()
+        window.isHidden = true
+      }
+      // The first way down measures the rows.
+      for offset in [0, 150, 300, 440, 300, 200] {
+        list.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+        _ = onScreen(list)
+      }
+      var (seen, missing, late) = (0, [String](), [String]())
+      for offset in 201...440 {
+        list.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+        list.layoutIfNeeded()
+        XCTAssertEqual(list.contentOffset.y, CGFloat(offset), "SETUP: nothing moves the list")
+        var slots: [Int: UIView] = [:]
+        for case let cell as BakeListSlotCell in list.visibleCells {
+          if let slot = cell.hostedSlotView, cell.boundRow == list.indexPath(for: cell)?.item { slots[cell.boundRow] = slot }
+        }
+        let metrics = list.metrics
+        metrics.forEachRowWithHeight(in: metrics.rowsWithHeight(in: metrics.viewport(at: CGFloat(offset)))) { row in
+          seen += 1
+          guard let slot = slots[row] else { return missing.append("row \(row) at \(offset)") }
+          if abs(slot.bakeLayoutFrame.height - metrics.rowExtent(at: row)) > 0.5 { late.append("row \(row) at \(offset)") }
+        }
+      }
+      print("\(rows) rows, \(height): \(seen) rows on the screen in 240 steps, \(missing.count) without a slot, \(late.count) with old content")
+      XCTAssertGreaterThanOrEqual(seen, 2 * 240, "SETUP: rows are on the screen")
+      XCTAssertEqual(missing.prefix(10), [], "no slot")
+      XCTAssertEqual(late.prefix(10), [], "the slot has another height")
+    }
+  }
+
   /// How many rows the list looks at in 60 steps of a scroll does not depend on how many rows it has.
   @MainActor
   func testAScrollLooksOnlyAtTheRowsNearTheScreen() throws {

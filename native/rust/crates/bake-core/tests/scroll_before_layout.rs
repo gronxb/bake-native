@@ -7,7 +7,7 @@
 
 mod support;
 use bake_core::node::Node;
-use bake_core::style_keys::StyleKey;
+use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host::{HostCall, ListConfig, MockHostConfig, NativeHostConfig};
 use std::ptr::null_mut;
@@ -218,7 +218,7 @@ fn a_wish_does_not_need_a_layout() {
     unsafe {
         let mut page = Page::committed(6);
         let runs = page.doc.layout_runs;
-        page.doc.set_style(page.scroll, StyleKey::Opacity, 0.5, bake_core::style_keys::UNIT_POINT);
+        page.doc.set_style(page.scroll, StyleKey::Opacity, 0.5, UNIT_POINT);
         assert!((*page.doc.root).dirty != 0 && !page.doc.layout_dirty(), "SETUP: a commit without a layout waits");
         page.to(100.);
         assert_eq!(page.commit(), (100., vec![(100., AT_ONCE)]));
@@ -363,7 +363,7 @@ fn a_list_with_new_rows_scrolls_to_its_new_end() {
         doc.commit(W, H);
         doc.set_list_content_size(list, 200., 2160.);
         doc.host.calls.clear();
-        doc.set_style(list, StyleKey::ListItemCount, 50., bake_core::style_keys::UNIT_POINT);
+        doc.set_style(list, StyleKey::ListItemCount, 50., UNIT_POINT);
         doc.scroll_to(list, 0., 9999., false);
         doc.commit(W, H);
         assert_eq!(((*list).scroll_y, told(&mut doc, list)), (2200., vec![(2200., AT_ONCE)]));
@@ -388,5 +388,70 @@ fn the_last_of_scroll_to_and_scroll_to_index_wins() {
         doc.scroll_to(second, 0., 265., false);
         doc.commit(W, H);
         assert_eq!(told(&mut doc, second), vec![(265., AT_ONCE)], "to row 20, then to 265");
+    }
+}
+
+/// A list with its box, without a stylesheet and without a `style` attribute.
+unsafe fn plain_list(doc: &mut Doc) -> *mut Node {
+    let root = doc.root;
+    let list = doc.create_node(Tag::List);
+    doc.set_style(list, StyleKey::Width, 200., UNIT_POINT);
+    doc.set_style(list, StyleKey::Height, 200., UNIT_POINT);
+    doc.set_list_config(list, &ListConfig { item_count: 45, item_height: 48., horizontal: 0, flags: 1 });
+    doc.insert_node(root, list, null_mut());
+    doc.commit(W, H);
+    doc.host.calls.clear();
+    list
+}
+
+/// JSI tells the host of a commit that visited a node, called the host or ran a layout.
+#[test]
+fn a_command_for_a_list_is_enough_for_a_commit_and_runs_no_layout() {
+    unsafe {
+        for (name, first, next) in [
+            ("data-bake-scroll-index", "1:20:0", "2:20:0"),
+            // As many rows added as removed.
+            ("data-bake-list-rows", "1:0:1:1", "1:0:1:1;2:0:1:1"),
+        ] {
+            let mut doc = mock_doc();
+            let list = plain_list(&mut doc);
+            for (value, visited) in [(first, 2), (first, 0), (next, 2)] {
+                doc.set_attr(list, name, Some(value));
+                let stats = doc.commit(W, H);
+                assert_eq!((stats.nodes_visited, stats.host_calls, stats.layout_ms), (visited, 0, 0.), "{name} {value}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_row_to_scroll_to_runs_no_layout_with_a_stylesheet() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(".row { height: 48px }");
+        let list = plain_list(&mut doc);
+        doc.set_attr(list, "data-bake-scroll-index", Some("1:20:0"));
+        let stats = doc.commit(W, H);
+        assert_eq!((stats.nodes_visited, stats.layout_ms), (2, 0.));
+    }
+}
+
+/// Both in one event, in a list that is there already.
+#[test]
+fn the_last_wish_wins_in_a_list_without_a_stylesheet() {
+    unsafe {
+        let mut doc = mock_doc();
+        let list = plain_list(&mut doc);
+        doc.scroll_to(list, 0., 100., false);
+        doc.set_attr(list, "data-bake-scroll-index", Some("1:20:0"));
+        assert!(doc.commit(W, H).nodes_visited > 0, "to 100, then to row 20: the host looks");
+        assert_eq!(bake_core::node::parse_list_scroll_index_attr(list), Some((1, 20, false)));
+
+        doc.host.calls.clear();
+        doc.set_attr(list, "data-bake-scroll-index", Some("2:30:0"));
+        doc.scroll_to(list, 0., 265., false);
+        doc.commit(W, H);
+        assert_eq!(told(&mut doc, list), vec![(265., AT_ONCE)], "to row 30, then to 265");
+        assert_eq!(bake_core::node::parse_list_scroll_index_attr(list), None);
     }
 }

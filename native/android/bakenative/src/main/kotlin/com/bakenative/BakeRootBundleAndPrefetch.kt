@@ -278,6 +278,7 @@ private fun BakeNativeRootView.layoutAgainBeforeDraw() {
 }
 
 private fun BakeNativeRootView.showFirstScreen(h: Long, first: PendingFirstLoad) {
+    host.waitsForJs = true
     val bakedBytes = first.baked
     val bakedRc = if (bakedBytes != null) {
         jniLoadBaked(h, bakedBytes, first.hbc)
@@ -472,8 +473,9 @@ internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = 
     flushPendingHostEvents()
     replayPendingPreHermesEvents()
     host.earlyImages.tell()
+    host.waitsForJs = false
     host.activeLists.measureEach { list ->
-        list.emptyRows.jsListens()
+        list.jsListens()
         false
     }
     noteDevShown("hydrated")

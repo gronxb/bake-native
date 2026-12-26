@@ -24,6 +24,12 @@ test('rows that came or went are no other item for the rows behind them', () => 
   assert.equal(changedItems(data, both, listRowEdits(data, both, keyOf)), '1:2:5:1');
 });
 
+test('with the place as the key, an item that moves is another item in both rows', () => {
+  const [a, b] = rows('ab');
+  const byPlace = (_: object, row: number) => String(row);
+  assert.equal(changedItems([a, b], [b, a], listRowEdits([a, b], [b, a], byPlace)), '0:2');
+});
+
 test('many runs are told as one, from the first changed row to the last', () => {
   const data = rows('ab'.repeat(200));
   const every2nd = data.map((row, i) => (i % 2 ? { ...row } : row));

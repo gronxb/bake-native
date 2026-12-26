@@ -203,7 +203,7 @@ fn rows_between_the_upper_row_and_the_kept_one_end_the_hold() {
         let edits: Vec<_> =
             numbers("edits").chunks(3).map(|e| RowEdit { at: e[0], removed: e[1], added: e[2] }).collect();
         let (old, new) = (numbers("keep")[0], numbers("keep")[1]);
-        assert_eq!(row_that_stays(&edits, upper, upper + 3, true), Keep::Row { old, new }, "{}", case["name"]);
+        assert_eq!(row_that_stays(&edits, upper..=upper + 3, true), Keep::Row { old, new }, "{}", case["name"]);
         assert_eq!(!rows_change_between(&edits, upper, old), case["holds"] == true, "{}", case["name"]);
     }
 }

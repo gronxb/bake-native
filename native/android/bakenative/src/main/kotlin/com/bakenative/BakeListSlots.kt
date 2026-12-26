@@ -37,6 +37,21 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
     var refused = false
         private set
 
+    /** JavaScript hears of no bind yet. Until it does, a slot shows the row with its own number. */
+    var waitsForJs = false
+
+    /** JavaScript hears now. [tell] gets each slot that has another row than it shows, and draws that row. */
+    fun tellRows(tell: (Int, Int) -> Unit) {
+        for (i in items.indices) {
+            val owner = owners[i] ?: continue
+            if (!owner.isBound || owner.boundRow == i) continue
+            bound(owner)
+            tell(i, owner.boundRow)
+        }
+        // Only now: the slots that come later in the loop still showed another row.
+        waitsForJs = false
+    }
+
     /** JavaScript has drawn the rows of all earlier binds. */
     fun beginTurn() {
         turn = ++clock
@@ -155,7 +170,7 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
             if (initial && !fresh.remove(slot)) continue
             val holder = owners[i] ?: continue
             val row = holder.boundRow
-            if (!holder.isBound || row !in 0 until metrics.itemCount || (initial && row != i)) continue
+            if (!holder.isBound || row !in 0 until metrics.itemCount || ((initial || waitsForJs) && row != i)) continue
             val cached = frames[slot]
             val extent = when {
                 cached != null -> if (horizontal) cached.width else cached.height
@@ -164,7 +179,7 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
             }
             if (!extent.isFinite() || extent < 0f) continue
             // Without a frame it was never laid out.
-            if (extent == 0f && (cached == null || (!initial && !showsItsRow(cached, holder)))) continue
+            if (extent == 0f && (cached == null || (!initial && !waitsForJs && !showsItsRow(cached, holder)))) continue
             if (!initial) fresh.remove(slot)
             // Each frame comes here for each visible row, and most change none: no object before the first change.
             if (metrics.recordSameExtent(row, extent)) continue

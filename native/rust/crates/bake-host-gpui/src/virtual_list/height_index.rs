@@ -57,7 +57,7 @@ impl HeightIndex {
         self.prefix_sum(self.count)
     }
 
-    /// Update row `row`'s measured height. Returns `Some(delta)` if changed by > 0.5px.
+    /// Update row `row`'s measured height. Returns `Some(delta)` if it changed by > 0.5px, or got empty, or was.
     pub fn set_measured(&mut self, row: usize, height: f32) -> Option<f32> {
         if row >= self.count || !height.is_finite() {
             return None;
@@ -73,7 +73,7 @@ impl HeightIndex {
         self.waiting_rows -= usize::from(self.waits(row));
         // Also a height equal to the default is a measured one.
         self.measured[row] = true;
-        if diff.abs() <= 0.5 {
+        if diff.abs() <= 0.5 && (next_h == 0.0) == (cur_h == 0.0) {
             return None;
         }
         self.empty_rows = self.empty_rows + usize::from(next_h == 0.0) - usize::from(cur_h == 0.0);
@@ -285,6 +285,15 @@ mod tests {
         assert_eq!((heights.empty_rows(), heights.waiting_rows(), heights.waits(3)), (2, 1, true));
         heights.apply_edits(&[RowEdit { at: 3, removed: 1, added: 0 }], 4);
         assert_eq!((heights.empty_rows(), heights.waiting_rows()), (1, 0));
+    }
+
+    #[test]
+    fn a_row_that_gets_empty_or_grows_by_half_a_pixel_has_another_height() {
+        let mut heights = HeightIndex::new(3, 40.0);
+        heights.set_measured(1, 0.0);
+        assert_eq!((heights.set_measured(1, 0.5), heights.empty_rows()), (Some(0.5), 0));
+        assert_eq!((heights.set_measured(1, 0.0), heights.empty_rows()), (Some(-0.5), 1));
+        assert_eq!(heights.set_measured(2, 40.5), None, "half a pixel alone is no change");
     }
 
     #[test]

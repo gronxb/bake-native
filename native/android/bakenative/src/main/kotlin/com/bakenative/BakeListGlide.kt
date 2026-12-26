@@ -2,6 +2,19 @@ package com.bakenative
 
 import kotlin.math.abs
 
+/**
+ * Where a scroll with an animation starts: null from where the list is, or two viewports before a [goal] that is
+ * farther away. RecyclerView binds every row that an animation passes, and JavaScript renders each one.
+ */
+internal fun farScrollStart(from: Float, goal: Float, viewport: Float): Float? {
+    val far = 2 * viewport
+    return when {
+        viewport <= 0f || abs(goal - from) <= far -> null
+        goal > from -> goal - far
+        else -> goal + far
+    }
+}
+
 /** What [BakeListGlide] needs of the list. */
 internal interface BakeListMover {
     val offsetDp: Float
@@ -42,7 +55,7 @@ internal class BakeListGlide(private val metrics: BakeListMetrics, private val l
         if (!hasGoal) return
         goal = rows.rowAfter(goal)
         if (!hasGoal) return
-        if (list.moves) list.animateBy(goalDp() - list.offsetDp) else go(goalDp())
+        if (list.moves) animateTo(goalDp()) else go(goalDp())
     }
 
     /** The number of rows is another one: the end of before is no longer one, and the row may be gone. */
@@ -54,17 +67,31 @@ internal class BakeListGlide(private val metrics: BakeListMetrics, private val l
     fun settle() {
         if (!hasGoal || list.moves) return
         val target = goalDp()
-        if (abs(target - list.offsetDp) > HEIGHT_EPSILON_DP) go(target) else endIfMeasured()
+        val left = abs(target - list.offsetDp)
+        if (left > HEIGHT_EPSILON_DP) return go(target)
+        // The end of the list was before the goal, and is not any more: the last pixel is no animation.
+        if (left > metrics.pixelDp / 2 + 0.01f) list.jumpTo(target)
+        endIfMeasured()
     }
 
     private fun go(targetDp: Float) {
         if (animations > 0) {
             animations--
-            list.animateBy(targetDp - list.offsetDp)
+            animateTo(targetDp)
         } else {
             list.jumpTo(targetDp)
         }
         endIfMeasured()
+    }
+
+    private fun animateTo(targetDp: Float) {
+        var target = targetDp
+        farScrollStart(list.offsetDp, target, metrics.viewportExtentDp)?.let { start ->
+            list.jumpTo(start)
+            // The rows there may have their own heights now.
+            if (hasGoal) target = goalDp() else if (metrics.isPinnedToBottom) target = metrics.maxScrollDp()
+        }
+        list.animateBy(target - list.offsetDp)
     }
 
     /** Before that a commit follows with the heights, and calls [settle]. */

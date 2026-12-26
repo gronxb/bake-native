@@ -165,6 +165,21 @@ From version 2.0.0 of this module, each app has its own folders on a desktop. Th
 | Manage folders | `makeDirectory(uri, { intermediates: true })`, `readDirectory(uri)` |
 | Save an HTTP response | `downloadFile(url, to)` returns `uri`, `status` and `headers` |
 
+From version 2.1.0 of this module (`npx bake module upgrade file-system`), an app cannot lose its three directories. A call that would delete, move or replace one of them, or a folder above one, fails with `E_ARGUMENT`. Empty a directory like this:
+
+```ts title="src/clear-cache.ts"
+import { FileSystem } from '../native/file-system/FileSystem.native';
+
+export async function clearCache() {
+  const directory = FileSystem.cacheDirectory; // ends with "/"
+  for (const name of await FileSystem.readDirectory(directory)) {
+    await FileSystem.delete(directory + name);
+  }
+}
+```
+
+This works for names of English letters, digits, `.`, `_` and `-`. Other characters, such as a space, `#`, `?` or `%`, can make the call fail or point to a different file. Keep such files in a folder of their own, and delete that folder: `delete(directory + 'images')`.
+
 ## Refresh when the app returns [#lifecycle]
 
 <Availability module="lifecycle" />
