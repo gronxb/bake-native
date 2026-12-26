@@ -24,6 +24,10 @@ android {
         }
     }
     testOptions { unitTests.isReturnDefaultValues = true }
+    sourceSets {
+        // FlatPaintCases.
+        getByName("test").kotlin.directories += file("src/sharedTest/kotlin").path
+    }
 }
 
 androidComponents {
