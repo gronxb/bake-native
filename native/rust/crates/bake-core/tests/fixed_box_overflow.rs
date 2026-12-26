@@ -502,3 +502,51 @@ fn a_move_to_another_box_takes_the_kept_room_away() {
         assert_eq!(doc.node_scroll_metrics(low).1, want);
     }
 }
+
+/// A flex container that is too small shrinks its items, but not below their longest word, or their lines in a column
+/// (CSS Flexbox §4.5). So other words can give a shrunk text another size, whatever its style says. With a minimum of
+/// its own the words do not matter.
+#[test]
+fn other_words_change_the_size_of_a_text_that_its_flex_box_shrinks() {
+    unsafe {
+        let font = "font-size: 10px; line-height: 10px; min-height: 0";
+        let lines = "font-size: 10px; line-height: 10px; min-width: 0";
+        for (around, style, words, layouts) in [
+            ("width: 40px; height: 120px; flex-direction: row", format!("width: 100px; height: 100px; {font}"), "aaaaaaaa", 1),
+            ("width: 40px; height: 120px; flex-direction: row", format!("width: 100%; margin-left: 20px; height: 100px; {font}"), "aaaaa", 1),
+            ("width: 100px; height: 20px", format!("width: 60px; height: 80px; {lines}"), "one two three four five", 1),
+            ("width: 40px; height: 120px; flex-direction: row", format!("width: 100px; height: 100px; min-width: 0; {font}"), "aaaaaaaa", 0),
+            ("width: 100px; height: 20px", format!("width: 60px; height: 80px; min-height: 0; {lines}"), "one two three four five", 0),
+        ] {
+            let page = |words: &str| {
+                let mut doc = mock_doc();
+                let root = doc.root;
+                let scroll = node(&mut doc, root, Tag::ScrollView, "overflow: scroll; width: 300px; height: 800px; flex-shrink: 0");
+                let around = node(&mut doc, scroll, Tag::View, &format!("flex-shrink: 0; {around}"));
+                let text = node(&mut doc, around, Tag::Text, &style);
+                doc.set_text(text, words);
+                doc.commit(300., 900.);
+                (doc, text)
+            };
+            let size = |doc: &Doc, text| {
+                let frame = doc.node_rect(text);
+                (frame.w, frame.h)
+            };
+            let (mut doc, text) = page("a");
+            let before = size(&doc, text);
+            doc.set_text(text, "b");
+            doc.commit(300., 900.);
+            // Longer words, and short ones again.
+            for words in [words, "a"] {
+                let runs = doc.layout_runs;
+                doc.set_text(text, words);
+                doc.commit(300., 900.);
+                let (new, new_text) = page(words);
+                let want = size(&new, new_text);
+                assert_eq!(words != "a" && layouts > 0, before != want, "SETUP: {style}: {before:?} {want:?}");
+                assert_eq!(size(&doc, text), want, "{style}: {words}");
+                assert_eq!(doc.layout_runs - runs, layouts, "{style}: {words}");
+            }
+        }
+    }
+}
