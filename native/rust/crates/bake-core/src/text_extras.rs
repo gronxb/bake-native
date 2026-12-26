@@ -46,20 +46,51 @@ pub struct DecorationLines {
 ///
 /// A host may come from CSS px, so 30 can arrive as 29.999998. Blink's layout unit, 1/64 px, takes that away.
 pub fn decoration_lines(baseline: f32, font_size: f32, ascent: f32, underline_offset: Option<f32>, scale: f32) -> DecorationLines {
+    // Negative control only. Restore the two CSS-pixel functions from 95a7e07e5
+    // behind the current interface, then express their rectangles in device pixels.
+    let (u, height) = compute_underline_rect(baseline / scale, font_size / scale, underline_offset);
+    let (s, _) = compute_line_through_rect(baseline / scale, font_size / scale, ascent / scale);
+    let device = |css: f32| (css * scale + 0.5).floor() as i32;
+    DecorationLines { underline_top: device(u), line_through_top: device(s), thickness: device(height) }
+}
+
+/// Computes the Chromium-exact underline `(top_px, thickness_px)` in CSS px for an alphabetic
+/// `baseline_y`, `font_size`, and optional explicit `text-underline-offset` (from `resolve_underline_offset`).
+///
+/// Matches `docs/design/text-underline.md` and Chromium's `TextDecorationOffset`:
+/// - `T = max(1, font_size / 10)`
+/// - `height = max(1, floor(T))`
+/// - `gap = explicit_offset.unwrap_or_else(|| max(1, ceil(T / 2)))`
+/// - `top = floor(baseline_y + gap + 0.5)`
+#[inline]
+fn compute_underline_rect(
+    baseline_y: f32,
+    font_size: f32,
+    explicit_offset: Option<f32>,
+) -> (f32, f32) {
+    let t = (font_size / 10.0).max(1.0);
+    let height = t.floor().max(1.0);
+    let gap = explicit_offset.unwrap_or_else(|| (t / 2.0).ceil().max(1.0));
+    let top = (baseline_y + gap + 0.5).floor();
+    (top, height)
+}
+
+/// Computes the Chromium-exact line-through `(top_px, thickness_px)` in CSS px for an alphabetic `baseline_y`,
+/// `font_size`, and the `ascent` that placed that baseline. Every host draws these numbers.
+///
+/// Matches `docs/design/text-line-through.md` (Chromium's `ComputeLineThroughLineData` and `SnapYAxis`):
+/// - `T = max(1, font_size / 10)`
+/// - `height = max(1, floor(T))`
+/// - `top = floor(round(baseline_y - ascent) + 2 * ascent / 3 - T / 2 + 0.5)`
+///
+/// A host divides device px by its density, so 30 can arrive as 29.999998. Blink's layout unit, 1/64 px, takes that away.
+#[inline]
+fn compute_line_through_rect(baseline_y: f32, font_size: f32, ascent: f32) -> (f32, f32) {
     let unit = |v: f32| (v * 64.0).round() / 64.0;
     let ascent = unit(ascent);
-    let thickness = (unit(font_size) / 10.0).max(1.0);
-    let box_top = (unit(baseline) - ascent + 0.5).floor();
-    let gap = match underline_offset {
-        // C's `roundf`, as in Chromium: a half goes away from zero, also above the baseline.
-        Some(offset) => (offset * scale).round(),
-        None => (thickness / 2.0).ceil(),
-    };
-    DecorationLines {
-        underline_top: (box_top + ascent.round() + gap) as i32,
-        line_through_top: (box_top + (2.0 * ascent / 3.0 - thickness / 2.0 + 0.5).floor()) as i32,
-        thickness: thickness as i32,
-    }
+    let t = (unit(font_size) / 10.0).max(1.0);
+    let box_top = (unit(baseline_y) - ascent + 0.5).floor();
+    (box_top + (2.0 * ascent / 3.0 - t / 2.0 + 0.5).floor(), t.floor())
 }
 
 /// Resolves the inherited CSS `text-underline-offset` for `node` in CSS px (`None` == `auto`).
