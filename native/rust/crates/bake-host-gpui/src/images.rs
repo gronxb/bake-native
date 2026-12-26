@@ -7,6 +7,8 @@ mod media_cache;
 mod resample;
 mod source;
 mod svg_rasters;
+#[cfg(test)]
+mod turned_picture_tests;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -159,6 +161,12 @@ impl SvgImageCache {
     /// Before the page paints: lets go of the pictures that are not needed any more and drops them
     /// from the atlas. The modal layer paints later in the same frame, from the same cache.
     pub(crate) fn begin_frame(&mut self, window: &mut gpui::Window) {
+        self.forget_unused();
+        self.pictures.start_frame(window);
+        self.viewer.start_frame();
+    }
+
+    fn forget_unused(&mut self) {
         #[cfg(target_os = "macos")]
         self.glyphs.forget_unused();
         self.decorations.forget_unused();
@@ -181,8 +189,6 @@ impl SvgImageCache {
             self.transformed_raster
                 .retain(|_, picture| picture.shown_in_last_frame());
         }
-        self.pictures.start_frame(window);
-        self.viewer.start_frame();
     }
 
     /// The remote images the last paint did not find: loaded once, and thrown out since. The host
