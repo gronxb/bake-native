@@ -19,6 +19,7 @@ import {
   formatConformanceReport,
   parseXfailManifest,
 } from './manifest.ts';
+import { buildFlagDefines, CAPABILITY_FLAGS } from '../../packages/core/test/build-flags.ts';
 
 const CONFORMANCE_RESULT_BEGIN = 'CONFORMANCE_RESULT_BEGIN:';
 const CONFORMANCE_RESULT_END = ':CONFORMANCE_RESULT_END';
@@ -46,22 +47,10 @@ function makeFullBakeDefines(): Record<string, string> {
   return {
     __BAKE_TARGET__: JSON.stringify(process.platform === 'darwin' ? 'macos' : process.platform),
     __BAKE_DEV__: 'false',
-    __BAKE_CANVAS__: 'true',
-    __BAKE_DIALOGS__: 'true',
-    __BAKE_MATCH_MEDIA__: 'true',
-    __BAKE_ELEMENT_API__: 'true',
-    __BAKE_FRAME_EXCLUDED__: 'false',
-    __BAKE_HMR_RELOAD__: 'false',
     __BAKE_LOCALES__: JSON.stringify(['en']),
-    __BAKE_MEDIA__: 'true',
-    __BAKE_PHASE_TIMINGS__: 'false',
     __BAKE_SCREENS__: '[]',
     __BAKE_DEFAULT_SCREEN__: 'null',
-    __BAKE_VIEW_REF__: 'true',
-    __BAKE_VISIBILITY__: 'true',
-    __BAKE_WEB_CRYPTO__: 'true',
-    __BAKE_WEB_FETCH__: 'true',
-    __BAKE_WEB_SOCKET__: 'true',
+    ...buildFlagDefines(CAPABILITY_FLAGS),
   };
 }
 
