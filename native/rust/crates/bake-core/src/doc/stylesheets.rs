@@ -18,7 +18,9 @@ impl DocCore {
         let mut stack = vec![self.root];
         while let Some(node) = stack.pop() {
             if let Some(p) = (*node).paragraph.as_mut() {
+                let plain = p.plain;
                 **p = Default::default();
+                p.plain = plain;
             }
             let n = &*node;
             stack.extend(n.children.iter().copied());

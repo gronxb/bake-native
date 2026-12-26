@@ -480,9 +480,8 @@ extension BakeNativeRootView {
     }
   }
 
-  public func trimMemory() {
-    if let doc { _ = doc.use({ core in bake_native_doc_drain_release_queue(core) }) }
-  }
+  /// Frees the memory of removed views soon. The root does it by itself when the system warns the app.
+  public func trimMemory() { BakeMemoryTrim.shared.want(self, onlyWhileHidden: false) }
 
   #if DEBUG
   public func scrollContainerForTest(testId: String?, x: CGFloat, y: CGFloat) -> CGPoint? {
@@ -559,7 +558,7 @@ extension BakeNativeRootView {
       let isPageScroll = (anc === pageScrollView || anc === self) && usesPageScrollView
       ancestors.append(
         BakeLayoutDumpAncestorClip(
-          frameInWindow: anc.convert(anc.bounds, to: viewWindow),
+          clipInWindow: anc.convert(anc.bounds.inset(by: bakeClipInsets(of: anc)), to: viewWindow),
           clipsToBounds: anc.clipsToBounds,
           isHidden: anc.isHidden,
           alpha: anc.alpha,

@@ -27,6 +27,9 @@ internal interface BakeCoaster {
 internal object BakeCoasting {
     private val moving = ArrayList<BakeCoaster>()
 
+    /** Something moves, in whichever root. */
+    val any: Boolean get() = moving.any { it.coasts }
+
     fun started(coaster: BakeCoaster) {
         if (coaster !in moving) moving.add(coaster)
     }

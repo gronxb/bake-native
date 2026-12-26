@@ -114,6 +114,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       refreshLineHeightModeIfNeeded()
       refreshClampedTextIfNeeded()
       updateOverflowTextLayer()
+    } else if lastClampedWidth < 0, lastEllipsis {
+      refreshClampedTextIfNeeded()
+      updateOverflowTextLayer()
     }
     bakeLayoutOuterRing(of: self)
   }
@@ -353,6 +356,13 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     } else {
       lineBreakMode = .byClipping
     }
+  }
+
+  /// The core has taken its pieces back, so the label cuts its text itself. A new text often comes in the same
+  /// commit and is cut then, so the old one is not shaped here.
+  func cutTextInNextLayout() {
+    lastClampedWidth = -1
+    setNeedsLayout()
   }
 
   private func refreshClampedTextIfNeeded() {

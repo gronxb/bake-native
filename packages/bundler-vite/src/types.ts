@@ -126,6 +126,14 @@ export interface WebDevServerSession {
   getModuleByUrl(url: string): Promise<any>;
   walkModules(entryUrls: readonly string[]): Promise<DevModuleWalkResult>;
   onFileChange(file: string): void;
+  /** The module id that an import leads to, or null. */
+  resolveImport(source: string, importer: string): Promise<string | null>;
+  /** The files with an `import.meta.glob` whose pattern matches `file`, which came or went. */
+  globImporters(file: string, exists: boolean): Promise<string[]>;
+  /** The stylesheet files the server has compiled. */
+  stylesheets(): string[];
+  /** Whether a module that the server has compiled depends on `file`. */
+  isImported(file: string): boolean;
   invalidateAll(): void;
   invalidateModuleById(id: string): { invalidated: boolean; file?: string };
   sendHot(eventOrPayload: any, data?: any): void;
@@ -155,9 +163,27 @@ export interface FindingCollector<T> {
   errors: T[];
 }
 
+/** Where the imports of the app led to (`createImportLedger`). */
+export interface ImportLedger {
+  plugin: {
+    name: string;
+    enforce: 'pre';
+    resolveId: {
+      order: 'pre';
+      handler(this: any, source: string, importer: string | undefined, options?: any): Promise<any>;
+    };
+  };
+  /** Asks every import again. Returns the files with an import that leads to another file now. */
+  changed(ask: (source: string, importer: string) => Promise<string | null>): Promise<Set<string>>;
+  /** Forgets the imports of a file whose text changed, or all of them. */
+  forget(file?: string): void;
+}
+
 /** Per-module finding ledger for incremental dev server checks. */
 export interface FindingLedger<T> {
   of(ids: Iterable<string>): T[];
+  /** The files with a finding. */
+  files(): string[];
   reset: {
     name: string;
     enforce: 'pre';

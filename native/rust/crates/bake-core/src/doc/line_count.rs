@@ -124,9 +124,11 @@ impl DocCore {
         if one <= 0.0 {
             return Err("no line height");
         }
-        if content_w <= 0.0 {
-            return Err("no content width");
+        // The box less its insets has noise in the last bits of its `f32`, far below half a layout unit.
+        if content_w < -0.5 / (64.0 * self.dpr) {
+            return Err("negative content width");
         }
+        let content_w = content_w.max(0.0);
         let fs = n.computed.inherited.font_size;
         let weight = n.computed.inherited.font_weight;
         let italic = n.computed.inherited.font_style != 0;
