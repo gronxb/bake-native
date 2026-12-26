@@ -595,6 +595,8 @@ class ListScrollGoalTest {
                 most = maxOf(most, layouts - before)
             }
             println("PROBE $name: $jump layouts for the jump, at most $most in a commit, at most $tasks tasks in a turn")
+            assertTrue("SETUP: $name: the jump lays the list out", jump > 0)
+            if (changes) assertTrue("SETUP: $name: a commit lays the list out", most > 0)
             assertTrue("$name: $most layouts in one commit", most <= if (changes) 4 else 0)
         }
     }
