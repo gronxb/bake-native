@@ -104,6 +104,8 @@ Use padding to inset the content. A margin moves the layer without making it sma
 
 An open `Modal` or `Overlay` is above everything else in your app. The `opacity`, `transform`, `overflow` and `zIndex` of its parent views do not change it.
 
+On the web, this is true from the next release. In version 0.13.0, the parent views can fade the layer, move it, clip it or put it under other content.
+
 To show a message above an open `Modal`, use an `Overlay` with a higher `level`:
 
 ```tsx
@@ -114,11 +116,11 @@ To show a message above an open `Modal`, use an `Overlay` with a higher `level`:
 
 ### When a web page surrounds your app [#layers-web]
 
-An open layer is also above the web page around your app. The background of a `Modal` hides a toast that the page draws, whatever the toast's `z-index` is. Show the message from your app instead.
+From the next release, an open layer is also above the web page around your app. The background of a `Modal` then hides a toast that the page draws, whatever the toast's `z-index` is. Show the message from your app instead.
 
 A `Modal` blocks only your app. The page around it is covered, but the keyboard and screen readers can still reach it. Set [`inert`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/inert) on that part of the page while the `Modal` is open.
 
-| Browser | What an open layer does |
+| Browser | An open layer from the next release |
 |---|---|
 | Chrome 114, Firefox 125, Safari 17.4 or later | It is above the whole page. |
 | Chrome 105 to 113, Firefox 112 to 124 | It opens, but its parents can fade it, clip it or put it under other content. |
@@ -129,6 +131,8 @@ A `Modal` blocks only your app. The page around it is covered, but the keyboard 
   `Modal` blocks outside taps by default. `Overlay` passes them through by default.
 
   With the default `level`, an `Overlay` that opens after a `Modal` is drawn above it and still takes taps and clicks. The rest of your app behind the `Modal` does not. On the web, the same is true for the keyboard and screen readers.
+
+  From the next release, that includes content that you add to your app while the `Modal` is open. In version 0.13.0, a screen reader can still read such content on the web.
 
   Use `onPressOutside` for taps and `onRequestClose` for Back or Escape. Drags and cancelled taps trigger neither callback.
 

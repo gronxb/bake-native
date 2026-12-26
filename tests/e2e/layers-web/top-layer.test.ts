@@ -21,6 +21,16 @@ const layer = (tag: 'Modal' | 'Overlay', id: string, y: number, props = '', chil
     ${children}
   </${tag}>`;
 
+/** A ScrollView and a List with rows of 20 px, for a layer. */
+const scrollers = `
+  <ScrollView testID="scroll" style={{ position: 'absolute', top: 200, left: 10, width: 100, height: 100 }}>
+    <View style={{ height: 2000 }}><Text>long</Text></View>
+  </ScrollView>
+  <View style={{ position: 'absolute', top: 200, left: 120, width: 100, height: 100 }}>
+    <List testID="rows" data={numbers} itemHeight={20} keyExtractor={(n) => 'n' + n} style={{ height: 100 }}
+      renderItem={({ item }) => <Text>{'n' + item}</Text>} />
+  </View>`;
+
 const close = (id: string) => `onRequestClose={() => { hit('close-${id}'); }}`;
 
 const app = (renderer: Renderer) => {
@@ -39,7 +49,7 @@ const app = (renderer: Renderer) => {
     <View testID="parent" style={{ position: 'absolute', top: 100, left: 60, width: 200, height: 150 }}>
       ${layer('Modal', 'modal', 45, close('modal'), layer('Overlay', 'inside', 80) + layer('Modal', 'nested', 115, close('nested')))}
       ${layer('Overlay', 'overlay', 80)}
-      ${layer('Modal', 'high', 115, 'level={1}', layer('Overlay', 'lower', 150))}
+      ${layer('Modal', 'high', 115, 'level={1}', layer('Overlay', 'lower', 150) + scrollers)}
     </View>
     <View testID="late-place" style={{ position: 'absolute', left: 280, top: 580, width: 40, height: 40 }} />
     <View testID="list">${rows}</View>
@@ -48,8 +58,9 @@ const app = (renderer: Renderer) => {
   const state = `
   const [s, setS] = useState({ modal: false, inside: false, overlay: false, high: false, lower: false, nested: false, moved: false, late: false, rows: ['a', 'b', 'c', 'd'] });
   useEffect(() => { globalThis.setApp = (next) => setS((now) => ({ ...now, ...next })); }, []);`;
-  return `import { Modal, Overlay, Pressable, Text, TextInput, View } from '@bake-native/${renderer}';
+  return `import { List, Modal, Overlay, Pressable, ScrollView, Text, TextInput, View } from '@bake-native/${renderer}';
 import { useEffect, useState } from '${renderer}';
+const numbers = Array.from({ length: 1000 }, (_, i) => i);
 const hit = (id) => { (globalThis.hits ??= []).push(id); };
 function Row(props) ${renderer === 'react' ? `{ return (${row}); }` : `@{ ${row} }`}
 export function App() ${renderer === 'react' ? `{${state}\n  return (${body});\n}` : `@{${state}\n${body}\n}`}
@@ -299,6 +310,50 @@ describe.each(renderers)('%s', (renderer) => {
     });
     assert.deepEqual(field, ['field-high', 2, 3, []]);
     assert.ok(await page.locator(at('in-high')).evaluate((el) => el.hasAttribute('autofocus')), 'the app set it');
+    await page.keyboard.type('X');
+    assert.equal(await page.locator(at('field-high')).inputValue(), 'abX');
+  });
+
+  layers('a scrolled ScrollView and List in a layer stay where they are when a lower layer opens', async (page) => {
+    await set(page, { high: true });
+    /** Per scroller: its offset, and what is drawn in its middle. */
+    const seen = () =>
+      page.evaluate(
+        (selectors) =>
+          selectors.map((selector) => {
+            const inside = document.querySelector(selector)!;
+            const { x, y, width, height } = inside.getBoundingClientRect();
+            const drawn = document.elementFromPoint(x + width / 2, y + height / 2)!;
+            let box: Element | null = inside;
+            while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
+            return [box?.scrollTop, inside.contains(drawn), drawn.textContent];
+          }),
+        ['scroll', 'rows'].map(at),
+      );
+    await page.evaluate((selectors) => {
+      for (const selector of selectors) document.querySelector(selector)!.scrollTop = 735;
+    }, ['scroll', 'rows'].map(at));
+    await frames(page);
+    const before = await seen();
+    assert.deepEqual(
+      before.map(([offset, inside]) => [offset, inside]),
+      [
+        [735, true],
+        [735, true],
+      ],
+    );
+    assert.equal(before[1][2], 'n39');
+    await page.evaluate(() => {
+      (globalThis as any).seen = [];
+      const note = (e: Event) => (globalThis as any).seen.push((e.target as HTMLElement).dataset?.testid);
+      document.addEventListener('scroll', note, true);
+    });
+    await set(page, { overlay: true });
+    assert.equal(await topmost(page), 'high');
+    assert.deepEqual(await seen(), before);
+    await set(page, { overlay: false });
+    assert.deepEqual(await seen(), before);
+    assert.deepEqual(await page.evaluate(() => (globalThis as any).seen), [], 'no scroll event');
   });
 
   layers('the dev error screen is above every layer, also one that opens later', async (page) => {
