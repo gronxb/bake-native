@@ -19,7 +19,7 @@ final class TabBarTests: XCTestCase {
   }
 
   @MainActor private final class Stage {
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let window: UIWindow
     let root = BakeNativeRootView(frame: CGRect(x: 24, y: 180, width: 300, height: 400))
     let nav: UINavigationController?
     private var errors: [String] = []
@@ -27,9 +27,11 @@ final class TabBarTests: XCTestCase {
     /// `bar <id> <depth> <payload>` puts a bar under `depth` views, `set <id> <payload>` changes it. `both` sets two bars
     /// in one commit, `remove <id>` takes one away. `displayed <id> <yes>` shows or hides the outermost view over a bar, and
     /// more pairs of `set` can follow in the same commit.
-    /// With `stack` the host's own navigation controller shows the pages, and `page <id> <payload>` pushes one with a bar.
-    /// The root `fills` the window or is smaller and offset in it.
-    init(stack: Bool = false, fills: Bool = false) {
+    /// With `stack` the host's own navigation controller shows the pages, and `page <id> <payload> <room>` pushes one with a
+    /// bar. Its content has the padding of the docs with `room`. The root `fills` the screen or is smaller and offset in it.
+    init(stack: Bool = false, fills: Bool = false, edgeToEdge: Bool = false) {
+      window = UIWindow(frame: fills ? UIScreen.main.bounds : CGRect(x: 0, y: 0, width: 390, height: 844))
+      root.ignoresSafeArea = edgeToEdge
       let owner = UIViewController()
       owner.view.addSubview(root)
       nav = stack ? UINavigationController(rootViewController: owner) : nil
@@ -45,7 +47,9 @@ final class TabBarTests: XCTestCase {
       let js = """
         const bars = {}, parents = {}, outer = {}, holders = {};
         __bn.stylesheet(`.stack { position: relative; width: 100%; height: 100vh }
-          .page { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: auto }`);
+          .page { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: auto }
+          .body { flex-shrink: 0 } .room { padding-bottom: calc(50px + env(safe-area-inset-bottom)) }
+          .tall { flex-shrink: 0; width: 100px; height: 2000px }`);
         const set = ([id, payload]) => __bn.customPayload(bars[id], JSON.stringify(payload));
         globalThis.__bakeHostEvent = (name, json) => {
           if (name === "BakeNativeScreen.popped") {
@@ -69,17 +73,19 @@ final class TabBarTests: XCTestCase {
             set([id, payload]);
             __bn.insert((parents[id] = parent), bars[id], null);
           } else if (name === "page") {
-            const [id, payload] = args;
+            const [id, payload, room] = args;
             __bn.invokeModule("BakeNativeScreen", "push", [id, "slideFromRight", {}]);
-            const [holder, page, tall] = [__bn.create(0), __bn.create(0), __bn.create(0)];
+            const [holder, page, body, tall] = [__bn.create(0), __bn.create(0), __bn.create(0), __bn.create(0)];
             __bn.attr(holder, "class", "stack");
             __bn.attr(page, "class", "page");
             __bn.attr(page, "id", id);
-            __bn.style(tall, 3, 100, 0);
-            __bn.style(tall, 4, 2000, 0);
+            __bn.attr(body, "class", room ? "body room" : "body");
+            __bn.attr(tall, "class", "tall");
+            __bn.attr(tall, "id", id + "-tall");
             bars[id] = __bn.createCustom(9);
             set([id, payload]);
-            __bn.insert(page, tall, null);
+            __bn.insert(body, tall, null);
+            __bn.insert(page, body, null);
             __bn.insert((parents[id] = page), bars[id], null);
             __bn.insert(holder, page, null);
             __bn.insert(__bn.root(), (holders[id] = holder), null);
@@ -162,6 +168,16 @@ final class TabBarTests: XCTestCase {
       let bottom = try XCTUnwrap(content.superview).convert(content.frame, to: page).maxY
       let top = bar.map { $0.convert($0.bounds, to: page).minY } ?? .infinity
       return (content.adjustedContentInset.bottom, max(0, bottom - top))
+    }
+    /// How far the last view of the page is above the bar when the page is scrolled to its end.
+    func gapAtTheEnd(of id: String, in page: UIView) throws -> CGFloat {
+      let content = try XCTUnwrap(views(in: page).lazy.compactMap { $0 as? BakeScrollView }.first, "SETUP: the page does not scroll")
+      let tall = try XCTUnwrap(root.transitionSource(id: id + "-tall"), "SETUP: the content")
+      let end = content.contentSize.height + content.adjustedContentInset.bottom - content.bounds.height
+      XCTAssertGreaterThan(end, 500, "SETUP: the content is not longer than the page")
+      content.contentOffset.y = end
+      let bar = try XCTUnwrap(views(in: page).lazy.compactMap { $0 as? BakeTabBarView }.first)
+      return bar.convert(bar.bounds, to: page).minY - tall.convert(tall.bounds, to: page).maxY
     }
     private func views(in view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
 
@@ -265,6 +281,7 @@ final class TabBarTests: XCTestCase {
       let space = try stage.space(in: page)
       XCTAssertEqual(space.covered > 0, fills, "SETUP: the page of a small root ends above the bar")
       XCTAssertEqual(space.left, space.covered, accuracy: 0.5, "fills: \(fills)")
+      if fills { XCTAssertEqual(try stage.gapAtTheEnd(of: "note", in: page), 0, accuracy: 0.5) }
       XCTAssertEqual(stage.root.tabBarBottomInset, 0, "the bar of a page takes space from the root, fills: \(fills)")
     }
   }
@@ -304,6 +321,22 @@ final class TabBarTests: XCTestCase {
     XCTAssertTrue(try stage.page(2) === page, "SETUP: the page is gone")
     XCTAssertEqual(stage.pressed(at: page), "Note")
     XCTAssertEqual(try stage.space(in: page).left, space, accuracy: 0.5)
+  }
+
+  /// An app that draws edge to edge makes the room itself, as for the bar of its root. The docs name this padding.
+  func testAnEdgeToEdgePageMakesTheRoomForItsBarItself() throws {
+    for room in [false, true] {
+      let stage = Stage(stack: true, fills: true, edgeToEdge: true)
+      defer { stage.close() }
+      try stage.send("page", ["note", Stage.payload("Note"), room])
+      let page = try stage.page(2)
+      XCTAssertGreaterThan(page.safeAreaInsets.bottom, 0, "SETUP: no home indicator")
+      XCTAssertEqual(stage.pressed(at: page), "Note", "room: \(room)")
+      let space = try stage.space(in: page)
+      XCTAssertEqual(space.left, 0, "room: \(room)")
+      XCTAssertEqual(space.covered, 50 + page.safeAreaInsets.bottom, accuracy: 0.5, "room: \(room)")
+      XCTAssertEqual(try stage.gapAtTheEnd(of: "note", in: page), room ? 0 : -space.covered, accuracy: 0.5, "room: \(room)")
+    }
   }
 
   func testTheSpaceGoesWithTheBarOfAnOpenPage() throws {

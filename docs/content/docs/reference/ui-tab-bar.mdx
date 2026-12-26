@@ -152,6 +152,12 @@ In version 0.13.0, the bar does not show there. Rebuild the native app after you
 
 If the content fills the screen’s height, the bar covers the bottom of it until the user scrolls the screen. That can be a footer or the last rows of a list.
 
+If your app draws [edge to edge](/docs/reference/api-safe-area-view#platforms) (`ignoresSafeArea`, which the router starter sets), scrolling does not uncover it. Add bottom padding to the content of the screen:
+
+```tsx
+<View style={{ paddingBottom: 'calc(50px + env(safe-area-inset-bottom))' }}>
+```
+
 Appearance varies by host, so check the bar on each target you ship.
 
 <Cards>
