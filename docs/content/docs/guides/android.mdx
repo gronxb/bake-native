@@ -96,11 +96,6 @@ class CheckoutActivity : ComponentActivity() {
         }
     }
 
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        root.onTrimMemory()
-    }
-
     override fun onDestroy() {
         root.destroy()
         super.onDestroy()
@@ -176,6 +171,75 @@ You can also call it from a native module method, on the main thread. See [what 
   `setSafeAreaInsets(top, right, bottom, left)`, in dp, only sets the CSS `env(safe-area-inset-*)` values. Space the host itself keeps clear is part of the host's layout.
   For a card inside a scrolling parent, [measure the content height](/docs/guides/brownfield#embedded-views-height-from-content).
 </Callout>
+
+### When memory is short [#memory-warnings]
+
+| Version | Who frees removed views | Limits |
+|---|---|---|
+| Next release | Each open root, without code | Runs on a low-memory warning and in the background. From Android 14, a visible app gets no warning. |
+| 0.13.0 | Your code, with the call below | Frees only views that JavaScript has already let go of |
+
+After the update you can remove the call. Keeping it is safe.
+
+<Tabs items={['Activity', 'Jetpack Compose']}>
+<Tab value="Activity">
+
+```kotlin title="CheckoutActivity.kt"
+override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    root.onTrimMemory() // [!code ++]
+}
+```
+
+</Tab>
+<Tab value="Jetpack Compose">
+
+```kotlin title="CheckoutScreen.kt"
+import android.content.ComponentCallbacks2 // [!code ++]
+import android.content.res.Configuration // [!code ++]
+import androidx.compose.runtime.DisposableEffect // [!code ++]
+import androidx.compose.runtime.getValue // [!code ++]
+import androidx.compose.runtime.mutableStateOf // [!code ++]
+import androidx.compose.runtime.remember // [!code ++]
+import androidx.compose.runtime.setValue // [!code ++]
+import androidx.compose.ui.platform.LocalContext // [!code ++]
+
+@Composable
+fun CheckoutScreen() {
+    val context = LocalContext.current // [!code ++]
+    var root by remember { mutableStateOf<BakeNativeRootView?>(null) } // [!code ++]
+
+    DisposableEffect(context) { // [!code ++]
+        val callbacks = object : ComponentCallbacks2 { // [!code ++]
+            override fun onTrimMemory(level: Int) { root?.onTrimMemory() } // [!code ++]
+            override fun onLowMemory() = Unit // [!code ++]
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit // [!code ++]
+        } // [!code ++]
+        context.registerComponentCallbacks(callbacks) // [!code ++]
+        onDispose { context.unregisterComponentCallbacks(callbacks) } // [!code ++]
+    } // [!code ++]
+
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { context ->
+            BakeNativeRootView(context).apply {
+                initialProps = mapOf("user" to "ada")
+                // 0 x 0: load at the size of the first layout.
+                loadBundleFromAssets("bakenative/my-app", 0f, 0f)
+                root = this // [!code ++]
+            }
+        },
+        onRelease = {
+            root = null // [!code ++]
+            it.destroy()
+        },
+        onReset = null
+    )
+}
+```
+
+</Tab>
+</Tabs>
 
 ## Draw Chinese characters in the right form [#han-forms]
 
