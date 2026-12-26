@@ -1,5 +1,6 @@
 package com.bakenative
 
+import java.net.URI
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -56,6 +57,16 @@ class BakeFileAddressTest {
     fun aPathWithoutAnAddressIsGivenAsItIs() {
         assertEquals("/r/../a#b", BakeFileAddress.addressOrPath("/r/../a#b"))
         assertEquals("file:///r/a%23b", BakeFileAddress.addressOrPath("/r/a#b"))
+    }
+
+    /** `Share` and other code outside the core give an address to `java.net.URI`, which has to name the same file. */
+    @Test
+    fun theSystemReadsAnAddressAsItsPath() {
+        val wrong = cases("write").filter { it.has("address") }.map { it.getString("path") }.mapNotNull { path ->
+            val got = runCatching { URI(BakeFileAddress.address(path)).path }
+            if (got.getOrNull() == path) null else "$path gave $got"
+        }
+        assertEquals(emptyList<String>(), wrong)
     }
 
     private fun addressOf(case: JSONObject): String {

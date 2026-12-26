@@ -54,10 +54,25 @@ test('an address that is written is the path again, and the URL parser changes n
     const path = one.os === 'windows' ? one.path.replaceAll('/', '\\') : one.path;
     expect(standardPath(one), JSON.stringify(one)).toBe(path);
     expect(new URL(one.address).href).toBe(one.address);
-    expect(one.address).toMatch(/^[!$%&'()*+,\-./0-9:;=@A-Z[\]_a-z~]+$/);
+    // A valid URL string of the standard: its URL code points and percent-encoded bytes. Its parser also keeps a `[`,
+    // but Apple's URL and Java's URI do not take one.
+    expect(one.address).toMatch(/^(?:[!$&'()*+,\-./0-9:;=?@A-Z_a-z~]|%[0-9A-F]{2})+$/);
   }
   for (const one of write) expect((one.address === undefined) !== (one.error === undefined), JSON.stringify(one)).toBe(true);
   expect(new Set(write.map((one) => `${one.os} ${one.path}`)).size).toBe(write.length);
+});
+
+test('every ASCII sign that is no URL code point stands in a path of the table, encoded', () => {
+  const ascii = Array.from({ length: 0x7f - 0x20 }, (_, at) => String.fromCharCode(0x20 + at));
+  const signs = ascii.filter((sign) => !/[!$&'()*+,\-./0-9:;=?@A-Z_a-z~]/.test(sign));
+  expect(signs.join('')).toBe(' "#%<>[\\]^`{|}');
+  // A `?` is a URL code point, but in a path it would start the query.
+  for (const sign of [...signs, '?']) {
+    const code = `%${sign.charCodeAt(0).toString(16).toUpperCase()}`;
+    const rows = write.filter((one) => one.os === 'posix' && one.address && one.path.includes(sign));
+    expect(rows.length, sign).toBeGreaterThan(0);
+    for (const one of rows) expect(one.address.split(code).length, one.path).toBeGreaterThanOrEqual(one.path.split(sign).length);
+  }
 });
 
 test('the desktop plugins of an app get the text of the core', () => {
