@@ -128,8 +128,6 @@ fn gpui_cold_start_baked_adopt_zero_views_and_scene_build() {
     ));
 }
 
-static CLIPBOARD_TEST_LOCK: Mutex<()> = Mutex::new(());
-
 #[test]
 fn gpui_resumable_qrl_zero_hydration_click_without_app_main() {
     let dir = std::env::temp_dir().join(format!(

@@ -51,6 +51,13 @@ function normalizeUri(uri: string, asDir = false): string {
   return `file://${path}`;
 }
 
+/** An app never loses a folder that it has from the start, nor one above it. */
+function keepAppFolders(uri: string, call: string) {
+  const dir = normalizeUri(uri, true);
+  if ([DOC_DIR, CACHE_DIR, TEMP_DIR].some((folder) => folder.startsWith(dir)))
+    throw failure('E_ARGUMENT', `FileSystem.${call}: "${uri}" is a folder of the app, or has one in it`);
+}
+
 function parentDir(uri: string): string {
   const noSlash = uri.endsWith('/') ? uri.slice(0, -1) : uri;
   const idx = noSlash.lastIndexOf('/');
@@ -184,6 +191,7 @@ const web: FileSystem = {
   async writeAsString(uri, content, options) {
     const key = normalizeUri(uri, false);
     const dirKey = normalizeUri(uri, true);
+    keepAppFolders(uri, 'writeAsString');
     if (dirs.has(dirKey)) {
       throw failure('E_FAILED', `FileSystem.writeAsString: "${uri}" is a directory`);
     }
@@ -196,6 +204,7 @@ const web: FileSystem = {
     const fileKey = normalizeUri(uri, false);
     const dirKey = normalizeUri(uri, true);
     if (files.delete(fileKey)) return;
+    keepAppFolders(uri, 'delete');
     if (dirs.has(dirKey)) {
       dirs.delete(dirKey);
       for (const k of [...files.keys()]) if (k.startsWith(dirKey)) files.delete(k);
@@ -213,6 +222,7 @@ const web: FileSystem = {
     if (entry) {
       const dst = normalizeUri(to, false);
       if (dst === srcFile) return;
+      keepAppFolders(to, 'copy');
       const dstAsDir = normalizeUri(to, true);
       if (dirs.has(dstAsDir)) {
         await web.delete(dstAsDir, { idempotent: true });
@@ -226,6 +236,7 @@ const web: FileSystem = {
       if (dstDir === srcDir || dstDir.startsWith(srcDir)) {
         throw failure('E_ARGUMENT', `FileSystem.copy: cannot copy directory "${from}" into itself "${to}"`);
       }
+      keepAppFolders(to, 'copy');
       const dstAsFile = normalizeUri(to, false);
       files.delete(dstAsFile);
       if (dirs.has(dstDir)) {
@@ -260,6 +271,7 @@ const web: FileSystem = {
     const dstDir = normalizeUri(to, true);
     if (files.has(srcFile) && srcFile === dstFile) return;
     if (dirs.has(srcDir) && srcDir === dstDir) return;
+    if (dirs.has(srcDir)) keepAppFolders(from, 'move');
     await web.copy(from, to);
     await web.delete(from);
   },
@@ -313,6 +325,7 @@ const web: FileSystem = {
       throw failure('E_ARGUMENT', `FileSystem.downloadFile: "${url}" must be an http:// or https:// URL`);
     }
     const dest = normalizeUri(to, false);
+    keepAppFolders(to, 'downloadFile');
     let res: Response;
     try {
       res = await fetch(parsed.href, { headers: options?.headers });

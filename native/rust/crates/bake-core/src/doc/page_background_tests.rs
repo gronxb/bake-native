@@ -59,6 +59,40 @@ fn new_doc() -> Box<MockDoc> {
     Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID)
 }
 
+#[test]
+fn a_viewport_by_itself_has_no_page_color_for_the_host() {
+    let mut doc = new_doc();
+    unsafe {
+        assert_eq!(doc.page_background_if_present(), None);
+        doc.commit(PAGE.0, PAGE.1);
+        assert_eq!(doc.page_background_if_present(), None);
+        assert_eq!(doc.page_background_argb(), WHITE);
+        let root = doc.root;
+        doc.set_style(root, StyleKey::BackgroundColor, f64::from(DARK), UNIT_POINT);
+        doc.commit(PAGE.0, PAGE.1);
+        assert_eq!(doc.page_background_if_present(), Some(DARK));
+    }
+}
+
+#[test]
+fn even_without_children_an_authored_page_has_a_color() {
+    for (css, expected) in [
+        ("body { margin: 0 }", WHITE),
+        ("body { background: transparent }", WHITE),
+        ("body { background: rgba(0, 0, 0, 0.001) }", WHITE),
+        (":root { color-scheme: light dark } body { background: transparent }", 0xff12_1212),
+        ("html { background: #ff000040 }", 0x40ff_0000),
+    ] {
+        let mut doc = new_doc();
+        unsafe {
+            doc.set_environment(true, 2., false, "en");
+            doc.load_stylesheet(css);
+            doc.commit(PAGE.0, PAGE.1);
+            assert_eq!(doc.page_background_if_present(), Some(expected), "{css}");
+        }
+    }
+}
+
 fn colour(specs: &[Spec]) -> u32 {
     let mut doc = new_doc();
     unsafe {

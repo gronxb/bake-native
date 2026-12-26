@@ -1,7 +1,7 @@
 // The rule that no registry module names a folder of the user itself (tools/module-folders.ts).
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { findModuleFolderViolations, MODULES_WITH_OWN_FOLDERS } from './module-folders.ts';
+import { findModuleFolderViolations } from './module-folders.ts';
 
 const swift = (text: string, path = 'registry/modules/x/X.swift') =>
   findModuleFolderViolations(path, text).map(({ line, match }) => `${line} ${match}`);
@@ -46,12 +46,4 @@ test('tests, comments, the own properties of a module and other files are left a
   assert.deepEqual(swift('self.documentDirectory = AppDirectories.current.documents.absoluteString'), []);
   assert.deepEqual(rust('fn a() {}\n#[cfg(test)]\nmod tests { fn b() { std::env::temp_dir(); } }'), []);
   assert.deepEqual(rust('std::env::temp_dir()', 'native/rust/crates/bake-core/src/x.rs'), []);
-});
-
-test('a listed module is let through only while it names a folder', () => {
-  for (const path of MODULES_WITH_OWN_FOLDERS) {
-    const ask = path.endsWith('.rs') ? 'std::env::temp_dir()' : 'fm.temporaryDirectory';
-    assert.deepEqual(swift(ask, path), []);
-    assert.match(swift('nothing', path)[0]!, /remove it from MODULES_WITH_OWN_FOLDERS/);
-  }
 });

@@ -2,8 +2,8 @@
 // to this file; bake build generates KvStorageSpec. Copied into the app by `bake add kv-storage`
 // (registry/modules/kv-storage); the app owns it.
 //
-// Store `id` is the suite "<bundle id>.bakenative.kv.<id>": a plist of its own in the app's
-// Library/Preferences, kept across launches and app updates (removed with the app). The bundle id
+// Store `id` is the suite "<app id>.bakenative.kv.<id>": a plist of its own in the app's
+// Library/Preferences, kept across launches and app updates (removed with the app). The app id
 // keeps two apps' stores apart on macOS, where unsandboxed apps share ~/Library/Preferences.
 // Values are read from the suite's own domain only, so getAllKeys never returns the
 // registration or global domains' keys, and a value that is not a string (written by other code)
@@ -24,10 +24,19 @@ import Foundation
 /// `native.KvStorage`.
 public final class KvStorageModule: KvStorageSpec {
   /// The suite names' prefix: "<bundle id>.bakenative.kv." (tests pass one of their own).
-  private let suitePrefix: String
+  let suitePrefix: String
 
   public init(suitePrefix: String? = nil) {
-    self.suitePrefix = suitePrefix ?? "\(Bundle.main.bundleIdentifier ?? "bakenative.app").bakenative.kv."
+    self.suitePrefix = suitePrefix ?? "\(Self.appID).bakenative.kv."
+  }
+
+  /// A packaged app has the same id in its bundle. `bake dev` runs all apps in one program, so there the bundle
+  /// does not tell them apart.
+  private static var appID: String {
+    #if os(macOS)
+    if let id = AppDirectories.appID { return id }
+    #endif
+    return Bundle.main.bundleIdentifier ?? "bakenative.app"
   }
 
   public func getString(key: String, options: KvStorageOptions?) throws -> String? {

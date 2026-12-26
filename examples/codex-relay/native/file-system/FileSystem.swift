@@ -21,9 +21,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
 
   private let fm: FileManager
   private let tempURL: URL
-  #if os(macOS)
   private let folders: [URL]
-  #endif
   private let downloader: Downloader
 
   public init(
@@ -39,7 +37,6 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     let docs = documentDirectory ?? own.documents
     let cache = cacheDirectory ?? own.cache
     let temp = tempDirectory ?? own.temporary
-    self.folders = [docs, cache, temp]
     #else
     let docs = documentDirectory
       ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
@@ -49,6 +46,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       ?? fileManager.temporaryDirectory
     let temp = tempDirectory ?? fileManager.temporaryDirectory
     #endif
+    self.folders = [docs, cache, temp]
     self.tempURL = temp
     self.downloader = downloader ?? { request in try await URLSession.shared.download(for: request) }
     self.documentDirectory = Self.ensureTrailingSlash(docs.absoluteString)
@@ -136,6 +134,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       }
       data = decoded
     }
+    try keepAppFolders(url, "writeAsString", uri)
     do {
       try replace(url) { try data.write(to: $0) }
     } catch {
@@ -149,6 +148,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       if options?.idempotent == true { return }
       throw BakeNativeModuleError(code: "E_NOT_FOUND", "FileSystem.delete: \"\(uri)\" does not exist")
     }
+    try keepAppFolders(url, "delete", uri)
     do {
       try fm.removeItem(at: url)
     } catch {
@@ -166,6 +166,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     if src.standardizedFileURL.path == dst.standardizedFileURL.path {
       return
     }
+    try keepAppFolders(dst, "copy", to)
     if isDir.boolValue && Self.isIn(dst, src) {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.copy: cannot copy directory \"\(from)\" into itself \"\(to)\"")
     }
@@ -189,6 +190,8 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     if src.standardizedFileURL.path == dst.standardizedFileURL.path {
       return
     }
+    try keepAppFolders(src, "move", from)
+    try keepAppFolders(dst, "move", to)
     if isDir.boolValue && Self.isIn(dst, src) {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.move: cannot move directory \"\(from)\" into itself \"\(to)\"")
     }
@@ -242,6 +245,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.downloadFile: \"\(url)\" must be an http:// or https:// URL")
     }
     let dest = try fileURL(to)
+    try keepAppFolders(dest, "downloadFile", to)
     var request = URLRequest(url: remote)
     if let headers = options?.headers {
       for (k, v) in headers {
@@ -280,6 +284,19 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     return url
   }
 
+  /// An app never loses a folder that it has from the start: neither the folder nor one above it is deleted,
+  /// moved or replaced.
+  private func keepAppFolders(_ url: URL, _ call: String, _ uri: String) throws {
+    if hasAppFolder(url) {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.\(call): \"\(uri)\" is a folder of the app, or has one in it")
+    }
+  }
+
+  /// `url` is a folder of the app or one above it. Follows links, and only looks.
+  func hasAppFolder(_ url: URL) -> Bool {
+    folders.contains { Self.isIn($0.appendingPathComponent("in it"), url) }
+  }
+
   /// How the name of a file starts that is not complete yet. An app that is killed can leave one.
   private static let part = ".bake-part-"
   private static let busy = BusyFiles()
@@ -299,10 +316,10 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     guard let folder = realPath(folder) else { return false }
     var parent = url.standardizedFileURL.deletingLastPathComponent()
     while parent.path != "/" {
-      if let path = realPath(parent) { return "\(path)/".hasPrefix("\(folder)/") }
+      if let path = realPath(parent) { return "\(path)/".hasPrefix(folder == "/" ? "/" : "\(folder)/") }
       parent.deleteLastPathComponent()
     }
-    return false
+    return folder == "/"
   }
 
   /// Follows every link and gives each name the case that it has on the disk.

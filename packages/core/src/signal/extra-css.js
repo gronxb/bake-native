@@ -16,67 +16,11 @@ import {
   logicalFamilyMask,
   serializeDelegatedStyleDecl,
 } from './logical-props.js';
+import { takesStyleName } from './style-names.js';
 import { familyMemberBit, familyTriggerBit, serializeFamilyStyleDecl } from './style-families.js';
 
 export const CSS_FN_RE =
   /(?:^|[\s,/(+\-*])(?:env|var|calc|max|min|clamp|anchor|anchor-size|oklch|oklab|lab|lch|hwb|color|color-mix|light-dark|fit-content|minmax|repeat|linear-gradient|radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient|url)\s*\(|!\s*important\s*$/i;
-
-// Legacy extra-CSS keys kept for backwards compatibility alongside every `bake-css`-supported property.
-export const EXTRA_CSS_KEYS = /* @__PURE__ */ new Set([
-  'accentColor',
-  'backgroundImage',
-  'backgroundSize',
-  'backgroundPosition',
-  'backgroundRepeat',
-  'boxShadow',
-  'isolation',
-  'mask',
-  'maskImage',
-  'maskSize',
-  'maskPosition',
-  'maskRepeat',
-  'maskMode',
-  'WebkitMask',
-  'WebkitMaskImage',
-  'WebkitMaskSize',
-  'WebkitMaskPosition',
-  'WebkitMaskRepeat',
-  'WebkitMaskMode',
-  'webkitMask',
-  'webkitMaskImage',
-  'webkitMaskSize',
-  'webkitMaskPosition',
-  'webkitMaskRepeat',
-  'webkitMaskMode',
-  'fontFamily',
-  'fontSynthesis',
-  'fontVariantNumeric',
-  'objectPosition',
-  'touchAction',
-  'verticalAlign',
-  'transition',
-  'transitionProperty',
-  'transitionDuration',
-  'transitionTimingFunction',
-  'transitionDelay',
-  'animation',
-  'animationName',
-  'animationDuration',
-  'animationTimingFunction',
-  'animationDelay',
-  'animationIterationCount',
-  'animationDirection',
-  'animationFillMode',
-  'animationPlayState',
-  'anchorName',
-  'positionAnchor',
-  'positionTryFallbacks',
-  'positionArea',
-  'WebkitLineClamp',
-  'WebkitBoxOrient',
-  'webkitLineClamp',
-  'webkitBoxOrient',
-]);
 
 // RN / Signal-only keys that are not valid CSS properties in `bake-css` and must never be serialized to `style`.
 export const RN_ONLY_NON_CSS_KEYS = /* @__PURE__ */ new Set([
@@ -119,7 +63,7 @@ const SVG_PRESENTATION_KEYS = /* @__PURE__ */ new Set([
 ]);
 
 // Mirrors `bake-css/src/inline.rs::UNITLESS` for numeric values routed through inline CSS text.
-export const UNITLESS_EXTRA_CSS_PROPS = /* @__PURE__ */ new Set([
+const UNITLESS_EXTRA_CSS_PROPS = /* @__PURE__ */ new Set([
   'animation-iteration-count',
   'aspect-ratio',
   'flex',
@@ -134,7 +78,6 @@ export const UNITLESS_EXTRA_CSS_PROPS = /* @__PURE__ */ new Set([
   'grid-row-end',
   'grid-row-start',
   'line-clamp',
-  '-webkit-line-clamp',
   'line-height',
   'opacity',
   'order',
@@ -145,6 +88,10 @@ export const UNITLESS_EXTRA_CSS_PROPS = /* @__PURE__ */ new Set([
   'stroke-opacity',
   'stroke-width',
 ]);
+
+/** As inline.rs, which looks the name up without its prefix. */
+export const isUnitless = (cssProp) =>
+  UNITLESS_EXTRA_CSS_PROPS.has(cssProp.startsWith('-webkit-') ? cssProp.slice(8) : cssProp);
 
 export function styleKey(key) {
   if (!key.includes('-') || key.startsWith('--')) return key;
@@ -157,39 +104,14 @@ export function toCssPropName(k) {
   return hyphenated.startsWith('webkit-') ? '-' + hyphenated : hyphenated;
 }
 
-export function isExtraDisplayValue(v) {
-  if (typeof v !== 'string') return false;
-  const lower = v.trim().toLowerCase();
-  return lower === '-webkit-box' || lower === '-webkit-inline-box' || lower === 'inline-grid';
-}
-
-const RN_AXIS_SHORTHANDS = /* @__PURE__ */ new Set([
-  'paddingHorizontal',
-  'paddingVertical',
-  'marginHorizontal',
-  'marginVertical',
-]);
-
-export function isCssFunctionTarget(k) {
-  return RN_AXIS_SHORTHANDS.has(k) || EXTRA_CSS_KEYS.has(k) || BAKE_CSS_SUPPORTED_PROPS.has(toCssPropName(k));
-}
-
 export function isExtraCssTargetProp(k) {
-  return EXTRA_CSS_KEYS.has(k) || BAKE_CSS_SUPPORTED_PROPS.has(toCssPropName(k));
+  return BAKE_CSS_SUPPORTED_PROPS.has(toCssPropName(k));
 }
 
 const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 
-export function hasExtraInlineCssProp(k, v) {
-  if (v === undefined || v === null || v === '') return false;
-  if (k === 'background') return typeof v === 'string';
-  if (k === 'display') return isExtraDisplayValue(v);
-  if (k === 'transform') return true;
-  if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k) || isLogicalStyleKey(k)) return true;
-  if (RN_ONLY_NON_CSS_KEYS.has(k)) return false;
-  if (typeof v === 'string' && CSS_FN_RE.test(v)) return IS_DEV ? isCssFunctionTarget(k) : true;
-  return false;
-}
+/** Whether the name goes to the engine as text. A release app asks the engine, which has no list of names in JS. */
+const isTextName = (k) => (IS_DEV ? isExtraCssTargetProp(k) : takesStyleName(k));
 
 function formatExtraDecl(cssProp, v) {
   if (typeof v === 'string') {
@@ -197,7 +119,7 @@ function formatExtraDecl(cssProp, v) {
     return trimmed ? `${cssProp}:${trimmed};` : '';
   }
   if (typeof v === 'number' && Number.isFinite(v)) {
-    return `${cssProp}:${v === 0 || UNITLESS_EXTRA_CSS_PROPS.has(cssProp) ? v : `${v}px`};`;
+    return `${cssProp}:${v === 0 || isUnitless(cssProp) ? v : `${v}px`};`;
   }
   return '';
 }
@@ -279,7 +201,7 @@ function computeExtraFamilyMask(flat, keys, deps) {
       if (typeof v === 'string' && v.trim() !== '' && !deps.canDirectEncode(k, v)) mask |= bit;
       continue;
     }
-    if (IS_DEV && !isExtraCssTargetProp(k)) continue;
+    if (!isTextName(k)) continue;
     if (typeof v === 'string' ? v.trim() !== '' : typeof v === 'number' && Number.isFinite(v)) {
       mask |= bit;
     }
@@ -313,12 +235,7 @@ export function encodeExtraInlineCssWithDeps(style, deps, options = null) {
     if (overlay) {
       const baseExtra = encodeExtraInlineCssWithDeps(overlay.base, deps);
       const ovKey = styleKey(overlay.key);
-      if (
-        !baseExtra &&
-        !hasExtraInlineCssProp(ovKey, overlay.val) &&
-        deps.isDirectFastKey(ovKey) &&
-        deps.canDirectEncode(ovKey, overlay.val)
-      ) {
+      if (!baseExtra && deps.isDirectFastKey(ovKey) && deps.canDirectEncode(ovKey, overlay.val)) {
         if (Object.isFrozen(style)) frozenExtraCssCache.set(style, '');
         return '';
       }
@@ -479,7 +396,7 @@ export function encodeExtraInlineCssWithDeps(style, deps, options = null) {
       continue;
     }
 
-    if (IS_DEV && !isExtraCssTargetProp(k)) continue;
+    if (!isTextName(k)) continue;
     const decl = formatExtraDecl(toCssPropName(k), v);
     if (decl) {
       if (familyMask === 0 && familyTriggerBit(k) !== 0) {

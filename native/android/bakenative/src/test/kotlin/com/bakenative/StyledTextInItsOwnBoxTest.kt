@@ -92,6 +92,10 @@ class StyledTextInItsOwnBoxTest {
     @Test
     fun aTextOfSeveralStylesStaysOnOneLineInItsOwnBox() = assertEquals(emptyList<String>(), broken(0, unbroken = true))
 
+    /** The word of the core counts and not the width: in a box that is 2 px too narrow no text has a second line. */
+    @Test
+    fun aTextThatTheCoreDidNotBreakStaysOnOneLineInANarrowerBox() = assertEquals(0, broken(2, unbroken = true).size)
+
     /** The check sees a second line: without the bit, 2 px too narrow, each text has one. */
     @Test
     fun aBoxTwoPixelsTooNarrowIsSeen() = assertEquals(texts.size * densities.size, broken(2, unbroken = false).size)

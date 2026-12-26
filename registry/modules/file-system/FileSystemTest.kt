@@ -280,6 +280,18 @@ class FileSystemTest {
         assertEquals(listOf("b.txt", "shared.txt"), testSubdir.list()!!.sorted())
     }
 
+    /** Every platform: an app empties a directory with what [readDirectory] lists. */
+    @Test fun allThatADirectoryListsCanBeDeleted() {
+        val cache = m.invoke("cacheDirectory") as String
+        m.invokeAsync("writeAsString", "${cache}images/a.txt", "a")
+        m.invokeAsync("writeAsString", "${m.invoke("tempDirectory")}handoff.txt", "b")
+        val names = m.invokeAsync("readDirectory", cache) as List<*>
+        assertTrue(names.contains("images"))
+        for (name in names) m.invokeAsync("delete", "$cache$name")
+        assertEquals(emptyList<String>(), m.invokeAsync("readDirectory", cache))
+        assertEquals("b", m.invokeAsync("readAsString", "${m.invoke("tempDirectory")}handoff.txt"))
+    }
+
     @Test fun readDirectoryLeavesOutAHalfWrittenFile() {
         m.invokeAsync("writeAsString", subUri("a.txt"), "a")
         File(testSubdir, ".bake-part-1").writeText("left by an app that was killed")
@@ -333,6 +345,36 @@ class FileSystemTest {
             assertEquals("E_ARGUMENT", code { m.invokeAsync(call, subUri("a/b/b/deep.txt"), subUri("a")) })
         }
         assertEquals("deep", m.invokeAsync("readAsString", subUri("a/b/b/deep.txt")))
+    }
+
+    /**
+     * The folders an app starts with stay, and so does what is in them. Every call here gets a path inside the
+     * test's own app folder: a call that is not refused deletes what it is given.
+     */
+    @Test fun noCallTakesAwayAFolderOfTheApp() {
+        val start = listOf("documentDirectory", "cacheDirectory", "tempDirectory").map { m.invoke(it) as String }
+        m.invokeAsync("writeAsString", subUri("file.txt"), "file")
+        for (folder in start) m.invokeAsync("writeAsString", "${folder}kept.txt", "kept")
+        val app = context.filesDir.parentFile!!.toURI().toString()
+        for (taken in start + listOf(app, "${start[0]}../${context.filesDir.name}")) {
+            assertEquals("delete $taken", "E_ARGUMENT", code { m.invokeAsync("delete", taken) })
+            assertEquals("move $taken", "E_ARGUMENT", code { m.invokeAsync("move", taken, subUri("moved")) })
+            for (call in listOf("copy", "move")) {
+                assertEquals("$call to $taken", "E_ARGUMENT", code { m.invokeAsync(call, subUri("file.txt"), taken) })
+            }
+            assertEquals("write $taken", "E_ARGUMENT", code { m.invokeAsync("writeAsString", taken, "x") })
+            // Refused before anything is asked: nothing listens there.
+            assertEquals("download $taken", "E_ARGUMENT", code { m.invokeAsync("downloadFile", "http://127.0.0.1:9/x", taken) })
+        }
+        for (folder in start) {
+            assertEquals("kept", m.invokeAsync("readAsString", "${folder}kept.txt"))
+            m.invokeAsync("delete", "${folder}kept.txt")
+        }
+        m.invokeAsync("copy", start[2], subUri("copy"))
+        m.invokeAsync("delete", subUri("copy"))
+        // The root of the disk is asked about and never given to a call.
+        assertTrue(m.hasAppFolder(File("/")))
+        assertFalse(m.hasAppFolder(testSubdir))
     }
 
     /** Shared storage and a Mac take `case` and `Case` for one name. */

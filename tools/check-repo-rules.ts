@@ -32,7 +32,6 @@ import {
   findModuleFolderViolations,
   MODULE_FOLDERS_FIX,
   MODULE_FOLDERS_RULE,
-  MODULES_WITH_OWN_FOLDERS,
 } from './module-folders.ts';
 import { findUploadViolations, LISTED_WORKFLOWS, UPLOAD_FIX, UPLOAD_RULE } from './workflow-uploads.ts';
 import { findUnlistedSwift, XCODE_PROJECT, XCODE_PROJECT_FIX, XCODE_PROJECT_RULE } from './xcode-project-files.ts';
@@ -348,7 +347,6 @@ export function listEntriesWithoutFile(files, ratchet = FILE_SIZE_RATCHET) {
       name: 'listed in tools/workflow-uploads.ts',
       paths: LISTED_WORKFLOWS,
     },
-    { rule: MODULE_FOLDERS_RULE, name: 'listed in tools/module-folders.ts', paths: [...MODULES_WITH_OWN_FOLDERS] },
     { rule: FILE_SIZE_RULE_ID, name: 'the file-size ratchet baseline', paths: [RATCHET_PATH] },
     { rule: FILE_SIZE_RULE_ID, name: 'listed in GENERATED_SOURCE_FILES', paths: [...GENERATED_SOURCE_FILES.keys()] },
     { rule: FILE_SIZE_RULE_ID, name: `listed in ${RATCHET_PATH}`, paths: [...ratchet.keys()] },

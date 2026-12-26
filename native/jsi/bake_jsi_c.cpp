@@ -17,6 +17,7 @@ struct bake_jsi_runtime {
   std::unique_ptr<facebook::hermes::HermesRuntime> hermes;
   std::unique_ptr<bake::JsiBridge> bridge;
   bake_jsi_env_c env_c;
+  void *doc = nullptr;
   bake::jsi_core::CallGate gate;
   bool refusal_logged = false;
   void (*freed)(void *ctx) = nullptr;
@@ -86,6 +87,8 @@ void freeRuntime(bake_jsi_runtime *rt) {
   // nothing that code calls can free the runtime again, and the app's modules still answer.
   void (*freed)(void *) = rt->freed;
   void *freed_ctx = rt->freed_ctx;
+  // Every owner frees the document after the runtime, also when this free waited for a call to return.
+  bake_jsi_core_end_trim(rt->doc);
   rt->bridge.reset();
   rt->hermes.reset();
   delete rt;
@@ -428,6 +431,7 @@ bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi
   try {
     auto rt = std::make_unique<bake_jsi_runtime>();
     if (env) rt->env_c = *env;
+    rt->doc = doc.ctx;
     auto cfg = hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build();
     rt->hermes = facebook::hermes::makeHermesRuntime(cfg);
 
@@ -614,6 +618,14 @@ void bake_jsi_collect_garbage(bake_jsi_runtime *rt) {
   Call entered(rt);
   if (!entered) return;
   rt->hermes->instrumentation().collectGarbage("bake_jsi_collect_garbage");
+}
+
+uint8_t bake_jsi_trim_memory(bake_jsi_runtime *rt, uint8_t screen) {
+  Call entered(rt);
+  if (!entered) return 1;
+  const uint8_t due = bake_jsi_core_begin_trim(rt->doc, screen, rt->env_c.wake_main ? c_wake_main : nullptr, rt);
+  if (due == 2) rt->hermes->instrumentation().collectGarbage("bake_jsi_trim_memory");
+  return due != 0 ? 1 : 0;
 }
 
 void bake_jsi_get_finalizer_stats(const bake_jsi_runtime *rt, bake_jsi_finalizer_stats *out) {

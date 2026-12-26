@@ -3,6 +3,7 @@
 // Copied into the app by `bake add activity-result` (registry/modules/activity-result); the app owns it.
 
 use crate::activity_result_spec::*;
+use bake_runtime::app_directories::AppDirectories;
 use bake_runtime::modules::ModuleError;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -262,7 +263,7 @@ fn document_from_path(path: &Path, copy_to_cache: bool) -> Result<PickedDocument
         .unwrap_or_else(|| "document".to_string());
     let mime_type = path.extension().and_then(|e| mime_for_extension(&e.to_string_lossy()));
     let target = if copy_to_cache {
-        let dir = std::env::temp_dir().join("bakenative-documents");
+        let dir = AppDirectories::current().temporary.join("bakenative-documents");
         std::fs::create_dir_all(&dir)
             .map_err(|e| ModuleError::new("E_FAILED", format!("could not create cache dir: {e}")))?;
         let stamp = std::time::SystemTime::now()
@@ -617,6 +618,9 @@ mod tests {
             .invoke_async("pickDocument", &[serde_json::json!({ "copyToCache": true })])
             .unwrap();
         assert_eq!(doc_res.get("canceled"), Some(&Any::from(false)));
+        let copy = document_from_path(&tmp, true).unwrap().uri;
+        let own = &bake_runtime::app_directories::AppDirectories::current().temporary;
+        assert!(copy.starts_with(&path_to_file_uri(own)), "{copy}");
 
         // Cancel path when dialog returns empty
         *backend.files.lock().unwrap() = Vec::new();

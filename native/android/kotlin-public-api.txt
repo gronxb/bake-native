@@ -285,6 +285,7 @@ override fun com.bakenative.BakeRecyclerList.draw(canvas: Canvas): Unit
 override fun com.bakenative.BakeRecyclerList.onAttachedToWindow(): Unit
 override fun com.bakenative.BakeRecyclerList.onInterceptTouchEvent(e: MotionEvent): Boolean
 override fun com.bakenative.BakeRecyclerList.requestLayout(): Unit
+override fun com.bakenative.BakeRecyclerList.stopScroll(): Unit
 override fun com.bakenative.BakeScroll.computeHorizontalScrollExtent(): Int
 override fun com.bakenative.BakeScroll.computeHorizontalScrollOffset(): Int
 override fun com.bakenative.BakeScroll.computeHorizontalScrollRange(): Int

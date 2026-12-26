@@ -7,15 +7,6 @@ export const MODULE_FOLDERS_FIX =
   'databases (packages/codegen/src/link/app-directories.ts). iOS and Android give each app a container, so ' +
   'a Swift module may ask the system inside #if os(iOS) or in the #else of #if os(macOS).';
 
-/** Modules that still choose a folder. An entry whose file names none fails the check, so the list only shrinks. */
-export const MODULES_WITH_OWN_FOLDERS = new Set([
-  'registry/modules/activity-result/ActivityResult.mac.swift',
-  'registry/modules/activity-result/activity_result.rs',
-  'registry/modules/audio/Audio.swift',
-  'registry/modules/audio/audio.rs',
-  'registry/modules/kv-storage/kv_storage.rs',
-]);
-
 const SOURCE = /^registry\/modules\/.+\.(swift|rs)$/;
 const NOT_DESKTOP_CODE = /\.ios\.swift$|Tests?\.swift$|_test\.rs$|\/tests\//;
 const SWIFT_FOLDER =
@@ -40,23 +31,8 @@ function linesForMac(lines: readonly string[]): boolean[] {
   });
 }
 
-/** Where a module names a folder itself, or an entry of the list above that is no longer true (1-based). */
+/** The desktop lines where a module names a folder itself: [{ rule, line, column, match }] (1-based). */
 export function findModuleFolderViolations(path: string, text: string) {
-  const found = findNamedFolders(path, text);
-  if (!MODULES_WITH_OWN_FOLDERS.has(path)) return found.map((at) => ({ rule: MODULE_FOLDERS_RULE, ...at }));
-  if (found.length) return [];
-  return [
-    {
-      rule: MODULE_FOLDERS_RULE,
-      line: 1,
-      column: 1,
-      match: 'names no folder: remove it from MODULES_WITH_OWN_FOLDERS',
-    },
-  ];
-}
-
-/** The desktop lines that name one: [{ line, column, match }] (1-based). */
-export function findNamedFolders(path: string, text: string): { line: number; column: number; match: string }[] {
   const language = SOURCE.exec(path)?.[1];
   if (!language || NOT_DESKTOP_CODE.test(path)) return [];
   const code = language === 'rs' ? text.split(/^#\[cfg\(test\)\]$/m)[0]! : text;
@@ -64,6 +40,6 @@ export function findNamedFolders(path: string, text: string): { line: number; co
   const mac = language === 'swift' ? linesForMac(lines) : lines.map(() => true);
   return lines.flatMap((line, i) => {
     const found = mac[i] && !/^\s*\/\//.test(line) && (language === 'swift' ? SWIFT_FOLDER : RUST_FOLDER).exec(line);
-    return found ? [{ line: i + 1, column: found.index + 1, match: found[0] }] : [];
+    return found ? [{ rule: MODULE_FOLDERS_RULE, line: i + 1, column: found.index + 1, match: found[0] }] : [];
   });
 }

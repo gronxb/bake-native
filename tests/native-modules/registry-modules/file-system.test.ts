@@ -37,6 +37,34 @@ describe('FileSystem web module + generated webSpec + hasNative()', () => {
     expect(hasNative('FileSystem.nonexistent')).toBe(false);
   });
 
+  test('no call takes away a folder of the app', async () => {
+    await import('../../../registry/modules/file-system/FileSystem.web.ts');
+    const FS = NativeModuleRegistry.getEnforcing<FileSystemInterface>('FileSystem');
+    const start = [FS.documentDirectory, FS.cacheDirectory, FS.tempDirectory];
+    const file = `${FS.documentDirectory}own/file.txt`;
+    await FS.writeAsString(file, 'file');
+    for (const folder of start) await FS.writeAsString(`${folder}kept.txt`, 'kept');
+
+    // All of this is in the memory of the page, so the root is given to the calls too.
+    for (const taken of [...start, 'file:///', `${FS.cacheDirectory}../documents`])
+      for (const call of [
+        () => FS.delete(taken),
+        () => FS.move(taken, `${FS.documentDirectory}own/moved`),
+        () => FS.move(file, taken),
+        () => FS.copy(file, taken),
+        () => FS.writeAsString(taken, 'x'),
+        () => FS.downloadFile('http://127.0.0.1:9/x', taken),
+      ])
+        await assert.rejects(call, { code: 'E_ARGUMENT' }, `${call} of ${taken}`);
+
+    for (const folder of start) {
+      expect(await FS.readAsString(`${folder}kept.txt`)).toBe('kept');
+      await FS.delete(`${folder}kept.txt`);
+    }
+    await FS.copy(FS.tempDirectory, `${FS.documentDirectory}own/copy`);
+    await FS.delete(`${FS.documentDirectory}own`);
+  });
+
   test('supports UTF-8, base64, getInfo, toTempFile, copy, move, delete, and directory operations', async () => {
     await import('../../../registry/modules/file-system/FileSystem.web.ts');
     const FS = NativeModuleRegistry.getEnforcing<FileSystemInterface>('FileSystem');
@@ -153,7 +181,8 @@ describe('FileSystem web module + generated webSpec + hasNative()', () => {
 
   test('rejects invalid URIs, URLs, and spec argument types with E_ARGUMENT', async () => {
     await import('../../../registry/modules/file-system/FileSystem.web.ts');
-    const FS = NativeModuleRegistry.getEnforcing<Record<string, (...args: unknown[]) => Promise<unknown>>>('FileSystem');
+    const FS =
+      NativeModuleRegistry.getEnforcing<Record<string, (...args: unknown[]) => Promise<unknown>>>('FileSystem');
 
     for (const badUri of ['', 'file://', 'ftp://example.com/x', 'data:text/plain,hi', 'a\0b']) {
       await assert.rejects(FS.getInfo(badUri), { code: 'E_ARGUMENT' });

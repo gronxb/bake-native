@@ -30,7 +30,6 @@ import {
   parseCliArgs,
   resolveEffectiveRoot,
 } from './check-repo-rules.ts';
-import { MODULES_WITH_OWN_FOLDERS } from './module-folders.ts';
 import { LISTED_WORKFLOWS } from './workflow-uploads.ts';
 import { findUnlistedSwift, XCODE_PROJECT_RULE } from './xcode-project-files.ts';
 
@@ -253,7 +252,6 @@ test('closed lists: an entry that names no file is reported', () => {
     ...GENERATED_SOURCE_FILES.keys(),
     ...FILE_SIZE_RATCHET.keys(),
     ...LISTED_WORKFLOWS,
-    ...MODULES_WITH_OWN_FOLDERS,
   ];
   const missing = (files, ratchet = FILE_SIZE_RATCHET) =>
     listEntriesWithoutFile(files, ratchet).map((v) => `${v.file} [${v.rule}]`);
@@ -291,7 +289,6 @@ test('closed lists: an entry that names no file is reported', () => {
     RATCHET_PATH,
     ...GENERATED_SOURCE_FILES.keys(),
     ...LISTED_WORKFLOWS,
-    ...MODULES_WITH_OWN_FOLDERS,
   ];
   assert.deepEqual(missing(baseWithoutRatchet, customRatchet), [`packages/custom/src/big.ts [${FILE_SIZE_RULE_ID}]`]);
   // Files nobody listed do not make up for a missing one.

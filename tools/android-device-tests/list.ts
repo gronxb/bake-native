@@ -85,6 +85,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aListAddsNothing: 'all',
     twoListsAddNothing: 'all',
     aListThatMeasuresItsRowsAddsNothing: 'all',
+    aTextThatBreaksAndJoinsAddsNothing: 'all',
     anAppThatColoursItsWindowAddsNothing: 'all',
     anAppCompatAppThatColoursItsWindowAddsNothing: 'all',
     anAppWithAHiddenToolbarBarAddsNothing: 'all',
@@ -145,6 +146,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   InnerDragAllocationDeviceTest: { aMoveThatNoScrollerInsideFollowsMakesNoObject: 'all' },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
+  NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
+  OwnWidthDeviceTest: {
+    aWordInAnAppFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+    aWordInTheSystemFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+  },
   LinesOfTheCoreDeviceTest: {
     aSpacedTextInABoxOfFixedSizeBreaksAsOneWithoutSpacing: 'all',
     aTextHasTheLinesOfTheCoreAlsoWhenTheBoxDoesNotTell: 'all',
@@ -154,6 +160,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   ListInPageSwipeDeviceTest: {
     twoSwipesMoveTheListAndNotThePage: 'all',
     theSwipeAfterTheEndOfTheListMovesThePage: 'all',
+  },
+  ListRowsDeviceTest: {
+    twoChangesInOneEventBothCount: 'all',
+    rowsThatComeAfterAScrollInOneEventDoNotChangeItsRow: 'all',
+    aViewThatIsMadeAgainTakesNoOldChange: 'all',
+    theFirstLookAtRowsAsHighAsTheEstimateAllocatesNothing: 'all',
   },
   NestedStackBackDeviceTest: {
     theInnerStackGoesFirstThenTheOuterOneThenTheHost: 'all',
@@ -182,6 +194,15 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aClampOfTwoLinesLosesNoWord: 'all',
     aParagraphWithoutAClampStaysInItsBox: 'all',
     aShadowIsDrawnUnderTwoStylesWithoutAClamp: 'all',
+  },
+  ScrollBeforeLayoutDeviceTest: {
+    aNewScrollViewTakesTheScrollOfItsFirstEvent: 'all',
+    aScrollAfterNewRowsReachesTheNewEnd: 'all',
+    aNewListTakesTheScrollOfItsFirstEvent: 'all',
+    aNewListTakesAScrollAfterItsFirstCommit: 'all',
+    aListWithNewRowsReachesItsNewEnd: 'all',
+    aNewListTakesASmoothScrollOfItsFirstEvent: 'all',
+    theLastOfScrollToAndScrollToIndexWins: 'all',
   },
   ScrollLimitDeviceTest: {
     aTallerBoxAndShorterContentMoveTheOffsetToTheNewEnd: 'all',

@@ -200,9 +200,12 @@ extension BakeUIKitHost {
           ])
         }
         list.setBindHandlers(
-          onBind: { [weak self] slotIdx, pos in
+          onBind: { [weak self, weak list] slotIdx, pos in
+            guard let self else { return }
             let packed = BakeEventFlagDecoder.packListBindPayload(slotIdx: slotIdx, position: pos)
-            self?.onDispatchEvent?(node, "bind", packed, nil)
+            // `onDispatchEvent` keeps an event of a patch until the patch is over.
+            if self.applyingPatch, let list { self.enqueueCommand(list.bindWaits(slot: slotIdx, row: pos)) }
+            self.onDispatchEvent?(node, "bind", packed, nil)
           },
           onUnbind: flags.isListBindOnly ? nil : unbind,
           onScroll: flags.isListBindOnly ? nil : scroll
