@@ -13,6 +13,7 @@ import {
   update,
 } from './overlay.js';
 import { webLayers } from './back-handler.js';
+import { focusAsTab, inRowOrder, isTabStop } from './web-tab-order.js';
 
 export function overlayOptions(props) {
   const passThrough = props.passThrough ?? false;
@@ -25,6 +26,9 @@ export function overlayOptions(props) {
 
 const containers = new WeakMap();
 const owners = new WeakMap();
+
+/** A positive `tabIndex` comes first. Editable text has -1. */
+const tabRank = (el) => (el.tabIndex > 0 ? el.tabIndex : Infinity);
 
 function createContainer(container) {
   const doc = container.ownerDocument;
@@ -41,14 +45,9 @@ function createContainer(container) {
   let press;
   let shown = []; // the layers in the browser's top layer, lowest first
   const focusable = (root) =>
-    [...root.querySelectorAll('button,input,textarea,select,a[href],[tabindex],[contenteditable]')]
-      .filter(
-        (el) =>
-          el.tabIndex >= 0 &&
-          !el.closest('[inert],:disabled,[aria-disabled=true]') &&
-          el.checkVisibility({ visibilityProperty: true }),
-      )
-      .sort((a, b) => (a.tabIndex || Infinity) - (b.tabIndex || Infinity));
+    inRowOrder(
+      [...root.querySelectorAll('button,input,textarea,select,a[href],[tabindex],[contenteditable]')].filter(isTabStop),
+    ).sort((a, b) => tabRank(a) - tabRank(b));
 
   // The controls the focus may be on, in Tab order. A layer inside another one comes after it.
   function controls() {
@@ -95,7 +94,7 @@ function createContainer(container) {
     on('keydown', (e) => {
       if (!current || e.key !== 'Tab') return;
       e.preventDefault();
-      (cycle(controls(), doc.activeElement, e.shiftKey) ?? current.el).focus();
+      focusAsTab(cycle(controls(), doc.activeElement, e.shiftKey) ?? current.el);
     });
     on('focusin', (e) => {
       // `autoFocus` acts before the effect that shows its layer.

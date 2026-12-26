@@ -375,31 +375,32 @@ impl TextLayout {
         ceil_px(self.cached_lines(Some(0.5)).iter().map(|l| self.extent(l)).fold(0.0, f64::max))
     }
 
-    /// The line `start..` when the piece `start..piece_end` alone is wider than `w`: it ends at
-    /// the last grapheme boundary inside the piece that fits, or after the first grapheme.
+    /// The line `start..` when the piece `start..piece_end` alone is wider than `w`.
     fn emergency_line(&self, start: usize, piece_end: usize, w: f64, out: &mut Broken) -> Line {
-        // Spaces hang at the end of a line: never cut before one.
-        let bounds: Vec<usize> =
-            (start + 1..piece_end).filter(|&i| !hangs(self.text[i]) && cluster_boundary(&self.text, &self.advances, i)).collect();
-        let (mut lo, mut hi) = (0, bounds.len());
-        let mut fit: Option<Line> = None;
-        while lo < hi {
-            let mid = (lo + hi) / 2;
-            let end = bounds[mid];
+        let mut fit = None;
+        let end = self.cut_word(start, piece_end, |_| true, |end| {
             let width = self.cut_width(start, end);
             let measure = self.fit_measure(start, end, width);
-            out.probe(measure, measure <= w);
-            if measure <= w {
-                fit = Some(Line { start, end, width });
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
+            let fits = measure <= w;
+            out.probe(measure, fits);
+            fit = if fits { Some(Line { start, end, width }) } else { fit };
+            fits
+        });
+        fit.unwrap_or_else(|| Line { start, end, width: if end < piece_end { self.cut_width(start, end) } else { self.line_width(start, end) } })
+    }
+
+    /// Where `overflow-wrap` cuts the piece `start..end`: at the last grapheme boundary where `fits`, else at the first.
+    /// `end` when it cannot be cut. `may`: whether a line may end there at all.
+    pub(crate) fn cut_word(&self, start: usize, end: usize, may: impl Fn(usize) -> bool, mut fits: impl FnMut(usize) -> bool) -> usize {
+        // Spaces hang at the end of a line: never cut before one.
+        let bounds: Vec<usize> =
+            (start + 1..end).filter(|&i| !hangs(self.text[i]) && may(i) && cluster_boundary(&self.text, &self.advances, i)).collect();
+        let (mut lo, mut hi) = (0, bounds.len());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if fits(bounds[mid]) { lo = mid + 1 } else { hi = mid }
         }
-        fit.unwrap_or_else(|| {
-            let end = bounds.first().copied().unwrap_or(piece_end);
-            Line { start, end, width: if end < piece_end { self.cut_width(start, end) } else { self.line_width(start, end) } }
-        })
+        bounds.get(lo.saturating_sub(1)).copied().unwrap_or(end)
     }
 
     /// Chromium's text truncation, left to right. `clamp` None (`text-overflow:
@@ -664,7 +665,7 @@ fn char_before(text: &[u16], i: usize) -> u32 {
 
 /// Characters that extend the grapheme before them (combining marks, joiners, variation
 /// selectors, emoji modifiers and tags, Hangul medial / final jamo, Indic dependent signs).
-fn extends(c: u32) -> bool {
+pub(crate) fn extends(c: u32) -> bool {
     matches!(c,
         0x0300..=0x036F | 0x0483..=0x0489 | 0x0591..=0x05BD | 0x05BF | 0x05C1..=0x05C2 | 0x05C4..=0x05C5 | 0x05C7
         | 0x0610..=0x061A | 0x064B..=0x065F | 0x0670 | 0x06D6..=0x06DC | 0x06DF..=0x06E4 | 0x06E7..=0x06E8 | 0x06EA..=0x06ED

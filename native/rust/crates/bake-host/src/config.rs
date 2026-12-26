@@ -19,7 +19,8 @@ pub trait NativeHostConfig {
     type View: Copy + Eq + std::fmt::Debug;
 
     /// Text is drawn from the frame of `set_frame`, not from the exact one. The core then adds the
-    /// distance between the two to the insets of a text.
+    /// distance between the two to the insets of a text. The pieces of a paragraph (`paint::INLINE_TEXT`)
+    /// are then counted from its content box: the host adds the insets it has when it draws.
     const DRAWS_IN_SNAPPED_FRAMES: bool = true;
 
     /// The host breaks the lines of a text itself. The core then tells it when it made the
@@ -30,6 +31,10 @@ pub trait NativeHostConfig {
     /// The operating system draws the switch, and dims a disabled one by itself. The core dims it for a host
     /// that draws the switch itself.
     const SYSTEM_DRAWS_SWITCH: bool = true;
+
+    /// The native scroll view tells the app of each new offset, also of one that `set_scroll_to` gave it. For a
+    /// host without such a view the core notes the scroll views that it moved itself.
+    const REPORTS_SET_SCROLL: bool = true;
 
     /// Handles round-trip through a node's opaque slot. The null handle maps to null.
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
@@ -102,6 +107,9 @@ pub trait NativeHostConfig {
     fn set_custom(&mut self, view: Self::View, payload: &CustomPayload);
     fn set_sticky(&mut self, view: Self::View, sticky: Option<&StickyConstraint>);
     fn set_scroll_to(&mut self, view: Self::View, x: f32, y: f32, animated: bool);
+    /// The height of the page in the scroll view of the root, with the bottom padding of the root. Only when it changed,
+    /// after the frames of the commit. A host that reads `content_height` itself ignores it.
+    fn set_page_height(&mut self, _view: Self::View, _height: f32) {}
 
     // -- GPU hotpath --
     fn supports_direct_transform(&self) -> bool {

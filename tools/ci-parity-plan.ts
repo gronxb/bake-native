@@ -126,14 +126,14 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Fixtures that the Rust and the Swift tests read, and the CLI files behind the Apple framework build.
   {
-    test: /^(?:tests\/(?:fixtures|locale)\/|packages\/cli\/(?:package\.json|src\/(?:xcframework|package-root)\.ts)$)/,
+    test: /^(?:tests\/(?:fixtures|locale)\/|tests\/conformance\/css\/media-queries\.json$|packages\/cli\/(?:package\.json|src\/(?:xcframework|package-root)\.ts)$)/,
     signalEngineAndRust: true,
     appleHost: true,
     reason: 'fixture or CLI module used by both macOS jobs',
   },
   // Apple SwiftPM package, UIKit host/tests, and Apple CI scripts.
   {
-    test: /^(?:Package\.swift|Package\.resolved|\.swiftpm\/|native\/uikit\/|native\/uikit-tests\/|registry\/modules\/enriched-markdown\/EnrichedMarkdown\.swift$|tools\/build-rust-apple\.sh$|tools\/apple-boot-sim\.ts$|tools\/apple-host-tests\.ts$|packages\/cli\/test\/xcframework\.test\.ts$)/,
+    test: /^(?:Package\.swift|Package\.resolved|\.swiftpm\/|native\/uikit\/|native\/uikit-tests\/|registry\/modules\/enriched-markdown\/EnrichedMarkdown\.swift$|examples\/codex-relay\/assets\/fonts\/GeistMono-Regular\.ttf$|tools\/build-rust-apple\.sh$|tools\/apple-boot-sim\.ts$|tools\/apple-host-tests\.ts$|packages\/cli\/test\/xcframework\.test\.ts$)/,
     signalEngineAndRust: false,
     appleHost: true,
     reason: 'Apple host / SwiftPM / iOS Simulator tooling',
@@ -154,7 +154,7 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Fixtures, headless tests, and examples executed by `signal-engine` / `rust`.
   {
-    test: /^(?:tests\/conformance\/|tests\/native-programs\/|tests\/fail-closed\/(?:css\/|(?!.*\.test\.ts$)[^/]+\.ts$)|tests\/e2e\/(?:bake-studio|codex-relay|support\/codex-relay|react-shadcn-base(?!\/catalog\.test\.ts$))\/|examples\/(?:codex-relay|react-shadcn-base|rn-migration|streaming-chat)\/|registry\/modules\/crypto\/)/,
+    test: /^(?:tests\/conformance\/|tests\/native-programs\/|tests\/fail-closed\/(?:css\/|(?!.*\.test\.ts$)[^/]+\.ts$)|tests\/e2e\/(?:bake-studio|codex-relay|support\/codex-relay|react-shadcn-base(?!\/catalog\.test\.ts$))\/|examples\/(?:codex-relay|react-shadcn-base|rn-migration|streaming-chat)\/|registry\/modules\/crypto\/|tests\/registry-modules\/native\/(?:app-info|network)\/)/,
     signalEngineAndRust: true,
     appleHost: false,
     reason: 'signal-engine / Rust test fixture or example',
@@ -166,6 +166,13 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     appleHost: false,
     reason: 'compiler / codegen / bundler / Octane native integration',
   },
+  // The tables that Chromium gave for the place of a `List`. The Rust core, GPUI and iOS tests read them.
+  {
+    test: /^docs\/design\/list-place\//,
+    signalEngineAndRust: true,
+    appleHost: true,
+    reason: 'tables of the List place',
+  },
   // The docs site: `signal-engine` builds it for the Bake Inspector test, and `bake-wasm` loads the committed
   // samples. Its pages, pictures and videos are built and checked on Linux.
   {
@@ -176,7 +183,7 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // The tests of these packages that `signal-engine` runs.
   {
-    test: /^packages\/cli\/test\/(?:first-screen-bake|lazy-chunks|vite-config|native-dev)\.test\.ts$/,
+    test: /^packages\/cli\/test\/(?:first-screen-bake|greenfield-mac|lazy-chunks|vite-config|native-dev)\.test\.ts$/,
     signalEngineAndRust: true,
     appleHost: false,
     reason: 'package test run by signal-engine',

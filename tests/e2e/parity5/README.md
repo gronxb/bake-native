@@ -82,6 +82,18 @@ rules:
   **Limit:** `vh` and the other viewport units then measure the window, where the host measures
   the root. A page that uses them can differ for that reason alone; the report's notes name the
   elements that do.
+  The four cells whose page does (`full-window.ts`) run with the system's bars hidden, on iOS and
+  Android: the root is then the window, and one viewport is right for both. The report says so
+  (`systemBars: hidden`). Android fades the bars out for 1.5 s, so the runner captures once their part of
+  the display stands still, and the cell is red if that takes longer than 10 s. **Limit:** a page that
+  itself comes to rest during that wait is not reported; one that still moves after it is ("native screen
+  not still"). On an emulator Android's "Viewing full screen" message is off for these cells only, and the
+  setting is put back after each. If the root is not exactly the window, or the window is not a whole number
+  of CSS px, the cell is red with "not judged". A smaller root is tested on the devices
+  (`tests/e2e/platform/catalog/offset-card.e2e.ts`).
+  Android's `phone-native` size (2.625x) gets a display of 1029×2058 px for these cells only, which is
+  392×784 CSS px; the report names it (`displayPx`), and the device's own size is back after each cell.
+  Android 9 pictures the whole screen, not the display that was set: these cells are "not judged" there.
 - A custom native view that holds elements of the app is masked only where none of them is: what is
   left of its box is what it draws itself. Its elements are compared as anywhere else, and the report
   lists them (`comparedInside`), because a fault there was hidden before and is not a new one. A
@@ -178,14 +190,14 @@ the cell fails with `drawn lines`, whatever Chromium has. They are not compared 
 
 | Target | Text | Who breaks the lines that are drawn | `drawnLines` |
 | --- | --- | --- | --- |
-| Android | plain text, and paragraphs with inline children but no inline box | the host, again (`StaticLayout`, or one direct line) | yes |
+| Android | plain text, and paragraphs with a joined (Arabic) word that has two texts in it | the host, again (`StaticLayout`, or one direct line) | yes |
 | Android | field value | the host, again (`EditText`) | yes |
 | Android | field placeholder | the host, again | no: Android keeps that layout private |
-| iOS | plain text | the host, again (CoreText, while drawing) | no: the lines are not kept |
-| iOS | justified text, and paragraphs with inline children but no inline box | the host, again (`UILabel`) | no: it has no line count |
+| iOS | plain text | the host, again (CoreText, while drawing) | yes |
+| iOS | justified text, and paragraphs with a joined (Arabic) word that has two texts in it | the host, again (`UILabel`) | no: it has no line count |
 | iOS | text fields | the host, again (`UITextView`, `UITextField`) | no: `UITextView` lays out only the visible part |
-| iOS, Android | paragraphs with an inline box (padding, border or background) or an ellipsis from the core | the core: its lines are drawn directly | no |
-| macOS, Windows | paragraphs with inline children, text of several strings (`{count} items`) | the core: its lines are drawn directly | `coreLines` instead |
+| all | every other paragraph with inline children | the core: its lines are drawn directly | `coreLines` instead |
+| macOS, Windows | text of several strings (`{count} items`) | the core: its lines are drawn directly | `coreLines` instead |
 | macOS, Windows | plain text | the host, again (while painting) | yes |
 | macOS, Windows | text fields | the host, at line feeds only | yes |
 | macOS, Windows | a box with several texts, such as `::before` and its own | the host, each text again | `drawnTexts`: for each text the lines drawn and the lines the core laid out |

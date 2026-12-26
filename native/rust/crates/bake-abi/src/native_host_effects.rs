@@ -140,7 +140,7 @@ unsafe fn text_style(n: &Node) -> TextStyle {
     if let Some(s) = styles.clone().next() {
         t.synthesis = font_synthesis_bits(s);
     }
-    if let Some(s) = styles.clone().find(|s| !s.font_family.is_empty()) {
+    if let Some(s) = styles.find(|s| !s.font_family.is_empty()) {
         t.family = s.font_family.join(",");
     }
     // A field draws no underline and no shadow.
@@ -148,13 +148,11 @@ unsafe fn text_style(n: &Node) -> TextStyle {
         return t;
     }
     t.offset = inherited_underline_offset(n);
-    if let Some(s) = styles.find(|s| !s.fx.text_shadow.is_empty()) {
-        for shadow in &s.fx.text_shadow {
-            if !t.shadows.is_empty() {
-                t.shadows.push(';');
-            }
-            let _ = write!(t.shadows, "{},{},{},{}", shadow.x, shadow.y, shadow.blur, rgba_to_argb_u32(shadow.color));
+    for shadow in inherited_text_shadow(n) {
+        if !t.shadows.is_empty() {
+            t.shadows.push(';');
         }
+        let _ = write!(t.shadows, "{},{},{},{}", shadow.x, shadow.y, shadow.blur, rgba_to_argb_u32(shadow.color));
     }
     t
 }

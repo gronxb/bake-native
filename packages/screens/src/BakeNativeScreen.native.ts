@@ -6,6 +6,8 @@ export interface BakeNativeScreen extends NativeModule {
   replace(route: string, template: string, screenArguments: Record<string, Record<string, unknown>>): void;
   stack(id: string, action: string, payload: Record<string, unknown>): void;
   pop(): void;
+  /** Whether a native back leaves this pushed page alone and sends `BakeNativeScreen.prevented` instead. */
+  preventDismiss(id: string, on: boolean): void;
   reset(): void;
   postponeEnterTransition(): void;
   startPostponedEnterTransition(): void;

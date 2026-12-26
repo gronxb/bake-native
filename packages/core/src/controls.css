@@ -88,6 +88,15 @@
     color: inherit;
     overflow: visible;
   }
+  /* A Pressable in another one (inner-button.js) starts with what a browser gives each <button>. */
+  :where(bakenative-button) {
+    cursor: default;
+    letter-spacing: normal;
+    text-indent: 0;
+    text-shadow: none;
+    text-transform: none;
+    word-spacing: normal;
+  }
   /* Pressable inherits typography and supplies its own zero-specificity reset. */
   button:where(:not(.native):not(.bake-pressable)) {
     appearance: none;
@@ -116,6 +125,10 @@
     border-radius: 6px;
     padding: 4px 8px;
     margin: 0;
+  }
+  /* No native text area has a handle to drag its size with. */
+  :where(textarea:is(.bake-textinput, .bake-ui-textinput):not(.native)) {
+    resize: none;
   }
   /* `placeholderTextColor` of a TextInput. The prop wins over the app's own ::placeholder rules, as on native. */
   .bake-textinput[style*='--bake-placeholder-color']::placeholder {

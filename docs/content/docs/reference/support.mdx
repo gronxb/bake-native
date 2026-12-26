@@ -390,12 +390,13 @@ Not supported (a build error; any other handler is `event-unknown`):
     ["Regular expression flags","`d`, `g`, `i`, `m`, `s`, `u`, `y` (no `v`). Flags held in a variable are not checked."],
     ["OS random source","`crypto.{getRandomValues, randomUUID}` (no crypto.subtle)"],
     ["System dialogs (return promises)","`alert`, `confirm`, `prompt`"],
+    ["Media queries","`matchMedia`: every query of `@media`"],
     ["Logging","`console.{log, debug, info, warn, error, assert, count, countReset, group, groupCollapsed, groupEnd, table, time, timeEnd, timeLog, trace, dir, clear}`"],
     ["`Intl`","Every native target. Intl.Collator, Intl.DateTimeFormat, Intl.NumberFormat and Intl.getCanonicalLocales, over the platform's ICU (Foundation on iOS and macOS). Hermes has no Intl.PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat or supportedValuesOf, and the Intl lint names what to use instead"],
   ]}
 />
 
-Anything else is an error, unless it is read as `typeof X` or tested as `globalThis.X` (feature detection):
+Anything else is an error, unless your code asks first whether it exists. A test counts around the use: `typeof X`, or `globalThis.X` and a variable that holds it. So does a `try` around the use whose `catch` does not use the error:
 
 ### Partial global member allow-lists
 
@@ -448,7 +449,6 @@ The build checks dot access, literal keys, destructuring and const aliases. Guar
     ["`XMLHttpRequest`","there is no XMLHttpRequest on native targets","fetch"],
     ["`EventSource`","there is no EventSource on native targets","a native module"],
     ["`crypto.subtle`","there is no SubtleCrypto on native targets: crypto has only getRandomValues and randomUUID (from the OS random source)","a native module, or branch on import.meta.env.BAKE_TARGET"],
-    ["`matchMedia`","there is no matchMedia on native targets","CSS @media"],
     ["`ResizeObserver`","there are no DOM observers on native targets","onLayout"],
     ["`IntersectionObserver`","there are no DOM observers on native targets","List from @bake-native/react or List from @bake-native/octane"],
     ["`MutationObserver`","there are no DOM observers on native targets","update component state when the underlying data changes"],
@@ -631,6 +631,15 @@ Not supported (a build error, with this id):
     ["`css-tab-size`","tab-size with a length value","native expands tabs in units of space characters (non-negative integer / number), not CSS lengths","a non-negative number (e.g. tab-size: 4)","every target, the web included"],
     ["`css-text-indent`","non-zero text-indent","first-line text indentation is not implemented on native targets","text-indent: 0, or padding-left on the block","every target, the web included"],
     ["`css-text-wrap`","text-wrap: stable","editing-stable line wrapping is not implemented on native targets","text-wrap: wrap, nowrap, balance or pretty","every target, the web included"],
+  ]}
+/>
+
+### `overflow-wrap` in nested text [#overflow-wrap-nested]
+
+<SupportTable
+  columns={["`overflow-wrap` on","In a browser","On native targets","What to do"]}
+  rows={[
+    ["A `Text` inside another `Text`","Counts for that part","No effect: the outermost `Text` decides for all of it, with its own or an inherited value","Set it on the outermost `Text` or on a parent of it"],
   ]}
 />
 

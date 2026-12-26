@@ -460,82 +460,11 @@ impl AppFontRegistry {
         if text.is_empty() {
             return Some((0.0, line_h));
         }
-        let mut max_line_w = 0.0f32;
-        let mut line_count = 0usize;
-        let clamp_w = if max_w.is_finite() && max_w > 0.0 {
-            max_w
-        } else {
-            f32::INFINITY
-        };
-        let mut lines: Vec<String> = Vec::new();
-        for para in text.split('\n') {
-            if para.is_empty() {
-                lines.push(String::new());
-                continue;
-            }
-            if !clamp_w.is_finite()
-                || self
-                    .measure_line_width(
-                        para,
-                        families,
-                        default_font,
-                        font_size,
-                        weight,
-                        italic,
-                        font_variant_numeric,
-                    )
-                    .unwrap_or(0.0)
-                    <= clamp_w
-            {
-                lines.push(para.to_owned());
-                continue;
-            }
-            let mut measure = |s: &str| -> f32 {
-                self.measure_line_width(
-                    s,
-                    families,
-                    default_font,
-                    font_size,
-                    weight,
-                    italic,
-                    font_variant_numeric,
-                )
-                .unwrap_or(0.0)
-            };
-            crate::host::wrap_paragraph_pub(
-                para,
-                clamp_w,
-                false,
-                word_break,
-                &mut measure,
-                &mut lines,
-            );
-        }
-        if max_lines > 0 && lines.len() > max_lines as usize {
-            lines.truncate(max_lines as usize);
-        }
-        for l in &lines {
+        let (width, lines) = crate::host::measure_lines(text, max_w, max_lines, word_break, |s| {
             // A face that did not load gives no width: the caller then measures the default font.
-            let w = self.measure_line_width(
-                l,
-                families,
-                default_font,
-                font_size,
-                weight,
-                italic,
-                font_variant_numeric,
-            )?;
-            if w > max_line_w {
-                max_line_w = w;
-            }
-            line_count += 1;
-        }
-        let out_w = if clamp_w.is_finite() {
-            max_line_w.min(clamp_w)
-        } else {
-            max_line_w
-        };
-        Some((out_w, (line_count.max(1) as f32) * line_h))
+            self.measure_line_width(s, families, default_font, font_size, weight, italic, font_variant_numeric)
+        })?;
+        Some((width, lines as f32 * line_h))
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -663,6 +592,8 @@ impl AppFontRegistry {
     }
 }
 
+#[cfg(test)]
+mod width_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -5,12 +5,28 @@
 // matches all of them. A node that heard `pressin` hears one `pressout` as long as it exists, also
 // if it was disabled in between or if what was pressed inside it is gone. No other node hears it.
 //
+// A disabled button takes the press: neither it, nor what is in it or around it, hears the press or its click.
+//
 // In a List the press belongs to the row. Another row in its slot ends it at once. By then the slot can
 // already have the new row's handlers, so a `pressin` handler leaves its own end in `event.rowEnd`.
-import { isDisabledRec } from './focus-tree.js';
+//
+// A `pressin` handler can use the press up with `event.useUp()`, as a long press does (../press.js). The
+// click that a host sends at the lift then reaches no one, if that node hears clicks. If it does not, the
+// click goes to a node around it, and there it could also be a later tap. `useUp()` answers false, and does
+// nothing, if a disabled button takes the press by now. `event.press` is the same object for every node that
+// hears one press.
+import { disabledButtonAround, isDisabledRec } from './focus-tree.js';
+import { isToggleableRec } from './input-props.js';
 
 /** Counts how often new data put another row in a slot. The core ends the touch there when it changes. */
 const ROW_CHANGE = 'data-bake-row-change';
+
+/**
+ * How long after `pressout` the click of that lift can still come, in ms: Android posts it. The core waits as
+ * long for a click in a slot with another row (MIN_SHOWN_MS in press_intent.rs). After a lift outside the
+ * button no click comes, and the next one can be of a key or a screen reader, without a `pressin`.
+ */
+const CLICK_AFTER_PRESSOUT = 150;
 
 const listens = (rec) =>
   ['pressin', 'pressout'].some(
@@ -24,6 +40,16 @@ const listens = (rec) =>
 export function createPressEvents(send, scope) {
   // { path, nodes, rowEnds, end }: the nodes from the pressed one to the root, and who heard it.
   let pressed = null;
+  // The node that used the press up, until the click comes or another press begins.
+  let used = null;
+  // A timer, not a time: it stands behind a click that a slow frame holds back.
+  let forgets;
+
+  function setUsed(rec) {
+    if (forgets !== undefined) clearTimeout(forgets);
+    forgets = undefined;
+    used = rec;
+  }
 
   function tell(rec, type, fields, root, elementFn) {
     if (rec.destroyed) return undefined;
@@ -49,15 +75,41 @@ export function createPressEvents(send, scope) {
   return {
     dispatch(type, target, fields, root, elementFn) {
       const ended = end(fields, root, elementFn);
-      if (type === 'pressout') return ended;
+      if (type === 'pressout') {
+        if (used && forgets === undefined) forgets = setTimeout(() => setUsed(null), CLICK_AFTER_PRESSOUT);
+        return ended;
+      }
+      setUsed(null);
       const path = [];
       for (let rec = target; rec; rec = rec.parent) path.push(rec);
-      const nodes = path.filter((rec) => listens(rec) && !isDisabledRec(rec));
+      const nodes = disabledButtonAround(target) ? [] : path.filter((rec) => listens(rec) && !isDisabledRec(rec));
       if (!nodes.length) return ended;
       const rowEnds = [];
       pressed = { root, path, nodes, rowEnds, end: (inside) => end(fields, root, elementFn, inside) };
-      for (const rec of nodes) rowEnds.push(tell(rec, 'pressin', fields, root, elementFn)?.rowEnd);
+      for (const rec of nodes) {
+        const useUp = () => {
+          if (isDisabledRec(rec) || disabledButtonAround(target)) return false;
+          setUsed(rec);
+          return true;
+        };
+        const start = { ...fields, press: path, useUp };
+        rowEnds.push(tell(rec, 'pressin', start, root, elementFn)?.rowEnd);
+      }
       return 1;
+    },
+
+    /**
+     * Whether a click at `target` goes to no one: a disabled button takes it, or the press is used up. A checkbox
+     * in a disabled button still gets its own, which toggles it as in a browser.
+     */
+    takesClick(target) {
+      if (disabledButtonAround(target) && !isToggleableRec(target)) return true;
+      if (!used) return false;
+      let rec = target;
+      while (rec && rec !== used) rec = rec.parent;
+      if (!rec) return false;
+      setUsed(null);
+      return true;
     },
 
     /** Ends the press in slot `id` of `list`, for the case that another row comes there. No press there: undefined. */
