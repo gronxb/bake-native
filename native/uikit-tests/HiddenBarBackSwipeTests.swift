@@ -155,13 +155,15 @@ final class HiddenBarBackSwipeTests: XCTestCase {
       settle(pages: count)
     }
 
-    /// The question that keeps each gesture from a finger at the edge of the page, or `none`. In UIKit's order.
+    /// What keeps each gesture from a finger at the edge of the page, or `none`: the gesture is off, its delegate is
+    /// gone, or the question that got a no. In UIKit's order.
     func refusals() -> [String] {
       guard let page = nav.topViewController?.view else { return [] }
       let touch = Touch(page)
       let event = Event(touch)
       return nav.backGestures.map { gesture in
-        guard let delegate = gesture.delegate else { return "none" }
+        guard gesture.isEnabled else { return "disabled" }
+        guard let delegate = gesture.delegate else { return "no delegate" }
         let question = NSSelectorFromString("_gestureRecognizer:shouldReceiveEvent:")
         if let object = delegate as? NSObject, object.responds(to: question) {
           typealias Ask = @convention(c) (NSObject, Selector, UIGestureRecognizer, UIEvent) -> Bool
@@ -305,6 +307,45 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     XCTAssertEqual(stage.refusals(), all(stage, "none"))
   }
 
+  /// The page under a full-screen modal has left the screen but is still on top. It hears nothing when it goes then.
+  func testTheHostReplacesACoveredPage() {
+    for place in [Place.hiddenByTheHost, .hiddenHeader] {
+      let stage = Stage(place)
+      defer { stage.close() }
+      let before = stage.delegates
+      stage.pushHidden("note", place)
+      let cover = UIViewController()
+      cover.modalPresentationStyle = .fullScreen
+      stage.hosts.present(cover, animated: false)
+      stage.settle()
+      XCTAssertNil(stage.hosts.view.window, "SETUP: \(place): the page is not covered")
+      stage.nav.setViewControllers([stage.owner, UIViewController()], animated: false)
+      stage.nav.setNavigationBarHidden(false, animated: false)
+      stage.hosts.dismiss(animated: false)
+      stage.settle(pages: 2)
+      XCTAssertNotNil(stage.hosts.view.window, "SETUP: \(place): the page of the host is covered")
+      XCTAssertEqual(stage.delegates, before, "\(place)")
+      XCTAssertEqual(stage.refusals(), all(stage, "none"), "\(place): a page of the host with a bar")
+    }
+  }
+
+  /// The host hides and shows its bar itself while our page is open.
+  func testTheHostChangesItsBarWhileOurPageIsOpen() {
+    for hidden in [false, true] {
+      let stage = Stage(hidden ? .hiddenByTheHost : .hiddenHeader)
+      defer { stage.close() }
+      stage.push("note")
+      XCTAssertEqual(stage.nav.isNavigationBarHidden, hidden, "SETUP: the bar")
+      for hide in [!hidden, hidden] {
+        stage.nav.setNavigationBarHidden(hide, animated: false)
+        stage.settle()
+        XCTAssertEqual(stage.nav.isNavigationBarHidden, hide, "SETUP: the page changed the bar")
+        XCTAssertEqual(stage.areUIKits, all(stage, !hide), "first hidden \(hidden), now \(hide)")
+        XCTAssertEqual(stage.refusals(), all(stage, "none"), "first hidden \(hidden), now \(hide)")
+      }
+    }
+  }
+
   /// A host can take an object of its own, or one of a UIKit class, such as its navigation controller.
   func testADelegateOfTheHostStays() throws {
     // It is a delegate at run time, but its header does not say so.
@@ -399,6 +440,8 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     stage.push("note")
     let page = try XCTUnwrap(stage.nav.topViewController)
     stage.root.sendEvent("protect", payload: "note")
+    let enabled = stage.nav.backGestures.map(\.isEnabled)
+    XCTAssertTrue(enabled.contains(true), "SETUP: no gesture is on")
     let ours = try XCTUnwrap(stage.nav.view.gestureRecognizers?.lazy.compactMap { $0 as? BakeScreenInteractivePop }.first)
     let touch = Touch(page.view)
     ours.touchesBegan([touch], with: Event(touch))
@@ -407,6 +450,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     ours.reset()
     XCTAssertEqual(stage.events, ["prevented note"])
     XCTAssertTrue(stage.nav.topViewController === page)
+    XCTAssertEqual(stage.nav.backGestures.map(\.isEnabled), enabled, "a gesture stays off")
     stage.root.sendEvent("free", payload: "note")
     XCTAssertEqual(stage.refusals(), all(stage, "none"), "free again")
   }
