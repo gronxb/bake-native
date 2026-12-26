@@ -54,7 +54,8 @@ export {
   validateListProps,
 } from './list-contract.js';
 export { createListSlotPool, defaultListKey, listRowKey } from './list-slot-pool.js';
-export { createHeightIndex, createTimelineLayout, detectPrependDelta } from './virtual-list-engine.js';
+export { createMeasureRounds } from './list-measure-rounds.js';
+export { createHeightIndex, createTimelineLayout } from './virtual-list-engine.js';
 export {
   checkElement,
   issue,

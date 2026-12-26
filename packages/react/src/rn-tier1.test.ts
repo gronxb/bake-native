@@ -173,7 +173,7 @@ test('SectionList scrollToLocation accounts for list and section decorations', (
   const ref = createRef<SectionListHandle>();
   root.render(() => h(SectionList, { ref, sections, ...renderers, ListHeaderComponent: h('span', null, 'all') }), {});
   root.runInput(() => ref.current!.scrollToLocation({ sectionIndex: 1, itemIndex: 0, animated: true }));
-  expect(commands.some((c) => c.props?.['data-bake-scroll-index'] === '1:6:1')).toBe(true);
+  expect(commands.some((c) => c.props?.['data-bake-scroll-index'] === '1:6:1:0')).toBe(true);
   ref.current!.scrollToOffset({ offset: 12 });
   expect(scrollTo).toHaveBeenCalledWith({ left: 0, top: 12, behavior: 'auto' });
 });

@@ -450,11 +450,23 @@ bake_node *bake_native_node_next_sibling(const bake_node *node);
 /// Returns the mounted host `UIView *` for a `node_ptr` reported in `bake_native_doc_layout_dump_json`.
 void *bake_native_doc_node_view(const BakeNativeDoc *doc, uintptr_t node_ptr);
 
-/// Reads optional `<bake-list>` prepend and scroll-to-index command attributes.
+/// The rows of a `<bake-list>` that came or went since the command `last_seq`. Writes the number of the
+/// newest command, which is where a new view starts (it asks with `UINT32_MAX`), the old and the new index
+/// of the row that keeps its place (-1 for none, -2 when the list stays at its start), and
+/// `[at, removed, added]` for each run. Returns how many numbers the runs have, or -1 when nothing changed.
+/// With too little room the runs are not written; call again with enough.
+int32_t bake_native_node_list_rows(
+    const bake_node *list,
+    uint32_t last_seq,
+    uint32_t *out_seq,
+    int32_t *out_old_row,
+    int32_t *out_new_row,
+    uint32_t *out_edits,
+    size_t capacity);
+
+/// Reads the optional `<bake-list>` scroll-to-index command.
 void bake_native_node_list_commands(
     const bake_node *list,
-    uint32_t *out_prepend_seq,
-    uint32_t *out_prepend_delta,
     uint32_t *out_scroll_seq,
     uint32_t *out_scroll_index,
     uint8_t *out_scroll_animated);

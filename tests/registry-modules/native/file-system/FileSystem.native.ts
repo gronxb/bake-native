@@ -63,6 +63,7 @@ export interface DownloadResult {
 /**
  * Sandboxed local file system and file handoff primitives.
  * @throws E_ARGUMENT invalid URI, unsupported scheme, invalid base64 content, non-directory passed to readDirectory,
+ *   a call that would delete, move or replace one of the three directories below,
  *   or a directory copied or moved into itself or replaced by something in it
  * @throws E_NOT_FOUND the referenced file or directory does not exist
  * @throws E_FAILED I/O, directory creation, HTTP download, or network operation failed
@@ -99,7 +100,10 @@ export interface FileSystem extends NativeModule {
    * complete. A call that fails leaves the old file, and calls for the same file wait for each other.
    */
   writeAsString(uri: string, content: string, options?: WriteOptions): Promise<void>;
-  /** Deletes a file or directory at `uri`. */
+  /**
+   * Deletes a file or directory at `uri`. An app keeps `documentDirectory`, `cacheDirectory` and `tempDirectory`:
+   * no call deletes, moves or replaces one of them or a folder above one (`E_ARGUMENT`).
+   */
   delete(uri: string, options?: DeleteOptions): Promise<void>;
   /** Copies a file or directory from `from` to `to`. */
   copy(from: string, to: string): Promise<void>;
@@ -107,7 +111,12 @@ export interface FileSystem extends NativeModule {
   move(from: string, to: string): Promise<void>;
   /** Creates a directory at `uri`. */
   makeDirectory(uri: string, options?: MakeDirOptions): Promise<void>;
-  /** Lists direct entry names inside directory `uri`. */
+  /**
+   * Lists direct entry names inside directory `uri`. Add a name to `uri` for its address if it has only
+   * English letters, digits, `.`, `_` and `-`. Other characters, such as a space, `#`, `?` or `%`, can make a
+   * call fail or point to a different file. `tempDirectory` is left out where the system has it inside
+   * `cacheDirectory`.
+   */
   readDirectory(uri: string): Promise<string[]>;
   /** Downloads an HTTP(S) URL directly to `to`. */
   downloadFile(url: string, to: string, options?: DownloadOptions): Promise<DownloadResult>;
