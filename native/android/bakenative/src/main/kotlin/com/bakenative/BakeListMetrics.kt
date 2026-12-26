@@ -39,7 +39,7 @@ internal data class ScrollPositionTarget(
  */
 internal class BakeListMetrics(val pixelDp: Float = 1f) {
     /** A row with no more than this in view is not in view. A hundredth is for the rounding of floats. */
-    private val edgeDp = max(HEIGHT_EPSILON_DP, pixelDp) + 0.01f
+    val edgeDp = max(HEIGHT_EPSILON_DP, pixelDp) + 0.01f
 
     var itemCount: Int = 0
         private set
