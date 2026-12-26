@@ -81,4 +81,5 @@ A row that leaves its order counts as removed and added. When no visible row sta
 | `scrollToIndex` near the end, and rows come at the end in the same event | Rows of 100 px in a list of 265 px, 25 rows and one more: the web stops at 2235, native at 2335 | A known limit: the web scrolls before the rows come, native after. In a layout effect all five agree |
 | The row of `scrollToIndex` leaves in the same event | The web shows the row before it at the top, native the row after it | The same limit and the same answer |
 | A new row comes above the kept one and gets its real height | On Android `onScroll` fires twice in one frame, first with the estimate | Known: no frame is drawn between, so nothing moves on the screen |
+| Two rows open in the same layout below the first visible one on Android | The rows in view can move by the height that the first one got (read in the code, not measured) | A known limit |
 | A change is missing, because later ones have more than 64 runs | The list keeps its offset, not its row | The core sees the gap in the numbers and takes every row for new. Keep more runs |

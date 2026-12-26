@@ -118,13 +118,16 @@ extension BakeListMetrics {
 internal final class BakeListAppScroll {
   private(set) var goal: BakeListScrollGoal?
   private var link: BakeNativeDisplayLink?
+  /// The finger that was down when the scroll began, as in `onPressIn`. It ends the scroll only when it moves the list.
+  private var hasOldTouch = false
 
   var isMoving: Bool { goal?.isMoving == true }
 
   /// `step` runs once per frame, after the goal's place for that frame is set.
-  func start(_ goal: BakeListScrollGoal, step: @escaping @MainActor () -> Void) {
+  func start(_ goal: BakeListScrollGoal, isTouched: Bool, step: @escaping @MainActor () -> Void) {
     end()
     self.goal = goal
+    hasOldTouch = isTouched
     guard goal.isMoving else { return }
     var began: TimeInterval?
     let link = BakeNativeDisplayLink { [weak self] link in
@@ -135,6 +138,12 @@ internal final class BakeListAppScroll {
     }
     link.add()
     self.link = link
+  }
+
+  /// Call in each frame. Whether a finger came down after the scroll began.
+  func hasNewTouch(_ isTouched: Bool) -> Bool {
+    if !isTouched { hasOldTouch = false }
+    return isTouched && !hasOldTouch
   }
 
   func move(to time: TimeInterval) {

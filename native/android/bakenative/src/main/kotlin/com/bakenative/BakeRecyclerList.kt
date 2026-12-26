@@ -325,18 +325,18 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         super.stopScroll()
     }
 
-    /** The reader moves the list, or Android does it for a focus. The scroll of the app is over where it is. */
+    /** The reader moves the list, or Android does it for a focus on a row out of view. The scroll of the app is over. */
     private fun readerTakesOver() {
         if (programmaticSmoothScroll) stopScroll() else glide.stop()
     }
 
     override fun scrollBy(x: Int, y: Int) {
-        readerTakesOver()
+        if ((if (horizontal) x else y) != 0) readerTakesOver()
         super.scrollBy(x, y)
     }
 
     override fun smoothScrollBy(dx: Int, dy: Int) {
-        readerTakesOver()
+        if ((if (horizontal) dx else dy) != 0) readerTakesOver()
         super.smoothScrollBy(dx, dy)
     }
 
