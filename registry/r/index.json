@@ -9711,7 +9711,7 @@
       }
     },
     "secure-storage": {
-      "latest": "1.0.5",
+      "latest": "2.0.0",
       "description": "Strings in the platform's secure store (Keychain, Android Keystore, Credential Manager), and reading what expo-secure-store wrote.",
       "versions": {
         "1.0.0": {
@@ -10181,6 +10181,84 @@
             }
           ],
           "sha256": "7b92736d9703232a52e2631b7593f14f4b6f76e41a221b6d5ba40910b5eaf102"
+        },
+        "2.0.0": {
+          "module": "SecureStorage",
+          "description": "Strings in the platform's secure store (Keychain, Android Keystore, Credential Manager), and reading what expo-secure-store wrote.",
+          "bake": ">=0.14.0",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "SecureStorage.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "b823ebee966147bda872efc95d93e59f775b72cc457defdadf6217f53532fd6b"
+            },
+            {
+              "path": "SecureStorage.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "3e59c17ca3a3710ea08f3d29bbb22cdd2e4df083b1dc470a41faeffa7e5d85bd"
+            },
+            {
+              "path": "SecureStorage.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "18d9f559a32502b91a050508f246e679c3f896ea78277b21858e8cf7559d1194"
+            },
+            {
+              "path": "SecureStorage.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "c87fd29080c0b012f6fa97450f5389826b97c352d60613ea4b1f9b0140fba368"
+            },
+            {
+              "path": "SecureStorageTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "ac078bb91fd31990de9a5140ec8ca8279b908bd6dc5b6045175ab755558cd44f"
+            },
+            {
+              "path": "SecureStorageTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "abbfe3cb367ba0696a662448719f454896e6410c98728ce05ecb278a87ab8275"
+            },
+            {
+              "path": "secure_storage.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "17f8d592ed38ea700a938b0d369bb66b626c7ac561be8134ad7a8418a0776d48"
+            }
+          ],
+          "sha256": "06e64574e530cb7d698cf17677b26502be749a341728a4b6ff4a5a3350d85791"
         }
       }
     },

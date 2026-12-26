@@ -366,6 +366,11 @@ export function createTimelineLayout({
     return top < scrollY && !(isMeasured && bottom > scrollY);
   }
 
+  /** Whether `row` still is the one with `key`. */
+  function hasRow(row, key) {
+    return row < itemCount && (!keyOf || keyOf(lastDataRef[row], row) === key);
+  }
+
   function measureRow(row, key, measuredHeight) {
     if (!isDynamic || row < 0 || row >= itemCount || !Number.isFinite(measuredHeight) || measuredHeight <= 0) {
       return { changed: false, scrollY, delta: 0 };
@@ -491,6 +496,7 @@ export function createTimelineLayout({
     scrollEvent,
     setViewport,
     syncConfig,
+    hasRow,
     measureRow,
     onUserScroll,
     scrollToOffset,
