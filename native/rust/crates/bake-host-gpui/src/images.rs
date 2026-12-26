@@ -179,7 +179,7 @@ impl SvgImageCache {
             .retain(|_, line| line.as_ref().is_some_and(|l| l.picture.shown_in_last_frame()));
         self.decoded.forget_uncached();
         self.enlarged.forget_unused();
-        let too_large = self.pictures.too_many_unused();
+        let too_large = false;
         if too_large {
             self.canvases.retain(|_, (_, picture)| picture.shown_in_last_frame());
             self.decoded.forget_unused();
