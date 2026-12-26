@@ -52,8 +52,11 @@ def check(agp, gradle):
         with ZipFile(apk) as archive:
             abis = ",".join(sorted({p.split("/")[1] for p in archive.namelist()
                                     if p.startswith("lib/") and p.endswith(".so")})) or "none"
-            if abis != "arm64-v8a" or not archive.getinfo("lib/arm64-v8a/libbakenative.so").file_size:
+            if abis != "arm64-v8a,armeabi-v7a":
                 raise RuntimeError("Unexpected runtime libraries")
+            for abi in abis.split(","):
+                if not archive.getinfo(f"lib/{abi}/libbakenative.so").file_size:
+                    raise RuntimeError(f"Missing native payload for {abi}")
     except Exception as exc:
         verdict = "FAILED " + " ".join(str(exc).split())
     else:
