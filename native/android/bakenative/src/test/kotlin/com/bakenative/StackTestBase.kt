@@ -42,8 +42,11 @@ internal class StackDestroyHost : Fragment() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35])
 abstract class StackTestBase {
+    /** The stages that a test has not destroyed. One that it did destroy is not held here: a test looks for leaks. */
+    private val stages = ArrayList<Stage>()
+
     /** With [saved], the activity is created again and waits for [start]. */
-    internal class Stage(saved: Bundle? = null) {
+    internal inner class Stage(saved: Bundle? = null) {
         val controller = withVisibleWindows {
             Robolectric.buildActivity(FragmentActivity::class.java).also {
                 if (saved == null) it.setup() else it.create(saved)
@@ -54,6 +57,16 @@ abstract class StackTestBase {
         val window = FrameLayout(activity).also {
             it.id = View.generateViewId()
             activity.setContentView(it)
+        }
+
+        init {
+            stages.add(this)
+        }
+
+        /** Ends the activity from any state. */
+        fun destroy() {
+            stages.remove(this)
+            controller.close()
         }
 
         fun start() = withVisibleWindows { controller.start().resume().visible() }
@@ -87,8 +100,23 @@ abstract class StackTestBase {
         assertVisible(stage.window)
     }
 
+    /**
+     * An activity that a test leaves open stays in memory until the JVM ends, with its views and its theme. The roots are
+     * not destroyed first: the activity alone has to end the stacks.
+     */
     @After
-    fun leaveNothingBehind() = forgetOtherTests()
+    fun leaveNothingBehind() {
+        val left = stages.toList()
+        val ending = liveStacks().filter { stack -> left.any { it.activity === stack.activity } }
+        left.forEach { it.destroy() }
+        forgetOtherTests()
+        val live = liveStacks()
+        assertEquals("stacks that outlive their activity", emptyList<Any>(), ending.filter { stack -> live.any { it === stack } })
+    }
+
+    private fun liveStacks(): List<Fragment> =
+        (BakeStackFragment::class.java.getDeclaredField("stacks").apply { isAccessible = true }.get(null) as List<*>)
+            .map { it as Fragment }
 
     /** AndroidX keeps running animations per thread, and Robolectric does not reset them. */
     private fun forgetOtherTests() {
