@@ -148,7 +148,7 @@ extension BakeUIKitHost {
     }
     view.bakeTouchActionMask = flags.touchActionMask
 
-    // 1. Press gesture (BakeView, BakeText, BakeImageView, BakeSvgView)
+    // 1. Press gesture (BakeView, BakeScrollView, BakeText, BakeImageView, BakeSvgView)
     if let text = view as? BakeText, flags.wantsPress {
       text.setTextPressHandler { [weak self] gesture in
         guard let self else { return }
@@ -159,7 +159,8 @@ extension BakeUIKitHost {
         }
         self.onDispatchEvent?(target, "press", 0, nil)
       }
-    } else if let pressable = view as? BakePressableView {
+    } else if view !== (rootView as? BakeNativeRootView)?.pageScrollView, let pressable = view as? BakePressableView {
+      // The root scrolls the page and takes no press of a node.
       if flags.wantsPress {
         pressable.setPressHandler { [weak self] in
           self?.onDispatchEvent?(node, "press", 0, nil)
