@@ -652,9 +652,7 @@ const STEPS = {
   licenses: () => [
     step('third-party notices: license rules, crate sources, the DevTools list (tools/release)', vitest, [
       'run',
-      ...['third-party', 'crates', 'rust-std', 'devtools-frontend', 'studio-notices', 'site-notices'].map(
-        (name) => `tools/release/${name}.test.ts`,
-      ),
+      ...['third-party', 'crates', 'rust-std', 'devtools-frontend', 'studio-notices', 'site-notices'].map((name) => `tools/release/${name}.test.ts`),
     ]),
     // What bake build writes into an app's outputs: the bundle's packages, the app's entries, each
     // output's layout and the check that its notices list what it contains (packages/cli/test/notices.test.ts);
