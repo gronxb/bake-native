@@ -82,7 +82,9 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             MotionEvent.ACTION_MOVE -> if (innerDrag.takes(e.x, e.y)) return false
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> innerDrag.end()
         }
-        return !liftsBesideScroll(e) && super.onInterceptTouchEvent(e)
+        val takes = !liftsBesideScroll(e) && super.onInterceptTouchEvent(e)
+        // A row that scrolled under the border is cut there, so a tap on the border is one on the list.
+        return takes || (e.actionMasked == MotionEvent.ACTION_DOWN && frame.isOnBorder(e.x, e.y))
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean = liftsBesideScroll(e) || super.onTouchEvent(e)
@@ -689,10 +691,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         syncCoreGeometry(emitJsScroll = false)
     }
 
-    private fun updateViewportMetrics(): Boolean {
-        metrics.setPadding(frame.edges.paddingStart(horizontal), frame.edges.paddingEnd(horizontal))
-        return metrics.setViewportExtent(frame.alongDp)
-    }
+    private fun updateViewportMetrics(): Boolean =
+        metrics.setScrollport(frame.alongDp, frame.edges.paddingStart(horizontal), frame.edges.paddingEnd(horizontal))
 
     private fun scrollToOffsetInternal(targetScrollDp: Float) {
         metrics.currentScrollOffsetDp = targetScrollDp.coerceIn(0f, metrics.maxScrollDp())

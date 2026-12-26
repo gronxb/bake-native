@@ -258,6 +258,11 @@ fn inverse_transform_local(n: &Node, f: Frame, rel_x: f32, rel_y: f32) -> Option
     ))
 }
 
+fn in_padding_box(list: &Node, f: Frame, x: f32, y: f32) -> bool {
+    let (_, [top, right, bottom, left]) = crate::node::list_edges(list);
+    x >= left && y >= top && x < f.w - right && y < f.h - bottom
+}
+
 // Both viewport hits and host-placed surfaces arrive here in pre-transform box coordinates.
 unsafe fn hit_test_local<const ANY: bool>(
     node: *mut Node,
@@ -297,7 +302,9 @@ unsafe fn hit_test_local<const ANY: bool>(
         return if inside && pe != 1 && pe != 2 { node } else { std::ptr::null_mut() };
     }
     let self_matches = inside && pe != 1 && pe != 2 && !n.is_root;
-    if pe != 3 && !n.children.is_empty() {
+    // The rows of a List scroll under its border and are cut there (CSS Overflow 3 §3).
+    let shows_children = !inside || n.effective_view_kind() != VIEW_KIND_LIST || in_padding_box(n, f, px, py);
+    if pe != 3 && !n.children.is_empty() && shows_children {
         let child_x = px + n.scroll_x;
         let child_y = py + n.scroll_y;
         let test_child = |child: *mut Node| {

@@ -188,10 +188,12 @@ final class BakeNativeUIKitHost {
       guard let cfg = config?.pointee else { return }
       withMountedView(ctx, ptr) { owner, v in
         guard let list = v as? BakeCollectionList else { return }
+        let edges = BakeHostPayloads.listEdges(cfg)
+        list.nextEdges = edges
         owner.services.pendingListConfigs[ObjectIdentifier(list)] = BakeUIKitHost.PendingListConfig(
           box: BakeUIKitHost.WeakListBox(list), itemCount: Int(cfg.item_count),
           itemHeight: CGFloat(cfg.item_height), horizontal: cfg.horizontal != 0, flags: cfg.flags,
-          edges: BakeHostPayloads.listEdges(cfg)
+          edges: edges
         )
       }
     }

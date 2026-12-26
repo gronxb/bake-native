@@ -290,6 +290,9 @@ impl<H: NativeHostConfig> Doc<H> {
         }) || (*node).paint_ring.0.is_nan();
         (*node).applied.place = my_place;
         if !(*node).is_root {
+            if vk == VIEW_KIND_LIST {
+                self.sync_list_config(node, stats);
+            }
             self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);
         }
 

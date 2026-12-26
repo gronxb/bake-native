@@ -202,6 +202,22 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     }
 
     /**
+     * The box and the padding of one commit limit the offset once, together: the offset stays when they change, so the
+     * rows move (CSSOM View), and the end of the content limits it. A list that follows its end goes with it when the
+     * padding changes. Returns what [setViewportExtent] does.
+     */
+    fun setScrollport(viewportDp: Float, startPadDp: Float, endPadDp: Float): Boolean {
+        val padded = this.startPadDp != startPadDp || this.endPadDp != endPadDp
+        this.startPadDp = startPadDp
+        this.endPadDp = endPadDp
+        if (setViewportExtent(viewportDp)) return true
+        if (padded && stickyToBottom && isPinnedToBottom && viewportExtentDp > 0f && itemCount > 0) {
+            currentScrollOffsetDp = maxScrollDp()
+        }
+        return false
+    }
+
+    /**
      * Updates the viewport extent (dp). Returns `true` when this viewport update triggered the
      * one-time initial bottom scroll for `stickyToBottom` or `inverted` lists.
      */
@@ -215,25 +231,6 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
             currentScrollOffsetDp = maxS
         }
         return false
-    }
-
-    /**
-     * The offset stays when the padding changes, so the rows move (CSSOM View), and the end of the content limits it.
-     * A list that follows its end goes with it.
-     */
-    fun setPadding(startDp: Float, endDp: Float) {
-        if (startPadDp == startDp && endPadDp == endDp) return
-        startPadDp = startDp
-        endPadDp = endDp
-        if (viewportExtentDp <= 0f || itemCount == 0) return
-        val end = maxScrollDp()
-        currentScrollOffsetDp = if (stickyToBottom && isPinnedToBottom) end else minOf(currentScrollOffsetDp, end)
-    }
-
-    /** The box and the padding of the list. */
-    fun setScrollport(viewportDp: Float, startPadDp: Float, endPadDp: Float): Boolean {
-        setPadding(startPadDp, endPadDp)
-        return setViewportExtent(viewportDp)
     }
 
     fun clearMeasuredHeights() {
