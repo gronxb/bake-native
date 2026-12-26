@@ -110,6 +110,9 @@ jobs:
       (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
     runs-on: xcode-27
     timeout-minutes: 60
+    env:
+      # picture_edges opens a window and reads the screen. On a person's computer it is skipped.
+      BAKE_CHECK_DESKTOP_TESTS: '1'
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 27.2

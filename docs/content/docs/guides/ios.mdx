@@ -66,11 +66,6 @@ final class CheckoutViewController: UIViewController {
     }
   }
 
-  override func didReceiveMemoryWarning() {
-    super.didReceiveMemoryWarning()
-    root.trimMemory()
-  }
-
   func close() { root.destroy() }
 
   override func viewDidDisappear(_ animated: Bool) {
@@ -119,6 +114,19 @@ A count of zero means hydration created no extra views.
 `showsUncaughtErrors` shows JavaScript errors in a red panel [while you develop](/docs/guides/brownfield#javascript-errors).
 
 You can also call `root.destroy()` from a native module method. It empties the root; pop or dismiss the controller yourself. See [what JavaScript can still do](/docs/guides/native-modules#release).
+
+### When memory is short [#memory-warnings]
+
+From the next release, each open root listens for the system's memory warnings itself. On a warning, and when the app goes to the background, it frees the memory of the views your page has removed. You add no code.
+
+With version 0.13.0, forward the warning from your controller. That call frees only the views that JavaScript has already let go of. After the update you can remove it; keeping it is safe.
+
+```swift title="CheckoutViewController.swift"
+override func didReceiveMemoryWarning() {
+  super.didReceiveMemoryWarning()
+  root.trimMemory() // [!code ++]
+}
+```
 
 ## Give the screen a navigation stack [#native-stack]
 

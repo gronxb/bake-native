@@ -362,7 +362,7 @@ export function checkWorkerChunkGlobals(
   const isDead = (pos: number): boolean => deadRanges.some(([a, b]) => pos >= a && pos < b);
   const scopes = new WeakMap<any, Set<string> | undefined>();
   const guardedPaths = new WeakMap<any, Set<string>>();
-  const refs = freeReferences(ast, undefined, scopes, guardedPaths);
+  const refs = freeReferences(ast, undefined, scopes, guardedPaths, undefined, true);
   const seen = new Set<string>();
   for (const ref of refs) {
     if (ref.guarded || isDead(ref.node?.start ?? 0)) continue;

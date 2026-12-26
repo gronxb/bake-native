@@ -254,16 +254,17 @@ export function createTimelineLayout({
   }
 
   /** What holds its place through new data: the start of the list, or a visible row as
-   * `[old index, new index, distance from the top of the viewport]`. Null when no visible row stays. */
-  function placeToKeep(data, keyExtractor) {
+   * `[old index, new index, distance from the top of the viewport]`. Null when no visible row stays.
+   * `sticky` is the `stickyToBottom` of the new render: its rows are measured by that rule too. */
+  function placeToKeep(data, keyExtractor, sticky) {
     if (!lastDataRef?.length || !(viewportHeight > 0)) return null;
-    if (isInverted || isSticky ? maxScroll() - scrollY <= 0.5 : scrollY <= 0) {
+    if (isInverted || sticky ? maxScroll() - scrollY <= 0.5 : scrollY <= 0) {
       holdsTop = false;
       return AT_START;
     }
     const { first, last } = rowsInView();
     const edits = keyExtractor ? listRowEdits(lastDataRef, data, keyExtractor, last + 1) : null;
-    const row = rowThatStays(edits, first, Math.min(last, lastDataRef.length - 1), isSticky && !isInverted);
+    const row = rowThatStays(edits, first, Math.min(last, lastDataRef.length - 1), sticky && !isInverted);
     if (holdsTop) {
       const upper = heights.rowAtOffset(scrollY - rowTop(0) + 0.5);
       holdsTop = row !== null && !rowsChangeBetween(edits, upper, row[0]);
@@ -303,7 +304,7 @@ export function createTimelineLayout({
       return { scrollY, contentHeight: contentHeight(), maxScroll: maxScroll() };
     }
     const nextCount = data.length;
-    const stays = data === lastDataRef ? null : placeToKeep(data, keyExtractor);
+    const stays = data === lastDataRef ? null : placeToKeep(data, keyExtractor, Boolean(nextSticky));
     if (goal !== null && data !== lastDataRef) goal = goalIn(data, keyExtractor, stays);
     const wasSticky = isSticky;
     const wasInverted = isInverted;
@@ -364,6 +365,11 @@ export function createTimelineLayout({
     // The estimate of a row was never on the screen, so its first height moves nothing below it. A
     // row that grows later keeps its own top, where it is the first one in view.
     return top < scrollY && !(isMeasured && bottom > scrollY);
+  }
+
+  /** Whether `row` still is the one with `key`. */
+  function hasRow(row, key) {
+    return row < itemCount && (!keyOf || keyOf(lastDataRef[row], row) === key);
   }
 
   function measureRow(row, key, measuredHeight) {
@@ -491,6 +497,7 @@ export function createTimelineLayout({
     scrollEvent,
     setViewport,
     syncConfig,
+    hasRow,
     measureRow,
     onUserScroll,
     scrollToOffset,

@@ -2,6 +2,19 @@ package com.bakenative
 
 import kotlin.math.abs
 
+/**
+ * Where a scroll with an animation starts: null from where the list is, or two viewports before a [goal] that is
+ * farther away. RecyclerView binds every row that an animation passes, and JavaScript renders each one.
+ */
+internal fun farScrollStart(from: Float, goal: Float, viewport: Float): Float? {
+    val far = 2 * viewport
+    return when {
+        viewport <= 0f || abs(goal - from) <= far -> null
+        goal > from -> goal - far
+        else -> goal + far
+    }
+}
+
 /** What [BakeListGlide] needs of the list. */
 internal interface BakeListMover {
     val offsetDp: Float
@@ -42,7 +55,7 @@ internal class BakeListGlide(private val metrics: BakeListMetrics, private val l
         if (!hasGoal) return
         goal = rows.rowAfter(goal)
         if (!hasGoal) return
-        if (list.moves) list.animateBy(goalDp() - list.offsetDp) else go(goalDp())
+        if (list.moves) animateTo(goalDp()) else go(goalDp())
     }
 
     /** The number of rows is another one: the end of before is no longer one. */
@@ -60,11 +73,21 @@ internal class BakeListGlide(private val metrics: BakeListMetrics, private val l
     private fun go(targetDp: Float) {
         if (animations > 0) {
             animations--
-            list.animateBy(targetDp - list.offsetDp)
+            animateTo(targetDp)
         } else {
             list.jumpTo(targetDp)
         }
         endIfMeasured()
+    }
+
+    private fun animateTo(targetDp: Float) {
+        var target = targetDp
+        farScrollStart(list.offsetDp, target, metrics.viewportExtentDp)?.let { start ->
+            list.jumpTo(start)
+            // The rows there may have their own heights now.
+            if (hasGoal) target = goalDp() else if (metrics.isPinnedToBottom) target = metrics.maxScrollDp()
+        }
+        list.animateBy(target - list.offsetDp)
     }
 
     /** Before that a commit follows with the heights, and calls [settle]. */

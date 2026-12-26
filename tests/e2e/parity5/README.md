@@ -266,10 +266,17 @@ the same rect, paint and font checks. Exact geometry and pixel checks are unchan
 | `bake-slider` | `input[type=range]` |
 | `bake-spinner` | `span` |
 | `bake-webview` | `iframe` |
+| `bake-container` | `article`, the Markdown view |
+| `bake-text` in an `article` | `p`, `code` |
 
 The native layout dump already emits HTML names for some primitives, including
 `svg` and `img`. The table applies only when the dump retains a host tag.
 For example, `bake-image` against `span` still reports a different element.
+
+The desktop Markdown view has one box more than its `article`: it keeps the caller's `gap` and
+`alignItems` away from the blocks. `article-box.ts` leaves it out, and what is in it is compared as usual.
+It must be the only child, with the rect of the outer box, and paint, clip and fade nothing. If the dump
+does not say so (`clips`, `opacity`), the box is a different element.
 
 ## Pixels
 

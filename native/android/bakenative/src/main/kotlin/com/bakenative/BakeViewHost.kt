@@ -142,7 +142,9 @@ class BakeViewHost(
 
     /** Views created before they were registered: those nodes are empty boxes. See `BakeViews.isRegistered`. */
     internal val missingViewTypes: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
-    internal var tabBarViewCount: Int = 0
+    /** Those whose node lives, the first made first. */
+    internal val tabBarViews = ArrayList<BakeTabBarView>()
+    internal val tabBarViewCount: Int get() = tabBarViews.size
     internal var headerViewCount: Int = 0
 
     internal var pendingCommit = false

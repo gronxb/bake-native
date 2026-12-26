@@ -190,7 +190,7 @@ pub(crate) fn mask_block(
     rtl: bool,
     has_ell: bool,
 ) -> bake_text::TextBlock {
-    let block = bake_text::BlockStyle { text: style.clone(), rtl, ..Default::default() };
+    let block = crate::text_measure::block_style(style.clone(), rtl);
     let mut runs = vec![bake_text::TextRun::new(line, style.clone())];
     if has_ell {
         let (ellipsis, _) = cache.ellipsis(style);

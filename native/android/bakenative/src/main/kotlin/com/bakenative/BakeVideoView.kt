@@ -240,7 +240,7 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
                         videoView.start()
                     }
                 } else {
-                    emitMediaEvent("error", "Unable to resolve video source: $src")
+                    emitMediaEvent("error", BakeFileAddress.refusal(src) ?: "Unable to resolve video source: $src")
                 }
             }
         }
@@ -248,7 +248,9 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
 
     private fun resolveVideoUri(src: String): Uri? {
         return try {
-            if (BakeVideoLogic.isDirectVideoUri(src)) {
+            if (BakeFileAddress.isOne(src)) {
+                Uri.fromFile(File(BakeFileAddress.path(src)))
+            } else if (BakeVideoLogic.isDirectVideoUri(src)) {
                 Uri.parse(src)
             } else {
                 val rel = src.removePrefix("asset://").trimStart('/')

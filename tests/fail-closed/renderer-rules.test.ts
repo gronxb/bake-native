@@ -451,7 +451,7 @@ export default function App() {
   source(`import { useState } from 'react';
 import { Pressable, Text, View } from '@bake-native/react';
 function Details() {
-  return <View style={{ gridRow: 4 }}><Text style={{ fontSize: 16 }}>Details</Text></View>;
+  return <View style={{ backfaceVisibility: 'hidden' }}><Text style={{ fontSize: 16 }}>Details</Text></View>;
 }
 export default function App() {
   const [open, setOpen] = useState(false);
@@ -459,7 +459,7 @@ export default function App() {
 }`);
   const style = build('ios');
   assert.equal(style.ok, false);
-  const property = style.errors?.find((e) => /gridRow/.test(e.message));
+  const property = style.errors?.find((e) => /backfaceVisibility/.test(e.message));
   assert.ok(property, JSON.stringify(style));
   assert.deepEqual([property.file, property.line, property.column], ['src/App.tsx', 4, 25]);
 });

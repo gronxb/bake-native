@@ -84,4 +84,18 @@ describe('tsconfigPathsPlugin', () => {
     });
     assert.equal(await unreadable.resolveId.call({}, '@/foo', '/repo/app/src/App.tsx', {}), null);
   });
+
+  test('reads the paths again on reload', async () => {
+    let folder = 'src';
+    const plugin = tsconfigPathsPlugin('/repo/app', {
+      exists: () => true,
+      readFile: () => JSON.stringify({ compilerOptions: { paths: { '@/*': [`./${folder}/*`] } } }),
+    });
+    const lookup = () =>
+      plugin.resolveId.call({ resolve: async (id: string) => ({ id }) }, '@/foo', '/repo/app/src/App.tsx', {});
+    folder = 'lib';
+    assert.match((await lookup()).id, /\/src\/foo$/);
+    plugin.reload();
+    assert.match((await lookup()).id, /\/lib\/foo$/);
+  });
 });
