@@ -132,7 +132,7 @@ class StackDestroyTest : StackTestBase() {
         val screen = Screen(other).show().pushed("a")
         other.stopAndSaveState()
         screen.root.destroy()
-        other.controller.destroy()
+        other.destroy()
         return mapOf("root" to WeakReference(screen.root), "activity" to WeakReference(other.activity))
     }
 
