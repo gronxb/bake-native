@@ -19,11 +19,13 @@ pub(crate) struct Room {
 /// The rooms that somebody asked for since the last change of the tree. A price ticker asks for the same ones in every
 /// update, and the way through the tree costs more than the rest of such an update.
 #[derive(Default)]
-pub(super) struct Rooms {
+pub(crate) struct Rooms {
     /// Grows with each change of the tree, whatever it is: a layout, a style, a content or a place in the tree.
     changes: u64,
     /// By the index in a `LayoutNodeId`, with the whole id and `changes + 1` at that time. 0: nothing kept.
     kept: Vec<(u64, u64, Room)>,
+    #[cfg(test)]
+    pub(crate) asked: usize,
 }
 
 impl Rooms {
@@ -46,6 +48,10 @@ impl TaffyLayout {
     /// Keeps the room until the tree changes. The next layout measures the content in any case, as nobody says which
     /// new content did not need one.
     pub(crate) fn keep_room(&mut self, id: LayoutNodeId, room: Room) {
+        #[cfg(test)]
+        {
+            self.rooms.asked += 1;
+        }
         let _ = self.tree.mark_dirty(id);
         let slot = slot(id);
         if self.rooms.kept.len() <= slot {

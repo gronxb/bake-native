@@ -69,7 +69,7 @@ pub struct TaffyLayout {
     #[cfg(test)]
     pub(crate) child_writes: u32,
     tree: TaffyTree<*mut Node>,
-    rooms: fixed_box::Rooms,
+    pub(crate) rooms: fixed_box::Rooms,
     env: LayoutEnv,
     grid: DeviceGrid,
 }

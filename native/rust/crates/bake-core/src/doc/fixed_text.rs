@@ -153,7 +153,8 @@ impl<H: NativeHostConfig> Doc<H> {
 
 #[cfg(test)]
 mod tests {
-    use super::{most_lines, Letters};
+    use super::{most_lines, Doc, Letters, Tag};
+    use bake_host::MockHostConfig;
 
     fn lines(text: &str, limit: u8) -> Option<usize> {
         most_lines(text.len(), Letters::of(text), limit)
@@ -169,5 +170,39 @@ mod tests {
         // It is written "\u{399}\u{308}\u{301}" in capitals.
         assert_eq!("\u{390}".to_uppercase().chars().count(), 3);
         assert_eq!(lines("\u{390}", 0), Some(5));
+    }
+
+    /// A price ticker: each text asks in its first update, and once more after a layout.
+    #[test]
+    fn a_text_asks_for_its_room_once_per_layout() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let mut add = |parent, tag, style: &str| {
+                let node = doc.create_node(tag);
+                doc.insert_node(parent, node, std::ptr::null_mut());
+                doc.set_attr(node, "style", Some(style));
+                node
+            };
+            let list = add(root, Tag::ScrollView, "overflow: scroll; width: 390px; height: 800px");
+            let texts = [(); 8].map(|()| add(list, Tag::Text, "font-size: 16px; width: 104px; height: 20px; flex-shrink: 0"));
+            for text in texts {
+                doc.set_text(text, "$1.00");
+            }
+            doc.commit(390., 844.);
+            let layouts = doc.layout_runs;
+            for asked in [8, 16] {
+                for update in 0..1000 {
+                    for text in texts {
+                        doc.set_text(text, &format!("${asked}.{update}"));
+                    }
+                    doc.commit(390., 844.);
+                }
+                assert_eq!(doc.layout.rooms.asked, asked);
+                doc.set_attr(list, "style", Some(&format!("overflow: scroll; width: 390px; height: {}px", 700 - asked)));
+                doc.commit(390., 844.);
+            }
+            assert_eq!(doc.layout_runs - layouts, 2, "only those of the list's own height");
+        }
     }
 }
