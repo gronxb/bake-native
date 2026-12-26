@@ -330,7 +330,8 @@ fn a_new_color_shapes_no_paragraph_again() {
             child
         });
         let (_, shaped) = asks(&mut doc, |_| {});
-        assert_eq!(shaped, ["one ", "two"], "SETUP: the host shapes the runs");
+        // Behind "two" is the pair where the two texts meet, " t", and each of its letters: they tell its kerning.
+        assert_eq!(shaped, ["one ", "two t t"], "SETUP: the host shapes the runs");
 
         for (node, css, runs) in [
             (paragraph, "width: 280px; color: red", [(RED, 0), (RED, 0)]),
