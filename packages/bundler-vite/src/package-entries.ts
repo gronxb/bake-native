@@ -17,8 +17,8 @@ export type FileField = string | Record<string, string | false>;
 
 /** The file a target names under `conditions`: null when it is closed, undefined when nothing matches. */
 function pick(target: ExportTarget, conditions: ReadonlySet<string>): string | null | undefined {
-  if (typeof target === 'string' || target === null) return target;
-  if (!target) return undefined;
+  if (typeof target === 'string') return target;
+  if (!target) return target as null | undefined;
   if (Array.isArray(target)) return target.map((one) => pick(one, conditions)).find((file) => file);
   for (const [name, one] of Object.entries(target)) {
     if (name !== 'default' && !conditions.has(name)) continue;

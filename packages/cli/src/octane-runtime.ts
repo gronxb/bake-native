@@ -12,7 +12,8 @@ export const RENDERER_REQUEST = 'bake:renderer';
  * a native app is not. Undefined when Octane has the same file for both.
  */
 export function octaneClientFile(name: string, importer: string): string | undefined {
-  const path = findPackageJSON(pathToFileURL(importer.split('?')[0]))!;
+  // For a long path on Windows, Node puts `\\?\` before it. The bundler would take that for another file.
+  const path = findPackageJSON(pathToFileURL(importer.split('?')[0]))!.replace('\\\\?\\', '');
   const manifest = JSON.parse(readFileSync(path, 'utf8'));
   const file = manifest.name === 'octane' && manifest.imports?.[name]?.browser;
   return file ? join(dirname(path), file) : undefined;
