@@ -396,6 +396,39 @@ final class NarrowTextTests: XCTestCase {
     }
   }
 
+  /// The second views that are really made for ordinary text of two lines in the font of the system: none. An
+  /// underline far below the letters is the control: it needs one, so the count can see a view.
+  func testOrdinaryTextInTheSystemFontMakesNoSecondView() throws {
+    let bold = "font-weight: 700;"
+    let sizes = [(12, 16, ""), (14, 20, ""), (16, 24, ""), (18, 28, ""), (20, 28, ""), (14, 20, bold)]
+    for text in ["Paid on Friday, 12 December", "금요일 12월 12일에 결제했습니다"] {
+      for (size, line, css) in sizes {
+        for (more, wanted) in [("", 0), ("text-decoration: underline; text-underline-offset: 12px;", 1)] {
+          let name = "\(text) at \(size)/\(line) \(css) \(more)"
+          let style = "font-size: \(size)px; line-height: \(line)px; \(css)\(more)"
+          try withText(text, width: Double(size * 10), css: style) { label in
+            XCTAssertEqual(label.bounds.height, CGFloat(line * 2), accuracy: 0.01, "SETUP: two lines, \(name)")
+            let made = label.subviews.filter { $0 is BakeOverflowTextView }.count
+            let room = label.computeTextOverflowPadding()
+            XCTAssertEqual(made, wanted, "\(name): \(fonts(of: text, in: label)), \(room)")
+          }
+        }
+      }
+    }
+  }
+
+  /// The fonts that draw `text`, with their ascent and descent.
+  private func fonts(of text: String, in label: BakeText) -> String {
+    let base = label.font ?? UIFont.systemFont(ofSize: 0)
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: base]))
+    let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
+    let names = runs.map { run in
+      let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String] as? UIFont ?? base
+      return "\(font.fontName) \(CTFontGetAscent(font as CTFont))/\(CTFontGetDescent(font as CTFont))"
+    }
+    return Set(names).sorted().joined(separator: ", ")
+  }
+
   /// The control: a text that fits stays with the label and gets no picture of its own.
   func testATextThatFitsKeepsTheLabel() throws {
     try withText(width: 120, css: "height: 40px;") { label in XCTAssertNil(label.inlinePaint) }
