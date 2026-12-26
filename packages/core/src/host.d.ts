@@ -133,6 +133,37 @@ export declare const fireEvent: import('./test-harness/types.js').FireEventFn;
 export declare function webSpinnerStyle(side: number): Record<string, string | number>;
 /** Turns `el` once every 0.8 s; the result stops it. */
 export declare function spinWebElement(el: unknown): () => void;
+/** What `onPress` and `onLongPress` get. */
+export interface PressEvent {
+  readonly type: 'press';
+  readonly nativeEvent: {
+    readonly locationX?: number;
+    readonly locationY?: number;
+    readonly pageX?: number;
+    readonly pageY?: number;
+    readonly timestamp?: number;
+  };
+  /** Keeps the press, or the long press, from the elements around this one. */
+  stopPropagation(): void;
+}
+/** The tag of a `Pressable` inside another one on the web, where HTML allows no `<button>`. */
+export declare const INNER_BUTTON: 'bakenative-button';
+/** Defines that element, once per page. */
+export declare function defineInnerButton(): void;
+/** Whether a disabled button inside the one that hears this pointer event takes the press, on the web. */
+export declare function pressIsTaken(event: unknown): boolean;
+/** The press event for a click, or for the event that began the press. */
+export declare function pressEvent(event: unknown): PressEvent;
+/**
+ * Runs `onLongPress` when the press that began with `start` (`pressin`, `pointerdown` on the web) has
+ * lasted `delay` ms, 500 by default. No click follows then, if the element also listens for clicks.
+ * The result cancels it.
+ */
+export declare function startLongPress(
+  start: unknown,
+  onLongPress: (event: PressEvent) => void,
+  delay?: number,
+): () => void;
 /**
  * For a keydown that submits a single-line field (Enter, not ending an IME composition, not
  * prevented): prevents the key's default, so no keypress clicks whatever the submit focuses, and
@@ -277,6 +308,8 @@ export interface ListWindow<T = unknown> {
   readonly count: number;
   readonly capacity: number;
   readonly first: number;
+  /** The value of `data-bake-list-rows` on a native list. */
+  readonly rows: string | undefined;
   row(slot: ListSlot): number;
   key(index: number): string;
   rowChange(slot: ListSlot): number | undefined;
@@ -304,18 +337,23 @@ export declare function createListSlotPool(
   commit(view: ListWindow): void;
   update: PrepareListWindow;
   scroll(y: number, top: number, height: number, itemHeight: number, overscan: number): boolean;
+  waitWhile(inUse?: () => boolean): void;
   bind(slot: number, index: number, endPress?: () => void): void;
   onBind(event: { slot: number; position: number; endPress?: () => void }): void;
+  /** `data-bake-scroll-index` for a row of the data that the list shows now. */
+  scrollCommand(index: number, animated?: boolean): string;
   dispose(): void;
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
-export declare function detectPrependDelta(
-  data: readonly unknown[],
-  prevCount: number,
-  prevFirstKey: unknown,
-  keyExtractor?: (item: any, index: number) => unknown,
-): number;
+export declare function createMeasureRounds(list: {
+  apply(row: number, key: string, height: number): boolean;
+  hasRow(row: number, key: string): boolean;
+}): {
+  measure(row: number, key: string, height: number): void;
+  rendered(): void;
+  stop(): void;
+};
 export declare function virtualLast(
   scrollY: number,
   top: number,
@@ -356,6 +394,8 @@ export declare function createSignalSession(bn: unknown, opts?: Record<string, u
 export declare function composeBakeTransformMatrix(t: unknown): any;
 export declare const BAKED_MAGIC: number;
 export declare const BAKED_VERSION: number;
+/** Header flag: the first render read the color scheme. The core refuses the file in dark mode. */
+export declare const BAKED_FLAG_LIGHT_ONLY: number;
 export declare const HEADER_SIZE: number;
 export declare const NODE_ROW_SIZE: number;
 export declare const STYLE_ROW_SIZE: number;
@@ -368,6 +408,8 @@ export interface BakedHeader {
   magic: number;
   version: number;
   flags: number;
+  /** `flags` has BAKED_FLAG_LIGHT_ONLY. */
+  lightOnly: boolean;
   nodeCount: number;
   styleSchema: number;
   kindTable: number;
@@ -467,6 +509,7 @@ export declare const UNIT_REM: number;
 export declare const UNIT_DEG: number;
 export declare const UNIT_RAD: number;
 export declare const HANDLER_PRESS: number;
+export declare const HANDLER_PRESS_STATE: number;
 export declare const HANDLER_SCROLL: number;
 export declare const HANDLER_INPUT: number;
 export declare const HANDLER_CHANGE: number;

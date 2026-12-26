@@ -28,6 +28,9 @@ extension BakeUIKitHost {
   func flushPendingCustomEvents() {
     isRuntimeReady = true
     for list in trackedLists.allObjects { list.finishAdoption() }
+    // Each tells it in a later turn of the main loop, so after the replay of the early input.
+    for image in earlyImages.allObjects { image.tellLoadAgain() }
+    earlyImages.removeAllObjects()
     guard !pendingCustomEvents.isEmpty else { return }
     let queued = pendingCustomEvents
     pendingCustomEvents.removeAll()
@@ -40,6 +43,17 @@ extension BakeUIKitHost {
   func clearPendingCustomEvents() {
     isRuntimeReady = false
     pendingCustomEvents.removeAll()
+    earlyImages.removeAllObjects()
+  }
+
+  /// Whether JavaScript got the event. An image of the first screen can load before Hermes starts.
+  private func sendImageEvent(_ node: OpaquePointer, _ type: String, _ extra: String?, from image: BakeImageView?) -> Bool {
+    guard isRuntimeReady else {
+      if let image { earlyImages.add(image) }
+      return false
+    }
+    onDispatchEvent?(node, type, 0, extra)
+    return true
   }
 
   private func dispatchEventFlags(
@@ -186,9 +200,12 @@ extension BakeUIKitHost {
           ])
         }
         list.setBindHandlers(
-          onBind: { [weak self] slotIdx, pos in
+          onBind: { [weak self, weak list] slotIdx, pos in
+            guard let self else { return }
             let packed = BakeEventFlagDecoder.packListBindPayload(slotIdx: slotIdx, position: pos)
-            self?.onDispatchEvent?(node, "bind", packed, nil)
+            // `onDispatchEvent` keeps an event of a patch until the patch is over.
+            if self.applyingPatch, let list { self.enqueueCommand(list.bindWaits(slot: slotIdx, row: pos)) }
+            self.onDispatchEvent?(node, "bind", packed, nil)
           },
           onUnbind: flags.isListBindOnly ? nil : unbind,
           onScroll: flags.isListBindOnly ? nil : scroll
@@ -282,11 +299,11 @@ extension BakeUIKitHost {
     } else if let iv = view as? BakeImageView {
       if flags.wantsLoad {
         iv.setLoadHandlers(
-          onLoad: { [weak self] in
-            self?.onDispatchEvent?(node, "load", 0, nil)
+          onLoad: { [weak self, weak iv] in
+            self?.sendImageEvent(node, "load", iv?.naturalSizeJson, from: iv) ?? false
           },
-          onError: { [weak self] msg in
-            self?.onDispatchEvent?(node, "error", 0, msg)
+          onError: { [weak self, weak iv] msg in
+            self?.sendImageEvent(node, "error", msg, from: iv) ?? false
           }
         )
       } else {

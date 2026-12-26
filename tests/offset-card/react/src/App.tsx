@@ -28,6 +28,24 @@ function KeyboardHeight({ testID }: { testID: string }) {
   );
 }
 
+/** A strip that is `100vh` high. It says how high that is, and takes no room. */
+function ViewportStrip({ onHeight }: { onHeight: (height: number) => void }) {
+  return (
+    <View
+      onLayout={(e) => onHeight(e.nativeEvent.layout.height)}
+      style={{ position: 'absolute', left: 0, top: 0, width: 1, height: '100vh' }}
+    />
+  );
+}
+
+function ViewportHeight({ testID, height }: { testID: string; height: number | null }) {
+  return (
+    <Text testID={testID} style={{ fontSize: 12 }}>
+      100vh {height === null ? 'Pending' : height.toFixed(2)}
+    </Text>
+  );
+}
+
 export default function App() {
   const targetRef = useRef<ViewRef>(null);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -39,6 +57,8 @@ export default function App() {
   const [typedOpen, setTypedOpen] = useState(false);
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [layerOpen, setLayerOpen] = useState(false);
+  const [pageHeight, setPageHeight] = useState<number | null>(null);
+  const [modalHeight, setModalHeight] = useState<number | null>(null);
 
   useLayoutEffect(() => {
     targetRef.current?.measureInWindow((x, y, width, height) => setMeasured({ x, y, width, height }));
@@ -56,6 +76,7 @@ export default function App() {
   return (
     <View style={{ flex: 1, padding: 12, gap: 8, backgroundColor: '#ffffff' }}>
       <Header title="Card header" />
+      <ViewportStrip onHeight={setPageHeight} />
       <TextInput
         ref={inputRef}
         testID="offset-card-input"
@@ -113,7 +134,10 @@ export default function App() {
       <Text testID="offset-card-reading" style={{ fontSize: 12 }}>
         CardMeasure {fmtRect(measured)}
       </Text>
-      <KeyboardHeight testID="offset-card-keyboard" />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <KeyboardHeight testID="offset-card-keyboard" />
+        <ViewportHeight testID="offset-card-vh" height={pageHeight} />
+      </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Pressable
           testID="offset-card-overlay-btn"
@@ -200,6 +224,7 @@ export default function App() {
 
       <Modal visible={cover !== null} transparent onRequestClose={() => setCover(null)}>
         <View style={{ flex: 1 }}>
+          <ViewportStrip onHeight={setModalHeight} />
           {cover ? (
             <View
               testID="offset-card-cover"
@@ -247,6 +272,7 @@ export default function App() {
               style={{ height: 30, paddingHorizontal: 6 }}
             />
             <KeyboardHeight testID="offset-card-modal-keyboard" />
+            <ViewportHeight testID="offset-card-modal-vh" height={modalHeight} />
           </View>
         </View>
       </Modal>

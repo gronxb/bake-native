@@ -322,9 +322,9 @@ impl DocCore {
                 if hidden_changed {
                     // Inherited visibility can change without a style mutation on this node.
                     (*node).dirty |= DIRTY_A11Y;
-                    if touches_label((*node).parent, node, true) {
-                        self.labels_dirty = true;
-                    }
+                    self.rename_by_child(node, true);
+                } else if new_computed.inherited.text_transform != old_inherited.text_transform {
+                    self.rename_outer(node);
                 }
                 (*node).computed = new_computed;
                 if hidden_changed && !self.banners.is_empty() {
@@ -341,8 +341,11 @@ impl DocCore {
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;
             }
+            // The core tells which cursor shows, so a text with a new one is not sent again.
+            let text_inherited_changed = inherited_changed
+                && InheritedStyle { cursor: old_inherited.cursor, ..new_computed.inherited } != old_inherited;
             if (*node).kind.is_text_host()
-                && (inherited_changed
+                && (text_inherited_changed
                     || css_diff.font_family
                     || css_diff.font_synthesis
                     || text_decoration_changed
@@ -351,14 +354,13 @@ impl DocCore {
                 (*node).dirty |= DIRTY_TEXT;
                 let text_metrics_changed =
                     paint::text_metrics_differ(&old_computed, &new_computed, css_diff.font_family);
-                let fixed_box = matches!(new_computed.width, Dim::Point(_) | Dim::Percent(_))
-                    && matches!(new_computed.height, Dim::Point(_));
                 if text_metrics_changed {
                     (*node).unbroken_from.set(f32::INFINITY);
-                }
-                if text_metrics_changed && !fixed_box {
                     self.layout.mark_dirty((*node).layout_id);
-                    self.layout_state.invalidate();
+                    // Another font can run out of a fixed box by another amount.
+                    if !self.font_keeps_layout(node) {
+                        self.layout_state.invalidate();
+                    }
                 }
             }
             if (*node).kind == Tag::TextInput {

@@ -60,6 +60,9 @@ pub enum ListSlotBinding {
     Bound { row: u32, offset: Option<(f32, f32)> },
 }
 
+/// The attribute of a `List` that scrolls with its page.
+pub(crate) const VIRTUAL_LIST_ATTR: &str = "data-bake-virtual";
+
 /// What moves with a box that follows the keyboard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum KeyboardCarries {
@@ -87,7 +90,10 @@ pub struct Node {
     // CSS selector inputs (only consulted when stylesheets are loaded)
     pub id: Option<String>,
     pub classes: Vec<String>,
+    /// Only [`Node::set_attr`] writes them.
     pub attributes: Vec<(String, String)>,
+    /// Whether [`VIRTUAL_LIST_ATTR`] is set. Every node is asked for its reading order, so the name is not looked up there.
+    pub(crate) is_virtual_list: bool,
     pub element_state: ElementState,
     /// Cached `bake-css` computed style when stylesheets are active on the document.
     pub generated: Option<GeneratedKind>,
@@ -137,6 +143,8 @@ pub struct Node {
     pub relational_key: Option<u64>,
     pub scroll_x: f32,
     pub scroll_y: f32,
+    /// How far the last layout let a scroll view scroll. Without one, any offset from 0 on was inside.
+    pub(crate) scroll_limit: (f32, f32),
     /// Binding state of a virtualized `<List>` slot reported by its native host recycler.
     pub list_slot_binding: ListSlotBinding,
     /// Virtualized scroll content extent `(width, height)` reported by a `<List>` host recycler.
@@ -221,6 +229,7 @@ impl Node {
             id: None,
             classes: Vec::new(),
             attributes: Vec::new(),
+            is_virtual_list: false,
             element_state: ElementState::NONE,
             generated: None,
             pending_pseudo_css: None,
@@ -250,6 +259,7 @@ impl Node {
             relational_key: None,
             scroll_x: 0.0,
             scroll_y: 0.0,
+            scroll_limit: (f32::INFINITY, f32::INFINITY),
             list_slot_binding: ListSlotBinding::Default,
             list_content_extent: None,
             handlers: 0,
@@ -284,6 +294,11 @@ impl Node {
         self.generated.is_some()
     }
 
+    /// Whether selectors see this node among the children of its parent: an element, and no string.
+    pub(crate) fn is_sibling(&self) -> bool {
+        !self.is_generated() && !crate::doc::is_text_run(self)
+    }
+
     pub fn list_slot_row(&self) -> Option<u32> {
         match self.list_slot_binding {
             ListSlotBinding::Bound { row, .. } => Some(row),
@@ -313,6 +328,9 @@ impl Node {
         } else {
             std::borrow::Cow::Owned(name.to_ascii_lowercase())
         };
+        if key == VIRTUAL_LIST_ATTR {
+            self.is_virtual_list = value.is_some();
+        }
         if let Some(pos) = self.attributes.iter().position(|(k, _)| k == key.as_ref()) {
             match value {
                 Some(v) => {
@@ -451,19 +469,8 @@ pub unsafe fn is_in_unbound_list_slot(mut node: *const Node) -> bool {
     false
 }
 
-/// Parse `<bake-list data-bake-list-prepend="seq:delta">` into `(seq, delta)`.
-///
-/// # Safety
-/// `list` must be live.
-pub unsafe fn parse_list_prepend_attr(list: *const Node) -> Option<(u32, u32)> {
-    let raw = (*list).get_attr("data-bake-list-prepend")?;
-    let mut parts = raw.split(':');
-    let seq = parts.next()?.parse::<u32>().ok()?;
-    let delta = parts.next()?.parse::<u32>().ok()?;
-    if seq > 0 && delta > 0 { Some((seq, delta)) } else { None }
-}
-
-/// Parse `<bake-list data-bake-scroll-index="seq:index:animated">` into `(seq, index, animated)`.
+/// Parse `<bake-list data-bake-scroll-index="seq:index:animated:rows">` into `(seq, index, animated)`.
+/// JavaScript counted `index` in the rows after change `rows`. The one here counts in the rows of now.
 ///
 /// # Safety
 /// `list` must be live.
@@ -473,6 +480,8 @@ pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, u3
     let seq = parts.next()?.parse::<u32>().ok()?;
     let index = parts.next()?.parse::<u32>().ok()?;
     let animated = parts.next().is_some_and(|v| v == "1" || v == "true");
+    let rows = parts.next().and_then(|rows| rows.parse().ok());
+    let index = rows.map_or(index, |rows| crate::list_place::row_now(list, index, rows));
     if seq > 0 { Some((seq, index, animated)) } else { None }
 }
 

@@ -266,7 +266,7 @@ pub(crate) fn ellipsis_spec_with_backend(
 }
 
 /// Measure `text` wrapped to `max_w` and `max_lines` using [`bake_text::TextBackend`] advances
-/// and `wrap_paragraph_pub` (exact match with `element.rs` paint-time line breaking, including
+/// and [`crate::host::measure_lines`] (exact match with `element.rs` paint-time line breaking, including
 /// `word-break: break-all` / `keep-all` and unbreakable token splitting).
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
@@ -296,84 +296,16 @@ pub(crate) fn measure_wrapped_with_backend(
     if text.is_empty() {
         return (0.0, line_h);
     }
-    let clamp_w = if max_w.is_finite() && max_w > 0.0 {
-        max_w
-    } else {
-        f32::INFINITY
-    };
-    let mut lines: Vec<String> = Vec::new();
-    for para in text.split('\n') {
-        if para.is_empty() {
-            lines.push(String::new());
-            continue;
-        }
-        // Keep unwrapped paragraphs verbatim (preserving trailing spaces on inline runs like
-        // `::before { content: "2. "; }` or `Outer bold <Text>accent</Text>`), matching
-        // `text_measure::measure` and `wrap_text_lines_styled`.
-        if !clamp_w.is_finite()
-            || measure_line_width_with_backend(
-                cache,
-                para,
-                families,
-                default_font,
-                font_size,
-                weight,
-                italic,
-                font_variant_numeric,
-                scale,
-            ) <= clamp_w
-        {
-            lines.push(para.to_owned());
-            continue;
-        }
-        let mut measure = |s: &str| -> f32 {
-            measure_line_width_with_backend(
-                cache,
-                s,
-                families,
-                default_font,
-                font_size,
-                weight,
-                italic,
-                font_variant_numeric,
-                scale,
-            )
-        };
-        crate::host::wrap_paragraph_pub(para, clamp_w, false, word_break, &mut measure, &mut lines);
-    }
-    if max_lines > 0 && lines.len() > max_lines as usize {
-        lines.truncate(max_lines as usize);
-    }
-    let mut max_line_w = 0.0f32;
-    for l in &lines {
-        let w = measure_line_width_with_backend(
-            cache,
-            l,
-            families,
-            default_font,
-            font_size,
-            weight,
-            italic,
-            font_variant_numeric,
-            scale,
-        );
-        if w > max_line_w {
-            max_line_w = w;
-        }
-    }
-    // Ceil single-line advances to Blink's 1/64 px LayoutUnit (matching `text_measure::measure`),
-    // preventing fractional under-allocation that would trigger spurious wrapping at paint time.
-    let ceiled_w = bake_text::ceil_px(f64::from(max_line_w)) as f32;
-    let out_w = if clamp_w.is_finite() {
-        if lines.len() > 1 {
-            clamp_w
-        } else {
-            ceiled_w.min(clamp_w)
-        }
-    } else {
-        ceiled_w
-    };
-    (out_w, (lines.len().max(1) as f32) * line_h)
+    let measured = crate::host::measure_lines(text, max_w, max_lines, word_break, |s| {
+        Some(measure_line_width_with_backend(
+            cache, s, families, default_font, font_size, weight, italic, font_variant_numeric, scale,
+        ))
+    });
+    let (width, lines) = measured.unwrap_or_default();
+    // Ceil the advance to Blink's 1/64 px LayoutUnit (matching `text_measure::measure`), preventing
+    // fractional under-allocation that would trigger spurious wrapping at paint time.
+    let width = bake_text::ceil_px(f64::from(width)) as f32;
+    (crate::host::fit_content(width, max_w), lines as f32 * line_h)
 }
 
 /// Rasterize one line of text through [`bake_text::TextBackend::glyph_mask`] into a straight-BGRA8
@@ -515,7 +447,11 @@ pub(crate) fn raster_line_with_backend(
         ]);
     }
     let sf = s as f32;
+    let fonts = crate::drawn_text::DrawnFonts::from_painter(|names| {
+        *names = cache.backend().drawn_families(shaped.paragraph());
+    });
     Some(RasterizedLine {
+        fonts,
         image: pixels,
         offset_x: (min_x as f32) / sf,
         offset_y: (min_y as f32) / sf,

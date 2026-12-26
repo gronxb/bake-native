@@ -263,6 +263,7 @@ somebody needs the Mac.
 | `E2E_WORKERS` | Workers of a run (default: one per named mobile device, else one). |
 | `E2E_FULLY_PARALLEL` | `1` runs the tests of one file in parallel too. |
 | `E2E_AGENT_QA` | `1` collects `agent-qa/**` and resolves a model (`AI_GATEWAY_API_KEY`, `OPENAI_API_KEY` or `e2e login openai`; `E2E_AGENT_MODEL` overrides the id). |
+| `E2E_HOSTED_DESKTOP` | `1` only in a workflow on a hosted runner. Without it, the tests of [`support/hosted-only.ts`](support/hosted-only.ts) fail on macOS and Windows before they touch anything: they use the clipboard, the keychain or the store review of the person at the computer. |
 
 ## Running locally (maintainers)
 

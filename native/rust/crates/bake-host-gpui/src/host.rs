@@ -64,7 +64,7 @@ pub(crate) use handle::WakeSignal;
 pub use handle::{
     DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult, KeyDownOutcome, PendingTimer,
 };
-pub(crate) use text::wrap_paragraph_pub;
+pub(crate) use text::{estimate_text_size, fit_content, measure_lines};
 pub use text::{
     estimate_text_width, ttf_cmap_glyph_id, wrap_text_lines, wrap_text_lines_ex,
     wrap_text_lines_styled,
@@ -82,6 +82,8 @@ pub struct BakeDesktopHost {
     state: Box<SharedHostState>,
     _platform_cstr: CString,
     pub bundle_dir: Option<PathBuf>,
+    /// The color scheme this window has whatever the system says: `Some(true)` is dark.
+    pub(crate) fixed_dark: Option<bool>,
     active_screen: Option<String>,
     active_screen_group: Option<String>,
     active_screen_params_json: Option<String>,

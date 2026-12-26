@@ -20,6 +20,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.ShadowViewGroup
 
 /** What crossed JNI. `sizeInJs` is what `innerHeight` reads: the size of the last native commit. */
@@ -31,6 +32,8 @@ internal object NativeCalls {
     /** Height of the document (dp) once it is loaded; before that it has none. */
     var contentHeight = 0f
     var loaded = false
+    /** The color of the page's root box, as the core knows it. */
+    var pageBackground = 0
     /** What the host set on `globalThis` before the app starts. */
     val globals = mutableMapOf<String, Any?>()
     /** The manifest has one prefetch, and its URL holds the prop `user`. */
@@ -39,6 +42,10 @@ internal object NativeCalls {
     val language = mutableListOf<String>()
     /** The user's languages, as the core got them. */
     val textLanguages = mutableListOf<String>()
+    val dark = mutableListOf<Boolean>()
+    val fontScales = mutableListOf<Float>()
+    /** Type and payload of every event of a node, in order. */
+    val nodeEvents = mutableListOf<Pair<String, Any?>>()
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -46,6 +53,7 @@ internal object NativeCalls {
 
     fun reset() {
         log.clear()
+        pageBackground = 0
         keyboard.clear()
         sizeInJs = 0f to 0f
         contentHeight = 0f
@@ -54,6 +62,9 @@ internal object NativeCalls {
         prefetchesUser = false
         language.clear()
         textLanguages.clear()
+        dark.clear()
+        fontScales.clear()
+        nodeEvents.clear()
         js = null
         inNextCommit = null
         depth = 0
@@ -76,9 +87,15 @@ internal object NativeCalls {
 /** Stands in for the JNI library; every other external function returns 0, false or null. */
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
 class ShadowNativeRoot : ShadowViewGroup() {
+    @RealObject
+    private lateinit var root: BakeNativeRootView
+
     /** No JavaScript runs in these tests, so the document is always freed at once. False takes the page out of the root. */
     @Implementation
     fun nativeDestroy(handle: Long): Boolean = true
+
+    @Implementation
+    fun nativePageBackgroundArgb(handle: Long): Int = NativeCalls.pageBackground
 
     @Implementation
     fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {
@@ -86,9 +103,6 @@ class ShadowNativeRoot : ShadowViewGroup() {
         NativeCalls.enter("load")
         return 0
     }
-
-    @Implementation
-    fun nativeContentHeight(handle: Long): Float = if (NativeCalls.loaded) NativeCalls.contentHeight else 0f
 
     @Implementation
     fun nativeStartHermesAndHydrate(handle: Long, hbc: ByteArray, wDp: Float, hDp: Float, dpr: Float): LongArray? {
@@ -100,6 +114,7 @@ class ShadowNativeRoot : ShadowViewGroup() {
     @Implementation
     fun nativeCommit(handle: Long, wDp: Float, hDp: Float, dpr: Float): LongArray? {
         NativeCalls.sizeInJs = wDp to hDp
+        if (NativeCalls.loaded) root.pageScrollView.pageHeightDp = NativeCalls.contentHeight
         NativeCalls.enter("commit $wDp x $hDp") {
             NativeCalls.inNextCommit.also { NativeCalls.inNextCommit = null }?.invoke()
         }
@@ -145,6 +160,13 @@ class ShadowNativeRoot : ShadowViewGroup() {
     @Implementation
     fun nativeSetEnvironment(handle: Long, dark: Boolean, dpr: Float, rtl: Boolean, locale: String) {
         NativeCalls.textLanguages += locale
+        NativeCalls.dark += dark
+    }
+
+    @Implementation
+    fun nativeSetFontScale(handle: Long, fontScale: Float): Boolean {
+        NativeCalls.fontScales += fontScale
+        return false
     }
 
     @Implementation
@@ -168,7 +190,16 @@ class ShadowNativeRoot : ShadowViewGroup() {
 
     // jni_events.rs drops an event without a node unless it is pointerover or closerequest.
     @Implementation
-    fun nativeDispatchEvent(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean = false
+    fun nativeDispatchEvent(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean {
+        NativeCalls.nodeEvents += type to extra
+        return false
+    }
+
+    @Implementation
+    fun nativeDispatchEventFlags(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Int {
+        NativeCalls.nodeEvents += type to extra
+        return 0
+    }
 
     @Implementation
     fun nativeDispatchHostEvent(handle: Long, name: String, payload: Any?) {

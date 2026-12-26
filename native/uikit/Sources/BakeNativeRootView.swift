@@ -287,6 +287,7 @@ public final class BakeNativeRootView: UIView {
   var isHostingExternalHeader: Bool = false
   var viewportCommitGate = BakeViewportCommitGate()
   var hasExplicitSafeAreaInsets: Bool = false
+  var hasExplicitIgnoresSafeArea = false
   var appliedLayoutSafeInsets: UIEdgeInsets = .zero
   var lastReportedCssSafeInsets: UIEdgeInsets = .zero
   var pendingDeferredHermes: Bool = false
@@ -376,8 +377,11 @@ public final class BakeNativeRootView: UIView {
       }
     }
   }
+  /// The page fills the root and reads all four `env(safe-area-inset-*)`. A value set here wins over
+  /// the app's own `viewportFit` (bake.config.ts), which only an app root reads.
   public var ignoresSafeArea: Bool = false {
     didSet {
+      hasExplicitIgnoresSafeArea = true
       guard oldValue != ignoresSafeArea else { return }
       if pinnedTabBar != nil { layoutPinnedTabBarIfNeeded() }
       updateSafeAreaAndLayoutIfNeeded()
@@ -408,7 +412,8 @@ public final class BakeNativeRootView: UIView {
   /// while the bundle ran, from an event, a timer, an animation frame or a settled promise. It is
   /// always logged; this hook gets it too.
   public var onUncaughtError: ((String) -> Void)?
-  /// Show uncaught errors over the page (default: debug builds), so a failure is not a blank screen.
+  /// Show uncaught errors over the page. The default is on only in a debug build of this framework.
+  /// The published one is a release build, so an app sets this itself under its own `#if DEBUG`.
   #if DEBUG
   public var showsUncaughtErrors = true
   #else

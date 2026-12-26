@@ -136,6 +136,8 @@ The app starts at the first layout with a width, so a view that you create but n
 Open Checkout. Confirm that the screen responds to taps and that images appear.
 If images are missing, check the asset prefix and copy the entire bundle again.
 
+From the next release, a red panel over the screen shows [a JavaScript error that no code catches](/docs/guides/brownfield#javascript-errors). By default, only debug builds show it.
+
 With Views, call `root.destroy()` when you take a root out of an activity that stays open. The Compose example does this in `onRelease`.
 
 `destroy()` also removes the screens and tabs of that root. To show the screen again, create a new root.

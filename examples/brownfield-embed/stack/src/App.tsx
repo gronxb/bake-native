@@ -3,18 +3,21 @@ import { createContext, useContext, useState } from 'react';
 import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
 import { startPostponedEnterTransition } from '@bake-native/screens';
 import coast from './coast.jpg';
+import Notes from './Notes';
+import RoutedNote from './RoutedNote';
 
-const Favorites = createContext({ count: 0, add: () => {} });
+const Favorites = createContext({ count: 0, add: () => {}, openNotes: () => {} });
 
 const appRouter = createRouter([
   route('/', { component: Library }),
   route('/photo/$id', { component: Photo, defaultParams: { id: 'coast' } }),
+  route('/note', { component: RoutedNote }),
 ]);
 
 function Library() {
   const router = useRouter<typeof appRouter>();
   const [visits, setVisits] = useState(0);
-  const { count } = useContext(Favorites);
+  const { count, openNotes } = useContext(Favorites);
   function open() {
     setVisits((n) => n + 1);
     router.push('/photo/$id', {
@@ -35,6 +38,12 @@ function Library() {
       <Pressable className="action" onPress={open}>
         <Image nativeID="coast" className="thumbnail" source={coast} alt="" />
         <Text className="small">Open coast</Text>
+      </Pressable>
+      <Pressable className="action" onPress={openNotes}>
+        Notes
+      </Pressable>
+      <Pressable className="action" onPress={() => router.push('/note')}>
+        Note in the router
       </Pressable>
     </View>
   );
@@ -79,8 +88,10 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
 
 export default function App() {
   const [count, setCount] = useState(0);
+  const [notes, setNotes] = useState(false);
+  if (notes) return <Notes onBack={() => setNotes(false)} />;
   return (
-    <Favorites.Provider value={{ count, add: () => setCount((n) => n + 1) }}>
+    <Favorites.Provider value={{ count, add: () => setCount((n) => n + 1), openNotes: () => setNotes(true) }}>
       <RouterProvider router={appRouter} />
     </Favorites.Provider>
   );

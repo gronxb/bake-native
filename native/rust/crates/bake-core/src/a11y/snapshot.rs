@@ -338,7 +338,7 @@ pub unsafe fn build_a11y_snapshot(
         (abs_frame.x - n.scroll_x, abs_frame.y - n.scroll_y)
     };
     let mut children = Vec::new();
-    for &c in &n.children {
+    for &c in crate::reading_order::reading_order(n).iter() {
         if let Some(snap) = build_a11y_snapshot(c, child_x, child_y, focused_node) {
             children.push(snap);
         }
