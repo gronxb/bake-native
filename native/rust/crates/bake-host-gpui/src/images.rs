@@ -187,7 +187,7 @@ impl SvgImageCache {
         if too_large || self.svg_entries.len() > SVG_PICTURES {
             self.svg_entries.retain(|_, picture| picture.shown_in_last_frame());
         }
-        if too_large || self.transformed_raster.len() > TRANSFORMED_PICTURES {
+        if too_large {
             self.transformed_raster
                 .retain(|_, picture| picture.shown_in_last_frame());
         }
