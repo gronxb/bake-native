@@ -35,8 +35,8 @@ export function collectMemberRead(node: any, parent: any, wanted: (name: string)
 }
 
 /**
- * Those of `reads` whose object may be the global object. `self` and `window` do not exist on native targets, so what is
- * read from them there never runs.
+ * Those of `reads` whose object may be the global object. On native targets `window` never exists, and `self` exists only in
+ * workers, which do not come here, and in an app with a canvas. There a global read only from `self` is not found.
  */
 export function readsOfGlobalObject(program: any, reads: MemberRead[]): FreeReference[] {
   if (!reads.length) return [];
