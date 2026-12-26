@@ -127,11 +127,11 @@ Set `titleColor` and `tintColor` together with `transparent`. Choose colors that
 
 ### Default colors [#default-colors]
 
-From the next release, an iOS header takes its title color from the page:
+From the next release, the page decides the title color of an iOS header, in light and in dark mode:
 
 | On iOS | In version 0.13.0 | From the next release |
 | --- | --- | --- |
-| Title color | Follows the system's light or dark mode. A light page in a dark system gets a white title, and `color-scheme: dark` alone does not change it. | The first rule below that applies. |
+| Title color | White over a dark page, and on pages pushed from a dark first page. Otherwise it follows the system's light or dark mode, so a light page in a dark system gets a white title. `color-scheme: dark` alone does not change it. | The first rule below that applies. |
 | Behind a pushed page without a color | The color of the first page. | The color of rule 4. |
 
 | Order | What is set | The title follows |
@@ -143,7 +143,7 @@ From the next release, an iOS header takes its title color from the page:
 
 The canvas is white. It is dark when `html` has `color-scheme: dark`, or `light dark` in a dark system.
 
-With a dark first page, light text on a pushed page can stand on white after the update. Put `color-scheme: dark` on `html`, or give `html`, `body` or that page a color.
+A pushed page no longer takes the color of a dark first page, so its light text can stand on white. Put `color-scheme: dark` on `html`, or give `html`, `body` or that page a color.
 
 For light text, paint the page dark or put `color-scheme: dark` on `html`. A dark system alone does not do it, unless rule 4 gives a color that changes with the mode. To follow the system, give the page a color for each mode:
 
@@ -156,7 +156,7 @@ Only an opaque color counts:
 
 | Where | Which color counts |
 | --- | --- |
-| A box that fills the page | Its color, unless it has a gradient, an image or an opacity below 1. |
+| A box that fills the page, or one around it | Its color, unless it has a gradient, an image or an opacity below 1. |
 | `html` and `body` | Their color, also under a picture. A partly transparent color on `html` hides that of `body`. |
 
 A box fills the page when it covers 90% of its width and 75% of its height, and starts within 16 pixels of its top. Only the three outermost nested boxes count, and an inner one goes before the one around it. Of boxes next to each other, the first one with a color counts, whatever their `z-index` is.
@@ -165,7 +165,7 @@ A box fills the page when it covers 90% of its width and 75% of its height, and 
 Another opaque box or a picture on top of the box that counts does not change the result. Give the box that counts the color that shows, or set `titleColor` and `tintColor`.
 </Callout>
 
-Some parts of an iOS header follow other rules. Set `titleColor` and `tintColor` there:
+From the next release, some parts of an iOS header follow other rules. Set `titleColor` and `tintColor` there:
 
 | Part | Its color without the props |
 | --- | --- |
@@ -179,7 +179,9 @@ Some parts of an iOS header follow other rules. Set `titleColor` and `tintColor`
 
 A host app that fixes the mode of one view controller [changes the title too](/docs/reference/swift-api#fixed-look).
 
-In a brownfield app, a header without colors keeps a bar the host app styled. These props replace that look while the header is shown: `backgroundColor`, `titleColor`, `transparent`, `blurEffect` and `shadowVisible={false}`. `tintColor` changes only the buttons.
+From the next release, a header without colors keeps a bar the host app styled. In version 0.13.0, a dark page replaces that look.
+
+These props replace the host app's look while the header is shown: `backgroundColor`, `titleColor`, `transparent`, `blurEffect` and `shadowVisible={false}`. `tintColor` changes only the buttons.
 
 On Android, macOS, Windows and the web, the default colors follow the system's light or dark mode, not the page. In an Android app with its own action bar, the theme of that bar decides the title color, also when `titleColor` is set. A `transparent` header hides that bar.
 

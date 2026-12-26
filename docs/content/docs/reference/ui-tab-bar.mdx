@@ -99,7 +99,7 @@ The tab bar does not switch your content for you. Render the screen that matches
 | `backgroundColor` | `string` | host default | The bar color. |
 | `minimizeBehavior` | `'automatic' \| 'never' \| 'onScrollDown' \| 'onScrollUp'` | none | Accepted, but current hosts ignore it. |
 
-From the next release, the default colors on iOS [follow the page](/docs/reference/ui-header#default-colors). In version 0.13.0 they follow the system's light or dark mode.
+From the next release, the default colors on iOS [follow the page](/docs/reference/ui-header#default-colors). In version 0.13.0 they follow the system's light or dark mode, except that a dark page that fills the screen makes them dark.
 
 With `labeled={false}`, a screen reader still reads each tab’s name. On iOS this works from the next release, after you rebuild the native app. In version 0.13.0, iOS tabs have no name with `labeled={false}`.
 
