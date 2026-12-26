@@ -409,9 +409,9 @@ class ListScrollGoalTest {
         assertEquals(left, offset(list), 1f)
     }
 
-    private fun touch(list: BakeRecyclerList, action: Int) {
+    private fun touch(list: BakeRecyclerList, action: Int, y: Float = 60f) {
         val now = SystemClock.uptimeMillis()
-        val event = MotionEvent.obtain(now, now, action, 100f, 60f, 0)
+        val event = MotionEvent.obtain(now, now, action, 100f, y, 0)
         list.dispatchTouchEvent(event)
         event.recycle()
     }
@@ -454,6 +454,44 @@ class ListScrollGoalTest {
             }
         }
         assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** RecyclerView does not see that lift, so it must not count the old finger into the next one. */
+    @Test
+    fun aNewFingerAfterThatLiftScrollsAsInAFreshList() {
+        fun flick(list: BakeRecyclerList): Pair<Float, Float> {
+            rest(list)
+            assertEquals("SETUP: both start at the same place", 200f, offset(list), 0f)
+            touch(list, MotionEvent.ACTION_DOWN, 100f)
+            for (y in listOf(85f, 70f, 55f, 40f)) {
+                main.idleFor(Duration.ofMillis(16))
+                touch(list, MotionEvent.ACTION_MOVE, y)
+            }
+            val dragged = offset(list)
+            touch(list, MotionEvent.ACTION_UP, 40f)
+            rest(list)
+            return dragged to offset(list)
+        }
+        val fresh = list(41) { 40f }
+        fresh.scrollToDp(0f, 200f, false)
+        val want = flick(fresh)
+        assertTrue("SETUP: it drags and flings: $want", want.first > 200f && want.second > want.first + 10f)
+        for (last in listOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
+            val list = list(41) { 40f }
+            touch(list, MotionEvent.ACTION_DOWN)
+            list.scrollToDp(0f, 200f, true)
+            // Less than a drag, and against the way of the next finger.
+            for (y in listOf(62f, 64f, 66f)) {
+                main.idleFor(Duration.ofMillis(16))
+                touch(list, MotionEvent.ACTION_MOVE, y)
+            }
+            assertTrue("SETUP: it is on its way", offset(list) in 1f..199f)
+            touch(list, last, 66f)
+            val got = flick(list)
+            val name = MotionEvent.actionToString(last)
+            assertEquals("$name: the drag", want.first, got.first, 1f)
+            assertEquals("$name: the fling", want.second, got.second, 1f)
+        }
     }
 
     /** The rows get higher only after that, and row 39 comes to the upper edge only when the scroll still goes on. */
