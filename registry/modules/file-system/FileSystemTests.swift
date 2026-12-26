@@ -394,6 +394,37 @@ final class FileSystemTests: XCTestCase {
     XCTAssertEqual(text, "deep")
   }
 
+  /// The folders an app starts with stay, and so does what is in them. `root` has all three.
+  /// Every call here gets a path inside `root`: a call that is not refused deletes what it is given.
+  func testNoCallTakesAwayAFolderOfTheApp() async throws {
+    let start = ["documentDirectory", "cacheDirectory", "tempDirectory"].compactMap { try? m.invoke($0) as? String }
+    let (_, uri) = try folder()
+    _ = try await m.invokeAsync("writeAsString", ["\(uri)file.txt", "file"])
+    for folder in start { _ = try await m.invokeAsync("writeAsString", ["\(folder)kept.txt", "kept"]) }
+    let upper = start[0].dropLast(5) + "DOCS"
+    for taken in start + [root.absoluteString, "\(start[0])../docs", String(upper)] {
+      await assertCode("E_ARGUMENT", "delete \(taken)") { try await self.m.invokeAsync("delete", [taken]) }
+      await assertCode("E_ARGUMENT", "move \(taken)") { try await self.m.invokeAsync("move", [taken, "\(uri)moved"]) }
+      for call in ["copy", "move"] {
+        await assertCode("E_ARGUMENT", "\(call) to \(taken)") {
+          try await self.m.invokeAsync(call, ["\(uri)file.txt", taken])
+        }
+      }
+      await assertCode("E_ARGUMENT", "write \(taken)") { try await self.m.invokeAsync("writeAsString", [taken, "x"]) }
+      // Refused before anything is asked: nothing listens there.
+      await assertCode("E_ARGUMENT", "download \(taken)") {
+        try await self.m.invokeAsync("downloadFile", ["http://127.0.0.1:9/x", taken])
+      }
+    }
+    for folder in start {
+      let text = try await m.invokeAsync("readAsString", ["\(folder)kept.txt"]) as? String
+      XCTAssertEqual(text, "kept", folder)
+      _ = try await m.invokeAsync("copy", [folder, "\(uri)copy"])
+      _ = try await m.invokeAsync("delete", ["\(folder)kept.txt"])
+    }
+    _ = try await m.invokeAsync("delete", [uri])
+  }
+
   func testBadUrisUrlsAndSpecArgumentsFailClosed() async throws {
     let docs = try XCTUnwrap(try m.invoke("documentDirectory") as? String)
     for bad in ["", "file://", "ftp://example.com/a", "data:text/plain,hi", "bad\0path"] {

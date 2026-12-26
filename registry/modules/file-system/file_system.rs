@@ -1243,6 +1243,42 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// The folders an app starts with stay, and so does what is in them. `root` has all three.
+    /// Every call here gets a path inside `root`: a call that is not refused deletes what it is given.
+    #[test]
+    fn no_call_takes_away_a_folder_of_the_app() {
+        let (root, fs_mod) = temp_fs("own-folders");
+        let start = [fs_mod.document_directory(), fs_mod.cache_directory(), fs_mod.temp_directory()];
+        let file = format!("{}file.txt", start[0]);
+        fs_mod.write_as_string(file.clone(), "file".into(), None).unwrap();
+        for folder in &start {
+            fs_mod.write_as_string(format!("{folder}kept.txt"), "kept".into(), None).unwrap();
+        }
+        let others = [dir_uri(&root), format!("{}../docs", start[0])];
+        for taken in start.iter().chain(&others) {
+            let moved = format!("{}moved", start[0]);
+            let calls = [
+                fs_mod.delete(taken.clone(), None),
+                fs_mod.r#move(taken.clone(), moved),
+                fs_mod.r#move(file.clone(), taken.clone()),
+                fs_mod.copy(file.clone(), taken.clone()),
+                fs_mod.write_as_string(taken.clone(), "x".into(), None),
+                // Refused before anything is asked: nothing listens there.
+                fs_mod.download_file("http://127.0.0.1:9/x".into(), taken.clone(), None).map(|_| ()),
+            ];
+            for (i, call) in calls.into_iter().enumerate() {
+                assert_eq!(call.unwrap_err().code, "E_ARGUMENT", "call {i} of {taken}");
+            }
+        }
+        for folder in &start {
+            assert_eq!(fs_mod.read_as_string(format!("{folder}kept.txt"), None).unwrap(), "kept");
+            fs_mod.delete(format!("{folder}kept.txt"), None).unwrap();
+        }
+        fs_mod.copy(start[1].clone(), format!("{}copy", start[0])).unwrap();
+        fs_mod.delete(format!("{}copy", start[0]), None).unwrap();
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn an_answer_without_a_body_is_whole() {
         assert!(is_cut_off(200, Some("100"), 5));
