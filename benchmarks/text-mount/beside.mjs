@@ -2,13 +2,16 @@
 //   beside.mjs look <state.json> <lanes>    for run.py and other scripts: one line, all that was seen since the first look with this state
 //   beside.mjs marks <state.json> <pairs>    for a script that looks once before the first pair and once after each: { "pairs": [the marked ones],
 //                                         "load", "unknown", "looks", "closed": why nobody may see a number, or null }. See marksOf and judgedTwice
-// It sees two things, and each one misses what the other sees:
+// It sees three things, and each one misses what the others see:
 //   - our own processes that started since the last look and still run. A command that starts and ends inside a pair is not there.
+//   - how long an agent on the list worked since the last look, see AGENT_WOKE. It stands there all the time, so its start says nothing.
 //   - the time of the last change of each lane's session file. An agent that wakes writes to it, also when its commands are over.
 //     Only the last entry shows, so the time is read after each pair and not once at the end.
 // <lanes> has a line for each lane on the machine: "<short name> <absolute path of its session file>". Each lane names its own file, and the lane that
 // times is on the list too: its own agent can wake beside its row. Nothing else is looked at: no folder is searched and no file is opened.
 // Of a program's path it only asks whether a file is there, since the path can have a space. The list stays on the machine that measures, like the filled host-processes.txt.
+// A lane without a file that it can name has the line "<short name> agent": then the agent on the list of programs is watched for it. One agent can
+// serve several lanes, so its work does not say which of them woke. A line with a file that nobody writes to any more would see nothing: put none there.
 // A LANE'S OWN WATCH CAN WAKE IT DURING A LEASE: a monitor, a timer, a watched pull request or a message. So before a lease the lane that times asks
 // every lane to end its watches and timers, and its start line names the lanes that answered.
 import { execFileSync } from 'node:child_process';
@@ -26,13 +29,32 @@ export function lanesOf(text) {
     .filter((line) => line && !line.startsWith('#'))
     .map((line) => {
       const [, name, file] = /^(\S+)\s+(.+)$/.exec(line) ?? [];
+      if (file === 'agent') return { name };
       if (!file || !isAbsolute(file) || /[*?]/.test(file))
-        throw new Error('a line of the lanes is not "<short name> <absolute path>"');
+        throw new Error('a line of the lanes is not "<short name> <absolute path>" or "<short name> agent"');
       return { name, file };
     });
   if (!lanes.length) throw new Error('the list of lanes is empty');
   if (new Set(lanes.map(({ name }) => name)).size !== lanes.length) throw new Error('a lane is on the list twice');
   return lanes;
+}
+
+/** Seconds of processor time of an agent between two looks, without its commands: `ps` of macOS does not count them. Below the first it stood still. From the second on it is load. */
+export const AGENT_WOKE = 0.2;
+export const AGENT_LOAD = 1;
+
+/** The agents that worked, came or went between two looks. */
+function agentsSince(before, now) {
+  const item = (worked) => ({ process: 'an agent', agent: true, worked, listed: false, load: worked >= AGENT_LOAD });
+  return [
+    ...Object.entries(now)
+      .map(([key, worked]) => ({ ...item(worked - (before[key] ?? 0)), came: !(key in before) }))
+      .filter(({ worked, came }) => came || worked >= AGENT_WOKE)
+      .map(({ came, ...one }) => one),
+    ...Object.keys(before)
+      .filter((key) => !(key in now))
+      .map(() => item(0)),
+  ];
 }
 
 const clock = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour12: false });
@@ -47,6 +69,7 @@ export function newSince(before, now) {
     ...Object.entries(now.files)
       .filter(([lane, ms]) => ms !== before.files[lane])
       .map(([lane, ms]) => ({ lane, at: clock(ms) })),
+    ...agentsSince(before.agents ?? {}, now.agents ?? {}),
     ...now.processes
       .filter(({ key }) => !known.has(key))
       .map(({ name, listed, since, load }) => ({ process: name, at: since, listed, ...(load && { load }) })),
@@ -56,13 +79,26 @@ export function newSince(before, now) {
 /** The state of the machine now. It names no path, no session and no argument of a command. */
 export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtimeMs, user, self }) {
   const files = {};
-  for (const { name, file } of lanes)
+  for (const { name, file } of lanes.filter((lane) => lane.file))
     try {
       files[name] = time(file);
     } catch {
       throw new Error(`the session file of ${name} cannot be read`); // without its path
     }
-  const processes = ours(processesOf(ps()), { user, self }).map(({ pid, since, command }) => {
+  const all = processesOf(ps());
+  const isAgent = ({ user: of, command }) =>
+    of === user && patterns.some((pattern) => pattern.agent && pattern.test(command));
+  // Also the agent that started this script, which `ours` leaves out.
+  const agents = Object.fromEntries(
+    all.filter(isAgent).map(({ pid, since, worked }) => {
+      if (worked === undefined) throw new Error('ps does not say how long an agent worked');
+      return [`${pid} ${since}`, worked];
+    }),
+  );
+  if (lanes.some((lane) => !lane.file) && !Object.keys(agents).length)
+    throw new Error('a lane is on the list as an agent, and no agent of the list of programs runs');
+  const others = ours(all, { user, self }).filter((one) => !isAgent(one));
+  const processes = others.map(({ pid, since, command }) => {
     if (!since) throw new Error('ps does not say when a process started');
     const listed = patterns.some((pattern) => pattern.test(command));
     return {
@@ -73,11 +109,11 @@ export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtim
       load: isLoad(command, listed),
     };
   });
-  return { files, processes };
+  return { files, processes, agents };
 }
 
 const ps = () =>
-  execFileSync('ps', ['-axo', 'pid=,ppid=,user=,lstart=,args='], {
+  execFileSync('ps', ['-axo', 'pid=,ppid=,user=,lstart=,time=,args='], {
     encoding: 'utf8',
     env: { ...process.env, LC_ALL: 'C' },
     maxBuffer: 1 << 26,
@@ -176,7 +212,10 @@ const counted = (known) =>
 
 /** The first line of a result. */
 export function besideLine(found) {
-  const said = (one) => (one.lane ? `lane ${one.lane} at ${one.at}` : `${one.process} at ${one.at}`);
+  const said = (one) => {
+    if (one.agent) return `${one.process}, ${one.worked.toFixed(1)} s of work`;
+    return one.lane ? `lane ${one.lane} at ${one.at}` : `${one.process} at ${one.at}`;
+  };
   const seen = found.filter((one) => alarm(one) && !one.unknown && !heavy(one));
   const load = found.filter(heavy);
   const known = found.filter((one) => !alarm(one));

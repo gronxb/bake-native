@@ -1,6 +1,7 @@
 // Before the first run of a timed row: which of our own programs run on this machine, and is each one on the written list?
 //   host-processes.mjs [<list>]    prints the ones that are not on it. Exit status 1 when there is one
 // The list is host-processes.txt: one pattern in a line, for the whole beginning of a command line, and a reason after " # ".
+// A reason that begins with "agent:" is for the program of a lane, which stands there all the time: it may run, and beside.mjs asks after each pair how long it worked.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { userInfo } from 'node:os';
@@ -69,22 +70,27 @@ export function patternsOf(text) {
       if (!reason?.trim()) throw new Error(`no reason on the list: ${line}`);
       const starts = new RegExp(`^(?:${pattern.trim()})`);
       if (starts.test('') || starts.test('/some/other program')) throw new Error(`a pattern for everything: ${line}`);
-      return starts;
+      return Object.assign(starts, { agent: reason.trim().startsWith('agent:') });
     });
 }
 
-/** The lines of `ps -axo pid=,ppid=,user=,args=`, or with `lstart=` before `args=`: then each one has the time of its start. */
+/**
+ * The lines of `ps -axo pid=,ppid=,user=,args=`, or with `lstart=` before `args=`: then each one has the time of its start. With `time=` after
+ * `lstart=` it also has `worked`: its seconds of processor time.
+ */
 export function processesOf(said) {
   return said
     .split('\n')
     .filter((line) => line.trim())
     .map((line) => {
       const found =
-        /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(?:([A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d \d{4})\s+)?(.*)$/.exec(
+        /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(?:([A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d \d{4})\s+(?:(\d+):(\d\d\.\d\d)\s+)?)?(.*)$/.exec(
           line,
         );
       if (!found) throw new Error(`not a line of ps: ${line}`);
-      return { pid: Number(found[1]), parent: Number(found[2]), user: found[3], since: found[4], command: found[5] };
+      const [, pid, parent, user, since, minutes, seconds, command] = found;
+      const worked = minutes && { worked: Number(minutes) * 60 + Number(seconds) };
+      return { pid: Number(pid), parent: Number(parent), user, since, ...worked, command };
     });
 }
 

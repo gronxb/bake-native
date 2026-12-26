@@ -295,6 +295,16 @@ test('an agent that starts, ends or has started this script is seen too', () => 
   expect(agentRow(under('2:00.00'), under('2:30.00'))).toMatchObject({ pairs: [1], load: true });
 });
 
+test('a lane without a file is watched through its agent, and one without an agent is an error', () => {
+  const lanes = lanesOf('lane-a agent\nlane-b agent');
+  const at = (state: string) => {
+    const patterns = patternsOf('/opt/ # agent: the lanes');
+    return look({ lanes, patterns, ps: () => STARTED.replace(/^.*qemu.*$/m, '') + state, user: 'me', self: 71 });
+  };
+  expect(newSince(at(agent('1:10.00')), at(agent('1:10.70')))).toMatchObject([{ agent: true, load: false }]);
+  expect(() => at('')).toThrow('no agent');
+});
+
 test('without the processor time in the lines of ps an agent is an error, not a quiet one', () => {
   expect(() => agentRow(agent(''), agent(''))).toThrow('how long');
 });
