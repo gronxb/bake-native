@@ -41,15 +41,16 @@ class HeldScrollTest {
         root.addView(scroll)
         activity.setContentView(root)
         root.applyFrame(0, 0, 400, 800)
-        scroll.applyFrame(0, 50, 400, 300)
+        scroll.applyFrame(0, 50, 400, 50 + 300)
         for (n in 0 until 10) {
             val row = BakeView(activity)
             scroll.addView(row)
-            row.applyFrame(0, n * 100, 200, 100)
+            row.applyFrame(0, n * 100, 200, n * 100 + 100)
             host.setHandlers(row, 10L + n, HANDLER_PRESS)
         }
         host.setHandlers(scroll, 1L, 0)
         scroll.scrollTo(0, 400)
+        assertTrue("SETUP: there is content below", scroll.canScrollVertically(1))
     }
 
     private fun touch(vararg path: Pair<Float, Float>) {
