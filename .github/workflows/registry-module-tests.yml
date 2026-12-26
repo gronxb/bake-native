@@ -1,49 +1,59 @@
-# The own tests of registry modules on Windows itself: started by hand, one run for the modules you name.
-#
-# Everywhere else these tests are only compiled for Windows. Some reach a store of the user, such as Credential
-# Manager. A hosted runner has no user, so BAKE_TEST_USER_SECRETS is set here and in no other file: a test that needs
-# such a store says SKIPPED without it. The run has no secret and keeps no file; its log is the result.
-#
-#   gh workflow run registry-module-tests.yml --ref <branch> -f modules="secure-storage file-system"
+# Not for main. One run by hand for the media values: which comparison pages look different with a finger, or with less
+# motion. It builds the web variants of parity5 and prints lines. No secret, nothing is uploaded.
 name: Registry module tests (Windows)
 
 on:
   workflow_dispatch:
-    inputs:
-      modules:
-        description: Names of modules in registry/modules, with spaces between them
-        type: string
-        required: true
-        default: secure-storage
 
 permissions:
   contents: read
 
 jobs:
-  windows:
-    runs-on: windows-2022
-    timeout-minutes: 30
+  pointer:
+    name: What Chromium says on this machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/node-and-pnpm
+      - run: node tools/ci-browser-packages.ts @bake-native/e2e-tests chromium
+      - run: pnpm --filter @bake-native/e2e-tests exec e2e-web install chromium
+      - run: node tests/e2e/parity5/device-media-plain.ts
+      - run: pnpm exec vitest run tests/e2e/support/reference-browser.test.ts
+
+  diff:
+    name: Pages ${{ matrix.part }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
         with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile # builds @bake-native/compiler, which the test tool loads
-      - name: Rust
-        shell: bash
-        run: rustup toolchain install stable --profile minimal && rustup default stable && cargo --version
-      - name: The modules' own tests
-        shell: bash
-        env:
-          MODULES: ${{ inputs.modules }}
-          BAKE_TEST_USER_SECRETS: '1'
+          persist-credentials: false
+      - uses: ./.github/actions/node-and-pnpm
+      - run: node tools/ci-browser-packages.ts @bake-native/e2e-tests chromium
+      - run: pnpm --filter @bake-native/e2e-tests exec e2e-web install chromium
+      - name: The checker of stylesheets
         run: |
-          set -f
-          args=()
-          for name in $MODULES; do args+=(--module "$name"); done
-          [ ${#args[@]} -gt 0 ] || { echo "name at least one module"; exit 1; }
-          node tools/registry-module-tests.ts --target windows "${args[@]}"
+          lint=$(node --input-type=module -e "
+            import { nativeTool } from './packages/cli/dist/internal.js';
+            console.log('path ' + nativeTool('bake-css-lint'));" | sed -n 's/^path //p')
+          test -x "$lint"
+          echo "BAKE_CSS_LINT=$lint" >> "$GITHUB_ENV"
+      - name: The pages of this part
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          pages=$(node --input-type=module -e "
+            import { ALL, onTarget } from './tests/e2e/parity5/variants.ts';
+            const web = ALL.filter((name) => onTarget(name, 'web'));
+            console.log(web.filter((_, at) => at % 4 === process.env.PART - 1).join(','));")
+          echo "$pages"
+          echo "PAGES=$pages" >> "$GITHUB_ENV"
+      - run: node tests/e2e/parity5/build.ts --targets web --variants "$PAGES"
+      - run: node tests/e2e/parity5/device-media-diff.ts --only "$PAGES"
