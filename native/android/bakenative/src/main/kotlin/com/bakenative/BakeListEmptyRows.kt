@@ -23,6 +23,8 @@ internal class BakeListEmptyRows(
     private val metrics: BakeListMetrics,
     private val slots: BakeListSlots<*, *>,
     private val post: (() -> Unit) -> Unit,
+    /** Tries the rows on the screen without a slot again. True when one still has none. */
+    private val bindAgain: () -> Boolean,
     private val look: () -> Unit,
 ) {
     var choice: BakeEmptyRowChoice? = null
@@ -32,6 +34,9 @@ internal class BakeListEmptyRows(
     private var short = false
     private var toldShort = false
     private var posted = false
+
+    /** A row that is 0 high on the screen has no slot. One may be free when other rows opened or went. */
+    private var waits = false
     private var binds = 0
     private var bindsAtLook = 0
     private var markedAtLook = 0
@@ -43,16 +48,22 @@ internal class BakeListEmptyRows(
     private var chosen = IntArray(0)
     private var shown = IntArray(0)
 
-    /** A slot shows [row] from now on. When it is as high as the row before it, no frame comes. */
-    fun bound(row: Int) {
+    /** A slot shows [row] from now on. When it is as high as the row before it, no frame comes. [isFlat]: it is 0 high still. */
+    fun bound(row: Int, isFlat: Boolean) {
         binds++
-        if (metrics.emptyRows > 0 && !metrics.isMeasured(row)) postLook()
+        val mayBeEmptyNow = isFlat && metrics.rowExtentDp(row) > 0f
+        if (mayBeEmptyNow || (metrics.emptyRows > 0 && !metrics.isMeasured(row))) postLook()
+    }
+
+    /** A row that is 0 high got no slot, or lost it to a higher one. */
+    fun unbound() {
+        waits = true
+        postLook()
     }
 
     /** After a measurement. It ends when a look finds nothing new: the other marked rows are far away. */
     fun measured() {
-        if (metrics.emptyRows == 0) return
-        val moves = metrics.markedRows > 0 && (binds != bindsAtLook || metrics.markedRows != markedAtLook)
+        val moves = (metrics.markedRows > 0 || waits) && (binds != bindsAtLook || metrics.markedRows != markedAtLook)
         if (slots.refused || moves) postLook()
     }
 
@@ -73,6 +84,7 @@ internal class BakeListEmptyRows(
             bindsAtLook = binds
             markedAtLook = metrics.markedRows
             slots.beginTurn()
+            if (waits) waits = bindAgain()
             look()
         }
     }
@@ -80,6 +92,7 @@ internal class BakeListEmptyRows(
     /** Chooses again for the scroll [offset] and tells [changes]. False when the items stay as they are. */
     fun sync(offset: Float, changes: ListUpdateCallback, onBind: ((Int, Int) -> Unit)?): Boolean {
         metrics.emptyRowsChanged = false
+        metrics.awaitedRow = -1
         val old = metrics.shownRows
         short = false
         val size = if (metrics.emptyRows > 0) findShownRows(slots.items.size, offset) else -1
@@ -126,7 +139,7 @@ internal class BakeListEmptyRows(
         var runCount = 0
         var markedCount = 0
         var inView = 0
-        var knowsHeights = true
+        var unknown = -1
         val end = offset + metrics.viewportExtentDp
         // How far the row is from row 0, which an inverted list has at its end.
         var before = 0f
@@ -139,7 +152,7 @@ internal class BakeListEmptyRows(
             if (extent > 0f) {
                 if (top < end && top + extent > offset) {
                     inView++
-                    knowsHeights = knowsHeights && metrics.isMeasured(row)
+                    if (unknown < 0 && !metrics.isMeasured(row)) unknown = row
                 }
                 continue
             }
@@ -158,7 +171,8 @@ internal class BakeListEmptyRows(
         )
         if (answer == -1) return -1
         val chosenCount = if (answer < 0) answer.inv() else answer
-        short = answer < 0 && knowsHeights
+        short = answer < 0 && unknown < 0
+        if (answer < 0) metrics.awaitedRow = unknown
         if (shown.size < count - metrics.emptyRows + chosenCount) shown = IntArray(count)
         var at = 0
         var next = 0

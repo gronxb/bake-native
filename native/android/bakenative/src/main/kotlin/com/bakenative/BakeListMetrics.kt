@@ -80,6 +80,9 @@ internal class BakeListMetrics {
     /** The rows that are 0 high are others than before, or are to be measured again: [BakeListEmptyRows.sync] looks. */
     var emptyRowsChanged = false
 
+    /** A row in view whose height the last choice of the empty rows did not know, or -1. It is made again with that. */
+    var awaitedRow = -1
+
     /** The rows that are items of the RecyclerView, in order. Null: every row is one. */
     var shownRows: IntArray? = null
 
@@ -496,6 +499,7 @@ internal class BakeListMetrics {
         val before = measured[dataRow]
         val next = if (extentDp > 0f) extentDp else EMPTY
         measured[dataRow] = next
+        if (dataRow == awaitedRow) emptyRowsChanged = true
         if (before >= 0f && next > 0f) return
         if (before < 0f) emptyRows--
         if (before == MARKED) markedRows--
