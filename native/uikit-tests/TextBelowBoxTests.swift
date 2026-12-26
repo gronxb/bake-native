@@ -153,7 +153,7 @@ final class TextBelowBoxTests: XCTestCase {
       XCTAssertNil(label.overflowTextView)
     } then: { label in
       XCTAssertEqual(label.bounds.height, 20)
-      XCTAssertEqual(try ink(label), whole)
+      XCTAssertEqual(try self.ink(label), whole)
     }
   }
 
