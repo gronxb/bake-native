@@ -29,12 +29,14 @@ fn cache() -> &'static Mutex<HashMap<PathBuf, Store>> {
 
 pub struct KvStorageModule {
     dir: PathBuf,
+    /// Where an earlier version of this module kept the stores.
+    old: Option<PathBuf>,
 }
 
 impl KvStorageModule {
     /// Stores in `dir` (tests pass a directory of their own).
     pub fn with_dir(dir: PathBuf) -> Self {
-        Self { dir }
+        Self { dir, old: None }
     }
 }
 

@@ -24,7 +24,7 @@ import Foundation
 /// `native.KvStorage`.
 public final class KvStorageModule: KvStorageSpec {
   /// The suite names' prefix: "<bundle id>.bakenative.kv." (tests pass one of their own).
-  private let suitePrefix: String
+  let suitePrefix: String
 
   public init(suitePrefix: String? = nil) {
     self.suitePrefix = suitePrefix ?? "\(Bundle.main.bundleIdentifier ?? "bakenative.app").bakenative.kv."
