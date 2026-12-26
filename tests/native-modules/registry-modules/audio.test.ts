@@ -191,6 +191,12 @@ describe('Audio registry module on web', () => {
     assert.equal(events.length, beforeCount);
   });
 
+  test('both web modules read an address with the same text', () => {
+    const shared = (file: string) =>
+      /\n\/\/ The part up to the line `end`[^]*?\n\/\/ end\n/.exec(readFileSync(join(repo, 'registry/modules', file), 'utf8'))![0];
+    assert.equal(shared('audio/Audio.web.ts'), shared('file-system/FileSystem.web.ts'));
+  });
+
   test('an address that could mean another file is refused, and what plays goes on', async () => {
     installFakeBrowserAudio();
     await audioMod.load('https://example.com/track.mp3');

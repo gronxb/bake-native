@@ -115,6 +115,8 @@ public enum BakeFileAddress {
     guard rest.dropFirst().first == slash else { return rest }
     let behind = rest.dropFirst(2)
     let host = String(decoding: behind.prefix { $0 != slash }, as: UTF8.self)
+    // The URL standard takes a drive there as the first name of the path.
+    if isDrive(Array(host.utf8)) { return rest.dropFirst() }
     guard host.isEmpty || host.lowercased() == "localhost" else {
       throw Refused("a file: address cannot name another host")
     }
@@ -223,6 +225,10 @@ fn path_start(rest: &str) -> Result<usize, &'static str> {
         return if rest.starts_with('/') { Ok(0) } else { Err(FORM) };
     };
     let host = behind.split('/').next().unwrap_or_default();
+    // The URL standard takes a drive there as the first name of the path.
+    if is_drive(host) {
+        return Ok(1);
+    }
     if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
         return Err("a file: address cannot name another host");
     }

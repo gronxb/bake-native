@@ -24,10 +24,26 @@ object BakeFileAddress {
         return i
     }
 
+    /** The URL standard reads half of a surrogate pair as U+FFFD. `toByteArray` would write `?`, which is another name. */
+    private fun wholeLetters(address: String): String {
+        if (address.none(Char::isSurrogate)) return address
+        val text = StringBuilder(address)
+        var i = 0
+        while (i < text.length) {
+            if (i + 1 < text.length && Character.isSurrogatePair(text[i], text[i + 1])) {
+                i += 2
+                continue
+            }
+            if (text[i].isSurrogate()) text.setCharAt(i, '\uFFFD')
+            i += 1
+        }
+        return text.toString()
+    }
+
     /** The path that the `file:` address [source] names. One without `%` and dot segments is only cut. */
     fun path(source: String): String {
         if (!isAddress(source)) throw Refused("not a file: address")
-        val address = source.substring(start(source))
+        val address = wholeLetters(source.substring(start(source)))
         for (i in 5 until address.length) {
             when (address[i]) {
                 '#', '?' -> throw Refused("write # as %23, ? as %3F")
@@ -124,6 +140,8 @@ object BakeFileAddress {
         if (!address.startsWith("//", 5)) return 5
         val slash = address.indexOf('/', 7)
         val host = if (slash < 0) address.substring(7) else address.substring(7, slash)
+        // The URL standard takes a drive there as the first name of the path.
+        if (isDrive(host)) return 6
         if (host.isNotEmpty() && !host.equals("localhost", ignoreCase = true)) {
             throw Refused("a file: address cannot name another host")
         }
