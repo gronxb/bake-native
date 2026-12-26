@@ -395,6 +395,7 @@ const STEPS = {
         'packages/cli/test/lazy-chunks.test.ts',
         'packages/cli/test/vite-config.test.ts',
         'packages/cli/test/native-dev.test.ts',
+        'packages/cli/test/greenfield-mac.test.ts',
         '--maxWorkers=2',
       ],
       { env: { BAKE_HEADLESS: debugBinary('bake_headless'), BAKE_CSS_LINT: debugBinary('bake-css-lint') } },

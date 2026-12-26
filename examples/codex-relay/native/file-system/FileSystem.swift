@@ -21,6 +21,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
 
   private let fm: FileManager
   private let tempURL: URL
+  private let folders: [URL]
   private let downloader: Downloader
 
   public init(
@@ -31,6 +32,12 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     downloader: Downloader? = nil
   ) {
     self.fm = fileManager
+    #if os(macOS)
+    let own = AppDirectories.current
+    let docs = documentDirectory ?? own.documents
+    let cache = cacheDirectory ?? own.cache
+    let temp = tempDirectory ?? own.temporary
+    #else
     let docs = documentDirectory
       ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
       ?? fileManager.temporaryDirectory
@@ -38,6 +45,8 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       ?? fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
       ?? fileManager.temporaryDirectory
     let temp = tempDirectory ?? fileManager.temporaryDirectory
+    #endif
+    self.folders = [docs, cache, temp]
     self.tempURL = temp
     self.downloader = downloader ?? { request in try await URLSession.shared.download(for: request) }
     self.documentDirectory = Self.ensureTrailingSlash(docs.absoluteString)
@@ -68,7 +77,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       return Self.fileInfo(for: dest, fm: fm)
     }
 
-    let source = try Self.resolveFileURL(uri)
+    let source = try fileURL(uri)
     var isDir: ObjCBool = false
     guard fm.fileExists(atPath: source.path, isDirectory: &isDir) else {
       throw BakeNativeModuleError(code: "E_NOT_FOUND", "FileSystem.toTempFile: \"\(uri)\" does not exist")
@@ -88,12 +97,12 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
   }
 
   public func getInfo(uri: String) async throws -> FileInfo {
-    let url = try Self.resolveFileURL(uri)
+    let url = try fileURL(uri)
     return Self.fileInfo(for: url, fm: fm)
   }
 
   public func readAsString(uri: String, options: ReadOptions?) async throws -> String {
-    let url = try Self.resolveFileURL(uri)
+    let url = try fileURL(uri)
     let data: Data
     do {
       data = try Data(contentsOf: url)
@@ -113,7 +122,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
   }
 
   public func writeAsString(uri: String, content: String, options: WriteOptions?) async throws {
-    let url = try Self.resolveFileURL(uri)
+    let url = try fileURL(uri)
     let data: Data
     switch options?.encoding ?? .utf8 {
     case .utf8:
@@ -125,6 +134,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       }
       data = decoded
     }
+    try keepAppFolders(url, "writeAsString", uri)
     do {
       try replace(url) { try data.write(to: $0) }
     } catch {
@@ -133,11 +143,12 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
   }
 
   public func delete(uri: String, options: DeleteOptions?) async throws {
-    let url = try Self.resolveFileURL(uri)
+    let url = try fileURL(uri)
     if !fm.fileExists(atPath: url.path) {
       if options?.idempotent == true { return }
       throw BakeNativeModuleError(code: "E_NOT_FOUND", "FileSystem.delete: \"\(uri)\" does not exist")
     }
+    try keepAppFolders(url, "delete", uri)
     do {
       try fm.removeItem(at: url)
     } catch {
@@ -146,8 +157,8 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
   }
 
   public func copy(from: String, to: String) async throws {
-    let src = try Self.resolveFileURL(from)
-    let dst = try Self.resolveFileURL(to)
+    let src = try fileURL(from)
+    let dst = try fileURL(to)
     var isDir: ObjCBool = false
     guard fm.fileExists(atPath: src.path, isDirectory: &isDir) else {
       throw BakeNativeModuleError(code: "E_NOT_FOUND", "FileSystem.copy: \"\(from)\" does not exist")
@@ -155,6 +166,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     if src.standardizedFileURL.path == dst.standardizedFileURL.path {
       return
     }
+    try keepAppFolders(dst, "copy", to)
     if isDir.boolValue && Self.isIn(dst, src) {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.copy: cannot copy directory \"\(from)\" into itself \"\(to)\"")
     }
@@ -169,8 +181,8 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
   }
 
   public func move(from: String, to: String) async throws {
-    let src = try Self.resolveFileURL(from)
-    let dst = try Self.resolveFileURL(to)
+    let src = try fileURL(from)
+    let dst = try fileURL(to)
     var isDir: ObjCBool = false
     guard fm.fileExists(atPath: src.path, isDirectory: &isDir) else {
       throw BakeNativeModuleError(code: "E_NOT_FOUND", "FileSystem.move: \"\(from)\" does not exist")
@@ -178,6 +190,8 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     if src.standardizedFileURL.path == dst.standardizedFileURL.path {
       return
     }
+    try keepAppFolders(src, "move", from)
+    try keepAppFolders(dst, "move", to)
     if isDir.boolValue && Self.isIn(dst, src) {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.move: cannot move directory \"\(from)\" into itself \"\(to)\"")
     }
@@ -192,7 +206,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
   }
 
   public func makeDirectory(uri: String, options: MakeDirOptions?) async throws {
-    let url = try Self.resolveFileURL(uri)
+    let url = try fileURL(uri)
     var isDir: ObjCBool = false
     if fm.fileExists(atPath: url.path, isDirectory: &isDir) {
       if isDir.boolValue { return }
@@ -206,7 +220,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
   }
 
   public func readDirectory(uri: String) async throws -> [String] {
-    let url = try Self.resolveFileURL(uri)
+    let url = try fileURL(uri)
     var isDir: ObjCBool = false
     guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else {
       throw BakeNativeModuleError(code: "E_NOT_FOUND", "FileSystem.readDirectory: \"\(uri)\" does not exist")
@@ -230,7 +244,8 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
           let host = remote.host, !host.isEmpty else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.downloadFile: \"\(url)\" must be an http:// or https:// URL")
     }
-    let dest = try Self.resolveFileURL(to)
+    let dest = try fileURL(to)
+    try keepAppFolders(dest, "downloadFile", to)
     var request = URLRequest(url: remote)
     if let headers = options?.headers {
       for (k, v) in headers {
@@ -259,6 +274,29 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     return DownloadResult(uri: dest.absoluteString, status: status, headers: outHeaders)
   }
 
+  /// Where `uri` is. An app finds its folders there from the start, so on macOS a call that names something in
+  /// one makes that folder first. When that fails, the call itself says why.
+  private func fileURL(_ uri: String) throws -> URL {
+    let url = try Self.resolveFileURL(uri)
+    #if os(macOS)
+    try? AppDirectories.create(folders, for: url)
+    #endif
+    return url
+  }
+
+  /// An app never loses a folder that it has from the start: neither the folder nor one above it is deleted,
+  /// moved or replaced.
+  private func keepAppFolders(_ url: URL, _ call: String, _ uri: String) throws {
+    if hasAppFolder(url) {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.\(call): \"\(uri)\" is a folder of the app, or has one in it")
+    }
+  }
+
+  /// `url` is a folder of the app or one above it. Follows links, and only looks.
+  func hasAppFolder(_ url: URL) -> Bool {
+    folders.contains { Self.isIn($0.appendingPathComponent("in it"), url) }
+  }
+
   /// How the name of a file starts that is not complete yet. An app that is killed can leave one.
   private static let part = ".bake-part-"
   private static let busy = BusyFiles()
@@ -278,10 +316,10 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     guard let folder = realPath(folder) else { return false }
     var parent = url.standardizedFileURL.deletingLastPathComponent()
     while parent.path != "/" {
-      if let path = realPath(parent) { return "\(path)/".hasPrefix("\(folder)/") }
+      if let path = realPath(parent) { return "\(path)/".hasPrefix(folder == "/" ? "/" : "\(folder)/") }
       parent.deleteLastPathComponent()
     }
-    return false
+    return folder == "/"
   }
 
   /// Follows every link and gives each name the case that it has on the disk.

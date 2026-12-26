@@ -56,6 +56,40 @@ final class FileSystemTests: XCTestCase {
     XCTAssertTrue(tmp.hasPrefix("file://") && tmp.hasSuffix("/"))
   }
 
+  #if os(macOS)
+  /// Only compares paths: the folders of a real app are neither made nor read.
+  func testAMacAppGetsFoldersOfItsOwnAndNotThoseOfTheUser() {
+    let real = FileSystemModule()
+    let own = AppDirectories.current
+    XCTAssertEqual(real.documentDirectory, own.documents.absoluteString)
+    XCTAssertEqual(real.cacheDirectory, own.cache.absoluteString)
+    XCTAssertEqual(real.tempDirectory, own.temporary.absoluteString)
+  }
+
+  func testAFolderOfTheAppIsMadeByTheFirstCallThatNamesSomethingInIt() async throws {
+    let fm = FileManager.default
+    let fresh = root.appendingPathComponent("fresh", isDirectory: true)
+    let docs = fresh.appendingPathComponent("docs", isDirectory: true)
+    let cache = fresh.appendingPathComponent("cache", isDirectory: true)
+    let app = FileSystemModule(
+      documentDirectory: docs, cacheDirectory: cache, tempDirectory: fresh.appendingPathComponent("tmp", isDirectory: true))
+    _ = try await app.getInfo(uri: fresh.absoluteString)
+    _ = try await app.getInfo(uri: fresh.appendingPathComponent("other").absoluteString)
+    XCTAssertFalse(fm.fileExists(atPath: fresh.path), "neither a constant nor a path outside makes a folder")
+
+    let empty = try await app.readDirectory(uri: app.documentDirectory)
+    XCTAssertEqual(empty, [])
+    XCTAssertFalse(fm.fileExists(atPath: cache.path))
+    try await app.makeDirectory(uri: "\(app.cacheDirectory)images", options: nil)
+    let images = try await app.readDirectory(uri: app.cacheDirectory)
+    XCTAssertEqual(images, ["images"])
+
+    try fm.removeItem(at: cache)
+    let back = try await app.getInfo(uri: app.cacheDirectory)
+    XCTAssertTrue(back.exists, "a cleaned cache folder comes back")
+  }
+  #endif
+
   func testWriteReadInfoBase64AndTempHandoff() async throws {
     let docs = try XCTUnwrap(try m.invoke("documentDirectory") as? String)
     let file = "\(docs)nested/notes.txt"
@@ -358,6 +392,42 @@ final class FileSystemTests: XCTestCase {
     }
     let text = try await m.invokeAsync("readAsString", ["\(uri)a/b/b/deep.txt"]) as? String
     XCTAssertEqual(text, "deep")
+  }
+
+  /// The folders an app starts with stay, and so does what is in them. `root` has all three.
+  /// Every call here gets a path inside `root`: a call that is not refused deletes what it is given.
+  func testNoCallTakesAwayAFolderOfTheApp() async throws {
+    let start = ["documentDirectory", "cacheDirectory", "tempDirectory"].compactMap { try? m.invoke($0) as? String }
+    let (_, uri) = try folder()
+    _ = try await m.invokeAsync("writeAsString", ["\(uri)file.txt", "file"])
+    for folder in start { _ = try await m.invokeAsync("writeAsString", ["\(folder)kept.txt", "kept"]) }
+    let upper = start[0].dropLast(5) + "DOCS"
+    for taken in start + [root.absoluteString, "\(start[0])../docs", String(upper)] {
+      await assertCode("E_ARGUMENT", "delete \(taken)") { try await self.m.invokeAsync("delete", [taken]) }
+      await assertCode("E_ARGUMENT", "move \(taken)") { try await self.m.invokeAsync("move", [taken, "\(uri)moved"]) }
+      for call in ["copy", "move"] {
+        await assertCode("E_ARGUMENT", "\(call) to \(taken)") {
+          try await self.m.invokeAsync(call, ["\(uri)file.txt", taken])
+        }
+      }
+      await assertCode("E_ARGUMENT", "write \(taken)") { try await self.m.invokeAsync("writeAsString", [taken, "x"]) }
+      // Refused before anything is asked: nothing listens there.
+      await assertCode("E_ARGUMENT", "download \(taken)") {
+        try await self.m.invokeAsync("downloadFile", ["http://127.0.0.1:9/x", taken])
+      }
+    }
+    for folder in start {
+      let text = try await m.invokeAsync("readAsString", ["\(folder)kept.txt"]) as? String
+      XCTAssertEqual(text, "kept", folder)
+      _ = try await m.invokeAsync("delete", ["\(folder)kept.txt"])
+    }
+    // To copy one of them is fine.
+    _ = try await m.invokeAsync("copy", [start[2], "\(uri)copy"])
+    _ = try await m.invokeAsync("delete", ["\(uri)copy"])
+    // The root of the disk is asked about and never given to a call.
+    XCTAssertTrue(m.hasAppFolder(URL(fileURLWithPath: "/")))
+    XCTAssertFalse(m.hasAppFolder(root.appendingPathComponent("doc")))
+    XCTAssertFalse(m.hasAppFolder(root.appendingPathComponent("docs/x")))
   }
 
   func testBadUrisUrlsAndSpecArgumentsFailClosed() async throws {
