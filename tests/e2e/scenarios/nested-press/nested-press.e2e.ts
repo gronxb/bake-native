@@ -53,8 +53,13 @@ for (const id of ['nested-press', 'nested-press-react'] as const) {
       for (const testId of ['row-of-off', 'off-row', 'off']) {
         const at = await middle(testId);
         await screen.tapAt(at);
-        // Held long enough for a long press.
-        if (isDesktop(platform)) await screen.swipe({ from: at, to: at, duration: 1200 });
+        // Held long enough for a long press. The browser's longPress waits until its element is enabled.
+        if (isWeb(platform)) {
+          await browser.mouse.move(at.x, at.y);
+          await browser.mouse.down();
+          await new Promise((held) => setTimeout(held, 1200));
+          await browser.mouse.up();
+        } else if (isDesktop(platform)) await screen.swipe({ from: at, to: at, duration: 1200 });
         else await screen.getByTestId(testId).longPress({ duration: 1200 });
         await expect(state, testId + ' presses nothing').toHaveText('pressed 0 at rest');
       }
