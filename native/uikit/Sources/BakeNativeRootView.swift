@@ -358,6 +358,7 @@ public final class BakeNativeRootView: UIView {
     didSet {
       if let doc {
         doc.use { core in bake_native_doc_set_external_chrome(core, fitsContent ? 0 : 1, fitsContent ? 0 : 1) }
+        doc.use { core in bake_native_doc_set_wraps_content(core, fitsContent ? 1 : 0) }
       }
       if fitsContent {
         backgroundColor = .clear
@@ -365,6 +366,12 @@ public final class BakeNativeRootView: UIView {
       }
       syncPageContainerHierarchy()
       updateSafeAreaAndLayoutIfNeeded()
+      // The size of the root may stay the same, and no layout would follow.
+      if let doc, viewportSize.width > 0, viewportSize.height > 0 {
+        _ = doc.use { core in bake_native_doc_commit(core, Float(viewportSize.width), Float(viewportSize.height)) }
+        _ = settlePendingLayoutUpdates(doc: doc)
+        syncPostCommitChrome()
+      }
     }
   }
   public var scrollsPage: Bool = true {

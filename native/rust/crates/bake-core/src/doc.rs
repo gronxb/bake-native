@@ -211,6 +211,8 @@ pub struct DocCore {
     unreported_scrolls: Vec<u64>,
     page_background: page_background::PageBackground,
     page_style: Option<page_style::PageStyle>,
+    /// See `set_wraps_content`.
+    wraps_content: bool,
     pub dpr: f32,
     pub dark_mode: bool,
     pub locale: String,
@@ -292,6 +294,7 @@ impl DocCore {
             unreported_scrolls: Vec::new(),
             page_background: Default::default(),
             page_style: None,
+            wraps_content: false,
             dpr: 1.0,
             dark_mode: false,
             locale: "en".to_owned(),

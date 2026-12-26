@@ -72,6 +72,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize();
+    fn Java_com_bakenative_BakeNativeRootView_nativeSetWrapsContent();
     fn Java_com_bakenative_BakeNativeRootView_nativeSettlePromise();
     fn Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate();
     fn Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber();
@@ -149,6 +150,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeSetScrollOffset", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset),
             (c"nativeSetStylesheet", c"(JLjava/lang/String;Ljava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet),
             (c"nativeSetViewIntrinsicSize", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize),
+            (c"nativeSetWrapsContent", c"(JZ)V", Java_com_bakenative_BakeNativeRootView_nativeSetWrapsContent),
             (c"nativeSettlePromise", c"(JJZLjava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSettlePromise),
             (c"nativeStartHermesAndHydrate", c"(J[BFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate),
             (c"nativeTakeGlobalNumber", c"(JLjava/lang/String;D)D", Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber),

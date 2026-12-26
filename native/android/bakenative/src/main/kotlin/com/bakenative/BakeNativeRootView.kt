@@ -325,6 +325,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             if (nativeHandle != 0L) {
                 syncEnvironmentFromContext()
                 nativeSetExternalChrome(nativeHandle, !fitsContent, !fitsContent)
+                nativeSetWrapsContent(nativeHandle, fitsContent)
             }
         }
     }
@@ -595,6 +596,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?
     @PublishedApi internal external fun nativeSetExternalChrome(handle: Long, externalHeader: Boolean, externalTabBar: Boolean)
+    @PublishedApi internal external fun nativeSetWrapsContent(handle: Long, wraps: Boolean)
     @PublishedApi internal external fun nativeSetRootScrollOffset(handle: Long, xDp: Float, yDp: Float)
     @PublishedApi internal external fun nativeSetScreen(handle: Long, screen: String?)
     @PublishedApi internal external fun nativeSetScreenGroup(handle: Long, group: String?)
