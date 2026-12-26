@@ -323,6 +323,8 @@ impl DocCore {
                     if !self.font_keeps_layout(node) {
                         self.layout_state.invalidate();
                     }
+                    // PLANTED FAULT, never merge: the room and the line of the old font stay.
+                    self.layout.rooms.outlive((*node).layout_id);
                 }
             }
             if (*node).kind == Tag::TextInput {

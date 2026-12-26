@@ -37,6 +37,8 @@ pub(crate) struct Room {
 pub(crate) struct Rooms {
     /// Grows with each change of the tree, whatever it is: a layout, a style, a content or a place in the tree.
     changes: u64,
+    /// PLANTED FAULT: the leaves whose kept room outlives a new font.
+    over_font: Vec<LayoutNodeId>,
     /// By the index in a `LayoutNodeId`, with the whole id and `changes + 1` at that time. 0: nothing kept.
     kept: Vec<(u64, u64, Room)>,
     #[cfg(test)]
@@ -44,6 +46,13 @@ pub(crate) struct Rooms {
 }
 
 impl Rooms {
+    /// PLANTED FAULT. Only for a leaf that asked before.
+    pub(crate) fn outlive(&mut self, id: LayoutNodeId) {
+        if self.kept.get(slot(id)).is_some_and(|kept| kept.0 == u64::from(id)) {
+            self.over_font.push(id);
+        }
+    }
+
     pub(super) fn forget(&mut self) {
         self.changes += 1;
     }
@@ -57,7 +66,8 @@ fn slot(id: LayoutNodeId) -> usize {
 impl TaffyLayout {
     pub(crate) fn kept_room(&self, id: LayoutNodeId) -> Option<Room> {
         let &(of, at, room) = self.rooms.kept.get(slot(id))?;
-        (of == u64::from(id) && at == self.rooms.changes + 1).then_some(room)
+        let outlives = self.rooms.over_font.contains(&id);
+        (of == u64::from(id) && (outlives || at == self.rooms.changes + 1)).then_some(room)
     }
 
     /// Keeps the room until the tree changes. The next layout measures the content in any case, as nobody says which
