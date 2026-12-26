@@ -66,18 +66,6 @@ unsafe fn has_own_text(n: &Node) -> bool {
         || n.children.iter().any(|&c| !c.is_null() && !(*c).removed && is_text_run(&*c) && inked((*c).text.as_deref()))
 }
 
-/// `text-shadow` is inherited, and a text run has no CSS style of its own.
-unsafe fn has_text_shadow(n: &Node) -> bool {
-    let mut cur: *const Node = n;
-    while let Some(node) = cur.as_ref() {
-        if node.css_computed.as_deref().is_some_and(|s| !s.fx.text_shadow.is_empty()) {
-            return true;
-        }
-        cur = node.parent;
-    }
-    false
-}
-
 impl DocCore {
     /// What `n` draws; empty only when it paints nothing.
     pub(super) unsafe fn dump_paints(&self, n: &Node) -> Vec<&'static str> {
@@ -96,7 +84,8 @@ impl DocCore {
             kinds.push("outline");
         }
         if has_own_text(n) {
-            kinds.push(if has_text_shadow(n) { "text-shadow" } else { "text" });
+            let shadow = !crate::text_extras::inherited_text_shadow(n).is_empty();
+            kinds.push(if shadow { "text-shadow" } else { "text" });
         }
         // Generated boxes are not dump nodes: their element answers for them.
         let generated = |c: &Node| matches!(c.generated, Some(GeneratedKind::Before | GeneratedKind::After));

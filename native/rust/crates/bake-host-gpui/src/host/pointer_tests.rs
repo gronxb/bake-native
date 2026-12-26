@@ -409,28 +409,39 @@ fn a_pressable_that_fills_a_modal_is_clicked_as_any_other() {
 #[test]
 fn hit_test_a11y_keys_in_window_resolves_painted_tabbar_over_page_content() {
     let mut host = BakeDesktopHost::new(400.0, 600.0, 1.0);
-    host.load_stylesheet("body { margin: 0 } .page { width: 400px; height: 600px }");
+    host.load_stylesheet(
+        "body { margin: 0 } \
+         .page { width: 400px; height: 600px } \
+         .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 900; display: flex; flex-direction: row; height: 57px; box-sizing: border-box; } \
+         .tab { flex: 1 1 0; }",
+    );
     let js = format!(
         r#"
         var root = __bn.root();
         var page = __bn.create({view});
         __bn.className(page, "page");
         __bn.insert(root, page, null);
-        var tb = __bn.createCustom({tabbar});
-        __bn.customPayload(tb, JSON.stringify({{
-            tabs: [
-                {{ id: "controls", title: "Controls" }},
-                {{ id: "about", title: "About" }}
-            ],
-            selected: "controls"
-        }}));
+        var tb = __bn.create({view});
+        __bn.className(tb, "tabs");
+        __bn.attr(tb, "role", "tablist");
+        var controls = __bn.create({view});
+        __bn.className(controls, "tab");
+        __bn.attr(controls, "role", "tab");
+        __bn.attr(controls, "aria-label", "Controls");
+        __bn.attr(controls, "aria-selected", "true");
+        __bn.insert(tb, controls, null);
+        var about = __bn.create({view});
+        __bn.className(about, "tab");
+        __bn.attr(about, "role", "tab");
+        __bn.attr(about, "aria-label", "About");
+        __bn.attr(about, "aria-selected", "false");
+        __bn.insert(tb, about, null);
         __bn.insert(page, tb, null);
         __bn.commit();
         "#,
         view = Tag::View as u32,
-        tabbar = bake_core::custom_view::CUSTOM_TYPE_TABBAR,
     );
-    host.boot_hermes_and_eval(js.as_bytes(), "chrome_hit_a11y.js")
+    host.boot_hermes_and_eval(js.as_bytes(), "css_tabbar_hit_a11y.js")
         .expect("eval");
     host.build_scene(400.0, 600.0, 1.0);
 
@@ -449,16 +460,14 @@ fn hit_test_a11y_keys_in_window_resolves_painted_tabbar_over_page_content() {
     }
     let tablist = find_by_role(&tree, "tablist", "").expect("tablist in a11y tree");
     let about = find_by_role(tablist, "tab", "About").expect("About tab in a11y tree");
-    assert!(crate::a11y::is_chrome_part_key(about.node_key));
-    let bar_key = tablist.node_key;
     let page_top = 28.0;
     let cx = about.frame.x + about.frame.w * 0.5;
     let cy = page_top + about.frame.y + about.frame.h * 0.5;
     let keys = host.hit_test_a11y_keys_in_window(cx, cy, page_top);
     assert_eq!(
         keys.first().copied(),
-        Some(bar_key),
-        "painted tab bar item must hit its bar node key instead of page content behind it"
+        Some(about.node_key),
+        "fixed CSS tab bar item must hit its tab node key over page content behind it"
     );
 }
 
@@ -529,6 +538,65 @@ fn hit_test_a11y_keys_respects_stacking_order_and_overflow_hidden_clipping() {
     let back_keys = host.hit_test_a11y_keys_in_window(60.0, 220.0 + page_top, page_top);
     let back_ptr = unsafe { host.doc.hit_test(160.0, 220.0) };
     assert_eq!(back_keys.first().copied(), Some(crate::a11y::node_key_of(back_ptr as usize)));
+}
+
+/// The rows of `bake-core/tests/focus_visible.rs` a desktop host reports itself.
+#[test]
+fn a_dialog_shows_its_first_focus_on_load_and_from_a_key_but_not_from_a_click() {
+    let mut host = BakeDesktopHost::new(320., 480., 1.);
+    host.load_stylesheet(
+        "body { margin: 0 } .button { width: 80px; height: 40px }
+         bake-modal:not([open]) { display: none }
+         bake-modal { position: fixed; inset: 0; margin: 0; padding: 0; width: 100vw; height: 100vh }",
+    );
+    let js = format!(
+        r#"
+        function button(parent) {{
+            var n = __bn.create({view});
+            __bn.className(n, "button");
+            __bn.attr(n, "tabindex", "0");
+            __bn.handlers(n, {press});
+            __bn.insert(parent, n, null);
+            return n;
+        }}
+        var root = __bn.root(), first = button(root), trigger = button(root), dialog = __bn.create({modal}), open = false;
+        __bn.attr(dialog, "data-bake-level", "1");
+        __bn.attr(dialog, "aria-modal", "true");
+        __bn.insert(root, dialog, null);
+        button(dialog);
+        function toggle() {{
+            if (open) __bn.hideOverlay(dialog); else __bn.showModal(dialog);
+            open = !open;
+            __bn.attr(dialog, "open", open ? "true" : null);
+            __bn.commit();
+        }}
+        globalThis.__bnDispatch = function (key, type) {{ if (type === "press") toggle(); return 1; }};
+        __bn.commit();
+        toggle();
+        "#,
+        view = Tag::View as u32, modal = Tag::Modal as u32, press = HANDLER_PRESS,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "dialog_focus.js").expect("eval");
+    host.build_scene(320., 480., 1.);
+    let dialog = host.doc.overlays.top_modal().expect("open on load");
+    let page = unsafe { &(*host.doc.root).children };
+    let (first, trigger, close) = (page[0], page[1], unsafe { (&(*dialog).children)[0] });
+    let click = |host: &mut BakeDesktopHost, y: f32| {
+        host.handle_pointer_down(10., y);
+        host.handle_pointer_up(10., y);
+        host.handle_click(10., y);
+    };
+    assert_eq!((host.doc.input.focused, host.doc.input.focus_visible), (close, true), "on load");
+
+    // Close already had focus, so the click moved none: what gets focus next still shows it.
+    click(&mut host, 10.);
+    assert_eq!((host.doc.input.focused, host.doc.input.focus_visible), (first, true), "closed after load");
+    click(&mut host, 50.);
+    assert_eq!((host.doc.input.focused, host.doc.input.focus_visible), (close, false), "from a click");
+    click(&mut host, 10.);
+    assert_eq!((host.doc.input.focused, host.doc.input.focus_visible), (trigger, false), "closed by a click");
+    host.handle_key_down("enter", false);
+    assert_eq!((host.doc.input.focused, host.doc.input.focus_visible), (close, true), "from a key");
 }
 
 #[test]

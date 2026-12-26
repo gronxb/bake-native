@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-host-layout-octane",
+  "private": true,
+  "type": "module",
+  "description": "The Octane version of ../react. onLayout after a layout that no JavaScript asked for. tests/e2e/scenarios/layout-events/host-layout.e2e.ts drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

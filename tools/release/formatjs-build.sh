@@ -10,11 +10,16 @@ test "$(git rev-parse HEAD)" = "$FORMATJS_COMMIT"
 test "$(tr -d '\r\n' < native/hermes/version.txt)" = 2.3.3
 sdk=native/hermes/package
 rust=crates/intl_hermes/BUILD.bazel
-git diff --exit-code HEAD -- "$rust" "$sdk/BUILD.bazel" "$sdk/dist.bzl"
+words=crates/intl_segmenter
+git diff --exit-code HEAD -- "$rust" "$sdk/BUILD.bazel" "$sdk/dist.bzl" "$words"
 cp "$rust" "$out/rust.bazel"
 cp "$sdk/BUILD.bazel" "$out/sdk.bazel"
 cp "$sdk/dist.bzl" "$out/dist.bzl"
-trap 'cp "$out/rust.bazel" "$rust"; cp "$out/sdk.bazel" "$sdk/BUILD.bazel"; cp "$out/dist.bzl" "$sdk/dist.bzl"' EXIT
+trap 'cp "$out/rust.bazel" "$rust"; cp "$out/sdk.bazel" "$sdk/BUILD.bazel"; cp "$out/dist.bzl" "$sdk/dist.bzl"; git checkout -q HEAD -- "$words"' EXIT
+
+# Break words between Hangul and digits, Latin or punctuation, as ICU and browsers do.
+# The patch brings its own tests; every target takes the library from this one source.
+git apply "$script_dir/patches/formatjs-hangul-words.patch"
 
 # Upstream's package rules name :with_compiled_data explicitly, so setting
 # //crates/intl_data:compiled=false alone would still ship embedded data.
@@ -67,6 +72,7 @@ pkg_tar(
 EOF
 
 args=(-c opt --extra_toolchains=@androidndk//:all --jobs=3 --nokeep_going)
+bazel test "${args[@]}" --test_output=errors "//$words:intl_segmenter_test"
 bazel build "${args[@]}" "//$sdk:bake_android" "//$sdk:bake_apple" "//$sdk:bake_windows" \
   //crates/intl_{pluralrules,listformat,displaynames,numberformat,relativetimeformat}:locale_data
 bin=$(bazel info "${args[@]}" bazel-bin)

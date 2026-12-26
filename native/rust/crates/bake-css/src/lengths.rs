@@ -1,5 +1,7 @@
 //! Specified lengths, `calc()`, `min()`, `max()`, `clamp()` and nested math expressions.
 
+use std::cell::Cell;
+
 use crate::math_expr::{MAX_MATH_DEPTH, MathExpr, MathId};
 use crate::text::{self, array_max, array_min, is_ws, smax, smin};
 use crate::types::Length;
@@ -152,7 +154,7 @@ impl SpecExpr {
     /// Returns `Some(Length::Px | Percent | Calc)` preserving exact values/signs when linear or
     /// pure-px/pure-percent, and `None` for non-linear percentage-dependent math (without interning).
     pub fn probe_linear(&self) -> Option<Length> {
-        let probe = LenCtx { em: 16.0, rem: 16.0, vw: 800.0, vh: 600.0 };
+        let probe = LenCtx::new(16.0, 16.0, 800.0, 600.0);
         match probe.eval_spec(self).simplify() {
             MathExpr::Linear { px, percent } => {
                 if !self.has_pct() {
@@ -211,17 +213,39 @@ impl LenSpec {
 }
 
 /// What em/rem/viewport units resolve against.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub(crate) struct LenCtx {
-    pub em: f64,
+    em: f64,
     pub rem: f64,
     pub vw: f64,
     pub vh: f64,
+    em_read: Cell<bool>,
 }
 
 impl LenCtx {
+    pub fn new(em: f64, rem: f64, vw: f64, vh: f64) -> LenCtx {
+        LenCtx { em, rem, vw, vh, em_read: Cell::new(false) }
+    }
+
+    fn em(&self) -> f64 {
+        self.em_read.set(true);
+        self.em
+    }
+
+    /// Some length so far needed the element's font size. This is the one definition of it: `em` is read nowhere else.
+    pub fn em_was_read(&self) -> bool {
+        self.em_read.get()
+    }
+
+    /// A length whose percentages are of the element's own font size (`line-height`, `letter-spacing`).
+    pub fn of_font_size(&self, s: &LenSpec) -> Option<f64> {
+        let length = self.length(s);
+        if s.has_pct() { length.resolve(Some(self.em())) } else { length.resolve(None) }
+    }
+
     pub fn px(&self, l: &Lin) -> f64 {
-        l.px + l.em * self.em + l.rem * self.rem + l.vw * self.vw / 100.0 + l.vh * self.vh / 100.0
+        let em = if l.em == 0.0 { 0.0 } else { l.em * self.em() };
+        l.px + em + l.rem * self.rem + l.vw * self.vw / 100.0 + l.vh * self.vh / 100.0
             + l.vmin * smin(self.vw, self.vh) / 100.0
             + l.vmax * smax(self.vw, self.vh) / 100.0
     }

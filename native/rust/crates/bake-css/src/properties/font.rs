@@ -2,10 +2,10 @@
 
 use cssparser::{Parser, Token};
 
-use crate::lengths::{self, NON_NEG, parse_number};
+use crate::lengths::{self, LenSpec, Lin, NON_NEG, parse_number};
 use crate::text;
 
-use super::spec::{FontSizeSpec, WeightSpec};
+use super::spec::{FontSizeSpec, Spec, WeightSpec};
 
 /// The keyword factors of [`font_size_keyword`] (sizes at a 16px default), xx-small to
 /// xxx-large.
@@ -25,6 +25,47 @@ pub(crate) fn keyword_font_size(factor: f64, medium: f64) -> f64 {
     match KEYWORD_FACTORS.iter().position(|&f| f == factor) {
         Some(k) if !(9.0..=16.0).contains(&medium) => (KEYWORD_SCALE[k] * medium).max(6.0),
         _ => factor * medium,
+    }
+}
+
+/// The factor of `medium` that a size keeps when it is `relative` times its parent's size (`1.2em`,
+/// `120%`). None when the size is absolute (`relative` is None) or the parent's size is.
+pub fn inherited_keyword_factor(parent: Option<f64>, relative: Option<f64>) -> Option<f64> {
+    Some(parent? * relative?)
+}
+
+/// An inline `font-size` that the host keeps as a number and a unit, not as text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum InlineFontSize {
+    Px(f64),
+    /// Times the parent's size; a percentage is a hundredth of it.
+    Em(f64),
+    Rem(f64),
+    Vw(f64),
+    Vh(f64),
+}
+
+impl InlineFontSize {
+    pub(crate) fn spec(self) -> Spec {
+        let lin = match self {
+            InlineFontSize::Px(px) => Lin { px, ..Lin::default() },
+            InlineFontSize::Em(em) => Lin { em, ..Lin::default() },
+            InlineFontSize::Rem(rem) => Lin { rem, ..Lin::default() },
+            InlineFontSize::Vw(vw) => Lin { vw, ..Lin::default() },
+            InlineFontSize::Vh(vh) => Lin { vh, ..Lin::default() },
+        };
+        Spec::FontSize(FontSizeSpec::Len(LenSpec::Lin(lin)))
+    }
+
+    /// Equal for equal sizes, for the key of the shared styles.
+    pub(crate) fn key(self) -> (u8, u64) {
+        match self {
+            InlineFontSize::Px(v) => (0, v.to_bits()),
+            InlineFontSize::Em(v) => (1, v.to_bits()),
+            InlineFontSize::Rem(v) => (2, v.to_bits()),
+            InlineFontSize::Vw(v) => (3, v.to_bits()),
+            InlineFontSize::Vh(v) => (4, v.to_bits()),
+        }
     }
 }
 
@@ -143,6 +184,13 @@ pub(super) fn font_weight(t: &str) -> Option<WeightSpec> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_size_keeps_the_keyword_factor_only_when_it_and_its_parent_are_relative() {
+        assert_eq!(inherited_keyword_factor(Some(1.25), Some(1.2)), Some(1.5));
+        assert_eq!(inherited_keyword_factor(Some(1.25), None), None);
+        assert_eq!(inherited_keyword_factor(None, Some(1.2)), None);
+    }
 
     #[test]
     fn keyword_font_size_switches_table_outside_9_to_16() {

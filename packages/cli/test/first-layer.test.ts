@@ -1,6 +1,7 @@
 // The primitives' defaults are like a browser's own defaults: every rule of the app wins over them,
 // on web and native, with and without cascade layers. In a stylesheet with layers they are in the
 // first one (`bake-controls`), together with the control baseline.
+// Runs `cargo build` when the native tools are not built yet.
 import assert from 'node:assert/strict';
 import {
   mkdirSync,

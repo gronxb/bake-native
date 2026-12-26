@@ -16,13 +16,14 @@ use crate::fonts::{AnotherFont, AppFontRegistry};
 use crate::host::estimate_text_width;
 use crate::images::SvgImageCache;
 use crate::text_field::{
-    FieldLine, FieldLines, FieldStyle, KeptPieces, Longest, PieceFont, Rect, ShownText, TextPieces, field_insets,
-    field_line_height, field_text_height, longest_piece, quarter_px, text_in_line,
+    FieldLine, FieldLines, FieldStyle, KeptPieces, Longest, PieceFont, Rect, ShownText, TextPieces, field_line_height,
+    field_text_height, longest_piece, quarter_px, text_in_line,
 };
+use crate::text_lines::spaced_width;
 
-use super::controls_paint::{ControlPaintParams, DISABLED_OPACITY, placeholder_color};
+use super::controls_paint::ControlPaintParams;
 use super::geometry::{argb_to_hsla, inset_bounds};
-use super::text_paint::{TextPaintParams, paint_text_content, spaced_width, uses_custom_faces};
+use super::text_paint::{TextPaintParams, paint_text_content, uses_custom_faces};
 
 /// The font of a field. It measures with the text engine that draws it, so a place in the text is where the letter is.
 pub(crate) struct FieldFont<'a> {
@@ -216,17 +217,16 @@ fn font_size(p: &ControlPaintParams<'_>) -> f32 {
     if p.font_size > 0.0 { p.font_size } else { 14.0 }
 }
 
-/// The text of a field, its lines when they are kept, and its color with how much of it shows: the value, or the
-/// placeholder of an empty field.
+/// The text of a field, its lines when they are kept, and its color: the value, or the placeholder of an empty field.
 fn text_and_color<'a>(
     p: &ControlPaintParams<'a>,
     shown: &'a ShownText<'a>,
     color_argb: u32,
-) -> (&'a str, Option<&'a [FieldLine]>, (u32, f32)) {
+) -> (&'a str, Option<&'a [FieldLine]>, u32) {
     if p.value.is_empty() {
-        (p.placeholder, None, placeholder_color(p.placeholder_color_argb, color_argb))
+        (p.placeholder, None, p.placeholder_color_argb)
     } else {
-        (shown.as_str(), p.lines, (color_argb, 1.0))
+        (shown.as_str(), p.lines, color_argb)
     }
 }
 
@@ -253,7 +253,7 @@ fn piece_params<'a>(
     p: &ControlPaintParams<'a>,
     piece: &'a str,
     bounds: Bounds<Pixels>,
-    (argb, strength): (u32, f32),
+    argb: u32,
     line_metrics: Option<(f32, f32, f32)>,
 ) -> TextPaintParams<'a> {
     TextPaintParams {
@@ -274,6 +274,7 @@ fn piece_params<'a>(
         max_lines: 1,
         ellipsis: false,
         inserted_ellipsis: false,
+        placed: true,
         preserve_spaces: true,
         nowrap: true,
         word_break: 0,
@@ -288,7 +289,6 @@ fn piece_params<'a>(
         ellipsis_cmap_glyph: None,
         own_engine: Some(true),
         line_metrics,
-        fade: strength * if p.disabled { DISABLED_OPACITY } else { 1.0 },
     }
 }
 
@@ -310,9 +310,9 @@ pub(super) fn paint_text_control(
     };
     let color = argb_to_hsla(color_argb, ctrl_opacity);
     let shown = ShownText::new(p.value, p.secure);
-    let (text, kept, (text_argb, strength)) = text_and_color(p, &shown, color_argb);
+    let (text, kept, text_argb) = text_and_color(p, &shown, color_argb);
     let font = field_font(p, text, window.scale_factor());
-    let inner = inset_bounds(p.bounds, field_insets(p.insets));
+    let inner = inset_bounds(p.bounds, p.insets);
     let style = FieldStyle {
         width: inner.size.width.into(),
         height: inner.size.height.into(),
@@ -330,10 +330,10 @@ pub(super) fn paint_text_control(
     };
 
     let line_metrics = if font.gpui.is_none() { font.line_metrics() } else { None };
-    let text_color = argb_to_hsla(text_argb, ctrl_opacity * strength);
+    let text_color = argb_to_hsla(text_argb, ctrl_opacity);
     let draw_piece = |piece: &str, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
         let piece = one_line(piece);
-        let params = piece_params(p, &piece, bounds, (text_argb, strength), line_metrics);
+        let params = piece_params(p, &piece, bounds, text_argb, line_metrics);
         paint_text_content(&params, p.app_fonts, svg_cache, window, cx);
     };
     let lines = FieldLines::kept(text, kept, style, measure).with_pieces(font.pieces.clone());

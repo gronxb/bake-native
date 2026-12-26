@@ -1,0 +1,31 @@
+import { Text, useColorScheme, View } from '@bake-native/react';
+import { useEffect, useState } from 'react';
+import { scheme, watchScheme } from '../../watch-scheme.ts';
+import './styles.css';
+
+// One color scheme, asked in three ways. `first` is what the first render saw, `events` every change since.
+// The same page in Octane is ../../octane.
+export default function App() {
+  const hook = useColorScheme();
+  const [first] = useState(hook);
+  const [plain, setPlain] = useState(scheme);
+  const [events, setEvents] = useState<string[]>([]);
+  useEffect(
+    () =>
+      watchScheme((next) => {
+        setPlain(next);
+        setEvents((all) => [...all, next]);
+      }),
+    [],
+  );
+  return (
+    <View className="page">
+      <Text className="in-light">css: light</Text>
+      <Text className="in-dark">css: dark</Text>
+      <Text>{`plain: ${plain}`}</Text>
+      <Text>{`hook: ${hook}`}</Text>
+      <Text>{`first: ${first}`}</Text>
+      <Text>{`events: ${events.join(' ') || 'none'}`}</Text>
+    </View>
+  );
+}

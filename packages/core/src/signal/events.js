@@ -1,9 +1,11 @@
 import { pointerFields } from './coalesced-pointer.js';
 import { dispatchSwiftUiEvent } from './swift-ui.js';
-import { flushNodeLayoutListeners } from './layout-events.js';
+import { createLayoutRounds } from './layout-events.js';
 import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS } from './event-types.js';
 import { createPressEvents } from './press-events.js';
+import { setWritableProp, syncNaturalSize, syncTargetValue } from './element-props.js';
 import { TAG_ID } from './style-keys.js';
+import { watchViewportChange } from './viewport-hook.js';
 import { syncDimensions } from '../platform.js';
 import {
   isCheckableRec,
@@ -17,6 +19,7 @@ import {
   syncUncontrolledCheckableChange,
 } from './input-props.js';
 import {
+  disabledButtonAround,
   findAutoFocus,
   findFirstFocusable,
   isAriaModalActive as isRecAriaModalActive,
@@ -25,43 +28,6 @@ import {
   isRecConnectedToRoot,
   labelControl as findLabelControl,
 } from './focus-tree.js';
-
-// Sessions sharing a runtime can detach in any order. Keep other renderers' hooks intact.
-const viewportHooks = new WeakMap();
-
-function installViewportHook(previous) {
-  const listeners = new Set();
-  const hook = (...args) => {
-    if (typeof previous === 'function') {
-      try {
-        previous(...args);
-      } catch {}
-    }
-    let failure;
-    for (const flush of listeners) {
-      try {
-        flush();
-      } catch (error) {
-        failure = error;
-      }
-    }
-    if (failure) throw failure;
-  };
-  const group = { previous, listeners, hook };
-  viewportHooks.set(hook, group);
-  globalThis.__bnOnViewportChange = hook;
-  return group;
-}
-
-function watchViewportChange(listener) {
-  const current = typeof globalThis.__bnOnViewportChange === 'function' ? globalThis.__bnOnViewportChange : undefined;
-  const { previous, listeners, hook } = viewportHooks.get(current) ?? installViewportHook(current);
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-    if (!listeners.size && globalThis.__bnOnViewportChange === hook) globalThis.__bnOnViewportChange = previous;
-  };
-}
 
 export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit, later) {
   const layoutListeners = new Set();
@@ -76,10 +42,11 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   let boundRoot = null;
   let boundElementFn = null;
   let activeElementId = null;
+  // The node whose `:focus` the core shows, null for none, undefined when that is not known. A press
+  // moves activeElementId alone: a touch host keeps `:focus`, a desktop host reports its move.
+  let shownFocusId;
   // Last node whose JS focus/blur handlers were told it has focus (mirrors GPUI's focus_report).
   let reportedFocusedId = null;
-  // Like Chromium, show programmatic focus until the first pointer interaction.
-  let focusVisible = true;
   // Told each time a focus or blur from the host, or a removal, moves activeElementId (setFocusChangeListener).
   let focusChangeListener = null;
   let postBatchFlushPending = false;
@@ -103,14 +70,17 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
   let committedFocus;
   function schedulePostBatchFlush(focusKey) {
+    layoutRounds.committed();
     if (focusKey != null) committedFocus = byKey.get(focusKey);
+    // A batch can remove the focused node or close its dialog. The core then drops the focus unsaid.
+    shownFocusId = focusKey != null ? committedFocus?.id : undefined;
     if (postBatchFlushPending) return;
     const needsFocus = committedFocus || ariaModalNodes.size || activeAriaModals.size || pendingAutoFocus.length;
     if (!needsFocus && !layoutListeners.size) return;
     postBatchFlushPending = true;
     const flush = () => {
       postBatchFlushPending = false;
-      if (boundRoot && !disposed) flushLayoutListeners(boundRoot);
+      if (boundRoot && !disposed) layoutRounds.tell(boundRoot, true);
       if (!disposed) syncAriaModalFocus();
     };
     scheduleAfterCommit(() => later.idle(flush));
@@ -129,9 +99,28 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     const rec = nodes.get(id);
     const moved = activeElementId !== id;
     activeElementId = id;
-    if (!committed && rec?.handle && typeof bn.focus === 'function') bn.focus(rec.handle, focusVisible);
+    if (!committed) {
+      if (rec?.handle && typeof bn.focus === 'function') bn.focus(rec.handle);
+      // The core only marks the `:focus` styles. The next commit shows them.
+      if (shownFocusId !== id) scheduleDirectCommit();
+      shownFocusId = id;
+    }
     // Not every host echoes a focus event (macOS / Windows do not): say it here.
     if (moved) focusChangeListener?.(id);
+  }
+
+  function blurNode(id) {
+    const rec = nodes.get(id);
+    if (rec?.handle && typeof bn.blur === 'function') bn.blur(rec.handle);
+    if (activeElementId === id) activeElementId = null;
+    if (hideFocus(id)) scheduleDirectCommit();
+  }
+
+  // The core has no focus on `id` any more. Whether a `:focus` style can have changed.
+  function hideFocus(id) {
+    if (shownFocusId === id) shownFocusId = null;
+    else return shownFocusId === undefined;
+    return true;
   }
 
   function emitMobileFocus(id) {
@@ -440,52 +429,16 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
   }
 
-  function flushLayoutListeners(root) {
-    flushNodeLayoutListeners({ bn, layoutListeners, root, boundElementFn, isDisposed: () => disposed });
-  }
+  const isDisposed = () => disposed;
+  const layoutRounds = createLayoutRounds({ bn, layoutListeners, elementFn: () => boundElementFn, isDisposed });
 
-  const unwatchViewport = watchViewportChange(() => {
-    if (boundRoot) flushLayoutListeners(boundRoot);
-  });
-
-  function hasProtoSetter(obj, prop) {
-    let cur = obj ? Object.getPrototypeOf(obj) : null;
-    while (cur) {
-      const desc = Object.getOwnPropertyDescriptor(cur, prop);
-      if (desc) return typeof desc.set === 'function';
-      cur = Object.getPrototypeOf(cur);
-    }
-    return false;
-  }
-
-  function syncTargetValue(obj, val) {
-    if (!obj || hasProtoSetter(obj, 'value')) return;
-    setWritableProp(obj, 'value', val);
-  }
-
-  function setWritableProp(obj, prop, val) {
-    if (!obj) return;
-    let cur = obj;
-    while (cur) {
-      const desc = Object.getOwnPropertyDescriptor(cur, prop);
-      if (desc) {
-        if (desc.writable || typeof desc.set === 'function') {
-          obj[prop] = val;
-        }
-        return;
-      }
-      cur = Object.getPrototypeOf(cur);
-    }
-    obj[prop] = val;
-  }
+  const unwatchViewport = watchViewportChange(() => layoutRounds.tell(boundRoot));
 
   function dispatchFromNative(root, elementFn, closeRequestFn, key, rawType, payload, extra, mediaApiArg) {
     if (disposed) return 0;
     if (root) boundRoot = root;
     if (typeof elementFn === 'function') boundElementFn = elementFn;
     const type = String(rawType || '').toLowerCase();
-    if (type === 'keydown') focusVisible = true;
-    if (type === 'pointerdown') focusVisible = false;
     // bake_jsi_dispatch_event passes (key, type, numericPayload, extraString).
     // Normalize so both (numericPayload, extraString) and (stringPayload, numericExtra) work!
     const strPayload = typeof extra === 'string' ? extra : typeof payload === 'string' ? payload : '';
@@ -530,7 +483,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     // Host-level resize/orientation change notification re-checks layout listeners and Dimensions
     if ((type === 'resize' || type === 'layout') && key === 0) {
       if (type === 'resize') syncDimensions();
-      flushLayoutListeners(root);
+      layoutRounds.tell(root);
       return 1;
     }
 
@@ -615,12 +568,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
     const targetEl = elementFn(targetRec.id);
 
-    const basePayload =
-      parsedPayload && typeof parsedPayload === 'object' && !Array.isArray(parsedPayload) ? parsedPayload : {};
-
-    // A keyboard activation has a click count of zero. A native tap can
-    // arrive as a press alone when no one listens for pointer events.
-    if (type === 'press') focusVisible = basePayload.detail === 0;
+    const basePayload = syncNaturalSize(
+      targetRec.kind,
+      type,
+      parsedPayload && typeof parsedPayload === 'object' && !Array.isArray(parsedPayload) ? parsedPayload : {},
+      targetEl,
+    );
 
     // Media events: update HTMLMediaElement state before invoking listeners
     const activeMediaApi = mediaApiArg || boundMediaApi;
@@ -634,9 +587,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       targetRec.customTypeId >= 100 && !(type in EVENT_TO_MASK) && type !== 'press' && type !== 'click';
     let resolvedEventType = type === 'press' ? 'click' : isCustomViewEvent ? String(rawType || type) : type;
     if (targetRec.customTypeId >= 100) matchTypes.push('customevent');
-    if (type === 'press') matchTypes.push('click');
-    if (type === 'click') matchTypes.push('press');
     if (type === 'press' || type === 'click') {
+      matchTypes.push(type === 'press' ? 'click' : 'press');
       let f = targetRec;
       while (f && f !== rootRec) {
         if (isFocusableRec(f)) {
@@ -645,13 +597,18 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         }
         f = f.parent;
       }
+      if (pressEvents.takesClick(targetRec)) return 1;
     }
     if (type === 'focus') {
       matchTypes.push('focusin');
       reportedFocusedId = targetRec.id;
       activeElementId = targetRec.id;
+      const isField = isTextFieldRec(targetRec);
       // The host did it. A new command as the answer to each report would keep the focus moving forever.
-      if (targetRec.handle && isTextFieldRec(targetRec)) bn.focusReport?.(targetRec.handle, true);
+      if (targetRec.handle && isField) bn.focusReport?.(targetRec.handle, true);
+      // The core now marks the field's `:focus` styles. A desktop host reports the core's own move.
+      if (isField && isMobileHost() && shownFocusId !== targetRec.id) scheduleDirectCommit();
+      if (isField || !isMobileHost()) shownFocusId = targetRec.id;
       if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusin') {
@@ -663,7 +620,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       matchTypes.push('focusout');
       if (reportedFocusedId === targetRec.id) reportedFocusedId = null;
       if (activeElementId === targetRec.id) activeElementId = null;
-      if (targetRec.handle && isTextFieldRec(targetRec)) bn.focusReport?.(targetRec.handle, false);
+      const isField = isTextFieldRec(targetRec);
+      if (targetRec.handle && isField) bn.focusReport?.(targetRec.handle, false);
+      // A touch host commits nothing for its report, a desktop host reports the core's own move.
+      if (isMobileHost()) {
+        if (isField && hideFocus(targetRec.id)) scheduleDirectCommit();
+      } else hideFocus(targetRec.id);
       if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusout') {
@@ -981,11 +943,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     // Build ancestor path for bubbling events
     const path = [targetRec];
     if (BUBBLING_EVENTS.has(type)) {
-      let cur = targetRec.parent;
-      while (cur) {
-        path.push(cur);
-        cur = cur.parent;
-      }
+      const stays = (type === 'press' || type === 'click') && disabledButtonAround(targetRec);
+      for (let cur = stays ? null : targetRec.parent; cur; cur = cur.parent) path.push(cur);
     }
 
     const invokeListenersPhase = (rec, phaseSuffix, fired) => {
@@ -1119,7 +1078,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       closeStack,
       removeCloseEntry,
       dispatchFromNative,
-      flushLayoutListeners,
+      flushLayoutListeners: layoutRounds.tell,
       setFocusChangeListener(fn) {
         focusChangeListener = typeof fn === 'function' ? fn : null;
       },
@@ -1164,9 +1123,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         return out;
       },
       blur(id) {
-        const rec = nodes.get(id);
-        if (activeElementId === id) activeElementId = null;
-        if (rec?.handle && typeof bn.blur === 'function') bn.blur(rec.handle);
+        blurNode(id);
         if (!isMobileHost() || !boundRoot || !boundElementFn) return;
         if (eventScopeDepth > 0) scheduleAfterCommit(() => emitMobileBlur(id));
         else emitMobileBlur(id);

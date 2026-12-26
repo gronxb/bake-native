@@ -106,7 +106,7 @@ final class TextFieldInsetsTests: XCTestCase {
       meta.weight = 400
       meta.line_height = lineHeight
       area.applyTextStyle(meta)
-      area.applyPayload(#"{"placeholder":"a\nb\nc"}"#)
+      area.applyControl(value: "", disabled: false, placeholderText: "a\nb\nc")
       return area
     }
     func lineTops(_ area: BakeTextArea) throws -> [CGFloat] {
@@ -154,7 +154,7 @@ final class TextFieldInsetsTests: XCTestCase {
     meta.line_height = 19
     area.applyPlaceholderColor(0xFF75_7575)
     area.applyTextStyle(meta)
-    area.applyPayload(#"{"placeholder":"a\nb"}"#)
+    area.applyControl(value: "", disabled: false, placeholderText: "a\nb")
     let label = try XCTUnwrap(area.subviews.compactMap { $0 as? UILabel }.first { $0.text == "a\nb" })
 
     func check(_ argb: UInt32, _ step: String) throws {
@@ -168,7 +168,7 @@ final class TextFieldInsetsTests: XCTestCase {
     try check(0xFF75_7575, "the first color")
     area.applyPlaceholderColor(0x8033_6699)
     try check(0x8033_6699, "a new color")
-    area.applyPayload(#"{"placeholder":"c\nd"}"#)
+    area.applyControl(value: "", disabled: false, placeholderText: "c\nd")
     try check(0x8033_6699, "a new placeholder")
   }
 

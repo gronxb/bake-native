@@ -118,6 +118,7 @@ export function bindings(ops: Operation[] = operations) {
   }
   const tags = ops.map(({ code, name }) => `    pub const ${name.toUpperCase()}: u8 = ${code};`);
   const constants = ops.map(({ code, name }) => `internal const val OP_${name.toUpperCase()} = ${code}`);
+  constants.push(`internal const val OP_LAST = ${ops.length}`);
   return {
     [`${rust}/host_jni/method_ids.rs`]: methodIds(),
     [`${rust}/batch/wire_ops.rs`]: `${header}

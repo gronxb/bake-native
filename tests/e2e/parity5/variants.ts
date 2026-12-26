@@ -401,16 +401,33 @@ export const VARIANTS = {
     },
   },
   navigation: { dir: 'examples/navigation', patches: [], platformUI: 'header' },
-  // The native tab bar (TabBar) under the header: the page between the bars.
-  tabs: { dir: 'examples/tabs', patches: [], platformUI: 'tabBar', targets: ['web', 'ios', 'mac', 'android'] },
-  // @bake-native/octane/ui (the Universal components): web and Windows draw them with the same CSS, so the
-  // whole page is compared, the CSS tab bar included; the header is the native bar on Windows.
-  // iOS, macOS and Android follow when their hosts take the Universal tree.
-  ui: { dir: 'examples/ui', patches: [], platformUI: 'header', targets: ['web', 'windows'] },
+  // The tab bar (TabBar) under the header: native on iOS/Android, shared CSS on web/macOS/Windows.
+  tabs: {
+    dir: 'examples/tabs',
+    patches: [],
+    platformUI: 'tabBar',
+    targets: ['web', 'ios', 'mac', 'android', 'windows'],
+  },
+  // @bake-native/octane/ui (the Universal components): web, macOS and Windows draw them with the same CSS,
+  // so the whole page is compared, the CSS header and tab bar included.
+  // iOS and Android follow when their hosts take the Universal tree.
+  ui: { dir: 'examples/ui', patches: [], platformUI: 'header', targets: ['web', 'mac', 'windows'] },
   'ui-about': {
     dir: 'examples/ui',
     patches: [
-      { file: 'src/App.tsrx', find: "const DEFAULT_TAB = 'controls';", replace: "const DEFAULT_TAB = 'about';" },
+      {
+        file: 'src/App.tsrx',
+        find: "const DEFAULT_TAB = 'controls';",
+        replace: `const DEFAULT_TAB = 'about';
+const WEB_SWIFT_UI_CARD =
+  import.meta.env.BAKE_TARGET === 'web' && (globalThis.__parity5Target ?? 'ios') === 'ios';`,
+      },
+      // By nature not compared: only iOS draws the SwiftUI card, so the web page leaves it out for every other target.
+      {
+        file: 'src/App.tsrx',
+        find: "import.meta.env.BAKE_TARGET === 'web') {",
+        replace: "(import.meta.env.BAKE_TARGET === 'web' && WEB_SWIFT_UI_CARD)) {",
+      },
     ],
     platformUI: 'header',
     targets: ['web', 'windows'],
@@ -878,10 +895,11 @@ checkReferenceCoverage(
   ALL,
   ALL.filter((name) => onTarget(name, 'web')),
 );
-/** SwiftUI is Apple only; the platform tab bar is not drawn on Windows (CSS bar there). */
+/** SwiftUI is iOS only (`swift-ui`, `swift-ui-sheet`); the platform tab bar is not drawn on Windows (CSS bar there). */
+export const MAC_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');
 export const ANDROID_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');
 export const ANDROID_VARIANTS = ALL.filter((v) => !ANDROID_NOT_APPLICABLE.includes(v) && onTarget(v, 'android'));
-export const WINDOWS_NOT_APPLICABLE = ALL.filter((v) => ['swiftUI', 'tabBar'].includes(VARIANTS[v].platformUI));
+export const WINDOWS_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');
 export const WINDOWS_VARIANTS = ALL.filter(
   (v) => !WINDOWS_NOT_APPLICABLE.includes(v) && onTarget(v, 'windows') && !VARIANTS[v].a11yOnly,
 );

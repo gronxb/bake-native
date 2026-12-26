@@ -112,6 +112,8 @@ impl<F: AndroidFlushSink, C: Clock> Drop for AndroidHostBridge<F, C> {
 
 impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C> {
     type View = AndroidViewId;
+    /// `StaticLayout` breaks the lines that no inline paint draws.
+    const BREAKS_LINES: bool = true;
 
     fn view_to_raw(view: AndroidViewId) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)
@@ -209,8 +211,8 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
         unsafe { self.batch.set_text(view, runs) }
     }
 
-    fn set_text_insets(&mut self, view: AndroidViewId, insets: [f32; 4]) -> bool {
-        self.batch.set_text_insets(view, insets);
+    fn set_text_insets(&mut self, view: AndroidViewId, insets: [f32; 4], unbroken: bool) -> bool {
+        self.batch.set_text_insets(view, insets, unbroken);
         true
     }
 
@@ -233,6 +235,10 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
     fn set_scroll_to(&mut self, view: AndroidViewId, x: f32, y: f32, animated: bool) {
         self.batch.set_scroll_to(view, x, y, animated);
         self.finish_command();
+    }
+
+    fn set_page_height(&mut self, view: AndroidViewId, height: f32) {
+        self.batch.set_page_height(view, height);
     }
 
     fn set_transform_direct(&mut self, view: AndroidViewId, t: &Transform2D, ox: f32, oy: f32) {

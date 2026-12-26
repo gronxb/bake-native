@@ -132,6 +132,15 @@ internal class ImeTestScreen(
         waitFor("the page is laid out and has the focus") { root.isLaidOut && decor.hasWindowFocus() }
     }
 
+    /** The field ends where the root ends, so an open keyboard would cover it. */
+    fun placeFieldAtTheEnd() = main {
+        field.applyFrame(0, root.height - 120, 400, root.height)
+        assertEquals("the height of the field", 120, field.height)
+    }
+
+    /** As every root with a page does. This one has no native code, so it does not start that by itself. */
+    fun lookBeforeEachFrame() = main { root.viewTreeObserver.addOnPreDrawListener(root.placeWatch) }
+
     fun rootEnd(): Int {
         val at = IntArray(2)
         root.getLocationOnScreen(at)

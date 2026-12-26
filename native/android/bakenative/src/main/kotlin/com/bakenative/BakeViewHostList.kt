@@ -29,14 +29,14 @@ internal fun BakeViewHost.setListConfigImpl(
     }
 }
 
-internal fun BakeViewHost.applyListPrependImpl(view: View, seq: Int, delta: Int) {
+internal fun BakeViewHost.applyListRowsImpl(view: View, rows: BakeListRows) {
     val list = view as? BakeRecyclerList ?: return
     activeLists.add(list)
     if (deferListSync) {
-        list.queuePrepend(seq, delta)
+        list.queueRows(rows)
         pendingListSyncs.add(list)
     } else {
-        list.applyPrepend(seq, delta)
+        list.applyRows(rows)
     }
 }
 
@@ -63,15 +63,7 @@ internal fun BakeViewHost.flushPendingListUpdates() {
         var pass = 0
         while (pass < 8) {
             pass++
-            var anyMeasured = false
-            if (activeLists.isNotEmpty()) {
-                val lists = ArrayList(activeLists)
-                for (list in lists) {
-                    if (list.syncDynamicSlotMeasurements()) {
-                        anyMeasured = true
-                    }
-                }
-            }
+            val anyMeasured = activeLists.measureEach { it.syncDynamicSlotMeasurements() }
             if (pendingListSyncs.isEmpty()) {
                 if (!anyMeasured || pass >= 2) break
                 continue
@@ -82,19 +74,8 @@ internal fun BakeViewHost.flushPendingListUpdates() {
                 list.flushPendingUpdates()
             }
             if (pendingListSyncs.isEmpty()) {
-                var postMeasured = false
-                if (activeLists.isNotEmpty()) {
-                    val lists = ArrayList(activeLists)
-                    for (list in lists) {
-                        val measured = if (list.hasBindHandler()) {
-                            list.syncDynamicSlotMeasurements()
-                        } else {
-                            list.syncInitialSlotMeasurementsIfNeeded()
-                        }
-                        if (measured) {
-                            postMeasured = true
-                        }
-                    }
+                val postMeasured = activeLists.measureEach {
+                    if (it.hasBindHandler()) it.syncDynamicSlotMeasurements() else it.syncInitialSlotMeasurementsIfNeeded()
                 }
                 if (!postMeasured && pendingListSyncs.isEmpty()) break
             }

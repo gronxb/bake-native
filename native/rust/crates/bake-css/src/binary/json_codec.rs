@@ -189,7 +189,7 @@ fn length_from(j: &Json) -> Option<Length> {
         "math" => {
             let raw = b.get("_0")?.as_str()?;
             let expr = crate::lengths::parse_math_len(raw)?;
-            let c = crate::lengths::LenCtx { em: 0.0, rem: 0.0, vw: 0.0, vh: 0.0 };
+            let c = crate::lengths::LenCtx::new(0.0, 0.0, 0.0, 0.0);
             c.length_expr(&expr)
         }
         _ => return None,

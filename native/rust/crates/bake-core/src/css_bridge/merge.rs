@@ -21,7 +21,7 @@ use crate::line_height::{
 use crate::sticky::{
     POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC, POSITION_STICKY,
 };
-use crate::style::{Dim, InheritedStyle, StyleComputed, StyleSpecified};
+use crate::style::{AspectRatio, Dim, InheritedStyle, StyleComputed, StyleSpecified};
 use crate::style_keys::{StyleKey, UNIT_PERCENT, UNIT_POINT};
 use crate::tags::{
     Tag, DISPLAY_BLOCK, DISPLAY_CONTENTS, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE,
@@ -92,8 +92,12 @@ pub fn merge_css_and_inline(
         CssPosition::Sticky => POSITION_STICKY,
     };
 
-    let font_size = css.font_size as f32;
-    let line_height = resolve_line_height(css.line_height, css.font_size, dpr);
+    // The cascade has the inline size in it where a value of the style needs the size.
+    let font_size = if css.has_inline_font_size { None } else {
+        inline.length_px(StyleKey::FontSize, parent_inherited.font_size, root_font_size, viewport_w, viewport_h)
+    }
+    .unwrap_or(css.font_size as f32);
+    let line_height = resolve_line_height(css.line_height, f64::from(font_size), dpr);
     let line_height_factor_bits = match css.line_height {
         CssLineHeight::Factor(f) => encode_factor_bits(f),
         CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
@@ -226,16 +230,13 @@ pub fn merge_css_and_inline(
     };
 
     // The border of the stylesheets and the `style` prop together.
-    let inline_font_size = inline
-        .length_px(StyleKey::FontSize, parent_inherited.font_size, root_font_size, viewport_w, viewport_h)
-        .unwrap_or(css.font_size as f32);
     let border = used_border(
         CascadedBorder {
             widths: edges(&css.border_width_specified).map(|w| *w as f32),
             styles: edges(&css.border_style).map(|s| border_style_to_u8(s)),
         },
         inline.border_style(),
-        |k| inline.length_px(k, inline_font_size, root_font_size, viewport_w, viewport_h),
+        |k| inline.length_px(k, font_size, root_font_size, viewport_w, viewport_h),
     );
 
     let filter_blur = css
@@ -294,7 +295,7 @@ pub fn merge_css_and_inline(
         .declared
         .get("transform-origin")
         .and_then(|raw| {
-            bake_css::resolve_transform_origin(raw, css.font_size, root_font_size as f64)
+            bake_css::resolve_transform_origin(raw, f64::from(font_size), root_font_size as f64)
         })
         .map(|((px, xx), (py, yy))| ((px as f32, xx as f32), (py as f32, yy as f32)))
         .unwrap_or(((50.0, 0.0), (50.0, 0.0)));
@@ -316,7 +317,11 @@ pub fn merge_css_and_inline(
         max_width: len_to_dim(css.max_width, Dim::Auto),
         min_height: len_to_dim(css.min_height, Dim::Auto),
         max_height: len_to_dim(css.max_height, Dim::Auto),
-        aspect_ratio: css.c1.aspect_ratio.map(|a| a.ratio as f32),
+        aspect_ratio: match css.c1.aspect_ratio {
+            None => AspectRatio::Auto,
+            Some(a) if a.auto => AspectRatio::AutoOr(a.ratio as f32),
+            Some(a) => AspectRatio::Fixed(a.ratio as f32),
+        },
         flex: None,
         flex_grow: Some(css.flex_grow as f32),
         flex_shrink: Some(css.flex_shrink as f32),
@@ -446,14 +451,13 @@ pub fn merge_css_and_inline(
             viewport_h,
             root_font_size,
             dpr,
+            Some(font_size),
         );
         apply_inline_overrides(&mut out, &inline_resolved, inline);
         if out.inherited.color != rgba_to_argb(css.color) {
             super::inherit::re_resolve_css_current_color(&mut out, css, inline);
         }
-        // Resolve inline `lineHeight` (or recompute inherited CSS unitless `line-height` when
-        // inline `fontSize` changed and no valid inline `lineHeight` overrides it) against the
-        // element's final computed `font_size` and `dpr`.
+        // Resolve inline `lineHeight` against the element's final computed `font_size` and `dpr`.
         let inline_lh = inline.get(StyleKey::LineHeight).and_then(|lh_entry| {
             inline_entry_to_css_line_height(
                 lh_entry,
@@ -470,12 +474,6 @@ pub fn merge_css_and_inline(
                 CssLineHeight::Factor(f) => encode_factor_bits(f),
                 CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
             };
-        } else if inline.get(StyleKey::FontSize).is_some() {
-            if let CssLineHeight::Factor(f) = css.line_height {
-                out.inherited.line_height =
-                    resolve_line_height(CssLineHeight::Factor(f), f64::from(out.inherited.font_size), dpr);
-                out.inherited.line_height_factor_bits = encode_factor_bits(f);
-            }
         }
     }
 

@@ -93,6 +93,47 @@ test(
 );
 
 test(
+  "100vh is the card's height on its page and the window's height in its Modal",
+  {
+    tags: scenarioTags('offset-card-react'),
+    ...only(['ios', 'android'], 'a card that is smaller than the window exists only in the iOS and Android host apps'),
+  },
+  async ({ device, platform, screen }: Fixtures) => {
+    await openScenario({ device, platform }, 'offset-card-react');
+    const scale = await cssScale(platform, device);
+    const height = async (testId: string) => {
+      const reading = screen.getByTestId(testId);
+      await expect(reading).toHaveText(/^100vh \d+\.\d\d$/);
+      return Number(((await reading.textContent()) ?? '').trim().slice('100vh '.length));
+    };
+
+    // The dark layer has the exact box of the card.
+    await screen.getByRole('button', 'Show dark layer').tap();
+    const layer = screen.getByTestId('offset-card-layer');
+    const card = cssBox(await layer.boundingBox(), scale);
+    await layer.tap();
+    await expect(layer).toBeHidden();
+    const windowHeight = (await device!.viewport()).height / scale;
+    expect(windowHeight - card.height, 'the card is much smaller than the window').toBeGreaterThan(100);
+
+    const onPage = async () => Math.abs((await height('offset-card-vh')) - card.height);
+    expect(await onPage(), "100vh on the page is the card's height").toBeLessThanOrEqual(1);
+
+    await screen.getByTestId('offset-card-target').tap();
+    await expect(screen.getByTestId('offset-card-cover')).toBeVisible();
+    const inModal = await height('offset-card-modal-vh');
+    expect(
+      Math.abs(inModal - windowHeight),
+      `100vh in the Modal, ${inModal}, is the window's ${windowHeight}`,
+    ).toBeLessThanOrEqual(1);
+
+    await screen.getByRole('button', 'Close modal').tap();
+    await expect(screen.getByTestId('offset-card-vh')).toBeVisible();
+    expect(await onPage(), "100vh on the page is the card's height after the Modal").toBeLessThanOrEqual(1);
+  },
+);
+
+test(
   "a dark fixed layer stays in an offset Brownfield card and leaves taps on the host's own views alone",
   {
     tags: scenarioTags('offset-card-react'),

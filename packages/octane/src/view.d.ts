@@ -191,12 +191,19 @@ export interface SafeAreaViewProps extends ViewProps {
 export function SafeAreaView(props: SafeAreaViewProps): JSX.Element;
 export function Text(props: TextProps): JSX.Element;
 
+/** The event of `onLoad` and `onError` of an `<Image>`. As in HTML, the size of the file belongs to the image. */
+export interface ImageLoadEvent {
+  readonly type: 'load' | 'error';
+  /** The size of the file in CSS px. It is 0 when the image failed or its size is not known. */
+  readonly target: { readonly naturalWidth: number; readonly naturalHeight: number };
+}
+
 export interface ImageProps extends Omit<TextProps, 'children' | 'style' | 'numberOfLines' | 'ref'> {
   style?: Exclude<OctaneStyle<ViewStyle>, string>;
   source?: string | { uri: string } | null;
   resizeMode?: 'cover' | 'contain' | 'stretch' | 'center';
   alt?: string;
-  onLoad?: (event: unknown) => void;
-  onError?: (event: unknown) => void;
+  onLoad?: (event: ImageLoadEvent) => void;
+  onError?: (event: ImageLoadEvent) => void;
 }
 export function Image(props: ImageProps): JSX.Element;

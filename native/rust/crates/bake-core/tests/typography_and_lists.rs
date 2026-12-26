@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 mod support;
 use support::mock_doc;
 use support::MockDoc as Doc;
+use bake_host::HostCall;
+use bake_core::baked::{encode_baked_from_doc, load_baked};
 use bake_core::tags::Tag;
 use bake_core::text_extras::{
     inherited_font_variant_numeric, inherited_underline_offset, placeholder_color_argb,
@@ -42,6 +44,135 @@ fn make_doc() -> Box<Doc> {
     unsafe { doc.hooks_mut().measure_text = Some(measure_fixed); }
     doc.dpr = 1.0;
     doc
+}
+
+/// Chromium's own style sheet gives every placeholder `#757575`, in light and in dark, whatever the
+/// text color of the field is. The core names that color, so no host falls back to one of its own.
+#[test]
+fn a_placeholder_without_a_color_has_the_browser_default() {
+    unsafe {
+        let mut doc = make_doc();
+        doc.set_stylesheet("text-color", "input { color: #f2f2f2; }");
+        let input = doc.create_node(Tag::TextInput);
+        doc.set_attr(input, "placeholder", Some("One line"));
+        let area = doc.create_node(Tag::TextInput);
+        doc.set_attr(area, "multiline", Some("true"));
+        doc.set_attr(area, "placeholder", Some("Many lines"));
+        doc.insert_node(doc.root, input, std::ptr::null_mut());
+        doc.insert_node(doc.root, area, std::ptr::null_mut());
+        doc.commit(390.0, 844.0);
+
+        assert_eq!(placeholder_color_argb(input), Some(0xFF75_7575));
+        assert_eq!(placeholder_color_argb(area), Some(0xFF75_7575));
+    }
+}
+
+/// `placeholderTextColor` of a `TextInput`. Its alpha counts once.
+#[test]
+fn the_placeholder_text_color_of_a_field_reaches_its_control() {
+    unsafe {
+        let mut doc = make_doc();
+        let input = doc.create_node(Tag::TextInput);
+        doc.set_attr(input, "placeholder", Some("One line"));
+        doc.set_attr(input, "placeholderTextColor", Some("#9A9A9A"));
+        let area = doc.create_node(Tag::TextInput);
+        doc.set_attr(area, "multiline", Some("true"));
+        doc.set_attr(area, "placeholder", Some("Many lines"));
+        doc.set_attr(area, "placeholderTextColor", Some("#9A9A9A80"));
+        doc.insert_node(doc.root, input, std::ptr::null_mut());
+        doc.insert_node(doc.root, area, std::ptr::null_mut());
+        doc.commit(390.0, 844.0);
+
+        assert_eq!(placeholder_color_argb(input), Some(0xFF9A_9A9A));
+        assert_eq!(placeholder_color_argb(area), Some(0x809A_9A9A));
+
+        doc.set_attr(input, "placeholderTextColor", Some("#112233"));
+        doc.commit(390.0, 844.0);
+        assert_eq!(placeholder_color_argb(input), Some(0xFF11_2233));
+
+        // Without the prop, and with a value that is no color, the default is back.
+        for none in [None, Some("no color")] {
+            doc.set_attr(input, "placeholderTextColor", none);
+            doc.commit(390.0, 844.0);
+            assert_eq!(placeholder_color_argb(input), Some(0xFF75_7575), "{none:?}");
+        }
+    }
+}
+
+/// The first screen of a `.baked` file is drawn before JavaScript runs. 0 is transparent for a host, so the first
+/// patch of a field must already have the color.
+#[test]
+fn a_field_of_a_baked_first_screen_has_its_placeholder_color_in_the_first_patch() {
+    let css = ".rule::placeholder { color: #336699; }";
+    let cases = [
+        ("", None, false, 0xFF75_7575),
+        ("", None, true, 0xFF75_7575),
+        ("", Some("#9A9A9A80"), false, 0x809A_9A9A),
+        ("rule", None, true, 0xFF33_6699),
+    ];
+    let bytes = unsafe {
+        let mut src = make_doc();
+        for (class, prop, multiline, _) in cases {
+            let field = src.create_node(Tag::TextInput);
+            src.set_class_list(field, class);
+            src.set_attr(field, "multiline", multiline.then_some("true"));
+            src.set_attr(field, "placeholder", Some("Name"));
+            src.set_attr(field, "placeholderTextColor", prop);
+            src.insert_node(src.root, field, std::ptr::null_mut());
+        }
+        encode_baked_from_doc(&src, css, 0, 0, 390.0, 844.0)
+    };
+    let mut doc = make_doc();
+    load_baked(&mut doc, &bytes, None).expect("load .baked");
+    unsafe { doc.commit(390.0, 844.0) };
+
+    let patches: Vec<_> = doc
+        .host
+        .calls
+        .iter()
+        .filter_map(|call| match call {
+            HostCall::SetControl { patch, .. } => Some((patch.placeholder.as_str(), patch.placeholder_argb)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(patches, cases.map(|(.., color)| ("Name", color)), "one patch for each field, with its color");
+}
+
+/// The prop wins over the rule as an inline style does, but only for the color: the opacity of the rule stays.
+#[test]
+fn the_placeholder_text_color_wins_over_the_color_of_a_rule() {
+    unsafe {
+        let mut doc = make_doc();
+        doc.set_stylesheet(
+            "rules",
+            "input { color: #204060; } input::placeholder { color: red; } .half::placeholder { opacity: 0.5; }
+             .none::placeholder { color: transparent; }",
+        );
+        let add = |doc: &mut Doc, class: &str, prop: Option<&str>| {
+            let input = doc.create_node(Tag::TextInput);
+            doc.set_class_list(input, class);
+            doc.set_attr(input, "placeholder", Some("Name"));
+            doc.set_attr(input, "placeholderTextColor", prop);
+            doc.insert_node(doc.root, input, std::ptr::null_mut());
+            input
+        };
+        let cases = [
+            ("", None, 0xFFFF_0000),
+            ("", Some("#9A9A9A"), 0xFF9A_9A9A),
+            ("", Some("currentcolor"), 0xFF20_4060),
+            ("half", Some("#9A9A9A"), 0x809A_9A9A),
+            // A transparent placeholder is a color too, not a missing one.
+            ("none", None, 0),
+        ];
+        let inputs = cases.map(|(class, prop, _)| add(&mut doc, class, prop));
+        doc.commit(390.0, 844.0);
+        for (input, (class, prop, color)) in inputs.into_iter().zip(cases) {
+            assert_eq!(placeholder_color_argb(input), Some(color), "{class} {prop:?}");
+        }
+        // Only a text field has a placeholder.
+        let switch = doc.create_node(Tag::Switch);
+        assert_eq!(placeholder_color_argb(switch), None);
+    }
 }
 
 #[test]
@@ -174,8 +305,8 @@ fn placeholder_custom_property_reset_alone_preserves_native_default_and_opacity_
         doc.insert_node(doc.root, op_only, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
 
-        // No color/opacity declared on `::placeholder` -> stays None (never clobbers native default).
-        assert_eq!(placeholder_color_argb(plain), None);
+        // No color/opacity declared on `::placeholder` -> the browser's default.
+        assert_eq!(placeholder_color_argb(plain), Some(0xFF75_7575));
         // Opacity-only `::placeholder` scales Chromium UA gray (#757575), not input text color.
         assert_eq!(placeholder_color_argb(op_only), Some(0x8075_7575));
     }

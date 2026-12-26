@@ -1,5 +1,5 @@
 /** @jsxImportSource @bake-native/react */
-import { MaskIcons, CurrentColorSwatches, GradientTiles } from './PaintSamples';
+import { BoxedWord, MaskIcons, CurrentColorSwatches, GradientTiles } from './PaintSamples';
 import { Pressable } from '@bake-native/react';
 import { useContext, useMemo, useState } from 'react';
 import { Text, View } from '@bake-native/react';
@@ -96,6 +96,7 @@ export default function App() {
   const [showVerticalAlign, setShowVerticalAlign] = useState(false);
   const [showLineBreaks, setShowLineBreaks] = useState(false);
   const [showPositionedOrder, setShowPositionedOrder] = useState(false);
+  const [showBoxedWord, setShowBoxedWord] = useState(false);
   if (showPositionedOrder) return <PositionedOrder />;
 
   return (
@@ -305,6 +306,15 @@ export default function App() {
             accessibilityLabel="Positioned order"
           >
             <Text>Positioned order</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
+              setShowBoxedWord(true);
+            }}
+            accessibilityLabel="Boxed word"
+          >
+            <Text>Boxed word</Text>
           </Pressable>
         </View>
         {showKeepAll && (
@@ -661,6 +671,7 @@ export default function App() {
             <Text testID="br-status">br:ready</Text>
           </View>
         )}
+        {showBoxedWord && <BoxedWord />}
       </View>
     </ThemeContext.Provider>
   );

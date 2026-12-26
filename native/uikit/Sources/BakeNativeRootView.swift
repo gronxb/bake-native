@@ -138,8 +138,6 @@ public final class BakeNativeRootView: UIView {
   nonisolated(unsafe) var visibilityObservers: [NSObjectProtocol] = []
 
   weak var pinnedTabBar: BakeTabBarView?
-  weak var pinnedTabBarOriginalParent: UIView?
-  var pinnedTabBarOriginalIndex: Int = 0
   weak var tabBarHostView: UIView?
   var tabBarBottomInset: CGFloat = 0
 
@@ -286,7 +284,10 @@ public final class BakeNativeRootView: UIView {
   weak var observedHeaderView: BakeHeaderView?
   var isHostingExternalHeader: Bool = false
   var viewportCommitGate = BakeViewportCommitGate()
+  /// Asked for while the core applied a commit. It runs once, after that.
+  var viewportCommitAfterPatch: (scrollSettled: Bool, notifySafeAreaChange: Bool)?
   var hasExplicitSafeAreaInsets: Bool = false
+  var hasExplicitIgnoresSafeArea = false
   var appliedLayoutSafeInsets: UIEdgeInsets = .zero
   var lastReportedCssSafeInsets: UIEdgeInsets = .zero
   var pendingDeferredHermes: Bool = false
@@ -351,7 +352,7 @@ public final class BakeNativeRootView: UIView {
   public var isSnapshotHeld: Bool { metrics.bakedLoaded && !hermesStarted }
 
   public static func setDefaultFontFamily(_ family: String?) {
-    BakeFontRegistry.setDefaultFamily(family)
+    if BakeFontRegistry.setDefaultFamily(family) { layOutOpenRootsWithNewFonts() }
   }
 
   public var fitsContent: Bool = false {
@@ -376,8 +377,11 @@ public final class BakeNativeRootView: UIView {
       }
     }
   }
+  /// The page fills the root and reads all four `env(safe-area-inset-*)`. A value set here wins over
+  /// the app's own `viewportFit` (bake.config.ts), which only an app root reads.
   public var ignoresSafeArea: Bool = false {
     didSet {
+      hasExplicitIgnoresSafeArea = true
       guard oldValue != ignoresSafeArea else { return }
       if pinnedTabBar != nil { layoutPinnedTabBarIfNeeded() }
       updateSafeAreaAndLayoutIfNeeded()
@@ -408,7 +412,8 @@ public final class BakeNativeRootView: UIView {
   /// while the bundle ran, from an event, a timer, an animation frame or a settled promise. It is
   /// always logged; this hook gets it too.
   public var onUncaughtError: ((String) -> Void)?
-  /// Show uncaught errors over the page (default: debug builds), so a failure is not a blank screen.
+  /// Show uncaught errors over the page. The default is on only in a debug build of this framework.
+  /// The published one is a release build, so an app sets this itself under its own `#if DEBUG`.
   #if DEBUG
   public var showsUncaughtErrors = true
   #else
@@ -528,6 +533,11 @@ public final class BakeNativeRootView: UIView {
     layoutUncaughtErrorPanel()
   }
 
+  override public func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    noteKeyDown(presses)
+    super.pressesBegan(presses, with: event)
+  }
+
   /// VoiceOver's escape (the two-finger scrub) is a close request, as Escape and Android's Back
   /// are. The hoisted overlay container (outside this view) forwards it here.
   override public func accessibilityPerformEscape() -> Bool {
@@ -568,7 +578,6 @@ public final class BakeNativeRootView: UIView {
     teardownFixedOverlay()
     pinnedTabBar?.bakeIsPinnedChrome = false
     pinnedTabBar = nil
-    pinnedTabBarOriginalParent = nil
     tabBarHostView = nil
     motionDisplayLink?.invalidate()
     motionDisplayLink = nil

@@ -86,6 +86,7 @@ fn bounding_client_rect_applies_ancestor_scroll_before_ancestor_rotation() {
     let mut parent = test_node(false);
     parent.parent = &mut root as *mut Node;
     parent.applied.frame = Some(Frame { x: 100.0, y: 200.0, w: 200.0, h: 100.0 });
+    (parent.computed.overflow_x, parent.computed.overflow_y) = (2, 2); // auto
     parent.scroll_y = 10.0;
     parent.computed.has_transform = true;
     parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
@@ -111,11 +112,12 @@ fn bounding_client_rect_modal_ignores_ancestor_rotation_and_scroll() {
     let mut parent = test_node(false);
     parent.parent = &mut root as *mut Node;
     parent.applied.frame = Some(Frame { x: 50.0, y: 100.0, w: 200.0, h: 100.0 });
+    (parent.computed.overflow_x, parent.computed.overflow_y) = (2, 2); // auto
     parent.scroll_y = 40.0;
     parent.computed.has_transform = true;
     parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
 
-    // Top-layer modal stored relative to DOM parent (`taffy_frame_relative_to_parent` subtracts parent frame).
+    // Top-layer modal stored relative to DOM parent (`offset_in_parent` subtracts the offset of the parent).
     let mut modal = test_node(false);
     modal.parent = &mut parent as *mut Node;
     modal.element_state = ElementState::MODAL;

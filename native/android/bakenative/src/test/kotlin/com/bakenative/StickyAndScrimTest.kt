@@ -269,7 +269,7 @@ class StickyAndScrimTest {
         list.addView(rows)
         list.layout(0, 0, 390, 200)
         rows.layout(14, 12, 376, 692)
-        host.onScrollLimit = { node, horizontal ->
+        host.onScrollLimit = BakeScrollLimit { node, horizontal ->
             assertEquals(123L, node)
             if (horizontal) 0f else 504f / density
         }

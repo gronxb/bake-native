@@ -1,15 +1,15 @@
 // expect: (none)
-// target: windows
+// target: mac
 // The way out on other targets: render the SwiftUI screen only in a template branch on
-// BAKE_TARGET. The branch is dead in the Windows bundle, so no SwiftUI component is rendered
+// BAKE_TARGET. The branch is dead in the macOS bundle, so no SwiftUI component is rendered
 // there, and the Universal component takes its place.
 import { Host, Toggle } from '@bake-native/octane/ui/swift-ui';
 import { Switch } from '@bake-native/octane/ui';
 
-const APPLE = import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac';
+const IOS = import.meta.env.BAKE_TARGET === 'ios';
 
 export function App() @{
-  @if (APPLE) {
+  @if (IOS) {
     <Host matchContents>
       <Toggle label="On" isOn onIsOnChange={() => {}} />
     </Host>

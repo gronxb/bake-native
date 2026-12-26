@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, vi } from 'vitest';
-import { STAMP, checkInstalled, installedStamp, newStamp, writeStamp } from './app-stamp.ts';
+import { STAMP, checkInstalled, installedStamp, newStamp, stampedConfiguration, writeStamp } from './app-stamp.ts';
 
 test('the build guard looks up the app in the leased simulator set', () => {
   vi.stubEnv('E2E_IOS_DEVICE_SET', '/tmp/simulator pool');
@@ -44,6 +44,12 @@ test("the installed app with this build's stamp passes; any other install stops 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a stamp says how the app was built; an older one does not', () => {
+  assert.equal(stampedConfiguration(newStamp('Optimized')), 'optimized, DEBUG defined');
+  assert.equal(stampedConfiguration(newStamp()), 'Debug');
+  assert.equal(stampedConfiguration('2026-12-01T00:00:00.000Z pid 1 0123456789abcdef'), 'not named');
 });
 
 test('installedStamp reads the stamp in the app container simctl names', () => {

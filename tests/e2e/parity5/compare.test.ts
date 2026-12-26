@@ -65,6 +65,49 @@ test('only a Pressable button matches a native container', () => {
   assert.equal(pair('bake-container', 'button', 'div.bake-pressable > button.bake-pressable-other').ok, false);
 });
 
+test.each([
+  ['bake-container', 'header', 'bake-ui-header'],
+  ['bake-container', 'button', 'bake-ui-header-item'],
+  ['bake-text', 'div', 'bake-ui-header-title'],
+  ['bake-text', 'div', 'bake-ui-header-subtitle'],
+  ['bake-container', 'nav', 'bake-ui-tabbar'],
+  ['bake-text', 'div', 'bake-ui-text'],
+  ['bake-container', 'button', 'bake-ui-button'],
+])('shared UI: %s matches Chromium %s only with the class %s', (native, web, name) => {
+  assert.equal(pair(native, web, `main > ${web}.${name}.other:nth-child(1)`).ok, true);
+  assert.equal(pair(native, web, `main > ${web}.${name}-other:nth-child(1)`).ok, false);
+  assert.equal(pair(native, web, `header.${name} > ${web}.other:nth-child(1)`).ok, false);
+  assert.equal(pair('bake-image', web, `main > ${web}.${name}:nth-child(1)`).ok, false);
+});
+
+test.each([
+  ['bake-text', 'div', 'bake-ui-text'],
+  ['bake-container', 'button', 'bake-ui-button'],
+])('shared UI: a wrong box, color or line count in %s beside %s.%s is found', (native, web, name) => {
+  const shown = { ...box, text: 'Save', lines: 1 };
+  const compare = (wrong: object) =>
+    compareTrees(
+      { nodes: [{ ...shown, tag: native, ...wrong }] },
+      { nodes: [{ ...shown, tag: web, sel: `main > ${web}.${name}:nth-child(1)` }] },
+    );
+  assert.equal(compare({}).ok, true);
+  for (const [wrong, layer, found] of [
+    [{ rect: [0, 0, 100, 21] }, 'rects', ['height']],
+    [{ rect: [1, 0, 100, 20] }, 'rects', ['x']],
+    [{ color: '#ff0000ff' }, 'paint', 'color'],
+    [{ background: '#ff0000ff' }, 'paint', 'background-color'],
+    [{ lines: 2 }, 'paint', 'line count'],
+  ] as const) {
+    const result = compare(wrong);
+    assert.equal(result.ok, false, JSON.stringify(wrong));
+    assert.deepEqual(result.shape, []);
+    assert.deepEqual(
+      result[layer].map((x) => x.props ?? x.prop),
+      [found],
+    );
+  }
+});
+
 test('input types distinguish switches, sliders and text fields', () => {
   assert.equal(pair('bake-switch', 'input', undefined, 'checkbox').ok, true);
   assert.equal(pair('bake-slider', 'input', undefined, 'range').ok, true);
@@ -908,7 +951,7 @@ test('PR B calibration 8: header role is masked only on iOS and Android, and com
       ],
     };
 
-    // On macOS and Windows (GPUI chrome.rs), header is NOT masked: both pixels and paint fail.
+    // On macOS and Windows (core's ui.css, as on the web), header is NOT masked: both pixels and paint fail.
     for (const platform of ['macos', 'mac', 'windows']) {
       const masks = platformMasks(native, [], platform);
       assert.deepEqual(masks, [], `${platform} must not mask header nodes`);

@@ -446,6 +446,21 @@ test('AAR: .so files: own prefix and SONAME, declared isolated renamed, undeclar
   assert.ok(bad.warnings.some((w) => w.code === 'exports' && /png_read/.test(w.message)));
 });
 
+test("AAR: a feature's Intl library has its two exports and its own C++ runtime", () => {
+  const exports = ['bake_app_install_intl', 'bake_app_intl_jsi'];
+  const file = 'libnorrow_intl.so';
+  const check = (so) => checkAar(aar({ [`jni/arm64-v8a/${file}`]: elf({ soname: file, ...so }) }), pkg());
+  const ok = check({ exports, needed: ['libc.so', 'libdl.so', 'libm.so'] });
+  assert.deepEqual([codes(ok), ok.warnings], [[], []]);
+  // The runtime AAR has no libc++_shared.so. That another library of the package brings one changes nothing.
+  assert.deepEqual(codes(check({ exports, needed: ['libc++_shared.so'] })), ['intl-library-cxx']);
+  const other = check({ exports: exports.slice(0, 1) });
+  assert.deepEqual(codes(other), ['intl-library-exports']);
+  assert.match(other.errors[0].message, /bake_app_intl_jsi/);
+  const leaks = check({ exports: [...exports, 'facebook_jsi'] });
+  assert.match(leaks.warnings[0].message, /1 symbols besides JNI \(facebook_jsi\)/);
+});
+
 test("AAR: libc++_shared.so must come from the runtime's NDK series", () => {
   const withCxx = (ndk) => aar({ 'jni/arm64-v8a/libc++_shared.so': elf({ soname: 'libc++_shared.so', ndk }) });
   assert.deepEqual(codes(checkAar(withCxx('r28c'), pkg())), []);

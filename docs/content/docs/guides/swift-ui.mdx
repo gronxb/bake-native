@@ -111,7 +111,7 @@ Import `Host`, `ContextMenu`, `Text`, `Button`, `Divider`, and `Menu` from your 
 
 Hold the trigger on iOS 16+ to lift the custom preview and open the native menu (omit `ContextMenu.Preview` to lift the trigger).
 Wrap BakeNative `View`/`Text` content inside `ContextMenu.Trigger` or `ContextMenu.Preview` with `BakeView` (see below); flat exports `ContextMenuTrigger`, `ContextMenuItems`, and `ContextMenuPreview` match dot notation.
-On macOS, the GPUI host draws only the trigger inline; Octane web opens a right-click overlay.
+Octane web opens a right-click overlay.
 
 <TeaserVideo video="swiftUiContextMenuBasicIos" caption="iOS 26, React: holding Hold to preview lifts Expanded preview above the menu, and More opens Mute." />
 
@@ -378,14 +378,9 @@ In React, `WebView` takes numbers in `style`. A string such as `'340px'` there s
 
 ## Share a screen with other platforms
 
-The iOS host presents a native SwiftUI sheet. On macOS, the GPUI desktop host maps supported SwiftUI elements to its own controls.
-Use a [dialog](/docs/guides/styling-and-controls#controls) for a desktop overlay.
+Only iOS draws SwiftUI components. macOS, Windows, Android and React web builds stop with `ui-swift-ui-target` when they render one. Octane offers a web preview.
 
-![macOS, Octane: the example app's Wi-Fi toggle, slider, theme picker and Open sheet button](/images/swift-ui-macos.jpg)
-
-*macOS, Octane: an earlier build of the `examples/swift-ui` app.*
-
-React requires a fallback on web. Octane offers a web preview. Android and Windows builds reject SwiftUI components they render (`ui-swift-ui-target`).
+For a sheet on every platform, use the Universal [BottomSheet](/docs/reference/ui-bottom-sheet).
 
 For an iOS-only control, branch on `import.meta.env.BAKE_TARGET` and use [Universal UI](/docs/guides/ui) elsewhere.
 
@@ -414,14 +409,14 @@ The branch can also sit where you render a SwiftUI component from another file. 
 import { Text } from '@bake-native/react';
 import { AppleMenu } from './AppleMenu'; // renders <Host> from @bake-native/react/ui/swift-ui
 
-const IS_APPLE = import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac';
+const IS_IOS = import.meta.env.BAKE_TARGET === 'ios';
 
 export function App() {
-  return IS_APPLE ? <AppleMenu /> : <Text>Long-press menus are on iOS and macOS</Text>; // [!code ++]
+  return IS_IOS ? <AppleMenu /> : <Text>Long-press menus are on iOS</Text>; // [!code ++]
 }
 ```
 
-In Octane, write the same branch as `@if (IS_APPLE) { <AppleMenu /> }`.
+In Octane, write the same branch as `@if (IS_IOS) { <AppleMenu /> }`.
 `bake dev` reports the same `ui-swift-ui-target` findings as `bake build`. The error names the SwiftUI file, so look for a render outside the branch.
 
 - **Size `<Host>` with CSS:** Use `class`/`style` (e.g., `height: '100vh'` for `TabView`), `matchContents` (`true` or `{ vertical: true }`), and `colorScheme`. Do not pass `ignoreSafeArea` on `Host` (`ui-swift-ui-prop`) — use the `ignoresSafeArea()` modifier inside.

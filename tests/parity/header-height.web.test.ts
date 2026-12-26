@@ -16,6 +16,7 @@ const { chromium } = createRequire(join(repoRoot, 'tests/e2e/package.json'))('pl
 const run = promisify(execFile);
 
 const ITEMS = `[{ id: 'add', title: 'Add', badge: 3 }]`;
+const ICON_ITEMS = `[{ id: 'star', systemImage: 'star.fill', badge: 3 }]`;
 /** name, props, the space it takes in the page, the height of the bar itself */
 const CASES = [
   ['plain', `title="Inbox"`, 44, 44],
@@ -23,6 +24,7 @@ const CASES = [
   ['no-shadow', `title="Inbox" shadowVisible={false}`, 44, 44],
   ['large-no-shadow', `title="Inbox" largeTitle shadowVisible={false}`, 56, 56],
   ['items', `title="Inbox" leftItems={${ITEMS}} rightItems={${ITEMS}}`, 44, 44],
+  ['icon-items', `title="Inbox" rightItems={${ICON_ITEMS}}`, 44, 44],
   ['large-items', `title="Inbox" largeTitle rightItems={${ITEMS}}`, 56, 56],
   ['long', `title="${'A title that needs several lines '.repeat(6).trim()}"`, 44, 44],
   ['empty', '', 44, 44],
@@ -63,6 +65,7 @@ describe.each(Object.entries(RENDERERS))('%s', (renderer, { file, source }) => {
   let server: Server | undefined;
   let heights: Record<string, [number, number | null]> = {};
   let look: string[] = [];
+  let itemLooks: Record<string, Record<string, string>> = {};
 
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), `bake-header-height-${renderer}-`));
@@ -103,6 +106,16 @@ describe.each(Object.entries(RENDERERS))('%s', (renderer, { file, source }) => {
       const style = getComputedStyle(document.querySelector('[data-testid="plain"] header')!);
       return [style.borderBottomWidth, style.borderBottomStyle, style.backgroundColor];
     });
+    itemLooks = await page.evaluate(() =>
+      Object.fromEntries(
+        ['items', 'icon-items'].map((id) => {
+          const button = document.querySelector(`[data-testid="${id}"] header button`);
+          if (!button) throw new Error(`setup failed: the ${id} header has no button`);
+          const { backgroundColor, borderTopWidth, paddingLeft, color, fontSize, height } = getComputedStyle(button);
+          return [id, { backgroundColor, borderTopWidth, paddingLeft, color, fontSize, height }];
+        }),
+      ),
+    );
     await page.close();
   });
   afterAll(async () => {
@@ -113,6 +126,21 @@ describe.each(Object.entries(RENDERERS))('%s', (renderer, { file, source }) => {
   // The app renders nothing else of the UI library, so the header brings its own stylesheet.
   test('the header alone has its border and background', () => {
     expect(look).toEqual(['1px', 'solid', 'rgba(249, 249, 249, 0.85)']);
+  });
+
+  // The page's own look of a plain `<button>` (controls.css) may not reach the header's items.
+  test.each([
+    ['items', '4px'],
+    ['icon-items', '0px'],
+  ])('the buttons of the %s header are plain tinted text or symbols', (id, paddingLeft) => {
+    expect(itemLooks[id]).toEqual({
+      backgroundColor: 'rgba(0, 0, 0, 0)',
+      borderTopWidth: '0px',
+      paddingLeft,
+      color: 'rgb(0, 122, 255)',
+      fontSize: '16px',
+      height: '32px',
+    });
   });
 
   test.each(CASES)('a %s header has the native height', (id, _props, space, bar) => {

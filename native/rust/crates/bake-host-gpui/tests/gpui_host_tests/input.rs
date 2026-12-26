@@ -197,7 +197,7 @@ fn gpui_cursor_focus_mousedown_backspace_modal_tab_trap_and_letter_spacing() {
         __bn.attr(cancelBtn, "role", "button");
         __bn.className(cancelBtn, "action-btn");
         __bn.attr(cancelBtn, "aria-label", "Decline");
-        __bn.handlers(cancelBtn, {press});
+        __bn.handlers(cancelBtn, {press} | {stands_for_button});
         var cancelTxt = __bn.create({text});
         __bn.text(cancelTxt, "Decline");
         __bn.insert(cancelBtn, cancelTxt, null);
@@ -227,6 +227,7 @@ fn gpui_cursor_focus_mousedown_backspace_modal_tab_trap_and_letter_spacing() {
         a = Tag::View as u32,
         text = Tag::Text as u32,
         press = HANDLER_PRESS,
+        stands_for_button = bake_core::style_keys::HANDLER_BUTTON,
     );
 
     let mut host = BakeDesktopHost::new(380.0, 600.0, 2.0);

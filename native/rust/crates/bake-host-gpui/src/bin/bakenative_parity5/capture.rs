@@ -15,9 +15,6 @@ pub(crate) mod platform_capture;
 pub(crate) mod platform_capture {
     use std::path::Path;
     pub fn make_window_borderless(_width: f64, _height: f64) {}
-    pub fn sync_tab_toolbar(_tab_bar: &bake_host_gpui::TabBarPaint) -> Option<serde_json::Value> {
-        None
-    }
     pub fn capture_own_window(_path: &Path) -> Result<(), String> {
         Err("window capture not implemented on this platform".into())
     }

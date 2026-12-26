@@ -77,6 +77,8 @@ internal data class DecodedTextRun(
     var letterSpacing: Float = 0f,
     var lineHeight: Float = 0f,
     var synthesis: Int = FONT_SYNTHESIS_ALL,
+    /** Its letters join those of the run before, in one font: the core measured both as one text. */
+    var joinsPrevious: Boolean = false,
 )
 
 internal data class DecodedTextRuns(
@@ -87,6 +89,8 @@ internal data class DecodedTextRuns(
     var textTransform: Int = 0,
     val insets: FloatQuad = FloatQuad(),
     val runs: List<DecodedTextRun>,
+    /** The core made the box for unbroken lines: only the text's own line breaks end them. */
+    var unbroken: Boolean = false,
 )
 
 internal data class DecodedImage(

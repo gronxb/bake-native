@@ -55,9 +55,13 @@ impl DocCore {
         }
         if name.eq_ignore_ascii_case("role") || name.eq_ignore_ascii_case("accessibilityrole") {
             let next = value.and_then(AxRole::from_aria_role);
-            if (*node).a11y.role_override != next {
+            let prev = (*node).a11y.role_override;
+            if prev != next {
                 (*node).a11y.role_override = next;
                 mark_dirty(node, DIRTY_A11Y);
+                if prev == Some(AxRole::Banner) || next == Some(AxRole::Banner) {
+                    self.sync_banner_role(node, next == Some(AxRole::Banner));
+                }
             }
             if matches!(value, Some("status") | Some("log")) && (*node).a11y.live_region == 0 {
                 (*node).a11y.live_region = 1;
@@ -118,6 +122,7 @@ impl DocCore {
             if (*node).a11y.label != next {
                 (*node).a11y.label = next;
                 mark_dirty(node, DIRTY_A11Y);
+                self.rename_outer(node);
             }
         } else if name.eq_ignore_ascii_case("alt")
             && (*node).kind == Tag::Image
@@ -129,6 +134,7 @@ impl DocCore {
                 if (*node).a11y.label != next {
                     (*node).a11y.label = next;
                     mark_dirty(node, DIRTY_A11Y);
+                    self.rename_outer(node);
                 }
             }
         } else if name.eq_ignore_ascii_case("aria-hidden") {
@@ -136,6 +142,7 @@ impl DocCore {
             if (*node).a11y.hidden != next {
                 (*node).a11y.hidden = next;
                 mark_dirty(node, DIRTY_A11Y);
+                self.rename_outer(node);
             }
         } else if name.eq_ignore_ascii_case("aria-disabled") {
             let dis = resolve_disabled((*node).get_attr("disabled"), value);
@@ -308,6 +315,8 @@ impl DocCore {
                     }
                 }
             }
+        } else if name.eq_ignore_ascii_case("placeholdertextcolor") {
+            mark_dirty(node, DIRTY_STYLE);
         } else if name.eq_ignore_ascii_case("min") {
             if let Some(ctrl) = &mut (*node).control {
                 ctrl.min = value.and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
@@ -359,6 +368,12 @@ impl DocCore {
             (*node).set_attr(name, value);
             self.end_press_in(node);
             return;
+        } else if (*node).kind == Tag::List && name == scroll_wish::SCROLL_INDEX {
+            // A command for the host, so nothing is restyled for it.
+            if (*node).set_attr(name, value) {
+                self.note_scroll_index(node);
+            }
+            return;
         } else if name.eq_ignore_ascii_case(STYLE_SCOPE_ATTR) {
             // A style scope (`css_bridge::scope`): the subtree restyles against its sheet alone.
             if let Some(key) = value.filter(|k| !k.is_empty()) {
@@ -396,6 +411,9 @@ impl DocCore {
         }
 
         if (*node).set_attr(name, value) {
+            if (*node).kind == Tag::List && name == crate::list_place::LIST_ROWS {
+                scroll_wish::visit_list(node);
+            }
             if (*node).kind == Tag::Modal && matches!(name, "data-bake-level" | "data-bake-pass" | "aria-modal") {
                 self.configure_overlay(node, self.overlays.focus_scope());
             }
@@ -437,6 +455,12 @@ impl DocCore {
             mark_dirty(node, DIRTY_HANDLERS | DIRTY_A11Y);
         } else {
             mark_dirty(node, DIRTY_HANDLERS);
+        }
+        // The host view of a text inside a paragraph is the one of the paragraph.
+        let mut outer = (*node).parent;
+        while !outer.is_null() && (*outer).paragraph.is_some() {
+            mark_dirty(outer, DIRTY_HANDLERS);
+            outer = (*outer).parent;
         }
     }
 }

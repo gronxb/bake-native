@@ -1,0 +1,8 @@
+.page { display: flex; flex-direction: column; gap: 12px; padding: 80px 16px 16px; background-color: #fff; color: #111; }
+.btn { align-items: center; justify-content: center; padding: 4px 12px; border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 6px; background-color: rgba(127, 127, 127, 0.16); font-size: 0.875em; }
+/* A browser gives a text area another font than an input, so the page names one for both.
+   No border: everything in the box of a field that is not its background is text. */
+.field { font-family: system-ui; width: 340px; height: 44px; padding: 0 8px; border: 0 solid #fff; background-color: #eee; color: #111; font-size: 20px; }
+.field::placeholder { color: #444; }
+.area { height: 56px; padding: 8px; }
+.mono { font-family: "Geist Mono"; }

@@ -93,7 +93,7 @@ function expectChosen(report, root, want) {
 test('platform files: each target builds and bakes its own platform file, then .native, then the plain file', (t) => {
   const { root, build, remove } = app(t);
   // Every variant: the most specific one. Screen.ios.tsx renders SwiftUI, which fails
-  // ui-swift-ui-target on Android, Windows and the web if it reaches their bundles.
+  // ui-swift-ui-target on Android, macOS, Windows and the web if it reaches their bundles.
   expectChosen(build(TARGETS), root, { web: 'web', ios: 'ios', android: 'android', mac: 'macos', windows: 'windows' });
   // mac: .macos, then .mac.
   remove('macos');

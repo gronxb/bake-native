@@ -11,6 +11,7 @@ use std::ffi::c_void;
 mod support;
 use support::mock_doc;
 use bake_core::node::Node;
+use bake_core::place::PagePlace;
 use bake_core::style::{AppliedVisual, Frame};
 use bake_core::tags::Tag;
 
@@ -234,7 +235,7 @@ fn display_none_clears_and_restores_subtree_frames() {
                 assert_eq!((*node).applied.snapped_frame, Some(f), "snap at step {step}");
                 if hidden {
                     assert_eq!(doc.node_rect(node), Frame::default());
-                    assert_eq!((*node).applied.snapped_origin, (0., 0.));
+                    assert_eq!((*node).applied.place, PagePlace::ORIGIN);
                     assert!((*node).applied.lifted.is_none());
                 }
                 if step == 0 {

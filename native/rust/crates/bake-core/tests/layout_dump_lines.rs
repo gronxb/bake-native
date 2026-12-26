@@ -47,6 +47,13 @@ unsafe extern "C" fn measure(
     *out_h = lines as f32 * 20.;
 }
 
+/// A host whose font has no height.
+unsafe extern "C" fn measure_nothing(
+    _: *mut c_void, _: *const u8, _: usize, _: f32, _: u16, _: u8, _: f32, out_w: *mut f32, out_h: *mut f32,
+) {
+    (*out_w, *out_h) = (0., 0.);
+}
+
 unsafe fn doc_with(css: &str) -> Box<Doc> {
     let mut doc = mock_doc();
     doc.hooks_mut().measure_text = Some(measure);
@@ -239,13 +246,28 @@ fn a_node_without_text_of_its_own_says_null() {
 #[test]
 fn a_text_that_cannot_be_measured_names_the_reason_and_no_count() {
     unsafe {
-        let mut doc = doc_with(".none { display: block; width: 0 }");
+        let mut doc = doc_with(".none { display: block }");
+        doc.hooks_mut().measure_text = Some(measure_nothing);
         let root = doc.root;
         let t = el(&mut doc, root, Tag::Text, "none");
         doc.set_text(t, "aa");
         let n = nodes(&mut doc);
-        assert_eq!(node(&n, "0")["linesError"], "no content width", "{n}");
+        assert_eq!(node(&n, "0")["linesError"], "no line height", "{n}");
         assert!(node(&n, "0").get("lines").is_none(), "{n}");
+    }
+}
+
+/// A width of 0 is a width: a line for each word (#532).
+#[test]
+fn a_box_without_width_has_a_line_for_each_word() {
+    unsafe {
+        let mut doc = doc_with(".none { display: block; width: 0 }");
+        let root = doc.root;
+        let t = el(&mut doc, root, Tag::Text, "none");
+        doc.set_text(t, "aa bb");
+        let n = nodes(&mut doc);
+        assert_eq!(node(&n, "0")["lines"], 2, "{n}");
+        assert!(node(&n, "0").get("linesError").is_none(), "{n}");
     }
 }
 
@@ -278,5 +300,24 @@ fn a_field_reports_what_it_shows_and_a_textarea_its_lines() {
             assert_eq!(got["field"], json!({ "shows": shows, "text": text }), "{i}");
             assert_eq!(got.get("lines"), Some(lines), "{i}: {got}");
         }
+    }
+}
+
+/// parity5 masks a native field, so the picture does not show a wrong color of its placeholder. The dump does.
+#[test]
+fn a_text_field_reports_the_color_of_its_placeholder() {
+    unsafe {
+        let mut doc = doc_with(".half::placeholder { color: #336699; opacity: 0.5; }");
+        let root = doc.root;
+        let plain = el(&mut doc, root, Tag::TextInput, "f");
+        doc.set_attr(plain, "placeholder", Some("Name"));
+        let half = el(&mut doc, root, Tag::TextInput, "half");
+        doc.set_attr(half, "multiline", Some("true"));
+        doc.set_attr(half, "value", Some("typed"));
+        el(&mut doc, root, Tag::View, "f");
+        let n = nodes(&mut doc);
+        assert_eq!(node(&n, "0")["placeholderColor"], json!("#757575ff"));
+        assert_eq!(node(&n, "1")["placeholderColor"], json!("#33669980"), "also while a value is shown");
+        assert_eq!(node(&n, "2").get("placeholderColor"), None);
     }
 }

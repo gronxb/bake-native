@@ -470,17 +470,19 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     assert.ok(ids.includes('list-variable-height'));
   });
 
-  test('checks Header SF Symbol icons on non-Apple targets', () => {
+  test('checks Header icons on every target but iOS', () => {
     const validIcon = Object.keys(HEADER_ICONS)[0];
     const ast = parseAst(`
       const items = [{ systemImage: ${JSON.stringify(validIcon)} }, { systemImage: "nonexistent.symbol.xyz" }];
       const p = { rightItems: items };
     `);
     assert.deepEqual(headerIconIssues(ast, 'ios'), []);
-    assert.deepEqual(headerIconIssues(ast, 'mac'), []);
-    const androidIssues = headerIconIssues(ast, 'android');
-    assert.equal(androidIssues.length, 1);
-    assert.equal(androidIssues[0].id, 'header-icon');
-    assert.equal(androidIssues[0].subject, 'nonexistent.symbol.xyz');
+    for (const target of ['android', 'mac', 'windows', 'web']) {
+      const issues = headerIconIssues(ast, target);
+      assert.equal(issues.length, 1, target);
+      assert.equal(issues[0].id, 'header-icon');
+      assert.equal(issues[0].subject, 'nonexistent.symbol.xyz');
+      assert.ok(issues[0].message.includes(`not supported on ${target}`));
+    }
   });
 });

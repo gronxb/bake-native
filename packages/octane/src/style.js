@@ -9,6 +9,7 @@ import {
   addWhole,
   createStyleEngine,
   passesThrough,
+  pressEvent,
   validateStyleProperty,
   encoderOrder,
   mergeStyle,
@@ -219,19 +220,7 @@ export function mapAriaFlag(state, key) {
 
 export function wrapPressHandler(onPress, disabled) {
   if (disabled === true || typeof onPress !== 'function') return undefined;
-  return (event) => {
-    const native = event?.nativeEvent ?? event;
-    onPress({
-      type: 'press',
-      nativeEvent: {
-        locationX: native?.offsetX,
-        locationY: native?.offsetY,
-        pageX: native?.pageX,
-        pageY: native?.pageY,
-        timestamp: native?.timeStamp,
-      },
-    });
-  };
+  return (event) => onPress(pressEvent(event));
 }
 
 export function wrapNativeLayoutHandler(onLayout) {

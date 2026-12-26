@@ -65,7 +65,16 @@ class BakeImeAllocationTest {
                 root.imeBottomInsetPx = 600
                 assertEquals(0, bytes("overlap of an open keyboard") { root.computeImeOverlapPx() })
                 root.imeBottomInsetPx = 0
-                if (Build.VERSION.SDK_INT >= 30) return@runOnMainSync
+                if (Build.VERSION.SDK_INT >= 30) {
+                    val watcher = checkNotNull(root.devState.imeInsetWatcher)
+                    val planted = bytes("closed, with a planted array") {
+                        sink = IntArray(2)
+                        watcher.onGlobalLayout()
+                    }
+                    assertTrue("the counter sees an array in the listener: $planted", planted >= 16 * CALLS)
+                    assertEquals(0, bytes("closed", watcher::onGlobalLayout))
+                    return@runOnMainSync
+                }
 
                 val watcher = root.devState.imeWatcher
                 assertNotNull(watcher)
@@ -140,6 +149,31 @@ class BakeImeAllocationTest {
             } finally {
                 screen.close()
             }
+        }
+    }
+
+    /** The same on Android 11 and newer, and each drawn frame while the window has moved up for a field at the page's end. */
+    @Test
+    fun aLayoutAndAFrameAllocateNothingWithTheOpenKeyboard() = everyCase(ImeTestScreen.MODES.keys.toList()) { mode ->
+        val screen = ImeTestScreen(mode)
+        try {
+            screen.placeFieldAtTheEnd()
+            screen.lookBeforeEachFrame()
+            screen.openKeyboard(screen.field)
+            screen.waitUntilQuiet()
+            screen.main {
+                assertTrue("open", screen.root.imeBottomInsetPx > 0)
+                val events = screen.events.size
+                val watch = screen.root.placeWatch
+                val calls = mutableListOf("a frame" to Runnable { watch.onPreDraw() })
+                screen.root.devState.imeInsetWatcher?.let { calls += "a layout" to Runnable(it::onGlobalLayout) }
+                assertEquals("mode $mode: calls", if (Build.VERSION.SDK_INT >= 30) 2 else 1, calls.size)
+                val used = calls.map { (name, call) -> name to bytes("mode $mode, open, $name", call) }
+                assertEquals("mode $mode", calls.map { it.first to 0 }, used)
+                assertEquals("mode $mode: nothing was told", events, screen.events.size)
+            }
+        } finally {
+            screen.close()
         }
     }
 

@@ -9,6 +9,9 @@ import java.nio.ByteBuffer
 
 /** A font file in a folder or in the assets of an APK. Equal when it is the same file. */
 internal sealed interface BakeFontFile {
+    /** Names the file, as [BakeFontFaceRule.sourceId] does. */
+    val source: String
+
     /** False when the file was deleted. */
     val exists: Boolean
 
@@ -27,6 +30,7 @@ internal sealed interface BakeFontFile {
 
     data class InFolder(val path: String) : BakeFontFile {
         private val file get() = File(path)
+        override val source get() = path
         override val exists get() = file.isFile
         override fun bytes() = BakeFontBytes.of(file)
         override fun glyphs() = BakeFontCoverages.of(file)
@@ -39,7 +43,7 @@ internal sealed interface BakeFontFile {
         private val packagePath: String,
         private val path: String,
     ) : BakeFontFile {
-        private val source = BakeFontBytes.assetSource(packagePath, path)
+        override val source = BakeFontBytes.assetSource(packagePath, path)
 
         /** Made once: the file cannot change while the app runs. */
         private val made by lazy { super.typeface() }

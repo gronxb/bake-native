@@ -8,10 +8,11 @@ export function greenfieldDesktopFiles(
   target: string,
   modules: readonly AppModuleUnit[],
   specs: Map<string, ModuleSpec>,
+  appId?: string,
 ) {
   if (!modules.length)
     return [
       { path: 'gpui/registry.rs', text: 'fn registry_modules() -> Vec<bake_host_gpui::ModuleDefinition> { vec![] }\n' },
     ];
-  return target === 'mac' ? greenfieldMacFiles(modules, specs) : greenfieldWindowsFiles(modules, specs);
+  return target === 'mac' ? greenfieldMacFiles(modules, specs, appId) : greenfieldWindowsFiles(modules, specs, appId);
 }

@@ -6,8 +6,10 @@ import { PNG } from 'pngjs';
 import { test } from '../android/fixtures.ts';
 import { withAnimationScales } from '../support/animation-scale.ts';
 import { adbShell } from '../support/device-motion.ts';
-import { CATALOG, PKG, apk } from './host.ts';
+import { settled } from '../support/settled.ts';
+import { CATALOG, OCTANE_TAB, PKG, apk } from './host.ts';
 import { blank, record } from './screen-frames.ts';
+import { drawnTile, shiftInFrame } from './tile-place.ts';
 import { thumbnail, zoomCycle, zoomFrames } from './zoom-frames.ts';
 
 // BakeNative Navigation's zoom (examples/brownfield-embed's Gallery, a shared element between two
@@ -69,20 +71,26 @@ test(
       await sh('input keyevent KEYCODE_WAKEUP');
       for (let run = 0; run < RUNS; run++) {
         await sh(`am force-stop ${PKG}`);
-        await sh(`am start -W -n ${CATALOG}`);
-        const row = await bounds(screen.getByText('BakeNative Navigation', { exact: true }));
+        // Only a renderer's tab lists the gallery, below its catalog rows. The home without one shows categories.
+        await sh(`am start -W -n ${CATALOG} ${OCTANE_TAB}`);
+        const entry = screen.getByText('BakeNative Navigation', { exact: true });
+        await screen.scrollUntilVisible(entry, { direction: 'down', timeout: 90000 });
+        const row = await bounds(entry);
         await sh(`input tap ${row[0] + (row[2] >> 1)} ${row[1] + (row[3] >> 1)}`);
-        const cell = await bounds(screen.getByLabel(PHOTO, { exact: true }));
-        await pause(800); // the gallery settles (images decoded, no scroll)
+        const tile = screen.getByLabel(PHOTO, { exact: true });
+        const early = await bounds(tile);
+        // The gallery opens with a motion. It rests when two readings agree on the cell and on the whole screen.
+        const { cell, png } = await settled(
+          async () => ({ cell: await bounds(tile), png: Buffer.from(await adb.screencap()).toString('base64') }),
+          () => pause(200),
+        );
         // The cell at the display's full resolution: the reference the frames are compared with.
-        const shot = PNG.sync.read(await adb.screencap());
+        const shot = PNG.sync.read(Buffer.from(png, 'base64'));
         const rgb = Buffer.alloc(shot.width * shot.height * 3);
         for (let i = 0, j = 0; i < shot.data.length; i += 4, j += 3) shot.data.copy(rgb, j, i, i + 3);
-        const thumb = thumbnail(
-          { width: shot.width, height: shot.height, stride: shot.width * 3, data: rgb },
-          cell,
-          128,
-        );
+        const still = { width: shot.width, height: shot.height, stride: shot.width * 3, data: rgb };
+        const drawn = drawnTile(still, cell);
+        const thumb = thumbnail(still, cell, 128);
         const evidence = join(evidenceDir, `run-${run + 1}`);
         const { tapMs, frames } = await withAnimationScales(settings, slow, async () => {
           const rec = record(serial, { size, evidence });
@@ -101,6 +109,11 @@ test(
           }
           return { tapMs, frames };
         });
+        // The reported cell must be where the tile is drawn, or every comparison below starts at a wrong place.
+        const late = await bounds(tile);
+        const shift = shiftInFrame(frames[0], still, drawn);
+        const place = { cell, drawn, shift, early, late };
+        console.log(`  run ${run + 1}: ${JSON.stringify(place)}`);
         // The photo screen is edge to edge: the photo fills the display (100vh, object-fit: cover).
         const full: Rect = [0, 0, screenW, screenH];
         const from = toFrame(cell);
@@ -113,7 +126,7 @@ test(
           ),
         );
         const blankFrames = frames.filter((f) => f.at > tapMs && blank(f)).length;
-        const result = { run, cell, screen: full, frames: frames.length, blankFrames, open, back, evidence };
+        const result = { run, ...place, screen: full, frames: frames.length, blankFrames, open, back, evidence };
         results.push(result);
         const fmt = (t: any) =>
           `${t.between} in-between, max error ${t.maxError}, backwards ${t.backwards}, end ${t.reachedEnd}: ` +
@@ -129,6 +142,11 @@ test(
       await sh('am start -a android.intent.action.MAIN -c android.intent.category.HOME');
     }
     for (const r of results) {
+      const where =
+        `run ${r.run + 1}: the product reports the cell at ${r.cell}, the screen shows it at ${r.drawn}, the first recorded ` +
+        `frame ${r.shift} px beside that; reported right after the tap: ${r.early}, after the return: ${r.late}`;
+      for (const [i, v] of r.cell.entries()) expect(Math.abs(v - r.drawn[i]), where).toBeLessThanOrEqual(1);
+      for (const v of r.shift) expect(Math.abs(v), where).toBeLessThanOrEqual(1);
       for (const [name, t] of [
         ['open', r.open],
         ['back', r.back],

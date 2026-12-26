@@ -2,13 +2,11 @@ import { createContext, useContext, useState } from 'octane';
 import { swiftHost as S } from '@bake-native/core/host';
 import * as E from './elements.tsrx';
 
-// @bake-native/octane/ui on iOS and macOS. A Host's tree is SwiftUI: inside a Host each Universal
+// @bake-native/octane/ui on iOS. A Host's tree is SwiftUI: inside a Host each Universal
 // component renders its SwiftUI node (the `swiftui-*` elements @bake-native/octane/ui/swift-ui renders);
-// outside one it is the element version (elements.tsrx). ui/index.tsrx exports these on iOS and
-// macOS only (decided on BAKE_TARGET at module level), so other bundles drop this module (no side
+// outside one it is the element version (elements.tsrx). ui/index.tsrx exports these on iOS
+// only (decided on BAKE_TARGET at module level), so other bundles drop this module (no side
 // effects, src/build.ts PURE_MODULES). The Swift* components take the Universal props as `props`.
-
-const MAC = import.meta.env.BAKE_TARGET === 'mac';
 
 /** Inside a Host (its Universal components render `swiftui-*` nodes): 'block' for the Host's
  *  own children (block boxes in CSS: as wide as the Host), true deeper down. */
@@ -17,10 +15,11 @@ const InHost = createContext(false);
 const PickerValues = createContext(null);
 
 /** The Host's SwiftUI tree. The `swiftui-host` has no CSS size: it is as tall as its content (as
- *  wide too with `matchContents`), measured by SwiftUI on the first screen and after changes.
+ *  wide too with `matchContents`), measured by SwiftUI on the first screen and after changes; without the prop nothing is passed, since
+ *  `false` turns measuring off.
  *  Its children stack top to bottom from the top leading corner, as blocks in the Host's box. */
 function SwiftHost(p) @{
-  <swiftui-host colorScheme={p.props.colorScheme}>
+  <swiftui-host colorScheme={p.props.colorScheme} matchContents={p.props.matchContents || undefined}>
     <swiftui-vstack alignment="leading" spacing={0} modifiers={[S.frame({ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' })]}>
       <InHost value="block">{p.props.children}</InHost>
     </swiftui-vstack>
@@ -98,15 +97,14 @@ function SwiftButton(p) @{
   }
 }
 
-/** Switch -> Toggle with toggleStyle(.switch) (macOS' default toggle is a checkbox); Checkbox ->
- *  Toggle with toggleStyle(.checkbox) on macOS, a switch on iOS (iOS has no checkbox toggle
- *  style, as @expo/ui). */
+/** Switch and Checkbox -> Toggle with toggleStyle(.switch): iOS has no checkbox toggle style (as
+ *  @expo/ui). */
 function SwiftToggle(p) @{
   const props = p.props;
   <swiftui-toggle
     label={props.label ?? ''}
     isOn={props.value ?? false}
-    modifiers={[S.toggleStyle(p.checkbox && MAC ? 'checkbox' : 'switch'), ...(props.label == null ? [S.labelsHidden()] : []), ...S.common(props, props.disabled)]}
+    modifiers={[S.toggleStyle('switch'), ...(props.label == null ? [S.labelsHidden()] : []), ...S.common(props, props.disabled)]}
     onIsOnChange={(e) => props.onValueChange?.(e.isOn)}
   ></swiftui-toggle>
 }
@@ -124,15 +122,15 @@ function SwiftSlider(p) @{
   ></swiftui-slider>
 }
 
-/** Picker -> Picker with pickerStyle(.menu) or (.wheel); macOS has no wheel picker: a menu there
- *  (as on Android and the web). The accessibility label is the Picker's (hidden) label. */
+/** Picker -> Picker with pickerStyle(.menu) or (.wheel). The accessibility label is the Picker's (hidden) label. */
 function SwiftPicker(p) @{
   const props = p.props;
+  S.refusePickerClass(props);
   const values = new Map();
   <swiftui-picker
     label={props.accessibilityLabel ?? ''}
     selection={props.selectedValue}
-    modifiers={[S.pickerStyle(props.appearance === 'wheel' && !MAC ? 'wheel' : 'menu'), S.labelsHidden(), ...S.common(props, props.enabled === false)]}
+    modifiers={[S.pickerStyle(props.appearance === 'wheel' ? 'wheel' : 'menu'), S.labelsHidden(), ...S.common(props, props.enabled === false)]}
     onSelectionChange={(e) => {
       const v = e.selection;
       props.onValueChange?.(values.has(String(v)) ? values.get(String(v)) : v);
@@ -258,15 +256,14 @@ export function Switch(props) @{
 
 export function Checkbox(props) @{
   @if (useContext(InHost)) {
-    <SwiftToggle props={props} checkbox={true} />
+    <SwiftToggle props={props} />
   } @else {
     <E.Checkbox {...props} />
   }
 }
 
-// macOS GPUI draws no AppKit NSSlider; share CssSlider with Web and Windows.
 export function Slider(props) @{
-  @if (!MAC && useContext(InHost)) {
+  @if (useContext(InHost)) {
     <SwiftSlider props={props} />
   } @else {
     <E.Slider {...props} />
@@ -308,12 +305,11 @@ export function TextInput(props) @{
   }
 }
 
-// On macOS the platform presents the Modal primitive as a sheet.
 export function BottomSheet(props) @{
-  @if (!MAC && useContext(InHost)) {
+  @if (useContext(InHost)) {
     <swiftui-bottomsheet isPresented={props.isPresented} fitToContents={true}
       onIsPresentedChange={(event) => props.onIsPresentedChange(event.isPresented)}>
-      <swiftui-vstack modifiers={[...S.styleModifiers({ padding: 20 }), ...(props.accessibilityLabel ? [S.accessibilityLabel(props.accessibilityLabel)] : [])]}>
+      <swiftui-vstack modifiers={S.sheetModifiers(props)}>
         {props.children}
       </swiftui-vstack>
     </swiftui-bottomsheet>

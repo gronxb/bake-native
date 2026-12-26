@@ -7,6 +7,7 @@
 //                              `com.bakenative.BakeNativeRootView` (compileOnly; never bundled)
 //   - assets/bakenative/<id>/  app.hbc, frame.baked, app.css, manifest.json, BakeNativePackage.json,
 //                              chunks/, frames/, assets/, fonts/, THIRD_PARTY_NOTICES.*
+//   - jni/<abi>/               only for a bundle that needs it: lib<prefix>_intl.so (android-intl-library.ts)
 //   - proguard.txt             package-scoped keep rule only
 //   - R.txt                    empty resource symbol table (standard AGP AAR)
 //
@@ -416,6 +417,8 @@ export interface BuildAndroidPackageOptions {
   manifest: Record<string, any>;
   minSdk: number;
   permissions?: Pick<ResolvedPermissions, 'androidUsesPermissions' | 'androidUsesFeatures'>;
+  /** The feature's own native libraries: `jni/<abi>/<file>` and the bytes. */
+  libraries?: Record<string, Buffer>;
   work: string;
   outDir: string;
 }
@@ -429,6 +432,7 @@ export function buildPackageAar({
   manifest,
   minSdk,
   permissions,
+  libraries = {},
   work,
   outDir,
 }: BuildAndroidPackageOptions): { aar: string; pom: string } {
@@ -446,6 +450,7 @@ export function buildPackageAar({
     'R.txt': '',
     'proguard.txt': `-keep class ${pkg.android.package}.** { *; }\n`,
     'classes.jar': classesJar,
+    ...libraries,
     [`${assetPrefix}/BakeNativePackage.json`]: JSON.stringify(manifest, null, 2) + '\n',
   };
   for (const file of BUNDLE_ASSET_FILES) {

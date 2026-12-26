@@ -332,11 +332,9 @@ internal class BakeHostHeaderBar private constructor(
         }
 
         companion object {
-            fun of(a: Activity): AppCompatBar? = runCatching {
-                val ab = a.javaClass.getMethod("getSupportActionBar").invoke(a) ?: return null
-                if (ab.javaClass.getMethod("isShowing").invoke(ab) != true) return null
-                AppCompatBar(ab)
-            }.getOrNull()
+            /** Null also for a bar that lacks what the constructor reads. A root asks once, and only when a page has a header. */
+            fun of(a: Activity): AppCompatBar? =
+                shownSupportActionBar(a)?.let { runCatching { AppCompatBar(it) }.getOrNull() }
         }
     }
 }

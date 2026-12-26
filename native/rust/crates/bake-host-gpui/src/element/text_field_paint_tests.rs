@@ -247,7 +247,7 @@ mod pictures {
                 .expect("both are drawn")
         };
         let control = params_of(rec(true), &fonts);
-        let field = piece_params(&control, control.value, Bounds::default(), (control.color_argb, 1.0), None);
+        let field = piece_params(&control, control.value, Bounds::default(), control.color_argb, None);
         let PaintContent::Text { text, font_family, font_size, font_weight, color_argb, .. } = &rec(false).content else {
             unreachable!()
         };
@@ -261,7 +261,7 @@ mod pictures {
             own_engine: None,
             ..field
         };
-        let field = piece_params(&control, control.value, Bounds::default(), (control.color_argb, 1.0), None);
+        let field = piece_params(&control, control.value, Bounds::default(), control.color_argb, None);
         [&text, &field].map(|params| f(&RasterLine { params, text: params.text, has_ell: false, scale: 1.0, quarter_x: 0 }))
     }
 
@@ -588,7 +588,7 @@ fn a_piece_is_as_high_as_the_line_height_of_its_field() {
         let field = scene.records.iter().find(|r| matches!(r.content, PaintContent::Control { .. })).expect("the field");
         let p = params_of(field, &app_fonts);
         assert_eq!(field_line_height(p.line_height, p.font_size), height, "{css}");
-        assert_eq!(piece_params(&p, "abc", Bounds::default(), (0, 1.0), None).line_height, height, "{css}");
+        assert_eq!(piece_params(&p, "abc", Bounds::default(), 0, None).line_height, height, "{css}");
     }
 }
 
@@ -626,7 +626,7 @@ fn params_of<'a>(rec: &'a crate::scene::PaintRecord, app_fonts: &'a Rc<RefCell<A
         selection_utf8: *selection_utf8,
         marked_utf8: *marked_utf8,
         color_argb: *color_argb,
-        placeholder_color_argb: *placeholder_color_argb,
+        placeholder_color_argb: placeholder_color_argb.unwrap_or_default(),
         font_variant_numeric: *font_variant_numeric,
         face,
         font_size: *font_size,

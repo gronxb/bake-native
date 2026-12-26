@@ -13,15 +13,6 @@ pub use pieces::{Longest, Piece, longest_piece, pieces, quarter_px};
 pub use shown::ShownText;
 pub use view::FieldView;
 
-/// The insets of the text in a field: top, right, bottom, left. A field without padding and border gets some.
-pub fn field_insets(own: [f32; 4]) -> [f32; 4] {
-    if own.iter().any(|&v| v > 0.0) {
-        own
-    } else {
-        [6.0, 8.0, 6.0, 8.0]
-    }
-}
-
 /// The distance from one line of a field to the next: the `line-height` that the core resolved, where 0 is
 /// `normal`.
 pub fn field_line_height(line_height: f32, font_size: f32) -> f32 {

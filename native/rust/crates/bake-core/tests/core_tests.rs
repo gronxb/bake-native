@@ -1032,8 +1032,8 @@ fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
               --safe-bottom: env(safe-area-inset-bottom);
             }
             body { background: #0f172a; color: #e2e8f0; }
-            .chat { font-size: 15px; line-height: 20px; width: 90px; }
-            .chat-clamped { font-size: 15px; line-height: 20px; width: 90px; -webkit-line-clamp: 2; }
+            .chat { font-size: 15px; line-height: 20px; width: 90px; overflow-wrap: anywhere; }
+            .chat-clamped { font-size: 15px; line-height: 20px; width: 90px; overflow-wrap: anywhere; -webkit-line-clamp: 2; }
             bake-modal.styled { background-color: rgba(10, 20, 30, 0.5); }
             .strip { display: flex; flex-direction:row; gap: 8px; overflow-x: auto; height: 72px; width: 358px; }
             .strip-label { position: sticky; left: 0; flex: 0 0 72px; height: 64px; }
@@ -2610,11 +2610,15 @@ fn a_list_is_a_scroll_container_for_layout() {
         assert_eq!(doc.node_rect(sized).h, 108.0);
         assert_eq!(doc.node_rect(column).h, 108.0);
 
-        // Like a View, a List doesn't shrink (flex-shrink: 0, div.bake-view on the web):
-        // tests/rn-parity-suite's 108px List in a box with 106px inside stays 108 tall.
+        // Like a View, a List shrinks: tests/rn-parity-suite's 108px List in a box with 106px inside is
+        // 106 tall in Chromium 159.0.8154.6 (tests/style-order/list-height.test.ts).
         doc.set_style(column, StyleKey::Height, 106.0, UNIT_POINT);
         doc.commit(390.0, 844.0);
-        assert_eq!(doc.node_rect(sized).h, 108.0, "a List keeps its height in a shorter column");
+        assert_eq!(doc.node_rect(sized).h, 106.0, "a List shrinks in a shorter column");
+        assert_eq!(doc.node_rect(flexed).h, 0.0);
+        doc.set_style(sized, StyleKey::FlexShrink, 0.0, UNIT_POINT);
+        doc.commit(390.0, 844.0);
+        assert_eq!(doc.node_rect(sized).h, 108.0, "flex-shrink: 0 keeps its height");
         assert_eq!(doc.node_rect(flexed).h, 0.0);
     }
 }
@@ -3110,6 +3114,14 @@ fn measure_in_window_aligns_page_scroll_transform_and_modal_window_coords() {
         doc.insert_node(modal, modal_child, std::ptr::null_mut());
         doc.insert_node(card, modal, std::ptr::null_mut());
         doc.insert_node(scroller, card, std::ptr::null_mut());
+        // More than the box holds, so that the offset below exists.
+        let more = doc.create_node(Tag::View);
+        doc.set_style(more, StyleKey::Width, 400.0, UNIT_POINT);
+        doc.set_style(more, StyleKey::Height, 300.0, UNIT_POINT);
+        for box_ in [card, more] {
+            doc.set_style(box_, StyleKey::FlexShrink, 0.0, UNIT_POINT);
+        }
+        doc.insert_node(scroller, more, std::ptr::null_mut());
         doc.insert_node(doc.root, scroller, std::ptr::null_mut());
 
         doc.set_scroll_offset(scroller, 4.0, 12.0);
@@ -3292,6 +3304,14 @@ fn bounding_client_rect_aligns_with_measure_in_window_on_offset_root_with_opaque
 
         doc.insert_node(modal, cover, std::ptr::null_mut());
         doc.insert_node(scroller, target, std::ptr::null_mut());
+        // More than the box holds, so that the offset below exists.
+        let more = doc.create_node(Tag::View);
+        doc.set_style(more, StyleKey::Width, 400.0, UNIT_POINT);
+        doc.set_style(more, StyleKey::Height, 300.0, UNIT_POINT);
+        for box_ in [target, more] {
+            doc.set_style(box_, StyleKey::FlexShrink, 0.0, UNIT_POINT);
+        }
+        doc.insert_node(scroller, more, std::ptr::null_mut());
         doc.insert_node(doc.root, header, std::ptr::null_mut());
         doc.insert_node(doc.root, scroller, std::ptr::null_mut());
         doc.insert_node(doc.root, modal, std::ptr::null_mut());

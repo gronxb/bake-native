@@ -149,57 +149,71 @@ fn the_page_scrolls_when_it_is_taller_than_the_window_and_no_other_way() {
 }
 
 #[test]
-fn a_native_header_and_tab_bar_list_their_parts_where_the_window_shows_them() {
+fn css_header_and_tab_bar_expose_banner_heading_buttons_and_fixed_tabs() {
     let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+    host.load_stylesheet(
+        ".hdr { position: sticky; top: 0; left: 0; right: 0; display: flex; flex-direction: row; align-items: center; min-height: 44px; padding: 10px 16px; box-sizing: border-box; } \
+         .title { flex: 1; font-size: 17px; } \
+         .btn { min-width: 32px; height: 32px; } \
+         .tabs { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-direction: row; height: 57px; box-sizing: border-box; } \
+         .tab { flex: 1 1 0; }",
+    );
     unsafe {
         let root = host.doc.root;
-        let header = host.doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_HEADER);
-        host.doc.set_custom_payload(
-            header,
-            r#"{"title":"Contacts","rightItems":[{"id":"star","systemImage":"star.fill"}]}"#,
-        );
+        let header = host.doc.create_node(bake_core::tags::Tag::View);
+        host.doc.set_class_list(header, "hdr");
+        host.doc.set_attr(header, "role", Some("banner"));
+        let title = host.doc.create_node(bake_core::tags::Tag::Text);
+        host.doc.set_class_list(title, "title");
+        host.doc.set_attr(title, "role", Some("heading"));
+        host.doc.set_attr(title, "aria-level", Some("1"));
+        host.doc.set_text(title, "Contacts");
+        let star = host.doc.create_node(bake_core::tags::Tag::View);
+        host.doc.set_class_list(star, "btn");
+        host.doc.set_attr(star, "role", Some("button"));
+        host.doc.set_attr(star, "aria-label", Some("star"));
+        host.doc.set_handlers(star, bake_core::style_keys::HANDLER_PRESS);
+        host.doc.insert_node(header, title, std::ptr::null_mut());
+        host.doc.insert_node(header, star, std::ptr::null_mut());
         host.doc.insert_node(root, header, std::ptr::null_mut());
-        let bar = host.doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_TABBAR);
-        host.doc.set_custom_payload(
-            bar,
-            r#"{"selected":"inbox","tabs":[{"id":"home","label":"Home"},{"id":"inbox","label":"Inbox"}]}"#,
-        );
+
+        let bar = host.doc.create_node(bake_core::tags::Tag::View);
+        host.doc.set_class_list(bar, "tabs");
+        host.doc.set_attr(bar, "role", Some("tablist"));
+        for (name, selected) in [("Home", "false"), ("Inbox", "true")] {
+            let tab = host.doc.create_node(bake_core::tags::Tag::View);
+            host.doc.set_class_list(tab, "tab");
+            host.doc.set_attr(tab, "role", Some("tab"));
+            host.doc.set_attr(tab, "aria-label", Some(name));
+            host.doc.set_attr(tab, "aria-selected", Some(selected));
+            host.doc.set_handlers(tab, bake_core::style_keys::HANDLER_PRESS);
+            host.doc.insert_node(bar, tab, std::ptr::null_mut());
+        }
         host.doc.insert_node(root, bar, std::ptr::null_mut());
     }
     host.commit_current();
+    assert!(host.doc.has_visible_banner());
     let tree = host.a11y_tree().expect("live a11y tree");
 
     let title = tree.find_by_role("heading", Some("Contacts"));
     assert_eq!(title.len(), 1, "the header's title");
+    assert_eq!(title[0].heading_level, 1);
     let star = tree.find_by_role("button", Some("star"));
-    assert_eq!(star.len(), 1, "the header's item, by its id");
-    assert_eq!(star[0].actions, ["invoke"]);
-    assert!(
-        star[0].frame.w > 0.0 && star[0].frame.y < 100.0,
-        "in the bar: {:?}",
-        star[0].frame
-    );
+    assert_eq!(star.len(), 1, "the header's button");
+    assert_eq!(star[0].actions, ["invoke", "focus"]);
+    assert!(star[0].frame.w > 0.0 && star[0].frame.y < 100.0);
 
     let tabs = tree.find_by_role("tab", None);
-    let seen: Vec<_> = tabs
-        .iter()
-        .map(|tab| (tab.label.as_str(), tab.selected))
-        .collect();
+    let seen: Vec<_> = tabs.iter().map(|t| (t.label.as_str(), t.selected)).collect();
     assert_eq!(seen, [("Home", false), ("Inbox", true)]);
     for tab in &tabs {
         let bottom = tab.frame.y + tab.frame.h;
         assert!(
-            tab.frame.w > 0.0 && bottom <= 844.0 && bottom > 744.0,
-            "at the window's foot: {:?}",
+            tab.frame.w > 0.0 && (bottom - 844.0).abs() <= 1.0,
+            "at the root's foot: {:?}",
             tab.frame
         );
     }
-    // A part's key is not a node's: the host presses it as the bar's part.
-    assert!(tabs.iter().all(|tab| super::is_chrome_part_key(tab.node_key)));
-    assert!(!super::is_chrome_part_key(tree.node_key));
-    // With no app running there is nobody to hear a press: nothing happens, and nothing breaks.
-    assert!(!host.a11y_perform_action(tabs[0].node_key, "invoke", None));
-    assert!(!host.a11y_perform_action(tabs[0].node_key, "setValue", Some("x")));
 }
 
 #[test]

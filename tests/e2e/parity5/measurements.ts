@@ -5,6 +5,8 @@ type NodeFields = Record<string, unknown>;
 export interface FieldText {
   shows: 'value' | 'placeholder' | 'none';
   text: string;
+  /** Web: the colour of the placeholder it shows, with its opacity in the alpha. */
+  color?: string;
 }
 export interface MeasuredNode {
   path: string;

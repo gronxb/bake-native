@@ -125,12 +125,15 @@ impl DocCore {
             // Android posts the click after the touch ended.
             *until = Some(now + MIN_SHOWN_MS);
         }
-        TouchChange { outside: outside.unwrap_or_default(), ..self.show(press) }
+        let ring_goes = self.finish_touch_press();
+        let change = self.show(press);
+        TouchChange { commit: change.commit || ring_goes, outside: outside.unwrap_or_default(), ..change }
     }
 
     /// A scroll or drag started, a second finger joined, the system took the touch, or the root closed.
     pub unsafe fn touch_cancel(&mut self) -> TouchChange {
         self.overlays.cancel_outside();
+        self.cancel_touch_press();
         self.input.dead_slot = None;
         let press = self.input.touch_press.cancel();
         self.show(press)
@@ -191,8 +194,12 @@ impl DocCore {
     unsafe fn land(&mut self, hit: *mut Node, now: u64, landing: Landing) -> TouchChange {
         if landing == Landing::StoppedScroll {
             self.overlays.cancel_outside();
-        } else if !self.overlays.entries.is_empty() {
-            self.overlays.begin_outside(hit);
+            self.cancel_touch_press();
+        } else {
+            if !self.overlays.entries.is_empty() {
+                self.overlays.begin_outside(hit);
+            }
+            self.begin_touch_press(hit);
         }
         self.input.pressed_row = pressed_row(hit);
         self.input.dead_slot = None;

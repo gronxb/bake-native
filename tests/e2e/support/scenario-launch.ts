@@ -68,6 +68,7 @@ export function scenarioLaunchPlan(spec: Launchable, options: OpenScenarioOption
         params: options.screenParams,
         clearState: Boolean(options.clearScreen),
         ...(options.fontScale !== undefined ? { fontScale: options.fontScale } : {}),
+        ...(options.colorScheme ? { colorScheme: options.colorScheme } : {}),
       };
     },
   };

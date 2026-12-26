@@ -214,7 +214,7 @@ impl AnchorRefs {
                 _ if t.starts_with("ma") => {
                     let raw = t[2..].replace('_', " ");
                     let expr = lengths::parse_math_len(&raw)?;
-                    let c = LenCtx { em: 0.0, rem: 0.0, vw: 0.0, vh: 0.0 };
+                    let c = LenCtx::new(0.0, 0.0, 0.0, 0.0);
                     Some(c.length_expr(&expr))
                 }
                 _ => return None,

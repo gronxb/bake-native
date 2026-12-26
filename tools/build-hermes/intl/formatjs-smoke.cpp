@@ -15,10 +15,12 @@ int main(int argc, char **argv) {
     if (std::string(argv[1]) == "empty") {
       formatjs::installPluralRules(rt);
     } else {
-      bake::intl::bind(rt, [](jsi::Runtime &rt, const std::string &version, jsi::Array &tags, jsi::Array &apis) {
-        auto trace = rt.global().getProperty(rt, "traceInstall");
-        if (trace.isObject()) trace.asObject(rt).asFunction(rt).call(rt, apis);
-        bake_app_install_intl(rt, version, tags, apis);
+      bake::intl::bind(rt, [](jsi::Runtime &, const std::string &) -> bake::intl::Install {
+        return [](jsi::Runtime &rt, const std::string &version, jsi::Array &tags, jsi::Array &apis) {
+          auto trace = rt.global().getProperty(rt, "traceInstall");
+          if (trace.isObject()) trace.asObject(rt).asFunction(rt).call(rt, apis);
+          bake_app_install_intl(rt, version, tags, apis);
+        };
       });
     }
     std::ifstream input("probe.hbc", std::ios::binary);

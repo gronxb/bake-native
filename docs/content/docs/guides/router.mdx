@@ -151,6 +151,129 @@ Use a selector to subscribe to one value, such as `useRouterState(s => s.current
 
 Call `useRouterState()` without a selector for the read-only stack. `routes` lists visits from the root, `current` is `routes[index]`, and `canGoBack` is true when `index > 0`. Each visit has its own `key`, `path`, `params` and `search`.
 
+## Ask before a screen with unsaved text closes [#prevent-dismiss]
+
+From the next release, `usePreventDismiss` keeps a pushed screen open on iOS and Android while its first argument is `true`. Each time the user tries to go back, it calls your function. Rebuild the native app after you update.
+
+It has no effect on the first screen, on the web or on desktop. A screen opened [from a link](#compare-two-ways-to-open-the-thread) is the first screen. There, `router.back()` does nothing either, so call `router.reset('/')`.
+
+This is a separate small app. In your own app, call the hook in the component of the route.
+
+<FrameworkTabs label="Keep a route with unsaved text">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Pressable, Text, TextInput, View } from '@bake-native/react';
+import { createRouter, route, RouterProvider, usePreventDismiss, useRouter } from '@bake-native/react-router';
+
+function Home() {
+  const router = useRouter();
+  return (
+    <Pressable onPress={() => router.push('/note')}>
+      <Text>Write a note</Text>
+    </Pressable>
+  );
+}
+
+function Note() {
+  const router = useRouter();
+  const [text, setText] = useState('');
+  const [asking, setAsking] = useState(false);
+  usePreventDismiss(text !== '', () => setAsking(true)); // [!code highlight]
+
+  return (
+    <View>
+      <TextInput accessibilityLabel="Note" value={text} onChangeText={setText} />
+      <Pressable onPress={() => (text !== '' ? setAsking(true) : router.back())}>
+        <Text>Close</Text>
+      </Pressable>
+      {asking && (
+        <View>
+          <Text>Discard the text?</Text>
+          <Pressable onPress={() => setAsking(false)}>
+            <Text>Keep writing</Text>
+          </Pressable>
+          <Pressable onPress={() => router.back()}>
+            <Text>Discard</Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const appRouter = createRouter([
+  route('/', { component: Home }),
+  route('/note', { component: Note }),
+]);
+
+export default function App() {
+  return <RouterProvider router={appRouter} />;
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Pressable, Text, TextInput, View } from '@bake-native/octane';
+import { createRouter, route, RouterProvider, usePreventDismiss, useRouter } from '@bake-native/octane-router';
+
+function Home() @{
+  const router = useRouter();
+  <Pressable onPress={() => router.push('/note')}>
+    <Text>Write a note</Text>
+  </Pressable>
+}
+
+function Note() @{
+  const router = useRouter();
+  const [text, setText] = useState('');
+  const [asking, setAsking] = useState(false);
+  usePreventDismiss(text !== '', () => setAsking(true)); // [!code highlight]
+
+  <View>
+    <TextInput accessibilityLabel="Note" value={text} onChangeText={setText} />
+    <Pressable onPress={() => (text !== '' ? setAsking(true) : router.back())}>
+      <Text>Close</Text>
+    </Pressable>
+    {asking && (
+      <View>
+        <Text>Discard the text?</Text>
+        <Pressable onPress={() => setAsking(false)}>
+          <Text>Keep writing</Text>
+        </Pressable>
+        <Pressable onPress={() => router.back()}>
+          <Text>Discard</Text>
+        </Pressable>
+      </View>
+    )}
+  </View>
+}
+
+const appRouter = createRouter([
+  route('/', { component: Home }),
+  route('/note', { component: Note }),
+]);
+
+export function App() @{
+  <RouterProvider router={appRouter} />
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+The hook never stops your own calls, so **Discard** closes the screen with `router.back()`. For the same reason **Close** checks the text itself. It works on every platform, also on the web and desktop, where the hook has no effect.
+
+If a link can open this screen, use `router.canGoBack() ? router.back() : router.reset('/')` in both buttons.
+
+If your router uses `tabs`, a tap on the selected tab also returns to that tab's first screen without asking.
+
+[See which ways back it covers](/docs/guides/styling-and-controls#prevent-dismiss) and what happens on the first screen, the web and desktop.
+
 ## Pass route parameters [#define-the-routes-once]
 
 Each screen gets its own `route.params` and `route.search`. Pass the pattern `/thread/$id` to `push`, with the ID in `params`. Omit `search` to use **messages**, even if the launch link specified another tab.

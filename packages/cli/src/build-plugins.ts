@@ -89,9 +89,9 @@ export function pureModules(adapter: string | null | undefined) {
       'ui/native-tab-bar.tsrx',
       'ui/tab-bar.tsrx',
       'ui/css-tab-bar.tsrx',
+      'ui/native-header.tsrx',
       'ui/header.tsrx',
       'ui/css-header.tsrx',
-      'ui/native-header.tsrx',
       'ui/elements.tsrx',
       'ui/slider-css.tsrx',
       'swift-ui/index.tsrx',
@@ -116,6 +116,10 @@ export function pureModules(adapter: string | null | undefined) {
     },
   };
 }
+
+// What a module names when it may use a component of the scope, from its own path or from the root.
+const fromRoot = Object.entries(UI_SCOPE.UI_ROOT).flatMap(([name, { tag }]) => [name, `<${tag}`]);
+const UI_SOURCE = new RegExp(`@bake-native/octane/(?:ui|swift-ui)\\b|(?:${fromRoot.join('|')})\\b`);
 
 /** Bundler plugin: @bake-native/octane/ui v0.1 scope (fail closed on every target, web included): imports of
  *  components it does not have, props it does not take, unknown literal values, prop spreads.
@@ -143,7 +147,7 @@ export function uiScope(root: string, target = 'web') {
         order: 'pre' as const,
         filter: {
           id: { include: /\.(?:tsrx|[jt]sx?|mjs)(?:\?|$)/, exclude: /[\\/]node_modules[\\/]/ },
-          code: /@bake-native\/octane\/(?:ui|swift-ui)\b/,
+          code: UI_SOURCE,
         },
         handler(code: string, id: string) {
           const file = id.split('?')[0];
@@ -151,7 +155,7 @@ export function uiScope(root: string, target = 'web') {
             id.startsWith('\0') ||
             file.includes('/node_modules/') ||
             !/\.(tsrx|[jt]sx?|mjs)$/.test(file) ||
-            !/@bake-native\/octane\/(ui|swift-ui)\b/.test(code)
+            !UI_SOURCE.test(code)
           )
             return;
           let text = code;
@@ -176,7 +180,7 @@ export function uiScope(root: string, target = 'web') {
               module: i.module,
             });
           }
-          for (const i of uiIssues(text, UI_SCOPE, target)) {
+          for (const i of uiIssues(text, UI_SCOPE, target, file.endsWith('.tsrx'))) {
             const before = text.slice(0, i.index);
             errors.push({
               file: rel,

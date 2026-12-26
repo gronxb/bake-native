@@ -12,6 +12,7 @@ import {
   View,
   type StyleProp,
   type TextStyle,
+  type ViewStyle,
 } from "@bake-native/react";
 import type { Clipboard } from "../../../native/clipboard/Clipboard.native";
 import type { FileSystem } from "../../../native/file-system/FileSystem.native";
@@ -777,7 +778,7 @@ function AttachmentImage({
   uri,
 }: {
   accessibilityLabel: string;
-  style: object;
+  style: ViewStyle;
   uri: string;
 }) {
   const { push } = useRouter();

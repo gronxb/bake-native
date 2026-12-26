@@ -20,6 +20,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { PNG } from 'pngjs';
 import { guardFocus } from '../android/focus.ts';
+import { sameBars } from './full-window.ts';
 import { FONT_FILES, out, repo } from './variants.ts';
 
 export const PKG = 'com.bakenative.demo';
@@ -55,6 +56,7 @@ export function parity5Host(adb, { log = () => {} } = {}) {
   let installed = false;
   const pushedWeb = new Set();
   let display = 'unset';
+  let displaySize: readonly number[] | null = null;
 
   const host = {
     adb,
@@ -178,6 +180,11 @@ export function parity5Host(adb, { log = () => {} } = {}) {
       });
       const img = PNG.sync.read(png);
       if (whole) writeFileSync(whole, png);
+      // Android 9 gives the whole screen instead, with the page scaled into it and black strips beside it.
+      if (displaySize && (img.width !== displaySize[0] || img.height !== displaySize[1]))
+        throw new Error(
+          `not judged: the picture is ${img.width}×${img.height}, the display was set to ${displaySize.join('×')}`,
+        );
       function crop(path: string, bounds: number[]) {
         const [x, y, w, h] = bounds;
         if (x < 0 || y < 0 || x + w > img.width || y + h > img.height)
@@ -193,6 +200,40 @@ export function parity5Host(adb, { log = () => {} } = {}) {
         if (screen.rect.every((n, i) => n === rect[i])) writeFileSync(screen.file, page);
         else crop(screen.file, screen.rect);
       }
+    },
+    /** Runs `cell` without Android's "Viewing full screen" message, which takes the focus on an emulator that never
+     *  confirmed it. The setting is put back and checked, also after a failure. A real device keeps its own. */
+    async withoutFullScreenMessage<T>(cell: () => Promise<T>): Promise<T> {
+      const qemu = await sh('getprop ro.boot.qemu; getprop ro.kernel.qemu');
+      if (!String(adb.serial ?? '').startsWith('emulator-') && !/^1$/m.test(qemu)) return cell();
+      const name = 'secure immersive_mode_confirmations';
+      const set = async (value: string) => {
+        await sh(value === 'null' ? `settings delete ${name}` : `settings put ${name} ${quote(value)}`);
+        const now = (await sh(`settings get ${name}`)).trim();
+        if (now !== value) throw new EmulatorFault(`the setting ${name} is ${now}, not ${value}`);
+      };
+      const before = (await sh(`settings get ${name}`)).trim() || 'null';
+      try {
+        await set('confirmed');
+        return await cell();
+      } finally {
+        // With the page still there, the message would come up now.
+        await host.stop();
+        await set(before);
+      }
+    },
+    /** Waits until two pictures, 400 ms apart, have the same pixels where the system bars are (`barsPx` of the dump). */
+    async stillBars(bars: number[] | undefined, ms = 10000) {
+      if (bars?.length !== 4) throw new Error('not judged: the host does not say where the system bars are');
+      const end = Date.now() + ms;
+      let last = PNG.sync.read(await adb.screencap());
+      while (Date.now() < end) {
+        await sleep(400);
+        const now = PNG.sync.read(await adb.screencap());
+        if (sameBars(last, now, bars)) return;
+        last = now;
+      }
+      throw new Error(`not judged: the system bars still change after ${ms} ms`);
     },
     /** system_server's pid ('' when it is not up): a change during a cell means a restart. */
     async systemServer() {
@@ -212,6 +253,7 @@ export function parity5Host(adb, { log = () => {} } = {}) {
       await sh(density ? `wm density ${density}` : 'wm density reset', { timeoutMs: 150000 });
       await settleDisplay({ size, density });
       display = key;
+      displaySize = size;
       return Date.now() - t0;
     },
     /** Forget the display state (after a system restart). */
@@ -237,6 +279,7 @@ export function parity5Host(adb, { log = () => {} } = {}) {
     },
     async resetDisplay() {
       display = 'unset';
+      displaySize = null;
       try {
         await sh('wm size reset', { timeoutMs: 150000 });
         await sh('wm density reset', { timeoutMs: 150000 });

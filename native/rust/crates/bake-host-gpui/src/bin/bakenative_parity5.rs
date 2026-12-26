@@ -84,6 +84,15 @@ impl Parity5View {
 
             // Give GPUI 2 frames to paint the held snapshot (or initial frame)
             cx.background_executor().timer(Duration::from_millis(350)).await;
+            // An enlarged picture gets its final edges once its copy is there, and one frame later.
+            for _ in 0..250 {
+                let busy = this.update(cx, |view, _| view.svg_cache.borrow().copies_being_made() > 0);
+                if !matches!(busy, Ok(true)) {
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_millis(20)).await;
+            }
+            cx.background_executor().timer(Duration::from_millis(50)).await;
 
             if has_baked {
                 if let Err(e) = capture_window_png(&args.out, "snapshot", args.external_capture) {
@@ -185,7 +194,10 @@ impl Parity5View {
                     let timers = h.flush_due_timers();
                     let rafs = h.flush_rafs();
                     h.commit_current();
-                    still_busy = timers > 0 || rafs > 0 || h.has_pending_rafs();
+                    still_busy = timers > 0
+                        || rafs > 0
+                        || h.has_pending_rafs()
+                        || view.svg_cache.borrow().copies_being_made() > 0;
                     cx.notify();
                 });
                 if still_busy {
@@ -239,42 +251,6 @@ impl Parity5View {
                 });
                 if !inner_scrolled.is_empty() {
                     obj["innerScrolled"] = Value::Object(inner_scrolled.clone());
-                }
-                #[cfg(target_os = "windows")]
-                if let Some(hdr) = h.chrome_headers().first() {
-                    if hdr.bounds.h > 0.0 {
-                        let bh = r3(hdr.bounds.h as f64);
-                        obj["header"] = json!({
-                            "title": hdr.title,
-                            "subtitle": hdr.subtitle,
-                            "largeTitle": hdr.large_title,
-                        });
-                        obj["navigationBar"] = json!({
-                            "frame": [0.0, 0.0, r3(hdr.bounds.w as f64), bh],
-                        });
-                        obj["viewportInWindow"] = json!([
-                            0.0,
-                            bh,
-                            r3(args.width as f64),
-                            r3((args.height as f64 - bh).max(0.0)),
-                        ]);
-                    }
-                }
-                if let Some(tb) = h.chrome_tab_bars().first() {
-                    let ids: Vec<String> = tb.items.iter().map(|it| it.id.clone()).collect();
-                    let sel = tb
-                        .items
-                        .iter()
-                        .find(|it| it.selected)
-                        .map(|it| it.id.clone())
-                        .unwrap_or_default();
-                    obj["coreTabBar"] = json!({
-                        "items": ids,
-                        "selected": sel,
-                    });
-                    if let Some(toolbar_state) = platform_capture::sync_tab_toolbar(tb) {
-                        obj["tabToolbar"] = toolbar_state;
-                    }
                 }
                 obj
             });

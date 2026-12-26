@@ -44,6 +44,8 @@ test('regeneration protects existing Signal IDs and restores stale C and Kotlin 
   assert.match(generate(tags, shortRange).stderr, /UNIT_MAX/);
   const alias = styles + '\npub const HANDLER_EXTRA: u32 = 1 << 7;\n';
   assert.match(generate(tags, alias).stderr, /HANDLER_EXTRA.*HANDLER_POINTER/);
+  const wide = styles + '\npub const HANDLER_EXTRA: u32 = 1 << 24;\n';
+  assert.match(generate(tags, wide).stderr, /HANDLER_EXTRA does not fit the 24 handler bits/);
   const customPath = join(root, core, 'custom_view.rs');
   const custom = readFileSync(customPath, 'utf8');
   writeFileSync(customPath, custom.replace('CustomViewTypeId = 100;', 'CustomViewTypeId = 102;'));

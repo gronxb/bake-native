@@ -481,7 +481,7 @@ function Library() {
 
   return (
     <View accessibilityRole="main">
-      <Header title="Library" transparent />
+      <Header title="Library" transparent titleColor="#ffffff" tintColor="#ffffff" />
       <View className="library">
         {photos.map((photo) => (
           <Pressable key={photo.id} onPress={() => open(photo.id)}>
@@ -551,7 +551,7 @@ function Library() @{
   }
 
   <View accessibilityRole="main">
-    <Header title="Library" transparent />
+    <Header title="Library" transparent titleColor="#ffffff" tintColor="#ffffff" />
     <View class="library">
       @for (const photo of photos; key photo.id) {
         <Pressable onPress={() => open(photo.id)}>
@@ -647,7 +647,7 @@ function Library() {
 
   return (
     <View accessibilityRole="main">
-      <Header title="Library" transparent />
+      <Header title="Library" transparent titleColor="#ffffff" tintColor="#ffffff" />
       <View className="library">
         {photos.map((photo) => (
           <Pressable key={photo.id} onPress={() => open(photo.id)}>
@@ -719,7 +719,7 @@ function Library() @{
   }
 
   <View accessibilityRole="main">
-    <Header title="Library" transparent />
+    <Header title="Library" transparent titleColor="#ffffff" tintColor="#ffffff" />
     <View class="library">
       @for (const photo of photos; key photo.id) {
         <Pressable onPress={() => open(photo.id)}>

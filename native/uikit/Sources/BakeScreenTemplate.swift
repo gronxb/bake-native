@@ -18,11 +18,7 @@ public enum BakeScreenTemplate {
         guard #available(iOS 18.0, *), let source = context["sourceId"] as? String,
               root.transitionSource(id: source)?.window != nil else { return }
         let target = context["destinationId"] as? String ?? source
-        let options = UIViewController.Transition.ZoomOptions()
-        options.alignmentRectProvider = { [weak root, weak page = destination.view] _ in
-          guard let page, let image = root?.transitionSource(id: target), image.isDescendant(of: page) else { return nil }
-          return image.convert(image.bounds, to: page)
-        }
+        let options = zoomOptions(to: target, on: destination, in: root)
         destination.preferredTransition = .zoom(options: options) { [weak root] _ in
           root?.transitionSource(id: source)
         }
@@ -41,5 +37,22 @@ public enum BakeScreenTemplate {
 
     return map
   }()
+
+  @available(iOS 18.0, *)
+  static func zoomOptions(
+    to target: String, on destination: UIViewController, in root: BakeNativeRootView
+  ) -> UIViewController.Transition.ZoomOptions {
+    let options = UIViewController.Transition.ZoomOptions()
+    options.alignmentRectProvider = { [weak root, weak page = destination.view] _ in
+      guard let page, let image = root?.transitionSource(id: target), image.isDescendant(of: page) else { return nil }
+      return image.convert(image.bounds, to: page)
+    }
+    // UIKit asks for each drag, also for one that it will not start, such as a scroll inside the page. Only a drag
+    // that would take the page away is a try to leave.
+    options.interactiveDismissShouldBegin = { [weak page = destination as? BakePageController] drag in
+      drag.willBegin && page?.preventGesture(in: page?.navigationController) != true
+    }
+    return options
+  }
 }
 #endif

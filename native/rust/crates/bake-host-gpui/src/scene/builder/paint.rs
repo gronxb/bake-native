@@ -5,16 +5,12 @@ use bake_core::paint_effects::replay::{BorderPaint, clip_box};
 use bake_host::paint::{DRAW_VIEW, IMAGE, TEXT};
 use crate::drawn_text::NotDrawn;
 use crate::native_host::{GpuiRetainedView, GpuiViewId};
-use bake_core::tags::{
-    VIEW_KIND_HEADER, VIEW_KIND_IMAGE, VIEW_KIND_LIST, VIEW_KIND_SCROLL,
-    VIEW_KIND_TABBAR, VIEW_KIND_TEXT,
-};
+use bake_core::tags::{VIEW_KIND_IMAGE, VIEW_KIND_LIST, VIEW_KIND_SCROLL, VIEW_KIND_TEXT};
 
-use crate::scene::chrome;
 use crate::scene::content::{PaintScale, build_node_content, has_subpixel_transform, paint_effects};
-use crate::scene::geometry::{classify_world_transform, intersect, layer_record};
+use crate::scene::geometry::{classify_world_transform, intersect};
 use crate::scene::retained::translated;
-use crate::scene::{BgImagePaint, PaintContent, PaintRecord};
+use crate::scene::{BgImagePaint, PaintRecord};
 
 /// Lifted descendants keep their layout frame relative to the skipped parents.
 pub(super) unsafe fn visit_children(env: &mut VisitEnv<'_>, node: *mut Node, state: VisitState) {
@@ -69,29 +65,6 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
         DRAW_VIEW => n.effective_view_kind(),
         _ => return,
     };
-    if matches!(vk, VIEW_KIND_HEADER | VIEW_KIND_TABBAR) {
-        // The desktop shell may host either bar externally.
-        let bar = match vk {
-            VIEW_KIND_HEADER if !doc.external_header => chrome::header(doc, n, (*doc.root).scroll_y)
-                .map(|h| (h.bounds, h.bg_argb, PaintContent::Header(h))),
-            VIEW_KIND_TABBAR if !doc.external_tabbar => chrome::tabbar(doc, n)
-                .map(|(bounds, t)| (bounds, t.bg_argb, PaintContent::TabBar(t))),
-            _ => None,
-        };
-        if let Some((bounds, bg, content)) = bar {
-            env.chrome_out.push(PaintRecord {
-                node_ptr: node as usize,
-                tag: n.kind,
-                bounds,
-                opacity,
-                handlers: n.handlers,
-                dark_mode: doc.dark_mode,
-                content,
-                ..layer_record(vp, bg)
-            });
-        }
-        return;
-    }
 
     let world_box = placed.bounds;
     let effective_clip = placed.clip;
@@ -185,7 +158,7 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
 
     let scrollport = matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST).then_some((raw_f.w, raw_f.h));
     let mut child = VisitState {
-        geometry: st.geometry.children(&placed, (n.scroll_x, n.scroll_y), scrollport, next_clip),
+        geometry: st.geometry.children(&placed, n.shown_scroll(), scrollport, next_clip),
         rounded_clip,
         backdrop,
         skip_node: st.skip_node,

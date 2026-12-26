@@ -156,7 +156,12 @@ extension BakeNativeRootView {
       self.updateMotionLink()
     }
     host.onSettlePromise = { [weak self] reqId, ok, value, err in
-      guard let self, let rt = self.runtime else { return }
+      guard let self else { return }
+      if self.host.applyingPatch {
+        self.host.enqueueCommand { [weak host = self.host] in host?.onSettlePromise?(reqId, ok, value, err) }
+        return
+      }
+      guard let rt = self.runtime else { return }
       if ok {
         let rawVal = BakeJsiValueCodec.toRaw(value)
         defer { bake_jsi_value_free(rawVal) }
@@ -171,6 +176,8 @@ extension BakeNativeRootView {
     }
     host.onDrainWorkerEvents = { [weak self] in
       guard let self, let rt = self.runtime else { return }
+      // Nodes that Hermes gave back after a trim. A function further out can still use one: then the next commit frees it.
+      if let doc = self.doc, doc.uses == 0 { _ = doc.use { core in bake_native_doc_drain_release_queue(core) } }
       if rt.use({ js in bake_jsi_drain_worker_events(js) }) > 0 {
         self.updateMotionLink()
         self.schedulePostCommitChromeSync()
@@ -249,6 +256,7 @@ extension BakeNativeRootView {
     }
 
     registerEngineNotificationObservers()
+    registerOpenRoot()
     createDocument()
   }
 
@@ -457,14 +465,14 @@ extension BakeNativeRootView {
     // Motion ticks supply per-frame interpolated opacity/transform values directly from bake-core;
     // suppress Core Animation's implicit 0.25s layer actions for synchronous layer writes so
     // transitions never lag or flash opaque.
-    let remaining: UInt32
+    let ticked: UInt32
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     do {
       defer { CATransaction.commit() }
       host.flushBindings()
       let hadBackdrop = host.backdropBlurViews.count > 0
-      remaining = d.use { core in bake_native_doc_tick_motion(core, nowMs) }
+      ticked = d.use { core in bake_native_doc_tick_motion(core, nowMs) }
       // A motion tick may publish a new base visual before the next document commit.
       if hadBackdrop { host.applyEffects(doc: d) }
       syncFixedWrapperBackdropAlpha()
@@ -473,6 +481,7 @@ extension BakeNativeRootView {
         updateContentHeightIfNeeded()
       }
     }
+    let remaining = ticked & ~BAKE_MOTION_LAYOUT_REPORT
     if remaining == 0 {
       motionDisplayLink?.invalidate()
       motionDisplayLink = nil
@@ -485,6 +494,8 @@ extension BakeNativeRootView {
     for (binding, type, elapsed, name) in ended where host.handlerBinding(binding.node) === binding {
       host.onDispatchEvent?(binding.node, type, elapsed, name)
     }
+    // Last: a listener can close the page.
+    if ticked != remaining { reportLayoutChange() }
     return remaining
   }
 

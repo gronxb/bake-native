@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { test } from 'vitest';
+import { comparePixelsAttributed, TEXT_AA, textAA } from './compare.ts';
 import { layerCuts } from './layer-paint.ts';
+import { windowAround } from './page-view.ts';
 import { chromiumSnap } from './web.ts';
 
 test('Chromium records what each layer over a text paints', async () => {
@@ -114,6 +116,120 @@ test('Chromium records a scrim that lets taps through, and leaves the page as it
   }
 }, 60_000);
 
+test('Chromium names the colour of a layer that only dims the text under it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-dims-web-'));
+  try {
+    const site = join(dir, 'site');
+    mkdirSync(site);
+    const dim = 'background-color: rgba(0, 0, 0, 0.2)';
+    // [name, the layer, an empty box around the layer, the box around text and layer, the expected colour]
+    const cases: [string, string, string, string, string | undefined][] = [
+      ['plain', dim, '', '', '#00000033'],
+      ['shared parent faded', dim, '', 'opacity: 0.5', '#00000033'],
+      ['radius', `${dim}; border-radius: 8px`, '', '', undefined],
+      ['one round corner', `${dim}; border-bottom-right-radius: 8px`, '', '', undefined],
+      ['faded', `${dim}; opacity: 0.5`, '', '', undefined],
+      ['faded parent', dim, 'opacity: 0.5', '', undefined],
+      ['gradient', `${dim}; background-image: linear-gradient(red, blue)`, '', '', undefined],
+      ['blur', `${dim}; backdrop-filter: blur(4px)`, '', '', undefined],
+      ['moved', `${dim}; transform: translateX(1px)`, '', '', undefined],
+      ['moved parent', dim, 'transform: translateX(1px)', '', undefined],
+      ['filtered parent', dim, 'filter: invert(1)', '', undefined],
+      ['blended', `${dim}; mix-blend-mode: screen`, '', '', undefined],
+      ['clipped', `${dim}; clip-path: inset(0 0 10px 0)`, '', '', undefined],
+      ['border', `${dim}; border: 1px solid red`, '', '', undefined],
+      ['opaque', 'background-color: black', '', '', undefined],
+    ];
+    const rows = cases.map(
+      ([name, layer, parent, shared]) =>
+        `<div style="position: relative; height: 40px; ${shared}"><span style="display: block; height: 40px">${name}</span>` +
+        `<div style="position: absolute; left: 0; top: 0; ${parent}"><div style="position: absolute; width: 200px; height: 40px; ${layer}">` +
+        '<div style="position: absolute; left: 10px; top: 10px; width: 60px; height: 20px; background: white"></div></div></div></div>',
+    );
+    writeFileSync(
+      join(site, 'index.html'),
+      `<!doctype html><body style="margin: 0"><div id="root">${rows.join('')}</div></body>`,
+    );
+    const dump = await chromiumSnap({
+      webDir: site,
+      width: 200,
+      height: 40 * cases.length,
+      scale: 1,
+      scheme: 'light',
+      json: join(dir, 'web.json'),
+      png: join(dir, 'web.png'),
+    });
+    const found = cases.map(([name], i) => {
+      const layers = dump.nodes.find((n: any) => n.path === `${i}/0`).layers ?? [];
+      assert.ok(layers.length, name);
+      return [name, layers.find((l: any) => l.dims)?.dims];
+    });
+    assert.deepEqual(
+      found,
+      cases.map(([name, , , , color]) => [name, color]),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('light letters that a host leaves bright above the dimming still fail', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-bright-web-'));
+  try {
+    const css =
+      'margin: 0; position: absolute; left: 10px; top: 10px; width: 280px; height: 60px; color: #f5f5f7; font: 16px/20px Arial';
+    const words = 'Page content under the backdrop';
+    const snap = async (name: string, own: string, above: string) => {
+      const site = join(dir, name);
+      mkdirSync(site);
+      writeFileSync(
+        join(site, 'index.html'),
+        `<!doctype html><body style="margin: 0; background: #1c1c1e"><div id="root"><p style="${css}; ${own}">${words}</p>` +
+          '<div style="position: absolute; left: 0; top: 0; width: 300px; height: 100px; background: rgba(0, 0, 0, 0.2)">' +
+          `<div style="position: absolute; left: 100px; top: 40px; width: 80px; height: 40px; background: #888"></div></div>${above}</div></body>`,
+      );
+      const png = join(dir, `${name}.png`);
+      const pngNoText = join(dir, `${name}-notext.png`);
+      const json = join(dir, `${name}.json`);
+      const dump = await chromiumSnap({
+        webDir: site,
+        width: 300,
+        height: 100,
+        scale: 1,
+        scheme: 'light',
+        json,
+        png,
+        pngNoText,
+      });
+      return { dump, png, pngNoText };
+    };
+    const web = await snap('web', '', '');
+    const bright = await snap(
+      'bright',
+      'visibility: hidden',
+      `<p style="${css}; clip-path: inset(0 0 30px 0)">${words}</p>`,
+    );
+    const nodes = web.dump.nodes.map((n: any) => ({ ...n, role: n.text ? 'text' : 'view' }));
+    const native = { source: 'windows', viewport: [300, 100], nodes };
+    const judge = (png: string) => {
+      const text = textAA(png, web.png, web.pngNoText, 1, native, web.dump, TEXT_AA.windows, { platform: 'windows' });
+      const diff = join(dir, 'diff.png');
+      const px = comparePixelsAttributed(png, web.png, diff, 1, native, web.dump, [], undefined, text);
+      return { ok: px.ok, letters: text.nodes.find((n: any) => n.text === words) };
+    };
+    const same = judge(web.png);
+    assert.equal(same.ok, true);
+    assert.equal(same.letters.inkRatio, 1);
+    const wrong = judge(bright.png);
+    assert.equal(wrong.ok, false);
+    // Far outside both limits (ink 0.95 to 1.05, 5 % of the pixels in another colour), not by a hair.
+    assert.ok(wrong.letters.inkRatio > 1.1, `ink ${wrong.letters.inkRatio}`);
+    assert.ok(wrong.letters.why.some((w: string) => w.includes('not a mix of the text colour')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
 test('a fixed layer fills the window around an embedded root, in the coordinates of the page', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'parity5-window-'));
   try {
@@ -157,6 +273,27 @@ test('a fixed layer fills the window around an embedded root, in the coordinates
     assert.deepEqual([red(49), red(50), red(99)], [false, true, true]);
     // Without a window around it, the layer is as large as the root.
     assert.deepEqual(boxes(await snap()).slice(0, 3), [page, [0, 0, 200, 100], [0, 40, 10, 60]]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('a page that no Modal covers is captured whole', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-no-window-'));
+  try {
+    writeFileSync(
+      join(dir, 'index.html'),
+      '<!doctype html><body style="margin: 0"><div id="root"><p style="margin: 0; height: 100px; background: red"></p></div></body>',
+    );
+    // What the judge hands on for nearly every cell: null, not undefined.
+    const rootInWindow = windowAround({ window: [200, 150], viewportInWindow: [0, 40, 200, 100], scale: 1 }, []);
+    assert.equal(rootInWindow, null);
+    const png = join(dir, 'web.png');
+    const options = { webDir: dir, width: 200, height: 100, scale: 1, scheme: 'light', json: join(dir, 'web.json') };
+    const dump = await chromiumSnap({ ...options, png, rootInWindow });
+    assert.deepEqual(dump.viewport, [200, 100]);
+    const { width, height, data } = PNG.sync.read(readFileSync(png));
+    assert.deepEqual([width, height, ...data.subarray(-4)], [200, 100, 255, 0, 0, 255]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

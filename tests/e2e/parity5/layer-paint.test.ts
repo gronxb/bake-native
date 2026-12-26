@@ -145,3 +145,43 @@ test('a box native has no node for, or a layer outside the dump, counts as paint
   assert.deepEqual(layerCuts({ ...layer, path: null }, web, web), [SCREEN]);
   assert.deepEqual(layerCuts(layer, [], []), [SCREEN]);
 });
+
+const SCRIM = '#00000033';
+const DIMMED: Paint = { background: SCRIM, paints: ['background'] };
+const dimmer = { path: '1', rect: SCREEN, paints: true, dims: SCRIM };
+const under = { rect: TEXT, overlays: [SCRIM] };
+type Box = Paint & { rect?: Rect; transformed?: boolean };
+const scrimAndMenu = (o: Box = {}) => [
+  { path: '1', rect: SCREEN, ...DIMMED, ...o },
+  { path: '1/0', rect: MENU, background: '#e6e6e6ff', paints: ['background'] },
+];
+
+test('#449: a layer that only dims the text cuts the boxes on it, not itself', () => {
+  assert.deepEqual(layerCuts(dimmer, scrimAndMenu(), scrimAndMenu(), under), [MENU, MENU]);
+});
+
+test.each<[string, { web?: Box; native?: Box; layer?: Partial<typeof dimmer>; text?: Partial<typeof under> }]>([
+  ['web.ts found more than a plain colour (radius, opacity, image, clip)', { layer: { dims: undefined } }],
+  ['the text is not judged in the dimmed colour', { text: { overlays: undefined } }],
+  ['the text is judged in another dimmed colour', { text: { overlays: ['#00000040'] } }],
+  ['native dims with another colour', { native: { background: '#00000040' } }],
+  ['native does not dim', { native: { background: '#00000000', paints: [] } }],
+  ['native blurs too', { native: { paints: ['background', 'backdrop-filter'] } }],
+  ['native draws an image', { native: { paints: ['image'] } }],
+  ['native does not record its paint', { native: { paints: undefined } }],
+  ['native moves the layer', { native: { transformed: true } }],
+  ['Chromium moves the layer', { web: { transformed: true } }],
+  ['native puts the layer 1 px lower', { native: { rect: [0, 1, W, H] } }],
+  ['the edge of the layer runs through the letters', { web: { rect: [0, 0, W, 20] }, native: { rect: [0, 0, W, 20] } }],
+  ['the layer starts inside the text', { web: { rect: [5, 0, W, H] }, native: { rect: [5, 0, W, H] } }],
+])('calibration: the layer still takes the text when %s', (_, o) => {
+  const web = scrimAndMenu(o.web);
+  const native = scrimAndMenu(o.native);
+  const cuts = layerCuts({ ...dimmer, ...o.layer }, web, native, { ...under, ...o.text });
+  assert.ok(cuts.some((c) => c[2] >= W - 5 && c[3] >= 20 && c !== MENU));
+});
+
+test('calibration: without its text, or with no native node, a dimming layer cuts as before', () => {
+  assert.ok(layerCuts(dimmer, scrimAndMenu(), scrimAndMenu()).includes(SCREEN));
+  assert.ok(layerCuts(dimmer, scrimAndMenu(), scrimAndMenu().slice(1), under).includes(SCREEN));
+});

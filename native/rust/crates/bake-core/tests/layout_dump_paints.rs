@@ -165,6 +165,25 @@ fn text_is_paint_on_its_element_and_on_its_run() {
     }
 }
 
+/// Chromium 159: `text-shadow: none` ends the shadow for the element and what is in it.
+#[test]
+fn a_text_without_a_shadow_of_its_own_choice_draws_none() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(".shadow { text-shadow: 0 1px 2px red } .flat { text-shadow: none }");
+        let root = doc.root;
+        let outer = add(&mut doc, root, Tag::View, "shadow");
+        let flat = add(&mut doc, outer, Tag::View, "flat");
+        for parent in [outer, flat] {
+            let label = add(&mut doc, parent, Tag::Text, "");
+            doc.set_text(label, "Label");
+        }
+        let dump = dump(&mut doc);
+        assert_eq!(paints(&dump, "0/0/0"), ["text"], "in the box with none");
+        assert_eq!(paints(&dump, "0/1"), ["text-shadow"], "beside it");
+    }
+}
+
 /// `::before` / `::after` are not dump nodes.
 #[test]
 fn a_generated_box_is_paint_of_its_element() {

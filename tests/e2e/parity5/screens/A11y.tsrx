@@ -23,11 +23,11 @@ export function A11y() @{
       <input class="a11y-field" aria-labelledby="a11y-email-label" testID="email" placeholder="you@example.com" />
       <view class="a11y-row"><switch accessibilityRole="checkbox" accessibilityLabel="Remember me" value={remember} testID="remember" onValueChange={setRemember} />{' Remember me'}</view>
       <input class="a11y-field" accessibilityRole="searchbox" placeholder="Search tasks" testID="search" />
-      <Picker appearance="native" accessibilityLabel="Size" testID="size" selectedValue={size} onValueChange={setSize}>
+      <Picker accessibilityLabel="Size" testID="size" selectedValue={size} onValueChange={setSize}>
         <Picker.Item value="s" label="Small" />
         <Picker.Item value="m" label="Medium" />
       </Picker>
-      <slider appearance="native" accessibilityLabel="Volume" min={0} max={10} value={3} testID="volume" />
+      <slider accessibilityLabel="Volume" min={0} max={10} value={3} testID="volume" />
       <view class="a11y-meter" role="progressbar" aria-label="Upload" aria-valuemin="0" aria-valuemax="200" aria-valuenow="50" aria-valuetext="25 percent" testID="upload">
         <view class="a11y-meter-fill" />
       </view>

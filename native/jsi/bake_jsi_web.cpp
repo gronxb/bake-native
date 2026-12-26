@@ -96,19 +96,19 @@ class CryptoBrandState final : public jsi::NativeState {};
 
 void installIntl(jsi::Runtime &rt) {
 #if defined(BAKE_APP_INTL)
-  intl::bind(rt, bake_app_install_intl);
+  intl::bind(rt, [](jsi::Runtime &, const std::string &) -> intl::Install { return bake_app_install_intl; });
 #elif defined(__ANDROID__) || defined(__APPLE__) || defined(_WIN32)
   // Only bundles with extensions call this. Keep any dynamically loaded Intl library
   // resident while a runtime may still own its host functions and finalizers.
-  intl::bind(rt, [](jsi::Runtime &rt, const std::string &version, jsi::Array &locales, jsi::Array &apis) {
+  intl::bind(rt, [](jsi::Runtime &rt, [[maybe_unused]] const std::string &named) -> intl::Install {
 #if defined(__ANDROID__)
-    static const intl::Library library = [] {
-      void *lib = dlopen("libbakeapp-intl.so", RTLD_NOW | RTLD_LOCAL);
-      if (!lib) return intl::Library{};
-      return intl::Library{reinterpret_cast<intl::Install>(dlsym(lib, "bake_app_install_intl")),
-                           static_cast<const char *>(dlsym(lib, "bake_app_intl_jsi"))};
-    }();
-    intl::Install install = intl::accept(rt, library);
+    static intl::Libraries libraries;
+    intl::Install install = libraries.find(rt, named, [](const std::string &file) -> intl::Library {
+      void *lib = dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL);
+      if (!lib) return {};
+      return {reinterpret_cast<intl::Install>(dlsym(lib, "bake_app_install_intl")),
+              static_cast<const char *>(dlsym(lib, "bake_app_intl_jsi"))};
+    });
 #elif defined(__APPLE__)
     intl::Install install = bake_app_install_intl;
 #if TARGET_OS_OSX
@@ -195,7 +195,7 @@ void installIntl(jsi::Runtime &rt) {
     intl::Install install = cached_install;
 #endif
     if (!install) throw jsi::JSError(rt, "Rebuild the native host with the bundle's Intl extensions");
-    install(rt, version, locales, apis);
+    return install;
   });
 #else
   (void)rt;

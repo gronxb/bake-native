@@ -229,32 +229,6 @@ test('createHydrationDiagnostics deduplicates identical entries, truncates long 
   assert.equal(diag.finish(), null, 'second finish() must not emit duplicate warnings');
 });
 
-test('matching hydration with swiftui-button label emits ZERO warnings and mismatched label warns', () => {
-  const { consoleWarnings } = captureWarnings();
-
-  const baker = createMockHost();
-  mountCommands(baker, [
-    { op: 'create', id: 1, type: 'swiftui-button', props: { label: 'Save' } },
-    { op: 'insert', id: 1, parent: null },
-  ]);
-
-  const liveMatch = createMockHost({ initialTree: baker.root() });
-  mountCommands(liveMatch, [
-    { op: 'create', id: 1, type: 'swiftui-button', props: { label: 'Save' } },
-    { op: 'insert', id: 1, parent: null },
-  ]);
-  assert.deepEqual(consoleWarnings, []);
-
-  const liveDiff = createMockHost({ initialTree: baker.root() });
-  mountCommands(liveDiff, [
-    { op: 'create', id: 1, type: 'swiftui-button', props: { label: 'Cancel' } },
-    { op: 'insert', id: 1, parent: null },
-  ]);
-  assert.equal(consoleWarnings.length, 1);
-  assert.match(consoleWarnings[0], /Save/);
-  assert.match(consoleWarnings[0], /Cancel/);
-});
-
 test('matching hydration for baked iOS SwiftUI Host with BakeView portal reuses portal root with ZERO warnings', () => {
   const { consoleWarnings, reportedWarnings } = captureWarnings();
 

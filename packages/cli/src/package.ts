@@ -1,6 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { RUNTIME_PROVIDES, defaultRuntimeRange, memberSignatures, satisfies } from '@bake-native/compiler';
+import {
+  RUNTIME_PROVIDES,
+  defaultRuntimeRange,
+  memberSignatures,
+  satisfies,
+  type IntlPlan,
+} from '@bake-native/compiler';
+import { defaultAppId } from './app-id.ts';
 import { productName } from './xcframework.ts';
 import { readCoreJson } from './package-root.ts';
 import { appModuleSpecs, specsSchema, type NativeSchema } from '@bake-native/codegen';
@@ -37,6 +44,8 @@ export interface BundleABI {
   hermesBytecode: number;
   /** The bundle's requirements; `modules`: the first-party modules it uses (compiled into the package). */
   requires?: { modules?: string[]; views?: Record<string, string>; permissions?: string[] };
+  /** The `Intl` APIs and languages it takes from the package's own library, `library`. */
+  intl?: IntlPlan;
 }
 
 /** The runtime version: this toolchain's version (BakeNativeRuntime.version in native/apple). */
@@ -130,7 +139,7 @@ export function resolveAppPackageConfig(
   const json = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   const rawName = fallback.name ?? json.name?.split('/').pop() ?? basename(root);
   const name = productName(rawName);
-  const id = fallback.appId ?? `com.bakenative.app.${name.toLowerCase()}`;
+  const id = fallback.appId ?? defaultAppId(name);
   const schemaPath = resolve(root, 'native-modules.json');
   const specs = [...appModuleSpecs(root).values()].filter((spec) => !unavailable.has(spec.name));
   const written = existsSync(schemaPath) ? JSON.parse(readFileSync(schemaPath, 'utf8')) : { version: 1, modules: [] };
@@ -200,6 +209,8 @@ export function packageManifest(
         Object.entries(bundleManifest.requires?.views ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       ),
       ...(perms.length ? { permissions: perms } : {}),
+      // The package's Intl library, for the updates that must run with it.
+      ...(bundleManifest.intl?.library ? { intl: bundleManifest.intl } : {}),
       runtime: RUNTIME_PROVIDES,
     },
     thirdParty: pkg.thirdParty,

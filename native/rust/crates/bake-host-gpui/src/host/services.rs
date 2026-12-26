@@ -267,7 +267,12 @@ fn handle_http_stream_module(
                 _ => Duration::from_secs(3600),
             };
             let stream_id = st.next_stream_id.fetch_add(1, Ordering::Relaxed);
-            if let Ok(body_str) = std::str::from_utf8(&body_bytes) {
+            // A prefetch follows redirects, so only a request that may follow takes one.
+            let follow_redirects = opts
+                .and_then(|o| o.get("redirect"))
+                .and_then(|v| v.as_str())
+                .is_none_or(|mode| mode == "follow");
+            if let (true, Ok(body_str)) = (follow_redirects, std::str::from_utf8(&body_bytes)) {
                 let body_opt = if body_str.is_empty() { None } else { Some(body_str) };
                 if st.prefetch.claim(
                     stream_id,
@@ -296,6 +301,7 @@ fn handle_http_stream_module(
                     &body_bytes,
                     &cancel,
                     timeout,
+                    follow_redirects,
                     |status, hdrs, final_url, redirected| {
                         status_code = status;
                         let hdr_val = JsiValue::Object(

@@ -6,6 +6,32 @@ use core_graphics::color_space::CGColorSpace;
 use core_graphics::context::CGContext;
 
 impl CtFaceCache {
+    /// The family of a font that CoreText drew with: the `@font-face` it was made from, or the font's
+    /// own name when CoreText took another one for a glyph that no face has.
+    unsafe fn family_of(
+        &mut self,
+        font: CTFontRef,
+        runs: &[(String, FontFace)],
+        point_size: f32,
+        weight: u16,
+        font_variant_numeric: u8,
+    ) -> String {
+        let made_from = runs.iter().find(|(_, face)| {
+            self.font_for(face, point_size, weight, font_variant_numeric).is_some_and(|own| unsafe { CFEqual(own, font) != 0 })
+        });
+        if let Some((_, face)) = made_from {
+            return face.rule.family.clone();
+        }
+        unsafe {
+            let name = CTFontCopyFamilyName(font);
+            let mut utf8 = [0u8; 256];
+            let copied = CFStringGetCString(name, utf8.as_mut_ptr().cast(), utf8.len() as CFIndex, K_CF_STRING_ENCODING_UTF8);
+            CFRelease(name);
+            let end = utf8.iter().position(|&byte| byte == 0).filter(|_| copied != 0).unwrap_or(0);
+            if end == 0 { "unnamed font".to_owned() } else { String::from_utf8_lossy(&utf8[..end]).into_owned() }
+        }
+    }
+
     fn build_line(
         &mut self,
         runs: &[(String, FontFace)],
@@ -137,6 +163,7 @@ impl CtFaceCache {
         font_size: f32,
         weight: u16,
         argb: u32,
+        ink_argb: u32,
         smoothing: CssFontSmoothing,
         scale: f32,
         quarter_x: u8,
@@ -288,22 +315,21 @@ impl CtFaceCache {
                     raw_ctx,
                 );
             }
+            let fonts = crate::drawn_text::DrawnFonts::from_painter(|names| {
+                for r in &drawn {
+                    names.push(self.family_of(r.font, runs, font_size * s, weight, font_variant_numeric));
+                }
+            });
             CFRelease(line);
 
             let a = ((argb >> 24) & 0xFF) as u8;
             let r_c = ((argb >> 16) & 0xFF) as u8;
             let g_c = ((argb >> 8) & 0xFF) as u8;
             let b_c = (argb & 0xFF) as u8;
-            let lightness =
-                (0.2126 * r_c as f32 + 0.7152 * g_c as f32 + 0.0722 * b_c as f32) / 255.0;
+            let edges = crate::text_ink::EdgeStrength::new(ink_argb, smoothing);
             let mut pixels = image::RgbaImage::new(w as u32, h as u32);
             for (p, cov) in pixels.pixels_mut().zip(alpha) {
-                let cov = if smooth {
-                    let t = cov as f32 / 255.0;
-                    ((t + lightness * lightness * t * (1.0 - t)) * 255.0).round() as u8
-                } else {
-                    cov
-                };
+                let cov = edges.coverage(cov);
                 *p = image::Rgba([
                     b_c,
                     g_c,
@@ -312,6 +338,7 @@ impl CtFaceCache {
                 ]);
             }
             Some(RasterizedLine {
+                fonts,
                 image: pixels,
                 offset_x: (left as f32) / s,
                 offset_y: (-top as f32) / s,
@@ -336,12 +363,66 @@ fn text_measure_and_raster_share_the_same_core_text_line() {
     let mut cache = CtFaceCache::default();
     let width = cache.measure_runs_width_directed(&runs, 16.0, 400, false, 0).unwrap();
     let paint = |cache: &mut CtFaceCache, scale| {
-        cache.raster_runs(&runs, 16.0, 400, 0xff123456, CssFontSmoothing::Auto, scale, 0, 0.0, false, 0).unwrap()
+        cache.raster_runs(&runs, 16.0, 400, 0xff123456, 0xff123456, CssFontSmoothing::Auto, scale, 0, 0.0, false, 0).unwrap()
     };
     assert_eq!(paint(&mut cache, 1.0).advance, width);
     assert_eq!(cache.shape_count, 1);
     paint(&mut cache, 2.0);
     assert_eq!(cache.shape_count, 2);
+}
+
+#[cfg(test)]
+fn drawn_names(text: &str, families: &[&str]) -> Vec<String> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5");
+    let css = r#"font-family: "Sample"; src: url("fonts/BakeParitySans-Regular.ttf");"#;
+    let mut fonts = crate::fonts::AppFontRegistry::from_manifest_css(&[css.into()], &dir);
+    let families: Vec<String> = families.iter().map(|&f| f.to_owned()).collect();
+    let line = fonts.raster_line(
+        text, false, &families, Some("Wanted"), 16.0, 400, false, true, true, 0xff00_0000, 0xff00_0000,
+        CssFontSmoothing::Auto, 2.0, 0, 0.0, false, 0,
+    );
+    line.unwrap().fonts.names().to_vec()
+}
+
+/// The style asks for "Wanted", which is not there: the report names the face that drew the line.
+#[cfg(test)]
+#[test]
+fn a_line_names_the_face_that_drew_it_and_not_the_one_the_style_asks_for() {
+    assert_eq!(drawn_names("AV office", &["Sample"]), ["Sample"]);
+    assert_eq!(drawn_names("AV office", &["Wanted", "Sample"]), ["Sample"]);
+}
+
+/// A glyph that no face has is drawn with a font of the system. It is named beside the page's own.
+#[cfg(test)]
+#[test]
+fn a_line_names_the_system_font_that_drew_a_missing_glyph() {
+    let names = drawn_names("AV 글", &["Sample"]);
+    assert_eq!(names[0], "Sample", "{names:?}");
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(!names[1].is_empty() && names[1] != "Sample", "{names:?}");
+}
+
+/// As `mac_glyphs`: a text that is painted in a mixed color has the edges of its own color.
+#[cfg(test)]
+#[test]
+fn the_edges_of_a_line_follow_the_ink_and_not_the_painted_color() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5");
+    let css = r#"font-family: "Sample"; src: url("fonts/BakeParitySans-Regular.ttf");"#;
+    let mut fonts = crate::fonts::AppFontRegistry::from_manifest_css(&[css.into()], &dir);
+    let mut line = |argb, ink| {
+        let families = ["Sample".to_owned()];
+        let line = fonts.raster_line(
+            "Express", false, &families, None, 12.0, 400, false, true, true, argb, ink, CssFontSmoothing::Auto, 2.0, 0,
+            0.0, false, 0,
+        );
+        line.unwrap().image
+    };
+    let [light, faded, dark] = [0xFFF4_EEE8, 0xFF84_8486, 0xFF29_2D35];
+    let alpha = |image: &image::RgbaImage| image.pixels().map(|p| p[3]).collect::<Vec<_>>();
+    let (full, mixed) = (line(light, light), line(faded, light));
+    assert_eq!(alpha(&full), alpha(&mixed));
+    assert_ne!(alpha(&full), alpha(&line(dark, dark)), "the color has to matter here");
+    assert!(mixed.pixels().all(|p| p.0[..3] == [0x86, 0x84, 0x84]));
 }
 
 /// The first face loads and gives the line its height, but the face that covers the text is missing.

@@ -12,6 +12,8 @@ final class BakeDocument {
   private let content: UIView
   /// How many functions use the document or its runtime right now.
   private(set) var uses = 0
+  /// Runs once, when the outermost of these functions has returned.
+  var whenUnused: (@MainActor () -> Void)?
   /// Runs once, right after the free.
   var whenFreed: (@MainActor () -> Void)?
 
@@ -24,7 +26,13 @@ final class BakeDocument {
 
   func use<T>(_ work: (OpaquePointer) throws -> T) rethrows -> T {
     uses += 1
-    defer { uses -= 1 }
+    defer {
+      uses -= 1
+      if uses == 0, let work = whenUnused {
+        whenUnused = nil
+        work()
+      }
+    }
     return try withExtendedLifetime(self) { try work(pointer) }
   }
 

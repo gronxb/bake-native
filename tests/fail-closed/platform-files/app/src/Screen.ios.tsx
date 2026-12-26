@@ -1,7 +1,7 @@
 import { Text, View } from '@bake-native/react';
 import { Host, Text as SwiftText } from '@bake-native/react/ui/swift-ui';
 
-// SwiftUI is iOS and macOS only: the Android, Windows and web bundles must not see this file.
+// SwiftUI is iOS only: the macOS, Android, Windows and web bundles must not see this file.
 export function Screen() {
   return (
     <View>

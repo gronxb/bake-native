@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html><head></head><body>.a:first-child	nothing	-- 10 00 -- 00 00 00
+.a:first-child	insert first	00 -- 00 00 -- 00 00 00
+.a:first-child	insert a string first	-- -- 10 00 -- 00 00 00
+.a:first-child	remove the first	10 00 -- 00 00 00
+.a:first-child	remove from the middle	-- 10 00 00 00 00
+.a:first-child	remove the last	-- 10 00 -- 00 00
+.a:first-child	last to first	10 -- 00 00 -- 00 00
+.a:first-child	both ends	10 -- 00 00 -- 00 00 00 00
+.a:last-child	nothing	-- 00 00 -- 00 00 10
+.a:last-child	insert first	00 -- 00 00 -- 00 00 10
+.a:last-child	insert a string first	-- -- 00 00 -- 00 00 10
+.a:last-child	remove the first	00 00 -- 00 00 10
+.a:last-child	remove from the middle	-- 00 00 00 00 10
+.a:last-child	remove the last	-- 00 00 -- 00 00
+.a:last-child	last to first	00 -- 00 00 -- 00 00
+.a:last-child	both ends	00 -- 00 00 -- 00 00 00 10
+.a:only-child	nothing	-- 00 00 -- 00 00 00
+.a:only-child	insert first	00 -- 00 00 -- 00 00 00
+.a:only-child	insert a string first	-- -- 00 00 -- 00 00 00
+.a:only-child	remove the first	00 00 -- 00 00 00
+.a:only-child	remove from the middle	-- 00 00 00 00 00
+.a:only-child	remove the last	-- 00 00 -- 00 00
+.a:only-child	last to first	00 -- 00 00 -- 00 00
+.a:only-child	both ends	00 -- 00 00 -- 00 00 00 00
+.a:not(:first-child)	nothing	-- 00 00 -- 10 00 10
+.a:not(:first-child)	insert first	00 -- 10 00 -- 10 00 10
+.a:not(:first-child)	insert a string first	-- -- 00 00 -- 10 00 10
+.a:not(:first-child)	remove the first	00 00 -- 10 00 10
+.a:not(:first-child)	remove from the middle	-- 00 00 10 00 10
+.a:not(:first-child)	remove the last	-- 00 00 -- 10 00
+.a:not(:first-child)	last to first	00 -- 10 00 -- 10 00
+.a:not(:first-child)	both ends	00 -- 10 00 -- 10 00 10 10
+.list &gt; :not(:last-child)	nothing	-- 10 10 -- 10 10 00
+.list &gt; :not(:last-child)	insert first	10 -- 10 10 -- 10 10 00
+.list &gt; :not(:last-child)	insert a string first	-- -- 10 10 -- 10 10 00
+.list &gt; :not(:last-child)	remove the first	10 10 -- 10 10 00
+.list &gt; :not(:last-child)	remove from the middle	-- 10 10 10 10 00
+.list &gt; :not(:last-child)	remove the last	-- 10 10 -- 10 00
+.list &gt; :not(:last-child)	last to first	10 -- 10 10 -- 10 00
+.list &gt; :not(:last-child)	both ends	10 -- 10 10 -- 10 10 10 00
+.a:nth-child(2n)	nothing	-- 00 00 -- 00 00 00
+.a:nth-child(2n)	insert first	00 -- 10 00 -- 10 00 10
+.a:nth-child(2n)	insert a string first	-- -- 00 00 -- 00 00 00
+.a:nth-child(2n)	remove the first	00 00 -- 00 00 00
+.a:nth-child(2n)	remove from the middle	-- 00 00 00 00 00
+.a:nth-child(2n)	remove the last	-- 00 00 -- 00 00
+.a:nth-child(2n)	last to first	00 -- 10 00 -- 10 00
+.a:nth-child(2n)	both ends	00 -- 10 00 -- 10 00 10 00
+.a:nth-child(3)	nothing	-- 00 00 -- 10 00 00
+.a:nth-child(3)	insert first	00 -- 00 00 -- 00 00 00
+.a:nth-child(3)	insert a string first	-- -- 00 00 -- 10 00 00
+.a:nth-child(3)	remove the first	00 00 -- 10 00 00
+.a:nth-child(3)	remove from the middle	-- 00 00 10 00 00
+.a:nth-child(3)	remove the last	-- 00 00 -- 10 00
+.a:nth-child(3)	last to first	00 -- 00 00 -- 00 00
+.a:nth-child(3)	both ends	00 -- 00 00 -- 00 00 00 00
+.a:nth-last-child(2)	nothing	-- 00 00 -- 00 00 00
+.a:nth-last-child(2)	insert first	00 -- 00 00 -- 00 00 00
+.a:nth-last-child(2)	insert a string first	-- -- 00 00 -- 00 00 00
+.a:nth-last-child(2)	remove the first	00 00 -- 00 00 00
+.a:nth-last-child(2)	remove from the middle	-- 00 00 00 00 00
+.a:nth-last-child(2)	remove the last	-- 00 00 -- 10 00
+.a:nth-last-child(2)	last to first	00 -- 00 00 -- 10 00
+.a:nth-last-child(2)	both ends	00 -- 00 00 -- 00 00 10 00
+.a:nth-last-child(2n + 1)	nothing	-- 10 00 -- 10 00 10
+.a:nth-last-child(2n + 1)	insert first	00 -- 10 00 -- 10 00 10
+.a:nth-last-child(2n + 1)	insert a string first	-- -- 10 00 -- 10 00 10
+.a:nth-last-child(2n + 1)	remove the first	10 00 -- 10 00 10
+.a:nth-last-child(2n + 1)	remove from the middle	-- 10 00 10 00 10
+.a:nth-last-child(2n + 1)	remove the last	-- 00 00 -- 00 00
+.a:nth-last-child(2n + 1)	last to first	10 -- 00 00 -- 00 00
+.a:nth-last-child(2n + 1)	both ends	10 -- 00 00 -- 00 00 00 10
+.a:first-of-type	nothing	-- 10 00 -- 00 00 00
+.a:first-of-type	insert first	00 -- 00 00 -- 00 00 00
+.a:first-of-type	insert a string first	-- -- 10 00 -- 00 00 00
+.a:first-of-type	remove the first	10 00 -- 00 00 00
+.a:first-of-type	remove from the middle	-- 10 00 00 00 00
+.a:first-of-type	remove the last	-- 10 00 -- 00 00
+.a:first-of-type	last to first	10 -- 00 00 -- 00 00
+.a:first-of-type	both ends	10 -- 00 00 -- 00 00 00 00
+.a:last-of-type	nothing	-- 00 00 -- 00 00 10
+.a:last-of-type	insert first	00 -- 00 00 -- 00 00 10
+.a:last-of-type	insert a string first	-- -- 00 00 -- 00 00 10
+.a:last-of-type	remove the first	00 00 -- 00 00 10
+.a:last-of-type	remove from the middle	-- 00 00 00 00 10
+.a:last-of-type	remove the last	-- 00 00 -- 10 00
+.a:last-of-type	last to first	00 -- 00 00 -- 10 00
+.a:last-of-type	both ends	00 -- 00 00 -- 00 00 00 10
+.a:only-of-type	nothing	-- 00 00 -- 00 00 00
+.a:only-of-type	insert first	00 -- 00 00 -- 00 00 00
+.a:only-of-type	insert a string first	-- -- 00 00 -- 00 00 00
+.a:only-of-type	remove the first	00 00 -- 00 00 00
+.a:only-of-type	remove from the middle	-- 00 00 00 00 00
+.a:only-of-type	remove the last	-- 00 00 -- 00 00
+.a:only-of-type	last to first	00 -- 00 00 -- 00 00
+.a:only-of-type	both ends	00 -- 00 00 -- 00 00 00 00
+.text:first-of-type	nothing	-- 00 00 -- 00 10 00
+.text:first-of-type	insert first	00 -- 00 00 -- 00 10 00
+.text:first-of-type	insert a string first	-- -- 00 00 -- 00 10 00
+.text:first-of-type	remove the first	00 00 -- 00 10 00
+.text:first-of-type	remove from the middle	-- 00 00 00 10 00
+.text:first-of-type	remove the last	-- 00 00 -- 00 10
+.text:first-of-type	last to first	00 -- 00 00 -- 00 10
+.text:first-of-type	both ends	00 -- 00 00 -- 00 10 00 00
+.text:last-of-type	nothing	-- 00 00 -- 00 10 00
+.text:last-of-type	insert first	00 -- 00 00 -- 00 10 00
+.text:last-of-type	insert a string first	-- -- 00 00 -- 00 10 00
+.text:last-of-type	remove the first	00 00 -- 00 10 00
+.text:last-of-type	remove from the middle	-- 00 00 00 10 00
+.text:last-of-type	remove the last	-- 00 00 -- 00 10
+.text:last-of-type	last to first	00 -- 00 00 -- 00 10
+.text:last-of-type	both ends	00 -- 00 00 -- 00 10 00 00
+.text:only-of-type	nothing	-- 00 00 -- 00 10 00
+.text:only-of-type	insert first	00 -- 00 00 -- 00 10 00
+.text:only-of-type	insert a string first	-- -- 00 00 -- 00 10 00
+.text:only-of-type	remove the first	00 00 -- 00 10 00
+.text:only-of-type	remove from the middle	-- 00 00 00 10 00
+.text:only-of-type	remove the last	-- 00 00 -- 00 10
+.text:only-of-type	last to first	00 -- 00 00 -- 00 10
+.text:only-of-type	both ends	00 -- 00 00 -- 00 10 00 00
+.a:nth-child(1 of .b, .a)	nothing	-- 10 00 -- 00 00 00
+.a:nth-child(1 of .b, .a)	insert first	00 -- 00 00 -- 00 00 00
+.a:nth-child(1 of .b, .a)	insert a string first	-- -- 10 00 -- 00 00 00
+.a:nth-child(1 of .b, .a)	remove the first	10 00 -- 00 00 00
+.a:nth-child(1 of .b, .a)	remove from the middle	-- 10 00 00 00 00
+.a:nth-child(1 of .b, .a)	remove the last	-- 10 00 -- 00 00
+.a:nth-child(1 of .b, .a)	last to first	10 -- 00 00 -- 00 00
+.a:nth-child(1 of .b, .a)	both ends	10 -- 00 00 -- 00 00 00 00
+.b + .a	nothing	-- 00 00 -- 10 00 00
+.b + .a	insert first	00 -- 10 00 -- 10 00 00
+.b + .a	insert a string first	-- -- 00 00 -- 10 00 00
+.b + .a	remove the first	00 00 -- 10 00 00
+.b + .a	remove from the middle	-- 00 00 10 00 00
+.b + .a	remove the last	-- 00 00 -- 10 00
+.b + .a	last to first	00 -- 00 00 -- 10 00
+.b + .a	both ends	00 -- 00 00 -- 10 00 00 00
+.b + .a + .a	nothing	-- 00 00 -- 00 00 00
+.b + .a + .a	insert first	00 -- 00 00 -- 00 00 00
+.b + .a + .a	insert a string first	-- -- 00 00 -- 00 00 00
+.b + .a + .a	remove the first	00 00 -- 00 00 00
+.b + .a + .a	remove from the middle	-- 00 00 00 00 00
+.b + .a + .a	remove the last	-- 00 00 -- 00 00
+.b + .a + .a	last to first	00 -- 00 00 -- 00 00
+.b + .a + .a	both ends	00 -- 00 00 -- 00 00 00 00
+.b ~ .a	nothing	-- 00 00 -- 10 00 10
+.b ~ .a	insert first	00 -- 10 00 -- 10 00 10
+.b ~ .a	insert a string first	-- -- 00 00 -- 10 00 10
+.b ~ .a	remove the first	00 00 -- 10 00 10
+.b ~ .a	remove from the middle	-- 00 00 10 00 10
+.b ~ .a	remove the last	-- 00 00 -- 10 00
+.b ~ .a	last to first	00 -- 00 00 -- 10 00
+.b ~ .a	both ends	00 -- 00 00 -- 10 00 10 10
+.a:first-child .inner	nothing	-- 01 00 -- 00 00 00
+.a:first-child .inner	insert first	00 -- 00 00 -- 00 00 00
+.a:first-child .inner	insert a string first	-- -- 01 00 -- 00 00 00
+.a:first-child .inner	remove the first	01 00 -- 00 00 00
+.a:first-child .inner	remove from the middle	-- 01 00 00 00 00
+.a:first-child .inner	remove the last	-- 01 00 -- 00 00
+.a:first-child .inner	last to first	01 -- 00 00 -- 00 00
+.a:first-child .inner	both ends	01 -- 00 00 -- 00 00 00 00
+.a:last-child .inner	nothing	-- 00 00 -- 00 00 01
+.a:last-child .inner	insert first	00 -- 00 00 -- 00 00 01
+.a:last-child .inner	insert a string first	-- -- 00 00 -- 00 00 01
+.a:last-child .inner	remove the first	00 00 -- 00 00 01
+.a:last-child .inner	remove from the middle	-- 00 00 00 00 01
+.a:last-child .inner	remove the last	-- 00 00 -- 00 00
+.a:last-child .inner	last to first	00 -- 00 00 -- 00 00
+.a:last-child .inner	both ends	00 -- 00 00 -- 00 00 00 01
+.a:first-child + .a	nothing	-- 00 00 -- 00 00 00
+.a:first-child + .a	insert first	00 -- 00 00 -- 00 00 00
+.a:first-child + .a	insert a string first	-- -- 00 00 -- 00 00 00
+.a:first-child + .a	remove the first	00 00 -- 00 00 00
+.a:first-child + .a	remove from the middle	-- 00 00 00 00 00
+.a:first-child + .a	remove the last	-- 00 00 -- 00 00
+.a:first-child + .a	last to first	00 -- 10 00 -- 00 00
+.a:first-child + .a	both ends	00 -- 10 00 -- 00 00 00 00
+.a:nth-child(2) ~ .a .inner	nothing	-- 00 00 -- 00 00 00
+.a:nth-child(2) ~ .a .inner	insert first	00 -- 00 00 -- 01 00 01
+.a:nth-child(2) ~ .a .inner	insert a string first	-- -- 00 00 -- 00 00 00
+.a:nth-child(2) ~ .a .inner	remove the first	00 00 -- 00 00 00
+.a:nth-child(2) ~ .a .inner	remove from the middle	-- 00 00 00 00 00
+.a:nth-child(2) ~ .a .inner	remove the last	-- 00 00 -- 00 00
+.a:nth-child(2) ~ .a .inner	last to first	00 -- 00 00 -- 01 00
+.a:nth-child(2) ~ .a .inner	both ends	00 -- 00 00 -- 01 00 01 01
+.a:has(+ .b)	nothing	-- 10 00 -- 00 00 00
+.a:has(+ .b)	insert first	00 -- 10 00 -- 00 00 00
+.a:has(+ .b)	insert a string first	-- -- 10 00 -- 00 00 00
+.a:has(+ .b)	remove the first	10 00 -- 00 00 00
+.a:has(+ .b)	remove from the middle	-- 10 00 00 00 00
+.a:has(+ .b)	remove the last	-- 10 00 -- 00 00
+.a:has(+ .b)	last to first	00 -- 10 00 -- 00 00
+.a:has(+ .b)	both ends	00 -- 10 00 -- 00 00 00 00
+.a:has(~ .b) .inner	nothing	-- 01 00 -- 00 00 00
+.a:has(~ .b) .inner	insert first	00 -- 01 00 -- 00 00 00
+.a:has(~ .b) .inner	insert a string first	-- -- 01 00 -- 00 00 00
+.a:has(~ .b) .inner	remove the first	01 00 -- 00 00 00
+.a:has(~ .b) .inner	remove from the middle	-- 01 00 00 00 00
+.a:has(~ .b) .inner	remove the last	-- 01 00 -- 00 00
+.a:has(~ .b) .inner	last to first	01 -- 01 00 -- 00 00
+.a:has(~ .b) .inner	both ends	01 -- 01 00 -- 00 00 00 00
+.a:not(:has(+ .a))	nothing	-- 10 00 -- 10 00 10
+.a:not(:has(+ .a))	insert first	00 -- 10 00 -- 10 00 10
+.a:not(:has(+ .a))	insert a string first	-- -- 10 00 -- 10 00 10
+.a:not(:has(+ .a))	remove the first	10 00 -- 10 00 10
+.a:not(:has(+ .a))	remove from the middle	-- 10 00 10 00 10
+.a:not(:has(+ .a))	remove the last	-- 10 00 -- 10 00
+.a:not(:has(+ .a))	last to first	00 -- 10 00 -- 10 00
+.a:not(:has(+ .a))	both ends	00 -- 10 00 -- 10 00 00 10
+:is(.b:first-child + .a) + .a	nothing	-- 00 00 -- 00 00 00
+:is(.b:first-child + .a) + .a	insert first	00 -- 00 00 -- 00 00 00
+:is(.b:first-child + .a) + .a	insert a string first	-- -- 00 00 -- 00 00 00
+:is(.b:first-child + .a) + .a	remove the first	00 00 -- 00 00 00
+:is(.b:first-child + .a) + .a	remove from the middle	-- 00 00 00 00 00
+:is(.b:first-child + .a) + .a	remove the last	-- 00 00 -- 00 00
+:is(.b:first-child + .a) + .a	last to first	00 -- 00 00 -- 00 00
+:is(.b:first-child + .a) + .a	both ends	00 -- 00 00 -- 00 00 00 00
+</body></html>

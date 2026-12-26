@@ -41,6 +41,18 @@ final class BakeViewGeometryLogicTests: XCTestCase {
     let numeric = (1...255).map { bakeFontCacheKey(size: 16, weight: 1, italic: false, fontVariantNumeric: $0) }
     XCTAssertTrue(Set(numeric).subtracting([weights[0]]).isDisjoint(with: weights), "no weight reads as a numeric variant")
 
+    // Every size of the core has a key of its own (#620), and the noise of a `Double` does not make a second one.
+    let near = [Float(13.2), Float(13.2).nextUp, 13.25, 13.3, 65_535, 65_536, 100_000]
+    XCTAssertEqual(Set(near.map { bakeFontCacheKey(size: CGFloat($0), weight: 400, italic: false) }).count, near.count)
+    let noisy = 13.2 + 1e-9
+    XCTAssertNotEqual(noisy, 13.2, "SETUP: two values")
+    XCTAssertEqual(
+      bakeFontCacheKey(size: noisy, weight: 400, italic: false), bakeFontCacheKey(size: 13.2, weight: 400, italic: false)
+    )
+    XCTAssertEqual(bakeFontSize(noisy), Float(13.2))
+    let largest = bakeFontCacheKey(size: CGFloat(Float.greatestFiniteMagnitude), weight: .max, italic: true, fontVariantNumeric: .max)
+    XCTAssertEqual(largest >> 25, UInt64(Float.greatestFiniteMagnitude.bitPattern), "the size keeps all its bits")
+
     // Non-finite and <= 0 sizes clamp safely to 1pt without trapping.
     let minKey = bakeFontCacheKey(size: 1, weight: 400, italic: false)
     XCTAssertEqual(bakeFontCacheKey(size: -10, weight: 400, italic: false), minKey)
@@ -56,7 +68,7 @@ final class BakeViewGeometryLogicTests: XCTestCase {
     words[16] = 9
     words[24..<32] = [2, 8, 2, 8, 2, 8, 2, 8].map { Float($0).bitPattern }[...]
     let edge = try words.withUnsafeBytes { bytes in
-      try XCTUnwrap(BakePaintSpan(bytes, count: 2)?.box()?.borderPaint)
+      try XCTUnwrap(BakePaintSpan(bytes, count: 2)).box().borderPaint
     }
     XCTAssertTrue(edge.unequal)
     let rect = CGRect(x: 8, y: 2, width: 44, height: 36)

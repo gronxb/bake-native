@@ -41,7 +41,8 @@ internal class ImeGlide {
 }
 
 /**
- * The keyboard's movement below API 30, where the system tells only the final height. It has the time and the
+ * The keyboard's movement where the system tells only the final height: below API 30, and from there on in a window that keeps
+ * the insets for itself ([BakeImeInsetWatcher]). It has the time and the
  * curves of WindowInsetsAnimationCompat in AndroidX, and reports the same phases as [com.bakenative.newer.ImeAnimation30].
  * It does not follow the keyboard's own frames.
  * A change on the way, also back, gives the running movement another aim. The page hears one start and one end, as from
@@ -53,6 +54,9 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
     private val glide = ImeGlide()
     private val animator = ValueAnimator.ofFloat(0f, 1f).setDuration(DURATION_MS)
     private var open = false
+
+    /** The keyboard at its highest in this movement: the pan is measured against that one, also while it closes. */
+    private var highestPx = 0
 
     var isRunning = false
         private set
@@ -68,9 +72,10 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
         animator.addListener(this)
     }
 
-    fun start(targetPx: Int, open: Boolean) {
+    fun start(targetPx: Int, open: Boolean, highestPx: Int) {
         stop()
         this.open = open
+        this.highestPx = highestPx
         glide.aim(targetPx, open)
         if (!isPhaseOpen) report(if (open) "willShow" else "willHide", DURATION_MS)
         isPhaseOpen = true
@@ -80,11 +85,23 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
     }
 
     /** At once: the user has turned animations off, or the page did not see the keyboard move. */
-    fun settle(targetPx: Int, open: Boolean) {
+    fun settle(targetPx: Int, open: Boolean, highestPx: Int) {
         stop()
         this.open = open
+        this.highestPx = highestPx
         glide.settle(targetPx, open)
         end()
+    }
+
+    /** The system's own animation may have told the page more since the last movement. */
+    fun standsAt(overlapPx: Int, open: Boolean) {
+        if (!isRunning && glide.overlapPx != overlapPx) glide.settle(overlapPx, open)
+    }
+
+    /** The system's own animation takes over, with a start and an end of its own. */
+    fun leave() {
+        stop()
+        isPhaseOpen = false
     }
 
     /** Stands still without a report. The next [start] or [settle] goes on with the same phase. */
@@ -115,7 +132,7 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
     }
 
     private fun report(state: String, durationMs: Long) =
-        root.emitKeyboardEvent(state, glide.overlapPx, glide.targetPx, glide.progress, durationMs)
+        root.emitKeyboardEvent(state, glide.overlapPx, glide.targetPx, glide.progress, durationMs, root.imePanPx(highestPx))
 
     private companion object {
         const val DURATION_MS = 160L

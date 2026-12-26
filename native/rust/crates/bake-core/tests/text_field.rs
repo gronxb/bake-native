@@ -159,6 +159,32 @@ fn a_text_field_gets_its_text_style_and_content_box_insets() {
     }
 }
 
+/// The style names the fonts, and the host looks them up. After `registerFont` the same name is another font, so
+/// each field gets its style once more, and only once.
+#[test]
+fn a_text_field_gets_its_style_again_after_a_font_was_registered() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure);
+        doc.load_stylesheet(CSS);
+        let input = field(&mut doc, Tag::TextInput, "f");
+        let area = field(&mut doc, Tag::TextInput, "f");
+        doc.set_attr(area, "multiline", Some("true"));
+        doc.set_attr(input, "value", Some("hello"));
+        doc.commit(390.0, 844.0);
+        let first = take_text(&mut doc);
+        assert_eq!(first.len(), 2);
+
+        doc.invalidate_font_metrics();
+        doc.commit(390.0, 844.0);
+        assert_eq!(take_text(&mut doc), first);
+
+        doc.set_attr(input, "value", Some("hello world"));
+        doc.commit(390.0, 844.0);
+        assert_eq!(take_text(&mut doc), []);
+    }
+}
+
 unsafe extern "C" fn measure_multiline(
     _ctx: *mut c_void,
     utf8: *const u8,

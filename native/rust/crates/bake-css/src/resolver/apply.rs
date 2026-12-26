@@ -81,12 +81,13 @@ impl StyleResolver {
                         s.font_size_keyword_factor = pf.map(|f| f / 1.2);
                     }
                     FontSizeSpec::Len(ls) => {
-                        let c = LenCtx { em: pfs, rem: rem_base, vw: env.viewport_width, vh: env.viewport_height };
+                        let c = LenCtx::new(pfs, rem_base, env.viewport_width, env.viewport_height);
                         s.font_size = smax(0.0, c.length(ls).resolve(Some(pfs)).unwrap_or(pfs));
-                        s.font_size_keyword_factor = match (ls, pf) {
-                            (LenSpec::Lin(l), Some(pf)) if l.is_pure_relative_font() => Some(pf * (l.em + l.pct / 100.0)),
+                        let relative = match ls {
+                            LenSpec::Lin(l) if l.is_pure_relative_font() => Some(l.em + l.pct / 100.0),
                             _ => None,
                         };
+                        s.font_size_keyword_factor = crate::properties::inherited_keyword_factor(pf, relative);
                     }
                 }
             }
@@ -252,7 +253,7 @@ impl StyleResolver {
                     P::BorderRightWidth => s.border_width.right = v.resolve(Some(0.0)).unwrap_or(0.0),
                     P::BorderBottomWidth => s.border_width.bottom = v.resolve(Some(0.0)).unwrap_or(0.0),
                     P::BorderLeftWidth => s.border_width.left = v.resolve(Some(0.0)).unwrap_or(0.0),
-                    P::LetterSpacing => s.letter_spacing = v.resolve(Some(s.font_size)).unwrap_or(0.0),
+                    P::LetterSpacing => s.letter_spacing = c.of_font_size(ls).unwrap_or(0.0),
                     P::VerticalAlign => {
                         s.vertical_align = CssVerticalAlign::Length;
                         s.vertical_align_length = match v {
@@ -324,7 +325,7 @@ impl StyleResolver {
                 LineHeightSpec::Factor(f) => s.line_height = CssLineHeight::Factor(*f),
                 LineHeightSpec::Len(ls) => {
                     s.line_height =
-                        CssLineHeight::Px(c.length(ls).resolve(Some(s.font_size)).unwrap_or(s.font_size * 1.2))
+                        c.of_font_size(ls).map_or(CssLineHeight::Factor(1.2), CssLineHeight::Px)
                 }
             },
             Spec::Tracks(t) => {

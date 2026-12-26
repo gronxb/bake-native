@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { BUNDLE_ID, DEFAULT_APP, hostApp } from './app.ts';
+import { BUNDLE_ID, defaultApp, hostApp } from './app.ts';
 import { expoControl, expoPlan } from './expo.ts';
 import { controlLayer, controlName } from './index.ts';
 import { localControl } from './local.ts';
@@ -171,11 +171,12 @@ test('with nothing set the config still loads: no device, no throw', () => {
 test('the build to install is the one named, else the default build output when it exists', () => {
   assert.equal(hostApp('ios', { E2E_IOS_CLOUD_APP: ' /tmp/My.app ' }, never), '/tmp/My.app');
   assert.equal(hostApp('android', { E2E_ANDROID_CLOUD_APP: 'a.apk' }, always), 'a.apk');
-  assert.equal(hostApp('ios', {}, always), DEFAULT_APP.ios);
-  assert.equal(hostApp('android', {}, always), DEFAULT_APP.android);
+  assert.equal(hostApp('ios', {}, always), defaultApp('ios', {}));
+  assert.match(hostApp('ios', { E2E_IOS_CONFIGURATION: 'Release' }, always)!, /Release-iphonesimulator/);
+  assert.equal(hostApp('android', {}, always), defaultApp('android', {}));
   assert.equal(hostApp('ios', {}, never), undefined);
-  assert.match(DEFAULT_APP.ios.replaceAll('\\', '/'), /tests\/e2e\/\.out\/ios-build\/.*\/iOSBrownfield\.app$/);
-  assert.match(DEFAULT_APP.android.replaceAll('\\', '/'), /examples\/android-brownfield\/.*\/app-release\.apk$/);
+  assert.match(defaultApp('ios', {}).replaceAll('\\', '/'), /tests\/e2e\/\.out\/ios-build\/.*\/iOSBrownfield\.app$/);
+  assert.match(defaultApp('android', {}).replaceAll('\\', '/'), /examples\/android-brownfield\/.*\/app-release\.apk$/);
 });
 
 // ---- local: what a run needs before its workers start
@@ -265,7 +266,7 @@ test('an Expo build is installed by Expo: the engine gets the bundle id only', (
 test('without an Expo build the engine uploads the local one', () => {
   assert.deepEqual(expoPlan('ios', {}, always), {
     provider: {},
-    app: { bundleId: BROWNFIELD, appPath: DEFAULT_APP.ios },
+    app: { bundleId: BROWNFIELD, appPath: defaultApp('ios', {}) },
   });
   assert.deepEqual(expoPlan('android', { E2E_ANDROID_CLOUD_APP: 'a.apk' }, never), {
     provider: {},

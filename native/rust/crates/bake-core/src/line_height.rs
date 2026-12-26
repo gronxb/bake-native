@@ -2,6 +2,7 @@
 //! inline style fast path (`StyleComputed::resolve`) and `bake-css` cascade merge.
 
 use bake_css::CssLineHeight;
+use bake_text::LineHeight;
 
 use crate::style::StyleEntry;
 use crate::style_keys::{
@@ -33,18 +34,16 @@ pub(crate) fn decode_factor_bits(bits: u32) -> Option<f32> {
     (f.is_finite() && f >= 0.0).then_some(f)
 }
 
-/// Blink resolves each line to 1/64 zoomed device px (LayoutUnit at effective zoom = dpr)
-/// before stacking lines. Fixed lengths round to the nearest unit; unitless factors truncate.
+/// The used line height in CSS px, 0 for `normal`. The rule is `bake_text::LineHeight::used_at`, which
+/// paragraphs use too: a length is rounded to 1/64 device px, and a factor multiplies the font size after
+/// that size is rounded to 1/64 device px, and the product is cut.
 pub(crate) fn resolve_css_line_height(lh: CssLineHeight, font_size: f64, dpr: f32) -> f32 {
-    let scale_unit = f64::from(dpr.max(1.0)) * 64.0;
-    match lh {
-        CssLineHeight::Normal => 0.0,
-        CssLineHeight::Px(px) => ((px * scale_unit).round() / scale_unit) as f32,
-        CssLineHeight::Factor(f) => {
-            let raw = f64::from((font_size * f) as f32);
-            ((raw * scale_unit).trunc() / scale_unit) as f32
-        }
-    }
+    let lh = match lh {
+        CssLineHeight::Normal => return 0.0,
+        CssLineHeight::Px(px) => LineHeight::Px(px),
+        CssLineHeight::Factor(f) => LineHeight::Factor(f),
+    };
+    lh.used_at(font_size, dpr.into()).unwrap_or(0.0) as f32
 }
 
 /// Convert a specified inline `StyleKey::LineHeight` entry into its computed [`CssLineHeight`].
@@ -271,6 +270,18 @@ mod tests {
         assert_eq!(resolve_css_line_height(CssLineHeight::Px(20.0), 16.0, 1.0), 20.0);
         let fac_1x = resolve_css_line_height(CssLineHeight::Factor(1.4), 12.0, 1.0);
         assert!((fac_1x - 16.796875).abs() < 1e-5);
+        // Chromium 159.0.8154.6, height of one line in 1/64 device px, each scale started with
+        // `--force-device-scale-factor=<scale>`.
+        for (size, factor, expected) in [
+            (15.2, 1.6, [1556, 2334, 3113, 4086, 4668, 5448]),
+            (13.12, 1.4, [1176, 1764, 2350, 3085, 3526, 4114]),
+        ] {
+            for (scale, expected) in [1.0_f32, 1.5, 2.0, 2.625, 3.0, 3.5].into_iter().zip(expected) {
+                let line = resolve_css_line_height(CssLineHeight::Factor(factor), size, scale);
+                let units = f64::from(line) * f64::from(scale) * 64.0;
+                assert!((units - f64::from(expected)).abs() < 0.01, "{size}px x {factor} at {scale}: {units}");
+            }
+        }
         // Zero factor resolves cleanly to 0.0 without NaN or negative zero.
         let (zero_lh, zero_fb) = resolve_inline_or_inherited_line_height(
             Some(entry(UNIT_FR, 0.0)),

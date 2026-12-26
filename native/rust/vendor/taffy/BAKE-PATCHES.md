@@ -262,7 +262,8 @@ zero. Chromium 159: `width: 10.999%` of 100px is 703/64 px (10.984375), `33.333%
 box (itself 2133/64) is 710/64, `top: 27.4997%` of 40px is 703/64. Fixed lengths are truncated
 the same way before they reach taffy (`oct_layout::layout_unit`, in `oct-core`'s
 `layout_style`). `EPS` (0.004 of a 1/64 unit) keeps a product that lies on the grid but comes
-out of f32 just below it (23 as 22.9999995) on the grid.
+out of f32 just below it (23 as 22.9999995) on the grid. From 1024 px on, one step of f32 is more than
+that, so there it is two steps.
 
 **Verification.** `oct-core/tests/layout_unit_chromium.rs` (14 cases, 78 boxes, exact to 1e-3 px:
 68 differ from Chromium without LayoutUnits, none with them); the other Chromium suites
@@ -272,8 +273,8 @@ out of f32 just below it (23 as 22.9999995) on the grid.
 ## 10. `calc(<length> + <percentage>)` values resolve (no side table)
 
 `src/util/mod.rs`: `length_percentage_calc(px, fraction)` makes a `CalcHandle` that carries the
-value in its bits (the fraction as an `f32` in the high 32 bits, the length in whole 1/64 px in the
-low 32 bits shifted past the tag bits) and `resolve_length_percentage_calc(handle, basis)` resolves
+value in its bits (the fraction as an `f32` in the high 32 bits, the length in whole 1/1024 px in the
+low 32 bits shifted past the tag bits, at most 262144 px: a longer length ends there) and `resolve_length_percentage_calc(handle, basis)` resolves
 it: `px + basis * fraction`, one LayoutUnit truncation (`layout_unit`, patch 9), as Blink's
 `CalculationValue::Evaluate` then `LayoutUnit(float)`. `src/tree/taffy_tree.rs`:
 `TaffyView::resolve_calc_value` calls it (upstream returns 0.0: `TaffyTree` has no calc storage).
@@ -304,7 +305,8 @@ against the card.
 
 This patch let a caller set the device px per CSS px that `layout_unit` (patch 9) divides, per thread.
 BakeNative never set it, so the scale was always 1. `layout_unit` truncates to whole 1/64 of a px,
-in the px the caller lays out in.
+in the px the caller lays out in. bake-core lays out in device px (`src/layout/device_grid.rs`), so these
+are Blink's units.
 
 ## 13. A size transferred through an aspect ratio is a LayoutUnit
 

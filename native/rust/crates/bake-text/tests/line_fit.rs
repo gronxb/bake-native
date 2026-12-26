@@ -24,6 +24,11 @@ fn plain() -> TextLayout {
 }
 
 fn inline() -> InlineParagraph {
+    inline_at(1.0)
+}
+
+fn inline_at(scale: f64) -> InlineParagraph {
+    let style = || TextStyle { scale, ..style() };
     let items = PIECES.iter().map(|t| InlineItem::Text { text: t.to_string(), style: style(), parent: None, nowrap: false }).collect();
     InlineParagraph::new(Arc::new(FixedBackend), items, Vec::new(), BlockStyle { text: style(), ..Default::default() })
 }
@@ -57,4 +62,18 @@ fn max_content_is_wide_enough_for_its_own_line() {
     let w = i.intrinsic_width(false, &[]);
     assert_eq!(w, 35.078125);
     assert_eq!(i.layout(Some(w), &[]).lines.len(), 1);
+}
+
+/// The unit is 1/64 of a device px: at scale 2 no piece needs rounding (1,923 + 1,923 + 641 units), at scale 3 each is
+/// half a unit past one (2,885 + 2,885 + 962). One unit more than the box stays and two break, as in Chromium
+/// 159.0.8154.6 at `--force-device-scale-factor` 1, 2, 2.625 and 3 (400 and 0 of 400 lines).
+#[test]
+fn the_layout_unit_of_a_paragraph_is_one_of_the_device() {
+    for (scale, units) in [(2.0, 4487.0), (3.0, 6732.0)] {
+        let i = inline_at(scale);
+        let px = |units: f64| units / 64.0 / scale;
+        assert_eq!(i.intrinsic_width(false, &[]), px(units), "at scale {scale}");
+        let lines = [0.0, 1.0, 2.0].map(|steps| i.layout(Some(px(units - steps)), &[]).lines.len());
+        assert_eq!(lines, [1, 1, 2], "0, 1 and 2 units wider than the box, at scale {scale}");
+    }
 }

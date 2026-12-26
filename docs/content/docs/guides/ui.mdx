@@ -80,7 +80,7 @@ The switch changes local state. It doesn’t request [notification permissions](
 In a [router stack](/docs/guides/router), give each screen its own `Header`.
 On iOS and Android, going back restores the previous screen’s title and actions.
 
-On iOS, use `largeTitle` for a title that collapses as you scroll. Use `transparent` to show content behind the header.
+On iOS, use `largeTitle` for a title that collapses as you scroll. Use `transparent` to show content behind the header, and [set its colors](/docs/reference/ui-header#transparent) to stand out against that content.
 
 <Tabs items={['Large header', 'Scrolled header', 'Transparent header']}>
 <Tab value="Large header">
@@ -124,7 +124,7 @@ Pass the ID to `selected` and update it in `onSelect`. Render the matching conte
 />
 ```
 
-Use the same `TabBar` on all five platforms. The native host draws it on iOS, Android and macOS, and CSS draws it on Windows and web.
+Use the same `TabBar` on all five platforms. The native host draws it on iOS and Android, and CSS draws it on macOS, Windows and web.
 
 Start with the **router** template in [Quick start](/docs/quick-start) for a working three-tab app.
 

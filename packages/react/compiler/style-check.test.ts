@@ -59,6 +59,18 @@ describe('packages/react/compiler/style-check', () => {
     expect(errors.find((e) => e.subject === 'containerType')?.message).toMatch(/@media.*onLayout/);
   });
 
+  it('takes a custom property on a component and an element, and refuses a value that is no CSS text', () => {
+    for (const component of ['View', 'Text', null])
+      for (const native of [true, false]) {
+        const { errors } = runCheck("{ '--accent': '#2563eb', '--gap': 8, '--bad': 'rgb(1', width: 'var(--gap)' }", {
+          component,
+          native,
+        });
+        // On the web the browser reads the style of an element.
+        expect(errors.map((e) => e.subject)).toEqual(component || native ? ['--bad'] : []);
+      }
+  });
+
   it('accepts valid native intrinsic styles (including bake-css-routed inline CSS) and skips HTML-box checks on SVG and web builds', () => {
     expect(
       runCheck(

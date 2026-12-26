@@ -12,6 +12,7 @@ import com.bakenative.batch.DecodedTextRun
 import com.bakenative.batch.DecodedTextRuns
 import com.bakenative.batch.applyBatchText
 import java.io.File
+import java.nio.ByteBuffer
 import java.nio.file.Files
 
 internal const val FONT_TEST_SIZE = 20f
@@ -21,6 +22,18 @@ internal fun repositoryFile(path: String): File = generateSequence(File("").abso
     .first { it.isFile }
 
 internal fun parityFontFile(script: String) = repositoryFile("tests/e2e/parity5/fonts/BakeParity$script-Regular.ttf")
+
+/**
+ * Writes the Korean font to [to] with a larger em. So its characters are narrower than those of every other font. It has
+ * `한`, `국` and `규`, and no other syllable or letter.
+ */
+internal fun smallKoreanFont(to: File): File {
+    val bytes = repositoryFile("native/rust/crates/bake-text/corpus/fonts/BakeCorpusSans-Regular.ttf").readBytes()
+    val font = ByteBuffer.wrap(bytes)
+    val head = (0 until font.getShort(4)).map { 12 + 16 * it }.first { String(bytes, it, 4) == "head" }
+    font.putShort(font.getInt(head + 8) + 18, 4096)
+    return to.apply { writeBytes(bytes) }
+}
 
 /** A font of a bundle: the CSS family and its file. */
 internal class BundleFace(val family: String, val file: File, val weight: Int = 400)

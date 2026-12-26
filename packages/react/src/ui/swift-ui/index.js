@@ -1,8 +1,5 @@
 import { createElement, useContext } from 'react';
-import { Slider as UniversalSlider } from '../elements.js';
 import { InSwiftHost } from '../swift-context.js';
-
-const mac = typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ === 'mac';
 
 export {
   accessibilityLabel,
@@ -117,16 +114,6 @@ export function Toggle({ isOn = false, onIsOnChange, ...props }) {
 }
 
 export function Slider({ value = 0, min = 0, max = 1, onValueChange, ...props }) {
-  if (mac) {
-    return createElement(UniversalSlider, {
-      value,
-      min,
-      max,
-      step: props.step,
-      accessibilityLabel: props.label,
-      onValueChange,
-    });
-  }
   return useSwiftElement('swiftui-slider', { ...props, value, min, max, onValueChange: field(onValueChange, 'value') });
 }
 

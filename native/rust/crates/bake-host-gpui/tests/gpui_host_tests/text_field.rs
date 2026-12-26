@@ -6,7 +6,10 @@ const TOP: f32 = 40.0;
 const LEFT: f32 = 30.0;
 const WIDTH: f32 = 120.0;
 
-/// A field at (30, 40), 120 wide, on a page that scrolls.
+/// Its padding: top, right, bottom, left.
+const PADDING: [f32; 4] = [6.0, 8.0, 6.0, 8.0];
+
+/// A field at (30, 40), 120 wide with its padding, on a page that scrolls.
 fn field(attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
     field_at(2.0, attrs, height, value)
 }
@@ -27,8 +30,17 @@ fn styled_field_at(
         .iter()
         .map(|(name, v)| format!("__bn.attr(input, {name:?}, {v:?});"))
         .collect();
-    let styles: String = styles
+    let [top, right, bottom, left] = PADDING;
+    let padding = [
+        (StyleKey::BoxSizing, 1.0),
+        (StyleKey::PaddingTop, top),
+        (StyleKey::PaddingRight, right),
+        (StyleKey::PaddingBottom, bottom),
+        (StyleKey::PaddingLeft, left),
+    ];
+    let styles: String = padding
         .iter()
+        .chain(styles)
         .map(|&(key, v)| format!("__bn.style(input, {}, {v}, 0);", key as u32))
         .collect();
     let js = format!(
@@ -94,6 +106,31 @@ fn caret_in_view(host: &mut BakeDesktopHost, height: f32) -> (f32, f32) {
     let inside = b.x >= LEFT && b.x <= LEFT + WIDTH && b.y >= TOP && b.y + b.h <= TOP + height;
     assert!(inside, "caret at {}, {} (h {}) is outside the field", b.x, b.y, b.h);
     (b.x, b.y)
+}
+
+/// Chromium 159: the text starts where the padding ends, at 0 also with `padding: 0; border: 0`.
+#[test]
+fn the_text_starts_where_the_padding_ends_and_a_click_on_the_first_letter_means_it() {
+    for [top, right, bottom, left] in [[0.0; 4], [1.0, 2.0, 1.0, 2.0], [3.0, 5.0, 7.0, 11.0], [0.0, 0.0, 0.0, 9.0]] {
+        for attrs in [&[][..], &[("multiline", "true")]] {
+            let own = [
+                (StyleKey::PaddingTop, top),
+                (StyleKey::PaddingRight, right),
+                (StyleKey::PaddingBottom, bottom),
+                (StyleKey::PaddingLeft, left),
+            ];
+            let mut host = styled_field_at(2.0, attrs, &own, 60.0, "MMMM");
+            key(&mut host, "Home");
+            let (x, y) = caret_in_view(&mut host, 60.0);
+            assert_eq!(x, LEFT + left, "{own:?} {attrs:?}");
+            if !attrs.is_empty() {
+                assert_eq!(y, TOP + top, "{own:?}");
+            }
+            key(&mut host, "End");
+            host.handle_click(x + 1.0, y + 5.0);
+            assert_eq!(cursor(&host), 0, "a click on the first letter, {own:?} {attrs:?}");
+        }
+    }
 }
 
 #[test]

@@ -1,3 +1,4 @@
+import { listRowEdits } from './list-row-edits.js';
 import { keepSlots } from './list-slot-order.js';
 import { virtualFirst, virtualPool, virtualSlotRow } from './virtual-window.js';
 
@@ -59,6 +60,10 @@ class ListWindow {
     this.capacity = capacity;
     this.keyExtractor = keyExtractor;
     this.recycleItems = recycleItems;
+    /** For `data-bake-list-rows` on a native list: `number:at:removed:added:...;...`. */
+    this.rows = undefined;
+    /** What `rows` has, oldest first, as `rowChanges` keeps it. */
+    this.changes = empty;
   }
 
   get first() {
@@ -96,7 +101,30 @@ function getsAnotherRow(slot, view, index, next = view) {
   return !(slot.index < view.count && index < next.count && key(view, slot.index) === key(next, index));
 }
 
+/** The older changes that a native list can still ask for have this many runs of rows at most, together
+ * with the newest one. With one that is missing the host takes all rows for new. */
+const RUNS_KEPT = 64;
+
+/** Which rows came or went, up to the last row with a slot. The native list keeps the row in view in its
+ * place, and the measured heights at their rows. It takes the changes with a number that it has not seen:
+ * more than one when the data changes twice before the host looks. */
+function rowChanges(slots, prev, next) {
+  if (prev.data === next.data) return prev.changes;
+  let end = 0;
+  for (const slot of slots) end = Math.max(end, slot.index + 1);
+  const edits = listRowEdits(prev.data, next.data, next.keyExtractor, end);
+  if (!edits) return prev.changes;
+  const { changes } = prev;
+  const number = (changes.at(-1)?.number ?? 0) + 1;
+  const newest = { number, runs: edits.length / 3, text: `${number}:${edits.join(':')}` };
+  let runs = newest.runs;
+  let from = changes.length;
+  while (from > 0 && runs + changes[from - 1].runs <= RUNS_KEPT) runs += changes[--from].runs;
+  return [...changes.slice(from), newest];
+}
+
 const empty = [];
+const never = () => false;
 
 /** The slots of one List. Without `hostBinds` the list is in a scrolling page: `scroll` picks the
  * rows, and a key that stays in the window keeps its slot. With it a native list picks the row of
@@ -106,11 +134,13 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   let capacity = initialCapacity;
   let slots = empty;
   let created = 0;
+  let scrolls = 0;
   // Native hosts can bind newly mounted children before layout effects run.
   // Reserve pairs of (sequence, row) once. A later render ignores events
   // preceding its own preparation, including those for discarded children.
   const early = new Array(hostBinds ? 2 * initialCapacity : 0);
   const create = () => new ListSlot(created++);
+  let inUse = never;
 
   // The slots stay in their places: a native list addresses them by number, and with
   // `recycleItems` the next row reuses the views of the place.
@@ -121,7 +151,8 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     return next;
   }
 
-  const outOfOrder = (view) => view.turn !== 0 && view.first === 0;
+  // To be put in order by the next render. While a row is in use that waits.
+  const outOfOrder = (view) => view.turn !== 0 && view.first === 0 && !inUse();
 
   // Data often changes without touching the rows on the screen.
   function sameRows(view, length) {
@@ -133,6 +164,10 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   function place(view) {
     const { current } = state;
     const length = Math.min(view.count, view.capacity);
+    if (hostBinds && current) {
+      view.changes = rowChanges(slots, current, view);
+      view.rows = view.changes === current.changes ? current.rows : view.changes.map((change) => change.text).join(';');
+    }
     if (hostBinds || view.recycleItems) {
       view.slots = keepPlaces(length);
     } else if (current && sameRows(view, length)) {
@@ -140,7 +175,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
       view.turn = current.turn;
     } else {
       const oldKey = (index) => current.key(index);
-      const kept = keepSlots(slots, oldKey, (index) => view.key(index), view.first, length, create);
+      const kept = keepSlots(slots, oldKey, (index) => view.key(index), view.first, length, create, inUse);
       view.slots = kept.slots;
       view.turn = kept.turn;
     }
@@ -231,10 +266,18 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
       const id = virtualSlotRow(0, row - current.turn, slots.length);
       show(slots[id], virtualSlotRow(start, id + current.turn, slots.length));
     }
-    return start === 0 && (current.turn !== 0 || shown !== 0);
+    return start === 0 && (shown !== 0 || outOfOrder(current));
+  }
+
+  /** `data-bake-scroll-index` of a native list, `number:index:animated:rows`. The index counts in the rows
+   * after change `rows`, which the list shows now. The host may see newer ones together with this. */
+  function scrollCommand(index, animated) {
+    const rows = state.current?.changes.at(-1)?.number ?? 0;
+    return `${++scrolls}:${index}:${animated ? 1 : 0}:${rows}`;
   }
 
   return {
+    scrollCommand,
     get capacity() {
       return capacity;
     },
@@ -242,6 +285,10 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     commit,
     update,
     scroll,
+    /** While `read` says that the user is busy in a row, a turned list is not put in order at the top. */
+    waitWhile(read = never) {
+      inUse = read;
+    },
     bind,
     onBind(event) {
       bind(event.slot, event.position, event.endPress);

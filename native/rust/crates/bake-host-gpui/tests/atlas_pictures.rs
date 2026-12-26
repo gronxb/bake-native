@@ -23,8 +23,13 @@ use gpui::{
 
 const WIDTH: f32 = 400.0;
 const HEIGHT: f32 = 300.0;
-/// Four pixels.
-const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR42mP4z8DAAMIM////ZwAAHu8E/HMcU8wAAAAASUVORK5CYII=";
+/// 96 x 96 pixels, more than any page here draws. For a picture that is drawn larger than its pixels another thread
+/// makes a copy, and until that ends it holds the pixels, so the picture would go some frames later.
+const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAAAAADH8yjkAAAAO0lEQVR42u3NMQ0AAAwDoEqv9KrYsQQMkB6LQCAQCAQCgUAgEAgEAoFAIBAIBAKBQCAQCAQCgUAg+BoMVB0BDwvUQvEAAAAASUVORK5CYII=";
+
+/// 2 x 2 pixels, for turned pictures: they never get such a copy. The cache rounds their transform, which holds the scale
+/// from these pixels to the screen, so a larger picture that is shown small has fewer different angles.
+const SMALL_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR42mP4z8DAAMIM////ZwAAHu8E/HMcU8wAAAAASUVORK5CYII=";
 
 #[derive(Clone, Copy)]
 enum Level {
@@ -121,7 +126,7 @@ const CASES: &[Case] = &[
         name: "more_turned_images_in_a_frame_than_the_limit",
         css: ".image { width: 8px; height: 8px; margin: 2px }",
         js: "for (var i = 0; i < 200; i++) { \
-               var image = make(IMAGE, 'image', page); __bn.image(image, png(0)); turn(image, 1 + i * 0.4); \
+               var image = make(IMAGE, 'image', page); __bn.image(image, SMALL); turn(image, 1 + i * 0.4); \
              }",
         frames: 10,
         at_least: 201,
@@ -184,7 +189,7 @@ impl Scene {
              background-color: white }} {css}"
         ));
         let js = format!(
-            "var VIEW = {}, TEXT = {}, IMAGE = {}, SVG_TAG = {}, SVG = {SVG}, n = 0, step = function () {{}}; {TURN} \
+            "var VIEW = {}, TEXT = {}, IMAGE = {}, SVG_TAG = {}, SVG = {SVG}, SMALL = 'data:image/png;base64,{SMALL_PNG}', n = 0, step = function () {{}}; {TURN} \
              function png(i) {{ return 'data:image/png;n=' + i + ';base64,{PNG}'; }} \
              function make(tag, name, parent) {{ \
                var node = __bn.create(tag); __bn.className(node, name); __bn.insert(parent, node, null); return node; \
@@ -286,6 +291,11 @@ fn frame(window: WindowHandle<Page>, scene: &Scene, cx: &mut App) -> usize {
         cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear())
             .expect("the window is open");
     });
+    assert_eq!(
+        scene.images.borrow().copies_started(),
+        0,
+        "SETUP: no picture is drawn larger than its pixels"
+    );
     scene.live()
 }
 

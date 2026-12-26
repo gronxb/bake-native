@@ -47,10 +47,10 @@ describe('the ios host', () => {
           'iOSBrownfield',
           '-configuration',
           'Debug',
-          '-destination',
-          'generic/platform=iOS Simulator',
           '-derivedDataPath',
           '/Users/dev/bake/tests/e2e/.out/ios-build',
+          '-destination',
+          'generic/platform=iOS Simulator',
           'build',
         ],
         cwd: '/Users/dev/bake',
@@ -68,6 +68,14 @@ describe('the ios host', () => {
     expect(iosDestination({ E2E_IOS_DEVICE: 'ABCD', E2E_IOS_CLOUD_SESSIONS: 's1' })).toBe(
       'generic/platform=iOS Simulator',
     );
+  });
+
+  it('builds and names the Release app for E2E_IOS_CONFIGURATION=Release', () => {
+    const { plan } = mobileHostPlan('ios', all, { ...mac, env: { E2E_IOS_CONFIGURATION: 'Release' } });
+    const args = plan.steps.at(-1)!.args;
+    expect(args[args.indexOf('-configuration') + 1]).toBe('Release');
+    expect(args.join(' ')).not.toContain('DEBUG');
+    expect(plan.artifact?.path).toMatch(/\/Release-iphonesimulator\/iOSBrownfield\.app$/);
   });
 
   it('--skip-bundles reuses the bundles in the app, --skip-host builds only them', () => {

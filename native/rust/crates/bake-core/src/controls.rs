@@ -118,8 +118,9 @@ pub struct ControlState {
     pub selection_end: u32,
     /// Host-measured intrinsic size for this control, overriding defaults.
     pub measured_size: Option<(f32, f32)>,
-    /// Resolved CSS `::placeholder` text color (`0xAARRGGBB` with placeholder `opacity` applied).
-    pub placeholder_color_argb: Option<u32>,
+    /// The color of a text field's placeholder (`0xAARRGGBB`), see
+    /// [`crate::text_extras::resolve_placeholder_argb`]. 0 is transparent, not "no color".
+    pub placeholder_color_argb: u32,
 }
 
 impl ControlState {

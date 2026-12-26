@@ -20,6 +20,8 @@ mod svg;
 mod svg_xml;
 
 #[cfg(test)]
+mod sibling_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_layout;

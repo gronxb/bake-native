@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { createElement as h, useState } from 'react';
 import { reactChecks } from '../../../compiler/compiler.ts';
+import { SWIFT_UI_COMPONENTS } from './scope.js';
 import { reactRenderer } from '../../native-reconciler.js';
 import {
   BottomSheet,
@@ -20,6 +21,12 @@ import {
   padding,
 } from '@bake-native/react/ui/swift-ui';
 import * as SwiftUI from '@bake-native/react/ui/swift-ui';
+
+test('the build knows every exported SwiftUI component', () => {
+  const exported = Object.keys(SwiftUI).filter((name) => /^[A-Z]/.test(name));
+  assert.ok(exported.length > 30);
+  assert.deepEqual(Object.keys(SWIFT_UI_COMPONENTS).sort(), exported.sort());
+});
 
 test('SwiftUI arrangement forwards the style, axes and both child views', () => {
   function TwoPanes() {
@@ -369,7 +376,7 @@ test('ContextMenu flat aliases match compound properties', () => {
   assert.equal(SwiftUI.ContextMenu.Preview, SwiftUI.ContextMenuPreview);
 });
 
-test('reactChecks validates ContextMenu compound members on iOS and rejects unsupported props and non-Apple targets', async () => {
+test('reactChecks validates ContextMenu compound members on iOS and rejects unsupported props and every other target', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bake-sui-ctx-'));
   const srcDir = join(dir, 'src');
   mkdirSync(srcDir, { recursive: true });
@@ -442,11 +449,14 @@ export function App() {
 
   assert.deepEqual(await runCheck('ios', 'App.tsx', validSource), []);
 
-  const androidErrors = await runCheck('android', 'App.tsx', validSource);
-  assert.ok(androidErrors.some((e) => e.id === 'ui-swift-ui-target' && e.subject === 'ContextMenu'));
-  assert.ok(androidErrors.some((e) => e.id === 'ui-swift-ui-target' && e.subject === 'ContextMenuTrigger'));
-  assert.ok(androidErrors.some((e) => e.id === 'ui-swift-ui-target' && e.subject === 'ContextMenuItems'));
-  assert.ok(androidErrors.some((e) => e.id === 'ui-swift-ui-target' && e.subject === 'ContextMenuPreview'));
+  for (const target of ['android', 'mac', 'windows']) {
+    const refused = (await runCheck(target, 'App.tsx', validSource)).filter((e) => e.id === 'ui-swift-ui-target');
+    for (const name of ['ContextMenu', 'ContextMenuTrigger', 'ContextMenuItems', 'ContextMenuPreview'])
+      assert.ok(
+        refused.some((e) => e.subject === name),
+        `${target}: ${name}`,
+      );
+  }
 
   const badSource = `import { Host, ContextMenu } from '@bake-native/react/ui/swift-ui';
 export function Bad() {

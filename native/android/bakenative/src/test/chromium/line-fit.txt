@@ -1,0 +1,5 @@
+Chromium 159.0.8154.6, win32
+scale 1: of 400 lines kept when 0, 1 and 2 steps too wide: 400, 400, 0; 16529 lines; other than at 1: none
+scale 2: of 400 lines kept when 0, 1 and 2 steps too wide: 400, 400, 0; 16529 lines; other than at 1: none
+scale 2.625: of 400 lines kept when 0, 1 and 2 steps too wide: 400, 400, 0; 16527 lines; other than at 1: R1928: 2, not 3; R2075: 3, not 4
+scale 3: of 400 lines kept when 0, 1 and 2 steps too wide: 400, 400, 0; 16529 lines; other than at 1: none

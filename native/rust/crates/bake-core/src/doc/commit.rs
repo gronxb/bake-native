@@ -4,8 +4,15 @@ use std::time::Instant;
 
 impl DocCore {
     unsafe fn prepare_commit(&mut self, w: f32, h: f32, stats: &mut CommitStats) -> bool {
+        // A host can also write `dpr` alone, as the desktop host does when its window goes to another screen.
+        if self.layout.set_scale(self.dpr) {
+            self.clear_measurements();
+            self.css.set_environment(w, h, self.dark_mode, self.dpr);
+            self.mark_all_dirty();
+        }
         if self.layout_state.viewport_changed(w, h) {
             self.layout_state.invalidate();
+            self.page_background_changed(page_background::Change::Viewport);
             (*self.root).dirty |= DIRTY_LAYOUT;
             if self.css.set_environment(w, h, self.dark_mode, self.dpr) {
                 self.mark_all_dirty();
@@ -13,6 +20,7 @@ impl DocCore {
         } else if !self.layout_dirty()
             && (*self.root).dirty == 0
             && self.overlays.pending_focus.is_none()
+            && self.scroll_wishes.is_empty()
         {
             return false;
         }
@@ -32,7 +40,7 @@ impl DocCore {
         }
         if self.labels_dirty {
             self.labels_dirty = false;
-            mark_labelable_dirty(self.root);
+            self.mark_labelable_dirty();
         }
         true
     }
@@ -70,6 +78,7 @@ impl DocCore {
 
 impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn commit(&mut self, w: f32, h: f32) -> CommitStats {
+        let _committing = committing::Committing::enter(std::ptr::from_mut(self).cast_const().cast());
         self.viewport_w = w;
         self.viewport_h = h;
 
@@ -91,6 +100,7 @@ impl<H: NativeHostConfig> Doc<H> {
         // 3. Run Taffy 0.16.0 layout ONLY if layout_dirty or viewport changed
         //    (fixed-box `<Text>` updates skip this completely -> layout_ms = 0.0).
         if self.layout_dirty() {
+            let field = self.field_in_view();
             #[cfg(not(target_arch = "wasm32"))]
             let t0 = Instant::now();
             self.core.run_layout(&mut self.host, w, h);
@@ -128,7 +138,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 true,
                 (0.0, 0.0),
                 (0.0, 0.0),
-                (0.0, 0.0),
                 Frame { x: 0.0, y: 0.0, w, h },
                 &mut stats,
             );
@@ -138,11 +147,14 @@ impl<H: NativeHostConfig> Doc<H> {
             if sync_root_rtl_scroll && !(*root).view.is_null() {
                 self.host.set_scroll_to(H::view_from_raw((*root).view), (*root).scroll_x, (*root).scroll_y, false);
             }
+            // Also after `apply_tree`: the views have their new heights.
+            if let Some(field) = field {
+                self.keep_in_view(field);
+            }
         } else if (*root).dirty != 0 {
             self.apply_tree(
                 root,
                 false,
-                (0.0, 0.0),
                 (0.0, 0.0),
                 (0.0, 0.0),
                 Frame { x: 0.0, y: 0.0, w, h },
@@ -150,6 +162,8 @@ impl<H: NativeHostConfig> Doc<H> {
             );
         }
 
+        self.settle_scroll_wishes();
+        self.tell_scroll_moves();
         self.finish_parked(&mut stats);
         self.sync_host_focus();
         self.host.on_commit_end();

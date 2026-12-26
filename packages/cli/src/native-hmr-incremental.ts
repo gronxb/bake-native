@@ -1209,16 +1209,11 @@ export async function tryIncrementalNativeHmr(
   ) {
     return fallback('new-dom-capability');
   }
-  const usage = globalUsage(programs, (ref, i) => {
-    if (!react) return true;
-    const ch = patchRawChunks[i];
-    return react.needsWebGlobal(ref, sourcePosition(ch, opts.root, dirname(resolve(opts.root, 'dist', ch.fileName))));
-  });
+  const usage = globalUsage(programs, caps.canvas);
   if (
     (!caps.webSocket && usage.bundles.has('webSocket')) ||
     (!caps.webFetch && (usage.bundles.has('webFetch') || usage.bundles.has('webSocket'))) ||
-    (!caps.webCrypto && usage.bundles.has('webCrypto')) ||
-    (!caps.dialogs && usage.bundles.has('dialogs'))
+    (['webCrypto', 'dialogs', 'matchMedia'] as const).some((name) => !caps[name] && usage.bundles.has(name))
   ) {
     return fallback(`new-global-capability:${[...usage.bundles].join(',')}`);
   }

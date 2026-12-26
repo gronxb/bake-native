@@ -87,7 +87,12 @@ function loadMsvcEnv(): Record<string, string | undefined> {
 
 function buildWasm() {
   const digest = computeRustStamp();
-  if (existsSync(wasmOut) && existsSync(noticesOut) && existsSync(stampFile) && readFileSync(stampFile, 'utf8').trim() === digest) {
+  if (
+    existsSync(wasmOut) &&
+    existsSync(noticesOut) &&
+    existsSync(stampFile) &&
+    readFileSync(stampFile, 'utf8').trim() === digest
+  ) {
     console.log(`studio wasm: up to date (${wasmOut})`);
     return;
   }
@@ -374,7 +379,7 @@ function buildSwiftUiSample(): Uint8Array {
                 kind: 'section',
                 props: {
                   title: 'Controls',
-                  footer: 'Every control maps to a native SwiftUI view on iOS and macOS.',
+                  footer: 'Every control maps to a native SwiftUI view on iOS.',
                 },
                 text: '',
                 children: [

@@ -1,4 +1,3 @@
-use bake_core::style::Frame;
 use bake_core::style_keys::HANDLER_KEY;
 use bake_core::tags::Tag;
 
@@ -18,35 +17,79 @@ fn find<'a>(tree: &'a DesktopA11yNode, role: &str, name: &str) -> &'a DesktopA11
     found[0]
 }
 
-/// A page with a native header (a title, a back button, a star and a disabled add button)
-/// whose events are logged as `ev=<type>:<detail>`.
+/// A page with a CSS header (banner, level-1 heading, back button, star button with a badge, disabled add button)
+/// whose press events are logged as `ev=<type>:<id>`.
 fn host_with_header() -> BakeDesktopHost {
     let mut host = BakeDesktopHost::new(400.0, 800.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 } \
+         .hdr { position: sticky; top: 0; left: 0; right: 0; display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 10px 16px; min-height: 44px; box-sizing: border-box; } \
+         .title { flex: 1; font-size: 17px; text-align: center; } \
+         .item { min-width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; }",
+    );
     let js = format!(
         r#"
         var root = __bn.root();
-        var header = __bn.createCustom({header});
-        __bn.customPayload(header, JSON.stringify({{
-            title: "Contacts",
-            leftItems: [{{ id: "back", title: "Back" }}],
-            rightItems: [
-                {{ id: "star", systemImage: "star.fill", badge: 2 }},
-                {{ id: "add", systemImage: "plus", disabled: true }}
-            ]
-        }}));
+        var header = __bn.create({view});
+        __bn.className(header, "hdr");
+        __bn.attr(header, "role", "banner");
+
+        var back = __bn.create({view});
+        __bn.className(back, "item");
+        __bn.attr(back, "role", "button");
+        __bn.attr(back, "aria-label", "Back");
+        __bn.handlers(back, {press});
+        __bn.insert(header, back, null);
+
+        var title = __bn.create({text});
+        __bn.className(title, "title");
+        __bn.attr(title, "role", "heading");
+        __bn.attr(title, "aria-level", "1");
+        __bn.text(title, "Contacts");
+        __bn.insert(header, title, null);
+
+        var star = __bn.create({view});
+        __bn.className(star, "item");
+        __bn.attr(star, "role", "button");
+        __bn.attr(star, "aria-label", "star");
+        __bn.attr(star, "aria-description", "2");
+        var badge = __bn.create({text});
+        __bn.attr(badge, "aria-hidden", "true");
+        __bn.text(badge, "2");
+        __bn.insert(star, badge, null);
+        __bn.handlers(star, {press});
+        __bn.insert(header, star, null);
+
+        var add = __bn.create({view});
+        __bn.className(add, "item");
+        __bn.attr(add, "role", "button");
+        __bn.attr(add, "aria-label", "add");
+        __bn.attr(add, "aria-disabled", "true");
+        __bn.insert(header, add, null);
+
         __bn.insert(root, header, null);
-        var body = __bn.create({button});
+
+        var body = __bn.create({view});
         __bn.attr(body, "role", "button");
         __bn.text(body, "Large title");
         __bn.insert(root, body, null);
-        globalThis.__bnDispatch = function(key, type, payload, extra) {{
-            console.log("ev=" + type + ":" + extra + ":" + (key === __bn.key(header)));
-            return 1;
+
+        var names = {{}};
+        names[__bn.key(back)] = "back";
+        names[__bn.key(star)] = "star";
+        names[__bn.key(add)] = "add";
+        globalThis.__bnDispatch = function(key, type) {{
+            if (type === "press" && names[key]) {{
+                console.log("ev=" + type + ":" + names[key]);
+                return 1;
+            }}
+            return 0;
         }};
         __bn.commit();
         "#,
-        header = bake_core::custom_view::CUSTOM_TYPE_HEADER,
-        button = Tag::View as u32,
+        view = Tag::View as u32,
+        text = Tag::Text as u32,
+        press = bake_core::style_keys::HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "a11y_header.js")
         .expect("eval");
@@ -55,8 +98,9 @@ fn host_with_header() -> BakeDesktopHost {
 }
 
 #[test]
-fn a_native_header_is_a_banner_with_its_title_and_bar_buttons() {
+fn a_css_header_is_a_banner_with_its_title_and_bar_buttons() {
     let host = host_with_header();
+    assert!(host.doc.has_visible_banner());
     let tree = host.a11y_tree().expect("a tree");
 
     let title = find(&tree, "heading", "Contacts");
@@ -64,57 +108,38 @@ fn a_native_header_is_a_banner_with_its_title_and_bar_buttons() {
     let star = find(&tree, "button", "star");
     // Its badge is its hint: the value of a button is the state it is in.
     assert_eq!((star.hint.as_str(), star.value.as_str()), ("2", ""));
-    assert_eq!(star.actions, ["invoke"]);
+    assert_eq!(find(&tree, "button", "add").hint, "");
+    // As every button: the bar is part of the page and takes the keyboard focus.
+    assert_eq!(star.actions, ["invoke", "focus"]);
     assert!(find(&tree, "button", "add").disabled);
-    // The parts are where the bar paints them: along the top of the window, in order.
     let back = find(&tree, "button", "Back");
     assert!(back.frame.x < title.frame.x && title.frame.x < star.frame.x);
-    for part in [back, title, star] {
-        assert!(
-            part.frame.y >= 0.0 && part.frame.y + part.frame.h <= 44.0,
-            "{:?}",
-            part.frame
-        );
-        assert!(part.frame.w > 0.0 && part.frame.h > 0.0);
-    }
     let bars = tree.find_by_role("banner", None);
     assert_eq!(bars.len(), 1);
-    assert_eq!(
-        bars[0].frame,
-        Frame {
-            x: 0.0,
-            y: 0.0,
-            w: 400.0,
-            h: 44.0
-        }
-    );
-    assert_eq!(bars[0].children.len(), 4);
-    // The page's own nodes are still there.
+    assert_eq!(bars[0].frame.x, 0.0);
+    assert_eq!(bars[0].frame.y, 0.0);
+    assert_eq!(bars[0].frame.w, 400.0);
+    assert!(bars[0].frame.h >= 44.0);
     find(&tree, "button", "Large title");
 }
 
 #[test]
-fn invoking_a_bar_button_sends_the_event_its_click_sends() {
+fn invoking_a_css_header_button_sends_the_event_its_click_sends() {
     let mut host = host_with_header();
     let tree = host.a11y_tree().expect("a tree");
     let star = find(&tree, "button", "star").clone();
 
     assert!(host.a11y_perform_action(star.node_key, "invoke", None));
-    assert_eq!(events(&host), ["headeritem:star:true"]);
-    // A click in the middle of the same button does the same.
+    assert_eq!(events(&host), ["press:star"]);
     assert!(host.handle_click(
         star.frame.x + star.frame.w / 2.0,
         star.frame.y + star.frame.h / 2.0
     ));
-    assert_eq!(
-        events(&host),
-        ["headeritem:star:true", "headeritem:star:true"]
-    );
-    // A client that reads it as a toggle presses it the same way.
+    assert_eq!(events(&host), ["press:star", "press:star"]);
     assert!(host.a11y_perform_action(star.node_key, "toggle", None));
     assert_eq!(events(&host).len(), 3);
 
-    // A disabled button, the title and a part that is not there take no press.
+    // Disabled button and title take no press.
     let seen = events(&host).len();
     assert!(!host.a11y_perform_action(find(&tree, "button", "add").node_key, "invoke", None));
     assert!(!host.a11y_perform_action(
@@ -122,19 +147,7 @@ fn invoking_a_bar_button_sends_the_event_its_click_sends() {
         "invoke",
         None
     ));
-    assert!(!host.a11y_perform_action(star.node_key + (40 << 48), "invoke", None));
-    assert!(!host.a11y_perform_action(star.node_key, "setValue", Some("x")));
     assert_eq!(events(&host).len(), seen);
-}
-
-#[test]
-fn a_header_the_shell_hosts_itself_is_not_in_the_tree() {
-    let mut host = host_with_header();
-    host.set_external_chrome(true, true);
-    host.commit_current();
-    let tree = host.a11y_tree().expect("a tree");
-    assert!(tree.find_by_role("heading", Some("Contacts")).is_empty());
-    assert!(tree.find_by_role("button", Some("star")).is_empty());
 }
 
 /// A `role="slider"` box that steps by `step` on arrow keys and jumps on Home and End, as an
@@ -292,7 +305,7 @@ fn a_header_button_answers_only_to_its_own_press() {
         host.handle_pointer_down(from.0, from.1);
         host.handle_pointer_up(x, y);
         host.handle_click(x, y);
-        assert_eq!(events(&host).iter().filter(|e| e.starts_with("headeritem")).count(), count);
+        assert_eq!(events(&host).iter().filter(|e| *e == "press:star").count(), count);
     }
 }
 

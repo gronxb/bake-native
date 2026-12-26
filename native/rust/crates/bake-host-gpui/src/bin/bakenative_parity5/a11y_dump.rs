@@ -53,7 +53,6 @@ pub(crate) fn run_a11y_only(args: &Args, hbc_bytes: &[u8], baked_bytes: Option<&
     host.set_default_font_family(Some(args.font.clone()));
     host.set_environment(args.scheme == "dark", 1.0, false, "en-US");
     host.set_viewport(args.width, args.height, 1.0);
-    host.set_external_chrome(true, true);
     host.try_load_sibling_css(&args.bundle);
     if let Some(baked) = baked_bytes {
         let _ = host.load_baked_first_frame(baked, Some(hbc_bytes));

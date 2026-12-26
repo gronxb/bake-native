@@ -19,3 +19,16 @@ test(
     await expect(screen.getByText('Clipped child: 0, Behind clipped: 1')).toBeVisible();
   },
 );
+
+// The layer has an inline `pointerEvents: 'none'`. The mark inside it covers the middle of the button and has
+// only a class, so it must inherit the value and let the tap through.
+test(
+  'tapping a button goes through a layer with pointerEvents none and through what is inside the layer',
+  { tags: scenarioTags('close-watcher-react') },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'close-watcher-react');
+    await expect(screen.getByText('Under a layer: 0')).toBeVisible();
+    await screen.getByRole('button', 'Under a layer').tap();
+    await expect(screen.getByText('Under a layer: 1')).toBeVisible();
+  },
+);

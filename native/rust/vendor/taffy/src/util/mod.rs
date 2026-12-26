@@ -79,14 +79,21 @@ pub fn custom_calc_id(handle: crate::style::CalcHandle) -> Option<u32> {
     }
 }
 
+#[cfg(feature = "calc")]
+const CALC_PX_STEPS: f32 = 1024.0;
+/// The largest `f32` below 2^28: the length has 29 bits with its sign.
+#[cfg(feature = "calc")]
+const CALC_PX_LIMIT: f32 = 268_435_440.0;
+
 /// OCT patch 10: a `calc(<length> + <percentage>)` as a [`CalcHandle`] that carries its value
 /// in its bits (no side table): the percentage as a fraction (an `f32`, the high 32 bits, never
-/// zero: a calc without a percentage is a plain length) and the length in whole 1/64 px (the low
-/// 32 bits shifted left by 3, the tag bits; +/- 4M px).
+/// zero: a calc without a percentage is a plain length) and the length in whole 1/1024 px (the low
+/// 32 bits shifted left by 3, the tag bits; +/- 262144 px, longer ones end there). Finer than a
+/// LayoutUnit, because Blink cuts the sum and not its parts.
 #[cfg(feature = "calc")]
 pub fn length_percentage_calc(px: f32, fraction: f32) -> crate::style::CalcHandle {
     debug_assert!(fraction != 0.0);
-    let units = (px * 64.0).round() as i32;
+    let units = (px * CALC_PX_STEPS).round().clamp(-CALC_PX_LIMIT, CALC_PX_LIMIT) as i32;
     let bits = (u64::from(fraction.to_bits()) << 32) | u64::from((units as u32) << 3);
     crate::style::CalcHandle::from_bits(bits)
 }
@@ -104,12 +111,13 @@ pub fn resolve_length_percentage_calc(handle: crate::style::CalcHandle, basis: f
     }
     let bits = handle.to_bits();
     let fraction = f32::from_bits((bits >> 32) as u32);
-    let px = ((bits as u32) as i32 >> 3) as f32 / 64.0;
+    let px = ((bits as u32) as i32 >> 3) as f32 / CALC_PX_STEPS;
     layout_unit(px + basis * fraction)
 }
 
 /// OCT patch 9: a resolved percentage as Blink stores it, a LayoutUnit (whole 1/64 px, truncated
-/// toward zero). `EPS` (in 1/64 units) absorbs the f32 error of a product that lies on the grid.
+/// toward zero), in the px the caller lays out in: device px here. `EPS` (in 1/64 units) absorbs the f32
+/// error of a product that lies on the grid; from 1024 px on, two steps of f32 are more than it.
 /// Public (OCT patch 14) for the layout algorithms the caller runs through the inline hook.
 #[inline]
 pub fn layout_unit(v: f32) -> f32 {
@@ -122,6 +130,7 @@ pub fn layout_unit(v: f32) -> f32 {
         return v;
     }
     let t = u.trunc();
-    let q = if (u - t).abs() > 1.0 - EPS { u.round() } else { t };
+    let eps = EPS.max(u.abs() * 2.0 * f32::EPSILON);
+    let q = if (u - t).abs() > 1.0 - eps { u.round() } else { t };
     q / 64.0
 }

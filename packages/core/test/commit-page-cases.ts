@@ -24,6 +24,8 @@ interface Sent {
   throws?: string;
   /** A job of someone else throws before the waiting events run. The press on 'submit' comes then. */
   foreign?: boolean;
+  /** Buttons that are pressed at the end, one after the other. */
+  afterwards?: string[];
 }
 
 const AT: Record<string, string> = {
@@ -41,7 +43,7 @@ async function press(
   renderer: any,
   App: unknown,
   button: string,
-  { inCommit, events, next = [], counts = [20, 20], throws, foreign }: Sent,
+  { inCommit, events, next = [], counts = [20, 20], throws, foreign, afterwards = [] }: Sent,
 ) {
   const bn: any = createMockHost();
   const microtasks: (() => void)[] = [];
@@ -150,12 +152,14 @@ async function press(
   if (foreign) dispatch(bn.key(label('submit')), 'press');
   if (!inCommit) send();
   else expect(commits, 'the page made too few commits').toBeGreaterThanOrEqual(inCommit);
+  for (const name of afterwards) dispatch(bn.key(label(name)), 'press');
   const seen = text('Seen')!.slice(seenBefore).trim();
   const rows = { list: shown('list'), recycled: shown('recycled') };
+  const mode = text('Mode');
   root.dispose?.();
   root.unmount?.();
   signal.dispose();
-  return { log, errors, seen, writes, rows, atReturn };
+  return { log, errors, seen, writes, rows, atReturn, mode };
 }
 
 /** Which handlers ran, the mode they saw, and what they set: it must be on the screen before the turn ends. */
@@ -186,6 +190,25 @@ export function commitPageCases(renderer: unknown, App: unknown) {
     });
     test('no onBlur for a field that a press removes, as in Chromium: ' + when, async () => {
       expect(await press(renderer, App, 'remove', { inCommit, events: ['blur'] })).toMatchObject(heard('remove'));
+    });
+    test(
+      'typed text, then the blur, of a field that a press removes: nobody hears it, the page works on: ' + when,
+      async () => {
+        const got = await press(renderer, App, 'remove', {
+          inCommit,
+          events: ['input', 'blur'],
+          afterwards: ['submit', 'once'],
+        });
+        expect(got).toMatchObject({ log: ['submit old'], errors: [], seen: '', mode: 'once 0' });
+      },
+    );
+    test('what the handlers of a field set, that a press hides, is there for the next press: ' + when, async () => {
+      const got = await press(renderer, App, 'hide', {
+        inCommit,
+        events: ['input', 'blur'],
+        afterwards: ['submit', 'once'],
+      });
+      expect(got).toMatchObject({ log: ['input hide', 'blur hide', 'submit typed'], errors: [], mode: 'once 0' });
     });
     test('typed text stays in a controlled field: ' + when, async () => {
       const { log, writes, errors } = await press(renderer, App, 'twice', { inCommit, events: ['input'] });

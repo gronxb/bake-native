@@ -30,14 +30,29 @@ internal object BakeScrollMath {
         }
     }
 
-    fun canConsumeDrag(
-        scrollLocked: Boolean,
-        offset: Int,
-        maxScroll: Int,
-        delta: Float,
+    /** The axis of the larger part of a drag that left the slop. */
+    fun dragAxis(adx: Float, ady: Float, touchSlop: Int): BakeDragAxis = when {
+        max(adx, ady) <= touchSlop -> BakeDragAxis.NONE
+        adx > ady -> BakeDragAxis.HORIZONTAL
+        else -> BakeDragAxis.VERTICAL
+    }
+
+    /** For `View.canScroll*`: the content follows the finger, so a drag down or to the right goes back to the start. */
+    fun scrollDirection(delta: Float): Int = if (delta > 0f) -1 else 1
+
+    /** Whether [can] says yes to anything from [innermost] outward, up to [owner] and without it. Inline: no object. */
+    inline fun <T : Any> anyOnTheWayOut(
+        innermost: T?,
+        owner: T,
+        outward: (T) -> T?,
+        can: (T) -> Boolean,
     ): Boolean {
-        if (scrollLocked) return false
-        return if (delta > 0f) offset > 0 else offset < maxScroll
+        var at = innermost
+        while (at != null && at !== owner) {
+            if (can(at)) return true
+            at = outward(at)
+        }
+        return false
     }
 
     fun decideDragAxis(
@@ -83,4 +98,10 @@ internal object BakeScrollMath {
         val flingY = if (!dragHorizontal && abs(vy) >= minFlingVelocity) (-vy).roundToInt() else 0
         return flingX to flingY
     }
+
+    /**
+     * The velocity left on one axis when the content got a new end before its [offset], and coasts at [speed] to [target].
+     * A fling away from the end goes on, one into it is over, as in Chromium.
+     */
+    fun velocityFromNewEnd(offset: Int, target: Int, speed: Float): Int = if (target < offset) -speed.roundToInt() else 0
 }

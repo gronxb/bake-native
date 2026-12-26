@@ -12,6 +12,8 @@ export function overlapsStyle(style: StyleObject, written: string, before?: bool
 export function inSourceOrder<T extends StyleObject>(style: T): T;
 /** As `inSourceOrder`, but only for a shorthand after a longhand: the core reads a longhand over its shorthand. */
 export function encoderOrder<T extends StyleObject>(style: T): T;
+/** For the web: `style` with the variable that controls.css gives the placeholder of a text field as its color. */
+export function withPlaceholderColor<T>(style: T, color: string | null | undefined): T | StyleObject;
 /** `base` and then each of `parts`, as one style in source order. */
 export function mergeStyle(base: StyleObject, ...parts: (StyleObject | null | undefined)[]): StyleObject;
 /** The value without the comment that `webSourceOrder` wrote. */

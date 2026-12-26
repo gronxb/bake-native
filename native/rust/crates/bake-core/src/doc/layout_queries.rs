@@ -15,7 +15,8 @@ impl DocCore {
         let pos = (*node).computed.position;
         let origin_of = |doc: &Self, c: *mut Node| {
             let r = doc.layout_viewport_rect(c);
-            (r.x - (*c).scroll_x, r.y - (*c).scroll_y)
+            let scroll = (*c).shown_scroll();
+            (r.x - scroll.0, r.y - scroll.1)
         };
         let (ox, oy) = if pos == POSITION_FIXED && !has_fixed_cb_ancestor(node) {
             (0.0, 0.0)
@@ -50,10 +51,7 @@ impl DocCore {
                 .as_deref()
                 .is_some_and(|css| css.c1.container_type != bake_css::CssContainerType::Normal);
             if is_container {
-                let f = self.layout.frame((*n).layout_id);
-                let [it, ir, ib, il] = self.layout.content_insets((*n).layout_id);
-                let cw = (f.w - il - ir).max(0.0);
-                let ch = (f.h - it - ib).max(0.0);
+                let (cw, ch) = self.layout.content_size((*n).layout_id);
                 let prev = (*n).container_size;
                 if prev.is_none_or(|(pw, ph)| (pw - cw).abs() > 0.01 || (ph - ch).abs() > 0.01) {
                     (*n).container_size = Some((cw, ch));
@@ -150,9 +148,10 @@ impl DocCore {
                 let c = containing_block_of(n, (*n).computed.position);
                 let r = self.layout_viewport_rect(c);
                 let s = &(*c).computed;
+                let scroll = (*c).shown_scroll();
                 Frame {
-                    x: r.x + s.border_width_left - (*c).scroll_x,
-                    y: r.y + s.border_width_top - (*c).scroll_y,
+                    x: r.x + s.border_width_left - scroll.0,
+                    y: r.y + s.border_width_top - scroll.1,
                     w: r.w - s.border_width_left - s.border_width_right,
                     h: r.h - s.border_width_top - s.border_width_bottom,
                 }
@@ -362,13 +361,8 @@ impl DocCore {
         for (n, min, max) in found.into_iter().rev() {
             let lid = (*n).layout_id;
             let mut limit = |content_min: bool| {
-                let w = layout.intrinsic_width(lid, content_min, &mut *measure);
-                if (*n).computed.box_sizing == 0 {
-                    let [_, r, _, l] = layout.content_insets(lid);
-                    Dim::Point((w - r - l).max(0.0))
-                } else {
-                    Dim::Point(w)
-                }
+                let content_box = (*n).computed.box_sizing == 0;
+                Dim::Point(layout.intrinsic_width(lid, content_min, content_box, &mut *measure))
             };
             let next_min = min.map(|m| limit(m));
             let next_max = max.map(|m| limit(m));

@@ -2,6 +2,7 @@
 // imports into local declarations; use their original source to distinguish them from shadows.
 import { posix } from 'node:path';
 import { deadBranches, freeReferences, VISITOR_KEYS } from '@bake-native/compiler';
+import { guardedNames } from './guarded-invoke.ts';
 
 const children = (node: any): any[] => {
   if (!node || typeof node.type !== 'string') return [];
@@ -527,7 +528,7 @@ export function nativeBundleUses(
     [...api.values()].some((v) => v === 'NativeModuleRegistry' || v === 'registryChunk') ||
     [...nsApi.values()].some((props) => [...props.values()].includes('NativeModuleRegistry')) ||
     [...(bindings.requireExports?.values() ?? [])].some((props) => [...props.values()].includes('NativeModuleRegistry'));
-  const scopes = registryUsed ? new WeakMap() : undefined;
+  const scopes = new WeakMap();
   const ignoreDecls = new Set<any>([...bindings.keys(), ...(bindings.namespaces?.keys() ?? [])]);
   const free: any[] = freeReferences(program, ignoreDecls, scopes);
   const refs = new Map<any, string | undefined>(
@@ -573,6 +574,7 @@ export function nativeBundleUses(
   }
   const dead = deadBranches(program);
   const handles = new Map<Set<string>, Map<string, any>>();
+  const names = guardedNames(program, (id) => scopes.get(id));
   function findHandles(n: any) {
     if (dead.has(n)) return;
     if (
@@ -582,7 +584,7 @@ export function nativeBundleUses(
       registryCall(n.init) &&
       literal(n.init.arguments[0])
     ) {
-      const scope = scopes!.get(n.id);
+      const scope = scopes.get(n.id);
       if (scope) {
         if (!handles.has(scope)) handles.set(scope, new Map());
         handles.get(scope)!.set(n.id.name, n.init);
@@ -590,7 +592,7 @@ export function nativeBundleUses(
     }
     for (const child of children(n)) findHandles(child);
   }
-  if (scopes) findHandles(program);
+  if (registryUsed) findHandles(program);
   const usedHandles = new Set<any>();
   const uses: any[] = [];
   const guard = (n: any): string | undefined => {
@@ -604,7 +606,10 @@ export function nativeBundleUses(
     if (n.type === 'UnaryExpression' && n.operator === '!') return facts(n.argument, !truth, known);
     if (n.type === 'LogicalExpression' && n.operator === (truth ? '&&' : '||'))
       return facts(n.right, truth, facts(n.left, truth, known));
-    const name = truth && guard(n);
+    if (!truth) return known;
+    const name =
+      guard(n) ??
+      (n.type === 'CallExpression' && resolveTag(n.callee) === 'hasNative' ? names.checked(n.arguments[0]) : undefined);
     return name ? new Set([...known, name]) : known;
   }
   function record(
@@ -668,7 +673,7 @@ export function nativeBundleUses(
       grandparent.arguments[11] === parent &&
       refs.get(grandparent.callee) === 'universalFor';
     const ref = resolveTag(n);
-    const handle = scopes && n.type === 'Identifier' && parent?.id !== n && handles.get(scopes.get(n))?.get(n.name);
+    const handle = n.type === 'Identifier' && parent?.id !== n && handles.get(scopes.get(n))?.get(n.name);
     const lookup = handle || (n.type === 'CallExpression' && registryCall(n) && n);
     if (lookup && !memoCapture) {
       const name = literal(lookup.arguments[0]);
@@ -702,7 +707,8 @@ export function nativeBundleUses(
               : null;
         record(n, name, member, known.has(name));
       } else {
-        dynamic(n, known);
+        const called = ref === 'invoke' ? names.called(args) : undefined;
+        dynamic(n, known, called !== undefined && known.has(called));
       }
       if (n.type === 'MemberExpression') return;
     }

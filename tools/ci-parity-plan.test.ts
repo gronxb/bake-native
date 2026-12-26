@@ -8,12 +8,12 @@ import { catalogExamples } from '../tests/e2e/prepare/plan.ts';
 import { catalogShard } from './check-plan.ts';
 import { bundledApps } from './example-apps.ts';
 import { repoRoot } from './ci-github.ts';
+import { hermesInputsHash } from './ci-hermes-inputs.ts';
 import { MACOS_JOBS, HERMES_JOB_NAME } from './ci-macos-green.ts';
 import {
   allowedCacheRefs,
   classifyParityPath,
   computeHermesCacheKey,
-  computeHermesPluginHash,
   decideMacosJob,
   extractHermesPinnedSha,
   hasAccessibleHermesCache,
@@ -81,6 +81,8 @@ test('the shared core, its harness and the toolchain run both macOS jobs', () =>
     '.github/workflows/macos.yml',
     '.github/actions/node-and-pnpm/action.yml',
     'tools/ci-parity-plan.ts',
+    'tools/ci-hermes-inputs.ts',
+    'tools/build-hermes/intl/PlatformIntlBake.cpp',
     'tools/ci-macos-green.ts',
     'tools/ci-github.ts',
     'tools/check.ts',
@@ -100,6 +102,7 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
   for (const path of [
     'native/uikit/Sources/BakeNativeRootView.swift',
     'native/uikit-tests/BakeUIKitTests.swift',
+    'registry/modules/enriched-markdown/EnrichedMarkdown.swift',
     'native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift',
     'Package.swift',
     'tools/build-rust-apple.sh',
@@ -125,7 +128,9 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
     'packages/react/src/renderer.js',
     'packages/cli/src/native-chunks.ts',
     'packages/cli/test/first-screen-bake.test.ts',
+    'packages/cli/test/greenfield-mac.test.ts',
     'packages/cli/test/native-dev.test.ts',
+    'tests/registry-modules/native/network/Network.swift',
     'tests/e2e/react-shadcn-base/gallery.headless.test.ts',
     'examples/codex-relay/src/App.tsx',
     'examples/react-shadcn-base/src/App.tsx',
@@ -199,10 +204,10 @@ test('Hermes cache key matches the pinned plugin SHA and macOS ARM64 format', ()
   const pluginSwift = readFileSync(join(repoRoot, 'tools/build-hermes/Plugins/BuildHermes/plugin.swift'), 'utf8');
   const sha = extractHermesPinnedSha(pluginSwift);
   assert.match(sha, /^[0-9a-f]{40}$/);
-  const pluginHash = computeHermesPluginHash(repoRoot);
-  assert.match(pluginHash, /^[0-9a-f]{64}$/);
-  const key = computeHermesCacheKey(sha, pluginHash);
-  assert.equal(key, `hermes-${sha}-${pluginHash}-macosx-iphoneos-iphonesimulator-static-macOS-ARM64`);
+  const inputsHash = hermesInputsHash('apple');
+  assert.match(inputsHash, /^[0-9a-f]{64}$/);
+  const key = computeHermesCacheKey(sha, inputsHash);
+  assert.equal(key, `hermes-${sha}-${inputsHash}-macosx-iphoneos-iphonesimulator-static-macOS-ARM64`);
 });
 
 test('Hermes cache scope lookup only accepts caches in the current, base, or default branch', async () => {

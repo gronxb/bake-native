@@ -42,6 +42,15 @@ extension BakeNativeRootView {
     return (container, scrim)
   }
 
+  /// Core decides `:focus-visible` by the last input, so it hears of every hardware key.
+  func noteKeyDown(_ presses: Set<UIPress>) {
+    guard let doc else { return }
+    for case let key? in presses.map(\.key) {
+      let shortcut = !key.modifierFlags.isDisjoint(with: [.control, .alternate, .command])
+      doc.use { core in bake_native_doc_note_key_down(core, shortcut ? 1 : 0) }
+    }
+  }
+
   /// Escape and VoiceOver escape go to the active layer, then BackHandler.
   @discardableResult
   func dispatchCloseRequest() -> Bool {
@@ -283,6 +292,7 @@ extension BakeNativeRootView {
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
     applyHoistedModalFrame()
+    schedulePostCommitChromeSync()
   }
 
   func applyHoistedModalFrame() {
@@ -316,6 +326,7 @@ extension BakeNativeRootView {
       presentedModalVC = nil
       vc.onViewportChange = nil
       vc.onEscapeKey = nil
+      vc.onKeyDown = nil
       if vc.presentingViewController != nil && !vc.isBeingDismissed {
         vc.dismiss(animated: false, completion: closed)
       } else if let closed {
@@ -544,6 +555,7 @@ extension BakeNativeRootView {
         vc.onEscapeKey = { [weak self] in
           self?.dispatchCloseRequest()
         }
+        vc.onKeyDown = { [weak self] presses in self?.noteKeyDown(presses) }
         presentedModalVC = vc
         observeActivePress(in: vc.view, surface: .modal)
         return vc

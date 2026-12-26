@@ -8,11 +8,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { createBatchWriter } from '../../core/src/batch-wire.js';
+import { encodeExtraInlineCss } from '../../core/src/signal/style-keys.js';
 import { transform } from '../../core/src/transform.js';
 
 // A `bake build` release bundle defines both; neither bake flag is set on a device.
 globalThis.__BAKE_TARGET__ = 'ios';
 globalThis.__BAKE_DEV__ = false;
+// The CSS engine knows the names. The adapter asks it once for each one that is not in its own table.
+const refused = ['backface-visibility', 'writing-direction', 'constructor', 'to-string', '-gap'];
+globalThis.__bn = {
+  lintInlineStyle: (css) => (refused.includes(css.split(':')[0]) ? 'the engine does not support it' : null),
+};
 const { createElement: h, createRef, useState } = await import('react');
 const { reactRenderer } = await import('./native-reconciler.js');
 const { checked } = await import('./checked.js');
@@ -93,7 +99,7 @@ test('a prop a view does not have is left out', () => {
         alt: 'Cover',
       },
     ],
-    ['bake-container', { role: 'button', accessibilityRole: 'button' }],
+    ['bake-container', { 'data-bake-button': 'true', role: 'button', accessibilityRole: 'button' }],
   ]);
   assert.deepEqual(events(batches[0]), ['click', 'click']);
   assert.equal(ref.current, null, 'Image does not take a ref');
@@ -189,7 +195,10 @@ test('a style property a view does not have and a value that is not a number or 
     {},
   );
   assert.deepEqual(created(batches[0]), [
-    ['bake-container', { style: { width: 120, paddingRight: 8, paddingLeft: 8, flex: 'x' } }],
+    [
+      'bake-container',
+      { style: { width: 120, fontSize: '1.375rem', color: 'red', paddingRight: 8, paddingLeft: 8, flex: 'x' } },
+    ],
     ['bake-text', { style: { fontSize: '1.375rem', color: 'red', flexGrow: 1, flexShrink: 1, flexBasis: 0 } }],
     ['bake-container', { style: { width: 10 } }],
   ]);
@@ -301,7 +310,7 @@ test('an update with unsupported input changes only what the view has', async ()
     [
       // The Text first: its style has nothing left. Then the View, without the class.
       ['update', { style: {} }],
-      ['update', { style: { height: 20 } }],
+      ['update', { style: { height: 20, fontSize: '1.875rem' } }],
     ],
   );
   root.dispose();
@@ -441,15 +450,17 @@ test('every property that passes through is one the conversion writes as it is',
     'fontStyle',
     'textAlign',
     'fontWeight',
+    'textOverflow',
     'whiteSpace',
     'fontFamily',
     'backgroundColor',
     'borderColor',
     'color',
+    '--gap',
   ];
-  // The list is every property the adapter has.
+  // The list is every property the adapter has, and a custom property.
   for (const name of names) validateStyleProperty(name, undefined);
-  for (const name of ['backfaceVisibility', 'writingDirection', 'constructor', '__proto__', 'toString', '0']) {
+  for (const name of ['backfaceVisibility', 'writingDirection', 'constructor', '__proto__', 'toString', '0', '-gap']) {
     assert.throws(() => validateStyleProperty(name, undefined), /Unsupported React Native style/, name);
     assert.equal(passesThrough('View', name), false, name);
     assert.equal(passesThrough('Text', name), false, name);
@@ -499,11 +510,8 @@ test('every property that passes through is one the conversion writes as it is',
       'fontFamily',
     ],
   );
-  // A View has no text property.
-  assert.deepEqual(
-    passing.Text.filter((name) => !passing.View.includes(name)),
-    ['letterSpacing', 'fontStyle', 'fontWeight', 'whiteSpace', 'color'],
-  );
+  // The text inside a View inherits what the View has.
+  assert.deepEqual(passing.View, passing.Text);
 });
 
 test('one inline value over a StyleSheet style reaches the host, and goes again', async () => {
@@ -535,4 +543,57 @@ test('one inline value over a StyleSheet style reaches the host, and goes again'
   root.render(Card, { pressed: false });
   assert.deepEqual(styles(), { width: 100, opacity: 0.5 });
   assert.ok(host._stats.commits > 0);
+});
+
+test('a custom property over a StyleSheet style reaches the host as text, and goes again', async () => {
+  const { createMockHost, createSignalSession } = await import('@bake-native/core/host');
+  const signal = createSignalSession(createMockHost());
+  const element = (id) => ({ id });
+  const driver = {
+    id: 'native',
+    signal,
+    events: { classify: () => null },
+    updates: { classify: () => 'update' },
+    getPublicInstance: (_, id) => element(id),
+    hasPublicInstance: () => true,
+    prepareBatch: (_, batch) => ({ apply: () => signal.applyBatch(batch, root, element) }),
+  };
+  const root = reactRenderer.createRoot(driver);
+  signal.setHostContext(root, element);
+  const { card, theme } = StyleSheet.create({ card: { width: 100 }, theme: { width: 100, '--gap': '4px' } });
+  const Card = ({ style }) => h(View, { style });
+  for (const [style, expected] of [
+    [card, undefined],
+    [[card, { '--gap': '8px' }], '--gap:8px;'],
+    [[card, { '--gap': '9px' }], '--gap:9px;'],
+    [[card, false], undefined],
+    [theme, '--gap:4px;'],
+    [[theme, { '--gap': 2, '--accent': 'red' }], '--gap:2;--accent:red;'],
+    [{ '--gap': null, '--accent': undefined, width: 100 }, undefined],
+  ]) {
+    root.render(Card, { style });
+    assert.equal(signal.getHandle(1).attrs.get('style'), expected);
+  }
+});
+
+test('a style that an app component hands on keeps its CSS properties, also when they come later', () => {
+  const Wrapper = ({ style, ...props }) => h(View, { ...props, style });
+  const { root, batches } = nativeRoot();
+  const styles = StyleSheet.create({ card: { flex: 1 } });
+  /** The CSS text that the host gets for the last style. */
+  const drawn = () => {
+    const styled = batches.at(-1).commands.filter((c) => c.props?.style);
+    return styled.map((c) => encodeExtraInlineCss(c.props.style));
+  };
+  const render = (on) =>
+    root.render(
+      () => h(Wrapper, { style: [styles.card, on && { touchAction: 'pan-y', boxShadow: '0 1px 2px red' }] }),
+      {},
+    );
+  render(false);
+  assert.deepEqual(drawn(), ['']);
+  render(true);
+  assert.deepEqual(drawn(), ['touch-action:pan-y;box-shadow:0 1px 2px red;']);
+  render(false);
+  assert.deepEqual(drawn(), ['']);
 });

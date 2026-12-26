@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-layout-loop-octane",
+  "private": true,
+  "type": "module",
+  "description": "The Octane version of ../react. An onLayout that changes its own box on every call. tests/e2e/scenarios/layout-loop drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

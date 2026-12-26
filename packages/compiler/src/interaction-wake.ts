@@ -15,21 +15,20 @@ import {
 /**
  * Handlers whose events only a user triggers: tapping, typing, scrolling, focusing or dismissing.
  * The `'interaction'` shell wakes on any event the host dispatches, so a baked node carrying one of
- * these can start the app. Layout, load, animation and transition events fire without input, and
- * `frame.baked` keeps only the low 16 handler bits (baked-format.js), so `wheel` never reaches it.
+ * these can start the app. Layout, load, animation and transition events fire without input. `wheel`
+ * is left out because it needs a mouse, which a phone may not have: iOS never sends one.
  */
 export const INTERACTIVE_HANDLERS =
-  (HANDLER_PRESS |
-    HANDLER_SCROLL |
-    HANDLER_INPUT |
-    HANDLER_CHANGE |
-    HANDLER_FOCUS |
-    HANDLER_BLUR |
-    HANDLER_KEY |
-    HANDLER_POINTER |
-    HANDLER_SUBMIT |
-    HANDLER_DISMISS) &
-  0xffff;
+  HANDLER_PRESS |
+  HANDLER_SCROLL |
+  HANDLER_INPUT |
+  HANDLER_CHANGE |
+  HANDLER_FOCUS |
+  HANDLER_BLUR |
+  HANDLER_KEY |
+  HANDLER_POINTER |
+  HANDLER_SUBMIT |
+  HANDLER_DISMISS;
 
 export interface InteractionBakedNode {
   handlers?: number;

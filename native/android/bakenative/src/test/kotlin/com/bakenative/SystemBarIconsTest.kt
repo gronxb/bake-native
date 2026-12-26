@@ -131,30 +131,22 @@ class SystemBarIconsTest {
         assertEquals("the host's own again", "status white, navigation dark", icons(window))
     }
 
-    /** The host looks for the colour after each commit: the root's own, a page that fills it, or the canvas. */
+    /** The host asks the core for the colour after each commit. Which box gives it is tested there. */
     @Test
     fun theIconsFollowTheColourThatThePagePaints() {
-        val page = content as BakeView
         root.syncsHostWindowChrome = true
-        ShadowRootWithModal.canvas = Color.WHITE
-        fun seen(paint: Int?): String {
-            if (paint != null) page.applyVisual(paint, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
+        fun seen(page: Long): String {
+            ShadowRootWithModal.pageBackground = page.toInt()
             root.syncSystemBarsToPageBackground()
             return "%08x, ".format(root.lastSyncedPageBg) + icons(activity.window)
         }
-        val light = 0xFFF0F0F0.toInt()
-        val dark = 0xFF101014.toInt()
-        // Its box holds black, which is no answer.
-        assertEquals("a page that never had a colour", "ffffffff, status dark, navigation dark", seen(null))
-        assertEquals("a light page", "fff0f0f0, status dark, navigation dark", seen(light))
-        assertEquals("a dark page", "ff101014, status white, navigation white", seen(dark))
-        assertEquals("a page without a colour", "ffffffff, status dark, navigation dark", seen(Color.TRANSPARENT))
-        assertEquals("a page that is half black", "ffffffff, status dark, navigation dark", seen(0x80000000.toInt()))
-        ShadowRootWithModal.rootBackground = 0x40000000
-        assertEquals("a root that shows a little, a dark page", "ff101014, status white, navigation white", seen(dark))
-        assertEquals("a root that shows a little", "40000000, status white, navigation white", seen(Color.TRANSPARENT))
-        ShadowRootWithModal.rootBackground = dark
-        assertEquals("a dark root, a light page", "ff101014, status white, navigation white", seen(light))
+        // A view of the page has another colour: the host itself looks at no view.
+        (content as BakeView).applyVisual(Color.RED, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
+        assertEquals("a white page", "ffffffff, status dark, navigation dark", seen(0xFFFFFFFF))
+        assertEquals("a light page", "fff0f0f0, status dark, navigation dark", seen(0xFFF0F0F0))
+        assertEquals("a dark page", "ff101014, status white, navigation white", seen(0xFF101014))
+        assertEquals("a page that shows a little", "40000000, status white, navigation white", seen(0x40000000))
+        assertEquals("a white page again", "ffffffff, status dark, navigation dark", seen(0xFFFFFFFF))
     }
 
     /** On Android 9 and 10 one number holds the icons and the layout behind the bars. */

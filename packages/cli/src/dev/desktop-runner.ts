@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 import type { DevOptions } from '../../cli/dev.js';
+import { desktopAppId } from '../app-id.ts';
 import { toolchainDir } from '../compat.js';
 import { GPUI_BUILTIN_METHODS, GPUI_BUILTIN_MODULES } from '../desktop-host-plan.ts';
 import { buildDesktopIntlPlugin, resolveDesktopJsiInclude } from '../desktop-intl-build.ts';
@@ -91,6 +92,7 @@ export function desktopRunner(
       ? gpuiRunner(target, windowsHost(opts), emit, address, log, opts.appName, extraEnv)
       : macRunner(opts, emit, address, log, extraEnv);
   if (opts.host && !opts.managedPlugins) return normal();
+  const appId = desktopAppId(target, opts.appIds, opts.root);
 
   const resolveState = (dir: string) => {
     const manifest = readDesktopDevManifest(dir);
@@ -101,7 +103,7 @@ export function desktopRunner(
     const pluginModules = pluginRes.units.map((u) => u.module);
     const unsupportedModules = pluginRes.unsupported;
     const pluginFp = pluginModules.length
-      ? computeDesktopPluginFingerprint({ root: opts.root, target, selectedModules: pluginModules })
+      ? computeDesktopPluginFingerprint({ root: opts.root, target, appId, selectedModules: pluginModules })
       : null;
     const intl = manifest.intl ?? null;
     return { manifest, pluginModules, unsupportedModules, pluginFp, intl };
@@ -147,6 +149,7 @@ export function desktopRunner(
             const built = buildDesktopModulePlugin({
               root: opts.root,
               target,
+              appId,
               selectedModules: pluginModules,
             });
             if (built) extraEnv.BAKE_DESKTOP_PLUGINS = built.pluginPath;

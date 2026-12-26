@@ -1,5 +1,5 @@
 {
-  "$comment": "The SF Symbol names a Header item (`systemImage`) may use, one table for every target. iOS and macOS draw the SF Symbol itself; the web (and Android) draws `path`, Material Icons geometry (24x24 SVG path); Windows draws `segoe`, a Segoe Fluent Icons code point. Any other name is a build error on targets without SF Symbols (web, android, windows; fail-closed). Read by navigation.tsrx (web), fail-closed.mjs (the build check) and bake-host-windows (header.rs).",
+  "$comment": "The SF Symbol names a Header item (`systemImage`) may use, one table for every target. iOS draws the SF Symbol itself, so any name works there. Android, macOS, Windows and the web draw `path`, Material Icons geometry (24x24 SVG path), and any other name is a build error on them (fail-closed). `segoe` is the Segoe Fluent Icons code point; no target draws it now. Read by the CSS header of both renderers (navigation.js, css-header.tsrx), macOS tabs (tab-icon-path.js), the build check (header-icons.ts) and tools/native-support.ts (Android's HeaderIcons.kt).",
   "icons": {
     "plus": { "path": "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z", "segoe": "E710" },
     "plus.circle": { "path": "M13 7h-2v4H7v2h4v4h2v-4h4v-2h-4V7zm-1-5C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z", "segoe": "E710" },

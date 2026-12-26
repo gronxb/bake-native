@@ -5,6 +5,7 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.CharacterStyle
 import android.text.style.MetricAffectingSpan
 import android.widget.Button
 import android.widget.CheckBox
@@ -20,6 +21,7 @@ import com.bakenative.HANDLER_FOCUS
 import com.bakenative.HANDLER_BLUR
 import com.bakenative.BakeControlView
 import com.bakenative.BakeRecyclerList
+import com.bakenative.BakeScrollLimit
 import com.bakenative.BakeText
 import com.bakenative.BakeTextInput
 import com.bakenative.BakeView
@@ -370,7 +372,7 @@ class AndroidBatchRegistryTest {
 
     @Test
     fun scrollFocusAndBlurDoNotCallNativeUntilTheBatchReturns() {
-        host.onScrollLimit = { _, _ -> callbacks.add("limit"); 100f }
+        host.onScrollLimit = BakeScrollLimit { _, _ -> callbacks.add("limit"); 100f }
         val registry = host.batchRegistry
         registry.createView(2, HostNodeKind.ScrollView, 0)
         registry.createView(3, HostNodeKind.TextInput, 0)
@@ -489,11 +491,11 @@ class AndroidBatchRegistryTest {
         assertEquals("🌄가", text.textValue)
         assertEquals("title", text.tag)
         assertEquals("hint", text.createAccessibilityNodeInfo().hintText)
-        val source = text.ensureLayout(200).text as Spanned
+        val source = text.ensureLayout(200f).text as Spanned
         val span = source.getSpans(2, 3, MetricAffectingSpan::class.java).single()
         assertEquals(2, source.getSpanStart(span))
         val paint = TextPaint()
-        span.updateDrawState(paint)
+        for (style in source.getSpans(2, 3, CharacterStyle::class.java)) style.updateDrawState(paint)
         assertEquals(-65536, paint.color)
         assertEquals(18f * host.density, paint.textSize, 0.001f)
         assertTrue(paint.isUnderlineText)

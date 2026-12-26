@@ -1,4 +1,4 @@
-import { View } from '@bake-native/react';
+import { Text, View } from '@bake-native/react';
 
 // The browser stylesheet paints real CSS masks and background tiles on these boxes.
 export function MaskIcons({ maskRose }: { maskRose: boolean }) {
@@ -34,6 +34,17 @@ export function CurrentColorSwatches() {
       <View testID="cc-border-box" className="swatch outline" />
       <View testID="cc-override-bg" className="swatch cc-bg-override fill" />
     </>
+  );
+}
+
+export function BoxedWord() {
+  return (
+    <View className="boxed-word-section">
+      <Text className="boxed-word-line" testID="boxed-word">
+        before <Text className="boxed-word">boxed</Text> after
+      </Text>
+      <Text testID="boxed-word-status">boxed:ready</Text>
+    </View>
   );
 }
 

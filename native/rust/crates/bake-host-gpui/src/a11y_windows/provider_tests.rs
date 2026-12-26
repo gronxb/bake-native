@@ -215,27 +215,52 @@ fn a_range_input_reports_its_step_as_the_small_change() {
 }
 
 #[test]
-fn a_native_header_gives_its_title_as_a_heading_and_its_buttons_invoke() {
+fn a_css_header_gives_its_title_as_a_heading_and_its_buttons_invoke() {
     let mut host = BakeDesktopHost::new(400.0, 800.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 } \
+         .hdr { position: sticky; top: 0; left: 0; right: 0; display: flex; flex-direction: row; align-items: center; min-height: 44px; padding: 10px 16px; box-sizing: border-box; } \
+         .title { flex: 1; font-size: 17px; } \
+         .item { min-width: 32px; height: 32px; }",
+    );
     let js = format!(
         r#"
         var root = __bn.root();
-        var header = __bn.createCustom({header});
-        __bn.customPayload(header, JSON.stringify({{
-            title: "Contacts",
-            rightItems: [
-                {{ id: "star", systemImage: "star.fill" }},
-                {{ id: "add", systemImage: "plus", disabled: true }}
-            ]
-        }}));
+        var header = __bn.create({view});
+        __bn.className(header, "hdr");
+        __bn.attr(header, "role", "banner");
+        var title = __bn.create({text});
+        __bn.className(title, "title");
+        __bn.attr(title, "role", "heading");
+        __bn.attr(title, "aria-level", "1");
+        __bn.text(title, "Contacts");
+        __bn.insert(header, title, null);
+        var star = __bn.create({view});
+        __bn.className(star, "item");
+        __bn.attr(star, "role", "button");
+        __bn.attr(star, "aria-label", "star");
+        __bn.handlers(star, {press});
+        __bn.insert(header, star, null);
+        var add = __bn.create({view});
+        __bn.className(add, "item");
+        __bn.attr(add, "role", "button");
+        __bn.attr(add, "aria-label", "add");
+        __bn.attr(add, "aria-disabled", "true");
+        __bn.insert(header, add, null);
         __bn.insert(root, header, null);
-        globalThis.__bnDispatch = function(key, type, payload, extra) {{
-            console.log("ev=" + type + ":" + extra);
-            return 1;
+        var starKey = __bn.key(star);
+        globalThis.__bnDispatch = function(key, type) {{
+            if (key === starKey && type === "press") {{
+                console.log("ev=press:star");
+                return 1;
+            }}
+            return 0;
         }};
         __bn.commit();
         "#,
-        header = bake_core::custom_view::CUSTOM_TYPE_HEADER,
+        view = bake_core::tags::Tag::View as u32,
+        text = bake_core::tags::Tag::Text as u32,
+        press = bake_core::style_keys::HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "uia_header.js")
         .expect("eval");
@@ -266,5 +291,5 @@ fn a_native_header_gives_its_title_as_a_heading_and_its_buttons_invoke() {
         .iter()
         .filter_map(|(_, m)| m.strip_prefix("ev="))
         .collect();
-    assert_eq!(events, ["headeritem:star"]);
+    assert_eq!(events, ["press:star"]);
 }

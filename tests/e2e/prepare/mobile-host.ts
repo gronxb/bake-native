@@ -5,13 +5,14 @@
 //            modules), tools/build-rust-apple.sh (BakeNativeRust.xcframework, which the app's
 //            BakeNativeKit package links; cargo rebuilds only what changed), xcodegen generate
 //            (project.yml is the source of truth: the project lists the module sources the
-//            first step generated), then xcodebuild (Debug: the build with the e2e launch
-//            arguments) into tests/e2e/.out/ios-build
+//            first step generated), then xcodebuild (Debug, or E2E_IOS_CONFIGURATION:
+//            ../ios-configuration.ts) into tests/e2e/.out/ios-build
 //            Hermes is not built here: Package.swift reads native/hermes/artifacts (pnpm hermes,
 //            or a link to another checkout's artifacts).
 //   android  node examples/android-brownfield/make.ts --e2e --no-run (bundles, bake native link,
 //            libbakenative.so, the release APK)
 import type { PlatformPath } from 'node:path';
+import { iosAppPath, iosBuildArguments, iosConfiguration } from '../ios-configuration.ts';
 import type { Job } from './run.ts';
 
 export type MobilePlatform = 'ios' | 'android';
@@ -54,6 +55,7 @@ function iosPlan(options: MobileOptions, ctx: MobileContext): { plan: MobileHost
   const { repo, path } = ctx;
   const project = path.join(repo, 'examples', 'ios-brownfield');
   const derived = path.join(repo, 'tests', 'e2e', '.out', 'ios-build');
+  const configuration = iosConfiguration(ctx.env);
   const problems: string[] = [];
   if (ctx.hostOs !== 'darwin')
     problems.push(`ios: the Brownfield host builds on macOS only (xcodebuild; this machine is ${ctx.hostOs})`);
@@ -81,12 +83,9 @@ function iosPlan(options: MobileOptions, ctx: MobileContext): { plan: MobileHost
         path.join(project, 'iOSBrownfield.xcodeproj'),
         '-scheme',
         'iOSBrownfield',
-        '-configuration',
-        'Debug',
+        ...iosBuildArguments(derived, configuration),
         '-destination',
         iosDestination(ctx.env),
-        '-derivedDataPath',
-        derived,
         'build',
       ],
       cwd: repo,
@@ -101,7 +100,7 @@ function iosPlan(options: MobileOptions, ctx: MobileContext): { plan: MobileHost
         ? {}
         : {
             artifact: {
-              path: path.join(derived, 'Build', 'Products', 'Debug-iphonesimulator', 'iOSBrownfield.app'),
+              path: iosAppPath(derived, configuration, path.join),
             },
           }),
     },

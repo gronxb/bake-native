@@ -230,6 +230,29 @@ pub(crate) unsafe fn styled_measure(
     )
 }
 
+/// The width of the sign that a cut text ends in. `None` when the first available font has no glyph for "…".
+pub(crate) unsafe fn sign_width(
+    _: *mut c_void, families: &[String], sign: &str, size: f32, weight: u16, italic: bool, numeric: u8,
+) -> Option<f32> {
+    let service = CURRENT.with_borrow(Clone::clone)?;
+    service.call(|env, host| unsafe {
+        let family = env.new_string(families.join(","))?;
+        let sign = env.new_string(sign)?;
+        let width = env.call_method_unchecked(
+            host, METHODS.get().unwrap().sign_width, ReturnType::Primitive(Primitive::Float),
+            &[
+                JValue::Object(&family).as_jni(),
+                JValue::Object(&sign).as_jni(),
+                JValue::Float(size).as_jni(),
+                JValue::Int(weight.into()).as_jni(),
+                JValue::Bool(italic.into()).as_jni(),
+                JValue::Int(numeric.into()).as_jni(),
+            ],
+        )?.f()?;
+        Ok((!width.is_nan()).then_some(width))
+    })
+}
+
 // Shape a cold inline run in one call, also when it has parts in both directions. Reflow reuses the
 // paragraph's advances.
 pub(crate) fn run_advances(

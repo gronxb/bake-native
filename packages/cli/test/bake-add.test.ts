@@ -546,6 +546,33 @@ test('upgrade through the CLI exits 1 on a conflict, and says up to date otherwi
   assert.match(conflict.stdout, /left conflict markers/);
 });
 
+test('an upgrade says what the versions it passes ask of the app, oldest first', async (t) => {
+  const reg = registry(t);
+  const upgradeNotes = { '2.0.0': 'files are elsewhere', '1.1.0': 'ask twice', '1.0.0': 'the first' };
+  const meta = (version, notes) =>
+    put(reg, {
+      'modules/echo/module.json': JSON.stringify({ name: 'echo', version, description: 'Echo', upgradeNotes: notes }),
+    });
+  const a = { ...app(t, ['web']), registry: join(reg, 'r') };
+  await addModules(['echo'], { ...a, ...quiet });
+  meta('2.0.0', upgradeNotes);
+  buildRegistry(reg);
+  const run = async (options) => {
+    const lines = [];
+    await upgradeModules('echo', { ...a, ...options, log: (line) => lines.push(line) });
+    return lines.filter((line) => line.includes('note  '));
+  };
+  const notes = ['    note  echo@1.1.0: ask twice', '    note  echo@2.0.0: files are elsewhere'];
+  assert.deepEqual(await run({ dryRun: true }), notes);
+  assert.deepEqual(await run({}), notes);
+  assert.deepEqual(await run({}), [], 'up to date');
+
+  for (const bad of [{ '3.0.0': 'later' }, { x: 'no version' }, { '1.0.0': '' }]) {
+    meta('2.0.1', bad);
+    assert.throws(() => buildRegistry(reg), /"upgradeNotes" has a text for each version up to 2\.0\.1/);
+  }
+});
+
 test('upgrade deletes a file the registry dropped only when the app did not edit it', async (t) => {
   const reg = registry(t);
   const a = app(t, ['web', 'android']);

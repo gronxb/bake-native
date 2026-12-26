@@ -67,6 +67,16 @@ final class BakeScreenAnimationTests: XCTestCase {
     XCTAssertNil(BakeScreenAnimationPresets.resolveAnimated(name: .fadeFromBottom, context: ["distance": "-5%"]))
   }
 
+  /// Runs in Release too: an optimized build can lose the fields of an optional struct (#1093).
+  func testAnAppsOwnOptionsReachTheTransition() {
+    let def = BakeScreenAnimationPresets.resolveAnimated(
+      name: .fadeFromBottom,
+      context: ["duration": 700, "easing": "linear", "distance": 48]
+    )
+    let timing = BakeScreenTiming(startMs: 0, durationMs: 700, easing: .named(.linear))
+    XCTAssertEqual(def?.push.enter.tracks.last, .translate(axis: .y, from: .dp(48), to: .zero, timing: timing))
+  }
+
   func testAsymmetricRetimingAndEasingCurves() {
     // fadeFromBottom is 350ms push / 250ms pop. Retiming to 700ms doubles both.
     let def = BakeScreenAnimationPresets.resolveAnimated(name: .fadeFromBottom, context: ["duration": 700])

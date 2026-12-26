@@ -186,6 +186,8 @@ jobs:
         id: pin
         shell: bash
         run: |
+          inputs=$(node tools/ci-hermes-inputs.ts ${{ runner.os == 'Windows' && 'windows' || 'apple' }})
+          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
           echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
           echo "vm=$(node -p "const tc = require('./packages/core/compat.json').toolchain['${{ matrix.key }}']; Boolean(tc.apps?.length || tc.apple?.length)")" >> "$GITHUB_OUTPUT"
           echo "apple=$(node -p "!!require('./packages/core/compat.json').toolchain['${{ matrix.key }}'].apple?.length")" >> "$GITHUB_OUTPUT"
@@ -235,7 +237,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: native/hermes/artifacts
-          key: hermes-vm-${{ matrix.key }}-${{ steps.pin.outputs.platforms-key }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('native/hermes/**', '!native/hermes/artifacts/**', 'tools/build-hermes/windows.ps1', 'tools/build-hermes/Plugins/**') }}
+          key: hermes-vm-${{ matrix.key }}-${{ steps.pin.outputs.platforms-key }}-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
       - name: Build the Hermes VM (macOS, static; every Apple runtime slice)
         if: steps.pin.outputs.vm == 'true' && runner.os == 'macOS' && steps.vm-cache.outputs.cache-hit != 'true'
         run: |
@@ -250,7 +252,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: native/hermes/artifacts
-          key: hermes-vm-${{ matrix.key }}-${{ steps.pin.outputs.platforms-key }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('native/hermes/**', '!native/hermes/artifacts/**', 'tools/build-hermes/windows.ps1', 'tools/build-hermes/Plugins/**') }}
+          key: hermes-vm-${{ matrix.key }}-${{ steps.pin.outputs.platforms-key }}-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
       - name: Build the Rust tools and apps (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

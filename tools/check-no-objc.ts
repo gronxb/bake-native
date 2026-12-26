@@ -77,6 +77,12 @@ export const ALLOWED = [
     why: 'URLSessionTaskDelegate inherits NSObjectProtocol and intercepts HTTP redirects to enforce allowHttp, cross-origin credential stripping, and 301/302/303 POST-to-GET conversion',
   },
   {
+    file: 'native/uikit/Sources/BakeStorageAndStreamLogic.swift',
+    kind: 'nsobject',
+    symbol: 'BakeRedirectStop',
+    why: "URLSessionTaskDelegate inherits NSObjectProtocol, and only it can stop a request at a redirect (fetch with redirect: 'error')",
+  },
+  {
     file: 'native/uikit/Sources/BakeCameraView.swift',
     kind: 'nsobject',
     symbol: 'MetadataDelegate',

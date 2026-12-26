@@ -1,6 +1,7 @@
 @testable import BakeNativeKit
 import CBakeNativeRust
 import Foundation
+import Network
 import XCTest
 
 final class BakeStorageAndStreamLogicTests: XCTestCase {
@@ -177,6 +178,55 @@ final class BakeStorageAndStreamLogicTests: XCTestCase {
     XCTAssertFalse(BakeFetchRequest.isHttpOrHttps(URL(string: "myapp://open")!))
   }
 
+  func testARequestThatMayNotFollowNeverReachesTheSecondAddress() async throws {
+    let second = try RedirectTestServer { _ in "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n" }
+    let target = try await second.start()
+    let first = try RedirectTestServer { path in
+      "HTTP/1.1 \(path.dropFirst()) Redirect\r\nLocation: \(target)/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    }
+    let base = try await first.start()
+    defer { first.stop(); second.stop() }
+
+    // Compared once after the loop, so a failure names every status and not only the first one.
+    struct Outcome: Equatable {
+      let status: Int
+      let buffered, streamed: Int?
+      let reachedByStops: Int
+      let followed: Int?
+      let reachedByFollow: Int
+    }
+    let statuses = [301, 302, 303, 307, 308]
+    var outcomes: [Outcome] = []
+    for status in statuses {
+      func request(_ redirect: String?) throws -> BakeHttpStreamRequest {
+        var options: [String: Any] = ["method": "POST", "body": "NOTE"]
+        options["redirect"] = redirect
+        return try XCTUnwrap(BakeHttpStreamRequest.parse(args: ["\(base)/\(status)", options]))
+      }
+      let stops = try request("error")
+      XCTAssertFalse(stops.followRedirects)
+      let before = second.requests
+      let (_, buffered) = try await URLSession.shared.data(for: stops.toURLRequest(), delegate: BakeRedirectStop())
+      let (_, streamed) = try await URLSession.shared.bytes(for: stops.toURLRequest(), delegate: BakeRedirectStop())
+      let stopped = second.requests
+
+      // The same address does answer a request that may follow.
+      let follows = try request(nil)
+      XCTAssertTrue(follows.followRedirects)
+      let (_, followed) = try await URLSession.shared.data(for: follows.toURLRequest())
+      outcomes.append(Outcome(
+        status: status,
+        buffered: (buffered as? HTTPURLResponse)?.statusCode,
+        streamed: (streamed as? HTTPURLResponse)?.statusCode,
+        reachedByStops: stopped - before,
+        followed: (followed as? HTTPURLResponse)?.statusCode,
+        reachedByFollow: second.requests - stopped))
+    }
+    XCTAssertEqual(outcomes, statuses.map {
+      Outcome(status: $0, buffered: $0, streamed: $0, reachedByStops: 0, followed: 204, reachedByFollow: 1)
+    })
+  }
+
   func testHttpStreamRequestParsingAndStreamingHelpers() {
     XCTAssertNil(BakeHttpStreamRequest.parse(args: []))
     XCTAssertNil(BakeHttpStreamRequest.parse(args: [""]))
@@ -344,4 +394,46 @@ final class BakeStorageAndStreamLogicTests: XCTestCase {
       BakeAlertButtonSpec(index: 2, title: "Remove", style: .destructive),
     ])
   }
+}
+
+/// Answers each connection once with what `answer` returns for the request's path.
+private final class RedirectTestServer: @unchecked Sendable {
+  private let listener: NWListener
+  private let answer: @Sendable (String) -> String
+  private let queue = DispatchQueue(label: "redirect-test-server")
+  private var count = 0
+
+  var requests: Int { queue.sync { count } }
+
+  init(answer: @escaping @Sendable (String) -> String) throws {
+    let parameters = NWParameters.tcp
+    parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+    listener = try NWListener(using: parameters)
+    self.answer = answer
+  }
+
+  func start() async throws -> String {
+    listener.newConnectionHandler = { [self] connection in
+      connection.start(queue: queue)
+      connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [self] data, _, _, _ in
+        guard let data else { return connection.cancel() }
+        count += 1
+        let path = String(decoding: data, as: UTF8.self).split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+        connection.send(content: Data(answer(path).utf8), completion: .contentProcessed { _ in connection.cancel() })
+      }
+    }
+    try await withCheckedThrowingContinuation { (ready: CheckedContinuation<Void, Error>) in
+      listener.stateUpdateHandler = { [listener] state in
+        switch state {
+        case .ready: listener.stateUpdateHandler = nil; ready.resume()
+        case .failed(let error): listener.stateUpdateHandler = nil; ready.resume(throwing: error)
+        default: break
+        }
+      }
+      listener.start(queue: queue)
+    }
+    return "http://127.0.0.1:\(try XCTUnwrap(listener.port).rawValue)"
+  }
+
+  func stop() { listener.cancel() }
 }

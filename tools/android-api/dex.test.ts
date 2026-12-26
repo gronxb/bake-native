@@ -196,6 +196,44 @@ function mayStay(
   return own.every((u) => !isJudged(u) || allowedBecause(u, report, hidden) !== null);
 }
 
+test('a merged class has a constructor from each class, and each belongs to where it comes from', () => {
+  const mapping = `com.library.Reader -> q:
+    1:2:void com.bakenative.Request.<init>(byte[]):34:35 -> <init>
+    3:3:void com.library.Checks.notNull(java.lang.Object):9:9 -> <init>
+    3:3:void com.library.Compat.<init>(android.graphics.text.MeasuredText):41 -> <init>
+    4:4:void com.bakenative.Page.start():7:7 -> <init>
+    4:4:void com.library.Helper.<init>(com.library.Options,int):12 -> <init>
+      # {"id":"com.android.tools.r8.residualsignature","signature":"(Lo;)V"}
+    5:5:void com.library.Other.<init>(com.library.Options):13:13 -> <init>
+com.library.Options -> z:`;
+  const names = parseMapping(mapping.split('\n'));
+  assert.equal(names.isOurs('q', '<init>([B)'), true);
+  assert.equal(names.isOurs('q', `<init>(${MEASURED})`), false);
+  // Our code inside another library's constructor is ours, also when R8 changed its parameters.
+  assert.equal(names.isOurs('q', '<init>(Lo;)'), true);
+  assert.equal(names.isOurs('q', '<init>(Lz;)'), false);
+  // A constructor the mapping does not explain counts as ours, because one of that name is.
+  assert.equal(names.isOurs('q', '<init>(J)'), true);
+  const found = scan(
+    dexClass('q', {
+      methods: [
+        { name: '<init>', type: '([B)V', code: [`check-cast v0, ${MEASURED}`] },
+        { name: '<init>', type: `(${MEASURED})V`, code: [`invoke-virtual {v0}, ${MEASURED}.getWidth:(II)F`] },
+      ],
+    }),
+    mapping,
+  ).found;
+  assert.deepEqual(
+    found.map((use) => [use.use, use.ours]),
+    [
+      ['cast', true],
+      ['signature', false],
+      ['member', false],
+      ['member', false],
+    ],
+  );
+});
+
 test('only the guarded package, up to its level, may name newer APIs', () => {
   const back = { methods: [{ name: 'm', type: '(Landroid/window/BackEvent;)V' }] };
   assert.equal(mayStay('com.bakenative.newer.Text29', { methods: [cast] }), true);

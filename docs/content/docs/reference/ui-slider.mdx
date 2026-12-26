@@ -24,7 +24,7 @@ export default function App() {
     <Host style={{ padding: '20px' }}>
       <Column spacing={12}>
         <Text>{'Volume ' + volume}</Text>
-        <Slider value={volume} min={0} max={100} step={10} onValueChange={setVolume} />
+        <Slider accessibilityLabel="Volume" value={volume} min={0} max={100} step={10} onValueChange={setVolume} />
       </Column>
     </Host>
   );
@@ -43,7 +43,7 @@ export function App() @{
   <Host style={{ padding: '20px' }}>
     <Column spacing={12}>
       <Text>{'Volume ' + volume}</Text>
-      <Slider value={volume} min={0} max={100} step={10} onValueChange={setVolume} />
+      <Slider accessibilityLabel="Volume" value={volume} min={0} max={100} step={10} onValueChange={setVolume} />
     </Column>
   </Host>
 }
@@ -80,17 +80,22 @@ Show the value in a nearby `Text`. The slider itself does not print a number.
 | `max` | `number` | `1` | The highest value. |
 | `step` | `number` | none | A positive increment. Without it, any value in the range is allowed. |
 | `disabled` | `boolean` | `false` | Dims the slider and ignores drags. |
+| `accessibilityLabel` | `string` | none | Names the slider for screen readers. |
+| `style` | style object | none | Sizes the slider. Android, macOS, Windows and web also take keys that place it. iOS takes [fewer keys](/docs/reference/ui-host#children). |
+| `className` | `string` | none | CSS classes. `class` works too. The iOS build refuses both, because `Host` draws the slider with SwiftUI: use `style`, or `Slider` from `@bake-native/react` or `@bake-native/octane` outside a `Host`. |
 | `testID` | `string` | none | Finds the slider in [app tests](/docs/testing). |
 
 Set `min` and `max` for any other range.
 
-`Slider` does not accept `style` or `hidden`. To hide it, leave it out of the render.
+`Slider` does not accept `hidden`. To hide it, leave it out of the render.
 
 ## Platform differences [#platforms]
 
-Inside `Host`, iOS draws a SwiftUI slider and macOS draws the desktop host’s slider. On iOS, a `step` also draws a tick mark for each value.
+Inside `Host`, iOS draws a SwiftUI slider. On iOS 26, a `step` also draws a tick mark for each value.
 
-Android uses a native range control. Windows and web draw the track and thumb with CSS.
+Android uses a native range control. macOS, Windows and web draw the track and thumb with CSS.
+
+In Octane, `appearance="native"` shows the browser’s own slider on the web and changes nothing on the other platforms. React does not have this prop.
 
 <Cards>
   <Card title="Switch" href="/docs/reference/ui-switch" description="Turn a setting on or off." />

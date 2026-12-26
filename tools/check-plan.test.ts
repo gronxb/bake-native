@@ -264,6 +264,7 @@ test('JS files the Rust or Swift tests read count for those too', () => {
   assert.ok(ran(['tests/fail-closed/markup-cases.json']).includes('rust'));
   assert.ok(ran(['tests/locale/cases.json']).includes('rust'));
   assert.ok(ran(['packages/react/src/primitives.css']).includes('rust'));
+  assert.ok(ran(['packages/core/src/ui/ui.css']).includes('rust'));
   assert.ok(ran(['tools/check-cargo-outputs.ts']).includes('rust'));
   assert.ok(ran(['tools/check-native-api.ts']).includes('rust'));
   assert.ok(ran(['native/native-public-api.txt']).includes('rust'));

@@ -55,6 +55,22 @@ test('a nested RN style array and Text subtree preserve spacing, inheritance and
   assert.match(html, /Hello <span style="font-weight:bold">reader<\/span>/);
 });
 
+// One word that is wider than the box has no further line to hide, so only `text-overflow` gives it a "…".
+test('web numberOfLines ends a word that is too wide in an ellipsis, unless the app chose its own end', () => {
+  for (const lines of [1, 2]) {
+    const html = (style) => renderToStaticMarkup(h(Text, { numberOfLines: lines, style }, 'extraordinary'));
+    const clamp = `display:-webkit-box;-webkit-line-clamp:${lines};-webkit-box-orient:vertical`;
+    assert.ok(html(undefined).includes(`style="overflow:hidden;text-overflow:ellipsis;${clamp}"`), html(undefined));
+    assert.ok(html({ textOverflow: 'clip' }).includes(`style="text-overflow:clip;overflow:hidden;${clamp}"`));
+  }
+});
+
+test("web numberOfLines keeps the app's display: none", () => {
+  const html = renderToStaticMarkup(h(Text, { numberOfLines: 2, style: { display: 'none' } }, 'hidden'));
+  assert.match(html, /display:none/);
+  assert.doesNotMatch(html, /display:-webkit-box/);
+});
+
 test('web Text infers heading levels 1 through 6 and respects explicit roles', () => {
   for (const level of [0, 1, 2, 3, 4, 5, 6, 7, 1.5]) {
     const html = renderToStaticMarkup(h(Text, { 'aria-level': level }, 'Shipping'));
@@ -269,7 +285,10 @@ test('unsupported runtime input fails with a supported rewrite', (t) => {
   vi.stubGlobal('__bn', { lintInlineStyle: (css) => (REFUSED.includes(css) ? `\`${css}\` is refused` : null) });
   t.onTestFinished(() => vi.unstubAllGlobals());
   assert.throws(() => renderToStaticMarkup(h(Pressable, { onHoverIn() {} })), /onHoverIn.*onPress/);
-  assert.throws(() => renderToStaticMarkup(h(View, { style: [{}, { fontSize: 22 }] })), /fontSize.*Text/);
+  assert.throws(
+    () => renderToStaticMarkup(h(View, { style: [{}, { backfaceVisibility: 'hidden' }] })),
+    /backfaceVisibility.*className/,
+  );
   assert.throws(
     () => StyleSheet.create({ title: { fontWeight: 'heavy' } }),
     /Invalid inline style `fontWeight: "heavy"`: `font-weight: heavy` is refused/,
@@ -597,6 +616,17 @@ test('web TextInput and Switch leave their size to controls.css: no inline width
   ] as const) {
     const html = renderToStaticMarkup(h(component as never, props as never));
     assert.doesNotMatch(html, /[";]\s*(?:(?:min-|max-)?(?:width|height)|flex[a-z-]*|align-self|margin[a-z-]*):/, html);
+  }
+});
+
+test('web TextInput gives its placeholder color to controls.css, once and only when it has one', () => {
+  for (const multiline of [false, true]) {
+    const html = renderToStaticMarkup(
+      h(TextInput, { multiline, style: { color: 'red' }, placeholderTextColor: '#33669980' }),
+    );
+    assert.match(html, / style="color:red;--bake-placeholder-color:#33669980"/);
+    assert.doesNotMatch(html, /placeholdertextcolor/i);
+    assert.doesNotMatch(renderToStaticMarkup(h(TextInput, { multiline })), /--bake-placeholder-color/);
   }
 });
 

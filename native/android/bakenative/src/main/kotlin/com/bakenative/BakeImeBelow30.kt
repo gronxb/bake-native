@@ -1,6 +1,5 @@
 package com.bakenative
 
-import android.animation.ValueAnimator
 import android.graphics.Rect
 import android.util.Log
 import android.view.View
@@ -72,12 +71,7 @@ private class SystemVisibleBottom : VisibleBottom {
 
 internal class ImeBelow30State {
     var visibleBottom: VisibleBottom = SystemVisibleBottom()
-    var animationsAreOn: () -> Boolean = ValueAnimator::areAnimatorsEnabled
     val location = IntArray(2)
-
-    /** What the page was told last, or is on its way to. */
-    var overlapPx = 0
-    var motion: BakeImeMotion? = null
 
     /** The keyboard was open for the page when the floating sheet came, so the page is told until the sheet has gone. */
     var pageKeepsKeyboard = false
@@ -153,10 +147,8 @@ internal class BakeImeWatcher(val root: BakeNativeRootView, private val view: Vi
     fun stop() {
         observed?.let { if (it.isAlive) it.removeOnGlobalLayoutListener(this) }
         observed = null
-        root.imeState.below30.run {
-            motion?.stop()
-            question.forget()
-        }
+        root.imeState.movement.motion?.stop()
+        root.imeState.below30.question.forget()
         // Closing it must not come back here.
         val left = imeWindow ?: return
         imeWindow = null
@@ -223,7 +215,8 @@ internal fun BakeNativeRootView.readImeBelow30(): Int {
     // Its first layout comes here again.
     if (imeWindow?.isPending == true) return imeBottomInsetPx
     window.getLocationOnScreen(state.location)
-    val bottomPx = state.location[1] + window.height
+    // The pan is in the place on the screen, and the keyboard is as high as before.
+    val bottomPx = state.location[1] + window.windowPanPx(imeState.overlapLoc) + window.height
     val extra = imeWindow?.view
     if (extra != null) return readFromExtraWindow(extra, window, bottomPx, systemPx, stablePx)
     val visiblePx = state.visibleBottom.of(window)
@@ -291,30 +284,7 @@ internal fun BakeNativeRootView.reportImeBelow30(laidOut: View?) {
     }
     val animate = laidOut != null && question.moves
     question.close()
-    val isUnsettled = state.motion?.isUnsettled == true
-    if (previousPx == 0 && nextPx == 0 && !isUnsettled) return
-    imeBottomInsetPx = nextPx
+    if (previousPx == 0 && nextPx == 0 && imeState.movement.motion?.isUnsettled != true) return
     state.wasInset = state.isInset
-    val overlap = computeImeOverlapPx()
-    if (nextPx == previousPx && overlap == state.overlapPx && !isUnsettled) return
-    state.overlapPx = overlap
-    val motion = state.motion ?: BakeImeMotion(this).also { state.motion = it }
-    // When only the root has moved, the keyboard has not, so it is told the new part at once.
-    val moves = nextPx != previousPx || motion.isRunning
-    if (animate && moves && state.animationsAreOn()) motion.start(overlap, nextPx > 0) else motion.settle(overlap, nextPx > 0)
-}
-
-/**
- * The root rests at another place, and the keyboard has not moved. The page hears how much it covers there. A movement
- * that still runs gets that as its aim, so the page hears one end.
- */
-internal fun BakeNativeRootView.reportMovedRootBelow30() {
-    val state = imeState.below30
-    // Without one the page never heard of a keyboard.
-    val motion = state.motion ?: return
-    val overlap = computeImeOverlapPx()
-    if (overlap == state.overlapPx) return
-    state.overlapPx = overlap
-    val open = imeBottomInsetPx > 0
-    if (motion.isRunning) motion.start(overlap, open) else motion.settle(overlap, open)
+    reportKeyboardHeight(previousPx, nextPx, animate)
 }

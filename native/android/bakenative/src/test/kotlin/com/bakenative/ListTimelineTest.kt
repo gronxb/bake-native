@@ -735,8 +735,8 @@ class ListTimelineTest {
     }
 
     @Test
-    fun m4PrependShiftsMeasuredHeightsAndPreservesAnchor() {
-        // 1. Normal dynamic list: prepend shifts measured heights right and shifts scroll down.
+    fun rowsAtTheFrontMoveMeasuredHeightsAndKeepThePlace() {
+        // 1. A normal list: the measured heights and the offset move.
         val normal = BakeListMetrics()
         normal.setFlags(LIST_FLAG_DYNAMIC_HEIGHT)
         normal.setViewportExtent(200f)
@@ -745,7 +745,7 @@ class ListTimelineTest {
         normal.recordMeasuredExtent(2, 90f, 0f)
         normal.onUserScroll(150f)
 
-        val shiftedNormalScroll = normal.prepend(3)
+        val shiftedNormalScroll = normal.applyRows(rowsAtTheFront(3, 1), 9)
         assertEquals(9, normal.itemCount)
         assertEquals(50f, normal.rowExtentDp(0), 0.01f)
         assertEquals(50f, normal.rowExtentDp(1), 0.01f)
@@ -761,22 +761,21 @@ class ListTimelineTest {
             if (i < 9) expectedSum += normal.rowExtentDp(i)
         }
 
-        // 2. Inverted dynamic list (unpinned): prepend newest at 0 leaves scroll unchanged.
+        // 2. An inverted list: newer rows come below the screen.
         val inv = BakeListMetrics()
         inv.setFlags(LIST_FLAG_INVERTED or LIST_FLAG_DYNAMIC_HEIGHT)
         inv.setViewportExtent(200f)
         inv.setConfig(6, 50f)
         inv.recordMeasuredExtent(0, 110f, inv.currentScrollOffsetDp)
         inv.onUserScroll(100f)
-        val shiftedInvScroll = inv.prepend(2)
+        val shiftedInvScroll = inv.applyRows(rowsAtTheFront(2, 1), 8)
         assertEquals(8, inv.itemCount)
         assertEquals(50f, inv.rowExtentDp(0), 0.01f)
         assertEquals(50f, inv.rowExtentDp(1), 0.01f)
         assertEquals(110f, inv.rowExtentDp(2), 0.01f)
         assertEquals(100f, shiftedInvScroll, 0.01f)
 
-        // 3. Deferred commit with BOTH setListConfig(9) and applyListPrepend(seq=1, delta=3):
-        //    prepend runs before config so it is not double-counted as an append.
+        // 3. One commit with the rows and their number: the rows count once.
         val ctx = RuntimeEnvironment.getApplication()
         val host = BakeViewHost(
             context = ctx,
@@ -800,13 +799,17 @@ class ListTimelineTest {
 
         host.deferListSync = true
         host.setListConfig(list, 9, 50f, false)
-        host.applyListPrepend(list, seq = 1, delta = 3)
+        host.applyListRows(list, 1, intArrayOf(0, 0, 3), 1, 4)
+        assertEquals("a queued change does not count as applied", 0, host.appliedListRows(list))
         host.deferListSync = false
         host.flushPendingListUpdates()
 
+        assertEquals(1, host.appliedListRows(list))
         assertEquals(9, list.metrics.itemCount)
         assertEquals(110f, list.metrics.rowExtentDp(3), 0.01f)
         assertEquals(50f, list.metrics.rowExtentDp(0), 0.01f)
         assertEquals(260f, list.currentScrollOffsetDp().second, 1f)
     }
+
+    private fun rowsAtTheFront(added: Int, row: Int) = BakeListRows(1, intArrayOf(0, 0, added), row, row + added)
 }

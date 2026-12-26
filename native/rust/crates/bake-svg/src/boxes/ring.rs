@@ -3,7 +3,7 @@
 use super::{BoxCanvas, Coverage, RoundedRect, div255, premul};
 use crate::SvgRgba;
 use crate::skia::stroke::{Cap, Join, StrokeRec, stroke_path};
-use crate::skia::{FillType, Pt, SkPath};
+use crate::skia::{FillType, Matrix, Pt, SkPath};
 
 /// `WebCoreFloatNearlyEqual`.
 fn nearly_equal(a: f32, b: f32) -> bool {
@@ -77,28 +77,43 @@ impl BoxCanvas {
             return self.fill_rrect(outer, color);
         }
         if let Some(width) = simple_ring(outer, inner) {
-            let mid = outer.inset(width / 2.0, width / 2.0);
-            if mid.is_empty() {
-                return;
-            }
-            if self.hairline(&mid.draw_path(), width, color) {
-                return;
-            }
-            let rec = StrokeRec {
-                width,
-                miter_limit: 4.0,
-                cap: Cap::Butt,
-                join: Join::Miter,
-                res_scale: self.res_scale,
-            };
-            let outline = stroke_path(&mid.draw_path(), &rec);
-            return self.fill_path(&outline, color);
+            return self.stroke_rrect(&outer.inset(width / 2.0, width / 2.0), width, color);
         }
         let mut path = SkPath::new();
         outer.add_to(&mut path);
         inner.add_to(&mut path);
         path.fill = FillType::EvenOdd;
         self.fill_path(&path, color);
+    }
+
+    /// `SkCanvas::drawRRect` with a stroke: a line of `width` along `middle`.
+    pub fn stroke_rrect(&mut self, middle: &RoundedRect, width: f32, color: SvgRgba) {
+        if middle.is_empty() {
+            return;
+        }
+        let path = middle.draw_path();
+        if self.hairline(&path, width, color) {
+            return;
+        }
+        let rec = StrokeRec {
+            width,
+            miter_limit: 4.0,
+            cap: Cap::Butt,
+            join: Join::Miter,
+            res_scale: self.res_scale,
+        };
+        self.fill_path(&stroke_path(&path, &rec), color);
+    }
+
+    /// Paints in device px, for a shape that Blink has in device px too. `paint` also gets the corner of the box:
+    /// a shape has to be made at its place, not made around 0 and moved. The outline of a stroke is rounded
+    /// differently around 0, and a curve that ends between two steps of the rasterizer then takes the other one.
+    pub fn in_device_px(&mut self, paint: impl FnOnce(&mut Self, [f32; 2])) {
+        let (matrix, res_scale) = (self.matrix, self.res_scale);
+        self.matrix = Matrix { sx: 1.0, kx: 0.0, tx: 0.0, ky: 0.0, sy: 1.0, ty: 0.0 };
+        self.res_scale = 1.0;
+        paint(self, [matrix.tx, matrix.ty]);
+        (self.matrix, self.res_scale) = (matrix, res_scale);
     }
 
     /// How much of each pixel a cut hole covers: the rectangle, clipped by one curve after the
@@ -120,7 +135,7 @@ impl BoxCanvas {
             RingHole::Rounded(shape) => self.fill_rrect(shape, color),
             RingHole::Cut { area, radii } => {
                 if let Some(coverage) = self.cut_coverage(area, radii) {
-                    self.blend(&coverage, color, None);
+                    self.blend(&coverage, color);
                 }
             }
         }
@@ -257,6 +272,19 @@ mod tests {
         let alpha = |x: usize, y: usize| c.pixels[(y * 20 + x) * 4 + 3];
         assert_eq!(alpha(10, 0), 255);
         assert_eq!(alpha(10, 10), 0);
+    }
+
+    #[test]
+    fn device_px_have_the_corner_of_the_box_and_only_inside() {
+        let at_2x = Transform::new(2.0, 0.0, 0.0, 2.0, 3.0, 4.0);
+        let mut canvas = BoxCanvas::new(20, 20, at_2x, (0, 0)).unwrap();
+        canvas.in_device_px(|canvas, [x, y]| canvas.fill_rrect(&RoundedRect::rect(x, y, 1.0, 1.0), RED));
+        canvas.fill_rrect(&RoundedRect::rect(4.0, 4.0, 1.0, 1.0), RED);
+        let painted: Vec<(usize, usize)> = (0..400)
+            .filter(|i| canvas.pixels[i * 4 + 3] == 255)
+            .map(|i| (i % 20, i / 20))
+            .collect();
+        assert_eq!(painted, [(3, 4), (11, 12), (12, 12), (11, 13), (12, 13)]);
     }
 
     #[test]

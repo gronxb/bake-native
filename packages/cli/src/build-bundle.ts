@@ -23,7 +23,7 @@ import {
   nativeWorkersPlugin,
   type CompiledWorkerChunk,
 } from './native-workers.ts';
-import { failClosed, throwErrors, type BuildFinding, sourcePosition, realpathOr } from './build-checks.ts';
+import { failClosed, throwErrors, type BuildFinding, realpathOr } from './build-checks.ts';
 import { toBundlerPlugins } from './plugin.ts';
 import {
   appViews,
@@ -124,6 +124,7 @@ export interface NativeCapabilities {
   webCrypto: boolean;
   webSocket: boolean;
   dialogs: boolean;
+  matchMedia: boolean;
   visibility: boolean;
 }
 
@@ -154,8 +155,10 @@ export function nativeDefines(
     __BAKE_VIEW_REF__: JSON.stringify(caps.viewRef),
     __BAKE_WEB_CRYPTO__: JSON.stringify(caps.webCrypto),
     __BAKE_DIALOGS__: JSON.stringify(caps.dialogs),
+    __BAKE_MATCH_MEDIA__: JSON.stringify(caps.matchMedia),
     __BAKE_VISIBILITY__: JSON.stringify(caps.visibility),
     'document.activeElement': 'globalThis.__bakeActiveElement()',
+    'window.matchMedia': 'globalThis.matchMedia',
     'window.alert': 'globalThis.alert',
     'window.confirm': 'globalThis.confirm',
     'window.prompt': 'globalThis.prompt',
@@ -313,6 +316,7 @@ export async function bundleNative(
     webCrypto: Boolean(prevCaps?.webCrypto),
     webSocket: Boolean(prevCaps?.webSocket),
     dialogs: Boolean(prevCaps?.dialogs),
+    matchMedia: Boolean(prevCaps?.matchMedia),
     visibility: Boolean(prevCaps?.visibility),
   };
   let outputs = await bundle(startCaps);
@@ -333,28 +337,16 @@ export async function bundleNative(
   }
   const canvas = startCaps.canvas || renderedViews.has('canvas');
   const media = startCaps.media || renderedViews.has('bake-view-video');
-  // Decode a source map only when the renderer asks where a global came from.
-  const positions: ReturnType<typeof sourcePosition>[] = [];
-  const scanned = scanBundleCapabilities(programs, (ref, i) => {
-    if (!react) return true;
-    const chunk = initialChunks[i];
-    return react.needsWebGlobal(ref, (offset: number) => {
-      const locate = (positions[i] ??= sourcePosition(
-        chunk,
-        opts.root,
-        dirname(resolve(opts.root, 'dist', chunk.fileName)),
-      ));
-      return locate(offset);
-    });
-  });
+  const scanned = scanBundleCapabilities(programs, canvas);
   const elementApi = startCaps.elementApi || canvas || scanned.elementApi;
   const viewRef = startCaps.viewRef || scanned.viewRef;
   const usage = scanned.usage;
   const webSocket = startCaps.webSocket || usage.bundles.has('webSocket');
-  if (webSocket) webFetch = true; // WebSocket shares URL, DOMException and Blob with fetch.
+  if (webSocket) webFetch = true; // WebSocket shares Blob with fetch.
   else if (forced !== '1' && forced !== '0') webFetch = startWebFetch || usage.bundles.has('webFetch');
   const webCrypto = startCaps.webCrypto || usage.bundles.has('webCrypto');
   const dialogs = startCaps.dialogs || usage.bundles.has('dialogs');
+  const matchMedia = startCaps.matchMedia || usage.bundles.has('matchMedia');
   const visibility = startCaps.visibility || scanned.visibility;
   const customProperties = scanned.customProperties;
   const finalCaps: NativeCapabilities = {
@@ -366,6 +358,7 @@ export async function bundleNative(
     webCrypto,
     webSocket,
     dialogs,
+    matchMedia,
     visibility,
   };
   if (opts.checkOnly) lastCheckCapsByRoot.set(rootKey, finalCaps);
@@ -378,6 +371,7 @@ export async function bundleNative(
     webCrypto !== startCaps.webCrypto ||
     webSocket !== startCaps.webSocket ||
     dialogs !== startCaps.dialogs ||
+    matchMedia !== startCaps.matchMedia ||
     visibility !== startCaps.visibility
   ) {
     images = imageAssets(opts.root, target);
@@ -454,6 +448,7 @@ export async function bundleNative(
     webCrypto,
     webSocket,
     dialogs,
+    matchMedia,
     visibility,
     customProperties,
   };

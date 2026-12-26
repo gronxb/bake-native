@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { transformWithOxc } from 'vite';
+import { createServer, transformWithOxc } from 'vite';
 import { test, vi, onTestFinished } from 'vitest';
 import { parseSync, SUPPORT } from 'bake-native/compiler';
 import { hostCalls } from './host-calls.ts';
@@ -48,6 +48,16 @@ test('every canonical tag lowers like its component, including refs, spreads and
     assert.equal(lower, upper, tag + props);
   }
   assert.match(await compile('export const App = () => <svg><g><title>Hi</title></g></svg>'), /"title"/);
+});
+
+test('lowering adds no line, so an error keeps the line of the source', () => {
+  const source = 'const a = 1;\nexport const App = () => (\n  <view>\n    <text>hi</text>\n  </view>\n);\n';
+  const { code } = lowerViews(source, file, 'ios')!;
+  assert.equal(code.split('\n').length, source.split('\n').length);
+  assert.equal(
+    code.split('\n').findIndex((line) => line.includes('>hi<')),
+    3,
+  );
 });
 
 for (const target of ['ios', 'web']) {
@@ -118,6 +128,38 @@ test('Pressable static display check warns on block/inline-block and ignores all
     displayWarnings[2],
     /App\.tsx:6:.*display: "flow-root".*display: flex \(or inline-flex\).*alignItems.*justifyContent/,
   );
+});
+
+// A web app that takes only a helper such as `dir` from the root would get React with it
+// (tests/fail-closed/app-rules.test.ts builds one).
+test('the package root exports no name of React', async () => {
+  const [root, react] = await Promise.all([import('@bake-native/react'), import('react')]);
+  assert.deepEqual(
+    Object.keys(root).filter((name) => Object.hasOwn(react, name)),
+    [],
+  );
+});
+
+test('the development server of the web takes createElement from react', async () => {
+  const id = import.meta.dirname.replaceAll('\\', '/') + '/key-after-spread.tsx';
+  const source = lowerViews('export const App = p => <view><view {...p} key="k"/></view>', id, 'web')!.code;
+  const server = await createServer({
+    configFile: false,
+    logLevel: 'silent',
+    server: { middlewareMode: true, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    plugins: [
+      { name: 'app', resolveId: (name) => (name === id ? id : null), load: (name) => (name === id ? source : null) },
+      hostCalls(false),
+    ],
+  });
+  try {
+    const { code } = (await server.transformRequest(id))!;
+    // Vite writes the path of the file. The package root of BakeNative has no createElement.
+    assert.match(code, /import \{ createElement as _createElement \} from "[^"]*\/node_modules\/react\/index\.js"/);
+  } finally {
+    await server.close();
+  }
 });
 
 async function loadApp(code: string) {

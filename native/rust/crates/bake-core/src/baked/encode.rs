@@ -24,7 +24,7 @@ pub fn encode_baked_from_doc(
 ) -> Vec<u8> {
     struct FlatRow {
         kind: u8,
-        handlers: u16,
+        handlers: u32,
         parent: u32,
         first_style: u32,
         style_count: u16,
@@ -112,7 +112,7 @@ pub fn encode_baked_from_doc(
 
         rows.push(FlatRow {
             kind: (*node).kind as u8,
-            handlers: ((*node).handlers & 0xFFFF) as u16,
+            handlers: (*node).handlers,
             parent: parent_row,
             first_style,
             style_count,
@@ -216,8 +216,7 @@ pub fn encode_baked_from_doc(
     for (i, r) in rows.iter().enumerate() {
         let off = nodes_offset + i * NODE_ROW_SIZE;
         out[off] = r.kind;
-        out[off + 1] = 0;
-        out[off + 2..off + 4].copy_from_slice(&r.handlers.to_le_bytes());
+        write_handlers(&mut out[off + 1..off + 4], r.handlers);
         out[off + 4..off + 8].copy_from_slice(&r.parent.to_le_bytes());
         out[off + 8..off + 12].copy_from_slice(&r.first_style.to_le_bytes());
         out[off + 12..off + 14].copy_from_slice(&r.style_count.to_le_bytes());

@@ -1,6 +1,6 @@
 import { tabIcon, tabLabel } from '@bake-native/core/host';
 
-// The platform tab bar behind @bake-native/octane/ui's TabBar on iOS, macOS and Android (ui/tab-bar.tsrx;
+// The platform tab bar behind @bake-native/octane/ui's TabBar on iOS and Android (ui/tab-bar.tsrx;
 // internal, not exported from the package). A module of its own, marked free of side effects at
 // build (build.ts PURE_MODULES): an app that does not render a tab bar does not bundle it.
 
@@ -21,15 +21,15 @@ import { tabIcon, tabLabel } from '@bake-native/core/host';
  * - `tabs`: `[{ id, title?, label?, icon?, systemImage?, badge?, disabled? }]`. The tab shows
  *   `label` (React Navigation's `tabBarLabel`), else `title`. `icon`: a `TAB_ICONS` name or
  *   `{ sf, sfSelected?, path, pathSelected? }` (SF Symbol; Material 24x24 SVG path); or
- *   `systemImage`: an SF Symbol name (Android and web draw the table's path for it)
+ *   `systemImage`: an SF Symbol name (Android draws the table's path for it; macOS also draws the
+ *   header's names)
  * - `selected`, `onSelect(id, { reselect })`
  * - `tintColor` (`tabBarActiveTintColor`), `inactiveTintColor`, `backgroundColor`
  * - `labeled` (default true), `hidden`
  * - `minimizeBehavior`: 'automatic' | 'never' | 'onScrollDown' | 'onScrollUp' (iOS 26)
  *
- * iOS: UITabBarController's bar. macOS: a segmented tab group centered in the window toolbar.
- * Android: a Material 3 navigation bar. The host keeps each tab's scroll position. Web and
- * Windows use the CSS bar of ui/tab-bar.tsrx instead (Windows has no native tab bar).
+ * iOS: UITabBarController's bar. Android: a Material 3 navigation bar. The host keeps each tab's scroll position. Web, macOS
+ * and Windows use the CSS bar (css-tab-bar.tsrx) instead.
  */
 export function NativeTabBar(props) @{
   const tabs = props.tabs ?? [];

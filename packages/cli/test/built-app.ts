@@ -67,7 +67,12 @@ export function app(renderer: Renderer, files: Record<string, string>, source: s
 }
 
 /** Builds the app and returns the native stylesheet; the web app is in `.bake/out/web`. */
-export async function build(root: string, renderer: Renderer, mode = 'production'): Promise<string> {
+export async function build(
+  root: string,
+  renderer: Renderer,
+  mode = 'production',
+  targets = ['web', 'windows'],
+): Promise<string> {
   const before = process.env.NODE_ENV;
   onTestFinished(() => {
     if (before === undefined) delete process.env.NODE_ENV;
@@ -75,7 +80,7 @@ export async function build(root: string, renderer: Renderer, mode = 'production
   });
   process.env.NODE_ENV = mode;
   let css = '';
-  for (const target of ['web', 'windows']) {
+  for (const target of targets) {
     const opts = {
       command: 'build',
       root,

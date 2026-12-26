@@ -4,7 +4,6 @@ import * as E from './elements.js';
 import { InSwiftHost as InHost } from './swift-context.js';
 
 const PickerValues = createContext(null);
-const mac = typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ === 'mac';
 const block = (scope, alignment) => (scope === 'block' ? [S.frame({ maxWidth: 'infinity', alignment })] : []);
 
 export function Host(p) {
@@ -13,7 +12,8 @@ export function Host(p) {
     p,
     h(
       'swiftui-host',
-      { colorScheme: p.colorScheme },
+      // Absent, not `false`, which would turn the measuring of the height off too.
+      { colorScheme: p.colorScheme, matchContents: p.matchContents || undefined },
       h(
         'swiftui-vstack',
         {
@@ -95,29 +95,24 @@ export function Button(p) {
   );
 }
 
-function toggle(p, scope, checkbox) {
-  if (!scope) return h(checkbox ? E.Checkbox : E.Switch, p);
+// iOS has no checkbox toggle style: a Checkbox is a switch there.
+function toggle(p) {
   return h('swiftui-toggle', {
     label: p.label ?? '',
     isOn: p.value ?? false,
-    modifiers: [
-      S.toggleStyle(checkbox && mac ? 'checkbox' : 'switch'),
-      ...(p.label == null ? [S.labelsHidden()] : []),
-      ...S.common(p, p.disabled),
-    ],
+    modifiers: [S.toggleStyle('switch'), ...(p.label == null ? [S.labelsHidden()] : []), ...S.common(p, p.disabled)],
     onIsOnChange: p.onValueChange && ((e) => p.onValueChange(e.isOn)),
   });
 }
 export function Switch(p) {
-  return toggle(p, useContext(InHost), false);
+  return useContext(InHost) ? toggle(p) : h(E.Switch, p);
 }
 export function Checkbox(p) {
-  return toggle(p, useContext(InHost), true);
+  return useContext(InHost) ? toggle(p) : h(E.Checkbox, p);
 }
 
-// macOS GPUI draws no AppKit NSSlider; share CssSlider with Web and Windows.
 export function Slider(p) {
-  if (mac || !useContext(InHost)) return h(E.Slider, p);
+  if (!useContext(InHost)) return h(E.Slider, p);
   return h('swiftui-slider', {
     value: p.value ?? p.min ?? 0,
     min: p.min ?? 0,
@@ -134,6 +129,7 @@ export function Slider(p) {
 
 export function Picker(p) {
   if (!useContext(InHost)) return h(E.Picker, p);
+  S.refusePickerClass(p);
   const values = new Map();
   return h(
     'swiftui-picker',
@@ -141,7 +137,7 @@ export function Picker(p) {
       label: p.accessibilityLabel ?? '',
       selection: p.selectedValue,
       modifiers: [
-        S.pickerStyle(p.appearance === 'wheel' && !mac ? 'wheel' : 'menu'),
+        S.pickerStyle(p.appearance === 'wheel' ? 'wheel' : 'menu'),
         S.labelsHidden(),
         ...S.common(p, p.enabled === false),
       ],
@@ -193,9 +189,8 @@ export function TextInput(p) {
   return h(useContext(InHost) ? SwiftTextInput : E.TextInput, p);
 }
 
-// On macOS the platform presents the Modal primitive as a sheet.
 export function BottomSheet(p) {
-  if (mac || !useContext(InHost)) return h(E.BottomSheet, p);
+  if (!useContext(InHost)) return h(E.BottomSheet, p);
   return h(
     'swiftui-bottomsheet',
     {
@@ -206,10 +201,7 @@ export function BottomSheet(p) {
     h(
       'swiftui-vstack',
       {
-        modifiers: [
-          ...S.styleModifiers({ padding: 20 }),
-          ...(p.accessibilityLabel ? [S.accessibilityLabel(p.accessibilityLabel)] : []),
-        ],
+        modifiers: S.sheetModifiers(p),
       },
       p.children,
     ),

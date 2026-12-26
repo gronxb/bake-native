@@ -9,6 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { simctlArgs } from '@bake-native/testing/simctl';
+import { IOS_FORMS, type IosConfiguration } from '../ios-configuration.ts';
 import { out } from './variants.ts';
 
 /** The last iOS build's stamp, kept next to the build (tests/e2e/.out/parity5). */
@@ -17,9 +18,14 @@ export const IOS_APP_STAMP = join(out, 'ios-app-stamp.txt');
 /** The stamp inside the app (App/OctaneBundle/<STAMP>). */
 export const STAMP = 'parity5-build.txt';
 
-/** A new stamp: when, which process, and random bytes (unique per build). */
-export function newStamp() {
-  return `${new Date().toISOString()} pid ${process.pid} ${randomBytes(8).toString('hex')}`;
+/** A new stamp: when, which process, random bytes (unique per build), and how the app is built. */
+export function newStamp(configuration: IosConfiguration = 'Debug') {
+  return `${new Date().toISOString()} pid ${process.pid} ${randomBytes(8).toString('hex')} ${configuration}`;
+}
+
+/** How the app with this stamp was built, for the cell's report. */
+export function stampedConfiguration(stamp: string): string {
+  return IOS_FORMS[stamp.trim().split(' ').at(-1) as IosConfiguration] ?? 'not named';
 }
 
 /** Writes `stamp` into the app's bundle directory and to `expectedFile` (kept with the build). */

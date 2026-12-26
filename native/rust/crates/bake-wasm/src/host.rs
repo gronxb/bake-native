@@ -24,6 +24,8 @@ impl NativeHostConfig for StudioHost {
 
     // Studio paints from the exact frame of each node.
     const DRAWS_IN_SNAPPED_FRAMES: bool = false;
+    // Studio draws the switch, as the desktop does.
+    const SYSTEM_DRAWS_SWITCH: bool = false;
 
     fn view_to_raw(_: ()) -> *mut c_void {
         std::ptr::null_mut()

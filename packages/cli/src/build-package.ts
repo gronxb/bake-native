@@ -16,7 +16,7 @@ import {
 } from './xcframework.ts';
 import { buildPackageAar } from './build-android-package.ts';
 import type { IntlUse } from './build-checks.ts';
-import { missingIntlMessage } from './missing-intl-library.ts';
+import { buildAndroidIntlLibraries } from './android-intl-library.ts';
 import { packageRoot as here } from './toolchain.js';
 import { packageManifest } from './package.js';
 import { COMPAT } from './compat.js';
@@ -63,15 +63,6 @@ export async function writeAppPackages(
     const manifest = packageManifest(pkg, bundleManifest, opts.permissions?.declared);
     const outDir = join(opts.out, `${target}-package`);
     rmSync(outDir, { recursive: true, force: true });
-    // A feature package has no place for the app's Intl library yet, and the host cannot supply it.
-    // The package of an earlier build is gone by now, so nobody ships that one by mistake.
-    if (target === 'android' && bundleManifest.intl)
-      throw new Error(
-        missingIntlMessage(
-          { apis: bundleManifest.intl.apis, library: 'libbakeapp-intl.so' },
-          report.targets[target].intlUses,
-        ),
-      );
     mkdirSync(outDir, { recursive: true });
     const manifestPath = join(outDir, 'BakeNativePackage.json');
     if (target === 'android') {
@@ -81,6 +72,13 @@ export async function writeAppPackages(
         manifest,
         minSdk: opts.androidMinSdk ?? ANDROID_MIN_SDK,
         permissions: opts.permissions,
+        libraries: bundleManifest.intl
+          ? await buildAndroidIntlLibraries({
+              root: opts.root,
+              plan: bundleManifest.intl,
+              uses: report.targets[target].intlUses,
+            })
+          : {},
         work: join(opts.root, '.bake/package', target),
         outDir,
       });

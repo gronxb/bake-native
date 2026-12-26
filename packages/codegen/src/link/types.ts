@@ -80,6 +80,8 @@ export interface RegistrationOptions {
   appModules?: { required?: string[]; optional?: string[] };
   specs?: Map<string, ModuleSpec>;
   out?: string;
+  /** Desktop: names the folders the app's modules store files in (app-directories.ts). */
+  appId?: string;
 }
 
 /** The first-party modules: { name, spec, targets, build } by module name. */

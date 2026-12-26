@@ -318,6 +318,16 @@ pub(super) fn cursor_to_u8(cursor: &str) -> u8 {
     }
 }
 
+/// The first keyword of each number of [`cursor_to_u8`].
+const CURSORS: [&str; 15] = [
+    "auto", "pointer", "text", "not-allowed", "default", "grab", "grabbing", "crosshair", "ew-resize", "ns-resize", "none",
+    "move", "copy", "alias", "context-menu",
+];
+
+pub(super) fn cursor_from_u8(cursor: u8) -> &'static str {
+    CURSORS.get(usize::from(cursor)).copied().unwrap_or("auto")
+}
+
 /// Blink resolves each line to 1/64 zoomed device px (LayoutUnit at effective zoom = dpr)
 /// before stacking lines. Fixed lengths round to the nearest unit; unitless factors truncate.
 pub(super) fn resolve_line_height(lh: CssLineHeight, font_size: f64, dpr: f32) -> f32 {
@@ -492,6 +502,13 @@ mod tests {
         assert_eq!(resolve_line_height(CssLineHeight::Px(20.0), 16.0, 1.0), 20.0);
         let fac = resolve_line_height(CssLineHeight::Factor(1.4), 12.0, 1.0);
         assert!((fac - 16.796875).abs() < 1e-5);
+    }
+
+    #[test]
+    fn every_cursor_number_has_its_keyword() {
+        for n in 0..=20 {
+            assert_eq!(cursor_to_u8(cursor_from_u8(n)), if n < 15 { n } else { 0 });
+        }
     }
 
     #[test]

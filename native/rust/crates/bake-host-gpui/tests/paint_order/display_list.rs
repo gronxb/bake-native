@@ -1,5 +1,5 @@
 //! Read literal wire words independently of the recorder.
-use bake_core::{doc::Doc, events::hit_test, node::Node, style_keys::HANDLER_PRESS, tags::Tag};
+use bake_core::{doc::Doc, events::hit_test, node::Node, style_keys::{HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT, HANDLER_PRESS}, tags::Tag};
 use bake_host::{
     NativeHostConfig,
     paint::{PaintItem, PaintSpan},
@@ -201,6 +201,32 @@ fn flattened_slots_keep_their_offsets_clips_focus_and_hit_target() {
             assert_eq!(b.clip_rect.unwrap().w, if flat { 300. } else { 100. });
             assert_eq!(hit_test(root, &d.overlays, 60., 40.), target);
             assert_eq!(hit_test(root, &d.overlays, 120., 40.) == target, flat);
+        }
+    }
+}
+
+/// `onLayout` hears no input, so it does not cost the box a paint node of its own (#901).
+#[test]
+fn a_box_that_only_onlayout_observes_stays_flat() {
+    let mut d = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+    unsafe {
+        d.load_stylesheet("body {margin:0} .box {width:100px;height:80px;background:red}");
+        let root = d.root;
+        let panel = append(&mut d, root, "box");
+        for (handlers, flat) in [
+            (0, true),
+            (HANDLER_LAYOUT, true),
+            (HANDLER_PRESS, false),
+            (HANDLER_PARENT_LAYOUT, true),
+            (HANDLER_PARENT_LAYOUT | HANDLER_PRESS, false),
+            (HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT, true),
+            (HANDLER_LAYOUT | HANDLER_PRESS, false),
+            (HANDLER_LAYOUT, true),
+        ] {
+            d.set_handlers(panel, handlers);
+            d.commit(300., 240.);
+            let id = GpuiNativeHost::view_from_raw((*panel).view);
+            assert_eq!(d.host.view(id).unwrap().is_flat(), flat, "handlers {handlers}");
         }
     }
 }

@@ -31,7 +31,29 @@ public final class SqliteModule: SqliteSpec, @unchecked Sendable {
 
   public init(baseDirectory: URL? = nil) {
     self.baseDirectory = baseDirectory
+    #if os(macOS)
+    let own = AppDirectories.current
+    ownFolders = [own.documents, own.cache, own.temporary, own.databases]
+    #endif
   }
+
+  #if os(macOS)
+  private let ownFolders: [URL]
+
+  /// Tests give the folders of the app.
+  init(ownFolders: [URL]) {
+    baseDirectory = nil
+    self.ownFolders = ownFolders
+  }
+
+  /// All apps kept their databases in one folder before. Which app a file there belongs to is not known, so
+  /// `bake dev` only names it, the one time that the new file is not there yet.
+  static func noteOfMove(from old: URL, to new: URL, exists: (URL) -> Bool) -> String? {
+    guard !exists(new), exists(old) else { return nil }
+    return "Sqlite.open: this app's databases are now in \(new.deletingLastPathComponent().path). The folder that all "
+      + "apps shared before has a database with this name. If it is this app's, move it or open it by its path: \(old.path)"
+  }
+  #endif
 
   deinit {
     lock.lock()
@@ -46,6 +68,18 @@ public final class SqliteModule: SqliteSpec, @unchecked Sendable {
       }
       entry.lock.unlock()
     }
+  }
+
+  /// Where a database without a path is. Nothing is created or read here.
+  var databaseDirectory: URL {
+    if let baseDirectory { return baseDirectory }
+    #if os(macOS)
+    return AppDirectories.current.databases
+    #else
+    let baseDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    return baseDir.appendingPathComponent("bakenative-sqlite", isDirectory: true)
+    #endif
   }
 
   private static func validateDatabaseName(_ name: String) throws {
@@ -72,21 +106,26 @@ public final class SqliteModule: SqliteSpec, @unchecked Sendable {
     let path: String
     if name == ":memory:" || name.hasPrefix("/") {
       path = name
+      #if os(macOS)
+      // The app's Documents folder, for example, may not be there yet.
+      try? AppDirectories.create(ownFolders, for: URL(fileURLWithPath: name))
+      #endif
     } else {
-      let dbDir: URL
-      if let baseDirectory {
-        dbDir = baseDirectory
-      } else {
-        let baseDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-          ?? FileManager.default.temporaryDirectory
-        dbDir = baseDir.appendingPathComponent("bakenative-sqlite", isDirectory: true)
-      }
+      let dbDir = databaseDirectory
       do {
         try FileManager.default.createDirectory(at: dbDir, withIntermediateDirectories: true)
       } catch {
         throw BakeNativeModuleError(code: "E_FAILED", "Sqlite.open: \(error.localizedDescription)")
       }
-      path = dbDir.appendingPathComponent(name).path
+      let file = dbDir.appendingPathComponent(name)
+      path = file.path
+      #if os(macOS)
+      if baseDirectory == nil, AppDirectories.isDevelopment,
+         let old = AppDirectories.current.sharedDatabases?.appendingPathComponent(name),
+         let note = Self.noteOfMove(from: old, to: file, exists: { FileManager.default.fileExists(atPath: $0.path) }) {
+        AppDirectories.warn(note)
+      }
+      #endif
     }
 
     var db: OpaquePointer?

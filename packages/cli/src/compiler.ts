@@ -24,6 +24,9 @@ export {
   targetSides,
   SUPPORT,
   UI_COMPONENTS,
+  UI_ROOT,
+  SWIFT_UI_TARGETS,
+  swiftClassMessage,
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
 } from '@bake-native/compiler';

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { onTestFinished, test } from 'vitest';
 import { createMockHost } from './mock-host.js';
 import { createSignalSession } from './signal-driver.js';
-import { flushNodeLayoutListeners, readParentLayoutBox, sameLayoutBox } from './layout-events.js';
+import { createLayoutRounds, flushNodeLayoutListeners, readParentLayoutBox, sameLayoutBox } from './layout-events.js';
 
 test('readParentLayoutBox prefers untransformed layoutFrame and falls back to rect delta', () => {
   const rec = { handle: 'child', parent: { handle: 'parent' } };
@@ -245,4 +245,51 @@ test('a throwing layout listener leaves the box retryable and lets later listene
   flush();
   flush();
   assert.deepEqual(calls, [1, 2, 1, 2]);
+});
+
+test('a box that is hidden and shown again tells the app only about another size', () => {
+  let box = { x: 0, y: 0, width: 100, height: 40 };
+  const rec: any = { id: 1, handle: 'box', listeners: new Map([['layout', new Set([1])]]) };
+  const heights: number[] = [];
+  const show = (height: number) => {
+    box = height ? { x: 0, y: 0, width: 100, height } : { x: 0, y: 0, width: 0, height: 0 };
+    flushNodeLayoutListeners({
+      bn: { rect: () => box },
+      layoutListeners: new Set([rec]),
+      root: { dispatchEvent: (_id: number, event: any) => heights.push(event.nativeEvent.layout.height) },
+      boundElementFn: undefined,
+      isDisposed: () => false,
+    });
+  };
+  for (const height of [40, 0, 40]) show(height);
+  assert.deepEqual(heights, [40]);
+  for (const height of [0, 60]) show(height);
+  assert.deepEqual(heights, [40, 60]);
+});
+
+test('100 changed boxes are read 100 times, and siblings look for their depth once', () => {
+  let reads = 0;
+  let steps = 0;
+  let y = 0;
+  const top = {};
+  const parent = Object.defineProperty({}, 'parent', { get: () => ((steps += 1), top) });
+  const bn: any = {
+    localRect: () => ((reads += 1), { x: 0, y, width: 10, height: 10 }),
+    layoutChanges: () => 0,
+  };
+  const recs = Array.from({ length: 100 }, (_, id) => ({
+    id,
+    handle: {},
+    parent,
+    listeners: new Map([['layout', new Set([id])]]),
+  }));
+  let calls = 0;
+  const { tell } = createLayoutRounds({
+    bn,
+    layoutListeners: new Set(recs),
+    elementFn: () => null,
+    isDisposed: () => false,
+  });
+  for (y = 1; y <= 2; y++) tell({ dispatchEvent: () => (calls += 1) });
+  assert.deepEqual([calls, reads, steps], [200, 200, 2]);
 });

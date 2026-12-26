@@ -44,6 +44,17 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTouch
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown(
+    _env: JNIEnv<'_>,
+    _thiz: JClass<'_>,
+    handle: jlong,
+    shortcut: jboolean,
+) {
+    let Some((_held, inst)) = try_hold(handle) else { return };
+    inst.doc.note_key_down(shortcut != JNI_FALSE);
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePreHermesInput<
     'local,
 >(
@@ -328,9 +339,13 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDrain
     if handle == 0 {
         return 0;
     }
+    let (held, inst) = hold_mut(handle);
+    // Nodes that Hermes gave back after a trim. A function further out can still use one: then the next commit frees it.
+    if !held.is_shared() {
+        inst.doc.drain_release_queue();
+    }
     #[cfg(feature = "hermes")]
     {
-        let (_held, inst) = hold(handle);
         let _fonts = inst.services.enter();
         let Some(rt) = &inst.runtime else { return 0 };
         rt.drain_worker_events() as jint
@@ -351,7 +366,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickM
     if handle == 0 {
         return 0;
     }
-    let _held = hold(handle).0;
+    let _outer = hold(handle).0;
     let completions = {
         let (_held, inst) = hold_mut(handle);
         let _fonts = inst.services.enter();
@@ -399,6 +414,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickM
             ],
         );
     }
+    #[cfg(feature = "hermes")]
+    super::instance::report_layout(&_outer);
     let (_held, inst) = hold(handle);
     inst.doc.motion.active_count() as jint
 }
@@ -425,11 +442,11 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeHasAc
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame<'local>(
     _env: JNIEnv<'local>, _thiz: JClass<'local>, handle: jlong, height: jdouble, target: jdouble,
-    inset: jdouble, progress: jdouble, duration: jdouble, phase: jint, visible: jboolean,
+    pan: jdouble, inset: jdouble, progress: jdouble, duration: jdouble, phase: jint, visible: jboolean,
 ) -> jboolean {
     let Some((_held, inst)) = try_hold(handle) else { return JNI_FALSE };
     let _fonts = inst.services.enter();
     inst.doc.keyboard_frame(bake_core::doc::KeyboardFrame {
-        height, target, inset, progress, duration, phase: phase as u8, visible: visible != JNI_FALSE,
+        height, target, pan, inset, progress, duration, phase: phase as u8, visible: visible != JNI_FALSE,
     }).into()
 }

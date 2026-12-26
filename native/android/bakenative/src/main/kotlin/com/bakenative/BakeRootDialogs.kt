@@ -27,6 +27,11 @@ private open class BakeInputDialog(
     theme: Int,
     private val root: BakeNativeRootView,
 ) : Dialog(activity, theme) {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        root.noteKeyDown(event)
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onStart() {
         super.onStart()
         // A window of its own would take the direction of the device.
@@ -466,6 +471,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             }
             if (Build.VERSION.SDK_INT >= 30) {
                 ImeAnimation30.observe(this, this@presentOrUpdateModalDialog)
+                addOnAttachStateChangeListener(BakeImeInsetWatcher(this@presentOrUpdateModalDialog, this))
             } else {
                 addOnAttachStateChangeListener(BakeImeWatcher(this@presentOrUpdateModalDialog, this))
             }
@@ -688,6 +694,9 @@ private fun BakeNativeRootView.placeSheet(sheetView: View, fillsPage: Boolean, n
             clipToPadding = false
             if (Build.VERSION.SDK_INT >= 30) {
                 ImeAnimation30.observe(this, this@placeSheet)
+                // The system moves a floating sheet above the keyboard, so its window's inset goes back to 0 while the
+                // keyboard is open. The insets that such a sheet is given say it once.
+                if (fillsPage) addOnAttachStateChangeListener(BakeImeInsetWatcher(this@placeSheet, this))
             } else {
                 addOnAttachStateChangeListener(BakeImeWatcher(this@placeSheet, this))
             }
