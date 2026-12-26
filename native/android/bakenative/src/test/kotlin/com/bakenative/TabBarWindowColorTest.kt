@@ -64,6 +64,7 @@ class TabBarWindowColorTest {
 
     @After
     fun tearDown() {
+        ShadowRootWithModal.show(root, null)
         root.nativeHandle = 0L
         root.destroy()
         ShadowRootWithModal.reset()
@@ -145,6 +146,44 @@ class TabBarWindowColorTest {
         assertEquals(Color.TRANSPARENT, window.navigationBarColor)
         root.ignoresSafeArea = false
         checkBars("between the system bars", lightTab)
+    }
+
+    @Test
+    fun theKeyboardCoversTheTabBarUntilItCloses() {
+        bar().setBackgroundColor(darkTab)
+        root.onAfterNativeMutation()
+        checkBars("before the keyboard", darkTab, View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
+        root.imeBottomInsetPx = 400
+        checkBars("keyboard open", Color.WHITE)
+        root.imeBottomInsetPx = 0
+        checkBars("keyboard closed", darkTab, View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
+    }
+
+    @Test
+    fun aTranslucentBarShowsThePageUnderItOnce() {
+        val tab = bar()
+        tab.setBackgroundColor(Color.argb(128, 0, 0, 0))
+        root.onAfterNativeMutation()
+        checkBars("half black over white", Color.rgb(127, 127, 127), View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
+        tab.alpha = 0.5f
+        root.onAfterNativeMutation()
+        checkBars("quarter black over white", Color.rgb(191, 191, 191))
+    }
+
+    @Test
+    fun aModalKeepsItsTransparentBarsAndThePageIcons() {
+        val content = root.host.createView(VIEW_KIND_VIEW)
+        root.host.insertChild(root.pageScrollView, content, 0)
+        val tab = bar()
+        root.onAfterNativeMutation()
+        ShadowRootWithModal.show(root, content)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        val modal = checkNotNull(root.modalState.dialog?.window)
+        tab.setBackgroundColor(darkTab)
+        root.onAfterNativeMutation()
+        assertEquals(Color.TRANSPARENT, modal.statusBarColor)
+        assertEquals(Color.TRANSPARENT, modal.navigationBarColor)
+        assertEquals(BakeBarIcons.DARK, BakeBarIcons.of(modal))
     }
 
     @Test
