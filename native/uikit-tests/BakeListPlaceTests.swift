@@ -175,7 +175,7 @@ final class BakeListPlaceTests: XCTestCase {
   func testTheListIsWhereChromiumHasIt() throws {
     let table = try table()
     let zero = try zeroTable()
-    XCTAssertEqual([table.cases.count, zero.cases.count], [59, 27])
+    XCTAssertEqual([table.cases.count, zero.cases.count], [59, 30])
     XCTAssertEqual(table.viewport, zero.viewport, "SETUP")
     for c in table.cases + zero.cases {
       let got = offset(after: c, viewport: table.viewport, keep: c.keep)
