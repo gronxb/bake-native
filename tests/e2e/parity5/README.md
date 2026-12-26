@@ -82,6 +82,18 @@ rules:
   **Limit:** `vh` and the other viewport units then measure the window, where the host measures
   the root. A page that uses them can differ for that reason alone; the report's notes name the
   elements that do.
+  The four cells whose page does (`full-window.ts`) run with the system's bars hidden, on iOS and
+  Android: the root is then the window, and one viewport is right for both. The report says so
+  (`systemBars: hidden`). Android fades the bars out for 1.5 s, so the runner captures once their part of
+  the display stands still, and the cell is red if that takes longer than 10 s. **Limit:** a page that
+  itself comes to rest during that wait is not reported; one that still moves after it is ("native screen
+  not still"). On an emulator Android's "Viewing full screen" message is off for these cells only, and the
+  setting is put back after each. If the root is not exactly the window, or the window is not a whole number
+  of CSS px, the cell is red with "not judged". A smaller root is tested on the devices
+  (`tests/e2e/platform/catalog/offset-card.e2e.ts`).
+  Android's `phone-native` size (2.625x) gets a display of 1029×2058 px for these cells only, which is
+  392×784 CSS px; the report names it (`displayPx`), and the device's own size is back after each cell.
+  Android 9 pictures the whole screen, not the display that was set: these cells are "not judged" there.
 - A custom native view that holds elements of the app is masked only where none of them is: what is
   left of its box is what it draws itself. Its elements are compared as anywhere else, and the report
   lists them (`comparedInside`), because a fault there was hidden before and is not a new one. A
@@ -141,7 +153,9 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
   Older dumps can be judged wrong both ways: between unequal paddings a centered box reads as start or end, so
   its right place fails and a control drawn at that side passes. Capture again before using such a cell as proof.
   A control elsewhere is reported as "platform control in the wrong place". A label beside a larger control may
-  move both ways at once, by exactly the added width of that one control and to the center of the row it made taller
+  move both ways at once, by exactly the added width of that one control and to the center of the row it made taller.
+  The switch of iOS 26 is wider and lower than the web's (63 x 28 for 51 x 31 px). Only a control with exactly these
+  two sizes may move its label that way in a row it made lower
 - boxes Chromium does not show (`display: none` on the element or an ancestor, or a control of 0 × 0): any
   native box with an area there is a difference. An empty native control under `display: none` has no place to
   compare; the report names it, and its children are still checked
@@ -176,14 +190,14 @@ the cell fails with `drawn lines`, whatever Chromium has. They are not compared 
 
 | Target | Text | Who breaks the lines that are drawn | `drawnLines` |
 | --- | --- | --- | --- |
-| Android | plain text, and paragraphs with inline children but no inline box | the host, again (`StaticLayout`, or one direct line) | yes |
+| Android | plain text, and paragraphs with a joined (Arabic) word that has two texts in it | the host, again (`StaticLayout`, or one direct line) | yes |
 | Android | field value | the host, again (`EditText`) | yes |
 | Android | field placeholder | the host, again | no: Android keeps that layout private |
-| iOS | plain text | the host, again (CoreText, while drawing) | no: the lines are not kept |
-| iOS | justified text, and paragraphs with inline children but no inline box | the host, again (`UILabel`) | no: it has no line count |
+| iOS | plain text | the host, again (CoreText, while drawing) | yes |
+| iOS | justified text, and paragraphs with a joined (Arabic) word that has two texts in it | the host, again (`UILabel`) | no: it has no line count |
 | iOS | text fields | the host, again (`UITextView`, `UITextField`) | no: `UITextView` lays out only the visible part |
-| iOS, Android | paragraphs with an inline box (padding, border or background) or an ellipsis from the core | the core: its lines are drawn directly | no |
-| macOS, Windows | paragraphs with inline children, text of several strings (`{count} items`) | the core: its lines are drawn directly | `coreLines` instead |
+| all | every other paragraph with inline children | the core: its lines are drawn directly | `coreLines` instead |
+| macOS, Windows | text of several strings (`{count} items`) | the core: its lines are drawn directly | `coreLines` instead |
 | macOS, Windows | plain text | the host, again (while painting) | yes |
 | macOS, Windows | text fields | the host, at line feeds only | yes |
 | macOS, Windows | a box with several texts, such as `::before` and its own | the host, each text again | `drawnTexts`: for each text the lines drawn and the lines the core laid out |
@@ -295,7 +309,12 @@ one difference parity5 accepts, and only where it can be told apart from everyth
   keep their pixels, and only when both dumps record `paints` for every box of the layer
   (`layer-paint.ts`). A box without `paints` counts as painting, and the whole layer keeps its
   pixels: a native dump saved before the core recorded `paints` (`dump_paints.rs`) is judged that
-  way.
+  way. A layer that only dims the text (the backdrop of a dialog with the dialog on it, #449) does
+  not cut it either: the glyphs are judged in the dimmed colour (`overlays`). Its own box must be one
+  plain translucent colour over the whole text box, the same colour and place in both dumps, with
+  square corners, opacity 1 and no image, filter or transform. **Limit:** dark letters that a host
+  forgets to dim, on a light page, can stay inside the ink and colour limits (#1d1d1f on #d9f0df under
+  20 % black: ink ×0.962). The page around them is still exact, and light letters fail (ink ×1.149).
 - **Colour.** Each native glyph pixel must be a mix of the background under it (from the no-glyph
   capture) and the node's colour: per-channel coverage within [-0.15, 1.15], spread ≤ 0.3.
 - **Amount.** Per text node, native ink / Chromium ink within `inkRatio[smoothing]`.
@@ -324,7 +343,10 @@ of 0.5 (−0.36 passes, −0.52 fails). A 1 px shift either way fails.
 `rejudge.ts --out <dir> <cell dir>...` judges saved cells again with the current comparator
 (Chromium renders the reference again, with the no-glyph capture). Use it to calibrate a
 platform's bounds from captures of another run or machine (Chromium on the platform the reference
-is for), and to check that captures of a known difference still fail. The same as an e2e run,
+is for), and to check that captures of a known difference still fail. It gives the judge what the leg
+gave it: the scroll or action state from the cell's name, the first frame, the second capture and what
+the host reported (`saved-cell.ts`). `report.notStored` names what a pruned folder lacks, and a cell it
+cannot judge is `NOT JUDGED`, neither passed nor failed. The same as an e2e run,
 one test per cell through `expectParity` (`@bake-native/testing/parity`, the comparator and pass / fail
 rule of the legs): `PARITY5_SAVED=<cell dir or a directory of cells>,... pnpm --filter
 @bake-native/e2e-tests parity5:rejudge` (`rejudge.e2e.ts`; verdicts in `.e2e/parity5/rejudged/`).
@@ -443,7 +465,7 @@ configuration, so the measured launch's snapshot already uses them).
 | text size | default (L), accessibility L | — (no Dynamic Type) | — | — (font scale 1) | — (CSS text does not scale with Dynamic Type; the native cells at large text are compared with the same reference) |
 | width | phone (the simulator; the brownfield app is iPhone-only and no iPad simulator exists) | phone 390×844, tablet 820×1180, desktop 1280×800 windows | the same three client sizes, at the machine's DPI | the same three sizes at 2x (`wm size` / `wm density 320`), plus phone-native 392×784 at the AVD's 2.625x | the native viewport |
 | phase | snapshot frame, hydrated | hydrated | snapshot frame, hydrated | snapshot frame, hydrated | — |
-| variants | all | all | all but swift-ui (SwiftUI only exists on Apple: not applicable) | all but swift-ui (n/a) | — |
+| variants | all | all but swift-ui (SwiftUI is drawn on iOS only: not applicable) | all but swift-ui (n/a) | all but swift-ui (n/a) | — |
 
 `app-inline` opens `screens/Inline.tsrx` first in a copy of `examples/app`. It uses
 nested Text runs, an explicit newline and a wrapping row of tags. `screens/Inline.css`

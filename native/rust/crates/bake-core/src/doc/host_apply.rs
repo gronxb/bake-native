@@ -49,6 +49,9 @@ impl<H: NativeHostConfig> Doc<H> {
             stats.host_calls += self.detach_view(node);
         }
         (*node).applied.place = PagePlace::ORIGIN;
+        // The frame says "empty" from here on. The drawing does not: no ring equals this one, so a box that comes
+        // back empty is drawn again.
+        (*node).paint_ring.0 = f32::NAN;
         self.sync_frame(node, Frame::default(), Frame::default(), lifted, stats);
         self.clear_skipped_children(node, true, stats);
     }
@@ -116,6 +119,11 @@ impl<H: NativeHostConfig> Doc<H> {
 
         let vk = (*node).effective_view_kind();
         let (old_frame, old_place) = ((*node).applied.frame, (*node).applied.place);
+        if !old_place.is_some() {
+            // New, or drawn by its paragraph until now: a view of its own knows none of the changes since then.
+            (*node).dirty |= DIRTY_INITIAL;
+            dirty = (*node).dirty;
+        }
         let grid = self.layout.grid();
 
         // Always update applied.frame even for Rust-direct hosts (like GPUI) that leave callbacks None.
@@ -128,6 +136,7 @@ impl<H: NativeHostConfig> Doc<H> {
         // parent-relative, but the host frame and scroll origin start at the window.
         let window_modal = self.overlays.modal_viewport().is_some() && self.overlays.in_window(node);
         let snapped_origin = if window_modal { (0., 0.) } else { snapped_origin };
+        let is_top_layer = self.overlays.is_open(node);
         // The parent has its place already.
         let place_at = |offset| if is_list_slot { PagePlace::ORIGIN } else { (*(*node).parent).applied.place.at(offset) };
         let (my_frame, my_place, my_snapped_origin, emit_frame) = if (*node).is_root {
@@ -142,7 +151,6 @@ impl<H: NativeHostConfig> Doc<H> {
         } else if hidden {
             (Frame::default(), PagePlace::ORIGIN, (0., 0.), Frame::default())
         } else if layout_ran || (dirty & DIRTY_LAYOUT) != 0 || text_width.is_some() {
-            let is_top_layer = self.overlays.is_open(node);
             let (mut raw, from_block) = self.layout.placed((*node).layout_id);
             if !layout_ran && let Some(width) = text_width {
                 raw.w = width;
@@ -157,7 +165,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 offset.0 += f64::from(grid.device(self.root_rtl_shift));
             }
             let rel = Frame { x: grid.exact(offset.0) as f32, y: grid.exact(offset.1) as f32, ..raw };
-            let place = place_at(offset);
+            // A row of a List counts from its own corner, so the place of the parent cannot lead to the page.
+            // A top layer needs no parent: its containing block is the page or the window.
+            let place = if is_top_layer { PagePlace::ORIGIN.at(from_block) } else { place_at(offset) };
             if is_list_slot {
                 let sw = snap_edge(rel.w, self.dpr).max(0.0);
                 let sh = snap_edge(rel.h, self.dpr).max(0.0);
@@ -175,7 +185,14 @@ impl<H: NativeHostConfig> Doc<H> {
                     ((snap::snap_sum(ax + f64::from(rel.w), self.dpr) - sx).max(0.0),
                      (snap::snap_sum(ay + f64::from(rel.h), self.dpr) - sy).max(0.0))
                 };
-                let ef = Frame { x: sx - snapped_origin.0, y: sy - snapped_origin.1, w, h };
+                // The view of a layer without a window starts in its parent.
+                let (vx, vy) = if is_top_layer && !window_modal {
+                    let (x, y) = place_at(offset).css(grid);
+                    (snap::snap_sum(x, self.dpr), snap::snap_sum(y, self.dpr))
+                } else {
+                    (sx, sy)
+                };
+                let ef = Frame { x: vx - snapped_origin.0, y: vy - snapped_origin.1, w, h };
                 (rel, place, (sx, sy), ef)
             }
         } else {
@@ -184,12 +201,18 @@ impl<H: NativeHostConfig> Doc<H> {
             if is_list_slot {
                 (uf, old_place, (0.0, 0.0), sf)
             } else {
-                let sx = snapped_origin.0 + sf.x;
-                let sy = snapped_origin.1 + sf.y;
-                (uf, old_place, (sx, sy), sf)
+                let corner = if is_top_layer {
+                    self.snapped_origin(node)
+                } else {
+                    (snapped_origin.0 + sf.x, snapped_origin.1 + sf.y)
+                };
+                (uf, old_place, corner, sf)
             }
         };
 
+        if dirty & DIRTY_HANDLERS != 0 {
+            inline_text::refresh_handlers(node);
+        }
         // `onLayout` tells the place in the page, where a box moves with its ancestors. `onParentLayout` tells the
         // place inside the parent. Rows of a List start at the origin: scrolling places them.
         let at_origin = (*node).is_root || is_list_slot;
@@ -262,9 +285,9 @@ impl<H: NativeHostConfig> Doc<H> {
         let resized = (*node).applied.frame.is_some_and(|old| {
             old.w != exact_frame.w || old.h != exact_frame.h
         });
-        let paint_resized = (*node).applied.snapped_frame.is_some_and(|old| {
+        let paint_resized = (*node).applied.snapped_frame.is_none_or(|old| {
             old.w != emit_frame.w || old.h != emit_frame.h
-        });
+        }) || (*node).paint_ring.0.is_nan();
         (*node).applied.place = my_place;
         if !(*node).is_root {
             self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);
@@ -348,6 +371,19 @@ impl<H: NativeHostConfig> Doc<H> {
 
         if !(*node).is_root && !(*node).view.is_null() {
             let view = (*node).view;
+            // Each visit computes them, also one without a layout: the text may only have moved.
+            let snapped_insets = if H::DRAWS_IN_SNAPPED_FRAMES && vk == VIEW_KIND_TEXT {
+                snap::snapped_insets(my_place.css(grid), (my_frame.w, my_frame.h), self.dpr)
+            } else {
+                [0.0; 4]
+            };
+            let old_insets = std::mem::replace(&mut (*node).applied.snapped_insets, snapped_insets);
+            let insets_moved = old_insets != snapped_insets;
+            // Inline boxes are rounded from the snapped corner, so they follow its top and left. Pieces of text do
+            // not: the host adds the insets, which it gets anyway.
+            inline_changed |= insets_moved
+                && (*node).paragraph.as_ref().is_some_and(|p| !p.box_paint.is_empty())
+                && (old_insets[0], old_insets[3]) != (snapped_insets[0], snapped_insets[3]);
             // Compute sticky/fixed constraint upfront. Clear obsolete constraints BEFORE `set_visual`
             // so native hosts drop sticky Z floors before resetting `translationZ`/`zPosition` to 0.
             let sticky = if window_modal
@@ -430,13 +466,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.host_calls += 1;
             }
 
-            // Each visit computes them, also one without a layout: the text may only have moved.
-            let snapped_insets = if H::DRAWS_IN_SNAPPED_FRAMES && vk == VIEW_KIND_TEXT {
-                snap::snapped_insets(my_place.css(grid), (my_frame.w, my_frame.h), self.dpr)
-            } else {
-                [0.0; 4]
-            };
-            self.apply_content(node, vk, dirty, my_in_scroll, snapped_insets, stats);
+            self.apply_content(node, vk, dirty, my_in_scroll, insets_moved, stats);
 
             // Install active constraints after the visual and frame have been applied.
             if let Some(sc) = &sticky {
@@ -460,6 +490,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if vk == VIEW_KIND_SCROLL && self.keyboard.scrolls(node) {
                 eff_handlers |= crate::style_keys::HANDLER_KEYBOARD_SCROLL;
             }
+            eff_handlers &= !crate::style_keys::HANDLER_BUTTON;
             if (dirty & (DIRTY_HANDLERS | DIRTY_STYLE | DIRTY_VISUAL)) != 0
                 || (*node).applied.handlers != Some(eff_handlers)
             {
@@ -569,6 +600,10 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         (*node).applied.has_lift_candidate = has_candidate;
         self.attach_host_children(node, stats);
+        // The children have their new places, so the host knows its content too.
+        if layout_ran && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
+            self.limit_scroll(node);
+        }
 
         (*node).dirty = 0;
     }

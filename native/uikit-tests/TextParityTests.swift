@@ -242,6 +242,23 @@ final class TextParityTests: XCTestCase {
     )
   }
 
+  /// The core sends 2 for a cut text whose font has no "…". The host cuts the text for that value too.
+  func testTextWhoseFontHasNoEllipsisStillEndsInASign() {
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 100, height: 18))
+    var meta = bake_text_meta()
+    meta.argb = 0xFF00_0000
+    meta.font_size = 13
+    meta.weight = 400
+    meta.max_lines = 1
+    meta.text_overflow = 2
+    meta.line_height = 18
+    label.applyText("A text that is much too long for its box", meta: meta)
+    label.applyFrame(CGRect(x: 0, y: 0, width: 100, height: 18))
+
+    let displayed = label.attributedText?.string ?? label.text ?? ""
+    XCTAssertTrue(displayed.hasSuffix("…") || displayed.hasSuffix("..."), "no sign in: \(displayed)")
+  }
+
   /// Blink shapes an inserted ellipsis (`-webkit-line-clamp` / `text-overflow: ellipsis`) on its own
   /// with script Common (DFLT), selecting BakeParitySans's cmap glyph 205 (midline dots "⋯").
   /// CoreText shapes U+2026 with Latin `locl`, substituting glyph 496 (baseline dots, ~4 CSS px lower).

@@ -14,6 +14,7 @@ private final class TextCallbackCalls {
     var weight: UInt16
     var italic: UInt8
     var numeric: UInt8 = 0
+    var text = ""
   }
   var ellipsis: [Font] = []
   var advances: [Font] = []
@@ -256,6 +257,48 @@ final class BakeInlinePaintTests: XCTestCase {
     }
   }
 
+  /// The core cuts nothing here and sends 0 for the sign. The pieces are the whole text, with its shadow, with a clamp
+  /// and without one.
+  func testAParagraphThatIsNotCutHasNoSignAndKeepsItsShadow() throws {
+    for clamp in ["", "display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4"] {
+      try checkNoSignAndAShadow(clamp)
+    }
+  }
+
+  private func checkNoSignAndAShadow(_ clamp: String) throws {
+    let css = """
+      .p { width: 120px; font-family: Probe; font-size: 16px; line-height: 26px; overflow: hidden; color: black;
+           text-shadow: 0 6px 0 red; \(clamp) }
+      .pill { color: blue }
+      """
+    try withParagraph(css, lead: "one two ", pill: "three four", tail: " five") { label in
+      XCTAssertFalse(label.lastEllipsis)
+      let inline = try XCTUnwrap(label.inlinePaint)
+      XCTAssertGreaterThan(try XCTUnwrap(inline.fragments.map(\.line).max()), 0, "SETUP: more than one line")
+      XCTAssertFalse(inline.fragments.contains(where: \.isEllipsis))
+      XCTAssertEqual(label.attributedText?.string, "one two three four five")
+      let width = Int(label.bounds.width), height = Int(label.bounds.height)
+      let pixels = try render(label, width: width, height: height)
+      XCTAssertTrue(
+        stride(from: 0, to: pixels.count, by: 4).contains { pixels[$0] > 150 && pixels[$0 + 1] < 60 && pixels[$0 + 2] < 60 },
+        "no red ink of the shadow"
+      )
+    }
+  }
+
+  func testAShadowIsDrawnUnderTwoStylesWithoutAClamp() throws {
+    let css = """
+      .p { width: 120px; font-family: Probe; font-size: 16px; line-height: 26px; color: black; text-shadow: 0 6px 0 red }
+      .pill { color: blue }
+      """
+    try withParagraph(css, lead: "one two ", pill: "three four", tail: " five") { label in
+      let pixels = try render(label, width: Int(label.bounds.width), height: Int(label.bounds.height))
+      let ink = stride(from: 0, to: pixels.count, by: 4).map { (pixels[$0], pixels[$0 + 1], pixels[$0 + 2]) }
+      XCTAssertTrue(ink.contains { $0.2 > 150 && $0.0 < 60 && $0.1 < 60 }, "SETUP: the blue text is drawn")
+      XCTAssertTrue(ink.contains { $0.0 > 150 && $0.1 < 60 && $0.2 < 60 }, "no red ink of the shadow")
+    }
+  }
+
   func testInlineEllipsisIsMeasuredAsTheGlyphThatIsDrawn() throws {
     // Bake Parity Sans has a 16px "…" and a 16.95px one for Latin text. "pill" ends at 203.64px
     // of 220px, so it stays only beside the first one. Chromium keeps it.
@@ -284,11 +327,14 @@ final class BakeInlinePaintTests: XCTestCase {
     let calls = TextCallbackCalls()
     let doc = try XCTUnwrap(root.core)
     bake_native_doc_set_hooks(doc, Unmanaged.passUnretained(calls).toOpaque(), nil, nil, nil)
-    let ellipsis: BakeNativeEllipsisWidth = { ctx, family, count, size, weight, italic, numeric, w in
+    let ellipsis: BakeNativeEllipsisWidth = { ctx, family, count, text, length, size, weight, italic, numeric, w in
       guard let ctx, let w else { return false }
       let names = BakeCStringWriter.decodeUTF8(family, length: count)
       Unmanaged<TextCallbackCalls>.fromOpaque(ctx).takeUnretainedValue().ellipsis.append(
-        .init(families: names, size: size, weight: weight, italic: italic, numeric: numeric)
+        .init(
+          families: names, size: size, weight: weight, italic: italic, numeric: numeric,
+          text: BakeCStringWriter.decodeUTF8(text, length: length)
+        )
       )
       w.pointee = 23
       return true
@@ -329,7 +375,7 @@ final class BakeInlinePaintTests: XCTestCase {
     let field = try add(5, "field", nil, to: column)
     _ = bake_native_doc_commit(doc, 320, 480)
 
-    XCTAssertEqual(calls.ellipsis.first, .init(families: "Probe", size: 17, weight: 700, italic: 1, numeric: 8))
+    XCTAssertEqual(calls.ellipsis.first, .init(families: "Probe", size: 17, weight: 700, italic: 1, numeric: 8, text: "…"))
     XCTAssertEqual(calls.advances.first, .init(families: "Probe", size: 17, weight: 700, italic: 1))
     let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(paragraph))) as? BakeText)
     let drawn = try XCTUnwrap(label.inlinePaint?.fragments.first { $0.isEllipsis })
@@ -528,7 +574,14 @@ final class BakeInlinePaintTests: XCTestCase {
 
     commit()
     let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(outer))) as? BakeText)
-    XCTAssertNil(label.inlinePaint)
+    // The label has the core's pieces of text with and without a background.
+    func checkTextAlone() throws {
+      let inline = try XCTUnwrap(label.inlinePaint)
+      XCTAssertEqual(inline.boxes.count, 0)
+      XCTAssertEqual(inline.fragments.count, 2)
+      XCTAssertEqual(inline.runs.map(\.text), ["before ", "pill"])
+    }
+    try checkTextAlone()
 
     for _ in 0..<2 {
       setClass(span, "pill")
@@ -539,13 +592,13 @@ final class BakeInlinePaintTests: XCTestCase {
 
       setClass(span, "")
       commit()
-      XCTAssertNil(label.inlinePaint)
+      try checkTextAlone()
       XCTAssertEqual(label.attributedText?.string, "before pill")
     }
 
     setClass(outer, "outer green")
     commit()
-    XCTAssertNil(label.inlinePaint)
+    try checkTextAlone()
     XCTAssertEqual(label.lastVisual?.bg_argb, 0xff00_ff00)
 
     // A flex container is no paragraph and gets a plain view. The label that follows it is a new one.

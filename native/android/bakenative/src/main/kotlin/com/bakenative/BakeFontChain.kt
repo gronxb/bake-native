@@ -47,32 +47,41 @@ internal class BakeFontChain private constructor(
     private val whole: BakeResolvedFont? =
         if (fonts[first].isDefault) null else BakeResolvedFont(fonts[first].family, fonts[first].typeface!!)
 
-    /** Null when the whole text is drawn in the app's default font. */
-    fun resolve(text: String): BakeResolvedFont? {
+    /** The CSS "first available font". Null when no font of the list may draw a space: then it is the default font. */
+    val firstAvailable: BakeListedFont? get() = fonts[first].takeIf { it.hasSpace }
+
+    /** The font of the sign of a cut text, whose character is [codePoint]. Null: the app's default font. */
+    fun signTypeface(codePoint: Int): Typeface? {
+        val font = fonts.firstOrNull { it.glyphs.has(codePoint) && it.isUsable } ?: firstAvailable
+        return if (font == null || font.isDefault) null else font.typeface
+    }
+
+    /** The fonts of the part from [from] to [to]. Null when all of it is drawn in the app's default font. */
+    fun resolve(text: CharSequence, from: Int, to: Int): BakeResolvedFont? {
         if (fonts.size == 1) return whole
-        var at = 0
-        while (at < text.length) {
-            val codePoint = text.codePointAt(at)
-            if (fontOf(text, at, codePoint, first) != first) return split(text)
+        var at = from
+        while (at < to) {
+            val codePoint = Character.codePointAt(text, at)
+            if (fontOf(text, from, at, codePoint, first) != first) return split(text, from, to)
             at += Character.charCount(codePoint)
         }
         return whole
     }
 
-    private fun fontOf(text: String, at: Int, codePoint: Int, previous: Int): Int {
-        if (at > 0 && staysWithPrevious(codePoint, text.codePointBefore(at))) return previous
+    private fun fontOf(text: CharSequence, from: Int, at: Int, codePoint: Int, previous: Int): Int {
+        if (at > from && staysWithPrevious(codePoint, Character.codePointBefore(text, at))) return previous
         for (i in fonts.indices) if (fonts[i].glyphs.has(codePoint) && fonts[i].isUsable) return i
         return first
     }
 
-    private fun split(text: String): BakeResolvedFont {
+    private fun split(text: CharSequence, from: Int, to: Int): BakeResolvedFont {
         val runs = ArrayList<BakeFontRun>()
-        var start = 0
+        var start = from
         var current = first
-        var at = 0
-        while (at < text.length) {
-            val codePoint = text.codePointAt(at)
-            val font = fontOf(text, at, codePoint, current)
+        var at = from
+        while (at < to) {
+            val codePoint = Character.codePointAt(text, at)
+            val font = fontOf(text, from, at, codePoint, current)
             if (font != current) {
                 if (at > start) runs.add(run(text, start, at, fonts[current]))
                 start = at
@@ -80,13 +89,13 @@ internal class BakeFontChain private constructor(
             }
             at += Character.charCount(codePoint)
         }
-        runs.add(run(text, start, text.length, fonts[current]))
+        runs.add(run(text, start, to, fonts[current]))
         val base = fonts[first]
         val typeface = if (base.isDefault) BakeTypefaceCache.get(weight, italic, fontSynthesis) else base.typeface!!
         return BakeResolvedFont(base.family, typeface, runs)
     }
 
-    private fun run(text: String, start: Int, end: Int, font: BakeListedFont) = BakeFontRun(
+    private fun run(text: CharSequence, start: Int, end: Int, font: BakeListedFont) = BakeFontRun(
         start, end,
         if (font.isDefault) BakeTypefaceCache.getForText(text.substring(start, end), weight, italic, fontSynthesis)
         else font.typeface!!,

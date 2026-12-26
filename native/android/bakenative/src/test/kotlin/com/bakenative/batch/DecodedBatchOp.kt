@@ -42,13 +42,14 @@ internal sealed interface DecodedBatchOp {
     data class SetTransform(val view: Long, val transform: DecodedTransform2D, val ox: Float, val oy: Float) : DecodedBatchOp
     data class SetText(val view: Long, val runs: DecodedTextRuns) : DecodedBatchOp
     data class SetTextInsets(
-        val view: Long, val top: Float, val right: Float, val bottom: Float, val left: Float,
+        val view: Long, val top: Float, val right: Float, val bottom: Float, val left: Float, val unbroken: Boolean,
     ) : DecodedBatchOp
     data class SetImage(val view: Long, val image: DecodedImage) : DecodedBatchOp
     data class SetControl(val view: Long, val patch: DecodedControlPatch) : DecodedBatchOp
     data class SetCustom(val view: Long, val payload: DecodedCustomPayload) : DecodedBatchOp
     data class SetSticky(val view: Long, val sticky: DecodedStickyConstraint?) : DecodedBatchOp
     data class SetScrollTo(val view: Long, val x: Float, val y: Float, val animated: Boolean) : DecodedBatchOp
+    data class SetPageHeight(val view: Long, val height: Float) : DecodedBatchOp
     data class SetHandlers(val view: Long, val nodeId: Long, val mask: Int) : DecodedBatchOp
     data class SetA11y(val view: Long, val a11y: DecodedA11y) : DecodedBatchOp
     data class SetFocus(val view: Long, val focused: Boolean) : DecodedBatchOp
@@ -107,8 +108,8 @@ internal class RecordingBatchSink(private val calls: MutableList<DecodedBatchOp>
         calls.add(DecodedBatchOp.SetText(view, runs.copy(insets = runs.insets.copy(), runs = runs.runs.map { it.copy() })))
     }
 
-    override fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float) {
-        calls.add(DecodedBatchOp.SetTextInsets(view, top, right, bottom, left))
+    override fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float, unbroken: Boolean) {
+        calls.add(DecodedBatchOp.SetTextInsets(view, top, right, bottom, left, unbroken))
     }
 
     override fun setImage(view: Long, image: DecodedImage) {
@@ -129,6 +130,10 @@ internal class RecordingBatchSink(private val calls: MutableList<DecodedBatchOp>
 
     override fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean) {
         calls.add(DecodedBatchOp.SetScrollTo(view, x, y, animated))
+    }
+
+    override fun setPageHeight(view: Long, height: Float) {
+        calls.add(DecodedBatchOp.SetPageHeight(view, height))
     }
 
     override fun setHandlers(view: Long, nodeId: Long, mask: Int) {

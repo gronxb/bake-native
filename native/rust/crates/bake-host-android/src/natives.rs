@@ -21,7 +21,6 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeClose();
     fn Java_com_bakenative_BakeNativeRootView_nativeCommit();
-    fn Java_com_bakenative_BakeNativeRootView_nativeContentHeight();
     fn Java_com_bakenative_BakeNativeRootView_nativeCreate();
     fn Java_com_bakenative_BakeNativeRootView_nativeDestroy();
     fn Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent();
@@ -38,6 +37,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadBaked();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet();
+    fn Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown();
     fn Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView();
     fn Java_com_bakenative_BakeNativeRootView_nativeOverlayBackdropArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativeOverlayCount();
@@ -98,7 +98,6 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeClearModalViewport", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport),
             (c"nativeClose", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeClose),
             (c"nativeCommit", c"(JFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeCommit),
-            (c"nativeContentHeight", c"(J)F", Java_com_bakenative_BakeNativeRootView_nativeContentHeight),
             (c"nativeCreate", c"(Lcom/bakenative/BakeViewHost;)J", Java_com_bakenative_BakeNativeRootView_nativeCreate),
             (c"nativeDestroy", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeDestroy),
             (c"nativeDispatchEvent", c"(JJLjava/lang/String;DLjava/lang/Object;)Z", Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent),
@@ -115,6 +114,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),
             (c"nativeLoadBaked", c"(J[B[B)I", Java_com_bakenative_BakeNativeRootView_nativeLoadBaked),
             (c"nativeLoadStylesheet", c"(JLjava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet),
+            (c"nativeNoteKeyDown", c"(JZ)V", Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown),
             (c"nativeOpenSheetView", c"(J)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView),
             (c"nativeOverlayBackdropArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeOverlayBackdropArgb),
             (c"nativeOverlayCount", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeOverlayCount),

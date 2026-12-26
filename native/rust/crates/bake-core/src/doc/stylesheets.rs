@@ -4,6 +4,7 @@ impl DocCore {
     pub(super) fn clear_measurements(&mut self) {
         self.text_cache.invalidate_all();
         self.field_fonts.clear();
+        self.kerning.clear();
     }
 
     /// Notify the document after a font loads or the host changes its default family.
@@ -12,6 +13,7 @@ impl DocCore {
     /// Call on the document thread between commits with a live tree.
     pub unsafe fn invalidate_font_metrics(&mut self) {
         self.clear_measurements();
+        self.forget_signs();
         self.layout_state.invalidate();
         let mut stack = vec![self.root];
         while let Some(node) = stack.pop() {
@@ -24,6 +26,13 @@ impl DocCore {
                 // Taffy also caches intrinsic sizes independently of the host LRU.
                 self.layout.mark_dirty(n.layout_id);
                 mark_dirty(node, DIRTY_LAYOUT | DIRTY_TEXT);
+                // A text field and a spinner get their text style only when it is another one, so the same one goes again.
+                (*node).applied.text_meta = None;
+            }
+            // A field is sent its style only when that differs. The style names the fonts and does not say
+            // which ones the app has by now, so it goes out once more. A text is sent for DIRTY_TEXT.
+            if n.kind == Tag::TextInput {
+                (*node).applied.text_meta = None;
             }
         }
     }
@@ -53,6 +62,7 @@ impl DocCore {
     /// once no stylesheet is left, the `bake-css` styles of nodes back on the direct path.
     unsafe fn stylesheets_changed(&mut self) {
         self.clear_measurements();
+        self.forget_signs();
         if self.css.is_empty() {
             self.mark_all_dirty_reset_css();
         } else {
@@ -118,6 +128,7 @@ impl DocCore {
     }
 
     unsafe fn mark_all_dirty_reset_css(&mut self) {
+        self.child_changes.clear();
         self.layout_state.invalidate();
         unsafe fn walk(n: *mut Node) {
             if n.is_null() {
@@ -133,6 +144,8 @@ impl DocCore {
     }
 
     pub(super) unsafe fn mark_all_dirty(&mut self) {
+        // Until the next commit there may be no index to ask, so later changes would be missing.
+        self.child_changes.clear();
         self.layout_state.invalidate();
         unsafe fn walk(n: *mut Node) {
             if n.is_null() {
@@ -167,10 +180,11 @@ impl DocCore {
     /// (`.open .x`, `.group:hover .x`) and its later siblings' subtrees with sibling
     /// combinators; with `:has()`, every ancestor that can hold one (and their earlier siblings
     /// when a `:has()` argument reaches siblings), with their subtrees when such a compound is
-    /// not a subject (`.row:has(.on) .label`).
+    /// not a subject (`.row:has(.on) .label`). A changed child list: `child_positions`.
     pub(super) unsafe fn invalidate_selectors(&mut self) {
         let Some((index, stale)) = self.css.begin_invalidation() else { return };
         if stale {
+            self.child_changes.clear();
             // New stylesheets, new index: every node is already restyling, and each takes its
             // relational key under the new index, for the changes that come after.
             let mut stack = vec![self.root];
@@ -197,6 +211,11 @@ impl DocCore {
             }
         }
         let mut marks: Vec<(*mut Node, u16)> = Vec::new();
+        // First, as a node without a relational key is new.
+        for &parent in &sources {
+            self.child_changes.mark(parent, index, &mut marks);
+        }
+        self.child_changes.clear();
         for &n in &sources {
             if (*n).is_root {
                 continue;

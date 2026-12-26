@@ -191,6 +191,7 @@ fn main() {
         width,
         height,
         font_scale,
+        dark,
         dev_server,
         launch_report,
         plugins: explicit_plugins,
@@ -305,6 +306,7 @@ fn main() {
         dev_server,
         fresh_state,
         font_scale,
+        dark,
         ..Default::default()
     }) {
         eprintln!("bake_desktop error: {err}");

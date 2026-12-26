@@ -1,11 +1,12 @@
-// The Universal UI elements that web, Android and Windows draw with ui.css
-// (packages/core/src/ui/ui.css). iOS and macOS draw SwiftUI instead (swift-host.js).
+// The Universal UI elements that web, Android, macOS and Windows draw with ui.css
+// (packages/core/src/ui/ui.css). Inside a Host, iOS draws SwiftUI instead (swift-host.js).
 import { TAB_ICONS } from '@bake-native/core/host';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createElement as h } from 'react';
+import { createElement as h, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test, vi } from 'vitest';
+import { stepThroughFields } from '../../../core/test/text-field-focus.ts';
 import { DirectHost } from '../host-target.js';
 import { reactRenderer } from '../native-reconciler.js';
 import { BottomSheet, Picker, PickerItem, Slider, Text } from './elements.js';
@@ -220,19 +221,9 @@ test('macOS Universal UI Slider shares CssSlider both outside and inside Host wh
         h(macUi.Host, null, h(macUi.Slider, { accessibilityLabel: 'Volume', value: 0.4 })),
       ),
     );
-    const macSwiftUi = await import('./swift-ui/index.js');
-    const macDirectSwift = renderToStaticMarkup(
-      h(
-        DirectHost.Provider,
-        { value: true },
-        h(macSwiftUi.Host, null, h(macSwiftUi.Slider, { label: 'Volume', value: 0.4 })),
-      ),
-    );
     assert.match(macOutside, /^<bake-container\b[^>]*class="bake-ui-slider"[^>]*role="slider"/);
     assert.match(macInside, /<bake-container\b[^>]*class="bake-ui-slider"[^>]*role="slider"/);
-    assert.match(macDirectSwift, /<bake-container\b[^>]*class="bake-ui-slider"[^>]*role="slider"/);
     assert.doesNotMatch(macInside, /<swiftui-slider\b|<bake-slider\b/);
-    assert.doesNotMatch(macDirectSwift, /<swiftui-slider\b|<bake-slider\b/);
 
     vi.stubGlobal('__BAKE_TARGET__', 'ios');
     vi.resetModules();
@@ -249,6 +240,133 @@ test('macOS Universal UI Slider shares CssSlider both outside and inside Host wh
     );
     assert.match(iosOutside, /^<bake-slider\b/);
     assert.match(iosInside, /<swiftui-slider\b/);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+test('a Host on macOS holds the shared elements, with their names and states, and no SwiftUI element', async () => {
+  try {
+    const page = async (target: string) => {
+      vi.stubGlobal('__BAKE_TARGET__', target);
+      vi.resetModules();
+      const ui = await import('./index.js');
+      return renderToStaticMarkup(
+        h(
+          ui.Host,
+          { matchContents: true },
+          h(
+            ui.Column,
+            { spacing: 8 },
+            h(ui.Row, null, h(ui.Text, null, 'Settings'), h(ui.Spacer, { flexible: true })),
+            h(ui.Switch, { label: 'Wi-Fi', value: true, onValueChange() {} }),
+            h(ui.Checkbox, { label: 'Terms', value: false, disabled: true, onValueChange() {} }),
+            h(ui.Button, { label: 'Save', onPress() {} }),
+            h(ui.TextInput, { accessibilityLabel: 'Name', defaultValue: 'Kim' }),
+            h(
+              ui.Picker,
+              { accessibilityLabel: 'Theme', selectedValue: 'dark' },
+              h(ui.PickerItem, { label: 'Dark', value: 'dark' }),
+            ),
+          ),
+        ),
+      );
+    };
+    const mac = await page('mac');
+    assert.doesNotMatch(mac, /<swiftui-/);
+    assert.equal(mac, await page('windows'), 'macOS and Windows render the same elements');
+    // The opening tag that has `text`.
+    const tag = (text: string) => (mac.match(/<[^>]+>/g) ?? []).find((t) => t.includes(text)) ?? '';
+    assert.match(tag('role="switch"'), /aria-checked="true"/);
+    assert.match(tag('role="switch"'), /aria-label="Wi-Fi"/);
+    assert.match(tag('role="checkbox"'), /aria-disabled="true"/);
+    assert.match(tag('role="checkbox"'), /aria-label="Terms"/);
+    assert.match(tag('role="button"'), /^<bake-container\b/);
+    assert.match(tag('aria-label="Name"'), /^<bake-textinput\b/);
+    assert.match(tag('aria-label="Theme"'), /^<bake-custom\b/);
+
+    assert.match(await page('ios'), /<swiftui-host\b/);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+test('A multiline TextInput gives its rows by the name of HTML on every target', async () => {
+  try {
+    for (const target of ['web', 'windows', 'mac', 'android', 'ios']) {
+      vi.stubGlobal('__BAKE_TARGET__', target);
+      vi.resetModules();
+      const { TextInput } = await import('./index.js');
+      const field = (props: object) => renderToStaticMarkup(h(TextInput, props));
+      const tag = target === 'web' ? 'textarea' : 'bake-textinput';
+      // The core sizes a text area by `rows`, as a browser does; no target reads another name.
+      assert.match(field({ multiline: true, rows: 3 }), new RegExp(`^<${tag} [^>]*\\brows="3"`), target);
+      for (const props of [{ multiline: true, rows: 3 }, { multiline: true }, {}])
+        assert.doesNotMatch(field(props), /numberoflines/i, target);
+      assert.doesNotMatch(field({ multiline: true }), /\brows=/, target);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+test('KeyboardController reaches the text fields inside a Host on macOS', async () => {
+  try {
+    vi.stubGlobal('__BAKE_TARGET__', 'mac');
+    vi.resetModules();
+    const { DirectHost: MacHost } = await import('../host-target.js');
+    const { Column, Host, TextInput } = await import('./index.js');
+    const commands: any[] = [];
+    const root = reactRenderer.createRoot({
+      id: 'native',
+      events: { classify: (name: string) => ({ type: name.slice(2).toLowerCase(), priority: 'discrete' }) },
+      updates: { classify: () => 'update' },
+      getPublicInstance: (_: unknown, id: number) => ({ id }),
+      prepareBatch: (_: unknown, batch: { commands: any[] }) => ({ apply: () => commands.push(...batch.commands) }),
+    });
+    const Fields = () =>
+      h(
+        MacHost.Provider,
+        { value: true },
+        h(
+          Host,
+          null,
+          h(
+            Column,
+            { spacing: 8 },
+            h(TextInput, { accessibilityLabel: 'Name' }),
+            h(TextInput, { accessibilityLabel: 'City' }),
+          ),
+        ),
+      );
+    root.render(Fields, {});
+    try {
+      stepThroughFields(commands, 'macos', ['Name', 'City']);
+    } finally {
+      root.dispose();
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+test('a Host on iOS lets SwiftUI measure its width with `matchContents` only', async () => {
+  vi.stubGlobal('__BAKE_TARGET__', 'ios');
+  vi.resetModules();
+  try {
+    const ui = await import('./index.js');
+    // What the element gets: markup would hide a `false`, which means "do not measure" to the iOS host.
+    const swiftHost = (props: { matchContents?: boolean }) => {
+      const box = ui.Host(props) as ReactElement<{ children: ReactElement<{ matchContents?: boolean }> }>;
+      return box.props.children.props;
+    };
+    assert.equal(swiftHost({ matchContents: true }).matchContents, true);
+    assert.equal(swiftHost({ matchContents: false }).matchContents, undefined);
+    assert.equal(swiftHost({}).matchContents, undefined);
   } finally {
     vi.unstubAllGlobals();
     vi.resetModules();

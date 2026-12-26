@@ -3,6 +3,7 @@ package com.bakenative
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.ColorDrawable
 import android.os.Debug
 import android.os.SystemClock
@@ -16,6 +17,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.bakenative.elsewhere.ToolbarBars
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The kind of activity that an app of `create-bake-app` has. */
@@ -70,6 +72,10 @@ class CommitAllocationDeviceTest {
         if (view is BakeView && view.width == width) view
         else (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { box(g.getChildAt(it), width) } }
 
+    private fun coloredText(view: View): BakeText? =
+        if (view is BakeText && view.textValue.startsWith("one two ")) view
+        else (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { coloredText(g.getChildAt(it)) } }
+
     private fun lists(view: View): List<BakeRecyclerList> =
         if (view is BakeRecyclerList) listOf(view)
         else (view as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { lists(g.getChildAt(it)) } }.orEmpty()
@@ -106,7 +112,7 @@ class CommitAllocationDeviceTest {
             size.leftMargin = (24 * dp).toInt()
             size.topMargin = (120 * dp).toInt()
             parent.addView(root, size)
-            root.loadBundle(null, (page(page.color) + lists(page.rows) + start).toByteArray(), 280f, 160f)
+            root.loadBundle(null, (pageOf(page) + lists(page.rows) + start).toByteArray(), 280f, 160f)
             root.hydrate()
         }
         SystemClock.sleep(300)
@@ -207,6 +213,56 @@ class CommitAllocationDeviceTest {
         assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, white", WHITE))
     }
 
+    /** The core sends the lines of a paragraph with a clamp. A commit beside it sends nothing for it. */
+    @Test fun besideAParagraphWithAClampTheyAllocateNothingToo() {
+        val page = Page(paragraph = true)
+        assertEquals("bytes that the commit adds to a press", List(BLOCKS) { 0 }, commitsOfPresses("press, paragraph", page))
+        assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, paragraph", page))
+    }
+
+    /** A link in a paragraph of one font: the core sends its lines too, and nothing when only its place changes. */
+    @Test fun aCommitThatMovesAParagraphWithALinkAllocatesNothing() = assertEquals(
+        "bytes that the commit adds to a press", List(BLOCKS) { 0 }, commitsOfPresses("press, link moves", Page(link = "")),
+    )
+
+    /** The same paragraph, drawn in pieces, moves by a part of a device pixel: it gets its new insets and no new paint. */
+    @Test fun aCommitThatMovesAParagraphByAPartOfAPixelAllocatesNothing() =
+        movesByAPartOfAPixel("press, link moves by a part of a pixel", Page(link = "", tall = "60.3px"))
+
+    /** The color changes between two letters that are kerned. The core measures that when the text comes, and never again. */
+    @Test fun aCommitThatMovesAParagraphWithAColorBetweenKernedLettersAllocatesNothing() {
+        val paint = Paint().apply { textSize = 100f }
+        val kerning = paint.measureText("AV") - paint.measureText("A") - paint.measureText("V")
+        assertTrue("SETUP: the font kerns A and V: $kerning", kerning < -1f)
+        val words = "one two A" to "V three"
+        assertEquals(
+            "bytes that the commit adds to a press", List(BLOCKS) { 0 },
+            commitsOfPresses("press, kerned letters move", Page(link = "", words = words)),
+        )
+        movesByAPartOfAPixel("press, kerned letters move by a part of a pixel", Page(link = "", tall = "60.3px", words = words))
+    }
+
+    private fun movesByAPartOfAPixel(name: String, page: Page) {
+        lateinit var text: BakeText
+        var inset = 0f
+        var pieces = false
+        val moved = IntArray(2)
+        val begin = { root: BakeNativeRootView ->
+            text = checkNotNull(coloredText(root))
+            pieces = text.hasInlinePaint
+            inset = text.insetTopPx
+        }
+        val (quiet, commits) = run(name, page, quietFirst = true, begin = begin) { _, button ->
+            button.performClick()
+            if (text.insetTopPx != inset) moved[if (done <= COMMITS * (WARM_UP + BLOCKS)) 0 else 1]++
+            inset = text.insetTopPx
+        }
+        assertTrue("SETUP: drawn in pieces", pieces)
+        assertEquals("SETUP: how often the insets changed", listOf(0, COMMITS * (WARM_UP + BLOCKS)), moved.asList())
+        assertEquals("each block of quiet presses costs the same", 1, quiet.toSet().size)
+        assertEquals("bytes that the commit adds to a press", List(BLOCKS) { 0 }, commits.map { it - quiet[0] })
+    }
+
     private fun aPageAddsNothing(name: String, page: Page, inApp: App? = null) {
         assertEquals("bytes that the page adds to the presses", List(BLOCKS) { 0 }, morePerPress("press, $name", page, inApp))
         assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, $name", page))
@@ -249,8 +305,19 @@ class CommitAllocationDeviceTest {
         Choreographer.getInstance().removeFrameCallback(root.motionFrameCallback)
     }
 
-    /** [rows]: a list for each, with the height of its rows. */
-    private class Page(val color: String = "#101014", val rows: List<Int> = emptyList())
+    /**
+     * [rows]: a list for each, with the height of its rows. [paragraph]: one with a clamp, below the box.
+     * [link]: a paragraph with a coloured word that moves with the box, and what each later press does to the word.
+     * [tall]: the height of the box after each second press. [words]: that paragraph, its second part is the coloured one.
+     */
+    private class Page(
+        val color: String = "#101014",
+        val rows: List<Int> = emptyList(),
+        val paragraph: Boolean = false,
+        val link: String? = null,
+        val tall: String = "60px",
+        val words: Pair<String, String> = "one two " to "three",
+    )
 
     private companion object {
         const val COMMITS = 200
@@ -272,9 +339,9 @@ class CommitAllocationDeviceTest {
         /**
          * A box in a parent that hides what does not fit, so the page keeps its size. The first presses do nothing, and each later one changes the box.
          */
-        fun page(color: String) = """
+        fun pageOf(page: Page) = """
             var root = __bn.root(), page = __bn.create(0), clip = __bn.create(0), box = __bn.create(0), button = __bn.create(0), odd = false, presses = 0;
-            __bn.attr(page, "style", "width: 280px; height: 160px; background-color: $color");
+            __bn.attr(page, "style", "width: 280px; height: 160px; background-color: ${page.color}");
             __bn.attr(clip, "style", "height: 100px; overflow: hidden");
             __bn.attr(box, "style", "width: 100px; height: 20px; flex-shrink: 0; transition: height 400s linear");
             __bn.style(button, 4, 20, 0);
@@ -282,13 +349,30 @@ class CommitAllocationDeviceTest {
             __bn.insert(clip, box, null);
             __bn.insert(page, clip, null);
             __bn.insert(page, button, clip);
+            if (${page.paragraph}) {
+              var text = __bn.create(1);
+              __bn.attr(text, "style", "width: 100px; font-size: 14px; line-height: 20px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2");
+              ["one two ", "three"].forEach(function (value) { var part = __bn.create(1); __bn.text(part, value); __bn.insert(text, part, null); });
+              __bn.insert(page, text, null);
+            }
+            if (${page.link != null}) {
+              var line = __bn.create(1), word = __bn.create(1), lead = __bn.create(1);
+              __bn.attr(line, "style", "width: 100px; font-size: 14px; line-height: 20px");
+              __bn.attr(word, "style", "color: #ff0000");
+              __bn.text(lead, "${page.words.first}");
+              __bn.text(word, "${page.words.second}");
+              __bn.insert(line, lead, null);
+              __bn.insert(line, word, null);
+              __bn.insert(clip, line, null);
+            }
             __bn.insert(root, page, null);
             globalThis.__bnDispatch = function (key, type) {
               if (type !== "press" || ++presses <= ${COMMITS * (WARM_UP + BLOCKS)}) return 0;
               odd = !odd;
               __bn.attr(box, "style", odd
-                ? "width: 100px; height: 60px; flex-shrink: 0; background-color: #ff0000; opacity: 0.5"
+                ? "width: 100px; height: ${page.tall}; flex-shrink: 0; background-color: #ff0000; opacity: 0.5"
                 : "width: 100px; height: 20px; flex-shrink: 0; background-color: #0000ff; opacity: 1");
+              ${page.link.orEmpty()}
               __bn.commit();
               return 0;
             };

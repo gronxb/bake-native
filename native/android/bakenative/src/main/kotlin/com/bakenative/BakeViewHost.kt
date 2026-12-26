@@ -87,6 +87,7 @@ class BakeViewHost(
     /** False while Rust holds the document, for a batch or another JNI call. */
     internal fun canCallNative(): Boolean = !deferListSync && !batchRegistry.applying
     internal val activeLists = BakeActiveLists()
+    internal val earlyImages = BakeEarlyImages()
     internal val pendingListSyncs = LinkedHashSet<BakeRecyclerList>()
     internal var flushingListUpdates: Boolean = false
 
@@ -131,6 +132,8 @@ class BakeViewHost(
     internal var onSetScreenGroup: ((String?) -> Unit)? = null
     internal var onSaveLocale: ((String) -> Unit)? = null
     internal var onConsoleLog: ((Int, String) -> Unit)? = null
+    /** On the thread of the error. */
+    internal var onUncaughtError: ((String) -> Unit)? = null
     internal var onDocumentEnded: (() -> Unit)? = null
 
     @Volatile
@@ -327,12 +330,9 @@ class BakeViewHost(
     ) {
         val text = if (view is BakeControlView) view.authorLabel else view as? BakeText
         text?.applyTextExtras(fontFamilyCsv, fontSynthesis, textShadowSpec, fontVariantNumeric, underlineOffsetDp)
-        (view as? BakeTextInput)?.applyFontVariantNumeric(fontVariantNumeric)
-    }
-
-    @JvmName("applyPlaceholderColor")
-    internal fun applyPlaceholderColor(view: View, hasColor: Boolean, argb: Int) {
-        (view as? BakeTextInput)?.applyPlaceholderColor(hasColor, argb)
+        if (view !is BakeTextInput) return
+        view.applyFontFamily(fontFamilyCsv, fontSynthesis)
+        view.applyFontVariantNumeric(fontVariantNumeric)
     }
 
     fun setCustomPayload(view: View, customTypeId: Int, payload: String) {
@@ -350,8 +350,13 @@ class BakeViewHost(
         setListConfigImpl(view, itemCount, itemHeightDp, horizontal)
     }
 
-    @JvmName("applyListPrepend")
-    internal fun applyListPrepend(view: View, seq: Int, delta: Int) = applyListPrependImpl(view, seq, delta)
+    /** The number of the last change of the rows that this list has applied. A queued one does not count. */
+    @JvmName("appliedListRows")
+    internal fun appliedListRows(view: View): Int = (view as? BakeRecyclerList)?.appliedRows ?: 0
+
+    @JvmName("applyListRows")
+    internal fun applyListRows(view: View, seq: Int, edits: IntArray, oldRow: Int, newRow: Int) =
+        applyListRowsImpl(view, BakeListRows(seq, edits, oldRow, newRow))
 
     @JvmName("applyListScrollToIndex")
     internal fun applyListScrollToIndex(view: View, seq: Int, index: Int, animated: Boolean) = applyListScrollToIndexImpl(view, seq, index, animated)
@@ -425,6 +430,10 @@ class BakeViewHost(
     ): Long = measurer.measureStyled(
         fontFamilyCsv, text, fontSizeDp, weight, italic, maxLines, maxWidthDp, fontSynthesis, fontVariantNumeric,
     )
+
+    private fun signWidth(
+        fontFamilyCsv: String, sign: String, fontSizeDp: Float, weight: Int, italic: Boolean, fontVariantNumeric: Int,
+    ): Float = measurer.signWidth(fontFamilyCsv, sign, fontSizeDp, weight, italic, fontVariantNumeric)
 
     private fun styledFontMetrics(
         fontFamilyCsv: String, fontSizeDp: Float, weight: Int, italic: Boolean, fontSynthesis: Int,
@@ -504,6 +513,7 @@ class BakeViewHost(
             level == 1 -> Log.w(TAG, "[JS] $msg")
             else -> Log.i(TAG, "[JS] $msg")
         }
+        if (BakeUncaughtErrors.isUncaught(level, msg)) onUncaughtError?.invoke(msg)
     }
 
     @Suppress("unused")

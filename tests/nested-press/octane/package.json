@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-nested-press-octane",
+  "private": true,
+  "type": "module",
+  "description": "The Octane version of ../react. A row that is a button, with a button in it. tests/e2e/scenarios/nested-press drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

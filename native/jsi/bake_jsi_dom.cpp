@@ -19,6 +19,19 @@ namespace bake::detail {
 
 namespace jsi = facebook::jsi;
 
+// A text of the core, or nothing when it is empty. `write` fills a buffer and returns the length, which can be more
+// than the buffer takes.
+template <typename Write>
+static std::optional<jsi::String> coreText(jsi::Runtime &rt, Write &&write) {
+  uint8_t stack_buf[512];
+  size_t need = write(stack_buf, sizeof(stack_buf));
+  if (need == 0) return std::nullopt;
+  if (need < sizeof(stack_buf)) return jsi::String::createFromUtf8(rt, stack_buf, need);
+  std::vector<uint8_t> big(need + 1);
+  write(big.data(), big.size());
+  return jsi::String::createFromUtf8(rt, big.data(), need);
+}
+
 // Bound the conversion by both the backing buffer and the JS safe integer range.
 static bool bufferIndex(const jsi::Value &value, size_t limit, size_t &out) {
   if (!value.isNumber()) return false;
@@ -281,18 +294,10 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
           return jsi::Value::null();
         }
         std::string css = args[0].getString(rt).utf8(rt);
-        uint8_t stack_buf[512];
-        size_t need =
-            bake_jsi_core_lint_inline_style(doc.ctx, utf8Bytes(css), css.size(), stack_buf, sizeof(stack_buf));
-        if (need == 0) {
-          return jsi::Value::null();
-        }
-        if (need < sizeof(stack_buf)) {
-          return jsi::String::createFromUtf8(rt, stack_buf, need);
-        }
-        std::vector<uint8_t> big(need + 1);
-        bake_jsi_core_lint_inline_style(doc.ctx, utf8Bytes(css), css.size(), big.data(), big.size());
-        return jsi::String::createFromUtf8(rt, big.data(), need);
+        auto refused = coreText(rt, [&](uint8_t *buf, size_t cap) {
+          return bake_jsi_core_lint_inline_style(doc.ctx, utf8Bytes(css), css.size(), buf, cap);
+        });
+        return refused ? jsi::Value(std::move(*refused)) : jsi::Value::null();
       });
 
   bind("stylesheet", 2,
@@ -474,26 +479,39 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
           return jsi::String::createFromUtf8(rt, "");
         }
         std::string prop = args[1].getString(rt).utf8(rt);
-        uint8_t stack_buf[512];
-        size_t need = bake_jsi_core_computed_style(doc.ctx, node, utf8Bytes(prop), prop.size(), stack_buf, sizeof(stack_buf));
-        if (need == 0) {
-          return jsi::String::createFromUtf8(rt, "");
-        }
-        if (need < sizeof(stack_buf)) {
-          return jsi::String::createFromUtf8(rt, stack_buf, need);
-        }
-        std::vector<uint8_t> big(need + 1);
-        bake_jsi_core_computed_style(doc.ctx, node, utf8Bytes(prop), prop.size(), big.data(), big.size());
-        return jsi::String::createFromUtf8(rt, big.data(), need);
+        auto value = coreText(rt, [&](uint8_t *buf, size_t cap) {
+          return bake_jsi_core_computed_style(doc.ctx, node, utf8Bytes(prop), prop.size(), buf, cap);
+        });
+        return value ? std::move(*value) : jsi::String::createFromUtf8(rt, "");
       });
 
-  bind("focus", 2,
+  // matchMedia (packages/core/src/media-query.js) over the evaluator of `@media`.
+  bind("mediaText", 1,
+      [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        std::string query = count >= 1 && args[0].isString() ? args[0].getString(rt).utf8(rt) : "";
+        auto media = coreText(rt, [&](uint8_t *buf, size_t cap) {
+          return bake_jsi_core_media_text(utf8Bytes(query), query.size(), buf, cap);
+        });
+        return media ? std::move(*media) : jsi::String::createFromUtf8(rt, "");
+      });
+
+  bind("mediaMatches", 1,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        std::string query = count >= 1 && args[0].isString() ? args[0].getString(rt).utf8(rt) : "";
+        return jsi::Value(bake_jsi_core_media_matches(doc.ctx, utf8Bytes(query), query.size()) != 0);
+      });
+
+  // Whether any list has a listener. Without one a change of the environment never calls JavaScript.
+  bind("watchMedia", 1,
+      [doc = ctx.doc](jsi::Runtime &, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        bake_jsi_core_watch_media(doc.ctx, count >= 1 && args[0].isBool() && args[0].getBool() ? 1 : 0);
+        return jsi::Value::undefined();
+      });
+
+  bind("focus", 1,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count >= 1) {
-          if (bake_node *node = unwrapNode(rt, args[0])) {
-            uint8_t vis = (count >= 2 && args[1].isBool() && args[1].getBool()) ? 1 : 0;
-            doc.ops->focus(doc.ctx, node, JSI_FOCUS, vis);
-          }
+          if (bake_node *node = unwrapNode(rt, args[0])) doc.ops->focus(doc.ctx, node, JSI_FOCUS, 0);
         }
         return jsi::Value::undefined();
       });
@@ -516,6 +534,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         return jsi::Value::undefined();
       });
 
+  // Returns true when the scroll waits for the next commit.
   bind("scrollTo", 4,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count >= 3) {
@@ -523,7 +542,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
             float x = static_cast<float>(args[1].getNumber());
             float y = static_cast<float>(args[2].getNumber());
             uint8_t anim = (count >= 4 && args[3].isBool() && args[3].getBool()) ? 1 : 0;
-            doc.ops->scroll_to(doc.ctx, node, x, y, anim);
+            if (doc.ops->scroll_to(doc.ctx, node, x, y, anim)) return jsi::Value(true);
           }
         }
         return jsi::Value::undefined();

@@ -23,7 +23,7 @@ See [porting React screens](/docs/guides/react-native#port-a-screen) and [Web AP
     ["`<bake-header>` (internal to Universal UI)","element","HTML","✓","✗","✓","✗"],
     ["`<bake-tabbar>` (internal to Universal UI)","element","HTML","✓","✗","✓","✗"],
     ["`<bake-webview>` (internal to WebView)","element","HTML","✓","✗","✓","✗"],
-    ["`<swiftui-*>` (internal to the SwiftUI adapters)","element","HTML","✓","✓","✗","✗"],
+    ["`<swiftui-*>` (internal to the SwiftUI adapters)","element","HTML","✓","✗","✗","✗"],
     ["`WebView`","built-in view","✓","✓","✗","✓","✗"],
     ["`CameraView`","built-in view","✓","✓","✗","✓","✗"],
     ["Text inside an SVG (`element-text`, `image-svg-text`)","element","✗","✗","✗","✗","✗"],
@@ -53,7 +53,7 @@ Use `Svg` (the `<svg>` binding) for vector graphics. Its descendants are seriali
     ["`<bake-header>`","only on iOS, Android"],
     ["`<bake-tabbar>`","only on iOS, Android"],
     ["`<bake-webview>`","only on iOS, Android"],
-    ["`<swiftui-*>`","only on iOS, macOS; `*` is one of `host`, `vstack`, `hstack`, `zstack`, `arrangementview`, `group`, `spacer`, `divider`, `scrollview`, `glasseffectcontainer`, `text`, `label`, `contentunavailableview`, `labeledcontent`, `link`, `image`, `progressview`, `button`, `toggle`, `slider`, `picker`, `textfield`, `securefield`, `menu`, `contextmenu`, `contextmenutrigger`, `contextmenuitems`, `contextmenupreview`, `form`, `list`, `section`, `swipeactions`, `swipeactiongroup`, `navigationstack`, `toolbaritem`, `bakeview`, `bottomsheet`, `tabview`, `tab` (any other is element-unknown)"],
+    ["`<swiftui-*>`","only on iOS; `*` is one of `host`, `vstack`, `hstack`, `zstack`, `arrangementview`, `group`, `spacer`, `divider`, `scrollview`, `glasseffectcontainer`, `text`, `label`, `contentunavailableview`, `labeledcontent`, `link`, `image`, `progressview`, `button`, `toggle`, `slider`, `picker`, `textfield`, `securefield`, `menu`, `contextmenu`, `contextmenutrigger`, `contextmenuitems`, `contextmenupreview`, `form`, `list`, `section`, `swipeactions`, `swipeactiongroup`, `navigationstack`, `toolbaritem`, `bakeview`, `bottomsheet`, `tabview`, `tab` (any other is element-unknown)"],
   ]}
 />
 
@@ -390,12 +390,13 @@ Not supported (a build error; any other handler is `event-unknown`):
     ["Regular expression flags","`d`, `g`, `i`, `m`, `s`, `u`, `y` (no `v`). Flags held in a variable are not checked."],
     ["OS random source","`crypto.{getRandomValues, randomUUID}` (no crypto.subtle)"],
     ["System dialogs (return promises)","`alert`, `confirm`, `prompt`"],
+    ["Media queries","`matchMedia`: every query of `@media`"],
     ["Logging","`console.{log, debug, info, warn, error, assert, count, countReset, group, groupCollapsed, groupEnd, table, time, timeEnd, timeLog, trace, dir, clear}`"],
     ["`Intl`","Every native target. Intl.Collator, Intl.DateTimeFormat, Intl.NumberFormat and Intl.getCanonicalLocales, over the platform's ICU (Foundation on iOS and macOS). An older Android has older language data, so a word, a space, the place of a symbol or a separator can differ from the web: an amount in en-DE is 1.234,50 on Android 9 and 1,234.50 in Chromium. Do not read a number back from its formatted text. Three units throw a RangeError on Android 9: petabyte (terabyte works), a unit per percent such as meter-per-percent, and the long form of a percent per unit such as percent-per-second (the short form works). The short and narrow forms of a percent per unit show only the sign, 5%, on every version, as in Chromium (ICU 78.3). In a few locales such as tr-TR, Chromium writes a currency's symbol and its name for currencyDisplay: 'name'; Android writes only the name. Hermes has no Intl.PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat or supportedValuesOf, and the Intl lint names what to use instead"],
   ]}
 />
 
-Anything else is an error, unless it is read as `typeof X` or tested as `globalThis.X` (feature detection):
+Anything else is an error, unless your code asks first whether it exists. A test counts around the use: `typeof X`, or `globalThis.X` and a variable that holds it. So does a `try` around the use whose `catch` does not use the error:
 
 ### Partial global member allow-lists
 
@@ -448,7 +449,6 @@ The build checks dot access, literal keys, destructuring and const aliases. Guar
     ["`XMLHttpRequest`","there is no XMLHttpRequest on native targets","fetch"],
     ["`EventSource`","there is no EventSource on native targets","a native module"],
     ["`crypto.subtle`","there is no SubtleCrypto on native targets: crypto has only getRandomValues and randomUUID (from the OS random source)","a native module, or branch on import.meta.env.BAKE_TARGET"],
-    ["`matchMedia`","there is no matchMedia on native targets","CSS @media"],
     ["`ResizeObserver`","there are no DOM observers on native targets","onLayout"],
     ["`IntersectionObserver`","there are no DOM observers on native targets","List from @bake-native/react or List from @bake-native/octane"],
     ["`MutationObserver`","there are no DOM observers on native targets","update component state when the underlying data changes"],
@@ -631,6 +631,15 @@ Not supported (a build error, with this id):
     ["`css-tab-size`","tab-size with a length value","native expands tabs in units of space characters (non-negative integer / number), not CSS lengths","a non-negative number (e.g. tab-size: 4)","every target, the web included"],
     ["`css-text-indent`","non-zero text-indent","first-line text indentation is not implemented on native targets","text-indent: 0, or padding-left on the block","every target, the web included"],
     ["`css-text-wrap`","text-wrap: stable","editing-stable line wrapping is not implemented on native targets","text-wrap: wrap, nowrap, balance or pretty","every target, the web included"],
+  ]}
+/>
+
+### `overflow-wrap` in nested text [#overflow-wrap-nested]
+
+<SupportTable
+  columns={["`overflow-wrap` on","In a browser","On native targets","What to do"]}
+  rows={[
+    ["A `Text` inside another `Text`","Counts for that part","No effect: the outermost `Text` decides for all of it, with its own or an inherited value","Set it on the outermost `Text` or on a parent of it"],
   ]}
 />
 

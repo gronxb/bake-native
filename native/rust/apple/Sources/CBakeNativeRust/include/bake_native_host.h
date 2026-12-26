@@ -72,12 +72,16 @@ typedef struct BakeResolvedTextRun {
   float letter_spacing, line_height;
   // CSS font-synthesis: bit 0 allows a synthetic bold, bit 1 a synthetic slant.
   uint8_t synthesis;
+  // Its letters join those of the run before, in one font: the core measured both as one text.
+  bool joins_previous;
 } BakeResolvedTextRun;
 
 typedef struct BakeResolvedTextRuns {
   const BakeResolvedTextRun *runs_ptr;
   size_t runs_len;
   uint8_t max_lines, text_align, text_overflow, direction, text_transform;
+  // Always 0 here: only a host that breaks the lines itself hears when its box is made for unbroken lines.
+  uint8_t unbroken;
   float insets[4];
 } BakeResolvedTextRuns;
 
@@ -273,13 +277,15 @@ typedef bool (*BakeNativeStyledMetrics)(
     float *out_descent,
     float *out_normal_line_height);
 
-/// Host-installed width of the "…" that a cut line ends in, for the glyph the host draws there.
-/// Any other text goes to `BakeNativeStyledMeasure`, also a "…" in it.
+/// Host-installed width of the sign that a cut line ends in (`text`, "…"), for the glyph the host draws
+/// there. Any other text goes to `BakeNativeStyledMeasure`, also a "…" in it.
 /// Returns false to have it measured as text.
 typedef bool (*BakeNativeEllipsisWidth)(
     void *ctx,
     const char *families_csv,
     size_t families_len,
+    const char *text,
+    size_t text_len,
     float font_size,
     uint16_t weight,
     uint8_t italic,
@@ -305,10 +311,8 @@ typedef void (*BakeNativePaint)(
 typedef void (*BakeNativeClearPaint)(void *ctx, void *view);
 
 /// Called for each text/control/input/textarea view whose `font-family`, `font-synthesis`,
-/// `text-shadow`, `font-variant-numeric`, `text-underline-offset`, or `::placeholder` color
-/// changed since the last sync.
+/// `text-shadow`, `font-variant-numeric`, or `text-underline-offset` changed since the last sync.
 /// `underline_offset_px` is `NAN` when `auto`, or finite CSS px otherwise.
-/// `placeholder_color_argb` is packed `0xAARRGGBB` when `has_placeholder_color != 0`.
 typedef void (*BakeNativeTypography)(
     void *ctx,
     void *view,
@@ -318,9 +322,7 @@ typedef void (*BakeNativeTypography)(
     const char *text_shadow_spec,
     size_t text_shadow_len,
     uint8_t font_variant_numeric,
-    float underline_offset_px,
-    uint32_t placeholder_color_argb,
-    uint8_t has_placeholder_color);
+    float underline_offset_px);
 
 /* Own one style context per document. Install after set_hooks. Ordinary hooks
  * receive the style handle and recover their original context with style_context.
@@ -378,6 +380,7 @@ uint32_t bake_native_doc_drain_release_queue(BakeNativeDoc *doc);
 void     bake_native_doc_set_external_chrome(BakeNativeDoc *doc, uint8_t external_header, uint8_t external_tabbar);
 int      bake_native_doc_set_stylesheet(BakeNativeDoc *doc, const char *key, size_t key_len,
                                  const char *css, size_t css_len);
+void     bake_native_doc_note_key_down(BakeNativeDoc *doc, uint8_t shortcut);
 /* step: 0 cancel, 1 to 3 lands on the page, a dialog or a sheet, 4 lift, 5 wake-up.
  * facts: bit 0 mouse, 1 it stopped a coasting scroll, 2 a host scroll view around it can scroll.
  * Returns bit 0 commit now, 1 wanted, then send to target_id: 2 pressout, 3 pressin, 4 pressoutside.
@@ -445,11 +448,23 @@ bake_node *bake_native_node_next_sibling(const bake_node *node);
 /// Returns the mounted host `UIView *` for a `node_ptr` reported in `bake_native_doc_layout_dump_json`.
 void *bake_native_doc_node_view(const BakeNativeDoc *doc, uintptr_t node_ptr);
 
-/// Reads optional `<bake-list>` prepend and scroll-to-index command attributes.
+/// The rows of a `<bake-list>` that came or went since the command `last_seq`. Writes the number of the
+/// newest command, which is where a new view starts (it asks with `UINT32_MAX`), the old and the new index
+/// of the row that keeps its place (-1 for none, -2 when the list stays at its start), and
+/// `[at, removed, added]` for each run. Returns how many numbers the runs have, or -1 when nothing changed.
+/// With too little room the runs are not written; call again with enough.
+int32_t bake_native_node_list_rows(
+    const bake_node *list,
+    uint32_t last_seq,
+    uint32_t *out_seq,
+    int32_t *out_old_row,
+    int32_t *out_new_row,
+    uint32_t *out_edits,
+    size_t capacity);
+
+/// Reads the optional `<bake-list>` scroll-to-index command.
 void bake_native_node_list_commands(
     const bake_node *list,
-    uint32_t *out_prepend_seq,
-    uint32_t *out_prepend_delta,
     uint32_t *out_scroll_seq,
     uint32_t *out_scroll_index,
     uint8_t *out_scroll_animated);

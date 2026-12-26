@@ -327,10 +327,11 @@ test('fail-closed: RN primitive contract rejects unsupported props, roles, state
     () => validatePrimitiveProp('Modal', 'presentationStyle', 'pageSheet'),
     /Unsupported Modal prop "presentationStyle"/,
   );
-  assert.throws(
-    () => validatePrimitiveProp('Switch', 'ios_backgroundColor', '#333'),
-    /Unsupported Switch prop "ios_backgroundColor"/,
-  );
+  for (const color of ['trackColor', 'thumbColor', 'ios_backgroundColor'])
+    assert.throws(
+      () => validatePrimitiveProp('Switch', color, '#333'),
+      new RegExp(`${color}.*each platform draws the switch in its own colors.*remove ${color}`),
+    );
 
   // C1.2 RN & ARIA accessibility props: positive & negative validation
   assert.doesNotThrow(() => validatePrimitiveProp('View', 'accessible', true));

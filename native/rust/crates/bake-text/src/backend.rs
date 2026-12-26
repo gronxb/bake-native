@@ -169,6 +169,12 @@ pub trait TextBackend: Send + Sync {
         None
     }
 
+    /// Whether [`Self::shape`] kerns two letters of one font that are in two runs, as its contract asks. A backend
+    /// that shapes each run apart says no. Its callers add that kerning then (`inline::Seam`), and only then.
+    fn kerns_over_seams(&self) -> bool {
+        true
+    }
+
     /// Shapes the paragraph `text` (UTF-16) whose styled ranges are `runs` (ascending,
     /// covering the text).
     fn shape(&self, text: &[u16], runs: &[ShapeRun<'_>]) -> Shaped;
@@ -210,6 +216,13 @@ pub trait TextBackend: Send + Sync {
     fn primary_has_char(&self, style: &TextStyle, c: char) -> bool {
         let _ = (style, c);
         true
+    }
+
+    /// The family names of the faces a shaped paragraph draws with, one per run, for the parity layout
+    /// dump: only a build that records what it draws asks. The default knows none.
+    fn drawn_families(&self, paragraph: &Paragraph) -> Vec<String> {
+        let _ = paragraph;
+        Vec::new()
     }
 
     /// The glyph outlines of a shaped paragraph set on one line (vector text: SVG `<text>`),

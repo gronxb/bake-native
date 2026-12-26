@@ -278,7 +278,7 @@ test('a press that ends with a shorter list does not get a row that is gone', ()
 // keeps its state, and focus and screen readers follow the document's order.
 //   1. For every change, a key that is in the window before and after keeps its slot.
 //   2. For every state, the slots in order show the rows of one window, turned at most once,
-//      and not turned at all while the window starts at the first row.
+//      and not turned at all while the window starts at the first row, unless a row is in use.
 
 const ROW = 40;
 
@@ -371,6 +371,54 @@ test('a list that was scrolled and got rows above is in order again at the top',
   check(l, before, 'one row up');
   l.scroll(0);
   check(l, new Map(), 'top');
+});
+
+test('while a row is in use the slots keep their order at the top, and the next scroll or data puts them in order', () => {
+  for (const wake of ['scroll', 'data']) {
+    const l = list(many(40));
+    let inUse = false;
+    l.pool.waitWhile(() => inUse);
+    // Row 9 is the first one, and there are 8 slots: the rows do not start at the first slot.
+    l.scroll(440);
+    l.set([{ id: 'new' }, ...l.state.data]);
+    inUse = true;
+    l.scroll(40);
+    const { slots } = l.state.view;
+    for (const step of [() => l.scroll(0), () => l.scroll(20), () => l.draw(), () => l.set([...l.state.data])]) {
+      step();
+      assert.equal(breaks(l.rows()), 1, 'turned: ' + l.rows());
+      assert.deepEqual([...l.rows()].sort((a, b) => a - b)[0], 0);
+      assert.deepEqual(l.state.view.slots, slots, 'no slot moves');
+    }
+    assert.equal(l.pool.scroll(10, 0, 80, ROW, 1), false, 'nothing to render while it waits');
+    // Rows that come and go do not move the ones that stay either.
+    const before = l.slots();
+    const order = l.state.view.slots;
+    l.set([l.state.data[0], { id: 'more' }, ...l.state.data.slice(1)]);
+    const stay = l.state.view.slots.filter((slot) => order.includes(slot));
+    assert.deepEqual(
+      stay,
+      order.filter((slot) => stay.includes(slot)),
+    );
+    for (const [key, slot] of l.slots()) if (before.has(key)) assert.equal(slot, before.get(key), key);
+
+    inUse = false;
+    const kept = l.slots();
+    if (wake === 'scroll') l.scroll(0);
+    else l.set([...l.state.data]);
+    check(l, kept, 'after ' + wake);
+  }
+});
+
+test('a row in use does not turn a list that is in order', () => {
+  const l = list(many(40));
+  l.pool.waitWhile(() => true);
+  const { data } = l.state;
+  for (const next of [[data[3], ...data.slice(0, 3), ...data.slice(4)], [...data].reverse(), data.slice(2)]) {
+    const before = l.slots();
+    l.set(next);
+    check(l, before, 'in use');
+  }
 });
 
 test('a view that is thrown away changes nothing', () => {
@@ -485,4 +533,75 @@ test('with recycleItems a slot keeps its place, whatever row it shows', () => {
     slots.map((slot) => slot.index),
     rows,
   );
+});
+
+test('a native list hears which rows came or went, up to the last row with a slot', () => {
+  const pool = createListSlotPool(3, true);
+  const rows = (ids) => [...ids].map((id) => ({ id }));
+  const data = rows('abcdefgh');
+  assert.equal(pool.update(data).rows, undefined);
+  pool.onBind({ slot: 0, position: 3 });
+
+  // Nothing changed up to row d: no key is read behind it.
+  const read = [];
+  const keyOf = (item) => (read.push(item.id), item.id);
+  assert.equal(pool.update([...data.slice(0, 7), { id: 'h', text: 'longer' }], 3, keyOf).rows, undefined);
+  assert.equal(pool.update([...data, { id: 'i' }], 3, keyOf).rows, undefined);
+  assert.equal(read.includes('h') || read.includes('i'), false);
+
+  assert.equal(pool.update([{ id: 'x' }, ...data]).rows, '1:0:0:1');
+  const later = [data[0], ...data.slice(2)];
+  assert.equal(pool.prepare(later).rows, '1:0:0:1;2:0:1:0:2:1:0');
+  assert.equal(pool.prepare(later).rows, '1:0:0:1;2:0:1:0:2:1:0', 'a render that is thrown away uses up no number');
+  assert.equal(pool.update(later).rows, '1:0:0:1;2:0:1:0:2:1:0');
+  assert.equal(
+    pool.update(later, 3, (item) => item.id).rows,
+    '1:0:0:1;2:0:1:0:2:1:0',
+    'the same data is no new change',
+  );
+  assert.equal(pool.update([]).rows, '1:0:0:1;2:0:1:0:2:1:0');
+  assert.equal(pool.update(data).rows, '1:0:0:1;2:0:1:0:2:1:0');
+});
+
+test('a scroll command has its own number and says in which rows its index counts', () => {
+  const pool = createListSlotPool(3, true);
+  const data = [...'abcdef'].map((id) => ({ id }));
+  pool.update(data);
+  assert.equal(pool.scrollCommand(4, true), '1:4:1:0');
+  pool.prepare([{ id: 'x' }, ...data]);
+  assert.equal(pool.scrollCommand(4), '2:4:0:0', 'rows that are not shown yet do not count');
+  pool.update([{ id: 'x' }, ...data]);
+  assert.equal(pool.scrollCommand(4), '3:4:0:1');
+});
+
+test('the changes that a native list can still ask for have 64 runs at most, and the newest is always there', () => {
+  const pool = createListSlotPool(3, true);
+  let data = Array.from({ length: 400 }, (_, i) => ({ id: 'r' + i }));
+  pool.update(data);
+  const show = (row) => pool.onBind({ slot: 0, position: row });
+  const sent = () => pool.prepare(data).rows.split(';');
+  const runs = (change) => (change.split(':').length - 1) / 3;
+  const numbers = () => sent().map((change) => Number.parseInt(change, 10));
+
+  for (let i = 0; i < 70; i++) pool.update((data = [{ id: 'x' + i }, ...data]));
+  assert.deepEqual(
+    numbers(),
+    Array.from({ length: 64 }, (_, i) => 7 + i),
+  );
+
+  // A search field: every second row leaves, and the reader is at the end.
+  show(data.length - 1);
+  pool.update((data = data.filter((_, i) => i % 2 === 0)));
+  assert.deepEqual(numbers(), [71]);
+  assert.equal(runs(sent()[0]), 235);
+
+  show(9);
+  for (let i = 0; i < 3; i++) pool.update((data = data.slice(1)));
+  assert.deepEqual(numbers(), [72, 73, 74], 'a large change goes as soon as there is a newer one');
+});
+
+test('slots of a list in a page hear of no rows', () => {
+  const pool = createListSlotPool(2);
+  pool.update([{ id: 'a' }]);
+  assert.equal(pool.update([{ id: 'x' }, { id: 'a' }]).rows, undefined);
 });
