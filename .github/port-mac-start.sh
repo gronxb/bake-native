@@ -1,6 +1,6 @@
 #!/bin/bash
-# Never merged. Starts the packaged app twice with an empty home of its own and presses nothing: first without the rule
-# (the keychain of the runner answers "no value"), then under the rule. Lines only; the picture never leaves the runner.
+# Never merged. Starts the packaged app twice with a home of its own and presses nothing. Lines only; the picture never
+# leaves the runner.
 [ "$RUNNER_ENVIRONMENT" = github-hosted ] && [ "$(uname)" = Darwin ] || { echo "only on a hosted Mac"; exit 9; }
 set -u; FAILED=0; ID=dev.bakenative.threaddesk; W=$RUNNER_TEMP/port
 APP=$(find "$W/out" -name '*.app' -prune -print | head -1); [ -d "$APP" ] || { echo "no app"; exit 9; }
@@ -94,12 +94,11 @@ snap -o -l "$(grep ' layer 0 shown 1' "$W/windows" | head -1 | cut -d' ' -f1)" |
 grep -q "The reader works" "$W/text" && echo "RESULT the reader works" || { echo "RESULT THE READER DOES NOT WORK HERE"; FAILED=1; }
 kill $K 2>/dev/null; wait $K 2>/dev/null
 
-run() { # <name> <R> <program that starts it...>
-  local name=$1 R=$2; shift 2; echo; echo "== $name"; mkdir -p "$R/home" "$R/app"; ditto "$APP" "$R/app/App.app"
-  ( cd "$R" && exec env -i PATH=/usr/bin:/bin USER="$USER" LOGNAME="$USER" HOME="$R/home" CFFIXED_USER_HOME="$R/home" "$@" "$R/app/App.app/Contents/MacOS/$NAME" ) >"$W/log" 2>&1 &
-  local p=$!; sleep 30
+run() { # <name> <R>
+  local name=$1 R=$2; echo; echo "== $name"; mkdir -p "$R/home" "$R/app"; ditto "$APP" "$R/app/App.app"
+  ( cd "$R" && exec env -i PATH=/usr/bin:/bin USER="$USER" LOGNAME="$USER" HOME="$R/home" CFFIXED_USER_HOME="$R/home" "$R/app/App.app/Contents/MacOS/$NAME" ) >"$W/log" 2>&1 &
+  local p=$! own="$O/Library/Preferences/$ID.plist" n; for n in $(seq 1 30); do sleep 1; [ -e "$own" ] && { echo "preferences file there after $n s"; sleep $((30 - n)); break; }; done
   if kill -0 $p 2>/dev/null; then echo "RESULT alive after 30 s"; else wait $p; echo "RESULT ENDED BY ITSELF, exit $?"; FAILED=1; fi
-  # Under the rule the program is started by sandbox-exec, which becomes it: the same process.
   "$W/look" $p windows | tee "$W/windows" | sed 's/^/window /'
   local id; id=$(grep ' layer 0 shown 1' "$W/windows" | head -1 | cut -d' ' -f1)
   if [ -n "$id" ]; then
@@ -113,28 +112,16 @@ run() { # <name> <R> <program that starts it...>
   echo "-- log of the app"; sed -e "s#$R#R#g" -e "s#$O#O#g" "$W/log" | cut -c1-300 | tail -40
   echo "-- own home"; (cd "$R/home" && find . -type f -exec stat -f '%z %N' {} + | head -60)
   echo "-- T"; [ -d "$T" ] && (cd "$T" && find . | head -30) || echo "not made"
-  local own="$O/Library/Preferences/$ID.plist"
-  [ -e "$own" ] && { echo "RESULT the system wrote a preferences file for the app into the real home:"; plutil -p "$own" | cut -c1-200 | head -20; defaults delete "$ID" 2>/dev/null; rm -f "$own"; } || echo "RESULT no preferences file in the real home"
+  if [ -e "$own" ]; then
+    echo "RESULT the real home has a preferences file for the app, written at $(stat -f '%Sm' "$own"), now $(date). The names in it:"; plutil -p "$own" | sed 's/ => .*//' | head -20
+    rm -f "$own"; sleep 15; [ -e "$own" ] && echo "RESULT it is written again after it was removed" || echo "RESULT it stays away 15 s after it was removed"
+  else echo "RESULT no preferences file in the real home"; fi
   rm -rf "$T"
 }
 
 touch "$W/before"; sleep 1
-run "1. An own home, no rule" "$O/evidence/port/one"
-
-R=$O/evidence/port/two; mkdir -p "$R"
-cat >"$W/rule.sb" <<P
-(version 1)(allow default)
-(deny file-write*)
-(deny file-read* file-write* (subpath "$O"))
-(allow file-read-metadata (literal "$O") (literal "$O/evidence") (literal "$O/evidence/port"))
-(allow file-read* file-write* (subpath "$R"))
-(allow file-read* file-write* (subpath "$T"))
-(allow file-write* (subpath "/dev"))
-(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))
-P
-echo private >"$O/evidence/private"; ls "$O" >/dev/null || exit 9
-behind=$(sandbox-exec -f "$W/rule.sb" cat "$O/evidence/private" 2>&1); [[ $behind == *"not permitted"* ]] && echo "RESULT the rule refuses" || { echo "RESULT THE RULE DOES NOT REFUSE: $behind"; exit 1; }
-run "2. An own home, under the rule" "$R" sandbox-exec -f "$W/rule.sb"
+run "1. The first start, with an own empty home" "$O/evidence/port/one"
+run "2. The second start, with the same home" "$O/evidence/port/one"
 
 echo; echo "== What else changed in the real home since the first start, outside the two runs (other programs of the runner write too)"
 find "$O" -newer "$W/before" -type f \( -ipath '*bakenative*' -o -ipath '*threaddesk*' \) -not -path "$O/evidence/*" -not -path "$W/*" 2>/dev/null | sed "s#$O#O#" | head -20
