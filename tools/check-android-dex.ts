@@ -100,6 +100,7 @@ function buildConsumer(): { apk: string; mapping: string } {
     `-Pout=${join(work, 'consumer')}`,
     ...(options.agp ? [`-Pagp=${options.agp}`] : []),
     ...(options['compile-sdk'] ? [`-PcompileSdk=${options['compile-sdk']}`] : []),
+    'checkRuntimeKotlin',
     'assembleRelease',
   ]);
   const outputs = join(work, 'consumer/outputs');

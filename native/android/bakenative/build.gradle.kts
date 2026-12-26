@@ -43,7 +43,8 @@ dependencies {
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.profileinstaller)
     implementation(libs.zxing.core)
-    implementation("com.squareup.okhttp3:okhttp:5.3.2")
+    // OkHttp 5.3.2 and its Okio dependency raise the host's Kotlin stdlib to 2.2.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     compileOnly(libs.androidx.annotation)
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation(libs.junit)

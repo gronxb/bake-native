@@ -1,3 +1,6 @@
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+import org.gradle.api.attributes.Attribute
+
 plugins {
     id("com.android.application")
 }
@@ -30,6 +33,32 @@ android {
     lint { checkReleaseBuilds = false }
 }
 
+val runtimeAar = "com.bakenative:bakenative:" + providers.gradleProperty("bakenative.version").get()
+
 dependencies {
-    implementation("com.bakenative:bakenative:" + providers.gradleProperty("bakenative.version").get())
+    implementation(runtimeAar)
+}
+
+// Resolve the publication as an Android app does, in isolation from the consumer plugin's own
+// Kotlin version. A runtime-only dependency can upgrade the host's compiler classpath as well.
+val publishedRuntime = configurations.detachedConfiguration(dependencies.create(runtimeAar))
+val appRuntime = configurations.matching { it.name == "releaseRuntimeClasspath" }
+tasks.register("checkRuntimeKotlin") {
+    doLast {
+        val source = appRuntime.single().attributes
+        fun <T : Any> copy(key: Attribute<T>) {
+            publishedRuntime.attributes.attribute(key, requireNotNull(source.getAttribute(key)))
+        }
+        for (key in source.keySet()) copy(key)
+        val graph = publishedRuntime.incoming.resolutionResult
+        val unresolved = graph.allDependencies.filterIsInstance<UnresolvedDependencyResult>()
+        check(unresolved.isEmpty()) { unresolved.joinToString("\n") { "${it.requested}: ${it.failure.message}" } }
+        val stdlibs = graph.allComponents.mapNotNull { it.moduleVersion }.filter {
+            it.group == "org.jetbrains.kotlin" && (it.name == "kotlin-stdlib" || it.name.startsWith("kotlin-stdlib-"))
+        }
+        check(stdlibs.any { it.name == "kotlin-stdlib" }) { "No Kotlin standard library resolved for $runtimeAar" }
+        val incompatible = stdlibs.filterNot { it.version.matches(Regex("""(1\.[0-9]+|2\.0)\.[0-9]+""")) }
+        check(incompatible.isEmpty()) { "Kotlin 2.0 host cannot use $runtimeAar with ${incompatible.joinToString()}" }
+        println("$runtimeAar resolves ${stdlibs.joinToString()}")
+    }
 }

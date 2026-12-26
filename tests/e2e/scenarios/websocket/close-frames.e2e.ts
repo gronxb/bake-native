@@ -27,8 +27,7 @@ test(
       await openScenario({ app, device, platform }, 'websocket');
       await screen.getByRole('textbox', 'Echo server').fill('ws://' + host + ':' + address.port);
 
-      // Android keeps OkHttp 5.3.2 (proxies, cert pinning, network security config, IPv6 fallback);
-      // OkHttp's WebSocketProtocol.validateCloseCode rejects 0 and 1005 and has no zero-arg close(),
+      // On Android, OkHttp rejects close codes 0 and 1005 and has no zero-argument close(),
       // so Android sends 1000 on the wire for no-arg close() while JS core maps the echoed fallback
       // back to 1005 so the app-visible CloseEvent is identical across all five platforms.
       const isAndroid = platform === 'android';
