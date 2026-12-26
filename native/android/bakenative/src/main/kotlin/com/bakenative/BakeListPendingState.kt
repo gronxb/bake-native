@@ -11,8 +11,7 @@ internal class BakeListUpdates {
     var bottom = 0
     var hasFlags = false
     var flags = 0
-    var prependSeq = 0
-    var delta = 0
+    var rows: BakeListRows? = null
     var hasConfig = false
     var count = 0
     var extent = 0f
@@ -47,12 +46,6 @@ internal class BakeListUpdates {
         horizontal = across
     }
 
-    fun prepend(seq: Int, rows: Int) {
-        if (seq <= 0 || rows <= 0) return
-        prependSeq = seq
-        delta = rows
-    }
-
     fun offset(xDp: Float, yDp: Float, animated: Boolean) {
         hasOffset = true
         x = xDp
@@ -72,7 +65,7 @@ internal class BakeListUpdates {
         geometry = false
         hasFrame = false
         hasFlags = false
-        prependSeq = 0
+        rows = null
         hasConfig = false
         hasOffset = false
         indexSeq = 0
@@ -88,12 +81,13 @@ internal class BakeListPendingState {
     var active: BakeListUpdates? = null
         private set
     private val spare = ArrayList<BakeListUpdates>()
-    private var lastPrepend = 0
+    var lastRows = 0
+        private set
     private var lastIndex = 0
 
-    fun acceptPrepend(seq: Int, delta: Int): Boolean {
-        if (seq <= 0 || seq == lastPrepend || delta <= 0) return false
-        lastPrepend = seq
+    fun acceptRows(seq: Int): Boolean {
+        if (seq <= 0 || seq == lastRows) return false
+        lastRows = seq
         return true
     }
 
