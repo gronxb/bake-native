@@ -192,6 +192,28 @@ class ListEmptyRowsTest {
         }
     }
 
+    /** A fling can move the list by almost its own height in one frame. */
+    @Test
+    fun closedRowsThatOpenAboveTheReaderAreAllSeenOnTheWayUp() {
+        var open = false
+        val list = list(433) { if (it !in 3 until 403) 100f else if (open) 40f else 0f }
+        list.scrollToDp(0f, 350f)
+        settle()
+        assertEquals("SETUP", listOf(403 to -50, 404 to 50, 405 to 150), onScreen(list))
+        open = true
+        repeat(5) { commit() }
+        assertEquals("the reader stays", 50, onScreen(list).toMap()[404])
+        val seen = sortedSetOf<Int>()
+        var steps = 0
+        while (list.currentScrollOffsetDp().second > 0f && steps++ < 300) {
+            list.scrollBy(0, -150)
+            settle()
+            seen += onScreen(list).map { it.first }
+        }
+        assertEquals("rows never seen", emptyList<Int>(), (0..404).filter { it !in seen })
+        assertEquals("JavaScript can stop", 0, asked)
+    }
+
     @Test
     fun anEmptyRowWithoutASlotOpensWhenItGetsAnotherItem() {
         var open = -1
