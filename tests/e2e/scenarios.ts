@@ -93,6 +93,8 @@ export const SCENARIOS = {
   'list-modal-react': scenario('react/list-modal'),
   'list-place': scenario('octane/list-place'),
   'list-place-react': scenario('react/list-place'),
+  'list-sections': scenario('octane/list-sections'),
+  'list-sections-react': scenario('react/list-sections'),
   'view-swap': scenario('octane/view-swap'),
   'view-swap-react': scenario('react/view-swap'),
   'keyed-move': scenario('octane/keyed-move'),

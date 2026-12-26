@@ -1514,11 +1514,33 @@
       "bundle": "list-modal"
     },
     {
+      "id": "list-sections",
+      "renderer": "octane",
+      "category": "layout",
+      "section": "screen",
+      "order": 122,
+      "title": "List of sections",
+      "description": "Closed sections of a List take no place, and open again (tests/e2e/scenarios/list-sections)",
+      "example": "tests/list-sections/octane",
+      "bundle": "list-sections"
+    },
+    {
+      "id": "list-sections",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 123,
+      "title": "List of sections",
+      "description": "Closed sections of a List take no place, and open again (tests/e2e/scenarios/list-sections)",
+      "example": "tests/list-sections/react",
+      "bundle": "list-sections"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 122,
+      "order": 124,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

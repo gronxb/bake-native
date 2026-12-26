@@ -6,6 +6,7 @@ import {
   imageFit,
   imageSource,
   INNER_BUTTON,
+  lineClampStyle,
   mergeStyle,
   pressEvent,
   safeAreaStyle,
@@ -128,18 +129,11 @@ function safeAreaHost({ edges, ...props }) {
   return host;
 }
 
+// Native targets only: the host clamps by `numberOfLines`.
 function applyLineClamp(host, numberOfLines) {
   if (typeof numberOfLines === 'number' && Number.isInteger(numberOfLines) && numberOfLines >= 0) {
     host.numberOfLines = numberOfLines;
-    if (numberOfLines > 0) {
-      host.style = {
-        ...(host.style || {}),
-        overflow: 'hidden',
-        display: '-webkit-box',
-        WebkitLineClamp: numberOfLines,
-        WebkitBoxOrient: 'vertical',
-      };
-    }
+    host.style = lineClampStyle(host.style, numberOfLines, true);
   }
 }
 
@@ -349,15 +343,7 @@ function useTextElement(props, writer) {
   if (host.role == null && /^[1-6]$/.test(host['aria-level'])) host.role = 'heading';
   if (written) host.ref = viewRefCallback(ref);
   applyPress(host, props.onPress);
-  if (typeof props.numberOfLines === 'number' && props.numberOfLines > 0) {
-    host.style = {
-      ...(host.style || {}),
-      overflow: 'hidden',
-      display: '-webkit-box',
-      WebkitLineClamp: props.numberOfLines,
-      WebkitBoxOrient: 'vertical',
-    };
-  }
+  host.style = lineClampStyle(host.style, props.numberOfLines);
   const child = props.children;
   return createElement(
     textTag,

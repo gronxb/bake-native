@@ -148,6 +148,7 @@ impl BakeDesktopHost {
         // join the previous runtime's workers while their context is still alive.
         self.runtime = Some(rt);
         self.worker_wake_target = Some(wake_target);
+        self.doc.host.tell_waiting_scrolls();
         self.flush_due_timers();
         self.commit_current();
         self.views_created_on_adopt = self.views_created().saturating_sub(before);

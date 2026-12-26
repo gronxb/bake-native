@@ -12,6 +12,8 @@ internal class BakeListUpdates {
     var hasFlags = false
     var flags = 0
     var rows: BakeListRows? = null
+    /** `from, until, ...`: these rows of the new data have another item. */
+    var items: IntArray? = null
     var hasConfig = false
     var count = 0
     var extent = 0f
@@ -60,12 +62,18 @@ internal class BakeListUpdates {
         animateIndex = animated
     }
 
+    /** Rows can come between two changes of the items, and then the first one counts in other rows. */
+    fun items(rows: IntArray) {
+        items = if (items == null) rows else intArrayOf(0, Int.MAX_VALUE)
+    }
+
     fun clear() {
         unbinds.clear()
         geometry = false
         hasFrame = false
         hasFlags = false
         rows = null
+        items = null
         hasConfig = false
         hasOffset = false
         indexSeq = 0

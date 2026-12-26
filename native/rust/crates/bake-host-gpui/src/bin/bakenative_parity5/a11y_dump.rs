@@ -69,7 +69,7 @@ pub(crate) fn run_a11y_only(args: &Args, hbc_bytes: &[u8], baked_bytes: Option<&
         host.drain_host_commands();
         let timers = host.flush_due_timers();
         let rafs = host.flush_rafs();
-        host.commit_current();
+        host.commit_frame();
         if timers > 0 || rafs > 0 || host.has_pending_rafs() {
             continue;
         }
@@ -87,7 +87,7 @@ pub(crate) fn run_a11y_only(args: &Args, hbc_bytes: &[u8], baked_bytes: Option<&
         }
         host.flush_due_timers();
         host.flush_rafs();
-        host.commit_current();
+        host.commit_frame();
     }
     let tree = host.a11y_tree();
     let payload = build_a11y_payload(tree.as_ref());
