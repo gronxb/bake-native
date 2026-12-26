@@ -106,8 +106,9 @@ def between_pairs(command, note, limit, free=free_mib, load=os.getloadavg, ours=
     def looked(kind, out):
         nonlocal calls
         if calls % 2 == 0:
-            now = free()
-            busy, seen = load()[0], ours()  # the load first: the look at our programs starts two programs itself
+            seen = ours() if calls == 0 else None  # the first look can wait, so load and space are read after it
+            now, busy = free(), load()[0]  # later the load comes first: the look at our programs starts two programs itself
+            seen = ours() if seen is None else seen
             note("; ".join(part for part in (f"pair {calls // 2} load {busy:.2f} free {now} MiB", seen) if part))
             if now < limit:
                 sys.exit(f"STOPPED before pair {calls // 2}: {now} MiB free, the limit is {limit}. No result.")

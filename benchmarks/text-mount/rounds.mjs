@@ -67,7 +67,8 @@ export function lease(plan, { run, free, load, boot, known, beside, write, say, 
   try {
     if (start < START_MIB) throw new Error(`${start} MiB free before the lease, it needs ${START_MIB}`);
     known();
-    beside(); // the first look only remembers
+    beside(); // the first look only remembers. It can wait, so the space is read again
+    if (free() < START_MIB) throw new Error(`the lease needs ${START_MIB} MiB free, also after the wait`);
     watching = true;
     for (; finished < rounds; finished++) {
       const [space, busy] = [free(), load()];

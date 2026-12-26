@@ -180,7 +180,7 @@ test('a lease that breaks off keeps its whole rounds only', () => {
 
 test('too little space or another boot ends the lease', () => {
   expect(runLease({ free: () => 33_999 }).runs).toBe(0);
-  const space = [34_000, 34_000, 30_999, 30_999];
+  const space = [34_000, 34_000, 34_000, 30_999, 30_999];
   expect(runLease({ free: () => space.shift()! }).lines.at(-1)).toMatchObject({
     finished: 1,
     reason: '30999 MiB free, the limit is 31000',
@@ -325,7 +325,7 @@ test('a program that is not on the list and came during the wait for the agent s
 });
 
 test('the space is read again after the wait of the first look', () => {
-  const space = [40_000, 40_000, 33_999, 33_999];
+  const space = [40_000, 33_999];
   expect(runLease({ free: () => space.shift() ?? 33_999 })).toMatchObject({ runs: 0, whole: false });
 });
 

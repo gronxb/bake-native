@@ -5,6 +5,7 @@
 //                                         "load", "unknown", "looks", "closed": why nobody may see a number, or null }. See marksOf and judgedTwice
 // It sees three things, and each one misses what the others see:
 //   - the agents of the list of programs. THE FIRST LOOK WAITS UNTIL NONE EXISTS, at most 10 minutes, and then the row does not start: `NOT STARTED`.
+//     Nor does it when a program of ours that is not on the list runs at the end of that wait.
 //     Later a pair is marked when an agent exists at one of its ends or between its sides, whether it works or not. Its processor time is only told.
 //     An agent that comes and goes between two looks is missed.
 //   - our own processes that started since the last look and still run. A command that starts and ends between two looks is not there.
@@ -60,7 +61,12 @@ const CLOCK = { now: Date.now, sleep: (ms) => Atomics.wait(new Int32Array(new Sh
 function withoutAgent(now, { now: time, sleep }) {
   for (const began = time(); ; sleep(10_000)) {
     const at = now();
-    if (!Object.keys(at.agents ?? {}).length) return at;
+    if (!Object.keys(at.agents ?? {}).length) {
+      // What came during the wait would be taken as something that always ran.
+      const strange = at.processes.filter(({ listed }) => !listed).map(({ name }) => name);
+      if (strange.length) throw new Error(`NOT STARTED: not on the list of programs: ${strange.join(', ')}`);
+      return at;
+    }
     if (time() - began >= START_WAIT) throw new Error('NOT STARTED: an agent still runs after 10 minutes');
   }
 }
