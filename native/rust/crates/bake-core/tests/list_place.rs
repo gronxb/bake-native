@@ -216,6 +216,30 @@ fn a_view_that_is_made_again_starts_at_the_newest_change() {
     }
 }
 
+/// New rows and new slots come in one commit. The host has not bound such a slot, so it showed no old row, wherever
+/// its number would put it.
+#[test]
+fn a_slot_that_the_host_never_bound_is_no_row_that_stays() {
+    let (viewport, cases) = table();
+    for case in &cases {
+        unsafe {
+            let mut doc = mock_doc();
+            let list = show(&mut doc, case, viewport, false);
+            let before = list_rows_command(list, 3).unwrap().keep;
+            for _ in 0..case.rows.len() + 5 {
+                let slot = doc.create_node(Tag::View);
+                doc.insert_node(list, slot, null_mut());
+            }
+            // By their numbers the new slots are at rows in view, and at rows that the list never had.
+            for estimate in [1.0, 10.0, 30.0, 50.0] {
+                doc.set_style(list, StyleKey::ListItemHeight, estimate, UNIT_POINT);
+                let keep = list_rows_command(list, 3).unwrap().keep;
+                assert_eq!(keep, before, "{}, an estimate of {estimate}", case.name);
+            }
+        }
+    }
+}
+
 #[test]
 fn a_change_that_is_missing_makes_every_row_new_and_keeps_the_offset() {
     let (viewport, cases) = table();

@@ -400,6 +400,17 @@ final class BakeListPlaceTests: XCTestCase {
           change(3, "1:0:0:2;2:0:0:3");
         } else if (name === "addOne") {
           change(1, "1:0:0:2;2:0:0:3;3:0:0:1");
+        } else if (name === "addAboveTheLastWithSlots") {
+          // Fewer rows than `initialCount`: each new row brings its slot.
+          for (var n = 0; n < 3; n++) {
+            var fresh = __bn.create(0);
+            __bn.style(fresh, 3, 200, 0);
+            __bn.style(fresh, 4, others, 0);
+            __bn.insert(list, fresh, null);
+            shown.push(slots.push(fresh) - 1);
+          }
+          high -= 3;
+          change(3, "1:" + (count - 1) + ":0:3");
         } else if (name === "scrollThenAdd" || name === "glideThenAdd") {
           __bn.attr(list, "data-bake-scroll-index", name === "glideThenAdd" ? "1:20:1:0" : "1:20:0:0");
           __bn.commit();
@@ -573,6 +584,26 @@ final class BakeListPlaceTests: XCTestCase {
     root.sendEvent("addOne")
     list.layoutIfNeeded()
     XCTAssertEqual(list.contentOffset.y, 265 + 300, accuracy: 0.5, "a later change counts once")
+  }
+
+  /// By its number each new slot is in view. It never showed an old row, so the list must not keep the place of one.
+  @MainActor
+  func testRowsWithNewSlotsBelowTheViewDoNotMoveTheReader() throws {
+    let (window, root) = try makeRoot(estimate: 30, count: 5, flags: .stickyToBottom)
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let list = try XCTUnwrap(list(in: root))
+    frames(5) {}
+    XCTAssertEqual(list.contentOffset.y, 90, accuracy: 0.5, "SETUP: at the end")
+    list.setContentOffset(CGPoint(x: 0, y: 10), animated: false)
+    frames(5) {}
+    XCTAssertEqual(list.contentOffset.y, 10, accuracy: 0.5, "SETUP: not at the end")
+    root.sendEvent("addAboveTheLastWithSlots")
+    frames(5) {}
+    XCTAssertEqual(list.metrics.itemCount, 8)
+    XCTAssertEqual(list.contentOffset.y, 10, accuracy: 0.5)
   }
 
   @MainActor
