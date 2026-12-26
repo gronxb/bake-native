@@ -618,6 +618,11 @@ impl TextBackend for DirectWriteBackend {
         Some((avg, max))
     }
 
+    /// Each run is shaped as items of its own.
+    fn kerns_over_seams(&self) -> bool {
+        false
+    }
+
     fn shape(&self, text: &[u16], runs: &[ShapeRun<'_>]) -> Shaped {
         self.shape_directed(text, runs, false)
     }

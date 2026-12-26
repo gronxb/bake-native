@@ -4,12 +4,14 @@ import { createRouter, route, RouterProvider, useRouter, type RouteProps } from 
 import { startPostponedEnterTransition } from '@bake-native/screens';
 import coast from './coast.jpg';
 import Notes from './Notes';
+import RoutedNote from './RoutedNote';
 
 const Favorites = createContext({ count: 0, add: () => {}, openNotes: () => {} });
 
 const appRouter = createRouter([
   route('/', { component: Library }),
   route('/photo/$id', { component: Photo, defaultParams: { id: 'coast' } }),
+  route('/note', { component: RoutedNote }),
 ]);
 
 function Library() {
@@ -39,6 +41,9 @@ function Library() {
       </Pressable>
       <Pressable className="action" onPress={openNotes}>
         Notes
+      </Pressable>
+      <Pressable className="action" onPress={() => router.push('/note')}>
+        Note in the router
       </Pressable>
     </View>
   );
