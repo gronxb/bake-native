@@ -1,0 +1,13 @@
+{
+  "file-address-green": {
+    "commit": "022e8369a50fd4281f78579ff2343dd57c7fe56c",
+    "rust": true,
+    "only": ["FileAddressSourceTests", "BakeFileAddressTests"],
+    "expected": {
+      "FileAddressSourceTests/testAnImageReadsTheEncodedAddressOfItsFile": "passed",
+      "FileAddressSourceTests/testAnImageSaysHowToWriteARefusedAddress": "passed",
+      "BakeFileAddressTests/testEveryCaseOfThisSystem": "passed",
+      "BakeFileAddressTests/testOtherSourcesAreNoFileAddresses": "passed"
+    }
+  }
+}

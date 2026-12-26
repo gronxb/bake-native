@@ -103,11 +103,7 @@ jobs:
   signal-engine-and-rust:
     name: Signal Engine, Hermes Conformance & Rust Workspace (macOS)
     needs: [plan, hermes]
-    if: >-
-      always() && !cancelled() &&
-      needs.plan.result == 'success' &&
-      needs.plan.outputs.signal_engine_and_rust == 'true' &&
-      (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
+    if: false # Only for one hosted run, not for main: this job has nothing to do in it.
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -179,7 +175,7 @@ jobs:
       needs.plan.outputs.apple_host == 'true' &&
       (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 150
     env:
       BAKE_RUST_SLICES: macos ios-sim
     steps:
@@ -217,80 +213,20 @@ jobs:
         with:
           path: .build
           key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
-      - name: Build Rust Apple xcframework (rust-apple)
-        run: pnpm check --only rust-apple --no-cache
-      - name: Reclaim Apple xcframework cargo target before Swift/Xcode tests
-        run: |
-          rm -rf native/rust/target/apple-xcframework
-          df -h .
-      - name: pnpm check (apple-host, apple-text)
-        run: pnpm check --only apple-host,apple-text --no-cache
-      - name: Files and tests of this job
-        run: node tools/ci-tests-cli.ts counts --job apple-host
+      # Only for one hosted run, not for main: test classes of several lanes, each at its own commit. The suites ran on main.
+      - name: Keep the plan beside the tree, which changes with each step
+        run: cp tools/hosted-extra.ts tools/hosted-extra.json "$RUNNER_TEMP/"
       - name: Boot iOS Simulator
         id: boot-sim
         timeout-minutes: 10
         run: node tools/apple-boot-sim.ts
-      - name: Apple host tests (iOS Simulator)
-        shell: bash
+      - name: 'Compile the tests of each commit once'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
-        run: |
-          result="$RUNNER_TEMP/BakeNativeKitTests.xcresult"
-          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result"
-          # A green build with UIKit compiled out must fail this gate.
-          xcrun xcresulttool get test-results tests --path "$result" |
-            jq -e 'any(.. | objects; .name == "BakeUIKitTests" and .result == "Passed" and (.children | length) > 0) and
-              any(.. | objects; .name == "testANormalBuildRecordsNothing()" and .result == "Passed")'
-      # The parity build records the lines a text drew; the run above builds without that.
-      - name: Drawn line tests of the parity build (iOS Simulator)
-        shell: bash
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" --compile
+      - name: 'Expected green: FileAddressSourceTests and 1 other classes, 4 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
-        run: |
-          result="$RUNNER_TEMP/BakeNativeKitDrawnLines.xcresult"
-          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result" \
-            -derivedDataPath "$RUNNER_TEMP/drawn-lines" \
-            -only-testing:BakeNativeKitTests/BakeTextDrawnLinesTests \
-            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES'
-          # At least the six tests of the parity half: a lost test fails. Without the flag the class has
-          # one other test, which would pass here too.
-          xcrun xcresulttool get test-results tests --path "$result" |
-            jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
-              (unique | length) >= 6 and (any(startswith("testANormalBuild")) | not)'
-      # Swift's optimizer dropped borders and gradients that a Debug build draws (#1093). DEBUG stays defined, because
-      # other test files need the host's Debug-only members to compile. Release builds x86_64 too, which the Rust
-      # library of this job does not have.
-      - name: Paint tests, optimized with DEBUG defined (iOS Simulator)
-        shell: bash
-        env:
-          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
-        run: |
-          result="$RUNNER_TEMP/BakeNativeKitOptimized.xcresult"
-          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result" \
-            -derivedDataPath "$RUNNER_TEMP/optimized" \
-            -configuration Release ENABLE_TESTABILITY=YES ARCHS=arm64 \
-            -only-testing:BakeNativeKitTests/PaintPixelTests \
-            -only-testing:BakeNativeKitTests/PaintSpanFieldsTests \
-            -only-testing:BakeNativeKitTests/BakeScreenAnimationTests/testAnAppsOwnOptionsReachTheTransition \
-            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG'
-          # Six pixel tests, the field test and the transition test: a lost test fails.
-          xcrun xcresulttool get test-results tests --path "$result" |
-            jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
-              (unique | length) >= 8'
-      - name: Upload Apple host diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: apple-host-diagnostics
-          path: |
-            ${{ runner.temp }}/apple-host-diagnostics/
-            ${{ runner.temp }}/BakeNativeKitTests.xcresult/
-            ${{ runner.temp }}/BakeNativeKitDrawnLines.xcresult/
-          retention-days: 14
-      - name: Save SwiftPM builds
-        if: env.SAVE_CACHES == 'true' && steps.swiftpm.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .build
-          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" file-address-green
