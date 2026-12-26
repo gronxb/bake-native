@@ -148,8 +148,6 @@ export interface ViewStyle extends EngineStyle {
   lineHeight?: Dimension | `${number}` | 'normal';
   textAlign?: 'auto' | 'left' | 'center' | 'right' | 'start' | 'end' | 'match-parent' | Global;
   textDecorationLine?: 'none' | 'underline' | 'line-through' | 'underline line-through' | Global;
-  /** How a line that is too wide ends where `overflow` or `numberOfLines` cuts it. */
-  textOverflow?: 'clip' | 'ellipsis' | Global;
   textTransform?: 'none' | 'uppercase' | 'lowercase' | 'capitalize' | Global;
   whiteSpace?: 'normal' | 'nowrap' | 'pre' | 'pre-wrap' | 'pre-line' | 'break-spaces' | Global;
 }
