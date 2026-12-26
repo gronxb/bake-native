@@ -58,7 +58,14 @@ const cases = [
   ],
   [
     'follows its end, the box and its padding below change',
-    { start: 'end', padding: home, steps: [{ height: 100, padding: none }, { height: 150, padding: home }] },
+    {
+      start: 'end',
+      padding: home,
+      steps: [
+        { height: 100, padding: none },
+        { height: 150, padding: home },
+      ],
+    },
   ],
   ['a row above gets its height', { steps: [{ to: 200 }, { heights: { 1: 80 } }] }],
   ['a row below gets its height', { steps: [{ to: 200 }, { heights: { 7: 80 } }, { to: 'end' }] }],
