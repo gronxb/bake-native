@@ -5,7 +5,7 @@ import XCTest
 
 /// A page has a navigation bar only when it renders a `<Header>`.
 final class EmptyStackBarTests: XCTestCase {
-  /// `open <page> [header|red]` pushes a page, `header <page> [red]` gives a page a `<Header>`; `red` has a tint and
+  /// `open <page> [header|red]` pushes a page, `replace` puts it in the place of the top one, `reset` leaves all pages, `header <page> [red]` gives a page a `<Header>`; `red` has a tint and
   /// a large title.
   private static let script = """
     const pages = {};
@@ -24,9 +24,10 @@ final class EmptyStackBarTests: XCTestCase {
     globalThis.__bakeHostEvent = (name, payload) => {
       const [key, look] = String(payload).split(" ");
       if (name === "header") header(key, look);
-      if (name === "open") {
+      if (name === "reset") __bn.invokeModule("BakeNativeScreen", "reset", []);
+      if (name === "open" || name === "replace") {
         if (STACK) __bn.invokeModule("BakeNativeScreen", "stack", [STACK, "push", { key, template: "default" }]);
-        else __bn.invokeModule("BakeNativeScreen", "push", [key, "default", {}]);
+        else __bn.invokeModule("BakeNativeScreen", name === "open" ? "push" : name, [key, "default", {}]);
         const holder = __bn.create(0);
         __bn.insert(holder, page(key, WIDTH, HEIGHT), null);
         if (look) header(key, look);
@@ -91,10 +92,10 @@ final class EmptyStackBarTests: XCTestCase {
       owner.children.lazy.compactMap { $0 as? UINavigationController }.first ?? owner.navigationController
     }
 
-    func settle(pages: Int = 1) {
+    func settle(pages: Int = 1, until done: () -> Bool = { true }) {
       let end = Date().addingTimeInterval(5)
       repeat { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
-      while Date() < end && (nav?.viewControllers.count != pages || nav?.transitionCoordinator != nil)
+      while Date() < end && (nav?.viewControllers.count != pages || nav?.transitionCoordinator != nil || !done())
       window.layoutIfNeeded()
     }
 
@@ -173,6 +174,30 @@ final class EmptyStackBarTests: XCTestCase {
     XCTAssertEqual(try screen.top("bn-root-home"), card.minY, accuracy: 0.5)
   }
 
+  /// The ways to the host's page that pass by a page of ours, from two pages of ours. That page then hears nothing.
+  @MainActor
+  private var jumps: [(String, (Screen) -> Void)] {
+    [
+      ("popToViewController", { screen in
+        _ = screen.nav?.popToViewController(screen.owner, animated: true)
+        screen.settle(pages: 1)
+      }),
+      ("popToRootViewController", { screen in
+        _ = screen.nav?.popToRootViewController(animated: false)
+        screen.settle(pages: 1)
+      }),
+      ("reset", { $0.send("reset", "", pages: 1) }),
+      ("the lower page alone, replaced by a plain one", { screen in
+        screen.back(to: 2)
+        let page = screen.nav?.topViewController
+        screen.root.sendEvent("replace", payload: "other")
+        screen.settle(pages: 2, until: { screen.nav?.topViewController !== page })
+        XCTAssertFalse(screen.nav?.topViewController === page, "SETUP: the page is not replaced")
+        screen.back(to: 1)
+      }),
+    ]
+  }
+
   @MainActor
   func testHostControllerKeepsTheBarStateTheHostGaveIt() throws {
     for hidden in [true, false] {
@@ -188,6 +213,13 @@ final class EmptyStackBarTests: XCTestCase {
       XCTAssertFalse(nav.isNavigationBarHidden, "the page with the Header lost its bar")
       screen.back(to: 1)
       XCTAssertEqual(nav.isNavigationBarHidden, hidden, "the host did not get its bar back")
+      for (name, jump) in jumps {
+        screen.send("open", "detail header", pages: 2)
+        screen.send("open", "plain", pages: 3)
+        jump(screen)
+        XCTAssertEqual(nav.viewControllers.count, 1, "SETUP: \(name)")
+        XCTAssertEqual(nav.isNavigationBarHidden, hidden, "\(name): the host did not get its bar back")
+      }
     }
   }
 
@@ -215,6 +247,14 @@ final class EmptyStackBarTests: XCTestCase {
       screen.back(to: 1)
       XCTAssertEqual(try rgba(nav.navigationBar.tintColor), tint, "the host did not get its tint back")
       XCTAssertFalse(nav.navigationBar.prefersLargeTitles)
+      for (name, jump) in stack ? [] : jumps {
+        screen.send("open", "large red", pages: 2)
+        screen.send("open", "plain", pages: 3)
+        jump(screen)
+        XCTAssertEqual(nav.viewControllers.count, 1, "SETUP: \(name)")
+        XCTAssertEqual(try rgba(nav.navigationBar.tintColor), tint, "\(name): the host did not get its tint back")
+        XCTAssertFalse(nav.navigationBar.prefersLargeTitles, "\(name): the host has large titles")
+      }
     }
   }
 

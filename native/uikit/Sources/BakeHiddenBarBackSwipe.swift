@@ -8,8 +8,8 @@ import UIKit
 final class BakeHiddenBarBackSwipe: NSObject, UIGestureRecognizerDelegate {
   private weak var nav: UINavigationController?
   private weak var gesture: UIGestureRecognizer?
-  /// UIKit's object. It gets its place back.
-  private nonisolated(unsafe) weak var original: (any UIGestureRecognizerDelegate)?
+  /// UIKit's object. It gets its place back. It can go before the gesture does, so each answer has UIKit's default.
+  private weak var original: (any UIGestureRecognizerDelegate)?
 
   private init(_ gesture: UIGestureRecognizer, in nav: UINavigationController) {
     self.nav = nav
@@ -29,9 +29,10 @@ final class BakeHiddenBarBackSwipe: NSObject, UIGestureRecognizerDelegate {
     }
   }
 
-  /// A host that set a delegate answers for itself.
+  /// A host that set a delegate answers for itself. It can use an object of a UIKit class, such as the navigation
+  /// controller. UIKit's own delegate is no responder.
   private static func isUIKits(_ delegate: any UIGestureRecognizerDelegate) -> Bool {
-    Bundle(for: type(of: delegate)) == Bundle(for: UINavigationController.self)
+    !(delegate is UIResponder) && Bundle(for: type(of: delegate)) == Bundle(for: UINavigationController.self)
   }
 
   private nonisolated(unsafe) static var key: UInt8 = 0
@@ -56,17 +57,30 @@ final class BakeHiddenBarBackSwipe: NSObject, UIGestureRecognizerDelegate {
     return page.animator == nil || !(nav.delegate is BakeNativeRootView)
   }
 
-  /// Only the questions of the public protocol, so nothing answers for UIKit in its private ones.
-  private nonisolated static func isPublic(_ question: Selector) -> Bool {
-    protocol_getMethodDescription(UIGestureRecognizerDelegate.self, question, false, true).name != nil
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive event: UIEvent) -> Bool {
+    original?.gestureRecognizer?(gesture, shouldReceive: event) ?? true
   }
 
-  override nonisolated func responds(to question: Selector!) -> Bool {
-    super.responds(to: question) || Self.isPublic(question) && original?.responds(to: question) == true
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    original?.gestureRecognizer?(gesture, shouldReceive: touch) ?? true
   }
 
-  override nonisolated func forwardingTarget(for question: Selector!) -> Any? {
-    Self.isPublic(question) ? original : nil
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
+    original?.gestureRecognizer?(gesture, shouldReceive: press) ?? true
+  }
+
+  func gestureRecognizer(
+    _ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+  ) -> Bool {
+    original?.gestureRecognizer?(gesture, shouldRecognizeSimultaneouslyWith: other) ?? false
+  }
+
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+    original?.gestureRecognizer?(gesture, shouldRequireFailureOf: other) ?? false
+  }
+
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+    original?.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: other) ?? false
   }
 }
 #endif
