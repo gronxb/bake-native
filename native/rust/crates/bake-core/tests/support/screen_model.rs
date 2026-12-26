@@ -38,7 +38,7 @@ pub const SHEETS: [(&str, &str); 7] = [
 ];
 /// `random` draws only the first ones, here and in `WINDOWS`, so a new one at the end changes no seed.
 pub const RANDOM_STYLES: usize = 15;
-pub const STYLES: [&str; 23] = [
+pub const STYLES: [&str; 26] = [
     "", "width: 50%", "width: auto; height: 40px", "flex-grow: 2; min-width: 0",
     "color: blue; font-size: 1.5em", "background-color: var(--tone, #010203)", "--tone: #00ff00",
     "direction: rtl", "margin: auto", "line-height: 2", "display: none", "padding: 5%",
@@ -48,10 +48,15 @@ pub const STYLES: [&str; 23] = [
     "flex-direction: row; flex-grow: 1; align-items: center",
     "height: 10%", "flex: 1 1 0; min-height: 0", "height: 10%; align-items: flex-start",
     "flex: 1 1 auto; min-width: 0; min-height: 0", "overflow: hidden",
+    // Around all of that, see `OUTER`.
+    "flex-direction: row; height: 100%", "height: 100%", "flex-direction: row; height: 100%; align-items: flex-start",
 ];
 const ROWS: [usize; 3] = [15, 16, 17];
 const COLUMNS: [usize; 3] = [18, 19, 20];
 const OWN: [usize; 4] = [0, 1, 21, 22];
+const OUTER: [usize; 3] = [23, 24, 25];
+/// Classes of the parent of the paragraph: nothing, a width.
+const WIDE: [usize; 2] = [0, 18];
 pub const NUMBERS: [(StyleKey, f64, u8); 9] = [
     (StyleKey::Width, 80., UNIT_POINT), (StyleKey::Width, 40., UNIT_PERCENT),
     (StyleKey::Width, 0., UNIT_UNSET), (StyleKey::Height, 33., UNIT_POINT),
@@ -329,7 +334,9 @@ fn picker(seed: u64) -> impl FnMut(usize) -> usize {
 }
 
 /// A paragraph of three texts between two other children, in a row that does not wrap or in a low column.
-/// In half of the later steps only the height of the window changes, and then no text gets another width by itself.
+/// Many later steps change only the height of the window, and then no text gets another width by itself.
+/// Others change only what is around the paragraph: the box around its parent takes the other direction and asks for
+/// other widths, or a text beside it changes. The paragraph can then be measured again and keep its box.
 pub fn paragraph(seed: u64, commits: usize, row: bool) -> Vec<Step> {
     let mut pick = picker(seed);
     let around = if row { ROWS } else { COLUMNS };
@@ -337,7 +344,9 @@ pub fn paragraph(seed: u64, commits: usize, row: bool) -> Vec<Step> {
     let classes = [0, 4, 6, 8, 9];
     let create = |id, kind, parent, class, text| Step::Create { id, kind, parent, at: 9, class, text };
     let mut history = vec![
-        create(1, Kind::View, 0, 0, 0),
+        create(8, Kind::View, 0, 0, 0),
+        Step::Style { node: 8, style: OUTER[pick(3)] },
+        create(1, Kind::View, 8, WIDE[pick(2)], 0),
         Step::Style { node: 1, style: around[pick(3)] },
         create(2, Kind::Text, 1, 0, 1 + pick(3)),
         create(3, Kind::Paragraph, 1, 0, 0),
@@ -352,13 +361,16 @@ pub fn paragraph(seed: u64, commits: usize, row: bool) -> Vec<Step> {
     for _ in 1..commits {
         for _ in 0..1 + pick(4) / 3 {
             let text = 4 + pick(3);
-            history.push(match pick(8) {
+            history.push(match pick(11) {
                 what @ 0..=4 => {
                     if what < 4 { low ^= 1 } else { narrow ^= 1 }
                     Step::Window(ROOMS[narrow][low])
                 }
                 5 => Step::Text { node: text, text: 1 + pick(TEXTS.len() - 1) },
                 6 => Step::Class { node: text, class: classes[pick(5)], leaf: false },
+                7 => Step::Style { node: 8, style: OUTER[pick(3)] },
+                8 => Step::Text { node: [2, 7][pick(2)], text: 1 + pick(3) },
+                9 => Step::Class { node: 1, class: WIDE[pick(2)], leaf: false },
                 _ if pick(2) == 0 => Step::Style { node: 1, style: around[pick(3)] },
                 _ => Step::Style { node: 3, style: OWN[pick(4)] },
             });
