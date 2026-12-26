@@ -106,11 +106,11 @@ struct BakeListEmptyRuns {
   }
 
   /// The row of the run of `row` that is nearest to the viewport.
-  fileprivate func nearest(to row: Int, in list: BakeListMetrics, offset: CGFloat) -> (run: Int, row: Int) {
-    let run = firstRun(from: row + 1) - 1
+  fileprivate func nearest(to row: Int, in list: BakeListMetrics, offset: CGFloat) -> Int {
+    let run = self.run(of: row)
     let top = list.rowOrigin(at: row)
     let fromEnd = list.inverted ? top >= offset + list.viewportExtent - 0.5 : top <= offset + 0.5
-    return (run, Int(fromEnd ? runs[2 * run + 1] - 1 : runs[2 * run]))
+    return fromEnd ? run.upperBound - 1 : run.lowerBound
   }
 
   private func isInView(_ run: Int, in list: BakeListMetrics, _ offset: CGFloat) -> Bool {
@@ -294,8 +294,12 @@ extension BakeListMetrics {
     guard empty.marked.isEmpty, !extraEmptyRows.isEmpty else { return false }
     if extraEmptyRows.contains(where: { isInView(rowOrigin(at: $0), offset: offset) }) { return false }
     for row in extraEmptyRows {
+      let run = empty.run(of: row)
       let nearest = empty.nearest(to: row, in: self, offset: offset)
-      shownEmptyRows[nearest.run] = nearest.row
+      let place = shownEmptyRows.firstPlace(from: run.lowerBound)
+      if place < shownEmptyRows.count, run.contains(shownEmptyRows[place]) {
+        shownEmptyRows[place] = nearest
+      }
     }
     extraEmptyRows.removeAll(keepingCapacity: true)
     return true
@@ -328,7 +332,7 @@ extension BakeListMetrics {
       let from = place
       while place < count, empty.chosen[place] < empty.runs[2 * run + 1] { place += 1 }
       if from == place { continue }
-      let nearest = empty.nearest(to: Int(empty.runs[2 * run]), in: self, offset: offset).row
+      let nearest = empty.nearest(to: Int(empty.runs[2 * run]), in: self, offset: offset)
       let speaker = empty.chosen[place - 1] == nearest ? place - 1 : from
       empty.speakers.append(Int(empty.chosen[speaker]))
       for other in from..<place where other != speaker { empty.extra.append(Int(empty.chosen[other])) }
