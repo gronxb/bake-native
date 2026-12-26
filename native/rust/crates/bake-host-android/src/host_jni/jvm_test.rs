@@ -359,6 +359,47 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
     }
     check_holds(&mut env, &host);
     check_locale_of_a_closed_root(&mut env, &host);
+    check_first_page_color(&mut env, &host);
+}
+
+/// The activity can already have a viewport and a launch background before the bundle arrives.
+fn check_first_page_color(env: &mut JNIEnv, host: &JObject) {
+    use super::Java_com_bakenative_BakeNativeRootView_nativePageBackgroundArgb as query;
+
+    let handle = create_instance(env, host);
+    assert_ne!(handle, 0);
+    let color = |env: &JNIEnv, inst: &AndroidDirectInstance| unsafe {
+        query(
+            env.unsafe_clone(),
+            JObject::null().into(),
+            super::encode::handle_from_ptr(inst),
+        ) as u32
+    };
+    unsafe {
+        let mut inst = Box::from_raw(handle as usize as *mut AndroidDirectInstance);
+        for phase in ["cold start", "reload"] {
+            assert_eq!(color(env, &inst), 0, "{phase}: before layout");
+            inst.commit(320., 480.);
+            assert_eq!(color(env, &inst), 0, "{phase}: viewport only");
+            let doc = &mut inst.doc;
+            let page = doc.create_baked_node(Tag::View);
+            doc.insert_node(doc.root, page, null_mut());
+            doc.commit(320., 480.);
+            assert_eq!(color(env, &inst), 0xffff_ffff, "{phase}: unstyled page");
+            inst.doc
+                .load_stylesheet("body { background-color: transparent }");
+            inst.commit(320., 480.);
+            assert_eq!(color(env, &inst), 0xffff_ffff, "{phase}: transparent body");
+            inst.doc.set_attr(
+                page,
+                "style",
+                Some("width:320px;height:480px;background:#0a0a0a"),
+            );
+            inst.commit(320., 480.);
+            assert_eq!(color(env, &inst), 0xff0a_0a0a, "{phase}: dark page");
+            inst.reset_document(env).unwrap();
+        }
+    }
 }
 
 /// Kotlin closes the root while functions further out still use the instance. The last one that returns frees it, once,
