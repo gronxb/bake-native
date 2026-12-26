@@ -68,6 +68,7 @@ export {
   valueChecked,
 } from './markup-support.js';
 export { checkRuntimeCssVar, validateInlineCssVarValue } from './css-var-validation.js';
+export { isUnitless } from './signal/extra-css.js';
 export {
   BAKED_PARAM_END,
   BAKED_PARAM_SEP,
