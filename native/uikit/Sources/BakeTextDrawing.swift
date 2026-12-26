@@ -506,7 +506,8 @@ extension BakeText {
     let availW = max(0, rect.width - contentInsets.left - contentInsets.right)
     let scale = textScale
     let (firstBaselineY, lineH, _, _) = lineMetrics(primaryCTFont, meta: meta, scale: scale)
-    let alignKind = BakeTextAlignmentKind(textAlignment)
+    let alignKind = BakeTextLayoutLogic.alignment(
+      BakeTextAlignmentKind(textAlignment), cut: lastCutAtLetter, rightToLeft: meta.direction == 1)
 
     let maxLines = max(1, Int(lastMaxLines))
     var lines: [CTLine] = []
@@ -614,6 +615,7 @@ extension BakeText {
       text: str,
       maxLines: lastMaxLines,
       ellipsis: lastEllipsis,
+      cutAtLetter: lastCutAtLetter,
       availWidth: availWidth,
       primaryFont: primaryCTFont,
       fullAttributed: fullAttr,
