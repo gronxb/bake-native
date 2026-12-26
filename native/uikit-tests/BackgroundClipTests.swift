@@ -71,6 +71,38 @@ final class BackgroundClipTests: XCTestCase {
     }
   }
 
+  /// Measured in Chromium 159.0.8154.6: a box without a height or a width shows 0 of the 800 px of its child when its
+  /// `overflow` clips, and all of them when it is visible.
+  func testAnEmptyBoxThatClipsShowsNoChild() throws {
+    func shown(_ box: UIView, _ size: CGSize) throws -> Int {
+      let page = UIView(frame: CGRect(x: 0, y: 0, width: 160, height: 100))
+      page.backgroundColor = .white
+      box.frame = CGRect(origin: CGPoint(x: 40, y: 24), size: size)
+      let child = BakeView(frame: CGRect(x: 0, y: 0, width: 40, height: 20))
+      child.applyVisual(visual(clip: 0, border: 0))
+      box.addSubview(child)
+      page.addSubview(box)
+      let img = try render(page)
+      return (0..<100).reduce(0) { sum, y in sum + (0..<160).filter { isRed(pixel(img, $0, y)) }.count }
+    }
+    func box(clips: Bool, radius: Float = 0) -> BakeView {
+      let view = BakeView(frame: .zero)
+      var v = visual(clip: 0, border: 0, radius: radius)
+      v.bg_argb = 0
+      v.overflow_clip = clips ? 1 : 0
+      view.applyVisual(v)
+      return view
+    }
+    let flat = CGSize(width: 60, height: 0)
+    let thin = CGSize(width: 0, height: 60)
+    XCTAssertEqual(try shown(box(clips: true), flat), 0, "no height")
+    XCTAssertEqual(try shown(box(clips: true), thin), 0, "no width")
+    XCTAssertEqual(try shown(box(clips: true, radius: 8), flat), 0, "round corners, no height")
+    XCTAssertEqual(try shown(BakeScrollView(frame: .zero), flat), 0, "a ScrollView without a height")
+    XCTAssertEqual(try shown(box(clips: false), flat), 800, "visible overflow, no height")
+    XCTAssertEqual(try shown(box(clips: false), thin), 800, "visible overflow, no width")
+  }
+
   /// Calibration: border-box (and padding-box set back to border-box) paints under the border.
   func testBorderBoxPaintsUnderTheBorderAndPaddingBoxCanBeTurnedOff() throws {
     let view = BakeView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))

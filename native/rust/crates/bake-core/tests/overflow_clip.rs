@@ -142,6 +142,40 @@ fn a_box_that_no_box_clips_takes_the_touch_outside_its_parent() {
     }
 }
 
+/// A closed strip shows nothing of its child (0 of 800 px in Chromium 159), so a press there reaches what is behind it:
+/// `elementFromPoint` gives the same node in every row. The renderers write `overflow: scroll` on a `ScrollView`.
+#[test]
+fn an_empty_box_that_clips_gives_no_touch_to_its_child() {
+    unsafe {
+        for (tag, class, reaches) in [
+            (Tag::View, "flat", true),
+            (Tag::View, "thin", true),
+            (Tag::View, "flat hidden", false),
+            (Tag::View, "thin hidden", false),
+            (Tag::ScrollView, "flat scroll", false),
+        ] {
+            let mut doc = page();
+            doc.load_stylesheet(
+                ".behind { width: 200px; height: 80px; flex-shrink: 0; margin-bottom: -80px }
+                .flat { width: 60px; height: 0 } .thin { width: 0; height: 60px } .hidden { overflow: hidden }
+                .scroll { overflow: scroll }
+                .child { width: 40px; height: 20px; flex-shrink: 0 }",
+            );
+            let root = doc.root;
+            let behind = div(&mut doc, root, Tag::View, "behind");
+            let strip = div(&mut doc, root, tag, class);
+            let child = div(&mut doc, strip, Tag::View, "child");
+            doc.commit(300., 400.);
+            let hit = doc.hit_test(10., 10.);
+            let name = [(child, "child"), (behind, "behind"), (strip, "strip"), (root, "root")]
+                .iter()
+                .find(|(node, _)| *node == hit)
+                .map_or("another node", |(_, name)| *name);
+            assert_eq!(name, if reaches { "child" } else { "behind" }, "{tag:?} {class}");
+        }
+    }
+}
+
 #[test]
 fn a_scroller_that_does_not_contain_a_box_does_not_move_it() {
     unsafe {
