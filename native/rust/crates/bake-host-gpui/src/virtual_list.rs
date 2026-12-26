@@ -15,7 +15,7 @@ pub use height_index::HeightIndex;
 use std::collections::HashMap;
 
 use bake_core::list_empty_rows::{EmptyRows, EmptyRun, ListPlace};
-use bake_core::list_place::{Keep, RowsCommand, rows_change_between};
+use bake_core::list_place::{Keep, RowsCommand, row_after_edits, rows_change_between};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED,
     BAKE_LIST_FLAG_STICKY_BOTTOM,
@@ -100,7 +100,8 @@ pub struct GpuiVirtualListState {
     /// ends when the reader scrolls, and when rows came or went between the row there and the one that
     /// keeps its place.
     holds_top: bool,
-    /// The row of a `scrollToIndex` that an end of the content limited, until the rows in view have their height.
+    /// The row of a `scrollToIndex` that an end of the content limited, or that came before the list had a size.
+    /// It ends when the rows in view have their height.
     scroll_goal: Option<usize>,
 }
 
@@ -254,6 +255,11 @@ impl GpuiVirtualListState {
             // Older rows came or went above the screen: an inverted list counts from its end.
             let added = new_content_len - old_content_len;
             self.scroll_offset = (self.scroll_offset + added).clamp(0.0, new_max);
+        } else if let Some(goal) = self.scroll_goal
+            && viewport_len > 0.0
+            && !(self.sticky_to_bottom && self.is_pinned_to_bottom)
+        {
+            events.extend(self.scroll_to_index(goal, viewport_len));
         } else {
             self.scroll_offset = self.scroll_offset.clamp(0.0, new_max);
         }
@@ -279,7 +285,13 @@ impl GpuiVirtualListState {
                 _ => false,
             };
         }
-        self.scroll_goal = None;
+        // `sync_config_with_viewport` scrolls to the new place of the goal.
+        let follows_end = self.sticky_to_bottom && self.is_pinned_to_bottom;
+        self.scroll_goal = self
+            .scroll_goal
+            .filter(|_| !follows_end)
+            .and_then(|row| row_after_edits(&rows.edits, row as u32))
+            .map(|row| row as usize);
         self.heights.apply_edits(&rows.edits, item_count);
         self.item_count = item_count;
 
@@ -318,7 +330,8 @@ impl GpuiVirtualListState {
         let target = self.offset_of_row(row, viewport_len);
         let events = self.scroll_to(target, viewport_len);
         let limited = (target - self.scroll_offset).abs() > 0.5;
-        if limited && self.dynamic_height && !self.rows_in_view_are_measured(viewport_len) {
+        let waits = limited && self.dynamic_height && !self.rows_in_view_are_measured(viewport_len);
+        if waits || viewport_len <= 0.0 {
             self.scroll_goal = Some(row);
         }
         events

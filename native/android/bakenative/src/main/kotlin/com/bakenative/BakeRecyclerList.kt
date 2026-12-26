@@ -46,7 +46,6 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private val slots = pool.items
     private val slotOwners = pool.owners
     private val pending = BakeListPendingState()
-    private val scrollEvents = BakeListScrollEvents()
     private val hasViewport get() = frameR > frameL && frameB > frameT
     private var relayoutPosted = false
     private var adapterPrimed = false
@@ -54,8 +53,13 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private var userInitiatedScroll = false
     private var programmaticSmoothScroll = false
 
-    /** The row that an animated `scrollToIndex` goes to, or -1. */
-    private var smoothGoalRow = -1
+    private val glide = BakeListGlide(metrics, object : BakeListMover {
+        override val offsetDp get() = liveOffset()
+        override val moves get() = programmaticSmoothScroll
+        override fun jumpTo(offsetDp: Float) = this@BakeRecyclerList.jumpTo(offsetDp)
+        override fun animateBy(distanceDp: Float) = this@BakeRecyclerList.animateBy(distanceDp)
+    })
+    private var settlePosted = false
 
     internal var lastSmoothScrollDeltaPxForTest: Pair<Int, Int>? = null
     internal val isProgrammaticSmoothScrollForTest: Boolean
@@ -70,23 +74,16 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private var onBindSlot: ((slotIndex: Int, position: Int) -> Unit)? = null
     private var onUnbindSlot: ((slotIndex: Int) -> Unit)? = null
 
-    /** The core places a slot in page coordinates (client rects, accessibility frames) at the row
-     *  this recycler bound it to, less the list's scroll (dp): the host reports both. */
-    internal var onSlotRow: ((slotIndex: Int, row: Int) -> Unit)? = null
-    internal var onSlotLayout: ((slotIndex: Int, row: Int, xDp: Float, yDp: Float) -> Unit)? = null
-    internal var onContentSize: ((widthDp: Float, heightDp: Float) -> Unit)? = null
-    internal var onScrollOffset: ((xDp: Float, yDp: Float) -> Unit)? = null
-    internal var onScrollEvent: (
-        (
-            xDp: Float,
-            yDp: Float,
-            contentWidthDp: Float,
-            contentHeightDp: Float,
-            viewportWidthDp: Float,
-            viewportHeightDp: Float,
-            isAtEnd: Boolean,
-        ) -> Unit
-    )? = null
+    private val reports = BakeListReports(metrics, object : BakeListBox {
+        override val horizontal get() = this@BakeRecyclerList.horizontal
+        override val widthDp get() = viewportWidthDp()
+        override val heightDp get() = viewportHeightDp()
+    })
+    internal var onSlotRow by reports::onSlotRow
+    internal var onSlotLayout by reports::onSlotLayout
+    internal var onContentSize by reports::onContentSize
+    internal var onScrollOffset by reports::onScrollOffset
+    internal var onScrollEvent by reports::onScrollEvent
 
     internal val coast = BakeListCoast(this)
     private val innerDrag = BakeInnerDrag(this)
@@ -123,6 +120,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                 if (newState == SCROLL_STATE_DRAGGING) {
                     userInitiatedScroll = true
                     programmaticSmoothScroll = false
+                    glide.stop()
                     if (!coast.takesTouch) dismissKeyboardForUserInteraction(recyclerView)
                 } else if (newState == SCROLL_STATE_IDLE) {
                     if (userInitiatedScroll && !suppressPinUpdate) {
@@ -130,6 +128,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                     }
                     userInitiatedScroll = false
                     programmaticSmoothScroll = false
+                    if (glide.hasGoal) postSettle()
                 }
             }
 
@@ -154,6 +153,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun setListFlags(flags: Int) {
         val previous = metrics.flags
         if (previous == flags) return
+        glide.stop()
         val wasInverted = metrics.inverted
         metrics.setFlags(flags)
         setHasFixedSize(!metrics.dynamicHeight)
@@ -161,7 +161,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         val hasFrame = hasViewport
         val initialized = metrics.consumeInitialBottomScroll() != null
         if (!adapterPrimed || slots.isEmpty() || configuredItemCount <= 0) {
-            reportContentSize()
+            reports.contentSize()
             return
         }
         withSuppressedPinUpdate {
@@ -186,6 +186,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         val resize = itemHeightPx != px || abs(metrics.defaultItemExtentDp - extent) > 0.01f
         val wasPinned = metrics.pinned
         val previous = liveOffset()
+        if (before != count) glide.endOfBefore()
         metrics.currentScrollOffsetDp = previous
         configuredItemCount = count
         itemHeightPx = px
@@ -209,7 +210,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             syncCoreGeometry(emitJsScroll = false)
             return
         }
-        if (change == ListConfigChange.WAIT) return reportContentSize()
+        if (change == ListConfigChange.WAIT) return reports.contentSize()
         if (change == ListConfigChange.UNCHANGED) return
 
         val target = metrics.currentScrollOffsetDp
@@ -272,7 +273,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         pool.forgetFrame(slotView)
         if (index < 0) return
         // Direct observers must see the old index unbound before later slots shift.
-        if (!deferred) reportSlotLayout(index, -1, 0f, 0f)
+        if (!deferred) reports.unbound(index)
         pool.remove(index) {
             if (deferred) pending.next.unbinds.add(it) else onUnbindSlot?.invoke(it)
         }
@@ -283,29 +284,58 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     val registeredSlotCount: Int
         get() = slots.size
 
-    internal fun scrollToDp(xDp: Float, yDp: Float, animated: Boolean = false) {
-        val requested = if (horizontal) xDp else yDp
+    internal fun scrollToDp(xDp: Float, yDp: Float, animated: Boolean = false) =
+        scrollAlong(if (horizontal) xDp else yDp, animated, BakeListGlide.NONE)
+
+    private fun scrollAlong(requested: Float, animated: Boolean, row: Int) {
         if (!requested.isFinite()) return
-        smoothGoalRow = -1
+        glide.stop()
+        // An animation takes the place of a fling. A jump would only move the list under it.
+        if (!animated && scrollState == SCROLL_STATE_SETTLING) super.stopScroll()
         val currentDp = liveOffset()
         val target = metrics.onProgrammaticScroll(requested)
-        val deltaDp = target - currentDp
-        val deltaPx = (deltaDp * density).roundToInt()
-        if (animated && deltaPx != 0 && hasViewport && adapterPrimed && !isComputingLayout) {
-            val dxPx = if (horizontal) deltaPx else 0
-            val dyPx = if (horizontal) 0 else deltaPx
-            userInitiatedScroll = false
-            programmaticSmoothScroll = true
+        val moves = ((target - currentDp) * density).roundToInt() != 0
+        val animates = animated && moves && hasViewport && adapterPrimed && !isComputingLayout
+        if (animates) {
             // Keep currentScrollOffsetDp at the actual live position while smoothScrollBy animates,
             // while preserving the target `isPinnedToBottom` state set by `onProgrammaticScroll`.
             metrics.currentScrollOffsetDp = currentDp
-            lastSmoothScrollDeltaPxForTest = dxPx to dyPx
-            smoothScrollBy(dxPx, dyPx)
-            return
+        } else {
+            programmaticSmoothScroll = false
         }
-        programmaticSmoothScroll = false
+        glide.start(target, row, animates)
+    }
+
+    private fun animateBy(distanceDp: Float) {
+        val px = (distanceDp * density).roundToInt()
+        userInitiatedScroll = false
+        programmaticSmoothScroll = true
+        lastSmoothScrollDeltaPxForTest = if (horizontal) px to 0 else 0 to px
+        if (horizontal) smoothScrollBy(px, 0) else smoothScrollBy(0, px)
+        if (scrollState == SCROLL_STATE_IDLE) programmaticSmoothScroll = false
+    }
+
+    /** A touch that stops the list, and a list that leaves the window, end the scroll of the app. */
+    override fun stopScroll() {
+        glide.stop()
+        super.stopScroll()
+    }
+
+    /** In a new turn: a layout is running, or the last frame of an animation has rows without a height. */
+    private fun postSettle() {
+        if (settlePosted) return
+        settlePosted = true
+        post {
+            settlePosted = false
+            glide.settle()
+        }
+    }
+
+    private fun jumpTo(targetDp: Float) {
+        // Without a layout there is no live offset to read.
+        metrics.currentScrollOffsetDp = targetDp
         withSuppressedPinUpdate {
-            scrollToOffsetInternal(target)
+            scrollToOffsetInternal(targetDp)
             if (hasViewport && !isComputingLayout) {
                 layoutSelfNow()
             }
@@ -325,7 +355,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         updateShortListPadding()
 
         if (!adapterPrimed || slots.isEmpty() || !hasViewport) {
-            reportContentSize()
+            reports.contentSize()
+            glide.apply(rows)
             return
         }
 
@@ -337,12 +368,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                 layoutSelfNow()
             }
         }
-        // A fling and an animated scroll go on by what is left of them. Rows can come between here and the goal.
-        smoothGoalRow = if (programmaticSmoothScroll && smoothGoalRow >= 0) rows.rowAfter(smoothGoalRow) else -1
-        if (smoothGoalRow >= 0) {
-            val leftPx = ((metrics.scrollOffsetForIndexDp(smoothGoalRow) - liveOffset()) * density).roundToInt()
-            if (horizontal) smoothScrollBy(leftPx, 0) else smoothScrollBy(0, leftPx)
-        }
+        // A fling goes on by what is left of it, an animated scroll to its goal.
+        glide.apply(rows)
         syncCoreGeometry(emitJsScroll = abs(liveOffset() - prevScrollDp) > 0.5f)
     }
 
@@ -355,13 +382,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun applyScrollToIndex(seq: Int, index: Int, animated: Boolean) {
         if (!pending.acceptIndex(seq)) return
         if (configuredItemCount <= 0) return
-        val target = metrics.scrollOffsetForIndexDp(index)
-        if (horizontal) {
-            scrollToDp(target, 0f, animated)
-        } else {
-            scrollToDp(0f, target, animated)
-        }
-        smoothGoalRow = index
+        scrollAlong(metrics.scrollOffsetForIndexDp(index), animated, index)
     }
 
     internal fun queueListFlags(flags: Int) = pending.next.flags(flags)
@@ -419,6 +440,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         )
         if (!changed && metrics.emptyRowsChanged) applyDynamicMeasurementLayout(0f, liveOffset())
         emptyRows.measured()
+        if (glide.hasGoal) postSettle()
         return changed
     }
 
@@ -478,6 +500,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         val dataRow = holder.boundRow
         val curScrollDp = liveOffset()
         val update = metrics.recordMeasuredExtent(dataRow, measuredExtentDp, curScrollDp)
+        if (glide.hasGoal) postSettle()
         if (!update.changed && !metrics.emptyRowsChanged) return
 
         if (update.changed) applyHolderExtentPx(holder, measuredExtentDp)
@@ -649,66 +672,29 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         return metrics.scrollOffsetFromFirstVisible(adapterPos, childStartDp)
     }
 
-    private fun reportSlotLayout(slotIndex: Int, row: Int, xDp: Float, yDp: Float) {
-        val layoutCb = onSlotLayout
-        if (layoutCb != null) {
-            layoutCb(slotIndex, row, xDp, yDp)
-        } else {
-            onSlotRow?.invoke(slotIndex, row)
-        }
-    }
-
-    private fun reportBoundSlot(index: Int, row: Int) {
-        val along = metrics.rowTopDp(row)
-        reportSlotLayout(index, row, if (horizontal) along else 0f, if (horizontal) 0f else along)
-    }
-
     private fun reportBoundSlotLayouts() {
         for (slotIdx in 0 until slots.size) {
             val owner = slotOwners[slotIdx]
             if (owner != null && owner.isBound && owner.boundRow in 0 until configuredItemCount) {
-                reportBoundSlot(slotIdx, owner.boundRow)
+                reports.bound(slotIdx, owner.boundRow)
             } else {
-                reportSlotLayout(slotIdx, -1, 0f, 0f)
+                reports.unbound(slotIdx)
             }
         }
-    }
-
-    private fun reportContentSize() {
-        val vpW = viewportWidthDp()
-        val vpH = viewportHeightDp()
-        val contentW = if (horizontal) metrics.contentExtentDp() else vpW
-        val contentH = if (horizontal) vpH else metrics.contentExtentDp()
-        onContentSize?.invoke(contentW, contentH)
     }
 
     private fun syncCoreGeometry(emitJsScroll: Boolean) {
         pending.active?.synced = true
         val scrollDp = liveOffset()
         metrics.currentScrollOffsetDp = scrollDp
-        val vpW = viewportWidthDp()
-        val vpH = viewportHeightDp()
-        val contentW = if (horizontal) metrics.contentExtentDp() else vpW
-        val contentH = if (horizontal) vpH else metrics.contentExtentDp()
-        onContentSize?.invoke(contentW, contentH)
-
-        val xDp = if (horizontal) scrollDp else 0f
-        val yDp = if (horizontal) 0f else scrollDp
-        onScrollOffset?.invoke(xDp, yDp)
-
+        reports.contentSize()
+        reports.scrollOffset(scrollDp)
         reportBoundSlotLayouts()
-
-        if (emitJsScroll) {
-            val cb = onScrollEvent ?: return
-            val isAtEnd = metrics.isNearBottom(scrollDp)
-            if (scrollEvents.changed(xDp, yDp, contentW, contentH, vpW, vpH, isAtEnd)) {
-                cb(xDp, yDp, contentW, contentH, vpW, vpH, isAtEnd)
-            }
-        }
+        if (emitJsScroll) reports.scrollEvent(scrollDp)
     }
 
     private fun reportUnbound(index: Int) {
-        reportSlotLayout(index, -1, 0f, 0f)
+        reports.unbound(index)
         onUnbindSlot?.invoke(index)
     }
 
@@ -756,7 +742,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         holder.boundRow = dataRow
         holder.isBound = true
         pool.bound(holder)
-        reportBoundSlot(slotIdx, dataRow)
+        reports.bound(slotIdx, dataRow)
         onBindSlot?.invoke(slotIdx, dataRow)
         emptyRows.bound(dataRow, pool.isFlat(slotIdx, horizontal))
         return true

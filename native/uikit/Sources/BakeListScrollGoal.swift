@@ -121,9 +121,13 @@ internal final class BakeListAppScroll {
     goal?.follow(list, contentMovedBy: delta)
   }
 
-  /// A scroll that is on its way goes on to the same row. One that is there stays there.
-  func rowsChanged(_ rows: BakeListRows?, followsEnd: Bool) {
-    if isMoving { goal?.rowsChanged(rows, followsEnd: followsEnd) } else { end() }
+  /// Rows came or went. A scroll goes on to the same row, also one that is there and waits for the heights of
+  /// its rows. Such a one ends when its row left, and when only the count changed.
+  func rowsChanged(_ rows: BakeListRows?, in list: BakeListMetrics) {
+    endIfDone(list)
+    guard isMoving || rows != nil else { return end() }
+    goal?.rowsChanged(rows, followsEnd: list.stickyToBottom)
+    if !isMoving && goal?.place == .offset { end() }
   }
 
   private func stop() {

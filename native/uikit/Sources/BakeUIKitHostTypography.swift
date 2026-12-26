@@ -193,7 +193,7 @@ extension BakeUIKitHost {
       (x.pointee, zero.pointee) = result
       return true
     }
-    let ellipsisWidth: BakeNativeEllipsisWidth = { ctx, family, count, size, weight, italic, numeric, w in
+    let ellipsisWidth: BakeNativeEllipsisWidth = { ctx, family, count, _, _, size, weight, italic, numeric, w in
       guard let ctx, let w else { return false }
       let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
       let names = BakeCStringWriter.decodeUTF8(family, length: count)

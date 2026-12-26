@@ -325,3 +325,101 @@ fn an_empty_row_without_a_slot_opens_when_it_gets_another_item() {
     let (frames, tops) = tops_after_frames(&mut host, 301.0, ["Row 200", "Row 400"]);
     assert_eq!(tops, [Some(0.0), Some(50.0)], "after {frames} frames");
 }
+
+/// Where row `target` is in a list of 300 x 120 after `scrollToIndex`, with and without animation. The rows are
+/// 50 high, 10 more than their estimate, and there are 40 of them, or 41 with `add`. A click on the button below the
+/// list does the next step.
+fn tops_after_scroll_to_index(add: bool, target: u32) -> Vec<(bool, Option<f32>)> {
+    fn top_of(node: &bake_host_gpui::a11y::DesktopA11yNode, name: &str) -> Option<f32> {
+        if node.label == name { Some(node.frame.y) } else { node.children.iter().find_map(|child| top_of(child, name)) }
+    }
+    let run = |animated: bool| {
+        let js = format!(
+            r#"
+            var root = __bn.root(), list = __bn.create({tag_list}), slots = [], labels = [], rowsNumber = 0;
+            __bn.style(list, {k_w}, 300, 0);
+            __bn.style(list, {k_h}, 120, 0);
+            __bn.style(list, {k_cnt}, 40, 0);
+            __bn.style(list, {k_ih}, 40, 0);
+            __bn.style(list, {k_flags}, {flags}, 0);
+            __bn.handlers(list, {h_scroll});
+            for (var i = 0; i < 14; i++) {{
+                slots.push(__bn.create({tag_view}));
+                labels.push(__bn.create({tag_text}));
+                __bn.style(slots[i], {k_w}, 300, 0);
+                __bn.style(slots[i], {k_h}, 50, 0);
+                __bn.text(labels[i], "Row " + i);
+                __bn.insert(slots[i], labels[i], null);
+                __bn.insert(list, slots[i], null);
+            }}
+            var button = __bn.create({tag_view});
+            __bn.attr(button, "role", "button");
+            __bn.style(button, {k_w}, 300, 0);
+            __bn.style(button, {k_h}, 40, 0);
+            __bn.handlers(button, {h_press});
+            __bn.insert(root, list, null);
+            __bn.insert(root, button, null);
+            var steps = [
+                function() {{
+                    __bn.attr(list, "data-bake-scroll-index", "1:{target}:{animated}:" + rowsNumber);
+                }},
+            ];
+            if ({add}) steps.unshift(function() {{
+                rowsNumber = 1;
+                __bn.attr(list, "data-bake-list-rows", "1:40:0:1");
+                __bn.style(list, {k_cnt}, 41, 0);
+            }});
+            globalThis.__bnDispatch = function(key, type, payload) {{
+                if (key === __bn.key(list) && type === "bind") {{
+                    __bn.text(labels[Math.floor(payload / 16777216)], "Row " + payload % 16777216);
+                    return true;
+                }}
+                if (key !== __bn.key(button) || type !== "press") return false;
+                steps.shift()();
+                __bn.commit();
+                return true;
+            }};
+            __bn.commit();
+            "#,
+            tag_list = Tag::List as u32,
+            tag_view = Tag::View as u32,
+            tag_text = Tag::Text as u32,
+            k_w = StyleKey::Width as u32,
+            k_h = StyleKey::Height as u32,
+            k_cnt = StyleKey::ListItemCount as u32,
+            k_ih = StyleKey::ListItemHeight as u32,
+            k_flags = StyleKey::ListFlags as u32,
+            flags = bake_core::style_keys::BAKE_LIST_FLAG_DYNAMIC_HEIGHT,
+            h_scroll = HANDLER_SCROLL,
+            h_press = HANDLER_PRESS,
+            animated = u32::from(animated),
+        );
+        let mut host = BakeDesktopHost::new(300.0, 160.0, 1.0);
+        host.boot_hermes_and_eval(js.as_bytes(), "scroll_goal.js").expect("list eval");
+        let settle = |host: &mut BakeDesktopHost| {
+            for _ in 0..30 {
+                let _ = host.build_scene(300.0, 160.0, 1.0);
+                host.flush_rafs();
+            }
+        };
+        settle(&mut host);
+        for _ in 0..1 + usize::from(add) {
+            assert!(host.handle_click(150.0, 140.0), "SETUP: the button takes the click");
+            settle(&mut host);
+        }
+        let tree = host.a11y_tree().expect("a11y tree");
+        assert_eq!(top_of(&tree, "Row 0"), None, "SETUP: the list scrolled");
+        top_of(&tree, &format!("Row {target}"))
+    };
+    [true, false].map(|animated| (animated, run(animated))).to_vec()
+}
+
+#[test]
+fn scroll_to_index_ends_at_a_row_when_the_rows_are_higher_than_their_estimate() {
+    assert_eq!(tops_after_scroll_to_index(false, 20), [(true, Some(0.0)), (false, Some(0.0))]);
+}
+
+#[test]
+fn scroll_to_index_ends_at_a_new_last_row_when_the_rows_are_higher_than_their_estimate() {
+    assert_eq!(tops_after_scroll_to_index(true, 40), [(true, Some(70.0)), (false, Some(70.0))]);
+}

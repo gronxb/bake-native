@@ -1,5 +1,5 @@
 use super::*;
-use bake_core::list_place::RowEdit;
+use bake_core::list_place::{RowEdit, row_that_stays};
 
 #[test]
 fn dynamic_height_update_above_viewport_preserves_scroll_anchor() {
@@ -293,12 +293,83 @@ fn a_scroll_to_a_row_near_the_end_ends_at_that_row_when_the_heights_arrive() {
 }
 
 #[test]
+fn a_scroll_to_a_row_before_the_list_has_a_size_ends_at_that_row() {
+    let mut wrong = Vec::new();
+    for inverted in [false, true] {
+        for row in [20, 39, 40] {
+            let (cfg, _) = list_of_41(inverted);
+            let mut list = GpuiVirtualListState::new_with_config(cfg, 12);
+            let _ = list.sync_config_with_viewport(cfg, 12, 0.0);
+            list.scroll_to_index(row, 0.0);
+            let _ = list.sync_config_with_viewport(cfg, 12, 120.0);
+            measure_slots(&mut list, 50.0);
+            let got = list.scroll_offset;
+            list.scroll_to_index(row, 120.0);
+            if (got - list.scroll_offset).abs() > 0.5 {
+                wrong.push(format!("inverted {inverted}, row {row}: {got}, not {}", list.scroll_offset));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_scroll_to_a_row_goes_along_with_that_row_when_rows_come_or_go() {
+    let edit = |at, removed, added| vec![RowEdit { at, removed, added }];
+    let cases = [
+        ("rows come above it", edit(0, 0, 2), Some(41)),
+        ("rows go above it", edit(3, 2, 0), Some(37)),
+        ("rows come below it", edit(41, 0, 3), Some(39)),
+        ("it goes", edit(39, 1, 0), None),
+    ];
+    let mut wrong = Vec::new();
+    for viewport in [0.0, 120.0] {
+        for inverted in [false, true] {
+            for (name, edits, row) in &cases {
+                let run = |by_row: bool| {
+                    let (mut cfg, _) = list_of_41(inverted);
+                    let mut list = GpuiVirtualListState::new_with_config(cfg, 12);
+                    let _ = list.sync_config_with_viewport(cfg, 12, viewport);
+                    list.scroll_to_index(39, viewport);
+                    if !by_row {
+                        list.scroll_to(list.scroll_offset, viewport);
+                    }
+                    let keep = row_that_stays(edits, 38, 40, false);
+                    cfg.item_count = 41 + edits[0].added as usize - edits[0].removed as usize;
+                    let rows = RowsCommand { seq: 1, edits: edits.clone(), keep };
+                    list.apply_rows(&rows, cfg.item_count, viewport);
+                    let _ = list.sync_config_with_viewport(cfg, 12, viewport);
+                    let _ = list.sync_config_with_viewport(cfg, 12, 120.0);
+                    measure_slots(&mut list, 50.0);
+                    list
+                };
+                let mut list = run(true);
+                let got = list.scroll_offset;
+                // The place where the same scroll ends with every height known, or where the list is without a scroll.
+                let want = match row {
+                    Some(row) => {
+                        list.scroll_to_index(*row, 120.0);
+                        list.scroll_offset
+                    }
+                    None => run(false).scroll_offset,
+                };
+                if (got - want).abs() > 0.5 {
+                    wrong.push(format!("viewport {viewport}, inverted {inverted}, {name}: {got}, not {want}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
 fn a_scroll_to_a_row_does_not_pull_back_what_comes_after_it() {
     for inverted in [false, true] {
         let end = if inverted { 0.0 } else { 1520.0 };
         let back = if inverted { 10.0 } else { -10.0 };
-        // The reader scrolls, or rows come, before the heights arrive: as after a scroll to the same offset.
-        for rows_come in [false, true] {
+        // The reader scrolls, or the number of rows changes without a word which ones, before the heights arrive: as
+        // after a scroll to the same offset.
+        for count_changes in [false, true] {
             let run = |by_row: bool| {
                 let (mut cfg, mut list) = list_of_41(inverted);
                 if by_row {
@@ -307,9 +378,7 @@ fn a_scroll_to_a_row_does_not_pull_back_what_comes_after_it() {
                     list.scroll_to(end, 120.0);
                 }
                 assert_eq!(list.scroll_offset, end, "SETUP: the end limits the scroll");
-                if rows_come {
-                    let edits = vec![RowEdit { at: 0, removed: 0, added: 1 }];
-                    list.apply_rows(&RowsCommand { seq: 1, edits, keep: Keep::Row { old: 39, new: 40 } }, 42, 120.0);
+                if count_changes {
                     cfg.item_count = 42;
                     let _ = list.sync_config_with_viewport(cfg, 12, 120.0);
                 } else {
@@ -318,7 +387,7 @@ fn a_scroll_to_a_row_does_not_pull_back_what_comes_after_it() {
                 measure_slots(&mut list, 50.0);
                 list.scroll_offset
             };
-            assert_eq!(run(true), run(false), "inverted {inverted}, rows come {rows_come}");
+            assert_eq!(run(true), run(false), "inverted {inverted}, the number changes {count_changes}");
         }
         // The rows in view have their heights. One that grows now moves the list as it does without the scroll.
         let run = |by_row: bool| {

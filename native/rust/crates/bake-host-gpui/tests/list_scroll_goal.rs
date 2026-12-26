@@ -18,6 +18,15 @@ enum Kind {
     Inverted,
 }
 
+/// When the command of the scroll comes.
+#[derive(Clone, Copy, PartialEq)]
+enum When {
+    AfterTheFirstRows,
+    InTheFirstCommit,
+    /// The list is 0 high in the first commit, and gets its height later.
+    BeforeTheListHasASize,
+}
+
 struct Rest {
     offset: f32,
     /// The content that the list knows, less the viewport.
@@ -26,9 +35,10 @@ struct Rest {
     top: Option<f32>,
 }
 
-fn page(kind: Kind) -> String {
+/// `command`: a `scrollToIndex` that is there in the first commit.
+fn page(kind: Kind, command: &str, view: f32) -> String {
     let horizontal = kind == Kind::Horizontal;
-    let (list_w, list_h) = if horizontal { (VIEW, 100.0) } else { (300.0, VIEW) };
+    let (list_w, list_h) = if horizontal { (view, 100.0) } else { (300.0, view) };
     let (row_w, row_h) = if horizontal { (ROW, 100.0) } else { (300.0, ROW) };
     let inverted = if kind == Kind::Inverted { BAKE_LIST_FLAG_INVERTED } else { 0 };
     format!(
@@ -56,6 +66,7 @@ fn page(kind: Kind) -> String {
             __bn.text(labels[Math.floor(payload / 16777216)], "Row " + payload % 16777216);
             return true;
         }};
+        if ("{command}") __bn.attr(list, "data-bake-scroll-index", "{command}");
         __bn.insert(__bn.root(), list, null);
         __bn.commit();
         "#,
@@ -88,19 +99,26 @@ fn rest(host: &BakeDesktopHost, list: *mut Node, row: usize, kind: Kind) -> Rest
 }
 
 /// Where the list rests after the frames that the host asks for, and after ten more that nobody asked for.
-fn scroll(kind: Kind, row: usize, animated: bool) -> (Rest, Rest) {
+fn scroll(kind: Kind, row: usize, animated: bool, comes: When) -> (Rest, Rest) {
+    let command = format!("1:{row}:{}:0", u8::from(animated));
+    let at_once = if comes == When::AfterTheFirstRows { "" } else { &command };
+    let page = page(kind, at_once, if comes == When::BeforeTheListHasASize { 0.0 } else { VIEW });
     let mut host = BakeDesktopHost::new(300.0, 200.0, 1.0);
-    host.boot_hermes_and_eval(page(kind).as_bytes(), "list_scroll_goal.js").expect("SETUP: page");
+    host.boot_hermes_and_eval(page.as_bytes(), "list_scroll_goal.js").expect("SETUP: page");
     let _ = host.build_scene(300.0, 200.0, 1.0);
     let list = unsafe { (&(*host.document().root).children)[0] };
-    let start = rest(&host, list, 1, kind);
-    let expected =
-        if kind == Kind::Inverted { (start.end, Some(VIEW - 2.0 * ROW)) } else { (0.0, Some(ROW)) };
-    assert_eq!((start.offset, start.top), expected, "SETUP: the first rows have their own height");
-
-    let command = format!("1:{row}:{}:0", u8::from(animated));
-    unsafe { host.document_mut().set_attr(list, "data-bake-scroll-index", Some(&command)) };
-    let _ = host.build_scene(300.0, 200.0, 1.0);
+    if comes == When::BeforeTheListHasASize {
+        unsafe { host.document_mut().set_style(list, StyleKey::Height, f64::from(VIEW), 0) };
+        let _ = host.build_scene(300.0, 200.0, 1.0);
+    }
+    if comes == When::AfterTheFirstRows {
+        let start = rest(&host, list, 1, kind);
+        let expected =
+            if kind == Kind::Inverted { (start.end, Some(VIEW - 2.0 * ROW)) } else { (0.0, Some(ROW)) };
+        assert_eq!((start.offset, start.top), expected, "SETUP: the first rows have their own height");
+        unsafe { host.document_mut().set_attr(list, "data-bake-scroll-index", Some(&command)) };
+        let _ = host.build_scene(300.0, 200.0, 1.0);
+    }
     let mut frames = 0;
     while host.has_pending_rafs() || host.has_active_motion() {
         frames += 1;
@@ -117,7 +135,7 @@ fn scroll(kind: Kind, row: usize, animated: bool) -> (Rest, Rest) {
 
 /// The row is at the edge where the list starts, and the last two are at the other end of the content. The offset
 /// depends on what the list knows of the rows between: they keep the estimate until they were on the screen.
-fn ends_at_its_row(kind: Kind) {
+fn ends_at_its_row(kind: Kind, comes: When) {
     let mut lines = Vec::new();
     let mut red = false;
     for row in [20, ROWS - 2, ROWS - 1] {
@@ -125,7 +143,7 @@ fn ends_at_its_row(kind: Kind) {
         let from_start = if at_end { VIEW - (ROWS - row) as f32 * ROW } else { 0.0 };
         let place = if kind == Kind::Inverted { VIEW - ROW - from_start } else { from_start };
         for animated in [true, false] {
-            let (first, later) = scroll(kind, row, animated);
+            let (first, later) = scroll(kind, row, animated, comes);
             for (when, at) in [("at rest", &first), ("ten frames later", &later)] {
                 let there = at.top.is_some_and(|top| (top - place).abs() <= 0.5);
                 let end = if kind == Kind::Inverted { 0.0 } else { at.end };
@@ -143,15 +161,36 @@ fn ends_at_its_row(kind: Kind) {
 
 #[test]
 fn a_scroll_to_a_row_ends_at_that_row_when_rows_are_higher_than_their_estimate() {
-    ends_at_its_row(Kind::Plain);
+    ends_at_its_row(Kind::Plain, When::AfterTheFirstRows);
 }
 
 #[test]
 fn a_scroll_to_a_row_of_a_horizontal_list_ends_at_that_row() {
-    ends_at_its_row(Kind::Horizontal);
+    ends_at_its_row(Kind::Horizontal, When::AfterTheFirstRows);
 }
 
 #[test]
 fn a_scroll_to_a_row_of_an_inverted_list_ends_at_that_row() {
-    ends_at_its_row(Kind::Inverted);
+    ends_at_its_row(Kind::Inverted, When::AfterTheFirstRows);
+}
+
+/// A chat that opens at its last message.
+#[test]
+fn a_scroll_in_the_first_commit_ends_at_its_row() {
+    ends_at_its_row(Kind::Plain, When::InTheFirstCommit);
+}
+
+#[test]
+fn a_scroll_in_the_first_commit_of_an_inverted_list_ends_at_its_row() {
+    ends_at_its_row(Kind::Inverted, When::InTheFirstCommit);
+}
+
+#[test]
+fn a_scroll_before_the_list_has_a_size_ends_at_its_row() {
+    ends_at_its_row(Kind::Plain, When::BeforeTheListHasASize);
+}
+
+#[test]
+fn a_scroll_before_an_inverted_list_has_a_size_ends_at_its_row() {
+    ends_at_its_row(Kind::Inverted, When::BeforeTheListHasASize);
 }

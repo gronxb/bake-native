@@ -242,6 +242,17 @@ internal class BakeListMetrics {
         measureAgain(from, until)
     }
 
+    /** Whether each row in view at [offsetDp] was measured. */
+    fun hasHeightsAt(offsetDp: Float): Boolean {
+        if (!dynamicHeight || itemCount == 0) return true
+        if (viewportExtentDp <= 0f) return false
+        var position = positionForScrollOffset(offsetDp)?.adapterPosition ?: return true
+        while (position < itemCount && adapterPosTopDp(position) < offsetDp + viewportExtentDp) {
+            if (!isMeasured(adapterPosToDataRow(position++))) return false
+        }
+        return true
+    }
+
     fun rowExtentDp(dataRow: Int): Float {
         if (dataRow !in 0 until itemCount) return defaultItemExtentDp
         if (!dynamicHeight) return defaultItemExtentDp

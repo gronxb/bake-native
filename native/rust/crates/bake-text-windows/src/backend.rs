@@ -754,6 +754,11 @@ impl TextBackend for DirectWriteBackend {
         crate::outline::outline(paragraph.downcast_ref::<DwParagraph>()?)
     }
 
+    fn drawn_families(&self, paragraph: &Paragraph) -> Vec<String> {
+        let items = paragraph.downcast_ref::<DwParagraph>().map_or(&[][..], |p| &p.items);
+        items.iter().filter(|item| !item.glyphs.is_empty()).map(|item| item.font.drawn_family()).collect()
+    }
+
     fn glyph_mask(&self, paragraph: &Paragraph, origin: (f64, f64), scale: f64, color: [f64; 4]) -> Option<Vec<bake_text::GlyphMask>> {
         crate::outline::masks(&self.factory, paragraph.downcast_ref::<DwParagraph>()?, origin, scale, color)
     }

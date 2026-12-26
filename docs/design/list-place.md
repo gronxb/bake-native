@@ -28,7 +28,7 @@ A `List` only noticed rows that came before its first row. A chat with a fixed f
 5. A new row has the estimate until it is measured. In a list that starts at its end, a measured row then moves the offset by the difference. A row cut by the lower edge, or below it, does not: an answer that streams stays in view.
 6. Our own decision, not Chromium's: after the app scrolls a `stickyToBottom` list, its upper edge holds. That ends when the reader scrolls, or at the end of the list. It also ends when rows change between that edge and the kept row ([hold.json](list-place/hold.json)). An `inverted` list always holds the lower edge, where `scrollToIndex` puts the row.
 7. `data-bake-scroll-index="number:index:animated:rows"` says in which rows the index counts. The core moves it with later rows of the same event.
-8. A scroll to a row ends at that row, also when rows become another height on the way.
+8. A scroll to a row ends at that row, also when rows change height, come or go on the way. It is over when the rows in view are measured, the reader scrolls, or its row is gone.
 
 The browser runs the same rule in `list-place.js`. [cases.json](list-place/cases.json) has Chromium's results for 59 changes, written by [measure.mjs](list-place/measure.mjs). Every engine is tested against both.
 
@@ -50,9 +50,9 @@ A row that leaves its order counts as removed and added. When no visible row sta
 
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
-| E1 | the web `List` is where Chromium is | `pnpm exec vitest run packages/core/src/list-place.test.ts` | all tests pass, 99 of them named `as Chromium` | ⏳ |
+| E1 | the web `List` is where Chromium is | `pnpm exec vitest run packages/core/src/list-place.test.ts packages/core/src/virtual-list-scroll-goal.test.ts` | all tests pass, 99 of them named `as Chromium` | ⏳ |
 | E2 | the core picks Chromium's row, and the desktop list moves to it | `cargo test -p bake-core --test list_place`, `cargo test -p bake-host-gpui chromium_has_it` | all tests pass | ⏳ |
-| E3 | the Android list is where Chromium is, API 28 and 34 | `gradlew :bakenative:testDebugUnitTest --tests '*BakeListPlaceTest'` | 0 failed | ⏳ |
+| E3 | the Android list is where Chromium is, API 28 and 34 | `gradlew :bakenative:testDebugUnitTest --tests '*BakeListPlaceTest' --tests '*ListScrollGoalTest'` | 0 failed | ⏳ |
 | E4 | the iOS list is where Chromium is | `xcodebuild test` with `-only-testing:` for `BakeNativeKitTests/BakeListPlaceTests` and `BakeNativeKitTests/BakeListScrollGoalTests` | 0 failures | ⏳ |
 | E5 | two changes in one event, a view that is made again, and no Java memory for a first look at a row | `ListRowsDeviceTest` on API 34 | `OK (4 tests)` | ⏳ |
 | E6 | rows and offset change in one frame, a drag and a fling go on, and a scroll ends at its row | `pnpm e2e:<platform> list-place` | 12 passed, on iOS and Android 18 | ⏳ |
@@ -61,8 +61,8 @@ A row that leaves its order counts as removed and added. When no visible row sta
 
 ## Not doing
 
-- A `List` without `style` scrolls with the page, which has its own scroll anchoring. It is not part of this law.
-- `overflow-anchor` as a style. It belongs to the list of CSS properties in issue 1160.
+- A `List` without `style` scrolls with the page, which has its own scroll anchoring.
+- `overflow-anchor` as a style: issue 1160.
 
 ## Risks
 
@@ -71,6 +71,8 @@ A row that leaves its order counts as removed and added. When no visible row sta
 | An app relied on the jump at offset 0 | New rows at the top push the others down | The changeset names it as a breaking change |
 | A row is inserted between the row of `scrollToIndex` and the lowest visible one of a `stickyToBottom` list, before the reader scrolls | The row of `scrollToIndex` moves up by the new row | A known limit: the core keeps the lowest visible row |
 | `scrollToIndex` near the end, and rows come at the end in the same event | Rows of 100 px in a list of 265 px, 25 rows and one more: the web stops at 2235, native at 2335 | A known limit: the web scrolls before the rows come, native after. In a layout effect all five agree |
+| Rule 8, the end: rows are higher than their estimate, and the app calls `scrollToEnd` without `stickyToBottom` on macOS or Windows | The list stops above its real end | A known limit until the follow-up: the desktop has no goal for the end |
+| Rule 8, a row near the end: rows are only appended after a jump, before the heights are known, on iOS, macOS or Windows | The row does not go up to the top, on the web and Android it does | A known limit until the follow-up: the jump is over when the number of rows changes |
 | The row of `scrollToIndex` leaves in the same event | The web shows the row before it at the top, native the row after it | The same limit and the same answer |
 | A new row comes above the kept one and gets its real height | On Android `onScroll` fires twice in one frame, first with the estimate | Known: no frame is drawn between, so nothing moves on the screen |
 | A change is missing, because later ones have more than 64 runs | The list keeps its offset, not its row | The core sees the gap in the numbers and takes every row for new. Keep more runs |
