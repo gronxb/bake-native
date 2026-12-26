@@ -345,6 +345,7 @@ class ListScrollGoalTest {
         assertEquals(emptyList<String>(), wrong)
     }
 
+    /** RecyclerView scrolls by a wheel and still answers false, so only the place of the list shows it. */
     private fun wheel(list: BakeRecyclerList) {
         val pointer = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
         val at = MotionEvent.PointerCoords().apply { x = 100f; y = 60f; setAxisValue(MotionEvent.AXIS_VSCROLL, 1f) }
@@ -352,7 +353,7 @@ class ListScrollGoalTest {
         val event = MotionEvent.obtain(
             now, now, MotionEvent.ACTION_SCROLL, 1, arrayOf(pointer), arrayOf(at), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0,
         )
-        assertTrue("SETUP: the list takes the wheel", list.dispatchGenericMotionEvent(event))
+        list.dispatchGenericMotionEvent(event)
         event.recycle()
     }
 
