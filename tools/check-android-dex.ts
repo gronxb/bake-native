@@ -112,7 +112,7 @@ function buildConsumer(): App[] {
     ...(options.agp ? [`-Pagp=${options.agp}`] : []),
     ...(options['compile-sdk'] ? [`-PcompileSdk=${options['compile-sdk']}`] : []),
   ];
-  timed('both consumer apps', () => run('sh', [...consumerArgs, 'assembleRelease']));
+  timed('both consumer apps', () => run('sh', [...consumerArgs, 'checkRuntimeKotlin', 'assembleRelease']));
   // Android's own rule: an app for an older version than the AAR needs does not build.
   const below = spawnSync('sh', [...consumerArgs, `-Pbelow=${MIN_SDK - 1}`, 'processPlainReleaseMainManifest'], {
     cwd: root,
