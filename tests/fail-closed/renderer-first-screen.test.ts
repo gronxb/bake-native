@@ -316,3 +316,30 @@ export default function App() {
   assert.equal(error.file, 'src/App.tsx');
   assert.match(error.message, /Wrap the text in a View/);
 });
+
+test('a style name that only the first render shows is refused when native does not draw it', (t) => {
+  // The build cannot read these names in the source. A release app would drop them with a warning.
+  const style = (name) => `const box = JSON.parse('{"padding":4,"${name}":1}');`;
+  for (const [renderer, open, close] of [
+    ['react', 'export default function App() { return', '; }'],
+    ['octane', 'export function App() @{', '}'],
+  ]) {
+    const { build, source } = app(t, renderer);
+    const screen = (name) =>
+      source(`import { Text, View } from '@bake-native/${renderer}';
+${style(name)}
+${open} <View style={box}><Text>Ready</Text></View>${close}`);
+    screen('zIndex');
+    firstFrame(build('ios'));
+    for (const name of ['flags', 'maskImage']) {
+      screen(name);
+      const result = build('ios');
+      assert.equal(result.ok, false, `${renderer} ${name}`);
+      const shown = name === 'flags' ? /flags/ : /maskImage|mask-image/;
+      assert.ok(
+        result.errors.some((error) => shown.test(error.message)),
+        JSON.stringify(result.errors),
+      );
+    }
+  }
+});

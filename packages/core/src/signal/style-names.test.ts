@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { afterEach, describe, test, vi } from 'vitest';
 import { nativeTool } from '../../../cli/src/toolchain.ts';
 import { BAKE_CSS_SUPPORTED_PROPS } from './bake-css-props.js';
+import { createMockHost } from './mock-host.js';
 
 const tool = nativeTool('bake-css-lint');
 /** What the engine says to each declaration, as `__bn.lintInlineStyle` does on a device. */
@@ -75,6 +76,14 @@ describe('a release app', () => {
     vi.stubGlobal('__bn', { lintInlineStyle: () => 'no such property' });
     assert.equal(takesStyleName('unknown'), false);
     assert.equal(warned.length, 1);
+  });
+
+  test('drops no name while the build renders the first screen, so that the build refuses it', async () => {
+    const { takesStyleName, warned } = await release('ios');
+    const asked: string[] = [];
+    vi.stubGlobal('__bn', createMockHost({ lintInlineStyle: (css: string) => (asked.push(css), 'no such property') }));
+    for (const name of refused) assert.equal(takesStyleName(name), true, name);
+    assert.deepEqual([asked, warned], [[], []]);
   });
 
   test('asks the browser on the web, and nobody on a server', async () => {

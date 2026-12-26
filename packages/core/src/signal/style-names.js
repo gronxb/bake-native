@@ -38,8 +38,11 @@ export function takesStyleName(name) {
     const key = styleKey(name);
     if (IS_DEV) takes = !RN_ONLY_NON_CSS_KEYS.has(key) && validateInlineStyleKey(name) === null;
     else {
-      // Nothing to ask yet, so nothing to remember: the engine itself ignores a name it does not know.
-      if (NATIVE && typeof globalThis.__bn?.lintInlineStyle !== 'function') return !RN_ONLY_NON_CSS_KEYS.has(key);
+      // The host of the build's first screen (mock-host.js) refuses what it gets, so no name is dropped there.
+      // Before there is a host, the engine itself ignores a name it does not know. Neither answer is kept.
+      const bn = globalThis.__bn;
+      if (NATIVE && (bn?.inlineStyleError || typeof bn?.lintInlineStyle !== 'function'))
+        return !RN_ONLY_NON_CSS_KEYS.has(key);
       const prop = toCssPropName(key);
       const reason = RN_ONLY_NON_CSS_KEYS.has(key) ? 'CSS has no such property' : NATIVE && refusal(prop);
       takes = !reason;
