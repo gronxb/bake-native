@@ -403,14 +403,79 @@ class ListScrollGoalTest {
         repeat(6) { main.idleFor(Duration.ofMillis(16)) }
         val left = offset(list)
         assertTrue("SETUP: it is on its way", left in 1f..199f)
-        val down = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 100f, 60f, 0)
-            list.dispatchTouchEvent(event)
-            event.recycle()
-        }
+        touch(list, MotionEvent.ACTION_DOWN)
+        touch(list, MotionEvent.ACTION_UP)
         rest(list)
         assertEquals(left, offset(list), 1f)
+    }
+
+    private fun touch(list: BakeRecyclerList, action: Int) {
+        val now = SystemClock.uptimeMillis()
+        val event = MotionEvent.obtain(now, now, action, 100f, 60f, 0)
+        list.dispatchTouchEvent(event)
+        event.recycle()
+    }
+
+    /** An app scrolls from `onPressIn`. The finger was there before the scroll, and it does not move. */
+    @Test
+    fun aFingerThatWasDownBeforeTheScrollDoesNotEndIt() {
+        for (lifts in listOf(false, true)) {
+            val list = list(41) { 40f }
+            touch(list, MotionEvent.ACTION_DOWN)
+            list.applyScrollToIndex(++seq, 5, true)
+            repeat(6) { main.idleFor(Duration.ofMillis(16)) }
+            assertTrue("SETUP: it is on its way", offset(list) in 1f..199f)
+            if (lifts) touch(list, MotionEvent.ACTION_UP)
+            rest(list)
+            assertEquals("lifts on the way $lifts", 200f, offset(list), 1f)
+            if (!lifts) touch(list, MotionEvent.ACTION_UP)
+        }
+    }
+
+    /** The rows get higher only after that, and row 39 comes to the upper edge only when the scroll still goes on. */
+    private fun assertGoesOn(name: String, between: (BakeRecyclerList) -> Unit) {
+        draws = false
+        val list = list(41)
+        root.withDeferredListSync { root.host.applyListScrollToIndex(list, ++seq, 39, false) }
+        rest(list)
+        assertEquals("SETUP: $name: as near as the end lets it", 40, top(list, 39))
+        between(list)
+        rest(list)
+        repeat(5) { measure(list) { 60f } }
+        assertEquals(name, 0, top(list, 39))
+    }
+
+    @Test
+    fun aScrollByNothingEndsNothing() = assertGoesOn("by 0") {
+        it.scrollBy(0, 0)
+        it.smoothScrollBy(0, 0)
+        it.scrollBy(30, 0)
+    }
+
+    /** A field gets the focus in the event that scrolls to its row, and it is in view already. */
+    @Test
+    fun aFocusOnARowInViewDoesNotEndTheScroll() = assertGoesOn("focus") { list ->
+        val row = slots[slots.indices.first { list.boundRowForSlotForTest(it) == 39 }]
+        row.isFocusable = true
+        row.isFocusableInTouchMode = true
+        assertTrue("SETUP: it takes the focus", row.requestFocus())
+    }
+
+    /** Only a scroll of the app asks. A frame of the reader's scroll does not. */
+    @Test
+    fun aScrollOfTheReaderAsksTheCoreNothing() {
+        val list = list(41) { 40f }
+        scrollTo(list, 3, false)
+        val before = coreListGoals.questions
+        assertTrue("SETUP: the scroll of the app asked", before > 0)
+        repeat(20) {
+            list.scrollBy(0, 17)
+            main.idleFor(Duration.ofMillis(16))
+        }
+        list.fling(0, 3000)
+        rest(list)
+        assertTrue("SETUP: the reader scrolled", offset(list) > 460f)
+        assertEquals(before, coreListGoals.questions)
     }
 
     /** A `stickyToBottom` list follows its end from the call on, also while the scroll is on its way. */

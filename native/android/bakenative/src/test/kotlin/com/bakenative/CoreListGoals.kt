@@ -4,29 +4,40 @@ import kotlin.math.max
 import org.junit.rules.ExternalResource
 
 /**
- * The rule of `list_goal.rs` for JVM tests, which run without the native library. `goals.json` holds both: the core's
- * tests and [ListScrollGoalTest] read it.
+ * A stand-in for the rule of `list_goal.rs` in JVM tests, which run without the native library. It is no second rule:
+ * the core decides, and `goals.json` holds both. The core's tests and [ListScrollGoalTest] read it.
  */
 class CoreListGoals : ExternalResource() {
     private val native = BakeListGoalRule.core
 
+    /** How often a list asked the core. */
+    var questions = 0
+        private set
+
+    private fun <T> answer(value: T): T {
+        questions++
+        return value
+    }
+
     override fun before() {
         BakeListGoalRule.core = object : BakeListGoalRule.Core {
-            override fun start(request: Int, sticky: Boolean, target: Float, maxScroll: Float) = when {
-                sticky && (request == LIST_GOAL_END || maxScroll - target <= 24f) -> LIST_GOAL_PINNED
-                request == LIST_GOAL_OFFSET -> LIST_GOAL_NONE
-                else -> request
-            }
+            override fun start(request: Int, sticky: Boolean, target: Float, maxScroll: Float) = answer(
+                when {
+                    sticky && (request == LIST_GOAL_END || maxScroll - target <= 24f) -> LIST_GOAL_PINNED
+                    request == LIST_GOAL_OFFSET -> LIST_GOAL_NONE
+                    else -> request
+                },
+            )
 
             override fun afterRows(goal: Int, edits: IntArray, count: Int, staysAtStart: Boolean): Int {
                 val now = if (goal < 0 || staysAtStart) -1 else rowAfter(edits, goal)
-                return if (now in 0 until count) now else LIST_GOAL_NONE
+                return answer(if (now in 0 until count) now else LIST_GOAL_NONE)
             }
 
             override fun isOver(goal: Int, moving: Boolean, viewport: Float, measured: Boolean) =
-                goal == LIST_GOAL_NONE || (!moving && viewport > 0f && measured)
+                answer(goal == LIST_GOAL_NONE || (!moving && viewport > 0f && measured))
 
-            override fun viewEdge(pixel: Float) = max(0.5f, pixel) + 0.01f
+            override fun viewEdge(pixel: Float) = answer(max(0.5f, pixel) + 0.01f)
         }
     }
 

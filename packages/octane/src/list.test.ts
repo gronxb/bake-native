@@ -145,6 +145,41 @@ test('Octane scrollToIndex counts in the rows that the list shows at the call', 
   }
 });
 
+test('Octane scrollToEnd goes to the end behind the rows that the same event adds', async () => {
+  const source = `
+    import { useRef, useState } from 'bake:renderer';
+    import { List } from 'test:list';
+    export function App(props) @{
+      const list = useRef(null);
+      const [data, setData] = useState(['a', 'b', 'c']);
+      props.handle(() => {
+        setData([...data, 'd']);
+        list.current.scrollToEnd();
+      });
+      <List ref={list} data={data} itemHeight={40} initialCount={2} style={{ height: 80 }}
+        keyExtractor={(item) => item} renderItem={({ item }) => item} />
+    }`;
+  const code = compileNative(source, 'end-of-new-rows.tsrx')
+    .code.replaceAll("'bake:renderer'", JSON.stringify(import.meta.resolve('octane/universal/native')))
+    .replaceAll("'test:list'", JSON.stringify(await primitiveModule('ios', 'list')));
+  const { App } = await import('data:text/javascript,' + encodeURIComponent(code));
+  const { root, commands } = createTestRoot();
+  let send;
+  try {
+    root.render(App, { handle: (call) => (send = call) });
+    const before = commands.length;
+    flushUniversalSync(() => send());
+    const updates = commands.slice(before).filter((c) => c.props && 'data-bake-scroll-index' in c.props);
+    assert.deepEqual(
+      updates.map((c) => [c.props.listItemCount, c.props['data-bake-scroll-index']]),
+      [[4, '1:end:0:0']],
+      'one update has the new number of rows and the command',
+    );
+  } finally {
+    root.unmount();
+  }
+});
+
 test('a discarded renderSlot binder cannot replace the committed binder', async () => {
   const { List } = await loadPrimitives('ios', 'list');
   const { root, commands } = createTestRoot();
@@ -425,6 +460,11 @@ test('the last scroll call of an event wins in a native Octane List, and an offs
       ref.current.scrollToOffset({ offset: 30 });
     });
     assert.deepEqual([index(), offsets.length], [undefined, 6], 'the end waits no more');
+    flushUniversalSync(() => {
+      ref.current.scrollToOffset({ offset: 30 });
+      ref.current.scrollToEnd();
+    });
+    assert.deepEqual([index(), offsets.length], ['6:end:0:0', 7], 'the end is the last');
   } finally {
     root.unmount();
   }
