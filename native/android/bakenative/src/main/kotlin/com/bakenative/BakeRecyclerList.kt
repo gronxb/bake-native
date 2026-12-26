@@ -377,10 +377,10 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun queueListFlags(flags: Int) = pending.next.flags(flags)
     internal fun queueListConfig(itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean) =
         pending.next.config(itemCount, itemHeightDp, isHorizontal)
-    internal fun queueScrollTo(xDp: Float, yDp: Float, animated: Boolean) = pending.next.offset(xDp, yDp, animated)
+    internal fun queueScrollTo(xDp: Float, yDp: Float, animated: Boolean) = pending.queueOffset(xDp, yDp, animated)
     // The core joins a change with the ones that are still in the queue, so the last one has them all.
     internal fun queueRows(rows: BakeListRows) { pending.next.rows = rows }
-    internal fun queueScrollToIndex(seq: Int, index: Int, animated: Boolean) = pending.next.index(seq, index, animated)
+    internal fun queueScrollToIndex(seq: Int, index: Int, animated: Boolean) = pending.queueIndex(seq, index, animated)
     internal fun applyFrameDeferred(l: Int, t: Int, r: Int, b: Int) = pending.next.frame(l, t, r, b)
 
     internal fun flushPendingUpdates() = pending.flush { batch ->
