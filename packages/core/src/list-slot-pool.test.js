@@ -278,7 +278,7 @@ test('a press that ends with a shorter list does not get a row that is gone', ()
 // keeps its state, and focus and screen readers follow the document's order.
 //   1. For every change, a key that is in the window before and after keeps its slot.
 //   2. For every state, the slots in order show the rows of one window, turned at most once,
-//      and not turned at all while the window starts at the first row.
+//      and not turned at all while the window starts at the first row, unless a row is in use.
 
 const ROW = 40;
 
@@ -371,6 +371,54 @@ test('a list that was scrolled and got rows above is in order again at the top',
   check(l, before, 'one row up');
   l.scroll(0);
   check(l, new Map(), 'top');
+});
+
+test('while a row is in use the slots keep their order at the top, and the next scroll or data puts them in order', () => {
+  for (const wake of ['scroll', 'data']) {
+    const l = list(many(40));
+    let inUse = false;
+    l.pool.waitWhile(() => inUse);
+    // Row 9 is the first one, and there are 8 slots: the rows do not start at the first slot.
+    l.scroll(440);
+    l.set([{ id: 'new' }, ...l.state.data]);
+    inUse = true;
+    l.scroll(40);
+    const { slots } = l.state.view;
+    for (const step of [() => l.scroll(0), () => l.scroll(20), () => l.draw(), () => l.set([...l.state.data])]) {
+      step();
+      assert.equal(breaks(l.rows()), 1, 'turned: ' + l.rows());
+      assert.deepEqual([...l.rows()].sort((a, b) => a - b)[0], 0);
+      assert.deepEqual(l.state.view.slots, slots, 'no slot moves');
+    }
+    assert.equal(l.pool.scroll(10, 0, 80, ROW, 1), false, 'nothing to render while it waits');
+    // Rows that come and go do not move the ones that stay either.
+    const before = l.slots();
+    const order = l.state.view.slots;
+    l.set([l.state.data[0], { id: 'more' }, ...l.state.data.slice(1)]);
+    const stay = l.state.view.slots.filter((slot) => order.includes(slot));
+    assert.deepEqual(
+      stay,
+      order.filter((slot) => stay.includes(slot)),
+    );
+    for (const [key, slot] of l.slots()) if (before.has(key)) assert.equal(slot, before.get(key), key);
+
+    inUse = false;
+    const kept = l.slots();
+    if (wake === 'scroll') l.scroll(0);
+    else l.set([...l.state.data]);
+    check(l, kept, 'after ' + wake);
+  }
+});
+
+test('a row in use does not turn a list that is in order', () => {
+  const l = list(many(40));
+  l.pool.waitWhile(() => true);
+  const { data } = l.state;
+  for (const next of [[data[3], ...data.slice(0, 3), ...data.slice(4)], [...data].reverse(), data.slice(2)]) {
+    const before = l.slots();
+    l.set(next);
+    check(l, before, 'in use');
+  }
 });
 
 test('a view that is thrown away changes nothing', () => {

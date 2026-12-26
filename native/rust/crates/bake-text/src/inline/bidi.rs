@@ -1,9 +1,11 @@
 //! Bidirectional text of an inline paragraph (UAX #9): embedding levels, runs of one level, and
 //! their order on the line.
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use super::{InlineBox, InlineItem, InlineParagraph, Item, Kind, NEWLINE, Piece, TextFragment};
 use crate::backend::TextBackend;
+use crate::cache::TextStyleKey;
 use crate::{layout::hangs, line_fit::snapped_width};
 use crate::style::BlockStyle;
 
@@ -40,6 +42,35 @@ impl InlineParagraph {
             return None;
         }
         levels(&texts().collect::<String>(), rtl)
+    }
+
+    /// Whether two neighbouring texts meet inside a word whose letters join, as in Arabic. Each text
+    /// shaped on its own would then give the letters at the edge the forms of a word's end. It looks at
+    /// the letters at the edges only and allocates nothing. A paragraph without `levels` has no such word.
+    pub fn joins_across_texts(items: &[InlineItem]) -> bool {
+        joined_edges(items).next().is_some()
+    }
+
+    /// The first and the last item of the texts that meet inside such a word and have one font, as the text cache
+    /// compares fonts. A caller that measures the text itself has to measure each of them as one text: the joined
+    /// letters have other widths than the letters of the parts.
+    pub fn joined_texts(items: &[InlineItem]) -> Vec<RangeInclusive<usize>> {
+        let mut out: Vec<RangeInclusive<usize>> = Vec::new();
+        for (first, last) in joined_edges(items) {
+            let mut fonts = items[first..=last].iter().filter_map(|item| match item {
+                InlineItem::Text { text, style, .. } if !text.is_empty() => Some(TextStyleKey::from(style)),
+                _ => None,
+            });
+            let font = fonts.next();
+            if !fonts.all(|other| Some(other) == font) {
+                continue;
+            }
+            match out.last_mut() {
+                Some(texts) if *texts.end() == first => *texts = *texts.start()..=last,
+                _ => out.push(first..=last),
+            }
+        }
+        out
     }
 
     /// A right-to-left fragment that ends in white space, as the text before it and the white
@@ -161,6 +192,37 @@ impl InlineParagraph {
     }
 }
 
+/// The two items whose texts meet at each edge inside a joined word. Between them are only marks and empty texts.
+fn joined_edges(items: &[InlineItem]) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let mut before = None;
+    items.iter().enumerate().filter_map(move |(i, item)| match item {
+        InlineItem::Text { text, .. } => {
+            let edge = before.filter(|_| text.chars().find(|&c| !is_mark(c)).is_some_and(joins));
+            if let Some(last) = text.chars().rfind(|&c| !is_mark(c)) {
+                before = joins(last).then_some(i);
+            }
+            edge.map(|first| (first, i))
+        }
+        InlineItem::Atomic { .. } | InlineItem::Break { .. } => {
+            before = None;
+            None
+        }
+        InlineItem::Open(_) | InlineItem::Close(_) => None,
+    })
+}
+
+/// Marks stand on a letter and do not end a join.
+fn is_mark(c: char) -> bool {
+    unicode_bidi::bidi_class(c) == unicode_bidi::BidiClass::NSM
+}
+
+/// Whether `c` can join the letter beside it. Unicode's joining types are not here; the bidi class AL
+/// stands for them: the letters of Arabic, Syriac and Thaana. It also takes letters that join on one side
+/// only or not at all, and it misses the joined scripts of other classes (N'Ko, Adlam, Mandaic, Mongolian).
+fn joins(c: char) -> bool {
+    c == '\u{200D}' || (c.is_alphabetic() && unicode_bidi::bidi_class(c) == unicode_bidi::BidiClass::AL)
+}
+
 /// Whether `text` can have right-to-left characters. Without one the bidi algorithm is skipped.
 fn may_have_rtl(text: &str) -> bool {
     text.chars().any(|c| {
@@ -245,6 +307,51 @@ mod tests {
     fn levels_count_utf16_units() {
         // Base left to right: Latin 0, Hebrew 1, digits after Hebrew 2. The emoji is two units.
         assert_eq!(levels("a😀א1", false), Some(vec![0, 0, 0, 1, 2]));
+    }
+
+    #[test]
+    fn a_join_across_texts_needs_a_letter_on_both_sides() {
+        let text = |text: &str| InlineItem::Text {
+            text: text.to_owned(), style: Default::default(), parent: None, nowrap: false,
+        };
+        let joins = InlineParagraph::joins_across_texts;
+        let (meem, hah) = ("\u{645}", "\u{62D}");
+        assert!(joins(&[text(meem), InlineItem::Open(0), text(hah), InlineItem::Close(0)]));
+        assert!(joins(&[text(meem), text(""), text("\u{64F}"), text(hah)]), "nothing and a mark between");
+        assert!(joins(&[text("a"), text(meem), text(hah)]), "the second edge");
+        assert!(!joins(&[text("\u{645}\u{62D}")]), "one text has no edge");
+        assert!(!joins(&[text(meem), InlineItem::Break { parent: None }, text(hah)]));
+        for other in [" ", "a", "1", "\u{61F}", "\u{200C}", "\u{5D0}"] {
+            assert!(!joins(&[text(meem), text(other), text(hah)]), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn joined_texts_of_one_font_are_one_measurement() {
+        use crate::style::TextStyle;
+        let text = |text: &str, style: TextStyle| InlineItem::Text { text: text.to_owned(), style, parent: None, nowrap: false };
+        let plain = || TextStyle::default();
+        let red = || TextStyle { color: bake_css::Rgba::from_u8(255., 0., 0., 1.), underline: true, ..plain() };
+        let joined = InlineParagraph::joined_texts;
+        let (meem, hah) = ("\u{645}", "\u{62D}");
+        let three = |middle: TextStyle| {
+            [text(meem, plain()), InlineItem::Open(0), text(hah, middle), InlineItem::Close(0), text(meem, plain())]
+        };
+        assert_eq!(joined(&three(red())), [0..=4], "a color changes no width");
+        for other in [
+            TextStyle { font_size: 20., ..plain() },
+            TextStyle { font_weight: 700, ..plain() },
+            TextStyle { italic: true, ..plain() },
+            TextStyle { letter_spacing: 1., ..plain() },
+            TextStyle { font_variant_numeric: 1, ..plain() },
+            TextStyle { font_family: Arc::new(vec!["Other".into()]), ..plain() },
+        ] {
+            assert!(joined(&three(other.clone())).is_empty(), "{other:?}");
+        }
+        let two_words = [text(meem, plain()), text(hah, red()), text(" ", plain()), text(meem, plain()), text(hah, red())];
+        assert_eq!(joined(&two_words), [0..=1, 3..=4]);
+        let big_mark = [text(meem, plain()), text("\u{64F}", TextStyle { font_size: 20., ..plain() }), text(hah, plain())];
+        assert!(joined(&big_mark).is_empty(), "a mark of another size stands between them");
     }
 
     #[test]

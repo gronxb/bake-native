@@ -3,6 +3,7 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.text.Layout
 import java.io.File
 import kotlin.math.ceil
@@ -64,6 +65,60 @@ class TextSnappedInsetsTest {
         // The control: another content width breaks the lines again.
         tv.applyTextInsets(0f, 40f, 0f, 0f)
         assertNotSame(lines, tv.drawn().staticLayout)
+    }
+
+    /** Where the glyphs of a paragraph in pieces start, and the rectangles of its lines. */
+    private class DrawnPieces : Canvas(Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)) {
+        val runs = ArrayList<List<Float>>()
+        val lines = ArrayList<List<Float>>()
+
+        override fun drawTextRun(
+            text: CharSequence, start: Int, end: Int, contextStart: Int, contextEnd: Int,
+            x: Float, y: Float, isRtl: Boolean, paint: Paint,
+        ) {
+            runs.add(listOf(x, y))
+        }
+
+        override fun drawRect(left: Float, top: Float, right: Float, bottom: Float, paint: Paint) {
+            lines.add(listOf(left, top, right, bottom))
+        }
+    }
+
+    /** The core sends such a paragraph only its new insets: no paint, no text. */
+    @Test
+    fun thePiecesOfAParagraphFollowItsInsetsAndAreNotPreparedAgain() {
+        val tv = BakeText(RuntimeEnvironment.getApplication())
+        val d = tv.density
+        fun piece(run: Int, x: Float) = BakeInlineTextFragment(
+            x = x, y = 4f, w = 40f, h = 18f, runIndex = run, baseline = 18f, ascent = 14f, descent = 4f, utf16End = 3,
+        )
+        fun run(text: String, decoration: Int) =
+            BakeInlineRun(text, "", Color.BLACK, 16f, 400, false, decoration, 0f, 24f)
+        fun drawn() = DrawnPieces().also { tv.drawBakeText(it) }
+        fun check(name: String, left: Float, top: Float) {
+            val got = drawn()
+            val baseline = top + 18f * d
+            assertEquals(name, listOf(listOf(left, baseline), listOf(left + 60f * d, baseline)), got.runs)
+            // The underline is rounded in the view, from the baseline it has there.
+            val line = computeUnderlineRectPx(baseline, 16f * d, null, d)
+            val x = left + 60f * d
+            assertEquals(name, listOf(listOf(x, line.topPx, x + 40f * d, line.topPx + line.heightPx)), got.lines)
+        }
+        tv.applyFrame(0, 0, 400, 96)
+        // In the order of a batch: the paint, then the text.
+        tv.applyInlinePaint(emptyList(), listOf(piece(0, 0f), piece(1, 60f)))
+        tv.applyInlineRuns(listOf(run("one", 0), run("two", 1)))
+        tv.show("onetwo", 2f, 0f, 0f, 3f)
+        check("first", 3f, 2f)
+        val prepared = tv.preparedInlineFragments
+        val count = tv.inlineCache.textPrepareCount
+
+        for ((left, top) in listOf(3.25f to 1.5f, 2.75f to 2.4f, 3f to 2f)) {
+            tv.applyTextInsets(top, 0f, 0f, left)
+            check("$left, $top", left, top)
+        }
+        assertSame("the pieces stay", prepared, tv.preparedInlineFragments)
+        assertEquals("prepared", count, tv.inlineCache.textPrepareCount)
     }
 
     /** The core tells it for each width. A value from before must not stay, also when the content width does. */

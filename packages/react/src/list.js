@@ -518,17 +518,22 @@ function VirtualDivList({
   const webObserver = useRef(null);
   useLayoutEffect(() => {
     if (!web) return undefined;
-    const observer = createWebListViewportObserver(el.current, port, ({ top: nextTop, y, height }) => {
-      top.current = nextTop;
-      viewport.current = { y, height };
-      updateRef.current();
-    });
+    const observer = createWebListViewportObserver(
+      el.current,
+      port,
+      ({ top: nextTop, y, height }) => {
+        top.current = nextTop;
+        viewport.current = { y, height };
+        updateRef.current();
+      },
+      win,
+    );
     webObserver.current = observer;
     return () => {
       if (webObserver.current === observer) webObserver.current = null;
       observer.disconnect();
     };
-  }, [port]);
+  }, [port, win]);
   // An inline `keyExtractor` is a new one in every render. Only new rows matter.
   useLayoutEffect(
     () => webObserver.current?.showRows(data, keyExtractor, itemHeight),
