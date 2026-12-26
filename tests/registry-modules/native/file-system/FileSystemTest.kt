@@ -3,6 +3,7 @@
 package bakenative.app.filesystem
 
 import android.content.Context
+import android.content.ContextWrapper
 import com.bakenative.modules.BakeNativeModuleError
 import com.bakenative.modules.invoke
 import com.bakenative.modules.invokeAsync
@@ -411,6 +412,109 @@ class FileSystemTest {
         m.invokeAsync("move", subUri("case"), subUri("Case"))
         assertEquals("a", m.invokeAsync("readAsString", subUri("Case/a.txt")))
         assertEquals(1, testSubdir.list()!!.size)
+    }
+
+    /** A folder that links name. What is in it stays, whatever happens to the links. */
+    private fun outside(): File = File(testSubdir, "outside").apply {
+        mkdirs()
+        File(this, "kept.txt").writeText("kept")
+    }
+
+    private fun link(at: String, to: File) {
+        val link = File(testSubdir, at).apply { parentFile!!.mkdirs() }
+        Files.createSymbolicLink(link.toPath(), to.toPath())
+    }
+
+    @Test fun aDeletedFolderTakesItsLinksWithItAndNotWhatTheyName() {
+        val outside = outside()
+        val cache = File(testSubdir, "cache").apply { mkdirs() }
+        val app = FileSystemModule(object : ContextWrapper(context) {
+            override fun getCacheDir(): File = cache
+        })
+        app.invokeAsync("writeAsString", "${app.invoke("cacheDirectory")}kept.txt", "kept")
+        link("folder/deep/outside", outside)
+        link("folder/cache", cache)
+        app.invokeAsync("delete", subUri("folder"))
+        assertFalse(File(testSubdir, "folder").exists())
+        assertEquals("kept", File(outside, "kept.txt").readText())
+        assertEquals("kept", File(cache, "kept.txt").readText())
+    }
+
+    @Test fun aLinkIsDeletedAndNotTheFolderThatItNames() {
+        val outside = outside()
+        for (end in listOf("", "/")) {
+            link("link", outside)
+            m.invokeAsync("delete", subUri("link$end"))
+            assertEquals("link$end", listOf("outside"), testSubdir.list()!!.toList())
+            assertEquals("link$end", listOf("kept.txt"), outside.list()!!.toList())
+        }
+    }
+
+    @Test fun whatIsReplacedLosesItsLinksAndNotWhatTheyName() {
+        val outside = outside()
+        for (call in listOf("copy", "move")) {
+            m.invokeAsync("writeAsString", subUri("new.txt"), call)
+            link("$call/link", outside)
+            m.invokeAsync(call, subUri("new.txt"), subUri(call))
+            assertEquals(call, m.invokeAsync("readAsString", subUri(call)))
+            assertEquals(call, listOf("kept.txt"), outside.list()!!.toList())
+        }
+    }
+
+    /** The names are the ones that belong to `a.txt`. An app that is killed can leave both. */
+    @Test fun whatAKilledAppLeftLosesItsLinksAndNotWhatTheyName() {
+        val outside = outside()
+        for (left in listOf(".bake-part-310ef57fd4", ".bake-part-310ef57fd4-old")) {
+            link("$left/link", outside)
+            File(testSubdir, "a.txt").mkdirs()
+            m.invokeAsync("writeAsString", subUri("new.txt"), "new")
+            m.invokeAsync("copy", subUri("new.txt"), subUri("a.txt"))
+            assertEquals(left, listOf("a.txt", "new.txt", "outside"), testSubdir.list()!!.sorted())
+            assertEquals(left, listOf("kept.txt"), outside.list()!!.toList())
+            File(testSubdir, "a.txt").delete()
+        }
+    }
+
+    /** Nothing can be renamed out of a folder that is closed for writing, as between two disks: `move` copies then. */
+    @Test fun aMoveThatHasToCopyLeavesWhatALinkNames() {
+        val outside = outside()
+        val closed = File(testSubdir, "closed")
+        link("closed/from/link", outside)
+        assertTrue(closed.setWritable(false))
+        try {
+            // The folder itself cannot be deleted there. All that is in it can.
+            assertEquals("E_FAILED", code { m.invokeAsync("move", subUri("closed/from"), subUri("to")) })
+        } finally {
+            closed.setWritable(true)
+        }
+        assertEquals(emptyList<String>(), File(closed, "from").list()!!.toList())
+        assertEquals("kept", m.invokeAsync("readAsString", subUri("to/link/kept.txt")))
+        assertEquals(listOf("kept.txt"), outside.list()!!.toList())
+    }
+
+    /** Shared storage and a Mac take `A` for `a`. A Mac also has a second path to each file, which no name in it tells. */
+    @Test fun aFolderIsNotPutIntoItselfByAnotherPath() {
+        val real = testSubdir.canonicalPath
+        m.invokeAsync("writeAsString", subUri("a/b/deep.txt"), "deep")
+        val (same, others) = listOf("$real/A", "/System/Volumes/Data$real/a")
+            .partition { File(it).exists() && Files.isSameFile(File(it).toPath(), File(real, "a").toPath()) }
+        for (call in listOf("copy", "move")) {
+            for (folder in same) {
+                for (to in listOf("$folder/c", "$folder/c/d")) {
+                    assertEquals("$call a to $to", "E_ARGUMENT", code { m.invokeAsync(call, subUri("a"), to) })
+                }
+                assertEquals("$call into $folder", "E_ARGUMENT", code { m.invokeAsync(call, "$folder/b", subUri("a")) })
+                // Onto itself nothing is lost: a file, and a folder with what is in it.
+                for (name in listOf("/b/deep.txt", "")) {
+                    m.invokeAsync(call, subUri("a$name"), "$folder$name")
+                    assertEquals("$call a$name onto itself", "deep", m.invokeAsync("readAsString", subUri("a/b/deep.txt")))
+                }
+            }
+        }
+        assertEquals(listOf("b"), File(real, "a").list()!!.toList())
+        if ("$real/A" in others) m.invokeAsync("copy", subUri("a"), "$real/A/c")
+        val copied = if ("$real/A" in others) "$real/A/c/b/deep.txt" else "$real/a/b/deep.txt"
+        assertEquals("deep", m.invokeAsync("readAsString", copied))
     }
 
     @Test fun badUrisUrlsAndSpecArgumentsFailClosed() {
