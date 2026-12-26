@@ -79,6 +79,18 @@ Missing keys return `null`. Use `getItemSync` only after the first render.
 | Web | Calls fail with `E_UNAVAILABLE`. Choose a separate web session strategy. |
 
 <Accordions type="single">
+<Accordion title="Reading values from version 1 on macOS and Windows">
+
+From version 2.0.0, each desktop app has its own values. Version 1 kept the values of all apps under one service name. Your app reads an old value when it names that service:
+
+```ts
+const old = await SecureStorage.getItem('session', { service: 'bakenative.secure-storage' });
+```
+
+Check the value before you use it, because another app may have written it. Then save it without `service`.
+On macOS, `format: 'expo-secure-store'` without a `service` is still shared by all apps.
+
+</Accordion>
 <Accordion title="Android backups and restoring existing sessions">
 
 Exclude `bakenative.secure-storage.xml` from Android Auto Backup using `android:dataExtractionRules` and `android:fullBackupContent`.

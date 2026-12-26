@@ -4,8 +4,8 @@
 // (registry/modules/secure-storage); the app owns it.
 //
 // One credential per key: target name "<service>/<key>" (service default
-// "bakenative.secure-storage.<app id>": all apps of a user share the store), the value's UTF-8 bytes as its blob (at most 2560 bytes,
-// CRED_MAX_CREDENTIAL_BLOB_SIZE), persisted on this machine for this user. Windows has one layout:
+// "bakenative.secure-storage.<app id>": all apps of a user share the store), the value's UTF-8
+// bytes as its blob (at most 2560 bytes, CRED_MAX_CREDENTIAL_BLOB_SIZE), persisted on this machine for this user. Windows has one layout:
 // `format`, `accessible` and `accessGroup` are ignored (expo-secure-store has no Windows store).
 
 use crate::secure_storage_spec::*;
