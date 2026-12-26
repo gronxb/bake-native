@@ -25,7 +25,9 @@ const PAGE: &str = r#"
     var list = __bn.takeHydrationTree().children[0], slots = list.children;
     var listKey = __bn.key(list.h);
     globalThis.__bnDispatch = function(key, type, payload) {
-        if (key !== listKey || type !== "bind") return false;
+        if (key !== listKey) return false;
+        if (type === "unbind") console.log("free:" + payload);
+        if (type !== "bind") return false;
         var slot = Math.floor(payload / 16777216), row = payload % 16777216;
         if (slot >= slots.length) return false;
         console.log("heard:" + slot + ":" + row);
@@ -88,6 +90,11 @@ fn heard(host: &BakeDesktopHost) -> Vec<(usize, usize)> {
         .filter_map(|(_, line)| line.strip_prefix("heard:")?.split_once(':'))
         .map(|(slot, row)| (slot.parse().unwrap(), row.parse().unwrap()))
         .collect()
+}
+
+/// The slots that JavaScript heard have no row.
+fn free(host: &BakeDesktopHost) -> Vec<usize> {
+    host.logs().iter().filter_map(|(_, line)| line.strip_prefix("free:")?.parse().ok()).collect()
 }
 
 fn labels(node: &DesktopA11yNode, out: &mut Vec<(usize, f32)>) {
@@ -156,6 +163,23 @@ fn a_list_of_rows_with_their_own_heights_ends_at_its_last_row_when_javascript_st
     let others = 100 - SLOTS - drawn.len();
     let expected = SLOTS as f32 * FIRST + drawn.len() as f32 * OTHER + others as f32 * ESTIMATE;
     assert_eq!(content, expected, "{} rows were drawn: {drawn:?}", drawn.len());
+}
+
+/// The slots that have no row are told once, and the rows stay on the screen.
+#[test]
+fn a_list_with_fewer_rows_than_slots_tells_its_free_slots_once() {
+    for flags in [0, BAKE_LIST_FLAG_STICKY_BOTTOM] {
+        let mut host = start(5, flags);
+        let first = if flags == 0 { 0 } else { 2 };
+        let rows: Vec<_> = (0..3).map(|i| (first + i, i as f32 * ESTIMATE)).collect();
+        for _ in 0..3 {
+            let _ = host.build_scene(300.0, 200.0, 1.0);
+            assert_eq!(on_screen(&host), rows, "flags {flags}");
+            assert_eq!(free(&host), (5..SLOTS).collect::<Vec<_>>(), "flags {flags}");
+        }
+        slots_show_their_rows(&host, &heard(&host));
+        assert!(heard(&host).is_empty(), "flags {flags}: {:?}", heard(&host));
+    }
 }
 
 /// The control: each slot shows its own row, and JavaScript hears nothing.
