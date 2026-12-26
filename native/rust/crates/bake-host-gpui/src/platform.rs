@@ -212,7 +212,6 @@ impl Clipboard {
         if !self.in_memory {
             let _ = os_clipboard_write(&text);
         }
-        self.text = text;
     }
 
     pub fn read(&mut self) -> String {
