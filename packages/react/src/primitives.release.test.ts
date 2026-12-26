@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { createBatchWriter } from '../../core/src/batch-wire.js';
+import { encodeExtraInlineCss } from '../../core/src/signal/style-keys.js';
 import { transform } from '../../core/src/transform.js';
 
 // A `bake build` release bundle defines both; neither bake flag is set on a device.
@@ -572,4 +573,26 @@ test('a custom property over a StyleSheet style reaches the host as text, and go
     root.render(Card, { style });
     assert.equal(signal.getHandle(1).attrs.get('style'), expected);
   }
+});
+
+test('a style that an app component hands on keeps its CSS properties, also when they come later', () => {
+  const Wrapper = ({ style, ...props }) => h(View, { ...props, style });
+  const { root, batches } = nativeRoot();
+  const styles = StyleSheet.create({ card: { flex: 1 } });
+  /** The CSS text that the host gets for the last style. */
+  const drawn = () => {
+    const styled = batches.at(-1).commands.filter((c) => c.props?.style);
+    return styled.map((c) => encodeExtraInlineCss(c.props.style));
+  };
+  const render = (on) =>
+    root.render(
+      () => h(Wrapper, { style: [styles.card, on && { touchAction: 'pan-y', boxShadow: '0 1px 2px red' }] }),
+      {},
+    );
+  render(false);
+  assert.deepEqual(drawn(), ['']);
+  render(true);
+  assert.deepEqual(drawn(), ['touch-action:pan-y;box-shadow:0 1px 2px red;']);
+  render(false);
+  assert.deepEqual(drawn(), ['']);
 });

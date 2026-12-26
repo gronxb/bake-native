@@ -376,7 +376,7 @@ test('fail-closed: RN StyleSheet and checked style engine reject unsupported sty
     ['resizeMode', 'cover'],
     ['constructor', 'x'],
   ] as const) {
-    assert.throws(() => validateStyleProperty(key, val, 'View'), new RegExp(`Unsupported React Native style "${key}"`));
+    assert.throws(() => validateStyleProperty(key, val), new RegExp(`Unsupported React Native style "${key}"`));
     assert.throws(
       () => StyleSheet.create({ bad: { [key]: val } }),
       new RegExp(`Unsupported React Native style "${key}"`),

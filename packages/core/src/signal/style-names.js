@@ -14,13 +14,12 @@ const NOT_IN_A_STYLE = /^container/;
 /** What is wrong with the CSS property `prop`, or a falsy value. The answer is about the name, so no value is in it. */
 function refusal(prop) {
   if (!A_NAME.test(prop) || NOT_IN_A_STYLE.test(prop)) return 'it is not a property of a style';
-  if (!NATIVE) return globalThis.CSS?.supports?.(prop, 'unset') === false && 'the browser does not know it';
   // The engine has a list of what a transition can name, and a word for every property is not in it.
   return globalThis.__bn.lintInlineStyle(`${prop}: ${prop === 'transition-property' ? 'none' : 'unset'}`);
 }
 
 function warn(name, reason) {
-  const message = `The style property "${name}" is dropped: ${reason}`;
+  const message = `The style property "${name}" has no effect: ${reason}`;
   if (globalThis.__bakeReportWarning)
     globalThis.__bakeReportWarning({ kind: 'warning', message, stack: '', code: 'style-property' });
   else console.warn(message);
@@ -37,9 +36,13 @@ export function takesStyleName(name) {
     else {
       // Nothing to ask yet, so nothing to remember: the engine itself ignores a name it does not know.
       if (NATIVE && typeof globalThis.__bn?.lintInlineStyle !== 'function') return !RN_ONLY_NON_CSS_KEYS.has(key);
-      const reason = RN_ONLY_NON_CSS_KEYS.has(key) ? 'CSS has no such property' : refusal(toCssPropName(key));
+      const prop = toCssPropName(key);
+      const reason = RN_ONLY_NON_CSS_KEYS.has(key) ? 'CSS has no such property' : NATIVE && refusal(prop);
       takes = !reason;
       if (reason) warn(name, reason);
+      // The browser decides, and it says nothing.
+      else if (!NATIVE && globalThis.CSS?.supports?.(prop, 'unset') === false)
+        warn(name, 'the browser does not know it');
     }
     asked.set(name, takes);
   }

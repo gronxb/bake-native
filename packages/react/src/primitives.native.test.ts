@@ -13,6 +13,7 @@ const { Pressable, SafeAreaView, Text, View } = await import('./primitives.js');
 const { ActivityIndicator, CustomView, ScrollView, Switch, TextInput, defineCustomView } =
   await import('./components.js');
 const { createMockHost, createSignalSession, HANDLER_BUTTON, HANDLER_PRESS } = await import('@bake-native/core/host');
+const { encodeExtraInlineCss } = await import('../../core/src/signal/style-keys.js');
 const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
 
@@ -887,4 +888,26 @@ test('native View, Text, and Pressable refs expose measureInWindow on mount with
     root.dispose();
     delete globalThis.__bakeViewRefs;
   }
+});
+
+test('a style that an app component hands on keeps its CSS properties, also when they come later', () => {
+  const Wrapper = ({ style, ...props }) => h(View, { ...props, style });
+  const { root, batches } = nativeRoot();
+  const styles = StyleSheet.create({ card: { flex: 1 } });
+  /** The CSS text that the host gets for the last style. */
+  const drawn = () => {
+    const styled = batches.at(-1).commands.filter((c) => c.props?.style);
+    return styled.map((c) => encodeExtraInlineCss(c.props.style));
+  };
+  const render = (on) =>
+    root.render(
+      () => h(Wrapper, { style: [styles.card, on && { touchAction: 'pan-y', boxShadow: '0 1px 2px red' }] }),
+      {},
+    );
+  render(false);
+  assert.deepEqual(drawn(), ['']);
+  render(true);
+  assert.deepEqual(drawn(), ['touch-action:pan-y;box-shadow:0 1px 2px red;']);
+  render(false);
+  assert.deepEqual(drawn(), ['']);
 });

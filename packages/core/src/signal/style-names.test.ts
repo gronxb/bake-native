@@ -63,7 +63,7 @@ describe('a release app', () => {
     const all = [...refused, ...elsewhere, ...notCss];
     for (const name of [...all, ...all]) assert.equal(takesStyleName(name), false, name);
     assert.deepEqual(
-      warned.map((message) => /^The style property "(.*?)" is dropped: ./.exec(message)?.[1]),
+      warned.map((message) => /^The style property "(.*?)" has no effect: ./.exec(message)?.[1]),
       all,
     );
   });
@@ -83,8 +83,10 @@ describe('a release app', () => {
     const again = await release('web');
     vi.stubGlobal('CSS', { supports: (prop: string) => prop !== 'some-name' });
     assert.equal(again.takesStyleName('boxShadow'), true);
-    assert.equal(again.takesStyleName('someName'), false);
-    assert.deepEqual([warned.length, again.warned.length], [0, 1]);
+    // The name goes to the browser all the same.
+    for (let i = 0; i < 2; i++) assert.equal(again.takesStyleName('someName'), true);
+    assert.deepEqual(warned, []);
+    assert.deepEqual(again.warned, ['The style property "someName" has no effect: the browser does not know it']);
   });
 });
 
