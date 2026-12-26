@@ -64,6 +64,7 @@ impl GpuiListConfig {
 pub struct GpuiVirtualListState {
     pub scroll_offset: f32,
     pub last_synced_scroll: f32,
+    pub last_logged_view: f32,
     /// The last change of the rows that this list has, `None` before it looked.
     pub last_rows_seq: Option<u32>,
     pub last_scroll_index_seq: u32,
@@ -129,6 +130,7 @@ impl GpuiVirtualListState {
         Self {
             scroll_offset: 0.0,
             last_synced_scroll: 0.0,
+            last_logged_view: 0.0,
             last_rows_seq: None,
             last_scroll_index_seq: 0,
             item_count: cfg.item_count,
@@ -332,7 +334,7 @@ impl GpuiVirtualListState {
     }
 
     /// PROBE, never merge: what moves the offset. To the file in `BAKE_LIST_LOG`, or to stderr.
-    fn log(&self, viewport_len: f32, what: &str) {
+    pub(crate) fn log(&self, viewport_len: f32, what: &str) {
         use std::io::Write;
         let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() % 1_000_000);
         let heights: Vec<String> = (0..self.item_count.min(60))
@@ -452,6 +454,9 @@ impl GpuiVirtualListState {
     /// to cover newly visible rows. Returns exact `(Bind | Unbind)` events to dispatch to JS.
     pub fn scroll_to(&mut self, next_offset: f32, viewport_len: f32) -> Vec<SlotEvent> {
         let clamped = next_offset.clamp(0.0, self.max_scroll(viewport_len));
+        if (clamped - self.scroll_offset).abs() > 0.5 || (self.sticky_to_bottom && self.is_pinned_to_bottom) {
+            self.log(viewport_len, &format!("scroll to {next_offset}, limited to {clamped}"));
+        }
         self.scroll_offset = clamped;
         self.scroll_goal = None;
         self.holds_top = true;

@@ -204,6 +204,16 @@ impl BakeDesktopHost {
                 } else {
                     (node_scroll - vl.last_synced_scroll).abs() > 1e-3
                 };
+                if requested.is_some() || scroll_changed {
+                    vl.log(vp_len, &format!(
+                        "the node asks: scrollTo {requested:?}, its offset {node_scroll}, last synced {}, new list {is_new}, rows changed {}",
+                        vl.last_synced_scroll, rows.is_some(),
+                    ));
+                }
+                if vl.last_logged_view != vp_len {
+                    vl.log(vp_len, &format!("the view was {}", vl.last_logged_view));
+                    vl.last_logged_view = vp_len;
+                }
                 if requested.is_none() && scroll_changed {
                     events.extend(vl.scroll_to(node_scroll, vp_len));
                 }
