@@ -38,8 +38,13 @@ fn eval(rt: &BakeRuntime, source: &str) {
     rt.eval_bundle(source.as_bytes(), "history.js").unwrap();
 }
 
+/// The document as it is in memory now. Use the answer at once, and keep it over no call into JavaScript.
+fn now<'a, H: NativeHostConfig>(doc: *mut Doc<H>) -> &'a Doc<H> {
+    unsafe { &*doc }
+}
+
 /// JavaScript changes the document through a pointer of its own. So this holds no reference to it over a call into
-/// JavaScript: beside one, the compiler can take an old value for the current one. `now` reads from memory each time.
+/// JavaScript: beside one, the compiler can take an old value for the current one.
 fn history<H: NativeHostConfig>(doc: *mut Doc<H>) {
     assert_eq!(std::mem::offset_of!(Doc<H>, core), 0);
     assert_eq!(
@@ -51,8 +56,7 @@ fn history<H: NativeHostConfig>(doc: *mut Doc<H>) {
         (&mut *doc).set_font_scale(1.25);
         (&mut *doc).commit(320., 480.);
     }
-    let now = || unsafe { &*doc };
-    let adopted = unsafe { (&(*now().root).children)[0] };
+    let adopted = unsafe { (&(*now(doc).root).children)[0] };
     let original_view = unsafe { (*adopted).view };
     assert!(!original_view.is_null());
 
@@ -75,8 +79,8 @@ fn history<H: NativeHostConfig>(doc: *mut Doc<H>) {
     "#,
     );
     assert_eq!(unsafe { (*adopted).view }, original_view);
-    assert_eq!(now().live_nodes, 2);
-    let layouts = now().layout_runs;
+    assert_eq!(now(doc).live_nodes, 2);
+    let layouts = now(doc).layout_runs;
     eval(
         &rt,
         r#"
@@ -88,7 +92,7 @@ fn history<H: NativeHostConfig>(doc: *mut Doc<H>) {
         check(b.commit().layoutMs === 0, "GPU relayout");
     "#,
     );
-    assert_eq!(now().layout_runs, layouts);
+    assert_eq!(now(doc).layout_runs, layouts);
     let matrix = unsafe { (*adopted).direct_transform.unwrap() };
     assert_eq!((matrix.tx, matrix.ty), (11., -9.));
     assert_eq!(unsafe { (*adopted).direct_opacity }, Some(0.5));
@@ -121,10 +125,10 @@ fn history<H: NativeHostConfig>(doc: *mut Doc<H>) {
         check(__bakeMeasureText("16px Arial", "test") > 0, "measurement");
     "#,
     );
-    let scroll = unsafe { (&(*now().root).children)[0] };
+    let scroll = unsafe { (&(*now(doc).root).children)[0] };
     let tile = unsafe { (&(*scroll).children)[0] };
     assert_eq!(unsafe { (*scroll).scroll_y }, 17.);
-    assert_eq!(now().input.focused, tile);
+    assert_eq!(now(doc).input.focused, tile);
     assert_eq!(unsafe { (*tile).handlers }, 5);
     assert_eq!(unsafe { (*tile).get_attr("data-empty") }, Some(""));
 
@@ -143,17 +147,17 @@ fn history<H: NativeHostConfig>(doc: *mut Doc<H>) {
         check(b.customFloats(custom, new Float32Array([0, 7, 9]).subarray(1)), "floats");
     "#,
     );
-    assert!(now().input.focused.is_null());
+    assert!(now(doc).input.focused.is_null());
     assert_eq!(unsafe { (*tile).get_attr("data-empty") }, None);
 
     // What the host did (#638), told by JavaScript through the C++ binding.
     eval(&rt, "b.focusReport(tile, true);");
-    assert_eq!(now().input.focused, tile);
+    assert_eq!(now(doc).input.focused, tile);
     eval(&rt, "b.focusReport(tile);"); // No answer is not a blur.
-    assert_eq!(now().input.focused, tile);
+    assert_eq!(now(doc).input.focused, tile);
     eval(&rt, "b.focusReport(tile, false);");
-    assert!(now().input.focused.is_null());
-    let custom = unsafe { (&(*now().root).children)[2] };
+    assert!(now(doc).input.focused.is_null());
+    let custom = unsafe { (&(*now(doc).root).children)[2] };
     let data = unsafe { (*custom).custom.as_ref().unwrap() };
     assert_eq!(data.floats.as_deref(), Some([7., 9.].as_slice()));
     assert_eq!(data.payload.as_deref(), Some("demo"));
@@ -177,15 +181,15 @@ fn history<H: NativeHostConfig>(doc: *mut Doc<H>) {
     eval(&rt, "b.commit();");
     assert!(commits.is_empty(), "idle commits must stay silent");
     eval(&rt, "b.style(mover, opacity, 0.9, unit); b.commit();");
-    assert!(!now().motion.is_empty());
+    assert!(!now(doc).motion.is_empty());
     assert_eq!(commits.len(), 1);
     assert_eq!(commits[0].layout_ms, 0.);
     assert_eq!(commits[0].host_calls, 0);
 
     eval(&rt, "if (b.showPopover !== undefined) throw Error('unexpected popover API'); b.showModal(custom);");
-    assert_eq!(now().overlays.top_modal(), Some(custom));
+    assert_eq!(now(doc).overlays.top_modal(), Some(custom));
     eval(&rt, "b.hideOverlay(custom);");
-    assert!(!now().overlays.is_open(custom));
+    assert!(!now(doc).overlays.is_open(custom));
 
     eval(
         &rt,
@@ -200,19 +204,19 @@ fn history<H: NativeHostConfig>(doc: *mut Doc<H>) {
         box = scroll = tile = custom = mover = null;
     "#,
     );
-    assert!(now().input.focused.is_null());
-    assert!(unsafe { (*now().root).children.is_empty() });
+    assert!(now(doc).input.focused.is_null());
+    assert!(unsafe { (*now(doc).root).children.is_empty() });
     assert!(unsafe { (*adopted).removed });
     assert_eq!(unsafe { (*adopted).direct_transform.unwrap() }, matrix);
     let deadline = Instant::now() + Duration::from_secs(3);
     // Hades may finish finalizers on another thread. The bound function retains box.
     let mut freed = 0;
     for remaining in [2, 1] {
-        while now().live_nodes > remaining && Instant::now() < deadline {
+        while now(doc).live_nodes > remaining && Instant::now() < deadline {
             rt.collect_garbage();
             freed += unsafe { (&mut *doc).drain_release_queue() };
         }
-        assert_eq!(now().live_nodes, remaining);
+        assert_eq!(now(doc).live_nodes, remaining);
         if remaining == 2 {
             eval(&rt, "check(!move(8, 9), 'detached setter'); move = null;");
         }
@@ -410,13 +414,12 @@ fn reject_foreign_nodes_including_secondary_arguments() {
 }
 
 fn collect_until(rt: &BakeRuntime, doc: *mut Doc<MockHostConfig>, count: u32) {
-    let live = || unsafe { (&*doc).live_nodes };
     let deadline = Instant::now() + Duration::from_secs(3);
-    while live() > count && Instant::now() < deadline {
+    while now(doc).live_nodes > count && Instant::now() < deadline {
         rt.collect_garbage();
         unsafe { (&mut *doc).drain_release_queue() };
     }
-    assert_eq!(live(), count);
+    assert_eq!(now(doc).live_nodes, count);
 }
 
 fn runtime(doc: &mut Doc<MockHostConfig>) -> BakeRuntime {
