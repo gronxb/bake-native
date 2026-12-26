@@ -14,7 +14,7 @@ pub use height_index::HeightIndex;
 
 use std::collections::HashMap;
 
-use bake_core::list_empty_rows::{EmptyRun, choose_empty_rows};
+use bake_core::list_empty_rows::{ListPlace, choose_empty_rows};
 use bake_core::list_place::{Keep, RowsCommand, rows_change_between};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED,
@@ -548,8 +548,12 @@ impl GpuiVirtualListState {
         if self.heights.empty_rows() == 0 {
             return Vec::new();
         }
-        let (offset, viewport) = (self.scroll_offset, viewport_len.max(0.0));
-        let at_start = self.max_scroll(viewport_len) - offset <= 0.5;
+        let place = ListPlace {
+            offset: self.scroll_offset,
+            viewport: viewport_len.max(0.0),
+            max_scroll: self.max_scroll(viewport_len),
+            inverted: self.inverted,
+        };
         let (mut runs, mut from) = (Vec::new(), start);
         let mut with_height = 0;
         while from < end {
@@ -558,18 +562,7 @@ impl GpuiVirtualListState {
                 continue;
             }
             let to = (from..end).find(|&row| self.row_height(row) > 0.0).unwrap_or(end);
-            let top = self.row_content_offset(from, viewport_len);
-            runs.push(EmptyRun {
-                from: from as u32,
-                to: to as u32,
-                distance: (offset - top).max(top - offset - viewport).max(0.0),
-                // Between the viewport and the start of the list the last row of a run is the nearest one.
-                from_end: if self.inverted {
-                    !at_start && top >= offset + viewport - 0.5
-                } else {
-                    offset > 0.0 && top <= offset + 0.5
-                },
-            });
+            runs.push(place.run(from as u32, to as u32, self.row_content_offset(from, viewport_len)));
             from = to;
         }
         let limit = self.slot_to_row.len().saturating_sub(with_height);

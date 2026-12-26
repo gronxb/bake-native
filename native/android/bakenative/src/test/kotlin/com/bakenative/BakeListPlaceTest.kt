@@ -133,6 +133,29 @@ class BakeListPlaceTest {
     }
 
     @Test
+    fun aRowThatIsNotHighTakesNoPlaceAndIsMeasuredAgain() {
+        val list = BakeListMetrics()
+        list.setFlags(LIST_FLAG_DYNAMIC_HEIGHT)
+        list.setViewportExtent(viewport)
+        list.setConfig(30, 50f)
+        for (row in 3..5) assertTrue(list.recordMeasuredExtent(row, 0f).changed)
+        assertTrue("once", !list.recordMeasuredExtent(3, 0f).changed)
+        assertEquals(27 * 50f, list.totalExtentDp(), 0.01f)
+        list.measureAgain(0, Int.MAX_VALUE)
+        assertEquals("only the empty ones", listOf(3, 4, 5), (0 until 6).filter { list.isMeasured(it).not() && list.rowExtentDp(it) == 0f })
+        assertEquals("they keep their height", 27 * 50f, list.totalExtentDp(), 0.01f)
+        for (row in 3..5) list.recordMeasuredExtent(row, 0f)
+        assertEquals(3 to 0, list.emptyRows to list.markedRows)
+        list.recordMeasuredExtent(4, 20f)
+        assertEquals("the rows next to it may have grown with it", 2 to 2, list.emptyRows to list.markedRows)
+        list.applyRows(BakeListRows(1, intArrayOf(0, 0, 2, 5, 1, 0), 0, 2), 31)
+        assertEquals("row 3 is row 5 now, and row 5 went", 1 to 1, list.emptyRows to list.markedRows)
+        list.setConfig(5, 50f)
+        assertEquals(0 to 0, list.emptyRows to list.markedRows)
+        assertEquals(250f, list.totalExtentDp(), 0.01f)
+    }
+
+    @Test
     fun aRowThatWentHasNoNewIndex() {
         val rows = BakeListRows(1, intArrayOf(1, 0, 2, 5, 2, 0), 0, 0)
         assertEquals(listOf(0, 3, 6, -1, -1, 7), listOf(0, 1, 4, 5, 6, 7).map(rows::rowAfter))

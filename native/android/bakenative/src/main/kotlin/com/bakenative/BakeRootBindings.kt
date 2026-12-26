@@ -93,6 +93,7 @@ internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
     onSetListSlotLayout = { listNodePtr, slotIndex, row, xDp, yDp ->
         if (listNodePtr != 0L) nativeSetListSlotLayout(nativeHandle, listNodePtr, slotIndex, row, xDp, yDp)
     }
+    chooseEmptyRows = BakeEmptyRowChoice(::nativeListEmptyRows)
     onSetListContentSize = { listNodePtr, widthDp, heightDp ->
         if (listNodePtr != 0L) nativeSetListContentSize(nativeHandle, listNodePtr, widthDp, heightDp)
     }

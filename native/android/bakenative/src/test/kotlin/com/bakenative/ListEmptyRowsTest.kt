@@ -1,0 +1,250 @@
+package com.bakenative
+
+import android.app.Activity
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.recyclerview.widget.ListUpdateCallback
+import java.io.File
+import java.time.Duration
+import kotlin.random.Random
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+private class Run(val rows: IntRange, val distance: Float, val fromEnd: Boolean)
+
+/** The rule of `docs/design/list-place/empty-rows.json`, which the core has (`bake-core/list_empty_rows.rs`). */
+private fun rule(runs: List<Run>, marked: Set<Int>, limit: Int): List<Int> {
+    val near = runs.sortedBy { it.distance }.map { if (it.fromEnd) it.rows.reversed() else it.rows.toList() }
+    val first = near.map { rows -> rows.firstOrNull { it in marked } ?: rows.first() }
+    val others = near.flatten().filter { it !in first }.sortedBy { it !in marked }
+    return (first + others.take(maxOf(0, limit - first.size))).sorted()
+}
+
+private val core = BakeEmptyRowChoice { runs, tops, marked, offset, viewport, maxScroll, inverted, limit ->
+    val all = tops.indices.map { i ->
+        val end = offset + viewport
+        val fromEnd = if (inverted) maxScroll - offset > 0.5f && tops[i] >= end - 0.5f else offset > 0f && tops[i] <= offset + 0.5f
+        Run(runs[2 * i] until runs[2 * i + 1], maxOf(offset - tops[i], tops[i] - end, 0f), fromEnd)
+    }
+    val (near, far) = all.partition { it.distance <= viewport }
+    (rule(near, marked.toSet(), limit) + rule(far, marked.toSet(), 0)).sorted().toIntArray()
+}
+
+/** Rows that are 0 high in a list of 300 x 200 with 24 slots. A slot gets a frame only when its size changes, as the core does it. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 34], qualifiers = "w800dp-h1200dp-mdpi")
+class ListEmptyRowsTest {
+    private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val root = run {
+        BakeNativeRootView.skipNativeInitForTest = true
+        try { BakeNativeRootView(activity) } finally { BakeNativeRootView.skipNativeInitForTest = false }
+    }
+    private val main = shadowOf(Looper.getMainLooper())
+    private val slots = ArrayList<View>()
+    private val rows = IntArray(SLOTS) { -1 }
+    private val sizes = FloatArray(SLOTS) { -1f }
+    private var shown: BakeRecyclerList? = null
+    private var binds = 0
+    private var asked = 0
+    private var height: (Int) -> Float = { 0f }
+
+    private fun draw(slot: Int) {
+        val now = height(rows[slot])
+        if (sizes[slot] == now) return
+        sizes[slot] = now
+        root.host.setFrame(slots[slot], 0f, 0f, 300f, now)
+    }
+
+    private fun list(count: Int, flags: Int = 0, choice: BakeEmptyRowChoice? = core, height: (Int) -> Float): BakeRecyclerList {
+        shown?.let {
+            it.setBindHandlers(null, null)
+            (it.parent as ViewGroup).removeView(it)
+        }
+        slots.clear()
+        rows.fill(-1)
+        sizes.fill(-1f)
+        this.height = height
+        activity.setContentView(root, ViewGroup.LayoutParams(600, 800))
+        main.idleFor(Duration.ofMillis(50))
+        root.pageScrollView.applyFrame(0, 0, 600, 800)
+        val host = root.host
+        val list = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
+        root.pageScrollView.addView(list)
+        shown = list
+        for (i in 0 until SLOTS) slots += host.createView(VIEW_KIND_VIEW).also { host.insertChild(list, it, i) }
+        list.emptyRows.choice = choice
+        list.setBindHandlers(
+            onBind = { slot, row ->
+                if (slot == LIST_ASKS_FOR_ITEMS) asked++ else {
+                    binds++
+                    rows[slot] = row
+                    draw(slot)
+                }
+            },
+            onUnbind = null,
+        )
+        host.setListFlags(list, LIST_FLAG_DYNAMIC_HEIGHT or flags)
+        host.setListConfig(list, count, 50f, false)
+        host.setFrame(list, 40f, 120f, 300f, 200f)
+        settle()
+        return list
+    }
+
+    private fun settle() = main.idleFor(Duration.ofSeconds(5))
+
+    /** A commit of JavaScript: each slot draws its row again. */
+    private fun commit() {
+        for (slot in slots.indices) if (rows[slot] >= 0) draw(slot)
+        root.host.flushPendingListUpdates()
+        settle()
+    }
+
+    /** The rows with a height on the screen, and their tops. */
+    private fun onScreen(list: BakeRecyclerList): List<Pair<Int, Int>> = (0 until list.childCount).map(list::getChildAt)
+        .filter { it.height > 0 && it.top < 200 && it.bottom > 0 }
+        .map { child -> list.metrics.adapterPosToDataRow(list.getChildAdapterPosition(child)) to child.top }
+
+    @Test
+    fun theScreenFillsBehindManyEmptyRows() {
+        for (empty in listOf(400, 3000)) {
+            binds = 0
+            val list = list(empty + 5) { if (it < empty) 0f else 100f }
+            assertEquals(listOf(empty to 0, empty + 1 to 100), onScreen(list))
+            assertEquals(500f, list.metrics.totalExtentDp(), 0.1f)
+            assertTrue("${list.childCount} views for $empty empty rows", list.childCount <= SLOTS)
+            println("$empty empty rows: $binds binds")
+        }
+    }
+
+    @Test
+    fun aRunOf400EmptyRowsBindsAtMostThePool() {
+        val list = list(450) { if (it in 20 until 420) 0f else 100f }
+        for (row in 0 until 450) list.metrics.recordMeasuredExtent(row, height(row), 0f)
+        list.scrollToDp(0f, 1700f)
+        settle()
+        binds = 0
+        list.scrollToDp(0f, 1950f)
+        settle()
+        assertEquals(listOf(19 to -50, 420 to 50, 421 to 150), onScreen(list))
+        assertTrue("$binds binds", binds in 1..SLOTS)
+    }
+
+    @Test
+    fun aListWithoutEmptyRowsHasEachRowAsAnItemAndAsksForNothing() {
+        val list = list(400) { 100f }
+        assertEquals(0, asked)
+        assertEquals(400, list.adapter!!.itemCount)
+        assertEquals(null, list.metrics.shownRows)
+    }
+
+    /** Which section is open is state of the app: no row gets another item. */
+    @Test
+    fun aClosedSectionOpensAndCloses() {
+        for (flags in listOf(0, LIST_FLAG_INVERTED)) for (opened in listOf(0, 2)) {
+            var open = -1
+            val list = list(3 * 101, flags) { if (it % 101 == 0) 30f else if (it / 101 == open) 40f else 0f }
+            assertEquals(90f, list.metrics.totalExtentDp(), 0.1f)
+            open = opened
+            commit()
+            assertTrue("$flags: section $opened stays closed", list.metrics.totalExtentDp() > 90f)
+            open = -1
+            repeat(3) { commit() }
+            assertEquals("$flags: section $opened closes", 90f, list.metrics.totalExtentDp(), 0.1f)
+        }
+    }
+
+    @Test
+    fun anEmptyRowWithoutASlotOpensWhenItGetsAnotherItem() {
+        var open = -1
+        val list = list(405) { if (it == open) 50f else if (it < 400) 0f else 100f }
+        assertEquals("it asks JavaScript once", 1, asked)
+        assertTrue("SETUP: row 200 has no slot", 200 !in rows)
+        open = 200
+        commit()
+        assertEquals("nobody said so", listOf(400 to 0, 401 to 100), onScreen(list))
+        root.host.applyListItems(list, intArrayOf(200, 201))
+        settle()
+        assertEquals(listOf(200 to 0, 400 to 50, 401 to 150), onScreen(list))
+    }
+
+    @Test
+    fun rowsThatComeAndGoLeaveTheItemsRight() {
+        for (flags in listOf(0, LIST_FLAG_INVERTED)) {
+            val data = (0 until 60).map { if (it % 10 == 0) 80f else 0f }.toMutableList()
+            val list = list(60, flags) { data.getOrElse(it) { 0f } }
+            fun check(what: String) {
+                commit()
+                // Each row was on the screen once.
+                var offset = 0f
+                do {
+                    list.scrollToDp(0f, offset)
+                    settle()
+                    offset += 100f
+                } while (offset < list.metrics.maxScrollDp() + 100f)
+                assertEquals("$flags, $what", data.sum(), list.metrics.totalExtentDp(), 0.1f)
+                val end = if (flags == 0) list.metrics.maxScrollDp() else 0f
+                list.scrollToDp(0f, end)
+                settle()
+                val far = onScreen(list).let { if (flags == 0) it.last() else it.first() }
+                assertEquals("$flags, $what", data.indexOfLast { it > 0f }, far.first)
+            }
+            check("at first")
+            data += listOf(0f, 0f, 70f)
+            root.host.setListConfig(list, data.size, 50f, false)
+            check("rows at the end")
+            data.subList(5, 25).clear()
+            data.add(3, 60f)
+            list.applyRows(BakeListRows(1, intArrayOf(3, 0, 1, 5, 20, 0), 0, 0), data.size)
+            check("rows in front")
+            while (data.size > 12) data.removeAt(data.lastIndex)
+            root.host.setListConfig(list, data.size, 50f, false)
+            check("fewer rows")
+        }
+    }
+
+    @Test
+    fun theChangesTurnTheOldItemsIntoTheNewOnes() {
+        val random = Random(1162)
+        repeat(2000) {
+            val inverted = it % 2 == 1
+            fun some() = (0 until 12).filter { random.nextBoolean() }.toIntArray()
+            val (old, next) = some() to some()
+            fun items(rows: IntArray) = if (inverted) rows.reversed() else rows.toList()
+            val items = items(old).toMutableList<Int?>()
+            val kept = old.toSet() intersect next.toSet()
+            tellShownRows(old, next, inverted, object : ListUpdateCallback {
+                override fun onInserted(position: Int, count: Int) = repeat(count) { items.add(position, null) }
+                override fun onRemoved(position: Int, count: Int) = repeat(count) { items.removeAt(position) }
+                override fun onMoved(from: Int, to: Int) = error("no row moves")
+                override fun onChanged(position: Int, count: Int, payload: Any?) = error("no row changes")
+            })
+            assertEquals("${old.toList()} to ${next.toList()}", items(next).map { row -> row.takeIf { it in kept } }, items)
+        }
+    }
+
+    /** The choice of this test is the one of the core. */
+    @Test
+    fun theRuleIsTheTable() {
+        val table = JSONObject(File("../../../docs/design/list-place/empty-rows.json").readText()).getJSONArray("cases")
+        fun JSONArray.ints() = List(length()) { getInt(it) }
+        for (case in (0 until table.length()).map(table::getJSONObject)) {
+            val runs = case.getJSONArray("runs").let { all -> List(all.length()) { all.getJSONArray(it) } }
+                .map { Run(it.getInt(0) until it.getInt(1), it.getDouble(2).toFloat(), it.getString(3) == "end") }
+            val chosen = rule(runs, case.getJSONArray("marked").ints().toSet(), case.getInt("limit"))
+            assertEquals(case.getString("name"), case.getJSONArray("chosen").ints(), chosen)
+        }
+    }
+
+    private companion object {
+        const val SLOTS = 24
+    }
+}

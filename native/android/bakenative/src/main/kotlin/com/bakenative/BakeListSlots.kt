@@ -2,11 +2,15 @@ package com.bakenative
 
 import java.util.Collections
 import java.util.WeakHashMap
+import kotlin.math.abs
 
 internal interface BakeSlotOwner {
     var slotIndex: Int
     var boundRow: Int
     var isBound: Boolean
+
+    /** [BakeListSlots.clock] when it got its row. */
+    var boundAt: Int
 
     fun unbind(release: Boolean = false): Boolean {
         val wasBound = isBound || boundRow >= 0
@@ -21,7 +25,35 @@ internal interface BakeSlotOwner {
 internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
     val items = ArrayList<S>()
     val owners = HashMap<Int, H>()
-    private val frames = WeakHashMap<S, FloatArray>()
+    class Frame(var width: Float = 0f, var height: Float = 0f, var at: Int = 0)
+
+    private val frames = WeakHashMap<S, Frame>()
+
+    /** Counts binds and frames, to tell which came first. */
+    private var clock = 0
+    private var turn = 0
+
+    /** A bind has a slot that may still show the row before it: [measure] left it out. */
+    var refused = false
+        private set
+
+    /** JavaScript has drawn the rows of all earlier binds. */
+    fun beginTurn() {
+        turn = ++clock
+        refused = false
+    }
+
+    fun bound(owner: H) {
+        owner.boundAt = ++clock
+    }
+
+    /** A row that is 0 high gives its slot away, so an old frame would close it for good. */
+    fun showsItsRow(frame: Frame, owner: H): Boolean {
+        val shows = frame.at > owner.boundAt || owner.boundAt < turn
+        if (!shows) refused = true
+        return shows
+    }
+
     private val fresh = Collections.newSetFromMap(WeakHashMap<S, Boolean>())
 
     fun insert(index: Int, slot: S): Boolean {
@@ -44,6 +76,32 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
         for (i in at until items.size) shift(i + 1, i)
     }
 
+    /** A slot that no view has, or -1. */
+    fun free(): Int {
+        for (i in items.indices) if (i !in owners) return i
+        return -1
+    }
+
+    /** A free slot for [row], or the one of another [view]: not on the screen first, then the farthest one. */
+    inline fun slotFor(row: Int, view: H, isOffscreen: (H) -> Boolean): Int {
+        val free = free()
+        if (free >= 0) return free
+        var bestIdx = -1
+        var bestOffscreen = false
+        var bestDist = -1
+        for ((idx, owner) in owners) {
+            if (idx !in items.indices || owner === view) continue
+            val offscreen = !owner.isBound || isOffscreen(owner)
+            val dist = abs(owner.boundRow - row)
+            if (bestIdx < 0 || (offscreen && !bestOffscreen) || (offscreen == bestOffscreen && dist > bestDist)) {
+                bestIdx = idx
+                bestOffscreen = offscreen
+                bestDist = dist
+            }
+        }
+        return bestIdx
+    }
+
     fun forgetFrame(slot: S) {
         frames.remove(slot)
         fresh.remove(slot)
@@ -51,9 +109,10 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
 
     fun recordFrame(slot: S, width: Float, height: Float) {
         if (!width.isFinite() || !height.isFinite()) return
-        val frame = frames.getOrPut(slot) { FloatArray(2) }
-        frame[0] = width
-        frame[1] = height
+        val frame = frames.getOrPut(slot) { Frame() }
+        frame.width = width
+        frame.height = height
+        frame.at = ++clock
         fresh.add(slot)
     }
 
@@ -87,11 +146,13 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
             if (!holder.isBound || row !in 0 until metrics.itemCount || (initial && row != i)) continue
             val cached = frames[slot]
             val extent = when {
-                cached != null -> cached[if (horizontal) 0 else 1]
+                cached != null -> if (horizontal) cached.width else cached.height
                 initial -> continue
                 else -> fallback(slot)
             }
-            if (!extent.isFinite() || extent <= 0f) continue
+            if (!extent.isFinite() || extent < 0f) continue
+            // Without a frame it was never laid out.
+            if (extent == 0f && (cached == null || (!initial && !showsItsRow(cached, holder)))) continue
             if (!initial) fresh.remove(slot)
             // Each frame comes here for each visible row, and most change none: no object before the first change.
             if (metrics.recordSameExtent(row, extent)) continue

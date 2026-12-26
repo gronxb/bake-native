@@ -11,6 +11,7 @@ class BakeListSlotsTest {
         override var slotIndex: Int,
         override var boundRow: Int = slotIndex,
         override var isBound: Boolean = true,
+        override var boundAt: Int = 0,
     ) : BakeSlotOwner
 
     private val slots = BakeListSlots<String, Owner>().apply {
@@ -113,10 +114,42 @@ class BakeListSlotsTest {
         assertFalse(measure(initial = true))
         metrics.setFlags(LIST_FLAG_DYNAMIC_HEIGHT)
         assertFalse(measure(initial = true))
-        slots.recordFrame("slot1", 50f, 0f)
+        slots.owners.getValue(1).isBound = false
         slots.owners.getValue(0).isBound = false
         slots.owners.getValue(2).boundRow = 12
         assertFalse(measure(initial = false, fallback = 40f))
         assertTrue(layouts.isEmpty())
+    }
+
+    @Test
+    fun aRowIsNotHighOnlyWhenItsSlotShowsIt() {
+        slots.recordFrame("slot0", 50f, 0f)
+        val owner = slots.owners.getValue(0)
+        assertTrue(measure(initial = false))
+        assertEquals("the others have no frame", listOf(0 to 0f), resized)
+        // The slot gets row 8, and JavaScript has not drawn it yet.
+        owner.boundRow = 8
+        slots.bound(owner)
+        assertFalse(measure(initial = false))
+        assertTrue(slots.refused && !metrics.isMeasured(8))
+        slots.beginTurn()
+        assertTrue("row 8 is not high either, so no frame came", measure(initial = false))
+        assertTrue(!slots.refused && metrics.isMeasured(8))
+        owner.boundRow = 9
+        slots.bound(owner)
+        slots.recordFrame("slot0", 50f, 0f)
+        assertTrue("a frame after the bind", measure(initial = false))
+        assertEquals(3, metrics.emptyRows)
+    }
+
+    @Test
+    fun aRowTakesAFreeSlotThenOneThatIsNotOnTheScreenThenTheFarthest() {
+        val view = Owner(-1, -1, false)
+        slots.owners.remove(1)
+        assertEquals(1, slots.slotFor(2, view) { true })
+        slots.owners[1] = Owner(1)
+        assertEquals(1, slots.slotFor(2, view) { it.slotIndex == 1 })
+        assertEquals(0, slots.slotFor(2, view) { false })
+        assertEquals(2, slots.slotFor(0, slots.owners.getValue(0)) { false })
     }
 }

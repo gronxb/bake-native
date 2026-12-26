@@ -36,6 +36,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion();
     fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame();
     fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson();
+    fn Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadBaked();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet();
     fn Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown();
@@ -114,6 +115,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeHasActiveMotion", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion),
             (c"nativeKeyboardFrame", c"(JDDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),
+            (c"nativeListEmptyRows", c"([I[F[IFFFZI)[I", Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows),
             (c"nativeLoadBaked", c"(J[B[B)I", Java_com_bakenative_BakeNativeRootView_nativeLoadBaked),
             (c"nativeLoadStylesheet", c"(JLjava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet),
             (c"nativeNoteKeyDown", c"(JZ)V", Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown),

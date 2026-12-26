@@ -1,13 +1,14 @@
 //! Viewport, scroll and RecyclerView geometry reported by the UI thread.
 use super::instance::{hold, hold_mut, try_hold};
 use jni::JNIEnv;
-use jni::objects::{JClass, JString};
-use jni::sys::{JNI_TRUE, jboolean, jfloat, jint, jlong};
+use jni::objects::{JClass, JFloatArray, JIntArray, JString};
+use jni::sys::{JNI_TRUE, jboolean, jfloat, jint, jintArray, jlong};
 
 use super::encode::{is_valid_intrinsic_size, rasterize_svg_image, rasterize_svg_viewport};
 use super::instance::AndroidHost;
 use super::node_ops::{live_node, scroll_limit, set_list_slot_row, set_scroll_offset};
 use crate::batch::AndroidViewId;
+use bake_core::list_empty_rows::{ListPlace, empty_rows_in_list};
 use bake_core::node::Node;
 use bake_host::NativeHostConfig;
 
@@ -211,6 +212,42 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
         inst.doc
             .set_list_slot_layout(child, u32::try_from(row).ok(), x_dp, y_dp);
     }
+}
+
+/// Which of the rows that are 0 high are items of the RecyclerView (`empty_rows_in_list`), in order. `runs` has `from, to` for each run and `tops` its place. `marked`
+/// has the rows that are to be measured again, in order. It needs no document, and only a list with empty rows asks.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    runs: JIntArray<'local>,
+    tops: JFloatArray<'local>,
+    marked: JIntArray<'local>,
+    offset: jfloat,
+    viewport: jfloat,
+    max_scroll: jfloat,
+    inverted: jboolean,
+    limit: jint,
+) -> jintArray {
+    let ints = |array: &JIntArray| {
+        let mut numbers = vec![0; env.get_array_length(array).unwrap_or(0).max(0) as usize];
+        env.get_int_array_region(array, 0, &mut numbers).ok().map(|()| numbers)
+    };
+    let (Some(runs), Some(marked)) = (ints(&runs), ints(&marked)) else { return std::ptr::null_mut() };
+    let mut places = vec![0.0; runs.len() / 2];
+    if env.get_float_array_region(&tops, 0, &mut places).is_err() {
+        return std::ptr::null_mut();
+    }
+    let place = ListPlace { offset, viewport, max_scroll, inverted: inverted == JNI_TRUE };
+    let runs = runs.chunks_exact(2).zip(places).map(|(run, top)| place.run(run[0] as u32, run[1] as u32, top));
+    let is_marked = |row: u32| marked.binary_search(&(row as jint)).is_ok();
+    let chosen = empty_rows_in_list(runs.collect(), viewport, is_marked, limit.max(0) as usize);
+    let chosen: Vec<jint> = chosen.into_iter().map(|row| row as jint).collect();
+    let Ok(array) = env.new_int_array(chosen.len() as jint) else { return std::ptr::null_mut() };
+    let _ = env.set_int_array_region(&array, 0, &chosen);
+    array.into_raw()
 }
 
 /// The RecyclerView reported the virtualized content extent `(width_dp, height_dp)` of a `<List>`.
