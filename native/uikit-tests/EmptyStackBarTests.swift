@@ -334,7 +334,7 @@ final class EmptyStackBarTests: XCTestCase {
   private func report(_ name: String, _ nav: UINavigationController) {
     nav.view.window?.layoutIfNeeded()
     print("BAR-PLACE \(name) | now | \(place(nav))")
-    turn(1)
+    turn(0.5)
     nav.view.window?.layoutIfNeeded()
     print("BAR-PLACE \(name) | rest | \(place(nav))")
     nav.navigationBar.setNeedsLayout()
@@ -349,10 +349,28 @@ final class EmptyStackBarTests: XCTestCase {
     print("BAR-PLACE \(name) | again | \(place(nav))")
   }
 
+  @MainActor
+  private func printOurs() throws {
+    for ours in [true, false] {
+      let screen = Screen(stack: ours, frame: nil)
+      defer { screen.end() }
+      screen.send("open", "detail header", pages: 2)
+      let nav = try XCTUnwrap(screen.nav)
+      report("ours, stack \(ours), push", nav)
+      print("BAR-PLACE ours, stack \(ours), content top \(try screen.top("detail"))")
+    }
+    let screen = Screen(stack: true, frame: nil)
+    defer { screen.end() }
+    screen.send("header", "bn-root-home", pages: 1)
+    report("ours, first page gets a Header", try XCTUnwrap(screen.nav))
+    print("BAR-PLACE ours, first page, content top \(try screen.top("bn-root-home"))")
+  }
+
   /// Only prints. The bar of a plain UIKit controller at three places, then ours.
   @MainActor
   func testPrintsWhereTheBarIs() throws {
     print("BAR-PLACE \(ProcessInfo.processInfo.operatingSystemVersionString)")
+    try printOurs()
     for y in [0, 62, 180] as [CGFloat] {
       for way in ["from the start", "shown later", "shown later, animated", "push shows it", "push shows it, animated",
         "push shows it at once, animated", "laid out first, push shows it, animated"] {
@@ -385,19 +403,6 @@ final class EmptyStackBarTests: XCTestCase {
         window.rootViewController = nil
       }
     }
-    for ours in [true, false] {
-      let screen = Screen(stack: ours, frame: nil)
-      defer { screen.end() }
-      screen.send("open", "detail header", pages: 2)
-      let nav = try XCTUnwrap(screen.nav)
-      report("ours, stack \(ours), push", nav)
-      print("BAR-PLACE ours, stack \(ours), content top \(try screen.top("detail"))")
-    }
-    let screen = Screen(stack: true, frame: nil)
-    defer { screen.end() }
-    screen.send("header", "bn-root-home", pages: 1)
-    report("ours, first page gets a Header", try XCTUnwrap(screen.nav))
-    print("BAR-PLACE ours, first page, content top \(try screen.top("bn-root-home"))")
   }
 }
 #endif
