@@ -17,11 +17,11 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
-import { chromium } from 'playwright';
 import { WEB_PLATFORM_CSS, variantOf } from './cell.ts';
 import { checkReferenceCoverage, hasVisibleText } from './coverage.ts';
 import { FONT_FAMILY } from './compare.ts';
 import { ALL, actionCells, out, scrollCells } from './variants.ts';
+import { launchReference } from '../support/reference-browser.ts';
 import { chromiumArgs, chromiumSnap } from './web.ts';
 /** The native legs' client sizes (windows.ts, mac.ts). */
 const SIZES = { phone: [390, 844], tablet: [820, 1180], desktop: [1280, 800] };
@@ -109,7 +109,7 @@ for (const c of selected) {
   const snaps = [];
   try {
     for (const k of ['a', 'b']) {
-      const browser = await chromium.launch({ args: chromiumArgs(c.scale) });
+      const browser = await launchReference({ args: chromiumArgs(c.scale) }, 'mouse');
       try {
         snaps.push(
           await chromiumSnap({

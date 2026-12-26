@@ -3,7 +3,7 @@
 use super::length;
 use super::syntax::Truth;
 use crate::text::{self, parse_int, smax};
-use crate::types::{ColorScheme, MediaEnvironment};
+use crate::types::{ColorScheme, MediaEnvironment, Pointing};
 
 /// A feature with a number: it compares, with `min-` / `max-` or in a range.
 #[derive(Clone, Copy, PartialEq)]
@@ -95,20 +95,30 @@ fn keywords(name: &str, env: &MediaEnvironment) -> Option<(&'static [&'static st
     fn pick(on: bool, yes: &'static [&'static str], no: &'static [&'static str]) -> &'static [&'static str] {
         if on { yes } else { no }
     }
+    let hover = |of: Pointing| pick(of.hover, &["hover"], &["none"]);
+    // Of all devices together, more than one value can hold.
+    let pointer = |of: Pointing| match (of.coarse, of.fine) {
+        (true, true) => &["coarse", "fine"][..],
+        (true, false) => &["coarse"],
+        (false, true) => &["fine"],
+        (false, false) => &["none"],
+    };
     Some(match name {
         "prefers-color-scheme" => (&["light", "dark"], pick(env.color_scheme == ColorScheme::Dark, &["dark"], &["light"])),
         "orientation" => {
             (&["portrait", "landscape"], pick(env.viewport_height >= env.viewport_width, &["portrait"], &["landscape"]))
         }
         "prefers-reduced-motion" => {
-            (&["no-preference", "reduce"], pick(env.prefers_reduced_motion, &["reduce"], &["no-preference"]))
+            (&["no-preference", "reduce"], pick(env.device.reduced_motion, &["reduce"], &["no-preference"]))
         }
         "prefers-contrast" => (&["no-preference", "more", "less", "custom"], &["no-preference"]),
         "prefers-reduced-transparency" | "prefers-reduced-data" => (&["no-preference", "reduce"], &["no-preference"]),
         "forced-colors" => (&["none", "active"], &["none"]),
         "inverted-colors" => (&["none", "inverted"], &["none"]),
-        "hover" | "any-hover" => (&["none", "hover"], pick(env.has_fine_pointer, &["hover"], &["none"])),
-        "pointer" | "any-pointer" => (&["none", "coarse", "fine"], pick(env.has_fine_pointer, &["fine"], &["coarse"])),
+        "hover" => (&["none", "hover"], hover(env.device.primary)),
+        "any-hover" => (&["none", "hover"], hover(env.device.any)),
+        "pointer" => (&["none", "coarse", "fine"], pointer(env.device.primary)),
+        "any-pointer" => (&["none", "coarse", "fine"], pointer(env.device.any)),
         "display-mode" => (
             &["fullscreen", "standalone", "minimal-ui", "browser", "picture-in-picture", "window-controls-overlay"],
             &["browser"],

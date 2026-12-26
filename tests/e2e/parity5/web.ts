@@ -2,8 +2,8 @@
 // device scale and colour scheme the native host reported. Writes the element dump (same paths
 // as the native dumps: element-child indices under #root) and a viewport PNG.
 import { writeFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
 import { serve } from '../../parity/lib/serve.ts';
+import { launchReference, pointerOf } from '../support/reference-browser.ts';
 import { countLines } from './text-lines.ts';
 
 export const CHROMIUM_ARGS = [
@@ -686,7 +686,7 @@ interface Clip {
  *  measured is the page's part of it. */
 export async function chromiumSnap(o: SnapOptions) {
   const server = await serve(o.webDir);
-  const browser = o.browser ?? (await chromium.launch({ args: chromiumArgs(o.scale) }));
+  const browser = o.browser ?? (await launchReference({ args: chromiumArgs(o.scale) }, pointerOf(o.target)));
   const around = o.rootInWindow;
   try {
     const context = await browser.newContext({

@@ -255,6 +255,21 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetEn
         .set_environment(dark != JNI_FALSE, dpr, rtl != JNI_FALSE, &loc);
 }
 
+/// `bits` is that of [`bake_css::DeviceMedia::from_bits`].
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetDeviceMedia(
+    _env: JNIEnv,
+    _thiz: JClass,
+    handle: jlong,
+    bits: jint,
+) {
+    if handle == 0 {
+        return;
+    }
+    let (_held, inst) = hold_mut(handle);
+    inst.doc.set_device_media(bake_css::DeviceMedia::from_bits(bits as u8));
+}
+
 /// The app registered a font or changed the default one: the next commit measures every text again.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeFontsChanged<'local>(

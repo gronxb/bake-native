@@ -382,6 +382,11 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual(noAdjust, CGPoint(x: 0, y: 59))
   }
 
+  func testTheDeviceHasAFingerAndNoMouse() {
+    XCTAssertEqual(BakeRootLayoutLogic.deviceMedia(reducedMotion: false), 8 | 64)
+    XCTAssertEqual(BakeRootLayoutLogic.deviceMedia(reducedMotion: true), 8 | 64 | 1)
+  }
+
   func testDarkPageLuminanceAndScrimMetrics() {
     XCTAssertTrue(BakeRootLayoutLogic.isDarkPageColor(red: 0.05, green: 0.06, blue: 0.09))
     XCTAssertFalse(BakeRootLayoutLogic.isDarkPageColor(red: 0.96, green: 0.96, blue: 0.98))

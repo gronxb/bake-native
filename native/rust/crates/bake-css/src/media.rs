@@ -58,6 +58,16 @@ pub fn matches(list: &str, env: &MediaEnvironment) -> bool {
     text::split_top_level(&t, b',').iter().any(|query| matches!(syntax::matches(query, &feature, ()), Ok((true, ()))))
 }
 
+/// Whether an `@media` rule in `css` names one of `features` (a part of a name is enough).
+pub fn asks_media(css: &str, features: &[&str]) -> bool {
+    let css = css.to_ascii_lowercase();
+    css.match_indices("@media").any(|(at, _)| {
+        let query = &css[at..];
+        let query = &query[..query.find('{').unwrap_or(query.len())];
+        features.iter().any(|name| query.contains(name))
+    })
+}
+
 fn length(s: &str, env: &MediaEnvironment) -> Option<f64> {
     let l = lengths::spec(text::trim(s), lengths::ANY).filter(|l| !l.has_pct())?;
     // em / rem in a media query are the initial font size (Media Queries 4), which follows the

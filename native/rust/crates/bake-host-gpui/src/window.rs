@@ -186,6 +186,7 @@ impl BakeGpuiView {
             let mut was_animating = false;
             let mut a11y_sync_tracker = TickA11ySyncTracker::default();
             let mut last_font_scale_poll = Instant::now();
+            let mut last_media_poll = Instant::now();
             loop {
                 let delay = match this.update(cx, |view, cx| {
                     let (should_notify, a11y_sync, dismiss_select, pending_select, delay) = {
@@ -198,6 +199,11 @@ impl BakeGpuiView {
                             last_font_scale_poll = Instant::now();
                             font_scale_changed =
                                 h.set_font_scale(crate::font_scale::read_system_font_scale());
+                        }
+                        let mut media_changed = false;
+                        if last_media_poll.elapsed() >= Duration::from_secs(1) {
+                            last_media_poll = Instant::now();
+                            media_changed = h.follow_reduced_motion(crate::device_media::reduces_motion());
                         }
                         let (cmds, should_quit) = h.drain_host_commands();
                         if should_quit {
@@ -231,6 +237,7 @@ impl BakeGpuiView {
                             || fired > 0
                             || ticked_motion
                             || font_scale_changed
+                            || media_changed
                             || dismiss_select;
                         a11y_sync_tracker.note_host_change(host_changed || visual_dirty);
                         // An idle visible window may not have drawn for seconds.

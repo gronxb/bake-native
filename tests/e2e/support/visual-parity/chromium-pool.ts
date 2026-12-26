@@ -2,11 +2,12 @@
 // keyed by device scale factor. The pages it serves are checked and built by web-build.ts.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import { serve } from '../../../parity/lib/serve.ts';
 import { chromiumArgs, NO_TEXT_CSS } from '../../parity5/web.ts';
 import type { CssMask, Size } from './geometry.ts';
 import type { Rgba, TextBox } from './text-aa.ts';
+import { launchReference, type ReferencePointer } from '../reference-browser.ts';
 import { webBuildOnDisk } from './web-build-disk.ts';
 import { ensureWebPage, type WebBuildRecord } from './web-build.ts';
 
@@ -34,6 +35,8 @@ export interface ChromiumCaptureOptions {
   readonly webPath: string;
   /** Initial viewport width and height in CSS px. */
   readonly initialViewport: Size;
+  /** What the native device is used with. */
+  readonly pointer: ReferencePointer;
   /** Device scale factor matching the native capture. */
   readonly scale: number;
   /** Color scheme matching the native capture. */
@@ -301,11 +304,11 @@ export class ChromiumParityPool {
     return this.serverPromise;
   }
 
-  private async getBrowser(scale: number): Promise<Browser> {
-    const key = scale.toFixed(4);
+  private async getBrowser(scale: number, pointer: ReferencePointer): Promise<Browser> {
+    const key = `${pointer} ${scale.toFixed(4)}`;
     let promise = this.browsers.get(key);
     if (!promise) {
-      promise = chromium.launch({ args: chromiumArgs(scale) });
+      promise = launchReference({ args: chromiumArgs(scale) }, pointer);
       this.browsers.set(key, promise);
     }
     return promise;
@@ -356,7 +359,7 @@ export class ChromiumParityPool {
 
   async captureReference(options: ChromiumCaptureOptions): Promise<ChromiumCaptureResult> {
     const webBuild = await this.ensureWebBuild(options.example);
-    const [server, browser] = await Promise.all([this.getServer(), this.getBrowser(options.scale)]);
+    const [server, browser] = await Promise.all([this.getServer(), this.getBrowser(options.scale, options.pointer)]);
     const context = await browser.newContext({
       viewport: { width: options.initialViewport.width, height: options.initialViewport.height },
       deviceScaleFactor: options.scale,

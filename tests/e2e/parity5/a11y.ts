@@ -23,8 +23,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { chromium } from 'playwright';
 import { serve } from '../../parity/lib/serve.ts';
+import { launchReference } from '../support/reference-browser.ts';
 import { requireSameSources } from './inputs.ts';
 import { VARIANTS, out, repo } from './variants.ts';
 
@@ -419,7 +419,7 @@ async function main() {
   const coreOnly = argv.includes('--core-only');
   const variants = A11Y_VARIANTS.filter((v) => !only || only.some((o) => v.includes(o)));
   const size = [390, 844];
-  const browser = await chromium.launch();
+  const browser = await launchReference({}, 'mouse');
   const rows = [];
   let failed = 0;
   try {

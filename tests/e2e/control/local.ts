@@ -10,7 +10,13 @@
 import { agentDeviceCloud, apksimAndroid, isApksimDevicePool } from '@bake-native/testing/providers';
 import { armIosRun, iosRun } from '../ios-target.ts';
 import { ensureLocalDaemon } from '../mobile-run.ts';
-import { checkAndroidRun, checkIosApp, checkIosKeyboard, checkIosLease } from '../support/device-motion.ts';
+import {
+  checkAndroidRun,
+  checkDesktopRun,
+  checkIosApp,
+  checkIosKeyboard,
+  checkIosLease,
+} from '../support/device-motion.ts';
 import type { MobilePlatform } from '../support/platform.ts';
 import { BUNDLE_ID, hostApp } from './app.ts';
 import { prepareIosHost } from './ios-host.ts';
@@ -83,6 +89,8 @@ export async function prepareLocalRun(
   });
   if (steps.includes('android-daemon')) ensureLocalDaemon('android', plans.android.kind === 'device');
   checkAndroidRun('android', { env, argv, realKeyboard: true });
+  if (process.platform === 'darwin') checkDesktopRun('macos', argv);
+  if (process.platform === 'win32') checkDesktopRun('windows', argv);
   await prepareWindowsHost(env, argv);
 }
 

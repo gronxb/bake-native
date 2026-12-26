@@ -218,6 +218,7 @@ internal fun BakeNativeRootView.flushPendingHostEvents() {
 
 internal fun BakeNativeRootView.onAttachedToWindowImpl() {
     catchUpWithConfiguration()
+    environment.motion.start(context, mainHandler) { catchUpWithConfiguration() }
     val act = hostActivity()
     val app = act?.application
     if (act != null && app != null && devState.activityLifecycleCallbacks == null) {
@@ -295,6 +296,7 @@ internal fun BakeNativeRootView.watchImeWhileVisible(visible: Boolean) {
 
 internal fun BakeNativeRootView.unregisterLifecycleAndImeObservers() {
     placeWatch.stop()
+    environment.motion.stop()
     devState.activityLifecycleCallbacks?.let { cb ->
         devState.registeredLifecycleApp?.unregisterActivityLifecycleCallbacks(cb)
     }

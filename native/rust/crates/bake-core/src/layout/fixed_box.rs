@@ -104,8 +104,9 @@ impl TaffyLayout {
         })
     }
 
-    /// Whether a flex container made the box smaller than its style says, but not smaller than its longest word, or than
-    /// its lines in a column (CSS Flexbox §4.5): then its size depends on its words.
+    /// Whether a flex container made the box smaller than its style says, and what its size then takes from its text (the
+    /// automatic minimum, CSS Flexbox §4.5): `No`, nothing; `ByWord`, in a row, the width of its longest word;
+    /// `ByHeight`, in a column, the height of its lines.
     pub(crate) fn shrunk(&self, id: LayoutNodeId, css: &StyleComputed) -> Shrunk {
         let Some(outer) = self.tree.parent(id) else { return Shrunk::No };
         let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return Shrunk::No };

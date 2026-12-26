@@ -14,6 +14,7 @@ hermes = ["dep:bake-jsi"]
 
 [dependencies]
 bake-core = { path = "../bake-core" }
+bake-css = { path = "../bake-css" }
 bake-host = { path = "../bake-host" }
 bake-services = { path = "../bake-services" }
 bake-jsi = { path = "../bake-jsi", optional = true }
@@ -23,10 +24,8 @@ bake-text = { path = "../bake-text" }
 
 # The Apple hosts draw SVG through bake_svg.h (src/svg.rs).
 [target.'cfg(target_vendor = "apple")'.dependencies]
-bake-css = { path = "../bake-css" }
 bake-svg = { path = "../bake-svg", features = ["json", "raster", "text"] }
 
 [dev-dependencies]
 # The SVG and UIKit paint C ABIs are compiled for tests on every platform.
-bake-css = { path = "../bake-css" }
 bake-svg = { path = "../bake-svg", features = ["json", "raster", "text"] }

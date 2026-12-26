@@ -610,6 +610,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativePrefetchInputKeys(manifestJson: String?, resolvedScreen: String?): String?
     @PublishedApi internal external fun nativeResolvePrefetches(manifestJson: String?, resolvedScreen: String?, frameParamsJson: String?, initialPropsJson: String?, storageJson: String?, allowHttp: Boolean): String?
     @PublishedApi internal external fun nativeSetEnvironment(handle: Long, dark: Boolean, dpr: Float, rtl: Boolean, locale: String)
+    @PublishedApi internal external fun nativeSetDeviceMedia(handle: Long, bits: Int)
     @PublishedApi internal external fun nativeSetFontScale(handle: Long, fontScale: Float): Boolean
     @PublishedApi internal external fun nativeFontsChanged(handle: Long)
     @PublishedApi internal external fun nativeLayoutDumpJson(handle: Long): String?

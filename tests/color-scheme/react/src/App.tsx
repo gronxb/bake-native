@@ -1,5 +1,6 @@
 import { Text, useColorScheme, View } from '@bake-native/react';
 import { useEffect, useState } from 'react';
+import { deviceFacts } from '../../device-facts.ts';
 import { scheme, watchScheme } from '../../watch-scheme.ts';
 import './styles.css';
 
@@ -10,6 +11,9 @@ export default function App() {
   const [first] = useState(hook);
   const [plain, setPlain] = useState(scheme);
   const [events, setEvents] = useState<string[]>([]);
+  // Not in the first render: a `.baked` screen cannot know the device.
+  const [facts, setFacts] = useState('...');
+  useEffect(() => setFacts(deviceFacts()), []);
   useEffect(
     () =>
       watchScheme((next) => {
@@ -26,6 +30,9 @@ export default function App() {
       <Text>{`hook: ${hook}`}</Text>
       <Text>{`first: ${first}`}</Text>
       <Text>{`events: ${events.join(' ') || 'none'}`}</Text>
+      <Text className="with-mouse">css: mouse</Text>
+      <Text className="with-finger">css: finger</Text>
+      <Text>{`device: ${facts}`}</Text>
     </View>
   );
 }

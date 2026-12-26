@@ -4,7 +4,7 @@ import { validateTree } from './measurements.ts';
 // tree, dumped twice) against Chromium at the same viewport / scale / scheme.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium } from 'playwright';
+import { launchReference, pointerOf } from '../support/reference-browser.ts';
 import { chromiumArgs, chromiumSnap } from './web.ts';
 import {
   OS_HEADER_PLATFORMS,
@@ -159,7 +159,7 @@ export async function judge(c) {
   }
   const webDir = join(out, 'variants', v.base, 'dist/web');
   if (!existsSync(webDir)) throw new Error(`${webDir} missing: run parity5/build.ts --targets web`);
-  const browser = await chromium.launch({ args: chromiumArgs(scale) });
+  const browser = await launchReference({ args: chromiumArgs(scale) }, pointerOf(c.platform));
   // A Modal fills the window, also around a root that is smaller: Chromium gets that window too.
   const around = windowAround(h, tree.nodes);
   if (around)

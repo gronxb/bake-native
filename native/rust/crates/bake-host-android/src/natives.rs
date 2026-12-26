@@ -54,6 +54,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeRootScrollLocked();
     fn Java_com_bakenative_BakeNativeRootView_nativeSavedLocaleKey();
     fn Java_com_bakenative_BakeNativeRootView_nativeScrollLimit();
+    fn Java_com_bakenative_BakeNativeRootView_nativeSetDeviceMedia();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetEnvironment();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetExternalChrome();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetFontScale();
@@ -131,6 +132,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeRootScrollLocked", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeRootScrollLocked),
             (c"nativeSavedLocaleKey", c"(Ljava/lang/String;)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeSavedLocaleKey),
             (c"nativeScrollLimit", c"(JJZ)F", Java_com_bakenative_BakeNativeRootView_nativeScrollLimit),
+            (c"nativeSetDeviceMedia", c"(JI)V", Java_com_bakenative_BakeNativeRootView_nativeSetDeviceMedia),
             (c"nativeSetEnvironment", c"(JZFZLjava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeSetEnvironment),
             (c"nativeSetExternalChrome", c"(JZZ)V", Java_com_bakenative_BakeNativeRootView_nativeSetExternalChrome),
             (c"nativeSetFontScale", c"(JF)Z", Java_com_bakenative_BakeNativeRootView_nativeSetFontScale),

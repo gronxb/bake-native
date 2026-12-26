@@ -177,10 +177,12 @@ impl BakeDesktopHost {
             old.safe_insets,
             old.font_scale,
         );
+        let device = old.device_media();
         let mut doc = Self::new_doc(st, old.viewport_w, old.viewport_h, old.dpr);
         unsafe {
             let dpr = doc.dpr;
             doc.set_environment(dark, dpr, rtl, &locale);
+            doc.set_device_media(device);
             doc.set_font_scale(font_scale);
             doc.set_root_insets(insets[0], insets[1], insets[2], insets[3]);
         }
@@ -496,6 +498,8 @@ impl BakeDesktopHost {
     }
 }
 
+#[cfg(test)]
+mod device_media_tests;
 #[cfg(test)]
 mod early_image_tests;
 mod hermes;

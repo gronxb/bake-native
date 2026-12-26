@@ -44,6 +44,7 @@ internal object NativeCalls {
     val textLanguages = mutableListOf<String>()
     val dark = mutableListOf<Boolean>()
     val fontScales = mutableListOf<Float>()
+    val media = mutableListOf<Int>()
     /** Type and payload of every event of a node, in order. */
     val nodeEvents = mutableListOf<Pair<String, Any?>>()
     var js: (() -> Unit)? = null
@@ -64,6 +65,7 @@ internal object NativeCalls {
         textLanguages.clear()
         dark.clear()
         fontScales.clear()
+        media.clear()
         nodeEvents.clear()
         js = null
         inNextCommit = null
@@ -161,6 +163,11 @@ class ShadowNativeRoot : ShadowViewGroup() {
     fun nativeSetEnvironment(handle: Long, dark: Boolean, dpr: Float, rtl: Boolean, locale: String) {
         NativeCalls.textLanguages += locale
         NativeCalls.dark += dark
+    }
+
+    @Implementation
+    fun nativeSetDeviceMedia(handle: Long, bits: Int) {
+        NativeCalls.media += bits
     }
 
     @Implementation

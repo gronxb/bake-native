@@ -62,7 +62,7 @@ rules! {
     "css-supports" => "@supports conditions other than (-bake-native: true) and backdrop-filter probes", "native evaluates only these feature queries",
         "@supports (-bake-native: true) or @supports not (-bake-native: true)";
     "css-media-feature" => "media features the engine does not evaluate", "an unknown feature evaluates to false silently",
-        "width / height / orientation / aspect-ratio / resolution / prefers-color-scheme / prefers-reduced-motion / hover / pointer";
+        "width / height / orientation / aspect-ratio / resolution / prefers-color-scheme / prefers-reduced-motion / hover / pointer / any-hover / any-pointer";
     "css-keyframes-property" => "@keyframes properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height, and filter with a value that draws nothing",
         "native does not animate the other layout properties (width, margins, padding, insets) or the rest", "animate transform / opacity, height, or the paint properties";
     "css-transition-property" => "transitions of properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height, and filter, which has no effect (and those Chromium does not animate either)",

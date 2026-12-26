@@ -117,14 +117,69 @@ pub struct MediaEnvironment {
     pub root_font_size: f64,
     /// Used for `resolution` / `-webkit-device-pixel-ratio` media features.
     pub device_pixel_ratio: f64,
-    /// `(hover: hover)` / `(pointer: fine)` match when true (desktop), else `none` / `coarse`.
-    pub has_fine_pointer: bool,
-    pub prefers_reduced_motion: bool,
+    pub device: DeviceMedia,
     /// `env(safe-area-inset-*)` in CSS px. Zero on hosts without a safe area.
     pub safe_area: SafeAreaInsets,
     /// Device px per CSS px that border and outline widths snap to ([`snap_line_width`]); 0
     /// leaves them as specified (the build-time bake, which does not know the device).
     pub line_width_scale: f64,
+}
+
+/// What a pointing device can do (Media Queries 4, section 6).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pointing {
+    pub hover: bool,
+    pub fine: bool,
+    pub coarse: bool,
+}
+
+impl Pointing {
+    pub const MOUSE: Pointing = Pointing { hover: true, fine: true, coarse: false };
+    pub const TOUCH: Pointing = Pointing { hover: false, fine: false, coarse: true };
+}
+
+/// What the device and its user say beyond size and color scheme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceMedia {
+    /// `prefers-reduced-motion: reduce`.
+    pub reduced_motion: bool,
+    /// `hover` and `pointer`: the device that is used most.
+    pub primary: Pointing,
+    /// `any-hover` and `any-pointer`: all devices together.
+    pub any: Pointing,
+}
+
+impl Default for DeviceMedia {
+    /// A mouse, until the host tells more.
+    fn default() -> Self {
+        DeviceMedia { reduced_motion: false, primary: Pointing::MOUSE, any: Pointing::MOUSE }
+    }
+}
+
+impl DeviceMedia {
+    /// The bits in which a host gives them: 1 reduced motion; 2 hover, 4 fine, 8 coarse for the primary pointer; 16, 32
+    /// and 64 the same for any.
+    pub fn from_bits(bits: u8) -> Self {
+        let on = |bit: u8| bits & bit != 0;
+        DeviceMedia {
+            reduced_motion: on(1),
+            primary: Pointing { hover: on(2), fine: on(4), coarse: on(8) },
+            any: Pointing { hover: on(16), fine: on(32), coarse: on(64) },
+        }
+    }
+
+    /// The media features whose answer differs, by a part of their names: `hover` stands for `any-hover` too.
+    pub fn changed_features(&self, other: &Self) -> impl Iterator<Item = &'static str> {
+        let pointers = |d: &Self| [d.primary, d.any];
+        let (a, b) = (pointers(self), pointers(other));
+        [
+            (self.reduced_motion != other.reduced_motion, "prefers-reduced-motion"),
+            (a.map(|p| p.hover) != b.map(|p| p.hover), "hover"),
+            (a.map(|p| (p.fine, p.coarse)) != b.map(|p| (p.fine, p.coarse)), "pointer"),
+        ]
+        .into_iter()
+        .filter_map(|(changed, name)| changed.then_some(name))
+    }
 }
 
 /// The smallest system text-size multiplier the engine applies (`FontScale` from the host).
@@ -176,8 +231,7 @@ impl MediaEnvironment {
             viewport_height,
             root_font_size: 16.0,
             device_pixel_ratio: 2.0,
-            has_fine_pointer: true,
-            prefers_reduced_motion: false,
+            device: DeviceMedia::default(),
             safe_area: SafeAreaInsets::default(),
             line_width_scale: 0.0,
         }

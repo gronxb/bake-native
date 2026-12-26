@@ -4,15 +4,15 @@
 use serde_json::Value;
 
 use super::{matches, matches_container, media_text};
-use crate::types::{ColorScheme, MediaEnvironment};
+use crate::types::{ColorScheme, DeviceMedia, MediaEnvironment, Pointing};
 
 fn environment(of: &Value) -> MediaEnvironment {
     let scheme = if of["dark"] == true { ColorScheme::Dark } else { ColorScheme::Light };
     let size = |key: &str| of[key].as_f64().expect(key);
     let mut env = MediaEnvironment::new(scheme, size("width"), size("height"));
     env.device_pixel_ratio = size("scale");
-    env.has_fine_pointer = of["mouse"] == true;
-    env.prefers_reduced_motion = of["reducedMotion"] == true;
+    let pointer = if of["mouse"] == true { Pointing::MOUSE } else { Pointing::TOUCH };
+    env.device = DeviceMedia { reduced_motion: of["reducedMotion"] == true, primary: pointer, any: pointer };
     env
 }
 

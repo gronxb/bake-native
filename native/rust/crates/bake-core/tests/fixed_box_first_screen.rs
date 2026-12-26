@@ -10,6 +10,7 @@ use std::ptr::null_mut;
 use support::{mock_doc, MockDoc as Doc};
 
 const SLOTS: usize = 18;
+const TICKS: usize = 100;
 
 unsafe fn add(doc: &mut Doc, parent: *mut Node, tag: Tag, styles: &[(StyleKey, f64)]) -> *mut Node {
     let node = doc.create_node(tag);
@@ -39,16 +40,20 @@ unsafe fn build(doc: &mut Doc) {
     }
 }
 
-/// The layouts that a new price costs in each slot, one commit for each.
+/// The layouts of each tick of the bench: one commit with a new price in four rows.
 unsafe fn layouts(doc: &mut Doc) -> Vec<u64> {
     doc.commit(390., 844.);
     let page = (&(*doc.root).children)[0];
     let list = (&(*page).children)[1];
-    (0..SLOTS).map(|slot| {
-        let row = (&(*list).children)[slot];
-        let price = (&(*row).children)[2];
+    let mut cents = [10_000; SLOTS];
+    (0..TICKS).map(|tick| {
         let before = doc.layout_runs;
-        doc.set_text(price, &format!("$100.{:02}", slot + 13));
+        for slot in (tick..tick + 4).map(|n| n % SLOTS) {
+            cents[slot] += 13;
+            let row = (&(*list).children)[slot];
+            let price = (&(*row).children)[2];
+            doc.set_text(price, &format!("${}.{:02}", cents[slot] / 100, cents[slot] % 100));
+        }
         doc.commit(390., 844.);
         doc.layout_runs - before
     }).collect()
@@ -66,7 +71,7 @@ fn a_new_price_in_a_first_screen_runs_no_layout() {
             let mut opened = mock_doc();
             opened.dpr = scale;
             load_baked(&mut opened, &bytes, None).expect("a first screen");
-            assert_eq!((live, layouts(&mut opened)), (vec![0; SLOTS], vec![0; SLOTS]), "scale {scale}: built live, and opened");
+            assert_eq!((live, layouts(&mut opened)), (vec![0; TICKS], vec![0; TICKS]), "scale {scale}: built live, and opened");
         }
     }
 }
