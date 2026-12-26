@@ -173,6 +173,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     anEmbeddedRootLeavesTheButtonsToTheHost: FROM_ANDROID_15,
     theHostGetsItsButtonsBack: FROM_ANDROID_15,
   },
+  NavigationStripDeviceTest: { inALightWindow: FROM_ANDROID_15, inADarkWindow: FROM_ANDROID_15 },
   NestedStackBackDeviceTest: {
     theInnerStackGoesFirstThenTheOuterOneThenTheHost: 'all',
     anInnerStackAtItsFirstPageLeavesBackToTheOuterOne: 'all',

@@ -78,8 +78,7 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
             decorBackground = existingBg,
             decorBackgroundColor = existingColor,
             statusBarColor = win.statusBarColor,
-            // Android 15 does not tell the colour that it took from the background.
-            navigationBarColor = existingColor?.takeIf { BakeBarIcons.androidDarkensButtons(win) } ?: win.navigationBarColor,
+            navigationBarColor = navigationBarColorOf(win, existingColor),
             barIcons = BakeBarIcons.shown(win),
         )
     }
@@ -103,10 +102,7 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
     }
     @Suppress("DEPRECATION")
     if (Build.VERSION.SDK_INT < 35) win.statusBarColor = barColor
-    // Also from Android 15 on, and after the background. There Android gives a light window dark buttons by a flag
-    // of its own, which wins over BakeBarIcons. This call clears the flag and keeps Android from setting it again.
-    @Suppress("DEPRECATION")
-    win.navigationBarColor = barColor
+    setNavigationBarColor(win, page = bg, bar = barColor)
     BakeBarIcons.set(win, if (isDark) BakeBarIcons.WHITE else BakeBarIcons.DARK)
     syncModalBarIcons()
 }
