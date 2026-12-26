@@ -66,6 +66,8 @@ impl GpuiListConfig {
 pub struct GpuiVirtualListState {
     pub scroll_offset: f32,
     pub last_synced_scroll: f32,
+    /// The length of the view in the last sync, 0 before the list had one.
+    last_viewport_len: f32,
     /// The last change of the rows that this list has, `None` before it looked.
     pub last_rows_seq: Option<u32>,
     /// The last change of the items that this list has, `None` before it looked.
@@ -143,6 +145,7 @@ impl GpuiVirtualListState {
         Self {
             scroll_offset: 0.0,
             last_synced_scroll: 0.0,
+            last_viewport_len: 0.0,
             last_rows_seq: None,
             last_items_seq: None,
             last_scroll_index_seq: 0,
@@ -183,6 +186,7 @@ impl GpuiVirtualListState {
         let old_content_len = self.content_len(viewport_len);
         let was_sticky = self.sticky_to_bottom;
         let was_inverted = self.inverted;
+        let new_view = std::mem::replace(&mut self.last_viewport_len, viewport_len) != viewport_len;
 
         self.item_count = cfg.item_count;
         self.item_height = cfg.item_height.max(1.0);
@@ -249,8 +253,8 @@ impl GpuiVirtualListState {
                 self.is_pinned_to_bottom = true;
             }
             self.initialized_sticky = true;
-        } else if self.sticky_to_bottom && self.is_pinned_to_bottom && self.item_count > old_count {
-            // Streaming append while pinned: advance immediately to the new bottom.
+        } else if self.sticky_to_bottom && self.is_pinned_to_bottom && (self.item_count > old_count || new_view) {
+            // New rows or another view while pinned: go to the new end at once.
             self.scroll_offset = new_max;
         } else if viewport_len > 0.0
             && let Some((request, target)) = self.target_of_goal(viewport_len)
