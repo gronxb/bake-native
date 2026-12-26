@@ -138,8 +138,6 @@ public final class BakeNativeRootView: UIView {
   nonisolated(unsafe) var visibilityObservers: [NSObjectProtocol] = []
 
   weak var pinnedTabBar: BakeTabBarView?
-  weak var pinnedTabBarOriginalParent: UIView?
-  var pinnedTabBarOriginalIndex: Int = 0
   weak var tabBarHostView: UIView?
   var tabBarBottomInset: CGFloat = 0
 
@@ -579,7 +577,6 @@ public final class BakeNativeRootView: UIView {
     teardownFixedOverlay()
     pinnedTabBar?.bakeIsPinnedChrome = false
     pinnedTabBar = nil
-    pinnedTabBarOriginalParent = nil
     tabBarHostView = nil
     motionDisplayLink?.invalidate()
     motionDisplayLink = nil
