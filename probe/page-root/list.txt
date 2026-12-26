@@ -1,0 +1,136 @@
+
+## LOST: Chromium changes, core never (126)
+display: flex: html (web room:boxes roomfilled:boxes) ; body (web plain:boxes room:boxes roomfilled:boxes tall:boxes+range) ; #root (web plain:boxes room:boxes tall:boxes+range)
+justify-items: center: html (web room:boxes roomfilled:boxes) ; body (web room:boxes roomfilled:boxes) ; #root (web plain:boxes room:boxes tall:boxes)
+height: 50%: html (web filled:boxes flexes:boxes) ; body (web filled:boxes flexes:boxes) ; #root (web filled:boxes flexes:boxes)
+max-height: 60px: html (web filled:boxes flexes:boxes) ; body (web filled:boxes flexes:boxes) ; #root (web filled:boxes flexes:boxes)
+max-width: 150px: html (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes+range) ; body (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes+range) ; #root (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes+range)
+padding: 12px: html (web plain:boxes filled:boxes+range flexes:boxes+range room:boxes roomfilled:boxes+range tall:boxes+range) ; body (web plain:boxes filled:boxes+range flexes:boxes room:boxes roomfilled:boxes+range tall:boxes+range) ; #root (web plain:boxes filled:boxes+range flexes:boxes room:boxes roomfilled:boxes+range tall:boxes+range)
+background-image: linear-gradient(90deg, red, blue): html (web plain:pixels room:pixels roomfilled:pixels) ; body (web plain:pixels room:pixels roomfilled:pixels) ; #root (web room:pixels roomfilled:pixels)
+position: fixed: html (web plain:boxes room:boxes roomfilled:boxes tall:boxes+range) ; body (web plain:boxes room:boxes roomfilled:boxes tall:boxes+range) ; #root (web plain:boxes room:boxes roomfilled:boxes tall:boxes+range)
+position: fixed; inset: 0: html (web tall:range) ; body (web tall:range) ; #root (web plain:boxes tall:boxes+range)
+transform: translateX(20px): html (web plain:boxes+range filled:boxes+range flexes:boxes+range room:boxes+range roomfilled:boxes+range tall:boxes+range) ; body (web plain:boxes+range filled:boxes+range flexes:boxes+range room:boxes+range roomfilled:boxes+range tall:boxes+range) ; #root (web plain:boxes+range filled:boxes+range flexes:boxes+range room:boxes+range roomfilled:boxes+range tall:boxes+range)
+scale: 0.5: html (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes) ; body (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes) ; #root (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes)
+display: contents: #root (web filled:boxes)
+display: none: html (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes+range) ; body (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes+range) ; #root (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes+range)
+width: 150px: html (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes+range) ; body (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes+range) ; #root (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes+range)
+aspect-ratio: 2: html (web filled:boxes+range flexes:boxes+range roomfilled:boxes+range) ; body (web filled:boxes+range roomfilled:boxes+range) ; #root (web plain:boxes filled:boxes+range roomfilled:boxes+range tall:boxes+range)
+outline: 4px solid red: html (web plain:pixels room:pixels) ; body (web plain:pixels room:pixels) ; #root (web plain:pixels room:pixels)
+position: sticky: html (web plain:boxes room:boxes tall:boxes) ; body (web plain:boxes room:boxes tall:boxes) ; #root (web plain:boxes room:boxes tall:boxes)
+transform: scale(0.5): html (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes) ; body (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes) ; #root (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes)
+text-shadow: 2px 2px red: html (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels) ; body (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels) ; #root (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels)
+scrollbar-gutter: stable [REFUSED css-property]: html (web plain:boxes+range filled:boxes+range flexes:boxes+range room:boxes+range roomfilled:boxes+range tall:boxes+range)
+display: grid: body (web plain:boxes tall:boxes+range) ; #root (web filled:boxes flexes:boxes roomfilled:boxes)
+backdrop-filter: blur(4px): body (web plain:boxes room:boxes tall:boxes) ; #root (web plain:boxes room:boxes tall:boxes)
+justify-content: center: #root (web roomfilled:boxes)
+gap: 10px: #root (web filled:boxes flexes:boxes roomfilled:boxes)
+width: 50%: html (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes+range) ; body (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes+range) ; #root (web plain:boxes filled:boxes flexes:boxes room:boxes roomfilled:boxes tall:boxes+range)
+margin: 12px: html (web plain:boxes filled:boxes+range flexes:boxes+range room:boxes roomfilled:boxes+range tall:boxes+range) ; #root (web plain:boxes filled:boxes+range flexes:boxes room:boxes roomfilled:boxes+range tall:boxes+range)
+box-shadow: 0 0 10px 5px blue: html (web plain:pixels room:pixels) ; body (web plain:pixels room:pixels) ; #root (web plain:pixels room:pixels)
+position: relative: html (web plain:boxes room:boxes tall:boxes) ; body (web plain:boxes room:boxes tall:boxes) ; #root (web plain:boxes room:boxes tall:boxes)
+position: relative; top: 15px: html (web plain:boxes filled:boxes+range flexes:boxes+range room:boxes roomfilled:boxes+range tall:boxes+range) ; body (web plain:boxes filled:boxes+range flexes:boxes+range room:boxes roomfilled:boxes+range tall:boxes+range) ; #root (web plain:boxes filled:boxes+range flexes:boxes+range room:boxes roomfilled:boxes+range tall:boxes+range)
+opacity: 0.5: html (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels) ; body (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels) ; #root (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels)
+translate: 20px 0: html (web plain:boxes+range filled:boxes+range flexes:boxes+range room:boxes+range roomfilled:boxes+range tall:boxes+range) ; body (web plain:boxes+range filled:boxes+range flexes:boxes+range room:boxes+range roomfilled:boxes+range tall:boxes+range) ; #root (web plain:boxes+range filled:boxes+range flexes:boxes+range room:boxes+range roomfilled:boxes+range tall:boxes+range)
+will-change: transform [REFUSED css-property]: html (web plain:boxes room:boxes tall:boxes) ; body (web plain:boxes room:boxes tall:boxes) ; #root (web plain:boxes room:boxes tall:boxes)
+text-indent: 20px [REFUSED css-text-indent]: html (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels) ; body (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels) ; #root (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels)
+animation: zz 1s linear -0.5s paused both [REFUSED css-animation-paused]: html (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels) ; body (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels) ; #root (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels)
+display: inline-block: body (web room:boxes roomfilled:boxes) ; #root (web filled:boxes flexes:boxes room:boxes roomfilled:boxes)
+flex-direction: row: #root (web filled:boxes flexes:boxes roomfilled:boxes)
+align-items: center: #root (web filled:boxes flexes:boxes roomfilled:boxes)
+display: inline-flex: html (web room:boxes roomfilled:boxes) ; body (web plain:boxes room:boxes roomfilled:boxes tall:boxes+range) ; #root (web plain:boxes room:boxes roomfilled:boxes tall:boxes+range)
+height: 100px: html (web filled:boxes flexes:boxes) ; body (web filled:boxes flexes:boxes) ; #root (web plain:boxes filled:boxes flexes:boxes tall:boxes+range)
+min-width: 400px: html (web plain:boxes+range filled:boxes+range flexes:boxes+range room:boxes+range roomfilled:boxes+range tall:boxes+range) ; body (web plain:boxes+range filled:boxes+range flexes:boxes+range room:boxes+range roomfilled:boxes+range tall:boxes+range) ; #root (web plain:boxes+range filled:boxes+range flexes:boxes+range room:boxes+range roomfilled:boxes+range tall:boxes+range)
+border: 4px solid red: html (web plain:boxes filled:boxes+range flexes:boxes+range room:boxes roomfilled:boxes+range tall:boxes+range) ; body (web plain:boxes filled:boxes+range flexes:boxes room:boxes roomfilled:boxes+range tall:boxes+range) ; #root (web plain:boxes filled:boxes+range flexes:boxes room:boxes roomfilled:boxes+range tall:boxes+range)
+position: absolute: html (web plain:boxes room:boxes roomfilled:boxes tall:boxes) ; body (web plain:boxes room:boxes roomfilled:boxes tall:boxes) ; #root (web plain:boxes room:boxes roomfilled:boxes tall:boxes)
+rotate: 10deg: html (web plain:boxes+range filled:boxes+range flexes:boxes+range room:boxes roomfilled:boxes+range tall:boxes+range) ; body (web plain:boxes+range filled:boxes+range flexes:boxes+range room:boxes roomfilled:boxes+range tall:boxes+range) ; #root (web plain:boxes+range filled:boxes+range flexes:boxes+range room:boxes roomfilled:boxes+range tall:boxes+range)
+clip-path: inset(20px) [REFUSED css-clip-path]: html (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels) ; body (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels) ; #root (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels)
+scroll-behavior: smooth [REFUSED css-property]: html (web tall:range)
+-webkit-font-smoothing: antialiased: html (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels) ; body (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels) ; #root (web plain:pixels filled:pixels flexes:pixels room:pixels roomfilled:pixels tall:pixels)
+contain: content [REFUSED css-property]: html (web plain:boxes room:boxes tall:boxes) ; body (web plain:boxes room:boxes tall:boxes) ; #root (web plain:boxes room:boxes tall:boxes)
+flex-direction: column-reverse: #root (web filled:boxes flexes:boxes roomfilled:boxes)
+background-color: #ff0000: #root (web room:pixels roomfilled:pixels)
+position: absolute; inset: 0: #root (web plain:boxes tall:boxes+range)
+
+## PARTLY: core changes on fewer pages (0)
+
+## core changes, Chromium not (9)
+overflow-y: hidden: html (web -; core plain:range filled:range flexes:range room:range roomfilled:range tall:range) ; body (web -; core plain:range filled:range flexes:range room:range roomfilled:range tall:range)
+overflow: clip: html (web -; core plain:range filled:range flexes:range room:range roomfilled:range tall:range) ; body (web -; core plain:range filled:range flexes:range room:range roomfilled:range tall:range)
+overflow: hidden: html (web -; core plain:range filled:range flexes:range room:range roomfilled:range tall:range) ; body (web -; core plain:range filled:range flexes:range room:range roomfilled:range tall:range)
+pointer-events: none: html (web -; core plain:calls filled:calls flexes:calls room:calls roomfilled:calls tall:calls) ; body (web -; core plain:calls filled:calls flexes:calls room:calls roomfilled:calls tall:calls) ; #root (web -; core plain:calls filled:calls flexes:calls room:calls roomfilled:calls tall:calls)
+
+## both (52)
+font-weight: 700: html ; body ; #root
+letter-spacing: 3px: html ; body ; #root
+text-decoration: underline: html ; body ; #root
+white-space: nowrap: html ; body ; #root
+font-style: italic: html ; body ; #root
+text-align: center: html ; body ; #root
+word-break: break-all: html ; body ; #root
+direction: rtl: html ; body ; #root
+color: #0000ff: html ; body ; #root
+font-family: monospace: html ; body ; #root
+text-align: right: html ; body ; #root
+color-scheme: dark: html
+margin: 12px: body
+background-color: #ff0000: html ; body
+visibility: hidden: html ; body ; #root
+font-size: 24px: html ; body ; #root
+line-height: 2: html ; body ; #root
+text-transform: uppercase: html ; body ; #root
+text-wrap: balance: html ; body ; #root
+
+## neither (137)
+display: contents: html ; body
+flex-wrap: wrap: html ; body ; #root
+align-self: center: html ; body ; #root
+border-radius: 40px: html ; body ; #root
+overflow: auto: html ; body ; #root
+filter: none: html ; body ; #root
+font-variant-numeric: tabular-nums: html ; body ; #root
+cursor: pointer: html ; body ; #root
+scrollbar-width: none [REFUSED css-property]: html ; body ; #root
+-webkit-tap-highlight-color: transparent: html ; body ; #root
+container-type: inline-size: html ; body ; #root
+overflow-y: hidden: #root
+display: grid: html
+justify-content: center: html ; body
+gap: 10px: html ; body
+height: 100%: html ; body ; #root
+order: 1: html ; body ; #root
+padding-top: env(safe-area-inset-top): html ; body ; #root
+background-clip: padding-box: html ; body ; #root
+z-index: 1: html ; body ; #root
+overflow: scroll: html ; body ; #root
+overflow-y: scroll: html ; body ; #root
+transform-origin: 0 0: html ; body ; #root
+backdrop-filter: blur(4px): html
+touch-action: none: html ; body ; #root
+-webkit-text-size-adjust: 100%: html ; body ; #root
+container-type: size: html ; body ; #root
+scrollbar-gutter: stable [REFUSED css-property]: body ; #root
+display: inline-block: html
+flex-direction: row: html ; body
+align-items: center: html ; body
+grid-template-columns: 1fr 1fr: html ; body ; #root
+min-height: 120px: html ; body ; #root
+flex: 1: html ; body ; #root
+box-sizing: border-box: html ; body ; #root
+isolation: isolate: html ; body ; #root
+overflow-wrap: anywhere: html ; body ; #root
+overscroll-behavior: none [REFUSED css-property]: html ; body ; #root
+user-select: none [REFUSED css-property]: html ; body ; #root
+accent-color: red: html ; body ; #root
+color-scheme: dark: body ; #root
+overflow: clip: #root
+flex-direction: column-reverse: html ; body
+align-content: center: html ; body ; #root
+min-height: 100%: html ; body ; #root
+flex-shrink: 0: html ; body ; #root
+margin: 0 auto: html ; body ; #root
+position: absolute; inset: 0: html ; body
+overflow-x: hidden: html ; body ; #root
+text-overflow: ellipsis: html ; body ; #root
+transition: all 1s: html ; body ; #root
+scroll-behavior: smooth [REFUSED css-property]: body ; #root
+overflow: hidden: #root
