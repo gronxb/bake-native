@@ -46,6 +46,8 @@ internal object NativeCalls {
     val fontScales = mutableListOf<Float>()
     /** Type and payload of every event of a node, in order. */
     val nodeEvents = mutableListOf<Pair<String, Any?>>()
+    /** What the page does with an event of a node: the node, the type and the payload. */
+    var onNodeEvent: ((Long, String, Double) -> Unit)? = null
     /** The root and what the user does with it, for every trim that was asked for, in order. */
     val trims = mutableListOf<Pair<Long, Int>>()
     /** The roots whose document was given back, in order. */
@@ -71,6 +73,7 @@ internal object NativeCalls {
         dark.clear()
         fontScales.clear()
         nodeEvents.clear()
+        onNodeEvent = null
         trims.clear()
         freed.clear()
         heldRoot = 0L
@@ -207,6 +210,7 @@ class ShadowNativeRoot : ShadowViewGroup() {
     @Implementation
     fun nativeDispatchEvent(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean {
         NativeCalls.nodeEvents += type to extra
+        NativeCalls.onNodeEvent?.invoke(nodePtr, type, payload)
         return false
     }
 
