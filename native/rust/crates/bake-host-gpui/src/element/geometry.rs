@@ -224,7 +224,8 @@ pub(super) struct TextPlacement {
 impl TextPlacement {
     pub(super) fn raster(baseline: f32, scale: f64) -> Self {
         let draw_y = bake_text::round_device(f64::from(baseline), scale) as f32;
-        Self { draw_y, decoration_baseline: draw_y }
+        // Only the glyph origin is snapped here. The core rounds the text box on its 1/64 px grid.
+        Self { draw_y, decoration_baseline: baseline }
     }
 }
 
@@ -245,7 +246,6 @@ pub(super) fn text_placement(
     let mut placement = TextPlacement::raster(y_line_top + above + asc_r, s);
     let gpui_baseline = (lh + shaped_asc - shaped_desc) * 0.5;
     placement.draw_y = placement.draw_y - gpui_baseline + (1.0 / (1024.0 * s as f32));
-    placement.decoration_baseline = placement.draw_y + gpui_baseline;
     placement
 }
 
