@@ -156,6 +156,32 @@ final class MemoryWarningTests: XCTestCase {
     XCTAssertTrue(script.tasks.isEmpty && script.frames.isEmpty)
   }
 
+  /// The frame does not come any more: the app is in the background.
+  func testANewRequestDoesNotWaitForTheFrame() {
+    let (memory, script) = scripted()
+    let root = open(y: 120), card = ObjectIdentifier(root)
+    script.held = [card]
+    memory.want(root, onlyWhileHidden: false)
+    script.runTasks()
+    XCTAssertEqual(script.take(), [card])
+    XCTAssertEqual(script.frames.count, 1)
+
+    script.held = []
+    memory.want(root, onlyWhileHidden: true)
+    memory.want(root, onlyWhileHidden: true)
+    XCTAssertEqual(script.tasks.count, 1)
+    script.runTasks()
+    XCTAssertEqual(script.take(), [card], "without any frame")
+
+    script.held = [card]
+    memory.want(root, onlyWhileHidden: false)
+    script.runFrames()
+    XCTAssertEqual(script.take(), [], "the old frame does nothing")
+    script.runTasks()
+    XCTAssertEqual(script.take(), [card])
+    XCTAssertEqual(script.frames.count, 1, "and the root waits for one frame, not two")
+  }
+
   func testATrimWaitsForTheCallThatUsesTheDocument() {
     let card = open(y: 120)
     XCTAssertEqual(card.doc?.use { _ in card.trimNow() }, false)

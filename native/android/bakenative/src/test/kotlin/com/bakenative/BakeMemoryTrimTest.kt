@@ -58,6 +58,31 @@ class BakeMemoryTrimTest {
         assertEquals(0, tasks.size + frames.size)
     }
 
+    /** The frame need not come any more: the app is in the background, or the screen is off. */
+    @Test
+    fun aNewRequestDoesNotWaitForTheFrame() {
+        bad += "card"
+        memory.want("card", onlyWhileHidden = false)
+        run(tasks)
+        assertEquals(listOf("card"), take())
+        assertEquals(1, frames.size)
+
+        bad.clear()
+        memory.want("card", onlyWhileHidden = true)
+        memory.want("card", onlyWhileHidden = true)
+        assertEquals(1, tasks.size)
+        run(tasks)
+        assertEquals("without any frame", listOf("card"), take())
+
+        bad += "card"
+        memory.want("card", onlyWhileHidden = false)
+        run(frames)
+        assertEquals("the old frame does nothing", emptyList<String>(), take())
+        run(tasks)
+        assertEquals(listOf("card"), take())
+        assertEquals("and the root waits for one frame, not two", 1, frames.size)
+    }
+
     @Test
     fun aRootThatIsShownAgainNeedsNoneUnlessTheWarningWasReal() {
         memory.want("card", onlyWhileHidden = true)
