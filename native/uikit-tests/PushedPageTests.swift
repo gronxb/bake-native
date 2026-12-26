@@ -94,6 +94,56 @@ final class PushedPageTests: PageAppearanceTestCase {
     }
   }
 
+  /// The root shows its own page's color over the host's. A page without a color still gets the host's.
+  func testAPageWithoutAColorShowsTheHostsColorOverARootPageWithItsOwn() async throws {
+    let screen = try makeScreen(Self.css, systemDark: false, header: "")
+    screen.root.backgroundColor = .purple
+    _ = try screen.addPage(className: "page dark")
+    await screen.settle()
+    assertDark(screen.root.backgroundColor, "calibration: the root shows its dark page")
+    let page = try await push("clear", on: screen, checked: false)
+    XCTAssertEqual(page.view.backgroundColor, .purple)
+    try assertTitle("Next", in: screen, isDark: false, "on purple")
+    screen.root.backgroundColor = .green
+    await screen.settle()
+    XCTAssertEqual(page.view.backgroundColor, .green, "a color it gets later")
+  }
+
+  /// The root's page loses its color: the host's color is back, or no color where the host took it away.
+  func testTheHostsColorIsBackWhenTheRootsPageLosesItsOwn() async throws {
+    for color in [UIColor.purple, nil] {
+      let what = "the host gave \(color.map { "\($0)" } ?? "no color")"
+      let screen = try makeScreen(Self.css, systemDark: false, header: "")
+      screen.root.backgroundColor = color
+      let own = try screen.addPage(className: "page dark")
+      let node = try XCTUnwrap(screen.root.host.findNode(for: own))
+      await screen.settle()
+      assertDark(screen.root.backgroundColor, "calibration: \(what)")
+      bake_native_node_set_attr(node, "class", 5, "page clear", 10)
+      await screen.settle()
+      XCTAssertEqual(screen.root.backgroundColor, color, what)
+      XCTAssertNil(screen.root.pageScrollView.backgroundColor, "nothing lies over it: \(what)")
+      // The color the page had is now one the host gives.
+      let black = bakeColor(0xff00_0000)
+      screen.root.backgroundColor = black
+      await screen.settle()
+      XCTAssertEqual(screen.root.backgroundColor, black, what)
+      try assertTitle("Page", in: screen, isDark: false, "on the host's black: \(what)")
+      screen.close()
+    }
+  }
+
+  /// The canvas was painted first.
+  func testNothingLiesOverAColorTheHostGivesLater() async throws {
+    let screen = try makeScreen(Self.css, systemDark: false, header: "")
+    await screen.settle()
+    XCTAssertNotNil(screen.root.pageScrollView.backgroundColor, "calibration: the canvas")
+    screen.root.backgroundColor = .purple
+    await screen.settle()
+    XCTAssertEqual(screen.root.backgroundColor, .purple)
+    XCTAssertNil(screen.root.pageScrollView.backgroundColor)
+  }
+
   /// Without any color the page below would show through during the push.
   func testARootWithoutABackgroundPutsTheSystemsColorBehindAPage() async throws {
     let screen = try makeScreen(Self.css, systemDark: false, header: "")
