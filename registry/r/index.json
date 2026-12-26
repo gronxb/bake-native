@@ -4844,7 +4844,7 @@
     },
     "file-system": {
       "latest": "2.1.0",
-      "description": "Sandboxed file I/O, temporary file handoff, directory operations and HTTP file downloads.",
+      "description": "File I/O in the app's folders and at any path that the app may open, temporary file handoff, directory operations and HTTP file downloads.",
       "versions": {
         "1.0.0": {
           "module": "FileSystem",
@@ -5326,7 +5326,7 @@
         },
         "2.1.0": {
           "module": "FileSystem",
-          "description": "Sandboxed file I/O, temporary file handoff, directory operations and HTTP file downloads.",
+          "description": "File I/O in the app's folders and at any path that the app may open, temporary file handoff, directory operations and HTTP file downloads.",
           "bake": ">=0.14.0",
           "dependencies": [],
           "platforms": [
@@ -5343,7 +5343,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "6e9db750f726d045694f203c31bef39ddcffd341fe50bdf9ea4b68f059cada91"
+              "sha256": "eb20934f8df6b0c5f169bad287dea927146395bc9737534db55843708ee190e2"
             },
             {
               "path": "FileSystem.native.ts",
@@ -5355,7 +5355,7 @@
                 "mac",
                 "windows"
               ],
-              "sha256": "139f105551f180d455e67c1725986cd35541bc04aa9cfe205a6121b1717e7ea4"
+              "sha256": "a2030b38e882c032f706cc38e0601cfa6c2100eef22fcf6c6cf4dbefe5c8bf1f"
             },
             {
               "path": "FileSystem.swift",
@@ -5364,7 +5364,7 @@
                 "ios",
                 "mac"
               ],
-              "sha256": "bdd90c7bc3f523b207b87ec73d7e29d189a0ef59e46c2ffd8e8cb19a417d5793"
+              "sha256": "80636fdc142acb6add102bf8d18954bc6724ceda81768edf5b326e0d1c929f62"
             },
             {
               "path": "FileSystem.web.ts",
@@ -5397,10 +5397,10 @@
               "platforms": [
                 "windows"
               ],
-              "sha256": "75e3e857e08f1d3b2e76fd7481c605bd61a51d6d2b4dd0007099df0ec4ae8637"
+              "sha256": "3487a79126892ece2cb041c9d8ff029360eaae1212fe9f602f245b21a13cd378"
             }
           ],
-          "sha256": "fd186f0f7951b61fd28b9431385330997a4a3a87d4b342ad064ac0fdbf4f8913"
+          "sha256": "21b4d1e74762d533e9d7a19778a66fa083f9f91b67992afd1a01dd3fb368a1d0"
         }
       }
     },

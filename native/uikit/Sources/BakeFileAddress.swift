@@ -19,7 +19,9 @@ public enum BakeFileAddress {
   /// Whether `text` starts with the scheme `file:`. `path(of:)` says whether it is a good address.
   public static func isAddress(_ text: String) -> Bool {
     let scheme = trimmed(text).prefix(5)
-    return scheme.count == 5 && zip(scheme, "file:".utf8).allSatisfy { ($0 | 0x20) == $1 || $0 == $1 }
+    return scheme.count == 5 && zip(scheme, "file:".utf8).allSatisfy {
+      $0 == $1 || ((UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0) && $0 | 0x20 == $1)
+    }
   }
 
   /// Why `source` is refused, or nil when it is taken or no `file:` address.

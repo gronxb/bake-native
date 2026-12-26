@@ -1,5 +1,5 @@
-// FileSystem on Windows: std::fs sandboxed file I/O, temp handoff, pure-Rust base64 and WinInet
-// HTTP downloads. Spec: FileSystem.native.ts next to this file. Copied into the app by
+// FileSystem on Windows: File I/O in the app's folders and at any path that the app may open,
+// temp handoff, pure-Rust base64 and WinInet HTTP downloads. Spec: FileSystem.native.ts next to this file. Copied into the app by
 // `bake add file-system` (registry/modules/file-system); the app owns it.
 
 use crate::file_system_spec::*;

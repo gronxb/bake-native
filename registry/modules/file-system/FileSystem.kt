@@ -1,5 +1,5 @@
-// FileSystem on Android: sandboxed filesDir/cacheDir I/O, ContentResolver handoff for content://
-// URIs, Base64 encoding and HttpURLConnection downloads. Spec: FileSystem.native.ts next to this file.
+// FileSystem on Android: File I/O in the app's folders and at any path that the app may open,
+// ContentResolver handoff for content:// URIs, Base64 encoding and HttpURLConnection downloads. Spec: FileSystem.native.ts next to this file.
 // Copied into the app by `bake add file-system` (registry/modules/file-system); the app owns it.
 package bakenative.app.filesystem
 

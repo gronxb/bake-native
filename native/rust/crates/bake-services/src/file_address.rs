@@ -103,7 +103,27 @@ fn resolve(path: &str, windows: bool) -> Result<String, &'static str> {
     if names.len() < 2 || !is_drive(&names[0]) || names[0].ends_with('|') {
         return Err("write the drive, as in file:///C:/");
     }
+    names[1..].iter().try_for_each(|name| windows_name(name))?;
     Ok(names.join("\\"))
+}
+
+/// Refuses a name that Windows reads as another one: `a ` and `a.` are the file `a`, `a:b` is a stream of `a`, and `NUL`
+/// or `NUL.txt` is a device in every folder.
+fn windows_name(name: &str) -> Result<(), &'static str> {
+    const DEVICES: [&str; 6] = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"];
+    if name.ends_with([' ', '.']) {
+        return Err("Windows drops a space or a . at the end of a name");
+    }
+    if name.contains(':') {
+        return Err("a : in a name means a stream of a file on Windows");
+    }
+    let stem = name.split('.').next().unwrap_or_default().trim_end_matches(' ');
+    let port = stem.get(..3).is_some_and(|start| start.eq_ignore_ascii_case("COM") || start.eq_ignore_ascii_case("LPT"))
+        && matches!(&stem[3..], "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³");
+    if port || DEVICES.iter().any(|device| stem.eq_ignore_ascii_case(device)) {
+        return Err("the name is one of a Windows device");
+    }
+    Ok(())
 }
 
 fn is_drive(name: &str) -> bool {
@@ -162,6 +182,9 @@ pub fn address_on(path: &str, windows: bool) -> Result<String, &'static str> {
     }
     if has_dot_segment(&path) {
         return Err("write the path without . or .. in it");
+    }
+    if windows {
+        path.split('/').skip(1).try_for_each(windows_name)?;
     }
     let mut address = String::with_capacity(path.len() + 16);
     address.push_str(if windows { "file:///" } else { "file://" });

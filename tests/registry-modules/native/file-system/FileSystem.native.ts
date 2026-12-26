@@ -1,4 +1,5 @@
-// FileSystem: sandboxed file I/O, temporary file handoff, directory operations and HTTP downloads.
+// FileSystem: File I/O in the app's folders and at any path that the app may open,
+// temporary file handoff, directory operations and HTTP downloads.
 //
 //   import { FileSystem } from '../native/file-system/FileSystem.native';
 //   const path = `${FileSystem.documentDirectory}notes.txt`;
@@ -61,7 +62,8 @@ export interface DownloadResult {
 }
 
 /**
- * Sandboxed local file system and file handoff primitives.
+ * File I/O in the app's folders and at any path that the app may open, and file handoff.
+ * iOS and Android limit which paths these are. On a desktop, reads, writes and deletes reach what the user can reach.
  * @throws E_ARGUMENT invalid URI, unsupported scheme, invalid base64 content, non-directory passed to readDirectory,
  *   a call that would delete, move or replace one of the three directories below,
  *   or a directory copied or moved into itself or replaced by something in it

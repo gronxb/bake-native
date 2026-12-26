@@ -15,7 +15,11 @@ object BakeFileAddress {
     internal class Refused(override val message: String) : IllegalArgumentException(message)
 
     /** Whether [text] starts with the scheme `file:`. [path] says whether it is a good address. */
-    fun isAddress(text: String): Boolean = text.startsWith("file:", start(text), ignoreCase = true)
+    fun isAddress(text: String): Boolean = hasAt(text, start(text), "file:")
+
+    /** Whether [word], in small letters, stands in [text] at [at]. Ignores case in ASCII only: `ignoreCase` takes `ı` for an `i`. */
+    private fun hasAt(text: String, at: Int, word: String): Boolean = text.length >= at + word.length &&
+        word.indices.all { text[at + it] == word[it] || (text[at + it] in 'A'..'Z' && text[at + it] + 32 == word[it]) }
 
     /** The URL parser drops spaces and control characters before an address. No other file can be meant by them. */
     private fun start(address: String): Int {
@@ -142,7 +146,7 @@ object BakeFileAddress {
         val host = if (slash < 0) address.substring(7) else address.substring(7, slash)
         // The URL standard takes a drive there as the first name of the path.
         if (isDrive(host)) return 6
-        if (host.isNotEmpty() && !host.equals("localhost", ignoreCase = true)) {
+        if (host.isNotEmpty() && (host.length != 9 || !hasAt(host, 0, "localhost"))) {
             throw Refused("a file: address cannot name another host")
         }
         if (slash < 0) throw Refused(form)

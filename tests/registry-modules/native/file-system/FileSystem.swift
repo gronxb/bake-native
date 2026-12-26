@@ -11,7 +11,8 @@ import BakeNativeAppKit
 import Foundation
 import UniformTypeIdentifiers
 
-/// `native.FileSystem`: sandboxed file I/O, temporary file handoff and HTTP downloads on Apple hosts.
+/// `native.FileSystem`: File I/O in the app's folders and at any path that the app may open,
+/// temporary file handoff and HTTP downloads on Apple hosts.
 public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
   public let documentDirectory: String
   public let cacheDirectory: String
