@@ -3,7 +3,6 @@ use super::*;
 impl DocCore {
     pub(super) fn clear_measurements(&mut self) {
         self.text_cache.invalidate_all();
-        self.fonts.borrow_mut().clear();
         self.kerning.clear();
     }
 
