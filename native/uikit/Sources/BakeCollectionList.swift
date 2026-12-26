@@ -8,13 +8,15 @@ import UIKit
 /// - Supports dynamic row heights, `stickyToBottom`, `alignToEnd`, and `inverted` timelines via `BakeListMetrics`.
 /// - Zero Objective-C annotations (inherits `UICollectionView` which already conforms to `NSObjectProtocol`).
 @MainActor
-public final class BakeCollectionList: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, BakeFramedView {
+public final class BakeCollectionList: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegate, BakeFramedView {
   private static let cellReuseId = "bn-slot-cell"
 
   private let listLayout: BakeListCollectionLayout
   internal var metrics = BakeListMetrics()
   /// The last change of the rows that this view has, nil before the host looked.
   internal var lastRowsSeq: UInt32?
+  /// The last change of the items that this view has, nil before the host looked.
+  internal var lastItemsSeq: UInt32?
   internal var lastScrollIndexSeq: UInt32 = 0
   private var configuredItemCount: Int = 0
   private var loadedItemCount: Int = 0
@@ -32,8 +34,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   /// A slot has another row since the last pass, and its height is not read yet.
   private var hasNewlyBoundSlots = false
   private var reportedOffset: CGPoint = .zero
-  private var reportedContentSize: CGSize = CGSize(width: -1, height: -1)
-  private var reportedSlotLayouts: [ObjectIdentifier: (row: Int, x: CGFloat, y: CGFloat)] = [:]
+  let coreReports = BakeListCoreReports()
+  private var asksForItems = false
+  private var looksAgain = false
   private var lastEmittedScrollEvent: BakeListScrollEvent?
   private var hasBorder = false
 
@@ -43,11 +46,6 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private var onBindSlot: (@MainActor (Int, Int) -> Void)?
   private var onUnbindSlot: (@MainActor (Int) -> Void)?
   private var onScrollEvent: (@MainActor (BakeListScrollEvent) -> Void)?
-  /// The core places a slot in page coordinates (client rects, accessibility frames, layout dump,
-  /// hit-testing) at the exact content-space origin `(x, y)` reported here (`row < 0` marks unbound).
-  var onSlotLayout: (@MainActor (UIView, Int, CGPoint) -> Void)?
-  var onSlotRow: (@MainActor (UIView, Int) -> Void)?
-  var onContentSize: (@MainActor (UIView, CGSize) -> Void)?
   var onScrollOffset: (@MainActor (UIView, CGPoint) -> Void)?
   private var panDismissAction: BakeNativeTargetAction?
 
@@ -144,42 +142,46 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
   }
 
-  private func reportSlotLayout(_ slotView: UIView, row: Int, origin: CGPoint) {
-    let sid = ObjectIdentifier(slotView)
-    let rx = row < 0 ? 0 : origin.x
-    let ry = row < 0 ? 0 : origin.y
-    if let prev = reportedSlotLayouts[sid],
-       prev.row == row,
-       abs(prev.x - rx) <= 0.01,
-       abs(prev.y - ry) <= 0.01
-    {
-      return
-    }
-    reportedSlotLayouts[sid] = (row, rx, ry)
-    if let onSlotLayout {
-      onSlotLayout(slotView, row, CGPoint(x: rx, y: ry))
-    } else if row >= 0 {
-      onSlotRow?(slotView, row)
+  /// Before a layout: which rows that are 0 high have a cell. One without a cell cannot say that it grew, so
+  /// JavaScript is asked once to name the rows that get another item.
+  internal func chooseEmptyRows() {
+    guard metrics.emptyRowsChanged else { return }
+    metrics.chooseEmptyRows(offset: effectiveAlongAxisOffset, slots: slots.count)
+    guard !asksForItems, metrics.emptyRows > metrics.shownEmptyRows.count, let onBindSlot else { return }
+    asksForItems = true
+    onBindSlot(BakeEventFlagDecoder.listAsksForItems, 0)
+  }
+
+  /// The rows got another item.
+  internal func applyItems(_ rows: [Range<Int>]) {
+    rows.forEach { metrics.measureAgain($0) }
+    if metrics.emptyRowsChanged { listLayout.invalidateLayout() }
+  }
+
+  /// The height of an empty row is certain when JavaScript had its turn, and then other rows get the cells. No
+  /// commit has to come for that.
+  private func lookAgainForEmptyRows() {
+    guard metrics.markedRows > 0, !looksAgain,
+          slotOwners.values.contains(where: { metrics.isMarked($0.boundRow) }) else { return }
+    looksAgain = true
+    DispatchQueue.main.async { [weak self] in
+      self?.looksAgain = false
+      self?.syncDynamicSlotMeasurements()
     }
   }
 
   private func syncContentSizeToCoreIfNeeded() {
     let cs = computedContentSize()
-    let cw = max(cs.width, max(0, bounds.width))
-    let ch = max(cs.height, max(0, bounds.height))
-    if abs(cw - reportedContentSize.width) > 0.01 || abs(ch - reportedContentSize.height) > 0.01 {
-      reportedContentSize = CGSize(width: cw, height: ch)
-      onContentSize?(self, reportedContentSize)
-    }
+    coreReports.content(CGSize(width: max(cs.width, bounds.width, 0), height: max(cs.height, bounds.height, 0)))
   }
 
   private func syncBoundSlotLayoutsToCore() {
     for slotView in slots.views {
       let sid = ObjectIdentifier(slotView)
       if let cell = slotOwners[sid], cell.boundRow >= 0 && cell.boundRow < configuredItemCount {
-        reportSlotLayout(slotView, row: cell.boundRow, origin: metrics.rowContentOriginPoint(at: cell.boundRow))
+        coreReports.slot(slotView, row: cell.boundRow, origin: metrics.rowContentOriginPoint(at: cell.boundRow))
       } else if hasPerformedInitialLoad || configuredItemCount == 0 {
-        reportSlotLayout(slotView, row: -1, origin: .zero)
+        coreReports.slot(slotView, row: -1)
       }
     }
   }
@@ -188,7 +190,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     guard cell.boundRow >= 0 else { return }
     let sid = ObjectIdentifier(slotView)
     cell.boundRow = -1
-    reportSlotLayout(slotView, row: -1, origin: .zero)
+    coreReports.slot(slotView, row: -1)
     if slots.isBaked {
       slotOwners.removeValue(forKey: sid)
       cell.hostedSlotView = nil
@@ -341,6 +343,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       }
       if needsPostLayoutPass { setNeedsLayout() }
       sweepOffscreenBoundCells()
+      lookAgainForEmptyRows()
     }
 
     // Only bordered lists can have a padding-box background or a border ring.
@@ -533,9 +536,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       }
       ownerCell.hostedSlotView = nil
     } else if !deferCallbacks {
-      reportSlotLayout(slotView, row: -1, origin: .zero)
+      coreReports.slot(slotView, row: -1)
     }
-    reportedSlotLayouts.removeValue(forKey: sid)
+    coreReports.forget(slotView)
     slotView.removeFromSuperview()
     slots.remove(slotView)
     if slots.isEmpty && hasPerformedInitialLoad {
@@ -584,14 +587,15 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let sid = ObjectIdentifier(slotView)
     guard let ownerCell = slotOwners[sid], (0..<configuredItemCount).contains(ownerCell.boundRow) else { return }
     let measured = metrics.horizontal ? size.width : size.height
-    guard measured.isFinite && measured > 0 else { return }
+    // Without a size the slot was never laid out.
+    guard measured.isFinite && measured >= 0 && size != .zero else { return }
 
     let currentAlong = effectiveAlongAxisOffset
 
     let result = metrics.recordMeasuredExtent(
       row: ownerCell.boundRow, extent: measured, currentScrollOffset: currentAlong, mayChange: mayChange
     )
-    guard result.changed else { return }
+    guard result.changed || metrics.emptyRowsChanged else { return }
 
     listLayout.invalidateLayout()
     syncContentSizeToCoreIfNeeded()
@@ -756,7 +760,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       }
       let changed = cell.boundRow != row
       cell.boundRow = row
-      reportSlotLayout(slotView, row: row, origin: metrics.rowContentOriginPoint(at: row))
+      coreReports.slot(slotView, row: row, origin: metrics.rowContentOriginPoint(at: row))
       if changed && metrics.dynamicHeight {
         cell.isNewlyBound = true
         hasNewlyBoundSlots = true
@@ -783,16 +787,6 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     // With `none` only a row with `auto` is left, and it gets the touch also while the list moves, as in Chromium.
     let passes = bakeAuxState(for: self, create: false)?.passesPointerThrough == true
     return !passes && BakeCoasting.takes(self, event) ? self : hit
-  }
-
-  // MARK: - UICollectionViewDelegateFlowLayout
-
-  public func collectionView(
-    _ collectionView: UICollectionView,
-    layout collectionViewLayout: UICollectionViewLayout,
-    sizeForItemAt indexPath: IndexPath
-  ) -> CGSize {
-    metrics.rowSize(at: indexPath.item)
   }
 }
 #endif

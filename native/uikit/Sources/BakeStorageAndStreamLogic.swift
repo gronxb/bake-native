@@ -296,6 +296,8 @@ struct BakeHandlerMaskFlags: Equatable, Sendable {
 enum BakeEventFlagDecoder {
   static let defaultPreventedBit: Int32 = 2
   static let listBindSlotMultiplier: Double = 16_777_216.0
+  /// `LIST_ASKS_FOR_ITEMS` of the core: no slot has this number.
+  static let listAsksForItems = 0xffff
   static let stickyFixedEdgeBit: UInt32 = 16
 
   static func decodeHandlerMask(_ mask: UInt32) -> BakeHandlerMaskFlags {

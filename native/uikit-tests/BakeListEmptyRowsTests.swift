@@ -1,0 +1,190 @@
+import CoreGraphics
+import Foundation
+import XCTest
+@testable import BakeNativeKit
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// Rows of a List that are 0 high. `docs/design/list-place/empty-rows.json` has the rule which of them get a cell.
+final class BakeListEmptyRowsTests: XCTestCase {
+  private func metrics(_ rows: [CGFloat], flags: BakeListFlags = []) -> BakeListMetrics {
+    var list = BakeListMetrics()
+    list.setViewport(size: CGSize(width: 300, height: 200), currentScrollOffset: 0)
+    list.syncConfig(
+      itemCount: rows.count, itemHeight: 50, horizontal: false, flags: flags.union(.dynamicHeight), currentScrollOffset: 0
+    )
+    for (row, height) in rows.enumerated() {
+      list.recordMeasuredExtent(row: row, extent: height, currentScrollOffset: list.scrollOffset)
+    }
+    return list
+  }
+
+  func testAnEmptyRowTakesNoPlaceAndIsMeasuredAgain() {
+    var list = metrics([50, 50, 50, 0, 0, 0, 50, 50])
+    XCTAssertEqual(list.totalExtent, 250)
+    XCTAssertEqual([list.emptyRows, list.markedRows], [3, 0])
+    list.measureAgain(0..<100)
+    XCTAssertEqual([list.emptyRows, list.markedRows], [3, 3], "only the empty ones")
+    XCTAssertEqual(list.totalExtent, 250, "they keep their height")
+    for row in 3...5 { list.recordMeasuredExtent(row: row, extent: 0, currentScrollOffset: 0) }
+    XCTAssertEqual([list.emptyRows, list.markedRows], [3, 0])
+    list.recordMeasuredExtent(row: 4, extent: 20, currentScrollOffset: 0)
+    XCTAssertEqual([list.emptyRows, list.markedRows], [2, 2], "the rows next to it may have grown with it")
+    list.apply(BakeListRows(edits: [0, 0, 2, 5, 1, 0], oldRow: 0, newRow: 2), count: 9, currentScrollOffset: 0)
+    XCTAssertEqual([list.emptyRows, list.markedRows], [1, 1], "row 3 is row 5 now, and row 5 went")
+    list.syncConfig(itemCount: 5, itemHeight: 50, horizontal: false, flags: .dynamicHeight, currentScrollOffset: 0)
+    XCTAssertEqual([list.emptyRows, list.markedRows], [0, 0])
+    XCTAssertEqual(list.totalExtent, 250)
+  }
+
+  func testAHeightThatMayChangeLeavesTheEmptyRowToBeMeasuredAgain() {
+    var list = metrics([50, 50])
+    list.syncConfig(itemCount: 3, itemHeight: 50, horizontal: false, flags: .dynamicHeight, currentScrollOffset: 0)
+    list.recordMeasuredExtent(row: 2, extent: 0, currentScrollOffset: 0, mayChange: true)
+    XCTAssertTrue(list.isMarked(2))
+    list.recordMeasuredExtent(row: 2, extent: 0, currentScrollOffset: 0)
+    XCTAssertFalse(list.isMarked(2))
+    XCTAssertEqual(list.emptyRows, 1)
+  }
+
+  func testTheEmptyRowsAtTheEdgesOfAPlaceAreInIt() {
+    var list = metrics([0, 0, 100, 100, 0, 0, 100, 0])
+    func rows(_ y: CGFloat, _ height: CGFloat) -> Range<Int> { list.visibleRowRange(in: CGRect(x: 0, y: y, width: 300, height: height)) }
+    XCTAssertEqual(rows(0, 50), 0..<3)
+    XCTAssertEqual(rows(0, 200), 0..<6)
+    XCTAssertEqual(rows(110, 50), 3..<6)
+    XCTAssertEqual(rows(200, 100), 4..<8)
+    XCTAssertEqual((0..<8).filter { list.hasCell(at: $0) }, [2, 3, 6])
+    list.shownEmptyRows = [1, 5]
+    XCTAssertEqual((0..<8).filter { list.hasCell(at: $0) }, [1, 2, 3, 5, 6])
+    XCTAssertEqual(metrics([0, 0, 0]).visibleRowRange(in: CGRect(x: 0, y: 0, width: 300, height: 200)), 0..<3)
+    let empty = BakeListEmptyRuns(list, offset: 0)
+    XCTAssertEqual(empty.runs, [0, 2, 4, 6, 7, 8])
+    XCTAssertEqual(empty.tops, [0, 200, 300])
+    XCTAssertEqual(empty.inView, 2)
+  }
+
+#if canImport(UIKit)
+  /// 400 rows that render nothing, then 5 of 100, in 24 slots. JavaScript commits after a bind only when the slot looks
+  /// other than before. `open` gives row 200 another item, which is 50 high; `openUntold` says nothing of it.
+  @MainActor
+  private func makeRoot() throws -> (window: UIWindow, root: BakeNativeRootView, list: BakeCollectionList) {
+    let js = """
+      var root = __bn.root(), list = __bn.create(4), slots = [], rows = [], shown = [], asked = 0, open = -1;
+      __bn.style(list, 3, 280, 0);
+      __bn.style(list, 4, 200, 0);
+      __bn.style(list, 110, 405, 0);
+      __bn.style(list, 111, 50, 0);
+      __bn.style(list, 113, 1, 0);
+      __bn.handlers(list, 2);
+      function heightOf(row) { return row === open ? 50 : row < 400 ? 0 : 100; }
+      function show(slot) {
+        var height = heightOf(rows[slot]);
+        if (shown[slot] === height) return false;
+        shown[slot] = height;
+        __bn.style(slots[slot], 4, height, 0);
+        return true;
+      }
+      for (var i = 0; i < 24; i++) {
+        slots.push(__bn.create(0));
+        rows.push(i);
+        __bn.style(slots[i], 3, 280, 0);
+        show(i);
+        __bn.insert(list, slots[i], null);
+      }
+      __bn.insert(root, list, null);
+      globalThis.__bnDispatch = function(key, type, payload) {
+        if (type !== "bind") return;
+        var slot = Math.floor(payload / 16777216);
+        if (slot === 0xffff) {
+          asked++;
+          return;
+        }
+        rows[slot] = payload - slot * 16777216;
+        if (show(slot)) __bn.commit();
+      };
+      globalThis.__bnHostEvent = function(name) {
+        if (name !== "open" && name !== "openUntold") return;
+        open = 200;
+        // As the slot pool does: nobody hears of the item who did not ask, once.
+        if (name === "open" && asked === 1) __bn.attr(list, "data-bake-list-items", "1:200:1");
+        for (var i = 0; i < 24; i++) show(i);
+        __bn.commit();
+      };
+      __bn.commit();
+    """
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bn-list-empty-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try "body { margin: 0 }".write(to: folder.appendingPathComponent("app.css"), atomically: true, encoding: .utf8)
+    try js.write(to: folder.appendingPathComponent("app.js"), atomically: true, encoding: .utf8)
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+    let controller = UIViewController()
+    let root = BakeNativeRootView(frame: CGRect(x: 40, y: 120, width: 280, height: 300))
+    controller.view.addSubview(root)
+    window.rootViewController = controller
+    window.makeKeyAndVisible()
+    root.loadBundle(at: folder, initialSize: root.bounds.size, deferHermes: false)
+    func list(in view: UIView) -> BakeCollectionList? {
+      (view as? BakeCollectionList) ?? view.subviews.lazy.compactMap { list(in: $0) }.first
+    }
+    return (window, root, try XCTUnwrap(list(in: root)))
+  }
+
+  /// The rows with a height on the screen, and their tops, once nothing moves for 10 frames.
+  @MainActor
+  private func onScreen(_ list: BakeCollectionList) -> [String] {
+    var (last, still) = ([String](), 0)
+    for _ in 0..<300 where still < 10 {
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.0 / 60))
+      let rows = list.indexPathsForVisibleItems.map(\.item).sorted().filter { list.metrics.rowExtent(at: $0) > 0 }
+      let now = rows.map { "\($0) at \(Int((list.metrics.rowOrigin(at: $0) - list.contentOffset.y).rounded()))" }
+      still = now == last ? still + 1 : 0
+      last = now
+    }
+    return last
+  }
+
+  /// UIKit has to make a cell for an item that is 0 high. If this fails alone, the cell gets a height of its own.
+  @MainActor
+  func testUIKitMakesACellForARowThatIsNotHigh() throws {
+    let (window, root, list) = try makeRoot()
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    _ = onScreen(list)
+    let empty = list.visibleCells.filter { $0.frame.height == 0 }.count
+    print("cells 0 high: \(empty), chosen: \(list.metrics.shownEmptyRows), all: \(list.visibleCells.count)")
+    XCTAssertGreaterThan(empty, 0)
+    XCTAssertLessThanOrEqual(list.visibleCells.count, 24)
+  }
+
+  @MainActor
+  func testTheScreenFillsBehindManyEmptyRowsWithoutAnotherEvent() throws {
+    let (window, root, list) = try makeRoot()
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    XCTAssertEqual(onScreen(list), ["400 at 0", "401 at 100"])
+    XCTAssertEqual(list.contentSize.height, 500, accuracy: 0.5)
+  }
+
+  @MainActor
+  func testAnEmptyRowWithoutACellOpensWhenItGetsAnotherItem() throws {
+    for (event, expected) in [("open", ["200 at 0", "400 at 50", "401 at 150"]), ("openUntold", ["400 at 0", "401 at 100"])] {
+      let (window, root, list) = try makeRoot()
+      defer {
+        root.destroy()
+        window.isHidden = true
+      }
+      XCTAssertEqual(onScreen(list), ["400 at 0", "401 at 100"], "SETUP")
+      XCTAssertFalse(list.metrics.hasCell(at: 200), "SETUP: row 200 has no cell")
+      root.sendEvent(event)
+      XCTAssertEqual(onScreen(list), expected, event)
+    }
+  }
+#endif
+}

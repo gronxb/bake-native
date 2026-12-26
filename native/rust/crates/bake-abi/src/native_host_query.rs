@@ -388,6 +388,64 @@ pub unsafe extern "C" fn bake_native_node_list_rows(
     count as i32
 }
 
+/// The rows of a `<bake-list>` that got another item since the change `last_seq`, as `[from, until]` for each
+/// run. They count in the rows of now. Writes the number of the newest change, which is where a new view starts
+/// (it asks with `UINT32_MAX`). Returns how many numbers the runs have. With too little room none is written.
+/// # Safety
+/// Use a live native document and its borrowed nodes or null, serialized without
+/// reentry. `out_rows` must be writable for `capacity` numbers and `out_seq` for one.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_node_list_items(
+    list: *const Node,
+    last_seq: u32,
+    out_seq: *mut u32,
+    out_rows: *mut u32,
+    capacity: usize,
+) -> usize {
+    if list.is_null() || (*list).removed {
+        return 0;
+    }
+    *out_seq = bake_core::list_empty_rows::newest_items_seq(list);
+    let rows = || bake_core::list_empty_rows::changed_items(list, last_seq);
+    let count = rows().count() * 2;
+    if count <= capacity {
+        for (i, row) in rows().flat_map(|rows| [rows.start, rows.end]).enumerate() {
+            *out_rows.add(i) = row;
+        }
+    }
+    count
+}
+
+/// Which of the rows that are 0 high have a cell, in order (`empty_rows_in_list` of the core). `runs` has
+/// `[from, until]` for each run of them and `tops` its place. `marked` has the rows that are to be measured again,
+/// in order. Returns how many rows it wrote: never more than `run_count + limit`, which `out_rows` has room for.
+/// # Safety
+/// The inputs must be readable for their counts, and `out_rows` writable for `run_count + limit` numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_list_empty_rows(
+    runs: *const u32,
+    tops: *const f32,
+    run_count: usize,
+    marked: *const u32,
+    marked_count: usize,
+    offset: f32,
+    viewport: f32,
+    max_scroll: f32,
+    inverted: bool,
+    limit: usize,
+    out_rows: *mut u32,
+) -> usize {
+    let place = bake_core::list_empty_rows::ListPlace { offset, viewport, max_scroll, inverted };
+    let runs = (0..run_count).map(|i| place.run(*runs.add(2 * i), *runs.add(2 * i + 1), *tops.add(i))).collect();
+    let marked = if marked_count == 0 { &[] } else { std::slice::from_raw_parts(marked, marked_count) };
+    let is_marked = |row: u32| marked.binary_search(&row).is_ok();
+    let rows = bake_core::list_empty_rows::empty_rows_in_list(runs, viewport, is_marked, limit);
+    for (i, row) in rows.iter().enumerate() {
+        *out_rows.add(i) = *row;
+    }
+    rows.len()
+}
+
 /// Reads the optional `<bake-list>` scroll-to-index command.
 /// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without
