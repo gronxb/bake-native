@@ -25,7 +25,8 @@ internal class BakeMemoryTrim<R : Any>(
 
     /**
      * A second request before the trim changes nothing, except that a real warning also trims a root that is shown
-     * again, and that nothing waits for a frame any more: in the background, or with the screen off, none may come.
+     * again, and that nothing waits for our own frame callback any more: in the background, or with the screen off, none
+     * may come. The task itself comes after the frame when a layout waits, as Android holds back every task until then.
      */
     fun want(root: R, onlyWhileHidden: Boolean) {
         waiting[root] = onlyWhileHidden && waiting[root] != false

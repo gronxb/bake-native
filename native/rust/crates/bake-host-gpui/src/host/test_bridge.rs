@@ -156,8 +156,9 @@ fn abs_doc_rect(node: *mut Node) -> (f32, f32, f32, f32) {
         while !p.is_null() {
             let pf = (*p).applied.frame.unwrap_or_default();
             let (px, py) = passed_scroll(p);
-            x += pf.x + px - (*p).scroll_x;
-            y += pf.y + py - (*p).scroll_y;
+            let scroll = (*p).shown_scroll();
+            x += pf.x + px - scroll.0;
+            y += pf.y + py - scroll.1;
             p = (*p).parent;
         }
         (x, y, w, h)

@@ -234,6 +234,8 @@ export declare function validateInlineCssVarValue(
   options?: { allowUrl?: boolean; maxLength?: number },
 ): string | null;
 export declare function checkRuntimeCssVar(name: string, value: unknown): boolean;
+/** Whether a number of the CSS property gets no `px`. */
+export declare function isUnitless(cssProp: string): boolean;
 export declare function issue(
   id: string,
   subject: string,

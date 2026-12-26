@@ -53,8 +53,7 @@ class MemoryWarningTest {
         opened.forEach { it.destroy() }
         NativeCalls.reset()
         // A step that still waits would be lost with this test, and the later ones would wait for it.
-        idle()
-        frame()
+        laidOut()
     }
 
     /** A card: smaller than the window and not at its corner. */
@@ -63,7 +62,7 @@ class MemoryWarningTest {
         val root = try { BakeNativeRootView(activity) } finally { BakeNativeRootView.skipNativeInitForTest = false }
         root.nativeHandle = handle
         window.addView(root, FrameLayout.LayoutParams(200, 120).apply { setMargins(40, 90, 0, 0) })
-        idle()
+        laidOut()
         opened += root
         return root
     }
@@ -75,12 +74,19 @@ class MemoryWarningTest {
         NativeCalls.trims.filter { it.first in A..C }.sortedBy { it.first }.also { NativeCalls.trims.clear() }
 
     private fun warn(level: Int): List<Pair<Long, Int>> {
+        laidOut()
         app.onTrimMemory(level)
         idle()
         return trims()
     }
 
     private fun frame() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+
+    /**
+     * Plays the frames that a changed page waits for. Until its layout has run, Android holds back every other task of the
+     * main thread, so without a frame no trim would come in these tests.
+     */
+    private fun laidOut() = repeat(3) { frame() }
 
     private val hidden = ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
     private val critical = ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
@@ -117,16 +123,31 @@ class MemoryWarningTest {
         app.onTrimMemory(hidden)
         controller.start().resume()
         opened.single().updateVisibility("visible")
-        idle()
+        laidOut()
         assertEquals(emptyList<Any>(), trims())
     }
 
-    /** Its activity is gone, but nobody called `destroy()`. */
+    /** The app calls nothing: Android takes the root out of its window, and that closes it. Nothing is left to trim. */
     @Test
-    fun aRootOfADestroyedActivityIsStillTrimmed() {
-        open(A)
+    fun aRootOfADestroyedActivityIsClosedAndNeedsNoTrim() {
+        val root = open(A)
         controller.pause().stop().destroy()
-        assertEquals(listOf(A to 0), warn(hidden))
+        assertEquals("closed", 0L, root.nativeHandle)
+        assertEquals(emptyList<Any>(), warn(hidden))
+        assertEquals("its document, once", listOf(A), NativeCalls.freed)
+    }
+
+    /** On a phone as well: Android holds back every task of the main thread while a layout waits, and so the trim. */
+    @Test
+    fun aWarningWhileALayoutWaitsGivesOneTrimAfterTheFrame() {
+        val root = open(A)
+        root.requestLayout()
+        app.onTrimMemory(critical)
+        idle()
+        assertTrue("the layout still waits", root.isLayoutRequested)
+        assertEquals("before the frame", emptyList<Any>(), trims())
+        laidOut()
+        assertEquals("after it", listOf(A to 1), trims())
     }
 
     @Test
@@ -197,7 +218,7 @@ class MemoryWarningTest {
     fun theListenerKeepsNoRootAlive() {
         val root = forgotten()
         app.onTrimMemory(hidden)
-        idle()
+        laidOut()
         assertEquals(emptyList<String>(), stillHeld(mapOf("root" to root)))
     }
 
