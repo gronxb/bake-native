@@ -174,3 +174,17 @@ describe('the message stands where the author can repair it', () => {
     expect(refused(code(true))).toEqual(['fonts']);
   });
 });
+
+// The check follows functions only in a program that hands on a property of the global object.
+describe('every way to write the global object counts', () => {
+  test.each([
+    ['a cast', 'const f = () => (globalThis as any).fonts; f()?.add(1);'],
+    ['a non-null mark', 'const f = () => globalThis!.fonts; f()?.add(1);'],
+    ['parentheses', 'const f = () => (globalThis).fonts; f()?.add(1);'],
+    ['a question mark', 'const v = globalThis?.fonts; const f = () => v; f()?.add(1);'],
+  ])('%s', (_, code) => {
+    const issues = (text: string) => globalIssues(parseSync('a.ts', text).program).map((i) => i.subject);
+    expect(issues(code)).toEqual([]);
+    expect(issues(code.replace('f()?.add', 'f().add'))).toEqual(['fonts']);
+  });
+});

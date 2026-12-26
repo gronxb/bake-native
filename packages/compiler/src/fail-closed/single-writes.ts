@@ -32,6 +32,7 @@ const HANDS_ON = new Set([
   'VariableDeclarator',
   'AssignmentExpression',
   'ParenthesizedExpression',
+  'ChainExpression',
   'TSAsExpression',
   'TSNonNullExpression',
   'TSSatisfiesExpression',
@@ -208,8 +209,10 @@ export function singleWrites(program: any, imported?: Set<any>, functions = fals
         if (node.init) writePattern(node.id, node.init);
         break;
       case 'MemberExpression':
-        if (functions && node.object.type === 'Identifier' && HANDS_ON.has(parent?.type))
-          handedFrom.add(node.object.name);
+        if (functions && HANDS_ON.has(parent?.type)) {
+          const object = unwrapExpr(node.object);
+          if (object.type === 'Identifier') handedFrom.add(object.name);
+        }
         break;
       case 'CallExpression': {
         const call = argumentsOf(node);
@@ -268,7 +271,7 @@ export function singleWrites(program: any, imported?: Set<any>, functions = fals
     }
     if (values.size) writes.set(owner, values);
   }
-  // By name only, without scopes: this may say yes too often, and never no too often.
+  // By name only, without scopes: this may say yes too often. A missed case is refused, as without `functions`.
   const globals = new Set(['globalThis']);
   for (let size = 0; size < globals.size;) {
     size = globals.size;
