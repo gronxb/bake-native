@@ -153,6 +153,17 @@ export async function addNoteOnce(db: string, body: string) {
 
 On Android this needs version 1.2.0 of this module. Before it, a call after `BEGIN` could wait forever, and a transaction inside another one was accepted. Run `npx bake module upgrade sqlite` if yours is older.
 
+From version 2.0.0 of this module, each app has its own database folder on a desktop:
+
+| | Now | Version 1, shared by all apps |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/<id>/sqlite/` | `~/Library/Application Support/bakenative-sqlite/` |
+| Windows | `%LOCALAPPDATA%\BakeNative\apps\<id>\sqlite\` | `%LOCALAPPDATA%\BakeNative\sqlite\` |
+
+- `<id>` is the desktop id of your app, [as for files](/docs/modules/primitives#file-system).
+- An upgrade moves nothing. Copy each database of your app with its `-wal` and `-shm` files while no app has it open.
+- A sandboxed macOS app keeps using `Library/Application Support/bakenative-sqlite/` in its container.
+
 The module uses the SQLite of the system, so newer SQL functions can be missing on older devices. For example, `octet_length` needs SQLite 3.43 or newer, which Android has from API level 35. Android lists [the version of each API level](https://developer.android.com/reference/android/database/sqlite/package-summary); a few manufacturers ship another one.
 
 Close every handle that you open. On Android an open database keeps a thread of its own until `close`.
