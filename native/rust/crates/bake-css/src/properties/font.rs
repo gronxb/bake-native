@@ -84,7 +84,8 @@ fn font_size_keyword(t: &str) -> Option<f64> {
     })
 }
 
-fn is_generic_family(lower: &str) -> bool {
+/// Whether `lower` is the name of a generic family (CSS Fonts 4 §2.1.3), in lower case.
+pub fn is_generic_family(lower: &str) -> bool {
     matches!(
         lower,
         "serif"

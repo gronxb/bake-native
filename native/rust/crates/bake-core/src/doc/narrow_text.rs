@@ -39,6 +39,11 @@ pub(super) fn fits(n: &Node, width: f32) {
     n.narrow_below.set(n.narrow_below.get().min(width));
 }
 
+/// Whether `family` is a generic family, or the one of a page that names none (`ComputedStyle::default`).
+fn is_system_font(family: &str) -> bool {
+    family == "Times" || bake_css::is_generic_family(family)
+}
+
 /// Gives `found` each word of `text` that could be wider than `width`. Asks nothing and allocates nothing.
 unsafe fn doubtful<'a>(
     n: &Node, text: &'a str, width: f32, fonts: &RefCell<FontCache>, dpr: f32, mut found: impl FnMut(&'a str),
@@ -49,8 +54,8 @@ unsafe fn doubtful<'a>(
     let fonts = fonts.borrow();
     let (w, tables) = fonts.letters(Font::of(n, dpr));
     let by_w = w.map(|w| CharWidth::new(i.font_size, w, i.letter_spacing));
-    // The digits of an app's own font can be wider than 1 em and "W".
-    let own_font = !node_font_families(n).is_empty();
+    // The digits of an app's own font can be wider than 1 em and "W". An auto height leaves that out, see `CharWidth`.
+    let own_font = has_fixed_size(n) && node_font_families(n).first().is_some_and(|name| !is_system_font(name));
     each_token(text, false, i.word_break == 2, |word| {
         let any_digit = own_font && word.bytes().any(|byte| byte.is_ascii_digit());
         if !any_digit && by_w.is_some_and(|by_w| by_w.surely_fits(word, room)) {
@@ -161,7 +166,7 @@ impl CharWidth {
     ///
     /// Known limit, in every box: the average character of a word is taken to be no wider than 1 em and "W", twice that
     /// outside of ASCII. A word that breaks this, such as "mmmm" in a font with an "m" of 2 em, can stay with its host,
-    /// which cuts it. The digits of such a font are measured.
+    /// which cuts it. Only the digits of an app's own font are measured, and only in a box of fixed width and height.
     /// Other scripts, ligature signs such as U+FDFD and the icons of a font have no such bound.
     fn surely_fits(self, word: &str, room: f32) -> bool {
         let mut width = 0.;

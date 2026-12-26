@@ -1,14 +1,16 @@
 //! Text in a box of fixed width and height (#532). A new text there runs no layout, so the core
 //! has to find out by itself whether a word is wider than the box. A host cuts that word; CSS lets it stick out.
 //! Most of these boxes hold prices that tick. A tick has to stay free: no commit and no measure.
-use bake_core::doc::Doc;
+use bake_core::doc::{Doc, HostFontMetrics};
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 use bake_host::{HostCall, MockHostConfig};
 use std::cell::RefCell;
 use std::ffi::c_void;
 
+/// A page as high as the window: one that grows ends with its last box, and then more lines count.
 const CSS: &str = "
+html, body, #root { height: 100%; margin: 0 }
 .box { width: 96px; height: 22px; font-size: 20px; line-height: 22px; }
 .large { font-size: 24px; }
 .red { color: red; }
@@ -234,21 +236,19 @@ fn wide_digits_of_an_apps_own_font_do_not_pass_for_a_word_that_fits() {
                 let width = text.chars().map(of).sum::<f32>() * size;
                 Some((width.min(room), 22. * (width / room).ceil().max(1.)))
             });
+            doc.styled_font_metrics =
+                Some(|_, _, _, _, _| Some(HostFontMetrics { normal_line_height: 22., ..HostFontMetrics::default() }));
             if advances {
                 doc.run_advances = Some(|_, text, size, _, _, _, _| Some(text.chars().map(|c| of(c) * size).collect()));
             }
-            doc.load_stylesheet(
-                ".own { font-family: Own; width: 96px; font-size: 20px; line-height: 22px; } .fixed { height: 22px; }",
-            );
+            doc.load_stylesheet(".own { font-family: Own; width: 96px; height: 22px; font-size: 20px; line-height: 22px; }");
             // 90 px, and 120 px: four characters are 80 px at 1 em each.
-            let nodes = ["own", "own fixed"].map(|class| add(&mut doc, class, "123"));
+            let node = add(&mut doc, "own", "123");
             doc.commit(390., 844.);
             for (text, core) in [("456", false), ("7890", true), ("123", false), ("4567", true), ("8901", true)] {
-                for node in nodes {
-                    doc.set_text(node, text);
-                }
+                doc.set_text(node, text);
                 doc.commit(390., 844.);
-                assert_eq!(nodes.map(|node| by_core(node)), [core; 2], "advances {advances}: {text}");
+                assert_eq!(by_core(node), core, "advances {advances}: {text}");
             }
         }
     }
