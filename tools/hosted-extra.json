@@ -1,6 +1,6 @@
 {
   "whole-suite-980": {
-    "commit": "4b6f6773146973a565096e4d95cf32eb53e54f46",
+    "commit": "669225311503ec4e1f11b1bbf2387f29cf73d814",
     "rust": true,
     "only": [],
     "expected": {
@@ -127,6 +127,8 @@
       "BakeHitTestUIKitTests/testPaintOrderWinsOverLayerDepthForEveryContainer": "passed",
       "BakeHitTestUIKitTests/testPointerEventsNoneFrontOverlayAllowsNegativeZSliderHitInsideOpaqueParent": "passed",
       "BakeHitTestUIKitTests/testStackingContextParentAllowsHittingUncoveredVisibleNegativeZSliderChild": "passed",
+      "BakeInlinePaintTests/testAParagraphThatIsNotCutHasNoSignAndKeepsItsShadow": "passed",
+      "BakeInlinePaintTests/testAShadowIsDrawnUnderTwoStylesWithoutAClamp": "passed",
       "BakeInlinePaintTests/testInlineBackgroundCanBeRemovedAndAddedWithoutATextChange": "passed",
       "BakeInlinePaintTests/testInlineCachePreparesOnceAndSynthesizesRunWhenBoxAppearsLater": "passed",
       "BakeInlinePaintTests/testInlineEllipsisAndLineClampAttachesCmapEllipsis": "passed",
@@ -293,6 +295,7 @@
       "BakeStorageAndStreamLogicTests/testWriteCStringHandlesNilZeroCapEmptyAndAsciiTruncation": "passed",
       "BakeStorageAndStreamLogicTests/testWriteCStringPreservesMultiByteUTF8ScalarBoundaries": "passed",
       "BakeTextDrawnLinesTests/testANormalBuildRecordsNothing": "passed",
+      "BakeTextDrawnLinesTests/testAParagraphSaysThatItDrawsTheLinesOfTheCore": "passed",
       "BakeTextLayoutLogicTests/testAFieldHasItsTextInTheMiddleOfItsLine": "passed",
       "BakeTextLayoutLogicTests/testAlignmentMappingForLabelsAndFields": "passed",
       "BakeTextLayoutLogicTests/testAnAutomaticUnderlineCountsFromTheExactBaseline": "passed",
@@ -586,6 +589,7 @@
       "NarrowTextTests/testALabelCutsItsTextAgainWhenThePiecesAreGone": "passed",
       "NarrowTextTests/testALineWithoutWidthHasOneCharacter": "passed",
       "NarrowTextTests/testATextThatFitsKeepsTheLabel": "passed",
+      "NarrowTextTests/testAWordThatDoesNotFitBesideThePaddingIsDrawnOutsideTheBox": "passed",
       "NarrowTextTests/testAWordThatDoesNotFitIsDrawnOutsideTheBox": "passed",
       "NarrowTextTests/testNarrowLinesBreakAsInChromium": "passed",
       "NarrowTextTests/testOnlyAPieceThatSticksOutNeedsRoom": "passed",
@@ -594,6 +598,8 @@
       "NativeChildLayoutTests/testViewWithConstraintsIsLaidOutAgain": "passed",
       "NestedTextTests/testWrappedAttributedTextAndPressTargets": "passed",
       "NestedTextTests/testWrappedAttributedTextAndPressTargetsInTimes": "passed",
+      "NumberedListBaselineTests/testTheNumberStandsBesideALineWithInlineCodeAsInChromium": "passed",
+      "NumberedListBaselineTests/testTheNumberStandsBesideAPlainLineAsInChromium": "passed",
       "OverlayAboveModalInCardTests/testAnOverlayThatWasInTheModalsWindowGoesBackToItsParentWhenItCloses": "passed",
       "OverlayAboveModalInCardTests/testAnOverlayWithoutAModalStaysInTheCard": "passed",
       "OverlayAboveModalInCardTests/testOnlyTheOverlayAboveTheModalHasTheWindow": "passed",
@@ -608,6 +614,16 @@
       "PaintPixelTests/testTheEllipsisOfOneLineHasTheColorOfTheParagraph": "passed",
       "PaintPixelTests/testTheEllipsisOfTwoLinesHasTheColorOfTheParagraph": "passed",
       "PaintSpanFieldsTests/testEveryFieldIsWhatWasWritten": "passed",
+      "ParagraphBaselineTests/testABoldPartInAHighLine": "passed",
+      "ParagraphBaselineTests/testABoldPartInALineLowerThanItsFont": "passed",
+      "ParagraphBaselineTests/testABoldPartInALowLine": "passed",
+      "ParagraphBaselineTests/testABoldPartOnTheSecondLine": "passed",
+      "ParagraphBaselineTests/testABoldPartWithABackground": "passed",
+      "ParagraphChromiumBaselineTests/testAColoredWordStandsWhereChromiumPutsIt": "passed",
+      "ParagraphJoinedWordTests/testAColoredPartOfAnArabicWordStaysJoined": "passed",
+      "ParagraphJoinedWordTests/testAColoredWordHasRoomInABoxOfItsOwnWidth": "passed",
+      "ParagraphJoinedWordTests/testAWordThatUILabelCutsEndsInTheSignOfTheClamp": "passed",
+      "ParagraphOffsetRootTests/testACutAndAnUncutParagraphKeepTheirLinesBetweenTwoPixels": "passed",
       "PointerEventsNoneTests/testAChildWithAutoOutsideItsParentIsHitAsTheOverflowSays": "passed",
       "PointerEventsNoneTests/testAFieldWithNoneTakesAndKeepsTheFocus": "passed",
       "PointerEventsNoneTests/testAListWithNoneTakesNoTouchWhileItMoves": "passed",
@@ -725,6 +741,7 @@
       "TextBaselineRowsTests/testEachLineIsRoundedOnceAtTwoAndThreePixelsPerPoint": "passed",
       "TextBaselineRowsTests/testTheFirstLineOfAMountedTextIsOnADevicePixel": "passed",
       "TextBaselineRowsTests/testTheLaterLinesOfAMountedTextAreOnADevicePixel": "passed",
+      "TextBaselineRowsTests/testThePiecesFollowTheInsetsAndAreNotPreparedAgain": "passed",
       "TextBaselineRowsTests/testTheUnderlineOfAPlacedPieceIsNotRoundedTwice": "passed",
       "TextEditingTests/testALateClearOfAControlledFieldLeavesTheStateEmptyToo": "passed",
       "TextEditingTests/testAValueSetAfterTheKeyEndsTheSyllableWithoutACompositionEnd": "passed",
@@ -774,6 +791,7 @@
       "TextParityTests/testSingleLineEllipsisDoesNotTruncateSubpixelSnappedWidth": "passed",
       "TextParityTests/testSingleLineHorizontalCentroidMatchesUnquantizedCoreTextAt3x": "passed",
       "TextParityTests/testStreamingTextGrowingFromSingleLineToMultiLineDoesNotClipTopLine": "passed",
+      "TextParityTests/testTextWhoseFontHasNoEllipsisStillEndsInASign": "passed",
       "TextSnappedInsetsTests/testInsetsBeforeATextChangeNothing": "passed",
       "TextSnappedInsetsTests/testTextComparesWithTheInsetsTheViewReallyHas": "passed",
       "UncaughtErrorTests/testAnErrorThrownFromATimerIsReportedAndShown": "passed",
@@ -786,6 +804,28 @@
       "ViewportCommitDuringDragTests/testOpaqueBarCollapseWaitsForTheEndOfTheDrag": "passed",
       "ViewportCommitDuringDragTests/testResizeDuringADragCommitsInThatLayoutPass": "passed",
       "ViewportCommitDuringDragTests/testTransparentBarOverAnEdgeToEdgePageHoldsEnvTopUntilTheEnd": "passed"
+    }
+  },
+  "narrow-text-without-inset-980": {
+    "commit": "669225311503ec4e1f11b1bbf2387f29cf73d814",
+    "files": {
+      "native/uikit/Sources/BakeTextDrawing.swift": "fec44b5e3b597204b619117f2f12fd69a6e75704"
+    },
+    "only": [
+      "NarrowTextTests"
+    ],
+    "expected": {
+      "NarrowTextTests/testABoxThatClipsShowsNothingOutside": "passed",
+      "NarrowTextTests/testACutAddressIsShapedOnce": "passed",
+      "NarrowTextTests/testALabelCutsItsTextAgainWhenThePiecesAreGone": "passed",
+      "NarrowTextTests/testALineWithoutWidthHasOneCharacter": "passed",
+      "NarrowTextTests/testATextThatFitsKeepsTheLabel": "passed",
+      "NarrowTextTests/testAWordThatDoesNotFitBesideThePaddingIsDrawnOutsideTheBox": [
+        "64: nothing draws outside the box"
+      ],
+      "NarrowTextTests/testAWordThatDoesNotFitIsDrawnOutsideTheBox": "passed",
+      "NarrowTextTests/testNarrowLinesBreakAsInChromium": "passed",
+      "NarrowTextTests/testOnlyAPieceThatSticksOutNeedsRoom": "passed"
     }
   }
 }
