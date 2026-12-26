@@ -57,6 +57,7 @@ final class BakeHiddenBarBackSwipe: NSObject, UIGestureRecognizerDelegate {
     return page.animator == nil || !(nav.delegate is BakeNativeRootView)
   }
 
+  // Written out, so no look-up can fail. The price: a question that a later iOS adds gets UIKit's default.
   func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive event: UIEvent) -> Bool {
     original?.gestureRecognizer?(gesture, shouldReceive: event) ?? true
   }
