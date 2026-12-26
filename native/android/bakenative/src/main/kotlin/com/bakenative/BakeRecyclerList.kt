@@ -39,7 +39,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private var itemHeightPx: Int = (64f * density).roundToInt()
     private var horizontal: Boolean = false
 
-    internal val metrics = BakeListMetrics()
+    internal val metrics = BakeListMetrics(pixelDp = 1f / density)
 
     private val pool = BakeListSlots<View, SlotViewHolder>()
     internal val emptyRows = BakeListEmptyRows(metrics, pool, { post(it) }, ::bindRowsAgain) { measureSlots(initial = false) }

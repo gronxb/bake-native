@@ -33,8 +33,14 @@ internal data class ScrollPositionTarget(
  * - `alignToEnd` & `inverted` short-list bottom padding and `adapterPos <-> dataRow` mapping.
  * - `stickyToBottom` auto-follow pin state (24dp bottom threshold).
  * - Scroll-anchor preservation when an above-viewport row changes height dynamically.
+ *
+ * [pixelDp] is the size of one pixel of the screen. A list stands at a whole pixel, so up to that much of a row
+ * can be left at an edge that the app or the reader scrolled it out of.
  */
-internal class BakeListMetrics {
+internal class BakeListMetrics(val pixelDp: Float = 1f) {
+    /** A row with no more than this in view is not in view. A hundredth is for the rounding of floats. */
+    private val edgeDp = max(HEIGHT_EPSILON_DP, pixelDp) + 0.01f
+
     var itemCount: Int = 0
         private set
 
@@ -526,14 +532,14 @@ internal class BakeListMetrics {
     private fun pushesContent(row: Int, top: Float, bottom: Float, scroll: Float): Boolean {
         // A row without a height at the edge where the list starts is not in view, unless the list is at its start.
         if (top == bottom) {
-            if (!holdsLowerEdge) return scroll > 0f && top <= scroll + 0.5f
+            if (!holdsLowerEdge) return scroll > 0f && top <= scroll + edgeDp
             return maxScrollDp() - scroll <= 0.5f || bottom < scroll + viewportExtentDp - 0.5f
         }
         // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
         if (holdsLowerEdge) return bottom <= scroll + viewportExtentDp + 0.5f
         // The estimate of a row was never on the screen, so its first height moves nothing below it.
         // A row that grows later keeps its own top, where it is the first one in view.
-        return top < scroll && !(isMeasured(row) && bottom > scroll)
+        return top < scroll && !(isMeasured(row) && bottom > scroll + edgeDp)
     }
 
     private fun setMeasuredExtentInternal(dataRow: Int, newExtentDp: Float, oldExtentDp: Float) {
