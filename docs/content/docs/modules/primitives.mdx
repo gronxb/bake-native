@@ -145,12 +145,12 @@ export async function saveNote(body: string) {
 Call `saveNote('Hello')` from an event handler. The result should be `Hello`.
 On the web, files live in memory for the current page.
 
-The module works with files in the app's folders and at any path that the app may open, such as a picked file:
+The module works with files in the app's folders and at any path that the app may open. Pass a picked `uri` to `toTempFile` first, as in [Pick a photo or document](#activity-result):
 
 - iOS and Android limit which paths these are.
-- On macOS and Windows, a call can read, write and delete every file that the user can. Check a path that comes from outside your app.
+- On Windows, and on macOS without a sandbox, a call can read, write and delete every file that the user can. Check a path that comes from outside your app.
 
-From version 2.1.0 of this module, a `file://` URI is a URL on every target. Encode a file name before you add it to a folder:
+From version 2.1.0 of this module, a `file://` URI is a URL on every target. Encode a file name before you add it to a `file://` folder:
 
 ```ts title="src/reports.ts"
 import { FileSystem } from '../native/file-system/FileSystem.native';
@@ -165,13 +165,15 @@ export async function readReports() {
 
 The result is `['Done']`. A `file://` URI with a raw `#` or `?` fails with `E_ARGUMENT`: write `%23` or `%3F`.
 
-On Windows, a file with a network path, such as `\\nas\files\a.txt`, has that path as its `uri`. Check for `file:` before you parse it as a URL.
+On Windows, a file with a network path, such as `\\nas\files\a.txt`, has that path as its `uri`. Check for `file:` before you parse it as a URL. In such a folder, add `\` and the name, not encoded.
 
 Windows also reads some names as another file. A `file://` URI with such a name fails with `E_ARGUMENT` there:
 
 - a dot or a space at the end: `a.` means `a`
 - a colon: `a:b` means a part of `a`
-- a device: `NUL` and `NUL.txt`
+- a device, with or without an ending: `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1` to `COM9` and `LPT1` to `LPT9`
+
+The `uri` of such a file is its plain path. Pass it to no call: Windows reads the path as the other file too, so `delete` can remove `a` instead of `a.`.
 
 From version 2.0.0 of this module, each app has its own folders on a desktop. The constants hold them as `file://` URIs:
 
