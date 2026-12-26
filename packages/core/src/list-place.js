@@ -35,12 +35,12 @@ export function rowThatStays(edits, first, last, fromLastRow = false, isEmpty = 
   return null;
 }
 
-/** The scroll offset that keeps the place in a list of equally high rows that starts at its top. */
-export function offsetForRows(prev, next, keyOf, itemHeight, offset, viewportHeight) {
+/** The scroll offset that keeps the place in a list of equally high rows that starts at its top, with its padding. */
+export function offsetForRows(prev, next, keyOf, itemHeight, offset, viewportHeight, above = 0, below = 0) {
   if (!(offset > 0) || prev === next || !prev.length || !(viewportHeight > 0)) return offset;
-  const first = Math.floor(offset / itemHeight);
-  const last = Math.min(prev.length, Math.ceil((offset + viewportHeight) / itemHeight)) - 1;
+  const first = Math.max(0, Math.floor((offset - above) / itemHeight));
+  const last = Math.min(prev.length, Math.ceil((offset - above + viewportHeight) / itemHeight)) - 1;
   const row = rowThatStays(listRowEdits(prev, next, keyOf, last + 1), first, last);
   const target = row ? offset + (row[1] - row[0]) * itemHeight : offset;
-  return Math.max(0, Math.min(next.length * itemHeight - viewportHeight, target));
+  return Math.max(0, Math.min(above + next.length * itemHeight + below - viewportHeight, target));
 }

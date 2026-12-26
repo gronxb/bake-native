@@ -67,6 +67,21 @@ function collectScrollCandidates(node, doc, win) {
   return out;
 }
 
+/** The padding above and below the rows of a List that scrolls inside itself, in px. */
+export function readWebListPadding(node) {
+  const style = node.ownerDocument?.defaultView?.getComputedStyle?.(node);
+  return { above: parseFloat(style?.paddingTop) || 0, below: parseFloat(style?.paddingBottom) || 0 };
+}
+
+/** Gives a timeline layout the viewport and the padding that its element has now. Whether one of them changed. */
+export function syncTimelineViewport(node, layout) {
+  const height = node.clientHeight || 0;
+  const { above, below } = readWebListPadding(node);
+  if (height === layout.viewportHeight && above === layout.paddingTop && below === layout.paddingBottom) return false;
+  layout.setViewport(height, above, below);
+  return true;
+}
+
 /**
  * Measure a virtualized `<List>`'s scroll viewport (`top`, `y`, `height`) relative to `scroller`
  * (the list itself when `scrollInside`, an ancestor scrolling element, or `window`).
@@ -75,7 +90,7 @@ export function readWebScrollViewport(node, scroller, winArg) {
   const win = winArg ?? node?.ownerDocument?.defaultView;
   if (!node || !win) return { top: 0, y: 0, height: 0 };
   if (scroller === node) {
-    return { top: 0, y: node.scrollTop || 0, height: node.clientHeight || 0 };
+    return { top: readWebListPadding(node).above, y: node.scrollTop || 0, height: node.clientHeight || 0 };
   }
   if (!scroller || scroller === win) {
     const y = win.scrollY || 0;
@@ -163,7 +178,8 @@ export function createWebListViewportObserver(node, scrollInside, onChange, pool
       // Content that got shorter has already cut the offset. The last reading is from before.
       const cut = node.scrollTop >= node.scrollHeight - node.clientHeight;
       const from = cut ? Math.max(node.scrollTop, seen.y) : node.scrollTop;
-      const to = offsetForRows(rows, data, keyOf, itemHeight, from, node.clientHeight);
+      const { above, below } = readWebListPadding(node);
+      const to = offsetForRows(rows, data, keyOf, itemHeight, from, node.clientHeight, above, below);
       if (Math.abs(node.scrollTop - to) > 0.5) node.scrollTop = to;
     }
     rows = data;

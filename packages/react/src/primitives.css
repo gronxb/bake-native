@@ -29,13 +29,21 @@
     font: inherit; color: inherit; margin: 0;
     padding: 0; text-align: start; display: flex; flex-direction: column; box-sizing: border-box;
   }
-  /* The web List reserves its scroll range without inserting a child. */
-  :where(.bake-view[data-bake-virtual])::after {
-    content: ""; display: block; width: 1px; height: var(--bake-virtual-height, 0px); flex-shrink: 0;
-  }
   /* Keep View in sync with VIEW_UA_DECLARATIONS. */
   :where(bake-container, .bake-view, .bn-view) {
     display: flex; flex-direction: column; box-sizing: border-box;
+  }
+  /* A web List that scrolls inside itself. Its rows are placed absolutely in one grid cell, which is the box inside
+     the padding. The cell is as high as all the rows, without inserting a child, and an alignment of the app does
+     not move it. */
+  :where(.bake-view[data-bake-virtual]) {
+    display: grid; grid-template: auto / minmax(0, 1fr); align-content: start !important; box-sizing: border-box;
+  }
+  :where(.bake-view[data-bake-virtual])::after {
+    content: ""; display: block; grid-area: 1 / 1; width: 1px; height: var(--bake-virtual-height, 0px); flex-shrink: 0;
+  }
+  :where(.bake-view[data-bake-virtual] > [data-bake-slot]) {
+    grid-area: 1 / 1 / 2 / 2;
   }
   :where(bake-text:not(bake-text bake-text), .bake-text) {
     display: block; box-sizing: border-box;
