@@ -5,6 +5,23 @@ use std::fmt;
 
 // MARK: - Element protocol
 
+/// The siblings before or after a node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Before,
+    After,
+}
+
+impl Side {
+    /// The items of a whole child list, from its end on this side inwards.
+    pub fn from_outside<I: DoubleEndedIterator>(self, mut list: I) -> impl Iterator<Item = I::Item> {
+        std::iter::from_fn(move || match self {
+            Side::Before => list.next(),
+            Side::After => list.next_back(),
+        })
+    }
+}
+
 /// A node of the host tree that selectors are matched against.
 ///
 /// Implement it on a cheap, clonable handle (an index into an arena, an `Rc`, a reference).
@@ -28,9 +45,15 @@ pub trait CssElement: Clone {
     fn previous_sibling(&self) -> Option<Self>;
     /// Next *element* sibling.
     fn next_sibling(&self) -> Option<Self>;
-    /// First *element* child (what `:has()` searches; required so a host cannot leave it
+    /// All *element* siblings on one side, the outermost first: they start at an end of the parent's list and stop at
+    /// this node. So a look at the end is one read, and a whole pass never searches for a place in the list.
+    ///
+    /// The node must be in the list of its parent. For one that is not, the walk never meets it and gives the whole list.
+    /// A node without a parent has no siblings.
+    fn siblings(&self, side: Side) -> impl Iterator<Item = Self>;
+    /// All *element* children (what `:has()` searches; required so a host cannot leave it
     /// unmatched by default).
-    fn first_child(&self) -> Option<Self>;
+    fn children(&self) -> impl Iterator<Item = Self>;
     /// Interaction state: what `:hover`, `:active`, `:focus`, `:focus-visible` and
     /// `:focus-within` match. Empty by default (a tree without input).
     fn state(&self) -> ElementState {

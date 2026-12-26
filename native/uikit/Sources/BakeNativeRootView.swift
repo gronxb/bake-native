@@ -89,6 +89,8 @@ public final class BakeNativeRootView: UIView {
   var syncedBars: BakeBarInputs?
   /// Incremented only when the core is asked about a page (tests: zero on other commits).
   var pageLookCalls = 0
+  /// How often the core was told the page's light or dark style, scale and direction.
+  var environmentCalls = 0
   /// Incremented when the look of a bar is worked out (tests: zero on commits that change none).
   var barLookCalls = 0
   let touchStream = BakeTouchStream()
@@ -284,8 +286,8 @@ public final class BakeNativeRootView: UIView {
   var savedSystemChrome: SavedSystemChrome?
   /// The style the host gave this view, while a dark page makes it dark (`setDarkTraits`).
   var styleBeforeDarkPage: UIUserInterfaceStyle?
-  var windowTraitObservation: AnyObject?
-  weak var observedTraitWindow: UIWindow?
+  let windowWatch = BakeTraitWatch()
+  let aboveWatch = BakeTraitWatch()
   var chromeSyncSuspended: Bool = false
   var lastAppliedHeaderSpec: BakeHeaderSpec?
   var lastAppliedHeaderStyle: BakeBarStyle = .system
@@ -420,7 +422,8 @@ public final class BakeNativeRootView: UIView {
   /// while the bundle ran, from an event, a timer, an animation frame or a settled promise. It is
   /// always logged; this hook gets it too.
   public var onUncaughtError: ((String) -> Void)?
-  /// Show uncaught errors over the page (default: debug builds), so a failure is not a blank screen.
+  /// Show uncaught errors over the page. The default is on only in a debug build of this framework.
+  /// The published one is a release build, so an app sets this itself under its own `#if DEBUG`.
   #if DEBUG
   public var showsUncaughtErrors = true
   #else
@@ -469,6 +472,7 @@ public final class BakeNativeRootView: UIView {
         chromeSyncSuspended = false
       }
       BakeReadyQueue.shared.drain()
+      askStyleAroundAgain()
       handleEnvironmentFontScaleChange()
       updateSafeAreaAndLayoutIfNeeded()
       if bounds.width > 0 && pendingDeferredHermes {
@@ -478,6 +482,11 @@ public final class BakeNativeRootView: UIView {
     } else {
       restoreSavedSystemChrome()
     }
+  }
+
+  public override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    if window != nil { askStyleAroundAgain() }
   }
 
   public override func safeAreaInsetsDidChange() {

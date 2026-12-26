@@ -421,11 +421,16 @@ test('target filtering omits unselected native hosts, scripts, and screens packa
     const registration = source.indexOf('rootView.registerModule(module)');
     assert.ok(registration >= 0 && registration < source.indexOf('rootView.loadBundle'), host);
   }
-  assert.match(readFileSync(join(mobileApp, 'ios/App/App.swift'), 'utf8'), /isNavigationBarHidden\s*=\s*true/);
+  const appSwift = readFileSync(join(mobileApp, 'ios/App/App.swift'), 'utf8');
+  assert.match(appSwift, /isNavigationBarHidden\s*=\s*true/);
   // Under a visible bar UIKit asks the navigation controller for the status bar style, not the screen.
-  const app = readFileSync(join(mobileApp, 'ios/App/App.swift'), 'utf8');
-  assert.match(app, /childForStatusBarStyle: UIViewController\? \{ topViewController \}/);
-  assert.doesNotMatch(app, /[^\w]UINavigationController\(rootViewController/);
+  assert.match(appSwift, /childForStatusBarStyle: UIViewController\? \{ topViewController \}/);
+  assert.doesNotMatch(appSwift, /[^\w]UINavigationController\(rootViewController/);
+  // The framework from npm is a release build, so only the app can ask for the error panel, and only in debug.
+  const panel = [...appSwift.matchAll(/^\s*#if DEBUG\n\s*rootView\.showsUncaughtErrors = true\n\s*#endif$/gm)];
+  assert.equal(panel.length, 1);
+  assert.equal(appSwift.match(/showsUncaughtErrors/g)?.length, 1);
+  assert.ok(panel[0].index < appSwift.indexOf('rootView.loadBundle'));
   const mobilePkg = JSON.parse(readFileSync(join(mobileApp, 'package.json'), 'utf8'));
   for (const target of ['ios', 'android']) {
     assert.equal(mobilePkg.scripts[target], `bake run ${target}`);

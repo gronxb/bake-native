@@ -186,6 +186,7 @@ test('lowercase pass-through tags preserve the direct $ signal host template', a
     'ELEMENT_API',
     'HOST_TEMPLATES',
     'CANVAS',
+    'MATCH_MEDIA',
     'MEDIA',
     'PAGE_ELEMENTS',
     'PHASE_TIMINGS',

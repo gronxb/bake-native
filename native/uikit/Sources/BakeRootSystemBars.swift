@@ -159,9 +159,9 @@ extension BakeNativeRootView {
     }
     setDarkTraits(style == .dark)
     if style == .dark {
-      registerWindowTraitObserverIfNeeded()
+      watchStyleAround()
     } else {
-      unregisterWindowTraitObserver()
+      stopWatchingStyleAround()
     }
 
     if !isHostingExternalHeader {

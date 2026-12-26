@@ -4,7 +4,7 @@
 //   Part 2: host-runtime.js's native ViewRef (SignalViewRef), loaded with the compile-time flags
 //           `bake build` defines; the session's node lookup is stubbed for element id 42.
 //   node docs/design/view-ref/probe.mjs
-for (const k of ['CANVAS', 'DEV', 'DIALOGS', 'ELEMENT_API', 'FRAME_EXCLUDED', 'MEDIA', 'PAGE_ELEMENTS', 'PHASE_TIMINGS',
+for (const k of ['CANVAS', 'DEV', 'DIALOGS', 'ELEMENT_API', 'FRAME_EXCLUDED', 'MATCH_MEDIA', 'MEDIA', 'PAGE_ELEMENTS', 'PHASE_TIMINGS',
   'POPOVER', 'VISIBILITY', 'WEB_CRYPTO', 'WEB_FETCH'])
   Reflect.set(globalThis, `__BAKE_${k}__`, false);
 Reflect.set(globalThis, '__BAKE_VIEW_REF__', true);

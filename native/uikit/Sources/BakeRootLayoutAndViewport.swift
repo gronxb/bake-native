@@ -314,31 +314,35 @@ extension BakeNativeRootView {
     return traitCollection.userInterfaceStyle
   }
 
-  func registerWindowTraitObserverIfNeeded() {
+  /// A dark page makes this view dark, so its own traits say nothing of the style around it. The window tells of
+  /// a system switch, and the view above of a style that a controller or a view around the page gets.
+  func watchStyleAround() {
     guard #available(iOS 17.0, *) else { return }
-    guard let win = window ?? savedSystemChrome?.viewController?.viewIfLoaded?.window else { return }
-    if observedTraitWindow === win && windowTraitObservation != nil { return }
-    unregisterWindowTraitObserver()
-    observedTraitWindow = win
-    windowTraitObservation = win.registerForTraitChanges(
-      [UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]
-    ) { [weak self] (_: UIWindow, _) in
-      MainActor.assumeIsolated {
+    if let window = window ?? savedSystemChrome?.viewController?.viewIfLoaded?.window {
+      windowWatch.watch(window, [UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) {
+        [weak self] in
         self?.handleEnvironmentColorAppearanceChange()
         self?.handleEnvironmentFontScaleChange()
       }
     }
+    if let superview {
+      aboveWatch.watch(superview, [UITraitUserInterfaceStyle.self]) { [weak self] in
+        self?.handleEnvironmentColorAppearanceChange()
+      }
+    }
   }
 
-  func unregisterWindowTraitObserver() {
-    if #available(iOS 17.0, *),
-       let win = observedTraitWindow,
-       let token = windowTraitObservation as? UITraitChangeRegistration
-    {
-      win.unregisterForTraitChanges(token)
-    }
-    windowTraitObservation = nil
-    observedTraitWindow = nil
+  /// This view is at another place, or back in a window, and UIKit told it nothing of the style there. A dark page
+  /// watches the view above it from now on, also when nothing else makes the bars sync.
+  func askStyleAroundAgain() {
+    guard doc != nil else { return }
+    if styleBeforeDarkPage != nil { watchStyleAround() }
+    handleEnvironmentColorAppearanceChange()
+  }
+
+  func stopWatchingStyleAround() {
+    windowWatch.stop()
+    aboveWatch.stop()
   }
 
   func handleEnvironmentColorAppearanceChange() {
@@ -400,6 +404,7 @@ extension BakeNativeRootView {
       Self.cachedLocaleIdentifier.withCString { locPtr in
         doc.use { core in bake_native_doc_set_environment(core, dark, scale, rtl, locPtr, strlen(locPtr)) }
       }
+      environmentCalls += 1
     }
     if fontChanged {
       lastEnvFontScale = fontScale

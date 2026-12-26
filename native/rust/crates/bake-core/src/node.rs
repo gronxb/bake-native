@@ -60,6 +60,9 @@ pub enum ListSlotBinding {
     Bound { row: u32, offset: Option<(f32, f32)> },
 }
 
+/// The attribute of a `List` that scrolls with its page.
+pub(crate) const VIRTUAL_LIST_ATTR: &str = "data-bake-virtual";
+
 /// What moves with a box that follows the keyboard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum KeyboardCarries {
@@ -91,7 +94,10 @@ pub struct Node {
     // CSS selector inputs (only consulted when stylesheets are loaded)
     pub id: Option<String>,
     pub classes: Vec<String>,
+    /// Only [`Node::set_attr`] writes them.
     pub attributes: Vec<(String, String)>,
+    /// Whether [`VIRTUAL_LIST_ATTR`] is set. Every node is asked for its reading order, so the name is not looked up there.
+    pub(crate) is_virtual_list: bool,
     pub element_state: ElementState,
     /// Cached `bake-css` computed style when stylesheets are active on the document.
     pub generated: Option<GeneratedKind>,
@@ -141,6 +147,8 @@ pub struct Node {
     pub relational_key: Option<u64>,
     pub scroll_x: f32,
     pub scroll_y: f32,
+    /// How far the last layout let a scroll view scroll. Without one, any offset from 0 on was inside.
+    pub(crate) scroll_limit: (f32, f32),
     /// Binding state of a virtualized `<List>` slot reported by its native host recycler.
     pub list_slot_binding: ListSlotBinding,
     /// Virtualized scroll content extent `(width, height)` reported by a `<List>` host recycler.
@@ -227,6 +235,7 @@ impl Node {
             id: None,
             classes: Vec::new(),
             attributes: Vec::new(),
+            is_virtual_list: false,
             element_state: ElementState::NONE,
             generated: None,
             pending_pseudo_css: None,
@@ -256,6 +265,7 @@ impl Node {
             relational_key: None,
             scroll_x: 0.0,
             scroll_y: 0.0,
+            scroll_limit: (f32::INFINITY, f32::INFINITY),
             list_slot_binding: ListSlotBinding::Default,
             list_content_extent: None,
             handlers: 0,
@@ -290,6 +300,11 @@ impl Node {
         self.generated.is_some()
     }
 
+    /// Whether selectors see this node among the children of its parent: an element, and no string.
+    pub(crate) fn is_sibling(&self) -> bool {
+        !self.is_generated() && !crate::doc::is_text_run(self)
+    }
+
     pub fn list_slot_row(&self) -> Option<u32> {
         match self.list_slot_binding {
             ListSlotBinding::Bound { row, .. } => Some(row),
@@ -319,6 +334,9 @@ impl Node {
         } else {
             std::borrow::Cow::Owned(name.to_ascii_lowercase())
         };
+        if key == VIRTUAL_LIST_ATTR {
+            self.is_virtual_list = value.is_some();
+        }
         if let Some(pos) = self.attributes.iter().position(|(k, _)| k == key.as_ref()) {
             match value {
                 Some(v) => {
