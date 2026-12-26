@@ -25,6 +25,7 @@ class Box extends EventTarget {
   writes: string[] = [];
   children: Box[] = [];
   parentElement: Box | null = null;
+  shadowRoot: Box | null = null;
   listeners: string[] = [];
   get parentNode() {
     return this.parentElement;
@@ -36,7 +37,20 @@ class Box extends EventTarget {
     return {
       createElement: () => new Box(),
       defaultView: {
-        getComputedStyle: (box: Box) => ({ flexDirection: 'column', rowGap: 'normal', ...box.style }),
+        PointerEvent: class extends Event {
+          pointerId: number;
+          constructor(type: string, init: { pointerId: number; bubbles: boolean }) {
+            super(type, init);
+            this.pointerId = init.pointerId;
+          }
+        },
+        getComputedStyle: (box: Box) => ({
+          display: 'flex',
+          flexDirection: 'column',
+          rowGap: 'normal',
+          ...box.style,
+          overscrollBehaviorY: box.style.overscrollBehaviorY || 'auto',
+        }),
       },
     };
   }
@@ -54,6 +68,9 @@ class Box extends EventTarget {
     return child;
   }
   appendChild = (child: Box) => this.insertBefore(child, null);
+  append = this.appendChild;
+  prepend = (child: Box) => this.insertBefore(child, this.firstChild);
+  attachShadow = () => (this.shadowRoot = new Box());
   remove() {
     if (this.parentElement) this.parentElement.children.splice(this.parentElement.children.indexOf(this), 1);
     this.parentElement = null;
@@ -94,7 +111,7 @@ function attach(box: Box, props: { refreshing?: boolean; onRefresh?: () => void 
   return pull;
 }
 
-const spinnerOf = (box: Box) => box.children.find((child) => child.style.position === 'sticky');
+const spinnerOf = (box: Box) => box.shadowRoot!.children.find((child) => child.style.position === 'sticky');
 
 function looks(box: Box) {
   const place = spinnerOf(box);
@@ -162,10 +179,38 @@ test('only a box with onRefresh can stop a scroll', () => {
   const pull = attach(box, { refreshing: true });
   expect([box.listeners, box.style.overscrollBehaviorY]).toEqual([[], undefined]);
   pull.update({ refreshing: true, onRefresh() {} });
-  expect(box.listeners.sort()).toEqual(['touchcancel', 'touchend', 'touchmove', 'touchstart']);
+  expect(box.listeners.sort()).toEqual(['pointerdown', 'touchcancel', 'touchend', 'touchmove', 'touchstart']);
   expect(box.style.overscrollBehaviorY).toBe('contain');
   pull.update({ refreshing: true });
-  expect([box.listeners, box.style.overscrollBehaviorY]).toEqual([[], '']);
+  expect([box.listeners, box.style.overscrollBehaviorY]).toEqual([[], undefined]);
+});
+
+test('the app keeps its own overscroll-behavior', () => {
+  const during = (own: string, changed?: string) => {
+    const box = inside(null);
+    box.style.overscrollBehaviorY = own;
+    const pull = attach(box, { onRefresh() {} });
+    const seen = box.style.overscrollBehaviorY;
+    if (changed) box.style.overscrollBehaviorY = changed;
+    pull.disconnect();
+    return [seen, box.style.overscrollBehaviorY];
+  };
+  expect(during('')).toEqual(['contain', '']);
+  expect(during('auto')).toEqual(['contain', 'auto']);
+  expect(during('none')).toEqual(['none', 'none']);
+  expect(during('contain')).toEqual(['contain', 'contain']);
+  // A commit of the app writes its new value while ours is there.
+  expect(during('', 'none')).toEqual(['contain', 'none']);
+});
+
+test('the children of the box stay the renderer’s, also when it attaches again', () => {
+  const box = inside(null);
+  const row = inside(box);
+  attach(box, { refreshing: true }).disconnect();
+  const pull = attach(box, { refreshing: true });
+  expect([box.children, box.shadowRoot!.children.length]).toEqual([[row], 2]);
+  pull.disconnect();
+  expect([box.children, box.shadowRoot!.children.length]).toEqual([[row], 1]);
 });
 
 test('a pull stops the scroll, any other touch does not', () => {
@@ -182,6 +227,25 @@ test('a pull stops the scroll, any other touch does not', () => {
   expect(drag(5, 0, 10)).toEqual([false, false]);
   // The browser scrolls already and keeps the touch.
   expect(drag(0, 0, 10, false)).toEqual([false, false]);
+});
+
+test('a pull ends the press under the finger once, any other touch leaves it', () => {
+  const cancels = (...moves: [number, number][]) => {
+    const box = inside(null);
+    const row = inside(box);
+    attach(box, { onRefresh() {} });
+    const heard: unknown[] = [];
+    row.addEventListener('pointercancel', (event: any) => heard.push([event.pointerId, event.bubbles]));
+    box.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerId: 7 }));
+    send(row, 'touchstart', [at(0, 0)]);
+    for (const [x, y] of moves) send(row, 'touchmove', [at(x, y)]);
+    send(row, 'touchend');
+    return heard;
+  };
+  expect(cancels([0, 20], [0, 40], [0, 200])).toEqual([[7, true]]);
+  expect(cancels()).toEqual([]);
+  expect(cancels([20, 10], [20, 200])).toEqual([]);
+  expect(cancels([0, -10], [0, 200])).toEqual([]);
 });
 
 test('a second finger ends the pull', () => {

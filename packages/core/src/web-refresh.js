@@ -39,6 +39,15 @@ function ownerOf(target) {
   return pullOwner(scrollers)?.element;
 }
 
+/**
+ * Where the spinner goes: a shadow tree around the content. The box's own children belong to the renderer, and the app's
+ * `:first-child` or `> * + *` rules count them. A shadow root cannot be taken off again, so a later attach finds it.
+ */
+function treeOf(box) {
+  if (!box.shadowRoot) box.attachShadow({ mode: 'open' }).append(box.ownerDocument.createElement('slot'));
+  return box.shadowRoot;
+}
+
 function createSpinner(box) {
   const { ownerDocument: document } = box;
   // It stands at the top of the box's area whatever is scrolled, below a safe area, and takes no room there.
@@ -52,9 +61,11 @@ function createSpinner(box) {
     zIndex: '1',
     flex: 'none',
     alignSelf: 'stretch',
-    order: '-1',
+    // The top of a reversed column is its end.
+    order: style.flexDirection === 'column-reverse' ? '9999' : '-9999',
     height: '0',
-    marginBottom: `-${parseFloat(style.rowGap) || 0}px`,
+    // A gap before the first row is only there in a flex box.
+    marginBottom: `-${(style.display.endsWith('flex') && parseFloat(style.rowGap)) || 0}px`,
     pointerEvents: 'none',
   });
   const { borderWidth, ...look } = webSpinnerStyle(SIDE);
@@ -87,7 +98,7 @@ function createSpinner(box) {
       place.setAttribute(loads ? 'aria-busy' : 'aria-hidden', 'true');
       place.removeAttribute(loads ? 'aria-hidden' : 'aria-busy');
     },
-    show: () => place.parentNode !== box && box.insertBefore(place, box.firstChild),
+    show: () => place.parentNode || box.shadowRoot.prepend(place),
     remove() {
       stop?.();
       place.remove();
@@ -103,9 +114,14 @@ export function attachWebRefresh(box, commit) {
   const state = createRefresh(false, false);
   let props = { refreshing: false, onRefresh: undefined };
   let start = null;
+  // The `pointerdown` of the touch, until a pull ends its press.
+  let pointer = null;
   let spinner = null;
   let gone = false;
+  // The app's own inline `overscroll-behavior-y` while ours is there.
+  let kept = null;
   states.set(box, state);
+  treeOf(box);
 
   function draw() {
     const now = gone ? 0 : shows(state);
@@ -119,6 +135,16 @@ export function attachWebRefresh(box, commit) {
     spinner.draw(now);
   }
 
+  /** A pull tells what is under the finger the same as a scroll of the browser: no press, no long press. */
+  function endPress(target) {
+    const down = pointer;
+    pointer = null;
+    if (down) target.dispatchEvent(new box.ownerDocument.defaultView.PointerEvent('pointercancel', down));
+  }
+
+  const onDown = (event) => {
+    pointer = event;
+  };
   const onStart = (event) => {
     const [finger] = event.touches;
     if (event.touches.length > 1) cancel(state);
@@ -136,6 +162,7 @@ export function attachWebRefresh(box, commit) {
     if (event.cancelable) move(state, finger.clientX - start.x, finger.clientY - start.y);
     else cancel(state);
     if (state.pull !== null) event.preventDefault();
+    if (state.pull > 0) endPress(event.target);
     draw();
   };
   const onEnd = () => {
@@ -157,12 +184,19 @@ export function attachWebRefresh(box, commit) {
 
   function listen(on) {
     const change = on ? 'addEventListener' : 'removeEventListener';
+    box[change]('pointerdown', onDown, { capture: true });
     box[change]('touchstart', onStart, { passive: true });
     // Not passive, as a pull stops the scroll. So a box without `onRefresh` must not have it.
     box[change]('touchmove', onMove, { passive: false });
     box[change]('touchend', onEnd);
     box[change]('touchcancel', onCancel);
-    box.style.overscrollBehaviorY = on ? 'contain' : '';
+    if (on && styleOf(box).overscrollBehaviorY === 'auto') {
+      kept = box.style.overscrollBehaviorY;
+      box.style.overscrollBehaviorY = 'contain';
+    } else if (!on && kept !== null) {
+      if (box.style.overscrollBehaviorY === 'contain') box.style.overscrollBehaviorY = kept;
+      kept = null;
+    }
   }
 
   return {
