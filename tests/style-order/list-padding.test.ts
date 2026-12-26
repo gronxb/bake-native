@@ -35,7 +35,7 @@ const cases = measured.filter(
   (c) => !c.across && c.sticky === undefined && c.name !== 'not at its end, more padding below',
 );
 
-const list = `<List {...p.list} style={p.style} data={p.data} keyExtractor={(row) => row.id} overscan={5}
+const list = `<List {...p.list} className={p.className} style={p.style} data={p.data} keyExtractor={(row) => row.id} overscan={5}
   renderItem={({ item }) => <Row item={item}/>}/>`;
 const APPS = {
   react: `import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom'; import { List, View } from '@bake-native/react';
@@ -65,7 +65,7 @@ const styleOf = (c: Case, padding: Case['padding'] = c.padding) => ({
   borderStyle: 'solid',
   scrollbarWidth: 'none',
   ...(padding === 'inline-start'
-    ? { paddingInlineStart: 40 }
+    ? {}
     : { paddingTop: padding[0], paddingRight: padding[1], paddingBottom: padding[2], paddingLeft: padding[3] }),
 });
 const rowsOf = (count: number) => Array.from({ length: count }, (_, i) => ({ id: 'r' + i, height: 50 }));
@@ -84,7 +84,8 @@ async function history([c, listProps, styles, data]: any): Promise<any> {
   const extra = listProps.plain ? {} : { ref: handle, onScroll: (e: any) => (event = { ...e }) };
   const { plain, ...own } = listProps;
   let style = styles[0];
-  const render = () => app.render({ list: { ...own, ...extra }, style, data });
+  const className = c.padding === 'inline-start' ? 'inline-start' : undefined;
+  const render = () => app.render({ list: { ...own, ...extra }, className, style, data });
   render();
   const node = box.querySelector('[role=list]') as HTMLElement;
   const look = async () => {
@@ -132,7 +133,8 @@ for (const name of ['react', 'octane'] as const)
     let still: any;
     let server: (props: object) => string;
     const css = read(`packages/${name}/src/primitives.css`);
-    const html = (body: string) => `<style>${css} body { margin: 0; width: 400px }</style><body>${body}</body>`;
+    const html = (body: string) =>
+      `<style>${css} body { margin: 0; width: 400px } .inline-start { padding-inline-start: 40px }</style><body>${body}</body>`;
     beforeAll(async () => {
       browser = await chromium.launch();
       page = await browser.newPage();
