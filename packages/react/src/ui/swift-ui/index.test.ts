@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { createElement as h, useState } from 'react';
 import { reactChecks } from '../../../compiler/compiler.ts';
+import { SWIFT_UI_COMPONENTS } from './scope.js';
 import { reactRenderer } from '../../native-reconciler.js';
 import {
   BottomSheet,
@@ -20,6 +21,12 @@ import {
   padding,
 } from '@bake-native/react/ui/swift-ui';
 import * as SwiftUI from '@bake-native/react/ui/swift-ui';
+
+test('the build knows every exported SwiftUI component', () => {
+  const exported = Object.keys(SwiftUI).filter((name) => /^[A-Z]/.test(name));
+  assert.ok(exported.length > 30);
+  assert.deepEqual(Object.keys(SWIFT_UI_COMPONENTS).sort(), exported.sort());
+});
 
 test('SwiftUI arrangement forwards the style, axes and both child views', () => {
   function TwoPanes() {

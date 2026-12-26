@@ -92,7 +92,7 @@ describe('the folders of a desktop app', () => {
   test('no two folders of the table are one, and only a sandboxed app has a folder of the user', () => {
     for (const { name, sandboxed, expected } of [...MAC_CASES, ...WINDOWS_CASES]) {
       const old = ['shared', 'oldKeyValues'];
-      const own = Object.entries(expected).flatMap(([key, path]) => (old.includes(key) ? [] : [path as string]));
+      const own = Object.entries(expected).flatMap(([key, path]) => (old.includes(key) || path === null ? [] : [path]));
       assert.equal(new Set(own).size, own.length, name);
       if (!sandboxed) for (const path of own) assert.match(path, /com\.example\.one|no-id-42/, name);
     }

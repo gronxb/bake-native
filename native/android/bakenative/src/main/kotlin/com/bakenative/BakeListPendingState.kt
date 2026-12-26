@@ -84,6 +84,21 @@ internal class BakeListPendingState {
     var lastRows = 0
         private set
     private var lastIndex = 0
+    private var lastQueuedIndex = 0
+
+    /** The last wish wins: an index that still waits is gone. */
+    fun queueOffset(xDp: Float, yDp: Float, animated: Boolean) {
+        next.indexSeq = 0
+        next.offset(xDp, yDp, animated)
+    }
+
+    /** A number that comes again counts for other rows. It is no new wish, so it only replaces an index that still waits. */
+    fun queueIndex(seq: Int, target: Int, animated: Boolean) {
+        if (seq <= 0 || seq == lastQueuedIndex && next.indexSeq != seq) return
+        if (seq != lastQueuedIndex) next.hasOffset = false
+        lastQueuedIndex = seq
+        next.index(seq, target, animated)
+    }
 
     fun acceptRows(seq: Int): Boolean {
         if (seq <= 0 || seq == lastRows) return false

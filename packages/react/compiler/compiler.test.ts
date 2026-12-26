@@ -284,7 +284,7 @@ describe('react compiler fail-closed checks', () => {
       import { View } from '@bake-native/react';
       export function App({ active }: { active: boolean }) {
         const badStyle = useMemo(() => {
-          if (active) return { backdropFilter: 'blur(4px)' };
+          if (active) return { backfaceVisibility: 'hidden' };
           return { opacity: 1 };
         }, [active]);
         return <View style={badStyle} />;
@@ -1006,4 +1006,23 @@ test.each(guardCases)('ref guard $name on $target, live=$live', async ({ body, t
     result.errors.map((e) => [e.id, e.subject]),
     live ? [['element-ref-member', 'matches']] : [],
   );
+});
+
+test('an app component hands a style with CSS properties on to a View', async () => {
+  const { errors } = await checkJsx(`
+import { useState } from 'react';
+import { Pressable, View as Base, type ViewProps } from '@bake-native/react';
+function View({ style, ...props }: ViewProps) {
+  return <Base {...props} style={style} />;
+}
+export default function App() {
+  const [on, setOn] = useState(false);
+  return (
+    <Pressable onPress={() => setOn(!on)}>
+      <View style={[{ flex: 1 }, on && ({ touchAction: 'pan-y' } as object)]} />
+      <Base style={{ boxShadow: '0 1px 2px red', color: 'red' }} />
+    </Pressable>
+  );
+}`);
+  assert.deepEqual(errors, []);
 });
