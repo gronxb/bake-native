@@ -14,7 +14,7 @@ const { ActivityIndicator, CustomView, ScrollView, Switch, TextInput, defineCust
   await import('./components.js');
 const { createMockHost, createSignalSession, HANDLER_BUTTON, HANDLER_PRESS, HANDLER_PRESS_STATE } =
   await import('@bake-native/core/host');
-const { encodeExtraInlineCss } = await import('../../core/src/signal/style-keys.js');
+const { STYLE_KEY, encodeExtraInlineCss, encodePropsStyles } = await import('../../core/src/signal/style-keys.js');
 const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
 
@@ -170,6 +170,64 @@ test('View and Text send their own style and no defaults', () => {
     ['bake-container', { style: { width: 10, opacity: 0.5 } }],
     ['bake-text', {}],
   ]);
+  root.dispose();
+});
+
+// One word that is wider than the box has no further line to hide, so only `text-overflow` gives it a "…".
+test('numberOfLines ends a word that is too wide in an ellipsis, unless the app chose its own end', () => {
+  const { root, batches } = nativeRoot();
+  root.render(
+    () =>
+      h(
+        View,
+        null,
+        ...[1, 2].flatMap((numberOfLines) =>
+          [undefined, { textOverflow: 'clip' }].map((style) => h(Text, { numberOfLines, style }, 'extraordinary')),
+        ),
+      ),
+    {},
+  );
+  const texts = created(batches[0]).filter(([type]) => type === 'bake-text');
+  assert.deepEqual(
+    texts.map(([, props]) => [props.numberOfLines, props.style.overflow, props.style.textOverflow]),
+    [
+      [1, 'hidden', 'ellipsis'],
+      [1, 'hidden', 'clip'],
+      [2, 'hidden', 'ellipsis'],
+      [2, 'hidden', 'clip'],
+    ],
+  );
+  // Every such row of a list pays for this, so it goes to the host as numbers and not as CSS text to parse.
+  assert.deepEqual(
+    texts.map(([, props]) => [
+      encodeExtraInlineCss(props.style),
+      encodePropsStyles({ style: props.style }).get(STYLE_KEY.textOverflow)?.value,
+    ]),
+    [
+      ['', 1],
+      ['', 0],
+      ['', 1],
+      ['', 0],
+    ],
+  );
+  root.dispose();
+});
+
+test('numberOfLines sends no display, which would show a hidden text', () => {
+  const { root, batches } = nativeRoot();
+  root.render(
+    () =>
+      h(View, null, h(Text, { numberOfLines: 2 }, 'a'), h(Text, { numberOfLines: 2, style: { display: 'none' } }, 'b')),
+    {},
+  );
+  const texts = created(batches[0]).filter(([type]) => type === 'bake-text');
+  assert.deepEqual(
+    texts.map(([, props]) => [props.numberOfLines, props.style.display, props.style.WebkitLineClamp]),
+    [
+      [2, undefined, undefined],
+      [2, 'none', undefined],
+    ],
+  );
   root.dispose();
 });
 

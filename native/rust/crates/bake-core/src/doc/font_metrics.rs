@@ -206,14 +206,15 @@ impl DocCore {
         }) {
             return (size.width, size.height);
         }
+        let max_w = max_w.max(0.0);
         let char_w = font_size * 0.6;
         let line_h = (font_size * 1.25).ceil();
         let mut total_lines = 0.0f32;
         let mut max_line_w = 0.0f32;
         for para in split_hard_breaks(text) {
             let pw = (para.chars().count() as f32) * char_w;
-            if max_w.is_finite() && max_w > 0.0 && pw > max_w {
-                total_lines += (pw / max_w).ceil().max(1.0);
+            if max_w.is_finite() && pw > max_w {
+                total_lines += (pw / max_w).ceil().clamp(1.0, para.chars().count() as f32);
                 max_line_w = max_line_w.max(max_w);
             } else {
                 total_lines += 1.0;
