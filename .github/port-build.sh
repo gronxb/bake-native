@@ -2,7 +2,7 @@
 # Never merged. The engine of this commit + the example app at APP_COMMIT -> $RUNNER_TEMP/port/out. Prints its SHA-256.
 [ "$RUNNER_ENVIRONMENT" = github-hosted ] || { echo "only on a hosted runner"; exit 9; }
 set -euo pipefail
-APP_REPO=https://github.com/gronxb/t3code-bake APP_COMMIT=b70ab3ea52f1a9811d2cf5947abab02492d8b124
+APP_REPO=https://github.com/gronxb/t3code-bake APP_COMMIT=39464c5af043c3bf9a080cfd9c8ef21a2c191e29
 case "$(uname)" in Darwin) TARGET=mac EXE= ;; MINGW*) TARGET=windows EXE=.exe ;; *) exit 9 ;; esac
 E=$PWD; T=$RUNNER_TEMP; [ $TARGET = windows ] && { T=$(cygpath -m "$T"); E=$(cygpath -m "$E"); }
 # In a bash step Git's /usr/bin stands before the Visual Studio of msvc-dev-cmd, and Rust, which finds that environment,
@@ -57,6 +57,34 @@ node "$W/swap.mjs" node_modules/.pnpm "$W/packs/x"
 
 step "package"
 cd apps/mobile
+# Only for this run: the list writes what the host tells it and what the app asks for, for check 16. Numbers only.
+cat >"$W/probe.mjs" <<'JS'
+import fs from 'node:fs';
+const file = 'src/platform/list.tsx';
+let text = fs.readFileSync(file, 'utf8');
+const put = (before, after) => {
+  if (text.split(before).length !== 2) throw new Error(`the probe does not fit: ${before}`);
+  text = text.replace(before, () => after);
+};
+put('import { useEndFollow } from "./list-follow";', `import { useEndFollow } from "./list-follow";
+const probe = (...values: readonly unknown[]) => console.warn("PROBE", Date.now() % 1_000_000, ...values);`);
+put('    state.hostScrolled(event);', `    probe("scroll", Math.round(event.scrollOffset), "content", Math.round(event.contentHeight), "view", Math.round(event.viewportHeight), "follows", follows);
+    state.hostScrolled(event);`);
+put('            if (!state.rows.setSize(key, size)) return;', `            probe("row", row.index, "of", data.length, "height", Math.round(size));
+            if (!state.rows.setSize(key, size)) return;`);
+put('  const toOffset = (offset: number, animated?: boolean) =>', `  useLayoutEffect(() => probe("rows", data.length, "follows", follows), [data.length, follows]);
+  const toOffset = (offset: number, animated?: boolean) =>
+    void probe("toOffset", Math.round(offset)) ??`);
+put('        const hostIndex = index + (header ? 1 : 0);', `        const hostIndex = index + (header ? 1 : 0);
+        probe("toIndex", index, viewOffset, viewPosition);`);
+put('        end.toEnd(animated);', `        end.toEnd(animated);
+        probe("toEnd", animated);`);
+fs.writeFileSync(file, text);
+JS
+node "$W/probe.mjs"
+step "syntax colours: the C and the WebAssembly over the files of the app's repository"
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/compare-highlights.mts
+if [ $TARGET = mac ]; then node scripts/build-highlights.mts ios | sed "s#$W/##g"; fi
 if [ $TARGET = mac ]; then export BAKE_MAC_HOST=$W/host/bakenative-app BAKE_HERMES_ARTIFACTS=$E/native/hermes/artifacts
 else export BAKE_WINDOWS_HOST=$W/host/bakenative-app.exe; fi
 quiet "$W/p.log" node node_modules/bake-native/dist/bake.js package desktop --target $TARGET --no-sign --out "$W/out"
