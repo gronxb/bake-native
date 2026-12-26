@@ -149,6 +149,40 @@ fn an_offset_that_goes_away_and_comes_back_in_one_frame_sends_one_event() {
     }
 }
 
+/// `overflow: visible` takes the scroll view away, and `auto` makes a new one, which gets the offset of before. Chromium
+/// 159.0.8154.6 sends nothing for `display: none`, `overflow: visible` or `clip`, neither when the box goes nor when it
+/// is back.
+#[test]
+fn a_box_that_is_back_where_it_was_sends_nothing() {
+    for (kind, shown, away, moved) in [
+        (Tag::View, "overflow: auto", "overflow: visible", ["0 100", "0 60"]),
+        (Tag::View, "overflow: auto", "overflow: clip", ["0 100", "0 60"]),
+        (Tag::ScrollView, "", "display: none", ["0 100", "0 60"]),
+        (Tag::List, "", "display: none", ["0 100 of 500 end false", "0 60 of 500 end false"]),
+    ] {
+        let mut host = boot(kind, 0);
+        eval(
+            &host,
+            "function css(more) {
+                __bn.attr(scroll, 'style', 'flex-shrink: 0; width: 200px; height: 150px; ' + more); __bn.commit();
+            }",
+        );
+        eval(&host, &format!("css('{shown}')"));
+        assert_eq!(frame(&mut host), [""; 0], "SETUP: {kind:?}");
+        assert_event(&mut host, "__bn.scrollTo(scroll, 0, 100, false)", moved[0]);
+        for css in [away, shown] {
+            eval(&host, &format!("css('{css}')"));
+            for _ in 0..2 {
+                assert_eq!(frame(&mut host), [""; 0], "{kind:?}: {away}, now '{css}'");
+            }
+        }
+        // Back, and the app scrolls it at once: one event, with the new offset.
+        eval(&host, &format!("css('{away}')"));
+        frame(&mut host);
+        assert_event(&mut host, &format!("css('{shown}'); __bn.scrollTo(scroll, 0, 60, false)"), moved[1]);
+    }
+}
+
 #[test]
 fn a_node_that_is_removed_before_the_frame_gets_no_event() {
     for kind in KINDS {
