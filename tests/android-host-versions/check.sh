@@ -44,7 +44,9 @@ need "$consumer" 'Gradle 8.7 (or set GRADLE_8_BIN to a compatible installed 8.x)
 plugin com.android.tools.build gradle 8.6.1
 plugin org.jetbrains.kotlin kotlin-gradle-plugin 2.0.21
 if [[ $phase != consume ]]; then
-    need "$ANDROID_HOME/platforms/android-37/android.jar" 'Android platform 37 for the producer'
+    if [[ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ]]; then
+        need "$ANDROID_HOME/platforms/android-37/android.jar" 'Android platform 37 for the producer'
+    fi
     need "$ANDROID_NDK_ROOT/source.properties" 'NDK for the producer'
     need "$BAKE_HERMES_ARTIFACTS/android/arm64-v8a/static/libbakehermes.a" 'arm64 static Hermes'
     need "$producer" 'Gradle 9.8.0'

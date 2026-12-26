@@ -50,13 +50,6 @@ export const ALLOWED_UPLOADS: readonly AllowedUpload[] = [
     why: 'the packed npm packages of a release or a dry run, for inspection',
   },
   {
-    workflow: '.github/workflows/android-abis.yml',
-    name: 'android-abis',
-    paths: ['out/'],
-    days: 7,
-    why: 'the AAR of a pull request and its size reports; notices in the AAR',
-  },
-  {
     workflow: '.github/workflows/macos.yml',
     name: 'apple-host-diagnostics',
     paths: [

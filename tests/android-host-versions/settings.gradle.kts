@@ -4,10 +4,11 @@ pluginManagement {
         mavenCentral()
         gradlePluginPortal()
     }
+    val agp = providers.gradleProperty("agp").getOrElse("8.6.1")
     resolutionStrategy {
         eachPlugin {
             when (requested.id.id) {
-                "com.android.application" -> useModule("com.android.tools.build:gradle:${requested.version}")
+                "com.android.application" -> useModule("com.android.tools.build:gradle:$agp")
                 "org.jetbrains.kotlin.android" -> useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}")
             }
         }
