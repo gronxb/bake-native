@@ -6,7 +6,6 @@
 use bake_core::controls::ControlKind;
 use bake_jsi::JsiValue;
 
-use crate::platform::{read_os_clipboard, write_os_clipboard};
 use crate::text_edit::TextEditState;
 
 use super::BakeDesktopHost;
@@ -124,6 +123,7 @@ impl BakeDesktopHost {
             dirty: true,
             stop_propagation: true,
         };
+        self.doc.note_key_down(ctrl || alt || meta);
         let lower = key.to_ascii_lowercase();
         let primary = if cfg!(target_os = "macos") { meta } else { ctrl };
         let word_mod = if cfg!(target_os = "macos") { alt } else { ctrl };
@@ -238,8 +238,7 @@ impl BakeDesktopHost {
                             .map(|ed| ed.selected_text(&val).to_owned())
                             .unwrap_or_default();
                         if !sel.is_empty() {
-                            write_os_clipboard(&sel);
-                            self.state.clipboard = sel;
+                            self.state.clipboard.write(sel);
                         }
                         return handled;
                     }
@@ -250,8 +249,7 @@ impl BakeDesktopHost {
                             .map(|ed| ed.selected_text(&val).to_owned())
                             .unwrap_or_default();
                         if !sel.is_empty() {
-                            write_os_clipboard(&sel);
-                            self.state.clipboard = sel;
+                            self.state.clipboard.write(sel);
                             if !read_only {
                                 let ed = self
                                     .text_edits
@@ -266,8 +264,7 @@ impl BakeDesktopHost {
                     }
                     "v" => {
                         if !read_only {
-                            let clip = read_os_clipboard()
-                                .unwrap_or_else(|| self.state.clipboard.clone());
+                            let clip = self.state.clipboard.read();
                             let paste_text = if multiline {
                                 clip.replace("\r\n", "\n")
                             } else {

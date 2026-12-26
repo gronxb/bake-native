@@ -47,6 +47,10 @@ Missing keys return `null`. This store is for non-sensitive strings.
 
 Store IDs accept 1–64 letters, digits, dots, underscores or hyphens. The default ID is `default`.
 
+Each app has its own stores. From version 1.1.0, this includes apps that you run with `bake dev` on macOS or Windows. Each uses its [desktop app id](/docs/modules/primitives#file-system).
+
+After `npx bake module upgrade kv-storage`, `bake dev` on macOS and Windows starts with empty stores once. Packaged apps keep their values.
+
 ## Store a token [#secure-storage]
 
 <Availability module="secure-storage" />
@@ -75,6 +79,38 @@ Missing keys return `null`. Use `getItemSync` only after the first render.
 | Web | Calls fail with `E_UNAVAILABLE`. Choose a separate web session strategy. |
 
 <Accordions type="single">
+<Accordion title="Reading values from version 1 on macOS and Windows">
+
+From version 2.0.0, each desktop app has its own values. Version 1 kept the values of all apps under one service name.
+
+After `npx bake module upgrade secure-storage`, `getItem('session')` returns `null` for a value that version 1 saved. Read the old value once, check it, and remember that you did. This needs [KvStorage](#keyvalue-storage) too.
+
+```ts title="src/session.ts"
+import { KvStorage } from '../native/kv-storage/KvStorage.native';
+import { SecureStorage } from '../native/secure-storage/SecureStorage.native';
+
+const migrations = { id: 'migrations' }; // clearAll() of the app's own store keeps it
+
+export async function readSession(isValid: (value: string) => Promise<boolean>) {
+  if (KvStorage.getString('old-session-read', migrations) === null) {
+    const current = await SecureStorage.getItem('session');
+    if (current === null) {
+      const old = await SecureStorage.getItem('session', { service: 'bakenative.secure-storage' });
+      if (old !== null && (await isValid(old))) await SecureStorage.setItem('session', old);
+    }
+    KvStorage.set('old-session-read', 'yes', migrations);
+  }
+  return SecureStorage.getItem('session');
+}
+```
+
+- **Read it only once.** When a user signs out, `deleteItem('session')` leaves the old value where it is. An app that reads it each time the new one is `null` finds the old token again.
+- **Check it first**, for example with your server. Another app may have written it. If the server does not answer, `isValid` must throw, so that the next call tries again.
+- **Leave the old value in place.** Another app may still use it, and deleting it signs that user out there.
+
+On macOS, `format: 'expo-secure-store'` without a `service` is still shared by all apps.
+
+</Accordion>
 <Accordion title="Android backups and restoring existing sessions">
 
 Exclude `bakenative.secure-storage.xml` from Android Auto Backup using `android:dataExtractionRules` and `android:fullBackupContent`.
@@ -123,6 +159,50 @@ Each row in `rows` follows the order of `columns`. BLOBs are Base64 strings.
 Writes return `changes` and `lastInsertRowId`.
 
 Use `executeBatch(db, statements)` for a transaction that rolls back if a statement fails.
+
+To decide between statements, start the transaction yourself. Here `db` is the handle from `Sqlite.open`, and the `notes` table exists:
+
+```ts
+import { Sqlite } from '../native/sqlite/Sqlite.native';
+
+export async function addNoteOnce(db: string, body: string) {
+  await Sqlite.execute(db, 'BEGIN');
+  try {
+    const found = await Sqlite.query(db, 'SELECT 1 FROM notes WHERE body = ?', [body]);
+    if (found.rows.length === 0) await Sqlite.execute(db, 'INSERT INTO notes (body) VALUES (?)', [body]);
+    await Sqlite.execute(db, 'COMMIT');
+  } catch (error) {
+    // SQLite may have ended the transaction itself, for example when the disk is full.
+    await Sqlite.execute(db, 'ROLLBACK').catch(() => {});
+    throw error;
+  }
+}
+```
+
+- A statement that fails leaves the transaction open, so run `ROLLBACK` as above.
+- Wait for each call with `await` before the next one. Calls that you start together can run in any order.
+- A transaction belongs to the handle, not to your function. Other calls on the same handle become part of it, and your `ROLLBACK` takes them back too.
+- Two independent transactions need two handles. Only one of them can write at a time. The other one can fail with `E_FAILED`; then roll back and run that whole transaction again.
+- On every platform, a second `BEGIN` or an `executeBatch` inside a transaction fails with `E_FAILED`.
+- For a part that you may take back, run `SAVEPOINT part`. Then run `RELEASE part` to keep it, or `ROLLBACK TO part` and `RELEASE part` to undo it.
+- `close` rolls back a transaction that is still open.
+
+On Android this needs version 1.2.0 of this module. Before it, a call after `BEGIN` could wait forever, and a transaction inside another one was accepted. Run `npx bake module upgrade sqlite` if yours is older.
+
+From version 2.0.0 of this module, each app has its own database folder on a desktop:
+
+| | Now | Version 1, shared by all apps |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/<id>/sqlite/` | `~/Library/Application Support/bakenative-sqlite/` |
+| Windows | `%LOCALAPPDATA%\BakeNative\apps\<id>\sqlite\` | `%LOCALAPPDATA%\BakeNative\sqlite\` |
+
+- `<id>` is the desktop id of your app, [as for files](/docs/modules/primitives#file-system).
+- An upgrade moves nothing. Copy each database of your app with its `-wal` and `-shm` files while no app has it open.
+- A sandboxed macOS app keeps using `Library/Application Support/bakenative-sqlite/` in its container.
+
+The module uses the SQLite of the system, so newer SQL functions can be missing on older devices. For example, `octet_length` needs SQLite 3.43 or newer, which Android has from API level 35. Android lists [the version of each API level](https://developer.android.com/reference/android/database/sqlite/package-summary); a few manufacturers ship another one.
+
+Close every handle that you open. On Android an open database keeps a thread of its own until `close`.
 
 Invalid handles, empty SQL or unsupported parameters raise `E_ARGUMENT` on queries and writes.
 

@@ -70,6 +70,7 @@ export const SCENARIOS = {
   'binary-fetch-octane': scenario('octane/binary-fetch'),
   'codex-relay': scenario('react/codex-relay'),
   websocket: scenario('react/websocket', english),
+  'fetch-redirect': scenario('react/fetch-redirect'),
   'web-worker': scenario('react/web-worker', english),
   'streaming-chat': scenario('react/streaming-chat'),
   'streaming-chat-octane': scenario('octane/streaming-chat'),
@@ -88,6 +89,12 @@ export const SCENARIOS = {
   'text-onchange-react': scenario('react/text-onchange'),
   'list-insert': scenario('octane/list-insert'),
   'list-insert-react': scenario('react/list-insert'),
+  'list-modal': scenario('octane/list-modal'),
+  'list-modal-react': scenario('react/list-modal'),
+  'list-place': scenario('octane/list-place'),
+  'list-place-react': scenario('react/list-place'),
+  'view-swap': scenario('octane/view-swap'),
+  'view-swap-react': scenario('react/view-swap'),
   'keyed-move': scenario('octane/keyed-move'),
   'keyed-move-react': scenario('react/keyed-move'),
   'keyed-list': scenario('octane/keyed-list'),
@@ -95,12 +102,17 @@ export const SCENARIOS = {
   'focus-loop': scenario('react/focus-loop'),
   'press-target': scenario('octane/press-target'),
   'press-target-react': scenario('react/press-target'),
+  'nested-press': scenario('octane/nested-press'),
+  'nested-press-react': scenario('react/nested-press'),
   'effect-focus': scenario('octane/effect-focus'),
   'effect-focus-react': scenario('react/effect-focus'),
   'layer-focus': scenario('octane/layer-focus'),
   'layer-focus-react': scenario('react/layer-focus'),
+  'focus-ring': scenario('octane/focus-ring'),
+  'focus-ring-react': scenario('react/focus-ring'),
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
+  'field-font': scenario('octane/field-font'),
   'visual-viewport': scenario('react/visual-viewport', english),
   'keyboard-focus': scenario('octane/keyboard-focus', english),
 
@@ -165,6 +177,8 @@ export const SCENARIOS = {
   'web-standards': scenario('react/web-standards', english),
 
   'page-visibility': scenario('octane/page-visibility', english),
+  'color-scheme': scenario('octane/color-scheme', english),
+  'color-scheme-react': scenario('react/color-scheme', english),
   'pressed-look': scenario('octane/pressed-look', english),
   'pressed-look-react': scenario('react/pressed-look', english),
   'mount-listener-react': scenario('react/mount-listener'),
@@ -210,6 +224,8 @@ export type OpenScenarioOptions = {
    * (`-BakeE2EFontScale` on iOS, `--es BakeE2EFontScale` on Android, `--font-scale` on desktop).
    */
   fontScale?: number;
+  /** The color scheme of the desktop window. The other hosts take theirs from the device or the browser. */
+  colorScheme?: 'light' | 'dark';
   /**
    * Root props of the example: a test's knob the example reads at launch (examples/webgpu's `clock`).
    * The web passes them in the page's query, the Brownfield host as `-BakeE2EProps` (iOS) and

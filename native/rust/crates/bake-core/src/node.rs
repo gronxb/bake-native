@@ -60,6 +60,22 @@ pub enum ListSlotBinding {
     Bound { row: u32, offset: Option<(f32, f32)> },
 }
 
+/// The attribute of a `List` that scrolls with its page.
+pub(crate) const VIRTUAL_LIST_ATTR: &str = "data-bake-virtual";
+
+/// What moves with a box that follows the keyboard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum KeyboardCarries {
+    #[default]
+    Nothing,
+    /// The motion is a transform: all that is in the box.
+    All,
+    /// The motion stands in for the layout at its end: what the box contains.
+    Contained,
+    /// The motion stands in for scrolling: what the scroll view around the box contains.
+    Scrolled,
+}
+
 pub struct Node {
     pub doc: *mut c_void,
     pub kind: Tag,
@@ -74,7 +90,10 @@ pub struct Node {
     // CSS selector inputs (only consulted when stylesheets are loaded)
     pub id: Option<String>,
     pub classes: Vec<String>,
+    /// Only [`Node::set_attr`] writes them.
     pub attributes: Vec<(String, String)>,
+    /// Whether [`VIRTUAL_LIST_ATTR`] is set. Every node is asked for its reading order, so the name is not looked up there.
+    pub(crate) is_virtual_list: bool,
     pub element_state: ElementState,
     /// Cached `bake-css` computed style when stylesheets are active on the document.
     pub generated: Option<GeneratedKind>,
@@ -87,6 +106,8 @@ pub struct Node {
     pub computed: StyleComputed,
     /// Optional compositor-bypass direct transform/opacity overrides (survive restyles).
     pub(crate) keyboard_y: f32,
+    /// Set while the box follows the keyboard, also when that is closed and `keyboard_y` is 0.
+    pub(crate) keyboard_carries: KeyboardCarries,
     pub direct_transform: Option<crate::style::Transform2D>,
     pub direct_transform_origin: Option<(f32, f32)>,
     pub direct_opacity: Option<f32>,
@@ -107,6 +128,10 @@ pub struct Node {
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
     /// the text in it.
     pub text_item_insets: [f32; 4],
+    /// The narrowest box in which the core breaks no line of this text, see `doc/unbroken.rs`. Infinite when unknown.
+    pub(crate) unbroken_from: std::cell::Cell<f32>,
+    /// The same for the lines of `balanced_text`.
+    pub(crate) balanced_from: f32,
     /// Remaining lines for this run after wrapping siblings. Some(0) means exhausted.
     pub(crate) shared_line_limit: Option<u8>,
     pub a11y: A11yProps,
@@ -118,6 +143,8 @@ pub struct Node {
     pub relational_key: Option<u64>,
     pub scroll_x: f32,
     pub scroll_y: f32,
+    /// How far the last layout let a scroll view scroll. Without one, any offset from 0 on was inside.
+    pub(crate) scroll_limit: (f32, f32),
     /// Binding state of a virtualized `<List>` slot reported by its native host recycler.
     pub list_slot_binding: ListSlotBinding,
     /// Virtualized scroll content extent `(width, height)` reported by a `<List>` host recycler.
@@ -163,6 +190,13 @@ pub struct Node {
 }
 
 impl Node {
+    /// Whether a transform can move this box without a commit, moved at the moment or not. Such a box is a
+    /// stacking context, as with `will-change: transform`: what it holds must hang on its view to follow it.
+    /// Transforms and sticky boxes of the style are contexts by their computed values.
+    pub(crate) fn transforms_without_commit(&self) -> bool {
+        self.keyboard_carries == KeyboardCarries::All || self.direct_transform.is_some()
+    }
+
     /// Compose user * translate(0, y) without replacing the animation or its pivot.
     pub(crate) fn presented_transform(&self) -> crate::style::Transform2D {
         let mut t = self.computed.transform;
@@ -195,6 +229,7 @@ impl Node {
             id: None,
             classes: Vec::new(),
             attributes: Vec::new(),
+            is_virtual_list: false,
             element_state: ElementState::NONE,
             generated: None,
             pending_pseudo_css: None,
@@ -202,6 +237,7 @@ impl Node {
             container_size: None,
             computed,
             keyboard_y: 0.,
+            keyboard_carries: KeyboardCarries::Nothing,
             direct_transform: None,
             direct_transform_origin: None,
             direct_opacity: None,
@@ -214,6 +250,8 @@ impl Node {
             control: None,
             paragraph: None,
             text_item_insets: [0.0; 4],
+            unbroken_from: std::cell::Cell::new(f32::INFINITY),
+            balanced_from: f32::INFINITY,
             shared_line_limit: None,
             default_width: Default::default(),
             a11y: A11yProps::default(),
@@ -221,6 +259,7 @@ impl Node {
             relational_key: None,
             scroll_x: 0.0,
             scroll_y: 0.0,
+            scroll_limit: (f32::INFINITY, f32::INFINITY),
             list_slot_binding: ListSlotBinding::Default,
             list_content_extent: None,
             handlers: 0,
@@ -255,6 +294,11 @@ impl Node {
         self.generated.is_some()
     }
 
+    /// Whether selectors see this node among the children of its parent: an element, and no string.
+    pub(crate) fn is_sibling(&self) -> bool {
+        !self.is_generated() && !crate::doc::is_text_run(self)
+    }
+
     pub fn list_slot_row(&self) -> Option<u32> {
         match self.list_slot_binding {
             ListSlotBinding::Bound { row, .. } => Some(row),
@@ -284,6 +328,9 @@ impl Node {
         } else {
             std::borrow::Cow::Owned(name.to_ascii_lowercase())
         };
+        if key == VIRTUAL_LIST_ATTR {
+            self.is_virtual_list = value.is_some();
+        }
         if let Some(pos) = self.attributes.iter().position(|(k, _)| k == key.as_ref()) {
             match value {
                 Some(v) => {
@@ -316,9 +363,10 @@ impl Node {
     }
 
     /// Whether a listener needs this box as a target of its own when it is drawn. A silent bit only asks for
-    /// a report, so a box that only `onLayout` observes is drawn as one without a listener.
+    /// a report, and `HANDLER_BUTTON` is no listener, so a box with only those is drawn as one without a listener.
     pub fn hears_input(&self) -> bool {
-        self.handlers & !crate::style_keys::SILENT_HANDLERS != 0
+        use crate::style_keys::{HANDLER_BUTTON, SILENT_HANDLERS};
+        self.handlers & !(SILENT_HANDLERS | HANDLER_BUTTON) != 0
     }
 
     pub(crate) fn is_chrome(&self) -> bool {
@@ -421,19 +469,8 @@ pub unsafe fn is_in_unbound_list_slot(mut node: *const Node) -> bool {
     false
 }
 
-/// Parse `<bake-list data-bake-list-prepend="seq:delta">` into `(seq, delta)`.
-///
-/// # Safety
-/// `list` must be live.
-pub unsafe fn parse_list_prepend_attr(list: *const Node) -> Option<(u32, u32)> {
-    let raw = (*list).get_attr("data-bake-list-prepend")?;
-    let mut parts = raw.split(':');
-    let seq = parts.next()?.parse::<u32>().ok()?;
-    let delta = parts.next()?.parse::<u32>().ok()?;
-    if seq > 0 && delta > 0 { Some((seq, delta)) } else { None }
-}
-
-/// Parse `<bake-list data-bake-scroll-index="seq:index:animated">` into `(seq, index, animated)`.
+/// Parse `<bake-list data-bake-scroll-index="seq:index:animated:rows">` into `(seq, index, animated)`.
+/// JavaScript counted `index` in the rows after change `rows`. The one here counts in the rows of now.
 ///
 /// # Safety
 /// `list` must be live.
@@ -443,6 +480,8 @@ pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, u3
     let seq = parts.next()?.parse::<u32>().ok()?;
     let index = parts.next()?.parse::<u32>().ok()?;
     let animated = parts.next().is_some_and(|v| v == "1" || v == "true");
+    let rows = parts.next().and_then(|rows| rows.parse().ok());
+    let index = rows.map_or(index, |rows| crate::list_place::row_now(list, index, rows));
     if seq > 0 { Some((seq, index, animated)) } else { None }
 }
 

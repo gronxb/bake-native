@@ -36,7 +36,8 @@ export interface SecureStorageOptions {
   /**
    * A namespace for the keys: the Keychain service (Apple), part of the preference key and of the
    * keystore alias (Android), the credential's target prefix (Windows). Default
-   * `bakenative.secure-storage`; with `format: 'expo-secure-store'`, expo's: `app` on iOS, `key_v1`
+   * `bakenative.secure-storage`, and on macOS and Windows, where all apps share one store,
+   * `bakenative.secure-storage.<app id>`; with `format: 'expo-secure-store'`, expo's: `app` on iOS, `key_v1`
    * on Android.
    */
   service?: string;

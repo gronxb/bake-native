@@ -40,7 +40,8 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
             }
         }
         is BakeScroll -> {
-            view.scrollLimit = onScrollLimit?.let { limit -> { horizontal -> limit(nodePtr, horizontal) } }
+            view.scrollLimitNode = nodePtr
+            view.scrollLimit = onScrollLimit
             val dispatchNodeScroll = hasHandlerFlag(mask, HANDLER_SCROLL)
             view.setScrollDetailHandler { xDp, yDp, heightDp ->
                 onSetScrollOffset(nodePtr, xDp, yDp)
@@ -202,8 +203,9 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
                         onDispatchEvent(nodePtr, type, 0.0, detail)
                     }
                 }
+                view.earlyImages = earlyImages
                 view.setLoadHandlers(
-                    onLoad = { dispatch("load", null) },
+                    onLoad = { dispatch("load", view.naturalSizeJson()) },
                     onError = { msg -> dispatch("error", msg) },
                 )
             } else {

@@ -139,13 +139,16 @@ jobs:
       - name: Hermes pin
         id: pin
         shell: bash
-        run: echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+        run: |
+          inputs=$(node tools/ci-hermes-inputs.ts windows)
+          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
       - name: Restore the Hermes VM
         id: hermes
         uses: actions/cache/restore@v4
         with:
           path: native/hermes/artifacts
-          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ hashFiles('native/hermes/**', '!native/hermes/artifacts/**', 'tools/build-hermes/windows.ps1', 'tools/build-hermes/Plugins/**') }}
+          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
       - name: Build the Hermes VM (hermesvm.dll)
         if: steps.hermes.outputs.cache-hit != 'true'
         shell: pwsh
@@ -155,7 +158,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: native/hermes/artifacts
-          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ hashFiles('native/hermes/**', '!native/hermes/artifacts/**', 'tools/build-hermes/windows.ps1', 'tools/build-hermes/Plugins/**') }}
+          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -211,12 +214,13 @@ jobs:
         run: pnpm exec e2e doctor --target macos
 
       # The Hermes VM the host links (hermesvm.xcframework/macos-arm64), built as parity.yml builds it.
-      - name: Hermes cache key (pinned SHA + plugin)
+      - name: Hermes cache key (pinned SHA + our build files)
         id: key
         run: |
           sha=$(sed -n 's/.*pinnedSHA = "\([0-9a-f]*\)".*/\1/p' tools/build-hermes/Plugins/BuildHermes/plugin.swift)
           test -n "$sha" || { echo "::error::no pinnedSHA in the build-hermes plugin"; exit 1; }
-          echo "key=hermes-$sha-${{ hashFiles('tools/build-hermes/Package.swift', 'tools/build-hermes/Plugins/**') }}-macosx-iphoneos-iphonesimulator-static-${{ runner.os }}-${{ runner.arch }}" >> "$GITHUB_OUTPUT"
+          inputs=$(node tools/ci-hermes-inputs.ts apple)
+          echo "key=hermes-$sha-$inputs-macosx-iphoneos-iphonesimulator-static-${{ runner.os }}-${{ runner.arch }}" >> "$GITHUB_OUTPUT"
       - name: Restore Hermes
         id: hermes
         uses: actions/cache/restore@v4

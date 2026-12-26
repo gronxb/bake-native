@@ -25,6 +25,7 @@ import { cssSources, baselineLayer, devBaselineLayer } from './build-css.ts';
 import { noticeSources, writeBundleNotices } from './build-notices.ts';
 import { injectWebPrefetch } from './build-web-prefetch.ts';
 import { toBundlerPlugins } from './plugin.ts';
+import { isWebModule, webModules } from './web-modules.ts';
 import { publicFolder, publicFolderFindings } from './web-public-folder.ts';
 
 /** Check shared sources before the renderers introduce their own browser markup. */
@@ -116,8 +117,7 @@ export function webPlugins(
     },
   };
   // Screen.web.tsx before Screen.tsx (platform-files.ts).
-  // Disable FS caches on persistent Vite dev servers so created/deleted platform overrides take effect.
-  const platform = platformFiles(opts.root, 'web', { cache: !dev });
+  const platform = platformFiles(opts.root, 'web');
   const baseline = dev ? devBaselineLayer(postcss, adapterStyles) : null;
   const ledger = dev ? createFindingLedger<BuildFinding>([platform, removed, moved, ui, images]) : null;
   const own = <T extends Record<string, any> | null | undefined | false>(plugin: T): T =>
@@ -170,6 +170,7 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
   rmSync(outDir, { recursive: true, force: true });
   const { plugins, images, moved, ui, removed, jsx, sources, platform, ...web } = webPlugins(opts, gen, tools, 'build');
   const checks = web.checks!;
+  const first = webModules(opts.root);
   const written = await withPlatformFindings(
     platform,
     (found: BuildFinding[]) => throwErrors(failClosed(found, opts.root), 'web'),
@@ -183,6 +184,7 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
           // Always hidden: the checks position findings through the maps (`sourcemap: false` drops them).
           sourcemap: 'hidden',
           plugins,
+          loadFirst: first.length ? isWebModule(first, gen) : undefined,
           define: defines('web', opts),
         }),
       ),

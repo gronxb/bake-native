@@ -12,7 +12,8 @@ const { reactRenderer } = await import('./native-reconciler.js');
 const { Pressable, SafeAreaView, Text, View } = await import('./primitives.js');
 const { ActivityIndicator, CustomView, ScrollView, Switch, TextInput, defineCustomView } =
   await import('./components.js');
-const { createMockHost, createSignalSession } = await import('@bake-native/core/host');
+const { createMockHost, createSignalSession, HANDLER_BUTTON, HANDLER_PRESS, HANDLER_PRESS_STATE } =
+  await import('@bake-native/core/host');
 const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
 
@@ -168,6 +169,42 @@ test('View and Text send their own style and no defaults', () => {
     ['bake-container', { style: { width: 10, opacity: 0.5 } }],
     ['bake-text', {}],
   ]);
+  root.dispose();
+});
+
+test('every Pressable stands for a <button>; a View does not, whatever its role', () => {
+  const { root, batches } = nativeRoot();
+  const onPress = () => {};
+  root.render(
+    () =>
+      h(
+        View,
+        { role: 'button' },
+        h(Pressable, { onPress }),
+        h(Pressable, { role: 'tab', onPress }),
+        h(Pressable, { role: 'checkbox', disabled: true, onPress }),
+        h(View, { role: 'button', onClick: onPress }),
+      ),
+    {},
+  );
+  // Through the session a device uses, against the recording host.
+  const host = createMockHost();
+  const attrs: string[] = [];
+  const masks: number[] = [];
+  const session = createSignalSession({
+    ...host,
+    attr: (node, name, value) => (attrs.push(name), host.attr(node, name, value)),
+    handlers: (node, mask) => (masks.push(mask), host.handlers(node, mask)),
+  });
+  session.applyBatch(batches[0], root, (id) => ({ id }));
+  assert.deepEqual(masks, [
+    HANDLER_BUTTON | HANDLER_PRESS,
+    HANDLER_BUTTON | HANDLER_PRESS,
+    // It takes its press and the core sends it to no one, so a button around it does not run.
+    HANDLER_BUTTON | HANDLER_PRESS | HANDLER_PRESS_STATE,
+    HANDLER_PRESS,
+  ]);
+  assert.ok(!attrs.includes('data-bake-button'));
   root.dispose();
 });
 
@@ -333,6 +370,32 @@ test('TextInput size reaches the native node of a single-line field, and no othe
   }
 });
 
+test('TextInput placeholderTextColor reaches the native node of a single-line and a multiline field', () => {
+  const session = createSignalSession(createMockHost());
+  const { root, batches } = nativeRoot();
+  try {
+    root.render(
+      () =>
+        h(
+          View,
+          null,
+          h(TextInput, { placeholder: 'One', placeholderTextColor: '#9A9A9A' }),
+          h(TextInput, { placeholder: 'Many', placeholderTextColor: '#9A9A9A', multiline: true }),
+          h(TextInput, { placeholder: 'Plain' }),
+        ),
+      {},
+    );
+    session.applyBatch(batches[0], root, (id) => ({ id }));
+    const ids = batches[0].commands.filter((c) => c.op === 'create' && c.type !== 'bake-container').map((c) => c.id);
+    assert.deepEqual(
+      ids.map((id) => session.getHandle(id).attrs.get('placeholderTextColor')),
+      ['#9A9A9A', '#9A9A9A', undefined],
+    );
+  } finally {
+    root.dispose();
+  }
+});
+
 test('TextInput drops size when it becomes multiline and takes it back', () => {
   const session = createSignalSession(createMockHost());
   const { root, batches } = nativeRoot();
@@ -481,6 +544,39 @@ test('a host-defined view sends only named props and delivers the selected detai
     ['after', { text: 'native' }],
   ]);
   root.dispose();
+});
+
+test('a host-defined view sends every accessibility prop, as CustomView does', () => {
+  const Badge = defineCustomView({ name: 'Badge' });
+  const props = {
+    testID: 'badge',
+    nativeID: 'badge-id',
+    accessibilityLabel: 'prop',
+    'aria-label': 'Label',
+    accessibilityHint: 'Hint',
+    accessibilityRole: 'header',
+    accessibilityState: { busy: true, disabled: false },
+    accessibilityValue: { now: 3, text: 'three' },
+    accessibilityLiveRegion: 'polite',
+    accessibilityElementsHidden: true,
+    'aria-describedby': 'help',
+    'data-kind': 'k',
+  };
+  const sent = (type) => {
+    const bn = createMockHost();
+    const session = createSignalSession(bn);
+    const { root, batches } = nativeRoot(() => null);
+    root.render(() => h(type, props), {});
+    for (const batch of batches.splice(0)) session.applyBatch(batch, root, (id) => ({ id }));
+    const { attrs } = bn.root().children[0];
+    root.dispose();
+    return Object.fromEntries([...attrs].filter(([name]) => /^(?:aria-|data-|role$|id$)/.test(name)).sort());
+  };
+  const got = sent(Badge);
+  assert.deepEqual(got, sent(CustomView));
+  assert.equal(got['aria-label'], 'Label');
+  assert.equal(got['aria-describedby'], 'help');
+  assert.equal(got['aria-valuetext'], 'three');
 });
 
 test('CustomView delivers native custom events (barcodeScanned, permission) through signal-driver + native-reconciler', () => {
@@ -654,13 +750,13 @@ test('dynamic Pressable follows the press that shows, not the finger', () => {
     fire('onPressOut', { heldMs: 40 });
     assert.deepEqual(take(), ['in', 'look on', 'onClick', 'out', 'look off']);
     // The long press counts from the touch, not from the look.
-    fire('onPressIn', { heldMs: 100 });
+    fire('onPressIn', { heldMs: 100, useUp: () => seen.push('used up') });
     vi.advanceTimersByTime(399);
     assert.deepEqual(take(), ['in', 'look on']);
     vi.advanceTimersByTime(1);
     fire('onPressOut', { heldMs: 600 });
-    fire('onClick');
-    assert.deepEqual(take(), ['long', 'out', 'look off'], 'a long press is no click');
+    // The core keeps the click of a press that is used up (tests/nested-press).
+    assert.deepEqual(take(), ['used up', 'long', 'out', 'look off'], 'a long press is no click');
     // Disabled by its own handler: the look still goes.
     fire('onPressIn', { heldMs: 0 });
     render({ disabled: true });

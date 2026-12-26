@@ -7,16 +7,33 @@ export function isControlLabel(rec) {
   return rec.props?.htmlFor != null || rec.props?.for != null || rec.props?.['data-bake-label'] === true;
 }
 
+// A renderer marks the View it mounts where the web has a `<button>`, whatever its role.
+export function standsForButton(rec) {
+  return rec.kind === TAG_ID.View && rec.props?.['data-bake-button'] != null;
+}
+
 function isButton(rec) {
-  return rec.type === 'swiftui-button' || rec.props?.role === 'button' || rec.props?.accessibilityRole === 'button';
+  if (rec.type === 'swiftui-button' || standsForButton(rec)) return true;
+  return rec.props?.role === 'button' || rec.props?.accessibilityRole === 'button';
 }
 
 function isControl(rec) {
   return isButton(rec) || rec.kind === TAG_ID.Switch || isValueControl(rec);
 }
 
+// The mark can say it too, for a template that sends no `disabled` with each View.
 export function isDisabledRec(rec) {
-  return rec?.props?.disabled === true || rec?.props?.disabled === 'true';
+  const p = rec?.props;
+  return p?.disabled === true || p?.disabled === 'true' || p?.['data-bake-button'] === 'disabled';
+}
+
+/**
+ * The disabled button that `rec` is or is in. It takes every press there, as `<button disabled>` does in a
+ * browser: no button in it or around it runs.
+ */
+export function disabledButtonAround(rec) {
+  while (rec && !(standsForButton(rec) && isDisabledRec(rec))) rec = rec.parent;
+  return rec;
 }
 
 export function isFocusableRec(rec) {

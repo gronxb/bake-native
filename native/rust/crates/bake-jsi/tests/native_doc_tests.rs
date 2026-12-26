@@ -5,7 +5,7 @@ use bake_core::style_keys::{HANDLER_LAYOUT, StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
 use bake_jsi::doc_ops;
-use bake_jsi::{BakeRuntime, JsiDocHandle, JsiEnvC, bake_jsi_runtime_free, bake_jsi_runtime_new};
+use bake_jsi::{BakeRuntime, JsiDocHandle, JsiEnvC, JsiValue, bake_jsi_runtime_free, bake_jsi_runtime_new};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
@@ -825,4 +825,41 @@ fn modal_commit_reports_the_first_control_then_the_pressed_opener_once() {
     "#,
     );
     assert_eq!(doc.input.focused, unsafe { (&(*doc.root).children)[1] });
+}
+
+#[test]
+fn script_focus_shows_by_the_last_input_the_core_saw() {
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, root = b.root();
+        function button() {
+            var n = b.create(0);
+            b.attr(n, "tabindex", "0");
+            b.insert(root, n);
+            return n;
+        }
+        var one = button(), two = button();
+        globalThis.__bnDispatch = function () { return 1; };
+        b.commit();
+        b.focus(one);
+    "#,
+    );
+    assert!(doc.input.focus_visible, "no input yet");
+    let keydown = |ctrl| {
+        let extra = JsiValue::Object(vec![("ctrlKey".into(), JsiValue::Bool(ctrl))]);
+        rt.dispatch_event(null_mut(), "keydown", 0., Some(&extra));
+    };
+    let two = unsafe { (&(*doc.root).children)[1] };
+    unsafe { doc.note_press(two) };
+    eval(&rt, "b.focus(two)");
+    assert!(!doc.input.focus_visible, "after a press");
+    keydown(true);
+    eval(&rt, "b.focus(one)");
+    assert!(!doc.input.focus_visible, "a shortcut is not navigation");
+    keydown(false);
+    eval(&rt, "b.focus(two)");
+    assert!(doc.input.focus_visible, "after a key");
 }

@@ -273,6 +273,24 @@ export const MEASURE = () => {
     }
     return false;
   };
+  // The colour of a layer whose own box does nothing but dim `under` (layer-paint.ts `dims`), else null: one
+  // plain translucent colour on a box with square corners, which nothing up to the parent they share fades,
+  // filters, blends, clips or moves. (A parent that holds the point is the layer itself, and paints more.)
+  const dimmingOf = (layer, under) => {
+    const cs = getComputedStyle(layer),
+      color = hex(cs.backgroundColor);
+    const square = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(
+      (corner) => !(parseFloat(cs[`border${corner}Radius`]) > 0),
+    );
+    if (allPaintsOf(layer).join() !== 'background' || !/^#.{6}(?!00|ff)..$/.test(color) || !square) return null;
+    if (transformed(layer)) return null;
+    for (let e = layer; e && !e.contains(under); e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (s.opacity !== '1' || s.mixBlendMode !== 'normal' || [s.filter, s.clipPath, s.maskImage].some(active))
+        return null;
+    }
+    return color;
+  };
   // `clip`: the part of the document the element's overflow ancestors leave visible (their
   // padding boxes intersected), when it cuts the element: a row scrolled out of a list is laid
   // out but not drawn, so compare.ts does not judge pixels by it.
@@ -511,7 +529,7 @@ export const MEASURE = () => {
             }
           }
         }
-        if (seen.size) layered.push([n, seen]);
+        if (seen.size) layered.push([n, seen, c]);
       }
       if (overlays.length) n.overlays = overlays;
       out.push(n);
@@ -556,10 +574,16 @@ export const MEASURE = () => {
       (c) => c !== root && !SKIP.has(c.tagName.toUpperCase()) && !c.hasAttribute('data-radix-focus-guard'),
     );
     walkChildren(bodyPortals, document.body, '', '', null, rootCount);
-    for (const [n, seen] of layered)
+    for (const [n, seen, c] of layered)
       n.layers = [...seen].map(([top, paints]) => {
         const q = top.getBoundingClientRect();
-        return { path: pathOf.get(top) ?? null, rect: [q.left + sx, q.top + sy, q.width, q.height], paints };
+        const dims = paints && dimmingOf(top, c);
+        return {
+          path: pathOf.get(top) ?? null,
+          rect: [q.left + sx, q.top + sy, q.width, q.height],
+          paints,
+          ...(dims ? { dims } : {}),
+        };
       });
   } finally {
     for (const { el, value, priority } of passThrough) {
@@ -646,9 +670,21 @@ const REPAINT_ALL = async (css) => {
 const embeddedCSS = ([x, y, width]: number[]) =>
   `body { display: flow-root !important; } #root { margin: ${y}px 0 0 ${x}px !important; width: ${width}px !important; }`;
 
-/** `o.rootInWindow` ({ window: [width, height], root: [x, y, width, height] }): Chromium's viewport is
- *  the whole window, with the page at `root`; captured and measured is the page's part of it. */
-export async function chromiumSnap(o) {
+interface SnapOptions {
+  /** `window`: [width, height], `root`: [x, y, width, height]. Null: the page is all there is. */
+  rootInWindow?: { window: number[]; root: number[] } | null;
+  [option: string]: any;
+}
+interface Clip {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** With `o.rootInWindow`, Chromium's viewport is the whole window, with the page at `root`; captured and
+ *  measured is the page's part of it. */
+export async function chromiumSnap(o: SnapOptions) {
   const server = await serve(o.webDir);
   const browser = o.browser ?? (await chromium.launch({ args: chromiumArgs(o.scale) }));
   const around = o.rootInWindow;
@@ -664,7 +700,8 @@ export async function chromiumSnap(o) {
     // The native target this page is compared with, for a variant whose app differs by target.
     if (o.target) await context.addInitScript((target) => (globalThis.__parity5Target = target), o.target);
     const page = await context.newPage();
-    const clip = around && { x: around.root[0], y: around.root[1], width: o.width, height: o.height };
+    // Playwright takes a clip or none, but not null.
+    const clip = around ? { x: around.root[0], y: around.root[1], width: o.width, height: o.height } : undefined;
     // In place before the page's first script, which may measure.
     if (around)
       await context.addInitScript(
@@ -692,7 +729,7 @@ export async function chromiumSnap(o) {
  * scroll origin is negative), so such a page is captured with CDP's `Page.captureScreenshot`,
  * which shows what the viewport shows.
  */
-async function viewportShot(page, path, clip = undefined) {
+async function viewportShot(page, path, clip?: Clip) {
   const leftOverflow = await page.evaluate(
     () =>
       getComputedStyle(document.documentElement).direction === 'rtl' &&

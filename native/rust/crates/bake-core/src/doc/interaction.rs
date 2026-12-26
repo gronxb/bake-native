@@ -77,28 +77,6 @@ impl DocCore {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    pub unsafe fn scroll_to(&mut self, node: *mut Node, x: f32, y: f32, animated: bool) {
-        if node.is_null() || (*node).removed {
-            return;
-        }
-        // Always clamp scroll containers to their laid-out scrollable bounds (CSSOM View §4.5).
-        // Native scroll views (UIScrollView / NestedScrollView) clamp `setContentOffset` without
-        // emitting a scroll callback when already at the bound, so storing an unclamped offset
-        // would leave `node.scroll_x/scroll_y` permanently out of sync with the painted view.
-        let vk = (*node).effective_view_kind();
-        let is_scrollport = matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST);
-        let (cx, cy) = if is_scrollport {
-            let (_, (max_x, max_y)) = self.node_scroll_metrics(node);
-            (x.clamp(0.0, max_x), y.clamp(0.0, max_y))
-        } else {
-            (x, y)
-        };
-        self.set_scroll_offset(node, cx, cy);
-        if !(*node).view.is_null() {
-            self.host.set_scroll_to(H::view_from_raw((*node).view), cx, cy, animated);
-        }
-    }
-
     pub unsafe fn list_scroll_to(&mut self, node: *mut Node, offset: f32, animated: bool) {
         if node.is_null() || (*node).removed || (*node).effective_view_kind() != VIEW_KIND_LIST {
             return;
@@ -253,6 +231,12 @@ impl<H: NativeHostConfig> Doc<H> {
         self.note_layer_focus();
         self.sync_host_focus();
         change
+    }
+
+    /// Focus moved by the page (`element.focus()`): the last input decides whether it shows.
+    pub unsafe fn focus_node_from_script(&mut self, node: *mut Node) -> (*mut Node, *mut Node) {
+        let visible = self.shows_script_focus();
+        self.focus_node(node, visible)
     }
 
     /// Takes the focus from a node that is not rendered any more, as a browser does after an update. The commit

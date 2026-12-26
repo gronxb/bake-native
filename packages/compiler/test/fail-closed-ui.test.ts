@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
 import { hostEmitIssues, swiftUiIssues, swiftUiTargetMessage, uiIssues } from '../src/fail-closed/ui-issues.ts';
-import { UI_COMPONENTS, UI_SCOPE, UI_SWIFT_STYLE_KEYS } from '../src/ui-scope.ts';
+import { SUPPORT } from '../src/fail-closed/support.ts';
+import { SWIFT_UI_TARGETS, UI_COMPONENTS, UI_SCOPE, UI_SWIFT_STYLE_KEYS } from '../src/ui-scope.ts';
 
 describe('fail-closed/ui-issues and ui-scope', () => {
   test('Slider accepts accessibilityLabel, style, class, and className and rejects undeclared props', () => {
@@ -15,6 +16,124 @@ describe('fail-closed/ui-issues and ui-scope', () => {
       check('accessibilityHint="Volume"').map((i) => i.id),
       ['ui-prop'],
     );
+  });
+
+  test('Picker takes class, and not className, on every target', () => {
+    for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+      const check = (attrs: string) =>
+        uiIssues(`import { Picker } from '@bake-native/octane/ui'; const p = <Picker ${attrs} />;`, UI_SCOPE, target);
+      assert.deepEqual(check('selectedValue="a" class="wide"'), [], target);
+      assert.deepEqual(
+        check('selectedValue="a" className="wide"').map((i) => [i.id, i.subject]),
+        [['ui-prop', 'className']],
+        target,
+      );
+    }
+  });
+
+  test('a Slider from the root of the package takes the same props as from /ui', () => {
+    const imports = {
+      "import { View, Slider } from '@bake-native/octane';": 'Slider',
+      "import { Slider as Range } from '@bake-native/octane';": 'Range',
+      "import * as Bake from '@bake-native/octane';": 'Bake.Slider',
+    };
+    for (const [line, tag] of Object.entries(imports))
+      for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+        const check = (attrs: string) => uiIssues(`${line} const s = <${tag} value={1} ${attrs} />;`, UI_SCOPE, target);
+        for (const prop of ['minimumTrackTintColor', 'minimumValue', 'onSlidingComplete', 'nonsense'])
+          assert.deepEqual(
+            check(`${prop}={x}`).map((i) => [i.id, i.subject]),
+            [['ui-prop', prop]],
+            `${line} ${target}`,
+          );
+        assert.match(check('minimumValue={1}')[0].message, /Instead: min \(ui-prop\)/);
+        assert.match(check('thumbTintColor="red"')[0].message, /each platform draws the slider in its own colors/);
+        assert.match(check('aria-label="Volume"')[0].message, /Instead: accessibilityLabel \(ui-prop\)/);
+        assert.match(check('nonsense')[0].message, /Instead: one of .*\bmin, max, step\b/);
+        // As on the other primitives of the root: any CSS, and a spread.
+        assert.deepEqual(check('min={0} max={9} step={1} class="a" style={{ marginTop: 4, flex: 1 }} {...rest}'), []);
+      }
+    // A Button has no accessibilityLabel, so the message does not send there.
+    const [button] = uiIssues(
+      'import { Button } from \'@bake-native/octane/ui\'; const s = <Button aria-label="a" />;',
+      UI_SCOPE,
+    );
+    assert.match(button.message, /Instead: one of children, label,/);
+    // Another package's Slider, and the root's other components, are not this table's.
+    assert.deepEqual(uiIssues("import { Slider } from './slider'; const s = <Slider nonsense />;", UI_SCOPE), []);
+  });
+
+  test('a prop that the Switch of the root does not have is refused, however the app names it', () => {
+    const forms = {
+      "import { Switch } from '@bake-native/octane';": 'Switch',
+      "import { Switch as Toggle } from '@bake-native/octane';": 'Toggle',
+      "import * as Bake from '@bake-native/octane';": 'Bake.Switch',
+      '': 'switch',
+    };
+    for (const [line, tag] of Object.entries(forms))
+      for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+        const check = (attrs: string) =>
+          uiIssues(`${line} const s = <${tag} value={on} ${attrs} />;`, UI_SCOPE, target, true);
+        for (const prop of ['label', 'checked', 'onChange', 'onPress', 'onLayout', 'id', 'nonsense'])
+          assert.deepEqual(
+            check(`${prop}={x}`).map((i) => [i.id, i.subject]),
+            [['ui-prop', prop]],
+            `${tag} ${target}`,
+          );
+        assert.match(
+          check('nonsense')[0].message,
+          /has no prop `nonsense`. Instead: one of value, onValueChange, disabled/,
+        );
+        // The color props have a refusal of their own (prop-unused), so they are not reported twice.
+        assert.deepEqual(check('trackColor={x}'), []);
+        assert.deepEqual(
+          check(
+            'onValueChange={set} disabled name="a" formValue="b" class="c" style={{ margin: 4 }} nativeID="n" testID="t" accessibilityLabel="l" accessibilityRole="checkbox" aria-label="m" aria-describedby="d" data-kind="k" key="1" {...rest}',
+          ),
+          [],
+        );
+      }
+    // The Switch of /ui is another component: it takes a label.
+    assert.deepEqual(
+      uiIssues('import { Switch } from \'@bake-native/octane/ui\'; const s = <Switch label="a" />;', UI_SCOPE),
+      [],
+    );
+  });
+
+  test('a lowercase tag is the component of the root', () => {
+    const found = (code: string, tags = true) => uiIssues(code, UI_SCOPE, 'ios', tags).map((i) => i.subject);
+    assert.deepEqual(found('const s = <slider minimumValue={1} max={9} />;'), ['minimumValue']);
+    // Only where the renderer reads lowercase tags as its components, and not in a string.
+    assert.deepEqual(found('const s = <slider minimumValue={1} />;', false), []);
+    for (const quote of ["'", '"', '`'])
+      assert.deepEqual(found(`const s = ${quote}<slider minimumValue="1" />${quote};`), []);
+    assert.deepEqual(found('const s = <view nonsense />;'), []);
+  });
+
+  test('a tag in a string is text, and a tag beside text is a tag', () => {
+    const imports = "import { Switch } from '@bake-native/octane'; import { Button } from '@bake-native/octane/ui';";
+    const found = (code: string) => uiIssues(`${imports} ${code}`, UI_SCOPE, 'ios', true).map((i) => i.subject);
+    for (const tag of ['slider', 'switch', 'Switch', 'Button']) {
+      const bad = `<${tag} nonsense={1} />`;
+      const text = {
+        'in the middle of a string': `const s = "Use ${bad} for this";`,
+        'in a template of several lines': `const s = \`Do not write\n  ${bad}\n  here\`;`,
+        'in an attribute': `const s = <view testID="Use ${bad}" />;`,
+        'in a comment': `/* ${bad} */ const s = <view />;`,
+      };
+      for (const [where, code] of Object.entries(text)) assert.deepEqual(found(code), [], `${tag} ${where}`);
+      const tags = {
+        'after an apostrophe': `const s = <view><text>Don't</text> ${bad}</view>;`,
+        'between two apostrophes': `const s = <view><text>Don't</text> ${bad} <text>Can't</text></view>;`,
+        'after a backtick': `const s = <view><text>a \` b</text> ${bad}</view>;`,
+        'after an address': `const s = <view><text>https://a.b</text> ${bad}</view>;`,
+        'inside a template': `const s = \`a \${render(${bad})} b\`;`,
+        'beside the same text': `const s = <view><text>{"${bad.replaceAll('"', '')}"}</text>${bad}</view>;`,
+      };
+      for (const [where, code] of Object.entries(tags)) assert.deepEqual(found(code), ['nonsense'], `${tag} ${where}`);
+    }
+    // SVG has a <switch> of its own.
+    assert.deepEqual(found('const s = <svg><switch id="a"><g /></switch></svg>;'), []);
   });
 
   test('validates @bake-native/octane/ui imports, props, values, spreads, and SwiftUI styles', () => {
@@ -50,6 +169,38 @@ describe('fail-closed/ui-issues and ui-scope', () => {
       }
     `;
     assert.deepEqual(uiIssues(clean, UI_SCOPE, 'ios'), []);
+
+    // Only iOS draws a Host's children with SwiftUI. Everywhere else their style is CSS.
+    const css = `
+      import { Host, Button } from '@bake-native/octane/ui';
+      export function Ok() {
+        return <Host><Button label="Save" style={{ marginTop: 12 }} /></Host>;
+      }
+    `;
+    assert.deepEqual(
+      ['ios', 'mac', 'windows', 'android', 'web'].map((t) => uiIssues(css, UI_SCOPE, t).map((i) => i.id)),
+      [['ui-style'], [], [], [], []],
+    );
+  });
+
+  test('a class on the Slider of /ui is an error on iOS only, and names both ways out', () => {
+    const check = (jsx: string, target: string, from = '@bake-native/octane/ui') =>
+      uiIssues(`import { Slider } from '${from}'; import * as UI from '${from}'; const s = ${jsx};`, UI_SCOPE, target);
+    for (const name of ['class', 'className'])
+      for (const jsx of [`<Slider ${name}="wide" />`, `<Slider ${name}={x} />`, `<UI.Slider ${name}="wide" />`]) {
+        const found = check(jsx, 'ios');
+        assert.deepEqual(
+          found.map((i) => [i.id, i.subject]),
+          [['ui-style', name]],
+          jsx,
+        );
+        assert.match(
+          found[0].message,
+          /`style`, or `Slider` from the root of the package \(@bake-native\/octane\) outside a Host/,
+        );
+        for (const target of ['android', 'mac', 'windows', 'web']) assert.deepEqual(check(jsx, target), [], target);
+        assert.deepEqual(check(jsx, 'ios', '@bake-native/octane'), [], 'the root draws it with CSS');
+      }
   });
 
   test('detects SwiftUI imports, unsupported props, and target messages', () => {
@@ -61,10 +212,15 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     assert.equal(res.imports.length, 1);
     assert.equal(res.issues.length, 1);
     assert.equal(res.issues[0].id, 'ui-swift-ui-prop');
-    assert.match(
-      swiftUiTargetMessage('@bake-native/octane/ui/swift-ui', 'android', UI_SCOPE, 'Host'),
-      /ui-swift-ui-target/,
-    );
+    for (const target of ['android', 'mac'])
+      assert.match(
+        swiftUiTargetMessage('@bake-native/octane/ui/swift-ui', target, UI_SCOPE, 'Host'),
+        new RegExp(`not supported on ${target}: .* only on ios \\(.*ui-swift-ui-target`),
+      );
+  });
+
+  test('the targets of SwiftUI are those of its elements in the support table', () => {
+    assert.deepEqual(SWIFT_UI_TARGETS, SUPPORT.elements.supported['swiftui-*'].targets);
   });
 
   test('reports removed host.emit calls while ignoring comments and strings', () => {
