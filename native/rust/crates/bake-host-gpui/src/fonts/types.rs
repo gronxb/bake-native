@@ -21,6 +21,8 @@ pub(crate) struct RasterizedLine {
     pub advance: f32,
     pub ascent: f32,
     pub descent: f32,
+    /// The faces of the runs that were drawn, for the parity layout dump.
+    pub fonts: crate::drawn_text::DrawnFonts,
 }
 
 /// Key uniquely identifying a rasterized `@font-face` / `bake-text` line in `SvgImageCache`.

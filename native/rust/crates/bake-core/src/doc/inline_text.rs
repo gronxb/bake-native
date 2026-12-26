@@ -619,13 +619,13 @@ pub(super) unsafe fn layout(
 fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
     state.width = Some(width);
     state.positioned = false;
-    let width = match width {
-        MeasureWidth::MaxContent => None,
-        MeasureWidth::MinContent => Some(0.),
-        MeasureWidth::Definite(w) => Some(w as f64),
-    };
     let metrics: Vec<AtomicMetrics> = state.atoms.iter().map(|a| a.geometry.metrics).collect();
-    let mut result = state.shaped.as_ref().unwrap().layout(width, &metrics);
+    let shaped = state.shaped.as_ref().unwrap();
+    let mut result = match width {
+        MeasureWidth::MaxContent => shaped.layout(None, &metrics),
+        MeasureWidth::MinContent => shaped.layout_min_content(&metrics),
+        MeasureWidth::Definite(w) => shaped.layout(Some(w as f64), &metrics),
+    };
     state.clamped = limit > 0 && result.lines.len() > limit;
     if state.clamped {
         result.lines.truncate(limit);
