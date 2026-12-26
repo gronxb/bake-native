@@ -85,7 +85,7 @@ fn a_new_number_fits_a_fixed_box_exactly_when_it_fits_one_with_an_automatic_heig
         unsafe {
             doc.load_stylesheet(&format!(
                 "html, body, #root {{ height: 100%; margin: 0 }}
-                 .text {{ flex: none; width: 48px; font-size: 16px; line-height: 20px; {font} }} .fixed {{ height: 20px }}"
+                 .text {{ flex: none; width: 53px; font-size: 16px; line-height: 20px; {font} }} .fixed {{ height: 20px }}"
             ));
             let nodes = ["text fixed", "text"].map(|class| {
                 let node = doc.create_node(Tag::Text);
