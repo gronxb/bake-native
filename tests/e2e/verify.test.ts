@@ -32,18 +32,20 @@ test('the repository verifier runs app E2E and reports first-screen regressions'
   writeFileSync(join(root, 'package.json'), '{"name":"verify-fixture","type":"module"}\n');
   writeFileSync(
     join(root, 'src/App.tsrx'),
-    `export default function App() @{
-    <main>
-      <button type="button"></button>
-      <p class="faint">Low contrast text</p>
-      <p class="clipped">The quick brown fox</p>
-    </main>
+    `import { Pressable, Text, View } from '@bake-native/octane';
+  export default function App() @{
+    <View>
+      <Pressable class="unnamed" />
+      <Text class="faint">Low contrast text</Text>
+      <Text class="clipped">The quick brown fox</Text>
+    </View>
   }`,
   );
   writeFileSync(
     join(root, 'src/styles.css'),
     `
     body { background: white; }
+    .unnamed { width: 44px; height: 44px; }
     .faint { color: #aaa; }
     @media (prefers-color-scheme: dark) { body { background: #111; } }
     .clipped { width: 175px; overflow: hidden; white-space: nowrap; font-size: 1rem; }
@@ -122,7 +124,10 @@ test('the repository verifier runs app E2E and reports first-screen regressions'
   assert.equal(missing.code, 2);
   assert.match(missing.report.stages.find((stage) => stage.name === 'e2e').detail, /E2E config missing/);
 
-  writeFileSync(join(root, 'src/App.tsrx'), 'import "./missing.js"; export default function App() @{ <main /> }');
+  writeFileSync(
+    join(root, 'src/App.tsrx'),
+    'import { View } from "@bake-native/octane"; import "./missing.js"; export default function App() @{ <View /> }',
+  );
   const broken = run();
   assert.equal(broken.code, 2);
   assert.match(broken.report.stages.find((stage) => stage.name === 'build').detail, /missing\.js/);
