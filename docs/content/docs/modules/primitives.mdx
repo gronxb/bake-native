@@ -178,7 +178,7 @@ export async function clearCache() {
 }
 ```
 
-This works for file names without `#`, `?` or `%`. In a `file://` address, these characters can point to a different file.
+This works for file names without `#`, `?` or `%`. In a `file://` address, these characters can point to a different file. Keep such files in a folder of their own, and delete that folder: `delete(directory + 'images')`.
 
 ## Refresh when the app returns [#lifecycle]
 
