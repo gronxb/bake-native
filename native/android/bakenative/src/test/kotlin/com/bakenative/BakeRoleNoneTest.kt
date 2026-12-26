@@ -1,9 +1,11 @@
 package com.bakenative
 
 import android.app.Activity
+import android.os.Looper
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
+import android.widget.FrameLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,6 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -37,15 +40,33 @@ class BakeRoleNoneTest {
         host.setHandlers(it, 101L, HANDLER_PRESS)
     }
 
-    private fun info() = AccessibilityNodeInfo.obtain().also { box.onInitializeAccessibilityNodeInfo(it) }
+    /** Holds the focus, as the root of a page does. */
+    private val page = FrameLayout(activity).also {
+        it.isFocusableInTouchMode = true
+        it.addView(box)
+        activity.setContentView(it)
+        it.requestFocus()
+    }
+
+    /**
+     * The node a screen reader gets. Android leaves clickable, focusable and the actions out of the node of a view
+     * without a window, and lists no children of it: such a view would pass every "no stop" below.
+     */
+    private fun info(view: View): AccessibilityNodeInfo {
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(view.isAttachedToWindow)
+        assertFalse(view.isFocused)
+        return view.createAccessibilityNodeInfo()
+    }
 
     private fun assertNoStop() {
-        val info = info()
+        val info = info(box)
         assertFalse(info.isClickable)
         assertFalse(info.isFocusable)
         val stops = listOf(AccessibilityAction.ACTION_CLICK, AccessibilityAction.ACTION_FOCUS)
         assertEquals(emptyList<AccessibilityAction>(), info.actionList.filter { it in stops })
-        assertEquals(listOf<View>(text, field), arrayListOf<View>().also { box.addChildrenForAccessibility(it) })
+        // Android orders them by position, and both are at 0,0.
+        assertEquals(setOf<View>(text, field), arrayListOf<View>().also { box.addChildrenForAccessibility(it) }.toSet())
         assertTrue(box.performClick())
         assertEquals(listOf("press"), events)
     }
@@ -64,10 +85,11 @@ class BakeRoleNoneTest {
     @Test
     fun aLabelThatPressesItsControlIsTextWithoutAnAction() {
         val label = BakeText(activity)
+        page.addView(label)
         host.setText(label, "Wifi", 0xFF000000.toInt(), 14f, 400, 1, 0)
         host.setHandlers(label, 102L, HANDLER_PRESS)
         host.setA11y(label, 3, 0, 0, "", "", "")
-        val info = AccessibilityNodeInfo.obtain().also { label.onInitializeAccessibilityNodeInfo(it) }
+        val info = info(label)
         assertEquals("Wifi", info.text.toString())
         assertEquals("android.widget.TextView", info.className)
         assertFalse(info.isClickable)
@@ -81,7 +103,8 @@ class BakeRoleNoneTest {
     @Test
     fun aBoxTheCoreCallsClickableIsAStop() {
         host.setA11y(box, 1, 0, A11Y_CLICKABLE, "Name", "", "")
-        assertTrue(info().isClickable)
-        assertTrue(info().actionList.contains(AccessibilityAction.ACTION_CLICK))
+        assertTrue(info(box).isClickable)
+        assertTrue(info(box).isFocusable)
+        assertTrue(info(box).actionList.contains(AccessibilityAction.ACTION_CLICK))
     }
 }
