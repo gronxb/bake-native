@@ -203,12 +203,7 @@ impl BakeGpuiView {
                         let mut media_changed = false;
                         if last_media_poll.elapsed() >= Duration::from_secs(1) {
                             last_media_poll = Instant::now();
-                            let reduced_motion = crate::device_media::reduces_motion();
-                            let device = bake_css::DeviceMedia { reduced_motion, ..h.doc.device_media() };
-                            media_changed = h.set_device_media(device);
-                            if media_changed {
-                                h.commit_current();
-                            }
+                            media_changed = h.follow_reduced_motion(crate::device_media::reduces_motion());
                         }
                         let (cmds, should_quit) = h.drain_host_commands();
                         if should_quit {

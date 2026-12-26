@@ -1,5 +1,6 @@
 //! What the system says about motion and pointers, for `@media` and `matchMedia`. It is read before the bundle runs, so
-//! the `.baked` file sees it. The window then asks for motion once a second, beside the text size.
+//! the `.baked` file sees it. The tick of the window then asks for motion once a second. A mouse
+//! plugged in later counts after a restart.
 
 use bake_css::{DeviceMedia, Pointing};
 

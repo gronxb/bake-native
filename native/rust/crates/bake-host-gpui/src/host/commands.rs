@@ -405,6 +405,16 @@ impl BakeDesktopHost {
         new
     }
 
+    /// What the system says of motion now. The same value again costs this comparison: no commit and no frame.
+    /// Returns whether it is new.
+    pub(crate) fn follow_reduced_motion(&mut self, reduced_motion: bool) -> bool {
+        let new = self.set_device_media(bake_css::DeviceMedia { reduced_motion, ..self.doc.device_media() });
+        if new {
+            self.commit_current();
+        }
+        new
+    }
+
     pub fn set_font_scale(&mut self, font_scale: f32) -> bool {
         let prev = self.doc.font_scale;
         unsafe { self.doc.set_font_scale(font_scale) };

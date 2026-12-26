@@ -64,3 +64,22 @@ fn an_open_window_follows_a_change_and_the_same_value_is_none() {
     assert!(!host.has_active_motion());
     assert!(!host.set_device_media(CALM_TABLET));
 }
+
+#[test]
+fn the_tick_commits_a_new_motion_setting_once_and_nothing_for_the_same() {
+    let mut host = BakeDesktopHost::new(400., 300., 1.);
+    host.load_bundle(&source()).unwrap();
+    host.take_visual_dirty();
+    let before = (host.doc.host.commit_count(), host.doc.layout_runs);
+    assert!(!host.follow_reduced_motion(false));
+    assert_eq!((host.doc.host.commit_count(), host.doc.layout_runs), before);
+    assert_eq!(unsafe { (*host.doc.root).dirty }, 0, "no restyle");
+    assert!(!host.take_visual_dirty(), "no frame");
+
+    assert!(host.follow_reduced_motion(true));
+    assert_eq!(size(&host), (10., 30.));
+    let after = host.doc.host.commit_count();
+    assert!(after > before.0);
+    assert!(!host.follow_reduced_motion(true));
+    assert_eq!(host.doc.host.commit_count(), after);
+}

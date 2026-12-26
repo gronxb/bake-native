@@ -223,9 +223,9 @@ useEffect(() => watchTheme(setTheme), []);
 | `prefers-color-scheme` | Light or dark setting of the root |
 | `width`, `height`, `orientation`, `aspect-ratio` | Size of the root, not of the screen |
 | `resolution` | Pixel density of the display |
-| `prefers-reduced-motion` | Motion setting of the device |
+| `prefers-reduced-motion` | Motion setting of the device. Desktop windows follow a change within a second |
 | `hover`, `pointer` | Main pointer. Phones have no hover: use Tailwind's `active:` |
-| `any-hover`, `any-pointer` | All pointers; iOS reports no mouse |
+| `any-hover`, `any-pointer` | All pointers; iOS reports no mouse. Desktop reads pointers at launch |
 
 Prefer CSS `@media`: a first-render read, like `useColorScheme()`, [costs the instant dark screen](/docs/concepts/instant-first-frame#dark-mode).
 
