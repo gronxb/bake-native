@@ -11,17 +11,20 @@ import { setTimeout as sleep } from 'node:timers/promises';
 if (process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw new Error('only on a hosted runner');
 const [program, driver, serverFile, run] = process.argv.slice(2);
 const mac = process.platform === 'darwin';
-const KEY = mac ? { enter: 36, escape: 53, a: 0, erase: 51, end: 119 } : { enter: 13, escape: 27, a: 65, erase: 8, end: 35 };
+const KEY = mac
+  ? { enter: 36, escape: 53, a: 0, erase: 51, end: 119 }
+  : { enter: 13, escape: 27, a: 65, erase: 8, end: 35 };
 const PORT = 4180;
 const SECOND = 4181;
 const at = (port) => `http://127.0.0.1:${port}`;
 const secrets = [/https?:\/\/[^\s"'|]+/g, /127\.0\.0\.1(:\d+)?/g, /TESTCODE|WRONGCODE/g];
-const say = (line) => console.log(secrets.reduce((text, secret) => text.replace(secret, '***'), String(line)).slice(0, 1500));
+const say = (line) =>
+  console.log(secrets.reduce((text, secret) => text.replace(secret, '***'), String(line)).slice(0, 1500));
 const env = { ...process.env };
 if (mac) {
-  for (const name of Object.keys(env)) if (!['PATH', 'USER', 'LOGNAME', 'SHELL'].includes(name)) delete env[name];
-  env.HOME = env.CFFIXED_USER_HOME = path.join(run, 'home');
-  fs.mkdirSync(env.HOME, { recursive: true });
+  // The runner's own HOME, which is nobody's: an empty one has no keychain to save the server in.
+  for (const name of Object.keys(env))
+    if (!['PATH', 'USER', 'LOGNAME', 'SHELL', 'HOME'].includes(name)) delete env[name];
 }
 for (const name of Object.keys(env)) if (/^(BAKE_|GITHUB_|ACTIONS_|RUNNER_)/.test(name)) delete env[name];
 
@@ -29,14 +32,17 @@ for (const name of Object.keys(env)) if (/^(BAKE_|GITHUB_|ACTIONS_|RUNNER_)/.tes
 
 const servers = new Map();
 async function startServer(port) {
-  const child = spawn(process.execPath, [serverFile, String(port), '127.0.0.1'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, [serverFile, String(port), '127.0.0.1'], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
   servers.set(port, child);
   await new Promise((resolve, reject) => {
     child.stdout.once('data', resolve); // This line has the code in it: it is not printed.
     child.once('exit', () => reject(new Error('the test server ended')));
   });
 }
-const ended = (child) => (child.exitCode !== null || child.signalCode !== null ? null : new Promise((resolve) => child.once('exit', resolve)));
+const ended = (child) =>
+  child.exitCode !== null || child.signalCode !== null ? null : new Promise((resolve) => child.once('exit', resolve));
 async function stopServer(port) {
   const child = servers.get(port);
   servers.delete(port);
@@ -59,7 +65,16 @@ async function startApp() {
   createInterface({ input: hand.stdout }).on('line', (line) => waiting.shift()?.(JSON.parse(line)));
   await until('its window', async () => (await ask({ do: 'windows' })).windows.length > 0, 30_000);
   await sleep(3000);
-  await ask({ do: 'front' });
+  const { ok, screen } = await ask({ do: 'front' });
+  say(`in front: ${ok}, screen ${screen}`);
+  if (!ok) throw new Error('the app is not in front: keys would go to another program');
+}
+async function resize(w, h) {
+  await ask({ do: 'size', w, h });
+  await sleep(1500);
+  const [now] = (await ask({ do: 'windows' })).windows;
+  if (Math.abs(now.w - w) > 20 || Math.abs(now.h - h) > 20)
+    throw new Error(`the window is ${now.w}x${now.h}, wanted ${w}x${h}`);
 }
 async function stopApp() {
   hand.stdin.end();
@@ -68,7 +83,8 @@ async function stopApp() {
   waiting = [];
 }
 function ask(what) {
-  if (app.exitCode !== null || app.signalCode !== null) throw new Error(`THE APP ENDED BY ITSELF: ${app.exitCode ?? app.signalCode}`);
+  if (app.exitCode !== null || app.signalCode !== null)
+    throw new Error(`THE APP ENDED BY ITSELF: ${app.exitCode ?? app.signalCode}`);
   return Promise.race([
     new Promise((resolve) => {
       waiting.push(resolve);
@@ -93,13 +109,27 @@ async function all() {
     node.button = /Button|CheckBox|RadioButton|Switch|Link|MenuItem|Tab|ListItem|Hyperlink/.test(node.role);
     const [middle, height] = [node.x + node.w / 2, node.y + node.h / 2];
     node.seen =
-      !node.offscreen && node.w > 0 && node.h > 0 && middle > frame.x && middle < frame.x + frame.w && height > frame.y && height < frame.y + frame.h;
+      !node.offscreen &&
+      node.w > 0 &&
+      node.h > 0 &&
+      middle > frame.x &&
+      middle < frame.x + frame.w &&
+      height > frame.y &&
+      height < frame.y + frame.h;
   }
   return nodes;
 }
 const like = (pattern) =>
-  pattern instanceof RegExp ? pattern : new RegExp(`^${pattern.split('*').map((part) => part.replace(/[\\^$.+?()[\]{}|]/g, '\\$&')).join('[^]*')}$`);
-const pick = (nodes, pattern, where = () => true) => nodes.filter((node) => node.seen && like(pattern).test(node.name) && where(node));
+  pattern instanceof RegExp
+    ? pattern
+    : new RegExp(
+        `^${pattern
+          .split('*')
+          .map((part) => part.replace(/[\\^$.+?()[\]{}|]/g, '\\$&'))
+          .join('[^]*')}$`,
+      );
+const pick = (nodes, pattern, where = () => true) =>
+  nodes.filter((node) => node.seen && like(pattern).test(node.name) && where(node));
 const has = async (pattern, where) => pick(await all(), pattern, where).length > 0;
 async function until(what, test, ms = 10_000) {
   const end = Date.now() + ms;
@@ -113,7 +143,15 @@ async function until(what, test, ms = 10_000) {
 const see = (pattern, where, ms) => until(String(pattern), async () => pick(await all(), pattern, where)[0], ms);
 const gone = (pattern, where, ms) => until(`${pattern} going away`, async () => !(await has(pattern, where)), ms);
 const inList = (node) => node.x < frame.x + 380;
-const names = async () => [...new Set((await all()).filter((node) => node.seen).map((node) => node.name).filter(Boolean))].join(' / ');
+const names = async () =>
+  [
+    ...new Set(
+      (await all())
+        .filter((node) => node.seen)
+        .map((node) => node.name)
+        .filter(Boolean),
+    ),
+  ].join(' / ');
 /** Presses with the mouse in the middle of what has the name: a button before a text, the last one drawn first. */
 async function click(pattern, where, right = false) {
   const node = await until(String(pattern), async () => {
@@ -124,7 +162,10 @@ async function click(pattern, where, right = false) {
   await sleep(500);
   return node;
 }
-const field = (name) => until(`the field ${name}`, async () => (await all()).find((node) => node.seen && node.field && like(name).test(node.name)));
+const field = (name) =>
+  until(`the field ${name}`, async () =>
+    (await all()).find((node) => node.seen && node.field && like(name).test(node.name)),
+  );
 async function type(name, text) {
   const { x, y, w, h } = await field(name);
   await ask({ do: 'click', x: x + w / 2, y: y + h / 2 });
@@ -136,7 +177,8 @@ async function type(name, text) {
   }
   await sleep(400);
   const now = (await field(name)).value ?? '';
-  if (now.replace(/\r\n?/g, '\n') !== text) throw new Error(`the field ${name} has ${now.length} letters, typed were ${text.length}`);
+  if (now.replace(/\r\n?/g, '\n') !== text)
+    throw new Error(`the field ${name} has ${now.length} letters, typed were ${text.length}`);
 }
 const enter = () => ask({ do: 'key', code: KEY.enter });
 async function wheel(x, by, times, done) {
@@ -149,12 +191,17 @@ async function wheel(x, by, times, done) {
 }
 async function look(title) {
   const file = path.join(run, 'window.png');
-  if (mac) {
-    const [window] = (await ask({ do: 'windows' })).windows;
-    execFileSync('screencapture', ['-x', '-o', '-l', String(window.id), file], { timeout: 30_000 });
+  let seen;
+  try {
+    if (mac) {
+      const [window] = (await ask({ do: 'windows' })).windows;
+      execFileSync('screencapture', ['-x', '-o', '-l', String(window.id), file], { timeout: 30_000 });
+    }
+    seen = await ask({ do: 'read', file });
+  } finally {
+    fs.rmSync(file, { force: true });
   }
-  const { w, h, colours, most, share, lines, error } = await ask({ do: 'read', file });
-  fs.rmSync(file, { force: true });
+  const { w, h, colours, most, share, lines, error } = seen;
   say(`LOOK ${title}: ${error ?? `${w}x${h}, ${colours} colours, ${(share * 100).toFixed(1)}% ${most}`}`);
   if (lines) say(`READ ${title}: ${lines.map((line) => line.text).join(' / ')}`);
   return { colours, most, share };
@@ -214,8 +261,8 @@ async function decide(kind, button) {
 async function walk() {
   const allowed = await ask({ do: 'allowed' });
   say(`allowed: pictures ${allowed.pictures}, controls ${allowed.controls}`);
-  await ask({ do: 'size', w: 1100, h: 760 });
-  await sleep(1500);
+  if (!allowed.pictures || !allowed.controls) throw new Error('the runner does not let the driver see or press');
+  await resize(1100, 760);
 
   await part(1, 'the first start', async () => {
     await see('No environments connected*');
@@ -266,13 +313,20 @@ async function walk() {
     await wheel(700, mac ? 400 : 480, 2);
     await see('Scroll to end');
     await sleep(800);
-    const texts = pick(await all(), '*', (node) => !inList(node) && node.name.length > 25 && node.y > frame.y + 150 && node.y < frame.y + frame.h - 250);
+    const texts = pick(
+      await all(),
+      '*',
+      (node) => !inList(node) && node.name.length > 25 && node.y > frame.y + 150 && node.y < frame.y + frame.h - 250,
+    );
     check(texts.length > 0, 'no row to hold on to');
     const before = texts[0];
     await call('write?id=cache');
     await sleep(5000);
     const after = (await all()).find((node) => node.name === before.name && node.role === before.role && !inList(node));
-    check(after && Math.abs(after.y - before.y) <= 1, `the row moved by ${after ? after.y - before.y : 'out of the list'}`);
+    check(
+      after && Math.abs(after.y - before.y) <= 1,
+      `the row moved by ${after ? after.y - before.y : 'out of the list'}`,
+    );
     await click('Scroll to end');
     await gone('Scroll to end');
   });
@@ -280,11 +334,15 @@ async function walk() {
     await thread('Cache the');
     await until('the end of the work', async () => !(await running()), 60_000);
     if (await has('Scroll to end')) await click('Scroll to end');
-    const row = await until('Worked for', async () => {
-      const found = pick(await all(), 'Worked for*')[0];
-      if (!found) await wheel(700, mac ? 150 : 120, 1);
-      return found;
-    }, 20_000);
+    const row = await until(
+      'Worked for',
+      async () => {
+        const found = pick(await all(), 'Worked for*')[0];
+        if (!found) await wheel(700, mac ? 150 : 120, 1);
+        return found;
+      },
+      20_000,
+    );
     await click('Worked for*');
     await sleep(900);
     const now = await see('Worked for*');
@@ -313,7 +371,11 @@ async function walk() {
     check(((await field('Ask anything')).value ?? '') === '', 'the text is still in the field');
     await until('the work', running);
     await until('the end of the work', async () => !(await running()), 60_000);
-    const mine = pick(await all(), 'Hello from the runner', (node) => !inList(node) && node.role === (mac ? 'AXStaticText' : 'Text'));
+    const mine = pick(
+      await all(),
+      'Hello from the runner',
+      (node) => !inList(node) && node.role === (mac ? 'AXStaticText' : 'Text'),
+    );
     check(mine.length <= 1, `it is there ${mine.length} times`);
   });
   await part('17, 33', 'Stop asks first', async () => {
@@ -340,7 +402,10 @@ async function walk() {
     await call('refuse');
     await type('Ask anything', 'Please refuse this');
     await enter();
-    await until('the text in the field again', async () => ((await field('Ask anything')).value ?? '') === 'Please refuse this');
+    await until(
+      'the text in the field again',
+      async () => ((await field('Ask anything')).value ?? '') === 'Please refuse this',
+    );
     const said = await names();
     await type('Ask anything', '');
     return said;
@@ -380,7 +445,12 @@ async function walk() {
     return shown;
   });
   await part(24, 'choices of the server', async () => {
-    for (const [kind, button] of [['options', 'Allow'], ['options', 'Always allow'], ['options', 'Do not allow'], ['project', 'Always allow in this project']])
+    for (const [kind, button] of [
+      ['options', 'Allow'],
+      ['options', 'Always allow'],
+      ['options', 'Do not allow'],
+      ['project', 'Always allow in this project'],
+    ])
       await decide(kind, button);
   });
   await part(25, 'questions', async () => {
@@ -418,7 +488,9 @@ async function walk() {
   });
   await part(9, 'the first of 1,040 messages', async () => {
     await thread('Cache the');
-    const turns = await wheel(700, mac ? 4000 : 4800, 900, () => has('*Can you find out why*', (node) => !inList(node)));
+    const turns = await wheel(700, mac ? 4000 : 4800, 900, () =>
+      has('*Can you find out why*', (node) => !inList(node)),
+    );
     check(await has('*Can you find out why*', (node) => !inList(node)), 'not reached');
     const begin = Date.now();
     await click('Scroll to end');
@@ -437,12 +509,11 @@ async function walk() {
   });
   await part(31, 'narrow and wide', async () => {
     await thread('Cache the');
-    await ask({ do: 'size', w: 520, h: 760 });
-    await sleep(1500);
+    await resize(520, 760);
     await see('Cache the*');
     check(!(await has('Upgrade the*')), 'still two columns');
     await look('narrow');
-    await ask({ do: 'size', w: 1100, h: 760 });
+    await resize(1100, 760);
     await see('Upgrade the*', inList);
     await see('Cache the*', (node) => !inList(node));
   });
@@ -465,11 +536,15 @@ async function walk() {
     check(/offline|unavailable|reconnect|disconnect|can.t reach|lost/i.test(away), `nothing says so: ${away}`);
     await startServer(PORT);
     await sleep(5000);
-    await until('a new title', async () => {
-      await call('rename?id=long&title=Back%20again');
-      await sleep(1500);
-      return has('Back again*', inList);
-    }, 60_000);
+    await until(
+      'a new title',
+      async () => {
+        await call('rename?id=long&title=Back%20again');
+        await sleep(1500);
+        return has('Back again*', inList);
+      },
+      60_000,
+    );
     return away;
   });
   await part(35, 'a second server', async () => {
@@ -485,7 +560,7 @@ async function walk() {
   await part(4, 'closed and opened again', async () => {
     await stopApp();
     await startApp();
-    await ask({ do: 'size', w: 1100, h: 760 });
+    await resize(1100, 760);
     await see('Back again*', inList, 20_000);
     const both = pick(await all(), 'Cache the*', inList).length;
     await look('second start');
@@ -519,8 +594,11 @@ try {
   say(`FAIL the walk ended: ${error.message}`);
 }
 for (const child of [app, hand, ...servers.values()]) child?.kill();
-say('-- the last lines of the app\'s log');
-if (fs.existsSync(log)) for (const line of fs.readFileSync(log, 'utf8').split('\n').slice(-40)) say(line.slice(0, 300).replaceAll(run, 'R'));
+say("-- the last lines of the app's log");
+if (fs.existsSync(log))
+  for (const line of fs.readFileSync(log, 'utf8').split('\n').slice(-40)) say(line.slice(0, 300).replaceAll(run, 'R'));
 const failed = results.filter(([, ok]) => !ok).map(([number]) => number);
-say(`RESULT ${results.length - failed.length} of ${results.length} passed${failed.length ? `, not passed: ${failed.join('; ')}` : ''}`);
+say(
+  `RESULT ${results.length - failed.length} of ${results.length} passed${failed.length ? `, not passed: ${failed.join('; ')}` : ''}`,
+);
 process.exit(failed.length ? 1 : 0);

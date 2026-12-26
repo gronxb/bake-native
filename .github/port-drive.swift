@@ -4,6 +4,11 @@ import AppKit
 import ApplicationServices
 import Vision
 
+guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" else {
+  print("only on a hosted runner")
+  exit(9)
+}
+
 let pid = pid_t(CommandLine.arguments[1])!
 let program = AXUIElementCreateApplication(pid)
 AXUIElementSetMessagingTimeout(program, 5)
@@ -136,7 +141,12 @@ func answer(_ ask: [String: Any]) -> [String: Any] {
   case "allowed":
     return ["pictures": CGPreflightScreenCaptureAccess(), "controls": AXIsProcessTrusted()]
   case "front":
-    return ["ok": NSRunningApplication(processIdentifier: pid)?.activate() ?? false]
+    AXUIElementSetAttributeValue(program, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    usleep(300_000)
+    var front: CFTypeRef?
+    AXUIElementCopyAttributeValue(program, kAXFrontmostAttribute as CFString, &front)
+    let screen = CGDisplayBounds(CGMainDisplayID())
+    return ["ok": (front as? NSNumber)?.boolValue ?? false, "screen": "\(Int(screen.width))x\(Int(screen.height))"]
   case "tree":
     nodes = []
     var found: [[String: Any]] = []

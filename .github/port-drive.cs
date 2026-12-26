@@ -21,6 +21,7 @@ public static class PortDrive
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, Input[] inputs, int size);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
@@ -111,7 +112,10 @@ public static class PortDrive
         switch ((string)ask["do"])
         {
             case "allowed": return new Dictionary<string, object> { { "pictures", true }, { "controls", true } };
-            case "front": return Say("ok", SetForegroundWindow(Main_()) || GetForegroundWindow() == Main_());
+            case "front": 
+                // Windows gives the front only to a program that has just had an input: an Alt of its own is one.
+                if (GetForegroundWindow() != Main_()) { Send(Stroke(0x12, 0, 0), Stroke(0x12, 0, 2)); SetForegroundWindow(Main_()); Thread.Sleep(300); }
+                return new Dictionary<string, object> { { "ok", GetForegroundWindow() == Main_() }, { "screen", GetSystemMetrics(0) + "x" + GetSystemMetrics(1) } };
             case "tree": return Tree();
             case "press": return Press(number("i"));
             case "click":
@@ -142,6 +146,7 @@ public static class PortDrive
 
     public static int Main(string[] args)
     {
+        if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted") { Console.WriteLine("only on a hosted runner"); return 9; }
         pid = uint.Parse(args[0]);
         SetProcessDPIAware();
         Console.InputEncoding = new UTF8Encoding(false); Console.OutputEncoding = new UTF8Encoding(false);
