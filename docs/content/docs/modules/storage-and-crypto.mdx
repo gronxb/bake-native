@@ -71,11 +71,13 @@ Read it with `await SecureStorage.getItem('session')` and delete it with `await 
 
 Missing keys return `null`. Use `getItemSync` only after the first render.
 
+The store is for small secrets such as tokens. Put larger data in a [file](/docs/modules/primitives#file-system).
+
 | Platform | Storage and limits |
 | --- | --- |
 | iOS and macOS | Keychain. Use `accessible` to set when data can be read and `accessGroup` for entitled extensions. |
 | Android | Android Keystore protects the key for encrypted preferences. |
-| Windows | Credential Manager limits values to 2,560 bytes. |
+| Windows | Credential Manager. A value above 2,560 bytes is in an encrypted file of the app. |
 | Web | Calls fail with `E_UNAVAILABLE`. Choose a separate web session strategy. |
 
 <Accordions type="single">
@@ -109,6 +111,10 @@ export async function readSession(isValid: (value: string) => Promise<boolean>) 
 - **Leave the old value in place.** Another app may still use it, and deleting it signs that user out there.
 
 On macOS, `format: 'expo-secure-store'` without a `service` is still shared by all apps.
+
+On Windows, read a value with the letter case that its key was written with: `Token` and `token` are now two keys.
+
+A value above 2,560 bytes stays in the app that wrote it, also with a `service` of your own.
 
 </Accordion>
 <Accordion title="Android backups and restoring existing sessions">

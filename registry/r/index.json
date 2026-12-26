@@ -10213,7 +10213,7 @@
                 "mac",
                 "windows"
               ],
-              "sha256": "3e59c17ca3a3710ea08f3d29bbb22cdd2e4df083b1dc470a41faeffa7e5d85bd"
+              "sha256": "67e6630a2d0a9789a6eb14e1b0fc555d9e97058482f84923b291306f1277a0af"
             },
             {
               "path": "SecureStorage.swift",
@@ -10255,10 +10255,10 @@
               "platforms": [
                 "windows"
               ],
-              "sha256": "17f8d592ed38ea700a938b0d369bb66b626c7ac561be8134ad7a8418a0776d48"
+              "sha256": "cea3df474d83ee469598564afb141e5f7d44d2ec7abb721f1bfd9809266902af"
             }
           ],
-          "sha256": "06e64574e530cb7d698cf17677b26502be749a341728a4b6ff4a5a3350d85791"
+          "sha256": "86da598b63c3f58e39db37b4ebb15dcfad0a8b38e1293c6c0446b8af5e20397c"
         }
       }
     },

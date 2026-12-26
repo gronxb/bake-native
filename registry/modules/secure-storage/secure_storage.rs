@@ -76,18 +76,46 @@ fn seal_of(m: &impl Machine, name: &str, value: &[u8]) -> Result<[u8; 32], Strin
 static ONE: Mutex<()> = Mutex::new(());
 
 fn get(m: &impl Machine, name: &str) -> Result<Option<Vec<u8>>, String> {
-    Ok(m.read_credential(name)?.map(|(_, value)| value))
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(sealed) = m.read_file(&file_name(m, name)?)? {
+        let mut seal = m.open(&sealed, name)?;
+        let value = seal.split_off(seal.len().min(32));
+        return if seal == seal_of(m, name, &value)? { Ok(Some(value)) } else { Err("its file is damaged".into()) };
+    }
+    Ok(match credential(m, name)? {
+        Credential::Own(value) => Some(value),
+        _ => None,
+    })
 }
 
 fn set(m: &impl Machine, name: &str, value: &[u8]) -> Result<(), String> {
-    if value.len() > MAX_BLOB {
-        return Err(format!("the value is {} bytes; Credential Manager keeps at most {MAX_BLOB}", value.len()));
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let file = file_name(m, name)?;
+    let now = credential(m, name)?;
+    if value.len() <= MAX_BLOB && !matches!(now, Credential::Taken) {
+        m.write_credential(name, value)?;
+        // From here on the credential is the value.
+        return m.delete_file(&file);
     }
-    m.write_credential(name, value)
+    let sealed = m.seal(&[&seal_of(m, name, value)?, value].concat(), name)?;
+    m.write_part(&file, &sealed)?;
+    // From here on the file is the value.
+    m.put_part(&file)?;
+    if matches!(now, Credential::Own(_)) {
+        // An old value that stays here is never read, and `delete` takes it away.
+        let _ = m.delete_credential(name);
+    }
+    Ok(())
 }
 
 fn delete(m: &impl Machine, name: &str) -> Result<(), String> {
-    m.delete_credential(name)
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let file = file_name(m, name)?;
+    // The credential goes first: without the file, an older value in it would come back.
+    if matches!(credential(m, name)?, Credential::Own(_)) {
+        m.delete_credential(name)?;
+    }
+    m.delete_file(&file)
 }
 
 #[derive(Default)]
