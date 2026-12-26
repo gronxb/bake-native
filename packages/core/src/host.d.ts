@@ -315,6 +315,8 @@ export declare function createListSlotPool(
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
 export declare function moveSmoothScroll(node: any, goal: number, top: number): number | null;
+/** Calls `run` when the reader does something that can scroll `node`. Returns how to stop. */
+export declare function onReaderInput(node: EventTarget, run: () => void): () => void;
 export declare function virtualLast(
   scrollY: number,
   top: number,
