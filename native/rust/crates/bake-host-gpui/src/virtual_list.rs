@@ -86,6 +86,8 @@ pub struct GpuiVirtualListState {
     /// ends when the reader scrolls, and when rows came or went between the row there and the one that
     /// keeps its place.
     holds_top: bool,
+    /// The row of a `scrollToIndex` that an end of the content limited, until the rows in view have their height.
+    scroll_goal: Option<usize>,
 }
 
 impl Default for GpuiVirtualListState {
@@ -142,6 +144,7 @@ impl GpuiVirtualListState {
             heights: HeightIndex::new(cfg.item_count, item_height),
             initialized_sticky: false,
             holds_top: false,
+            scroll_goal: None,
         }
     }
 
@@ -192,6 +195,10 @@ impl GpuiVirtualListState {
 
         // Update height index while preserving measured heights in dynamic mode.
         self.heights.resize(self.item_count, self.item_height, self.dynamic_height);
+
+        if self.item_count != old_count {
+            self.scroll_goal = None;
+        }
 
         // Unbind any slot whose bound row is now out of range (including `item_count == 0`).
         for (slot_idx, row_opt) in self.slot_to_row.iter_mut().enumerate() {
@@ -251,6 +258,7 @@ impl GpuiVirtualListState {
                 _ => false,
             };
         }
+        self.scroll_goal = None;
         self.heights.apply_edits(&rows.edits, item_count);
         self.item_count = item_count;
 
@@ -285,14 +293,25 @@ impl GpuiVirtualListState {
         if self.item_count == 0 {
             return Vec::new();
         }
-        let clamped = index.min(self.item_count - 1);
-        let top = self.row_content_offset(clamped, viewport_len);
-        let target = if self.inverted {
-            (top + self.row_height(clamped) - viewport_len.max(0.0)).max(0.0)
-        } else {
-            top
-        };
-        self.scroll_to(target, viewport_len)
+        let row = index.min(self.item_count - 1);
+        let target = self.offset_of_row(row, viewport_len);
+        let events = self.scroll_to(target, viewport_len);
+        let limited = (target - self.scroll_offset).abs() > 0.5;
+        if limited && self.dynamic_height && !self.rows_in_view_are_measured(viewport_len) {
+            self.scroll_goal = Some(row);
+        }
+        events
+    }
+
+    /// Where `scrollToIndex` puts `row`, before the ends of the content limit it.
+    fn offset_of_row(&self, row: usize, viewport_len: f32) -> f32 {
+        let top = self.row_content_offset(row, viewport_len);
+        if self.inverted { top + self.row_height(row) - viewport_len.max(0.0) } else { top }
+    }
+
+    fn rows_in_view_are_measured(&self, viewport_len: f32) -> bool {
+        let (start, end) = self.window(viewport_len, 0);
+        (start..end).all(|row| self.heights.is_measured(row))
     }
 
     /// Record a Taffy-measured size for `row` in dynamic-height mode and preserve the scroll anchor.
@@ -302,18 +321,25 @@ impl GpuiVirtualListState {
             return false;
         }
         let pushes = self.pushes_content(row, viewport_len);
-        let Some(delta) = self.heights.set_measured(row, measured) else {
-            return false;
-        };
-        let new_max = self.max_scroll(viewport_len);
-        if self.sticky_to_bottom && self.is_pinned_to_bottom {
-            self.scroll_offset = new_max;
-        } else if pushes {
-            self.scroll_offset = (self.scroll_offset + delta).clamp(0.0, new_max);
-        } else {
-            self.scroll_offset = self.scroll_offset.clamp(0.0, new_max);
+        let delta = self.heights.set_measured(row, measured);
+        if let Some(delta) = delta {
+            let new_max = self.max_scroll(viewport_len);
+            let offset = if self.sticky_to_bottom && self.is_pinned_to_bottom {
+                new_max
+            } else if let Some(goal) = self.scroll_goal {
+                self.offset_of_row(goal, viewport_len)
+            } else if pushes {
+                self.scroll_offset + delta
+            } else {
+                self.scroll_offset
+            };
+            self.scroll_offset = offset.clamp(0.0, new_max);
         }
-        true
+        // Also a height equal to the estimate may be the last one that the goal waits for.
+        if self.scroll_goal.is_some() && self.rows_in_view_are_measured(viewport_len) {
+            self.scroll_goal = None;
+        }
+        delta.is_some()
     }
 
     /// Whether the offset goes along with a new height of `row`, so that the rows in view stay.
@@ -387,6 +413,7 @@ impl GpuiVirtualListState {
     pub fn scroll_to(&mut self, next_offset: f32, viewport_len: f32) -> Vec<SlotEvent> {
         let clamped = next_offset.clamp(0.0, self.max_scroll(viewport_len));
         self.scroll_offset = clamped;
+        self.scroll_goal = None;
         self.holds_top = true;
         if self.sticky_to_bottom {
             self.is_pinned_to_bottom = self.is_at_bottom(viewport_len);
@@ -412,6 +439,10 @@ impl GpuiVirtualListState {
     }
 
     pub fn visible_range(&self, viewport_len: f32) -> (usize, usize) {
+        self.window(viewport_len, self.overscan)
+    }
+
+    fn window(&self, viewport_len: f32, overscan: usize) -> (usize, usize) {
         if self.item_count == 0 || viewport_len <= 0.0 {
             return (0, 0);
         }
@@ -419,7 +450,7 @@ impl GpuiVirtualListState {
             let content = self.content_len(viewport_len);
             let dist_bottom_start = (content - (self.scroll_offset + viewport_len)).max(0.0);
             let dist_bottom_end = (content - self.scroll_offset).max(0.0);
-            return self.heights.row_window(dist_bottom_start, dist_bottom_end, self.overscan);
+            return self.heights.row_window(dist_bottom_start, dist_bottom_end, overscan);
         }
         let total = self.total_content_len();
         let top_pad = if self.align_to_end && total < viewport_len {
@@ -430,9 +461,9 @@ impl GpuiVirtualListState {
         let rel_start = (self.scroll_offset - top_pad).max(0.0);
         let rel_end = (self.scroll_offset + viewport_len - top_pad).max(0.0);
         if rel_end <= 0.0 {
-            return (0, self.overscan.min(self.item_count));
+            return (0, overscan.min(self.item_count));
         }
-        self.heights.row_window(rel_start, rel_end, self.overscan)
+        self.heights.row_window(rel_start, rel_end, overscan)
     }
 
     pub fn rebind_window(&mut self, viewport_len: f32) -> Vec<SlotEvent> {
