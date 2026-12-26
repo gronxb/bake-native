@@ -1,26 +1,33 @@
 {
-  "zero-rows-red": {
-    "commit": "382ff4b5367dfb6ab74f1763c5e5dff4222a69d6",
+  "opened-rows-red": {
+    "commit": "94658a96c3c70bbae697fba3dfa489da9301dc69",
     "rust": true,
-    "only": ["BakeListPlaceTests/testTheListIsWhereChromiumHasIt"],
+    "only": [
+      "BakeListEmptyRowsTests/testClosedRowsThatOpenAboveTheReaderAreAllSeenOnTheWayUp",
+      "BakeListEmptyRowsTests/testClosedRowsThatOpenBelowTheReaderOfAnInvertedListAreAllSeenOnTheWayDown"
+    ],
     "expected": {
-      "BakeListPlaceTests/testTheListIsWhereChromiumHasIt": {
-        "failed": [182]
+      "BakeListEmptyRowsTests/testClosedRowsThatOpenAboveTheReaderAreAllSeenOnTheWayUp": {
+        "failed": [266]
+      },
+      "BakeListEmptyRowsTests/testClosedRowsThatOpenBelowTheReaderOfAnInvertedListAreAllSeenOnTheWayDown": {
+        "failed": [292]
       }
     }
   },
   "slot-order-red": {
-    "commit": "2a59125a789adae534e66ba81871c129f214cf50",
-    "rust": true,
+    "commit": "7362a6e40603ca131f646e1ff0b572e942d16f62",
+    "rust": false,
     "only": ["BakeListEmptyRowsTests/testAHeaderOnTheScreenHasASlotBeforeAnyClosedSection"],
     "expected": {
       "BakeListEmptyRowsTests/testAHeaderOnTheScreenHasASlotBeforeAnyClosedSection": {
-        "failed": [191]
+        "must": [227],
+        "may": [224, 227, 229]
       }
     }
   },
   "whole-suite-zero-rows": {
-    "commit": "e67507dcced896e97597091214e932c184e64dd8",
+    "commit": "b6b1ac0d0f50f8c82b965700fa44e984ca8447dc",
     "rust": false,
     "only": [],
     "expected": {
@@ -183,10 +190,16 @@
       "BakeListEmptyRowsTests/testAHeaderOnTheScreenHasASlotBeforeAnyClosedSection": "passed",
       "BakeListEmptyRowsTests/testAHeightThatMayChangeLeavesTheEmptyRowToBeMeasuredAgain": "passed",
       "BakeListEmptyRowsTests/testAListAsksForItemsWhenJavaScriptTookOver": "passed",
+      "BakeListEmptyRowsTests/testAListWithoutEmptyRowsChoosesNoCells": "passed",
       "BakeListEmptyRowsTests/testANewViewOfAListAsksForTheItemsAgain": "passed",
+      "BakeListEmptyRowsTests/testAScrollChoosesOtherCellsOnlyWhenASectionLeavesTheScreen": "passed",
+      "BakeListEmptyRowsTests/testAScrollLooksOnlyAtTheRowsNearTheScreen": "passed",
       "BakeListEmptyRowsTests/testAnEmptyRowTakesNoPlaceAndIsMeasuredAgain": "passed",
       "BakeListEmptyRowsTests/testAnEmptyRowWithoutACellOpensWhenItGetsAnotherItem": "passed",
       "BakeListEmptyRowsTests/testClosedRowsThatOpenAboveTheReaderAreAllSeenOnTheWayUp": "passed",
+      "BakeListEmptyRowsTests/testClosedRowsThatOpenBelowTheReaderOfAnInvertedListAreAllSeenOnTheWayDown": "passed",
+      "BakeListEmptyRowsTests/testTheCellOfAClosedRowReachesForTheReaderWhereTheOffsetGoesAlong": "passed",
+      "BakeListEmptyRowsTests/testTheCellThatReachesForTheReaderIsInNobodysWay": "passed",
       "BakeListEmptyRowsTests/testTheEmptyRowsAtTheEdgesOfAPlaceAreInIt": "passed",
       "BakeListEmptyRowsTests/testTheScreenFillsBehindManyEmptyRowsWithoutAnotherEvent": "passed",
       "BakeListEmptyRowsTests/testUIKitMakesACellForARowThatIsNotHigh": "passed",
