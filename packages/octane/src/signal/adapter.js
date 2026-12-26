@@ -30,7 +30,7 @@ export function createOctaneSignalAdapter(bnOverride) {
 
   // A host can bind a row in the middle of a commit, where the page takes no change.
   const later = createLater();
-  const commit = () => {
+  const commitNow = () => {
     later.enter();
     try {
       getBn().commit();
@@ -38,6 +38,8 @@ export function createOctaneSignalAdapter(bnOverride) {
       later.leave();
     }
   };
+  // The handler of a press can run inside a commit. What it changes is committed after that one.
+  const commit = () => later.idle(commitNow);
 
   const handlersByKey = new Map();
   let adoption = null;
@@ -298,7 +300,7 @@ export function createOctaneSignalAdapter(bnOverride) {
       adoption = null;
       // The first commit already binds the rows of a list.
       globalThis.__bnDispatch = (key, type, payload, extra) => dispatch(key, type, payload, extra);
-      commit();
+      commitNow();
     } finally {
       parent = null;
       adoption = null;
