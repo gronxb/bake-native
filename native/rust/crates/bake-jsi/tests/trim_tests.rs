@@ -19,11 +19,11 @@ type Document = Doc<MockHostConfig>;
 /// Read from memory each time. JavaScript writes to the document through a pointer of its own, so the tests hold no
 /// reference to it: beside one, the compiler can take an old count for the current one, and does so when it optimizes.
 fn live(doc: *const Document) -> u32 {
-    unsafe { (*doc).live_nodes }
+    unsafe { (&*doc).live_nodes }
 }
 
 fn drain(doc: *mut Document) -> u32 {
-    unsafe { (*doc).drain_release_queue() }
+    unsafe { (&mut *doc).drain_release_queue() }
 }
 
 unsafe extern "C" fn wake(ctx: *mut c_void) {
@@ -265,7 +265,7 @@ fn a_page_can_close_itself_right_after_a_trim() {
             assert_eq!(live(doc), 1, "round {round}: the runtime gave everything back");
             // The document can get another runtime. The wake of the old one is gone.
             let wakes = (*host).wakes.load(Ordering::SeqCst);
-            let node = (*doc).create_node(Tag::View);
+            let node = (&mut *doc).create_node(Tag::View);
             Doc::release_node_async(node);
             assert_eq!((*host).wakes.load(Ordering::SeqCst), wakes);
             assert_eq!(drain(doc), 1);
