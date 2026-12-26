@@ -66,7 +66,8 @@ export function App() @{
 </Tabs>
 
 That screen is 874 layout units tall. The blank starter’s iOS host keeps the page below the top safe area, 62 units here, so `height` leaves it out.
-An edge-to-edge host, such as the router starter’s, reports the full height.
+
+`height` is the full 874 when [the page fills the screen](/docs/reference/api-safe-area-view#viewport-fit). Either `viewportFit: 'cover'` or the host does that; the router starter’s host does.
 
 ## API [#api]
 
