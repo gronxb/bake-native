@@ -319,13 +319,8 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
     }
     guard BakeEdgeSwipe.startsInZone(startX, of: hostView.bounds.width, isRightToLeft: root.locale.isRightToLeft)
     else { return false }
-    if let hit = hitView {
-      if !bakeEffectiveTouchActionAxes(from: hit, stopAt: hostView).allowX {
-        return false
-      }
-      if Self.ownsHorizontalDrag(hit, stopAt: hostView) { return false }
-    }
-    return true
+    // In the zone the drag is the way back, whatever scrolls sideways under it.
+    return hitView.map { bakeEffectiveTouchActionAxes(from: $0, stopAt: hostView).allowX } ?? true
   }
 
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
