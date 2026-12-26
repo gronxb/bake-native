@@ -75,10 +75,10 @@ E1 needs `fonts/Ahem.ttf` of web-platform-tests, which is not in this repository
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
 | E1 | Chromium follows the rule | `cd tests/e2e; node parity5/underline-probe.ts <Ahem.ttf>` | `device px rule 0` in all 8 summary lines: 4 of 39 lines, 4 of 46 | ✅ 2026-12-24 |
-| E2 | The core gives the measured rows | `cargo test --manifest-path native/rust/Cargo.toml -p bake-core --test text_lines` | 2 passed; the 272 rows are compared for four box tops | ⏳ |
-| E3 | macOS and Windows paint them | `cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint` | exit 0; it shows a window, on a display of 1x, 2x, 2.625x or 3x | ⏳ |
-| E4 | Android paints them | `sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest --tests '*TextLinesPlaceTest'` | 14 passed: 7 tests on API 28 and 34 | ⏳ |
-| E5 | iOS paints them | `RUNNER_TEMP=<dir> node tools/apple-host-tests.ts <simulator udid> <new .xcresult path> -only-testing:BakeNativeKitTests/BakeTextLinesPlaceTests` | 3 passed | ⏳ |
+| E2 | The core gives the measured rows | `cargo test --manifest-path native/rust/Cargo.toml -p bake-core --test text_lines` | 2 passed; the 272 rows are compared for four box tops | ✅ 2026-12-26 |
+| E3 | macOS and Windows paint them | `cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint` | exit 0; it shows a window, on a display of 1x, 2x, 2.625x or 3x | ✅ 2026-12-26 on Windows at 1x · ⏳ macOS |
+| E4 | Android paints them | `sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest --tests '*TextLinesPlaceTest'` | 16 passed: 8 tests on API 28 and 34 | ✅ 2026-12-26 |
+| E5 | iOS paints them | `RUNNER_TEMP=<dir> node tools/apple-host-tests.ts <simulator udid> <new .xcresult path> -only-testing:BakeNativeKitTests/BakeTextLinesPlaceTests` | 4 passed | ✅ 2026-12-26 |
 | E6 | Android's library gives these numbers | `sh native/android/gradlew --project-dir native/android :bakenative:assembleDebugAndroidTest`, then `node tools/android-device-tests/run.ts --serial <adb serial>` | `DecorationLinesDeviceTest` passed | ⏳ |
 
 ## Not doing
