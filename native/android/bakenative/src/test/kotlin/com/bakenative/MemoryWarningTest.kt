@@ -127,12 +127,14 @@ class MemoryWarningTest {
         assertEquals(emptyList<Any>(), trims())
     }
 
-    /** Its activity is gone, but nobody called `destroy()`. */
+    /** The app calls nothing: Android takes the root out of its window, and that closes it. Nothing is left to trim. */
     @Test
-    fun aRootOfADestroyedActivityIsStillTrimmed() {
-        open(A)
+    fun aRootOfADestroyedActivityIsClosedAndNeedsNoTrim() {
+        val root = open(A)
         controller.pause().stop().destroy()
-        assertEquals(listOf(A to 0), warn(hidden))
+        assertEquals("closed", 0L, root.nativeHandle)
+        assertEquals(emptyList<Any>(), warn(hidden))
+        assertEquals("its document, once", listOf(A), NativeCalls.freed)
     }
 
     /** On a phone as well: Android holds back every task of the main thread while a layout waits, and so the trim. */
