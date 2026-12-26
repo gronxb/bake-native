@@ -81,8 +81,9 @@ Desktop apps differ between the two versions of this module. Check yours in `bak
 | macOS and Windows: `session` without a `service` | One value, shared by all apps | Each app has its own value |
 | Windows: `Token` and `token` | One key | Two keys |
 | Windows: a value above 2,560 bytes | `setItem` fails with `E_ARGUMENT` | Works, within the limits below |
+| In a new desktop app | Pass a `service` with your app's name in every call: `{ service: 'com.example.app' }` | A `service` is not needed |
 
-With version 1 on a desktop, pass a `service` with your app's name in every call: `{ service: 'com.example.app' }`.
+Do not add a `service` to an app that is already in use. On every platform it no longer finds the values that it saved without one.
 
 Two limits on Windows from version 2.0.0:
 
@@ -99,7 +100,7 @@ Two limits on Windows from version 2.0.0:
 <Accordions type="single">
 <Accordion title="Reading values from version 1 on macOS and Windows">
 
-After the upgrade to 2.0.0, `getItem('session')` returns `null` for a value that version 1 saved without a `service`. Read the old value once, check it, and remember that you did:
+After the upgrade to 2.0.0, `getItem('session')` returns `null` for a value that version 1 saved without a `service`. Read the old value once and check it:
 
 ```ts title="src/session.ts"
 import { SecureStorage } from '../native/secure-storage/SecureStorage.native';
@@ -115,10 +116,16 @@ export async function readSession(isValid: (value: string) => Promise<boolean>) 
   }
   return SecureStorage.getItem('session');
 }
+
+export async function endSession() {
+  await SecureStorage.setItem('old-session-read', 'yes'); // Never read the old token after a sign-out.
+  await SecureStorage.deleteItem('session');
+}
 ```
 
-- **Keep `old-session-read` in SecureStorage.** Version 2.0.0 does not see a mark that version 1 made, so you can add this code before the upgrade.
-- **Read it only once.** `deleteItem('session')` on sign-out leaves the old value where it is. A second read would find the old token again.
+- **Add this code no later than the release with version 2.0.0.**
+- **Call `endSession` on sign-out.** A later read would find the old value again.
+- **Keep `old-session-read` in SecureStorage.** Version 2.0.0 does not see a mark that version 1 made.
 - **Check it first**, for example with your server. Another app may have written it. If the server does not answer, `isValid` must throw, so that the next call tries again.
 - **Leave the old value in place.** Another app may still use it.
 
@@ -174,7 +181,7 @@ export async function addNote(body: string) {
 Each row in `rows` follows the order of `columns`. BLOBs are Base64 strings.
 Writes return `changes` and `lastInsertRowId`.
 
-Before version 2.0.0, all desktop apps share one folder. Use a database name that only your app has, such as `com.example.app.db`.
+Before version 2.0.0, all desktop apps share one folder. In a new app, use a database name that only your app has, such as `com.example.app.db`. In an app in use, another name opens an empty one.
 
 Use `executeBatch(db, statements)` for a transaction that rolls back if a statement fails.
 
