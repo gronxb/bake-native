@@ -183,6 +183,38 @@ fn a_visible_text_in_a_hidden_box_moves_the_end_of_the_page() {
     }
 }
 
+/// A box deep in the page that hangs on the window is no part of the height of the page. It ends below the text, and
+/// the longer text still moves the end of the page.
+#[test]
+fn a_box_that_hangs_on_the_window_holds_no_text_of_the_page() {
+    let long = "a longer text that has to wrap on a small screen";
+    for position in ["absolute", "fixed"] {
+        for (wraps, window) in [(false, 30.), (true, 800.)] {
+            unsafe {
+                let page_with = |words: &str| {
+                    let placed = format!("height: 5px; flex-shrink: 0 > position: {position}; top: 700px; width: 10px; height: 20px");
+                    let mut doc = page("body { margin: 0 }", &[&placed]);
+                    doc.set_wraps_content(wraps);
+                    let root = doc.root;
+                    let text = doc.create_node(Tag::Text);
+                    doc.set_attr(text, "style", Some("width: 100px; height: 20px; flex-shrink: 0"));
+                    doc.set_text(text, words);
+                    doc.insert_node(root, text, null_mut());
+                    doc.commit(400., window);
+                    (doc, text)
+                };
+                let case = format!("{position}, wraps its content: {wraps}");
+                let (mut doc, text) = page_with("a");
+                let (before, new) = (doc.content_height(), page_with(long).0.content_height());
+                assert_ne!(before, new, "SETUP: {case}");
+                doc.set_text(text, long);
+                doc.commit(400., window);
+                assert_eq!(doc.content_height(), new, "{case}");
+            }
+        }
+    }
+}
+
 /// A root inside a native screen: its own size counts, not the window's, and its place changes no box in it.
 #[test]
 fn a_small_root_away_from_the_corner_fills_itself() {
