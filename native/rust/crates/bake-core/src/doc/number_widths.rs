@@ -12,21 +12,22 @@ use super::*;
 
 impl<H: NativeHostConfig> Measurement<'_, H> {
     /// Asks the host for the characters of the number `word` in `n`'s font that no table has yet, once for each.
-    /// Whoever has no such call, or no room for them, measures the word.
-    pub unsafe fn learn_number(&mut self, n: &Node, word: &str) {
+    /// `false`: there is no such call, or no room for them. Then the word has to be measured.
+    pub unsafe fn learn_number(&mut self, n: &Node, word: &str) -> bool {
         let (font, numeric) = (Font::of(n, self.dpr), crate::text_extras::inherited_font_variant_numeric(n));
         let Some(text) = self.fonts.borrow_mut().number_table(font, numeric).and_then(|table| table.question(word)) else {
-            return;
+            return false;
         };
         let advances = match bake_text::TextSystem::installed() {
             Some(backend) => Some(shaped_advances(&*backend, &text, &style(n, self.dpr).text, false)),
             None => shaping::word_advances(n, &text, &*self),
         };
         // Each character is one UTF-16 unit (`is_number`).
-        let Some(advances) = advances.filter(|advances| advances.len() == text.chars().count()) else { return };
-        if let Some(table) = self.fonts.borrow_mut().number_table(font, numeric) {
-            table.learn(&text, &advances);
-        }
+        let Some(advances) = advances.filter(|advances| advances.len() == text.chars().count()) else { return false };
+        let mut fonts = self.fonts.borrow_mut();
+        let Some(table) = fonts.number_table(font, numeric) else { return false };
+        table.learn(&text, &advances);
+        true
     }
 }
 

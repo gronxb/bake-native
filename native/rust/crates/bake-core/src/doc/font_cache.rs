@@ -113,9 +113,15 @@ impl FontCache {
         self.entry(font).ellipsis = Some((numeric, width));
     }
 
-    /// How wide "W" is, and the tables of the numbers: what tells that a word fits without asking the host.
+    /// How wide "W" is, and the tables of the numbers: what tells that a word fits without asking the host. A size whose "W"
+    /// nobody asked for takes the widest one of the other sizes, scaled.
     pub(super) fn letters(&self, font: Font) -> (Option<f32>, &[NumberWidths]) {
-        self.get(font).map_or((None, &[]), |e| (e.widest_letter.map(|size| size.0), e.numbers.as_slice()))
+        let own = self.get(font);
+        let w = own.and_then(|e| e.widest_letter).map(|letter| letter.0).or_else(|| {
+            let others = self.entries.iter().filter(|e| e.size > 0. && e.is(Font { size: e.size, ..font }));
+            others.filter_map(|e| Some(e.widest_letter?.0 / e.size * font.size)).reduce(f32::max)
+        });
+        (w, own.map_or(&[], |e| e.numbers.as_slice()))
     }
 
     /// A number was laid out in `font`.
@@ -224,6 +230,21 @@ mod tests {
         assert_eq!(cache.widths(new).unwrap().avg, 9.0);
         assert!(cache.metrics(new).is_none(), "the answer for the font that was replaced");
         assert!(cache.widest_letter(new).is_none() && cache.ellipsis(new, 0).is_none(), "the same for the letters");
+    }
+
+    #[test]
+    fn a_size_without_a_w_takes_the_widest_one_of_the_same_font_scaled() {
+        let mut cache = FontCache::default();
+        let font = Font { families: &[], size: 10.0, weight: 400, italic: false, dpr: 2.0 };
+        assert_eq!(cache.letters(font).0, None);
+        cache.keep_widest_letter(font, (9.0, 12.0));
+        cache.keep_widest_letter(Font { size: 20.0, ..font }, (20.0, 24.0));
+        cache.keep_widest_letter(Font { size: 0.0, ..font }, (0.0, 0.0));
+        assert_eq!(cache.letters(font).0, Some(9.0), "its own");
+        assert_eq!(cache.letters(Font { size: 40.0, ..font }).0, Some(40.0), "the wider one of the two");
+        for other in [Font { weight: 700, size: 40.0, ..font }, Font { dpr: 3.0, size: 40.0, ..font }] {
+            assert_eq!(cache.letters(other).0, None, "another font");
+        }
     }
 
     #[test]

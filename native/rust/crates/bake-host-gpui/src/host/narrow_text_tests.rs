@@ -74,6 +74,49 @@ fn an_app_font_breaks_narrow_lines_as_chromium() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+/// In a box of fixed height the core knows from the font's characters whether a new number fits; with an automatic height it
+/// measures the number. Both have to say the same in real fonts, which have kerning.
+#[test]
+fn a_new_number_fits_a_fixed_box_exactly_when_it_fits_one_with_an_automatic_height() {
+    for font in ["", "font-family: system-ui", "font-family: system-ui; font-weight: 700"] {
+        let mut host = BakeDesktopHost::new(390., 844., 1.);
+        let doc = &mut host.doc;
+        // SAFETY: the nodes belong to this document and are used only here.
+        unsafe {
+            doc.load_stylesheet(&format!(
+                "html, body, #root {{ height: 100%; margin: 0 }}
+                 .text {{ flex: none; width: 48px; font-size: 16px; line-height: 20px; {font} }} .fixed {{ height: 20px }}"
+            ));
+            let nodes = ["text fixed", "text"].map(|class| {
+                let node = doc.create_node(Tag::Text);
+                doc.set_class_list(node, class);
+                doc.set_text(node, "$1");
+                doc.insert_node(doc.root, node, std::ptr::null_mut());
+                node
+            });
+            doc.commit(390., 844.);
+            let mut seen = [0; 2];
+            for n in 0..500 {
+                let digits = n * 7919 % 100_003;
+                let word = match n % 3 {
+                    0 => format!("${}.{:02}", digits / 100 % 1000, digits % 100),
+                    1 => format!("{},{:03}", digits / 1000, digits % 1000),
+                    _ => format!("+1{}.7%", digits % 1000),
+                };
+                for node in nodes {
+                    doc.set_text(node, &word);
+                }
+                doc.commit(390., 844.);
+                let [fixed, measured] = nodes.map(|node| !(*node).text_fragments().is_empty());
+                assert_eq!(fixed, measured, "{word:?} in {font:?}: whether the core places it");
+                seen[usize::from(measured)] += 1;
+            }
+            println!("{font:?}: {seen:?} fit and stick out");
+            assert!(seen.into_iter().all(|count| count > 50), "SETUP: {font:?}: {seen:?}");
+        }
+    }
+}
+
 /// The measure cuts a word that is too wide, but the min-content width still counts whole words, so a flex item does not
 /// get narrower than its word (CSS Sizing 3 §5.1, Flexbox §4.5).
 #[test]

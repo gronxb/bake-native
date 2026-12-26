@@ -104,6 +104,24 @@ fn the_quotes_of_a_coin_list_run_no_layout() {
     assert_eq!((counts.layouts, counts.measured, counts.cached), (0, 0, 0));
 }
 
+/// The same list in won. The sign and "원" can come from another font with higher lines, so only a `line-height` says that
+/// the new text ends inside. The host is asked for the new characters once, which is no measure.
+#[test]
+fn won_prices_with_a_line_height_run_no_layout_and_no_measure() {
+    let price = "font-size: 16px; font-weight: 600; line-height: 20px; width: 104px; height: 20px; text-align: right";
+    let change = "font-size: 12px; font-weight: 600; line-height: 18px; width: 68px; height: 18px; text-align: center";
+    for (before, after) in [("₩", ""), ("", "원")] {
+        let words = |update: usize, row: usize| {
+            let step = (update * 7919 + row * 104_729) % 2003;
+            let price = format!("{before}{},{:03}{after}", 10 * (row + 1) + step / 1000, step % 1000);
+            [price, format!("{before}{}{after}", 100 + step)]
+        };
+        let counts = unsafe { count(800, 4, [price, change], words) };
+        println!("coin list in won, 4 rows: {counts:?}");
+        assert_eq!((counts.layouts, counts.measured, counts.cached), (0, 0, 0), "{before}{after}");
+    }
+}
+
 /// A label directly in the page, without a `line-height`. Letters outside ASCII can come from another font with other
 /// lines, so the text is measured, and it still ends in its box.
 #[test]

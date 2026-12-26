@@ -44,9 +44,10 @@ fn is_system_font(family: &str) -> bool {
     family == "Times" || bake_css::is_generic_family(family)
 }
 
-/// Gives `found` each word of `text` that could be wider than `width`. Asks nothing and allocates nothing.
+/// Gives `found` each word of `text` that could be wider than `width`, and whether a table knows its characters. Asks nothing
+/// and allocates nothing.
 unsafe fn doubtful<'a>(
-    n: &Node, text: &'a str, width: f32, fonts: &RefCell<FontCache>, dpr: f32, mut found: impl FnMut(&'a str),
+    n: &Node, text: &'a str, width: f32, fonts: &RefCell<FontCache>, dpr: f32, mut found: impl FnMut(&'a str, bool),
 ) {
     let i = &n.computed.inherited;
     // A measured width is rounded up to a layout unit.
@@ -61,13 +62,15 @@ unsafe fn doubtful<'a>(
         if !any_digit && by_w.is_some_and(|by_w| by_w.surely_fits(word, room)) {
             return;
         }
-        let known = !tables.is_empty() && is_number(word) && {
+        let bound = if tables.is_empty() || !is_number(word) {
+            None
+        } else {
             let numeric = crate::text_extras::inherited_font_variant_numeric(n);
             let table = tables.iter().find(|table| table.numeric == numeric);
-            table.and_then(|table| table.bound(word, i.letter_spacing)).is_some_and(|bound| bound <= room)
+            table.and_then(|table| table.bound(word, i.letter_spacing))
         };
-        if !known {
-            found(word);
+        if bound.is_none_or(|bound| bound > room) {
+            found(word, bound.is_some());
         }
     });
 }
@@ -84,7 +87,7 @@ pub(super) unsafe fn surely_fits(n: &Node, width: f32, fonts: &RefCell<FontCache
         return true;
     }
     let mut whole = true;
-    doubtful(n, &laid_out_text(n), width, fonts, dpr, |_| whole = false);
+    doubtful(n, &laid_out_text(n), width, fonts, dpr, |_, _| whole = false);
     if whole {
         fits(n, width);
     }
@@ -93,16 +96,26 @@ pub(super) unsafe fn surely_fits(n: &Node, width: f32, fonts: &RefCell<FontCache
 
 /// The same, and asks the host for the characters of a number that are new: once for each font.
 pub(super) unsafe fn learns_that_it_fits<H: NativeHostConfig>(n: &Node, width: f32, metrics: &mut Measurement<'_, H>) -> bool {
-    if surely_fits(n, width, metrics.fonts, metrics.dpr) {
+    if !asks_for_words(n) {
         return true;
     }
     let text = laid_out_text(n);
-    let mut numbers = Vec::new();
-    doubtful(n, &text, width, metrics.fonts, metrics.dpr, |word| numbers.extend(is_number(word).then_some(word)));
-    for word in &numbers {
-        metrics.learn_number(n, word);
+    let (mut whole, mut new_numbers) = (true, Vec::new());
+    doubtful(n, &text, width, metrics.fonts, metrics.dpr, |word, known| {
+        whole = false;
+        if !known && is_number(word) {
+            new_numbers.push(word);
+        }
+    });
+    if whole {
+        fits(n, width);
+        return true;
     }
-    !numbers.is_empty() && surely_fits(n, width, metrics.fonts, metrics.dpr)
+    let mut learned = false;
+    for word in new_numbers {
+        learned |= metrics.learn_number(n, word);
+    }
+    learned && surely_fits(n, width, metrics.fonts, metrics.dpr)
 }
 
 /// The font of `n` changed, and nobody measured its words yet. The next layout does, or the next commit without one.
@@ -138,7 +151,7 @@ pub(super) unsafe fn settle<H: NativeHostConfig>(
         metrics.widest_letter(n, styled);
     }
     let mut words = Vec::new();
-    doubtful(n, text, width, metrics.fonts, dpr, |word| words.push(word));
+    doubtful(n, text, width, metrics.fonts, dpr, |word, _| words.push(word));
     if words.is_empty() {
         fits(n, width);
         return false;
@@ -167,6 +180,7 @@ impl CharWidth {
     /// Known limit, in every box: the average character of a word is taken to be no wider than 1 em and "W", twice that
     /// outside of ASCII. A word that breaks this, such as "mmmm" in a font with an "m" of 2 em, can stay with its host,
     /// which cuts it. Only the digits of an app's own font are measured, and only in a box of fixed width and height.
+    /// For a size that has no "W" yet, the one of another size is scaled: an animated font size has a new one in each frame.
     /// Other scripts, ligature signs such as U+FDFD and the icons of a font have no such bound.
     fn surely_fits(self, word: &str, room: f32) -> bool {
         let mut width = 0.;
@@ -242,6 +256,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 if width > 0. && n.narrow_below.get().is_nan() {
                     let (styled, fonts) = (self.styled_measure, self.styled_font_metrics);
                     measurer(&mut self.measurement(), styled, fonts, &RefCell::default())(node, MeasureWidth::Definite(width));
+                    // A text whose words nobody asked for fits. `max` with a width that nobody knows is the other one.
+                    n.narrow_below.set(n.narrow_below.get().max(0.));
                 }
                 width == 0. || is_narrow(width, n.narrow_below.get(), self.dpr)
             };

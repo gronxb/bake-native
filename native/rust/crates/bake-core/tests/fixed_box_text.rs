@@ -205,21 +205,22 @@ fn a_label_is_asked_for_once() {
     }
 }
 
-/// Each frame of an animated font size is a new font. It is worth one ask for each text, but no table of characters.
+/// Each frame of an animated font size is a new font. It is worth no table of characters, and no layout where the texts fit.
 #[test]
-fn an_animated_font_size_asks_only_for_the_texts_themselves() {
+fn an_animated_font_size_asks_nothing_and_runs_no_layout_while_the_texts_fit() {
     unsafe {
         let mut doc = screen(true);
         let texts = ["$1,234", "$5,678", "9,012원"];
         let nodes = texts.map(|text| add(&mut doc, "box", text));
         doc.commit(390., 844.);
+        let layouts = doc.layout_runs;
+        ASKED.take();
         for frame in 0..30 {
-            ASKED.take();
             for node in nodes {
                 doc.set_attr(node, "style", Some(&format!("font-size: {}px", 10. + frame as f32 / 8.)));
             }
             doc.commit(390., 844.);
-            assert_eq!(asks(), texts, "frame {frame}");
+            assert_eq!((ASKED.take(), doc.layout_runs), (vec![], layouts), "frame {frame}");
         }
     }
 }
@@ -251,5 +252,70 @@ fn wide_digits_of_an_apps_own_font_do_not_pass_for_a_word_that_fits() {
                 assert_eq!(by_core(node), core, "advances {advances}: {text}");
             }
         }
+    }
+}
+
+/// A font with kerning, in em: a "1" is narrower before "," or ".", and wider before "7".
+fn kerned(text: &str) -> Vec<f32> {
+    let chars: Vec<char> = text.chars().collect();
+    let kerning = |at: usize| match (chars[at], chars.get(at + 1)) {
+        ('1', Some(',' | '.')) => -0.125,
+        ('1', Some('7')) => 0.125,
+        _ => 0.,
+    };
+    (0..chars.len()).map(|at| advance(chars[at]) + kerning(at)).collect()
+}
+
+/// A word that ticks through a font with kerning sticks out exactly when it is wider alone than its box, also when all that
+/// the core knows are the advances of characters that it saw beside others.
+#[test]
+fn a_kerned_word_sticks_out_exactly_when_it_is_wider_alone_than_its_box() {
+    unsafe extern "C" fn measure(
+        _: *mut c_void, text: *const u8, len: usize, size: f32, _: u16, _: u8, max_w: f32, w: *mut f32, h: *mut f32,
+    ) {
+        unsafe {
+            let text = std::str::from_utf8(std::slice::from_raw_parts(text, len)).unwrap();
+            log(text);
+            let whole = kerned(text).iter().sum::<f32>() * size;
+            *w = whole.min(max_w);
+            *h = 22. * (whole / max_w).ceil().max(1.);
+        }
+    }
+    unsafe {
+        let mut doc = screen(true);
+        doc.hooks_mut().measure_text = Some(measure);
+        doc.run_advances = Some(|_, text, size, _, _, _, _| {
+            log(text);
+            Some(kerned(text).iter().map(|advance| advance * size).collect())
+        });
+        // All widths are a multiple of 2px, so each sum is exact.
+        let boxes = [40., 46., 56., 64.].map(|width: f32| {
+            let node = add(&mut doc, "box", "$1");
+            doc.set_attr(node, "style", Some(&format!("width: {width}px; font-size: 16px")));
+            (width, node)
+        });
+        doc.commit(390., 844.);
+        let (mut seen, mut free) = ([0; 2], 0);
+        for n in 0..4096_usize {
+            let digits = n * 7919 % 100_003;
+            let word = match n % 4 {
+                0 => format!("${},{:03}", digits / 1000 % 100, digits % 1000),
+                1 => format!("+{}.{:02}%", digits / 100 % 1000, digits % 100),
+                2 => format!("{},17{}원", digits % 100, digits / 100 % 10),
+                _ => format!("{digits}"),
+            };
+            for (_, node) in boxes {
+                doc.set_text(node, &word);
+            }
+            doc.commit(390., 844.);
+            free += usize::from(asks().is_empty());
+            let alone = kerned(&word).iter().sum::<f32>() * 16.;
+            for (width, node) in boxes {
+                assert_eq!(by_core(node), alone > width, "{word:?} is {alone}px wide in {width}px");
+                seen[usize::from(alone > width)] += 1;
+            }
+        }
+        println!("kerned words: {seen:?} fit and stick out, {free} commits asked nothing");
+        assert!(seen.into_iter().all(|count| count > 1000), "SETUP: {seen:?}");
     }
 }
