@@ -55,6 +55,8 @@ pub const SILENT_HANDLERS: u32 = HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT;
 /// The view stands for a `<button>`, whatever its role: a press or Tab gives it focus. Core only;
 /// hosts never see it.
 pub const HANDLER_BUTTON: u32 = 1 << 23;
+/// Core to hosts only, above the bits of a `.baked` row: a scroll view that no finger moves (`Node::holds_scroll`).
+pub const HOST_SCROLL_HELD: u32 = 1 << 24;
 
 // A `.baked` row stores 24 handler bits (`baked.rs`), and a release build would drop a higher one
 // without an error. `tools/signal-schema.ts` checks the same limit for a flag missing from this list.

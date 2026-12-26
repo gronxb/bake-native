@@ -90,6 +90,8 @@ typedef struct bake_node bake_node;
 #define BAKE_HANDLER_KEYBOARD_SCROLL   (1u << 21)
 #define BAKE_HANDLER_PARENT_LAYOUT     (1u << 22)
 #define BAKE_HANDLER_BUTTON            (1u << 23)
+/* In the mask of set_handlers only: a scroll view that no finger moves */
+#define BAKE_HOST_SCROLL_HELD          (1u << 24)
 
 /* List behavior flags (StyleKey::ListFlags bitmask) */
 #define BAKE_LIST_FLAG_DYNAMIC_HEIGHT  (1u << 0)

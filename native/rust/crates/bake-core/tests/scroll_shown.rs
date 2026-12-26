@@ -2,7 +2,7 @@
 //! in the rectangles, for a tap, in the accessibility tree and in the layout dump. When the box scrolls again, the
 //! offset is back. `overflow: hidden` keeps its content moved. Offsets as in Chromium 159.0.8154.6 for the same steps.
 //!
-//! Limit: the hosts on phones draw a view with `overflow: hidden` at 0 all the same (#1160).
+//! How the hosts keep a view with `overflow: hidden` there is in `held_scroll.rs`.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
