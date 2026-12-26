@@ -3,6 +3,7 @@ import Foundation
 import XCTest
 @testable import BakeNativeKit
 #if canImport(UIKit)
+import CBakeNativeRust
 import UIKit
 #endif
 
