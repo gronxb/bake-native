@@ -258,7 +258,7 @@ unsafe fn look(name: &str, parts: usize, part: Part) {
     std::mem::forget(doc);
 }
 
-fn new_doc() -> Box<MockDoc> {
+unsafe fn new_doc() -> Box<MockDoc> {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     doc.styled_measure =
         Some(|_, _, text, size, _, _, _, _, _, _| Some((text.chars().count() as f32 * size * 0.5, size * 1.25)));
