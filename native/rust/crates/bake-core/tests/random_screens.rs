@@ -487,6 +487,22 @@ fn problems(seen: &Seen, failed: &Failed, histories: u64) -> Vec<String> {
     all
 }
 
+/// Half of the histories of `fixed_text` have to reach what they are for.
+fn too_few_run_out(seen: &Seen, histories: u64) -> Option<String> {
+    let written = seen.get(RUNS_OUT).map_or(0, |n| n.1);
+    (u64::from(written) * 2 < histories).then(|| format!("{written} of {histories} {RUNS_OUT}"))
+}
+
+#[test]
+fn a_run_with_too_few_texts_that_run_out_is_rejected() {
+    let seen = |written| Seen::from([(RUNS_OUT.into(), (60, written))]);
+    assert_eq!(too_few_run_out(&seen(30), 60), None);
+    // A text that runs out and never gets other words shows nothing.
+    for less in [seen(29), seen(0), Seen::new()] {
+        assert!(too_few_run_out(&less, 60).is_some(), "{less:?}");
+    }
+}
+
 #[test]
 fn a_run_that_tries_too_little_is_rejected() {
     let full: Seen = KINDS.iter().map(|kind| (kind.to_string(), (9, 5))).chain([("PutBack".into(), (5, 0))]).collect();
@@ -574,8 +590,25 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
 #[test]
 fn a_changed_screen_in_a_page_as_high_as_the_window_shows_what_a_new_one_shows() {
     let (first, count) = asked();
-    let (_, failed) = try_all(first, count, |seed| [vec![Step::FullPage], random(seed, 30)].concat());
-    assert!(failed.is_empty(), "see above: {failed:?}");
+    let (seen, failed) = try_all(first, count, |seed| [vec![Step::FullPage], random(seed, 30)].concat());
+    assert_eq!(problems(&seen, &failed, count), [""; 0]);
+}
+
+/// The same law for a text that runs out of a box of fixed size, in both kinds of page. The other histories hardly ever
+/// have one.
+#[test]
+fn other_words_in_a_box_of_fixed_size_show_what_a_new_screen_shows() {
+    let (first, count) = asked();
+    let mut red = Vec::new();
+    for (page, start) in [("grows", vec![]), ("is as high as the window", vec![Step::FullPage])] {
+        println!("\nin a page that {page}:");
+        let (seen, failed) = try_all(first, count, |seed| [start.clone(), fixed_text(seed, 12)].concat());
+        if !failed.is_empty() {
+            red.push(format!("in a page that {page}, see above: {failed:?}"));
+        }
+        red.extend(too_few_run_out(&seen, count).map(|few| format!("in a page that {page}: {few}")));
+    }
+    assert_eq!(red, [""; 0]);
 }
 
 /// The same law for a paragraph whose room changes, most often only in its height. Always the same 60 seeds.
