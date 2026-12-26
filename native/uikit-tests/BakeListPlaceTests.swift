@@ -535,7 +535,8 @@ final class BakeListPlaceTests: XCTestCase {
     XCTAssertEqual(list.contentOffset.y, 0)
   }
 
-  /// A push takes the new page out of the window after its first commit, and lays it out later. No commit comes then.
+  /// The first commit is over before the first layout, as on a page that a push shows later. No commit comes then.
+  /// The whole root is out of the window: nothing but the test puts it back.
   @MainActor
   func testAListWhosePageIsLaidOutLaterHasTheHeightsOfItsRows() throws {
     let (window, root) = try makeRoot(estimate: 100)
@@ -544,13 +545,15 @@ final class BakeListPlaceTests: XCTestCase {
       window.isHidden = true
     }
     let list = try XCTUnwrap(list(in: root))
-    let page = try XCTUnwrap(list.superview)
-    let parent = try XCTUnwrap(page.superview)
-    page.removeFromSuperview()
+    let parent = try XCTUnwrap(root.superview)
+    root.removeFromSuperview()
     frames(3) {}
     XCTAssertNil(list.window, "SETUP: the page is out of the window")
     XCTAssertEqual(list.metrics.rowExtent(at: 0), 100, "SETUP: no layout has read a row yet")
-    parent.addSubview(page)
+    parent.addSubview(root)
+    parent.layoutIfNeeded()
+    // In the layout itself: work that waits for the run loop, a commit too, has not run.
+    XCTAssertEqual((0..<2).map { list.metrics.rowExtent(at: $0) }, [90, 50], "the first layout reads the rows")
     frames(3) {}
     XCTAssertEqual((0..<4).map { list.metrics.rowExtent(at: $0) }, [90, 50, 50, 50])
     let tops = list.visibleCells.map(\.frame.minY).sorted()
