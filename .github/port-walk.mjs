@@ -540,8 +540,8 @@ async function walk() {
         .map((line) => line.slice(Math.max(0, line.indexOf('PROBE'))).trim());
     const show = (title) => {
       const lines = probes();
-      say(`SEEN 16, ${title}: ${lines.length} lines of the list, the last 300`);
-      for (const line of lines.slice(-300)) say(`  ${line}`);
+      say(`SEEN 16, ${title}: ${lines.length} lines of the list, the last 800`);
+      for (const line of lines.slice(-800)) say(`  ${line}`);
       logged = fs.statSync(log).size;
     };
     // From the press on the thread to the end of the answer, before any turn of the wheel: where the list loses its end.
