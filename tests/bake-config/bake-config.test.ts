@@ -403,6 +403,21 @@ test(
   },
 );
 
+test('viewportFit reaches the web page and the manifest of each phone', { skip: !hasCargo }, async (t) => {
+  const { defaultHermesc } = await import(pathToFileURL(join(pkg, 'dist/internal.js')).href);
+  if (!defaultHermesc()) return t.skip('native bundle needs hermesc');
+  const root = app(t, {
+    'bake.config.ts': "export default { targets: ['web', 'ios', 'android'], viewportFit: 'cover' };",
+    'src/App.tsrx': 'export function App() @{ <p>Edge to edge</p> }',
+  });
+  symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
+  const build = run(['build', '--root', root, '--json']);
+  assert.equal(build.status, 0, build.stderr + build.stdout);
+  assert.match(readFileSync(join(root, 'dist/web/index.html'), 'utf8'), /<meta name="viewport" [^>]*viewport-fit=cover/);
+  for (const target of ['ios', 'android'])
+    assert.equal(JSON.parse(readFileSync(join(root, 'dist', target, 'manifest.json'), 'utf8')).viewportFit, 'cover', target);
+});
+
 test('a configured font with an unsupported format, missing or unreadable bytes fails at the declaration', (t) => {
   const root = app(t, {
     'src/App.tsrx': 'export function App() @{ <p>Typeset</p> }',

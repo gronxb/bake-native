@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.app.Activity
+import android.graphics.Color
 import android.graphics.Insets
 import android.graphics.Rect
 import android.os.Build
@@ -218,6 +219,43 @@ class ViewportFitTest {
         load("cover")
         change(bars)
         assertEquals(COVERS, page())
+    }
+
+    /** Below Android 15 the bars have a color of their own, and an opaque one would hide the page under them. */
+    @Test
+    @Suppress("DEPRECATION")
+    fun theBarsShowThePageThatIsUnderThem() {
+        val colors = { activity.window.run { listOf(statusBarColor, navigationBarColor) } }
+        val hosts = listOf(Color.LTGRAY, Color.DKGRAY)
+        activity.window.statusBarColor = hosts[0]
+        activity.window.navigationBarColor = hosts[1]
+        newRoot()
+        root.isAppRoot = true
+        root.syncsHostWindowChrome = true
+        // As after a commit that painted the page.
+        fun paint(color: Int) {
+            NativeCalls.pageBackground = color
+            root.syncSystemBarsToPageBackground()
+        }
+        load("cover")
+        show()
+        paint(Color.BLACK)
+        assertEquals("the page covers", listOf(0, 0), colors())
+        assertEquals("the icons follow the page", BakeBarIcons.WHITE, BakeBarIcons.of(activity.window))
+        paint(Color.WHITE)
+        assertEquals("another page color", listOf(0, 0), colors())
+        assertEquals("the icons follow the page", BakeBarIcons.DARK, BakeBarIcons.of(activity.window))
+
+        load(null)
+        assertEquals("the next bundle does not cover", listOf(Color.WHITE, Color.WHITE), colors())
+        load("cover")
+        assertEquals("the next one covers again", listOf(0, 0), colors())
+        root.ignoresSafeArea = false
+        assertEquals("the host keeps it between the bars", listOf(Color.WHITE, Color.WHITE), colors())
+        root.ignoresSafeArea = true
+        assertEquals("the host covers", listOf(0, 0), colors())
+        window.removeView(root)
+        assertEquals("the host has its own colors again", hosts, colors())
     }
 
     private companion object {
