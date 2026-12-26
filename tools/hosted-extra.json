@@ -1,0 +1,84 @@
+{
+  "file-address-red": {
+    "commit": "325dbbada037424efd338a0e6ce820980befa6d4",
+    "rust": true,
+    "only": ["FileAddressSourceTests"],
+    "expected": {
+      "FileAddressSourceTests/testAnImageReadsTheEncodedAddressOfItsFile": "passed",
+      "FileAddressSourceTests/testAnImageSaysHowToWriteARefusedAddress": {
+        "failed": [38]
+      }
+    }
+  },
+  "file-address-green": {
+    "commit": "9b81dbafc537bbfbad94320d6678a8d94ad0da8d",
+    "rust": true,
+    "only": [
+      "FileAddressSourceTests",
+      "BakeFileAddressTests",
+      "ImageLoadSizeTests",
+      "EarlyImageLoadTests"
+    ],
+    "expected": {
+      "FileAddressSourceTests/testAnImageReadsTheEncodedAddressOfItsFile": "passed",
+      "FileAddressSourceTests/testAnImageSaysHowToWriteARefusedAddress": "passed",
+      "BakeFileAddressTests/testEveryCaseOfThisSystem": "passed",
+      "BakeFileAddressTests/testOtherSourcesAreNoFileAddresses": "passed",
+      "ImageLoadSizeTests/testAHandlerThatComesAfterThePictureHearsItsSize": "passed",
+      "ImageLoadSizeTests/testAPictureFromTheCacheHasTheSameSize": "passed",
+      "ImageLoadSizeTests/testAPictureThatFailsKeepsItsMessage": "passed",
+      "ImageLoadSizeTests/testASecondPictureInTheSameImageHasItsOwnSize": "passed",
+      "ImageLoadSizeTests/testAnSvgHasTheSizeThatItsFileNames": "passed",
+      "ImageLoadSizeTests/testLoadCarriesTheSizeOfTheFile": "passed",
+      "EarlyImageLoadTests/testARemovedImageThatTheAppStillHoldsIsHeardOnce": "passed",
+      "EarlyImageLoadTests/testASecondRootHearsItsOwnEarlyLoadOnce": "passed",
+      "EarlyImageLoadTests/testAnEarlyLoadIsHeardOnceWhenTheBundleBindsItAgain": "passed",
+      "EarlyImageLoadTests/testErrorBeforeHermesStarts": "passed",
+      "EarlyImageLoadTests/testLoadAfterHermesStarts": "passed",
+      "EarlyImageLoadTests/testLoadBeforeHermesStarts": "passed"
+    }
+  },
+  "page-root-green": {
+    "commit": "c10fd50cf1d232cf46f212335dec42807122ba18",
+    "rust": true,
+    "only": ["RootWrapsContentTests"],
+    "expected": {
+      "RootWrapsContentTests/testAPageHeightDoesNotCountInARootThatWrapsItsContent": "passed",
+      "RootWrapsContentTests/testARootCanStartAndStopWrappingItsContent": "passed",
+      "RootWrapsContentTests/testTheSameValueAgainCommitsNothing": "passed",
+      "RootWrapsContentTests/testAValueSetWhileTheCoreWorksWaitsForIt": "passed"
+    }
+  },
+  "page-root-red-a": {
+    "commit": "7e26590fbba64db5a5ab6f42576e9ae0cc205f06",
+    "rust": false,
+    "only": ["RootWrapsContentTests"],
+    "expected": {
+      "RootWrapsContentTests/testAPageHeightDoesNotCountInARootThatWrapsItsContent": {
+        "failed": [48, 49, 53, 54]
+      },
+      "RootWrapsContentTests/testARootCanStartAndStopWrappingItsContent": {
+        "failed": [66, 67]
+      },
+      "RootWrapsContentTests/testTheSameValueAgainCommitsNothing": "passed",
+      "RootWrapsContentTests/testAValueSetWhileTheCoreWorksWaitsForIt": {
+        "failed": [112, 113]
+      }
+    }
+  },
+  "page-root-red-b": {
+    "commit": "2996ddce6f9559e9daf4141af89d97bd96f75972",
+    "rust": false,
+    "only": ["RootWrapsContentTests"],
+    "expected": {
+      "RootWrapsContentTests/testAPageHeightDoesNotCountInARootThatWrapsItsContent": "passed",
+      "RootWrapsContentTests/testARootCanStartAndStopWrappingItsContent": "passed",
+      "RootWrapsContentTests/testTheSameValueAgainCommitsNothing": {
+        "failed": [93]
+      },
+      "RootWrapsContentTests/testAValueSetWhileTheCoreWorksWaitsForIt": {
+        "failed": [109]
+      }
+    }
+  }
+}
