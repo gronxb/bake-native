@@ -525,6 +525,8 @@ async function walk() {
         `not seen on the way up, on the way down: ${down}; the way up: ${trail.slice(0, 14).join(' | ')}`,
       );
     }
+    say(`SEEN 16, found on the way up: ${trail.join(' | ')}`);
+    show('found on the way up');
     await see('*Hello from the runner*', sent);
     const mine = pick(
       await all(),
