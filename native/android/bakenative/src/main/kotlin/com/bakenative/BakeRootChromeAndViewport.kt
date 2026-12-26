@@ -62,12 +62,19 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
         setBackgroundColor(bg)
         pageScrollView.setBackgroundColor(bg)
     }
+    syncWindowColors(bg)
+}
+
+internal fun BakeNativeRootView.syncWindowColors(bg: Int) {
     if (!syncsHostWindowChrome || !isAttachedToWindow) return
     val act = hostActivity() ?: return
     if (hasHostActionBar(act)) return
     // An opaque bar would hide the page that is under it. The window behind both has the page's color.
     val barColor = if (ignoresSafeArea) Color.TRANSPARENT else bg
-    if (bg == lastSyncedWindowChromeBg && barColor == lastSyncedBarColor && savedWindowChrome != null) return
+    val navigation = if (Build.VERSION.SDK_INT < 35 && !ignoresSafeArea) bottomBarColor(bg) else barColor
+    if (bg == lastSyncedWindowChromeBg && barColor == lastSyncedBarColor &&
+        navigation == lastSyncedNavigationBarColor && savedWindowChrome != null
+    ) return
     val win = act.window ?: return
     if (savedWindowChrome == null) {
         val existingBg = win.decorView.background
@@ -83,7 +90,7 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
     }
     lastSyncedWindowChromeBg = bg
     lastSyncedBarColor = barColor
-    val isDark = isDarkLuminance(bg)
+    lastSyncedNavigationBarColor = navigation
     // Preserve the existing DecorView background alpha (and drawable instance when possible):
     // Android's Activity Transition framework sets decorView.background.alpha = 0 while an
     // enter/shared-element transition is postponed and fades it 0 -> 255 on start. Replacing
@@ -102,9 +109,9 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
     @Suppress("DEPRECATION")
     if (Build.VERSION.SDK_INT < 35) {
         win.statusBarColor = barColor
-        win.navigationBarColor = barColor
+        win.navigationBarColor = navigation
     }
-    BakeBarIcons.set(win, if (isDark) BakeBarIcons.WHITE else BakeBarIcons.DARK)
+    BakeBarIcons.set(win, BakeBarIcons.forColors(bg, if (ignoresSafeArea) bg else navigation))
     syncModalBarIcons()
 }
 
@@ -444,6 +451,8 @@ internal fun BakeNativeRootView.setTabBarHostViewImpl(hostView: ViewGroup?) {
     }
     tabBarHostView = target
     syncPinnedTabBar()
+    // A native push or pop can move the bar without a document commit.
+    refreshTabBarStrip()
 }
 
 private fun BakeNativeRootView.layoutHostedTabBar(w: Int, h: Int, forceLayout: Boolean = false) {
@@ -603,4 +612,6 @@ internal fun BakeNativeRootView.layoutRootChildren(w: Int, h: Int) {
     } else if (tabBarHostView != null) {
         layoutHostedTabBar(w, h)
     }
+    // A new window inset can move the strip without changing the page's viewport.
+    if (tabVisible && !viewportRequests.arrangingChrome) refreshTabBarStrip()
 }

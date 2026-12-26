@@ -14,6 +14,13 @@ internal object BakeBarIcons {
     const val WHITE = 0
     const val DARK = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
+    fun forColors(status: Int, navigation: Int): Int {
+        val dark = isDarkLuminance(status)
+        if (navigation == status) return if (dark) WHITE else DARK
+        val top = if (dark) WHITE else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        return if (isDarkLuminance(navigation)) top else top or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+    }
+
     /**
      * The bits of [DARK] that hold for [window]. From Android 11 on, a window has two places for them, and
      * the new one does not report what an older library wrote into the old one.
@@ -58,5 +65,11 @@ internal object BakeBarIcons {
  */
 internal fun BakeNativeRootView.syncModalBarIcons() {
     val modal = modalState.dialog?.window ?: return
-    BakeBarIcons.set(modal, BakeBarIcons.of(hostActivity()?.window ?: return))
+    // A dialog covers the tab bar, so it keeps the page's contrast on both transparent bars.
+    val icons = if (savedWindowChrome != null && lastSyncedBarColor != lastSyncedNavigationBarColor) {
+        BakeBarIcons.forColors(lastSyncedWindowChromeBg, lastSyncedWindowChromeBg)
+    } else {
+        BakeBarIcons.of(hostActivity()?.window ?: return)
+    }
+    BakeBarIcons.set(modal, icons)
 }

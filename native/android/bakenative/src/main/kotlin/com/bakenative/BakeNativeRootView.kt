@@ -137,6 +137,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var savedWindowChrome: SavedWindowChromeState? = null
     internal var lastSyncedWindowChromeBg: Int = 0
     internal var lastSyncedBarColor: Int = 0
+    internal var lastSyncedNavigationBarColor: Int = 0
     internal var lastSyncedPageBg: Int = 0
     internal var hermesStarted = false
     internal var hermesStarting = false
@@ -145,6 +146,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     internal val mainHandler = Handler(Looper.getMainLooper())
     internal var imeBottomInsetPx: Int = 0
+        set(value) {
+            val changed = (field > 0) != (value > 0)
+            field = value
+            if (changed) refreshTabBarStrip()
+        }
     internal val tapTouchSlopPx: Int = ViewConfiguration.get(context).scaledTouchSlop
     internal var measuredContentHeightDp: Float = 0f
     internal var destroying = false
