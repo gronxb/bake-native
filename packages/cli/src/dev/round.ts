@@ -126,6 +126,7 @@ export function createDevRoundRunner(ctx: DevRoundRunnerContext, deps: DevRoundR
           aotText = pre.report.aotText;
         }
         if (!pre.report.ok) {
+          web?.hold(change);
           for (const t of stepped) summary[t] = pre.report.targets[t] ?? { ok: false, ms: 0, diagnostics: [] };
         } else {
           await Promise.all(

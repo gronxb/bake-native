@@ -1,6 +1,5 @@
 package com.bakenative
 
-import android.app.Activity
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -10,9 +9,9 @@ import androidx.recyclerview.widget.RecyclerView
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -25,7 +24,9 @@ import org.robolectric.shadows.ShadowChoreographer
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34], qualifiers = "w800dp-h1200dp-mdpi")
 class ListFarScrollTest {
-    private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    @get:Rule val shownActivity = ShownActivity()
+
+    private val activity = shownActivity.activity
     private val root = run {
         BakeNativeRootView.skipNativeInitForTest = true
         try { BakeNativeRootView(activity) } finally { BakeNativeRootView.skipNativeInitForTest = false }

@@ -158,7 +158,7 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
 
     let scrollport = matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST).then_some((raw_f.w, raw_f.h));
     let mut child = VisitState {
-        geometry: st.geometry.children(&placed, (n.scroll_x, n.scroll_y), scrollport, next_clip),
+        geometry: st.geometry.children(&placed, n.shown_scroll(), scrollport, next_clip),
         rounded_clip,
         backdrop,
         skip_node: st.skip_node,

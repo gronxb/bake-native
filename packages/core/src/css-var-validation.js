@@ -434,6 +434,7 @@ export function validateInlineCssVarValue(name, value, options = {}) {
   return null;
 }
 
+const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 const reportedRuntimeCssVars = new Set();
 
 function isStrictHostRuntime() {
@@ -450,7 +451,10 @@ function isStrictHostRuntime() {
 export function checkRuntimeCssVar(name, value) {
   const reason = validateInlineCssVarValue(name, value);
   if (reason === null) return true;
-  const message = `Invalid inline CSS custom property \`${name}: ${String(value)}\`: ${reason}.`;
+  // The log of a release app has no part of a value, and the reason can quote one.
+  const message = IS_DEV
+    ? `Invalid inline CSS custom property \`${name}: ${String(value)}\`: ${reason}.`
+    : `The CSS variable "${name}" has no effect: the engine cannot read its value`;
   if (isStrictHostRuntime()) {
     throw new TypeError(message);
   }

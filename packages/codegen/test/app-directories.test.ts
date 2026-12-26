@@ -55,15 +55,19 @@ describe('the folders of a desktop app', () => {
       const found = files.filter((f) => f.path === path);
       assert.equal(found.length, 1, path);
       assert.ok(found[0]!.text.includes(`${start}"${id}"`), path);
-      if (root) assert.match(files.find((f) => f.path === root)!.text, /^(pub )?mod app_directories;$/m, root);
+      const address = path.replace('AppDirectories.swift', 'BakeFileAddress.swift').replace('app_directories', 'file_address');
+      const beside = files.filter((f) => f.path === address);
+      assert.equal(beside.length, 1, address);
+      assert.match(beside[0]!.text, root ? /^pub fn file_address\(/m : /^#if os\(macOS\)\n[^]*\npublic enum BakeFileAddress /);
+      if (root) assert.match(files.find((f) => f.path === root)!.text, /^(pub )?mod app_directories;\n(pub )?mod file_address;$/m, root);
     }
-    assert.ok(!link('ios', 'Echo.swift').some((f) => /AppDirectories/.test(f.path + f.text)), 'iOS has a container');
+    assert.ok(!link('ios', 'Echo.swift').some((f) => /AppDirectories|BakeFileAddress/.test(f.path + f.text)), 'iOS has a container, and the core');
   });
 
   test('an app without desktop modules, or without an id, gets no id', () => {
     for (const target of ['mac', 'windows'] as const) {
       assert.deepEqual(desktopPluginFiles(target, [], specs, [], undefined, id), []);
-      assert.ok(!greenfieldDesktopFiles(target, [], specs, id).some((f) => /app_?directories/i.test(f.path + f.text)));
+      assert.ok(!greenfieldDesktopFiles(target, [], specs, id).some((f) => /app_?directories|file_?address/i.test(f.path + f.text)));
     }
     assert.match(
       desktopPluginFiles('mac', mac, specs).find((f) => f.path === 'AppDirectories.swift')!.text,

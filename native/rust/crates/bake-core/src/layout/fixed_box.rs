@@ -5,6 +5,17 @@ use super::*;
 use crate::style::{Dim, StyleComputed};
 use taffy::style::{CoreStyle, FlexDirection, Overflow};
 
+/// What the size of a box takes from its text, see [`TaffyLayout::shrunk`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Shrunk {
+    #[default]
+    No,
+    /// In a row: the longest word.
+    ByWord,
+    /// In a column: the height of the lines, and nothing else.
+    ByHeight,
+}
+
 /// What the last layout says about the content of a leaf.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Room {
@@ -17,8 +28,7 @@ pub(crate) struct Room {
     pub(crate) ascii: bool,
     /// An ASCII text with fewer letters ends inside, however it breaks. 0 when only its lines can tell.
     pub(crate) letters: u32,
-    /// See [`TaffyLayout::is_shrunk`].
-    pub(crate) shrunk: bool,
+    pub(crate) shrunk: Shrunk,
 }
 
 /// The rooms that somebody asked for since the last change of the tree. A price ticker asks for the same ones in every
@@ -96,13 +106,13 @@ impl TaffyLayout {
 
     /// Whether a flex container made the box smaller than its style says, but not smaller than its longest word, or than
     /// its lines in a column (CSS Flexbox §4.5): then its size depends on its words.
-    pub(crate) fn is_shrunk(&self, id: LayoutNodeId, css: &StyleComputed) -> bool {
-        let Some(outer) = self.tree.parent(id) else { return false };
-        let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return false };
-        let (Ok(o), Ok(around)) = (self.tree.layout(outer), self.tree.style(outer)) else { return false };
+    pub(crate) fn shrunk(&self, id: LayoutNodeId, css: &StyleComputed) -> Shrunk {
+        let Some(outer) = self.tree.parent(id) else { return Shrunk::No };
+        let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return Shrunk::No };
+        let (Ok(o), Ok(around)) = (self.tree.layout(outer), self.tree.style(outer)) else { return Shrunk::No };
         // The automatic minimum of a scroll container is 0.
         if around.display != Display::Flex || style.position.is_out_of_flow() || self.scrolls(id) || style.flex_shrink <= 0.0 {
-            return false;
+            return Shrunk::No;
         }
         let row = matches!(around.flex_direction, FlexDirection::Row | FlexDirection::RowReverse);
         let sides = |l: &taffy::Layout| {
@@ -125,7 +135,16 @@ impl TaffyLayout {
         // A box at its maximum is not shrunk.
         let declared = length(declared).min(length(max));
         let own = if style.box_sizing == taffy::BoxSizing::ContentBox { sides(l) } else { 0.0 };
-        min.is_auto() && used + NOISE < declared + own
+        match min.is_auto() && used + NOISE < declared + own {
+            false => Shrunk::No,
+            true if row => Shrunk::ByWord,
+            true => Shrunk::ByHeight,
+        }
+    }
+
+    /// Whether content of the height `h` is as high as that of the last layout.
+    pub(crate) fn is_as_high(&self, id: LayoutNodeId, h: f32) -> bool {
+        (self.grid.css(self.grid.measured(h)) - self.leaf_content_height(id)).abs() <= NOISE
     }
 
     /// Whether nothing that runs out of the box can be scrolled to: it is hidden on both axes.

@@ -33,7 +33,8 @@ pub(super) fn spaced_size(
         return Some((plain, height));
     }
     let spaced = (plain + added).max(0.0);
-    if !(room.is_finite() && room > 0.0) {
+    // A width of 0 is a width like any other.
+    if !room.is_finite() {
         return Some((spaced, height));
     }
     if bake_text::line_fits(spaced.into(), room.into(), scale.into()) {
@@ -45,7 +46,7 @@ pub(super) fn spaced_size(
     }
     // A host can keep a line that is one unit wider than its box, but this one breaks.
     let breaks = plain - 2.0 * bake_text::layout_unit(scale.into()) as f32;
-    let (_, height) = host((room * plain / spaced).min(breaks).max(1.0))?;
+    let (_, height) = host((room * plain / spaced).min(breaks).max(0.0))?;
     Some((room, height))
 }
 
@@ -100,6 +101,19 @@ mod tests {
                 let size = spaced_size("abcdefgh", 10.0, 0, room, scale, host);
                 assert_eq!(size, Some((room, height)), "{steps} steps at scale {scale}");
             }
+        }
+    }
+
+    /// `word-break: break-all` in a box without width: the host puts each letter on a line of its own.
+    #[test]
+    fn a_box_without_width_is_no_box_without_a_limit() {
+        for (max_lines, height, rooms) in [(0, 80.0, vec![f32::INFINITY, 0.0]), (1, 20.0, vec![f32::INFINITY])] {
+            let mut asked = vec![];
+            let size = spaced_size("abcd", 2.0, max_lines, 0.0, 1.0, |room| {
+                asked.push(room);
+                Some(if room.is_finite() { (room, 80.0) } else { (40.0, 20.0) })
+            });
+            assert_eq!((size, asked), (Some((0.0, height)), rooms), "at most {max_lines} lines");
         }
     }
 
