@@ -49,7 +49,8 @@ final class BakePaintSpanTests: XCTestCase {
         let link = BakePaintSpan(record, count: 1)?.childLink?.slot
         XCTAssertEqual(link, tag >= 6 && tag <= 8 ? (2 << 32) + 77 : nil)
       }
-      let box = try XCTUnwrap(span.box())
+      XCTAssertTrue(span.isValid)
+      let box = span.box()
       XCTAssertEqual(box.style.bg_argb, 0xffabcdef)
       let style = box.style
       XCTAssertEqual([style.radius_tl, style.radius_tr, style.radius_br, style.radius_bl], [70, 2, 3, 4])
@@ -69,12 +70,12 @@ final class BakePaintSpanTests: XCTestCase {
       for size in 0..<(9 * 64) {
         XCTAssertNil(BakePaintSpan(UnsafeRawBufferPointer(rebasing: bytes.prefix(size)), count: 9))
       }
-      XCTAssertNil(BakePaintSpan(UnsafeRawBufferPointer(rebasing: bytes.dropLast(4)), count: 9)?.box())
+      XCTAssertEqual(BakePaintSpan(UnsafeRawBufferPointer(rebasing: bytes.dropLast(4)), count: 9)?.isValid, false)
     }
     for (offset, stops) in [(UInt32(1), UInt32(2)), (.max - 3, 2), (4, .max), (0, 1)] {
       words[92] = offset
       words[93] = stops
-      words.withUnsafeBytes { XCTAssertNil(BakePaintSpan($0, count: 9)?.box()) }
+      words.withUnsafeBytes { XCTAssertEqual(BakePaintSpan($0, count: 9)?.isValid, false) }
     }
   }
 
@@ -86,7 +87,7 @@ final class BakePaintSpanTests: XCTestCase {
     words[13] = 2
     func points(_ endpoints: [Float]) throws -> (CGPoint, CGPoint) {
       words[8..<12] = endpoints.map(\.bitPattern)[...]
-      return try words.withUnsafeBytes { try XCTUnwrap(BakePaintSpan($0, count: 1)?.box()?.gradient) }
+      return try words.withUnsafeBytes { try XCTUnwrap(XCTUnwrap(BakePaintSpan($0, count: 1)).box().gradient) }
     }
     let vertical = try points([50, 40, 50, 0])
     XCTAssertEqual(vertical.0, CGPoint(x: 0.5, y: 1))

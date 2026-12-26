@@ -51,7 +51,7 @@ final class BakeViewGeometryLogicTests: XCTestCase {
     words[16] = 9
     words[24..<32] = [2, 8, 2, 8, 2, 8, 2, 8].map { Float($0).bitPattern }[...]
     let edge = try words.withUnsafeBytes { bytes in
-      try XCTUnwrap(BakePaintSpan(bytes, count: 2)?.box()?.borderPaint)
+      try XCTUnwrap(BakePaintSpan(bytes, count: 2)).box().borderPaint
     }
     XCTAssertTrue(edge.unequal)
     let rect = CGRect(x: 8, y: 2, width: 44, height: 36)

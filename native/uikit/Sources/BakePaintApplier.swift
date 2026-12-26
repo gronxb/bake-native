@@ -33,7 +33,21 @@ struct BakePaintSpan {
     return (UInt(link.payload.0) | UInt(link.payload.1) << 32, Int(link.payload.2))
   }
 
-  func box() -> BakeBoxPaint? {
+  /// False when the stops of a gradient are outside the span. Ask before `box()`: the view then keeps what it shows.
+  var isValid: Bool {
+    for index in 0..<count where !hasStops(item(at: index)) { return false }
+    return true
+  }
+
+  private func hasStops(_ item: BakePaintItem) -> Bool {
+    let offset = Int(item.payload.4), stops = Int(item.payload.5)
+    return item.tag != 5
+      || (offset % 4 == 0 && (2...4).contains(stops) && offset + stops * 8 <= bytes.count - content)
+  }
+
+  /// Never an optional: the optimizer of Swift 6.4.2 then loses fields of the box in release builds, such as
+  /// gradient directions and border sides (#1093).
+  func box() -> BakeBoxPaint {
     var box = BakeBoxPaint()
     for index in 0..<count {
       let item = item(at: index)
@@ -74,9 +88,8 @@ struct BakePaintSpan {
         box.style.shadow.opacity = Float(item.flags >> 24) / 255
         box.style.shadow.elevation = Float(bitPattern: p.7)
       case 5:
+        guard hasStops(item) else { continue }
         let offset = Int(p.4), stops = Int(p.5)
-        guard offset % 4 == 0, (2...4).contains(stops),
-              offset + stops * 8 <= bytes.count - content else { return nil }
         var colors = SIMD4<UInt32>.zero
         var locations = SIMD4<Float>.zero
         for i in 0..<stops {
@@ -145,7 +158,8 @@ extension BakeNativeUIKitHost {
       return
     }
 
-    guard var box = span.box() else { return }
+    guard span.isValid else { return }
+    var box = span.box()
     if p.backdrop_blur > 0 || services.backdropBlurViews.count > 0 {
       services.setBackdropBlur(CGFloat(p.backdrop_blur), on: view)
     }
