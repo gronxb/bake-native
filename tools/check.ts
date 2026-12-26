@@ -52,6 +52,7 @@ import {
 } from './check-cache.ts';
 import { androidStages } from './check-android-stages.ts';
 import { cargoDirs } from './check-cargo-dirs.ts';
+import { programNotes } from './check-program-notes.ts';
 import { readOptions } from './check-options.ts';
 import { e2eStages } from './check-e2e-stages.ts';
 import { signalJsStage } from './check-signal-js-stage.ts';
@@ -567,6 +568,8 @@ const STEPS = {
         'tools/check-cache.test.ts',
         'tools/check-process.test.ts',
         'tools/check-cargo-dirs.test.ts',
+        'tools/check-options.test.ts',
+        'tools/check-desktop-tests.test.ts',
         'tools/build-xcframework/build.test.ts',
         'tools/check-no-objc.test.ts',
         'tools/check-ignored-imports.test.ts',
@@ -871,6 +874,8 @@ async function runStage(id, state) {
   }
   if (timer) clearTimeout(timer);
   await new Promise((r) => log.end(r));
+  // A passed stage's log is not printed; what a test program says about itself is.
+  for (const line of programNotes(readFileSync(file, 'utf8'))) console.log(`  ${line}`);
   if (STAGE[id].reportOnly && status !== 'ok' && !state.stopping) {
     console.warn(`${id} report unavailable (${status}), see ${file}`);
     status = 'ok';
