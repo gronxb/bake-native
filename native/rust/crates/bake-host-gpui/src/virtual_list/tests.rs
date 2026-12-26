@@ -293,6 +293,27 @@ fn a_scroll_to_a_row_near_the_end_ends_at_that_row_when_the_heights_arrive() {
 }
 
 #[test]
+fn a_scroll_to_a_row_before_the_list_has_a_size_ends_at_that_row() {
+    let mut wrong = Vec::new();
+    for inverted in [false, true] {
+        for row in [20, 39, 40] {
+            let (cfg, _) = list_of_41(inverted);
+            let mut list = GpuiVirtualListState::new_with_config(cfg, 12);
+            let _ = list.sync_config_with_viewport(cfg, 12, 0.0);
+            list.scroll_to_index(row, 0.0);
+            let _ = list.sync_config_with_viewport(cfg, 12, 120.0);
+            measure_slots(&mut list, 50.0);
+            let got = list.scroll_offset;
+            list.scroll_to_index(row, 120.0);
+            if (got - list.scroll_offset).abs() > 0.5 {
+                wrong.push(format!("inverted {inverted}, row {row}: {got}, not {}", list.scroll_offset));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
 fn a_scroll_to_a_row_does_not_pull_back_what_comes_after_it() {
     for inverted in [false, true] {
         let end = if inverted { 0.0 } else { 1520.0 };
