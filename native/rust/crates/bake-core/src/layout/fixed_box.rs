@@ -2,7 +2,8 @@
 //! by another amount than the content of the last layout. That amount is in the scroll range of every box around it
 //! (CSS Overflow 3 §2.2).
 use super::*;
-use taffy::style::{CoreStyle, Overflow};
+use crate::style::Dim;
+use taffy::style::{CoreStyle, FlexDirection, Overflow};
 
 /// What the last layout says about the content of a leaf.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -16,6 +17,8 @@ pub(crate) struct Room {
     pub(crate) ascii: bool,
     /// An ASCII text with fewer letters ends inside, however it breaks. 0 when only its lines can tell.
     pub(crate) letters: u32,
+    /// See [`TaffyLayout::is_shrunk`].
+    pub(crate) shrunk: bool,
 }
 
 /// The rooms that somebody asked for since the last change of the tree. A price ticker asks for the same ones in every
@@ -89,6 +92,38 @@ impl TaffyLayout {
             let overflow = style.overflow();
             overflow.x.is_scroll_container() || overflow.y.is_scroll_container()
         })
+    }
+
+    /// Whether a flex container made the box smaller than its style says, but not smaller than its longest word, or than
+    /// its lines in a column (CSS Flexbox §4.5): then its size depends on its words.
+    pub(crate) fn is_shrunk(&self, id: LayoutNodeId, width: Dim, height: Dim) -> bool {
+        let Some(outer) = self.tree.parent(id) else { return false };
+        let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return false };
+        let (Ok(o), Ok(around)) = (self.tree.layout(outer), self.tree.style(outer)) else { return false };
+        // The automatic minimum of a scroll container is 0.
+        if around.display != Display::Flex || style.position.is_out_of_flow() || self.scrolls(id) || style.flex_shrink <= 0.0 {
+            return false;
+        }
+        let row = matches!(around.flex_direction, FlexDirection::Row | FlexDirection::RowReverse);
+        let sides = |l: &taffy::Layout| {
+            if row {
+                l.padding.left + l.padding.right + l.border.left + l.border.right
+            } else {
+                l.padding.top + l.padding.bottom + l.border.top + l.border.bottom
+            }
+        };
+        let (used, room, min, declared) = if row {
+            (l.size.width, o.size.width, style.min_size.width, width)
+        } else {
+            (l.size.height, o.size.height, style.min_size.height, height)
+        };
+        let declared = match declared {
+            Dim::Point(size) => self.grid.cut(size),
+            Dim::Percent(part) => (room - sides(o)) * part / 100.0,
+            _ => return false,
+        };
+        let own = if style.box_sizing == taffy::BoxSizing::ContentBox { sides(l) } else { 0.0 };
+        min.is_auto() && used + NOISE < declared + own
     }
 
     /// Whether nothing that runs out of the box can be scrolled to: it is hidden on both axes.

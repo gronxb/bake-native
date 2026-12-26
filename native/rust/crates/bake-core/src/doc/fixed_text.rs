@@ -89,10 +89,11 @@ impl DocCore {
             hides_overflow: self.layout.hides_overflow(id),
             ascii: laid_out.is_none_or(str::is_ascii),
             letters: 0,
+            shrunk: self.layout.is_shrunk(id, n.computed.width, n.computed.height),
         };
         // Without words a flex container has no item, and with words it has one that needs a place. Of the other kinds
         // of nodes nobody says when their font changes, and in other white space a tab is more than one letter.
-        if n.kind == Tag::Text && !matches!(n.computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX) {
+        if n.kind == Tag::Text && !room.shrunk && !matches!(n.computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX) {
             if room.hides_overflow {
                 room.letters = u32::MAX;
             } else if font.white_space == 0 {
@@ -113,7 +114,7 @@ impl DocCore {
         }
         let text = n.text.as_deref();
         let room = self.ask_room(node, text);
-        ends_inside(n, room, Letters::of(text.unwrap_or("")), None)
+        !room.shrunk && ends_inside(n, room, Letters::of(text.unwrap_or("")), None)
     }
 
     /// Whether a box in the page is sticky: its limit is the end of what the page holds, with all that runs out.
@@ -180,6 +181,9 @@ impl<H: NativeHostConfig> Doc<H> {
             None if n.paragraph.is_some() || !n.children.is_empty() => return false,
             None => self.ask_room(node, old),
         };
+        if room.shrunk {
+            return false;
+        }
         let text = n.text.as_deref().unwrap_or("");
         let letters = Letters::of(text);
         // The last layout measured a text of the same kind, so its height has at least one line of this font.
@@ -199,7 +203,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ends_inside, is_ascii, lines_in, most_lines, Doc, Letters, Tag};
+    use super::{is_ascii, lines_in, most_lines, Doc, Letters, Node, Tag};
     use bake_host::MockHostConfig;
 
     fn lines(text: &str, limit: u8) -> Option<usize> {
@@ -244,40 +248,60 @@ mod tests {
         }
     }
 
-    /// The longest text that the kept number lets through, and one letter more: both get the answer of the whole
-    /// question. Each letter counts as a line, so its width and what is around it are not in the number.
+    /// The longest text that the kept number lets through, one letter more, and many more: each scrolls as far as in a
+    /// new document. The boxes are as wide as one letter, so each letter is a line.
     #[test]
-    fn the_kept_number_answers_as_the_whole_question() {
+    fn a_text_around_the_kept_number_scrolls_as_in_a_new_document() {
+        type Page = (Box<Doc<MockHostConfig>>, *mut Node, *mut Node);
         unsafe {
             for (style, scale) in [
-                ("font-size: 16px; line-height: 20px", 1.0),
-                ("font-size: 16px", 1.0),
-                ("font-size: 13px; line-height: 17.3px; padding: 3px 5px", 3.0),
-                ("font-size: 13px; letter-spacing: 4px; word-spacing: 9px; text-transform: uppercase", 2.625),
-                ("font-size: 16px; line-height: 20px; border: 2px solid red; margin-top: 7px", 1.5),
+                ("width: 10px; font-size: 16px; line-height: 20px", 1.0),
+                ("width: 10px; font-size: 16px", 1.0),
+                ("width: 8px; font-size: 13px; line-height: 17.3px; padding: 3px 5px", 3.0),
+                ("width: 12px; font-size: 13px; letter-spacing: 4px; word-spacing: 9px; text-transform: uppercase", 2.625),
+                ("width: 10px; font-size: 16px; line-height: 20px; border: 2px solid red; margin-top: 7px", 1.5),
             ] {
-                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-                doc.dpr = scale;
-                let root = doc.root;
-                let mut add = |parent, tag, style: &str| {
-                    let node = doc.create_node(tag);
-                    doc.insert_node(parent, node, std::ptr::null_mut());
-                    doc.set_attr(node, "style", Some(style));
-                    node
+                let page = |words: &str| -> Page {
+                    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                    doc.dpr = scale;
+                    let root = doc.root;
+                    let mut add = |parent, tag, style: &str| {
+                        let node = doc.create_node(tag);
+                        doc.insert_node(parent, node, std::ptr::null_mut());
+                        doc.set_attr(node, "style", Some(style));
+                        node
+                    };
+                    let list = add(root, Tag::ScrollView, "overflow: scroll; width: 390px; height: 333px");
+                    let text = add(list, Tag::Text, &format!("{style}; box-sizing: content-box; height: 40px; flex-shrink: 0"));
+                    doc.set_text(text, words);
+                    doc.commit(390., 844.);
+                    (doc, list, text)
                 };
-                let list = add(root, Tag::ScrollView, "overflow: scroll; width: 390px; height: 333px");
-                let text = add(list, Tag::Text, &format!("{style}; width: 104px; height: 40px; flex-shrink: 0"));
-                doc.set_text(text, "one");
-                doc.commit(390., 844.);
-                doc.set_text(text, "two");
-                let room = doc.layout.kept_room((*text).layout_id).expect("SETUP: it asked");
-                assert!((5..100).contains(&room.letters), "SETUP: {style}: {room:?}");
-                for (letters, fits) in [(room.letters - 1, true), (room.letters, false)] {
-                    let words = "W".repeat(letters as usize);
-                    assert_eq!(doc.surely_fits(text, &words), fits, "{style}: {letters} letters");
-                    (*text).text = Some(words.as_str().into());
-                    let whole = ends_inside(&*text, room, Letters::of(&words), Some(room.content));
-                    assert_eq!(whole, fits, "{style}: {letters} letters, the whole question");
+                let number = {
+                    let (mut doc, _, text) = page("a");
+                    doc.set_text(text, "b");
+                    doc.layout.kept_room((*text).layout_id).expect("SETUP: it asked").letters as usize
+                };
+                assert!((5..100).contains(&number), "SETUP: {style}: {number}");
+                let nothing = page("a").0.layout_runs;
+                for letters in [number - 1, number, number + 1, 3 * number] {
+                    let words = "w".repeat(letters);
+                    let (mut doc, list, text) = page("a");
+                    doc.set_text(text, "b");
+                    doc.commit(390., 844.);
+                    assert_eq!(doc.surely_fits(text, &words), letters < number, "{style}: {letters}");
+                    let before = doc.node_scroll_metrics(list).1;
+                    doc.set_text(text, &words);
+                    doc.commit(390., 844.);
+                    let (new, new_list, _) = page(&words);
+                    let want = new.node_scroll_metrics(new_list).1;
+                    assert_eq!(doc.node_scroll_metrics(list).1, want, "{style}: {letters} of {number} letters");
+                    if letters < number {
+                        assert_eq!(doc.layout_runs, nothing, "{style}: {letters} letters run no layout");
+                    }
+                    if letters == 3 * number {
+                        assert_ne!(before, want, "SETUP: {style}: so many run out");
+                    }
                 }
             }
         }
