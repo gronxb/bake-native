@@ -159,18 +159,6 @@ With Views, call `root.destroy()` when you take a root out of an activity that s
 
 You can also call it from a native module method, on the main thread. See [what JavaScript can still do](/docs/guides/native-modules#release).
 
-### When memory is short [#memory-warnings]
-
-From the next release, the root frees removed views when the app goes to the background.
-With version 0.13.0, add this call. You can keep it.
-
-```kotlin title="CheckoutActivity.kt"
-override fun onTrimMemory(level: Int) {
-    super.onTrimMemory(level)
-    root.onTrimMemory() // [!code ++]
-}
-```
-
 <Callout type="info" title="When the host handles system bars">
   The root reserves only the space covered by system bars. A card clear of the bars gets no extra space.
 
@@ -183,6 +171,22 @@ override fun onTrimMemory(level: Int) {
   `setSafeAreaInsets(top, right, bottom, left)`, in dp, only sets the CSS `env(safe-area-inset-*)` values. Space the host itself keeps clear is part of the host's layout.
   For a card inside a scrolling parent, [measure the content height](/docs/guides/brownfield#embedded-views-height-from-content).
 </Callout>
+
+### When memory is short [#memory-warnings]
+
+| Version | Who frees removed views | Limits |
+|---|---|---|
+| Next release | Each open root, without code | Runs on a low-memory warning and in the background. From Android 14, a visible app gets no warning. |
+| 0.13.0 | Your activity, with the call below | Frees only views that JavaScript has already let go of |
+
+With Compose, keep the view in `root`. After the update, remove the call.
+
+```kotlin title="CheckoutActivity.kt"
+override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    root.onTrimMemory() // [!code ++]
+}
+```
 
 ## Draw Chinese characters in the right form [#han-forms]
 
