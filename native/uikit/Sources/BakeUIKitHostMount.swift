@@ -35,6 +35,8 @@ extension BakeUIKitHost {
     pendingSlotMeasurements.removeValue(forKey: key)
     if let list = v as? BakeCollectionList {
       trackedLists.remove(list)
+      // It can be in the middle of its events. The address of its node can belong to another one from now on.
+      list.setBindHandlers(onBind: nil, onUnbind: nil)
     }
     if v is BakeTabBarView {
       tabBars.removeAll { $0 === v }
