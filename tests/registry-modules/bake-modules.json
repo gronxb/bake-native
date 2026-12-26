@@ -281,7 +281,7 @@
       "registry": "bakenative",
       "module": "SecureStorage",
       "version": "2.0.0",
-      "sha256": "aabee9aae4c882dd29091d855631ce436ba9a156c3b035d71fe8a53f603ae5fb",
+      "sha256": "0d99b9b3b9839c81f9e1bb8988ffd4c122254f2568462a2498a88c23560935fc",
       "files": {
         "SecureStorage.kt": "b823ebee966147bda872efc95d93e59f775b72cc457defdadf6217f53532fd6b",
         "SecureStorage.native.ts": "67e6630a2d0a9789a6eb14e1b0fc555d9e97058482f84923b291306f1277a0af",
@@ -289,7 +289,7 @@
         "SecureStorage.web.ts": "c87fd29080c0b012f6fa97450f5389826b97c352d60613ea4b1f9b0140fba368",
         "SecureStorageTest.kt": "ac078bb91fd31990de9a5140ec8ca8279b908bd6dc5b6045175ab755558cd44f",
         "SecureStorageTests.swift": "abbfe3cb367ba0696a662448719f454896e6410c98728ce05ecb278a87ab8275",
-        "secure_storage.rs": "5fe30694e9c0cd4b6fd6ebea1f67a20365c50e5550439647a04636f3750b2e6d"
+        "secure_storage.rs": "02d68e381e4781c05c3786a214266d2ef629b0216fcc678acfdebc245f5a98e5"
       }
     },
     "share": {

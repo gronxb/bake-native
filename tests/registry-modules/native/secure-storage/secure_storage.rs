@@ -646,6 +646,17 @@ mod tests {
         }
     }
 
+    /// Counted later, a read that finds the credential gone would not look again.
+    #[test]
+    fn a_move_is_counted_before_the_credential_goes() {
+        let m = Memory::default();
+        set(&m, "s/k", b"short").unwrap();
+        let count = |m: &Memory| m.moved.load(Ordering::SeqCst);
+        m.between.replace(Some(("delete_credential", Box::new(move |m| assert_eq!(count(m), 1)))));
+        set(&m, "s/k", &[b'x'; 3000]).unwrap();
+        assert!(m.between.borrow().is_none());
+    }
+
     #[test]
     fn a_read_ends_also_when_others_write_all_the_time() {
         fn write(m: &Memory) {
