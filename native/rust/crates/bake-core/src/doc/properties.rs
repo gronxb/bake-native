@@ -353,17 +353,14 @@ impl<H: NativeHostConfig> Doc<H> {
         if node.is_null() || (*node).removed || (*node).text.as_deref() == Some(text) {
             return;
         }
-        let surely_fits = self.surely_fits(node, text);
-        let old = (*node).text.take().filter(|_| !surely_fits);
         (*node).text = Some(text.into());
         (*node).pending_text_width = self.absolute_text_width(node);
-        let keeps_layout = surely_fits || self.text_keeps_layout(node, old.as_deref());
-        if self.invalidate_text(node, keeps_layout) && self.host.supports(|h| h.set_text.is_some())
+        if self.invalidate_text(node) && self.host.supports(|h| h.set_text.is_some())
             && let Some(meta) = (*node).applied.text_meta
         {
             let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
             let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
-            // No layout breaks this text into lines.
+            // No layout measures this text.
             (*node).applied.unbroken = false;
             self.host.apply_text((*node).view, &s, text_measure::run_font(&*node), sent, false);
         }
@@ -406,16 +403,22 @@ pub enum FloatUpdate {
 }
 
 impl DocCore {
-    /// `keeps_layout`: what [`Doc::text_keeps_layout`] says of the new text.
-    unsafe fn invalidate_text(&mut self, node: *mut Node, keeps_layout: bool) -> bool {
+    unsafe fn invalidate_text(&mut self, node: *mut Node) -> bool {
         (*node).unbroken_from.set(f32::INFINITY);
+        // Fixed-box `<Text>` layout skip: when width is explicit point/percent and height is explicit
+        // logical point with no pending layout change, changing text cannot alter geometry — skip Taffy & measureText!
+        // Not for a text in a line: that one has no size of its own, and its paragraph draws it.
+        let fixed_box = matches!((*node).computed.width, Dim::Point(_) | Dim::Percent(_))
+            && matches!((*node).computed.height, Dim::Point(_))
+            && (*node).applied.place.is_some()
+            && ((*node).dirty & DIRTY_LAYOUT) == 0;
         let marked_a11y_anc = self.rename_outer(node);
         // An empty string may resolve to a generic box. Clear the live text
         // view using its applied kind before considering the next view kind.
         // Direct zero-commit fast path for fixed-box `<Text>` ticks: push straight to the live host view
         // when no style/layout/a11y ancestor work is pending. A text that the host got as a name
         // (a heading, a press, `break-all`) takes the commit, which sends the new name.
-        if keeps_layout
+        if fixed_box
             && !marked_a11y_anc
             && ((*node).a11y.label.is_some() || crate::a11y::shown_text_is_name(&*node))
             && !(*node).is_root
@@ -431,7 +434,7 @@ impl DocCore {
             (*node).dirty &= !DIRTY_TEXT;
             return true;
         }
-        if keeps_layout {
+        if fixed_box {
             mark_dirty(node, DIRTY_TEXT | DIRTY_A11Y);
         } else {
             // A later viewport or style change must measure the new text.
