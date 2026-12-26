@@ -242,6 +242,99 @@ fn rows_that_get_their_height_after_scroll_to_index_leave_that_row_where_it_is()
     }
 }
 
+fn list_of_41(inverted: bool) -> (GpuiListConfig, GpuiVirtualListState) {
+    let cfg = GpuiListConfig {
+        item_count: 41,
+        item_height: 40.0,
+        horizontal: false,
+        dynamic_height: true,
+        sticky_to_bottom: false,
+        align_to_end: false,
+        inverted,
+    };
+    let mut list = GpuiVirtualListState::new_with_config(cfg, 12);
+    let _ = list.sync_config_with_viewport(cfg, 12, 120.0);
+    (cfg, list)
+}
+
+/// What the host does after a layout: every row with a slot gets its height, until no slot changes.
+fn measure_slots(list: &mut GpuiVirtualListState, height: f32) {
+    for _ in 0..10 {
+        for row in list.slot_to_row.clone().into_iter().flatten() {
+            list.update_measured_size(row, height, 120.0);
+        }
+        if list.rebind_window(120.0).is_empty() {
+            return;
+        }
+    }
+    panic!("SETUP: the slots do not come to rest");
+}
+
+#[test]
+fn a_scroll_to_a_row_near_the_end_ends_at_that_row_when_the_heights_arrive() {
+    let mut wrong = Vec::new();
+    for inverted in [false, true] {
+        for height in [20.0, 50.0, 100.0] {
+            for row in [20, 37, 38, 39, 40] {
+                let (_, mut list) = list_of_41(inverted);
+                list.scroll_to_index(row, 120.0);
+                measure_slots(&mut list, height);
+                let got = list.scroll_offset;
+                // The same call with every height known is the place where the first one has to end.
+                list.scroll_to_index(row, 120.0);
+                let want = list.scroll_offset;
+                if (got - want).abs() > 0.5 {
+                    wrong.push(format!("inverted {inverted}, {height} high, row {row}: {got}, not {want}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_scroll_to_a_row_does_not_pull_back_what_comes_after_it() {
+    for inverted in [false, true] {
+        let end = if inverted { 0.0 } else { 1520.0 };
+        let back = if inverted { 10.0 } else { -10.0 };
+        // The reader scrolls, or rows come, before the heights arrive: as after a scroll to the same offset.
+        for rows_come in [false, true] {
+            let run = |by_row: bool| {
+                let (mut cfg, mut list) = list_of_41(inverted);
+                if by_row {
+                    list.scroll_to_index(40, 120.0);
+                } else {
+                    list.scroll_to(end, 120.0);
+                }
+                assert_eq!(list.scroll_offset, end, "SETUP: the end limits the scroll");
+                if rows_come {
+                    let edits = vec![RowEdit { at: 0, removed: 0, added: 1 }];
+                    list.apply_rows(&RowsCommand { seq: 1, edits, keep: Keep::Row { old: 39, new: 40 } }, 42, 120.0);
+                    cfg.item_count = 42;
+                    let _ = list.sync_config_with_viewport(cfg, 12, 120.0);
+                } else {
+                    list.scroll_by(back, 120.0);
+                }
+                measure_slots(&mut list, 50.0);
+                list.scroll_offset
+            };
+            assert_eq!(run(true), run(false), "inverted {inverted}, rows come {rows_come}");
+        }
+        // The rows in view have their heights. One that grows now moves the list as it does without the scroll.
+        let run = |by_row: bool| {
+            let (_, mut list) = list_of_41(inverted);
+            list.scroll_to_index(40, 120.0);
+            measure_slots(&mut list, 50.0);
+            if !by_row {
+                list.scroll_to(list.scroll_offset, 120.0);
+            }
+            list.update_measured_size(if inverted { 40 } else { 39 }, 90.0, 120.0);
+            list.scroll_offset
+        };
+        assert_eq!(run(true), run(false), "inverted {inverted}, a row grows later");
+    }
+}
+
 /// `docs/design/list-place/hold.json`: which change of the rows ends the hold after a scroll of the app.
 #[test]
 fn the_hold_ends_when_rows_come_or_go_between_the_upper_row_and_the_kept_one() {
