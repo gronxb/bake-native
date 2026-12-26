@@ -26,6 +26,16 @@ it('hidesWhenStopped on an Octane ActivityIndicator is refused with what to do',
   expect(issues('animating', 'ActivityIndicator')).toEqual([]);
 });
 
+// The renderers have the two props before every host has them. No app may use them before that.
+it('pull to refresh on an Octane ScrollView is refused until every platform has it', () => {
+  for (const prop of ['refreshing', 'onRefresh']) {
+    const found = issues(prop, 'ScrollView');
+    expect(found.map((i) => [i.id, i.subject])).toEqual([['prop-unused', prop]]);
+    expect(found[0].message).toContain(`not every platform has pull to refresh yet. Instead: remove ${prop}`);
+  }
+  expect(issues('onScroll', 'ScrollView')).toEqual([]);
+});
+
 it('a web build, which reads each module alone, refuses the same props on an imported primitive', () => {
   const code = `
     import { Switch as Toggle, ActivityIndicator } from '@bake-native/octane';

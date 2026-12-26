@@ -12,6 +12,7 @@ import {
   listRowKey,
   encodeListFlags,
   listPageTop,
+  refreshProps,
   usesTimelineScrollport,
   validateListProps,
 } from '@bake-native/core/host';
@@ -283,6 +284,7 @@ export function BakeList(props) @{
   };
   const style = octaneStyle(props.style);
   const useNativeList = !WEB && style != null;
+  const refresh = useNativeList ? refreshProps(props) : null;
   const win = useMemo(() => createListSlotPool(initialPool, useNativeList), [useNativeList]);
   const top = useRef(0);
   const view = useRef({ y: 0, height: 0 });
@@ -556,6 +558,8 @@ export function BakeList(props) @{
       class={className}
       onBind={win.onBind}
       onScroll={onNativeScroll}
+      data-bake-refreshing={refresh['data-bake-refreshing']}
+      onRefresh={refresh.onRefresh}
     >
       @for (const slot of slotWindow.slots; key slot.id) {
         @if (props.renderSlot) {

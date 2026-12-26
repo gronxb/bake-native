@@ -291,6 +291,11 @@ export declare function encodeListFlags(props: {
   alignToEnd?: boolean;
   inverted?: boolean;
 }): number;
+/** The props of a native vertical scroller for `refreshing` and `onRefresh`. */
+export declare function refreshProps(props: { refreshing?: boolean; onRefresh?: () => void; horizontal?: boolean }): {
+  'data-bake-refreshing'?: boolean;
+  onRefresh?: () => void;
+};
 export declare function usesTimelineScrollport(props: Record<string, unknown>, options?: { hasRef?: boolean }): boolean;
 export declare function validateListProp(key: string, value: unknown, options?: { allowOctaneExtras?: boolean }): void;
 export declare function validateListProps(

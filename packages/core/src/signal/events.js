@@ -3,6 +3,7 @@ import { dispatchSwiftUiEvent } from './swift-ui.js';
 import { createLayoutRounds } from './layout-events.js';
 import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS } from './event-types.js';
 import { createPressEvents } from './press-events.js';
+import { runRefreshEvent } from './refresh-event.js';
 import { setWritableProp, syncNaturalSize, syncTargetValue } from './element-props.js';
 import { TAG_ID } from './style-keys.js';
 import { watchViewportChange } from './viewport-hook.js';
@@ -670,7 +671,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       if (targetRec.attrs?.has('value')) targetRec.attrs.set('value', v);
       if (targetEl) syncTargetValue(targetEl, v);
     }
-    if (type === 'beforeinput') {
+    if (type === 'beforeinput' || type === 'keydown' || type === 'keyup') {
       const v = typeof basePayload?.value === 'string' ? basePayload.value : (targetRec.lastValue ?? '');
       if (typeof basePayload?.value === 'string') targetRec.lastValue = v;
       if (targetEl) syncTargetValue(targetEl, v);
@@ -679,11 +680,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       const v = strPayload !== '' ? strPayload : (targetRec.lastValue ?? '');
       targetRec.lastValue = v;
       targetRec.controlValue = v;
-      if (targetEl) syncTargetValue(targetEl, v);
-    }
-    if (type === 'keydown' || type === 'keyup') {
-      const v = typeof basePayload?.value === 'string' ? basePayload.value : (targetRec.lastValue ?? '');
-      if (typeof basePayload?.value === 'string') targetRec.lastValue = v;
       if (targetEl) syncTargetValue(targetEl, v);
     }
     if (type === 'change' || (type === 'input' && toggleable)) {
@@ -1016,7 +1012,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     };
 
     try {
-      runInEventScope(root, runDispatch);
+      const run = () => runInEventScope(root, runDispatch);
+      if (type === 'refresh') runRefreshEvent(bn, targetRec, run, scheduleDirectCommit);
+      else run();
     } finally {
       event.currentTarget = null;
       event.eventPhase = 0;

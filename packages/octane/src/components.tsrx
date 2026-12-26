@@ -10,6 +10,7 @@ import {
   spinWebElement,
   startLongPress,
   pressIsTaken,
+  refreshProps,
   submitOnKey,
   viewRefCallback,
   webSpinnerStyle,
@@ -226,6 +227,7 @@ export function ScrollView(props) @{
   const scrollStyle = octaneStyle([{ flexGrow: 1, overflow: 'scroll', flexDirection: dir }, props.style]);
   const cls = props.class ?? props.className;
   const hasContentStyle = props.contentContainerStyle != null;
+  const refresh = WEB ? null : refreshProps(props);
   @if (WEB) {
     <div
       ref={elRef}
@@ -254,6 +256,8 @@ export function ScrollView(props) @{
       aria-hidden={ariaHidden(props)}
       role={mapRole(props.accessibilityRole ?? props.role)}
       data-bake-attrs={extraHostAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
+      data-bake-refreshing={refresh['data-bake-refreshing']}
+      onRefresh={refresh.onRefresh}
       onScroll={props.onScroll}
       onParentLayout={wrapNativeLayoutHandler(props.onLayout)}
     >

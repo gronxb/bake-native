@@ -25,6 +25,7 @@ import {
   usesTimelineScrollport,
   validateListProps,
   mergeStyle,
+  refreshProps,
 } from '@bake-native/core/host';
 import { hostStyle, styleKind } from './style.js';
 
@@ -149,6 +150,7 @@ function NativeList({
   recycleViews,
   initialCount,
   onScroll,
+  refresh,
   className,
   style,
   forwardedRef,
@@ -232,6 +234,7 @@ function NativeList({
       className,
       onBind: pool.onBind,
       onScroll: onScroll ? handleNativeScroll : undefined,
+      ...refresh,
     },
     slots,
   );
@@ -619,6 +622,7 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       recycleViews,
       initialCount,
       onScroll,
+      refresh: refreshProps(props),
       className,
       style,
       forwardedRef,

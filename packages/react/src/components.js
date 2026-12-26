@@ -17,6 +17,7 @@ import {
   overlayOptions,
   syncOverlay,
   customViewBindings,
+  refreshProps,
   spinWebElement,
   submitOnKey,
   webSpinnerStyle,
@@ -155,6 +156,7 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
   });
   useHostLayout(hostProps, props.onLayout);
   if (onScroll) hostProps.onScroll = onScroll;
+  if (isNative) Object.assign(hostProps, refreshProps(props));
   if (contentContainerStyle) {
     return createElement(
       tag,
