@@ -43,6 +43,7 @@ const components = {
   TextField: [...textField, 'axis'],
   SecureField: textField,
   Menu: [...container, 'label', 'systemImage'],
+  MenuLabel: container,
   ContextMenu: container,
   ContextMenuTrigger: container,
   ContextMenuItems: ['children'],

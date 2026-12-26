@@ -351,6 +351,7 @@ export function swiftUiIssues(
       if (spec) named.set(spec[2] ?? spec[1], spec[1]);
     }
   }
+  if (imports.length) issues.push(...menuSymbolIssues(code, named, spaces));
   const later = scope.SWIFT_UI_PROPS_LATER ?? {};
   if (!imports.length || !Object.keys(later).length) return { imports, issues };
   for (const m of code.matchAll(/<([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)(?=[\s/>])/g)) {
@@ -359,12 +360,7 @@ export function swiftUiIssues(
       spaces.has(parts[0]) && parts.length > 1 ? parts[1] : parts.length === 1 ? named.get(parts[0]) : undefined;
     const props = comp && later[comp];
     if (!props) continue;
-    let end = m.index + m[0].length;
-    for (; end < code.length && code[end] !== '>'; end++) {
-      if (code[end] === '{') end = braceEnd(code, end) - 1;
-      else if (code[end] === '"' || code[end] === "'") end = stringEnd(code, end) - 1;
-    }
-    const opening = code.slice(m.index, end);
+    const opening = code.slice(m.index, tagEnd(code, m.index + m[0].length));
     for (const [name, instead] of Object.entries(props)) {
       const a = new RegExp(String.raw`(^|\s)${name}(?=[\s=/>]|$)`).exec(opening);
       if (!a) continue;
@@ -378,6 +374,43 @@ export function swiftUiIssues(
     }
   }
   return { imports, issues };
+}
+
+/** Why a SwiftUI `Menu` takes no `systemImage` beside a `<Menu.Label>`, in every renderer. */
+export const MENU_SYMBOL =
+  'A <Menu> with a <Menu.Label> shows only that label, so its systemImage would not be seen. Put an Image with systemName in the <Menu.Label>, or remove one of the two';
+
+/** `systemImage` on a `<Menu>` that has a `<Menu.Label>`. A label belongs to the innermost open menu. */
+function menuSymbolIssues(code: string, named: Map<string, string>, spaces: Set<string>) {
+  const issues: { id: string; subject: string; message: string; index: number }[] = [];
+  const open: (number | undefined)[] = [];
+  for (const m of code.matchAll(/<(\/?)([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*){0,2})(?=[\s/>])/g)) {
+    const [first, ...rest] = m[2].split('.');
+    const component = (spaces.has(first) ? rest : [named.get(first), ...rest]).join('.');
+    if (component === 'Menu' && m[1]) open.pop();
+    else if (component === 'Menu') {
+      const end = tagEnd(code, m.index + m[0].length);
+      const symbol = /\ssystemImage(?=[\s=/>]|$)/.exec(code.slice(m.index, end));
+      if (code[end - 1] !== '/') open.push(symbol ? m.index + symbol.index + 1 : undefined);
+    } else if (!m[1] && (component === 'Menu.Label' || component === 'MenuLabel')) {
+      const index = open.at(-1);
+      if (index === undefined) continue;
+      const id = 'ui-swift-ui-prop';
+      issues.push({ id, subject: 'systemImage', index, message: `${MENU_SYMBOL} (${id}).` });
+      open[open.length - 1] = undefined;
+    }
+  }
+  return issues;
+}
+
+/** The index of the `>` that ends the opening tag, from a place behind its name. */
+function tagEnd(code: string, from: number): number {
+  let end = from;
+  for (; end < code.length && code[end] !== '>'; end++) {
+    if (code[end] === '{') end = braceEnd(code, end) - 1;
+    else if (code[end] === '"' || code[end] === "'") end = stringEnd(code, end) - 1;
+  }
+  return end;
 }
 
 /** The ui-swift-ui-target message: a component of @bake-native/octane/ui/swift-ui rendered on `target`. */

@@ -86,4 +86,11 @@ export {
   SYSTEM_MODULES,
   VIEW_ELEMENTS,
 } from './support.ts';
-export { hostEmitIssues, swiftClassMessage, swiftUiIssues, swiftUiTargetMessage, uiIssues } from './ui-issues.ts';
+export {
+  hostEmitIssues,
+  MENU_SYMBOL,
+  swiftClassMessage,
+  swiftUiIssues,
+  swiftUiTargetMessage,
+  uiIssues,
+} from './ui-issues.ts';

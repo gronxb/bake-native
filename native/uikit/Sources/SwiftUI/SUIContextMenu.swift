@@ -15,10 +15,6 @@ package struct SUIContextMenuSlots: Equatable, Sendable {
 
   package var hasItems: Bool { !items.isEmpty }
 
-  package static func hasContent(_ node: SUINode) -> Bool {
-    !node.children.isEmpty || !node.text.isEmpty
-  }
-
   package static func extract(from node: SUINode) -> SUIContextMenuSlots {
     var trigger: SUINode?
     var fallbackTriggers: [SUINode] = []
@@ -28,11 +24,11 @@ package struct SUIContextMenuSlots: Equatable, Sendable {
     for child in node.children {
       switch SUIKind(rawValue: child.kind) {
       case .contextmenutrigger:
-        if trigger == nil && hasContent(child) { trigger = child }
+        if trigger == nil && child.hasSlotContent { trigger = child }
       case .contextmenuitems:
         items.append(contentsOf: child.children)
       case .contextmenupreview:
-        if preview == nil && hasContent(child) { preview = child }
+        if preview == nil && child.hasSlotContent { preview = child }
       default:
         fallbackTriggers.append(child)
       }
@@ -66,7 +62,7 @@ struct SUIContextMenu: View {
         triggerView(slots).contextMenu {
           SUIChildren(nodes: slots.items, model: model)
         } preview: {
-          slotView(preview)
+          SUISlot(node: preview, model: model)
         }
       } else {
         triggerView(slots).contextMenu {
@@ -87,40 +83,11 @@ struct SUIContextMenu: View {
 
   @ViewBuilder private func triggerView(_ slots: SUIContextMenuSlots) -> some View {
     if let trigger = slots.trigger {
-      slotView(trigger)
+      SUISlot(node: trigger, model: model)
     } else if !slots.fallbackTriggers.isEmpty {
-      groupedView(slots.fallbackTriggers)
+      SUISlotNodes(nodes: slots.fallbackTriggers, model: model)
     } else if let text = slots.fallbackText {
       Text(text)
-    }
-  }
-
-  @ViewBuilder private func slotView(_ slot: SUINode) -> some View {
-    if slot.modifiers.isEmpty {
-      slotContent(slot)
-    } else {
-      SUIModifiers.apply(
-        slot.modifiers,
-        to: AnyView(slotContent(slot)),
-        node: slot,
-        model: model
-      )
-    }
-  }
-
-  @ViewBuilder private func slotContent(_ slot: SUINode) -> some View {
-    if !slot.children.isEmpty {
-      groupedView(slot.children)
-    } else if !slot.text.isEmpty {
-      Text(slot.text)
-    }
-  }
-
-  @ViewBuilder private func groupedView(_ nodes: [SUINode]) -> some View {
-    if nodes.count == 1, let only = nodes.first {
-      SUIElement(node: only, model: model)
-    } else {
-      VStack { SUIChildren(nodes: nodes, model: model) }
     }
   }
 }

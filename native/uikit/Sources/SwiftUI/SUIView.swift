@@ -217,11 +217,9 @@ struct SUIElement: View {
     case .textfield, .securefield:
       SUITextField(node: node, model: model)
     case .menu:
-      Menu {
-        SUIChildren(nodes: node.children, model: model)
-      } label: {
-        SUILabel(title: node.string("label") ?? "", systemImage: node.string("systemImage"))
-      }
+      SUIMenu(node: node, model: model)
+    case .menulabel:
+      EmptyView()  // collected by the enclosing Menu
     case .contextmenu:
       SUIContextMenu(node: node, model: model)
     case .contextmenutrigger, .contextmenuitems, .contextmenupreview:

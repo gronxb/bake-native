@@ -65,6 +65,10 @@ if (WEB && typeof document !== 'undefined' && !document.getElementById('bake-swi
 .sui-tabbar>button{font:inherit;font-size:11px;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;opacity:.55;cursor:pointer}
 .sui-tabbar>button.on{opacity:1;color:#007aff}
 .sui-navbar{font-size:34px;font-weight:700;padding:8px 16px}
+.sui-menu>:not(summary){display:flex;box-sizing:border-box;width:calc(100% - 12px);margin:4px 6px 0}
+.sui-menu>summary~summary{display:none}
+.sui-menulabel{list-style:none;cursor:pointer;width:fit-content}
+.sui-menulabel *{pointer-events:none}
 .sui-contextmenu-overlay{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:1001;display:flex;flex-direction:column;gap:10px;max-width:min(360px,90vw)}
 .sui-contextmenu-overlay>:not(.sui-contextmenu-preview):not(.sui-contextmenu-items){display:none}
 .sui-contextmenu-preview{order:0;background:Canvas;border-radius:16px;overflow:hidden;box-shadow:0 12px 36px rgba(0,0,0,.22)}
@@ -75,6 +79,8 @@ if (WEB && typeof document !== 'undefined' && !document.getElementById('bake-swi
 
 /** Web: the selection of the enclosing Picker / TabView. */
 const Selection = createContext(null);
+/** Web: the `label` of the enclosing Menu. */
+const MenuWeb = createContext(undefined);
 /** Web: open state of the enclosing ContextMenu. */
 const ContextMenuWeb = createContext(null);
 
@@ -356,17 +362,34 @@ export function SecureField(props) @{
   }
 }
 
-/** SwiftUI `Menu(label, systemImage:)`: children are its items (Buttons, Dividers, Sections). */
+/** SwiftUI `Menu(label, systemImage:)`: children are its items (Buttons, Dividers, Sections), and `Menu.Label`. */
 export function Menu(props) @{
   @if (WEB) {
-    <details style={webStyle(props.modifiers)}>
-      <summary class="sui-button">{props.systemImage ? (SYMBOLS[props.systemImage] ?? '') + ' ' : ''}{props.label}</summary>
-      <div class="sui-vstack" style={{ alignItems: 'stretch', gap: '4px', padding: '6px' }}>{props.children}</div>
-    </details>
+    <MenuWeb value={props.label}>
+      <details class="sui-menu" style={webStyle(props.modifiers)}>
+        {props.children}
+        <summary class="sui-button">{props.systemImage ? (SYMBOLS[props.systemImage] ?? '') + ' ' : ''}{props.label}</summary>
+      </details>
+    </MenuWeb>
   } @else {
     <swiftui-menu label={props.label} systemImage={props.systemImage} modifiers={props.modifiers}>{props.children}</swiftui-menu>
   }
 }
+
+/**
+ * A view as the label of the enclosing `Menu`, in place of its `label` and `systemImage`. It opens the menu, so nothing
+ * in it takes a touch. The `label` of the `Menu` is then the accessible name.
+ */
+export function MenuLabel(props) @{
+  @if (WEB) {
+    const name = useContext(MenuWeb);
+    <summary class="sui-menulabel" aria-label={name} style={webStyle(props.modifiers)}>{props.children}</summary>
+  } @else {
+    <swiftui-menulabel modifiers={props.modifiers}>{props.children}</swiftui-menulabel>
+  }
+}
+
+Menu.Label = MenuLabel;
 
 /**
  * SwiftUI `.contextMenu(menuItems:preview:)`: long-press context menu with `ContextMenu.Trigger`,

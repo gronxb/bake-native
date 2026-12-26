@@ -29,7 +29,7 @@
       "swiftui-*": { "attributes": "*", "internal": "the SwiftUI adapters", "targets": ["ios"],
                      "kinds": ["host", "vstack", "hstack", "zstack", "arrangementview", "group", "spacer", "divider", "scrollview", "glasseffectcontainer",
                                "text", "label", "contentunavailableview", "labeledcontent", "link", "image", "progressview", "button", "toggle", "slider", "picker", "textfield",
-                               "securefield", "menu", "contextmenu", "contextmenutrigger", "contextmenuitems", "contextmenupreview",
+                               "securefield", "menu", "menulabel", "contextmenu", "contextmenutrigger", "contextmenuitems", "contextmenupreview",
                                "form", "list", "section", "swipeactions", "swipeactiongroup", "navigationstack", "toolbaritem", "bakeview",
                                "bottomsheet", "tabview", "tab"],
                      "unknown": { "why": "the SwiftUI host draws no such component (its registry is the kinds list in native-support.json)",

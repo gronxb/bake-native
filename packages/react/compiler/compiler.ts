@@ -18,6 +18,7 @@ import {
   SUPPORT,
   targetSides,
   SWIFT_UI_TARGETS,
+  MENU_SYMBOL,
   swiftClassMessage,
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
@@ -40,6 +41,7 @@ import { REACT_UI, REACT_UI_ROOT } from './ui-table.ts';
 import * as contract from '../src/primitives.contract.js';
 import { reactViewWrapper } from './native-view-codegen.ts';
 export { reactViewFiles, reactViewFiles as viewFiles } from './native-view-codegen.ts';
+import { hiddenMenuSymbol } from './swift-menu.ts';
 import { jsxAttributes, inputIssue, intrinsicBinding, lowerViews, intrinsicComponent } from './intrinsics.ts';
 import { jsxRuntime } from './host-calls.ts';
 export { hostCalls } from './host-calls.ts';
@@ -219,6 +221,8 @@ function checkSource(
       );
       return;
     }
+    const symbol = swift && name === 'Menu' && hiddenMenuSymbol(attributes, (tag) => reference(tag, scope)?.name);
+    if (symbol) report(symbol, 'ui-prop', `${MENU_SYMBOL}.`, 'systemImage');
     const props = [],
       handlers = [];
     // A host tag's spread is checked when the app runs.
