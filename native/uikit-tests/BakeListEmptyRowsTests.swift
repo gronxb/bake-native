@@ -108,7 +108,7 @@ final class BakeListEmptyRowsTests: XCTestCase {
         if (name !== "open" && name !== "openUntold") return;
         open = 200;
         // As the slot pool does: nobody hears of the item who did not ask, once.
-        if (name === "open" && asked === 1) __bn.attr(list, "data-bake-list-items", "1:200:1");
+        if (name === "open" && asked === 1) __bn.attr(list, "data-bake-list-changed", "1:200:1");
         for (var i = 0; i < 24; i++) show(i);
         __bn.commit();
       };

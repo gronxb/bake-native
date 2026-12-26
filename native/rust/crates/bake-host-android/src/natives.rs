@@ -115,7 +115,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeHasActiveMotion", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion),
             (c"nativeKeyboardFrame", c"(JDDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),
-            (c"nativeListEmptyRows", c"([I[F[IFFFZI)[I", Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows),
+            (c"nativeListEmptyRows", c"([I[FI[IIFFFZI[I)I", Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows),
             (c"nativeLoadBaked", c"(J[B[B)I", Java_com_bakenative_BakeNativeRootView_nativeLoadBaked),
             (c"nativeLoadStylesheet", c"(JLjava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet),
             (c"nativeNoteKeyDown", c"(JZ)V", Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown),

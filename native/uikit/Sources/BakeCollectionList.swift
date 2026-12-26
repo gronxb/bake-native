@@ -143,13 +143,14 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   }
 
   /// Before a layout: which rows that are 0 high have a cell. One without a cell cannot say that it grew, so
-  /// JavaScript is asked once to name the rows that get another item.
+  /// JavaScript is asked to name the rows that get another item, until no row is 0 high.
   internal func chooseEmptyRows() {
     guard metrics.emptyRowsChanged else { return }
     metrics.chooseEmptyRows(offset: effectiveAlongAxisOffset, slots: slots.count)
-    guard !asksForItems, metrics.emptyRows > metrics.shownEmptyRows.count, let onBindSlot else { return }
-    asksForItems = true
-    onBindSlot(BakeEventFlagDecoder.listAsksForItems, 0)
+    let asks = metrics.emptyRows > (asksForItems ? 0 : metrics.shownEmptyRows.count)
+    guard asks != asksForItems, let onBindSlot else { return }
+    asksForItems = asks
+    onBindSlot(BakeEventFlagDecoder.listAsksForItems, asks ? 0 : 1)
   }
 
   /// The rows got another item.

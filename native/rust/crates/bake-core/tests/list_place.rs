@@ -227,7 +227,7 @@ fn a_list_hears_once_which_rows_got_another_item() {
         let mut doc = mock_doc();
         let list = doc.create_node(Tag::List);
         assert_eq!((newest_items_seq(list), changed_items(list, 0).count()), (0, 0));
-        doc.set_attr(list, "data-bake-list-items", Some("3:1:2:40:1"));
+        doc.set_attr(list, "data-bake-list-changed", Some("3:1:2:40:1"));
         assert_eq!(newest_items_seq(list), 3);
         assert_eq!(changed_items(list, 2).collect::<Vec<_>>(), [1..3, 40..41]);
         assert_eq!(changed_items(list, 3).count(), 0, "once");

@@ -66,7 +66,7 @@ class ListWindow {
     this.rows = undefined;
     /** What `rows` has, oldest first, as `rowChanges` keeps it. */
     this.changes = empty;
-    /** For `data-bake-list-items`: the number of the change and the rows that got another item. */
+    /** For `data-bake-list-changed`: the number of the change and the rows that got another item. */
     this.items = undefined;
     this.itemsNumber = 0;
   }
@@ -240,7 +240,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   // delivered, so the row that was pressed hears the end, with its own handler and data.
   function bind(id, index, endPress) {
     if (id === LIST_ASKS_FOR_ITEMS) {
-      state.asksForItems = true;
+      state.asksForItems = index === 0;
       return;
     }
     if (slots[id]) {

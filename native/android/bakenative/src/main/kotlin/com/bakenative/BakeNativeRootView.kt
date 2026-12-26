@@ -565,8 +565,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeSetScrollOffset(handle: Long, nodePtr: Long, x: Float, y: Float)
     @PublishedApi internal external fun nativeScrollLimit(handle: Long, nodePtr: Long, horizontal: Boolean): Float
     @PublishedApi internal external fun nativeListEmptyRows(
-        runs: IntArray, tops: FloatArray, marked: IntArray, offset: Float, viewport: Float, maxScroll: Float, inverted: Boolean, limit: Int,
-    ): IntArray?
+        runs: IntArray, tops: FloatArray, runCount: Int, marked: IntArray, markedCount: Int,
+        offset: Float, viewport: Float, maxScroll: Float, inverted: Boolean, limit: Int, out: IntArray,
+    ): Int
     @PublishedApi internal external fun nativeSetListSlotRow(handle: Long, listNodePtr: Long, slotIndex: Int, row: Int)
     @PublishedApi internal external fun nativeSetListSlotLayout(handle: Long, listNodePtr: Long, slotIndex: Int, row: Int, xDp: Float, yDp: Float)
     @PublishedApi internal external fun nativeSetListContentSize(handle: Long, listNodePtr: Long, widthDp: Float, heightDp: Float)

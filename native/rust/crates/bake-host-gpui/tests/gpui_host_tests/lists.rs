@@ -269,7 +269,7 @@ fn list_with_many_empty_rows() -> String {
             if (name !== "resize") return;
             open = 200;
             // As the slot pool does: nobody hears of the item who did not ask, once.
-            if (asked === 1) __bn.attr(list, "data-bake-list-items", "1:200:1");
+            if (asked === 1) __bn.attr(list, "data-bake-list-changed", "1:200:1");
             rows.forEach(function(row, slot) {{ show(slot, row); }});
             __bn.commit();
         }};

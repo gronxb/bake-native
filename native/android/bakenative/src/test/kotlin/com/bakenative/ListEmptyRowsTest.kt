@@ -29,14 +29,19 @@ private fun rule(runs: List<Run>, marked: Set<Int>, limit: Int): List<Int> {
     return (first + others.take(maxOf(0, limit - first.size))).sorted()
 }
 
-private val core = BakeEmptyRowChoice { runs, tops, marked, offset, viewport, maxScroll, inverted, limit ->
-    val all = tops.indices.map { i ->
+private var choices = 0
+private val core = BakeEmptyRowChoice { runs, tops, runCount, marked, markedCount, offset, viewport, maxScroll, inverted, limit, out ->
+    choices++
+    val all = (0 until runCount).map { i ->
         val end = offset + viewport
         val fromEnd = if (inverted) maxScroll - offset > 0.5f && tops[i] >= end - 0.5f else offset > 0f && tops[i] <= offset + 0.5f
         Run(runs[2 * i] until runs[2 * i + 1], maxOf(offset - tops[i], tops[i] - end, 0f), fromEnd)
     }
     val (near, far) = all.partition { it.distance <= viewport }
-    (rule(near, marked.toSet(), limit) + rule(far, marked.toSet(), 0)).sorted().toIntArray()
+    val again = marked.take(markedCount).toSet()
+    val rows = (rule(near, again, limit) + rule(far, again, 0)).sorted()
+    rows.forEachIndexed { i, row -> out[i] = row }
+    rows.size
 }
 
 /** Rows that are 0 high in a list of 300 x 200 with 24 slots. A slot gets a frame only when its size changes, as the core does it. */
@@ -84,7 +89,7 @@ class ListEmptyRowsTest {
         list.emptyRows.choice = choice
         list.setBindHandlers(
             onBind = { slot, row ->
-                if (slot == LIST_ASKS_FOR_ITEMS) asked++ else {
+                if (slot == LIST_ASKS_FOR_ITEMS) asked += if (row == 0) 1 else -1 else {
                     binds++
                     rows[slot] = row
                     draw(slot)
@@ -142,6 +147,10 @@ class ListEmptyRowsTest {
     fun aListWithoutEmptyRowsHasEachRowAsAnItemAndAsksForNothing() {
         val list = list(400) { 100f }
         assertEquals(0, asked)
+        choices = 0
+        for (offset in 0..2000 step 50) list.scrollToDp(0f, offset.toFloat())
+        settle()
+        assertEquals("the core is not asked", 0, choices)
         assertEquals(400, list.adapter!!.itemCount)
         assertEquals(null, list.metrics.shownRows)
     }
@@ -174,6 +183,39 @@ class ListEmptyRowsTest {
         root.host.applyListItems(list, intArrayOf(200, 201))
         settle()
         assertEquals(listOf(200 to 0, 400 to 50, 401 to 150), onScreen(list))
+    }
+
+    @Test
+    fun aListWithoutEmptyRowsAnyMoreAsksForNothing() {
+        var closed = true
+        val list = list(100) { if (closed && it in 1..60) 0f else 100f }
+        assertEquals(1, asked)
+        closed = false
+        repeat(5) { commit() }
+        for (offset in 0..6000 step 100) {
+            list.scrollToDp(0f, offset.toFloat())
+            settle()
+        }
+        assertEquals(0, list.metrics.emptyRows)
+        assertEquals("JavaScript hears that it can stop", 0, asked)
+    }
+
+    /** A chat with a closed section, whose last row grows with each change. */
+    @Test
+    fun aRowThatStreamsLeavesAClosedSectionAlone() {
+        var last = 20f
+        val list = list(405) { if (it == 404) last else if (it < 400) 0f else 50f }
+        val shown = list.metrics.shownRows
+        binds = 0
+        choices = 0
+        repeat(50) {
+            last += 1f
+            root.host.applyListItems(list, intArrayOf(404, 405))
+            commit()
+        }
+        assertEquals(listOf(0, 0, 0), listOf(binds, choices, list.metrics.markedRows))
+        assertTrue("the same items", shown === list.metrics.shownRows)
+        assertEquals(270f, list.metrics.totalExtentDp(), 0.1f)
     }
 
     @Test

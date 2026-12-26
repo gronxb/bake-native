@@ -279,7 +279,7 @@ export interface ListWindow<T = unknown> {
   readonly first: number;
   /** The value of `data-bake-list-rows` on a native list. */
   readonly rows: string | undefined;
-  /** The value of `data-bake-list-items` on a native list. */
+  /** The value of `data-bake-list-changed` on a native list. */
   readonly items: string | undefined;
   row(slot: ListSlot): number;
   key(index: number): string;

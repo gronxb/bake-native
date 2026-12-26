@@ -33,9 +33,9 @@ Empty rows get an element in this order ([empty-rows.json](list-place/empty-rows
 | The choice for iOS, Android, macOS and Windows | `list_empty_rows.rs` in `bake-core` |
 | The same choice in the browser, and its marks | `list-empty-rows.js` in `@bake-native/core` |
 | Height 0 and the mark | the height index of each native host |
-| The rows that got another item | `data-bake-list-items="number:from:count:..."` from the slot pool |
+| The rows that got another item | `data-bake-list-changed="number:from:count:..."` from the slot pool |
 
-JavaScript writes that attribute only after a host asked for it with a bind of slot `0xffff`. A host asks when an empty row has no slot. A list without empty rows does no work for them.
+A host asks for that attribute with a bind of slot `0xffff` once an empty row has no slot, and ends it when the list has no empty row any more. In between JavaScript compares the items of each new `data`. A list without empty rows never has the attribute.
 
 The rows above the screen follow the rule of [list-place.md](list-place.md). [zero.json](list-place/zero.json) has Chromium's results for 27 changes with rows of height 0. The tests E1 to E4 of that page read it for every engine.
 

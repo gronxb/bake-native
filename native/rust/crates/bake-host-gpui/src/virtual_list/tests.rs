@@ -383,6 +383,7 @@ fn closed_rows_that_open_by_state_of_the_app_keep_the_place_of_the_reader() {
     settle(&mut list, 600.0, &height(false));
     let place = |list: &GpuiVirtualListState| on_screen(list, 600.0).into_iter().find(|&(row, _)| row == 404);
     assert_eq!(place(&list), Some((404, 50.0)));
+    assert!(list.asks_for_items, "empty rows without a slot");
     settle(&mut list, 600.0, &height(true));
     assert_eq!(place(&list), Some((404, 50.0)));
     // Up to the start, every row is there.
@@ -393,6 +394,7 @@ fn closed_rows_that_open_by_state_of_the_app_keep_the_place_of_the_reader() {
         seen.extend(on_screen(&list, 600.0).into_iter().map(|(row, _)| row));
     }
     assert!((0..404).all(|row| seen.contains(&row)), "{} rows", seen.len());
+    assert!(!list.asks_for_items, "no empty row any more");
 }
 
 /// Sections of a header and 100 rows. Which one is open is state of the app. There is a slot for each header on

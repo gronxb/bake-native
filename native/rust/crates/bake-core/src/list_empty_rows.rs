@@ -8,8 +8,9 @@
 use crate::node::Node;
 use std::ops::Range;
 
-/// A host binds this slot, which does not exist, once a list has an empty row without a slot. From then on
-/// JavaScript says in `data-bake-list-items` which rows get another item (`LIST_ASKS_FOR_ITEMS` there).
+/// A host binds this slot, which does not exist, to row 0 when a list has an empty row without a slot, and to row 1
+/// when the list has no empty row any more. In between
+/// JavaScript says in `data-bake-list-changed` which rows get another item (`LIST_ASKS_FOR_ITEMS` there).
 pub const LIST_ASKS_FOR_ITEMS: u32 = 0xffff;
 
 /// Empty rows `from..to` that follow each other.
@@ -110,11 +111,11 @@ pub fn empty_rows_in_list(runs: Vec<EmptyRun>, viewport: f32, marked: impl Fn(u3
 /// # Safety
 /// `list` must be live.
 pub unsafe fn newest_items_seq(list: *const Node) -> u32 {
-    (*list).get_attr("data-bake-list-items").and_then(|items| items.split(':').next()?.parse().ok()).unwrap_or(0)
+    (*list).get_attr("data-bake-list-changed").and_then(|items| items.split(':').next()?.parse().ok()).unwrap_or(0)
 }
 
 /// The rows that got another item after change `last_seq`, from
-/// `data-bake-list-items="seq:from:count:from:count:..."`. They count in the rows of now. The attribute has the
+/// `data-bake-list-changed="seq:from:count:from:count:..."`. They count in the rows of now. The attribute has the
 /// newest change alone: with one missing it is every row.
 ///
 /// # Safety
@@ -122,7 +123,7 @@ pub unsafe fn newest_items_seq(list: *const Node) -> u32 {
 pub unsafe fn changed_items(list: *const Node, last_seq: u32) -> impl Iterator<Item = Range<u32>> {
     let newest = newest_items_seq(list);
     let all = (newest > last_seq.saturating_add(1)).then_some(0..u32::MAX);
-    let items = if newest == last_seq.saturating_add(1) { (*list).get_attr("data-bake-list-items") } else { None };
+    let items = if newest == last_seq.saturating_add(1) { (*list).get_attr("data-bake-list-changed") } else { None };
     let mut numbers = items.unwrap_or("").split(':').skip(1).map_while(|part| part.parse::<u32>().ok());
     let runs = std::iter::from_fn(move || {
         let from = numbers.next()?;

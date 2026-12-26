@@ -6,12 +6,12 @@ import androidx.recyclerview.widget.ListUpdateCallback
 import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.max
 
-/** `empty_rows_in_list` of the core: the rows in order. */
+/** `empty_rows_in_list` of the core. It writes the rows in order to `out` and returns how many, at most one for each run and `limit` more. */
 internal fun interface BakeEmptyRowChoice {
     fun choose(
-        runs: IntArray, tops: FloatArray, marked: IntArray,
-        offset: Float, viewport: Float, maxScroll: Float, inverted: Boolean, limit: Int,
-    ): IntArray?
+        runs: IntArray, tops: FloatArray, runCount: Int, marked: IntArray, markedCount: Int,
+        offset: Float, viewport: Float, maxScroll: Float, inverted: Boolean, limit: Int, out: IntArray,
+    ): Int
 }
 
 /**
@@ -31,6 +31,13 @@ internal class BakeListEmptyRows(
     private var binds = 0
     private var bindsAtLook = 0
     private var markedAtLook = 0
+
+    // They stay for the next choice.
+    private var runs = IntArray(0)
+    private var tops = FloatArray(0)
+    private var marked = IntArray(0)
+    private var chosen = IntArray(0)
+    private var shown = IntArray(0)
 
     /** A slot shows [row] from now on. When it is as high as the row before it, no frame comes. */
     fun bound(row: Int) {
@@ -61,25 +68,35 @@ internal class BakeListEmptyRows(
     fun sync(offset: Float, changes: ListUpdateCallback, onBind: ((Int, Int) -> Unit)?): Boolean {
         metrics.emptyRowsChanged = false
         val old = metrics.shownRows
-        val next = if (metrics.emptyRows > 0) shownRows(slots.items.size, offset) else null
-        if (old === next || (old != null && next != null && old.contentEquals(next))) return false
+        val size = if (metrics.emptyRows > 0) findShownRows(slots.items.size, offset) else -1
+        val same = if (size < 0) old == null else old != null && old.size == size && (0 until size).all { old[it] == shown[it] }
+        val next = if (same) old else if (size < 0) null else shown.copyOf(size)
         metrics.shownRows = next
+        askForItems(onBind)
+        if (same) return false
         val count = metrics.itemCount
         tellShownRows(old ?: IntArray(count) { it }, next ?: IntArray(count) { it }, metrics.inverted, changes)
-        // An empty row is no item, so JavaScript has to say when it gets another item of the data.
-        if (!asked && onBind != null && metrics.adapterCount < count) {
-            asked = true
-            onBind(LIST_ASKS_FOR_ITEMS, 0)
-        }
         return true
     }
 
-    private fun shownRows(slots: Int, offset: Float): IntArray? {
-        val choice = choice ?: return null
+    /** An empty row that is no item cannot say that it grew, so JavaScript names the rows that get another item of the data. */
+    private fun askForItems(onBind: ((Int, Int) -> Unit)?) {
+        val asks = metrics.emptyRows > 0 && (asked || metrics.adapterCount < metrics.itemCount)
+        if (asks == asked || onBind == null) return
+        asked = asks
+        onBind(LIST_ASKS_FOR_ITEMS, if (asks) 0 else 1)
+    }
+
+    /** Writes the rows that are items to [shown] and returns how many, or -1 when every row is one. */
+    private fun findShownRows(slots: Int, offset: Float): Int {
+        val choice = choice ?: return -1
         val count = metrics.itemCount
-        val runs = IntArray(2 * metrics.emptyRows)
-        val tops = FloatArray(metrics.emptyRows)
-        val marked = IntArray(metrics.emptyRows)
+        if (marked.size < metrics.emptyRows) {
+            val room = metrics.emptyRows * 3 / 2
+            runs = IntArray(2 * room)
+            tops = FloatArray(room)
+            marked = IntArray(room)
+        }
         var runCount = 0
         var markedCount = 0
         var inView = 0
@@ -103,20 +120,23 @@ internal class BakeListEmptyRows(
             }
             runs[2 * runCount - 1] = row + 1
         }
-        val chosen = choice.choose(
-            runs.copyOf(2 * runCount), tops.copyOf(runCount), marked.copyOf(markedCount),
-            offset, metrics.viewportExtentDp, metrics.maxScrollDp(), metrics.inverted, max(0, slots - inView),
-        ) ?: return null
-        val shown = IntArray(count - metrics.emptyRows + chosen.size)
+        val limit = max(0, slots - inView)
+        if (chosen.size < runCount + limit) chosen = IntArray((runCount + limit) * 3 / 2)
+        val chosenCount = choice.choose(
+            runs, tops, runCount, marked, markedCount,
+            offset, metrics.viewportExtentDp, metrics.maxScrollDp(), metrics.inverted, limit, chosen,
+        )
+        if (chosenCount < 0) return -1
+        if (shown.size < count - metrics.emptyRows + chosenCount) shown = IntArray(count)
         var at = 0
         var next = 0
         for (row in 0 until count) {
             val empty = metrics.rowExtentDp(row) <= 0f
-            if (empty && (next == chosen.size || chosen[next] != row)) continue
+            if (empty && (next == chosenCount || chosen[next] != row)) continue
             if (empty) next++
             shown[at++] = row
         }
-        return shown
+        return at
     }
 }
 

@@ -579,3 +579,31 @@ test('a native list with an empty row that has no slot hears which rows get anot
   assert.equal(pool.update([...third]).items, '1:4:1', 'the same items are no new change');
   assert.equal(pool.update([{ id: 'x' }, ...again(third, 5)]).items, '2:0:1:6:1');
 });
+
+test('a native list without empty rows never hears of items, and one that has none any more stops', () => {
+  const pool = createListSlotPool(3, true);
+  let data = Array.from({ length: 40 }, (_, id) => ({ id }));
+  pool.update(data);
+  const change = (at) => pool.update((data = data.map((row, i) => (i === at ? { ...row } : row)))).items;
+  // The host binds rows far from each other, as during a fling.
+  [0, 20, 39].forEach((position, slot) => pool.onBind({ slot, position }));
+  for (const at of [1, 20, 39]) assert.equal(change(at), undefined);
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 0 });
+  assert.equal(change(30), '1:30:1');
+  assert.equal(change(39), '2:39:1', 'behind the last slot too: a closed section can be the last one');
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 1 });
+  assert.equal(change(30), '2:39:1', 'nothing new');
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 0 });
+  assert.equal(change(5), '3:5:1');
+});
+
+test('a row that streams names no row of a closed section', () => {
+  const pool = createListSlotPool(24, true);
+  let data = Array.from({ length: 401 }, (_, id) => ({ id }));
+  pool.update(data);
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 0 });
+  for (let n = 1; n <= 50; n++) {
+    data = [...data.slice(0, 400), { id: 400, text: n }];
+    assert.equal(pool.update(data).items, `${n}:400:1`);
+  }
+});

@@ -238,9 +238,12 @@ impl BakeDesktopHost {
                     }
                 }
 
-                if vl.asks_for_items && !vl.asked_for_items && self.runtime.is_some() {
-                    vl.asked_for_items = true;
-                    events.push(SlotEvent::Bind { slot_index: LIST_ASKS_FOR_ITEMS as usize, row_pos: 0 });
+                if vl.asks_for_items != vl.asked_for_items && self.runtime.is_some() {
+                    vl.asked_for_items = vl.asks_for_items;
+                    let row_pos = usize::from(!vl.asks_for_items);
+                    let ask = SlotEvent::Bind { slot_index: LIST_ASKS_FOR_ITEMS as usize, row_pos };
+                    // Before all binds: a render for one of them can bring new data.
+                    pending_dispatches.insert(0, (u64::from((*node).layout_id), (*node).handlers, vec![ask]));
                 }
 
                 self.sync_list_geometry(node, &mut vl, frame);

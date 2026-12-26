@@ -546,6 +546,7 @@ impl GpuiVirtualListState {
     fn empty_rows_to_show(&mut self, start: usize, end: usize, viewport_len: f32) -> Vec<usize> {
         self.empty_row_waits = false;
         if self.heights.empty_rows() == 0 {
+            self.asks_for_items = false;
             return Vec::new();
         }
         let place = ListPlace {
