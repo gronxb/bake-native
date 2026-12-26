@@ -182,6 +182,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         val resize = itemHeightPx != px || abs(metrics.defaultItemExtentDp - extent) > 0.01f
         val wasPinned = metrics.pinned
         val previous = liveOffset()
+        if (before != count) glide.endOfBefore()
         metrics.currentScrollOffsetDp = previous
         configuredItemCount = count
         itemHeightPx = px
@@ -326,6 +327,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     }
 
     private fun jumpTo(targetDp: Float) {
+        // Without a layout there is no live offset to read.
+        metrics.currentScrollOffsetDp = targetDp
         withSuppressedPinUpdate {
             scrollToOffsetInternal(targetDp)
             if (hasViewport && !isComputingLayout) {
@@ -348,6 +351,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
         if (!adapterPrimed || slots.isEmpty() || !hasViewport) {
             reports.contentSize()
+            glide.apply(rows)
             return
         }
 
