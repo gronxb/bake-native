@@ -7,24 +7,15 @@ import UIKit
 extension BakeNativeRootView {
   // MARK: - Pinned Bottom TabBar
 
-  private func findTabBar(in container: UIView, depth: Int = 0) -> BakeTabBarView? {
-    if depth > 4 { return nil }
-    for sub in container.subviews {
-      if let tb = sub as? BakeTabBarView { return tb }
-      if let nested = findTabBar(in: sub, depth: depth + 1) { return nested }
-    }
-    return nil
-  }
-
+  /// The bar that shows. A hidden one keeps its place at the bottom until another one shows.
   private func resolveActiveTabBar() -> BakeTabBarView? {
-    if let existing = pinnedTabBar,
-       host.tabBarViewCount > 0,
-       existing.superview != nil {
-      return existing
+    let current = pinnedTabBar.flatMap { host.tabBars.contains($0) && $0.superview != nil ? $0 : nil }
+    if let current, !current.isHidden { return current }
+    if current == nil { pinnedTabBar = nil }
+    let shown = host.tabBars.first {
+      !$0.isHidden && $0.superview != nil && ($0.bakeIsPinnedChrome || $0.isDescendant(of: pageContentView))
     }
-    pinnedTabBar = nil
-    pinnedTabBarOriginalParent = nil
-    return findTabBar(in: pageContentView)
+    return shown ?? current
   }
 
   func isActiveTabNavigation(_ nav: UINavigationController?) -> Bool {
@@ -65,10 +56,6 @@ extension BakeNativeRootView {
     tabBar.isUserInteractionEnabled = false
     tabBar.autoresizingMask = [.flexibleWidth, .flexibleTopMargin]
     if tabBar.superview !== hostView {
-      if pinnedTabBarOriginalParent == nil {
-        pinnedTabBarOriginalParent = tabBar.superview
-        pinnedTabBarOriginalIndex = tabBar.superview?.subviews.firstIndex(of: tabBar) ?? 0
-      }
       tabBar.removeFromSuperview()
       hostView.addSubview(tabBar)
     }
@@ -90,7 +77,7 @@ extension BakeNativeRootView {
     guard !fitsContent else { return }
     let prevTabBar = pinnedTabBar
     let prevInset = tabBarBottomInset
-    if host.tabBarViewCount == 0 && pinnedTabBar == nil {
+    if host.tabBars.isEmpty && pinnedTabBar == nil {
       if tabBarBottomInset != 0 {
         tabBarBottomInset = 0
         syncPageScrollBottomInset()
@@ -129,10 +116,6 @@ extension BakeNativeRootView {
     tabBar.autoresizingMask = []
     tabBar.isUserInteractionEnabled = true
     if tabBar.superview !== self {
-      if pinnedTabBarOriginalParent == nil {
-        pinnedTabBarOriginalParent = tabBar.superview
-        pinnedTabBarOriginalIndex = tabBar.superview?.subviews.firstIndex(of: tabBar) ?? 0
-      }
       tabBar.bakeIsPinnedChrome = true
       tabBar.removeFromSuperview()
       addSubview(tabBar)

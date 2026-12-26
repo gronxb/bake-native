@@ -171,6 +171,8 @@ extension BakeNativeRootView {
     }
     host.onDrainWorkerEvents = { [weak self] in
       guard let self, let rt = self.runtime else { return }
+      // Nodes that Hermes gave back after a trim. A function further out can still use one: then the next commit frees it.
+      if let doc = self.doc, doc.uses == 0 { _ = doc.use { core in bake_native_doc_drain_release_queue(core) } }
       if rt.use({ js in bake_jsi_drain_worker_events(js) }) > 0 {
         self.updateMotionLink()
         self.schedulePostCommitChromeSync()

@@ -209,9 +209,7 @@ internal fun BakeNativeRootView.dismissVisibleImeOnBack(
             sheetWindowImeVisible = sheetImeVisible,
         )
     ) {
-        if (Build.VERSION.SDK_INT >= 30 && hasLiveWindowInsets && !imeState.imeInsetsGate.isAnimating && imeBottomInsetPx > 0) {
-            imeBottomInsetPx = 0
-        }
+        if (hasLiveWindowInsets) forgetClosedKeyboard()
         return false
     }
 
@@ -269,10 +267,21 @@ internal fun BakeNativeRootView.dismissVisibleImeOnBack(
 
     // Neither InputMethodManager nor live WindowInsets confirmed an open IME: clear any stale
     // cached inset so Back falls through cleanly to CloseWatcher / overlays without deadlocking.
-    if (imeBottomInsetPx > 0) {
-        imeBottomInsetPx = 0
-    }
+    forgetClosedKeyboard()
     return false
+}
+
+/**
+ * Back found no keyboard, but this root still counts one. The page may know it too, and the insets to come change nothing.
+ * Below API 30 the number stays: Back reads the window itself, and the layout that closes the keyboard tells the page.
+ */
+private fun BakeNativeRootView.forgetClosedKeyboard() {
+    val previousPx = imeBottomInsetPx
+    if (Build.VERSION.SDK_INT < 30 || previousPx <= 0) return
+    imeBottomInsetPx = 0
+    // An animation that still runs tells its own end.
+    if (imeState.imeInsetsGate.isAnimating) return
+    if (imeState.imeInsetsGate.end(currentPx = 0)) tellImeAtRest(previousPx)
 }
 
 internal fun BakeNativeRootView.handleBackPressImpl(): Boolean {
@@ -323,7 +332,7 @@ internal inline fun BakeActivePress.dispatchPress(
     var activated = false
     if (ev.actionMasked != MotionEvent.ACTION_DOWN && !owns(surface)) {
         val handled = dispatch()
-        stream?.after(container, ev)
+        stream?.after(container, ev, handled)
         return handled
     }
     stream?.before(container, ev)
@@ -346,7 +355,7 @@ internal inline fun BakeActivePress.dispatchPress(
     val handled = dispatch()
     if (activated) flushDown()
     if (ev.actionMasked == MotionEvent.ACTION_DOWN) tellDown()
-    stream?.after(container, ev)
+    stream?.after(container, ev, handled || activated)
     // Android delivers no terminal event if neither the target nor CSS took this down.
     if (ev.actionMasked == MotionEvent.ACTION_DOWN && !handled && !activated && owns(surface)) clear()
     return handled || activated

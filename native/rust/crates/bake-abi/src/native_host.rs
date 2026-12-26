@@ -318,6 +318,7 @@ pub unsafe extern "C" fn bake_native_doc_set_hooks(
         doc.styled_measure = None;
         doc.styled_font_metrics = None;
         doc.char_advances = None;
+        doc.word_advances = None;
         doc.ellipsis_width = None;
         doc.set_switch_size_hook(None);
         doc.set_hooks(DocHooks {
