@@ -5,9 +5,9 @@
 #   After-run list, each on its own: run.sh uikit27 | pictures | ios18 (U18=<UDID of an iOS 18.1 simulator leased from the home farm>)
 # Cheap rows first. A row that is red stops the script, so the long bench never runs on a head that changes again.
 P=$1; H=$2; B=$3
-D=/Volumes/SSD_2TB/.tmp/736-final; M=/Volumes/SSD_2TB/.tmp/541-mini; S=~/.bake-slots/slot; PB=/Volumes/SSD_2TB/.tmp/pr-736
+D=/Volumes/SSD_2TB/.tmp/736-rerun; M=/Volumes/SSD_2TB/.tmp/541-mini; S=~/.bake-slots/slot; PB=/Volumes/SSD_2TB/.tmp/pr-736
 R=/Volumes/SSD_2TB/.t3/worktrees/bake-native/t3-621e10d0-944f0066c44ce58a
-E=~/bn-evidence/pr-736/${H:0:9}; RED=110ca4ec5; U26=10AB9405-035A-4243-8D85-154B641AA009; U27=E9E906B7-C0A8-4637-B306-C830718DCF20
+E=~/bn-evidence/pr-736/${H:0:9}-2; RED=110ca4ec5; U26=10AB9405-035A-4243-8D85-154B641AA009; U27=E9E906B7-C0A8-4637-B306-C830718DCF20
 SKIP="--skip=desktop_e2e_ime_korean_composition_cursor_selection_and_clipboard --skip=gpui_builtin_modules_and_svg_chart_scene_records --skip=gpui_clipboard_json_decoding_and_svg_current_color_raster"
 [ ${#H} = 40 ] && [ ${#B} = 40 ] || { echo "two full SHAs wanted"; exit 2; }
 mkdir -p "$E"; cd $R || exit 1; export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"; unset CARGO_TARGET_DIR; export NX_DAEMON=false # no server stays behind
@@ -71,11 +71,11 @@ OWN=f7994ea38e3aeb83d0cdfb89791d68484e000f24 # keep/own-processes-check, shared 
 own() { # directly before the first pair of each timed part: stops when a process of ours runs that is not on the list
   git show $OWN:benchmarks/host-check/own.py > $D/own.py && [ -s $D/own.py ] || stop "the shared process check is missing"
   /usr/bin/python3 $D/own.py "$@" || stop "nothing measured in this part"; }
-ALARM=cb7317ecc75cc1c9d279cf9e4707ad26d4e7b2f9 # keep/514-alarm-kinds: what runs beside a pair, and the verdict twice
+ALARM=b962e9201204a173bf8a8a751ead2b8e2c5e7af2 # keep/980-kit-2: what runs beside a pair, the standing services that mark nothing, and the verdict twice
 CLEANED=fdabec19aaa4e1575b3588724964b9e798ee7da3 # shared too: when the owner's cleaning job last wrote its log, and nothing else of it
 shared() { git show $CLEANED:benchmarks/host-check/cleaned.py > $D/cleaned.py && [ -s $D/cleaned.py ] || stop "the shared cleaned.py is missing"
   [ -s "$LANES" ] && [ -s "$HOSTLIST" ] || stop "LANES and HOSTLIST wanted: the local lists of lanes and of known programs"; export LANES # they stay on this Mac
-  mkdir -p $D/beside; for f in beside.mjs host-processes.mjs; do git show $ALARM:benchmarks/text-mount/$f > $D/beside/$f && [ -s $D/beside/$f ] || stop "the shared $f is missing"; done
+  mkdir -p $D/beside; for f in beside.mjs host-processes.mjs standing.mjs; do git show $ALARM:benchmarks/text-mount/$f > $D/beside/$f && [ -s $D/beside/$f ] || stop "the shared $f is missing"; done
   git show $ALARM:benchmarks/text-mount/twice.py > $D/twice.py && [ -s $D/twice.py ] || stop "the shared twice.py is missing"; cp "$HOSTLIST" $D/beside/host-processes.txt; }
 window() { python3 -I $D/cleaned.py wait $(($2 + 4)) # 4: quiet Mac, start of the simulator
   quiet_on "#736 bench, $1" $2 || stop "somebody else holds the quiet file"; }
@@ -83,6 +83,11 @@ variant() { # <try|bench|more> <variant>: control and comparison in turns, one b
   f="$E/page/raw-$2$([ $1 = more ] && echo -more).jsonl"; [ ! -e "$f" ] || { echo "variant $2: $(basename "$f") exists, not measured again; the verdict judges it as it is"; return 0; }
   window "variant $2, $1" 19; xcrun simctl boot $U26; xcrun simctl bootstatus $U26 -b > /dev/null || stop "simulator $U26 does not start"; sleep 20
   own --sim $U26; python3 -I $D/page.py $1 $2; x=$?; xcrun simctl shutdown $U26; return $x; }
+alone() { # slot bench, before `bench`: the watcher for 14 minutes on the booted simulator, no page and no core row. Exit 4: above 10 % marked, to Audit
+  shared; . $D/quiet.sh; trap 'quiet_off; xcrun simctl shutdown $U26 2>/dev/null' EXIT; export UDID=$U26 HEADSHA=$H
+  shasum -a 256 "$HOSTLIST" | cut -d" " -f1 >> "$E/list-of-programs.sha256"
+  window "the watcher alone" 16; xcrun simctl boot $U26; xcrun simctl bootstatus $U26 -b > /dev/null || stop "simulator $U26 does not start"; sleep 20
+  own --sim $U26; python3 -I $D/alone.py; return $?; }
 bench() { # slot bench: the core rows, then each variant in a window of its own, a pause between them
   shared; . $D/quiet.sh; trap 'quiet_off; xcrun simctl shutdown $U26 2>/dev/null' EXIT; export UDID=$U26 HEADSHA=$H; r=0
   shasum -a 256 "$HOSTLIST" | cut -d" " -f1 >> "$E/list-of-programs.sha256"

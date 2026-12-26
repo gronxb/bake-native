@@ -1,7 +1,7 @@
 """40 pairs base/base, then 40 pairs base/head; the order inside a pair alternates. Only measures: judge.py makes the numbers later."""
 import json, os, subprocess, sys, time
-sys.path.insert(0, "/Volumes/SSD_2TB/.tmp/736-final"); sys.dont_write_bytecode = True; import watch
-T = "/Volumes/SSD_2TB/.tmp/pr-736"; E = os.path.expanduser(f"~/bn-evidence/pr-736/{os.environ['HEADSHA'][:9]}/rust"); PAIRS = 40
+sys.path.insert(0, "/Volumes/SSD_2TB/.tmp/736-rerun"); sys.dont_write_bytecode = True; import watch
+T = "/Volumes/SSD_2TB/.tmp/pr-736"; E = os.path.expanduser(f"~/bn-evidence/pr-736/{os.environ['HEADSHA'][:9]}-2/rust"); PAIRS = 40
 os.makedirs(E, exist_ok=True)
 def one(side):
     t0 = time.time(); r = subprocess.run([f"{T}/bin/{side}"], capture_output=True, text=True)

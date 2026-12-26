@@ -1,9 +1,9 @@
 """Measures what #736 adds to a commit that changes one text: the bar step after the commit and the sheet sync inside it, on both sides.
 page.py try <variants>, bench <variant>, more <variant>. It prints no time: judge.py does. Every run is kept."""
 import json, os, subprocess, sys, time
-sys.path.insert(0, "/Volumes/SSD_2TB/.tmp/736-final"); sys.dont_write_bytecode = True; import watch
+sys.path.insert(0, "/Volumes/SSD_2TB/.tmp/736-rerun"); sys.dont_write_bytecode = True; import watch
 K = "/Volumes/SSD_2TB/.tmp/pr-736/page"; SHA = os.environ["HEADSHA"]; PAIRS, CONTROL, FRAMES = 20, 20, 600
-E = os.path.expanduser(f"~/bn-evidence/pr-736/{SHA[:9]}/page"); os.makedirs(E, exist_ok=True); ME = sys.argv[1]
+E = os.path.expanduser(f"~/bn-evidence/pr-736/{SHA[:9]}-2/page"); os.makedirs(E, exist_ok=True); ME = sys.argv[1]
 TOP = {"A": (2, "BakePageController", ""), "B": (2, "BakePageController", ""), "C": (2, "BakePageController", "BakeSheetViewController"), "D": (1, "RootViewController", "")}
 def sim(*a): return subprocess.run(["xcrun", "simctl", *a], capture_output=True, text=True)
 def one(side, case, frames=FRAMES, shots=None):

@@ -5,7 +5,7 @@ failed look, more than 15 % of its own pairs marked) closes each variant that ne
 import json, os, random, re, statistics as st, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.dont_write_bytecode = True
 from twice import closed_by, judged_twice
-E = os.path.expanduser(f"~/bn-evidence/pr-736/{os.environ['HEADSHA'][:9]}"); FRAMES = 600; NAMES = {1: "text", 2: "transform", 3: "moved", 4: "resized", 5: "background"}
+E = os.path.expanduser(f"~/bn-evidence/pr-736/{os.environ['HEADSHA'][:9]}-2"); FRAMES = 600; NAMES = {1: "text", 2: "transform", 3: "moved", 4: "resized", 5: "background"}
 WHAT = {"A": "a pushed page in front", "C": "as A, under an open `bake-modal` sheet; a stand-in, because <Modal> never opens a UIKit sheet", "D": "the root's own page in front, under the host's visible bar"}
 SIZE = lambda tag: 40 if tag == "core" else 20 # pairs of each set in a window
 path = lambda tag: f"{E}/{'rust' if tag == 'core' else 'page'}/raw-{tag}.jsonl"
