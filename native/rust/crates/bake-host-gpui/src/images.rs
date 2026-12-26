@@ -171,6 +171,11 @@ impl SvgImageCache {
         self.viewer.start_frame();
     }
 
+    pub fn bench_lines(&self) -> (usize, usize, usize) {
+        let l = self.font_lines.values().flatten();
+        (l.clone().count(), l.map(|l| l.picture.bench_bytes()).sum(), self.font_lines.values().filter(|l| l.is_none()).count())
+    }
+
     fn forget_unused(&mut self) {
         #[cfg(target_os = "macos")]
         self.glyphs.forget_unused();
