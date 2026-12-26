@@ -39,9 +39,9 @@ fn a_simple_address_is_not_copied() {
 
 #[test]
 fn other_sources_are_no_file_addresses() {
-    for source in ["", "file", "/r/a#b", "asset://a.png", "é한:a", "files:/a"] {
-        assert!(!is_file_address(source), "{source}");
-    }
+    let cases: serde_json::Value = serde_json::from_str(CASES).unwrap();
+    let wrong: Vec<_> = cases["other"].as_array().unwrap().iter().filter(|text| is_file_address(text.as_str().unwrap())).collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
     assert!(is_file_address("FILE:/r/a"));
 }
 

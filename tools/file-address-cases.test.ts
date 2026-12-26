@@ -7,7 +7,7 @@ import { COPY, fileAddressCopy } from './file-address-copy.ts';
 
 type Case = { os: 'posix' | 'windows'; address: string; insert?: [number, number]; path?: string; error?: string };
 const file = new URL('../tests/conformance/file-address/cases.json', import.meta.url);
-const { read, write }: { read: Case[]; write: (Case & { path: string })[] } = JSON.parse(readFileSync(file, 'utf8'));
+const { read, other, write }: { read: Case[]; other: string[]; write: (Case & { path: string })[] } = JSON.parse(readFileSync(file, 'utf8'));
 for (const one of read)
   if (one.insert) {
     const [at, unit] = one.insert;
@@ -41,6 +41,10 @@ test('an address that is taken means what the URL standard says', () => {
 test('every case has one result, and no case stands twice', () => {
   for (const one of read) expect((one.path === undefined) !== (one.error === undefined), JSON.stringify(one)).toBe(true);
   expect(new Set(read.map((one) => `${one.os} ${one.address}`)).size).toBe(read.length);
+});
+
+test('no other text is a file: address for the URL standard', () => {
+  for (const text of other) expect(URL.canParse(text) && new URL(text).protocol === 'file:', JSON.stringify(text)).toBe(false);
 });
 
 test('an address that is written is the path again, and the URL parser changes nothing in it', () => {

@@ -2,7 +2,6 @@ package com.bakenative
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,16 +64,24 @@ class BakeFileAddressTest {
         return StringBuilder(address).insert(insert.getInt(0), insert.getInt(1).toChar()).toString()
     }
 
+    /** `ſ` is an `S` for a compare that ignores case everywhere, not only in ASCII. */
+    @Test
+    fun theNameOfThisDeviceIsAscii() {
+        assertEquals("a file: address cannot name another host: file://localho\u017Ft/r/a", BakeFileAddress.refusal("file://localho\u017Ft/r/a"))
+    }
+
+    private fun table() = JSONObject(repositoryFile("tests/conformance/file-address/cases.json").readText())
+
     private fun cases(part: String): List<JSONObject> {
-        val all = JSONObject(repositoryFile("tests/conformance/file-address/cases.json").readText()).getJSONArray(part)
+        val all = table().getJSONArray(part)
         return (0 until all.length()).map(all::getJSONObject).filter { it.getString("os") == "posix" }
     }
 
     @Test
     fun otherSourcesAreNoFileAddresses() {
-        for (source in listOf("", "file", "/r/a#b", "asset://a.png", "é한:a", "files:/a")) {
-            assertFalse(source, BakeFileAddress.isAddress(source))
-        }
+        val others = table().getJSONArray("other")
+        val wrong = (0 until others.length()).map(others::getString).filter(BakeFileAddress::isAddress)
+        assertEquals(emptyList<String>(), wrong)
         assertTrue(BakeFileAddress.isAddress("FILE:/r/a"))
     }
 }

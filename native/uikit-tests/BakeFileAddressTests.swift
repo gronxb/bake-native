@@ -55,22 +55,29 @@ final class BakeFileAddressTests: XCTestCase {
   }
 
   private func cases(_ part: String) throws -> [Case] {
+    try (tables()[part]?.cases ?? []).filter { $0.os == "posix" }
+  }
+
+  private func tables() throws -> [String: Table] {
     let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("tests/conformance/file-address/cases.json")
-    let tables = try JSONDecoder().decode([String: Table].self, from: Data(contentsOf: file))
-    return (tables[part]?.cases ?? []).filter { $0.os == "posix" }
+    return try JSONDecoder().decode([String: Table].self, from: Data(contentsOf: file))
   }
 
   /// The file also has a text about the cases; only a list is a table.
   private struct Table: Decodable {
     let cases: [Case]
-    init(from decoder: Decoder) throws { cases = (try? [Case](from: decoder)) ?? [] }
+    let texts: [String]
+    init(from decoder: Decoder) throws {
+      cases = (try? [Case](from: decoder)) ?? []
+      texts = (try? [String](from: decoder)) ?? []
+    }
   }
 
-  func testOtherSourcesAreNoFileAddresses() {
-    for source in ["", "file", "/r/a#b", "asset://a.png", "é한:a", "files:/a"] {
-      XCTAssertFalse(BakeFileAddress.isAddress(source), source)
-    }
+  func testOtherSourcesAreNoFileAddresses() throws {
+    let others = try XCTUnwrap(tables()["other"]).texts
+    XCTAssertGreaterThan(others.count, 5)
+    for source in others { XCTAssertFalse(BakeFileAddress.isAddress(source), source) }
     XCTAssertTrue(BakeFileAddress.isAddress("FILE:/r/a"))
   }
 }
