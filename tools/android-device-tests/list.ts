@@ -169,6 +169,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aListThatFillsThePageGivesItsColour: 'all',
     aRowOfAListDoesNot: 'all',
   },
+  PageEndDeviceTest: {
+    theMarginOfTheBodyBelongsToThePage: 'all',
+    aTallerRootHasItsOwnEnd: 'all',
+    aShorterPageHasItsOwnEnd: 'all',
+    aFingerReachesTheEnd: 'all',
+  },
   ScrollLimitDeviceTest: {
     aTallerBoxAndShorterContentMoveTheOffsetToTheNewEnd: 'all',
     anOffsetThatIsStillInsideStays: 'all',

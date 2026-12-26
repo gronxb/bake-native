@@ -5,27 +5,9 @@ import { compile } from 'octane/compiler';
 import { createMockHost } from '../../core/src/signal/mock-host.js';
 import { STYLE_KEY, TAG_ID, UNIT_POINT } from '../../core/src/signal/style-keys.js';
 import { transform } from '../../core/src/transform.js';
+import { buildFlags } from '../../core/test/build-flags.ts';
 
-function installNativeFlags() {
-  for (const flag of [
-    'DIALOGS',
-    'ELEMENT_API',
-    'HOST_TEMPLATES',
-    'CANVAS',
-    'MATCH_MEDIA',
-    'MEDIA',
-    'PAGE_ELEMENTS',
-    'PHASE_TIMINGS',
-    'POPOVER',
-    'VIEW_REF',
-    'VISIBILITY',
-    'WEB_CRYPTO',
-    'WEB_FETCH',
-  ]) {
-    globalThis[`__BAKE_${flag}__`] = false;
-  }
-  globalThis.__BAKE_DIRECT__ = true;
-}
+const installNativeFlags = () => Object.assign(globalThis, buildFlags(['__BAKE_DIRECT__']));
 
 test('a bound translation moves once, then hands its latest position back to the style batch', async () => {
   installNativeFlags();

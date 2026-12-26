@@ -335,6 +335,11 @@ pub enum HostCall {
         y: f32,
         animated: bool,
     },
+    /// Only from a decoded Android batch. The mock keeps its own in `page_heights`.
+    SetPageHeight {
+        view: MockViewId,
+        height: f32,
+    },
     SetTransformDirect {
         view: MockViewId,
         transform: Transform2D,

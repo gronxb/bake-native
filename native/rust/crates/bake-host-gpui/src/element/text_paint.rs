@@ -9,6 +9,7 @@ use gpui::{
     StrikethroughStyle, TextRun, Window, point, px, quad, size,
 };
 
+use crate::drawn_text::{gpui_fonts, painted_with};
 use crate::host::wrap_text_lines_styled;
 use crate::images::SvgImageCache;
 use crate::scene::{PaintContent, PaintRecord};
@@ -352,6 +353,7 @@ fn paint_gpui_text(
         );
         let baseline_y =
             draw_y + (lh_f + f32::from(shaped.ascent) - f32::from(shaped.descent)) * 0.5;
+        painted_with(svg_cache, p.rec.node_ptr, &gpui_fonts(window, shaped, resolved_fid));
         if has_underline {
             paint_underline_quad(
                 window,

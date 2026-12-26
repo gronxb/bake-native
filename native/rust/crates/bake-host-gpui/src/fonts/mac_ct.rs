@@ -58,6 +58,7 @@ unsafe extern "C" {
     static kCFTypeDictionaryKeyCallBacks: c_void;
     static kCFTypeDictionaryValueCallBacks: c_void;
     fn CFRelease(cf: CFTypeRef);
+    fn CFEqual(a: CFTypeRef, b: CFTypeRef) -> u8;
     fn CFRetain(cf: CFTypeRef) -> CFTypeRef;
     fn CFDataCreate(alloc: CFAllocatorRef, bytes: *const u8, length: CFIndex) -> CFDataRef;
     fn CFArrayCreateMutable(
@@ -75,6 +76,12 @@ unsafe extern "C" {
         encoding: u32,
         is_external: u8,
     ) -> CFStringRef;
+    fn CFStringGetCString(
+        s: CFStringRef,
+        buffer: *mut std::ffi::c_char,
+        size: CFIndex,
+        encoding: u32,
+    ) -> u8;
     fn CFNumberCreate(
         alloc: CFAllocatorRef,
         the_type: CFIndex,
@@ -137,6 +144,7 @@ unsafe extern "C" {
         size: f64,
         matrix: *const c_void,
     ) -> CTFontRef;
+    fn CTFontCopyFamilyName(font: CTFontRef) -> CFStringRef;
     fn CTFontGetAscent(font: CTFontRef) -> f64;
     fn CTFontGetDescent(font: CTFontRef) -> f64;
     fn CTFontGetBoundingRectsForGlyphs(

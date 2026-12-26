@@ -27,6 +27,8 @@ pub struct MockHostConfig {
     pub frame_requests: u32,
     pub direct_gpu_calls: u32,
     pub paint: BTreeMap<MockViewId, Vec<u32>>,
+    /// Every page height, in order. Not one of `calls`, since most hosts read it themselves.
+    pub page_heights: Vec<f32>,
     next_id: usize,
 }
 
@@ -52,6 +54,7 @@ impl MockHostConfig {
             frame_requests: 0,
             direct_gpu_calls: 0,
             paint: BTreeMap::new(),
+            page_heights: Vec::new(),
             next_id: 2,
         }
     }
@@ -318,6 +321,10 @@ impl NativeHostConfig for MockHostConfig {
             y,
             animated,
         });
+    }
+
+    fn set_page_height(&mut self, _view: Self::View, height: f32) {
+        self.page_heights.push(height);
     }
 
     fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {
