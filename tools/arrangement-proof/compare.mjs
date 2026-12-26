@@ -30,6 +30,8 @@ for (const c of readdirSync(join(root, 'A'))) {
   const kids = (l, p) => l.filter((n) => n.path.startsWith(p + '/') && !n.path.slice(p.length + 1).includes('/'));
   const wrap = y.filter((n) => { const q = n.path.slice(0, n.path.lastIndexOf('/')), was = kids(x, q), now = kids(y, q); return n.path.endsWith('/0') && was.length === 2 && now.length === 1 && kids(y, n.path).length === 2; });
   for (const w of wrap) { const p = at.get(w.path.slice(0, w.path.lastIndexOf('/'))); out.push(`${String(w.rect) === String(p.rect) ? '' : 'NOT THE SIZE OF ITS PARENT '}(new box ${w.path} ${w.rect}, parent ${p.rect})`); }
+  // Each state of the module app and these two pages show an ArrangementView.
+  if (/^(module-app|codex-relay-(chat|pair))/.test(c) && (more !== 1 || !wrap.length)) out.push('NO NEW BOX');
   const wrong = out.filter((t) => !t.startsWith('(')); if (wrong.length) bad++; else same++;
   console.log(wrong.length ? '✗' : '✓', c, `boxes ${x.length} -> ${y.length}`, out.join(' | '));
 }

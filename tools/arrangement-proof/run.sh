@@ -9,7 +9,12 @@ step(){ local n=$1 t x; shift; t=$(date +%s); "$@" > $PROOF/$n.log 2>&1; x=$?; e
 at(){ git checkout -q -f --detach $1 || exit 1; echo "at $(git rev-parse HEAD)"; }
 keep(){ mkdir -p $PROOF/$1/$3 && ditto $2/$4 $PROOF/$1/$3/$4 || exit 1; }
 pages(){ step $1-pages-$2 node tests/e2e/parity5/build.ts --targets web,mac --variants $3; local v t; for v in ${3//,/ }; do for t in web mac; do keep $1 tests/e2e/.out/parity5/variants/$v/dist $v $t; done; done; }
-apps(){ local a n t; for a in octane:tests/registry-modules react:tests/registry-modules/react; do n=module-app-${a%%:*}; for t in web mac; do step $1-$n-$t node packages/cli/dist/bake.js build --root ${a#*:} --target $t; keep $1 ${a#*:}/dist $n $t; done; ditto $PROOF/$1/codex-relay-pair/mac/fonts $PROOF/$1/$n/mac/fonts || exit 1; done; }
+# The same edit of the test app in both builds. The host has no native modules here, and the app stops at the first import
+# without one, so a missing module does nothing. And the app shows its address, which has another port each time.
+plain(){ local f m; for f in $(git ls-files 'tests/registry-modules/*.native.ts' | grep -v '/arrangement-view/'); do m=$(basename $f .native.ts); perl -pi -e "s/getEnforcing<$m>\\('$m'\\)/getEnforcing<$m>('$m', { unsupported: 'noop' })/" $f; done
+  perl -pi -e 's/^  bundleId: .*/  bundleId: "a fixed address",/' tests/registry-modules/native/app-info/AppInfo.web.ts tests/registry-modules/react/native/app-info/AppInfo.web.ts
+  echo "module app edited: $(git diff --numstat -- tests | wc -l | tr -d ' ') files, $(git grep -c "unsupported: 'noop'" -- 'tests/registry-modules/*.native.ts' | wc -l | tr -d ' ') with a module that may be missing"; git grep -n "getEnforcing<[A-Za-z]*>('[A-Za-z]*')" -- 'tests/registry-modules/*.native.ts' && { echo "STOP: a module is still required"; exit 1; }; true; }
+apps(){ plain; local a n t; for a in octane:tests/registry-modules react:tests/registry-modules/react; do n=module-app-${a%%:*}; for t in web mac; do step $1-$n-$t node packages/cli/dist/bake.js build --root ${a#*:} --target $t; keep $1 ${a#*:}/dist $n $t; done; ditto $PROOF/$1/codex-relay-pair/mac/fonts $PROOF/$1/$n/mac/fonts || exit 1; done; }
 at $BEFORE; step install pnpm install --frozen-lockfile --prefer-offline; step js pnpm check --only js-build; step renderers pnpm --filter @bake-native/octane --filter @bake-native/react build
 pages A first codex-relay-pair
 cp ${CARGO_TARGET_DIR:-native/rust/target}/release/bakenative-parity5 $PROOF/bakenative-parity5 || exit 1; shasum -a 256 $PROOF/bakenative-parity5 | cut -c1-64
