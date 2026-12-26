@@ -113,8 +113,6 @@ impl<H: NativeHostConfig> Doc<H> {
             line = (known && text.is_ascii()).then_some(height);
         }
         if self.text_ends_inside(node, line) {
-            // A later layout has to measure the text: then something else can end elsewhere.
-            self.layout.mark_dirty(id);
             return true;
         }
         if !known {
