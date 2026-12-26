@@ -1,4 +1,4 @@
-import { Pressable, Text, TextInput, View } from '@bake-native/react';
+import { Pressable, ScrollView, Text, TextInput, View } from '@bake-native/react';
 import { ScreenStack } from '@bake-native/react/screens';
 import { Header } from '@bake-native/react/ui';
 import type { ScreenEntry } from '@bake-native/screens';
@@ -10,6 +10,9 @@ const list = { key: 'notes' };
 const closed: ScreenEntry[] = [list];
 // On iOS 18 and later a zoomed screen can also be dragged down or pinched away.
 const zoom = { template: 'zoom', context: { sourceId: 'zoomed-note' } } as const;
+
+// It draws its own top, so its `<Header>` is hidden. The swipe back works all the same.
+const withSketch: ScreenEntry[] = [list, { key: 'sketch' }];
 
 const withNote = (zoomed: boolean, preventDismiss: boolean): ScreenEntry[] => [
   list,
@@ -57,6 +60,25 @@ function Note({ asking, tries, onText, onAsk, onLeave }: NoteProps) {
   );
 }
 
+function Sketch({ onLeave }: { onLeave: () => void }) {
+  return (
+    <View className="page">
+      <Header title="Sketch" hidden />
+      <Text className="small">Sketch without a bar</Text>
+      <ScrollView horizontal testID="colors" className="strip">
+        {['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Violet'].map((color) => (
+          <View key={color} className="swatch">
+            <Text className="small">{color}</Text>
+          </View>
+        ))}
+      </ScrollView>
+      <Pressable className="action" onPress={onLeave}>
+        Close sketch
+      </Pressable>
+    </View>
+  );
+}
+
 export default function Notes({ onBack }: { onBack: () => void }) {
   const [screens, setScreens] = useState(closed);
   const [zoomed, setZoomed] = useState(false);
@@ -89,6 +111,8 @@ export default function Notes({ onBack }: { onBack: () => void }) {
             onAsk={setAsking}
             onLeave={leave}
           />
+        ) : key === 'sketch' ? (
+          <Sketch onLeave={leave} />
         ) : (
           <View accessibilityRole="main" className="page">
             <Text className="small">{`Notes closed ${left}`}</Text>
@@ -97,6 +121,9 @@ export default function Notes({ onBack }: { onBack: () => void }) {
             </Pressable>
             <Pressable nativeID="zoomed-note" className="action" onPress={() => write(true)}>
               Write a note that zooms
+            </Pressable>
+            <Pressable className="action" onPress={() => setScreens(withSketch)}>
+              Open the sketch
             </Pressable>
             <Pressable className="action" onPress={onBack}>
               Back to photos
