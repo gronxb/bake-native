@@ -358,3 +358,141 @@ fn a_text_that_ended_inside_counts_when_its_box_moves_down() {
         assert_eq!((moved.range(), moved.limit()), (new.range(), new.limit()));
     }
 }
+
+/// The text of a flex container is an item in it, and the item gets its place from the size of the words. A plain text
+/// beside it, which gets no place, still costs no layout.
+#[test]
+fn other_words_in_a_flex_box_have_the_place_of_a_new_document() {
+    unsafe {
+        for align in ["justify-content: center; align-items: center", "justify-content: flex-end"] {
+            let badge = format!("display: flex; {align}; font-size: 16px; line-height: 20px; width: 100px; height: 40px; flex-shrink: 0");
+            let page = |words: &str| {
+                let mut doc = mock_doc();
+                let root = doc.root;
+                let scroll = node(&mut doc, root, Tag::ScrollView, "overflow: scroll; width: 200px; height: 800px; flex-shrink: 0");
+                let badge = node(&mut doc, scroll, Tag::Text, &badge);
+                let plain = node(&mut doc, scroll, Tag::Text, LINES);
+                doc.set_text(badge, words);
+                doc.set_text(plain, "one");
+                doc.commit(300., 900.);
+                (doc, badge, plain)
+            };
+            let (mut doc, badge, plain) = page("1");
+            let (before, runs) = ((*badge).text_item_insets, doc.layout_runs);
+            doc.set_text(plain, "two");
+            doc.commit(300., 900.);
+            assert_eq!(doc.layout_runs, runs, "a plain text");
+            doc.set_text(badge, "123");
+            doc.commit(300., 900.);
+            let (_new, new_badge, _) = page("123");
+            let want = (*new_badge).text_item_insets;
+            assert_ne!(before, want, "SETUP: {align}");
+            assert_eq!((*badge).text_item_insets, want, "{align}");
+        }
+    }
+}
+
+/// A box with text of its own that scrolls itself: more lines are its own scroll range. One that only hides them has
+/// no range that a person can reach, so no layout runs.
+#[test]
+fn other_words_change_the_range_of_a_box_that_scrolls_itself() {
+    unsafe {
+        for (tag, overflow, layouts) in [
+            (Tag::ScrollView, "scroll", 1),
+            (Tag::View, "auto", 1),
+            (Tag::Text, "scroll", 1),
+            (Tag::Text, "hidden", 0),
+        ] {
+            let page = |words: &str| {
+                let mut doc = mock_doc();
+                let root = doc.root;
+                let outer = node(&mut doc, root, Tag::ScrollView, "overflow: scroll; width: 200px; height: 800px; flex-shrink: 0");
+                let text = node(&mut doc, outer, tag, &format!("overflow: {overflow}; {LINES}"));
+                doc.set_text(text, words);
+                doc.commit(300., 900.);
+                (doc, text)
+            };
+            let (mut doc, text) = page("one");
+            let (before, runs) = (doc.node_scroll_metrics(text).1, doc.layout_runs);
+            let words = "one two three four five";
+            doc.set_text(text, words);
+            doc.commit(300., 900.);
+            assert_eq!(doc.layout_runs - runs, layouts, "{tag:?} {overflow}");
+            if layouts > 0 {
+                let (new, new_text) = page(words);
+                let want = new.node_scroll_metrics(new_text).1;
+                assert_ne!(before, want, "SETUP: {tag:?} {overflow}");
+                assert_eq!(doc.node_scroll_metrics(text).1, want, "{tag:?} {overflow}");
+            }
+        }
+    }
+}
+
+/// A text above a box of `below` px that asked once how much room it has, and got enough.
+unsafe fn asked(style: &'static str, size: f64, below: &str) -> (Page, *mut Node) {
+    let mut page = Page::of(Place::Flow(style), "one", size);
+    let last = node(&mut page.doc, page.scroll, Tag::View, below);
+    page.doc.commit(300., 100.);
+    let runs = page.doc.layout_runs;
+    page.write("two");
+    assert_eq!(page.doc.layout_runs, runs, "SETUP: there is room");
+    (page, last)
+}
+
+const WORDS: &str = "one two three four five";
+
+/// The room of a text is asked once and kept. Each of these gives it another one, and then more lines count.
+#[test]
+fn a_new_layout_takes_the_kept_room_away() {
+    unsafe {
+        let (mut page, last) = asked(LINES, 16., "height: 600px; flex-shrink: 0");
+        page.doc.remove_node(page.scroll, last);
+        page.doc.commit(300., 100.);
+        let before = page.range();
+        page.write(WORDS);
+        let new = Page::of(Place::Flow(LINES), WORDS, 16.);
+        assert_ne!(before, new.range(), "SETUP");
+        assert_eq!((page.range(), page.limit()), (new.range(), new.limit()));
+    }
+}
+
+#[test]
+fn a_new_font_takes_the_kept_line_away() {
+    unsafe {
+        let below = "height: 200px; flex-shrink: 0";
+        let (mut page, _) = asked(TEXT, 8., below);
+        page.doc.set_style(page.scroll, StyleKey::FontSize, 60., UNIT_POINT);
+        page.doc.commit(300., 100.);
+        let before = page.range();
+        page.write(WORDS);
+        let mut new = Page::of(Place::Flow(TEXT), WORDS, 60.);
+        node(&mut new.doc, new.scroll, Tag::View, below);
+        new.doc.commit(300., 100.);
+        assert_ne!(before, new.range(), "SETUP");
+        assert_eq!((page.range(), page.limit()), (new.range(), new.limit()));
+    }
+}
+
+#[test]
+fn a_move_to_another_box_takes_the_kept_room_away() {
+    unsafe {
+        let (mut page, _) = asked(LINES, 16., "height: 600px; flex-shrink: 0");
+        let (doc, text) = (&mut page.doc, page.text);
+        let root = doc.root;
+        let low = node(doc, root, Tag::ScrollView, "overflow: scroll; width: 200px; height: 40px; flex-shrink: 0");
+        doc.insert_node(low, text, null_mut());
+        doc.commit(300., 100.);
+        let before = doc.node_scroll_metrics(low).1;
+        doc.set_text(text, WORDS);
+        doc.commit(300., 100.);
+        let mut new = mock_doc();
+        let new_root = new.root;
+        let new_low = node(&mut new, new_root, Tag::ScrollView, "overflow: scroll; width: 200px; height: 40px; flex-shrink: 0");
+        let new_text = node(&mut new, new_low, Tag::Text, LINES);
+        new.set_text(new_text, WORDS);
+        new.commit(300., 100.);
+        let want = new.node_scroll_metrics(new_low).1;
+        assert_ne!(before, want, "SETUP");
+        assert_eq!(doc.node_scroll_metrics(low).1, want);
+    }
+}
