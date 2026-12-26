@@ -34,6 +34,8 @@ pub(crate) mod motion_interp;
 pub mod motion_policy;
 pub mod node;
 mod node_contents;
+#[cfg(test)]
+mod node_sizes;
 mod node_release;
 pub mod overlay;
 pub mod paint_effects;
