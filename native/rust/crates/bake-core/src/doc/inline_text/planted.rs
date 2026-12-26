@@ -1,6 +1,7 @@
-//! PLANTED for the time rows of the text in pieces on Android (rules-ellipsis.md), never to land: about 10 % more time.
+//! PLANTED for the time rows of the kerning over a color (rules-kerning.md), never to land: about 10 % more time.
 //! It is real work, not a loop that waits: some paragraphs are shaped by Android once more, with other words of the same
-//! length. No word of them comes twice, so neither Android nor the core has it in a cache.
+//! length. No word of them comes twice, so neither Android nor the core has it in a cache. iOS
+//! measures no text this way: there each paragraph with texts inside waits 50 microseconds, as in the iOS rows before.
 use super::{ParagraphState, RunDirection, shaping::shape_run};
 use crate::doc::measurement::Measurement;
 use bake_host::NativeHostConfig;
@@ -44,7 +45,11 @@ fn other_words(text: &str) -> String {
 }
 
 pub(super) unsafe fn work(mount: bool, state: &ParagraphState, metrics: &Measurement<impl NativeHostConfig>) {
-    let Some(shape) = metrics.run_advances else { return };
+    let Some(shape) = metrics.run_advances else {
+        let started = std::time::Instant::now();
+        while started.elapsed().as_micros() < 50 {}
+        return;
+    };
     let kind = usize::from(!mount);
     let before = PARAGRAPHS.with(|all| all[kind].replace(all[kind].get() + 1));
     if before * SHARE[kind] / 100 == (before + 1) * SHARE[kind] / 100 {
