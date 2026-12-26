@@ -1,5 +1,6 @@
 package com.bakenative.batch
 
+import com.bakenative.BakeListEdges
 import java.nio.ByteBuffer
 
 /** One decoder per host. Validate every operand before the first view mutation.
@@ -76,6 +77,18 @@ internal class BakeCommitBatchDecoder(
         val lo = int().toLong() and 0xffff_ffffL
         val hi = int().toLong() and 0xffff_ffffL
         return (hi shl 32) or lo
+    }
+
+    /** Padding, then border: top, right, bottom, left. */
+    private fun readEdges(at: Int, edges: BakeListEdges) {
+        edges.paddingTop = input.float(at)
+        edges.paddingRight = input.float(at + 1)
+        edges.paddingBottom = input.float(at + 2)
+        edges.paddingLeft = input.float(at + 3)
+        edges.borderTop = input.float(at + 4)
+        edges.borderRight = input.float(at + 5)
+        edges.borderBottom = input.float(at + 6)
+        edges.borderLeft = input.float(at + 7)
     }
 
     private fun takeFloats(count: Int): Int {
@@ -218,11 +231,12 @@ internal class BakeCommitBatchDecoder(
                     val count = int()
                     val horizontal = byte()
                     val flags = int()
-                    val height = input.float(takeFloats(1))
+                    val at = takeFloats(9)
                     list.itemCount = count
                     list.horizontal = horizontal
                     list.flags = flags
-                    list.itemHeight = height
+                    list.itemHeight = input.float(at)
+                    readEdges(at + 1, list.edges)
                     sink?.setListConfig(view, list)
                 }
                 OP_LIST_SCROLL_TO -> {

@@ -244,6 +244,8 @@ impl Reader<'_> {
                     horizontal: self.byte(),
                     flags: self.int() as u32,
                     item_height: self.float(),
+                    padding: [self.float(), self.float(), self.float(), self.float()],
+                    border: [self.float(), self.float(), self.float(), self.float()],
                 },
             },
             tag::LIST_SCROLL_TO => Op::ListScrollTo {

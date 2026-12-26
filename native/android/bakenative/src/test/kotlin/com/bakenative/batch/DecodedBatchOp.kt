@@ -157,7 +157,7 @@ internal class RecordingBatchSink(private val calls: MutableList<DecodedBatchOp>
     }
 
     override fun setListConfig(view: Long, config: DecodedListConfig) {
-        calls.add(DecodedBatchOp.SetListConfig(view, config.copy()))
+        calls.add(DecodedBatchOp.SetListConfig(view, config.copy(edges = config.edges.copy())))
     }
 
     override fun listScrollTo(view: Long, offset: Float, animated: Boolean) {

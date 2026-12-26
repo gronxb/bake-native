@@ -329,7 +329,7 @@ unsafe fn list(doc: &mut Doc, rows: u32) -> *mut Node {
     let root = doc.root;
     let list = doc.create_node(Tag::List);
     doc.set_attr(list, "style", Some("width:200px;height:200px;flex-shrink:0"));
-    doc.set_list_config(list, &ListConfig { item_count: rows, item_height: 48., horizontal: 0, flags: 1 });
+    doc.set_list_config(list, &ListConfig { item_count: rows, item_height: 48., horizontal: 0, flags: 1, ..Default::default() });
     doc.insert_node(root, list, null_mut());
     list
 }
@@ -398,7 +398,7 @@ unsafe fn plain_list(doc: &mut Doc) -> *mut Node {
     let list = doc.create_node(Tag::List);
     doc.set_style(list, StyleKey::Width, 200., UNIT_POINT);
     doc.set_style(list, StyleKey::Height, 200., UNIT_POINT);
-    doc.set_list_config(list, &ListConfig { item_count: 45, item_height: 48., horizontal: 0, flags: 1 });
+    doc.set_list_config(list, &ListConfig { item_count: 45, item_height: 48., horizontal: 0, flags: 1, ..Default::default() });
     doc.insert_node(root, list, null_mut());
     doc.commit(W, H);
     doc.host.calls.clear();

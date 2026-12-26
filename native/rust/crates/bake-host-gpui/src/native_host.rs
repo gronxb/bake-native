@@ -243,7 +243,7 @@ impl GpuiNativeHost {
                 continue;
             };
             let config = GpuiListConfig::from(cfg);
-            let len = if config.horizontal { view.frame.w } else { view.frame.h };
+            let len = config.viewport_len(view.frame.w, view.frame.h);
             let pool = view.children.len();
             let fresh = view.list.is_none();
             let list = view

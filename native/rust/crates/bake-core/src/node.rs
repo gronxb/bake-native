@@ -491,10 +491,15 @@ pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, Re
     if seq > 0 { Some((seq, request, animated)) } else { None }
 }
 
-/// Where a virtualized `<List>`'s slot sits in the list's content: either the exact content-space
-/// origin reported by the host recycler (for dynamic heights, bottom alignment, or inverted lists),
-/// or its row times the row height (down, or across a horizontal list). The hosts' recyclers place
-/// the slot views themselves, so the slot's own frame starts at 0; page coordinates (client rects,
+/// Padding and border of a virtualized `<List>` (top, right, bottom, left), as its host got them.
+pub fn list_edges(list: &Node) -> ([f32; 4], [f32; 4]) {
+    list.applied.list_config.map_or(([0.0; 4], [0.0; 4]), |cfg| (cfg.padding, cfg.border))
+}
+
+/// Where a virtualized `<List>`'s slot sits, from the outer corner of the list at offset 0: either the exact
+/// content-space origin reported by the host recycler (for dynamic heights, bottom alignment, or inverted lists),
+/// or its row times the row height (down, or across a horizontal list), inside the border and the padding. The
+/// hosts' recyclers place the slot views themselves, so the slot's own frame starts at 0; page coordinates (client rects,
 /// accessibility frames, hit-testing, layout dump) add this. Zero for any other node.
 ///
 /// # Safety
@@ -518,11 +523,13 @@ pub unsafe fn list_slot_offset(node: *const Node) -> (f32, f32) {
             .position(|&c| std::ptr::eq(c, node))
             .unwrap_or(0) as u32,
     };
+    let (padding, border) = list_edges(list);
+    let (left, top) = (border[3] + padding[3], border[0] + padding[0]);
     let along = row as f32 * list.computed.list_item_height;
     if list.computed.list_horizontal {
-        (along, 0.0)
+        (left + along, top)
     } else {
-        (0.0, along)
+        (left, top + along)
     }
 }
 

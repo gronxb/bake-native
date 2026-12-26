@@ -172,11 +172,13 @@ impl BakeDesktopHost {
                 let horiz = cfg.horizontal;
                 let requested = slot.list_scroll_to.take();
                 let frame = (*node).applied.frame.unwrap_or_default();
-                let vp_len = if horiz { frame.w } else { frame.h };
+                let vp_len = cfg.viewport_len(frame.w, frame.h);
                 let pool = (*node).children.len();
                 // Temporarily move the retained controller out while updating Doc geometry.
                 let is_new = slot.list.is_none();
                 let mut vl = slot.list.take().unwrap_or_else(|| Box::new(GpuiVirtualListState::new_with_config(cfg, pool)));
+
+                vl.set_edges(cfg.edges, vp_len);
 
                 let mut events = Vec::new();
 
@@ -275,7 +277,8 @@ impl BakeDesktopHost {
         frame: bake_core::style::Frame,
     ) -> (f32, f32) {
         let viewport = list.viewport_len(frame.w, frame.h);
-        let (w, h) = list.content_extent(frame.w, frame.h);
+        let extent = list.content_extent(frame.w, frame.h);
+        let (w, h) = list.edges().with_border(extent);
         self.doc.set_list_content_size(node, w, h);
         let (x, y) = list.scroll_xy();
         self.set_live_scroll(node, x, y);
@@ -287,7 +290,7 @@ impl BakeDesktopHost {
                 self.doc.set_list_slot_layout(slot, None, 0., 0.);
             }
         }
-        (w, h)
+        extent
     }
 
     pub(super) fn dispatch_slot_events(&self, id: u64, handlers: u32, events: Vec<SlotEvent>) -> bool {

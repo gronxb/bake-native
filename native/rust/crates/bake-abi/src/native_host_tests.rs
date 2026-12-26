@@ -22,7 +22,7 @@ fn apple_payload_layout() {
     assert_eq!(size_of::<ResolvedImage>(), 56);
     assert_eq!(size_of::<ControlPatch>(), 88);
     assert_eq!(size_of::<CustomPayload>(), 48);
-    assert_eq!(size_of::<ListConfig>(), 16);
+    assert_eq!(size_of::<ListConfig>(), 48);
     assert_eq!(size_of::<ResolvedA11y>(), 72);
     assert_eq!(size_of::<TextMeasureReq>(), 56);
     assert_eq!(size_of::<HttpReq>(), 80);
@@ -53,7 +53,7 @@ const _: () = {
     assert!(size_of::<ResolvedImage>() == 44);
     assert!(size_of::<ControlPatch>() == 64);
     assert!(size_of::<CustomPayload>() == 24);
-    assert!(size_of::<ListConfig>() == 16);
+    assert!(size_of::<ListConfig>() == 48);
     assert!(size_of::<ResolvedA11y>() == 40);
     assert!(size_of::<TextMeasureReq>() == 36);
     assert!(size_of::<HttpReq>() == 48);

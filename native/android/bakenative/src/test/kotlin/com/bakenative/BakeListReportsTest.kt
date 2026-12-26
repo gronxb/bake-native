@@ -13,6 +13,7 @@ class BakeListReportsTest {
         override var horizontal = false
         override val widthDp = 300f
         override val heightDp = 120f
+        override val edges = BakeListEdges()
     }
     private val said = mutableListOf<String>()
     private val reports = BakeListReports(metrics, box).apply {

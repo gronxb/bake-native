@@ -55,6 +55,8 @@ fn wire_layout_for_recycled_lists_and_handlers() {
         item_height: 7.25,
         horizontal: 1,
         flags: 0x80000000,
+        padding: [1., 2., 3., 4.],
+        border: [0.5, 1.5, 2.5, 3.5],
     };
     host.set_list_config(list, &cfg);
     host.list_scroll_to(list, -3.5, true);
@@ -86,7 +88,7 @@ fn wire_layout_for_recycled_lists_and_handlers() {
             -1,
         ]
     );
-    assert_eq!(batch.floats, [7.25, -3.5]);
+    assert_eq!(batch.floats, [7.25, 1., 2., 3., 4., 0.5, 1.5, 2.5, 3.5, -3.5]);
     assert!(batch.strings.is_empty());
     let view = MockViewId(2);
     assert_eq!(

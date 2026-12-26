@@ -83,6 +83,17 @@ class ListAndWindowAllocationTest {
 
     @Test fun aPageWithAListThatMeasuresItsRows() = checkLists("one list that measures its rows", 1, measured = true)
 
+    /** The core sends padding and border with each change of the config, and most often they are the same. */
+    @Test fun aListThatGetsItsPaddingAgain() {
+        val list = BakeRecyclerList(Robolectric.buildActivity(Activity::class.java).setup().get())
+        val edges = BakeListEdges(10f, 20f, 30f, 40f, 2f, 2f, 2f, 2f)
+        list.setListEdges(edges)
+        check("the same padding") {
+            list.queueListEdges(edges)
+            list.flushPendingUpdates()
+        }
+    }
+
     private fun checkActionBar(name: String, activity: Activity, shows: Boolean) {
         activity.actionBar?.hide()
         check(name, android = { check(activity.actionBar?.isShowing != true) }) { check(hasHostActionBar(activity) == shows) }

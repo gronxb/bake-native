@@ -1,5 +1,6 @@
 package com.bakenative.batch
 
+import com.bakenative.BakeListEdges
 import com.bakenative.FONT_SYNTHESIS_ALL
 import com.bakenative.FONT_SYNTHESIS_WEIGHT
 import com.bakenative.batch.DecodedBatchOp.*
@@ -90,13 +91,13 @@ class BakeCommitBatchDecoderTest {
     fun wireLayoutForRecycledListsAndHandlers() {
         assertEquals(listOf(
             CreateView(2, HostNodeKind.List, 0),
-            SetListConfig(2, DecodedListConfig(-1, 1, Int.MIN_VALUE, 7.25f)),
+            SetListConfig(2, DecodedListConfig(-1, 1, Int.MIN_VALUE, 7.25f, BakeListEdges(1f, 2f, 3f, 4f, 0.5f, 1.5f, 2.5f, 3.5f))),
             ListScrollTo(2, -3.5f, true),
             SetHandlers(2, 0x12345678_90abcdefL, -1),
         ), decodeCommitBatchToList(
             byteArrayOf(1, 14, 15, 16),
             intArrayOf(2, 0, 4, 0, 2, 0, -1, 1, Int.MIN_VALUE, 2, 0, 1, 2, 0, 0x90abcdef.toInt(), 0x12345678, -1),
-            floatArrayOf(7.25f, -3.5f), emptyArray(),
+            floatArrayOf(7.25f, 1f, 2f, 3f, 4f, 0.5f, 1.5f, 2.5f, 3.5f, -3.5f), emptyArray(),
         ))
     }
 
@@ -229,7 +230,7 @@ class BakeCommitBatchDecoderTest {
         val applier = BakeCommitBatchApplier(registry)
         val listOps = byteArrayOf(1, 3, 14, 15)
         val listInts = intArrayOf(3, 0, 4, 0, 1, 0, 3, 0, 0, 3, 0, 42, 1, 5, 3, 0, 1)
-        applier.flushCommitBatch(ops + listOps, ints + listInts, floats + floatArrayOf(28f, 56f), strings)
+        applier.flushCommitBatch(ops + listOps, ints + listInts, floats + floatArrayOf(28f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 56f), strings)
         assertEquals(1, registry.commits)
         assertEquals(decodeCommitBatchToList(ops, ints, floats, strings) +
             listOf(CreateView(3, HostNodeKind.List, 0), InsertChild(1, 3, 0)), calls)

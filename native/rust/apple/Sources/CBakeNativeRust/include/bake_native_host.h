@@ -126,6 +126,9 @@ typedef struct BakeListConfig {
   float item_height;
   uint8_t horizontal;
   uint32_t flags;
+  // Top, right, bottom, left. The rows lie inside the padding, which scrolls with them. The border does not scroll.
+  float padding[4];
+  float border[4];
 } BakeListConfig;
 
 typedef struct BakeResolvedA11y {

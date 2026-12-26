@@ -171,6 +171,8 @@ impl PackedCommitBatch {
             cfg.flags as i32,
         ]);
         self.floats.push(cfg.item_height);
+        self.floats.extend(cfg.padding);
+        self.floats.extend(cfg.border);
     }
 
     #[inline(always)]

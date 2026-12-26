@@ -1,5 +1,6 @@
 package com.bakenative.batch
 
+import com.bakenative.BakeListEdges
 import com.bakenative.FONT_SYNTHESIS_ALL
 
 // Ordinals are the bake-host discriminants. Android's view factory uses separate IDs.
@@ -132,6 +133,7 @@ internal data class DecodedListConfig(
     var horizontal: Int = 0,
     var flags: Int = 0,
     var itemHeight: Float = 0f,
+    val edges: BakeListEdges = BakeListEdges(),
 )
 
 internal data class DecodedA11y(

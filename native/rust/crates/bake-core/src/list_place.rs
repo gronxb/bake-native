@@ -236,7 +236,9 @@ unsafe fn place_to_keep(list: &Node, edits: &[RowEdit]) -> Keep {
     if at_start {
         return Keep::Start;
     }
-    let visible = visible_rows(list, across, offset, viewport);
+    let (_, [top, right, bottom, left]) = crate::node::list_edges(list);
+    let (before, after) = if across { (left, right) } else { (top, bottom) };
+    let visible = visible_rows(list, across, offset + before, viewport - before - after);
     row_that_stays(edits, visible.into_iter().map(|(_, row)| row), sticky && !inverted)
 }
 

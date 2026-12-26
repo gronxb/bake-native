@@ -3,13 +3,16 @@
 //! Supports both fixed-height lists and dynamic-height chat timelines (`estimatedItemHeight`,
 //! `stickyToBottom`, `alignToEnd`, `inverted`). Coordinates are kept in a unified top-down
 //! content space shared across Web, GPUI, iOS, and Android:
-//! - Normal (`!inverted`): `rowTop(i) = topPad + prefixSum(i)` where
-//!   `topPad = alignToEnd && total < viewport ? viewport - total : 0`.
-//! - Inverted (`inverted`): `rowTop(i) = contentLen - prefixSum(i + 1)` so row `0` sits flush
+//! - The content is the rows with the padding of the list around them, and the viewport is its padding box.
+//! - Normal (`!inverted`): `rowTop(i) = lead + prefixSum(i)` where `lead` is the padding, and with `alignToEnd`
+//!   the free space of a list that is shorter than its viewport.
+//! - Inverted (`inverted`): `rowTop(i) = contentLen - padding - prefixSum(i + 1)` so row `0` sits
 //!   at the bottom (`scroll_offset == max_scroll`), older rows stack upward, and scroll anchor
 //!   preservation uses the exact same invariant (`oldRowTop < scroll_offset => scroll_offset += delta`).
 
+mod edges;
 mod height_index;
+pub use edges::ListEdges;
 pub use height_index::HeightIndex;
 
 use std::collections::HashMap;
@@ -31,7 +34,7 @@ pub enum SlotEvent {
     Unbind { slot_index: usize },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct GpuiListConfig {
     pub item_count: usize,
     pub item_height: f32,
@@ -40,11 +43,13 @@ pub struct GpuiListConfig {
     pub sticky_to_bottom: bool,
     pub align_to_end: bool,
     pub inverted: bool,
+    pub edges: ListEdges,
 }
 
 impl From<bake_host::ListConfig> for GpuiListConfig {
     fn from(cfg: bake_host::ListConfig) -> Self {
-        Self::from_node_fields(cfg.item_count as usize, cfg.item_height, cfg.horizontal != 0, cfg.flags)
+        let fields = Self::from_node_fields(cfg.item_count as usize, cfg.item_height, cfg.horizontal != 0, cfg.flags);
+        Self { edges: ListEdges { padding: cfg.padding, border: cfg.border }, ..fields }
     }
 }
 
@@ -58,7 +63,14 @@ impl GpuiListConfig {
             sticky_to_bottom: (flags & BAKE_LIST_FLAG_STICKY_BOTTOM) != 0,
             align_to_end: (flags & BAKE_LIST_FLAG_ALIGN_END) != 0,
             inverted: (flags & BAKE_LIST_FLAG_INVERTED) != 0,
+            edges: ListEdges::default(),
         }
+    }
+
+    /// The side of the scrollport along which a list with a box of `w` by `h` scrolls.
+    pub(crate) fn viewport_len(&self, w: f32, h: f32) -> f32 {
+        let (w, h) = self.edges.scrollport(w, h);
+        if self.horizontal { w } else { h }
     }
 }
 
@@ -78,6 +90,7 @@ pub struct GpuiVirtualListState {
     pub sticky_to_bottom: bool,
     pub align_to_end: bool,
     pub inverted: bool,
+    edges: ListEdges,
     pub is_pinned_to_bottom: bool,
     pub overscan: usize,
     /// Maps slot_index -> currently bound row index (`None` if unbound/recycled).
@@ -122,6 +135,7 @@ impl GpuiVirtualListState {
                 sticky_to_bottom: false,
                 align_to_end: false,
                 inverted: false,
+                edges: ListEdges::default(),
             },
             pool_size,
         )
@@ -153,6 +167,7 @@ impl GpuiVirtualListState {
             sticky_to_bottom: cfg.sticky_to_bottom,
             align_to_end: cfg.align_to_end,
             inverted: cfg.inverted,
+            edges: cfg.edges,
             is_pinned_to_bottom: cfg.sticky_to_bottom,
             overscan: 2,
             slot_to_row,
@@ -179,6 +194,7 @@ impl GpuiVirtualListState {
         viewport_len: f32,
     ) -> Vec<SlotEvent> {
         let mut events = Vec::new();
+        self.set_edges(cfg.edges, viewport_len);
         let old_count = self.item_count;
         let old_content_len = self.content_len(viewport_len);
         let was_sticky = self.sticky_to_bottom;
@@ -270,11 +286,25 @@ impl GpuiVirtualListState {
         events
     }
 
+    /// The offset stays when the padding changes, so the rows move (CSSOM View). A list that follows its end goes with it.
+    pub fn set_edges(&mut self, edges: ListEdges, viewport_len: f32) {
+        if self.edges == edges {
+            return;
+        }
+        self.edges = edges;
+        if viewport_len > 0.0 && self.item_count > 0 {
+            let end = self.max_scroll(viewport_len);
+            let follows = self.sticky_to_bottom && self.is_pinned_to_bottom;
+            self.scroll_offset = if follows { end } else { self.scroll_offset.clamp(0.0, end) };
+        }
+    }
+
     /// Rows came or went. The heights go with their rows, and the row that the core chose keeps its
     /// place. It chose by the flags of `cfg`, which has the new number of rows too, so `sync_config_with_viewport`
     /// sees no change of that.
     pub fn apply_rows(&mut self, rows: &RowsCommand, cfg: GpuiListConfig, viewport_len: f32) -> Vec<SlotEvent> {
         self.is_pinned_to_bottom &= cfg.sticky_to_bottom;
+        self.set_edges(cfg.edges, viewport_len);
         let distance = match rows.keep {
             Keep::Row { old, .. } => self.row_content_offset(old as usize, viewport_len) - self.scroll_offset,
             _ => 0.0,
@@ -458,9 +488,17 @@ impl GpuiVirtualListState {
         top < self.scroll_offset && !(self.heights.is_measured(row) && bottom > self.scroll_offset + EDGE)
     }
 
+    /// The rows with the padding around them.
     #[inline]
     pub fn total_content_len(&self) -> f32 {
-        self.heights.total_height()
+        let (before, after) = self.edges.padding_along(self.horizontal);
+        before + self.heights.total_height() + after
+    }
+
+    /// Where row 0 of a list that is not inverted starts: after the padding, and the free space of a short list at the end.
+    fn lead(&self, viewport_len: f32) -> f32 {
+        let free = if self.align_to_end { viewport_len - self.total_content_len() } else { 0.0 };
+        self.edges.padding_along(self.horizontal).0 + free.max(0.0)
     }
 
     #[inline]
@@ -473,11 +511,13 @@ impl GpuiVirtualListState {
         }
     }
 
-    pub fn content_extent(&self, viewport_w: f32, viewport_h: f32) -> (f32, f32) {
+    /// `scrollWidth` and `scrollHeight` of a list with a box of `w` by `h`.
+    pub fn content_extent(&self, w: f32, h: f32) -> (f32, f32) {
+        let (w, h) = self.edges.scrollport(w, h);
         if self.horizontal {
-            (self.content_len(viewport_w).max(viewport_w), viewport_h.max(0.0))
+            (self.content_len(w).max(w), h)
         } else {
-            (viewport_w.max(0.0), self.content_len(viewport_h).max(viewport_h))
+            (w, self.content_len(h).max(h))
         }
     }
 
@@ -498,17 +538,15 @@ impl GpuiVirtualListState {
     /// Top-down content-space main-axis origin of `row` (before subtracting `scroll_offset`).
     pub fn row_content_offset(&self, row: usize, viewport_len: f32) -> f32 {
         if self.inverted {
-            let content = self.content_len(viewport_len);
-            (content - self.heights.prefix_sum(row + 1)).max(0.0)
+            (self.rows_end(viewport_len) - self.heights.prefix_sum(row + 1)).max(0.0)
         } else {
-            let total = self.total_content_len();
-            let top_pad = if self.align_to_end && total < viewport_len {
-                (viewport_len - total).max(0.0)
-            } else {
-                0.0
-            };
-            top_pad + self.heights.prefix_sum(row)
+            self.lead(viewport_len) + self.heights.prefix_sum(row)
         }
+    }
+
+    /// Where the content of an inverted list ends before its padding.
+    fn rows_end(&self, viewport_len: f32) -> f32 {
+        self.content_len(viewport_len) - self.edges.padding_along(self.horizontal).1
     }
 
     /// Update scroll offset (clamped to `[0, max_scroll]`) and recycle any out-of-window slots
@@ -540,19 +578,14 @@ impl GpuiVirtualListState {
             return (0, 0);
         }
         if self.inverted {
-            let content = self.content_len(viewport_len);
+            let content = self.rows_end(viewport_len);
             let dist_bottom_start = (content - (self.scroll_offset + viewport_len)).max(0.0);
             let dist_bottom_end = (content - self.scroll_offset).max(0.0);
             return self.heights.row_window(dist_bottom_start, dist_bottom_end, overscan);
         }
-        let total = self.total_content_len();
-        let top_pad = if self.align_to_end && total < viewport_len {
-            (viewport_len - total).max(0.0)
-        } else {
-            0.0
-        };
-        let rel_start = (self.scroll_offset - top_pad).max(0.0);
-        let rel_end = (self.scroll_offset + viewport_len - top_pad).max(0.0);
+        let lead = self.lead(viewport_len);
+        let rel_start = (self.scroll_offset - lead).max(0.0);
+        let rel_end = (self.scroll_offset + viewport_len - lead).max(0.0);
         if rel_end <= 0.0 {
             return (0, overscan.min(self.item_count));
         }
@@ -696,14 +729,19 @@ impl GpuiVirtualListState {
     }
 
     pub(crate) fn viewport_len(&self, w: f32, h: f32) -> f32 {
+        let (w, h) = self.edges.scrollport(w, h);
         if self.horizontal { w } else { h }
+    }
+
+    pub(crate) fn edges(&self) -> &ListEdges {
+        &self.edges
     }
 
     pub(crate) fn scroll_xy(&self) -> (f32, f32) {
         if self.horizontal { (self.scroll_offset, 0.) } else { (0., self.scroll_offset) }
     }
 
-    /// Content-space origin `(x, y)` (before subtracting `scroll_offset`) for a bound slot.
+    /// Where a bound slot is at offset 0, `(x, y)` from the outer corner of the list.
     /// Reported directly to `bake-core` via `set_list_slot_layout`.
     pub fn slot_content_offset(&self, slot_index: usize, viewport_len: f32) -> Option<(f32, f32)> {
         self.slot_placement(slot_index, viewport_len).map(|(_, offset)| offset)
@@ -712,10 +750,10 @@ impl GpuiVirtualListState {
     pub(crate) fn slot_placement(&self, slot: usize, viewport_len: f32) -> Option<(usize, (f32, f32))> {
         let row = self.slot_to_row.get(slot).copied().flatten()?;
         let pos = self.row_content_offset(row, viewport_len);
-        Some((row, if self.horizontal { (pos, 0.) } else { (0., pos) }))
+        Some((row, self.edges.place(pos, self.horizontal)))
     }
 
-    /// Visual offset (relative to the list viewport origin) for a bound slot.
+    /// Where a bound slot is now, from the outer corner of the list.
     pub fn slot_visual_offset_in_viewport(&self, slot_index: usize, viewport_len: f32) -> Option<(f32, f32)> {
         let (cx, cy) = self.slot_content_offset(slot_index, viewport_len)?;
         if self.horizontal {
@@ -733,5 +771,7 @@ impl GpuiVirtualListState {
 
 #[cfg(test)]
 mod goal_tests;
+#[cfg(test)]
+mod padding_tests;
 #[cfg(test)]
 mod tests;

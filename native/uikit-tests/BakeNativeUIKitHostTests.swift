@@ -19,7 +19,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     XCTAssertEqual(MemoryLayout<BakeResolvedImage>.stride, 56)
     XCTAssertEqual(MemoryLayout<BakeControlPatch>.stride, 88)
     XCTAssertEqual(MemoryLayout<BakeCustomPayload>.stride, 48)
-    XCTAssertEqual(MemoryLayout<BakeListConfig>.stride, 16)
+    XCTAssertEqual(MemoryLayout<BakeListConfig>.stride, 48)
     XCTAssertEqual(MemoryLayout<BakeResolvedA11y>.stride, 72)
     XCTAssertEqual(MemoryLayout<BakeTextMeasureReq>.stride, 56)
     XCTAssertEqual(MemoryLayout<BakeHttpReq>.stride, 80)
@@ -337,7 +337,10 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     let slot = try XCTUnwrap(table.create_view?(table.ctx, UInt8(BAKE_HOST_VIEW), 0) ?? nil)
     defer { table.release_view?(table.ctx, slot) }
     table.set_frame?(table.ctx, listPtr, 0, 0, 200, 80)
-    var config = BakeListConfig(item_count: 10, item_height: 50, horizontal: 1, flags: 0)
+    var config = BakeListConfig()
+    config.item_count = 10
+    config.item_height = 50
+    config.horizontal = 1
     table.set_list_config?(table.ctx, listPtr, &config)
     table.insert_child?(table.ctx, listPtr, slot, 0)
     XCTAssertEqual(list.registeredSlotCount, 1)

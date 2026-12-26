@@ -50,6 +50,10 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     var viewportExtentDp: Float = 0f
         private set
 
+    /** The padding of the list before its first row and after its last one. It scrolls with them. */
+    private var startPadDp = 0f
+    private var endPadDp = 0f
+
     var flags: Int = 0
         private set
 
@@ -213,6 +217,19 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         return false
     }
 
+    /**
+     * The offset stays when the padding changes, so the rows move (CSSOM View), and the end of the content limits it.
+     * A list that follows its end goes with it.
+     */
+    fun setPadding(startDp: Float, endDp: Float) {
+        if (startPadDp == startDp && endPadDp == endDp) return
+        startPadDp = startDp
+        endPadDp = endDp
+        if (viewportExtentDp <= 0f || itemCount == 0) return
+        val end = maxScrollDp()
+        currentScrollOffsetDp = if (stickyToBottom && isPinnedToBottom) end else minOf(currentScrollOffsetDp, end)
+    }
+
     fun clearMeasuredHeights() {
         measured.fill(0f)
         bit.fill(0.0)
@@ -312,7 +329,8 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         return max(0.0, base + deltaSum).toFloat()
     }
 
-    fun totalExtentDp(): Float = prefixSumDp(itemCount)
+    /** The rows with the padding around them. */
+    fun totalExtentDp(): Float = startPadDp + prefixSumDp(itemCount) + endPadDp
 
     fun contentExtentDp(): Float {
         val total = totalExtentDp()
@@ -321,11 +339,14 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
 
     fun maxScrollDp(): Float = max(0f, contentExtentDp() - viewportExtentDp)
 
+    /** The room before the first item: the padding, and the free space of a short list that is at its end. */
     fun topPadDp(): Float {
-        if (!alignToEnd && !inverted) return 0f
-        val total = totalExtentDp()
-        return if (total < viewportExtentDp) viewportExtentDp - total else 0f
+        if (!alignToEnd && !inverted) return startPadDp
+        return startPadDp + max(0f, viewportExtentDp - totalExtentDp())
     }
+
+    /** Where the rows of an inverted list end. */
+    fun rowsEndDp(): Float = contentExtentDp() - endPadDp
 
     fun adapterPosToDataRow(adapterPos: Int): Int {
         if (adapterPos !in 0 until adapterCount) return -1
@@ -338,7 +359,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         if (itemCount <= 0) return 0f
         val clamped = dataRow.coerceIn(0, itemCount - 1)
         return if (inverted) {
-            contentExtentDp() - prefixSumDp(clamped + 1)
+            rowsEndDp() - prefixSumDp(clamped + 1)
         } else {
             topPadDp() + prefixSumDp(clamped)
         }
@@ -453,7 +474,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         val scroll = targetScrollDp.coerceIn(0f, maxScrollDp())
         val pad = topPadDp()
         if (scroll <= pad) {
-            return ScrollPositionTarget(adapterPosition = 0, offsetFromPaddingDp = 0f)
+            return ScrollPositionTarget(adapterPosition = 0, offsetFromPaddingDp = 0f - scroll)
         }
         // Binary search the largest adapterPos with adapterPosTopDp(pos) <= scroll.
         var lo = 0

@@ -111,21 +111,24 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
         height: metrics.horizontal ? max(0, bounds.height) : 0
       )
     }
-    return metrics.contentSize
+    return metrics.edges.withBorder(metrics.contentSize)
   }
 
+  /// `rect` counts from the outer corner of the list, as UIKit does.
   internal func forEachCell(in rect: CGRect, _ body: (Int) -> Void) {
-    if !cells.slots.isEmpty && configuredItemCount > 0 { metrics.forEachCell(in: rect, body) }
+    guard !cells.slots.isEmpty && configuredItemCount > 0 else { return }
+    let corner = metrics.edges.corner
+    metrics.forEachCell(in: rect.offsetBy(dx: -corner.x, dy: -corner.y), body)
   }
 
   internal func syncMetricsViewportIfNeeded() {
-    let w = max(0, bounds.width)
-    let h = max(0, bounds.height)
+    let port = metrics.edges.scrollport(of: bounds.size)
+    let (w, h) = (port.width, port.height)
     guard abs(w - metrics.viewportWidth) > 0.01 || abs(h - metrics.viewportHeight) > 0.01 else {
       return
     }
     let currentAlong = effectiveAlongAxisOffset
-    let targetAlong = metrics.setViewport(size: CGSize(width: w, height: h), currentScrollOffset: currentAlong)
+    let targetAlong = metrics.setViewport(size: port, currentScrollOffset: currentAlong)
     guard w > 0, h > 0, configuredItemCount > 0 else { return }
     if appScroll.goal != nil && pendingScrollOffset == nil {
       moveContentOffset(by: 0)
@@ -464,6 +467,25 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     if pendingScrollOffset == nil && !needsPostLayoutPass { appScroll.endIfMoved(to: currentAlongAxisOffset) }
   }
 
+  /// The padding or the border changed. The rows go to their new places with the next layout, in the same frame.
+  internal func setEdges(_ edges: BakeListEdges) {
+    guard edges != metrics.edges else { return }
+    endAppScrollIfMoved()
+    let current = effectiveAlongAxisOffset
+    let target = metrics.setEdges(
+      edges, box: bounds.size, currentScrollOffset: current, onItsWay: appScroll.isMoving
+    )
+    listLayout.invalidateLayout()
+    guard configuredItemCount > 0 else { return }
+    syncContentSizeToCoreIfNeeded()
+    if pendingScrollOffset != nil || !hasPerformedInitialLoad || bounds.width <= 0 || bounds.height <= 0 {
+      pendingScrollOffset = pointForAlongAxis(target)
+    } else if appScroll.goal != nil || abs(target - current) > 0.01 {
+      moveContentOffset(by: target - current)
+    }
+    setNeedsLayout()
+  }
+
   /// Rows came or went, and there are `count` now. The cells get their new rows with the next layout,
   /// which is in the same frame.
   internal func applyRows(_ rows: BakeListRows, count: Int, flags: BakeListFlags? = nil) {
@@ -668,7 +690,11 @@ extension BakeCollectionList: BakeListCellSource {
 
   var isLoaded: Bool { hasPerformedInitialLoad }
 
-  func rowPlace(at row: Int) -> CGPoint { metrics.rowContentOriginPoint(at: row) }
+  /// From the outer corner of the list, as the core counts.
+  func rowPlace(at row: Int) -> CGPoint {
+    let (origin, corner) = (metrics.rowContentOriginPoint(at: row), metrics.edges.corner)
+    return CGPoint(x: origin.x + corner.x, y: origin.y + corner.y)
+  }
 
   func cellToTakeOver(
     for row: Int, from owners: [ObjectIdentifier: BakeListSlotCell], visible: Set<ObjectIdentifier>

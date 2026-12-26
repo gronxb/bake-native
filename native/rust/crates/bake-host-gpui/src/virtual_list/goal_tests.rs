@@ -27,11 +27,10 @@ fn rest_after(history: &Value) -> f32 {
     let mut cfg = GpuiListConfig {
         item_count: history["count"].as_u64().unwrap() as usize,
         item_height: number(&history["estimate"]),
-        horizontal: false,
         dynamic_height: history["fixed"] != true,
         sticky_to_bottom: history["sticky"] == true,
-        align_to_end: false,
         inverted: history["inverted"] == true,
+        ..Default::default()
     };
     let mut list = GpuiVirtualListState::new_with_config(cfg, POOL);
     let mut viewport = 0.0;

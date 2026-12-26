@@ -1,0 +1,86 @@
+//! A desktop List with padding and a border, in a page that is larger than it and away from its corner. The numbers are
+//! those of "padding and a border" in `docs/design/list-place/padding.json`, moved by the place of the list.
+
+use bake_core::style::Frame;
+use bake_core::style_keys::{BAKE_LIST_FLAG_DYNAMIC_HEIGHT, StyleKey};
+use bake_core::tags::Tag;
+use bake_host_gpui::BakeDesktopHost;
+
+const PAGE: (f32, f32) = (400.0, 500.0);
+const AT: (f32, f32) = (40.0, 120.0);
+const PADDED: &str = "width:200px;height:150px;margin:120px 0 0 40px;border:2px solid #000;padding:10px 20px 30px 40px";
+
+fn host(style: &str) -> BakeDesktopHost {
+    let js = format!(
+        r#"
+        var list = __bn.create({tag_list});
+        __bn.attr(list, "style", "{style}");
+        __bn.style(list, {count}, 10, 0);
+        __bn.style(list, {item}, 50, 0);
+        __bn.style(list, {flags}, {BAKE_LIST_FLAG_DYNAMIC_HEIGHT}, 0);
+        for (var i = 0; i < 8; i++) {{
+            var slot = __bn.create({tag_view});
+            __bn.attr(slot, "style", "width:100%;height:50px;background-color:#ff0000");
+            __bn.insert(list, slot, null);
+        }}
+        globalThis.__bnDispatch = function() {{ return false; }};
+        __bn.insert(__bn.root(), list, null);
+        __bn.commit();
+        "#,
+        tag_list = Tag::List as u32,
+        tag_view = Tag::View as u32,
+        count = StyleKey::ListItemCount as u32,
+        item = StyleKey::ListItemHeight as u32,
+        flags = StyleKey::ListFlags as u32,
+    );
+    let mut host = BakeDesktopHost::new(PAGE.0, PAGE.1, 1.0);
+    host.load_stylesheet("body { margin: 0 }");
+    host.boot_hermes_and_eval(js.as_bytes(), "list_padding.js").expect("SETUP: page");
+    host
+}
+
+/// The painted rows from the top down, with the box that cuts them.
+fn painted(host: &mut BakeDesktopHost) -> Vec<(Frame, Option<Frame>)> {
+    let scene = host.build_scene(PAGE.0, PAGE.1, 1.0);
+    let red = scene.records.iter().filter(|record| record.bg_argb == 0xffff_0000);
+    let mut rows: Vec<_> = red.map(|record| (record.bounds, record.clip_rect)).collect();
+    rows.sort_by(|a, b| a.0.y.total_cmp(&b.0.y));
+    rows
+}
+
+#[test]
+fn the_rows_are_painted_inside_the_padding_and_cut_at_the_border() {
+    let mut host = host(PADDED);
+    let first = painted(&mut host)[0];
+    assert_eq!(first.0, Frame { x: AT.0 + 42.0, y: AT.1 + 12.0, w: 136.0, h: 50.0 });
+    assert_eq!(first.1, Some(Frame { x: AT.0 + 2.0, y: AT.1 + 2.0, w: 196.0, h: 146.0 }));
+}
+
+#[test]
+fn the_wheel_scrolls_as_far_as_the_padding_goes() {
+    let mut host = host(PADDED);
+    let _ = painted(&mut host);
+    host.handle_scroll(AT.0 + 100.0, AT.1 + 75.0, 0.0, 9999.0);
+    let last = painted(&mut host).pop().expect("SETUP: a row").0;
+    assert_eq!((last.x, last.y), (AT.0 + 42.0, AT.1 + 68.0), "30 px of padding are under the last row");
+    let list = unsafe { (&(*host.document().root).children)[0] };
+    assert_eq!(unsafe { (*list).scroll_y }, 394.0);
+    let metrics = unsafe { host.document().node_scroll_metrics(list) };
+    assert_eq!(metrics, ((196.0, 540.0), (0.0, 394.0)), "scrollWidth and scrollHeight, and what is left to scroll");
+}
+
+/// The offset stays, so the rows go down by what is new above them.
+#[test]
+fn more_padding_moves_the_rows_and_not_the_offset() {
+    let mut host = host(PADDED);
+    let _ = painted(&mut host);
+    host.handle_scroll(AT.0 + 100.0, AT.1 + 75.0, 0.0, 200.0);
+    // Rows are 50 high: this is where they start, whichever ones have a slot.
+    let start = |rows: &[(Frame, Option<Frame>)]| (rows[0].0.y - AT.1).rem_euclid(50.0);
+    assert_eq!(start(&painted(&mut host)), 12.0);
+    let list = unsafe { (&(*host.document().root).children)[0] };
+    let more = PADDED.replace("padding:10px", "padding:35px");
+    unsafe { host.document_mut().set_attr(list, "style", Some(&more)) };
+    assert_eq!(start(&painted(&mut host)), 37.0);
+    assert_eq!(unsafe { (*list).scroll_y }, 200.0);
+}

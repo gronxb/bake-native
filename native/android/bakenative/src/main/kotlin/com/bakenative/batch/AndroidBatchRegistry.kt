@@ -48,6 +48,7 @@ import com.bakenative.VIEW_KIND_VIEW
 import com.bakenative.flushPendingListUpdates
 import com.bakenative.releaseViewResources
 import com.bakenative.setA11yImpl
+import com.bakenative.setListEdges
 import com.bakenative.setListFlags
 import com.bakenative.setTextInsets
 import com.bakenative.setTransformMatrix
@@ -186,6 +187,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
 
         override fun setListConfig(view: Long, config: DecodedListConfig) {
             val target = list(view)
+            host.setListEdges(target, config.edges)
             host.setListFlags(target, config.flags)
             host.setListConfig(target, config.itemCount, config.itemHeight, config.horizontal != 0)
         }

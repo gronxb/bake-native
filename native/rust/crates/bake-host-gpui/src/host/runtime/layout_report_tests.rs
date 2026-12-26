@@ -153,7 +153,7 @@ fn an_observed_row_in_a_list_gives_no_event_while_it_scrolls() {
     );
     host.boot_hermes_and_eval(js.as_bytes(), "list.js").unwrap();
     let list = node(&host, &[0]);
-    unsafe { host.doc.set_list_config(list, &ListConfig { item_count: 32, item_height: 20., horizontal: 0, flags: 0 }) };
+    unsafe { host.doc.set_list_config(list, &ListConfig { item_count: 32, item_height: 20., horizontal: 0, flags: 0, ..Default::default() }) };
     host.commit_current();
     let before = events(&host).len();
     // Two pixels per frame: no slot gets another row.

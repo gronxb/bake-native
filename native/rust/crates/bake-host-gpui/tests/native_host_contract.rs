@@ -283,6 +283,7 @@ fn list_config_and_programmatic_scroll_are_retained() {
             item_height: 34.,
             horizontal: 0,
             flags: 1,
+            ..Default::default()
         };
         doc.set_style(list, StyleKey::Width, 200., UNIT_POINT);
         doc.set_style(list, StyleKey::Height, 68., UNIT_POINT);

@@ -146,6 +146,35 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         })
     }
 
+    internal fun setListEdges(edges: BakeListEdges) {
+        if (edges == frame.edges) return
+        val before = liveOffset()
+        takeEdges(edges, before)
+        updateViewportMetrics()
+        layOutInEdges(before)
+    }
+
+    /** [offsetDp] is the offset before, which the rows on the screen say with the old edges alone. */
+    private fun takeEdges(edges: BakeListEdges, offsetDp: Float) {
+        metrics.currentScrollOffsetDp = offsetDp
+        frame.edges.set(edges)
+    }
+
+    /** The rows go to their new places. */
+    private fun layOutInEdges(before: Float) {
+        position.pad()
+        if (glide.hasGoal) {
+            glide.resized()
+            postSettle()
+        }
+        if (!adapterPrimed || configuredItemCount <= 0 || !hasViewport) return reports.contentSize()
+        motion.byItself {
+            scrollToOffsetInternal(if (metrics.pinned) metrics.maxScrollDp() else metrics.currentScrollOffsetDp)
+            if (!isComputingLayout) layoutSelfNow()
+        }
+        syncCoreGeometry(emitJsScroll = abs(liveOffset() - before) > 0.5f)
+    }
+
     internal fun setListFlags(flags: Int) {
         val previous = metrics.flags
         if (previous == flags) return
@@ -408,6 +437,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         scrollAlong(goal, metrics.offsetOf(goal), animated)
     }
 
+    internal fun queueListEdges(edges: BakeListEdges) = pending.next.edges(edges)
     internal fun queueListFlags(flags: Int) = pending.next.flags(flags)
     internal fun queueListConfig(itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean) =
         pending.next.config(itemCount, itemHeightDp, isHorizontal)
@@ -423,12 +453,19 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         var changed = false
         var resized = false
         var initialized = false
+        val hasNewEdges = batch.hasEdges && batch.edges != frame.edges
+        val before = if (hasNewEdges) liveOffset() else 0f
+        if (hasNewEdges) takeEdges(batch.edges, before)
         if (batch.hasFrame) {
             updateFrame(batch.left, batch.top, batch.right, batch.bottom) { moved, sizeChanged, bottom ->
                 changed = moved
                 resized = sizeChanged
                 initialized = bottom
             }
+        }
+        if (hasNewEdges) {
+            if (!batch.hasFrame) updateViewportMetrics()
+            layOutInEdges(before)
         }
         if (batch.hasFlags) setListFlags(batch.flags)
         batch.rows?.let { applyRows(it, if (batch.hasConfig) max(0, batch.count) else it.countAfter(configuredItemCount)) }
@@ -592,6 +629,19 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         canvas.restoreToCount(save)
     }
 
+    /** The rows go under the border, which [boxBackground] draws below them. */
+    override fun dispatchDraw(canvas: Canvas) {
+        val edges = frame.edges
+        if (edges.borders(horizontal = true) == 0f && edges.borders(horizontal = false) == 0f) return super.dispatchDraw(canvas)
+        val save = canvas.save()
+        canvas.clipRect(
+            frame.px(edges.borderLeft), frame.px(edges.borderTop),
+            width - frame.px(edges.borderRight), height - frame.px(edges.borderBottom),
+        )
+        super.dispatchDraw(canvas)
+        canvas.restoreToCount(save)
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (configuredItemCount > 0 && slots.isNotEmpty() && !adapterPrimed && hasViewport) {
@@ -639,7 +689,10 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         syncCoreGeometry(emitJsScroll = false)
     }
 
-    private fun updateViewportMetrics(): Boolean = metrics.setViewportExtent(frame.alongDp)
+    private fun updateViewportMetrics(): Boolean {
+        metrics.setPadding(frame.edges.paddingStart(horizontal), frame.edges.paddingEnd(horizontal))
+        return metrics.setViewportExtent(frame.alongDp)
+    }
 
     private fun scrollToOffsetInternal(targetScrollDp: Float) {
         metrics.currentScrollOffsetDp = targetScrollDp.coerceIn(0f, metrics.maxScrollDp())

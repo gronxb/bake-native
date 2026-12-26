@@ -163,11 +163,11 @@ internal class BakeListEmptyRows(
         val end = offset + metrics.viewportExtentDp
         // How far the row is from row 0, which an inverted list has at its end.
         var before = 0f
-        val content = metrics.contentExtentDp()
+        val rowsEnd = metrics.rowsEndDp()
         val pad = metrics.topPadDp()
         for (row in 0 until count) {
             val extent = metrics.rowExtentDp(row)
-            val top = if (metrics.inverted) content - before - extent else pad + before
+            val top = if (metrics.inverted) rowsEnd - before - extent else pad + before
             before += extent
             if (extent > 0f) {
                 if (unknown < 0 && top < end && top + extent > offset && !metrics.isMeasured(row)) unknown = row

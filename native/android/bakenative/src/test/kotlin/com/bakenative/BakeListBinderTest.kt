@@ -27,6 +27,7 @@ class BakeListBinderTest {
         override val horizontal = false
         override val widthDp = 100f
         override val heightDp = 50f
+        override val edges = BakeListEdges()
     })
     private var looks = 0
     private val emptyRows = BakeListEmptyRows(metrics, pool, { looks++ }, { false }, {})

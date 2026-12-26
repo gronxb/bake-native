@@ -274,6 +274,12 @@ impl TaffyLayout {
         let _ = self.tree.remove(wrapper);
     }
 
+    /// Padding and border: top, right, bottom, left.
+    pub fn padding_and_border(&self, id: LayoutNodeId) -> ([f32; 4], [f32; 4]) {
+        let _ = id;
+        ([0.0; 4], [0.0; 4])
+    }
+
     pub fn content_insets(&self, id: LayoutNodeId) -> [f32; 4] {
         self.device_insets(id).map(|v| self.grid.css(v))
     }

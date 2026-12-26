@@ -288,23 +288,18 @@ impl<H: NativeHostConfig> Doc<H> {
 
         // Native virtualized List config
         if vk == VIEW_KIND_LIST {
-            let cfg = (
-                (*node).computed.list_item_count,
-                (*node).computed.list_item_height,
-                (*node).computed.list_horizontal,
-                (*node).computed.list_flags,
-            );
-            if (*node).applied.list_config != Some(cfg) && cfg.1 > 0.0 {
+            let (padding, border) = self.layout.padding_and_border((*node).layout_id);
+            let cfg = bake_host::ListConfig {
+                item_count: (*node).computed.list_item_count,
+                item_height: (*node).computed.list_item_height,
+                horizontal: (*node).computed.list_horizontal.into(),
+                flags: (*node).computed.list_flags,
+                padding,
+                border,
+            };
+            if (*node).applied.list_config != Some(cfg) && cfg.item_height > 0.0 {
                 if self.host.supports(|h| h.set_list_config.is_some()) {
-                    self.host.set_list_config(
-                        H::view_from_raw(view),
-                        &bake_host::ListConfig {
-                            item_count: cfg.0,
-                            item_height: cfg.1,
-                            horizontal: cfg.2.into(),
-                            flags: cfg.3,
-                        },
-                    );
+                    self.host.set_list_config(H::view_from_raw(view), &cfg);
                     stats.host_calls += 1;
                 }
                 (*node).applied.list_config = Some(cfg);

@@ -97,6 +97,7 @@ impl BakeDesktopHost {
             let (moved, events) = list.scroll_by_checked(delta, vp_len);
             let (sx, sy) = list.scroll_xy();
             let is_at_end = list.is_at_bottom(vp_len);
+            let (viewport_w, viewport_h) = list.edges().scrollport(frame.w, frame.h);
             let (cw, ch) = unsafe { self.sync_list_geometry(cur, &mut list, frame) };
             self.doc.host.list_slot(raw).unwrap().list = Some(list);
             if !moved && events.is_empty() {
@@ -113,8 +114,8 @@ impl BakeDesktopHost {
                     ("y".to_owned(), JsiValue::Number(sy as f64)),
                     ("contentWidth".to_owned(), JsiValue::Number(cw as f64)),
                     ("contentHeight".to_owned(), JsiValue::Number(ch as f64)),
-                    ("viewportWidth".to_owned(), JsiValue::Number(frame.w as f64)),
-                    ("viewportHeight".to_owned(), JsiValue::Number(frame.h as f64)),
+                    ("viewportWidth".to_owned(), JsiValue::Number(viewport_w as f64)),
+                    ("viewportHeight".to_owned(), JsiValue::Number(viewport_h as f64)),
                     ("isAtEnd".to_owned(), JsiValue::Bool(is_at_end)),
                 ]);
                 rt.dispatch_event(cur, "scroll", sy as f64, Some(&payload));
