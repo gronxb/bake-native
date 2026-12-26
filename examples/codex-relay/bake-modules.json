@@ -175,7 +175,7 @@
       "registry": "/private/tmp/bn-fix-050/registry/r",
       "module": "Linking",
       "version": "2.1.7",
-      "sha256": "8df91cb4a634bfc0e73d2440f2c580643fb2d4c66643bdea76b6dee2cffb0db0",
+      "sha256": "122d9716ef97a759bff5a82712c8987f13590230867248f764ce906f472e9728",
       "files": {
         "Linking.ios.swift": "e46e95ede17ee921c660fab7241aaa1868dfffe507e739fdac779131d01346d9",
         "Linking.kt": "5400e2441274f7c4dd763fc4e15a665baeeb7f2abfd8bc06b33e229e97d1d962",
