@@ -24,7 +24,7 @@ const layer = (tag: 'Modal' | 'Overlay', id: string, y: number, props = '', chil
 /** A ScrollView and a List with rows of 20 px, for a layer. */
 const scrollers = `
   <ScrollView testID="scroll" style={{ position: 'absolute', top: 200, left: 10, width: 100, height: 100 }}>
-    <View style={{ height: 2000 }}><Text>long</Text></View>
+    <View style={{ height: 2000, flexShrink: 0 }}><Text>long</Text></View>
   </ScrollView>
   <View testID="rows" style={{ position: 'absolute', top: 200, left: 120, width: 100, height: 100 }}>
     <List data={numbers} itemHeight={20} keyExtractor={(n) => 'n' + n} style={{ height: 100 }}
