@@ -20,6 +20,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.util.ReflectionHelpers
 import java.lang.ref.WeakReference
 import java.time.Duration
 
@@ -37,6 +38,10 @@ class MemoryWarningTest {
     @Before
     fun setUp() {
         NativeCalls.reset()
+        // A process has one application, but here each test has its own. A root that an earlier test left open would keep
+        // the listener at the application of that test.
+        val warnings = ReflectionHelpers.getStaticField<BakeMemoryWarnings>(BakeNativeRootView::class.java, "memoryWarnings")
+        ReflectionHelpers.setField(warnings, "app", null)
         // A root that waits asks again in every frame. By default one idle call plays all of them.
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
@@ -47,6 +52,9 @@ class MemoryWarningTest {
     fun tearDown() {
         opened.forEach { it.destroy() }
         NativeCalls.reset()
+        // A step that still waits would be lost with this test, and the later ones would wait for it.
+        idle()
+        frame()
     }
 
     /** A card: smaller than the window and not at its corner. */
@@ -179,13 +187,31 @@ class MemoryWarningTest {
         assertEquals(listOf(true, false, true, false), listening)
     }
 
+    /** A root that nobody destroys. */
+    private fun forgotten(): WeakReference<BakeNativeRootView> {
+        BakeNativeRootView.skipNativeInitForTest = true
+        return try { WeakReference(BakeNativeRootView(app)) } finally { BakeNativeRootView.skipNativeInitForTest = false }
+    }
+
     @Test
     fun theListenerKeepsNoRootAlive() {
-        BakeNativeRootView.skipNativeInitForTest = true
-        val forgotten = try { WeakReference(BakeNativeRootView(app)) } finally { BakeNativeRootView.skipNativeInitForTest = false }
+        val root = forgotten()
         app.onTrimMemory(hidden)
         idle()
-        assertEquals(emptyList<String>(), stillHeld(mapOf("root" to forgotten)))
+        assertEquals(emptyList<String>(), stillHeld(mapOf("root" to root)))
+    }
+
+    @Test
+    fun aForgottenRootDoesNotKeepALaterOneFromTheWarning() {
+        val first = forgotten()
+        open(A)
+        assertEquals("beside it", listOf(A to 1), warn(critical))
+        opened.single().destroy()
+        assertEquals(emptyList<String>(), stillHeld(mapOf("root" to first)))
+        // Nobody is open any more: this warning ends the listener, and the next root starts it again.
+        assertEquals(emptyList<Any>(), warn(critical))
+        open(B)
+        assertEquals("after it", listOf(B to 1), warn(critical))
     }
 }
 
