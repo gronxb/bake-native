@@ -131,3 +131,49 @@ if (runtimeAar) {
         }
     }
 }
+
+// PROBE, never merge: the live heap of the host tests, class by class. tools/ci-gradle-tests.ts prints the file.
+class HeapProbe(private val file: java.io.File) : TestListener {
+    private val jcmd = System.getProperty("java.home") + "/bin/jcmd"
+    private var last = 0L
+    private var shown = 0L
+
+    private fun run(vararg args: String): List<String> {
+        val process = ProcessBuilder(jcmd, *args).redirectErrorStream(true).start()
+        return process.inputStream.bufferedReader().readLines().also { process.waitFor() }
+    }
+
+    private fun note(line: String) = file.appendText(line + "\n")
+
+    /** The histogram counts live objects only: it collects the garbage first. */
+    private fun sample(): String {
+        if (System.currentTimeMillis() - last < 5000) return ""
+        val pid = run("-l").firstOrNull { "Gradle Test Executor" in it }?.substringBefore(' ') ?: return "no test JVM"
+        val rows = run(pid, "GC.class_histogram")
+        last = System.currentTimeMillis()
+        val total = rows.lastOrNull { it.trim().startsWith("Total") }?.trim()?.split(Regex("\\s+")) ?: return "no histogram"
+        val mb = total[2].toLong() / 1048576
+        if (mb < shown + 60) return "live $mb MB"
+        shown = mb
+        return "live $mb MB, largest classes:\n" + rows.take(33).joinToString("\n")
+    }
+
+    override fun beforeSuite(suite: TestDescriptor) {
+        if (suite.className != null) note("START ${suite.className}")
+    }
+
+    override fun afterSuite(suite: TestDescriptor, result: TestResult) {
+        if (suite.className == null) return
+        val late = System.currentTimeMillis() - result.endTime
+        val live = runCatching { sample() }.getOrElse { "no sample: $it" }
+        note("END ${suite.className} ${result.testCount} tests ${result.failedTestCount} red, heard $late ms late $live")
+    }
+
+    override fun beforeTest(test: TestDescriptor) = Unit
+    override fun afterTest(test: TestDescriptor, result: TestResult) = Unit
+}
+tasks.named<Test>("testDebugUnitTest") {
+    val file = layout.buildDirectory.file("heap-probe.log").get().asFile
+    doFirst { file.parentFile.mkdirs(); file.writeText("") }
+    addTestListener(HeapProbe(file))
+}
