@@ -633,7 +633,7 @@ impl GpuiVirtualListState {
             empty.runs.push(place.run(from as u32, to as u32, self.row_content_offset(from, viewport_len)));
             from = to;
         }
-        let limit = self.slot_to_row.len().saturating_sub(with_height);
+        let limit = self.slot_to_row.len();
         let is_short = empty.runs.len() > limit;
         if self.heights.waiting_rows() > 0 {
             self.add_waiting_runs(place, start, end, &mut empty.runs);
