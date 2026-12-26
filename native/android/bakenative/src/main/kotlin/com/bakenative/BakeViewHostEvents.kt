@@ -233,6 +233,11 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
                     ancestor.performClick()
                 }
             }
+            if (v is BakeScroll) {
+                // It ends its drag and coasts with the lift, so it does not click by itself. Posted, as Android does.
+                if (hasPress && tap) v.post { v.performClick() }
+                return@setOnTouchListener consumesTouch
+            }
             // With no scrolling ancestor to intercept, Android clicks even a
             // screen-length drag inside a large Pressable (e.g. a modal scrim).
             if (trackPress && ev.actionMasked == MotionEvent.ACTION_UP && !tap) {
