@@ -239,8 +239,9 @@ impl BakeDesktopHost {
                 }
 
                 if self.runtime.is_some() {
-                    for row_pos in vl.news_of_empty_rows() {
-                        let news = SlotEvent::Bind { slot_index: LIST_ASKS_FOR_ITEMS as usize, row_pos };
+                    for news in vl.news_of_empty_rows() {
+                        let news =
+                            SlotEvent::Bind { slot_index: LIST_ASKS_FOR_ITEMS as usize, row_pos: news as usize };
                         // Before all binds: a render for one of them can bring new data.
                         pending_dispatches.insert(0, (u64::from((*node).layout_id), (*node).handlers, vec![news]));
                     }

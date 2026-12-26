@@ -18,7 +18,7 @@ use bake_core::list_empty_rows::{EmptyRows, EmptyRun, ListPlace};
 use bake_core::list_place::{Keep, RowsCommand, row_after_edits, rows_change_between};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED,
-    BAKE_LIST_FLAG_STICKY_BOTTOM,
+    BAKE_LIST_FLAG_STICKY_BOTTOM, LIST_NEWS_ASK, LIST_NEWS_NO_SLOT, LIST_NEWS_STOP,
 };
 
 /// Distance in logical px from the bottom edge within which `stickyToBottom` stays pinned.
@@ -596,10 +596,11 @@ impl GpuiVirtualListState {
         events
     }
 
-    /// The rows to bind `LIST_ASKS_FOR_ITEMS` to, each one once.
-    pub(crate) fn news_of_empty_rows(&mut self) -> impl Iterator<Item = usize> + use<> {
-        let asks = (self.asks_for_items != self.asked_for_items).then(|| usize::from(!self.asks_for_items));
-        let short = (self.short && !self.told_short).then_some(2);
+    /// The `LIST_NEWS_*` to bind `LIST_ASKS_FOR_ITEMS` to, each one once.
+    pub(crate) fn news_of_empty_rows(&mut self) -> impl Iterator<Item = u32> + use<> {
+        let asks = if self.asks_for_items { LIST_NEWS_ASK } else { LIST_NEWS_STOP };
+        let asks = (self.asks_for_items != self.asked_for_items).then_some(asks);
+        let short = (self.short && !self.told_short).then_some(LIST_NEWS_NO_SLOT);
         self.asked_for_items = self.asks_for_items;
         self.told_short |= self.short;
         asks.into_iter().chain(short)

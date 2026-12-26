@@ -118,11 +118,11 @@ internal class BakeListEmptyRows(
         val asks = metrics.emptyRows > 0 && (asked || metrics.adapterCount < metrics.itemCount)
         if (asks != asked) {
             asked = asks
-            onBind(LIST_ASKS_FOR_ITEMS, if (asks) 0 else 1)
+            onBind(LIST_ASKS_FOR_ITEMS, if (asks) LIST_NEWS_ASK else LIST_NEWS_STOP)
         }
         if (short && !toldShort) {
             toldShort = true
-            onBind(LIST_ASKS_FOR_ITEMS, 2)
+            onBind(LIST_ASKS_FOR_ITEMS, LIST_NEWS_NO_SLOT)
         }
     }
 

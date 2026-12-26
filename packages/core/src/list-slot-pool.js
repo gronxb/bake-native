@@ -1,7 +1,7 @@
 import { changedItems } from './list-changed-items.js';
 import { listRowEdits } from './list-row-edits.js';
 import { keepSlots } from './list-slot-order.js';
-import { LIST_ASKS_FOR_ITEMS } from './signal/schema.js';
+import { LIST_ASKS_FOR_ITEMS, LIST_NEWS_ASK, LIST_NEWS_NO_SLOT } from './signal/schema.js';
 import { virtualFirst, virtualPool, virtualSlotRow } from './virtual-window.js';
 
 export function defaultListKey(item, index) {
@@ -246,7 +246,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   // delivered, so the row that was pressed hears the end, with its own handler and data.
   function bind(id, index, endPress) {
     if (id === LIST_ASKS_FOR_ITEMS) {
-      if (index < 2) state.asksForItems = index === 0;
+      if (index !== LIST_NEWS_NO_SLOT) state.asksForItems = index === LIST_NEWS_ASK;
       else if (IS_DEV) console.warn(NO_SLOT);
       return;
     }

@@ -43,7 +43,7 @@ struct BakeListEmptyRuns {
   }
 }
 
-/// What JavaScript hears of the empty rows, each thing once: the rows to bind `listAsksForItems` to.
+/// What JavaScript hears of the empty rows, each thing once: the `listNews…` to bind `listAsksForItems` to.
 struct BakeListEmptyNews {
   private var asks = false
   private var toldShort = false
@@ -51,11 +51,11 @@ struct BakeListEmptyNews {
   mutating func next(_ list: BakeListMetrics) -> [Int] {
     var news: [Int] = []
     let asksNow = list.emptyRows > (asks ? 0 : list.shownEmptyRows.count)
-    if asksNow != asks { news.append(asksNow ? 0 : 1) }
+    if asksNow != asks { news.append(asksNow ? BakeEventFlagDecoder.listNewsAsk : BakeEventFlagDecoder.listNewsStop) }
     asks = asksNow
     if list.emptyRuns.isShort && !toldShort {
       toldShort = true
-      news.append(2)
+      news.append(BakeEventFlagDecoder.listNewsNoSlot)
     }
     return news
   }
@@ -103,7 +103,7 @@ final class BakeListEmptyCells {
   /// Before JavaScript runs nobody listens, and the news wait.
   func tell(_ list: BakeListMetrics, _ bind: (@MainActor (Int, Int) -> Void)?) {
     guard let bind else { return }
-    for row in told.next(list) { bind(BakeEventFlagDecoder.listAsksForItems, row) }
+    for news in told.next(list) { bind(BakeEventFlagDecoder.listAsksForItems, news) }
   }
 
   /// The height of an empty row is certain when JavaScript had its turn, and then other rows get the cells. No

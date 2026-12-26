@@ -202,7 +202,7 @@ final class BakeListEmptyRowsTests: XCTestCase {
     XCTAssertEqual(asked, [], "before JavaScript")
     host.flushPendingCustomEvents()
     list.layoutIfNeeded()
-    XCTAssertEqual(asked, [0])
+    XCTAssertEqual(asked, [BakeEventFlagDecoder.listNewsAsk])
   }
 
   /// What JavaScript heard is state of the view: when the host makes the view again, the new one asks again.
@@ -212,10 +212,10 @@ final class BakeListEmptyRowsTests: XCTestCase {
     for view in 0..<2 {
       var asked: [Int] = []
       let list = try closedSection(in: host) { asked.append($0) }
-      XCTAssertEqual(asked, [0], "view \(view)")
+      XCTAssertEqual(asked, [BakeEventFlagDecoder.listNewsAsk], "view \(view)")
       list.setNeedsLayout()
       list.layoutIfNeeded()
-      XCTAssertEqual(asked, [0], "a view asks once")
+      XCTAssertEqual(asked, [BakeEventFlagDecoder.listNewsAsk], "a view asks once")
     }
   }
 

@@ -94,10 +94,14 @@ pub const BAKE_LIST_FLAG_STICKY_BOTTOM: u32 = 1 << 1;
 pub const BAKE_LIST_FLAG_ALIGN_END: u32 = 1 << 2;
 pub const BAKE_LIST_FLAG_INVERTED: u32 = 1 << 3;
 
-/// A slot that no `<List>` has: `initialCount` is less. A host binds it to row 0 when a list has an empty row without
-/// a slot, and to row 1 when the list has no empty row any more. In between JavaScript says in
-/// `data-bake-list-changed` which rows get another item. Row 2, once: [`crate::list_empty_rows::EmptyRows::short`].
+/// A slot that no `<List>` has: `initialCount` is less. A host binds it to a `LIST_NEWS_*` in place of a row.
 pub const LIST_ASKS_FOR_ITEMS: u32 = 0xffff;
+/// An empty row has no slot. From now on JavaScript says in `data-bake-list-changed` which rows get another item.
+pub const LIST_NEWS_ASK: u32 = 0;
+/// The list has no empty row any more, and that ends.
+pub const LIST_NEWS_STOP: u32 = 1;
+/// Once for a list: [`crate::list_empty_rows::EmptyRows::short`].
+pub const LIST_NEWS_NO_SLOT: u32 = 2;
 
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

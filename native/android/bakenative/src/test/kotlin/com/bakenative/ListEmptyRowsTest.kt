@@ -90,7 +90,7 @@ class ListEmptyRowsTest {
         list.emptyRows.choice = choice
         list.setBindHandlers(
             onBind = { slot, row ->
-                if (slot == LIST_ASKS_FOR_ITEMS) { if (row == 2) short++ else asked += if (row == 0) 1 else -1 } else {
+                if (slot == LIST_ASKS_FOR_ITEMS) { if (row == LIST_NEWS_NO_SLOT) short++ else asked += if (row == LIST_NEWS_ASK) 1 else -1 } else {
                     binds++
                     rows[slot] = row
                     draw(slot)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createListSlotPool, createTimelineLayout, defaultListKey, listRowKey } from '@bake-native/core/host';
-import { LIST_ASKS_FOR_ITEMS } from './signal/schema.js';
+import { LIST_ASKS_FOR_ITEMS, LIST_NEWS_ASK, LIST_NEWS_NO_SLOT, LIST_NEWS_STOP } from './signal/schema.js';
 
 test('plain JS mounts, scrolls and edits a keyed window without replacing physical slots', () => {
   const pool = createListSlotPool(3);
@@ -615,7 +615,7 @@ test('a native list with an empty row that has no slot hears which rows get anot
   // Nobody asked: no item is compared.
   const second = again(data, 4);
   assert.equal(pool.update(second).items, undefined);
-  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 0 });
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_ASK });
   assert.deepEqual(
     pool.update(second).slots.map((slot) => slot.index),
     [0, 1, 2],
@@ -636,17 +636,17 @@ test('a native list without empty rows never hears of items, and one that has no
   // The host binds rows far from each other, as during a fling.
   [0, 20, 39].forEach((position, slot) => pool.onBind({ slot, position }));
   for (const at of [1, 20, 39]) assert.equal(change(at), undefined);
-  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 0 });
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_ASK });
   assert.equal(change(30), '1:30:1');
   assert.equal(change(39), '2:39:1', 'behind the last slot too: a closed section can be the last one');
-  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 1 });
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_STOP });
   assert.equal(change(30), '2:39:1', 'nothing new');
-  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 0 });
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_ASK });
   assert.equal(change(5), '3:5:1');
 });
 
 test('a list that is made again, or gets a new host view, hears of items when it is asked again', () => {
-  const ask = { slot: LIST_ASKS_FOR_ITEMS, position: 0 };
+  const ask = { slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_ASK };
   let data = Array.from({ length: 40 }, (_, id) => ({ id }));
   const change = (pool) => pool.update((data = data.map((row, i) => (i === 30 ? { ...row } : row)))).items;
   for (let made = 0; made < 2; made++) {
@@ -675,8 +675,8 @@ test('a closed section without a slot is a warning, and changes nothing', () => 
   const [warn, warnings] = [console.warn, []];
   console.warn = (text) => warnings.push(text);
   try {
-    pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 0 });
-    pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 2 });
+    pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_ASK });
+    pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_NO_SLOT });
   } finally {
     console.warn = warn;
   }
@@ -689,7 +689,7 @@ test('a row that streams names no row of a closed section', () => {
   const pool = createListSlotPool(24, true);
   let data = Array.from({ length: 401 }, (_, id) => ({ id }));
   pool.update(data);
-  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 0 });
+  pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_ASK });
   for (let n = 1; n <= 50; n++) {
     data = [...data.slice(0, 400), { id: 400, text: n }];
     assert.equal(pool.update(data).items, `${n}:400:1`);
