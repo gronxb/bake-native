@@ -510,10 +510,10 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private fun applyMeasuredAnchor(scrollDeltaDp: Float, targetScrollDp: Float) {
         updateShortListPadding()
         val goal = glide.jumpsTo()
-        val moved = abs(scrollDeltaDp) > 0.5f || (goal != null && abs(goal - liveOffset()) > 0.5f)
+        val moved = abs(scrollDeltaDp) > 0.5f || (!goal.isNaN() && abs(goal - liveOffset()) > 0.5f)
         val pinned = metrics.pinned
         withSuppressedPinUpdate {
-            if (pinned || moved) scrollToOffsetInternal(if (pinned) metrics.maxScrollDp() else goal ?: targetScrollDp)
+            if (pinned || moved) scrollToOffsetInternal(if (pinned) metrics.maxScrollDp() else if (goal.isNaN()) targetScrollDp else goal)
             if (hasViewport) layoutSelfNow()
         }
         syncCoreGeometry(emitJsScroll = moved || pinned)
