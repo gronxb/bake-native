@@ -77,6 +77,8 @@ internal data class DecodedTextRun(
     var letterSpacing: Float = 0f,
     var lineHeight: Float = 0f,
     var synthesis: Int = FONT_SYNTHESIS_ALL,
+    /** Its letters join those of the run before, in one font: the core measured both as one text. */
+    var joinsPrevious: Boolean = false,
 )
 
 internal data class DecodedTextRuns(

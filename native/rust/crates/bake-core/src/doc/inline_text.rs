@@ -12,8 +12,17 @@ mod boxes;
 mod ellipsis;
 #[cfg(test)]
 mod ellipsis_doc_tests;
+#[cfg(test)]
+mod ellipsis_sign_tests;
 mod fragments;
 mod geometry;
+#[cfg(test)]
+mod joined_doc_tests;
+pub(super) mod kerning;
+#[cfg(test)]
+mod kerning_doc_tests;
+#[cfg(test)]
+mod mixed_fonts_tests;
 mod placement;
 #[cfg(test)]
 mod placement_doc_tests;
@@ -63,6 +72,12 @@ pub(crate) struct ParagraphState {
     box_order: Vec<usize>,
     /// The `layout.boxes` that the ellipsis hides: they keep their place and are not painted.
     hidden_boxes: Vec<usize>,
+    /// Two texts meet inside a word of a joined script (`InlineParagraph::joins_across_texts`).
+    joined_edge: bool,
+    /// The runs whose letters join those of the run before, in one font (`InlineParagraph::joined_texts`).
+    joined_runs: Vec<usize>,
+    /// Whether the texts at such an edge were measured apart, because the paragraph is drawn in pieces.
+    measured_apart: bool,
     /// Placed `boxes`, by the same index.
     spans: Vec<placement::SpanBox>,
     /// What the host has of each run and of the ellipsis run.
@@ -147,6 +162,11 @@ impl Node {
 }
 
 impl ParagraphState {
+    /// Whether the last line is cut and ends in a sign.
+    pub(super) fn has_ellipsis(&self) -> bool {
+        self.has_ellipsis
+    }
+
     /// The lines the paragraph was broken into, after its line clamp, down to `bottom` (from the
     /// content box top). `None` before its first layout.
     pub(super) fn line_count(&self, bottom: f64) -> Option<usize> {
@@ -222,6 +242,7 @@ impl ParagraphState {
                 m.line_height,
             )
             .with_synthesis(inherited_font_synthesis(n))
+            .with_joins_previous(self.joined_runs.contains(&i))
         }));
         if self.has_ellipsis {
             // CSS Overflow 4 §4.1: ellipsis is styled according to the block (not the cut span).
@@ -281,7 +302,7 @@ unsafe fn inherited_css(n: &Node) -> Option<&bake_css::ComputedStyle> {
     None
 }
 
-unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
+pub(super) unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
     let i = &n.computed.inherited;
     let mut s = inherited_css(n).map(BlockStyle::from).unwrap_or_default();
     let families = text_measure::node_font_families(n);
@@ -407,7 +428,10 @@ impl Builder {
             let cs = style(c, dpr);
             self.state.boxes.push((child, parent));
             self.state.relative_basis |= geometry::depends_on_width(&c.computed);
-            let bx = geometry::edges(&c.computed, self.state.basis, parent, &cs);
+            let mut bx = geometry::edges(&c.computed, self.state.basis, parent, &cs);
+            // The build refuses `vertical-align`, and such a text stands on the baseline. It still ends the shaping.
+            let vertical_align = c.css_computed.as_deref().map(|css| css.vertical_align);
+            bx.shaped_apart = vertical_align.is_some_and(|align| align != bake_css::CssVerticalAlign::Baseline);
             let vertical_align = bx.vertical_align;
             self.boxes.push(bx);
             // The cascade blockifies flex items. Keep anonymous runs in the
@@ -491,6 +515,8 @@ unsafe fn prepare(
     }
     b.state.handlers = shown_handlers(root);
     b.collect(ptr, None, block.clone(), metrics, styled, font);
+    // The content of an inline-block (not `reuse`) is always drawn in pieces.
+    let in_pieces = |state: &ParagraphState| !reuse || boxes::any_child_has_inline_box_paint(state, ptr);
     // A viewport or media change restyles every node. If only geometry
     // changed, break the existing shaped paragraph at its new width.
     if reuse && b.state.atoms.is_empty()
@@ -498,12 +524,16 @@ unsafe fn prepare(
         && previous.atoms.is_empty()
         && previous.runs == b.state.runs
         && previous.boxes == b.state.boxes
+        && (!previous.joined_edge || previous.measured_apart == in_pieces(&b.state))
         && previous
             .shaped
             .as_ref()
             .is_some_and(|p| p.block() == &block && p.boxes() == b.boxes)
     {
         b.state.shaped = previous.shaped.take();
+        b.state.joined_edge = previous.joined_edge;
+        b.state.joined_runs = std::mem::take(&mut previous.joined_runs);
+        b.state.measured_apart = previous.measured_apart;
         return b.state;
     }
     for r in &b.state.runs {
@@ -524,27 +554,71 @@ unsafe fn prepare(
         start = atom.item + 1;
     }
     let levels = InlineParagraph::levels(&b.items, block.rtl);
-    let backend = bake_text::TextSystem::installed().unwrap_or_else(|| {
+    b.state.joined_edge = levels.is_some() && InlineParagraph::joins_across_texts(&b.items);
+    b.state.measured_apart = b.state.joined_edge && in_pieces(&b.state);
+    let joined = if b.state.joined_edge { InlineParagraph::joined_texts(&b.items) } else { Vec::new() };
+    let runs = b.state.runs.iter().enumerate();
+    let joins = runs.filter(|(_, r)| joined.iter().any(|texts| r.item > *texts.start() && r.item <= *texts.end()));
+    b.state.joined_runs = joins.map(|(i, _)| i).collect();
+    // The host draws a paragraph with a joined word as one text and breaks its lines itself: the core cannot move a letter.
+    let moves_letters = !b.state.joined_edge || b.state.measured_apart;
+    let mut kerning: Vec<(usize, f64)> = Vec::new();
+    let mut keep = |at: usize, between: f32| {
+        if between != 0. {
+            kerning.push((at, between.into()));
+        }
+    };
+    let installed = bake_text::TextSystem::installed();
+    let backend = installed.clone().unwrap_or_else(|| {
         let mut backend = Advances::default();
         backend.has_tabs = b.state.runs.iter().any(|r| r.text.contains('\t'));
         backend.add_font(root, &block.text, metrics, font);
         for (&(child, _), bx) in b.state.boxes.iter().zip(&b.boxes) {
             backend.add_font(&*child, &bx.style, metrics, font);
         }
+        // The host draws a joined word as one text, so it is measured as one: its letters have other widths then.
+        let as_one = !b.state.measured_apart;
+        let mut joined = joined.iter().filter(|_| as_one).peekable();
+        let mut whole = String::new();
+        let apart = Advances::default();
+        let seams = InlineParagraph::seams(&apart, &b.items, &b.boxes, levels.as_deref());
+        let mut seams = seams.filter(|_| moves_letters).peekable();
         for (i, item) in b.items.iter().enumerate() {
             match item {
                 // One unit each: `append` takes its place in `levels` from the count of widths.
                 InlineItem::Atomic { .. } | InlineItem::Break { .. } => backend.widths.push(0.),
                 InlineItem::Text { text, .. } => {
+                    let mut text = text.as_str();
+                    if let Some(texts) = joined.peek().filter(|texts| texts.contains(&i)) {
+                        whole.push_str(text);
+                        if i < *texts.end() {
+                            continue;
+                        }
+                        joined.next();
+                        text = &whole;
+                    }
                     let run = b.state.runs.partition_point(|r| r.item < i);
-                    backend.append(&*b.state.runs[run].node, text, levels.as_deref(), metrics, styled);
+                    let node = &*b.state.runs[run].node;
+                    let seam = seams.next_if(|seam| !text.is_empty() && seam.at == backend.widths.len());
+                    backend.append(node, text, levels.as_deref(), seam.as_ref(), metrics, styled);
+                    if let Some(seam) = seam {
+                        keep(seam.at, metrics.kerning(node, &seam, styled, None));
+                    }
+                    whole.clear();
                 }
                 InlineItem::Open(_) | InlineItem::Close(_) => {}
             }
         }
         Arc::new(backend)
     });
-    b.state.shaped = Some(InlineParagraph::with_levels(backend, b.items, b.boxes, block, levels));
+    if let Some(installed) = installed.as_deref().filter(|_| moves_letters) {
+        for seam in InlineParagraph::seams(installed, &b.items, &b.boxes, levels.as_deref()) {
+            let run = b.state.runs.partition_point(|r| r.item < seam.item);
+            keep(seam.at, metrics.kerning(&*b.state.runs[run].node, &seam, styled, Some(installed)));
+        }
+    }
+    let shaped = InlineParagraph::with_levels(backend, b.items, b.boxes, block, levels);
+    b.state.shaped = Some(shaped.with_kerning(kerning));
     b.state
 }
 

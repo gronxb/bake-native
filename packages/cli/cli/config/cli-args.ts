@@ -3,6 +3,7 @@ import { or } from '@optique/core/constructs';
 import { type Message, message } from '@optique/core/message';
 import { map, optional } from '@optique/core/modifiers';
 import { flag } from '@optique/core/primitives';
+import type { AppIds } from '../../src/app-id.ts';
 import type { ValueParser } from '@optique/core/valueparser';
 import type { BakeTarget } from '../../src/config.js';
 import { webIconPath } from '../../src/web-favicon.ts';
@@ -104,6 +105,7 @@ export function resolveStyleArg(
 /** Shared `bake.config.ts` fields forwarded into `buildTargets` / `buildNative` / `preflight`. */
 export function configBuildFields(config: LoadedConfig | null) {
   return {
+    appIds: config?.config.app as AppIds | undefined,
     androidMinSdk: config?.androidMinSdk ?? ANDROID_MIN_SDK,
     iosMinimumOSVersion: config?.iosTarget?.minimumOSVersion,
     permissions: config?.permissions,

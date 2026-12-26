@@ -10,8 +10,10 @@ export const callbacks = {
     ['applyTextExtras', '(Landroid/view/View;Ljava/lang/String;ILjava/lang/String;IF)V'],
     ['runAdvances', '(Ljava/lang/String;Ljava/lang/String;FIZZI[I)[F'],
     ['measureStyledText', '(Ljava/lang/String;Ljava/lang/String;FIZIFII)J'],
+    ['signWidth', '(Ljava/lang/String;Ljava/lang/String;FIZI)F'],
     ['styledFontMetrics', '(Ljava/lang/String;FIZI)[F'],
-    ['applyListPrepend', '(Landroid/view/View;II)V'],
+    ['appliedListRows', '(Landroid/view/View;)I'],
+    ['applyListRows', '(Landroid/view/View;I[III)V'],
     ['applyListScrollToIndex', '(Landroid/view/View;IIZ)V'],
     ['setBackgroundImage', '(Landroid/view/View;Ljava/lang/String;IIZZFFFFFFFF)V'],
     ['onMotionEnd', '(JZLjava/lang/String;D)V'],
@@ -131,8 +133,8 @@ export const operations: Operation[] = [
             ints: [
               word('run.argb'),
               small('run.weight'),
-              // Bit 0 is italic. Bits 1 and 2 are `font-synthesis`.
-              small('(run.italic | (run.synthesis << 1))'),
+              // Bit 0 is italic. Bits 1 and 2 are `font-synthesis`. Bit 3: the letters join those of the run before.
+              small('(run.italic | (run.synthesis << 1) | (u8::from(run.joins_previous) << 3))'),
               small('run.text_decoration'),
             ],
           },

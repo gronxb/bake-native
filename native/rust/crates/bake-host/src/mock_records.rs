@@ -22,6 +22,7 @@ pub struct OwnedTextRun {
     pub letter_spacing: f32,
     pub line_height: f32,
     pub synthesis: u8,
+    pub joins_previous: bool,
 }
 
 impl OwnedTextRun {
@@ -39,6 +40,7 @@ impl OwnedTextRun {
             letter_spacing: run.letter_spacing,
             line_height: run.line_height,
             synthesis: run.synthesis,
+            joins_previous: run.joins_previous,
         }
     }
 }

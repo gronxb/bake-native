@@ -350,8 +350,13 @@ class BakeViewHost(
         setListConfigImpl(view, itemCount, itemHeightDp, horizontal)
     }
 
-    @JvmName("applyListPrepend")
-    internal fun applyListPrepend(view: View, seq: Int, delta: Int) = applyListPrependImpl(view, seq, delta)
+    /** The number of the last change of the rows that this list has applied. A queued one does not count. */
+    @JvmName("appliedListRows")
+    internal fun appliedListRows(view: View): Int = (view as? BakeRecyclerList)?.appliedRows ?: 0
+
+    @JvmName("applyListRows")
+    internal fun applyListRows(view: View, seq: Int, edits: IntArray, oldRow: Int, newRow: Int) =
+        applyListRowsImpl(view, BakeListRows(seq, edits, oldRow, newRow))
 
     @JvmName("applyListScrollToIndex")
     internal fun applyListScrollToIndex(view: View, seq: Int, index: Int, animated: Boolean) = applyListScrollToIndexImpl(view, seq, index, animated)
@@ -425,6 +430,10 @@ class BakeViewHost(
     ): Long = measurer.measureStyled(
         fontFamilyCsv, text, fontSizeDp, weight, italic, maxLines, maxWidthDp, fontSynthesis, fontVariantNumeric,
     )
+
+    private fun signWidth(
+        fontFamilyCsv: String, sign: String, fontSizeDp: Float, weight: Int, italic: Boolean, fontVariantNumeric: Int,
+    ): Float = measurer.signWidth(fontFamilyCsv, sign, fontSizeDp, weight, italic, fontVariantNumeric)
 
     private fun styledFontMetrics(
         fontFamilyCsv: String, fontSizeDp: Float, weight: Int, italic: Boolean, fontSynthesis: Int,

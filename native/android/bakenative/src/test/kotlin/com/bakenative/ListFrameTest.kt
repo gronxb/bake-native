@@ -44,7 +44,7 @@ class ListFrameTest {
         list.queueScrollToIndex(1, 5, false)
         list.queueScrollTo(50f, 0f, false)
         list.queueListConfig(20, 50f, true)
-        list.queuePrepend(1, 3)
+        list.queueRows(BakeListRows(1, intArrayOf(0, 0, 3), BakeListRows.AT_START, BakeListRows.AT_START))
         list.queueListFlags(LIST_FLAG_DYNAMIC_HEIGHT)
         list.applyFrameDeferred(0, 0, width, height)
         list.flushPendingUpdates()
@@ -56,7 +56,7 @@ class ListFrameTest {
 
         list.flushPendingUpdates()
         assertEquals(100f, list.currentScrollOffsetDp().first, 1f)
-        list.queuePrepend(1, 3)
+        list.queueRows(BakeListRows(1, intArrayOf(0, 0, 3), BakeListRows.AT_START, BakeListRows.AT_START))
         list.queueScrollToIndex(2, 7, false)
         list.flushPendingUpdates()
         assertEquals(20, list.metrics.itemCount)
