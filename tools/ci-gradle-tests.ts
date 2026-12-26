@@ -79,6 +79,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const [root, ...expected] = process.argv.slice(2);
   if (!root || !expected.length)
     throw new Error('usage: node tools/ci-gradle-tests.ts <gradle root> <:module:task>...');
+  // PROBE, never merge: the live heap by class, and what the tests print about loops.
+  const heap = join(resolve(root), 'bakenative/build/heap-probe.log');
+  console.log(existsSync(heap) ? readFileSync(heap, 'utf8') : 'PROBE: no heap-probe.log');
+  const reports = join(resolve(root), 'bakenative/build/test-results/testDebugUnitTest');
+  for (const f of existsSync(reports) ? readdirSync(reports) : [])
+    if (f.endsWith('.xml'))
+      for (const [line] of readFileSync(join(reports, f), 'utf8').matchAll(/PROBE .*/g)) console.log(line);
   const all = readTasks(resolve(root));
   console.log(lines(all).join('\n'));
   const wrong = problems(expected, all);
