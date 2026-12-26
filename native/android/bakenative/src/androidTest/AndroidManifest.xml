@@ -24,5 +24,13 @@
             android:name="com.bakenative.ComposeTestActivity"
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+        <!-- In a process of its own: the system counts the process of the tests as visible to the user. -->
+        <activity
+            android:name="com.bakenative.MemoryPageActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":page"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
     </application>
 </manifest>
