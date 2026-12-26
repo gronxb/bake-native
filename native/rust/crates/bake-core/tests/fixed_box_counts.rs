@@ -17,8 +17,10 @@ unsafe fn node(doc: &mut Doc, parent: *mut Node, tag: Tag, style: &str) -> *mut 
     n
 }
 
+/// Of all `texts`, the host measured `measured` and the cache answered `cached` questions, those of a layout too. The
+/// last layout answered for the rest.
 #[derive(Debug, PartialEq)]
-struct Counts { texts: usize, layouts: u64, measured: usize }
+struct Counts { texts: usize, layouts: u64, measured: usize, cached: u64 }
 
 /// Writes `words(update)` to the texts of a list of `rows`, `height` px high, and commits, as often as `UPDATES` says.
 unsafe fn count<const N: usize>(height: u32, rows: usize, styles: [&str; N], words: impl Fn(usize, usize) -> [String; N]) -> Counts {
@@ -35,7 +37,7 @@ unsafe fn count<const N: usize>(height: u32, rows: usize, styles: [&str; N], wor
         texts.push(cells);
     }
     doc.commit(390., 844.);
-    let layouts = doc.layout_runs;
+    let (layouts, hits) = (doc.layout_runs, doc.text_cache.stats().hits);
     doc.host.calls.clear();
     for update in 1..=UPDATES {
         for (row, cells) in texts.iter().enumerate() {
@@ -50,6 +52,7 @@ unsafe fn count<const N: usize>(height: u32, rows: usize, styles: [&str; N], wor
         texts: calls(|call| matches!(call, HostCall::SetText { .. })),
         layouts: doc.layout_runs - layouts,
         measured: calls(|call| matches!(call, HostCall::MeasureText { .. })),
+        cached: doc.text_cache.stats().hits - hits,
     }
 }
 
@@ -58,7 +61,7 @@ fn a_counter_that_fits_runs_no_layout() {
     let style = "font-size: 16px; line-height: 20px; width: 104px; height: 20px";
     let counts = unsafe { count(800, 1, [style], |update, _| [format!("{update}")]) };
     println!("counter that fits: {counts:?}");
-    assert_eq!(counts, Counts { texts: UPDATES, layouts: 0, measured: 0 });
+    assert_eq!(counts, Counts { texts: UPDATES, layouts: 0, measured: 0, cached: 0 });
 }
 
 /// The box around it is so low that more lines could change what it scrolls, so each text is measured. Not one of two
@@ -68,7 +71,7 @@ fn a_counter_at_the_end_of_the_content_runs_no_layout() {
     let style = "font-size: 16px; line-height: 20px; width: 104px; height: 20px";
     let counts = unsafe { count(64, 1, [style], |update, _| [format!("{update}")]) };
     println!("counter at the end of the content: {counts:?}");
-    assert_eq!(counts, Counts { texts: UPDATES, layouts: 0, measured: UPDATES - 99 });
+    assert_eq!(counts, Counts { texts: UPDATES, layouts: 0, measured: UPDATES - 99, cached: 0 });
 }
 
 #[test]
@@ -93,5 +96,5 @@ fn the_quotes_of_a_coin_list_run_no_layout() {
     };
     let counts = unsafe { count(800, 4, [price, badge], words) };
     println!("coin list, 4 rows: {counts:?}");
-    assert_eq!((counts.layouts, counts.measured), (0, 0));
+    assert_eq!((counts.layouts, counts.measured, counts.cached), (0, 0, 0));
 }

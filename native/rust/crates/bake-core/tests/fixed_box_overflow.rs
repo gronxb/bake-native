@@ -219,3 +219,30 @@ fn a_text_that_ended_inside_counts_in_the_next_layout() {
         assert_eq!((page.range(), page.limit()), (new.range(), new.limit()));
     }
 }
+
+/// The same when the box itself moves down, to where its end is the end of the content.
+#[test]
+fn a_text_that_ended_inside_counts_when_its_box_moves_down() {
+    unsafe {
+        let page = |words, above| {
+            let mut page = Page::of(Place::Flow(LINES), words, 16.);
+            node(&mut page.doc, page.scroll, Tag::View, "position: absolute; top: 0; width: 10px; height: 600px");
+            let spacer = page.doc.create_node(Tag::View);
+            page.doc.insert_node(page.scroll, spacer, page.text);
+            page.doc.set_attr(spacer, "style", Some(above));
+            page.doc.commit(300., 100.);
+            (page, spacer)
+        };
+        let (near, far) = ("height: 10px; flex-shrink: 0", "height: 700px; flex-shrink: 0");
+        let words = "one two three four five";
+        let (mut moved, spacer) = page("one", near);
+        let (runs, measured) = (moved.doc.layout_runs, moved.measured());
+        moved.write(words);
+        assert_eq!((moved.doc.layout_runs, moved.measured()), (runs, measured), "SETUP: the text ends inside");
+        moved.doc.set_attr(spacer, "style", Some(far));
+        moved.doc.commit(300., 100.);
+        let new = page(words, far).0;
+        assert_ne!(new.range(), page("one", far).0.range(), "SETUP: the new text runs out");
+        assert_eq!((moved.range(), moved.limit()), (new.range(), new.limit()));
+    }
+}
