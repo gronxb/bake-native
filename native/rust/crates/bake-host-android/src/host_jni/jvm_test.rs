@@ -355,6 +355,7 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
         crate::batch::tests::builtins::check(&batches);
         check_direct_reuse(&mut env, &host, &mut inst);
         check_order_commit(&mut env, &host, &mut inst);
+        check_page_height_after_a_reset(&mut env, &host, &mut inst);
     }
     check_holds(&mut env, &host);
     check_locale_of_a_closed_root(&mut env, &host);
@@ -586,6 +587,29 @@ fn check_direct_reuse(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirect
         sink.flush_batch(&input);
     });
     assert!(totals[500] - totals[499] >= 24, "the planted array was not counted");
+}
+
+/// A reload makes a new document, and the host forgets the old height. The same page has to tell it again.
+unsafe fn check_page_height_after_a_reset(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirectInstance) {
+    unsafe {
+        for time in ["first", "after a reset"] {
+            inst.reset_document(env).unwrap();
+            let doc = &mut inst.doc;
+            let line = doc.create_baked_node(Tag::View);
+            doc.set_attr(line, "style", Some("height:40px;flex-shrink:0"));
+            doc.insert_node(doc.root, line, null_mut());
+            doc.commit(320., 480.);
+            let heights: Vec<_> = decode_packed_batch(&batch(env, host))
+                .iter()
+                .filter_map(|op| match op {
+                    HostCall::SetPageHeight { height, .. } => Some(*height),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(heights, [40.], "{time}");
+        }
+        inst.reset_document(env).unwrap();
+    }
 }
 
 /// A commit that changes the `order` of a wrapper moves the box painted out of it too. Both are moves

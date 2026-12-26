@@ -58,6 +58,13 @@ fn advance(text: &str, font_size: f32, weight: u16) -> f32 {
         .iter()
         .find(|(t, fs, w, _)| *t == text && *fs == font_size && *w == weight)
         .map(|a| a.3)
+        // Two letters that a seam asks for. A space that is listed must not look like kerning beside another letter.
+        .or_else(|| {
+            let mut letters = text.char_indices();
+            let (_, (at, _)) = (letters.next()?, letters.next()?);
+            let pair = letters.next().is_none() && text.contains(' ');
+            pair.then(|| advance(&text[..at], font_size, weight) + advance(&text[at..], font_size, weight))
+        })
         .unwrap_or_else(|| text.chars().count() as f32 * font_size * 0.6)
 }
 

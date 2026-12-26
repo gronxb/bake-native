@@ -1448,11 +1448,55 @@
       "bundle": "color-scheme"
     },
     {
+      "id": "nested-press",
+      "renderer": "octane",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 116,
+      "title": "Button in a row",
+      "description": "A button in a row that is a button keeps its press from the row (tests/e2e/scenarios/nested-press)",
+      "example": "tests/nested-press/octane",
+      "bundle": "nested-press"
+    },
+    {
+      "id": "nested-press",
+      "renderer": "react",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 117,
+      "title": "Button in a row",
+      "description": "A button in a row that is a button keeps its press from the row (tests/e2e/scenarios/nested-press)",
+      "example": "tests/nested-press/react",
+      "bundle": "nested-press"
+    },
+    {
+      "id": "list-place",
+      "renderer": "octane",
+      "category": "layout",
+      "section": "screen",
+      "order": 118,
+      "title": "List keeps its place",
+      "description": "Rows come and go above the screen of a chat and of a feed (tests/e2e/scenarios/list-place)",
+      "example": "tests/list-place/octane",
+      "bundle": "list-place"
+    },
+    {
+      "id": "list-place",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 119,
+      "title": "List keeps its place",
+      "description": "Rows come and go above the screen of a chat and of a feed (tests/e2e/scenarios/list-place)",
+      "example": "tests/list-place/react",
+      "bundle": "list-place"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 116,
+      "order": 120,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
