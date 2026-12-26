@@ -4,6 +4,7 @@
 //! box. The line breakers of the hosts cut it instead, and take a width of 0 for no width at all. So the core
 //! breaks these lines itself and sends the hosts finished pieces, as it does for a text with inline boxes.
 //! Every other text stays with its host.
+use super::fixed_text::has_fixed_size;
 use super::measurement::Measurement;
 use super::text::each_token;
 use super::text_measure::widest_token;
@@ -33,10 +34,17 @@ pub(super) fn fits(n: &Node, width: f32) {
 
 /// Whether a word of `text` does not fit in `width`, for a text that does not fit on one line there. Most texts have no
 /// word that could be too wide: they cost no measure and no allocation. Any other word is measured, so the answer is exact.
+///
+/// Known limit: in a box of fixed width and height the host breaks the lines, also inside a word (#702). A new text there runs
+/// no layout (`fixed_text`), so nobody measures its words. The first text of such a box has to look like any later one.
+/// Only without a width does the core break these lines, as no host can.
 pub(super) unsafe fn settle<H: NativeHostConfig>(
     n: &Node, text: &str, width: f32, metrics: &mut Measurement<'_, H>, styled: Option<StyledMeasureFn>,
     measure: &impl Fn(&mut Measurement<'_, H>, &str, f32, u8) -> (f32, f32),
 ) -> bool {
+    if has_fixed_size(n) {
+        return false;
+    }
     let (i, dpr) = (&n.computed.inherited, metrics.dpr);
     let char_width = |w| CharWidth::new(i.font_size, w, i.letter_spacing);
     // "W" is asked only for a word that fits at 1 em, and once for each font.
@@ -137,8 +145,8 @@ unsafe fn state(ptr: *mut Node) {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// Decides for the final box who breaks the lines of a text, the core or its host. A box with a fixed width
-    /// and height is never measured, so only a width of 0 is known to be too narrow there.
+    /// Decides for the final box who breaks the lines of a text, the core or its host. In a box of fixed width and height
+    /// that is the core only at a width of 0, see [`settle`].
     pub(super) unsafe fn settle_narrow_text(&mut self, node: *mut Node, vk: u32, frame: Frame, dirty: &mut u16) {
         if (*node).paragraph.as_ref().is_some_and(|p| !p.plain) {
             return;
@@ -151,7 +159,7 @@ impl<H: NativeHostConfig> Doc<H> {
             && {
                 let [_, right, _, left] = self.text_insets(node);
                 let width = (frame.w - left - right).max(0.);
-                width == 0. || is_narrow(width, n.narrow_below.get(), self.dpr)
+                width == 0. || (!has_fixed_size(n) && is_narrow(width, n.narrow_below.get(), self.dpr))
             };
         if narrow {
             state(node);
