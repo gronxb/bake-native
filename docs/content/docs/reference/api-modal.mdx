@@ -131,9 +131,9 @@ To block the page too, set [`inert`](https://developer.mozilla.org/en-US/docs/We
 interface Page {
   querySelectorAll(selector: string): Iterable<{ inert: boolean }>;
 }
-const page = document as unknown as Page;
 
 export function blockPage(blocked: boolean) {
+  const page = document as unknown as Page;
   // The elements beside your app. Change the selector to match your page.
   for (const element of page.querySelectorAll('body > header, body > nav')) {
     element.inert = blocked; // [!code ++]
