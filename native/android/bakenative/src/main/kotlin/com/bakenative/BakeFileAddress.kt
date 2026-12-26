@@ -44,17 +44,21 @@ object BakeFileAddress {
         val path = address.substring(pathStart(address))
         if ('%' !in path && "/." !in path && '|' !in path) return path
         val names = ArrayList<String>()
+        var drive = false
         val segments = path.substring(1).split('/')
         segments.forEachIndexed { i, segment ->
             // The URL standard finds the dots before it decodes a name.
             val dots = if ('%' in segment) segment.replace("%2E", ".", ignoreCase = true) else segment
             when {
                 dots == "." || dots == ".." -> {
-                    val keepsDrive = names.size == 1 && isDrive(names[0])
-                    if (dots.length == 2 && names.isNotEmpty() && !keepsDrive) names.removeAt(names.lastIndex)
+                    val keeps = if (drive) 1 else 0
+                    if (dots.length == 2 && names.size > keeps) names.removeAt(names.lastIndex)
                     if (i == segments.lastIndex) names.add("")
                 }
-                names.isEmpty() && isDrive(segment) -> names.add("${segment[0]}:")
+                names.isEmpty() && isDrive(segment) -> {
+                    names.add("${segment[0]}:")
+                    drive = true
+                }
                 else -> names.add(decode(segment))
             }
         }
@@ -127,7 +131,7 @@ object BakeFileAddress {
         return slash
     }
 
-    /** The URL standard keeps a first name like `C:` on every system. */
+    /** The URL standard keeps a first name like `C:` on every system, but not one with a `%` code, like `C%3A`. */
     private fun isDrive(name: String): Boolean =
         name.length == 2 && (name[0] in 'a'..'z' || name[0] in 'A'..'Z') && (name[1] == ':' || name[1] == '|')
 

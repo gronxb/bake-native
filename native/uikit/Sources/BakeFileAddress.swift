@@ -52,15 +52,17 @@ public enum BakeFileAddress {
     if let last = rest.last, last <= 0x20 { throw Refused("write a space at the end as %20") }
 
     var names: [[UInt8]] = []
+    var drive = false
     let segments = try pathPart(of: rest).split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).dropFirst()
     for (index, segment) in zip(segments.indices, segments) {
       // The URL standard finds the dots before it decodes a name.
       let dots = String(decoding: segment, as: UTF8.self).replacingOccurrences(of: "%2E", with: ".", options: .caseInsensitive)
       if dots == "." || dots == ".." {
-        if dots == "..", !(names.count == 1 && isDrive(names[0])) { _ = names.popLast() }
+        if dots == "..", names.count > (drive ? 1 : 0) { names.removeLast() }
         if index == segments.endIndex - 1 { names.append([]) }
       } else if names.isEmpty, isDrive(Array(segment)) {
         names.append([segment.first!, UInt8(ascii: ":")])
+        drive = true
       } else {
         names.append(try decode(segment))
       }
@@ -118,7 +120,7 @@ public enum BakeFileAddress {
     return path
   }
 
-  /// The URL standard keeps a first name like `C:` on every system.
+  /// The URL standard keeps a first name like `C:` on every system, but not one with a `%` code, like `C%3A`.
   private static func isDrive(_ name: [UInt8]) -> Bool {
     name.count == 2 && (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(name[0] | 0x20)
       && (name[1] == UInt8(ascii: ":") || name[1] == UInt8(ascii: "|"))

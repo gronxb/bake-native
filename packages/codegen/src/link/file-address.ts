@@ -55,15 +55,17 @@ public enum BakeFileAddress {
     if let last = rest.last, last <= 0x20 { throw Refused("write a space at the end as %20") }
 
     var names: [[UInt8]] = []
+    var drive = false
     let segments = try pathPart(of: rest).split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).dropFirst()
     for (index, segment) in zip(segments.indices, segments) {
       // The URL standard finds the dots before it decodes a name.
       let dots = String(decoding: segment, as: UTF8.self).replacingOccurrences(of: "%2E", with: ".", options: .caseInsensitive)
       if dots == "." || dots == ".." {
-        if dots == "..", !(names.count == 1 && isDrive(names[0])) { _ = names.popLast() }
+        if dots == "..", names.count > (drive ? 1 : 0) { names.removeLast() }
         if index == segments.endIndex - 1 { names.append([]) }
       } else if names.isEmpty, isDrive(Array(segment)) {
         names.append([segment.first!, UInt8(ascii: ":")])
+        drive = true
       } else {
         names.append(try decode(segment))
       }
@@ -121,7 +123,7 @@ public enum BakeFileAddress {
     return path
   }
 
-  /// The URL standard keeps a first name like \`C:\` on every system.
+  /// The URL standard keeps a first name like \`C:\` on every system, but not one with a \`%\` code, like \`C%3A\`.
   private static func isDrive(_ name: [UInt8]) -> Bool {
     name.count == 2 && (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(name[0] | 0x20)
       && (name[1] == UInt8(ascii: ":") || name[1] == UInt8(ascii: "|"))
@@ -233,28 +235,33 @@ fn has_dot_segment(path: &str) -> bool {
 
 fn resolve(path: &str, windows: bool) -> Result<String, &'static str> {
     let mut names: Vec<Cow<'_, str>> = Vec::new();
+    // The URL standard keeps a first name like \`C:\` on every system, but not one with a \`%\` code, like \`C%3A\`.
+    let mut drive = false;
     let mut segments = path[1..].split('/').peekable();
     while let Some(segment) = segments.next() {
         // The URL standard finds the dots before it decodes a name.
         let dots = if segment.contains('%') { Cow::Owned(segment.replace("%2E", ".").replace("%2e", ".")) } else { Cow::Borrowed(segment) };
         match &*dots {
             "." | ".." => {
-                let keeps_drive = names.len() == 1 && is_drive(&names[0]);
-                if dots.len() == 2 && !keeps_drive {
+                if dots.len() == 2 && names.len() > usize::from(drive) {
                     names.pop();
                 }
                 if segments.peek().is_none() {
                     names.push(Cow::Borrowed(""));
                 }
             }
-            _ if names.is_empty() && is_drive(segment) => names.push(Cow::Owned(format!("{}:", &segment[..1]))),
+            _ if names.is_empty() && is_drive(segment) => {
+                names.push(Cow::Owned(format!("{}:", &segment[..1])));
+                drive = true;
+            }
             _ => names.push(decode(segment, windows)?),
         }
     }
     if !windows {
         return Ok(format!("/{}", names.join("/")));
     }
-    if names.len() < 2 || !is_drive(&names[0]) {
+    // \`C%3A\` names the drive for Windows itself, \`C%7C\` is no name there.
+    if names.len() < 2 || !is_drive(&names[0]) || names[0].ends_with('|') {
         return Err("write the drive, as in file:///C:/");
     }
     Ok(names.join("\\\\"))

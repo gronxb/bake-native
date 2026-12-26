@@ -70,28 +70,33 @@ fn has_dot_segment(path: &str) -> bool {
 
 fn resolve(path: &str, windows: bool) -> Result<String, &'static str> {
     let mut names: Vec<Cow<'_, str>> = Vec::new();
+    // The URL standard keeps a first name like `C:` on every system, but not one with a `%` code, like `C%3A`.
+    let mut drive = false;
     let mut segments = path[1..].split('/').peekable();
     while let Some(segment) = segments.next() {
         // The URL standard finds the dots before it decodes a name.
         let dots = if segment.contains('%') { Cow::Owned(segment.replace("%2E", ".").replace("%2e", ".")) } else { Cow::Borrowed(segment) };
         match &*dots {
             "." | ".." => {
-                let keeps_drive = names.len() == 1 && is_drive(&names[0]);
-                if dots.len() == 2 && !keeps_drive {
+                if dots.len() == 2 && names.len() > usize::from(drive) {
                     names.pop();
                 }
                 if segments.peek().is_none() {
                     names.push(Cow::Borrowed(""));
                 }
             }
-            _ if names.is_empty() && is_drive(segment) => names.push(Cow::Owned(format!("{}:", &segment[..1]))),
+            _ if names.is_empty() && is_drive(segment) => {
+                names.push(Cow::Owned(format!("{}:", &segment[..1])));
+                drive = true;
+            }
             _ => names.push(decode(segment, windows)?),
         }
     }
     if !windows {
         return Ok(format!("/{}", names.join("/")));
     }
-    if names.len() < 2 || !is_drive(&names[0]) {
+    // `C%3A` names the drive for Windows itself, `C%7C` is no name there.
+    if names.len() < 2 || !is_drive(&names[0]) || names[0].ends_with('|') {
         return Err("write the drive, as in file:///C:/");
     }
     Ok(names.join("\\"))
