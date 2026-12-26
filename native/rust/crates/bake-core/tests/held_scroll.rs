@@ -97,6 +97,39 @@ fn only_the_layout_moves_a_held_view() {
     }
 }
 
+/// Its content got so short that it stands at (0, 0), and then long again. The view and the mark stay until `overflow`
+/// changes, so at no time a finger scrolls a hidden view.
+#[test]
+fn a_held_view_that_came_to_its_start_is_held_until_its_overflow_changes() {
+    unsafe {
+        let mut page = Page::new();
+        page.doc.set_scroll_offset(page.scroll, AT.0, AT.1);
+        let before = page.view().0;
+        page.overflow("hidden");
+        let commits: [(&str, u32, u32); 4] = [("short", 200, 50), ("still short", 199, 50), ("long", 500, 400), ("longer", 500, 500)];
+        for (name, width, height) in commits {
+            let style = format!("width:{width}px;height:{height}px;flex-shrink:0");
+            page.doc.set_attr(page.content, "style", Some(&style));
+            // A change of the box itself, so that each commit visits it.
+            page.doc.set_attr(page.scroll, "aria-label", Some(name));
+            page.doc.commit(390., 844.);
+            assert_eq!((page.view().0, page.view().1.kind), (before, HostNodeKind::ScrollView), "{name}: the same view");
+            assert_eq!((page.is_held(), page.offset()), (true, (0., 0.)), "{name}");
+        }
+        page.told();
+        page.doc.scroll_to(page.scroll, 0., 40., false);
+        assert_eq!((page.offset(), page.told()), ((0., 0.), vec![]), "the app does not scroll it either");
+        page.overflow("auto");
+        assert_eq!((page.view().0, page.is_held(), page.offset()), (before, false, (0., 0.)), "auto");
+        page.doc.scroll_to(page.scroll, 0., 40., false);
+        assert_eq!(page.offset(), (0., 40.), "it scrolls again");
+        for (overflow, kind) in [("visible", HostNodeKind::View), ("hidden", HostNodeKind::ScrollView)] {
+            page.overflow(overflow);
+            assert_eq!((page.view().1.kind, page.is_held()), (kind, overflow == "hidden"), "{overflow}");
+        }
+    }
+}
+
 /// A view that comes from `visible` has a new native view, which has to be told.
 #[test]
 fn a_view_that_is_hidden_after_it_was_visible_stands_at_its_offset() {

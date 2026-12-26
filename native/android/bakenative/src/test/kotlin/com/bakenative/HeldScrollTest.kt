@@ -110,4 +110,20 @@ class HeldScrollTest {
         touch(300f to 80f)
         assertEquals(listOf(1L to "press"), events)
     }
+
+    /** Only a dialog locks the page. A commit that changes the handlers of the page does not open it, and it takes no press. */
+    @Test
+    fun aPageThatIsLockedByADialogStaysLocked() {
+        show()
+        host.rootViewProvider = { scroll }
+        scroll.scrollLocked = true
+        for (mask in listOf(HANDLER_PRESS, HANDLER_PRESS or held, 0)) {
+            host.setHandlers(scroll, 1L, mask)
+            assertTrue("handlers $mask", scroll.scrollLocked)
+            touch(300f to 80f)
+            drag()
+            assertEquals(400, scroll.scrollY)
+        }
+        assertEquals(emptyList<Pair<Long, String>>(), events)
+    }
 }
