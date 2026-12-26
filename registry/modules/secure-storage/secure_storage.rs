@@ -9,7 +9,7 @@
 // What a credential cannot hold is in a file of this app, encrypted for the user (CryptProtectData): a value above
 // 2560 bytes, and a key whose name another key has already taken, because Credential Manager takes `Token` and `token`
 // for one name. One rule makes every order of the steps safe: the file, when it is there, is the value.
-// That holds for the calls of one process: two processes of one app can meet between two steps.
+// Writes of all processes of the app take turns. Only a read during a write of another process can find neither place.
 
 use crate::secure_storage_spec::*;
 use bake_runtime::app_directories::{APP_ID, AppDirectories};
@@ -46,6 +46,9 @@ trait Machine {
     fn put_part(&self, file: &str) -> Result<(), String>;
     fn delete_file(&self, file: &str) -> Result<(), String>;
 
+    /// Until the file is dropped, no other process of this app writes. None where the lock cannot be had: that stops
+    /// no write, because most apps are one process.
+    fn lock(&self) -> Option<fs::File>;
     /// How many values went from their credential into a file.
     fn moved(&self) -> &AtomicUsize;
 }
@@ -105,6 +108,7 @@ fn get(m: &impl Machine, name: &str) -> Result<Option<Vec<u8>>, String> {
 
 fn set(m: &impl Machine, name: &str, value: &[u8]) -> Result<(), String> {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let _alone = m.lock();
     let file = file_name(m, name)?;
     let now = credential(m, name)?;
     if value.len() <= MAX_BLOB && !matches!(now, Credential::Taken) {
@@ -126,6 +130,7 @@ fn set(m: &impl Machine, name: &str, value: &[u8]) -> Result<(), String> {
 
 fn delete(m: &impl Machine, name: &str) -> Result<(), String> {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let _alone = m.lock();
     let file = file_name(m, name)?;
     // The credential goes first: without the file, an older value in it would come back.
     if matches!(credential(m, name)?, Credential::Own(_)) {
@@ -186,6 +191,14 @@ impl Windows {
 }
 
 impl Machine for Windows {
+    fn lock(&self) -> Option<fs::File> {
+        let folder = self.folder.as_ref()?;
+        fs::create_dir_all(folder).ok()?;
+        let file = fs::File::create(folder.join("lock")).ok()?;
+        file.lock().ok()?;
+        Some(file)
+    }
+
     fn moved(&self) -> &AtomicUsize {
         static MOVED: AtomicUsize = AtomicUsize::new(0);
         &MOVED
@@ -520,6 +533,11 @@ mod tests {
     }
 
     impl Machine for Memory {
+        fn lock(&self) -> Option<fs::File> {
+            self.meet("lock");
+            None
+        }
+
         fn moved(&self) -> &AtomicUsize {
             &self.moved
         }
@@ -643,6 +661,28 @@ mod tests {
             m.between.replace(Some(("read_credential", Box::new(move |m| set(m, "s/k", value.as_bytes()).unwrap()))));
             assert_eq!(text(&m, "s/k"), Some(new));
             assert!(m.between.borrow().is_none());
+        }
+    }
+
+    /// Two processes that write one key could otherwise each take away what the other wrote.
+    #[test]
+    fn writes_of_two_processes_take_turns() {
+        let folder = std::env::temp_dir().join(format!("bakenative-secrets-lock-{}", std::process::id()));
+        let w = Windows { folder: Some(folder.join("deep")) };
+        let other = || fs::File::create(folder.join("deep").join("lock")).unwrap().try_lock().is_ok();
+        let held = w.lock().unwrap();
+        assert!(!other(), "another process writes at the same time");
+        drop(held);
+        assert!(other());
+        fs::remove_dir_all(folder).unwrap();
+        assert!(Windows { folder: None }.lock().is_none());
+
+        // Both writes ask for it before they look at anything.
+        for work in [|m: &Memory| set(m, "s/k", &[b'x'; 3000]), |m: &Memory| delete(m, "s/k")] {
+            let m = Memory::default();
+            m.between.replace(Some(("lock", Box::new(|m| m.write_credential("s/k", b"of another process").unwrap()))));
+            work(&m).unwrap();
+            assert!(m.between.borrow().is_none() && m.credentials.borrow().is_empty());
         }
     }
 
