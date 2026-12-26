@@ -17,6 +17,7 @@ mod computed_style;
 mod dump_paints;
 mod field_line;
 pub use field_line::FieldLineBox;
+pub(crate) use field_line::css_line_height as field_css_line_height;
 mod fixed_text;
 mod font_cache;
 mod font_metrics;

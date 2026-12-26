@@ -233,7 +233,8 @@ where
                     height: known_dims.height.unwrap_or(grid.measured(lh * rows as f32)),
                 };
             }
-            let need_h = known_dims.height.is_none() && node.computed.inherited.line_height <= 0.0;
+            let css_line = crate::doc::field_css_line_height(node, env.dpr);
+            let need_h = known_dims.height.is_none() && css_line.is_none();
             let (measured_w, measured_h) = if known_dims.width.is_none() || need_h {
                 let width_mode = match known_dims.width {
                     Some(w) => MeasureWidth::Definite(grid.css(w)),
@@ -243,11 +244,7 @@ where
             } else {
                 (0.0, 0.0)
             };
-            let lh = if node.computed.inherited.line_height > 0.0 {
-                node.computed.inherited.line_height
-            } else {
-                measured_h
-            };
+            let lh = css_line.unwrap_or(measured_h);
             // `measure` already estimates the width when the host measures no text, so 0 is a
             // real answer here (a `letter-spacing` that cancels the width of '0').
             return Size {

@@ -18,7 +18,7 @@ pub struct FieldLineBox {
 /// A `<textarea>` uses every one. An `<input>` does what Chromium does (159.0.8154.6): it takes the normal line when its
 /// property `height` is a length or a percentage, whatever height layout then gives it, and also when the `line-height`
 /// is, in whole device px, not above the font size.
-pub(super) fn css_line_height(n: &Node, dpr: f32) -> Option<f32> {
+pub(crate) fn css_line_height(n: &Node, dpr: f32) -> Option<f32> {
     let font = &n.computed.inherited;
     let css = (font.line_height > 0.0).then_some(font.line_height)?;
     let one_line = n.control.as_ref().is_some_and(|c| c.kind == ControlKind::TextInput);
@@ -26,6 +26,7 @@ pub(super) fn css_line_height(n: &Node, dpr: f32) -> Option<f32> {
 }
 
 fn is_above(line_height: f32, font_size: f32, dpr: f32) -> bool {
+    let dpr = if dpr > 0.0 && dpr.is_finite() { dpr } else { 1.0 };
     // A whole number of device px that `f32` holds as a little less is still that number.
     (line_height * dpr + 1e-3).floor() > (font_size * dpr).round()
 }
