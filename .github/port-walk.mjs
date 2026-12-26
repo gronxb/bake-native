@@ -490,10 +490,22 @@ async function walk() {
       const each = nodes
         .filter((node) => sent(node))
         .map((node) => `${Math.round(node.y - frame.y)}+${Math.round(node.h)} ${node.name.slice(0, 7)}`);
-      return `${passed} ms: ${[...new Set(each)].join(', ')}`;
+      return `at ${before % 1_000_000}, ${passed} ms: ${[...new Set(each)].join(', ')}`;
     };
+    const logged = fs.statSync(log).size;
+    // What the list wrote since then (the probe of port-build.sh): times, offsets and heights.
+    const probes = () =>
+      fs
+        .readFileSync(log)
+        .subarray(logged)
+        .toString()
+        .split('\n')
+        .filter((line) => line.includes('PROBE'))
+        .map((line) => line.slice(line.indexOf('PROBE') + 6).trim());
     const trail = [await places()];
     if (!(await reach(mac ? 200 : 240, 40, there, trail, places))) {
+      const first = probes();
+      say(`SEEN 16, the list's own values, ${first.length} lines: ${first.slice(0, 80).join(' | ')}`);
       await toEnd(5000).catch(() => {});
       await wheel(700, mac ? -4000 : -4800, 3);
       const slow = [await places()];
