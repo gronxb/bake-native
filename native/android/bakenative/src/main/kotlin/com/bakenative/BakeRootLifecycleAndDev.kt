@@ -166,6 +166,7 @@ internal fun BakeNativeRootView.sendHostEventValueImpl(name: String, payload: An
         devState.pendingHostEvents.enqueue(name, payload)
         return
     }
+    if (heldUntilTheBatchEnds { sendHostEventValueImpl(name, payload) }) return
     jniDispatchHostEvent(h, name, payload)
     onAfterNativeMutation()
 }
