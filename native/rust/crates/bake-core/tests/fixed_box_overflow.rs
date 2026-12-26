@@ -1,0 +1,201 @@
+//! A text with a fixed width and height can be larger than its box. The box keeps its size, but what runs out of it
+//! can be scrolled to (CSS Overflow 3 §2.2). So after a change of the words or of the font the scroll range and the
+//! limit of a sticky box are those of a new document with the same content (#1164).
+#![allow(unsafe_op_in_unsafe_fn)]
+
+mod support;
+use bake_core::{node::Node, style_keys::{StyleKey, UNIT_POINT}, tags::Tag};
+use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
+use std::ptr::null_mut;
+use support::{mock_doc, MockDoc as Doc};
+
+const LONG: &str = "a long text that has to wrap to many more lines than there is room for in its own small box";
+const TEXT: &str = "width: 100px; height: 20px; flex-shrink: 0";
+/// Words and a height for them: lines of 20 px, of up to ten letters each.
+const LINES: &str = "font-size: 16px; line-height: 20px; width: 100px; height: 20px; flex-shrink: 0";
+
+unsafe fn node(doc: &mut Doc, parent: *mut Node, tag: Tag, style: &str) -> *mut Node {
+    let n = doc.create_node(tag);
+    doc.insert_node(parent, n, null_mut());
+    doc.set_attr(n, "style", Some(style));
+    n
+}
+
+/// A scroll view with a sticky box and the text.
+struct Page { doc: Box<Doc>, scroll: *mut Node, sticky: *mut Node, text: *mut Node }
+
+/// Where the text is.
+#[derive(Clone, Copy, Debug)]
+enum Place {
+    /// In the flow of the scroll view.
+    Flow(&'static str),
+    /// Placed from the bottom of a turned box two levels up, with a width in percent.
+    Pinned,
+}
+
+impl Page {
+    unsafe fn new(words: &str, size: f64) -> Self {
+        Self::of(Place::Flow(TEXT), words, size)
+    }
+
+    unsafe fn of(place: Place, words: &str, size: f64) -> Self {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let scroll = node(&mut doc, root, Tag::ScrollView, "overflow: scroll; width: 200px; height: 40px; flex-shrink: 0");
+        let sticky = node(&mut doc, scroll, Tag::View, "position: sticky; top: 0; height: 10px; flex-shrink: 0");
+        let text = match place {
+            Place::Flow(style) => node(&mut doc, scroll, Tag::Text, style),
+            Place::Pinned => {
+                let turned = node(&mut doc, scroll, Tag::View, "transform: translateX(5px) rotate(10deg); height: 60px; flex-shrink: 0");
+                let inside = node(&mut doc, turned, Tag::View, "");
+                node(&mut doc, inside, Tag::Text, "position: absolute; right: 4px; bottom: 5px; width: 25%; height: 20px")
+            }
+        };
+        doc.set_text(text, words);
+        doc.set_style(scroll, StyleKey::FontSize, size, UNIT_POINT);
+        doc.commit(300., 100.);
+        Self { doc, scroll, sticky, text }
+    }
+
+    unsafe fn write(&mut self, words: &str) {
+        self.doc.set_text(self.text, words);
+        self.doc.commit(300., 100.);
+    }
+
+    fn measured(&self) -> usize {
+        self.doc.host.calls.iter().filter(|call| matches!(call, HostCall::MeasureText { .. })).count()
+    }
+
+    unsafe fn range(&self) -> (f32, f32) {
+        self.doc.node_scroll_metrics(self.scroll).1
+    }
+
+    unsafe fn limit(&self) -> f32 {
+        let id = MockHostConfig::view_from_raw((*self.sticky).view);
+        self.doc.host.views[&id].sticky.expect("a sticky box").limit_h
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Change { Words, OwnFont, InheritedFont }
+
+/// `seen` in a page that changed to a text that is too large, and in a new page with that text.
+unsafe fn after<T: PartialEq + std::fmt::Debug>(place: Place, change: Change, seen: unsafe fn(&Page) -> T) -> (T, T) {
+    let ((words, size), (new_words, new_size)) = match change {
+        Change::Words => (("a", 16.), (LONG, 16.)),
+        Change::OwnFont | Change::InheritedFont => (("some words", 8.), ("some words", 60.)),
+    };
+    let mut page = Page::of(place, words, size);
+    let before = seen(&page);
+    match change {
+        Change::Words => page.doc.set_text(page.text, new_words),
+        Change::OwnFont => page.doc.set_style(page.text, StyleKey::FontSize, new_size, UNIT_POINT),
+        Change::InheritedFont => page.doc.set_style(page.scroll, StyleKey::FontSize, new_size, UNIT_POINT),
+    }
+    page.doc.commit(300., 100.);
+    let want = seen(&Page::of(place, new_words, new_size));
+    assert_ne!(before, want, "{change:?}: the larger text has to change the answer, or this test shows nothing");
+    (seen(&page), want)
+}
+
+unsafe fn range(page: &Page) -> (f32, f32) { page.range() }
+unsafe fn limit(page: &Page) -> f32 { page.limit() }
+
+macro_rules! same_as_new {
+    ($($name:ident: $place:expr, $change:expr, $seen:expr;)*) => {$(
+        #[test]
+        fn $name() {
+            let (shows, want) = unsafe { after($place, $change, $seen) };
+            assert_eq!(shows, want);
+        }
+    )*};
+}
+
+same_as_new! {
+    other_words_change_the_scroll_range: Place::Flow(TEXT), Change::Words, range;
+    other_words_change_the_sticky_limit: Place::Flow(TEXT), Change::Words, limit;
+    an_own_font_size_changes_the_scroll_range: Place::Flow(TEXT), Change::OwnFont, range;
+    an_own_font_size_changes_the_sticky_limit: Place::Flow(TEXT), Change::OwnFont, limit;
+    an_inherited_font_size_changes_the_scroll_range: Place::Flow(TEXT), Change::InheritedFont, range;
+    an_inherited_font_size_changes_the_sticky_limit: Place::Flow(TEXT), Change::InheritedFont, limit;
+    other_words_in_a_placed_box_change_the_scroll_range: Place::Pinned, Change::Words, range;
+    other_words_in_a_placed_box_change_the_sticky_limit: Place::Pinned, Change::Words, limit;
+    an_inherited_font_size_in_a_placed_box_changes_the_scroll_range: Place::Pinned, Change::InheritedFont, range;
+}
+
+/// What the fast path is for, and what stays: the text fits before and after, so no layout runs.
+#[test]
+fn a_text_that_fits_runs_no_layout() {
+    unsafe {
+        let mut page = Page::new("12", 14.);
+        page.doc.set_text(page.text, "34");
+        assert_eq!(page.doc.commit(300., 100.).layout_ms, 0.);
+        assert_eq!(page.range(), Page::new("34", 14.).range());
+    }
+}
+
+/// More lines and fewer lines than before, all too many, and none too many again.
+#[test]
+fn a_text_that_stays_too_large_gives_its_own_range() {
+    unsafe {
+        let words = ["one", "one two three", "one two three four five six seven", "one two three four", "one", ""];
+        let mut page = Page::of(Place::Flow(LINES), words[0], 16.);
+        let mut ranges = vec![];
+        for words in words {
+            page.write(words);
+            let new = Page::of(Place::Flow(LINES), words, 16.);
+            assert_eq!((page.range(), page.limit()), (new.range(), new.limit()), "{words:?}");
+            ranges.push(page.range().1);
+        }
+        ranges.dedup();
+        assert!(ranges.len() >= 5, "each change of the lines has to change the range: {ranges:?}");
+    }
+}
+
+/// One line that is higher than its box runs out by the same 10 px whatever it says.
+#[test]
+fn a_text_that_runs_out_as_before_runs_no_layout() {
+    unsafe {
+        let style = "font-size: 16px; line-height: 30px; width: 100px; height: 20px; flex-shrink: 0";
+        let mut page = Page::of(Place::Flow(style), "12", 16.);
+        for words in ["34", "5", "678"] {
+            let runs = page.doc.layout_runs;
+            page.write(words);
+            assert_eq!(page.doc.layout_runs, runs, "{words}");
+            assert_eq!(page.range(), Page::of(Place::Flow(style), words, 16.).range(), "{words}");
+        }
+    }
+}
+
+/// The answer is kept for the layout, so a text costs one question to the host and not two.
+#[test]
+fn a_new_text_is_measured_once_with_or_without_a_layout() {
+    unsafe {
+        let mut page = Page::of(Place::Flow(LINES), "one", 16.);
+        page.write("two");
+        for (words, layouts) in [("six", 0), ("one two three four", 1), ("four five six seven", 0), ("ten", 1), ("one", 0)] {
+            let (runs, measured) = (page.doc.layout_runs, page.measured());
+            page.write(words);
+            // Words seen before are still in the cache.
+            let asked = usize::from(words != "one");
+            assert_eq!((page.doc.layout_runs - runs, page.measured() - measured), (layouts, asked), "{words}");
+        }
+    }
+}
+
+/// Nobody sees it, and showing it runs a layout.
+#[test]
+fn a_text_that_is_not_shown_is_not_measured() {
+    unsafe {
+        let mut page = Page::of(Place::Flow(LINES), "one", 16.);
+        page.doc.set_attr(page.text, "style", Some("display: none; width: 100px; height: 20px"));
+        page.doc.commit(300., 100.);
+        let (runs, measured) = (page.doc.layout_runs, page.measured());
+        page.write("one two three four five six seven");
+        assert_eq!((page.doc.layout_runs, page.measured()), (runs, measured));
+        page.doc.set_attr(page.text, "style", Some(LINES));
+        page.doc.commit(300., 100.);
+        let new = Page::of(Place::Flow(LINES), "one two three four five six seven", 16.);
+        assert_eq!((page.range(), page.limit()), (new.range(), new.limit()));
+    }
+}

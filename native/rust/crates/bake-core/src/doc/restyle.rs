@@ -354,12 +354,9 @@ impl DocCore {
                 (*node).dirty |= DIRTY_TEXT;
                 let text_metrics_changed =
                     paint::text_metrics_differ(&old_computed, &new_computed, css_diff.font_family);
-                let fixed_box = matches!(new_computed.width, Dim::Point(_) | Dim::Percent(_))
-                    && matches!(new_computed.height, Dim::Point(_));
                 if text_metrics_changed {
                     (*node).unbroken_from.set(f32::INFINITY);
-                }
-                if text_metrics_changed && !fixed_box {
+                    // Also in a fixed box: another font can run out of it by another amount.
                     self.layout.mark_dirty((*node).layout_id);
                     self.layout_state.invalidate();
                 }
