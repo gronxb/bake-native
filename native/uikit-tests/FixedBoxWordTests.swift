@@ -60,7 +60,7 @@ final class FixedBoxWordTests: XCTestCase {
       let text = try XCTUnwrap(bake_native_node_create(doc, 1))
       let css = """
         body { margin: 0 }
-        .scroll { position: absolute; left: 30px; top: 20px; width: 200px; height: 40px }
+        .scroll { position: absolute; left: 30px; top: 20px; width: 200px; height: 40px; overflow: scroll }
         .box { flex-shrink: 0; width: 40px; height: 20px; font-size: 16px; line-height: 20px; color: #ff0000 }
         """
       XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)

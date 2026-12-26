@@ -86,7 +86,8 @@ class FixedBoxWordDeviceTest {
             }
             var button = node(__bn.root(), 0, "position: absolute; right: 0; top: 0; width: 20px; height: 20px");
             __bn.handlers(button, 1);
-            var scroll = node(__bn.root(), 3, "position: absolute; left: 30px; top: 20px; width: 200px; height: 40px");
+            var place = "position: absolute; left: 30px; top: 20px; width: 200px; height: 40px; ";
+            var scroll = node(__bn.root(), 3, place + "overflow: scroll");
             var box = "flex-shrink: 0; width: 40px; height: 20px; ";
             var text = node(scroll, 1, box + "font-size: 16px; line-height: 20px; color: #ff0000");
             __bn.text(text, texts[0]);
