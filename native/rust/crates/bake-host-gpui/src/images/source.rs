@@ -122,10 +122,9 @@ pub fn load_source_bytes_ex(
         }
         return Ok(decode_percent(body));
     }
-    // Untrimmed at the end: the reader names a space there instead of reading another file.
-    let address = src.trim_start();
-    if is_file_address(address) {
-        let path = file_path(address).map_err(|why| format!("{why}: {address}"))?;
+    // Before the trim: the reader refuses a space at the end instead of reading another file.
+    if is_file_address(src) {
+        let path = file_path(src).map_err(|why| format!("{why}: {src}"))?;
         return std::fs::read(&*path).map_err(|e| format!("read {path}: {e}"));
     }
     if let Some(asset_name) = trimmed.strip_prefix("asset://") {

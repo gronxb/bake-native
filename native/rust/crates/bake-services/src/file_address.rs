@@ -6,9 +6,14 @@ use std::borrow::Cow;
 const HASH: &str = "write # as %23, ? as %3F";
 const BACKSLASH: &str = "write \\ as %5C";
 
+/// The URL parser drops spaces and control characters before an address. No other file can be meant by them.
+fn trimmed(address: &str) -> &str {
+    address.trim_start_matches(|first: char| first <= ' ')
+}
+
 /// Whether `address` is for [`file_path`]. Everything else is a plain path or has another scheme.
 pub fn is_file_address(address: &str) -> bool {
-    address.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
+    trimmed(address).get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
 }
 
 /// The path that a `file:` address names on this system, or why it is refused.
@@ -19,7 +24,7 @@ pub fn file_path(address: &str) -> Result<Cow<'_, str>, &'static str> {
 /// As [`file_path`], with the system named. An address without `%`, `\` and dot segments is not copied, except on
 /// Windows, where the separator changes.
 pub fn path_on(address: &str, windows: bool) -> Result<Cow<'_, str>, &'static str> {
-    let rest = address.get(5..).filter(|_| is_file_address(address)).ok_or("not a file: address")?;
+    let rest = trimmed(address).get(5..).filter(|_| is_file_address(address)).ok_or("not a file: address")?;
     let mut encoded = false; // or a `C|` that has to become `C:`
     for byte in rest.bytes() {
         match byte {

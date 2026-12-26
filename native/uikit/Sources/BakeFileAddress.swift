@@ -9,9 +9,14 @@ enum BakeFileAddress {
     init(_ message: String) { self.message = message }
   }
 
+  /// The URL parser drops spaces and control characters before an address. No other file can be meant by them.
+  private static func trimmed(_ address: String) -> Substring.UTF8View {
+    address.utf8.drop { $0 <= 0x20 }
+  }
+
   /// Whether `address` is for `path(of:)`. Everything else is a plain path or has another scheme.
   static func isOne(_ address: String) -> Bool {
-    let scheme = address.utf8.prefix(5)
+    let scheme = trimmed(address).prefix(5)
     return scheme.count == 5 && zip(scheme, "file:".utf8).allSatisfy { ($0 | 0x20) == $1 || $0 == $1 }
   }
 
@@ -29,7 +34,7 @@ enum BakeFileAddress {
   /// The path that a `file:` address names.
   static func path(of address: String) throws -> String {
     guard isOne(address) else { throw Refused("not a file: address") }
-    let rest = address.utf8.dropFirst(5)
+    let rest = trimmed(address).dropFirst(5)
     for byte in rest {
       switch byte {
       case UInt8(ascii: "#"), UInt8(ascii: "?"): throw Refused("write # as %23, ? as %3F")

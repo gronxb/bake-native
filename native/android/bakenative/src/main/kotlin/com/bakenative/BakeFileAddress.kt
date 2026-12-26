@@ -13,11 +13,19 @@ internal object BakeFileAddress {
     class Refused(override val message: String) : Exception(message)
 
     /** Whether [address] is for [path]. Everything else is a plain path or has another scheme. */
-    fun isOne(address: String): Boolean = address.startsWith("file:", ignoreCase = true)
+    fun isOne(address: String): Boolean = address.startsWith("file:", start(address), ignoreCase = true)
 
-    /** The path that a `file:` address names. One without `%` and dot segments is only cut. */
-    fun path(address: String): String {
-        if (!isOne(address)) throw Refused("not a file: address")
+    /** The URL parser drops spaces and control characters before an address. No other file can be meant by them. */
+    private fun start(address: String): Int {
+        var i = 0
+        while (i < address.length && address[i] <= ' ') i += 1
+        return i
+    }
+
+    /** The path that the `file:` address [source] names. One without `%` and dot segments is only cut. */
+    fun path(source: String): String {
+        if (!isOne(source)) throw Refused("not a file: address")
+        val address = source.substring(start(source))
         for (i in 5 until address.length) {
             when (address[i]) {
                 '#', '?' -> throw Refused("write # as %23, ? as %3F")
