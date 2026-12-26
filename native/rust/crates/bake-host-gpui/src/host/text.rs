@@ -44,7 +44,7 @@ where
     wrap_text_lines_styled(text, max_w, max_lines, ellipsis, preserve_spaces, false, 0, measure)
 }
 
-/// Full text wrapper honoring `white-space: nowrap` character-level ellipsis truncation and CSS
+/// Full text wrapper with the cut at a letter (`nowrap`: `bake_host::CUT_AT_LETTER`) and CSS
 /// `word-break` (`0 = normal`, `1 = break-all`, `2 = keep-all`).
 pub fn wrap_text_lines_styled<F>(
     text: &str,
@@ -64,15 +64,14 @@ where
     }
     if nowrap && ellipsis && max_w.is_finite() && max_w > 0.0 {
         let single = text.split('\n').next().unwrap_or("");
-        if measure(single) <= max_w {
+        let width = measure(single);
+        if width <= max_w {
             return vec![(single.to_owned(), false)];
         }
-        let ell_w = measure("…");
-        let mut kept = single.to_owned();
-        while !kept.is_empty() && measure(&kept) + ell_w > max_w {
-            kept.pop();
-        }
-        return vec![(kept, true)];
+        let room = max_w - measure("…");
+        // The core's own cut of a paragraph: whole letters, and the first one stays without room too.
+        let kept = bake_core::doc::fit_piece(single, width, room, true, false, &mut measure);
+        return vec![(single[kept.map_or(0..0, |(part, _)| part)].to_owned(), true)];
     }
 
     let limit_w = if max_w.is_finite() && max_w > 0.0 && (ellipsis || max_lines != 1) {
@@ -380,6 +379,24 @@ mod tests {
         let measure = |s: &str| (s.chars().count() as f32) * 10.0;
         let out = wrap_text_lines_styled("A far too long title", 70.0, 1, true, false, true, 0, measure);
         assert_eq!(out, vec![("A far ".to_owned(), true)]);
+    }
+
+    /// Chromium 159.0.8154.6, docs/design/cut-words/nowrap.cjs: whole letters, and the first one also without room.
+    #[test]
+    fn a_cut_at_a_letter_keeps_whole_letters_and_the_first_one() {
+        // Every code point is 10 wide, so a cut between two code points of one letter has room.
+        let measure = |s: &str| (s.chars().count() as f32) * 10.0;
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        let families = family.repeat(2);
+        for (text, width, kept) in [
+            ("e\u{301}e\u{301}e\u{301}", 40.0, "e\u{301}"),
+            (families.as_str(), 90.0, family),
+            ("Cache", 5.0, "C"),
+            (family, 30.0, family),
+        ] {
+            let out = wrap_text_lines_styled(text, width, 1, true, false, true, 0, measure);
+            assert_eq!(out, vec![(kept.to_owned(), true)], "{text:?} in {width}");
+        }
     }
 
     #[test]

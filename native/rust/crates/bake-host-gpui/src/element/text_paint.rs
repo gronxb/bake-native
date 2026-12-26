@@ -434,7 +434,12 @@ fn paint_gpui_text(
         };
         let total_w = align_w + ell_w;
         let extra_w = (f32::from(text_bounds.size.width) - total_w).max(0.0);
-        let x_off = match p.text_align {
+        let align = match p.text_align {
+            // The whole line was too long, so it stands at the start edge.
+            _ if has_ell && p.nowrap && !p.placed => if p.rtl { 2 } else { 0 },
+            align => align,
+        };
+        let x_off = match align {
             1 => px(extra_w * 0.5),
             2 => px(extra_w),
             _ => px(0.0),

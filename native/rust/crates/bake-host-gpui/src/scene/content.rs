@@ -227,7 +227,7 @@ unsafe fn build_text_content(
         max_lines: runs.max_lines,
         ellipsis: runs.text_overflow != 0,
         preserve_spaces: matches!(n.computed.inherited.white_space, 2 | 3),
-        nowrap: n.computed.inherited.white_space == 1,
+        nowrap: runs.text_overflow & bake_host::CUT_AT_LETTER != 0,
         word_break: n.computed.inherited.word_break,
         rtl: n.computed.inherited.direction == 1,
         bg_argb: effective_bg_argb,

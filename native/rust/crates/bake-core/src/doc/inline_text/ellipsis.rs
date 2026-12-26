@@ -357,8 +357,8 @@ fn line_items(
 /// The longest part of `text` (`width` wide) from its first letter on, or up to its last one with
 /// `keep_last`, cut at a grapheme boundary (`bake_text::cluster_boundary`, the rule line breaking
 /// uses) and no wider than `avail`: its bytes and its width. When not even one grapheme fits, that
-/// grapheme if `keep_one`, else `None`.
-fn fit_piece(
+/// grapheme if `keep_one`, else `None`. A host that cuts a line itself uses it too.
+pub fn fit_piece(
     text: &str,
     width: f32,
     avail: f32,
