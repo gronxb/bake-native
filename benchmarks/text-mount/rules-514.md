@@ -168,6 +168,8 @@ its conditions. No run of the new side has started.
   - **Changed on 2026-12-26, the audit: agents.** A row starts only when no agent exists on the machine. The start waits for that, at most 10 minutes. Else it does not
     start and says so. A pair or round is marked when an agent exists at one of its ends or between two of its sides, whether it works or not. Its processor time is printed for
     information. An agent that comes and goes between two looks can be missed. The agents are the lines of the list whose reason starts with `agent:`.
+  - At the end of that wait, a program of ours that is not on the list stops the start too. A second device whose program is on the list does not: the rule that a lease has
+    one device at a time covers that (the audit, 2026-12-26).
   - **If something ran, the first line of the result says so,** with the time and the lane's short name or the program's name.
   - **The script makes the verdict twice before anybody sees a number** (the audit, 2026-12-26, as in the other kits): with all rounds or starts and without the marked ones.
     If both are the same, it holds and the numbers are printed. A build, a test, an install or one more device makes the row void. If the two verdicts differ, if more than
