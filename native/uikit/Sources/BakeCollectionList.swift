@@ -35,7 +35,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private var hasNewlyBoundSlots = false
   private var reportedOffset: CGPoint = .zero
   let coreReports = BakeListCoreReports()
-  private var asksForItems = false
+  private var emptyNews = BakeListEmptyNews()
   private var looksAgain = false
   private var lastEmittedScrollEvent: BakeListScrollEvent?
   private var hasBorder = false
@@ -147,10 +147,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   internal func chooseEmptyRows() {
     guard metrics.emptyRowsChanged else { return }
     metrics.chooseEmptyRows(offset: effectiveAlongAxisOffset, slots: slots.count)
-    let asks = metrics.emptyRows > (asksForItems ? 0 : metrics.shownEmptyRows.count)
-    guard asks != asksForItems, let onBindSlot else { return }
-    asksForItems = asks
-    onBindSlot(BakeEventFlagDecoder.listAsksForItems, asks ? 0 : 1)
+    guard let onBindSlot else { return }
+    for row in emptyNews.next(metrics) { onBindSlot(BakeEventFlagDecoder.listAsksForItems, row) }
   }
 
   /// The rows got another item.
@@ -733,7 +731,10 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       slotView = slots.take(for: row)
       if slotView == nil && !slots.isBaked {
         let visibleIds = Set(visibleCells.map { ObjectIdentifier($0) })
-        if let (sid, old) = slotOwners.first(where: { !visibleIds.contains(ObjectIdentifier($0.value)) }),
+        // A row on the screen gives its slot only when it is 0 high, and only to one that is not.
+        let hidden = slotOwners.first { !visibleIds.contains(ObjectIdentifier($0.value)) }
+        let empty = hidden != nil || metrics.isEmpty(row) ? nil : slotOwners.first { metrics.isEmpty($0.value.boundRow) }
+        if let (sid, old) = hidden ?? empty,
            let reclaimed = old.hostedSlotView {
           unbindCell(old, slotView: reclaimed)
           old.hostedSlotView = nil

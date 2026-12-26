@@ -597,6 +597,23 @@ test('a native list without empty rows never hears of items, and one that has no
   assert.equal(change(5), '3:5:1');
 });
 
+test('a closed section without a slot is a warning, and changes nothing', () => {
+  const pool = createListSlotPool(3, true);
+  const data = Array.from({ length: 40 }, (_, id) => ({ id }));
+  pool.update(data);
+  const [warn, warnings] = [console.warn, []];
+  console.warn = (text) => warnings.push(text);
+  try {
+    pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 0 });
+    pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: 2 });
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /has no slot.*initialCount/);
+  assert.equal(pool.update(data.map((row) => ({ ...row }))).items, '1:0:40');
+});
+
 test('a row that streams names no row of a closed section', () => {
   const pool = createListSlotPool(24, true);
   let data = Array.from({ length: 401 }, (_, id) => ({ id }));

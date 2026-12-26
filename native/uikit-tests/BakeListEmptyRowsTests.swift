@@ -70,16 +70,16 @@ final class BakeListEmptyRowsTests: XCTestCase {
   /// 400 rows that render nothing, then 5 of 100, in 24 slots. JavaScript commits after a bind only when the slot looks
   /// other than before. `open` gives row 200 another item, which is 50 high; `openUntold` says nothing of it.
   @MainActor
-  private func makeRoot() throws -> (window: UIWindow, root: BakeNativeRootView, list: BakeCollectionList) {
+  private func makeRoot(rows: Int = 405, height: String = "row < 400 ? 0 : 100") throws -> (window: UIWindow, root: BakeNativeRootView, list: BakeCollectionList) {
     let js = """
       var root = __bn.root(), list = __bn.create(4), slots = [], rows = [], shown = [], asked = 0, open = -1;
       __bn.style(list, 3, 280, 0);
       __bn.style(list, 4, 200, 0);
-      __bn.style(list, 110, 405, 0);
+      __bn.style(list, 110, \(rows), 0);
       __bn.style(list, 111, 50, 0);
       __bn.style(list, 113, 1, 0);
       __bn.handlers(list, 2);
-      function heightOf(row) { return row === open ? 50 : row < 400 ? 0 : 100; }
+      function heightOf(row) { return row === open ? 50 : \(height); }
       function show(slot) {
         var height = heightOf(rows[slot]);
         if (shown[slot] === height) return false;
@@ -99,7 +99,7 @@ final class BakeListEmptyRowsTests: XCTestCase {
         if (type !== "bind") return;
         var slot = Math.floor(payload / 16777216);
         if (slot === 0xffff) {
-          asked++;
+          if (payload % 16777216 < 2) asked++;
           return;
         }
         rows[slot] = payload - slot * 16777216;
@@ -171,6 +171,25 @@ final class BakeListEmptyRowsTests: XCTestCase {
     }
     XCTAssertEqual(onScreen(list), ["400 at 0", "401 at 100"])
     XCTAssertEqual(list.contentSize.height, 500, accuracy: 0.5)
+  }
+
+  /// 17 headers and 17 closed sections are on the screen.
+  @MainActor
+  func testAHeaderOnTheScreenHasASlotBeforeAnyClosedSection() throws {
+    let (window, root, list) = try makeRoot(rows: 660, height: "row % 11 ? 0 : 12")
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    for offset in [0, 240, 480, 0] {
+      list.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+      let headers = onScreen(list).count
+      XCTAssertTrue((17...18).contains(headers), "\(headers) headers at \(offset)")
+      let bare = list.visibleCells.compactMap { $0 as? BakeListSlotCell }
+        .filter { $0.frame.height > 0 && ($0.hostedSlotView == nil || $0.boundRow != list.indexPath(for: $0)?.item) }
+      XCTAssertTrue(bare.isEmpty, "\(bare.count) headers have no slot at \(offset)")
+    }
+    XCTAssertTrue(list.metrics.emptyRuns.isShort)
   }
 
   @MainActor

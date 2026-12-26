@@ -470,7 +470,8 @@ size_t bake_native_node_list_items(
 
 /// Which of the rows that are 0 high have a cell, in order. `runs` has `[from, until]` for each run of them and
 /// `tops` its place. `marked` has the rows that are to be measured again, in order. Returns how many rows it
-/// wrote: never more than `run_count + limit`, which `out_rows` has room for.
+/// wrote: never more than `run_count + limit`, which `out_rows` has room for. `out_short` says that a run near the
+/// screen has none of the `limit` slots.
 size_t bake_native_list_empty_rows(
     const uint32_t *runs,
     const float *tops,
@@ -482,7 +483,8 @@ size_t bake_native_list_empty_rows(
     float max_scroll,
     bool inverted,
     size_t limit,
-    uint32_t *out_rows);
+    uint32_t *out_rows,
+    bool *out_short);
 
 /// Reads the optional `<bake-list>` scroll-to-index command.
 void bake_native_node_list_commands(

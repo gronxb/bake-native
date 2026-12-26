@@ -91,7 +91,10 @@ pub struct GpuiVirtualListState {
     /// An empty row has no slot, so JavaScript has to say when it gets another item.
     pub(crate) asks_for_items: bool,
     /// JavaScript heard that.
-    pub(crate) asked_for_items: bool,
+    asked_for_items: bool,
+    /// A run near the screen has no slot, and whether JavaScript heard that.
+    short: bool,
+    told_short: bool,
     initialized_sticky: bool,
     /// The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list. That
     /// ends when the reader scrolls, and when rows came or went between the row there and the one that
@@ -156,6 +159,8 @@ impl GpuiVirtualListState {
             empty_row_waits: false,
             asks_for_items: false,
             asked_for_items: false,
+            short: false,
+            told_short: false,
             initialized_sticky: false,
             holds_top: false,
         }
@@ -546,11 +551,20 @@ impl GpuiVirtualListState {
         events
     }
 
+    /// The rows to bind `LIST_ASKS_FOR_ITEMS` to, each one once.
+    pub(crate) fn news_of_empty_rows(&mut self) -> impl Iterator<Item = usize> + use<> {
+        let asks = (self.asks_for_items != self.asked_for_items).then(|| usize::from(!self.asks_for_items));
+        let short = (self.short && !self.told_short).then_some(2);
+        self.asked_for_items = self.asks_for_items;
+        self.told_short |= self.short;
+        asks.into_iter().chain(short)
+    }
+
     /// Finds the empty rows in `start..end` that get one of the slots which the rows with a height leave.
     fn choose_empty_rows(&mut self, start: usize, end: usize, viewport_len: f32) {
         self.empty_row_waits = false;
         if self.heights.empty_rows() == 0 {
-            self.asks_for_items = false;
+            (self.asks_for_items, self.short) = (false, false);
             self.empty.rows.clear();
             return;
         }
@@ -562,9 +576,10 @@ impl GpuiVirtualListState {
         };
         let (mut empty, mut from) = (std::mem::take(&mut self.empty), start);
         empty.runs.clear();
-        let mut with_height = 0;
+        let (mut with_height, mut knows_heights) = (0, true);
         while from < end {
             if self.row_height(from) > 0.0 {
+                knows_heights &= self.heights.is_measured(from);
                 (from, with_height) = (from + 1, with_height + 1);
                 continue;
             }
@@ -579,6 +594,7 @@ impl GpuiVirtualListState {
         self.empty_row_waits = empty.waits || empty.rows.iter().skip(limit).any(|&row| again(row));
         empty.rows.truncate(limit);
         self.asks_for_items |= self.heights.empty_rows() > empty.rows.len();
+        self.short = empty.short && knows_heights;
         self.empty = empty;
     }
 

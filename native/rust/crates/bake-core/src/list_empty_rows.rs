@@ -8,8 +8,8 @@
 use crate::node::Node;
 use std::ops::Range;
 
-/// A host binds this slot, which does not exist, to row 0 when a list has an empty row without a slot, and to row 1
-/// when the list has no empty row any more. In between
+/// A slot that does not exist. A host binds it to row 0 when a list has an empty row without a slot, and to row 1
+/// when the list has no empty row any more. Row 2, once: [`EmptyRows::short`]. Between the first two
 /// JavaScript says in `data-bake-list-changed` which rows get another item (`LIST_ASKS_FOR_ITEMS` there).
 pub const LIST_ASKS_FOR_ITEMS: u32 = 0xffff;
 
@@ -71,6 +71,9 @@ pub struct EmptyRows {
     pub rows: Vec<u32>,
     /// A marked row is not among them: look again after the next measurement.
     pub waits: bool,
+    /// There are more runs near the viewport than `limit`, so one of them has no slot. A list with rows that were
+    /// never measured does not know yet.
+    pub short: bool,
     again: Vec<u32>,
     known: Vec<u32>,
 }
@@ -99,7 +102,8 @@ impl EmptyRows {
     }
 
     fn choose_among(&mut self, runs: usize, marked: impl Fn(u32) -> bool, limit: usize) {
-        let Self { runs: all, rows, waits, again, known } = self;
+        let Self { runs: all, rows, waits, short, again, known } = self;
+        *short = runs > limit;
         rows.clear();
         again.clear();
         known.clear();
@@ -195,6 +199,14 @@ mod tests {
             }));
             let marked = numbers("marked");
             empty.choose(|row| marked.contains(&row), number(&case["limit"]) as usize);
+            assert_eq!(empty.short, empty.runs.len() as u64 > case["limit"].as_u64().unwrap(), "{}", case["name"]);
+            if let Some(native) = case.get("native") {
+                // The rows with a height have their slots first.
+                let left = number(&native["slots"]) - number(&native["rowsWithHeight"]);
+                assert_eq!(left, number(&case["limit"]));
+                let with_slot: Vec<_> = native["withSlot"].as_array().unwrap().iter().map(number).collect();
+                assert_eq!(empty.rows[..left as usize], with_slot);
+            }
             let mut rows = empty.rows.clone();
             rows.sort_unstable();
             assert_eq!((rows, empty.waits), (numbers("chosen"), case["waits"] == true), "{}", case["name"]);

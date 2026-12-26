@@ -39,6 +39,8 @@ Once an empty row has no slot, a host asks for that attribute with a bind of slo
 
 A list without empty rows never has the attribute.
 
+On native, a row with a height on the screen always gets a slot before an empty one. When a run near the screen has none, a debug build warns once.
+
 The rows above the screen follow the rule of [list-place.md](list-place.md). [zero.json](list-place/zero.json) has Chromium's results for 27 changes with rows of height 0. The tests E1 to E4 of that page read it for every engine.
 
 ## Alternatives
@@ -71,4 +73,4 @@ The rows above the screen follow the rule of [list-place.md](list-place.md). [ze
 | Risk | Signal | Response |
 |---|---|---|
 | In one run some rows grow by state outside of the data, and the row with the element does not | Those rows stay closed | A known limit, in the public docs: put that state in the item |
-| More runs near the screen than free slots, on native | A section without a slot stays closed until a slot is free, also when its items change | A known limit: the slots are fixed. The public docs say what `initialCount` must cover |
+| More runs near the screen than free slots, on native | A section without a slot stays closed until a slot is free, also when its items change | A known limit: the slots are fixed. A debug build warns once, and the public docs say what `initialCount` must cover |

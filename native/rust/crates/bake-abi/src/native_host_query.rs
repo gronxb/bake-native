@@ -420,8 +420,10 @@ pub unsafe extern "C" fn bake_native_node_list_items(
 /// Which of the rows that are 0 high have a cell, in order (`EmptyRows::choose_in_list` of the core). `runs` has
 /// `[from, until]` for each run of them and `tops` its place. `marked` has the rows that are to be measured again,
 /// in order. Returns how many rows it wrote: never more than `run_count + limit`, which `out_rows` has room for.
+/// `out_short` says that a run near the screen has none of the `limit` slots.
 /// # Safety
-/// The inputs must be readable for their counts, and `out_rows` writable for `run_count + limit` numbers.
+/// The inputs must be readable for their counts, `out_rows` writable for `run_count + limit` numbers and `out_short`
+/// for one value.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_list_empty_rows(
     runs: *const u32,
@@ -435,6 +437,7 @@ pub unsafe extern "C" fn bake_native_list_empty_rows(
     inverted: bool,
     limit: usize,
     out_rows: *mut u32,
+    out_short: *mut bool,
 ) -> usize {
     let place = bake_core::list_empty_rows::ListPlace { offset, viewport, max_scroll, inverted };
     let runs = (0..run_count).map(|i| place.run(*runs.add(2 * i), *runs.add(2 * i + 1), *tops.add(i)));
@@ -445,6 +448,7 @@ pub unsafe extern "C" fn bake_native_list_empty_rows(
         empty.runs.clear();
         empty.runs.extend(runs);
         empty.choose_in_list(viewport, is_marked, limit);
+        *out_short = empty.short;
         std::ptr::copy_nonoverlapping(empty.rows.as_ptr(), out_rows, empty.rows.len());
         empty.rows.len()
     })

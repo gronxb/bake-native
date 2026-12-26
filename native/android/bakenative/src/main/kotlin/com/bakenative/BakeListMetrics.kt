@@ -213,6 +213,8 @@ internal class BakeListMetrics {
     }
 
     /** Whether [dataRow] has shown its own height already, which can be equal to the estimate. */
+    fun isEmpty(dataRow: Int): Boolean = emptyRows > 0 && dataRow in 0 until itemCount && rowExtentDp(dataRow) <= 0f
+
     fun isMeasured(dataRow: Int): Boolean = hasOwnExtent(dataRow) && measured[dataRow] != MARKED
 
     private fun hasOwnExtent(dataRow: Int) = dataRow < measured.size && measured[dataRow] != 0f

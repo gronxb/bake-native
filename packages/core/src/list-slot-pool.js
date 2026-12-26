@@ -131,6 +131,9 @@ function editsOf(slots, prev, next) {
 }
 
 const empty = [];
+const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
+const NO_SLOT =
+  'List: a closed section near the screen has no slot, so it stays closed. Raise initialCount: it must cover the rows on the screen and one more for each closed section.';
 
 /** The slots of one List. Without `hostBinds` the list is in a scrolling page: `scroll` picks the
  * rows, and a key that stays in the window keeps its slot. With it a native list picks the row of
@@ -240,7 +243,8 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   // delivered, so the row that was pressed hears the end, with its own handler and data.
   function bind(id, index, endPress) {
     if (id === LIST_ASKS_FOR_ITEMS) {
-      state.asksForItems = index === 0;
+      if (index < 2) state.asksForItems = index === 0;
+      else if (IS_DEV) console.warn(NO_SLOT);
       return;
     }
     if (slots[id]) {

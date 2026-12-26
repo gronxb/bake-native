@@ -327,6 +327,10 @@ internal struct BakeListMetrics: Sendable {
     set { heights.emptyRowsChanged = newValue }
   }
 
+  func isEmpty(_ row: Int) -> Bool { heights.isEmpty(row) }
+
+  func isMeasured(_ row: Int) -> Bool { heights.isMeasured(row) }
+
   func isMarked(_ row: Int) -> Bool { heights.isEmpty(row) && !heights.isMeasured(row) }
 
   func hasCell(at row: Int) -> Bool {

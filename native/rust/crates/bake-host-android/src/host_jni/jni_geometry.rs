@@ -217,8 +217,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
 
 /// Which of the rows that are 0 high are items of the RecyclerView (`EmptyRows::choose_in_list`). `run_array` has
 /// `from, to` for each run and `top_array` its place. `marked_array` has the rows to measure again, in order.
-/// Writes the rows in order to `out` and returns how many, or -1 without room. It needs no document, and only a list
-/// with empty rows asks.
+/// Writes the rows in order to `out` and returns how many, or -1 without room. The answer is `!count` when a run near
+/// the screen has none of the `limit` slots. It needs no document, and only a list with empty rows asks.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows<
     'local,
@@ -265,7 +265,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeListE
         empty.choose_in_list(viewport, is_marked, limit.max(0) as usize);
         rows.clear();
         rows.extend(empty.rows.iter().map(|&row| row as jint));
-        if env.set_int_array_region(&out, 0, rows).is_err() { -1 } else { rows.len() as jint }
+        let count = rows.len() as jint;
+        if env.set_int_array_region(&out, 0, rows).is_err() { -1 } else if empty.short { !count } else { count }
     })
 }
 

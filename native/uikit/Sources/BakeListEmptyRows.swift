@@ -10,20 +10,27 @@ struct BakeListEmptyRuns {
   /// How many other rows are on the screen.
   private(set) var inView = 0
 
+  /// The height of each row in view is known.
+  private(set) var knowsHeights = true
   /// The answer.
   fileprivate var chosen: [UInt32] = []
+  /// A run near the screen has no slot.
+  fileprivate(set) var isShort = false
 
   mutating func find(in list: BakeListMetrics, offset: CGFloat) {
     runs.removeAll(keepingCapacity: true)
     tops.removeAll(keepingCapacity: true)
     marked.removeAll(keepingCapacity: true)
-    inView = 0
+    (inView, knowsHeights, isShort) = (0, true, false)
     let end = offset + list.viewportExtent
     for row in 0..<list.itemCount {
       let extent = list.rowExtent(at: row)
       if extent > 0 {
         let top = list.rowOrigin(at: row)
-        if top < end && top + extent > offset { inView += 1 }
+        if top < end && top + extent > offset {
+          inView += 1
+          if !list.isMeasured(row) { knowsHeights = false }
+        }
         continue
       }
       if list.isMarked(row) { marked.append(UInt32(row)) }
@@ -33,6 +40,24 @@ struct BakeListEmptyRuns {
       }
       runs[runs.count - 1] = UInt32(row + 1)
     }
+  }
+}
+
+/// What JavaScript hears of the empty rows, each thing once: the rows to bind `listAsksForItems` to.
+struct BakeListEmptyNews {
+  private var asks = false
+  private var toldShort = false
+
+  mutating func next(_ list: BakeListMetrics) -> [Int] {
+    var news: [Int] = []
+    let asksNow = list.emptyRows > (asks ? 0 : list.shownEmptyRows.count)
+    if asksNow != asks { news.append(asksNow ? 0 : 1) }
+    asks = asksNow
+    if list.emptyRuns.isShort && !toldShort {
+      toldShort = true
+      news.append(2)
+    }
+    return news
   }
 }
 
@@ -47,6 +72,7 @@ extension BakeListMetrics {
     emptyRowsChanged = false
     guard emptyRows > 0 else {
       shownEmptyRows.removeAll(keepingCapacity: true)
+      emptyRuns = BakeListEmptyRuns()
       return
     }
     // Taken out while it reads the rows, or its arrays would be copied.
@@ -56,10 +82,12 @@ extension BakeListMetrics {
     let limit = max(0, slots - empty.inView)
     let room = empty.tops.count + limit
     if empty.chosen.count < room { empty.chosen = Array(repeating: 0, count: room * 3 / 2) }
+    var isShort = false
     let count = bake_native_list_empty_rows(
       empty.runs, empty.tops, empty.tops.count, empty.marked, empty.marked.count,
-      Float(offset), Float(viewportExtent), Float(maxScroll), inverted, limit, &empty.chosen
+      Float(offset), Float(viewportExtent), Float(maxScroll), inverted, limit, &empty.chosen, &isShort
     )
+    empty.isShort = isShort && empty.knowsHeights
     shownEmptyRows.removeAll(keepingCapacity: true)
     for row in empty.chosen[..<count] { shownEmptyRows.append(Int(row)) }
     swap(&empty, &emptyRuns)

@@ -41,7 +41,7 @@ private val core = BakeEmptyRowChoice { runs, tops, runCount, marked, markedCoun
     val again = marked.take(markedCount).toSet()
     val rows = (rule(near, again, limit) + rule(far, again, 0)).sorted()
     rows.forEachIndexed { i, row -> out[i] = row }
-    rows.size
+    if (near.size > limit) rows.size.inv() else rows.size
 }
 
 /** Rows that are 0 high in a list of 300 x 200 with 24 slots. A slot gets a frame only when its size changes, as the core does it. */
@@ -60,6 +60,7 @@ class ListEmptyRowsTest {
     private var shown: BakeRecyclerList? = null
     private var binds = 0
     private var asked = 0
+    private var short = 0
     private var height: (Int) -> Float = { 0f }
 
     private fun draw(slot: Int) {
@@ -89,7 +90,7 @@ class ListEmptyRowsTest {
         list.emptyRows.choice = choice
         list.setBindHandlers(
             onBind = { slot, row ->
-                if (slot == LIST_ASKS_FOR_ITEMS) asked += if (row == 0) 1 else -1 else {
+                if (slot == LIST_ASKS_FOR_ITEMS) { if (row == 2) short++ else asked += if (row == 0) 1 else -1 } else {
                     binds++
                     rows[slot] = row
                     draw(slot)
@@ -189,7 +190,7 @@ class ListEmptyRowsTest {
     fun aListWithoutEmptyRowsAnyMoreAsksForNothing() {
         var closed = true
         val list = list(100) { if (closed && it in 1..60) 0f else 100f }
-        assertEquals(1, asked)
+        assertEquals(listOf(1, 0), listOf(asked, short))
         closed = false
         repeat(5) { commit() }
         for (offset in 0..6000 step 100) {
@@ -198,6 +199,21 @@ class ListEmptyRowsTest {
         }
         assertEquals(0, list.metrics.emptyRows)
         assertEquals("JavaScript hears that it can stop", 0, asked)
+    }
+
+    /** 17 headers and 17 closed sections are on the screen. */
+    @Test
+    fun aHeaderOnTheScreenHasASlotBeforeAnyClosedSection() {
+        val list = list(60 * 11) { if (it % 11 == 0) 12f else 0f }
+        for (offset in listOf(0f, 240f, 480f, 0f)) {
+            list.scrollToDp(0f, offset)
+            settle()
+            val headers = onScreen(list)
+            assertTrue("$offset: ${headers.size} headers", headers.size in 17..18 && headers.all { (row, _) -> row % 11 == 0 })
+            val bare = headers.filter { (row, _) -> row !in rows }
+            assertTrue("$offset: no slot for $bare", bare.isEmpty())
+        }
+        assertEquals("JavaScript hears of the missing slots, once", 1, short)
     }
 
     /** A chat with a closed section, whose last row grows with each change. */

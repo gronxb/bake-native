@@ -238,12 +238,12 @@ impl BakeDesktopHost {
                     }
                 }
 
-                if vl.asks_for_items != vl.asked_for_items && self.runtime.is_some() {
-                    vl.asked_for_items = vl.asks_for_items;
-                    let row_pos = usize::from(!vl.asks_for_items);
-                    let ask = SlotEvent::Bind { slot_index: LIST_ASKS_FOR_ITEMS as usize, row_pos };
-                    // Before all binds: a render for one of them can bring new data.
-                    pending_dispatches.insert(0, (u64::from((*node).layout_id), (*node).handlers, vec![ask]));
+                if self.runtime.is_some() {
+                    for row_pos in vl.news_of_empty_rows() {
+                        let news = SlotEvent::Bind { slot_index: LIST_ASKS_FOR_ITEMS as usize, row_pos };
+                        // Before all binds: a render for one of them can bring new data.
+                        pending_dispatches.insert(0, (u64::from((*node).layout_id), (*node).handlers, vec![news]));
+                    }
                 }
 
                 self.sync_list_geometry(node, &mut vl, frame);

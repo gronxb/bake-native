@@ -744,7 +744,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     private fun acquireSlotFor(holder: SlotViewHolder, dataRow: Int): Int {
         if (holder.slotIndex in 0 until slots.size) return holder.slotIndex
-        val slotIdx = pool.slotFor(dataRow, holder) { it.container.parent == null || !it.container.isAttachedToWindow }
+        val slotIdx = pool.slotFor(dataRow, holder, metrics::isEmpty) { it.container.parent == null || !it.container.isAttachedToWindow }
         if (slotIdx >= 0) attachSlotToHolder(slotIdx, holder)
         return slotIdx
     }

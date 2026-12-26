@@ -82,24 +82,27 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
         return -1
     }
 
-    /** A free slot for [row], or the one of another [view]: not on the screen first, then the farthest one. */
-    inline fun slotFor(row: Int, view: H, isOffscreen: (H) -> Boolean): Int {
+    /**
+     * A free slot for [row], or the one of another [view]: not on the screen first, then one of a row that is 0 high,
+     * then the farthest one. A row that is 0 high takes none from the screen, and gets -1.
+     */
+    inline fun slotFor(row: Int, view: H, isEmpty: (Int) -> Boolean, isOffscreen: (H) -> Boolean): Int {
         val free = free()
         if (free >= 0) return free
         var bestIdx = -1
-        var bestOffscreen = false
+        var bestRank = -1
         var bestDist = -1
         for ((idx, owner) in owners) {
             if (idx !in items.indices || owner === view) continue
-            val offscreen = !owner.isBound || isOffscreen(owner)
+            val rank = if (!owner.isBound || isOffscreen(owner)) 2 else if (isEmpty(owner.boundRow)) 1 else 0
             val dist = abs(owner.boundRow - row)
-            if (bestIdx < 0 || (offscreen && !bestOffscreen) || (offscreen == bestOffscreen && dist > bestDist)) {
+            if (rank > bestRank || (rank == bestRank && dist > bestDist)) {
                 bestIdx = idx
-                bestOffscreen = offscreen
+                bestRank = rank
                 bestDist = dist
             }
         }
-        return bestIdx
+        return if (bestRank == 2 || !isEmpty(row)) bestIdx else -1
     }
 
     fun forgetFrame(slot: S) {

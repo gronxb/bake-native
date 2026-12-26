@@ -420,6 +420,21 @@ fn a_closed_section_opens_whatever_the_number_of_sections() {
     }
 }
 
+/// 15 headers and 15 closed sections on the screen, and 24 slots.
+#[test]
+fn a_header_on_the_screen_has_a_slot_before_any_closed_section() {
+    let height = |row: usize| if row % 101 == 0 { 40.0 } else { 0.0 };
+    let mut list = list_of(15 * 101, 24);
+    settle(&mut list, 600.0, &height);
+    let headers: Vec<_> = (0..15).map(|section| (section * 101, section as f32 * 40.0)).collect();
+    assert_eq!(on_screen(&list, 600.0), headers);
+    assert_eq!(list.news_of_empty_rows().collect::<Vec<_>>(), [0, 2], "JavaScript hears of the missing slots");
+    assert_eq!(list.news_of_empty_rows().count(), 0, "once");
+    let mut enough = list_of(15 * 101, 30);
+    settle(&mut enough, 600.0, &height);
+    assert_eq!(enough.news_of_empty_rows().collect::<Vec<_>>(), [0]);
+}
+
 /// The cases of a table that end at another offset than in Chromium.
 fn not_as_chromium(table: &str) -> Vec<String> {
     let table: serde_json::Value = serde_json::from_str(table).unwrap();

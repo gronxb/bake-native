@@ -11,12 +11,14 @@ type Case = {
   marked: number[];
   chosen: number[];
   waits: boolean;
+  /** Only for a list with a fixed number of slots. */
+  native?: object;
 };
 const table = new URL('../../../docs/design/list-place/empty-rows.json', import.meta.url);
 const { cases }: { cases: Case[] } = JSON.parse(readFileSync(table, 'utf8'));
 const data = Array.from({ length: 40 }, (_, i) => 'r' + i);
 
-for (const c of cases)
+for (const c of cases.filter((c) => !c.native))
   test(`the rows with an element: ${c.name}`, () => {
     const empty = createEmptyRows();
     data.forEach((item, row) => c.marked.includes(row) || empty.measure(item));
