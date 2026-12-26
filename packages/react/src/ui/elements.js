@@ -313,7 +313,10 @@ export function TextInput(p) {
 
 export function BottomSheet(props) {
   const web = !useNativeHost();
-  const dismiss = () => props.onIsPresentedChange(false);
+  // A held sheet still answers Back. Without an answer Back would go to the page below it.
+  const dismiss = () => {
+    if (!props.preventDismiss) props.onIsPresentedChange(false);
+  };
   return h(
     Modal,
     {

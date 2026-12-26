@@ -102,6 +102,7 @@ The `Host`’s own `style` is CSS on every target. Inside the `Host`, iOS builds
 <Callout title="Styling children on iOS">
   Pass props explicitly and use a literal `style` object with pixel lengths on children inside `Host`.
   Supported keys include `padding` and its four sides, `width`, `height`, their minimum and maximum sizes, `opacity`, `backgroundColor` and `borderRadius`.
+  The iOS build checks these keys on controls outside a `Host` too.
 </Callout>
 
 The build checks prop names and literal values. It rejects spread props such as `<Column {...layout} />`.

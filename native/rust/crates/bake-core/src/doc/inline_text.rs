@@ -12,8 +12,14 @@ mod boxes;
 mod ellipsis;
 #[cfg(test)]
 mod ellipsis_doc_tests;
+#[cfg(test)]
+mod ellipsis_sign_tests;
 mod fragments;
 mod geometry;
+#[cfg(test)]
+mod joined_doc_tests;
+#[cfg(test)]
+mod mixed_fonts_tests;
 mod placement;
 #[cfg(test)]
 mod placement_doc_tests;
@@ -63,6 +69,12 @@ pub(crate) struct ParagraphState {
     box_order: Vec<usize>,
     /// The `layout.boxes` that the ellipsis hides: they keep their place and are not painted.
     hidden_boxes: Vec<usize>,
+    /// Two texts meet inside a word of a joined script (`InlineParagraph::joins_across_texts`).
+    joined_edge: bool,
+    /// The runs whose letters join those of the run before, in one font (`InlineParagraph::joined_texts`).
+    joined_runs: Vec<usize>,
+    /// Whether the texts at such an edge were measured apart, because the paragraph is drawn in pieces.
+    measured_apart: bool,
     /// Placed `boxes`, by the same index.
     spans: Vec<placement::SpanBox>,
     /// What the host has of each run and of the ellipsis run.
@@ -126,6 +138,16 @@ pub struct PaintFragment {
     pub is_ellipsis: bool,
 }
 
+impl ParagraphState {
+    /// Whether the last layout broke no line and each fits in `width`, by the rule that breaks them. A long word or a
+    /// `nowrap` text can be wider.
+    pub(super) fn is_unbroken(&self, width: f32, scale: f32) -> bool {
+        let ends = self.layout.lines.iter().map(|l| l.end);
+        bake_text::line_fits(self.layout.width, width.into(), scale.into())
+            && self.shaped.as_ref().is_some_and(|text| !unbroken::soft_line_end(text.utf16(), ends, self.clamped))
+    }
+}
+
 impl Node {
     pub fn text_fragments(&self) -> &[PaintFragment] {
         self.paragraph.as_ref().map_or(&[], |p| &p.paint)
@@ -137,6 +159,11 @@ impl Node {
 }
 
 impl ParagraphState {
+    /// Whether the last line is cut and ends in a sign.
+    pub(super) fn has_ellipsis(&self) -> bool {
+        self.has_ellipsis
+    }
+
     /// The lines the paragraph was broken into, after its line clamp, down to `bottom` (from the
     /// content box top). `None` before its first layout.
     pub(super) fn line_count(&self, bottom: f64) -> Option<usize> {
@@ -212,6 +239,7 @@ impl ParagraphState {
                 m.line_height,
             )
             .with_synthesis(inherited_font_synthesis(n))
+            .with_joins_previous(self.joined_runs.contains(&i))
         }));
         if self.has_ellipsis {
             // CSS Overflow 4 §4.1: ellipsis is styled according to the block (not the cut span).
@@ -271,7 +299,7 @@ unsafe fn inherited_css(n: &Node) -> Option<&bake_css::ComputedStyle> {
     None
 }
 
-unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
+pub(super) unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
     let i = &n.computed.inherited;
     let mut s = inherited_css(n).map(BlockStyle::from).unwrap_or_default();
     let families = text_measure::node_font_families(n);
@@ -481,6 +509,8 @@ unsafe fn prepare(
     }
     b.state.handlers = shown_handlers(root);
     b.collect(ptr, None, block.clone(), metrics, styled, font);
+    // The content of an inline-block (not `reuse`) is always drawn in pieces.
+    let in_pieces = |state: &ParagraphState| !reuse || boxes::any_child_has_inline_box_paint(state, ptr);
     // A viewport or media change restyles every node. If only geometry
     // changed, break the existing shaped paragraph at its new width.
     if reuse && b.state.atoms.is_empty()
@@ -488,12 +518,16 @@ unsafe fn prepare(
         && previous.atoms.is_empty()
         && previous.runs == b.state.runs
         && previous.boxes == b.state.boxes
+        && (!previous.joined_edge || previous.measured_apart == in_pieces(&b.state))
         && previous
             .shaped
             .as_ref()
             .is_some_and(|p| p.block() == &block && p.boxes() == b.boxes)
     {
         b.state.shaped = previous.shaped.take();
+        b.state.joined_edge = previous.joined_edge;
+        b.state.joined_runs = std::mem::take(&mut previous.joined_runs);
+        b.state.measured_apart = previous.measured_apart;
         return b.state;
     }
     for r in &b.state.runs {
@@ -514,6 +548,12 @@ unsafe fn prepare(
         start = atom.item + 1;
     }
     let levels = InlineParagraph::levels(&b.items, block.rtl);
+    b.state.joined_edge = levels.is_some() && InlineParagraph::joins_across_texts(&b.items);
+    b.state.measured_apart = b.state.joined_edge && in_pieces(&b.state);
+    let joined = if b.state.joined_edge { InlineParagraph::joined_texts(&b.items) } else { Vec::new() };
+    let runs = b.state.runs.iter().enumerate();
+    let joins = runs.filter(|(_, r)| joined.iter().any(|texts| r.item > *texts.start() && r.item <= *texts.end()));
+    b.state.joined_runs = joins.map(|(i, _)| i).collect();
     let backend = bake_text::TextSystem::installed().unwrap_or_else(|| {
         let mut backend = Advances::default();
         backend.has_tabs = b.state.runs.iter().any(|r| r.text.contains('\t'));
@@ -521,13 +561,27 @@ unsafe fn prepare(
         for (&(child, _), bx) in b.state.boxes.iter().zip(&b.boxes) {
             backend.add_font(&*child, &bx.style, metrics, font);
         }
+        // The host draws a joined word as one text, so it is measured as one: its letters have other widths then.
+        let as_one = !b.state.measured_apart;
+        let mut joined = joined.iter().filter(|_| as_one).peekable();
+        let mut whole = String::new();
         for (i, item) in b.items.iter().enumerate() {
             match item {
                 // One unit each: `append` takes its place in `levels` from the count of widths.
                 InlineItem::Atomic { .. } | InlineItem::Break { .. } => backend.widths.push(0.),
                 InlineItem::Text { text, .. } => {
+                    let mut text = text.as_str();
+                    if let Some(texts) = joined.peek().filter(|texts| texts.contains(&i)) {
+                        whole.push_str(text);
+                        if i < *texts.end() {
+                            continue;
+                        }
+                        joined.next();
+                        text = &whole;
+                    }
                     let run = b.state.runs.partition_point(|r| r.item < i);
                     backend.append(&*b.state.runs[run].node, text, levels.as_deref(), metrics, styled);
+                    whole.clear();
                 }
                 InlineItem::Open(_) | InlineItem::Close(_) => {}
             }
@@ -563,13 +617,13 @@ pub(super) unsafe fn layout(
 fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
     state.width = Some(width);
     state.positioned = false;
-    let width = match width {
-        MeasureWidth::MaxContent => None,
-        MeasureWidth::MinContent => Some(0.),
-        MeasureWidth::Definite(w) => Some(w as f64),
-    };
     let metrics: Vec<AtomicMetrics> = state.atoms.iter().map(|a| a.geometry.metrics).collect();
-    let mut result = state.shaped.as_ref().unwrap().layout(width, &metrics);
+    let shaped = state.shaped.as_ref().unwrap();
+    let mut result = match width {
+        MeasureWidth::MaxContent => shaped.layout(None, &metrics),
+        MeasureWidth::MinContent => shaped.layout_min_content(&metrics),
+        MeasureWidth::Definite(w) => shaped.layout(Some(w as f64), &metrics),
+    };
     state.clamped = limit > 0 && result.lines.len() > limit;
     if state.clamped {
         result.lines.truncate(limit);

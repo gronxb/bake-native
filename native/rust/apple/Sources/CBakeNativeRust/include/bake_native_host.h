@@ -72,12 +72,16 @@ typedef struct BakeResolvedTextRun {
   float letter_spacing, line_height;
   // CSS font-synthesis: bit 0 allows a synthetic bold, bit 1 a synthetic slant.
   uint8_t synthesis;
+  // Its letters join those of the run before, in one font: the core measured both as one text.
+  bool joins_previous;
 } BakeResolvedTextRun;
 
 typedef struct BakeResolvedTextRuns {
   const BakeResolvedTextRun *runs_ptr;
   size_t runs_len;
   uint8_t max_lines, text_align, text_overflow, direction, text_transform;
+  // Always 0 here: only a host that breaks the lines itself hears when its box is made for unbroken lines.
+  uint8_t unbroken;
   float insets[4];
 } BakeResolvedTextRuns;
 
@@ -273,13 +277,15 @@ typedef bool (*BakeNativeStyledMetrics)(
     float *out_descent,
     float *out_normal_line_height);
 
-/// Host-installed width of the "…" that a cut line ends in, for the glyph the host draws there.
-/// Any other text goes to `BakeNativeStyledMeasure`, also a "…" in it.
+/// Host-installed width of the sign that a cut line ends in (`text`, "…"), for the glyph the host draws
+/// there. Any other text goes to `BakeNativeStyledMeasure`, also a "…" in it.
 /// Returns false to have it measured as text.
 typedef bool (*BakeNativeEllipsisWidth)(
     void *ctx,
     const char *families_csv,
     size_t families_len,
+    const char *text,
+    size_t text_len,
     float font_size,
     uint16_t weight,
     uint8_t italic,

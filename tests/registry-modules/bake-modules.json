@@ -117,16 +117,16 @@
     "file-system": {
       "registry": "bakenative",
       "module": "FileSystem",
-      "version": "1.1.3",
-      "sha256": "ac75b2fb356af7674800e25640ff2442fc2019f568dd0e3fe87d0e67d15ac8b8",
+      "version": "1.1.4",
+      "sha256": "0c6f56b6e9be1ac3e08e516893d3d0de811a16e9aac9d58da296a01e38d99e08",
       "files": {
-        "FileSystem.kt": "807f12041f19b7db93b3c99b7c6256712c62d11488dd4f61642c1c73dd37ee53",
-        "FileSystem.native.ts": "a03bb4bf0268abb0b00bcab099f4aa2e4fb4a60f85cff3c7e3bd2d0690fc6f93",
-        "FileSystem.swift": "005fa7cdd7edafa9899853411a0579d7a1bc85cbf1db3edd6e4883edf03eb654",
+        "FileSystem.kt": "2320cb70303f4050bc7826421b3c909229cdb900ebaddd8a4c122b337ebca3e5",
+        "FileSystem.native.ts": "cab3feaa9c37780c549e1a7ca1eed886fe46255b5bdd81116996b88e265d19ff",
+        "FileSystem.swift": "327c2bf823573837795f6ff9b7d586b60beba0c7bb5673b83bfdd2b80a609a8d",
         "FileSystem.web.ts": "894dc08134f28154e5dfde0ef547cd577660daf9695817456ad13e546a56de56",
-        "FileSystemTest.kt": "df3e8a20232bed30cf530cbc7fba4ec51e3a97b7896108d29265e1e18989603f",
-        "FileSystemTests.swift": "fdfc24447ba529249f37032a4dec741e1c3222050e24f717e5ad4d72fe3343ff",
-        "file_system.rs": "f70a70953f410668c3946b42d8fca810cac6aab743f80507e4f11c35314a7e4c"
+        "FileSystemTest.kt": "5305e7f8b85102d2215a38fc68fea9edf0c17857adb9dbeee4ace54a7452354b",
+        "FileSystemTests.swift": "b1111b5808865d76115cd893e6e6fbd1b33968cacd94f10e46340028087a26cf",
+        "file_system.rs": "203f0f8dda6b3e8ba685669651ad2daaeca07cf931e9355eb793a173a446b59f"
       }
     },
     "haptics": {
@@ -280,15 +280,15 @@
     "secure-storage": {
       "registry": "bakenative",
       "module": "SecureStorage",
-      "version": "1.0.4",
-      "sha256": "634d39fd48d0dabbbb4838a7f9ad15d66a4fd607384fab7d1bea6514339ff69d",
+      "version": "1.0.5",
+      "sha256": "7b92736d9703232a52e2631b7593f14f4b6f76e41a221b6d5ba40910b5eaf102",
       "files": {
-        "SecureStorage.kt": "e7030bdcb5fec028c2877c6a915bd230481a271a62a12234c580069129ed3ffd",
+        "SecureStorage.kt": "b823ebee966147bda872efc95d93e59f775b72cc457defdadf6217f53532fd6b",
         "SecureStorage.native.ts": "898bc72340e94af5c812e1745b78ec578a721088b933506cede5257d6d697c34",
-        "SecureStorage.swift": "6dcb7f981a665c7d73b5cee9e000f7aedd3902b62221946f07049cc644c978d1",
+        "SecureStorage.swift": "639e76222ddcaf29e6e0458a88ac38720467740cbea4400c27ba6e58b031f01d",
         "SecureStorage.web.ts": "c87fd29080c0b012f6fa97450f5389826b97c352d60613ea4b1f9b0140fba368",
-        "SecureStorageTest.kt": "af18b183ed00bcfba54a18e0b3ca3d0e295462d422049b623d05b23f30906c92",
-        "SecureStorageTests.swift": "ce8006848c0925d76455b5ba25006d2be857cc986f79625aa14a31d0f46c5016",
+        "SecureStorageTest.kt": "ac078bb91fd31990de9a5140ec8ca8279b908bd6dc5b6045175ab755558cd44f",
+        "SecureStorageTests.swift": "2084a1d94c6b1f6cb37ac2b3e65031f4ad46be6125fbf6853c62f4459d860521",
         "secure_storage.rs": "ac3d84880546849588a102943a100d1ba21b59437b09c11b6efa7e6b66d1fb5b"
       }
     },
@@ -311,15 +311,15 @@
     "sqlite": {
       "registry": "bakenative",
       "module": "Sqlite",
-      "version": "1.1.3",
-      "sha256": "c70f2b5db46b98a902995a736b9ff9225fb6a2762ff3d2d8890d8e64751726ef",
+      "version": "1.2.0",
+      "sha256": "e893739a9fcd54beb8fbd5fe54335ddbe6a88bbcdf06f61a81988539ab0d5217",
       "files": {
-        "Sqlite.kt": "da3cf4031aa122931f82d934794bc8810c3fba0f1d0ed098460afcd3fc3c4086",
+        "Sqlite.kt": "c0063dcd31598fb8f3f2ce9f30a2ef3af6a4a614ef360926dbf04e59dd9d5676",
         "Sqlite.native.ts": "24925b3a6141068a68a43fa2fcffdf72d3a9858d698b275feab2c85e56d8050e",
         "Sqlite.swift": "4df59e18c29420165b08356dd42eeedf444c32aee2095df4bf58b2af5b98f8b1",
         "Sqlite.web.ts": "814ed6dff7686355f79aa89a8f4557576da704bccc62c351967d6a2050fecfa0",
-        "SqliteTest.kt": "4779e8b104a80b5f355bbfb223127319e0e2b066967d704d4d962622af18a50d",
-        "SqliteTests.swift": "65d8901ee3b4e9d75ab2f24bdf9f65ee7b33a8f1580f485a00e878697a3db040",
+        "SqliteTest.kt": "0a4b9bcf736cb10e26c7f15478fc7ee37f77a3d26f3b127ac5f99171b93266af",
+        "SqliteTests.swift": "dcccb2e8353c8493e61d29967a7a2538c7a84ca86b602c41de27912574a9bcec",
         "sqlite.rs": "965d3d8f61c22e1fed3dcaed22619a0cdb16194b91d0f82ccd5f2f24e90a160c"
       }
     },

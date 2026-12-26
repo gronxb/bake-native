@@ -14,7 +14,8 @@ fn flatten(n: &Node, v: &ResolvedVisual) -> bool {
         && n.attributes
             .iter()
             .all(|(key, _)| !key.starts_with("aria-") && key != "role" && key != "tabindex")
-        && n.direct_transform.is_none()
+        && !n.transforms_without_commit()
+        && n.keyboard_carries == crate::node::KeyboardCarries::Nothing
         && n.direct_opacity.is_none()
         && !n.computed.establishes_fixed_cb()
         && !v.overflow_clip
@@ -268,7 +269,7 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32], corn
     }
 }
 
-/// A paragraph's inline boxes and text, from the corner the host draws from. Out of line: most nodes have none.
+/// A paragraph's inline boxes, from the corner the host draws from, and its text. Out of line: most nodes have none.
 #[inline(never)]
 pub(super) fn record_inline(
     p: &inline_text::ParagraphState,
@@ -325,11 +326,7 @@ pub(super) fn record_inline(
         }
     }
     for (slot, item) in out.zip(&p.text_paint) {
-        // Text is not rounded: only the corner it is placed from differs.
         *slot = *item;
-        slot.xywh[0] += corner.x;
-        slot.xywh[1] += corner.y;
-        slot.payload[0] = (f32::from_bits(item.payload[0]) + corner.y).to_bits();
     }
 }
 

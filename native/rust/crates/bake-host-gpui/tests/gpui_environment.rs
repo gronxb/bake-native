@@ -184,3 +184,42 @@ fn gpui_tailwind_v4_pill_radius_ring_border_and_instant_dark_mode_flip() {
         "dark mode flip must commit final surface color immediately without transition lag"
     );
 }
+
+#[test]
+fn a_media_query_listener_hears_the_new_scheme_after_the_commit() {
+    let mut host = BakeDesktopHost::new(380.0, 400.0, 2.0);
+    host.load_stylesheet("body { margin: 0 } @media (prefers-color-scheme: dark) { .card { width: 100px } }");
+    // Dark before the bundle runs, as `run_desktop_window` sets it.
+    host.set_environment(true, 2.0, false, "en-US");
+    let js = r#"
+        var b = __bn, dark = '(prefers-color-scheme: dark)', card = b.create(0), heard = [];
+        if (!b.mediaMatches(dark)) throw Error('a dark window starts in light');
+        b.className(card, 'card');
+        b.attr(card, 'role', 'img');
+        b.attr(card, 'aria-label', 'nothing');
+        b.insert(b.root(), card, null);
+        b.commit();
+        b.watchMedia(true);
+        globalThis.__bnHostEvent = (name) => {
+            if (name !== '__bakeMedia') return;
+            heard.push(b.mediaMatches(dark));
+            b.attr(card, 'aria-label', heard.join() + ' at ' + b.rect(card).width);
+        };
+    "#;
+    host.boot_hermes_and_eval(js.as_bytes(), "media.js").expect("eval media.js");
+    let expect = |host: &BakeDesktopHost, label: &str, when: &str| {
+        let tree = host.a11y_tree_json();
+        assert!(tree.contains(&format!("\"{label}\"")), "{when}: {tree}");
+    };
+    host.commit_current();
+    expect(&host, "nothing", "no change");
+
+    host.set_environment(false, 2.0, false, "en-US");
+    host.commit_current();
+    expect(&host, "false at 380", "after the styles have the new scheme");
+
+    host.set_environment(true, 2.0, false, "en-US");
+    host.commit_current();
+    host.commit_current();
+    expect(&host, "false,true at 100", "once for each change");
+}

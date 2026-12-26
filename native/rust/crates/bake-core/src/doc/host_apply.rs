@@ -367,9 +367,10 @@ impl<H: NativeHostConfig> Doc<H> {
             };
             let old_insets = std::mem::replace(&mut (*node).applied.snapped_insets, snapped_insets);
             let insets_moved = old_insets != snapped_insets;
-            // The inline items are placed from the snapped corner, so they follow its top and left.
+            // Inline boxes are rounded from the snapped corner, so they follow its top and left. Pieces of text do
+            // not: the host adds the insets, which it gets anyway.
             inline_changed |= insets_moved
-                && (*node).inline_items != 0
+                && (*node).paragraph.as_ref().is_some_and(|p| !p.box_paint.is_empty())
                 && (old_insets[0], old_insets[3]) != (snapped_insets[0], snapped_insets[3]);
             // Compute sticky/fixed constraint upfront. Clear obsolete constraints BEFORE `set_visual`
             // so native hosts drop sticky Z floors before resetting `translationZ`/`zPosition` to 0.
@@ -587,6 +588,10 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         (*node).applied.has_lift_candidate = has_candidate;
         self.attach_host_children(node, stats);
+        // The children have their new places, so the host knows its content too.
+        if layout_ran && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
+            self.limit_scroll(node);
+        }
 
         (*node).dirty = 0;
     }

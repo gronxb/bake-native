@@ -25,6 +25,7 @@ import { cssSources, baselineLayer, devBaselineLayer } from './build-css.ts';
 import { noticeSources, writeBundleNotices } from './build-notices.ts';
 import { injectWebPrefetch } from './build-web-prefetch.ts';
 import { toBundlerPlugins } from './plugin.ts';
+import { isWebModule, webModules } from './web-modules.ts';
 import { publicFolder, publicFolderFindings } from './web-public-folder.ts';
 
 /** Check shared sources before the renderers introduce their own browser markup. */
@@ -169,6 +170,7 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
   rmSync(outDir, { recursive: true, force: true });
   const { plugins, images, moved, ui, removed, jsx, sources, platform, ...web } = webPlugins(opts, gen, tools, 'build');
   const checks = web.checks!;
+  const first = webModules(opts.root);
   const written = await withPlatformFindings(
     platform,
     (found: BuildFinding[]) => throwErrors(failClosed(found, opts.root), 'web'),
@@ -182,6 +184,7 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
           // Always hidden: the checks position findings through the maps (`sourcemap: false` drops them).
           sourcemap: 'hidden',
           plugins,
+          loadFirst: first.length ? isWebModule(first, gen) : undefined,
           define: defines('web', opts),
         }),
       ),

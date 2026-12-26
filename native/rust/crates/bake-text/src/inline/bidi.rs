@@ -1,11 +1,23 @@
 //! Bidirectional text of an inline paragraph (UAX #9): embedding levels, runs of one level, and
 //! their order on the line.
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use super::{InlineBox, InlineItem, InlineParagraph, Item, Kind, TextFragment};
+use super::{InlineBox, InlineItem, InlineParagraph, Item, Kind, NEWLINE, Piece, TextFragment};
 use crate::backend::TextBackend;
-use crate::layout::{ceil_px, hangs};
+use crate::cache::TextStyleKey;
+use crate::{layout::hangs, line_fit::snapped_width};
 use crate::style::BlockStyle;
+
+/// The border box of an inline box on one line.
+#[derive(Clone, Copy, Default)]
+pub(super) struct BoxSpan {
+    pub left: f64,
+    pub right: f64,
+    /// Whether the box starts / ends on this line.
+    pub first: bool,
+    pub last: bool,
+}
 
 impl InlineParagraph {
     pub fn new(backend: Arc<dyn TextBackend>, items: Vec<InlineItem>, boxes: Vec<InlineBox>, block: BlockStyle) -> InlineParagraph {
@@ -32,6 +44,35 @@ impl InlineParagraph {
         levels(&texts().collect::<String>(), rtl)
     }
 
+    /// Whether two neighbouring texts meet inside a word whose letters join, as in Arabic. Each text
+    /// shaped on its own would then give the letters at the edge the forms of a word's end. It looks at
+    /// the letters at the edges only and allocates nothing. A paragraph without `levels` has no such word.
+    pub fn joins_across_texts(items: &[InlineItem]) -> bool {
+        joined_edges(items).next().is_some()
+    }
+
+    /// The first and the last item of the texts that meet inside such a word and have one font, as the text cache
+    /// compares fonts. A caller that measures the text itself has to measure each of them as one text: the joined
+    /// letters have other widths than the letters of the parts.
+    pub fn joined_texts(items: &[InlineItem]) -> Vec<RangeInclusive<usize>> {
+        let mut out: Vec<RangeInclusive<usize>> = Vec::new();
+        for (first, last) in joined_edges(items) {
+            let mut fonts = items[first..=last].iter().filter_map(|item| match item {
+                InlineItem::Text { text, style, .. } if !text.is_empty() => Some(TextStyleKey::from(style)),
+                _ => None,
+            });
+            let font = fonts.next();
+            if !fonts.all(|other| Some(other) == font) {
+                continue;
+            }
+            match out.last_mut() {
+                Some(texts) if *texts.end() == first => *texts = *texts.start()..=last,
+                _ => out.push(first..=last),
+            }
+        }
+        out
+    }
+
     /// A right-to-left fragment that ends in white space, as the text before it and the white
     /// space. The space is on the left of the text, but platforms do not agree on where they draw
     /// it when both are one line: Core Text puts it outside the line's origin. None for any other
@@ -46,13 +87,140 @@ impl InlineParagraph {
             return None;
         }
         let end = f.start + len;
-        let width = ceil_px(self.text.piece_width(f.start, end)).min(f.width);
+        let width = snapped_width(self.text.piece_width(f.start, end), self.block.text.scale).min(f.width);
         let space = f.width - width;
         Some((
             TextFragment { end, x: f.x + space, width, ..*f },
             TextFragment { start: end, item_offset: f.item_offset + len, width: space, ..*f },
         ))
     }
+
+    /// Puts the pieces of a line in visual order from `x` on, and returns the span of each inline
+    /// box on the line. Only content is reordered: the left edge of a box is left of its leftmost
+    /// content and the right edge is right of its rightmost content, whatever the levels in it are.
+    /// A box whose content is not contiguous is one span (Blink splits it).
+    pub(super) fn reorder(&self, pieces: &mut [Piece], mut x: f64) -> Vec<Option<BoxSpan>> {
+        let order = visual_order(&self.piece_levels(pieces));
+        // The box around each piece of content. A box without content is at its start edge.
+        let holder = |k: usize| match self.items[pieces[k].item].kind {
+            Kind::Open(b) => pieces.get(k + 1).is_some_and(|p| matches!(self.items[p.item].kind, Kind::Close(c) if c == b)).then_some(Some(b)),
+            Kind::Close(_) => None,
+            Kind::Text | Kind::Atomic(_) | Kind::Break => Some(self.items[pieces[k].item].parent),
+        };
+        let content: Vec<(usize, Option<usize>)> = order.into_iter().filter_map(|k| Some((k, holder(k)?))).collect();
+        let around = |b: Option<usize>| std::iter::successors(b, |&b| self.boxes[b].parent);
+        let mut ends: Vec<Option<(usize, usize)>> = vec![None; self.boxes.len()];
+        // A line break and collapsed white space are not at their text (L1): they only place a box
+        // that has nothing else on the line.
+        let (wide, empty): (Vec<_>, Vec<_>) = content.iter().enumerate().partition(|&(_, &(k, _))| pieces[k].w > 0.0);
+        for part in [wide, empty] {
+            let placed: Vec<bool> = ends.iter().map(Option::is_some).collect();
+            for (at, &(_, b)) in part {
+                for b in around(b).filter(|&b| !placed[b]) {
+                    ends[b].get_or_insert((at, at)).1 = at;
+                }
+            }
+        }
+        let mut spans: Vec<Option<BoxSpan>> = ends.iter().map(|e| e.map(|_| BoxSpan::default())).collect();
+        for p in pieces.iter() {
+            match self.items[p.item].kind {
+                Kind::Open(b) => spans[b].iter_mut().for_each(|s| s.first = true),
+                Kind::Close(b) => spans[b].iter_mut().for_each(|s| s.last = true),
+                _ => {}
+            }
+        }
+        let mut chain = Vec::new();
+        for (at, &(k, b)) in content.iter().enumerate() {
+            chain.clear();
+            chain.extend(around(b));
+            for &b in chain.iter().rev().filter(|&&b| ends[b].is_some_and(|e| e.0 == at)) {
+                let (bx, Some(span)) = (&self.boxes[b], &mut spans[b]) else { continue };
+                let (side, here) = if bx.rtl { (1, span.last) } else { (0, span.first) };
+                span.left = x;
+                if here {
+                    span.left += bx.margin[side];
+                    x += bx.edge(side);
+                }
+            }
+            if !matches!(self.items[pieces[k].item].kind, Kind::Open(_)) {
+                pieces[k].x = x;
+                x += pieces[k].w;
+            }
+            for &b in chain.iter().filter(|&&b| ends[b].is_some_and(|e| e.1 == at)) {
+                let (bx, Some(span)) = (&self.boxes[b], &mut spans[b]) else { continue };
+                let (side, here) = if bx.rtl { (0, span.first) } else { (1, span.last) };
+                span.right = x;
+                if here {
+                    x += bx.edge(side);
+                    span.right = x - bx.margin[side];
+                }
+            }
+        }
+        spans
+    }
+
+    /// Embedding levels of a line's pieces in logical order: an inline box's start / end edge
+    /// takes the level of the content after / before it, and white space and forced breaks at the
+    /// end of the line take the paragraph's (UAX #9 L1).
+    fn piece_levels(&self, pieces: &[Piece]) -> Vec<u8> {
+        let text = self.text.utf16();
+        let kind = |k: usize| self.items[pieces[k].item].kind;
+        let content = |k: usize| !matches!(kind(k), Kind::Open(_) | Kind::Close(_));
+        let level = |k: usize| self.items[pieces[k].item].level;
+        let mut out: Vec<u8> = (0..pieces.len())
+            .map(|k| match kind(k) {
+                Kind::Open(_) => (k + 1..pieces.len()).find(|&j| content(j)).map_or(self.base_level, level),
+                Kind::Close(_) => (0..k).rev().find(|&j| content(j)).map_or(self.base_level, level),
+                _ => level(k),
+            })
+            .collect();
+        for k in (0..pieces.len()).rev() {
+            let (a, b) = pieces[k].range;
+            let trailing = match kind(k) {
+                // Box edges are not characters: they keep their content's level.
+                Kind::Open(_) | Kind::Close(_) => continue,
+                Kind::Break => true,
+                Kind::Text => text[a..b].iter().all(|&c| c == NEWLINE || hangs(c)),
+                Kind::Atomic(_) => false,
+            };
+            if !trailing {
+                break;
+            }
+            out[k] = self.base_level;
+        }
+        out
+    }
+}
+
+/// The two items whose texts meet at each edge inside a joined word. Between them are only marks and empty texts.
+fn joined_edges(items: &[InlineItem]) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let mut before = None;
+    items.iter().enumerate().filter_map(move |(i, item)| match item {
+        InlineItem::Text { text, .. } => {
+            let edge = before.filter(|_| text.chars().find(|&c| !is_mark(c)).is_some_and(joins));
+            if let Some(last) = text.chars().rfind(|&c| !is_mark(c)) {
+                before = joins(last).then_some(i);
+            }
+            edge.map(|first| (first, i))
+        }
+        InlineItem::Atomic { .. } | InlineItem::Break { .. } => {
+            before = None;
+            None
+        }
+        InlineItem::Open(_) | InlineItem::Close(_) => None,
+    })
+}
+
+/// Marks stand on a letter and do not end a join.
+fn is_mark(c: char) -> bool {
+    unicode_bidi::bidi_class(c) == unicode_bidi::BidiClass::NSM
+}
+
+/// Whether `c` can join the letter beside it. Unicode's joining types are not here; the bidi class AL
+/// stands for them: the letters of Arabic, Syriac and Thaana. It also takes letters that join on one side
+/// only or not at all, and it misses the joined scripts of other classes (N'Ko, Adlam, Mandaic, Mongolian).
+fn joins(c: char) -> bool {
+    c == '\u{200D}' || (c.is_alphabetic() && unicode_bidi::bidi_class(c) == unicode_bidi::BidiClass::AL)
 }
 
 /// Whether `text` can have right-to-left characters. Without one the bidi algorithm is skipped.
@@ -139,6 +307,51 @@ mod tests {
     fn levels_count_utf16_units() {
         // Base left to right: Latin 0, Hebrew 1, digits after Hebrew 2. The emoji is two units.
         assert_eq!(levels("a😀א1", false), Some(vec![0, 0, 0, 1, 2]));
+    }
+
+    #[test]
+    fn a_join_across_texts_needs_a_letter_on_both_sides() {
+        let text = |text: &str| InlineItem::Text {
+            text: text.to_owned(), style: Default::default(), parent: None, nowrap: false,
+        };
+        let joins = InlineParagraph::joins_across_texts;
+        let (meem, hah) = ("\u{645}", "\u{62D}");
+        assert!(joins(&[text(meem), InlineItem::Open(0), text(hah), InlineItem::Close(0)]));
+        assert!(joins(&[text(meem), text(""), text("\u{64F}"), text(hah)]), "nothing and a mark between");
+        assert!(joins(&[text("a"), text(meem), text(hah)]), "the second edge");
+        assert!(!joins(&[text("\u{645}\u{62D}")]), "one text has no edge");
+        assert!(!joins(&[text(meem), InlineItem::Break { parent: None }, text(hah)]));
+        for other in [" ", "a", "1", "\u{61F}", "\u{200C}", "\u{5D0}"] {
+            assert!(!joins(&[text(meem), text(other), text(hah)]), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn joined_texts_of_one_font_are_one_measurement() {
+        use crate::style::TextStyle;
+        let text = |text: &str, style: TextStyle| InlineItem::Text { text: text.to_owned(), style, parent: None, nowrap: false };
+        let plain = || TextStyle::default();
+        let red = || TextStyle { color: bake_css::Rgba::from_u8(255., 0., 0., 1.), underline: true, ..plain() };
+        let joined = InlineParagraph::joined_texts;
+        let (meem, hah) = ("\u{645}", "\u{62D}");
+        let three = |middle: TextStyle| {
+            [text(meem, plain()), InlineItem::Open(0), text(hah, middle), InlineItem::Close(0), text(meem, plain())]
+        };
+        assert_eq!(joined(&three(red())), [0..=4], "a color changes no width");
+        for other in [
+            TextStyle { font_size: 20., ..plain() },
+            TextStyle { font_weight: 700, ..plain() },
+            TextStyle { italic: true, ..plain() },
+            TextStyle { letter_spacing: 1., ..plain() },
+            TextStyle { font_variant_numeric: 1, ..plain() },
+            TextStyle { font_family: Arc::new(vec!["Other".into()]), ..plain() },
+        ] {
+            assert!(joined(&three(other.clone())).is_empty(), "{other:?}");
+        }
+        let two_words = [text(meem, plain()), text(hah, red()), text(" ", plain()), text(meem, plain()), text(hah, red())];
+        assert_eq!(joined(&two_words), [0..=1, 3..=4]);
+        let big_mark = [text(meem, plain()), text("\u{64F}", TextStyle { font_size: 20., ..plain() }), text(hah, plain())];
+        assert!(joined(&big_mark).is_empty(), "a mark of another size stands between them");
     }
 
     #[test]
