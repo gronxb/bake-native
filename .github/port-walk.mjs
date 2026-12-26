@@ -478,7 +478,12 @@ async function walk() {
     await until('the end of the work', async () => !(await running()), 60_000);
     // The answer is longer than the window: the message stands above it.
     const sent = (node) => !inList(node) && !node.field;
-    const there = () => has('*Hello from the runner*', sent);
+    // A row behind the text field is in the tree as well, and nobody sees it.
+    const inSight = async () => {
+      const lowest = (await field('Ask anything')).y;
+      return (node) => sent(node) && node.y > frame.y + 40 && node.y + node.h <= lowest;
+    };
+    const there = async () => has('*Hello from the runner*', await inSight());
     // Each message of the thread with its place and height, and the time since the turn before.
     let before = Date.now();
     const places = async () => {
@@ -510,6 +515,12 @@ async function walk() {
     };
     // From the press on the thread to the end of the answer, before any turn of the wheel: where the list loses its end.
     show('before the first turn');
+    // The list went along with the answer, so it stands at its end: the last answer is in sight.
+    const answers = pick(await all(), /^Worked for/, await inSight());
+    const button = await has('Scroll to end');
+    say(
+      `SEEN 16, after the answer, before any turn: ${answers.length} "Worked for" in sight, "Scroll to end" there: ${button}`,
+    );
     const trail = [await places()];
     if (!(await reach(mac ? 200 : 240, 40, there, trail, places))) {
       show('without a wait');
