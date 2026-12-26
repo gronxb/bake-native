@@ -45,7 +45,7 @@ its two sides, and a style object has one value for each side: an axis takes the
 also when CSS then refuses its text.
 
 The form 'react' is the `style` prop of a React component, with the declarations that React takes. There a
-finite number for flex drops the flex longhands before it (style.oracle.test.ts). A component of either renderer
+finite number for flex drops the flex longhands before it, and a number for a text size is rem (style.oracle.test.ts). A component of either renderer
 can merge a style that has the comments already, so 'merge twice' orders the merged style once more.
 
 Limits: which text is valid is a list here (tests/style-order/text-web.test.ts asks Chromium), one family of
@@ -327,15 +327,12 @@ const declarations = ({ family, form }: History, ids: number[]): Declaration[] =
   return form === 'react' ? all.filter(reactTakes) : all;
 };
 
-/**
- * Whether React's `style` takes the declaration. It throws for any other name. The size of a text is
- * another number there (style.oracle.test.ts).
- */
+/** Whether React's `style` takes the declaration. It throws for any other name. */
 function reactTakes([name, value]: Declaration): boolean {
   // A module that cannot load fails a law. It is not a name that React refuses.
   if ('error' in react) throw react.error;
   try {
-    react.validateStyleProperty(name, value, 'View');
+    react.validateStyleProperty(name, value);
     return true;
   } catch {
     return false;
@@ -367,7 +364,10 @@ function keysOf(h: History, ids: number[]): Declaration[] {
     list = list.filter(([name], i) => i > number || !/^flex(Grow|Shrink|Basis)$/.test(name));
   }
   return last(
-    last(list).flatMap(([name, value]) => {
+    last(list).flatMap(([name, value]): Declaration[] => {
+      // The size of a text follows the system there (style.oracle.test.ts).
+      if (h.form === 'react' && typeof value === 'number' && /^(fontSize|lineHeight)$/.test(name))
+        return [[name, `${value / 16}rem`]];
       const axis = AXIS.exec(name);
       const sides = axis?.[2] === 'Vertical' ? ['Top', 'Bottom'] : ['Right', 'Left'];
       return axis ? sides.map((side): Declaration => [axis[1] + side, value]) : [[name, value]];
@@ -512,6 +512,20 @@ const removals = Object.entries(FAMILIES).flatMap(([family, pool]) =>
   ),
 );
 
+// React writes the numbers of a text in rem, on their own and next to the shorthand.
+const textSizes = [
+  [[2], [2, 3]],
+  [[0, 2, 3], [0]],
+  [
+    [2, 0],
+    [0, 2],
+  ],
+].map((steps, i) => ({
+  name: `font: sizes in React ${i}`,
+  enters: ['font'],
+  build: (): History => ({ family: 'font', steps, form: 'react', rtl: false }),
+}));
+
 const UPDATE = 'style-order-update';
 /** A wrong answer: `change` of what the element shows after the last step. */
 const wrong = (name: string, constructed: string, change: Record<string, string | undefined>) => ({
@@ -537,14 +551,14 @@ oracleProperty<History, Element[]>({
     authority:
       'Decision by Audit on PR #763, 2026-12-24; the order: CSS Cascade 5, order of appearance, and CSSOM, Decision by Audit on Issue #584, 2026-12-23',
     limits:
-      'Set values of one family of properties at a time. React takes only physical names. An axis is its two sides, and takes the place of a side before it, also with a refused text.',
+      'Set values of one family of properties at a time. An axis is its two sides, and takes the place of a side before it, also with a refused text.',
   },
   histories: {
     arbitrary: history,
     states: Object.keys(FAMILIES),
     runs: 200,
     fixedSeeds: [20261210],
-    constructed: [...pairs, ...changes, ...removals],
+    constructed: [...pairs, ...changes, ...removals, ...textSizes],
   },
   // The groups of sides are a fast path: without them each pair of names is compared.
   work: { ratio: 1 },
