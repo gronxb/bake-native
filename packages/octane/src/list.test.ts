@@ -411,15 +411,20 @@ test('the last scroll call of an event wins in a native Octane List, and an offs
       ref.current.scrollToIndex({ index: 3 });
       ref.current.scrollToEnd();
     });
-    assert.deepEqual([index(), offsets], [undefined, [30, 160]]);
+    assert.deepEqual([index(), offsets], ['3:end:0:0', [30]]);
     flushUniversalSync(() => {
       ref.current.scrollToOffset({ offset: 30 });
       ref.current.scrollToIndex({ index: 3 });
     });
-    assert.deepEqual([index(), offsets], ['3:3:0:0', [30, 160, 30]]);
+    assert.deepEqual([index(), offsets], ['4:3:0:0', [30, 30]]);
     renders = 0;
     for (let i = 0; i < 3; i++) flushUniversalSync(() => ref.current.scrollToOffset({ offset: 30 }));
-    assert.deepEqual([renders, offsets.length], [0, 6], 'no index waits any more');
+    assert.deepEqual([renders, offsets.length], [0, 5], 'no index waits any more');
+    flushUniversalSync(() => {
+      ref.current.scrollToEnd({ animated: true });
+      ref.current.scrollToOffset({ offset: 30 });
+    });
+    assert.deepEqual([index(), offsets.length], [undefined, 6], 'the end waits no more');
   } finally {
     root.unmount();
   }
