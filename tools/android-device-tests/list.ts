@@ -164,6 +164,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     theFirstLookAtRowsAsHighAsTheEstimateAllocatesNothing: 'all',
   },
   MemoryWarningDeviceTest: { aWarningOfTheSystemCollectsARemovedPage: BEFORE_ANDROID_14 },
+  MemoryWarningInBackgroundDeviceTest: { leavingTheScreenCollectsARemovedPage: 'all' },
   NestedStackBackDeviceTest: {
     theInnerStackGoesFirstThenTheOuterOneThenTheHost: 'all',
     anInnerStackAtItsFirstPageLeavesBackToTheOuterOne: 'all',
