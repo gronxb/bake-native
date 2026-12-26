@@ -7,9 +7,9 @@ export type ReferencePointer = 'finger' | 'mouse';
 /**
  * Blink's own numbers (`ui/base/pointer/pointer_device.h`): 1 none; for hover 2 yes; for a pointer 2 coarse, 4 fine. No
  * API of Playwright changes them: it passes the ones of a mouse in this same flag, and the last flag counts as a whole.
- * What is missing in it comes from the machine. Measured with Playwright 1.65.1 and Chromium 159.0.8154.6: MEASURE THEM AGAIN when Playwright brings another
- * version. A setting that Blink does not know, or a number that means something else, is told by no error, so
- * `launchReference` asks the page.
+ * What is missing in it comes from the machine. Measured with Playwright 1.65.1 and Chromium 159.0.8154.6: MEASURE THEM
+ * AGAIN when Playwright brings another version. A setting that Blink does not know, or a number that means something
+ * else, is told by no error, so `launchReference` asks the page.
  */
 const BLINK_SETTINGS: Record<ReferencePointer, string> = {
   finger: 'primaryHoverType=1,availableHoverTypes=1,primaryPointerType=2,availablePointerTypes=2',
