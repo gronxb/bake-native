@@ -31,7 +31,7 @@ unsafe fn add(doc: &mut Doc, parent: *mut Node, kind: Tag, style: &str) -> *mut 
     node
 }
 
-/// The page of the Android byte test (`CommitAllocationDeviceTest.kt`, `WORDS`): the questions of each commit that
+/// The page of the Android byte test (`CommitAllocationDeviceTest.kt`, `BREAKS`): the questions of each commit that
 /// changes the width of the text's box. Both widths were laid out before the first one that counts.
 unsafe fn questions(text_style: &str) -> Vec<u32> {
     let mut doc = mock_doc();
