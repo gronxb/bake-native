@@ -86,7 +86,7 @@ Keep the native preset for your app source.
 
 An npm package can have several files for the same import. The target decides which one your app gets.
 
-From the next release, native targets choose as below. There, version 0.13.0 takes the file for browsers, ignores the one for `react-native` and prints no line about it.
+This table is for the next release. In version 0.13.0, native targets take the file for browsers, ignore the one for `react-native` and print no line.
 
 | Target | File of the package |
 |---|---|
@@ -108,9 +108,9 @@ A default file that needs Node.js fails the build. `node-fetch` 2 gives one erro
 importing Node.js built-in `http` is not supported on native targets
 ```
 
-The full message also names the package's file for browsers, if it has one. You can choose that file if it works without a `document`.
+The full message also names the package's file for browsers, if it has one.
 
-In your own code, call the global `fetch()` instead.
+In your own code, call the global `fetch()` instead of `node-fetch`.
 If a library imports `node-fetch`, give it a small file of your app that passes on the global `fetch()`:
 
 ```js title="src/node-fetch.cjs"
@@ -137,10 +137,12 @@ export default defineConfig({
 });
 ```
 
-The alias holds for every target. It also changes deeper imports, such as `node-fetch/lib/index.js`.
+The alias holds for every target. An import of a deeper file, such as `node-fetch/lib/index.js`, then fails. Give that path its own alias, above this one.
 
 To take another file of a package, put its path in `new URL()`, such as `./node_modules/pkg/browser.js`.
-If only a library depends on the package, add it to your app first. pnpm does not put it in your `node_modules` otherwise.
+You can choose the file for browsers if it works without a `document`.
+
+With pnpm, your `node_modules` has only the packages your app lists. If only a library depends on the package, add the package to your app first.
 
 ## Update the web page when a plugin's file changes
 
