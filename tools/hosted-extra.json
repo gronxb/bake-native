@@ -1,0 +1,33 @@
+{
+  "viewport-fit-red": {
+    "commit": "a9807f3d31b8de245e10eb6c15964b2d0f8cc075",
+    "rust": true,
+    "only": ["ViewportFitTests"],
+    "expected": {
+      "ViewportFitTests/testOnlyAnAppRootWithoutAValueOfItsHostReadsTheKey": "passed",
+      "ViewportFitTests/testThePageOfAnAppThatCoversStartsAtTheTopOfTheScreen": {
+        "must": [126, 126]
+      },
+      "ViewportFitTests/testWithoutTheKeyThePageStaysInsideTheSafeArea": "passed",
+      "ViewportFitTests/testTheHostsOwnValueWins": "passed",
+      "ViewportFitTests/testACardOfAnotherAppDoesNotMove": "passed",
+      "ViewportFitTests/testEnvFollowsTheInsetsWhileTheAppRuns": {
+        "must": [170, 170],
+        "may": [170]
+      }
+    }
+  },
+  "viewport-fit-green": {
+    "commit": "cb2d16b6a7f57ccced1400be1883d804f1329c1f",
+    "rust": false,
+    "only": ["ViewportFitTests"],
+    "expected": {
+      "ViewportFitTests/testOnlyAnAppRootWithoutAValueOfItsHostReadsTheKey": "passed",
+      "ViewportFitTests/testThePageOfAnAppThatCoversStartsAtTheTopOfTheScreen": "passed",
+      "ViewportFitTests/testWithoutTheKeyThePageStaysInsideTheSafeArea": "passed",
+      "ViewportFitTests/testTheHostsOwnValueWins": "passed",
+      "ViewportFitTests/testACardOfAnotherAppDoesNotMove": "passed",
+      "ViewportFitTests/testEnvFollowsTheInsetsWhileTheAppRuns": "passed"
+    }
+  }
+}
