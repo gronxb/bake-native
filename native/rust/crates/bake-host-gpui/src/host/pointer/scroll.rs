@@ -95,9 +95,7 @@ impl BakeDesktopHost {
             let vp_len = list.viewport_len(frame.w, frame.h);
             let delta = if list.horizontal { delta_x } else { delta_y };
             let (moved, events) = list.scroll_by_checked(delta, vp_len);
-            let (sx, sy) = list.scroll_xy();
-            let is_at_end = list.is_at_bottom(vp_len);
-            let (cw, ch) = unsafe { self.sync_list_geometry(cur, &mut list, frame) };
+            unsafe { self.sync_list_geometry(cur, &mut list, frame) };
             self.doc.host.list_slot(raw).unwrap().list = Some(list);
             if !moved && events.is_empty() {
                 return false;
@@ -105,20 +103,6 @@ impl BakeDesktopHost {
             let id = unsafe { u64::from((*cur).layout_id) };
             let handlers = unsafe { (*cur).handlers };
             self.dispatch_slot_events(id, handlers, events);
-            if moved && handlers & HANDLER_LIST_BIND_ONLY == 0 && handlers & HANDLER_SCROLL != 0
-                && let Some(rt) = &self.runtime && let Some(cur) = self.live_node(id)
-            {
-                let payload = JsiValue::Object(vec![
-                    ("x".to_owned(), JsiValue::Number(sx as f64)),
-                    ("y".to_owned(), JsiValue::Number(sy as f64)),
-                    ("contentWidth".to_owned(), JsiValue::Number(cw as f64)),
-                    ("contentHeight".to_owned(), JsiValue::Number(ch as f64)),
-                    ("viewportWidth".to_owned(), JsiValue::Number(frame.w as f64)),
-                    ("viewportHeight".to_owned(), JsiValue::Number(frame.h as f64)),
-                    ("isAtEnd".to_owned(), JsiValue::Bool(is_at_end)),
-                ]);
-                rt.dispatch_event(cur, "scroll", sy as f64, Some(&payload));
-            }
             self.commit_current();
             return moved || self.live_node(id).is_none();
         }
@@ -129,7 +113,6 @@ impl BakeDesktopHost {
             let next_y = (cur_y + delta_y).clamp(0.0, max_y.max(0.0));
             if next_x != cur_x || next_y != cur_y {
                 unsafe { self.set_live_scroll(cur, next_x, next_y) };
-                self.notify_scroll(cur);
                 self.commit_current();
                 return true;
             }
@@ -137,34 +120,57 @@ impl BakeDesktopHost {
         false
     }
 
-    /// Tell the app the offset of a `ScrollView`.
-    fn notify_scroll(&self, node: *mut Node) {
-        if let Some(rt) = &self.runtime {
-            let (x, y) = unsafe { ((*node).scroll_x, (*node).scroll_y) };
-            let payload = JsiValue::Object(vec![
-                ("x".to_owned(), JsiValue::Number(x as f64)),
-                ("y".to_owned(), JsiValue::Number(y as f64)),
-            ]);
-            rt.dispatch_event(node, "scroll", y as f64, Some(&payload));
-        }
-    }
-
-    /// Tell the app of each `ScrollView`, and of the page, that a layout moved to its new end. `true` when there was one.
-    pub(in crate::host) fn report_limited_scrolls(&mut self) -> bool {
+    /// Tell the app of each scroller, and of the page, that moved since the last frame, whoever moved it.
+    /// Returns whether there was one.
+    ///
+    /// Call once per frame, after the layout: what the layout moved is told in the same frame. Chromium tells of
+    /// scrolls before `requestAnimationFrame`, so it tells of these only in the next frame.
+    pub(in crate::host) fn tell_scrolls(&mut self) -> bool {
         // They wait for the runtime.
         if self.runtime.is_none() {
             return false;
         }
-        let moved = self.doc.take_unreported_scrolls();
+        let moved = self.doc.host.scrolled.take();
         for &id in &moved {
+            // A handler before this one may have removed it.
             let Some(node) = self.live_node(id) else { continue };
             if node == self.doc.root {
                 self.notify_page_scroll(unsafe { (*node).scroll_y });
             } else {
-                self.notify_scroll(node);
+                unsafe { self.notify_scroll(node) };
             }
         }
-        !moved.is_empty()
+        let told = !moved.is_empty();
+        self.doc.host.scrolled.give_back(moved);
+        told
+    }
+
+    /// The `scroll` event of a `List` or `ScrollView`.
+    unsafe fn notify_scroll(&self, node: *mut Node) {
+        let Some(rt) = &self.runtime else { return };
+        let (x, y) = ((*node).scroll_x, (*node).scroll_y);
+        let mut payload = vec![
+            ("x".to_owned(), JsiValue::Number(x as f64)),
+            ("y".to_owned(), JsiValue::Number(y as f64)),
+        ];
+        if (*node).effective_view_kind() == VIEW_KIND_LIST {
+            let handlers = (*node).handlers;
+            if handlers & HANDLER_LIST_BIND_ONLY != 0 || handlers & HANDLER_SCROLL == 0 {
+                return;
+            }
+            let Some(list) = self.doc.host.retained(&*node).and_then(|view| view.list.as_ref()) else { return };
+            let frame = (*node).applied.frame.unwrap_or_default();
+            let (w, h) = list.content_extent(frame.w, frame.h);
+            let at_end = list.is_at_bottom(list.viewport_len(frame.w, frame.h));
+            payload.extend([
+                ("contentWidth".to_owned(), JsiValue::Number(w as f64)),
+                ("contentHeight".to_owned(), JsiValue::Number(h as f64)),
+                ("viewportWidth".to_owned(), JsiValue::Number(frame.w as f64)),
+                ("viewportHeight".to_owned(), JsiValue::Number(frame.h as f64)),
+                ("isAtEnd".to_owned(), JsiValue::Bool(at_end)),
+            ]);
+        }
+        rt.dispatch_event(node, "scroll", y as f64, Some(&JsiValue::Object(payload)));
     }
 
     /// Scroll the page by a delta, within what it has. `true` when it moved.
@@ -182,7 +188,6 @@ impl BakeDesktopHost {
                 let next_y = (prev_y + delta_y).clamp(0.0, max_y);
                 if (next_y - prev_y).abs() > 0.01 {
                     unsafe { self.set_live_scroll(root, 0.0, next_y) };
-                    self.notify_page_scroll(next_y);
                     return true;
                 }
             }
@@ -190,7 +195,7 @@ impl BakeDesktopHost {
         false
     }
 
-    pub(in crate::host) fn notify_page_scroll(&mut self, y: f32) {
+    fn notify_page_scroll(&self, y: f32) {
         if let Some(rt) = &self.runtime {
             let payload = JsiValue::Object(vec![
                 ("y".to_owned(), JsiValue::Number(y as f64)),

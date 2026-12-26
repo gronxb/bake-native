@@ -31,6 +31,7 @@ export default function App() {
   const feed = useRef<ListHandle>(null);
   const notes = useRef<ListHandle>(null);
   const [noteCount, setNoteCount] = useState(40);
+  const [notesAtEnd, setNotesAtEnd] = useState(false);
   const [more, setMore] = useState(0);
   const [seen, setSeen] = useState('Still');
   const motion = useRef<Motion>({ arms: null, place: 0, height: HEIGHT, start: 0, from: null, called: null, back: 0 });
@@ -162,6 +163,7 @@ export default function App() {
             data={Array.from({ length: noteCount }, (_, i) => 'n' + i)}
             keyExtractor={(item) => item}
             estimatedItemHeight={40}
+            onScroll={({ isAtEnd }) => setNotesAtEnd(isAtEnd)}
             renderItem={row('note', () => NOTE_ROW)}
           />
         </View>
@@ -170,6 +172,7 @@ export default function App() {
           {button('Add note', () => setNoteCount((n) => n + 1))}
           {button('Last note', toNote(noteCount - 1, true))}
           {button('Last note now', toNote(noteCount - 1, false))}
+          <Text testID="notes-at-end">{notesAtEnd ? 'At the end' : 'Not at the end'}</Text>
         </View>
       </View>
     </View>

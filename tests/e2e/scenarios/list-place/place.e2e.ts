@@ -91,4 +91,21 @@ for (const id of ['list-place', 'list-place-react'] as const) {
         await expect.poll(place).toBe(expected);
       },
     );
+
+  // An app hides its "Scroll to end" by this, and nobody touches the list.
+  test(
+    `${id} hears in onScroll of a scroll that the app made`,
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      const atEnd = screen.getByTestId('notes-at-end');
+      await expect(atEnd).toHaveText('Not at the end');
+      for (const button of ['Last note now', 'Last note']) {
+        await screen.getByRole('button', button).tap();
+        await expect(atEnd, button).toHaveText('At the end');
+        await screen.getByRole('button', 'Note 20').tap();
+        await expect(atEnd, 'Note 20').toHaveText('Not at the end');
+      }
+    },
+  );
 }
