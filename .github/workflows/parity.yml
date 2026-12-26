@@ -266,6 +266,11 @@ jobs:
       - name: Gradle tests of this job
         if: ${{ !cancelled() }}
         run: node tools/ci-gradle-tests.ts native/android :bakenative:testDebugUnitTest :bakenative:testDebugAllocation
+      # Never to land. Gradle prints nothing of a green test, but its reports keep it.
+      - name: Numbers of the cut titles
+        if: ${{ !cancelled() }}
+        run: |
+          grep -rhE 'first draw at|titles at|widths asked for|<testcase|<failure message=' native/android/bakenative/build/test-results --include='TEST-*TextCutCostAllocationTest.xml' --include='TEST-*LettersThatFitTest.xml' | cut -c1-24000 | sed 's/&#10;/\n/g' || true
 
   web-and-docs:
     name: Web Virtual & Docs (Linux)
