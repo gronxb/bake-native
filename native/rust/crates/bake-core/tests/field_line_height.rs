@@ -163,3 +163,141 @@ fn a_hundred_typed_letters_ask_the_host_for_nothing() {
         assert_eq!(ASKED.get(), 0, "{style}");
     }
 }
+
+/// A font of the app for [`named_line`]: its name, and the height of a normal line for the font size. The heights are
+/// made up; the rule is that a field has the line of a `<Text>` in the same font.
+const FACES: [(&str, f32); 2] = [("Low", 1.25), ("Tall", 1.5)];
+
+thread_local! {
+    static QUESTIONS: Cell<u32> = const { Cell::new(0) };
+    /// The app has registered `Tall`.
+    static TALL_IS_THERE: Cell<bool> = const { Cell::new(true) };
+}
+
+/// A normal line in the first family of the list that is there, else in a default font. A bold face has a line 2px
+/// higher, an italic one 4px.
+fn named_line(families: &[String], size: f32, weight: u16, italic: bool) -> f32 {
+    let there = |name: &String| {
+        let (face, factor) = FACES.iter().find(|(face, _)| face == name)?;
+        (*face != "Tall" || TALL_IS_THERE.get()).then_some(*factor)
+    };
+    let factor = families.iter().find_map(there).unwrap_or(1.0);
+    size * factor + if weight >= 600 { 2.0 } else { 0.0 } + if italic { 4.0 } else { 0.0 }
+}
+
+/// A document with a `<Text>` and below it a field, both with `line-height: normal` in `style`.
+unsafe fn text_and_field(style: &str) -> (support::MockDoc, [*mut bake_core::node::Node; 2]) {
+    let mut doc = mock_doc();
+    // A `<Text>` with a family is measured with it. The mock host's own `measure_text` knows no family, as on Android.
+    doc.styled_measure = Some(|_, families, text, size, weight, italic, _, _, _, _| {
+        Some((text.chars().count() as f32 * 8.0, named_line(families, size, weight, italic)))
+    });
+    doc.styled_font_metrics = Some(|_, families, size, weight, italic| {
+        QUESTIONS.set(QUESTIONS.get() + 1);
+        let line = named_line(families, size, weight, italic);
+        Some(HostFontMetrics { ascent: line * 0.75, descent: line * 0.25, normal_line_height: line, ..Default::default() })
+    });
+    let root = doc.root;
+    let nodes = [Tag::Text, Tag::TextInput].map(|tag| {
+        let node = doc.create_node(tag);
+        let style = format!("border: 0; padding: 0; width: 100px; flex-shrink: 0; font-size: 20px; line-height: normal; {style}");
+        doc.set_attr(node, "style", Some(&style));
+        doc.insert_node(root, node, std::ptr::null_mut());
+        node
+    });
+    doc.set_text(nodes[0], "H");
+    doc.commit(300.0, 300.0);
+    (doc, nodes)
+}
+
+unsafe fn heights(nodes: [*mut bake_core::node::Node; 2]) -> [f32; 2] {
+    nodes.map(|node| (*node).applied.frame.expect("a frame").h)
+}
+
+/// The first font of the list that is there counts, and its weight and its style, as for a `<Text>`.
+#[test]
+fn a_normal_line_comes_from_the_face_that_a_text_would_use() {
+    TALL_IS_THERE.set(true);
+    for (style, line) in [
+        ("font-family: Low", 25.0),
+        ("font-family: Tall", 30.0),
+        ("font-family: \"Not There\", Tall, Low", 30.0),
+        ("font-family: \"Not There\"", 20.0),
+        ("font-family: Tall; font-weight: 700", 32.0),
+        ("font-family: Tall; font-style: italic", 34.0),
+        ("font-family: Tall; font-weight: 700; font-style: italic", 36.0),
+    ] {
+        // SAFETY: the test owns the document and its nodes.
+        let (_doc, nodes) = unsafe { text_and_field(style) };
+        assert_eq!(unsafe { heights(nodes) }, [line, line], "the text and the field, {style}");
+    }
+}
+
+#[test]
+fn a_font_registered_after_layout_gives_the_field_its_new_height() {
+    TALL_IS_THERE.set(false);
+    // SAFETY: the test owns the document and its nodes.
+    unsafe {
+        let (mut doc, nodes) = text_and_field("font-family: Tall, Low");
+        assert_eq!(heights(nodes), [25.0, 25.0], "before");
+        TALL_IS_THERE.set(true);
+        doc.invalidate_font_metrics();
+        doc.commit(300.0, 300.0);
+        assert_eq!(heights(nodes), [30.0, 30.0], "after");
+    }
+}
+
+/// A second layout, and a second field in the same font, ask for nothing.
+#[test]
+fn a_font_that_is_known_is_not_asked_for_again() {
+    TALL_IS_THERE.set(true);
+    // SAFETY: the test owns the document and its nodes.
+    unsafe {
+        let (mut doc, [_, field]) = text_and_field("font-family: Tall");
+        assert!(QUESTIONS.get() > 0, "the first layout asks");
+        QUESTIONS.set(0);
+        doc.commit(200.0, 300.0);
+        for padding in [3, 5] {
+            let style = format!(
+                "border: 0; padding: {padding}px 0; width: 90px; flex-shrink: 0; font-size: 20px; line-height: normal; font-family: Tall"
+            );
+            doc.set_attr(field, "style", Some(&style));
+            doc.commit(300.0, 300.0);
+            assert_eq!((*field).applied.frame.expect("a frame").h, 30.0 + 2.0 * padding as f32, "it was laid out again");
+        }
+        assert_eq!(QUESTIONS.get(), 0);
+    }
+}
+
+/// A `<textarea>` is `rows` normal lines of its own font high. Chromium 159.0.8154.6 on Windows, headless, Bake Parity
+/// Sans at 16px: 24px a line at scale 1 and 23.33px at 1.5, for `rows` 1 and 3, as a block in the same font.
+#[test]
+fn a_field_with_several_lines_has_the_normal_lines_of_its_own_font() {
+    for (scale, line) in [(1.0, 24.0), (1.5, 23.333334)] {
+        for rows in [1, 3] {
+            NORMAL.set(line);
+            let mut doc = mock_doc();
+            doc.dpr = scale;
+            doc.styled_font_metrics = Some(|_, _, _, _, _| {
+                let line = NORMAL.get();
+                Some(HostFontMetrics { ascent: line * 0.75, descent: line * 0.25, normal_line_height: line, ..Default::default() })
+            });
+            // SAFETY: the test owns the document and its nodes.
+            unsafe {
+                let field = doc.create_node(Tag::TextInput);
+                doc.set_attr(field, "multiline", Some("true"));
+                doc.set_attr(field, "rows", Some(&rows.to_string()));
+                doc.set_attr(
+                    field,
+                    "style",
+                    Some("font-family: Parity; font-size: 16px; line-height: normal; border: 0; padding: 0; width: 100px; flex-shrink: 0"),
+                );
+                let root = doc.root;
+                doc.insert_node(root, field, std::ptr::null_mut());
+                doc.commit(300.0, 300.0);
+                let height = (*field).applied.frame.expect("a frame").h;
+                assert!((height - line * rows as f32).abs() < 0.7, "{rows} rows at {scale}: Chromium {}, here {height}", line * rows as f32);
+            }
+        }
+    }
+}
