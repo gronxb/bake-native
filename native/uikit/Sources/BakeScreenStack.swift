@@ -11,6 +11,8 @@ final class BakePageController: UIViewController {
   /// The page is outside the root, so a bar in it cannot be at the bottom of the root.
   var showsOwnTabBar = false
   private weak var tabBar: BakeTabBarView?
+  /// What the look of that bar was last made for.
+  private var tabBarInputs: BakePageTabBarInputs?
   var suppressesAnimation = false
   var entered: (() -> Void)?
   var popped: (() -> Void)?
@@ -181,6 +183,11 @@ final class BakePageController: UIViewController {
       tabBar.isUserInteractionEnabled = true
       tabBar.autoresizingMask = [.flexibleWidth, .flexibleTopMargin]
       root.pin(tabBar, in: view, page: self, safeBottom: view.safeAreaInsets.bottom)
+      let inputs = BakePageTabBarInputs(look: root.lookInputs, bar: BakeSameObject(tabBar), color: tabBar.barColor)
+      if inputs != tabBarInputs {
+        tabBarInputs = inputs
+        tabBar.follow(pageIsDark: root.pageIsDark(pageView, bar: tabBar.barColor))
+      }
       if !root.ignoresSafeArea { top = tabBar.frame.minY }
     }
     for case let content as BakeScrollView in viewport.subviews {
