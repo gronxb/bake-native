@@ -74,6 +74,8 @@ final class BakePageController: UIViewController {
     nav.navigationBar.prefersLargeTitles = originalLargeTitles || spec?.largeTitle == true
     let hidden = spec?.hidden ?? originalHidden
     if nav.isNavigationBarHidden != hidden { nav.setNavigationBarHidden(hidden, animated: animated) }
+    // While a page moves, `viewDidAppear` and `viewDidDisappear` follow. A swipe that runs keeps its delegate.
+    if nav.transitionCoordinator == nil { BakeHiddenBarBackSwipe.sync(nav) }
   }
 
   override func viewWillAppear(_ animated: Bool) {
@@ -113,9 +115,17 @@ final class BakePageController: UIViewController {
     view.accessibilityElementsHidden = false
     pendingReplaceAnimator = nil
     syncTabBarOwnership()
-    if let navigationController { syncBackButtons(in: navigationController) }
+    if let navigationController {
+      syncBackButtons(in: navigationController)
+      BakeHiddenBarBackSwipe.sync(navigationController)
+    }
     entered?()
     entered = nil
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    if let nav = navigationController ?? stack { BakeHiddenBarBackSwipe.sync(nav) }
   }
 
   /// The two-finger Z of VoiceOver.
