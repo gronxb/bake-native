@@ -734,3 +734,21 @@ fn a_stretched_child_stands_at_the_far_side_of_a_reversed_line() {
         }
     }
 }
+
+/// A command names both axes. So one for the height ends an overscroll sideways too, in every direction of the text.
+#[test]
+fn a_command_ends_the_overscroll_of_both_axes() {
+    unsafe {
+        for rtl in [false, true] {
+            const TALL: &str = "width:600px;height:400px;flex-shrink:0";
+            let mut page = Page::new(rtl, None, Tag::ScrollView, "overflow:scroll", &[TALL]);
+            for (held, ends) in [(-30., 0.), (430., 400.)] {
+                page.restyle(page.items[0], TALL);
+                page.doc.set_scroll_offset(page.scroll, held, 300.);
+                page.restyle(page.items[0], "width:600px;height:200px;flex-shrink:0");
+                assert_eq!(((*page.scroll).scroll_x, (*page.scroll).scroll_y), (ends, 100.), "right-to-left {rtl}, held at {held}");
+                assert_eq!(page.told(page.scroll), [ends]);
+            }
+        }
+    }
+}

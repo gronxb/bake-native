@@ -50,7 +50,8 @@ impl<H: NativeHostConfig> Doc<H> {
         if to == from {
             return;
         }
-        self.move_scroll(node, to.0, to.1);
+        // A command names both axes, and each host makes another place of one that is past an end.
+        self.move_scroll(node, to.0.clamp(0., new.0.abs()), to.1.clamp(0., new.1));
     }
 
     /// Call when the scroll view of `node` leaves the screen or the host releases it: nothing ends its overscroll then.
