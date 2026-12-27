@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.app.Activity
+import android.graphics.Color
 import androidx.fragment.app.FragmentActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -79,6 +80,33 @@ class ListAndWindowAllocationTest {
     @Test fun aPageWithTwoLists() = checkLists("two lists", 2, measured = false)
 
     @Test fun aPageWithAListThatMeasuresItsRows() = checkLists("one list that measures its rows", 1, measured = true)
+
+    @Test
+    fun aTabBarOverTheNavigationStrip() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        try {
+            val bar = BakeTabBarView(activity)
+            bar.setBackgroundColor(Color.argb(128, 0, 0, 0))
+            root.addView(bar)
+            root.layout(0, 0, 400, 800)
+            root.windowSafeBottomPx = 48
+            root.pinnedTabBar = bar
+            root.layoutRootChildren(400, 800)
+            val expected = Color.rgb(127, 127, 127)
+            assertEquals("SETUP: half black over white", expected, root.bottomBarColor(Color.WHITE))
+            check("navigation color on every commit") {
+                check(root.bottomBarColor(Color.WHITE) == expected)
+            }
+        } finally {
+            root.destroy()
+        }
+    }
 
     private fun checkActionBar(name: String, activity: Activity, shows: Boolean) {
         activity.actionBar?.hide()

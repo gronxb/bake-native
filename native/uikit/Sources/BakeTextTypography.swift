@@ -1,3 +1,4 @@
+import CBakeNativeRust
 import CoreGraphics
 import CoreText
 import Foundation
@@ -15,8 +16,8 @@ enum BakeFontVariantNumeric {
     liningNums | oldstyleNums | proportionalNums | tabularNums | slashedZero
 }
 
-/// Chromium-exact underline band in CSS points (y-down coordinate space).
-struct BakeUnderlineRect: Equatable {
+/// One line of `text-decoration` in points, y down.
+struct BakeDecorationLine: Equatable {
   let top: CGFloat
   let height: CGFloat
 
@@ -31,29 +32,19 @@ enum BakeTextTypography {
     raw.isFinite ? CGFloat(raw) : nil
   }
 
-  /// Computes the Chromium-exact underline `(top, height)` in CSS points for an alphabetic
-  /// `baselineY`, `fontSize`, and optional explicit `text-underline-offset` (`nil` == `auto`).
-  ///
-  /// Matches `bake_core::text_extras::compute_underline_rect`:
-  /// - `T = max(1.0, fontSize / 10.0)`
-  /// - `height = max(1.0, floor(T))`
-  /// - `gap = explicitOffset ?? max(1.0, ceil(T / 2.0))`
-  /// - `top = floor(baselineY + gap + 0.5)`
-  static func computeUnderlineRect(
-    baselineY: CGFloat,
-    fontSize: CGFloat,
-    explicitOffset: CGFloat?
-  ) -> BakeUnderlineRect {
-    let t = max(1.0, fontSize / 10.0)
-    let height = max(1.0, floor(t))
-    let gap: CGFloat
-    if let explicitOffset, explicitOffset.isFinite {
-      gap = explicitOffset
-    } else {
-      gap = max(1.0, ceil(t / 2.0))
+  /// Where the core puts both lines of one line of text (`decoration_lines`). All lengths are points, `ascent` the one
+  /// that placed the baseline. No `offset` is `auto`. The lines are on whole device pixels.
+  static func decorationLines(
+    baselineY: CGFloat, fontSize: Float, ascent: Double, offset: CGFloat?, scale: Double
+  ) -> (underline: BakeDecorationLine, lineThrough: BakeDecorationLine) {
+    let s = Float(scale)
+    let lines = bake_native_decoration_lines(
+      Float(baselineY) * s, fontSize * s, Float(ascent) * s, offset.map { Float($0) } ?? .nan, s
+    )
+    func line(_ top: Int32) -> BakeDecorationLine {
+      BakeDecorationLine(top: CGFloat(top) / CGFloat(scale), height: CGFloat(lines.thickness) / CGFloat(scale))
     }
-    let top = floor(baselineY + gap + 0.5)
-    return BakeUnderlineRect(top: top, height: height)
+    return (line(lines.underline_top), line(lines.line_through_top))
   }
 
   /// OpenType 4-character feature tags enabled by `bits`.

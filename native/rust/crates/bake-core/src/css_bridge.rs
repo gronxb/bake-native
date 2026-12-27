@@ -15,6 +15,7 @@ mod element;
 mod engine;
 mod inherit;
 mod merge;
+mod page_look;
 mod scope;
 mod svg;
 mod svg_xml;
@@ -46,3 +47,4 @@ pub(crate) use inherit::{
 };
 pub use merge::merge_css_and_inline;
 pub(crate) use merge::page_box_style;
+pub(crate) use page_look::{PageLooks, page_looks};
