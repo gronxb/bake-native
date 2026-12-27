@@ -134,7 +134,7 @@ impl DocCore {
             {
                 vis.bg_argb = next_bg;
                 (*node).applied.visual = Some(vis);
-                self.page_box_changed(node, page_background::Change::DirectColor);
+                self.page_painted(node, next_bg, vis.opacity, page_background::Change::DirectColor);
                 return true;
             }
             return false;
@@ -340,6 +340,8 @@ impl<H: NativeHostConfig> Doc<H> {
             n.paint_span.flat = false;
             self.host.set_opacity_direct(H::view_from_raw(n.view), clamped);
             vis.opacity = clamped;
+            let bg_argb = vis.bg_argb;
+            self.page_painted(node, bg_argb, clamped, page_background::Change::DirectOpacity);
             return;
         }
         // The first override transfers ownership of root SVG opacity to the host.
@@ -416,6 +418,7 @@ impl DocCore {
         // when no style/layout/a11y ancestor work is pending. A text that the host got as a name
         // (a heading, a press, `break-all`) takes the commit, which sends the new name.
         if keeps_layout
+            && (*node).paragraph.is_none()
             && !marked_a11y_anc
             && ((*node).a11y.label.is_some() || crate::a11y::shown_text_is_name(&*node))
             && !(*node).is_root

@@ -4,9 +4,9 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
-use bake_core::{node::Node, tags::Tag};
+use bake_core::{doc::HostFontMetrics, node::Node, tags::Tag};
 use bake_host::MockViewId;
-use std::ptr::null_mut;
+use std::{cell::Cell, ptr::null_mut};
 use support::{MockDoc, mock_doc};
 
 const SIZE: f32 = 10.7;
@@ -157,4 +157,53 @@ fn a_text_in_a_box_of_its_own_width_is_whole_at_any_width() {
         wrong.is_empty(),
         "{} of {seen} (kind, scale, text, room, told, lines): {:?}", wrong.len(), &wrong[..wrong.len().min(8)]
     );
+}
+
+thread_local!(static KEPT: Cell<f32> = const { Cell::new(0.0) });
+
+/// A word that is one layout unit wider than its box stays on its line, as in Chromium. A host that keeps such a line
+/// (Android) measures one line and draws the text itself. One that breaks it (iOS) would cut the word, so there the core
+/// has the line. With `letter-spacing` the core adds up the line, by the same rule for each host.
+#[test]
+fn a_word_one_unit_wider_than_its_box_has_one_line() {
+    const WORD: &str = "word";
+    const SIZE: f32 = 40.0;
+    let mut wrong = vec![];
+    for scale in [1.0_f32, 2.0, 3.0] {
+        let unit = 1.0 / 64.0 / scale;
+        for (host, kept) in [("keeps", unit * 1.01), ("breaks", 0.0)] {
+            for spacing in [0.0, 2.0] {
+                for units in [0.0, 1.0] {
+                    let pieces = if host == "breaks" && spacing == 0.0 && units == 1.0 { WORD } else { "" };
+                    unsafe {
+                        KEPT.set(kept);
+                        let mut doc = mock_doc();
+                        doc.dpr = scale;
+                        doc.load_stylesheet("body { margin: 0 }");
+                        // Each text is as wide as its font size.
+                        doc.styled_measure = Some(|_, _, _, size, _, _, _, room, _, _| {
+                            Some(if size <= room + KEPT.get() { (size.min(room), LINE) } else { (room, 2.0 * LINE) })
+                        });
+                        doc.styled_font_metrics = Some(|_, _, _, _, _| {
+                            Some(HostFontMetrics { ascent: 15.0, descent: 5.0, normal_line_height: LINE, ..Default::default() })
+                        });
+                        let width = SIZE + spacing * WORD.len() as f32 - units * unit;
+                        let root = doc.root;
+                        let node = add(&mut doc, root, Tag::Text, &format!(
+                            "display: block; width: {width}px; font-family: Exact; font-size: {SIZE}px; \
+                             line-height: normal; letter-spacing: {spacing}px"
+                        ));
+                        doc.set_text(node, WORD);
+                        doc.commit(400.0, 900.0);
+                        let height = (*node).applied.frame.unwrap().h;
+                        let drawn: String = (*node).text_fragments().iter().map(|f| f.text.as_str()).collect();
+                        if height != LINE || drawn != pieces {
+                            wrong.push((scale, host, spacing, units, height, drawn));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "(scale, host, spacing, units too wide, height, the core's pieces): {wrong:?}");
 }

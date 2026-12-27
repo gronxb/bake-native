@@ -326,7 +326,13 @@ fn one_measurement_per_key_and_environment() {
             doc.set_style(n, StyleKey::Width, 120., UNIT_POINT);
             doc.set_text(n, "same");
         }
-        let count = |d: &Doc<MockHostConfig>| {
+        // The keys: the text of all three nodes, and the height of one line of their font.
+        let counts = |d: &Doc<MockHostConfig>| {
+            ["same", "W"].map(|text| {
+                d.host.calls.iter().filter(|c| matches!(c, HostCall::MeasureText { req, .. } if req.text == text)).count()
+            })
+        };
+        let total = |d: &Doc<MockHostConfig>| {
             d.host.calls.iter().filter(|c| matches!(c, HostCall::MeasureText { .. })).count()
         };
         assert_eq!(doc.text_cache.stats().capacity, 2048);
@@ -341,13 +347,12 @@ fn one_measurement_per_key_and_environment() {
             let hits = doc.text_cache.stats().hits;
             doc.commit(320., 480.);
             assert!(doc.text_cache.stats().hits > hits);
-            assert_eq!(count(&doc), step + 1);
+            assert_eq!((counts(&doc), total(&doc)), ([step + 1; 2], 2 * (step + 1)));
             // Explicit and Taffy measurements must share the same LRU.
             let (request, result) = doc.host.calls.iter().rev().find_map(|c| match c {
-                HostCall::MeasureText { req, result } => Some((req.clone(), *result)),
+                HostCall::MeasureText { req, result } if req.text == "same" => Some((req.clone(), *result)),
                 _ => None,
             }).unwrap();
-            assert_eq!(request.text, "same");
             let req = bake_host::TextMeasureReq {
                 text_ptr: request.text.as_ptr(),
                 text_len: request.text.len(),
@@ -362,11 +367,48 @@ fn one_measurement_per_key_and_environment() {
                 line_height: request.line_height,
             };
             assert_eq!(doc.measure_text(&req), result);
-            assert_eq!(count(&doc), step + 1);
+            assert_eq!((counts(&doc), total(&doc)), ([step + 1; 2], 2 * (step + 1)));
             let runs = doc.layout_runs;
             doc.commit(320., 500.);
             assert!(doc.layout_runs > runs);
-            assert_eq!(count(&doc), step + 1);
+            assert_eq!((counts(&doc), total(&doc)), ([step + 1; 2], 2 * (step + 1)));
+        }
+    }
+}
+
+#[test]
+fn a_second_text_in_the_same_font_measures_only_itself() {
+    unsafe {
+        let measured = |d: &Doc<MockHostConfig>| {
+            let mut texts: Vec<String> = d.host.calls.iter().filter_map(|c| match c {
+                HostCall::MeasureText { req, .. } => Some(req.text.to_string()),
+                _ => None,
+            }).collect();
+            texts.sort();
+            texts
+        };
+        // Both texts in one commit, and the second one in a later commit.
+        for commit_between in [false, true] {
+            let mut doc = direct();
+            let root = doc.root;
+            for text in ["same", "other"] {
+                let n = append(&mut doc, root, Tag::Text);
+                doc.set_style(n, StyleKey::Width, 120., UNIT_POINT);
+                doc.set_text(n, text);
+                if commit_between {
+                    doc.commit(320., 480.);
+                }
+                if commit_between && text == "same" {
+                    assert_eq!(measured(&doc), ["W", "same"]);
+                }
+            }
+            doc.commit(320., 480.);
+            assert_eq!(measured(&doc), ["W", "other", "same"], "commit between: {commit_between}");
+            // Another width measures the text again, and its font not.
+            let first = (&(*root).children)[0];
+            doc.set_style(first, StyleKey::Width, 100., UNIT_POINT);
+            doc.commit(320., 480.);
+            assert_eq!(measured(&doc), ["W", "other", "same", "same"], "commit between: {commit_between}");
         }
     }
 }
@@ -581,6 +623,41 @@ fn a_box_without_rounded_corners_resolves_its_border_without_an_allocation() {
     assert_eq!(allocations(0.), (Some(0), None));
     // Calibration: the counter sees the outline of a rounded one.
     assert!(matches!(allocations(12.), (Some(1..), Some(1..))), "setup failed: nothing was counted");
+}
+
+/// A scrolled box that is `overflow: hidden` now keeps its scroll view and a mark for the host. To know that costs no
+/// allocation, and a commit of it allocates no more than one of the same box while it scrolls.
+#[test]
+fn a_commit_of_a_held_box_allocates_no_more_than_one_of_a_scroller() {
+    unsafe {
+        let mut doc = direct();
+        let root = doc.root;
+        let (scroll, content) = (doc.create_node(Tag::View), doc.create_node(Tag::View));
+        doc.insert_node(root, scroll, std::ptr::null_mut());
+        doc.insert_node(scroll, content, std::ptr::null_mut());
+        doc.set_attr(content, "style", Some("width:200px;height:400px;flex-shrink:0"));
+        let mut commits = |overflow: &str| {
+            let mut counted = None;
+            for round in 0..6 {
+                let opacity = if round % 2 == 0 { 0.5 } else { 0.75 };
+                let style = format!("width:200px;height:100px;flex-shrink:0;opacity:{opacity};overflow:{overflow}");
+                doc.set_attr(scroll, "style", Some(&style));
+                doc.host.calls.clear();
+                ALLOCATIONS.set(Some(0));
+                doc.commit(390., 844.);
+                counted = ALLOCATIONS.replace(None);
+                assert!(!doc.host.calls.is_empty(), "SETUP: the commit visits the box");
+                doc.set_scroll_offset(scroll, 0., 150.);
+            }
+            ALLOCATIONS.set(Some(0));
+            let held = (*scroll).holds_scroll();
+            assert_eq!((held, ALLOCATIONS.replace(None)), (overflow == "hidden", Some(0)), "{overflow}");
+            counted.unwrap()
+        };
+        let scrolls = commits("auto");
+        let held = commits("hidden");
+        assert!(held <= scrolls, "held {held}, scrolls {scrolls}");
+    }
 }
 
 #[test]

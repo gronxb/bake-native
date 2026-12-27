@@ -34,6 +34,7 @@ import {
 } from './build-checks.ts';
 import { bundleNative, type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { cssSources, fontAssets } from './build-css.ts';
+import { plainFileWarning } from './fail-closed-plugins.ts';
 import { DEV_ONLY_MODULE, devModules } from './build-hmr.ts';
 import { withDepsFindings, viewUnits } from './build-modules.ts';
 import { checkStyles } from './css-check.ts';
@@ -97,7 +98,8 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   const appCatalog = installed.filter((m) => m.kind !== 'view');
   const calls: any[] = [];
   const registryChunks = nativeRegistryChunks(chunks);
-  const sourceWarnings: string[] = [];
+  // A package file is chosen by its package.json, so a hot update has nothing new to say.
+  const sourceWarnings: string[] = opts.hmr?.prev ? [] : bundle.plainFiles.map(plainFileWarning);
   const moduleNames = appCatalog.map((m: any) => m.module);
   const extraDevOnlyPatterns: readonly RegExp[] = Array.isArray(opts.devOnlyModulePatterns)
     ? opts.devOnlyModulePatterns

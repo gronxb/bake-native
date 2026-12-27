@@ -12,7 +12,7 @@ const PACKAGE = 'com.bakenative';
 
 const ANDROID_9 = [28];
 const ANDROID_9_AND_10 = [28, 29];
-const FROM_ANDROID_15 = [35, 36, 37];
+const ANDROID_15_AND_LATER = [35, 36, 37];
 
 /** The API levels a test runs on, or 'all'. On any other level it has to be skipped, by an assumption that says why. */
 export type Levels = 'all' | readonly number[];
@@ -140,6 +140,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   HostHearsEachDragDeviceTest: { aPagerAroundTheRootStaysInThreeDrags: 'all' },
+  HostEventInCommitDeviceTest: {
+    aFieldThatATurnHidesTellsChangeAndBlurAndThePageWorksOn: 'all',
+    aFieldThatJavaScriptRemovesSaysNothing: 'all',
+    aPromiseIsSettledBehindAHandlerAndAScriptThatThrow: 'all',
+  },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
   JoinedWordWidthDeviceTest: {
     anArabicWordIsAsWideAsTheOneTextThatIsMeasured: 'all',
@@ -147,6 +152,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   InnerDragAllocationDeviceTest: { aMoveThatNoScrollerInsideFollowsMakesNoObject: 'all' },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
+  NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
+  OwnWidthDeviceTest: {
+    aWordInAnAppFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+    aWordInTheSystemFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+  },
   LinesOfTheCoreDeviceTest: {
     aSpacedTextInABoxOfFixedSizeBreaksAsOneWithoutSpacing: 'all',
     aTextHasTheLinesOfTheCoreAlsoWhenTheBoxDoesNotTell: 'all',
@@ -164,16 +174,16 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     theFirstLookAtRowsAsHighAsTheEstimateAllocatesNothing: 'all',
   },
   NavigationButtonsDeviceTest: {
-    theButtonsFollowAPageThatChangesBetweenLightAndDark: FROM_ANDROID_15,
-    anAppThatStartsDarkHasWhiteButtons: FROM_ANDROID_15,
-    soHasAPageWithAGradientOverItsColour: FROM_ANDROID_15,
-    aPageThatFadesToDarkEndsWithWhiteButtons: FROM_ANDROID_15,
-    aWindowThatFadesInKeepsItsAlphaAndHasWhiteButtons: FROM_ANDROID_15,
-    aModalHasTheButtonsOfThePageBehindIt: FROM_ANDROID_15,
-    anEmbeddedRootLeavesTheButtonsToTheHost: FROM_ANDROID_15,
-    theHostGetsItsButtonsBack: FROM_ANDROID_15,
+    theButtonsFollowAPageThatChangesBetweenLightAndDark: ANDROID_15_AND_LATER,
+    anAppThatStartsDarkHasWhiteButtons: ANDROID_15_AND_LATER,
+    soHasAPageWithAGradientOverItsColour: ANDROID_15_AND_LATER,
+    aPageThatFadesToDarkEndsWithWhiteButtons: ANDROID_15_AND_LATER,
+    aWindowThatFadesInKeepsItsAlphaAndHasWhiteButtons: ANDROID_15_AND_LATER,
+    aModalHasTheButtonsOfThePageBehindIt: ANDROID_15_AND_LATER,
+    anEmbeddedRootLeavesTheButtonsToTheHost: ANDROID_15_AND_LATER,
+    theHostGetsItsButtonsBack: ANDROID_15_AND_LATER,
   },
-  NavigationStripDeviceTest: { inALightWindow: FROM_ANDROID_15, inADarkWindow: FROM_ANDROID_15 },
+  NavigationStripDeviceTest: { inALightWindow: ANDROID_15_AND_LATER, inADarkWindow: ANDROID_15_AND_LATER },
   NestedStackBackDeviceTest: {
     theInnerStackGoesFirstThenTheOuterOneThenTheHost: 'all',
     anInnerStackAtItsFirstPageLeavesBackToTheOuterOne: 'all',
@@ -187,6 +197,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     soDoesOneInAScrollView: 'all',
     aPageWithoutABackgroundLeavesTheWindowWhite: 'all',
     theBarsOverTheRootAreNotPartOfThePage: 'all',
+    theIconsOfTheBarsFitTheBoxBehindThem: ANDROID_15_AND_LATER,
     theFirstBoxThatFillsThePageGivesTheColour: 'all',
     aListThatFillsThePageGivesItsColour: 'all',
     aRowOfAListDoesNot: 'all',

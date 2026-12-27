@@ -18,7 +18,9 @@ impl DocCore {
         let mut stack = vec![self.root];
         while let Some(node) = stack.pop() {
             if let Some(p) = (*node).paragraph.as_mut() {
+                let plain = p.plain;
                 **p = Default::default();
+                p.plain = plain;
             }
             let n = &*node;
             stack.extend(n.children.iter().copied());
@@ -128,6 +130,7 @@ impl DocCore {
     }
 
     unsafe fn mark_all_dirty_reset_css(&mut self) {
+        self.page_background_changed(page_background::Change::Document);
         self.child_changes.clear();
         self.layout_state.invalidate();
         unsafe fn walk(n: *mut Node) {
@@ -144,6 +147,7 @@ impl DocCore {
     }
 
     pub(super) unsafe fn mark_all_dirty(&mut self) {
+        self.page_background_changed(page_background::Change::Document);
         // Until the next commit there may be no index to ask, so later changes would be missing.
         self.child_changes.clear();
         self.layout_state.invalidate();
