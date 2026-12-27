@@ -41,11 +41,12 @@ certificate, exactly arm64-v8a, minSdk 28 and targetSdk 36.
 Verify the printed seal and the installed sampler digests with Audit before timing.
 Do not use old APKs, a second implementation of the process check or manual exclusions.
 
-After the coordinator releases the quiet Air following d-verdict, use one 90-minute API 34
-arm64-v8a home Simlock lease and an exclusive measurement lock. Allow 70 minutes of work
-including setup and cleanup, reserve 7200 MB for 90 minutes at 80 MB/min above the 31000 MiB
-floor. The 70 minutes are an estimate. Stop the driver by minute 80 at the latest to
-reserve ten minutes for cleanup. No agents, builds, recording or other devices alongside.
+After the coordinator releases the quiet Air following d-verdict, use one API 34
+arm64-v8a home Simlock lease and an exclusive measurement lock. The whole job has
+70 minutes including setup and cleanup. The driver stops by minute 66 and the
+supervisor reserves the last four minutes for release. At 80 MB/min this needs
+5600 MB. Keep the conservative 7200 MiB opening reserve above the 31000 MiB floor.
+No agents, builds, recording or other devices alongside.
 Use Node 24.22.1. With APPROVED_SEAL set to the reviewed hash and the same three sampler
 paths, invoke the supervisor once, only on the coordinator's word:
   python3 -I tools/android-bench/scroll/supervise.py --approved-slot FOLDER
@@ -55,16 +56,28 @@ all three animation scales. The supervisor checks time, the lock, cancellation a
 free space once per second while the driver runs. On interruption it records CANCEL,
 requests termination and stops its own process group if necessary. It verifies app
 removal and attempts both close and disconnect, then releases only its own run.
-Require released.json with matching hashes and no CANCEL for any usable result.
-If the supervisor itself dies, a missing release record closes the job. No numbers
+Only observations/result.json signals a completed comparison. The driver leaves
+result.pending. Only after cleanup, release, an intact receipt, hash verification
+and no CANCEL may the supervisor atomically rename it to result.json as its last step.
+If the supervisor itself dies, a missing final marker closes the job. No numbers
 or restart. Tell the coordinator. Use the saved session to verify device ownership,
 remove only matching installed APKs, close and disconnect, release that run alone,
 and confirm its lease is absent locally before handing off. Leave any other lock alone.
 The observations directory must not exist. Never restart a measured job, even with a new folder.
+The supervisor consumes the approved seal in a persistent ledger outside the evidence
+folder before reserving a device. The driver claims the same seal once. Never remove
+either consumption record. A recovery-required marker blocks even a different seal
+after a killed job. Clear that marker manually only after all the ownership, cleanup
+and release checks above. Never treat released.json or the partial logs as a verdict.
 Record the attempt ID and side before launch. Only accept a log with that nonce and package,
-one BEGIN, one terminal record and the same live process at completion. Persist partial
+one BEGIN, one terminal record and the same live process at completion. Read logcat only
+from the device timestamp taken for this attempt. Persist partial
 output before force-stop. The raw intended-vsync stamps must increase within [from, until).
 Do not read comparison times before the controls and machine checks clear the run.
+
+Before any timed block, launch base, control, plant and head once each in counters-only
+mode. These four launches record no durations, run no planted charge and never enter a
+pair. Stop immediately if any required minimum is missed or a sticky control differs.
 
 Run 40 base/control pairs, 40 base/plant pairs, then 40 base/head pairs. Odd pairs start with
 base, even pairs with the other APK. Use a fresh process each time. Every launch warms up
@@ -83,10 +96,19 @@ LAYOUT_MEASURE_DURATION and DRAW_DURATION. INTENDED_VSYNC_TIMESTAMP selects fram
 Main-thread CPU is the difference of Debug.threadCpuTimeNanos at the two boundaries,
 divided by 300. Log original durations after the sticky trials have finished.
 
-Keep the earlier short-launch rule. The app rejects lost frames or a count more than
-three away from 300. A drop outside or across the measurement boundaries stops the
-job without a replacement. Only a rejected launch with fewer frames or nonzero loss can be
-replaced immediately in its original position. Save it and count it by side. A ninth
+Require exactly 300 unique ordered measured frame stamps inside [from, until).
+A reported drop is outside only when its surrounding observations place it entirely
+before or after that window. The next stamp at or before from, or the previous stamp
+at or after until, proves this when the observations are ordered. A full sample with
+only outside drops counts. Record the outside drop count and affected launches per
+side of each block, including replacement attempts, in drops.json and the result.
+If more than 15% of launches on just one side have outside drops, the block cannot
+answer. Exactly 15% does not trigger this rule. Apply this to all three blocks.
+
+A drop not proven outside or even one missing measured frame counts as measured loss.
+Only a verified short launch can be replaced immediately in its original position.
+Keep the stamps of a failed launch and check their order and count against SAMPLE.
+Save each short and count it by side. A ninth
 short launch across the 160 non-plant starts, or four more for head than for its paired
 base, makes the result inconclusive. A short launch anywhere in the plant block ends
 calibration. A crash, a bad distance, a long count with no loss, a malformed row, a
@@ -97,8 +119,11 @@ line and no completion marker. No retry of a test or campaign.
 For each block use the installed beside.mjs with a new directory and state file. Look before the first
 pair, inside at every midpoint, then after every pair following the machine reading.
 Immediately after the initial look in each block, require a fresh machine.py reading with
-one-minute load at most 8 and more than 31000 MiB free. Never extend the baseline wait.
-No sampling inside a side. Take a final look on interruption. Require 40 completed looks
+one-minute load at most 8 and more than 31000 MiB free. Require exactly one complete
+newly appended line from each call. Never extend the baseline wait.
+No sampling inside a side. Take a final look on interruption, never repeat an end
+look that could have advanced state. Record each failed look with its phase and pair.
+Require 40 completed looks
 and an open table. The check alone supplies the marked pair IDs. More than six marked
 pairs per block, load, unknown status, a failed look or disagreement invalidates a verdict.
 On disagreement retain the raw evidence locally and write only a safe reason, no result table.

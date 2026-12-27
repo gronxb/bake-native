@@ -17,11 +17,17 @@ from urllib.parse import urlsplit
 KIT = Path(__file__).resolve().parent
 HOME = Path.home()
 LOCK = HOME / '.disk-keeper/lock'
+LEDGER = LOCK.parent / 'scroll-runs'
+RECOVERY = LEDGER / 'recovery-required'
 FARM = HOME / '.simlock/agent-device-farm.json'
 HOLD = HOME / 'bn-evidence/timed-row'
 APPS = ['base', 'control', 'plant', 'head']
 STOP = 31000
 START = STOP + 7200
+TOTAL_SECONDS = 70 * 60
+CLEANUP_SECONDS = 4 * 60
+STARTED_MS = int(time.time() * 1000)
+END = time.monotonic() + TOTAL_SECONDS
 
 
 def require(ok, reason):
@@ -39,7 +45,9 @@ def free():
 
 
 def run(*args, timeout=12, env=None):
-    return sp.check_output(args, timeout=timeout, env=env, stderr=sp.PIPE, text=True).strip()
+    left = END - time.monotonic()
+    require(left > 0, 'time budget exhausted')
+    return sp.check_output(args, timeout=min(timeout, left), env=env, stderr=sp.PIPE, text=True).strip()
 
 
 def local(kind):
@@ -54,12 +62,11 @@ class Job:
         self.session = 'scroll-' + self.id
         self.lease_requested = False
         self.connected = False
+        self.owns_folder = False
         self.device_ready = False
         self.cancelled = False
         self.failures = []
         self.resources = ExitStack()
-        self.start = time.monotonic()
-        self.epoch = int(time.time() * 1000)
         self.farm = json.loads(FARM.read_text())
         url = urlsplit(self.farm['daemonBaseUrl'])
         self.gateway = dict(os.environ, SIMLOCK_URL=url.scheme + '://' + url.netloc,
@@ -74,11 +81,13 @@ class Job:
     def check(self):
         require(not self.cancelled and not self.cancel.exists() and not HOLD.exists(), 'stop requested')
         require(LOCK.read_text() == self.session, 'lock changed')
-        require(time.monotonic() < self.start + 80 * 60, 'deadline')
+        require(time.monotonic() < END - CLEANUP_SECONDS, 'deadline')
         require(free() > STOP, 'low disk')
 
     def interrupt(self, *_):
         self.cancelled = True
+        if self.owns_folder:
+            self.cancel.touch()
 
     def verify_worker(self):
         lease, = [row for row in local('leases') if row['id'] == self.id]
@@ -97,7 +106,7 @@ class Job:
         self.lease_requested = True
         grant = self.request('lease', '--run', self.session, '--lease-id', self.id, '--timeout', '120s',
                              '--platform', 'android', '--os', '34', '--requires', 'macbook-air,agent-device',
-                             '--detach', '--ttl', '90m', '--label', self.session, timeout=150)
+                             '--detach', '--ttl', '70m', '--label', self.session, timeout=150)
         require(grant['lease']['id'] == self.id and grant['lease']['runId'] == self.session, 'wrong grant')
         self.device_id = grant['lease']['deviceId']
         device = grant['device']
@@ -116,7 +125,7 @@ class Job:
         self.verify_worker()
         os.environ.update(ANDROID_SERIAL=self.serial, ADB_SERVER_SOCKET=self.socket,
                           E2E_ADB_SERVER_SOCKET=self.socket, LEASE_ID=self.id,
-                          BENCH_LOCK=str(LOCK), BENCH_KEY=self.session, LEASE_STARTED_MS=str(self.epoch))
+                          BENCH_LOCK=str(LOCK), BENCH_KEY=self.session, LEASE_STARTED_MS=str(STARTED_MS))
         self.check()
         self.environment()
         require(not self.present(), 'existing test packages')
@@ -183,19 +192,28 @@ class Job:
     def execute(self):
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, self.interrupt)
+        LEDGER.mkdir(mode=0o700, exist_ok=True)
+        require(not RECOVERY.exists(), 'previous job requires manual cleanup')
         require(not HOLD.exists() and free() >= START and not local('leases'), 'slot unavailable')
         require(not any((self.folder / name).exists() for name in ('CANCEL', 'observations', 'session', 'driver.log', 'released.json')),
                 'folder already used')
         sealed = (self.folder / 'sealed.json').read_bytes()
-        require(hashlib.sha256(sealed).hexdigest() == os.environ['APPROVED_SEAL'], 'unapproved seal')
+        seal_id = hashlib.sha256(sealed).hexdigest()
+        require(seal_id == os.environ['APPROVED_SEAL'], 'unapproved seal')
+        require(not (LEDGER / seal_id).exists(), 'this seal has already been used')
         self.seal = json.loads(sealed)
         require(hashlib.sha256(Path(__file__).read_bytes()).hexdigest() == self.seal['hashes']['supervise.py'], 'wrapper changed')
+        helper = KIT / 'evidence.mjs'
+        require(digest_file(helper) == self.seal['hashes']['evidence.mjs'], 'evidence code changed')
         with LOCK.open('x') as stream:
             stream.write(self.session)
         code = 78
         try:
+            # Outside the evidence folder: moving that folder cannot enable a second campaign.
+            run('node', helper, 'claim', LEDGER, self.folder, seal_id, self.session)
             with (self.folder / 'session').open('x') as stream:
                 stream.write(self.session)
+            self.owns_folder = True
             code = self.reserve()
         except Exception as error:
             self.cancel.touch()
@@ -213,7 +231,10 @@ class Job:
                 self.finish('release', self.release)
             if LOCK.exists() and LOCK.read_text() == self.session:
                 LOCK.unlink()
+        if time.monotonic() >= END:
+            self.failures.append('cleanup deadline')
         if code == 78 and not self.failures and not self.cancelled and not self.cancel.exists():
+            self.clear_recovery()
             print('Not started. Release verified.')
             return 78
         if self.failures or self.cancelled or self.cancel.exists() or code not in (0, 1, 2):
@@ -222,13 +243,21 @@ class Job:
             return 79
         evidence = self.folder / 'observations'
         require((evidence / 'hashes.json').exists(), 'missing hash record')
-        require((evidence / 'result.json').exists() or (code == 2 and (evidence / 'stop.json').exists()), 'missing result')
+        pending = (evidence / 'result.pending').exists()
+        require(pending or (code == 2 and (evidence / 'stop.json').exists()), 'missing result')
         with (self.folder / 'released.json').open('x') as ready:
             json.dump(dict(code=code, freeMiB=free(), seal=os.environ['APPROVED_SEAL'],
                            hashes=digest_file(evidence / 'hashes.json')), ready)
 
-        print('Release verified, driver exit', code)
+        self.clear_recovery()
+        if pending:
+            run('node', helper, 'publish', LEDGER, self.folder, seal_id, self.session)
         return code
+
+    def clear_recovery(self):
+        require(not self.cancelled and not self.cancel.exists() and time.monotonic() < END, 'release interrupted')
+        require(RECOVERY.read_text() == self.session, 'cleanup owner changed')
+        RECOVERY.unlink()
 
 
 if __name__ == '__main__':

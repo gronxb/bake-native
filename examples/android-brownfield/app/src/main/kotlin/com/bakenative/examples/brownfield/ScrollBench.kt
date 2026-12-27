@@ -37,6 +37,7 @@ class ScrollBench(private val activity: Activity) :
     private var fromCpu = 0L
 
     private val token = requireNotNull(activity.intent.getStringExtra(ATTEMPT))
+    private val countersOnly = token.startsWith("probe-")
     private fun note(line: String) { Log.i(TAG, "$token ${activity.packageName} $line") }
 
     private class Hits {
@@ -76,7 +77,7 @@ class ScrollBench(private val activity: Activity) :
 
     fun start() {
         check(android.os.Build.VERSION.SDK_INT == 34) { "Use only on the assigned API 34 emulator" }
-        check(token.matches(Regex("[0-9a-f]{32}")))
+        check(token.matches(Regex("(probe-)?[0-9a-f]{32}")))
         note("BEGIN")
         activity.window.decorView.postDelayed({
             val scrolling = scrollable(activity.window.decorView)
@@ -89,7 +90,7 @@ class ScrollBench(private val activity: Activity) :
             ordinary = outer[1]
             activity.window.decorView.viewTreeObserver.addOnPreDrawListener(this)
             stepPx = (32 * activity.resources.displayMetrics.density).roundToInt()
-            activity.window.addOnFrameMetricsAvailableListener(this, Handler(thread.looper))
+            if (!countersOnly) activity.window.addOnFrameMetricsAvailableListener(this, Handler(thread.looper))
             Choreographer.getInstance().postFrameCallback(this)
         }, 2000)
     }
@@ -116,12 +117,15 @@ class ScrollBench(private val activity: Activity) :
             startText = BakeBenchCounts.text
             startMatrix = BakeBenchCounts.matrix
             startOpacity = BakeBenchCounts.opacity
-            fromCpu = Debug.threadCpuTimeNanos()
+            if (!countersOnly) fromCpu = Debug.threadCpuTimeNanos()
         }
-        if (frame == WARM_UP + FRAMES) return finish(vsync, Debug.threadCpuTimeNanos() - fromCpu, offset() - fromPx)
+        if (frame == WARM_UP + FRAMES) {
+            val cpu = if (countersOnly) 0L else Debug.threadCpuTimeNanos() - fromCpu
+            return finish(vsync, cpu, offset() - fromPx)
+        }
         list.scrollBy(0, stepPx)
         // The frame callback runs inside FrameMetrics.ANIMATION_DURATION. Burn CPU, never sleep.
-        if (planted && frame >= WARM_UP) {
+        if (planted && !countersOnly && frame >= WARM_UP) {
             val start = Debug.threadCpuTimeNanos()
             check(start > 0) { "UI thread CPU clock unavailable" }
             val deadline = System.nanoTime() + 1_000_000_000L
@@ -160,6 +164,12 @@ class ScrollBench(private val activity: Activity) :
         val matrix = BakeBenchCounts.matrix - startMatrix
         val opacity = BakeBenchCounts.opacity - startOpacity
         note("CALLS text=$text matrix=$matrix opacity=$opacity")
+        if (countersOnly) {
+            if (abs(movedPx - FRAMES * stepPx) > 2 * stepPx) note("FAILED counter probe travel")
+            else if (timeSticky()) note("CHECK done")
+            thread.quitSafely()
+            return
+        }
         note("PLANT frames=$plantedFrames cpuNs=$plantedCpu")
         // The last frames are reported after they were drawn.
         list.postDelayed({
@@ -167,14 +177,22 @@ class ScrollBench(private val activity: Activity) :
             val (frames, gaps) = synchronized(metrics) {
                 metrics.filter { it[0] in fromVsync until toVsync } to losses.toList()
             }
-            val dropped = gaps.sumOf { it.count }
-            val outside = gaps.any { it.previous < fromVsync || it.current >= toVsync || it.current <= it.previous }
+            // Only a gap strictly bracketed outside the sample can be excluded from measured loss.
+            val outside = gaps.filter {
+                it.previous < it.current && (it.current <= fromVsync || it.previous >= toVsync)
+            }.sumOf { it.count }
+            val dropped = gaps.sumOf { it.count } - outside
             note("WINDOW from=$fromVsync until=$toVsync")
-            note("SAMPLE frames=${frames.size} dropped=$dropped distance=$movedPx step=$stepPx cpuNs=$cpuNs")
+            for (gap in gaps) note("GAP previous=${gap.previous} current=${gap.current} count=${gap.count}")
+            note("SAMPLE frames=${frames.size} dropped=$dropped outside=$outside distance=$movedPx step=$stepPx cpuNs=$cpuNs")
             when {
-                outside -> note("FAILED loss outside or across sample boundaries")
                 abs(movedPx - FRAMES * stepPx) > 2 * stepPx -> note("FAILED the list moved $movedPx px instead of ${FRAMES * stepPx}")
-                dropped > 0 || abs(frames.size - FRAMES) > 3 -> note("FAILED ${frames.size} frames instead of $FRAMES, $dropped lost")
+                frames.zipWithNext().any { (a, b) -> a[0] >= b[0] } -> note("FAILED duplicate or unordered frames")
+                frames.size > FRAMES -> note("FAILED excess frames")
+                dropped > 0 || frames.size < FRAMES -> {
+                    for (chunk in frames.chunked(32)) note("STAMPS " + chunk.joinToString(",") { it[0].toString() })
+                    note("FAILED ${frames.size} frames instead of $FRAMES, $dropped lost")
+                }
                 else -> {
                     for ((i, part) in PARTS.withIndex()) note("BENCH ${part.first} = ${frames.sumOf { it[i + 1] } / 1e3 / frames.size}")
                     note("BENCH frame = ${frames.sumOf { it.drop(1).sum() } / 1e3 / frames.size}")
@@ -204,17 +222,19 @@ class ScrollBench(private val activity: Activity) :
         for (block in -1 until BLOCKS) for ((i, named) in pages.withIndex()) {
             val view = named.second
             before.mark()
-            val from = System.nanoTime()
+            val from = if (countersOnly) 0L else System.nanoTime()
             for (call in 0 until CALLS) view.scrollTo(0, if (call % 2 == 0) stepPx else stepPx / 2)
-            val took = System.nanoTime() - from
+            val took = if (countersOnly) 0L else System.nanoTime() - from
             if (block < 0) continue
             times[i][block] = took
             ran[i].addSince(before)
         }
         for ((i, named) in pages.withIndex()) {
-            note("BENCH ${named.first} = ${times[i].sorted()[BLOCKS / 2] / 1e3 / CALLS}")
             note("HITS ${named.first} ${ran[i]}")
-            note("RAN ${named.first} = ${ran[i].total.toDouble() / BLOCKS / CALLS}")
+            if (!countersOnly) {
+                note("BENCH ${named.first} = ${times[i].sorted()[BLOCKS / 2] / 1e3 / CALLS}")
+                note("RAN ${named.first} = ${ran[i].total.toDouble() / BLOCKS / CALLS}")
+            }
         }
         // Repeat the alternating positions outside the timed loops and check each call.
         // Two updates on one position must not stand in for a missing update on the next.

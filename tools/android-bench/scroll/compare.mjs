@@ -14,6 +14,13 @@ const minima = {
   'sticky ordinary': [0, 0, 0],
 };
 
+export function missedMinima(hits) {
+  return rows.filter((key) => minima[key].some((limit, i) => {
+    const count = hits[key]?.[i];
+    return !Number.isSafeInteger(count) || (key.startsWith('sticky ') ? count !== limit : count < limit);
+  }));
+}
+
 /** Freeze eligibility over every launch, including marked pairs, before looking at times. */
 export function coverage(block) {
   const { all } = subsets(block);
