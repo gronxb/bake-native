@@ -358,7 +358,7 @@ impl<H: NativeHostConfig> Doc<H> {
 mod widest_word_tests;
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::{CharWidth, growth, is_narrow, largest_answer, uncut};
 
     /// The advances of Helvetica (its AFM file) from "!" to "~", in 1/1000 em.
@@ -370,7 +370,7 @@ mod tests {
         334, 584,
     ];
 
-    fn helvetica(c: u8) -> f32 {
+    pub(in crate::doc) fn helvetica(c: u8) -> f32 {
         f32::from(HELVETICA[usize::from(c - b'!')]) / 1000.
     }
 

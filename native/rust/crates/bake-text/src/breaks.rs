@@ -155,7 +155,10 @@ pub(crate) fn inside_words(text: &[u16]) -> Vec<usize> {
 
 fn breaks_at(text: &str, at: usize, next: char, word_break: WordBreak) -> bool {
     let after = || text[at + next.len_utf8()..].chars().next().map(u32::from);
-    breaks_before(text[..at].chars().rev().map(u32::from), next.into(), after, word_break)
+    let back = text[..at].chars().rev().map(u32::from);
+    #[cfg(test)]
+    let back = back.inspect(|_| tests::STEPS.set(tests::STEPS.get() + 1));
+    breaks_before(back, next.into(), after, word_break)
 }
 
 /// The offsets in bytes where a line may start. Next to a space it has none.
@@ -307,5 +310,28 @@ fn breaks_in_ascii(before: Option<u32>, prev: u8, next: u8) -> bool {
         (b'-', b'"' | b'\'') => true,
         (b'-' | b'?', _) => !b"!\"'),./:;?]}".contains(&next) && next > b' ',
         _ => false,
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// The characters that `breaks_at` read before the ones it was asked for.
+        pub static STEPS: Cell<u64> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn a_run_of_flags_is_read_once() {
+        let flags = "🇰🇷".repeat(10_000);
+        STEPS.set(0);
+        assert_eq!(unbroken_pieces(&flags, WordBreak::Normal).count(), 10_000);
+        let pieces = STEPS.replace(0);
+        assert_eq!(line_starts(&flags, WordBreak::Normal).count(), 9_999);
+        let starts = STEPS.get();
+        println!("{pieces} and {starts} steps for 20,000 characters");
+        assert!(pieces > 0 && pieces <= 100_000 && starts <= 100_000, "{pieces} and {starts} steps");
     }
 }

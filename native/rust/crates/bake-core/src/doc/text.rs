@@ -30,15 +30,6 @@ pub fn apply_text_transform<'a>(text: &'a str, mode: u8) -> Cow<'a, str> {
     }
 }
 
-fn is_cjk_breakable(ch: char) -> bool {
-    let cp = ch as u32;
-    (0x3040..=0x30FF).contains(&cp)
-        || (0x3400..=0x4DBF).contains(&cp)
-        || (0x4E00..=0x9FFF).contains(&cp)
-        || (0xAC00..=0xD7AF).contains(&cp)
-        || (0xF900..=0xFAFF).contains(&cp)
-}
-
 /// The unbreakable pieces of a text for CSS `min-content` sizing: those of the line breaker, without the spaces between them.
 pub(super) fn min_content_tokens(text: &str, word_break: WordBreak) -> Vec<&str> {
     unbroken_pieces(text, word_break).collect()
@@ -48,12 +39,6 @@ pub(super) fn min_content_tokens(text: &str, word_break: WordBreak) -> Vec<&str>
 pub(super) fn each_character(text: &str) -> Vec<&str> {
     let is_no_space = |c: char| c != '\u{200B}' && (!c.is_whitespace() || matches!(c, '\u{A0}' | '\u{2007}' | '\u{202F}'));
     text.char_indices().filter(|&(_, c)| is_no_space(c)).map(|(at, c)| &text[at..at + c.len_utf8()]).collect()
-}
-
-/// Approximate relative width weight of a `min-content` candidate token so wide CJK/Hangul words
-/// are not ranked below slightly longer narrow ASCII words when selecting top candidates.
-pub(super) fn min_content_token_weight(token: &str) -> usize {
-    token.chars().map(|ch| if is_cjk_breakable(ch) { 2 } else { 1 }).sum()
 }
 
 /// CSS Text §4.2: expand `\t` characters to tab stops of `tab_size` spaces in preserved
@@ -295,6 +280,22 @@ mod tests {
         );
         assert_eq!(min_content_tokens("é 한ab", WordBreak::BreakAll), ["é", "한", "a", "b"]);
         assert_eq!(each_character("a-1 (한\u{200B}\u{A0}"), ["a", "-", "1", "(", "한", "\u{A0}"]);
+    }
+
+    /// Chromium 159.0.8154.6 at device scale 1 and 3: min-content has the advance of each space that no rule of CSS takes away.
+    #[test]
+    fn min_content_keeps_a_wide_space_with_the_letter_before_it() {
+        for space in ['\u{1680}', '\u{2003}', '\u{2009}', '\u{3000}'] {
+            let (latin, hangul) = (format!("ab{space}c"), format!("가{space}나"));
+            let (ab, b, ga) = (format!("ab{space}"), format!("b{space}"), format!("가{space}"));
+            for word_break in [WordBreak::Normal, WordBreak::KeepAll] {
+                assert_eq!(min_content_tokens(&latin, word_break), [&*ab, "c"], "{word_break:?}");
+            }
+            assert_eq!(min_content_tokens(&latin, WordBreak::BreakAll), ["a", &*b, "c"]);
+            for word_break in [WordBreak::Normal, WordBreak::KeepAll, WordBreak::BreakAll] {
+                assert_eq!(min_content_tokens(&hangul, word_break), [&*ga, "나"], "{word_break:?}");
+            }
+        }
     }
 
     #[test]

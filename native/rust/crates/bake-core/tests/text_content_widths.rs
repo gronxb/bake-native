@@ -4,6 +4,26 @@ use bake_core::doc::Doc;
 use bake_core::tags::Tag;
 use bake_host::MockHostConfig;
 
+/// A word fits its box with a U+3000 after it, which hangs at the end of a line, but not with another wide space. Where it does
+/// not fit the core places the pieces (Chromium 159.0.8154.6: both have two lines in the width of "ab").
+#[test]
+fn only_a_space_that_hangs_leaves_its_word_in_the_box() {
+    for (space, sticks_out) in [('\u{3000}', false), ('\u{2003}', true)] {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        // SAFETY: the nodes belong to this document and are used only here.
+        unsafe {
+            doc.load_stylesheet(".text { flex: none; width: 12px; font-size: 10px; line-height: 12px }");
+            let node = doc.create_node(Tag::Text);
+            doc.set_class_list(node, "text");
+            doc.set_text(node, &format!("ab{space}c"));
+            doc.insert_node(doc.root, node, std::ptr::null_mut());
+            doc.commit(300., 200.);
+            assert_eq!(doc.node_rect(node).h, 24., "{space:?}: two lines");
+            assert_eq!(!(*node).text_fragments().is_empty(), sticks_out, "{space:?}: whether the core places it");
+        }
+    }
+}
+
 /// Class, text, min-content width, max-content width.
 const CASES: [(&str, &str, f32, f32); 10] = [
     ("", "Mina Kim", 24., 48.),

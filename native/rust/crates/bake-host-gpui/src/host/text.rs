@@ -335,6 +335,17 @@ mod tests {
         assert_eq!(out, vec![("A far ".to_owned(), true)]);
     }
 
+    /// Chromium 159.0.8154.6: only a document space and U+3000 hang at the end of a line.
+    #[test]
+    fn a_wide_space_counts_at_the_end_of_a_line() {
+        let measure = |s: &str| (s.chars().count() as f32) * 10.0;
+        let lines = |text: &str| -> Vec<String> {
+            wrap_text_lines_styled(text, 30.0, 0, false, false, false, 0, measure).into_iter().map(|line| line.0).collect()
+        };
+        assert_eq!(lines("a b\u{2003}c"), ["a", "b\u{2003}c"]);
+        assert_eq!(lines("a b\u{3000}c"), ["a b", "c"]);
+    }
+
     #[test]
     fn word_break_break_all_packs_next_word_prefix_onto_current_line() {
         let measure = |s: &str| (s.chars().count() as f32) * 10.0;

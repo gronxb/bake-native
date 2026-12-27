@@ -1,6 +1,7 @@
 use super::letter_spacing::spaced_size;
 use super::measurement::Measurement;
 use super::text_breaks::{split_hard_breaks, strip_trailing_hard_breaks_for_ws};
+use super::widest_token::widest_token;
 use super::*;
 use crate::text_extras::inherited_font_synthesis;
 use std::cell::RefCell;
@@ -394,17 +395,6 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         }
         (w, h)
     }
-}
-
-/// The width of the widest token, for `min-content` only: an estimate. Whether a word sticks out of its box is not one, see
-/// `narrow_text::settle`. Measures up to the 8 longest ones by approximate width weight, so min-content stays
-/// O(1) even for large paragraphs. `measure` takes a text, a width and a line limit.
-pub(super) fn widest_token(mut tokens: Vec<&str>, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32)) -> f32 {
-    tokens.sort_unstable_by(|a, b| {
-        min_content_token_weight(b).cmp(&min_content_token_weight(a)).then_with(|| b.cmp(a))
-    });
-    tokens.dedup();
-    tokens.iter().take(8).map(|token| measure(token, f32::INFINITY, 1).0).fold(0.0, f32::max)
 }
 
 impl<H: NativeHostConfig> Doc<H> {
