@@ -69,8 +69,14 @@ impl DocCore {
     /// from the old start to the new one.
     pub(super) unsafe fn scroll_to_start(&mut self, node: *mut Node) {
         let start = if (*node).is_root { self.root_rtl_shift } else { 0. };
-        if (*node).scroll_x != start {
+        if (*node).scroll_x == start {
+            return;
+        }
+        if (*node).is_root || (*node).is_scroll_container() {
             self.move_scroll(node, start, (*node).scroll_y);
+        } else {
+            // It scrolls no more, so its host view cannot.
+            self.set_scroll_offset(node, start, (*node).scroll_y);
         }
     }
 
