@@ -7,8 +7,50 @@ use bake_core::focus_visible::press_focus_target;
 use bake_core::style_keys::{HANDLER_BUTTON, HANDLER_PRESS};
 use bake_core::{doc::Doc, node::Node, tags::Tag};
 use bake_css::ElementState;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
+
+/// Gives the next [`Node`] of a thread the memory of the one that it freed. The system does that when it likes.
+struct KeepsPlace;
+
+#[global_allocator]
+static ALLOCATOR: KeepsPlace = KeepsPlace;
+
+thread_local! {
+    /// The node whose memory is kept, and whether it is free by now. Null in every test that does not ask for it.
+    static KEPT: Cell<(*mut u8, bool)> = const { Cell::new((null_mut(), false)) };
+}
+
+// SAFETY: every call goes to System with its pointer and layout, but for one block. The thread that names a live node
+// keeps the block of it from System when it is freed, and hands it out once, for a `Node` again: so with its own layout.
+unsafe impl GlobalAlloc for KeepsPlace {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let (place, is_free) = KEPT.get();
+        if is_free && layout == Layout::new::<Node>() {
+            KEPT.set((null_mut(), false));
+            return place;
+        }
+        System.alloc(layout)
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if KEPT.get() == (ptr, false) {
+            KEPT.set((ptr, true));
+            return;
+        }
+        System.dealloc(ptr, layout)
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        System.alloc_zeroed(layout)
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        System.realloc(ptr, layout, size)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum At {
@@ -364,8 +406,8 @@ fn a_button_without_a_listener_is_mounted_and_hit_as_a_view_without_one() {
     assert!(mount(HANDLER_BUTTON | HANDLER_PRESS).1);
 }
 
-/// The focused node is freed during the tap and a new one, which the allocator likes to put at the
-/// same address, gets focus. The tap was not on the old node, so the new one keeps its ring.
+/// The focused node is freed during the tap, and a new one in its memory gets the focus. The tap was not on the old
+/// node, so the new one keeps its ring.
 #[test]
 fn a_node_that_reuses_a_freed_focused_nodes_memory_keeps_its_ring() {
     unsafe {
@@ -377,18 +419,13 @@ fn a_node_that_reuses_a_freed_focused_nodes_memory_keeps_its_ring() {
         page.doc.focus_node_from_script(old);
         let (x, y) = page.touch_down(Blank);
 
-        let address = old as usize;
         page.doc.remove_node(page.doc.root, old);
         Doc::release_node_async(old);
+        KEPT.set((old.cast(), false));
         page.doc.commit(320., 400.);
         page.doc.drain_release_queue();
-        let mut new = page.doc.create_node(Tag::View);
-        for _ in 0..256 {
-            if new as usize == address {
-                break;
-            }
-            new = page.doc.create_node(Tag::View);
-        }
+        let new = page.doc.create_node(Tag::View);
+        assert_eq!(new, old, "a node in the memory of the freed one");
         page.doc.set_attr(new, "tabindex", Some("0"));
         page.doc.insert_node(page.doc.root, new, null_mut());
         page.doc.focus_node_from_script(new);
