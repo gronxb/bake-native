@@ -54,31 +54,45 @@ interface Defined {
   values: { key: any; computed: boolean; value?: any }[];
   /** The functions that run at a read or a write, with the object as `this`. */
   getters: any[];
+  /** Whether a description cannot be read here. It may have a getter. */
+  unread: boolean;
 }
 
+/** The objects that an expression may be, and whether it can be nothing else. */
+type ObjectsOf = (expr: any) => { found: any[]; all: boolean };
+const written: ObjectsOf = (expr) =>
+  expr?.type === 'ObjectExpression' ? { found: [expr], all: true } : { found: [], all: false };
+
 /** What a call of `defineProperty` or `defineProperties` puts on its first argument. */
-export function definedValues(call: any): Defined {
-  const out: Defined = { values: [], getters: [] };
+export function definedValues(call: any, objectsOf: ObjectsOf = written): Defined {
+  const out: Defined = { values: [], getters: [], unread: false };
   const callee = unwrapExpr(call.callee);
-  const [, second, third] = call.arguments;
   if (callee?.type !== 'MemberExpression' || !/^(?:Object|Reflect)$/.test(callee.object.name)) return out;
+  const properties = (expr: any): any[] => {
+    const { found, all } = objectsOf(unwrapExpr(expr));
+    const parts = found.flatMap((object) => object.properties);
+    if (!all || parts.some((p) => p.type !== 'Property')) out.unread = true;
+    return parts.filter((p) => p.type === 'Property');
+  };
   const add = (key: any, computed: boolean, descriptor: any): void => {
-    const parts = descriptor?.type === 'ObjectExpression' ? descriptor.properties : undefined;
-    if (!parts) return void out.values.push({ key, computed });
-    for (const p of parts) {
-      const name = p.type === 'Property' ? staticPropName(p.key, p.computed) : undefined;
+    const before = out.unread;
+    out.unread = false;
+    for (const p of properties(descriptor)) {
+      const name = staticPropName(p.key, p.computed);
       if (name === 'value') out.values.push({ key, computed, value: p.value });
       else if (name === 'get' || name === 'set') out.getters.push(p.value);
-      else if (name === undefined) out.values.push({ key, computed });
+      else if (name === undefined) out.unread = true;
     }
+    if (out.unread) out.values.push({ key, computed });
+    out.unread ||= before;
   };
+  const [, second, third] = call.arguments;
   switch (staticPropName(callee.property, callee.computed)) {
     case 'defineProperty':
-      if (second) add(second, true, unwrapExpr(third));
+      if (second) add(second, true, third);
       break;
     case 'defineProperties':
-      for (const p of unwrapExpr(second)?.properties ?? [])
-        if (p.type === 'Property') add(p.key, p.computed, unwrapExpr(p.value));
+      for (const p of properties(second)) add(p.key, p.computed, p.value);
   }
   return out;
 }

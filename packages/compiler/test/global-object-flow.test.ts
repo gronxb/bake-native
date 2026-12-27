@@ -144,6 +144,35 @@ describe('the global object that is handed on', () => {
       'globalThis[name()] = function () { return this.fetch; };',
       ALL,
     ],
+    ['as `this` of a function that something else made, under an unknown name', 'globalThis[name()] = make();', ALL],
+    ['as `this` of a function in a list, under an unknown name', '[globalThis[name()]] = make();', ALL],
+    [
+      'as `this` of a method that is defined under an unknown name',
+      'Object.defineProperty(globalThis, name(), { value() { return this.fetch; } });',
+      ALL,
+    ],
+    [
+      'as `this` of a method under a name in a parameter',
+      'function add(g, name, fn) { g[name] = fn; } add(globalThis, "load", function () { return this.fetch; }); use(globalThis.load());',
+      ALL,
+    ],
+    [
+      'as `this` of a method that a function defines under a name in a parameter',
+      'function add(g, name, value) { Object.defineProperty(g, name, { value }); } add(globalThis, "load", make()); use(globalThis.load());',
+      ALL,
+    ],
+    [
+      'as `this` of a method under a symbol',
+      "const key = Symbol.for('load'); globalThis[key] = make(); use(globalThis[key]());",
+      ALL,
+    ],
+    [
+      'as `this` of a getter in a variable',
+      "const app = { get() { return this.fetch; } }; Object.defineProperty(globalThis, 'app', app); use(globalThis.app);",
+      ALL,
+    ],
+    ['as `this` of a getter that something else made', "Object.defineProperty(globalThis, 'app', make());", ALL],
+    ['as `this` of getters that something else made', 'Object.defineProperties(globalThis, make());', ALL],
     ['by a promise', '(async () => globalThis)().then((g) => g.fetch("/"));', ALL],
     [
       'by a promise of a named function',
@@ -225,6 +254,20 @@ describe('the global object that is handed on', () => {
     [
       '`arguments` of another function, and a count of them',
       'function load(g) { g.app = function () { use(arguments[0]); }; if (arguments.length) use(g.app); } load(globalThis);',
+    ],
+    [
+      'values that are no functions, under an unknown name',
+      'globalThis[name()] = { a: 1 }; globalThis[name()] = [1]; globalThis[name()] = new Client();',
+    ],
+    [
+      'a value under a symbol or a name in a parameter, that is not called on it',
+      `const key = Symbol.for('app'); globalThis[key] = make();
+      function add(g, name, value) { Object.defineProperty(g, name, { value }); g[name] = value; }
+      add(globalThis, 'app', make()); add(globalThis, 'other', make()); use(globalThis.app);`,
+    ],
+    [
+      'a description in a variable',
+      "const app = { value: 1, writable: true }; Object.defineProperty(globalThis, 'app', app);",
     ],
     ['a promise of something else', 'const find = async () => globalThis.app; find().then((g) => g.fetch("/"));'],
     [
