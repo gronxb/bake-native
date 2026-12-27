@@ -43,7 +43,7 @@ function usageCollector(programs: any[], canvas: boolean) {
     finish(): void {
       const flow = new GlobalObjectFlow(programs, bundleByGlobal.keys(), canvas);
       const leaks = flow.leaks();
-      for (const { name, object } of reads) if (flow.mayBeGlobal(object)) this.add(name);
+      for (const { name, object } of reads) if (flow.countsReadOf(object)) this.add(name);
       for (const name of leaks.names) this.add(name);
       if (!leaks.escapes.length) return;
       this.usage.everything = true;

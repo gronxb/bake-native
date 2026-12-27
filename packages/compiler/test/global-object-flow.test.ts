@@ -372,11 +372,44 @@ describe('the global object that is handed on', () => {
     ['a constructor that gets its text in a variable', 'use(client.run.constructor(text)());'],
     ['the target of an event', 'globalThis.addEventListener("app", (event) => event.target.fetch("/"));'],
     [
-      '`this` of a function that is called without an object',
-      'function load() { return this.fetch("/"); } use(load(), load());',
+      '`this` that a function hands on whole',
+      'function load() { const g = this; return g.fetch("/") ?? g; } use(load(), load());',
+    ],
+    [
+      'a name from a variable that is read from `this`',
+      'function read(name) { return this[name]; } use(read("fetch"), read("app"));',
     ],
     ['a timer that gets a text, which the lint refuses', 'setTimeout("fetch(\'/\')");'],
   ])('does not see %s', (_, code) => {
+    expect(groups(code)).toEqual([]);
+  });
+
+  test.each([
+    ['in a function', 'function load() { return this.fetch("/"); } use(load(), load());'],
+    ['by a name in quotes', 'function load() { return this["fetch"]("/"); } use(load(), load());'],
+    ['by a pattern', 'function load() { const { fetch: f } = this; return f("/"); } use(load(), load());'],
+    ['in an arrow function of a function', 'function load() { return () => this.fetch("/"); } use(load(), load());'],
+    [
+      'in a function of a class method',
+      'class A { run() { return function () { return this.fetch("/"); }; } } use(A);',
+    ],
+    ['in a method of an object', 'use({ load() { return this.fetch("/"); } });'],
+    ['outside of every function', 'use(() => this.fetch("/"));'],
+    [
+      'in a computed key of a class',
+      'function make() { return class { [this.fetch.name] = 1; }; } use(make(), make());',
+    ],
+  ])('a part that is read from `this` by name %s', (_, code) => {
+    expect(groups(code)).toEqual(['webFetch']);
+  });
+
+  test.each([
+    [
+      'in a class',
+      'class A { a = this.fetch; static { use(this.fetch); } run() { return () => this.fetch("/"); } } use(A);',
+    ],
+    ['as a write', 'function Client(f) { this.fetch = f; } use(new Client(1), new Client(2));'],
+  ])('no part that is named on `this` %s', (_, code) => {
     expect(groups(code)).toEqual([]);
   });
 

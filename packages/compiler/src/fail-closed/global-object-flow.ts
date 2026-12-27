@@ -7,7 +7,8 @@
 // Not seen (the last rows of global-object-flow.test.ts show today's answers):
 // - `Function` that is taken from a function and kept: `const F = run.constructor; F('return fetch')`.
 // - The global object that the platform hands over: `event.target` of a listener on it.
-// - `this` of a function that is called without an object. A bundle is not strict code, so it is the global object there.
+// - `this` that a function outside of a class hands on whole. A bundle is not strict code, so `this` is the global object
+//   in a call without an object. A part that is read from it by name counts, whoever calls the function.
 // `setTimeout('text')` needs no `Escape`: the native timers run no text, and the lint refuses it, also in packages.
 import { FUNCTION_TYPES, lit, walkAst } from './ast-utils.ts';
 import { staticPropName, unwrapExpr } from './guards.ts';
@@ -120,6 +121,8 @@ export class GlobalObjectFlow {
   /** What each function returns. */
   private readonly returns = new Map<any, any[]>();
   private readonly usesThis = new Set<any>();
+  /** Each `this` outside of a class. A bundle is not strict code, so a call without an object makes it the global one. */
+  private readonly looseThis = new Set<any>();
   private readonly usesArguments = new Set<any>();
   /** Expressions that a call runs on the spot, with all arguments in the text, and functions that only a name holds. */
   private readonly direct = new Set<any>();
@@ -155,6 +158,11 @@ export class GlobalObjectFlow {
     return answer;
   }
 
+  /** Whether a read from this expression counts: from the global object, or from a `this` that may be it. */
+  countsReadOf(expr: any): boolean {
+    return this.looseThis.has(unwrapExpr(expr)) || this.mayBeGlobal(expr);
+  }
+
   /** The names that are read with a key in a variable, and the places that nobody can follow. */
   leaks(): { names: Set<string>; escapes: Escape[] } {
     const names = new Set<string>();
@@ -173,9 +181,9 @@ export class GlobalObjectFlow {
         if (this.mayBeGlobal(expr) && !(ITSELF.test(name) && this.isGlobal(object)))
           escapes.push({ node: expr, how: 'property' });
       for (const { object, key, node, name } of reads) {
-        if (!this.mayBeGlobal(object)) continue;
-        if (name === undefined) readBy(key, node);
-        else names.add(name);
+        if (name !== undefined) {
+          if (this.countsReadOf(object)) names.add(name);
+        } else if (this.mayBeGlobal(object)) readBy(key, node);
       }
       for (const fn of open)
         for (const value of this.returns.get(fn) ?? [])
@@ -467,6 +475,7 @@ export class GlobalObjectFlow {
     /** The nodes whose functions are declared for all of it. In any other block, the name is also known outside. */
     const bodies = new Set<any>([program]);
     let scope: Scope | undefined;
+    let inClass = false;
     const sink = (expr: any, how: Escape['how']): void => {
       if (expr) out.sinks.push({ expr, how });
     };
@@ -541,6 +550,7 @@ export class GlobalObjectFlow {
           break;
         case 'ThisExpression':
           usedBy(this.usesThis);
+          if (!inClass) this.looseThis.add(node);
           break;
         case 'ReturnStatement':
           if (node.argument) this.returns.get(functions.at(-1))?.push(node.argument);
@@ -622,13 +632,18 @@ export class GlobalObjectFlow {
       }
       const isFunction = FUNCTION_TYPES.has(node.type);
       if (isFunction) functions.push(node);
+      const outer = inClass;
+      // A function in a class has its own `this`, unless it is a method or an arrow function.
+      if (isFunction && node.type !== 'ArrowFunctionExpression') inClass = parent.type === 'MethodDefinition';
       for (const key in node) {
         const child = node[key];
+        if (node.type === 'StaticBlock' || node.type === 'PropertyDefinition') inClass = key !== 'key' || outer;
         if (!child || typeof child !== 'object') continue;
         if (Array.isArray(child)) for (const c of child) visit(c, node);
         else if (typeof child.type === 'string') visit(child, node);
       }
       if (isFunction) functions.pop();
+      inClass = outer;
       scope = before;
     };
     visit(program, null);
