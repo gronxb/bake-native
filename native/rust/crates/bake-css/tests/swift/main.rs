@@ -9,6 +9,7 @@ mod control;
 mod effects;
 mod gradient;
 mod lint;
+mod lint_page;
 mod motion;
 mod rare;
 mod reference_app;
