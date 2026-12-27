@@ -81,6 +81,22 @@ test('the active group and the not-found screen have a focusable root', () => {
   }
 });
 
+test('a link that no route has is an empty screen in an app without a not-found page', () => {
+  vi.stubGlobal('__bnScreen', '/unknown');
+  try {
+    const router = createRouter([home]);
+    const given: string[][] = [];
+    const paths = (screens: { route: { path: string } }[]) => screens.map((screen) => screen.route.path);
+    const disconnect = router.connect((screens: { route: { path: string } }[]) => given.push(paths(screens)));
+    assert.equal(router.read()[0].entry.component, null);
+    router.reset('/');
+    disconnect();
+    assert.deepEqual(given, [['__notFound'], ['/']]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test('new listeners during an update start at the next navigation and removed listeners stay silent', () => {
   const router = createRouter([home]);
   const early = vi.fn();
