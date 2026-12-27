@@ -74,18 +74,56 @@ fn an_app_font_breaks_narrow_lines_as_chromium() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+/// Number `n` of the test below, in one of three shapes.
+fn number(n: usize) -> String {
+    let digits = n * 7919 % 100_003;
+    match n % 3 {
+        0 => format!("${}.{:02}", digits / 100 % 1000, digits % 100),
+        1 => format!("{},{:03}", digits / 1000, digits % 1000),
+        _ => format!("+1{}.7%", digits % 1000),
+    }
+}
+
+/// The median width of the first nine numbers, three of each shape, in the style `font`. It has a host of its own, so the
+/// host under test has not seen these characters.
+fn middle_width(font: &str) -> f32 {
+    let mut host = BakeDesktopHost::new(390., 844., 1.);
+    let doc = &mut host.doc;
+    // SAFETY: the nodes belong to this document and are used only here.
+    unsafe {
+        doc.load_stylesheet(&format!(
+            ".max {{ align-self: flex-start; width: max-content }} .text {{ font-size: 16px; line-height: 20px; {font} }}"
+        ));
+        let nodes: [_; 9] = std::array::from_fn(|n| {
+            let bx = doc.create_node(Tag::View);
+            doc.set_class_list(bx, "max");
+            doc.insert_node(doc.root, bx, std::ptr::null_mut());
+            let node = doc.create_node(Tag::Text);
+            doc.set_class_list(node, "text");
+            doc.set_text(node, &number(n));
+            doc.insert_node(bx, node, std::ptr::null_mut());
+            node
+        });
+        doc.commit(390., 844.);
+        let mut widths = nodes.map(|node| doc.node_rect(node).w);
+        widths.sort_by(f32::total_cmp);
+        widths[4]
+    }
+}
+
 /// In a box of fixed height the core knows from the font's characters whether a new number fits; with an automatic height it
 /// measures the number. Both have to say the same in real fonts, which have kerning.
 #[test]
 fn a_new_number_fits_a_fixed_box_exactly_when_it_fits_one_with_an_automatic_height() {
     for font in ["", "font-family: system-ui", "font-family: system-ui; font-weight: 700"] {
+        let width = middle_width(font);
         let mut host = BakeDesktopHost::new(390., 844., 1.);
         let doc = &mut host.doc;
         // SAFETY: the nodes belong to this document and are used only here.
         unsafe {
             doc.load_stylesheet(&format!(
                 "html, body, #root {{ height: 100%; margin: 0 }}
-                 .text {{ flex: none; width: 53px; font-size: 16px; line-height: 20px; {font} }} .fixed {{ height: 20px }}"
+                 .text {{ flex: none; width: {width}px; font-size: 16px; line-height: 20px; {font} }} .fixed {{ height: 20px }}"
             ));
             let nodes = ["text fixed", "text"].map(|class| {
                 let node = doc.create_node(Tag::Text);
@@ -97,12 +135,7 @@ fn a_new_number_fits_a_fixed_box_exactly_when_it_fits_one_with_an_automatic_heig
             doc.commit(390., 844.);
             let mut seen = [0; 2];
             for n in 0..500 {
-                let digits = n * 7919 % 100_003;
-                let word = match n % 3 {
-                    0 => format!("${}.{:02}", digits / 100 % 1000, digits % 100),
-                    1 => format!("{},{:03}", digits / 1000, digits % 1000),
-                    _ => format!("+1{}.7%", digits % 1000),
-                };
+                let word = number(n);
                 for node in nodes {
                     doc.set_text(node, &word);
                 }
@@ -111,8 +144,8 @@ fn a_new_number_fits_a_fixed_box_exactly_when_it_fits_one_with_an_automatic_heig
                 assert_eq!(fixed, measured, "{word:?} in {font:?}: whether the core places it");
                 seen[usize::from(measured)] += 1;
             }
-            println!("{font:?}: {seen:?} fit and stick out");
-            assert!(seen.into_iter().all(|count| count > 50), "SETUP: {font:?}: {seen:?}");
+            println!("{font:?}: {seen:?} fit and stick out at {width}px");
+            assert!(seen.into_iter().all(|count| count > 50), "SETUP: {font:?} at {width}px: {seen:?}");
         }
     }
 }
