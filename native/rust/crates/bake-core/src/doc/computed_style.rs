@@ -195,18 +195,24 @@ impl DocCore {
 /// `overflow-x` and `overflow-y`. `computed` has one number for `scroll` and `auto`, and one for `clip` and `hidden`.
 /// What CSS text says is kept beside it; what the element's style object says is only that number.
 fn overflow_keywords(n: &Node) -> (&'static str, &'static str) {
-    let keyword = |axis: StyleKey, number: u8, css: fn(&bake_css::ComputedStyle) -> &'static str| {
+    let (x, y) = (n.computed.overflow_x, n.computed.overflow_y);
+    let keyword = |axis: StyleKey, number: u8, beside: u8, css: fn(&bake_css::ComputedStyle) -> &'static str| {
         let own = [StyleKey::Overflow, axis].into_iter().any(|key| n.style.get(key).is_some());
         match (n.css_computed.as_deref(), number) {
-            (Some(style), _) if !own => css(style),
+            (Some(style), _) if !own => match css(style) {
+                // The `overflow: auto` of an element that scrolls is only in the number.
+                "visible" if number == 2 => "auto",
+                "clip" if beside == 2 => "hidden",
+                value => value,
+            },
             (_, 1) => "hidden",
             (_, 2) => "auto",
             _ => "visible",
         }
     };
     (
-        keyword(StyleKey::OverflowX, n.computed.overflow_x, |css| css.overflow_x.as_str()),
-        keyword(StyleKey::OverflowY, n.computed.overflow_y, |css| css.overflow_y.as_str()),
+        keyword(StyleKey::OverflowX, x, y, |css| css.overflow_x.as_str()),
+        keyword(StyleKey::OverflowY, y, x, |css| css.overflow_y.as_str()),
     )
 }
 
