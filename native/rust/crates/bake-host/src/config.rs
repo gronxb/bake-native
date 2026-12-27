@@ -36,10 +36,6 @@ pub trait NativeHostConfig {
     /// parent. Without it a `<Text>` with an `<Image>` is a box with a view for each piece.
     const INLINE_IMAGES: bool = false;
 
-    /// The native scroll view tells the app of each new offset, also of one that `set_scroll_to` gave it. For a
-    /// host without such a view the core notes the scroll views that it moved itself.
-    const REPORTS_SET_SCROLL: bool = true;
-
     /// Handles round-trip through a node's opaque slot. The null handle maps to null.
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
     fn view_from_raw(raw: *mut std::ffi::c_void) -> Self::View;
@@ -111,6 +107,11 @@ pub trait NativeHostConfig {
     fn set_custom(&mut self, view: Self::View, payload: &CustomPayload);
     fn set_sticky(&mut self, view: Self::View, sticky: Option<&StickyConstraint>);
     fn set_scroll_to(&mut self, view: Self::View, x: f32, y: f32, animated: bool);
+    /// A new view of a box that had another one stands where the box is. Nobody scrolled, so a host that sends the
+    /// `scroll` events itself sends none for it.
+    fn restore_scroll(&mut self, view: Self::View, x: f32, y: f32) {
+        self.set_scroll_to(view, x, y, false);
+    }
     /// The height of the page in the scroll view of the root, with the bottom padding of the root. Only when it changed,
     /// after the frames of the commit. A host that reads `content_height` itself ignores it.
     fn set_page_height(&mut self, _view: Self::View, _height: f32) {}
@@ -118,6 +119,11 @@ pub trait NativeHostConfig {
     /// another number of device pixels. After the frames of the commit, and before a `set_scroll_to` for that range. A host
     /// that asks the core for the range when it needs it ignores this.
     fn set_scroll_range(&mut self, _view: Self::View, _x: f32, _y: f32) {}
+    /// Whether the scroller has an `onRefresh`, only when it changed. Before `set_refreshing` in one commit.
+    fn set_on_refresh(&mut self, _view: Self::View, _on: bool) {}
+    /// Every write of `refreshing`, also with the same value: that is the answer to a `refresh` event. Never in a
+    /// commit without a write, so an event can wait through other commits.
+    fn set_refreshing(&mut self, _view: Self::View, _refreshing: bool) {}
 
     // -- GPU hotpath --
     fn supports_direct_transform(&self) -> bool {

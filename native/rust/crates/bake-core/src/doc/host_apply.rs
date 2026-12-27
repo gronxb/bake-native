@@ -303,6 +303,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 (*node).applied.snapped_frame = None;
                 new_view = true;
                 stats.host_calls += 1;
+                if (*node).kind.is_scroll_or_list() {
+                    self.note_new_scroller(node);
+                }
             }
             (*node).applied.view_kind = Some(vk);
         }
@@ -668,10 +671,11 @@ impl<H: NativeHostConfig> Doc<H> {
         // A new view stands at 0. Nobody scrolled, so this is no `scroll` event.
         if recreated_view
             && vk == VIEW_KIND_SCROLL
+            && !(*node).view.is_null()
             && ((*node).scroll_x, (*node).scroll_y) != (0.0, 0.0)
             && !self.scroll_moves.contains(&node)
         {
-            self.tell_scroll(node, false);
+            self.host.restore_scroll(H::view_from_raw((*node).view), (*node).scroll_x, (*node).scroll_y);
             stats.host_calls += 1;
         }
 

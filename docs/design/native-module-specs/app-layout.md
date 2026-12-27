@@ -36,7 +36,7 @@ A module the bundles call without a spec is a build error that names `bake nativ
 
 | Module files for the target | Called unguarded | Result |
 |---|---|---|
-| an implementation | yes or no | linked: copied, its contract generated, registered |
+| an implementation | yes, or not at all | linked: copied, its contract generated, registered; an update can call it later |
 | none, other targets have one | yes | build error `module-<name>` at the call, naming the fixes |
 | none, other targets have one | only in a branch on `import.meta.env.BAKE_TARGET` for another target | removed from this bundle |
 | none, other targets have one | only behind `hasNative` | no error; the module is not linked |

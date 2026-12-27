@@ -30,7 +30,7 @@ const SPECS = new Map([
 
 test("BakeNativeBundleModules: the app's own modules the bundles call, as typed parameters, with their contracts", () => {
   const appModules = { required: ['OrderScreen', 'Haptics', 'Analytics'], optional: ['ActivityScreen'] };
-  const files = byPath(registrationFiles('ios', ['Share'], { bakenative: '.', appModules, specs: SPECS }));
+  const files = byPath(registrationFiles('ios', { bakenative: '.', appModules, specs: SPECS }));
   const swift = files['BakeNativeBundleModules.swift'];
   // Built-ins are the host's: only the app's own, sorted; a required module is a required parameter.
   assert.match(swift, /static var entries: \[BakeNativeModuleEntry\] \{ BakeNativeAppModules\.entries \}/);
@@ -53,14 +53,14 @@ test("BakeNativeBundleModules: the app's own modules the bundles call, as typed 
     files['Sources/BakeNativeAppModules/Specs/AnalyticsSpec.swift'],
     /func track\(event: String\) async throws/,
   );
-  const none = byPath(registrationFiles('mac', [], { bakenative: '.' }))['BakeNativeBundleModules.swift'];
+  const none = byPath(registrationFiles('mac', { bakenative: '.' }))['BakeNativeBundleModules.swift'];
   assert.match(none, /@_spi\(BakeNativeGenerated\) import BakeNativeCore/);
   assert.match(
     none,
     /static func root\(\) -> BakeNativeModuleRegistry \{\n    let registry = BakeNativeModuleRegistry\(entries: entries\)\n    return registry/,
   );
   // Kotlin and Rust: the same registration shape.
-  const kt = byPath(registrationFiles('android', [], { appModules, specs: SPECS }));
+  const kt = byPath(registrationFiles('android', { appModules, specs: SPECS }));
   assert.match(
     kt['src/main/kotlin/com/bakenative/generated/BakeNativeBundleModules.kt'],
     /fun root\(activityScreen: ActivityScreenSpec\? = null, analytics: AnalyticsSpec, orderScreen: OrderScreenSpec\): List<BakeNativeModule> = listOfNotNull\(activityScreen, analytics, orderScreen\)/,
@@ -69,7 +69,7 @@ test("BakeNativeBundleModules: the app's own modules the bundles call, as typed 
     kt['src/main/kotlin/com/bakenative/generated/AnalyticsSpec.kt'],
     /abstract suspend fun track\(event: String\)/,
   );
-  const rs = byPath(registrationFiles('windows', [], { bakenative: '.', appModules, specs: SPECS }));
+  const rs = byPath(registrationFiles('windows', { bakenative: '.', appModules, specs: SPECS }));
   assert.match(
     rs['bundle_modules.rs'],
     /pub fn root\(activity_screen: Option<impl ActivityScreenSpec>, analytics: impl AnalyticsSpec, order_screen: impl OrderScreenSpec\)/,
@@ -79,7 +79,7 @@ test("BakeNativeBundleModules: the app's own modules the bundles call, as typed 
   // A module the app calls without a spec is a build error naming the file to write.
   assert.throws(
     () =>
-      registrationFiles('ios', [], {
+      registrationFiles('ios', {
         bakenative: '.',
         appModules: { required: ['Missing'], optional: [] },
         specs: SPECS,

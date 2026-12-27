@@ -11,13 +11,15 @@ import {
   appModules,
   appUnits,
   desktopPluginFiles,
+  specsSchema,
   targetFiles,
   targetNativeDeps,
   type AppModuleUnit,
   type ModuleSpec,
   type WindowsCrate,
 } from '@bake-native/codegen';
-import type { DesktopTarget } from './desktop-host-plan.ts';
+import { memberSignatures } from '@bake-native/compiler';
+import { type DesktopTarget, hostHasModule } from './desktop-host-plan.ts';
 import { execTool } from './tool-run.ts';
 
 export const MAC_DESKTOP_PLUGIN_FILE = 'libBakeAppModules.dylib';
@@ -120,7 +122,7 @@ export function windowsCargoPluginArgs({
  * Inspect which of the app's modules in `native/` have desktop implementations eligible for
  * dynamic plugin compilation on `target`.
  *
- * Skips view entries (`kind === 'view'`), modules without an implementation for `target`
+ * Skips view entries (`kind === 'view'`), copies of modules the host has (`hostHasModule`), modules without an implementation for `target`
  * (e.g. mobile-only locked modules like `haptics` on Windows), and macOS modules requiring
  * SwiftPM packages or `.xcframework` binary targets (which cannot compile with standalone `swiftc`).
  */
@@ -138,7 +140,11 @@ export function resolveDesktopPluginUnits(
   const filter = selectedModules ? new Set(selectedModules) : null;
   const specs = appModuleSpecs(root);
   const own = appModules(root).filter(
-    (m) => m.kind !== 'view' && Boolean(m.module) && specs.has(m.module!) && (!filter || filter.has(m.module!)),
+    (m) =>
+      m.kind !== 'view' &&
+      specs.has(m.module!) &&
+      !hostHasModule(specs.get(m.module!)!) &&
+      (!filter || filter.has(m.module!)),
   );
   const sources = appModuleSources(own, root, target).filter((m) => targetFiles(m.files, target).length > 0);
   const allUnits = appUnits(target, sources);
@@ -150,10 +156,9 @@ export function resolveDesktopPluginUnits(
       const pkgs = unit.deps.apple?.packages ?? [];
       const bins = unit.deps.apple?.binaryTargets ?? [];
       if (pkgs.length > 0 || bins.length > 0) {
-        const names = [
-          ...pkgs.map((p: { name: string }) => p.name),
-          ...bins.map((b: { name: string }) => b.name),
-        ].join(', ');
+        const names = [...pkgs.map((p: { name: string }) => p.name), ...bins.map((b: { name: string }) => b.name)].join(
+          ', ',
+        );
         unsupported.push({
           module: unit.module,
           reason: `requires Apple SwiftPM/XCFramework dependencies (${names})`,
@@ -172,6 +177,18 @@ export function resolveDesktopPluginUnits(
     frameworks: (deps.all.apple?.frameworks ?? []) as string[],
     crates: (deps.all.windows?.crates ?? []) as WindowsCrate[],
   };
+}
+
+/** The member signatures of the modules a desktop host of this app has: `provides.native` of its package. */
+export function linkedMemberSignatures(root: string, target: DesktopTarget): Record<string, string> {
+  const specs = appModuleSpecs(root);
+  const linked = appModules(root)
+    .filter((m) => m.kind !== 'view' && m.platforms.includes(target))
+    .flatMap((m) => specs.get(m.module!) ?? []);
+  return memberSignatures(
+    specsSchema(linked),
+    linked.map((spec) => spec.name),
+  );
 }
 
 /** Compute the content fingerprint for the current desktop plugin modules without compiling. */
@@ -289,9 +306,7 @@ export function buildDesktopModulePlugin({
   if (target === 'mac') {
     const srcDir = join(pluginDir, 'src');
     writeCleanTree(srcDir, files);
-    const swiftFiles = files
-      .filter((f) => f.path.endsWith('.swift'))
-      .map((f) => join(srcDir, f.path));
+    const swiftFiles = files.filter((f) => f.path.endsWith('.swift')).map((f) => join(srcDir, f.path));
     const args = macSwiftPluginArgs({ arch, minOs, outPath: pluginPath, swiftFiles, frameworks });
     runTool('xcrun', args, { cwd: pluginDir, env, timeoutSec: 300 });
     if (!existsSync(pluginPath)) {
