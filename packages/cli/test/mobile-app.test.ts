@@ -110,6 +110,29 @@ test('iOS simulator builds ship only bundle artifacts, use the configured Swift 
   assert.deepEqual(readdirSync(dirname(output)), ['Sample.app']);
 });
 
+test('a standalone iOS app whose `intl` names an API stops before its Xcode project changes', () => {
+  const opts = fixture('ios');
+  const { root } = opts;
+  const old = join(root, 'ios/App/Bundle/old.baked');
+  put(old);
+  const intl = { version: '2.3.3-bake.1', locales: ['ko'], apis: ['PluralRules'], uses: ['PluralRules'] };
+  put(join(root, 'dist/ios/manifest.json'), JSON.stringify({ intl }));
+  const tools = fakeTools((file) => assert.fail(`${file} ran`));
+  const intlUses = [{ api: 'PluralRules', file: 'src/App.tsx', line: 12, column: 5 }];
+  const why = /`intl` in bake\.config\.ts names Intl\.PluralRules \(src\/App\.tsx:12:5\), and a standalone iOS app/;
+  assert.throws(
+    () => buildMobileApp({ ...opts, intlUses }, tools),
+    (error: Error) => {
+      assert.match(error.message, /^bake package ios: /);
+      assert.match(error.message, why);
+      assert.match(error.message, /Intl\.PluralRules: choose the plural form/);
+      return true;
+    },
+  );
+  assert.throws(() => buildMobileApp({ ...opts, intlUses, run: true }, tools), /^Error: bake run ios: /);
+  assert.ok(existsSync(old), 'the bundle of the last build is still there');
+});
+
 test('a signed iPhone build targets only the selected device, release IPA uses archive then export', () => {
   const opts = fixture('ios');
   const { root } = opts;
