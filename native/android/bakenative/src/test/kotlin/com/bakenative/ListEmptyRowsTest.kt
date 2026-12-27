@@ -60,12 +60,16 @@ class ListEmptyRowsTest {
     }
     private val main = shadowOf(Looper.getMainLooper())
     private val slots = ArrayList<View>()
-    private val rows = IntArray(SLOTS) { -1 }
-    private val sizes = FloatArray(SLOTS) { -1f }
+    private val rows = IntArray(MOST_SLOTS) { -1 }
+    private val sizes = FloatArray(MOST_SLOTS) { -1f }
     private var shown: BakeRecyclerList? = null
     private var binds = 0
     private var asked = 0
-    private var short = 0
+
+    /** The rows that the list names for slots that are not there, and how many slots each of its asks is for. */
+    private val named = HashMap<Int, Int>()
+    private val wanted = ArrayList<Int>()
+    private var lastNamed = 0
     private var lost = 0
     private var inOneCommit = false
     private var nextView = 2L
@@ -87,6 +91,9 @@ class ListEmptyRowsTest {
             (it.parent as ViewGroup).removeView(it)
         }
         slots.clear()
+        named.clear()
+        wanted.clear()
+        lastNamed = 0
         rows.fill(-1)
         sizes.fill(-1f)
         this.height = height
@@ -139,7 +146,7 @@ class ListEmptyRowsTest {
         list.emptyRows.choice = choice
         list.setBindHandlers(
             onBind = { slot, row ->
-                if (!jsRuns) lost++ else if (slot == LIST_ASKS_FOR_ITEMS) { if (row == LIST_NEWS_NO_SLOT) short++ else asked += if (row == LIST_NEWS_ASK) 1 else -1 } else {
+                if (!jsRuns) lost++ else if (slot == LIST_ASKS_FOR_ITEMS) { asked += if (row == LIST_NEWS_ASK) 1 else -1 } else if (slot >= slots.size) wants(slot, row) else {
                     binds++
                     rows[slot] = row
                     // As `onDispatchEvent` of the root: the lists hear of the commit when JavaScript is done.
@@ -148,6 +155,27 @@ class ListEmptyRowsTest {
             },
             onUnbind = null,
         )
+    }
+
+    /** An ask names its last slot first. */
+    private fun wants(slot: Int, row: Int) {
+        if (slot >= lastNamed) wanted += slot + 1
+        lastNamed = slot
+        named[slot] = row
+    }
+
+    /** JavaScript makes the slots that the list asked for. */
+    private fun grow() {
+        root.withDeferredListSync {
+            while (slots.size < (wanted.maxOrNull() ?: 0)) {
+                val slot = root.host.createView(VIEW_KIND_VIEW)
+                slots += slot
+                rows[slots.lastIndex] = named[slots.lastIndex] ?: slots.lastIndex
+                draw(slots.lastIndex)
+                root.host.insertChild(checkNotNull(shown), slot, slots.lastIndex)
+            }
+        }
+        settle()
     }
 
     private fun settle() = main.idleFor(Duration.ofSeconds(5))
@@ -386,15 +414,14 @@ class ListEmptyRowsTest {
     fun aNewViewAsksAgainAndSoDoesOneThatWasThereBeforeJavaScript() {
         repeat(2) { made ->
             asked = 0
-            short = 0
-            // 15 headers and 15 closed sections on the screen: a run has no slot either.
+            // 15 headers and 15 closed sections on the screen need 30 slots.
             val list = list(15 * 101) { if (it % 101 == 0) 13f else 0f }
-            assertEquals("view $made", listOf(1, 1), listOf(asked, short))
+            assertEquals("view $made", 1 to listOf(30), asked to wanted)
             commit()
-            assertEquals("a view asks once", listOf(1, 1), listOf(asked, short))
+            assertEquals("a view asks once", 1 to listOf(30), asked to wanted)
             list.emptyRows.jsListens()
             settle()
-            assertEquals("JavaScript heard nothing before", listOf(2, 2), listOf(asked, short))
+            assertEquals("JavaScript heard nothing before", 2 to listOf(30, 30), asked to wanted)
         }
         asked = 0
         list(400) { 100f }.emptyRows.jsListens()
@@ -505,7 +532,7 @@ class ListEmptyRowsTest {
     fun aListWithoutEmptyRowsAnyMoreAsksForNothing() {
         var closed = true
         val list = list(100) { if (closed && it in 1..60) 0f else 100f }
-        assertEquals(listOf(1, 0), listOf(asked, short))
+        assertEquals(1 to emptyList<Int>(), asked to wanted)
         closed = false
         repeat(5) { commit() }
         for (offset in 0..6000 step 100) {
@@ -529,7 +556,49 @@ class ListEmptyRowsTest {
             val bare = headers.filter { (row, _) -> row !in rows }
             assertTrue("$offset: no slot for $bare", bare.isEmpty())
         }
-        assertEquals("JavaScript hears of the missing slots, once", 1, short)
+        assertTrue("each ask is for more slots than the one before: $wanted", wanted.isNotEmpty() && wanted.zipWithNext().all { (one, next) -> one < next })
+    }
+
+    /**
+     * 16 headers in view, and up to a viewport away the 31 sections that one slot each tells of when they open. The
+     * bound: those 47, and one more header and section at each edge.
+     */
+    @Test
+    fun closedSectionsGetASlotEachAndNotOneForEachRow() {
+        val list = list(100 * 50) { if (it % 50 == 0) 13f else 0f }
+        repeat(10) { grow() }
+        val asks = wanted.toList()
+        repeat(3) { grow() }
+        assertEquals("the asks end", asks, wanted)
+        assertTrue("${slots.size} slots, $asks", slots.size in 32..51)
+        val bare = onScreen(list).filter { (row, _) -> row !in rows }
+        assertEquals("no slot", emptyList<Pair<Int, Int>>(), bare)
+    }
+
+    /** Of rows without a height more and more fit into the view. The list looks at all of them with the slots it has. */
+    @Test
+    fun rowsOfHeight0AskForNoSlots() {
+        val list = list(10_000) { 0f }
+        repeat(3) { commit() }
+        assertEquals("each row was looked at", 10_000, list.metrics.emptyRows)
+        assertEquals(emptyList<Int>(), wanted)
+    }
+
+    /** By the estimate more rows are in view than there are slots. The ones that have a slot say that 2 are. */
+    @Test
+    fun anEstimateThatIsTooLowAsksForNothing() {
+        openPage { 100f }
+        val host = root.host
+        val list = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
+        root.pageScrollView.addView(list)
+        for (i in 0 until SLOTS) slots += host.createView(VIEW_KIND_VIEW).also { host.insertChild(list, it, i) }
+        listen(list, core)
+        host.setListFlags(list, LIST_FLAG_DYNAMIC_HEIGHT)
+        host.setListConfig(list, 400, 5f, false)
+        host.setFrame(list, 40f, 120f, 300f, 200f)
+        settle()
+        assertEquals(listOf(0 to 0, 1 to 100), onScreen(list))
+        assertEquals(emptyList<Int>(), wanted)
     }
 
     /** The public docs ask for six slots for each header on the screen, also one that is cut off: at most 4 here. */
@@ -541,7 +610,7 @@ class ListEmptyRowsTest {
             list.scrollToDp(0f, offset.toFloat())
             settle()
             assertTrue("SETUP: $offset", onScreen(list).size in 3..4)
-            assertEquals("$offset: every section has a slot", 0, short)
+            assertEquals("$offset: every section has a slot", emptyList<Int>(), wanted)
         }
         // The last section whose rows are on the screen. No row below the screen has its own height yet.
         assertEquals("SETUP: its header, and the next one", listOf(21 * 11 to 70, 22 * 11 to 140), onScreen(list).takeLast(2))
@@ -550,7 +619,7 @@ class ListEmptyRowsTest {
         assertEquals("each section above is closed", 21 * 70f, list.metrics.rowTopDp(21 * 11), 0.1f)
         assertEquals("its header stays", 21 * 11 to 70, onScreen(list).first { (row, _) -> row == 21 * 11 })
         assertTrue("it opens: ${onScreen(list)}", onScreen(list).any { (row, _) -> row / 11 == 21 && row % 11 != 0 })
-        assertEquals(0, short)
+        assertEquals(emptyList<Int>(), wanted)
     }
 
     /** A chat with a closed section, whose last row grows with each change. */
@@ -641,5 +710,6 @@ class ListEmptyRowsTest {
 
     private companion object {
         const val SLOTS = 24
+        const val MOST_SLOTS = 400
     }
 }

@@ -62,7 +62,7 @@ class ListAndWindowAllocationTest {
     )
 
     /** A list of 20 rows of 50 dp in 200 dp. With [measured] each row on the screen has 60 dp of its own. */
-    private fun addList(host: BakeViewHost, measured: Boolean) {
+    private fun addList(host: BakeViewHost, measured: Boolean): BakeRecyclerList {
         val list = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
         val slots = List(8) { i -> host.createView(VIEW_KIND_VIEW).also { host.insertChild(list, it, i) } }
         host.setHandlers(list, 7L, HANDLER_SCROLL)
@@ -72,6 +72,7 @@ class ListAndWindowAllocationTest {
         if (measured) for (slot in slots) host.setFrame(slot, 0f, 0f, 300f, 60f)
         assertTrue("SETUP: rows on the screen", slots.indices.count { list.boundRowForSlotForTest(it) >= 0 } >= 4)
         assertEquals("SETUP: the size of a row", if (measured) 60f else 50f, list.metrics.rowExtentDp(0), 0f)
+        return list
     }
 
     private fun checkLists(name: String, count: Int, measured: Boolean) {
@@ -82,6 +83,17 @@ class ListAndWindowAllocationTest {
     }
 
     @Test fun aPageWithAList() = checkLists("one list", 1, measured = false)
+
+    /** Each row in view has a slot here, also the one that an edge cuts. */
+    @Test
+    fun aPageWithAListInTheMiddleOfItsData() {
+        val host = host(Robolectric.buildActivity(Activity::class.java).setup().get())
+        val list = addList(host, measured = true)
+        list.scrollToDp(0f, 325f)
+        host.flushPendingListUpdates()
+        assertEquals("SETUP", 325f, list.currentScrollOffsetDp().second, 1f)
+        check("a list in the middle of its data") { host.flushPendingListUpdates() }
+    }
 
     @Test fun aPageWithTwoLists() = checkLists("two lists", 2, measured = false)
 
