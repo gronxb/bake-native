@@ -1,8 +1,22 @@
 //! The width of the widest piece of a text, for `min-content`: an estimate that measures at most 8 pieces.
-use bake_text::is_wide;
+use bake_text::{extends, is_wide};
 
 /// How many pieces are measured. So min-content costs the same for a long paragraph.
 const MEASURED: usize = 8;
+
+/// The characters of `token` that make it wider. A mark, a skin tone or a joiner does not, and no sign that a joiner adds to
+/// an emoji. The signs of Devanagari and Bengali stay: many stand beside their letter.
+fn drawn(token: &str) -> impl Iterator<Item = char> {
+    let mut joined = false;
+    token.chars().filter(move |&c| {
+        let after_joiner = std::mem::replace(&mut joined, c == '\u{200D}');
+        let adds_no_width = extends(c.into()) && !('\u{900}'..='\u{9FF}').contains(&c);
+        !adds_no_width && (!after_joiner || c.is_alphabetic())
+    })
+}
+
+/// The weight of an ideograph.
+const WIDE: usize = 8;
 
 /// About how wide a character is in most fonts, in eighths of an ideograph.
 fn weight(c: char) -> usize {
@@ -11,21 +25,23 @@ fn weight(c: char) -> usize {
         'f' | 't' | 'r' | '(' | ')' | '[' | ']' | '{' | '}' | '/' | '-' | '"' => 3,
         'm' | 'M' | 'w' | 'W' | '@' | '%' => 7,
         'A'..='Z' | '&' | '+' | '=' | '<' | '>' => 5,
-        c if is_wide(c.into()) => 8,
+        // Half a flag, which is as wide as one ideograph.
+        '\u{1F1E6}'..='\u{1F1FF}' => 4,
+        c if is_wide(c.into()) => WIDE,
         _ => 4,
     }
 }
 
 /// How many letters wide `token` is in a font with letters of one width.
 fn letters(token: &str) -> usize {
-    token.chars().map(|c| 1 + usize::from(is_wide(c.into()))).sum()
+    drawn(token).map(|c| 1 + usize::from(weight(c) == WIDE)).sum()
 }
 
 /// The width of the widest token, for `min-content` only. Whether a word sticks out of its box is no estimate, see
 /// `narrow_text::settle`. Measures the ones that should be widest, and the one with the most letters. `measure` takes a
 /// text, a width and a line limit.
 pub(super) fn widest_token(mut tokens: Vec<&str>, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32)) -> f32 {
-    let wide = |token: &str| token.chars().map(weight).sum::<usize>();
+    let wide = |token: &str| drawn(token).map(weight).sum::<usize>();
     tokens.sort_unstable_by(|a, b| wide(b).cmp(&wide(a)).then_with(|| b.cmp(a)));
     tokens.dedup();
     if tokens.len() > MEASURED {
