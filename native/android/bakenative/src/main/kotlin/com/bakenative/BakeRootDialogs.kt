@@ -554,7 +554,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         backdrop = newBackdrop
         syncModalBarIcons()
         if (Build.VERSION.SDK_INT < 35) {
-            host.onModalTransformReset = { view ->
+            host.onModalViewAtRest = { view ->
                 if (view.rootView === newContainer.rootView) syncModalBarIcons()
             }
         }
@@ -601,7 +601,7 @@ internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean)
     }
     val dlg = modalState.dialog
     modalState.dialog = null
-    host.onModalTransformReset = null
+    host.onModalViewAtRest = null
     modalState.container = null
     modalState.backdropView = null
     modalState.hasBackdropArgb = false

@@ -116,7 +116,7 @@ class BakeViewHost(
     internal val alerts = BakeAlertPresenter(this)
     internal var rootViewProvider: (() -> View?)? = null
     internal var modalContainerProvider: (() -> ViewGroup?)? = null
-    internal var onModalTransformReset: ((View) -> Unit)? = null
+    internal var onModalViewAtRest: ((View) -> Unit)? = null
     internal var rootScrollProvider: (() -> Pair<Int, Int>)? = null
     internal var rootWindowOriginProvider: (() -> FloatArray)? = null
     internal var readRootWindowOriginInto: ((FloatArray) -> Unit)? = null
@@ -174,14 +174,19 @@ class BakeViewHost(
     ) {
         batchApplier.setTransformDirect(view, DecodedTransform2D(a, b, c, d, tx, ty), ox, oy)
         // A direct slide back to rest has neither a layout nor a commit. Ignore intermediate drag positions.
-        val reset = onModalTransformReset ?: return
+        val atRest = onModalViewAtRest ?: return
         if (ty == 0f && tx == 0f && a == 1f && d == 1f && b == 0f && c == 0f) {
-            batchRegistry.lookup(view)?.let(reset)
+            batchRegistry.lookup(view)?.let(atRest)
         }
     }
 
     @JvmName("setOpacityDirect")
-    internal fun setOpacityDirect(view: Long, opacity: Float) = batchApplier.setOpacityDirect(view, opacity)
+    internal fun setOpacityDirect(view: Long, opacity: Float) {
+        batchApplier.setOpacityDirect(view, opacity)
+        // A direct fade can finish without a commit. Only a fully opaque surface can supply the strip color.
+        val atRest = onModalViewAtRest ?: return
+        if (opacity == 1f) batchRegistry.lookup(view)?.let(atRest)
+    }
 
     internal fun handlerBinding(nodePtr: Long): HandlerBinding? = handlerBindings[nodePtr]
 

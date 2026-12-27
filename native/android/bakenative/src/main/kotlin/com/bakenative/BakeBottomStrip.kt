@@ -30,6 +30,7 @@ private fun BakeModalView.bottomSurfaceColor(inset: Int): Int {
     var page: BakeView = this
     while (true) {
         var front: View? = null
+        // Android draws higher Z in front. At equal Z the later child wins, so visit it first.
         for (i in page.childCount - 1 downTo 0) {
             val child = page.getChildAt(i)
             if (child.visibility != View.VISIBLE || child.bottom <= page.height - inset || child.alpha == 0f) continue
