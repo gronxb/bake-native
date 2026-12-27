@@ -295,8 +295,9 @@ class ListPaddingTest {
     }
 
     /**
-     * The rows are 50 high and the app said 40. They are measured without a commit: as a finger brings them in, or because one
-     * grows. The core limits a scroll of the app by the end it heard last, so it hears of each new one before anything else runs.
+     * The rows are 50 high and the app said 40. They have no other change to come with: the host measures them after a
+     * finger brought them in, and one that grows says so itself. The core limits a scroll of the app by the
+     * end it heard last, so it hears of each new one before anything else runs.
      */
     @Test
     fun anEndThatIsMeasuredWithoutACommitIsToldAtOnce() {
@@ -312,6 +313,7 @@ class ListPaddingTest {
         val first = content.second
         repeat(15) {
             list.scrollBy(0, 30)
+            list.syncDynamicSlotMeasurements()
             assertEquals("step $it", list.metrics.maxScrollDp(), content.second - 150f)
         }
         assertTrue("SETUP: rows were measured: $first, $content", content.second > first)
