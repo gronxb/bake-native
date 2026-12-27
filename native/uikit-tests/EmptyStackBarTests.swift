@@ -5,7 +5,7 @@ import XCTest
 
 /// A page has a navigation bar only when it renders a `<Header>`.
 final class EmptyStackBarTests: XCTestCase {
-  /// `open <page> [header|red] [template]` pushes a page, `replace` puts it in the place of the top one, `reset` leaves all pages, `header <page> [red]` gives a page a `<Header>`; `red` has a tint and
+  /// `open <page> [header|red|dark] [template]` pushes a page, `replace` puts it in the place of the top one, `reset` leaves all pages, `header <page> [red]` gives a page a `<Header>`; `red` has a tint and
   /// a large title.
   private static let script = """
     const pages = {};
@@ -18,7 +18,7 @@ final class EmptyStackBarTests: XCTestCase {
     };
     const header = (key, look) => {
       const view = __bn.createCustom(8);
-      __bn.customPayload(view, JSON.stringify({ title: key, ...(look === "red" ? { tintColor: "#ff0000", largeTitle: true } : {}) }));
+      __bn.customPayload(view, JSON.stringify({ title: key, ...(look === "red" ? { tintColor: "#ff0000", largeTitle: true } : look === "dark" ? { backgroundColor: "#112233" } : {}) }));
       __bn.insert(pages[key], view, null);
     };
     globalThis.__bakeHostEvent = (name, payload) => {
@@ -347,6 +347,44 @@ final class EmptyStackBarTests: XCTestCase {
       screen.back(to: 1)
       XCTAssertEqual(try rgba(nav.navigationBar.tintColor), tint, "the host did not get its tint back")
       XCTAssertFalse(nav.navigationBar.prefersLargeTitles)
+    }
+  }
+
+  @MainActor
+  func testAPageWithoutAHeaderHasTheHostsTintAgainWhenARedPageOverItLeaves() throws {
+    for stack in [true, false] {
+      let screen = Screen(stack: stack, frame: nil, hostBarHidden: false)
+      defer { screen.end() }
+      let nav = try XCTUnwrap(screen.nav)
+      let tint = try rgba(nav.navigationBar.tintColor)
+      screen.send("open", "plain", pages: 2)
+      screen.send("open", "large red", pages: 3)
+      XCTAssertNotEqual(try rgba(nav.navigationBar.tintColor), tint, "SETUP: the page over it has a tint")
+      screen.back(to: 2)
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), tint, "stack \(stack): the red tint stayed")
+    }
+  }
+
+  /// `syncsHostSystemChrome`: the buttons are white over a dark page, also over one that was pushed.
+  @MainActor
+  func testAHostThatOptedInHasWhiteButtonsOverAPushedDarkPage() throws {
+    for optedIn in [true, false] {
+      let screen = Screen(stack: false, frame: nil, hostBarHidden: false)
+      defer { screen.end() }
+      screen.window.overrideUserInterfaceStyle = .light
+      let nav = try XCTUnwrap(screen.nav)
+      nav.navigationBar.tintColor = .green
+      let host = try rgba(.green)
+      let dark = optedIn ? try rgba(.white) : host
+      screen.root.syncsHostSystemChrome = optedIn
+      screen.send("open", "night dark", pages: 2)
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), dark, "opted in \(optedIn): over the dark page")
+      screen.send("open", "plain", pages: 3)
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), host, "opted in \(optedIn): over a light page")
+      screen.back(to: 2)
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), dark, "opted in \(optedIn): over the dark page again")
+      screen.back(to: 1)
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), host, "opted in \(optedIn): the host did not get its tint back")
     }
   }
 
