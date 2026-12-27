@@ -70,6 +70,8 @@ export function createRouter(entries, options = {}) {
   let loads;
   const filling = new WeakSet();
   let reported;
+  // Asks again what a mount that waits still needs.
+  let watch;
   let publish;
 
   function launch() {
@@ -113,19 +115,43 @@ export function createRouter(entries, options = {}) {
     return current;
   }
 
-  // A native host asks before it mounts the app, because it has the baked first screen on the display.
+  // A native host asks before it mounts the app, because it has the baked first screen on the display. The answer
+  // follows the history: another group or a navigation before the mount can open a screen that is there.
   beforeFirstMount(() => {
     fill(now());
-    for (const { entry } of visitsOf(now())) {
-      const load = loads.get(entry);
-      if (!load) continue;
-      // The mount reports this load.
-      reported = load;
-      // Another group ends the wait too: the mount asks again, for the first route of that one.
-      let unsubscribe;
-      const regroup = new Promise((done) => (unsubscribe = subscribeScreenGroup(done)));
-      return { what: `The route "${entry.path}"`, ready: Promise.race([load, regroup]).finally(unsubscribe) };
-    }
+    const empty = () => visitsOf(now()).find(({ entry }) => loads.get(entry))?.entry;
+    const first = empty();
+    if (!first) return;
+    let load;
+    const end = () => {
+      unsubscribe();
+      watch = undefined;
+      // The mount does not report it any more.
+      if (reported === load) reported = undefined;
+      load = undefined;
+    };
+    let unsubscribe;
+    const ready = new Promise((resolve, reject) => {
+      watch = () => {
+        const entry = empty();
+        const next = entry && loads.get(entry);
+        if (entry && next === load) return;
+        load = reported = next;
+        if (!next) return resolve(end());
+        next.then(
+          () => next === load && watch(),
+          (error) => {
+            if (next !== load) return;
+            load = undefined;
+            reject(error);
+            end();
+          },
+        );
+      };
+      unsubscribe = subscribeScreenGroup(watch);
+      watch();
+    });
+    return { what: `The route "${first.path}"`, ready, end };
   });
 
   const read = () => now().screens;
@@ -141,6 +167,7 @@ export function createRouter(entries, options = {}) {
     if (shown === current) return;
     publishNow();
     state.notify();
+    watch?.();
   }
 
   /** The same visits with other fields: no news for the hooks. */

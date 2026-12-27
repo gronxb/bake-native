@@ -419,7 +419,9 @@ export declare function parseRoutePath(rawPath: string, contextLabel?: string): 
 export declare function resolveRouteComponent(entry: unknown): any;
 /** How often `setScreenGroup` was called. */
 export declare function screenGroupChanges(): number;
-export declare function beforeFirstMount(load: () => { what: string; ready: Promise<unknown> } | undefined): void;
+export declare function beforeFirstMount(
+  load: () => { what: string; ready: Promise<unknown>; end?(): void } | undefined,
+): void;
 export declare function __configureScreenRouter(options: unknown): void;
 export declare function normalizeScreensConfig(entriesArg: unknown, optionsArg?: unknown): any;
 export declare function parseWebQuery(): any;

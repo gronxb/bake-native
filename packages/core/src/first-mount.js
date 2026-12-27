@@ -5,7 +5,8 @@ let handedOver;
 
 /**
  * Hands over what the first mount waits for. `load()` is asked at the mount and gives `{ what, ready }`: a promise and
- * its name for messages. It gives nothing when all is there. The last one handed over counts.
+ * its name for messages, and `end()` when nobody waits for it any more. It gives nothing when all is there. The last
+ * one handed over counts.
  */
 export function beforeFirstMount(load) {
   handedOver = load;
@@ -19,6 +20,7 @@ export function createFirstMount(mount) {
   const report = globalThis.__bakeFirstMount;
   let load;
   let turn = 0;
+  let wait;
   let state = 'waiting';
 
   function start() {
@@ -28,7 +30,8 @@ export function createFirstMount(mount) {
     handedOver = undefined;
     // The last start owns the mount. An older one mounts and reports nothing.
     const own = ++turn;
-    const wait = load?.();
+    wait?.end?.();
+    wait = load?.();
     if (report) report.waitsFor = wait?.what;
     if (!wait) {
       state = 'mounted';
@@ -52,6 +55,7 @@ export function createFirstMount(mount) {
     cancel() {
       if (state !== 'waiting') return false;
       turn++;
+      wait?.end?.();
       state = 'cancelled';
       return true;
     },

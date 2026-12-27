@@ -715,6 +715,38 @@ test('signing out before the mount mounts the guests also when the old first rou
   }
 });
 
+test('a first route that the app leaves before the mount does not hold the mount back', async () => {
+  const first = later('/');
+  const router = createRouter([first.entry, route('/now', { component })]);
+  const mount = firstMount(router);
+  router.reset('/now');
+  await settled();
+  expect(mount).toHaveBeenCalledTimes(1);
+  assert.deepEqual(await uncaught(async () => first.calls[0].reject(offline)), []);
+});
+
+test('a guest route that throws at a sign-out before the mount is asked for once and is one error', async () => {
+  const inbox = later('/inbox');
+  const lazy = vi.fn(throwing);
+  createRouter([group('member', [inbox.entry]), group('guest', [route('/login', { lazy })])]);
+  setScreenGroup('member');
+  const mount = vi.fn();
+  createFirstMount(mount).start();
+  const failures = await uncaught(async () => setScreenGroup('guest'));
+  assert.deepEqual([messages(failures), lazy.mock.calls.length], [[named('/login')], 1]);
+  expect(mount).not.toHaveBeenCalled();
+});
+
+test('a router whose waiting app has ended reports its loads itself', async () => {
+  const first = later('/start');
+  const router = createRouter([first.entry]);
+  const mount = createFirstMount(() => {});
+  mount.start();
+  mount.cancel();
+  disconnects.push(router.connect(() => {}));
+  assert.deepEqual(messages(await uncaught(async () => first.calls[0].reject(offline))), [named('/start')]);
+});
+
 test('a push before the mount does not hold the mount back', async () => {
   const about = later('/about');
   const router = createRouter([home, about.entry]);
