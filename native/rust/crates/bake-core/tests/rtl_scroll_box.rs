@@ -19,6 +19,11 @@ unsafe fn add(doc: &mut MockDoc, parent: *mut Node, tag: Tag, style: &str) -> *m
     node
 }
 
+/// `scrollLeft` at the end of the content.
+unsafe fn left_end(doc: &MockDoc, node: *const Node) -> f32 {
+    doc.scroll_left_end(node, doc.node_scroll_metrics(node).1.0)
+}
+
 const SIZE: &str = "width:200px;height:100px;flex-shrink:0";
 const ROW: &str = "width:600px;height:50px;flex-shrink:0";
 const CARD: &str = "width:200px;height:50px;flex-shrink:0";
@@ -457,7 +462,7 @@ fn a_scroll_view_needs_no_overflow_style() {
                 let scroll = add(&mut doc, root, Tag::ScrollView, style);
                 let wide = add(&mut doc, scroll, Tag::View, "width:500px;height:400px;flex-shrink:0");
                 doc.commit(400., 800.);
-                let told = (doc.node_rect(wide).x, doc.scroll_left_end(scroll));
+                let told = (doc.node_rect(wide).x, left_end(&doc, scroll));
                 assert_eq!(told, (left, end), "{style:?}, right-to-left {rtl}");
             }
         }
@@ -509,7 +514,7 @@ fn a_box_out_of_flow_counts_only_on_the_side_that_scrolls() {
                         add(&mut doc, out, Tag::View, "width:10px;height:10px");
                         doc.commit(400., 800.);
                         let left = doc.node_rect(out).x - doc.node_rect(scroll).x;
-                        let told = (left.round(), doc.scroll_left_end(scroll).round());
+                        let told = (left.round(), left_end(&doc, scroll).round());
                         assert_eq!(told, want, "{position} {inset:?}, {size:?}, right-to-left {rtl}, {scale}");
                     }
                 }
@@ -553,7 +558,7 @@ fn a_turn_without_a_range_leaves_the_bounce_to_the_host() {
             doc.set_environment(false, 1.5, true, "ar");
             doc.set_attr(wide, "style", Some("display:none"));
             doc.commit(400., 800.);
-            assert_eq!(doc.scroll_left_end(scroll), 0.);
+            assert_eq!(left_end(&doc, scroll), 0.);
             if turned_back {
                 doc.set_environment(false, 1.5, false, "ar");
                 doc.commit(400., 800.);
