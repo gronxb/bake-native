@@ -1,7 +1,7 @@
 //! Owned snapshot types, call log enum, and view state records for [`crate::mock::MockHostConfig`].
 
 use crate::types::{
-    ControlKind, ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall,
+    ControlKind, ControlPatch, CustomPayload, FocusChange, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall,
     NodeId, ResolvedA11y, ResolvedImage, ResolvedTextRun, ResolvedTextRuns, ResolvedVisual, Size,
     StickyConstraint, TextMeasureReq, Transform2D,
 };
@@ -372,7 +372,7 @@ pub enum HostCall {
     },
     SetFocus {
         view: MockViewId,
-        focused: bool,
+        focused: FocusChange,
     },
     OnCommitEnd,
     MeasureText {

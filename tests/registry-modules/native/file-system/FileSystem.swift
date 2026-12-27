@@ -99,7 +99,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
 
   public func getInfo(uri: String) async throws -> FileInfo {
     let url = try fileURL(uri)
-    return Self.fileInfo(for: url, fm: fm)
+    return Self.fileInfo(for: url, fm: fm, uri: try Self.uri(asGiven: uri))
   }
 
   public func readAsString(uri: String, options: ReadOptions?) async throws -> String {
@@ -151,7 +151,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     }
     try keepAppFolders(url, "delete", uri)
     do {
-      try fm.removeItem(at: url)
+      try fm.removeItem(atPath: url.path)
     } catch {
       throw BakeNativeModuleError(code: "E_FAILED", "FileSystem.delete: \(error.localizedDescription)")
     }
@@ -164,7 +164,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     guard fm.fileExists(atPath: src.path, isDirectory: &isDir) else {
       throw BakeNativeModuleError(code: "E_NOT_FOUND", "FileSystem.copy: \"\(from)\" does not exist")
     }
-    if src.standardizedFileURL.path == dst.standardizedFileURL.path {
+    if Self.isSame(src, dst) {
       return
     }
     try keepAppFolders(dst, "copy", to)
@@ -188,7 +188,8 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     guard fm.fileExists(atPath: src.path, isDirectory: &isDir) else {
       throw BakeNativeModuleError(code: "E_NOT_FOUND", "FileSystem.move: \"\(from)\" does not exist")
     }
-    if src.standardizedFileURL.path == dst.standardizedFileURL.path {
+    // A link in the place of what it names would name itself. `a` to `A` goes on: that changes a name.
+    if src.standardizedFileURL.path == dst.standardizedFileURL.path || (Self.isLink(src.path) && Self.isSame(src, dst)) {
       return
     }
     try keepAppFolders(src, "move", from)
@@ -272,7 +273,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     } catch {
       throw BakeNativeModuleError(code: "E_FAILED", "FileSystem.downloadFile: \(error.localizedDescription)")
     }
-    return DownloadResult(uri: Self.uri(of: dest), status: status, headers: outHeaders)
+    return DownloadResult(uri: try Self.uri(asGiven: to), status: status, headers: outHeaders)
   }
 
   /// Where `uri` is. An app finds its folders there from the start, so on macOS a call that names something in
@@ -305,22 +306,37 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
   /// Where `url` really is, with its parent folders made.
   private func place(of url: URL) throws -> URL {
     // Only a link is followed: resolving `A` gives `a` when that is there under this name.
-    let isLink = (try? fm.destinationOfSymbolicLink(atPath: url.path)) != nil
-    let place = isLink ? url.resolvingSymlinksInPath() : url.standardizedFileURL
+    let place = Self.isLink(url.path) ? url.resolvingSymlinksInPath() : url.standardizedFileURL
     let parent = place.deletingLastPathComponent()
     try fm.createDirectory(at: parent, withIntermediateDirectories: true)
     return parent.resolvingSymlinksInPath().appendingPathComponent(place.lastPathComponent)
   }
 
-  /// `url` and some of its parents may not exist yet, so this looks where the first one that does is.
+  /// `url` and some of its parents may not exist yet, so this starts at the first one that does. Compares the
+  /// files and not their paths, because a Mac has two paths to one folder.
   private static func isIn(_ url: URL, _ folder: URL) -> Bool {
-    guard let folder = realPath(folder) else { return false }
+    guard let folder = fileId(folder.path) else { return false }
     var parent = url.standardizedFileURL.deletingLastPathComponent()
-    while parent.path != "/" {
-      if let path = realPath(parent) { return "\(path)/".hasPrefix(folder == "/" ? "/" : "\(folder)/") }
-      parent.deleteLastPathComponent()
-    }
-    return folder == "/"
+    while parent.path != "/" && realPath(parent) == nil { parent.deleteLastPathComponent() }
+    var path = realPath(parent) ?? "/"
+    while path != "/" && fileId(path) != folder { path = (path as NSString).deletingLastPathComponent }
+    return fileId(path) == folder
+  }
+
+  private static func isSame(_ a: URL, _ b: URL) -> Bool {
+    guard let id = fileId(a.path) else { return false }
+    return id == fileId(b.path)
+  }
+
+  /// The disk and the number on it of the file that `path` leads to.
+  private static func fileId(_ path: String) -> [UInt64]? {
+    var info = stat()
+    guard stat(path, &info) == 0 else { return nil }
+    return [UInt64(truncatingIfNeeded: info.st_dev), UInt64(info.st_ino)]
+  }
+
+  private static func isLink(_ path: String) -> Bool {
+    (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) != nil
   }
 
   /// Follows every link and gives each name the case that it has on the disk.
@@ -395,11 +411,16 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     return url.hasDirectoryPath ? ensureTrailingSlash(uri) : uri
   }
 
+  /// For a call that gives the caller's own path back: a path without an address keeps its `..`.
+  private static func uri(asGiven raw: String) throws -> String {
+    uri(of: try resolveFileURL(raw, asGiven: true))
+  }
+
   private static func ensureTrailingSlash(_ s: String) -> String {
     s.hasSuffix("/") ? s : "\(s)/"
   }
 
-  private static func resolveFileURL(_ raw: String) throws -> URL {
+  private static func resolveFileURL(_ raw: String, asGiven: Bool = false) throws -> URL {
     guard !raw.isEmpty else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem: URI must not be empty")
     }
@@ -416,9 +437,29 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     if raw.contains("://") || Self.hasSchemePrefix(raw) {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem: unsupported URI scheme in \"\(raw)\"")
     }
+    let path = asGiven ? raw : withoutStepsBack(raw)
     // This looks at the disk: the `uri` of a folder ends with a `/`.
-    let isFolder = !raw.hasSuffix("/") && URL(fileURLWithPath: raw).hasDirectoryPath
-    return BakeFileAddress.url(of: isFolder ? "\(raw)/" : raw)
+    let isFolder = !path.hasSuffix("/") && URL(fileURLWithPath: path).hasDirectoryPath
+    return BakeFileAddress.url(of: isFolder ? "\(path)/" : path)
+  }
+
+  /// Takes each `..` from where the folder before it really is, as the system does. Foundation takes it from the
+  /// letters, so with a link before the `..` a call would check one place and write to another.
+  private static func withoutStepsBack(_ raw: String) -> String {
+    let slash = UInt8(ascii: "/")
+    let names = raw.utf8.split(separator: slash).map { String(decoding: $0, as: UTF8.self) }
+    guard names.contains("..") else { return raw }
+    var path = raw.utf8.first == slash ? "" : FileManager.default.currentDirectoryPath
+    if path == "/" { path = "" }
+    for name in names where name != "." {
+      if name == ".." {
+        if isLink(path), let real = realPath(URL(fileURLWithPath: path)) { path = real }
+        path = String(path[..<(path.utf8.lastIndex(of: slash) ?? path.startIndex)])
+      } else {
+        path += "/\(name)"
+      }
+    }
+    return raw.hasSuffix("/") || path.isEmpty ? path + "/" : path
   }
 
   private static func hasSchemePrefix(_ raw: String) -> Bool {
@@ -428,10 +469,11 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     return scheme.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "+" || $0 == "-" || $0 == ".") }
   }
 
-  private static func fileInfo(for url: URL, fm: FileManager) -> FileInfo {
+  private static func fileInfo(for url: URL, fm: FileManager, uri given: String? = nil) -> FileInfo {
+    let uri = given ?? Self.uri(of: url)
     var isDir: ObjCBool = false
     guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else {
-      return FileInfo(exists: false, uri: uri(of: url), isDirectory: false, size: nil, modificationTime: nil, mimeType: nil)
+      return FileInfo(exists: false, uri: uri, isDirectory: false, size: nil, modificationTime: nil, mimeType: nil)
     }
     let attrs = try? fm.attributesOfItem(atPath: url.path)
     let size = isDir.boolValue ? nil : (attrs?[.size] as? NSNumber)?.intValue
@@ -439,7 +481,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
     let mime = isDir.boolValue ? nil : UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
     return FileInfo(
       exists: true,
-      uri: uri(of: url),
+      uri: uri,
       isDirectory: isDir.boolValue,
       size: size,
       modificationTime: mtime,

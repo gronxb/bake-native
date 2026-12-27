@@ -180,8 +180,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.delete: \"$uri\" does not exist")
         }
         keepAppFolders(file, "delete", uri)
-        val ok = if (file.isDirectory) file.deleteRecursively() else file.delete()
-        if (!ok) {
+        if (!remove(file)) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.delete: could not delete \"$uri\"")
         }
     }
@@ -193,11 +192,9 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.copy: \"$from\" does not exist")
         }
         try {
-            val srcCanon = src.canonicalPath
-            val dstCanon = dst.canonicalPath
-            if (srcCanon == dstCanon) return
+            if (src.canonicalFile == dst.canonicalFile) return
             keepAppFolders(dst, "copy", to)
-            if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
+            if (src.isDirectory && isIn(dst, src)) {
                 throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot copy directory \"$from\" into itself \"$to\"")
             }
             if (isIn(src, dst)) {
@@ -216,12 +213,10 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.move: \"$from\" does not exist")
         }
         try {
-            val srcCanon = src.canonicalPath
-            val dstCanon = dst.canonicalPath
-            if (srcCanon == dstCanon) return
+            if (src.canonicalFile == dst.canonicalFile) return
             keepAppFolders(src, "move", from)
             keepAppFolders(dst, "move", to)
-            if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
+            if (src.isDirectory && isIn(dst, src)) {
                 throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot move directory \"$from\" into itself \"$to\"")
             }
             if (isIn(src, dst)) {
@@ -233,7 +228,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             } catch (_: IOException) {
                 // Another disk: no file can be renamed to there.
                 replace(dst) { src.copyRecursively(it) }
-                if (!src.deleteRecursively()) throw IOException("could not delete \"$from\"")
+                if (!remove(src)) throw IOException("could not delete \"$from\"")
             }
         } catch (e: IOException) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.move: ${e.message ?: e}")
@@ -355,17 +350,23 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
 
         private fun isSame(a: File, b: File): Boolean = Files.isSameFile(a.toPath(), b.toPath())
 
+        /** Unlike `deleteRecursively`, this takes a link away and leaves what is behind it. */
+        private fun remove(file: File): Boolean {
+            if (!Files.isSymbolicLink(file.toPath())) file.listFiles()?.forEach { remove(it) }
+            return file.delete()
+        }
+
         /** Fills a file or folder beside [file] and then puts it there. A failure leaves what was there. */
         private inline fun replace(file: File, fill: (File) -> Unit) {
             val place = placeOf(file)
             val part = beside(place)
             alone(part) {
-                part.deleteRecursively()
+                remove(part)
                 try {
                     fill(part)
                     put(part, place)
                 } finally {
-                    part.deleteRecursively()
+                    remove(part)
                 }
             }
         }
@@ -381,7 +382,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             if (!place.exists() || isSame(from, place) || (from.isFile && place.isFile)) return rename(from, place)
             // No system call puts something in the place of a full folder.
             val old = beside(place, "-old")
-            old.deleteRecursively()
+            remove(old)
             rename(place, old)
             try {
                 rename(from, place)
@@ -389,7 +390,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
                 rename(old, place)
                 throw e
             }
-            old.deleteRecursively()
+            remove(old)
         }
 
         private fun rename(from: File, to: File) {

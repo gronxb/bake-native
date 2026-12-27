@@ -5,7 +5,7 @@ use std::ffi::c_void;
 use crate::config::NativeHostConfig;
 use crate::paint::{PaintItem, PaintSpan};
 use crate::types::{
-    ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ControlPatch, CustomPayload, FocusChange, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
@@ -404,9 +404,9 @@ impl NativeHostConfig for CHostVTable {
     }
 
     #[inline(always)]
-    fn set_focus(&mut self, view: Self::View, focused: bool) {
+    fn set_focus(&mut self, view: Self::View, change: FocusChange) {
         if let Some(f) = self.set_focus {
-            unsafe { f(self.ctx, view, u8::from(focused)) };
+            unsafe { f(self.ctx, view, change as u8) };
         }
     }
 
