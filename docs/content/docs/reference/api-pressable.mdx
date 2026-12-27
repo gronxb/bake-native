@@ -128,7 +128,7 @@ export function App() @{
   },
   accessible: {
     type: 'boolean',
-    description: 'From the next release, false makes a press area that is no button for screen readers. The Tab key skips it too, except on Android. Version 0.13.0 ignores it. Screen readers can then reach what is in it, such as a text field that onPress focuses. Use it only if they can do the same with something inside. A role you set wins. Keep the value constant: on the web, a change creates the element and its content again. A field in it loses focus, and text that you do not keep in state.',
+    description: 'From the next release, false makes a press area that is no button for screen readers. The Tab key skips it too, except on Android. Screen readers can then reach what is in it, such as a text field that onPress focuses. Use it only if they can do the same with something inside. A role you set wins. Keep the value constant: on the web, a change creates the element and its content again. A field in it loses focus, and text that you do not keep in state. Version 0.13.0 ignores the prop.',
   },
   onLayout: {
     type: '(event: LayoutChangeEvent) => void',
@@ -223,7 +223,7 @@ On the web, a `Pressable` takes `:disabled` styles as an HTML button does. Its r
 
 Version 0.13.0 uses a `<button>` for all three.
 
-The selector `button` finds only the first row. In CSS use the class, in tests the `testID` or the role and name.
+From the next release, the selector `button` finds only the first row. In CSS use the class, in tests the `testID` or the role and name.
 
 The default is a flex column.
 
