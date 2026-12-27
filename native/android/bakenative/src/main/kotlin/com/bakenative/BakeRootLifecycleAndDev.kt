@@ -56,7 +56,6 @@ internal class RootDevState {
 internal fun BakeNativeRootView.onAfterNativeMutation() {
     scheduleMotionFrameIfNeeded()
     updateFitsContentIfNeeded()
-    syncSystemBarsToPageBackground()
     arrangeChrome {
         if (host.headerViewCount > 0 || activeHeader != null) {
             syncHeaderChrome()
@@ -64,6 +63,8 @@ internal fun BakeNativeRootView.onAfterNativeMutation() {
         if (host.tabBarViewCount > 0 || pinnedTabBar != null) {
             syncPinnedTabBar()
         }
+        // A hidden bar can give its place to a different bar in this very commit.
+        syncSystemBarsToPageBackground()
     }
     syncOverlayAndScrollLock()
     invalidateBackdropBlurs()

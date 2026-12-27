@@ -10,8 +10,9 @@ fn limited(offset: f32, old: f32, new: f32, pixel: f32) -> f32 {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// Call when the children of the scroll view have the boxes of the layout that ran.
-    pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node) {
+    /// Call when the children of the scroll view have the boxes of the layout that ran. `new_view`: its host view is one
+    /// of this commit.
+    pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node, new_view: bool) {
         let (_, mut new) = self.layout.scroll_metrics((*node).layout_id);
         if (*node).is_root {
             // The hosts scroll the page by this height.
@@ -27,6 +28,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
         let old = std::mem::replace(&mut (*node).scroll_limit, new);
+        self.tell_scroll_range(node, (!new_view).then_some(old));
         if new == old {
             return;
         }
@@ -37,6 +39,17 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         self.move_scroll(node, to.0, to.1);
+    }
+
+    /// Tells the host the range of a scroll view inside the page, unless it is as many device pixels as `known`.
+    pub(super) unsafe fn tell_scroll_range(&mut self, node: *mut Node, known: Option<(f32, f32)>) {
+        let range = (*node).scroll_limit;
+        let pixels = |(x, y): (f32, f32)| ((x * self.dpr).round(), (y * self.dpr).round());
+        // Before its first layout nobody knows the range.
+        let changed = range.1.is_finite() && known.is_none_or(|known| pixels(known) != pixels(range));
+        if changed && !(*node).is_root && !(*node).view.is_null() {
+            self.host.set_scroll_range(H::view_from_raw((*node).view), range.0, range.1);
+        }
     }
 
     /// Call at the end of a commit. The host gets each scroll view that the commit moved once, at its last offset.

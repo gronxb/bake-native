@@ -199,6 +199,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     theOuterStackUnmountsWhileTheInnerOneIsOpen: 'all',
     aPageThatCoversTheInnerStackGoesFirst: 'all',
   },
+  OffsetCutoutDeviceTest: { onlyTheCutoutOverTheCardCounts: ANDROID_9 },
   PageColorDeviceTest: {
     aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
     soDoesOneInARootThatIsSmallerThanTheWindow: 'all',
@@ -256,6 +257,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aColorAloneMovesNoLetter: 'all',
     aTextHasTheSameAdvancesWithANewPairAndWithAKnownOne: 'all',
   },
+  SplitKeyboardDeviceTest: { lowerCardReportsThePartTheKeyboardStillCovers: ANDROID_9 },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
   TextFieldFontDeviceTest: {
     theValueTakesTheFontsOfTheList: 'all',
