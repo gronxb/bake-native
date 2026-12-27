@@ -199,6 +199,43 @@ async function filled([listProps, before, after, start]: any): Promise<any> {
   return got;
 }
 
+/** The offset after the padding of a List changed in a style sheet and the app or the reader scrolls at once, before the
+ * browser lays the page out by itself. With the first row that is not above the edge of the List, and its place. */
+async function afterSwap([listProps, before, after, start, act]: any): Promise<any> {
+  const frames = async () => {
+    for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+  };
+  const sheet = document.head.appendChild(document.createElement('style'));
+  sheet.textContent = before;
+  const box = document.body.appendChild(document.createElement('div'));
+  const app = (globalThis as any).show(box);
+  const { plain, ...own } = listProps;
+  const handle = { current: null as any };
+  const data = Array.from({ length: 100 }, (_, i) => ({ id: 'r' + i, height: 50 }));
+  const extra = plain ? {} : { ref: handle, onScroll() {} };
+  app.render({ list: { overscan: 0, initialCount: 1, ...own, ...extra }, className: 'box', style: {}, data });
+  const node = box.querySelector('[role=list]') as HTMLElement;
+  await frames();
+  node.scrollTop = start;
+  await frames();
+  await new Promise((done) => setTimeout(done, 200));
+  sheet.textContent = after;
+  if (act.reader) node.scrollTop += act.reader;
+  else handle.current[act.call](act.options);
+  await frames();
+  const edge = node.getBoundingClientRect().top;
+  const rows = [...node.querySelectorAll('[data-testid]')].map((el) => [
+    (el as any).dataset.testid,
+    el.getBoundingClientRect().top - edge,
+  ]);
+  rows.sort((a: any, b: any) => a[1] - b[1]);
+  const got = [node.scrollTop, ...(rows.find(([, top]: any) => top >= 0) ?? [])];
+  app.end();
+  box.remove();
+  sheet.remove();
+  return got;
+}
+
 /** How often a new List asks the browser for its own style until it is still. */
 async function firstReads([listProps]: any): Promise<any> {
   const real = window.getComputedStyle;
@@ -362,6 +399,22 @@ for (const name of ['react', 'octane'] as const)
         const got = await page.evaluate(filled, [props, sheet, 'the window', 2000]);
         assert.deepEqual(got, all);
       });
+
+      const [above, below] = ['padding-top: 100px }', 'padding-bottom: 100px }'].map((padding) => tall + padding);
+      test(`${kind}: the first scroll of the reader after the padding moved keeps its whole way`, async () => {
+        assert.deepEqual(await page.evaluate(afterSwap, [props, above, below, 2000, { reader: 50 }]), [2050, 'r41', 0]);
+        assert.deepEqual(await page.evaluate(afterSwap, [props, below, above, 2000, { reader: 50 }]), [2050, 'r39', 0]);
+      });
+      if (!(props as any).plain)
+        test(`${kind}: a scroll of the app right after the padding changed goes by the new one`, async () => {
+          const go = (before: string, after: string, start: number, call: string, options = {}) =>
+            page.evaluate(afterSwap, [props, before, after, start, { call, options }]);
+          assert.deepEqual(await go(below, above, 0, 'scrollToIndex', { index: 0 }), [100, 'r0', 0]);
+          assert.deepEqual(await go(below, above, 1000, 'scrollToIndex', { index: 40 }), [2100, 'r40', 0]);
+          assert.deepEqual(await go(above, below, 1000, 'scrollToIndex', { index: 40 }), [2000, 'r40', 0]);
+          // 100 rows of 50, and a viewport of 250 with the padding in it.
+          assert.deepEqual(await go(tall + '}', below, 1000, 'scrollToEnd'), [4850, 'r97', 0]);
+        });
 
       test(`${kind}: a new List reads its padding once`, async () => {
         assert.equal(await page.evaluate(firstReads, [props]), 1);
