@@ -353,7 +353,9 @@ fn the_focused_field_stays_in_view_when_the_keyboard_opens() {
                 &format!("position:absolute;box-sizing:border-box;height:40px;width:100px;top:{top}px;left:0"));
             doc.commit(400., 800.);
             doc.focus_node(field, true);
-            doc.scroll_to(scroll, 0., scrolled, false);
+            // The focus changes a style, so the scroll waits for a commit.
+            assert!(doc.scroll_to(scroll, 0., scrolled, false), "it waits");
+            doc.commit(400., 800.);
             let place = |doc: &MockDoc, node| doc.node_rect(node).y - doc.node_rect(scroll).y;
             assert_eq!((place(&doc, content), place(&doc, field)), (-1200. - scrolled, top - 1200. - scrolled), "before, a field at {top}");
             // 2 will show, 4 moves, 1 is shown.
@@ -370,58 +372,66 @@ fn the_focused_field_stays_in_view_when_the_keyboard_opens() {
     }
 }
 
-/// The app turns the box, or makes it, and scrolls it in one event. After the commit it stands where Chromium 159.0.8154.6
-/// has it. Until then Chromium already reads that number. Ours limits the number that was asked for by the side of the last
-/// layout: a known limit, for only the commit settles the styles.
+/// The app changes a style of a box, or makes the box, and scrolls it in one event. After the commit it stands where Chromium
+/// 159.0.8154.6 has it. Until then Chromium already reads that number. Ours is not checked against the styles that wait: a
+/// known limit, for only the commit settles them. `scrollLeft` is the number that was asked for, and `scrollTop` is limited
+/// by the side that the last layout had.
 #[test]
 fn a_scroll_in_the_event_of_a_turn_counts_from_the_new_start() {
-    const DOWN: &str = "column";
-    const UP: &str = "column-reverse";
-    const CASES: [(&str, &str, f32, f32, f32); 16] = [
-        // (before, after, asked, read at once, read after the commit)
-        (DOWN, UP, -50., 0., -50.),
-        (DOWN, UP, 50., 50., 0.),
-        (DOWN, UP, -999., 0., -140.),
-        (DOWN, UP, 999., 999., 0.),
-        (UP, DOWN, -50., -50., 0.),
-        (UP, DOWN, 50., 0., 50.),
-        (UP, DOWN, -999., -999., 0.),
-        (UP, DOWN, 999., 0., 140.),
-        (DOWN, DOWN, -50., 0., 0.),
-        (DOWN, DOWN, 50., 50., 50.),
-        (DOWN, DOWN, -999., 0., 0.),
-        (DOWN, DOWN, 999., 999., 140.),
+    const DOWN: &str = "flex-direction:column";
+    const UP: &str = "flex-direction:column-reverse";
+    const LTR: &str = "flex-direction:row;direction:ltr";
+    const RTL: &str = "flex-direction:row;direction:rtl";
+    // Before, after, and for each number that the app asks for: what it reads at once, and after the commit.
+    type Case = (&'static str, &'static str, [(f32, f32, f32); 4]);
+    const CASES: [Case; 8] = [
+        (DOWN, UP, [(-50., 0., -50.), (50., 50., 0.), (-999., 0., -140.), (999., 999., 0.)]),
+        (UP, DOWN, [(-50., -50., 0.), (50., 0., 50.), (-999., -999., 0.), (999., 0., 140.)]),
+        (DOWN, DOWN, [(-50., 0., 0.), (50., 50., 50.), (-999., 0., 0.), (999., 999., 140.)]),
         // A new box.
-        ("", UP, -50., 0., -50.),
-        ("", UP, 50., 50., 0.),
-        ("", UP, -999., 0., -140.),
-        ("", UP, 999., 999., 0.),
+        ("", UP, [(-50., 0., -50.), (50., 50., 0.), (-999., 0., -140.), (999., 999., 0.)]),
+        (LTR, RTL, [(-50., -50., -50.), (50., 50., 0.), (-999., -999., -140.), (999., 999., 0.)]),
+        (RTL, LTR, [(-50., -50., 0.), (50., 50., 50.), (-999., -999., 0.), (999., 999., 140.)]),
+        (LTR, LTR, [(-50., -50., 0.), (50., 50., 50.), (-999., -999., 0.), (999., 999., 140.)]),
+        (RTL, RTL, [(-50., -50., -50.), (50., 50., 0.), (-999., -999., -140.), (999., 999., 0.)]),
     ];
     unsafe {
-        let mut wrong = Vec::new();
-        for (before, after, asked, at_once, later) in CASES {
-            let mut doc = mock_doc();
-            let root = doc.root;
-            let style = |flow: &str| format!("{SIZE};overflow:auto;flex-direction:{flow}");
-            let scroll = doc.create_node(Tag::View);
-            add(&mut doc, scroll, Tag::View, "width:100px;height:240px;flex-shrink:0");
-            if !before.is_empty() {
-                doc.set_attr(scroll, "style", Some(&style(before)));
-                doc.insert_node(root, scroll, null_mut());
+        let (mut wrong, mut tried) = (Vec::new(), 0);
+        for (before, after, asks) in CASES {
+            let sideways = after.contains("row");
+            let content = if sideways { "width:340px;height:50px;flex-shrink:0" } else { "width:100px;height:240px;flex-shrink:0" };
+            for (asked, at_once, later) in asks {
+                let mut doc = mock_doc();
+                let root = doc.root;
+                let style = |flow: &str, color: &str| format!("{SIZE};overflow:auto;{flow};background-color:{color}");
+                let scroll = doc.create_node(Tag::View);
+                add(&mut doc, scroll, Tag::View, content);
+                if !before.is_empty() {
+                    doc.set_attr(scroll, "style", Some(&style(before, "blue")));
+                    doc.insert_node(root, scroll, null_mut());
+                    doc.commit(400., 300.);
+                }
+                // Another color, so a style waits also without a turn.
+                doc.set_attr(scroll, "style", Some(&style(after, "red")));
+                if before.is_empty() {
+                    doc.insert_node(root, scroll, null_mut());
+                }
+                let to = if sideways { (asked, 0.) } else { (0., asked) };
+                assert!(doc.scroll_to(scroll, to.0, to.1, false), "it waits");
+                let read = |doc: &MockDoc| {
+                    let (left, top) = doc.scroll_offset(scroll);
+                    if sideways { left } else { top }
+                };
+                let first = read(&doc);
                 doc.commit(400., 300.);
-            }
-            doc.set_attr(scroll, "style", Some(&style(after)));
-            if before.is_empty() {
-                doc.insert_node(root, scroll, null_mut());
-            }
-            doc.scroll_to(scroll, 0., asked, false);
-            let read = doc.scroll_offset(scroll).1;
-            doc.commit(400., 300.);
-            let is = (read, doc.scroll_offset(scroll).1);
-            if is != (at_once, later) {
-                wrong.push(format!("{before} to {after}, asked for {asked}: {is:?}, not {:?}", (at_once, later)));
+                let is = (first, read(&doc));
+                tried += 1;
+                if is != (at_once, later) {
+                    wrong.push(format!("{before} to {after}, asked for {asked}: {is:?}, not {:?}", (at_once, later)));
+                }
             }
         }
-        assert!(wrong.is_empty(), "{} of 16:\n{}", wrong.len(), wrong.join("\n"));
+        assert_eq!(tried, 32);
+        assert!(wrong.is_empty(), "{} of 32:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
