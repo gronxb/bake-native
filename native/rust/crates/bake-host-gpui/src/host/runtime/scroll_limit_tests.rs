@@ -253,7 +253,7 @@ fn a_layout_that_moves_a_box_by_less_than_a_pixel_sends_an_event() {
     let mut wrong = Vec::new();
     for (what, direction, from, width, at, want) in [
         ("left-to-right, and everything fits", "ltr", "1 / 2048", 150., 0., &["scroll 0 0"][..]),
-        ("right-to-left, and the start moves", "rtl", "-20.1", 733.7, 513.6, &[]),
+        ("right-to-left, and the start moves", "rtl", "-20.1", 733.7, 513.6, &[][..]),
     ] {
         let mut host = BakeDesktopHost::new(400., 600., 1.);
         host.load_stylesheet("body { margin: 0 }");
