@@ -41,7 +41,7 @@ fn a_text_has_the_pieces_of_chromium() {
             "break-all" => WordBreak::BreakAll,
             _ => panic!("SETUP: {mode}"),
         };
-        let pieces = joined(min_content_tokens(text, mode == "break-all", mode == "keep-all"));
+        let pieces = joined(min_content_tokens(text, word_break));
         let lines = lines(text, word_break);
         let known = text == NEEDS_A_DICTIONARY && mode != "break-all";
         for (what, found) in [("pieces", pieces), ("lines", lines)] {

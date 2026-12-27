@@ -12,10 +12,11 @@ use super::font_cache::Font;
 use super::letter_spacing::counted;
 use super::measurement::Measurement;
 use super::number_widths::is_number;
-use super::text::{each_token, laid_out_text};
+use super::text::laid_out_text;
 use super::text_measure::{measurer, node_font_families};
 use super::*;
 use bake_services::TextMeasureCache;
+use bake_text::{WordBreak, unbroken_pieces};
 use std::cell::RefCell;
 
 /// How many words of one text get a place among the measured texts of the page (2,048, the oldest goes first). So a very
@@ -85,13 +86,13 @@ unsafe fn doubtful<'a>(
     let by_w = w.zip(growth).map(|(w, growth)| CharWidth::new(grown(i.font_size, growth), grown(w, growth), spacing));
     // The digits of an app's own font can be wider than 1 em and "W". An auto height leaves that out, see `CharWidth`.
     let own_font = has_fixed_size(n) && node_font_families(n).first().is_some_and(|name| !is_system_font(name));
-    each_token(text, false, i.word_break == 2, |word| {
+    for word in unbroken_pieces(text, WordBreak::from_code(i.word_break)) {
         let any_digit = own_font && word.bytes().any(|byte| byte.is_ascii_digit());
         let letters = word.chars().count() as f64;
         let by_w = by_w.filter(|_| !any_digit).map_or(f64::INFINITY, |by_w| by_w.bound(word));
         let by_w = largest_answer(by_w, letters, spacing, unit);
         if by_w <= room {
-            return;
+            continue;
         }
         let by_table = if tables.is_empty() || !is_number(word) {
             None
@@ -107,7 +108,7 @@ unsafe fn doubtful<'a>(
         if bound > room {
             found(word, bound, by_table.is_some());
         }
-    });
+    }
 }
 
 /// Whether the core has to know the widest word of `n`.
@@ -181,19 +182,34 @@ pub(super) unsafe fn settle<H: NativeHostConfig>(
     let (i, dpr) = (&n.computed.inherited, metrics.dpr);
     // "W" is asked only when a word fits at 1 em, and once for each font.
     let by_em = CharWidth::new(i.font_size, 0., counted(i.letter_spacing));
-    let mut any = false;
-    each_token(text, false, i.word_break == 2, |word| any |= by_em.surely_fits(word, width - 1. / (64. * dpr)));
+    let room = width - 1. / (64. * dpr);
+    let any = unbroken_pieces(text, WordBreak::from_code(i.word_break)).any(|word| by_em.surely_fits(word, room));
     if any {
         metrics.widest_letter(n, styled);
     }
-    let mut words = Vec::new();
+    // Most texts here have one such word, which needs no list.
+    let (mut first, mut more) = (None, Vec::new());
     // Without a word that fits at 1 em, "W" is known only if another text asked for it. Then nothing is left out by it.
-    doubtful(n, text, width, metrics.fonts, dpr, |word, bound, _| words.push((if any { bound } else { f64::INFINITY }, word)));
-    if words.is_empty() {
-        fits(n, width);
-        return false;
-    }
-    let widest = widest_word(words, metrics, |metrics, word| measure(metrics, word, f32::INFINITY, 1).0);
+    doubtful(n, text, width, metrics.fonts, dpr, |word, bound, _| {
+        let found = (if any { bound } else { f64::INFINITY }, word);
+        if first.is_none() {
+            first = Some(found);
+        } else if first != Some(found) {
+            more.push(found);
+        }
+    });
+    let ask = |metrics: &mut Measurement<'_, H>, word: &str| measure(metrics, word, f32::INFINITY, 1).0;
+    let widest = match first {
+        None => {
+            fits(n, width);
+            return false;
+        }
+        Some((_, word)) if more.is_empty() => ask(metrics, word),
+        Some(found) => {
+            more.push(found);
+            widest_word(more, metrics, ask)
+        }
+    };
     n.narrow_below.set(widest);
     is_narrow(width, widest, dpr)
 }

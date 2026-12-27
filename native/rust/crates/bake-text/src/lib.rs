@@ -45,6 +45,7 @@ mod style;
 mod system;
 
 pub use bake_css::FontVariantNumeric;
+pub use breaks::{line_starts, unbroken_pieces};
 pub use cache::{BlockKey, CacheLimits, CacheStats, ENTRY_OVERHEAD, MAX_IDLE, MAX_PAINT_VARIANTS, PaintKey, ShapeKey, TextBlock, TextCache, TextKey, TextStyleKey};
 pub use counters::{TextCounters, caching, counters, reset_counters, set_caching};
 pub use backend::{FontMetrics, GlyphMask, LineBox, LineWidth, OutlineVerb, PaintTarget, Paragraph, ShapeRun, Shaped, TextBackend};

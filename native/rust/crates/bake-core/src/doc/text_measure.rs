@@ -296,9 +296,8 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
             };
             return (0.0, (lines as f32) * line_h);
         }
-        let break_all =
-            n.computed.inherited.word_break == 1 || n.computed.inherited.overflow_wrap == 2;
-        let keep_all = n.computed.inherited.word_break == 2;
+        let word_break = bake_text::WordBreak::from_code(n.computed.inherited.word_break);
+        let anywhere = n.computed.inherited.overflow_wrap == 2;
         let letter_spacing = n.computed.inherited.letter_spacing;
 
         let host_text = HostText::new(n, styled_measure, styled_font_metrics);
@@ -327,7 +326,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     measure_slice(metrics, text, if nowrap { f32::INFINITY } else { v }, max_lines)
                 } else if v <= 0.0 {
                     if is_flex_text(n) {
-                        let words = min_content_tokens(text, false, keep_all);
+                        let words = min_content_tokens(text, word_break);
                         n.narrow_below.set(widest_token(words, &mut |s, w, l| measure_slice(metrics, s, w, l)));
                     }
                     narrow = true;
@@ -362,7 +361,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 if nowrap || pre {
                     measure_slice(metrics, text, f32::INFINITY, max_lines)
                 } else {
-                    let tokens = min_content_tokens(text, break_all, keep_all);
+                    let tokens = if anywhere { each_character(text) } else { min_content_tokens(text, word_break) };
                     if tokens.is_empty() {
                         measure_slice(metrics, text, f32::INFINITY, max_lines)
                     } else if tokens.len() == 1 {

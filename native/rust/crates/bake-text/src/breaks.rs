@@ -1,11 +1,15 @@
-//! Where a line may break, for the hosts whose platform does not tell the core: the pairs of characters of UAX #14 as Chromium
-//! uses them. `tests/breaks.rs` holds them to a table measured in Chromium. The rules of CSS for spaces come after this one
-//! (`soft_wrap_opportunities`).
+//! Where a line may break: the pairs of characters of UAX #14 as Chromium uses them, for each `word-break`. The one rule for the
+//! lines of this crate, for min-content, for a word that is wider than its box, and for the hosts that need the places as
+//! zero-width spaces. `tests/breaks.rs` holds it to a table measured in Chromium. The rules of CSS for spaces come after this
+//! one (`soft_wrap_opportunities`).
 
 use crate::layout::extends;
+use crate::style::WordBreak;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Class {
+    /// White space that is no " ". A line breaks after it.
+    Space,
     /// Letters and digits of a script with spaces, and every character not named here.
     Letter,
     /// Ideographs, kana, Hangul and emoji: a line may break on both sides.
@@ -39,6 +43,9 @@ fn class(c: u32) -> Class {
     if part(c).is_some() {
         return Class::Wide;
     }
+    if is_space(c) {
+        return Class::Space;
+    }
     let Some(c) = char::from_u32(c) else { return Class::Letter };
     match c {
         '(' | '[' | '{' | '「' | '『' | '【' | '〈' | '《' | '（' | '〔' | '〖' | '［' | '｛' => Class::Open,
@@ -56,8 +63,8 @@ fn class(c: u32) -> Class {
         '“' | '‘' | '«' => Class::OpenQuote,
         '”' | '’' | '»' => Class::CloseQuote,
         '%' | '％' | '℃' | '°' | '¢' | '‰' => Class::Postfix,
-        '₩' | '$' | '+' | '＄' | '￦' | '¥' | '€' | '£' | '₫' => Class::Prefix,
-        '\u{A0}' | '\u{202F}' | '\u{2011}' => Class::Glue,
+        '₩' | '$' | '+' | '−' | '±' | '＄' | '￦' | '¥' | '€' | '£' | '₫' => Class::Prefix,
+        '\u{A0}' | '\u{2007}' | '\u{202F}' | '\u{2011}' => Class::Glue,
         '\u{2060}' | '\u{FEFF}' | '\u{200D}' => Class::Joiner,
         c if is_wide(c as u32) => Class::Wide,
         _ => Class::Letter,
@@ -108,6 +115,15 @@ pub(crate) fn is_wide(c: u32) -> bool {
         0xFFE0..=0xFFE6 | 0x1F000..=0x1FAFF | 0x20000..=0x3FFFD)
 }
 
+/// The white space of a document. The rules of CSS for it say where a line breaks.
+fn is_document_space(c: u32) -> bool {
+    matches!(c, 0x20 | 0x09 | 0x0A | 0x0D)
+}
+
+fn is_space(c: u32) -> bool {
+    matches!(c, 0x85 | 0x1680 | 0x2000..=0x2006 | 0x2008..=0x200A | 0x2028 | 0x2029 | 0x205F | 0x3000)
+}
+
 /// (UTF-16 offset, scalar) for each character.
 pub(crate) fn scalars(text: &[u16]) -> Vec<(usize, u32)> {
     let mut out = Vec::with_capacity(text.len());
@@ -121,47 +137,120 @@ pub(crate) fn scalars(text: &[u16]) -> Vec<(usize, u32)> {
 }
 
 /// The UTF-16 offsets where a line may start. Next to a space it has none.
-pub(crate) fn line_breaks(text: &[u16]) -> Vec<usize> {
+pub(crate) fn line_breaks(text: &[u16], word_break: WordBreak) -> Vec<usize> {
     let chars = scalars(text);
-    (1..chars.len()).filter(|&i| breaks_before(&chars, i)).map(|i| chars[i].0).collect()
+    let at = |i: usize| {
+        let after = || chars.get(i + 1).map(|&(_, c)| c);
+        breaks_before(chars[..i].iter().rev().map(|&(_, c)| c), chars[i].1, after, word_break)
+    };
+    (1..chars.len()).filter(|&i| at(i)).map(|i| chars[i].0).collect()
 }
 
-fn breaks_before(chars: &[(usize, u32)], i: usize) -> bool {
-    use Class::*;
-    let at = |i: usize| chars.get(i).map(|&(_, c)| c);
-    let (next, last) = (chars[i].1, chars[i - 1].1);
-    if next == 0x20 || last == 0x20 {
+/// The UTF-16 offsets between two letters, where `keep-all` allows no break.
+pub(crate) fn inside_words(text: &[u16]) -> Vec<usize> {
+    let chars = scalars(text);
+    let inside = |&i: &usize| is_inside_a_word(chars[..i].iter().rev().map(|&(_, c)| c), chars[i].1);
+    (1..chars.len()).filter(inside).map(|i| chars[i].0).collect()
+}
+
+fn breaks_at(text: &str, at: usize, next: char, word_break: WordBreak) -> bool {
+    let after = || text[at + next.len_utf8()..].chars().next().map(u32::from);
+    breaks_before(text[..at].chars().rev().map(u32::from), next.into(), after, word_break)
+}
+
+/// The offsets in bytes where a line may start. Next to a space it has none.
+pub fn line_starts(text: &str, word_break: WordBreak) -> impl Iterator<Item = usize> {
+    text.char_indices().filter(move |&(at, next)| breaks_at(text, at, next, word_break)).map(|(at, _)| at)
+}
+
+/// The pieces of `text` that no line breaks, without the spaces between them. Allocates nothing.
+pub fn unbroken_pieces(text: &str, word_break: WordBreak) -> impl Iterator<Item = &str> {
+    let is_between = |c: char| is_document_space(c.into()) || is_space(c.into()) || c == '\u{200B}';
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        let start = text.len() - text[from..].trim_start_matches(is_between).len();
+        let mut chars = text[start..].char_indices().map(|(at, c)| (start + at, c));
+        chars.next()?;
+        from = chars.find(|&(at, c)| is_between(c) || breaks_at(text, at, c, word_break)).map_or(text.len(), |(at, _)| at);
+        Some(&text[start..from])
+    })
+}
+
+/// The last character of `back` that is no mark, and the one before it. `back` has the nearest character first.
+fn base(mut back: impl Iterator<Item = u32>) -> Option<(u32, Option<u32>)> {
+    let (mut prev, mut before) = (back.next()?, back.next());
+    while is_mark(prev) && let Some(c) = before {
+        (prev, before) = (c, back.next());
+    }
+    Some((prev, before))
+}
+
+/// A letter or digit of any script.
+pub(crate) fn is_letter(c: u32) -> bool {
+    char::from_u32(c).is_some_and(char::is_alphanumeric) && !extends(c)
+}
+
+/// Whether `next` and the character before it are letters or digits of any script.
+fn is_inside_a_word(back: impl Iterator<Item = u32> + Clone, next: u32) -> bool {
+    let letter = |c: u32| part(c).is_some() || is_letter(c);
+    // "1️⃣" is an emoji.
+    let keycap = || back.clone().take(2).eq([0x20E3, 0xFE0F]);
+    letter(next) && base(back.clone()).is_some_and(|(prev, _)| letter(prev)) && !keycap()
+}
+
+/// Whether a line may start with `next`. `back`: the characters before it, the nearest first. `after`: the one after it.
+fn breaks_before(
+    back: impl Iterator<Item = u32> + Clone, next: u32, after: impl FnOnce() -> Option<u32>, word_break: WordBreak,
+) -> bool {
+    use Class::Joiner;
+    let Some(last) = back.clone().next() else { return false };
+    if is_document_space(next) || is_document_space(last) {
         return false;
     }
     // Most pairs of a text: two letters of a word, or two syllables. The rules below say the same.
     let letter = |c: u32| u8::try_from(c).is_ok_and(|c| c.is_ascii_alphanumeric());
     if letter(last) && letter(next) {
-        return false;
+        return word_break == WordBreak::BreakAll;
     }
     let syllable = |c: u32| (0xAC00..=0xD7A3).contains(&c);
-    if syllable(last) && syllable(next) || last == 0x200B {
+    if syllable(last) && syllable(next) {
+        return word_break != WordBreak::KeepAll;
+    }
+    if last == 0x200B {
         return true;
     }
-    if next == 0x200B || one_syllable(last, next) || is_mark(next) || last >= 0x80 && class(last) == Joiner {
+    let held = next == 0x200B || is_space(next) || one_syllable(last, next) || is_mark(next);
+    if held || last >= 0x80 && class(last) == Joiner {
         return false;
     }
-    let indicator = |c: u32| (0x1F1E6..=0x1F1FF).contains(&c);
-    if indicator(last) && indicator(next) {
+    let indicator = |c: &u32| (0x1F1E6..=0x1F1FF).contains(c);
+    if indicator(&last) && indicator(&next) {
         // Two of them are a flag.
-        return chars[..i].iter().rev().take_while(|&&(_, c)| indicator(c)).count() % 2 == 0;
+        return back.take_while(indicator).count() % 2 == 0;
     }
-    let mut base = i - 1;
-    while base > 0 && is_mark(chars[base].1) {
-        base -= 1;
+    let Some((prev, before)) = base(back.clone()) else { return false };
+    let (class_before, class_after) = (class(prev), class(next));
+    let after = if class_after == Class::OpenQuote { after() } else { None };
+    let normal = if last < 0x80 && next < 0x80 {
+        breaks_in_ascii(before, prev as u8, next as u8)
+    } else {
+        breaks_between((before, prev, class_before), (next, class_after, after))
+    };
+    match word_break {
+        WordBreak::Normal => normal,
+        WordBreak::KeepAll => normal && !is_inside_a_word(back, next),
+        WordBreak::BreakAll => normal || breaks_letters((before, prev, class_before), (next, class_after, after)),
     }
-    let before = base.checked_sub(1).and_then(at);
-    let prev = chars[base].1;
-    if last < 0x80 && next < 0x80 {
-        return breaks_in_ascii(before, prev as u8, next as u8);
-    }
+}
+
+/// Whether a line may break between two characters. Each one comes with its class and with its other neighbour.
+fn breaks_between(
+    (before, prev, class_before): (Option<u32>, u32, Class), (next, class_after, after): (u32, Class, Option<u32>),
+) -> bool {
+    use Class::*;
     // Quotes look at the width of both sides. "₩" counts as wide.
     let east_asian = |c: Option<u32>| c.is_some_and(|c| is_wide(c) || c == '₩' as u32);
-    match (class(prev), class(next)) {
+    match (class_before, class_after) {
         (_, Joiner) | (Glue, _) => false,
         (prev, Glue) => prev == Hyphen,
         (Open, _)
@@ -170,7 +259,8 @@ fn breaks_before(chars: &[(usize, u32)], i: usize) -> bool {
         | (OpenQuote | Quote, _) => false,
         (EmDash, next) => !matches!(next, EmDash | OpenQuote),
         (prev, EmDash) => prev != CloseQuote,
-        (_, OpenQuote) => east_asian(Some(prev)) && east_asian(at(i + 1)),
+        (_, OpenQuote) => east_asian(Some(prev)) && east_asian(after),
+        (Space, _) => true,
         (CloseQuote, _) => east_asian(before) && east_asian(Some(next)),
         (Letter, class) => class == Wide || class == Open && is_wide(next),
         // "-1" and a hyphen at the start of a word stay whole.
@@ -186,6 +276,25 @@ fn breaks_before(chars: &[(usize, u32)], i: usize) -> bool {
         (class, Postfix) => class != Wide,
         _ => true,
     }
+}
+
+/// The places that `break-all` adds: a letter, a digit and "+" break as an ideograph does.
+fn breaks_letters(
+    (before, prev, class_before): (Option<u32>, u32, Class), (next, class_after, after): (u32, Class, Option<u32>),
+) -> bool {
+    use Class::*;
+    let plus = '+' as u32;
+    if class_before == Hyphen {
+        return prev == '-' as u32 && matches!(next, 0x30..=0x39);
+    }
+    if next == '-' as u32 {
+        let signs = matches!(class_before, Close | CloseRound | Exclamation | Infix | Slash | Postfix);
+        return prev == plus || class_before == Letter || signs;
+    }
+    let as_wide = |c: u32, class: Class| if class == Letter || c == plus { Wide } else { class };
+    let (wide_before, wide_after) = (as_wide(prev, class_before), as_wide(next, class_after));
+    let changed = wide_before != class_before || wide_after != class_after;
+    changed && !(prev == plus && class_after == Wide) && breaks_between((before, prev, wide_before), (next, wide_after, after))
 }
 
 /// Chromium has a table of its own for two ASCII characters.

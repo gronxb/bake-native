@@ -129,6 +129,17 @@ pub enum WordBreak {
     KeepAll = 2,
 }
 
+impl WordBreak {
+    /// By its number in a typed style.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            1 => Self::BreakAll,
+            2 => Self::KeepAll,
+            _ => Self::Normal,
+        }
+    }
+}
+
 /// CSS `overflow-wrap`: what happens to a piece wider than the line.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[repr(u8)]

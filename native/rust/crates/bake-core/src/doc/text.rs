@@ -1,4 +1,5 @@
 use super::{Node, flex_trimmed_text};
+use bake_text::{WordBreak, line_starts, unbroken_pieces};
 use std::borrow::Cow;
 
 pub fn apply_text_transform<'a>(text: &'a str, mode: u8) -> Cow<'a, str> {
@@ -38,62 +39,15 @@ fn is_cjk_breakable(ch: char) -> bool {
         || (0xF900..=0xFAFF).contains(&cp)
 }
 
-fn is_breakable_whitespace(ch: char) -> bool {
-    ch.is_whitespace() && !matches!(ch, '\u{00A0}' | '\u{2007}' | '\u{202F}')
+/// The unbreakable pieces of a text for CSS `min-content` sizing: those of the line breaker, without the spaces between them.
+pub(super) fn min_content_tokens(text: &str, word_break: WordBreak) -> Vec<&str> {
+    unbroken_pieces(text, word_break).collect()
 }
 
-fn is_cjk_closing_punctuation(ch: char) -> bool {
-    matches!(
-        ch,
-        '、' | '。' | '，' | '．' | '！' | '？' | '：' | '；' | '」' | '』' | '】' | '）' | '〉'
-            | '》' | '〕' | '〗' | '〙' | '〛' | '］' | '｝'
-    )
-}
-
-/// Split text into unbreakable inline segments for CSS `min-content` sizing.
-///
-/// - `break_all`: `word-break: break-all` or `overflow-wrap: anywhere` (breaks every
-///   non-whitespace character, overriding `keep_all` per CSS Text Level 3).
-/// - `keep_all`: `word-break: keep-all` (suppresses breaks between CJK/Hangul characters so
-///   words stay intact unless separated by breakable whitespace, ZWSP, hyphens, or CJK closing
-///   punctuation).
-pub(super) fn min_content_tokens(text: &str, break_all: bool, keep_all: bool) -> Vec<&str> {
-    let mut out = Vec::new();
-    each_token(text, break_all, keep_all, |token| out.push(token));
-    out
-}
-
-/// Gives `found` each token of `min_content_tokens`, in order, without an allocation.
-pub(super) fn each_token<'a>(text: &'a str, break_all: bool, keep_all: bool, mut found: impl FnMut(&'a str)) {
-    if break_all {
-        for (idx, ch) in text.char_indices() {
-            if !is_breakable_whitespace(ch) && ch != '\u{200B}' {
-                found(&text[idx..idx + ch.len_utf8()]);
-            }
-        }
-        return;
-    }
-    let mut seg_start: Option<usize> = None;
-    for (idx, ch) in text.char_indices() {
-        if is_breakable_whitespace(ch) || ch == '\u{200B}' {
-            if let Some(s) = seg_start.take() {
-                found(&text[s..idx]);
-            }
-        } else if !keep_all && is_cjk_breakable(ch) {
-            if let Some(s) = seg_start.take() {
-                found(&text[s..idx]);
-            }
-            found(&text[idx..idx + ch.len_utf8()]);
-        } else if ch == '-' || ch == '\u{2010}' || (keep_all && is_cjk_closing_punctuation(ch)) {
-            let start = seg_start.take().unwrap_or(idx);
-            found(&text[start..idx + ch.len_utf8()]);
-        } else if seg_start.is_none() {
-            seg_start = Some(idx);
-        }
-    }
-    if let Some(s) = seg_start {
-        found(&text[s..]);
-    }
+/// The same for `overflow-wrap: anywhere`: each character that is no white space.
+pub(super) fn each_character(text: &str) -> Vec<&str> {
+    let is_no_space = |c: char| c != '\u{200B}' && (!c.is_whitespace() || matches!(c, '\u{A0}' | '\u{2007}' | '\u{202F}'));
+    text.char_indices().filter(|&(_, c)| is_no_space(c)).map(|(at, c)| &text[at..at + c.len_utf8()]).collect()
 }
 
 /// Approximate relative width weight of a `min-content` candidate token so wide CJK/Hangul words
@@ -150,44 +104,33 @@ pub(super) unsafe fn laid_out_text(n: &Node) -> Cow<'_, str> {
     let text = apply_text_transform(n.text.as_deref().unwrap_or(""), i.text_transform);
     let text = then(text, |text| expand_tabs(text, i.white_space, i.tab_size));
     let text = then(text, |text| Cow::Borrowed(flex_trimmed_text(n, text)));
-    then(text, |text| apply_word_break_opportunities(text, i.word_break))
+    then(text, |text| apply_word_break_opportunities(text, WordBreak::from_code(i.word_break)))
 }
 
-/// CSS Text 3 `word-break: break-all` (`word_break == 1`): insert zero-width space (`\u{200B}`)
-/// soft wrap opportunities before any letter/digit after a letter/digit/non-opening punctuation
-/// and before `-` after a letter/digit, matching Chromium and `bake-text` across hosts whose
-/// native line breakers (`StaticLayout`, CoreText) do not expose a CSS `break-all` mode.
-pub(super) fn apply_word_break_opportunities<'a>(text: &'a str, word_break: u8) -> Cow<'a, str> {
-    if word_break != 1 || text.len() <= 1 {
+/// `word-break: break-all`: a zero-width space wherever a line may start inside a word, because the line breakers of the
+/// hosts (`StaticLayout`, Core Text) have no such mode. Beside white space they break by themselves.
+pub(super) fn apply_word_break_opportunities(text: &str, word_break: WordBreak) -> Cow<'_, str> {
+    if word_break != WordBreak::BreakAll || text.len() <= 1 {
         return Cow::Borrowed(text);
     }
-    let is_opening = |c: char| {
-        matches!(
-            c,
-            '(' | '[' | '{' | '«' | '‘' | '“' | '‹' | '〈' | '《' | '「' | '『' | '【' | '〔'
-                | '〖' | '〘' | '〚' | '（' | '［' | '｛'
-        )
-    };
-    let mut out = String::with_capacity(text.len() * 2);
-    let mut prev: Option<char> = None;
-    let mut inserted = false;
-    for c in text.chars() {
-        if let Some(p) = prev {
-            let allow = (c.is_alphanumeric() && !p.is_whitespace() && !is_opening(p))
-                || (c == '-' && p.is_alphanumeric());
-            if allow {
-                out.push('\u{200B}');
-                inserted = true;
-            }
+    let mut out = String::new();
+    let mut from = 0;
+    for at in line_starts(text, word_break) {
+        if text[..at].ends_with(|c: char| c == '\u{200B}' || c.is_whitespace()) {
+            continue;
         }
-        out.push(c);
-        prev = Some(c);
+        if out.is_empty() {
+            out.reserve(text.len() * 2);
+        }
+        out.push_str(&text[from..at]);
+        out.push('\u{200B}');
+        from = at;
     }
-    if inserted {
-        Cow::Owned(out)
-    } else {
-        Cow::Borrowed(text)
+    if from == 0 {
+        return Cow::Borrowed(text);
     }
+    out.push_str(&text[from..]);
+    Cow::Owned(out)
 }
 
 /// A line can be this much wider than the box when a text is balanced.
@@ -347,33 +290,34 @@ mod tests {
     fn min_content_keeps_words_and_breaks_at_hyphens_and_cjk() {
         let text = "한글 bake-core 合同";
         assert_eq!(
-            min_content_tokens(text, false, false),
+            min_content_tokens(text, WordBreak::Normal),
             ["한", "글", "bake-", "core", "合", "同"]
         );
-        assert_eq!(min_content_tokens("é 한ab", true, false), ["é", "한", "a", "b"]);
+        assert_eq!(min_content_tokens("é 한ab", WordBreak::BreakAll), ["é", "한", "a", "b"]);
+        assert_eq!(each_character("a-1 (한\u{200B}\u{A0}"), ["a", "-", "1", "(", "한", "\u{A0}"]);
     }
 
     #[test]
     fn min_content_keep_all_preserves_korean_and_cjk_words() {
         assert_eq!(
-            min_content_tokens("안녕하세요 세계", false, true),
+            min_content_tokens("안녕하세요 세계", WordBreak::KeepAll),
             ["안녕하세요", "세계"]
         );
         assert_eq!(
-            min_content_tokens("안녕하세요 세계", false, false),
+            min_content_tokens("안녕하세요 세계", WordBreak::Normal),
             ["안", "녕", "하", "세", "요", "세", "계"]
         );
         assert_eq!(
-            min_content_tokens("한글 bake-core 合同", false, true),
+            min_content_tokens("한글 bake-core 合同", WordBreak::KeepAll),
             ["한글", "bake-", "core", "合同"]
         );
         assert_eq!(
-            min_content_tokens("안녕-세계 한글foo 日本語\u{3000}漢字", false, true),
+            min_content_tokens("안녕-세계 한글foo 日本語\u{3000}漢字", WordBreak::KeepAll),
             ["안녕-", "세계", "한글foo", "日本語", "漢字"]
         );
-        // `break_all` (`word-break: break-all` or `overflow-wrap: anywhere`) overrides `keep_all`.
+        // `break-all` breaks at each letter.
         assert_eq!(
-            min_content_tokens("안녕하세요 세계", true, true),
+            min_content_tokens("안녕하세요 세계", WordBreak::BreakAll),
             ["안", "녕", "하", "세", "요", "세", "계"]
         );
     }
@@ -382,36 +326,52 @@ mod tests {
     fn min_content_handles_unicode_hyphen_nbsp_zwsp_and_cjk_punctuation() {
         // Unicode hyphen U+2010 breaks after itself like ASCII '-'.
         assert_eq!(
-            min_content_tokens("안녕\u{2010}세계 bake\u{2010}core", false, true),
+            min_content_tokens("안녕\u{2010}세계 bake\u{2010}core", WordBreak::KeepAll),
             ["안녕\u{2010}", "세계", "bake\u{2010}", "core"]
         );
         assert_eq!(
-            min_content_tokens("bake\u{2010}core", false, false),
+            min_content_tokens("bake\u{2010}core", WordBreak::Normal),
             ["bake\u{2010}", "core"]
         );
         // Non-breaking spaces (NBSP U+00A0, NNBSP U+202F) keep surrounding tokens joined.
         assert_eq!(
-            min_content_tokens("foo\u{00A0}bar baz\u{202F}qux", false, false),
+            min_content_tokens("foo\u{00A0}bar baz\u{202F}qux", WordBreak::Normal),
             ["foo\u{00A0}bar", "baz\u{202F}qux"]
         );
         assert_eq!(
-            min_content_tokens("한글\u{00A0}단어 한글\u{202F}테스트", false, true),
+            min_content_tokens("한글\u{00A0}단어 한글\u{202F}테스트", WordBreak::KeepAll),
             ["한글\u{00A0}단어", "한글\u{202F}테스트"]
         );
         // ZWSP U+200B is a soft wrap opportunity and is excluded from `break_all` tokens.
         assert_eq!(
-            min_content_tokens("안녕\u{200B}하세요 hello\u{200B}world", false, true),
+            min_content_tokens("안녕\u{200B}하세요 hello\u{200B}world", WordBreak::KeepAll),
             ["안녕", "하세요", "hello", "world"]
         );
         assert_eq!(
-            min_content_tokens("a\u{200B}-\u{200B}b", true, false),
+            min_content_tokens("a\u{200B}-\u{200B}b", WordBreak::BreakAll),
             ["a", "-", "b"]
         );
         // Under `keep-all`, CJK closing/sentence punctuation allows breaking after itself.
         assert_eq!(
-            min_content_tokens("東京。大阪、京都「日本」世界", false, true),
-            ["東京。", "大阪、", "京都「日本」", "世界"]
+            min_content_tokens("東京。大阪、京都「日本」世界", WordBreak::KeepAll),
+            ["東京。", "大阪、", "京都", "「日本」", "世界"]
         );
+    }
+
+    /// Chromium's places: `break_rules_chromium.tsv`.
+    #[test]
+    fn a_text_with_the_added_breaks_has_the_same_pieces() {
+        for (text, pieces) in [
+            ("$64,231.50", vec!["$6", "4,", "2", "3", "1.", "5", "0"]),
+            ("가-나", vec!["가-", "나"]),
+            ("a(b", vec!["a", "(b"]),
+            ("人々", vec!["人々"]),
+        ] {
+            let marked = apply_word_break_opportunities(text, WordBreak::BreakAll);
+            assert_eq!(min_content_tokens(text, WordBreak::BreakAll), pieces, "{text}");
+            assert_eq!(min_content_tokens(&marked, WordBreak::BreakAll), pieces, "{text} with its breaks");
+            assert_eq!(marked.split('\u{200B}').collect::<Vec<_>>(), pieces, "{text} for the hosts");
+        }
     }
 
     #[test]
@@ -432,13 +392,13 @@ mod tests {
 
     #[test]
     fn word_break_break_all_inserts_zwsp_between_breakable_chars() {
-        assert!(matches!(apply_word_break_opportunities("abc", 0), Cow::Borrowed(_)));
+        assert!(matches!(apply_word_break_opportunities("abc", WordBreak::Normal), Cow::Borrowed(_)));
         assert_eq!(
-            apply_word_break_opportunities("ab/c (d)", 1),
+            apply_word_break_opportunities("ab/c (d)", WordBreak::BreakAll),
             "a\u{200B}b/\u{200B}c (d)"
         );
         assert_eq!(
-            apply_word_break_opportunities("a-b", 1),
+            apply_word_break_opportunities("a-b", WordBreak::BreakAll),
             "a\u{200B}-\u{200B}b"
         );
     }

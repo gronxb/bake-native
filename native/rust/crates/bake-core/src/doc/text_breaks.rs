@@ -9,6 +9,7 @@ use std::borrow::Cow;
 
 use super::text::{apply_text_transform, apply_word_break_opportunities, expand_tabs};
 use super::{flex_trimmed_text, Node};
+use bake_text::WordBreak;
 
 /// Formats raw text for display on native hosts (`host_apply`, `properties` fast path):
 /// applies CSS `text-transform`, tab expansion, flex/grid whitespace trimming, trailing
@@ -26,7 +27,7 @@ pub(crate) unsafe fn format_host_display_text<'a>(
     let tabbed = expand_tabs(transformed.as_ref(), ws, node.computed.inherited.tab_size);
     let trimmed = unsafe { flex_trimmed_text(node, tabbed.as_ref()) };
     let stripped = strip_display_trailing_hard_break(trimmed, ws);
-    let broken = apply_word_break_opportunities(stripped, node.computed.inherited.word_break);
+    let broken = apply_word_break_opportunities(stripped, WordBreak::from_code(node.computed.inherited.word_break));
     match broken {
         Cow::Owned(s) => Cow::Owned(s),
         Cow::Borrowed(s) => {

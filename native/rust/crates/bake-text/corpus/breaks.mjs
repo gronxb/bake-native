@@ -76,7 +76,7 @@ const groups = [
   // At the start of a word a hyphen stays with the letter after it.
   [hyphens, [...'aé1가(']],
   [[...'a가(\u00A0'], hyphens, [...'aé1가(']],
-  [[...'가a)'], [...'\u1680\u2002\u2003\u2007\u2008\u2009\u200A\u2028\u2029\u205F\u3000'], [...'가a(%']],
+  [[...'가a)'], [...'\u0085\u1680\u2002\u2003\u2007\u2008\u2009\u200A\u2028\u2029\u205F\u3000'], [...'가a(%']],
 ];
 const modes = ['normal', 'keep-all', 'break-all'];
 const around = marks.flatMap((mark) => letters.flatMap((left) => letters.map((right) => left + mark + right)));
@@ -161,7 +161,7 @@ try {
   };
   // A character that nobody sees in the file, and a part of a syllable, is written as its number.
   const visible = (json) =>
-    json.replace(/\p{M}|\p{Cf}|(?! )\p{Zs}|[\u2010\u2011\u2028\u2029\u1100-\u11FF\uA960-\uA97F\uD7B0-\uD7FF]/gu, (char) => {
+    json.replace(/\p{M}|\p{Cf}|(?! )\p{Zs}|[\u0085\u2010\u2011\u2028\u2029\u1100-\u11FF\uA960-\uA97F\uD7B0-\uD7FF]/gu, (char) => {
       return Array.from(
         { length: char.length },
         (_, i) => `\\u${char.charCodeAt(i).toString(16).padStart(4, '0')}`,

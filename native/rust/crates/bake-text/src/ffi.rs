@@ -369,11 +369,7 @@ unsafe fn block_style(b: &BakeTextBlock) -> BlockStyle {
             5 => WhiteSpace::BreakSpaces,
             _ => WhiteSpace::Normal,
         },
-        word_break: match b.word_break {
-            1 => WordBreak::BreakAll,
-            2 => WordBreak::KeepAll,
-            _ => WordBreak::Normal,
-        },
+        word_break: WordBreak::from_code(b.word_break),
         overflow_wrap: match b.overflow_wrap {
             1 => OverflowWrap::BreakWord,
             2 => OverflowWrap::Anywhere,

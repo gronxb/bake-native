@@ -86,7 +86,7 @@ use paint::{build_applied_text_meta, build_applied_visual, painted_background};
 pub use text::apply_text_transform;
 pub use trim::{ReleaseWake, TRIM_MOTION_FRAMES, Trim, TrimScreen};
 pub use text_breaks::strip_display_trailing_hard_break;
-use text::{balance_text_lines, min_content_token_weight, min_content_tokens};
+use text::{balance_text_lines, each_character, min_content_token_weight, min_content_tokens};
 
 use std::ffi::c_void;
 // Allow document consumers to implement the same host contract as the engine.

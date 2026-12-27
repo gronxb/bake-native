@@ -12,7 +12,7 @@
 
 use crate::breaks::{is_wide, line_breaks, scalars};
 use crate::backend::{FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, Shaped, TextBackend};
-use crate::style::TextStyle;
+use crate::style::{TextStyle, WordBreak};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FixedBackend;
@@ -56,7 +56,7 @@ impl TextBackend for FixedBackend {
     }
 
     fn line_breaks(&self, text: &[u16]) -> Vec<usize> {
-        line_breaks(text)
+        line_breaks(text, WordBreak::Normal)
     }
 
     fn draw(&self, _: &Paragraph, _: &[LineBox], _: (f64, f64), _: PaintTarget) {}

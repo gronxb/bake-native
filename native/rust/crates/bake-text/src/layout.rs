@@ -7,6 +7,7 @@
 use std::sync::{Arc, OnceLock};
 
 use crate::backend::{FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, TextBackend};
+use crate::breaks::{inside_words, is_letter, line_breaks};
 use crate::counters::{LAYOUTS_CREATED, SHAPE_CALLS};
 use crate::line_cache::{Broken, LineCache};
 use crate::line_fit::{ceil_px, past_the_box};
@@ -468,7 +469,7 @@ impl TextLayout {
     /// Tab-free lines are reshaped on their own; others use the paragraph's advances.
     pub fn cut_width(&self, start: usize, end: usize) -> f64 {
         // Only a cut after a letter is reshaped (Chromium keeps the shaped advance of punctuation).
-        if end <= start || !self.tabs_in(start, end).is_empty() || !letter(char_before(&self.text, end)) {
+        if end <= start || !self.tabs_in(start, end).is_empty() || !is_letter(char_before(&self.text, end)) {
             return self.line_width(start, end);
         }
         let runs: Vec<ShapeRun<'_>> = self
@@ -708,43 +709,21 @@ pub fn cluster_boundary(text: &[u16], advances: &[f64], i: usize) -> bool {
     advances.get(i).is_none_or(|&a| a != 0.0) || cur == 0x200B || prev == 0x200B
 }
 
-/// A letter or digit for `word-break` (a typographic letter unit of any script).
-fn letter(c: u32) -> bool {
-    char::from_u32(c).is_some_and(|ch| ch.is_alphanumeric()) && !extends(c)
-}
-
-/// What may come right before a `break-all` opportunity (a letter treated as an ideograph): not
-/// a space, an opening bracket, a quotation mark or a no-break glue character (UAX #14 OP, QU,
-/// GL), which keep the next character with them.
-fn breaks_before_letter(c: u32) -> bool {
-    !matches!(c,
-        0x09 | 0x0A | 0x0D | 0x20 | 0x3000 | 0x22 | 0x27 | 0x28 | 0x5B | 0x7B | 0xA0 | 0xA1 | 0xAB | 0xBB | 0xBF
-        | 0x2018..=0x201F | 0x2039 | 0x203A | 0x2060 | 0x202F | 0xFEFF | 0x3008 | 0x300A | 0x300C | 0x300E | 0x3010
-        | 0x3014 | 0x3016 | 0x3018 | 0x301A | 0xFF08 | 0xFF3B | 0xFF5B)
-        && !extends(c)
-}
-
-/// `word-break` on the soft wrap opportunities: `break-all` adds one before every
-/// letter / digit (grapheme boundaries) that follows a letter, a digit or punctuation that does
-/// not hold on to it (Chromium treats letters as ideographs); `keep-all` removes those between
-/// two letters / digits (CJK and Hangul words then break only at spaces and punctuation).
+/// `word-break` on the soft wrap opportunities of the platform: `break-all` adds those around letters and digits, and
+/// `keep-all` takes away those between two of them.
 fn word_break(text: &[u16], advances: &[f64], mode: WordBreak, breaks: &mut Vec<usize>) {
     match mode {
         WordBreak::Normal => {}
         WordBreak::BreakAll => {
-            for i in 1..text.len() {
-                let (prev, cur) = (char_before(text, i), char_at(text, i));
-                // A hyphen may also start the next line after a letter (Chromium's break-all).
-                let hyphen = cur == 0x2D && letter(prev);
-                if cluster_boundary(text, advances, i) && (letter(cur) && breaks_before_letter(prev) || hyphen) {
-                    breaks.push(i);
-                }
-            }
+            let beside_space = |at: usize| hangs(text[at - 1]) || hangs(text[at]);
+            let added = line_breaks(text, mode).into_iter();
+            breaks.extend(added.filter(|&at| !beside_space(at) && cluster_boundary(text, advances, at)));
             breaks.sort_unstable();
             breaks.dedup();
         }
         WordBreak::KeepAll => {
-            breaks.retain(|&p| !(p > 0 && p < text.len() && letter(char_before(text, p)) && letter(char_at(text, p))));
+            let inside = inside_words(text);
+            breaks.retain(|at| inside.binary_search(at).is_err());
         }
     }
 }
