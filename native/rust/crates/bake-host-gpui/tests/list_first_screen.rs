@@ -29,7 +29,7 @@ const PAGE: &str = r#"
         if (type === "unbind") console.log("free:" + payload);
         if (type !== "bind") return false;
         var slot = Math.floor(payload / 16777216), row = payload % 16777216;
-        if (slot >= slots.length) return false;
+        if (slot >= slots.length) return console.log("asked:" + slot + ":" + row), false;
         console.log("heard:" + slot + ":" + row);
         __bn.text(slots[slot].children[0].h, "Row " + row);
         __bn.style(slots[slot].h, HEIGHT_KEY, height(row), 0);
@@ -48,7 +48,7 @@ fn page(flags: u32) -> String {
     format!("function height(row) {{ return {height}; }}\n{page}")
 }
 
-fn first_screen(rows: usize, flags: u32, page: &str) -> Vec<u8> {
+fn first_screen(rows: usize, slots: usize, flags: u32, page: &str) -> Vec<u8> {
     let slot_height = if flags & BAKE_LIST_FLAG_DYNAMIC_HEIGHT != 0 { FIRST } else { ESTIMATE };
     unsafe {
         let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
@@ -58,7 +58,7 @@ fn first_screen(rows: usize, flags: u32, page: &str) -> Vec<u8> {
         doc.set_style(list, StyleKey::ListItemCount, rows as f64, 0);
         doc.set_style(list, StyleKey::ListItemHeight, f64::from(ESTIMATE), 0);
         doc.set_style(list, StyleKey::ListFlags, f64::from(flags), 0);
-        for i in 0..SLOTS {
+        for i in 0..slots {
             let slot = doc.create_node(Tag::View);
             let text = doc.create_node(Tag::Text);
             doc.set_style(slot, StyleKey::Width, 300.0, 0);
@@ -75,9 +75,14 @@ fn first_screen(rows: usize, flags: u32, page: &str) -> Vec<u8> {
 
 /// The list after the frames of the first screen and the start of JavaScript.
 fn start(rows: usize, flags: u32) -> BakeDesktopHost {
+    start_with(SLOTS, rows, flags)
+}
+
+fn start_with(slots: usize, rows: usize, flags: u32) -> BakeDesktopHost {
     let page = page(flags);
     let mut host = BakeDesktopHost::new(300.0, 200.0, 1.0);
-    host.load_baked_first_frame(&first_screen(rows, flags, &page), Some(page.as_bytes())).expect("SETUP: first screen");
+    host.load_baked_first_frame(&first_screen(rows, slots, flags, &page), Some(page.as_bytes()))
+        .expect("SETUP: first screen");
     let _ = host.build_scene(300.0, 200.0, 1.0);
     host.boot_hermes_and_eval(page.as_bytes(), "list_first_screen.js").expect("SETUP: page");
     host
@@ -85,9 +90,13 @@ fn start(rows: usize, flags: u32) -> BakeDesktopHost {
 
 /// The rows that JavaScript heard of: slot and row.
 fn heard(host: &BakeDesktopHost) -> Vec<(usize, usize)> {
+    told(host, "heard:")
+}
+
+fn told(host: &BakeDesktopHost, what: &str) -> Vec<(usize, usize)> {
     host.logs()
         .iter()
-        .filter_map(|(_, line)| line.strip_prefix("heard:")?.split_once(':'))
+        .filter_map(|(_, line)| line.strip_prefix(what)?.split_once(':'))
         .map(|(slot, row)| (slot.parse().unwrap(), row.parse().unwrap()))
         .collect()
 }
@@ -163,6 +172,28 @@ fn a_list_of_rows_with_their_own_heights_ends_at_its_last_row_when_javascript_st
     let others = 100 - SLOTS - drawn.len();
     let expected = SLOTS as f32 * FIRST + drawn.len() as f32 * OTHER + others as f32 * ESTIMATE;
     assert_eq!(content, expected, "{} rows were drawn: {drawn:?}", drawn.len());
+}
+
+/// The first screen has 2 slots for the 3 rows in view. JavaScript hears which rows these two have, and is asked for the
+/// others, once. It makes none here.
+#[test]
+fn a_first_screen_with_fewer_slots_than_rows_in_view_asks_when_javascript_starts() {
+    for (flags, in_view) in [(0, 0..3), (BAKE_LIST_FLAG_STICKY_BOTTOM, 97..100)] {
+        let mut host = start_with(2, 100, flags);
+        for _ in 0..3 {
+            let _ = host.build_scene(300.0, 200.0, 1.0);
+        }
+        slots_show_their_rows(&host, &heard(&host));
+        let asked = told(&host, "asked:");
+        assert!(!asked.is_empty(), "flags {flags}: no ask");
+        let slots: Vec<usize> = asked.iter().map(|&(slot, _)| slot).collect();
+        assert_eq!(slots, (2..2 + asked.len()).rev().collect::<Vec<_>>(), "flags {flags}: one ask, the last slot first");
+        let mut rows: HashMap<usize, usize> = (0..2).map(|i| (i, i)).collect();
+        rows.extend(heard(&host).into_iter().chain(asked));
+        for row in in_view {
+            assert!(rows.values().any(|&other| other == row), "flags {flags}: row {row} has no slot: {rows:?}");
+        }
+    }
 }
 
 /// The slots that have no row are told once, and the rows stay on the screen.
