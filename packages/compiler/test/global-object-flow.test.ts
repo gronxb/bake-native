@@ -326,6 +326,14 @@ describe('the global object that is handed on', () => {
       "const app = { value: 1 }; Object.defineProperty(globalThis, 'app', app); use(app);",
       ALL,
     ],
+    ['by a function from the constructor of a function', 'use((function () {}).constructor("return fetch")());', ALL],
+    ['by a function from the constructor of a named function', 'function run() {} use(run.constructor(text)());', ALL],
+    ['by a function from the constructor of a method', "use(client.run['constructor']('return fetch')());", ALL],
+    [
+      'by a function that is declared in a block and called outside of it',
+      '{ function read(k) { return globalThis[k]; } read("Date"); } read("fetch")("/");',
+      ALL,
+    ],
     ['by `Reflect.get` of its own name', "use(Reflect.get(globalThis, 'globalThis').fetch);", ALL],
   ])('%s', (_, code, expected) => {
     expect(groups(code)).toEqual(expected);
@@ -353,6 +361,27 @@ describe('the global object that is handed on', () => {
 
   test('a read of the bare name `window`', () => {
     expect(groups('globalThis.window = globalThis; use(window.fetch);')).toEqual(['webFetch']);
+  });
+
+  // The limits that global-object-flow.ts names. A build with one of these lacks `fetch`.
+  test.each([
+    [
+      '`Function` that is taken from a function and kept',
+      'const F = client.run.constructor; use(F("return fetch"), F);',
+    ],
+    ['a constructor that gets its text in a variable', 'use(client.run.constructor(text)());'],
+    ['the target of an event', 'globalThis.addEventListener("app", (event) => event.target.fetch("/"));'],
+    [
+      '`this` of a function that is called without an object',
+      'function load() { return this.fetch("/"); } use(load(), load());',
+    ],
+    ['a timer that gets a text, which the lint refuses', 'setTimeout("fetch(\'/\')");'],
+  ])('does not see %s', (_, code) => {
+    expect(groups(code)).toEqual([]);
+  });
+
+  test('a new instance of the same class is no text', () => {
+    expect(groups('class A { copy() { return new this.constructor(this.size); } } use(A);')).toEqual([]);
   });
 
   test('a default in a pattern that is named `window`', () => {

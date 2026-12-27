@@ -3,6 +3,12 @@
 // a property, or a read has a name that cannot be read here, nobody can say which globals are used: an `Escape`.
 // A shape that is not known completely is an `Escape` too: a bundle that carries too much works. `Function` and `eval`
 // count like the object itself, as a text that they run can read every global.
+//
+// Not seen (the last rows of global-object-flow.test.ts show today's answers):
+// - `Function` that is taken from a function and kept: `const F = run.constructor; F('return fetch')`.
+// - The global object that the platform hands over: `event.target` of a listener on it.
+// - `this` of a function that is called without an object. A bundle is not strict code, so it is the global object there.
+// `setTimeout('text')` needs no `Escape`: the native timers run no text, and the lint refuses it, also in packages.
 import { FUNCTION_TYPES, lit, walkAst } from './ast-utils.ts';
 import { staticPropName, unwrapExpr } from './guards.ts';
 import {
@@ -420,7 +426,7 @@ export class GlobalObjectFlow {
     if (object) out.push({ node: object, how: 'this' });
     // `Function('return this')()` is the object. An empty text reads nothing.
     const isRead = (this.direct.has(call) && isFunctionText(call)) || args.every((arg) => lit(arg) === '');
-    if (!isRead && this.mayBeGlobal(call.callee)) out.push({ node: call, how: 'result' });
+    if (!isRead && (this.mayBeGlobal(call.callee) || this.makesFunction(call))) out.push({ node: call, how: 'result' });
     let exact = true;
     for (const [i, arg] of args.entries()) {
       const spread = arg.type === 'SpreadElement';
@@ -440,6 +446,14 @@ export class GlobalObjectFlow {
     }
   }
 
+  /** `f.constructor('text')` is `Function('text')`. */
+  private makesFunction({ callee, arguments: args }: any): boolean {
+    const n = unwrapExpr(callee);
+    if (n?.type !== 'MemberExpression' || staticPropName(n.property, n.computed) !== 'constructor') return false;
+    const isText = (arg: any): boolean => arg.type === 'TemplateLiteral' || typeof lit(arg) === 'string';
+    return args.some((arg: any) => isText(unwrapExpr(arg))) || this.functionsOf(n.object).found.length > 0;
+  }
+
   private store(name: string, value: any): void {
     const values = this.stored.get(name);
     if (values) values.add(value);
@@ -450,6 +464,8 @@ export class GlobalObjectFlow {
     const out: Program = { calls: [], sinks: [], stores: [], late: [], reads: [], open: new Set() };
     const exported: any[] = [];
     const functions: any[] = [];
+    /** The nodes whose functions are declared for all of it. In any other block, the name is also known outside. */
+    const bodies = new Set<any>([program]);
     let scope: Scope | undefined;
     const sink = (expr: any, how: Escape['how']): void => {
       if (expr) out.sinks.push({ expr, how });
@@ -601,8 +617,8 @@ export class GlobalObjectFlow {
             later.push(() => this.binding(node.id, before)?.values.add(node));
           if (node.type === 'FunctionExpression' && node.id) scope!.names.get(node.id.name)!.values.add(node);
           for (const p of node.params) if (p.type !== 'Identifier') later.push(() => write(p, null));
-          if (node.type === 'FunctionDeclaration' ? /^Export/.test(parent?.type) : !this.direct.has(node))
-            out.open.add(node);
+          bodies.add(node.body);
+          if (node.type === 'FunctionDeclaration' ? !bodies.has(parent) : !this.direct.has(node)) out.open.add(node);
       }
       const isFunction = FUNCTION_TYPES.has(node.type);
       if (isFunction) functions.push(node);
