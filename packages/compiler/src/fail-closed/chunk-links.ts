@@ -15,13 +15,60 @@ function requiredPath(call: any, isFree: (id: any) => boolean): string | undefin
   return typeof path === 'string' && /^\.\.?\//.test(path) ? path : undefined;
 }
 
+type Parents = ReadonlyMap<any, any>;
+
+/** Whether the text writes to a member or deletes it, also through a pattern or a loop. */
+function isWritten(member: any, parents: Parents): boolean {
+  const parent = parents.get(member);
+  switch (parent.type) {
+    case 'UpdateExpression':
+    case 'ArrayPattern':
+    case 'RestElement':
+      return true;
+    case 'UnaryExpression':
+      return parent.operator === 'delete';
+    case 'AssignmentExpression':
+    case 'AssignmentPattern':
+    case 'ForInStatement':
+    case 'ForOfStatement':
+      return parent.left === member;
+    case 'Property':
+      return parent.value === member && parents.get(parent).type === 'ObjectPattern';
+  }
+  return false;
+}
+
+/** Whether `this` is that of an object: in a method or a field of a class, a method of an object, or `x.f = function`. */
+function isOfObject(node: any, parents: Parents): boolean {
+  for (let n = parents.get(node); n; n = parents.get(n)) {
+    if (n.type === 'PropertyDefinition' || n.type === 'StaticBlock') return true;
+    if (!/^Function/.test(n.type)) continue;
+    const { type, left } = parents.get(n);
+    if (type === 'AssignmentExpression') return left.type === 'MemberExpression' && left.object.name !== 'exports';
+    return type === 'MethodDefinition' || type === 'Property';
+  }
+  return false;
+}
+
 /** What a chunk exports, or `undefined` where its `exports` is used in a way that is not known here. */
 function exportsOf(program: any, isFree: (id: any) => boolean): Exports | undefined {
   const out: Exports = new Map();
   let known = true;
   const parents = new Map<any, any>();
+  /** Names that `this` may write: it is `exports` outside of functions, and in `f` of `exports.f()`. */
+  const byThis: string[] = [];
+  const readThis = (n: any, parent: any): void => {
+    const name =
+      parent.type === 'MemberExpression' && parent.object === n
+        ? staticPropName(parent.property, parent.computed)
+        : undefined;
+    if (name !== undefined && name !== '__proto__') {
+      if (isWritten(parent, parents)) byThis.push(name);
+    } else if (!/^(?:Binary|Unary)Expression$/.test(parent.type) && !isOfObject(n, parents)) known = false;
+  };
   walkAst(program, (n, parent) => {
     parents.set(n, parent);
+    if (n.type === 'ThisExpression') readThis(n, parent);
     if (n.type !== 'Identifier' || !/^(?:exports|module)$/.test(n.name)) return;
     if (parent.type === 'MemberExpression' && parent.property === n && !parent.computed) return;
     if (parent.type === 'Property' && parent.key === n && !parent.computed && parent.value !== n) return;
@@ -34,12 +81,7 @@ function exportsOf(program: any, isFree: (id: any) => boolean): Exports | undefi
         out.set(name, around.operator === '=' ? before && [...before, around.right] : undefined);
         return;
       }
-      if (
-        !/^(?:UpdateExpression|UnaryExpression|AssignmentPattern|ArrayPattern|Property|RestElement|For)/.test(
-          around.type,
-        )
-      )
-        return;
+      if (!isWritten(parent, parents)) return;
     }
     // `Object.defineProperty(exports, "f", { get })`: the value is unknown, the other exports are not.
     if (parent.type === 'CallExpression' && parent.arguments[0] === n && parent.arguments.length === 3) {
@@ -53,6 +95,7 @@ function exportsOf(program: any, isFree: (id: any) => boolean): Exports | undefi
     }
     known = false;
   });
+  for (const name of byThis) out.set(name, undefined);
   return known ? out : undefined;
 }
 
@@ -91,12 +134,12 @@ export class ChunkLinks {
       parents.set(n, parent);
       const file = n.type === 'Identifier' ? names.get(n.name) : this.targets.get(n);
       if (file === undefined || parent.type === 'ExpressionStatement') return;
-      if (parent.type === 'VariableDeclarator' && (parent.id === n || parent.id.type === 'Identifier')) return;
+      if (parent.type === 'VariableDeclarator' && parent.id === n) return;
+      // `const b = require("./b.js")`: `names` has the name.
+      if (n.type !== 'Identifier' && parent.type === 'VariableDeclarator' && parent.id.type === 'Identifier') return;
       if (parent.type === 'MemberExpression') {
         if (parent.property === n && !parent.computed) return;
-        const { type, left, operator } = parents.get(parent);
-        const written = type === 'UpdateExpression' || (type === 'AssignmentExpression' && left === parent);
-        if (parent.object === n && !written && operator !== 'delete') return;
+        if (parent.object === n && !isWritten(parent, parents)) return;
       }
       this.chunks.set(file, undefined);
     });

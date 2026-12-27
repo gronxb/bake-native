@@ -55,6 +55,14 @@ describe('a call into another chunk', () => {
       ['webCrypto'],
     ],
     [
+      'is known beside methods that hand on their own `this`',
+      {
+        'a.js': CALL,
+        'b.js': `${CRYPTO} const o = { h() { own(this); } }; class C { h() { own(this); } } C.prototype.k = function () { own(this); };`,
+      },
+      ['webCrypto'],
+    ],
+    [
       'is known in two chunks that require each other',
       { 'a.js': `${CALL} exports.h = 1;`, 'b.js': `const a = require("./a.js"); a.h; ${CRYPTO}` },
       ['webCrypto'],
@@ -84,6 +92,77 @@ describe('a call into another chunk', () => {
     [
       'a getter over a function',
       { 'a.js': CALL, 'b.js': `${CRYPTO} Object.defineProperty(exports, "f", { get: () => own });` },
+    ],
+    [
+      'another chunk that writes it through a second name',
+      { 'a.js': CALL, 'b.js': CRYPTO, 'c.js': `const b = require("./b.js"); const c = b; c.f = own;` },
+    ],
+    [
+      'another chunk that writes it through a list',
+      { 'a.js': CALL, 'b.js': CRYPTO, 'c.js': `const b = require("./b.js"); [b.f] = [own];` },
+    ],
+    [
+      'another chunk that writes it through a default in a list',
+      { 'a.js': CALL, 'b.js': CRYPTO, 'c.js': `const b = require("./b.js"); [b.f = 1] = [own];` },
+    ],
+    [
+      'another chunk that writes it through the rest of a list',
+      { 'a.js': CALL, 'b.js': CRYPTO, 'c.js': `const b = require("./b.js"); [...b.f] = own;` },
+    ],
+    [
+      'another chunk that writes it through an object',
+      { 'a.js': CALL, 'b.js': CRYPTO, 'c.js': `const b = require("./b.js"); ({ x: b.f } = own);` },
+    ],
+    [
+      'another chunk that writes it through the rest of an object',
+      { 'a.js': CALL, 'b.js': CRYPTO, 'c.js': `const b = require("./b.js"); ({ ...b.f } = own);` },
+    ],
+    [
+      'another chunk that writes it in a loop',
+      { 'a.js': CALL, 'b.js': CRYPTO, 'c.js': `const b = require("./b.js"); for (b.f of list);` },
+    ],
+    [
+      'another chunk that writes it in a loop over keys',
+      { 'a.js': CALL, 'b.js': CRYPTO, 'c.js': `const b = require("./b.js"); for (b.f in list);` },
+    ],
+    [
+      'another chunk that takes the exports apart',
+      { 'a.js': CALL, 'b.js': CRYPTO, 'c.js': `const b = require("./b.js"); const { h, ...rest } = b; own(rest);` },
+    ],
+    ['its own write through a list', { 'a.js': CALL, 'b.js': `${CRYPTO} [exports.f] = [own];` }],
+    ['its own write in a loop', { 'a.js': CALL, 'b.js': `${CRYPTO} for (exports.f of list);` }],
+    ['`this` of the chunk', { 'a.js': CALL, 'b.js': `${CRYPTO} this.f = own;` }],
+    [
+      '`this` of the chunk in an arrow function',
+      { 'a.js': CALL, 'b.js': `${CRYPTO} const set = () => { this.f = own; }; set();` },
+    ],
+    ['`this` of the chunk that is handed on', { 'a.js': CALL, 'b.js': `${CRYPTO} own(this);` }],
+    [
+      '`this` in an exported function',
+      { 'a.js': CALL, 'b.js': `${CRYPTO} exports.set = function () { this.f = own; };` },
+    ],
+    [
+      '`this` in an exported function, in a list',
+      { 'a.js': CALL, 'b.js': `${CRYPTO} exports.set = function () { [this.f] = [own]; };` },
+    ],
+    [
+      '`this` with a computed key in an exported function',
+      { 'a.js': CALL, 'b.js': `${CRYPTO} exports.set = function (key) { this[key] = own; };` },
+    ],
+    [
+      '`this` in a second name in an exported function',
+      { 'a.js': CALL, 'b.js': `${CRYPTO} exports.set = function () { const self = this; self.f = own; };` },
+    ],
+    [
+      '`this` that a function declaration hands on',
+      { 'a.js': CALL, 'b.js': `${CRYPTO} function set() { own(this); } exports.set = set;` },
+    ],
+    [
+      'an export that only `this` of an exported function gives',
+      {
+        'a.js': `const b = require("./b.js"); b.f(1); b.h(globalThis);`,
+        'b.js': `exports.f = function (g) { this.h = own; };`,
+      },
     ],
     ['a computed key', { 'a.js': CALL, 'b.js': `${CRYPTO} exports[name] = own;` }],
     ['`module.exports`', { 'a.js': CALL, 'b.js': `${CRYPTO} module.exports = own;` }],
