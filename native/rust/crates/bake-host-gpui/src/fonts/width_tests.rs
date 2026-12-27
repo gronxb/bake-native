@@ -96,3 +96,45 @@ fn the_estimate_without_any_font_follows_the_same_rule() {
     assert_eq!(size("One\nOne two\ntwo", 0, space), (short, 3. * line));
     assert_eq!(size("One\nOne two", 1, space), (short, line));
 }
+
+/// The core asks for many words at once, one on each line. A word may not come out narrower there than alone.
+const SEVERAL: [&str; 9] = ["سلام", "مستشفيات", "שָׁלוֹם", "สวัสดีครับ", "हिन्दी", "سلام😀", "ب\u{301}", "abcب", "10\u{A0}km"];
+
+/// The width of all of `SEVERAL`, and of each two of them in both orders, is the one of the widest word alone.
+fn check_several(name: &str, mut width: impl FnMut(&str) -> f32) {
+    let mut wrong = Vec::new();
+    let pairs = SEVERAL.iter().flat_map(|first| SEVERAL.iter().map(move |second| vec![*first, *second]));
+    for words in pairs.chain([SEVERAL.to_vec()]) {
+        let alone = words.iter().map(|word| width(word)).fold(0., f32::max);
+        let together = width(&words.join("\n"));
+        if together != alone {
+            wrong.push(format!("{words:?}: {together}, alone {alone}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{name}:\n{}", wrong.join("\n"));
+}
+
+/// Every measure on macOS uses this rule, the one of the system's font too.
+#[test]
+fn several_lines_are_as_wide_as_the_widest_one_alone() {
+    check_several("shared rule", |text| {
+        let width = |line: &str| Some(line.chars().count() as f32 * 10.);
+        crate::host::measure_lines(text, f32::INFINITY, 0, 0, 1., width).unwrap().0
+    });
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn several_lines_in_app_fonts_on_macos_are_as_wide_as_the_widest_one_alone() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5");
+    let css = ["Sans", "Arabic", "Hebrew"]
+        .map(|name| format!(r#"font-family: "{name}"; src: url("fonts/BakeParity{name}-Regular.ttf");"#));
+    let mut fonts = AppFontRegistry::from_manifest_css(&css, &dir);
+    // Without the other two, the system's fonts draw the letters that "Sans" lacks.
+    for families in [vec!["Sans"], vec!["Sans", "Arabic", "Hebrew"], vec!["Arabic", "Sans"]] {
+        let names: Vec<String> = families.iter().map(|name| (*name).to_owned()).collect();
+        check_several(&format!("{families:?}"), |text| {
+            fonts.measure_wrapped(text, &names, None, 16., 400, false, 0, f32::INFINITY, 0, 0).unwrap().0
+        });
+    }
+}
