@@ -472,7 +472,8 @@ impl BakeDesktopHost {
             }
             None
         }
-        /// The color of the innermost box of the page that covers the top edge of the root.
+        /// The color of the innermost box of the page that covers the top edge of the root: at the top of the page, not
+        /// of what is scrolled into view, so the title bar does not change while the page scrolls.
         unsafe fn page_bg(root: *const Node, width: f32) -> Option<u32> {
             let boxes = (&(*root).children).iter().take_while(|&&c| is_page_box(&*c));
             let at_top = |c: &Node| c.applied.frame.is_some_and(|f| f.y <= 0.5 && f.y + f.h > 0.5);

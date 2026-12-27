@@ -216,4 +216,12 @@ fn the_title_bar_takes_the_color_at_the_top_edge() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+    // The page scrolls under the title bar, and the color stays.
+    let css = "body { margin: 0; height: 300px; background: #0a0 }
+               #root { margin-top: 10px; height: 40px; background: #fd0 }";
+    let mut host = page(css, &[BLUE]);
+    host.commit_current();
+    assert_eq!(host.detect_page_background_argb(), green);
+    assert!(host.handle_scroll(150.0, 100.0, 0.0, 20.0), "the page scrolls");
+    assert_eq!(host.detect_page_background_argb(), green, "with #root scrolled to the top edge");
 }
