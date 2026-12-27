@@ -1,6 +1,6 @@
 // A route with a loader is in the history when its component is there, and never before.
 import assert from 'node:assert/strict';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { route, setScreenGroup } from '@bake-native/core';
 import { createFirstMount } from '../../core/src/first-mount.js';
 import { createRouter, group, tab, tabs } from './history.js';
@@ -676,8 +676,9 @@ test('a group that is chosen before the mount does not wait for the first route 
   router.read();
   const mount = firstMount(router);
   setScreenGroup('guest');
-  login.calls[0]?.resolve();
   await settled();
+  expect(login.lazy).toHaveBeenCalledTimes(1);
+  expect(mount).not.toHaveBeenCalled();
   login.calls[0].resolve();
   await settled();
   expect(mount).toHaveBeenCalledTimes(1);
@@ -823,3 +824,225 @@ test('a first route that does not load is one error with its name, and the app i
     if (mount) expect(mount).not.toHaveBeenCalled();
   }
 });
+
+// A loader is code of the app. What the router read before it called one is old afterwards.
+type Drawn = { key: string; route: { path: string }; entry: { component?: unknown }; preventDismiss?: boolean };
+/** Every array that the screens are given: the key and the path of each visit, and whether its component is there. */
+function watch(router: Router) {
+  const given: (readonly [string, string, boolean])[][] = [];
+  disconnects.push(
+    router.connect((screens: Drawn[]) =>
+      given.push(screens.map((v) => [v.key, v.route.path, !!v.entry.component] as const)),
+    ),
+  );
+  const pages = () => given.map((screens) => screens.map(([, path, there]) => (there ? path : `${path} (empty)`)));
+  return { given, pages };
+}
+
+test.each(['at once', 'later'])('a loader that opens its own route and answers %s shows no empty page', async (how) => {
+  let router: Router;
+  const Own = () => null;
+  const lazy = vi.fn(() => {
+    if (lazy.mock.calls.length === 1) router.push('/own');
+    return how === 'at once' ? { default: Own } : Promise.resolve({ default: Own });
+  });
+  router = createRouter([home, route('/own', { lazy })]);
+  const { pages } = watch(router);
+  router.push('/own');
+  await settled();
+  assert.deepEqual([pages(), lazy.mock.calls.length], [[['/'], ['/', '/own']], 1]);
+});
+
+test('a loader that opens its own route and fails leaves the screen before it', async () => {
+  let router: Router;
+  router = createRouter([
+    home,
+    route('/own', {
+      lazy: () => {
+        router.push('/own');
+        throw offline;
+      },
+    }),
+  ]);
+  const { pages } = watch(router);
+  const failures = await uncaught(async () => router.push('/own'));
+  assert.deepEqual([pages(), messages(failures)], [[['/']], [named('/own')]]);
+});
+
+test.each(['answer', 'fail'])('two loaders that open each other and %s show no empty page', async (how) => {
+  let router: Router;
+  const opens = (path: string) =>
+    vi.fn((): unknown => {
+      router.push(path);
+      if (how === 'fail') throw offline;
+      return { default: component };
+    });
+  const [a, b] = [opens('/b'), opens('/a')];
+  router = createRouter([home, route('/a', { lazy: a as never }), route('/b', { lazy: b as never })]);
+  const { pages } = watch(router);
+  const failures = await uncaught(async () => router.push('/a'));
+  // The navigation that was made last is the one of the inner loader, to `/a`.
+  assert.deepEqual(pages(), how === 'fail' ? [['/']] : [['/'], ['/', '/a']]);
+  assert.deepEqual(messages(failures), how === 'fail' ? [named('/a')] : []);
+  assert.deepEqual([a.mock.calls.length, b.mock.calls.length], [1, 1]);
+});
+
+test.each(['back', 'tab'])('an empty screen that is there at once when it is asked for again: %s', async (how) => {
+  let broken = true;
+  const lazy = vi.fn(() => {
+    if (broken) throw offline;
+    return { default: component };
+  });
+  const first = route('/', { lazy });
+  const more = route('/more', { component });
+  const bar = (id: string, routes: unknown[]) => tab(id, { title: id, icon: id, routes });
+  const router = createRouter(how === 'tab' ? [tabs([bar('one', [first]), bar('two', [more])])] : [first, more]);
+  const { given, pages } = watch(router);
+  await uncaught(async () => {});
+  broken = false;
+  if (how === 'tab') router.switchTab('one');
+  else router.back();
+  await settled();
+  assert.deepEqual([pages(), lazy.mock.calls.length], [[['/ (empty)'], ['/']], 2]);
+  assert.equal(given[1][0][0], given[0][0][0]);
+});
+
+test('an empty screen is asked for again when the next navigation is called, also when that one never loads', async () => {
+  const [first, about] = [later('/'), later('/about')];
+  const router = createRouter([first.entry, about.entry]);
+  const { pages } = watch(router);
+  await uncaught(async () => first.calls[0].reject(offline));
+  router.push('/about');
+  assert.equal(first.lazy.mock.calls.length, 2);
+  first.calls[1].resolve();
+  await settled();
+  assert.deepEqual([pages(), first.lazy.mock.calls.length], [[['/ (empty)'], ['/']], 2]);
+});
+
+test.each(['at once', 'later'])('a guard that a loader ends stays ended when it answers %s', async (how) => {
+  let release = () => {};
+  const lazy = () => {
+    release();
+    return how === 'at once' ? { default: component } : Promise.resolve({ default: component });
+  };
+  const { router, paths } = start([home, route('/next', { lazy })]);
+  const [visit]: Drawn[] = router.read();
+  release = router.preventDismiss(visit.key, () => {});
+  router.push('/next');
+  await settled();
+  assert.deepEqual(paths(), ['/', '/next']);
+  assert.deepEqual(
+    router.read().map((screen: Drawn) => !!screen.preventDismiss),
+    [false, false],
+  );
+});
+
+test('a guard that is released twice draws its page once', () => {
+  const { router, commits } = start([home]);
+  const release = router.preventDismiss(router.read()[0].key, () => {});
+  release();
+  release();
+  assert.equal(commits.length, 2);
+});
+
+test('a screen that a navigation waits on and that gets its component is one visit', async () => {
+  const [first, about] = [later('/'), later('/about')];
+  const router = createRouter([first.entry, about.entry]);
+  const given: unknown[] = [];
+  disconnects.push(router.connect((screens: unknown[]) => given.push(screens[0])));
+  router.push('/about');
+  first.calls[0].resolve();
+  await settled();
+  about.calls[0].resolve();
+  await settled();
+  assert.equal(given.length, 3);
+  assert.equal(given[1], given[2]);
+});
+
+test.each(['push', 'replace', 'reset'] as const)(
+  '%s with a getter that chooses another group is refused there',
+  async (type) => {
+    const { router, commits, paths } = start([
+      group('member', [home, route('/inbox', { component })]),
+      group('guest', [route('/login', { component })]),
+    ]);
+    setScreenGroup('member');
+    commits.length = 0;
+    const search = {
+      get q() {
+        setScreenGroup('guest');
+        return 'x';
+      },
+    };
+    assert.throws(() => router[type]('/inbox', { search }), /Inactive screen group "member"/);
+    await settled();
+    assert.deepEqual([paths(), commits], [['/login'], [['/login']]]);
+  },
+);
+
+test('the wait of the mount is over when another group is chosen, and the next one has the name of its route', async () => {
+  const report: { waitsFor?: string } = {};
+  vi.stubGlobal('__bakeFirstMount', report);
+  try {
+    const [inbox, login] = [later('/inbox'), later('/login')];
+    const router = createRouter([group('member', [inbox.entry]), group('guest', [login.entry])]);
+    setScreenGroup('member');
+    const mount = firstMount(router);
+    assert.equal(report.waitsFor, 'The route "/inbox"');
+    setScreenGroup('guest');
+    await settled();
+    assert.equal(report.waitsFor, 'The route "/login"');
+    expect(mount).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// Each loader does it every time that it is called, so only the router can end this.
+describe.each(['on the display', 'before the mount'])(
+  'two loaders that send each other back and forth, %s',
+  (where) => {
+    const answers = {
+      'at once': () => ({ default: component }),
+      later: () => Promise.resolve({ default: component }),
+      throws: throwing,
+    };
+    test.each(Object.keys(answers) as (keyof typeof answers)[])('between two groups end: %s', async (how) => {
+      const chooses = (name: string) =>
+        vi.fn(() => {
+          setScreenGroup(name);
+          return answers[how]();
+        });
+      const [inbox, login] = [chooses('guest'), chooses('member')];
+      const router = createRouter([
+        group('member', [route('/inbox', { lazy: inbox as never })]),
+        group('guest', [route('/login', { lazy: login as never })]),
+      ]);
+      setScreenGroup('member');
+      const failures = await uncaught(async () => {
+        if (where === 'before the mount') firstMount(router);
+        else disconnects.push(router.connect(() => {}));
+      });
+      const screens = router.read().map((v: Drawn) => [v.route.path, !!v.entry.component]);
+      assert.deepEqual(screens, [['/inbox', how !== 'throws']]);
+      assert.deepEqual([inbox.mock.calls.length, login.mock.calls.length], [1, 1]);
+      assert.deepEqual(messages(failures), how === 'throws' ? [named('/inbox')] : []);
+    });
+
+    test.each(Object.keys(answers) as (keyof typeof answers)[])('between two routes end: %s', async (how) => {
+      let router: Router;
+      const opens = (path: string) =>
+        vi.fn(() => {
+          router.push(path);
+          return answers[how]();
+        });
+      const [a, b] = [opens('/b'), opens('/a')];
+      router = createRouter([home, route('/a', { lazy: a as never }), route('/b', { lazy: b as never })]);
+      if (where === 'on the display') disconnects.push(router.connect(() => {}));
+      const failures = await uncaught(async () => router.push('/a'));
+      assert.deepEqual([a.mock.calls.length, b.mock.calls.length], [1, 1]);
+      assert.deepEqual(messages(failures), how === 'throws' ? [named('/a')] : []);
+      assert.deepEqual(router.read().length, how === 'throws' ? 1 : 2);
+    });
+  },
+);

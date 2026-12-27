@@ -231,6 +231,61 @@ export function firstMountCases(load: () => Promise<Renderer>, First: unknown, S
     expect(host.texts()).toEqual(['First baked']);
   });
 
+  test('a root that is updated while it asks is mounted once, with the update', async () => {
+    const host = await start();
+    const wait = deferred();
+    let ready = false;
+    let asked = 0;
+    host.beforeFirstMount(() => {
+      if (++asked === 1) host.root().rerender(Second);
+      return ready ? undefined : { what: 'It', ready: wait.ready };
+    });
+    host.mount(First);
+    expect(host.texts()).toEqual(['First baked']);
+    ready = true;
+    wait.resolve();
+    expect(await uncaught(turn as () => Promise<void>)).toEqual([]);
+    expect([host.texts(), asked]).toEqual([['Second app'], 3]);
+  });
+
+  test('a root that is updated and mounted while it asks is not mounted again', async () => {
+    const host = await start();
+    let asked = 0;
+    const end = vi.fn();
+    host.beforeFirstMount(() => {
+      if (++asked > 1) return undefined;
+      host.root().rerender(Second);
+      return { what: 'It', ready: Promise.resolve(), end };
+    });
+    host.mount(First);
+    expect(host.texts()).toEqual(['Second app']);
+    expect(await uncaught(turn as () => Promise<void>)).toEqual([]);
+    expect([host.texts(), asked, end.mock.calls.length]).toEqual([['Second app'], 2, 1]);
+  });
+
+  test('a root that ends while it asks is never mounted, and what it asked for is ended', async () => {
+    for (const waits of [true, false]) {
+      const host = await start();
+      const end = vi.fn();
+      host.beforeFirstMount(() => {
+        host.root().dispose();
+        return waits ? { what: 'It', ready: Promise.resolve(), end } : undefined;
+      });
+      host.mount(First);
+      expect(await uncaught(turn as () => Promise<void>)).toEqual([]);
+      expect([host.texts(), end.mock.calls.length]).toEqual([[], waits ? 1 : 0]);
+    }
+  });
+
+  test('a start after the mount does nothing', async () => {
+    const mount = vi.fn();
+    const { createFirstMount } = await import('../src/first-mount.js');
+    const root = createFirstMount(mount);
+    root.start();
+    root.start();
+    expect([mount.mock.calls.length, root.mounted, root.cancel()]).toEqual([1, true, false]);
+  });
+
   test('bake dev mounts again in the turn in which the waiting root has ended', async () => {
     const host = await start({ dev: true });
     host.beforeFirstMount(() => ({ what: 'It', ready: deferred().ready }));

@@ -5,23 +5,41 @@ import { createRouter, group, tab, tabs } from '../src/history.js';
 
 export type Group = 'member' | 'guest';
 /**
- * What the loader of a route does. `leaves` and `goes` are slow, and choose the other group or open the first route when
- * they are called first. `opens`, only for a first route, pushes the second one then and gives its component at once.
+ * What the loader of a route does. It is code of the app, so the first time that it is called it can do more:
+ * - with a component that comes later: `leaves` chooses the other group, each time that it is called, `goes` resets to the first route, `ends` ends
+ *   the root that waits and `starts` starts it again.
+ * - with its component at once: `opens` pushes the second route, which can be its own, and `frees` ends all guards.
+ * `mends` throws and `wavers` is slow the first time, and both have their component at once after that.
  */
-export type Loader = 'there' | 'at once' | 'slow' | 'throws' | 'leaves' | 'goes' | 'opens';
+export type Loader =
+  | 'there'
+  | 'at once'
+  | 'slow'
+  | 'throws'
+  | 'leaves'
+  | 'goes'
+  | 'ends'
+  | 'starts'
+  | 'opens'
+  | 'frees'
+  | 'mends'
+  | 'wavers';
 export type Call =
   | ['push' | 'replace' | 'reset', number]
   | ['back']
   | ['to the top']
   | ['tab', number]
-  | ['group', Group];
-export type Event =
+  | ['group', Group]
   /** The load of a route in this group ends: with its component, or with an error. */
-  | ['answers', number, boolean]
-  /** All loads that began before the last change of the group end. */
+  | ['answers', number, boolean];
+/** What a guard does when it is asked: it counts. One also ends the other guards, one also goes back itself. */
+export type Guard = 'counts' | 'ends the others' | 'goes back';
+export type Event =
+  /** All loads of the group that was left end. */
   | ['late', boolean]
   | ['swipe']
-  | ['guard']
+  /** Sets this guard and a second one that counts, or takes all guards of the screen away. */
+  | ['guard', Guard]
   /** The router component goes away, or comes back. */
   | ['link']
   | ['another root']
@@ -31,21 +49,39 @@ export type Turn = Call[] | Event;
 /** `loaders` has the first route, a and b of the member group, and then those of the guest group. */
 export type Plan = { native: boolean; tabbed: boolean; begins: Group; loaders: Loader[]; turns: Turn[] };
 
-export type Shown = { tab: number; stacks: [path: string, empty: boolean, guarded: boolean][][] };
+/** One visit. `id` is the order in which the visits were seen after a call or a turn, and -1 for one that never was. */
+export type Visit = { path: string; id: number; empty: boolean; guarded: boolean };
+export type Shown = { tab: number; stacks: Visit[][] };
 export type Seen = {
   /** The router threw what it never may. Nothing after it was seen. */
   broken?: string;
-  /** After each call, before anything else can run. */
-  calls: { refused: boolean; shown: Shown }[];
+  /** After each call, before anything else can run. `asked` are the loaders that were called in it, sorted. */
+  calls: { refused: boolean; shown: Shown; asked: string[] }[];
   shown: Shown;
-  /** What the screens were given last. Null without a router component. */
-  drawn: Shown | null;
+  /** Every array that the screens were given in this turn, as it was then. */
+  published: Visit[][];
+  /** Only the model: every stack in front that the rules pass through in this turn, in order. */
+  passed: Visit[][];
+  /** The last array that the screens were given. Null without a router component. */
+  drawn: Visit[] | null;
+  /** The visits without a guard that were made anew, so that their page is drawn again, although nothing changed. */
+  redrawn: string[];
   /** The groups of all screens that were drawn in this turn, each beside the group that was active then. */
   groups: [drawn: string, active: string][];
+  /** All loaders that were called in this turn, sorted. */
+  asked: string[];
   /** The routes that uncaught errors name, sorted: no rule says which of two comes first. */
   errors: string[];
   mounts: number[];
   prevented: number;
+  /**
+   * Only the model: an empty screen fails in the turn in which another one takes its place, or two loads of the last
+   * navigation fail in one turn. No rule says which comes first, so each of `errors` can also find that nobody waits
+   * any more, but one is reported. With `mount` the app may be mounted or not, and nothing after it is compared.
+   */
+  either?: { errors: string[]; mount: boolean };
+  /** Only the model: what happened, for the check that the histories reach it. */
+  notes: string[];
 };
 
 export const isCalls = (turn: Turn): turn is Call[] => Array.isArray(turn[0]) || turn.length === 0;
@@ -53,16 +89,21 @@ const other = (name: Group): Group => (name === 'member' ? 'guest' : 'member');
 const pathOf = (name: Group, at: number) => `/${name}${['', '-a', '-b'][at]}`;
 export const groupOf = (path: string) => path.slice(1).split('-')[0];
 
-type Screen = { path: string; guarded: boolean };
-type View = { tab: number; stacks: Map<number, Screen[]> };
-
-/** Two loaders that open each other have no last navigation, so the second one is only slow then. */
 function loaderOf({ loaders }: Plan, path: string): Loader {
   const name = groupOf(path);
   const own = name === 'member' ? loaders.slice(0, 3) : loaders.slice(3);
-  const loader = own[['', '-a', '-b'].indexOf(path.slice(1 + name.length))];
-  return loader === 'goes' && own[0] === 'opens' ? 'slow' : loader;
+  return own[['', '-a', '-b'].indexOf(path.slice(1 + name.length))];
 }
+/** How the call number `times` of a loader answers. */
+function answerOf(loader: Loader, times: number): 'at once' | 'throws' | 'later' {
+  if (loader === 'throws' || (loader === 'mends' && times === 0)) return 'throws';
+  if (['at once', 'opens', 'frees', 'mends'].includes(loader) || (loader === 'wavers' && times > 0)) return 'at once';
+  return 'later';
+}
+
+type Screen = { path: string; guards: Guard[] };
+type View = { tab: number; stacks: Map<number, Screen[]> };
+type Load = { path: string; how: 'at once' | 'throws' | 'later'; ended?: boolean };
 
 /** What the rules say for each turn. */
 export function expected(plan: Plan): Seen[] {
@@ -70,163 +111,263 @@ export function expected(plan: Plan): Seen[] {
   const there = new Set(
     plan.loaders.flatMap((loader, at) => (loader === 'there' ? [pathOf(at < 3 ? 'member' : 'guest', at % 3)] : [])),
   );
-  const calledOnce = new Set<string>();
+  const called = new Map<string, number>();
   let active: Group;
   let changes = 0;
-  /** The routes whose load runs, for the group of now. */
-  let running: string[] = [];
+  let navigations = 0;
+  let turnNow = 0;
+  /** How many loaders are being called. What they do is later than the navigation that called them. */
+  let inLoader = 0;
+  /** The loads that run, also of a group that was left. */
+  let running: Load[] = [];
+  /** The loads that ended in this turn. Everybody hears of them when its calls are over. */
+  let ended: { load: Load; well: boolean }[] = [];
   let view: View;
   /** The last navigation, while it waits. Calls of the same turn add to it. */
-  let last: { view: View; open: boolean } | null = null;
+  let last: { view: View; turn: number } | null = null;
   let router: 'waits' | 'mounted' | 'failed' | 'lost' = native ? 'waits' : 'mounted';
   let linked = false;
   let errors: string[] = [];
+  let asked: string[] = [];
+  let notes: string[] = [];
+  let passed: { screen: Screen; empty: boolean; guarded: boolean }[][] = [];
   let prevented = 0;
   const mounts = [0, 0];
+  const guarded = new Set<Screen>();
+  const ids = new Map<Screen, number>();
 
   const all = (v: View) => [...v.stacks.values()].flat();
   const front = (v: View) => v.stacks.get(v.tab)!;
   const added = (v: View) => all(v).filter((screen) => !all(view).includes(screen));
   const complete = (v: View) => added(v).every(({ path }) => there.has(path));
   const withFront = (v: View, stack: Screen[]): View => ({ ...v, stacks: new Map(v.stacks).set(v.tab, stack) });
+  const newScreen = (path: string): Screen => ({ path, guards: [] });
+  const runs = (path: string) => running.some((load) => load.path === path);
+  const flags = (screen: Screen) => ({ empty: !there.has(screen.path), guarded: screen.guards.length > 0 });
+  const pass = () => void passed.push(front(view).map((screen) => ({ screen, ...flags(screen) })));
 
   /** Calls the loader of a route that is not there. */
   function ask(path: string) {
-    if (there.has(path) || running.includes(path)) return;
+    if (there.has(path) || runs(path)) return;
     const loader = loaderOf(plan, path);
-    const first = !calledOnce.has(path);
-    calledOnce.add(path);
-    if (first && loader === 'opens') call(['push', 1]);
-    if (loader === 'at once' || loader === 'opens') return void there.add(path);
-    const before = changes;
-    if (first && loader === 'leaves') choose(other(active));
-    if (first && loader === 'goes') navigate((v) => withFront(v, [{ path: pathOf(active, 0), guarded: false }]));
-    if (before === changes) running.push(path);
+    const times = called.get(path) ?? 0;
+    called.set(path, times + 1);
+    asked.push(path);
+    if (times === 0 && loader === 'opens' && path === pathOf(active, 1)) notes.push('opens its own route');
+    if (inLoader && (loader === 'goes' || loader === 'opens')) notes.push('a loader opens what opens another');
+    const load: Load = { path, how: answerOf(loader, times) };
+    running.push(load);
+    inLoader++;
+    if (times === 0 || loader === 'leaves') act(loader);
+    inLoader--;
+    if (load.how === 'at once') {
+      if (times && all(view).some((screen) => screen.path === path)) notes.push('filled at once');
+      running = running.filter((other) => other !== load);
+      there.add(path);
+      pass();
+    }
+    if (load.how === 'throws' && running.includes(load)) ended.push({ load, well: false });
+  }
+  function act(loader: Loader) {
+    if (loader === 'opens') call(['push', 1]);
+    if (loader === 'goes') call(['reset', 0]);
+    if (loader === 'leaves') choose(other(active));
+    if (loader === 'frees') {
+      if (last && all(view).some((screen) => screen.guards.length)) notes.push('frees while a navigation waits');
+      for (const screen of guarded) screen.guards = [];
+      pass();
+    }
+    if (!native || router === 'mounted' || router === 'lost') return;
+    if (loader === 'ends') {
+      router = 'lost';
+      notes.push('a loader ends the root');
+    }
+    if (loader === 'starts') {
+      notes.push('a loader starts the root');
+      startAgain();
+    }
   }
   function choose(name: Group) {
+    if (ended.some(({ well }) => well)) notes.push('an answer and a group in one turn');
+    if (inLoader && changes && runs(pathOf(name, 0))) notes.push('two loaders choose each other');
     active = name;
     changes++;
-    running = [];
     last = null;
-    view = { tab: 0, stacks: new Map([[0, [{ path: pathOf(name, 0), guarded: false }]]]) };
+    view = { tab: 0, stacks: new Map([[0, [newScreen(pathOf(name, 0))]]]) };
+    pass();
     fill();
+  }
+  function startAgain() {
+    router = 'waits';
+    fill();
+    mount();
+  }
+  function mount() {
+    if (router !== 'waits' || !all(view).every(({ path }) => there.has(path))) return;
+    router = 'mounted';
+    linked = true;
+    mounts[0]++;
   }
   /** The empty screens on the display ask for what they need. */
   function fill() {
-    const before = changes;
+    const before = [changes, navigations];
     for (const { path } of all(view)) {
       ask(path);
-      if (before !== changes) return;
+      // A loader did something later, which has asked for its own screens.
+      if (before[0] !== changes || before[1] !== navigations) return;
     }
   }
+  /** What a navigation starts from. */
+  const base = () => (last && !inLoader && last.turn === turnNow ? last.view : view);
   function navigate(edit: (v: View) => View) {
-    const base = last?.open ? last.view : view;
-    const next = edit(base);
+    const from = base();
+    const next = edit(from);
     // Nothing to do for calls that change nothing, but the app has asked to stay here, so nothing else may come.
-    if (next === base && base !== view) return;
-    const mine = { view: next, open: false };
+    if (next === from && from !== view) return;
+    const mine = { view: next, turn: turnNow };
     last = mine;
+    navigations++;
     for (const { path } of added(next)) {
       ask(path);
       if (last !== mine) return;
     }
     if (complete(next)) shows();
-    else mine.open = true;
+    fill();
   }
   function shows() {
     view = last!.view;
     last = null;
-    fill();
+    pass();
   }
-  function ends(path: string, well: boolean) {
-    running = running.filter((other) => other !== path);
+  function hear({ load, well }: (typeof ended)[number]) {
+    const { path } = load;
+    running = running.filter((other) => other !== load);
+    const onDisplay = all(view).some((screen) => screen.path === path);
+    const waits = !!last && added(last.view).some((screen) => screen.path === path);
+    if (!onDisplay && !waits) notes.push(well ? 'in vain' : 'fails in silence');
     if (well) {
       there.add(path);
-      if (last && complete(last.view)) shows();
-      return;
+      return pass();
     }
-    const onDisplay = all(view).some((screen) => screen.path === path);
-    const asked = last && added(last.view).some((screen) => screen.path === path);
-    if (onDisplay || asked) errors.push(path);
-    if (asked) last = null;
+    if (onDisplay || waits) errors.push(path);
+    if (waits) last = null;
     if (onDisplay && router === 'waits') router = 'failed';
   }
 
+  function end(load: Load, well: boolean) {
+    if (load.how !== 'later' || load.ended) return;
+    load.ended = true;
+    ended.push({ load, well });
+  }
+
   const toTop = (v: View) => (front(v).length > 1 ? withFront(v, front(v).slice(0, 1)) : v);
+  const oneBack = (v: View) => (front(v).length > 1 ? withFront(v, front(v).slice(0, -1)) : v);
   /** False when the router refuses the call. */
   function call(c: Call): boolean {
-    if (c[0] === 'group') return (choose(c[1]), true);
-    if (c[0] === 'to the top') return (navigate(toTop), true);
-    if (c[0] === 'back')
-      return (navigate((v) => (front(v).length > 1 ? withFront(v, front(v).slice(0, -1)) : v)), true);
-    const base = last?.open ? last.view : view;
-    if (c[0] === 'tab') {
+    if (c[0] === 'answers') {
+      const load = running.find(({ path }) => path === pathOf(active, c[1]));
+      if (load) end(load, c[2]);
+    } else if (c[0] === 'group') choose(c[1]);
+    else if (c[0] === 'to the top') navigate(toTop);
+    else if (c[0] === 'back') navigate(oneBack);
+    else if (c[0] === 'tab') {
       if (!tabbed) return false;
       const to = c[1];
       navigate((v) => {
         if (v.tab === to) return toTop(v);
-        const stacks = v.stacks.has(to)
-          ? v.stacks
-          : new Map(v.stacks).set(to, [{ path: pathOf(active, to * 2), guarded: false }]);
+        const stacks = v.stacks.has(to) ? v.stacks : new Map(v.stacks).set(to, [newScreen(pathOf(active, to * 2))]);
         return { tab: to, stacks };
       });
-      return true;
+    } else {
+      const [type, at] = c;
+      // A route of another tab.
+      if (tabbed && (at === 2 ? 1 : 0) !== base().tab) return false;
+      const screen = newScreen(pathOf(active, at));
+      navigate((v) => {
+        const kept = type === 'push' ? front(v) : type === 'replace' ? front(v).slice(0, -1) : [];
+        return withFront(v, [...kept, screen]);
+      });
     }
-    const [type, at] = c;
-    // A route of another tab.
-    if (tabbed && (at === 2 ? 1 : 0) !== base.tab) return false;
-    const screen = { path: pathOf(active, at), guarded: false };
-    navigate((v) => {
-      const kept = type === 'push' ? front(v) : type === 'replace' ? front(v).slice(0, -1) : [];
-      return withFront(v, [...kept, screen]);
-    });
     return true;
   }
   function event(e: Event) {
     const top = front(view).at(-1)!;
-    if (e[0] === 'answers' && running.includes(pathOf(active, e[1]))) ends(pathOf(active, e[1]), e[2]);
-    if (e[0] === 'guard') top.guarded = !top.guarded;
+    if (e[0] === 'guard') {
+      top.guards = top.guards.length ? [] : [e[1], 'counts'];
+      guarded.add(top);
+      pass();
+    }
+    if (e[0] === 'late') for (const load of running) if (groupOf(load.path) !== active) end(load, e[1]);
     if (e[0] === 'swipe' && front(view).length > 1) {
-      if (top.guarded) prevented++;
-      else navigate((v) => withFront(v, front(v).slice(0, -1)));
+      if (!top.guards.length) navigate(oneBack);
+      else {
+        const [first] = top.guards;
+        notes.push(`a guard that ${first}`);
+        prevented += first === 'counts' ? top.guards.length : 1;
+        if (first === 'ends the others') top.guards = [first];
+        if (first === 'goes back') navigate(oneBack);
+      }
     }
     if (e[0] === 'link' && router === 'mounted') linked = !linked;
     if (e[0] === 'another root' && native) {
       if (router === 'waits' || router === 'failed') router = 'lost';
       mounts[1]++;
     }
-    if (e[0] === 'start again' && (router === 'waits' || router === 'failed')) {
-      router = 'waits';
-      fill();
-    }
+    if (e[0] === 'start again' && native && router === 'mounted') notes.push('started after the mount');
+    if (e[0] === 'start again' && (router === 'waits' || router === 'failed')) startAgain();
   }
 
-  const shown = (): Shown => ({
-    tab: view.tab,
-    stacks: [...view.stacks.values()].map((stack) =>
-      stack.map(({ path, guarded }) => [path, !there.has(path), guarded]),
-    ),
-  });
+  const visitOf = (screen: Screen): Visit => ({ path: screen.path, id: ids.get(screen) ?? -1, ...flags(screen) });
+  function shown(): Shown {
+    for (const screen of all(view)) if (!ids.has(screen)) ids.set(screen, ids.size);
+    return { tab: view.tab, stacks: [...view.stacks.values()].map((stack) => stack.map(visitOf)) };
+  }
   function turn(run: () => Seen['calls']): Seen {
-    errors = [];
+    [errors, asked, notes, passed] = [[], [], [], []];
     prevented = 0;
+    turnNow++;
+    if (view) pass();
     const calls = run();
-    if (last) last.open = false;
-    // A loader that throws has failed when the turn is over.
-    for (let next; (next = running.find((path) => loaderOf(plan, path) === 'throws'));) ends(next, false);
-    if (router === 'waits' && all(view).every(({ path }) => there.has(path))) {
-      router = 'mounted';
-      linked = true;
-      mounts[0]++;
+    // No rule says which comes first when a screen gets its component and a navigation opens in one turn.
+    const filled = new Set(ended.flatMap(({ load, well }) => (well ? [load.path] : [])));
+    passed.push(
+      front(view).map((screen) => {
+        const { empty, guarded } = flags(screen);
+        return { screen, empty: empty && !filled.has(screen.path), guarded };
+      }),
+    );
+    const settle = () => last && complete(last.view) && shows();
+    settle();
+    const before = [all(view), last ? added(last.view) : []];
+    const wasWaiting = router === 'waits';
+    for (const one of ended) {
+      hear(one);
+      settle();
     }
+    const failed = new Set(ended.flatMap(({ load, well }) => (well ? [] : [load.path])));
+    const [empty, needed] = before.map(
+      (screens) => new Set(screens.map(({ path }) => path).filter((p) => failed.has(p))),
+    );
+    const gone = before[0].some((screen) => empty.has(screen.path) && !all(view).includes(screen));
+    const either =
+      gone || needed.size > 1 ? { errors: [...empty.union(needed)], mount: gone && wasWaiting } : undefined;
+    ended = [];
+    mount();
+    const now = shown();
     return {
       calls,
-      shown: shown(),
-      drawn: linked ? shown() : null,
+      shown: now,
+      published: [],
+      passed: passed.map((stack) => stack.map(({ screen, ...was }) => ({ ...visitOf(screen), ...was }))),
+      drawn: linked ? front(view).map(visitOf) : null,
+      redrawn: [],
       groups: [],
+      asked: asked.sort(),
       errors: errors.sort(),
       mounts: [...mounts],
       prevented,
+      either,
+      notes,
     };
   }
   const begin = turn(() => {
@@ -234,16 +375,20 @@ export function expected(plan: Plan): Seen[] {
     linked = !native;
     return [];
   });
-  return [
-    begin,
-    ...turns.map((t) =>
-      turn(() => {
-        if (isCalls(t)) return t.map((c) => ({ refused: !call(c), shown: shown() }));
-        event(t);
-        return [];
-      }),
-    ),
-  ];
+  const owed = [begin];
+  for (const t of turns) {
+    const next = turn(() => {
+      if (!isCalls(t)) return (event(t), []);
+      return t.map((c) => {
+        const before = asked.length;
+        const refused = !call(c);
+        return { refused, shown: shown(), asked: asked.slice(before).sort() };
+      });
+    });
+    owed.push(next);
+    if (next.either?.mount) break;
+  }
+  return owed;
 }
 
 const macrotask = () => new Promise((done) => setImmediate(done));
@@ -252,12 +397,11 @@ const macrotask = () => new Promise((done) => setImmediate(done));
 export async function run(plan: Plan, observe: (seen: Seen) => void) {
   const { native, tabbed, begins, turns } = plan;
   let active: Group = begins;
-  let changes = 0;
-  let loads: { path: string; changes: number; end(well: boolean): void }[] = [];
-  const calledOnce = new Set<string>();
+  let loads: { path: string; end(well: boolean): void }[] = [];
+  const called = new Map<string, number>();
+  let asked: string[] = [];
   const choose = (name: Group) => {
     active = name;
-    changes++;
     setScreenGroup(name);
   };
   const Page = () => null;
@@ -266,22 +410,29 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
     const loader = loaderOf(plan, path);
     if (loader === 'there') return route(path, { component: Page });
     const lazy = () => {
-      const first = !calledOnce.has(path);
-      calledOnce.add(path);
-      if (first && loader === 'opens') router.push(pathOf(name, 1));
-      if (loader === 'at once' || loader === 'opens') return { default: Page };
-      if (loader === 'throws') throw new Error('broken file');
-      const load = { path, changes, end: (_: boolean) => {} };
+      const times = called.get(path) ?? 0;
+      called.set(path, times + 1);
+      asked.push(path);
+      const how = answerOf(loader, times);
+      const load = { path, end: (_: boolean) => {} };
       const answer = new Promise<{ default: typeof Page }>((resolve, reject) => {
         load.end = (well) =>
           well ? resolve({ default: Page }) : reject([new Error('offline'), undefined, 'offline'][at]);
       });
-      loads.push(load);
-      if (first && loader === 'leaves') choose(other(name));
-      if (first && loader === 'goes') router.reset(pathOf(name, 0));
-      return answer;
+      if (how === 'later') loads.push(load);
+      if (times === 0 || loader === 'leaves') act(loader, name);
+      if (how === 'throws') throw new Error('broken file');
+      return how === 'at once' ? { default: Page } : answer;
     };
     return route(path, { lazy });
+  }
+  function act(loader: Loader, name: Group) {
+    if (loader === 'opens') call(['push', 1]);
+    if (loader === 'goes') call(['reset', 0]);
+    if (loader === 'leaves') choose(other(name));
+    if (loader === 'frees') for (const key of releases.keys()) free(key);
+    if (loader === 'ends' && native) root.cancel();
+    if (loader === 'starts' && native) root.start();
   }
   const groups = (['member', 'guest'] as const).map((name) => {
     const [first, a, b] = [0, 1, 2].map((at) => entry(name, at));
@@ -300,67 +451,89 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
   process.on('unhandledRejection', listen);
 
   let router: ReturnType<typeof createRouter>;
-  type Visit = { key: string; route: { path: string }; entry: { component?: unknown }; preventDismiss?: boolean };
+  type Raw = { key: string; route: { path: string }; entry: { component?: unknown }; preventDismiss?: boolean };
+  const ids = new Map<string, number>();
+  const visitOf = (v: Raw): Visit => ({
+    path: v.route.path,
+    id: ids.get(v.key) ?? -1,
+    empty: !v.entry.component,
+    guarded: v.preventDismiss === true,
+  });
   const shown = (): Shown => {
-    const screens: Visit[] = router.read();
+    const screens: Raw[] = router.read();
     const layout = router.layout();
-    const stacks: Visit[][] = layout ? layout.stacks.map((stack: { screens: Visit[] }) => stack.screens) : [screens];
-    return {
-      tab: layout?.active === 'two' ? 1 : 0,
-      stacks: stacks.map((stack) =>
-        stack.map((v) => [v.route.path, !v.entry.component, v.preventDismiss === true] as [string, boolean, boolean]),
-      ),
-    };
+    const stacks: Raw[][] = layout ? layout.stacks.map((stack: { screens: Raw[] }) => stack.screens) : [screens];
+    for (const { key } of stacks.flat()) if (!ids.has(key)) ids.set(key, ids.size);
+    return { tab: layout?.active === 'two' ? 1 : 0, stacks: stacks.map((stack) => stack.map(visitOf)) };
   };
-  let drawn: Shown | null = null;
+  // As they were when the screens were given them: a visit is filled in place, but a page is not drawn again for that.
+  let published: { raw: Raw; was: Visit }[][] = [];
+  let redrawn: string[] = [];
+  let drawn: (typeof published)[number] | null = null;
   let drawnGroups: Seen['groups'] = [];
   let disconnect: (() => void) | undefined;
   const connect = () => {
-    disconnect = router.connect(() => {
-      drawn = shown();
-      for (const [path] of drawn.stacks.flat()) drawnGroups.push([groupOf(path), active]);
+    disconnect = router.connect((screens: Raw[]) => {
+      const before = drawn;
+      drawn = screens.map((raw) => ({ raw, was: visitOf(raw) }));
+      for (const { raw, was } of drawn) {
+        const same = before?.find((other) => other.raw.key === raw.key);
+        const changed = same?.was.empty !== was.empty || same.was.guarded || was.guarded;
+        if (same && same.raw !== raw && !changed) redrawn.push(was.path);
+      }
+      published.push(drawn);
+      for (const { was } of drawn) drawnGroups.push([groupOf(was.path), active]);
     });
   };
+  const named = (screens: NonNullable<typeof drawn>) =>
+    screens.map(({ raw, was }) => ({ ...was, id: ids.get(raw.key) ?? -1 }));
   const mounts = [0, 0];
   const root = createFirstMount(() => {
     mounts[0]++;
     connect();
   });
-  const releases = new Map<string, () => void>();
+  const releases = new Map<string, (() => void)[]>();
+  function free(key: string) {
+    releases.get(key)?.forEach((release) => release());
+    releases.delete(key);
+  }
   let prevented = 0;
 
   function call(c: Call): boolean {
     try {
       if (c[0] === 'group') choose(c[1]);
-      else if (c[0] === 'back') router.back();
+      else if (c[0] === 'answers') {
+        const at = loads.findIndex((load) => load.path === pathOf(active, c[1]));
+        if (at >= 0) loads.splice(at, 1)[0].end(c[2]);
+      } else if (c[0] === 'back') router.back();
       else if (c[0] === 'to the top') router.popToTop();
       else if (c[0] === 'tab') router.switchTab(['one', 'two'][c[1]]);
       else router[c[0]](pathOf(active, c[1]));
-      return false;
+      return true;
     } catch (error) {
-      if (error instanceof RangeError) return true;
+      if (error instanceof RangeError) return false;
       throw error;
     }
   }
   function event(e: Event) {
-    const top: Visit = router.read().at(-1);
-    if (e[0] === 'answers' || e[0] === 'late') {
-      const ending = loads.filter((load) =>
-        e[0] === 'late' ? load.changes !== changes : load.changes === changes && load.path === pathOf(active, e[1]),
-      );
-      loads = loads.filter((load) => !ending.includes(load));
-      for (const load of ending) load.end(e.at(-1) as boolean);
+    const top: Raw = router.read().at(-1);
+    if (e[0] === 'late') {
+      const late = loads.filter((load) => groupOf(load.path) !== active);
+      loads = loads.filter((load) => !late.includes(load));
+      for (const load of late) load.end(e[1]);
     }
     if (e[0] === 'guard') {
-      const release = releases.get(top.key);
-      if (release) {
-        releases.delete(top.key);
-        release();
-      } else
-        releases.set(
-          top.key,
-          router.preventDismiss(top.key, () => prevented++),
-        );
+      if (top.preventDismiss) free(top.key);
+      else {
+        const does = () => {
+          prevented++;
+          if (e[1] === 'ends the others') second();
+          if (e[1] === 'goes back') router.back();
+        };
+        const first = router.preventDismiss(top.key, does);
+        const second = router.preventDismiss(top.key, () => prevented++);
+        releases.set(top.key, [first, second]);
+      }
     }
     if (e[0] === 'swipe' && router.canGoBack()) {
       if (top.preventDismiss) router.dismissPrevented(top.key);
@@ -373,29 +546,39 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
         drawn = null;
       } else connect();
     }
-    if (e[0] === 'another root' && native) {
-      root.cancel();
-      createFirstMount(() => mounts[1]++).start();
-    }
-    if (e[0] === 'start again' && native && !root.mounted) root.start();
+    // It takes the place itself.
+    if (e[0] === 'another root' && native) createFirstMount(() => mounts[1]++).start();
+    // Also after the mount, when it must do nothing.
+    if (e[0] === 'start again' && native) root.start();
   }
   async function turn(act: () => Seen['calls']) {
     failures.length = prevented = 0;
-    drawnGroups = [];
+    [drawnGroups, published, redrawn, asked] = [[], [], [], []];
     const calls = act();
     await macrotask();
     await macrotask();
+    const now = shown();
     observe({
       calls,
-      shown: shown(),
-      drawn,
+      shown: now,
+      published: published.map(named),
+      passed: [],
+      drawn: drawn && named(drawn),
+      redrawn,
       groups: drawnGroups,
+      asked: [...asked].sort(),
       errors: [...failures].sort(),
       mounts: [...mounts],
       prevented,
+      notes: [],
     });
   }
 
+  let broken = false;
+  const breaks = (error: unknown) => {
+    if (!broken) observe({ broken: String(error) } as Seen);
+    broken = true;
+  };
   try {
     router = createRouter(groups);
     await turn(() => {
@@ -406,19 +589,24 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
     });
     for (const t of turns)
       await turn(() => {
-        if (isCalls(t)) return t.map((c) => ({ refused: call(c), shown: shown() }));
-        event(t);
-        return [];
+        if (!isCalls(t)) return (event(t), []);
+        return t.map((c) => {
+          const before = asked.length;
+          const refused = !call(c);
+          const now = shown();
+          return { refused, shown: now, asked: asked.slice(before).sort() };
+        });
       });
   } catch (error) {
-    observe({ broken: String(error) } as Seen);
-  } finally {
-    // The next plan has a router of its own, also after this one broke.
-    try {
-      root.cancel();
-      disconnect?.();
-    } catch {}
-    process.off('unhandledRejection', listen);
-    for (const listener of listeners) process.on('unhandledRejection', listener);
+    breaks(error);
   }
+  // The next plan has a router of its own, also after this one broke.
+  try {
+    root.cancel();
+    disconnect?.();
+  } catch (error) {
+    breaks(error);
+  }
+  process.off('unhandledRejection', listen);
+  for (const listener of listeners) process.on('unhandledRejection', listener);
 }

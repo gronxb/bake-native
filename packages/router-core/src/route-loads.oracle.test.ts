@@ -17,15 +17,20 @@ is code of the app: it can navigate or choose a group itself, and that is later 
 
 For every load that fails there is one uncaught error with the name of the route, if a navigation still waits for it or
 an empty screen of that route is on the display. The next navigation asks for an empty screen again, also one that only
-goes back to it. For every app that waits for its first screen there is at most one mount: when no screen lacks a
+goes back to it, and each navigation asks once, when it is called. For every app that waits for its first screen there is at most one mount: when no screen lacks a
 component any more, in whichever group. A root that lost its place to another one never mounts.
 
 The model has the history on the display, the last navigation, and the routes that are there. It knows no promises: a
 load ends in the turn that the plan says. The driver runs the real router and the real first mount, and looks after
-each call and after each turn. The histories mix the calls of an app with answers in any order, answers for a group that
-was left, native back gestures, guards, a router component that goes away, and a second root.
+each call and after each turn, and at each array of screens that the router gives. The histories mix the calls of an app
+with answers in any order, also in one turn, answers for a group that was left, native back gestures, guards that end
+each other, a router component that goes away, and a second root. The loaders open their own route or each other, choose
+a group, end guards, and end or start the root, and one can be slow at first and at once later.
 
-One loader that navigates to its own route, and a router that is created while another one waits, are not covered.
+When an empty screen fails in the turn in which another one takes its place, or two loads of one navigation fail in one
+turn, no rule says which comes first. The history is compared as always, but only one of the errors is owed, and the
+others may come once. If the app waited for that empty screen, it can be mounted or not, and the comparison ends there.
+A router that is created while another one waits is not covered.
 */
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
 import fc from 'fast-check';
@@ -37,11 +42,13 @@ import {
   type Call,
   type Event,
   type Group,
+  type Guard,
   type Loader,
   type Plan,
   type Seen,
   type Shown,
   type Turn,
+  type Visit,
 } from '../test/route-loads-oracle.ts';
 
 const authority =
@@ -55,24 +62,30 @@ const call: fc.Arbitrary<Call> = fc.oneof(
   fc.tuple(of('to the top')),
   { weight: 2, arbitrary: fc.tuple(of('tab'), fc.integer({ min: 0, max: 1 })) },
   { weight: 2, arbitrary: fc.tuple(of('group'), of('member', 'guest')) },
+  { weight: 5, arbitrary: fc.tuple(of('answers'), place, fc.boolean()) },
 );
 const event: fc.Arbitrary<Event> = fc.oneof(
-  { weight: 6, arbitrary: fc.tuple(of('answers'), place, fc.boolean()) },
-  { weight: 1, arbitrary: fc.tuple(of('late'), fc.boolean()) },
+  fc.tuple(of('late'), fc.boolean()),
+  { weight: 2, arbitrary: fc.tuple(of('guard'), of('counts', 'ends the others', 'goes back')) },
+  { weight: 2, arbitrary: fc.tuple(of('swipe')) },
+  { weight: 3, arbitrary: fc.tuple(of('link', 'another root', 'start again')) as fc.Arbitrary<Event> },
+);
+const loader = fc.oneof(
+  { weight: 2, arbitrary: of('there', 'slow') },
   {
-    weight: 5,
-    arbitrary: fc.tuple(of('swipe', 'guard', 'link', 'another root', 'start again')) as fc.Arbitrary<Event>,
+    weight: 3,
+    arbitrary: of('at once', 'throws', 'leaves', 'goes', 'ends', 'starts', 'opens', 'frees', 'mends', 'wavers'),
   },
 );
-// A first route that opens itself would never be there.
-const first = of('there', 'at once', 'slow', 'throws', 'leaves', 'opens');
-const more = of('there', 'at once', 'slow', 'throws', 'leaves', 'goes');
 const arbitrary: fc.Arbitrary<Plan> = fc.record({
   native: fc.boolean(),
   tabbed: fc.boolean(),
   begins: of('member', 'guest'),
-  loaders: fc.tuple(first, more, more, first, more, more),
-  turns: fc.array(fc.oneof(fc.array(call, { minLength: 1, maxLength: 3 }), event), { maxLength: 13 }),
+  loaders: fc.tuple(loader, loader, loader, loader, loader, loader),
+  turns: fc.array(
+    fc.oneof({ weight: 2, arbitrary: fc.array(call, { minLength: 1, maxLength: 3 }) }, { weight: 1, arbitrary: event }),
+    { maxLength: 13 },
+  ),
 });
 
 type Options = { native?: boolean; tabbed?: boolean };
@@ -91,8 +104,9 @@ const slow: Loader[] = ['there', 'slow', 'slow'];
 const empty: Loader[] = ['slow', 'there', 'there'];
 const push = (at: number): Turn => [['push', at]];
 const choose = (...names: Group[]): Turn => names.map((name): Call => ['group', name]);
-const loaded = (at: number): Turn => ['answers', at, true];
-const fails = (at: number): Turn => ['answers', at, false];
+const loaded = (at: number): Turn => [['answers', at, true]];
+const fails = (at: number): Turn => [['answers', at, false]];
+const guard = (does: Guard): Turn => ['guard', does];
 const constructed = [
   { name: 'a route opens when it is there', enters: ['opens later'], build: before(slow, there, [push(1), loaded(1)]) },
   {
@@ -139,6 +153,84 @@ const constructed = [
     build: before(['opens', 'there', 'there'], there, [[['back']]]),
   },
   {
+    name: 'a loader opens its own route',
+    enters: ['opens its own route'],
+    build: before(['there', 'opens', 'there'], there, [push(1), [['back']]]),
+  },
+  {
+    name: 'two loaders open each other',
+    enters: ['a loader opens what opens another'],
+    build: before(['opens', 'goes', 'there'], there, [loaded(1), [['back']]]),
+  },
+  {
+    name: 'two loaders choose each other',
+    enters: ['two loaders choose each other'],
+    build: before(['leaves', 'there', 'there'], ['leaves', 'there', 'there'], [loaded(0), ['late', true]]),
+  },
+  {
+    name: 'two loaders choose each other before the mount',
+    enters: ['two loaders choose each other', 'mounts later'],
+    build: before(['leaves', 'there', 'there'], ['leaves', 'there', 'there'], [loaded(0)], { native: true }),
+  },
+  {
+    name: 'two loads of one navigation fail in one turn',
+    enters: ['either error'],
+    build: before(slow, there, [
+      [
+        ['push', 1],
+        ['push', 2],
+      ],
+      [
+        ['answers', 1, false],
+        ['answers', 2, false],
+      ],
+      push(1),
+    ]),
+  },
+  {
+    name: 'an empty screen has its component at once when it is asked for again',
+    enters: ['filled at once'],
+    build: before(['mends', 'there', 'there'], there, [push(1), [['back']]]),
+  },
+  {
+    name: 'a loader is slow first and at once later',
+    enters: ['filled at once', 'error'],
+    build: before(['wavers', 'slow', 'there'], there, [fails(0), push(1), loaded(1)]),
+  },
+  {
+    name: 'a loader ends the guard of the screen that opens it',
+    enters: ['frees while a navigation waits'],
+    build: before(['there', 'frees', 'there'], there, [guard('counts'), push(1), [['back']], ['swipe']]),
+  },
+  {
+    name: 'an answer, a navigation and another group in one turn',
+    enters: ['an answer and a group in one turn', 'another group'],
+    build: before(slow, slow, [
+      push(1),
+      [
+        ['answers', 1, true],
+        ['push', 2],
+        ['group', 'guest'],
+      ],
+      ['late', true],
+    ]),
+  },
+  {
+    name: 'a guard ends the other one',
+    enters: ['a guard that ends the others'],
+    build: before(there, there, [push(1), guard('ends the others'), ['swipe'], ['swipe'], guard('counts'), ['swipe']]),
+  },
+  {
+    name: 'a guard goes back itself',
+    enters: ['a guard that goes back'],
+    build: before(there, there, [push(1), push(2), guard('goes back'), ['swipe'], ['swipe']]),
+  },
+  {
+    name: 'two guards count',
+    enters: ['a guard that counts'],
+    build: before(there, there, [push(1), guard('counts'), ['swipe'], ['swipe']]),
+  },
+  {
     name: 'the empty first screen is asked for again by a push and by the way back',
     enters: ['back to an empty screen', 'error'],
     build: before(empty, there, [fails(0), push(1), fails(0), [['back']], fails(0), [['back']], loaded(0)]),
@@ -175,16 +267,16 @@ const constructed = [
   },
   {
     name: 'a guard is set while a navigation waits',
-    enters: ['guard'],
+    enters: ['a guard that counts'],
     build: before(slow, there, [
       push(1),
       loaded(1),
       push(2),
-      ['guard'],
+      guard('counts'),
       loaded(2),
       ['swipe'],
       ['swipe'],
-      ['guard'],
+      guard('counts'),
       ['swipe'],
     ]),
   },
@@ -259,6 +351,21 @@ const constructed = [
     build: before(empty, there, [['another root'], fails(0)], { native: true }),
   },
   {
+    name: 'the first loader ends the root',
+    enters: ['a loader ends the root'],
+    build: before(['ends', 'there', 'there'], there, [loaded(0), ['start again']], { native: true }),
+  },
+  {
+    name: 'the first loader starts the root again',
+    enters: ['a loader starts the root', 'mounts later'],
+    build: before(['starts', 'there', 'there'], there, [loaded(0), ['start again']], { native: true }),
+  },
+  {
+    name: 'the mount starts again when it is over',
+    enters: ['started after the mount'],
+    build: before(there, there, [['start again'], push(1), ['start again']], { native: true }),
+  },
+  {
     name: 'the mount starts again',
     enters: ['started again', 'mounts later'],
     build: before(empty, there, [['start again'], loaded(0)], { native: true }),
@@ -270,47 +377,46 @@ const constructed = [
   },
 ];
 
-const front = ({ tab, stacks }: Shown, tabbed: boolean) =>
-  stacks.length === 1 ? stacks[0] : tabbed ? (stacks[tab] ?? stacks[0]) : stacks[0];
-const groupsOf = ({ stacks }: Shown) => [...new Set(stacks.flat().map(([path]) => groupOf(path)))];
-const paths = ({ tab, stacks }: Shown) => [
-  tab,
-  stacks.map((stack) => stack.map(([path, , guarded]) => [path, guarded])),
-];
-const holes = ({ stacks }: Shown) => stacks.map((stack) => stack.map(([, hole]) => hole));
+const front = ({ tab, stacks }: Shown, tabbed: boolean) => (tabbed && stacks[tab]) || stacks[0];
+const groupsOf = ({ stacks }: Shown) => groupsIn(stacks.flat());
+const groupsIn = (visits: Visit[]) => [...new Set(visits.map(({ path }) => groupOf(path)))];
+const visits = ({ tab, stacks }: Shown) => JSON.stringify([tab, stacks.map((stack) => stack.map(({ id }) => id))]);
 const choices = (turn: Turn) => (isCalls(turn) ? turn.filter(([what]) => what === 'group').length : 0);
 
 function* reached({ native, tabbed, begins, turns, loaders }: Plan, _: unknown, owed: Seen[]) {
-  let chosen = 0;
+  const chosen = new Set([begins]);
+  for (const { notes } of owed) yield* notes;
   if (groupsOf(owed[0].shown)[0] !== begins) yield 'a loader leaves';
   if (owed[0].shown.stacks[0].length > 1) yield 'opens another';
-  for (const [at, turn] of turns.entries()) {
+  for (const [at, turn] of turns.slice(0, owed.length - 1).entries()) {
     const [was, is] = [owed[at], owed[at + 1]];
-    const moved = JSON.stringify(paths(was.shown)) !== JSON.stringify(paths(is.shown));
+    const moved = visits(was.shown) !== visits(is.shown);
     const [what] = isCalls(turn) ? [] : turn;
     const did = (...names: string[]) =>
       isCalls(turn) ? turn.some(([name]) => names.includes(name)) : names.includes(what!);
     const left = groupsOf(was.shown)[0] !== groupsOf(is.shown)[0];
-    if (what === 'answers' && moved) yield 'opens later';
-    if (what === 'answers' && !moved && turn[2] && isCalls(turns[at - 1] ?? turn)) yield 'in vain';
-    if (what === 'answers' && !turn[2] && !is.errors.length) yield 'fails in silence';
+    if (isCalls(turn) && turn.every(([name]) => name === 'answers') && moved) yield 'opens later';
     if (is.errors.length) yield 'error';
+    if (is.either) yield 'either error';
     if (did('push') && loaders.includes('goes') && is.shown.stacks[0].length < was.shown.stacks[0].length) yield 'goes';
-    const hole = front(is.shown, tabbed).at(-1)![1];
+    const hole = front(is.shown, tabbed).at(-1)!.empty;
     if (hole && did('back', 'swipe') && moved && !left) yield 'back to an empty screen';
     if (hole && did('tab') && was.shown.tab !== is.shown.tab) yield 'a tab with an empty screen';
-    if (is.prevented) yield 'guard';
     if (left && choices(turn)) yield 'another group';
     if (left && !choices(turn)) yield 'a loader leaves';
-    if (choices(turn) && (chosen += choices(turn)) > 1) yield 'chosen again';
-    if (what === 'late' && (chosen || groupsOf(owed[0].shown)[0] !== begins)) yield 'late answer';
+    for (const c of isCalls(turn) ? turn : []) {
+      if (c[0] !== 'group') continue;
+      if (chosen.has(c[1])) yield 'chosen again';
+      chosen.add(c[1]);
+    }
+    if (what === 'late' && (chosen.size > 1 || groupsOf(owed[0].shown)[0] !== begins)) yield 'late answer';
     if (what === 'link' && was.drawn) yield 'away';
     if (native && !was.mounts[0]) {
       if (is.mounts[0]) yield 'mounts later';
       if (what === 'another root') yield 'lost its place';
       if (what === 'start again') yield 'started again';
     }
-    if (native && !is.mounts[0] && !holes(is.shown).flat().includes(true)) yield 'never mounts';
+    if (native && !is.mounts[0] && !is.shown.stacks.flat().some(({ empty }) => empty)) yield 'never mounts';
   }
 }
 const histories = {
@@ -331,18 +437,44 @@ const turnsOf =
     differs(
       'turn',
       law,
-      seen(trace).map((turn, at) => turn.broken ?? mine(turn, at, plan, owed)),
+      seen(trace)
+        .filter((turn, at) => turn.broken || at < owed.length)
+        .map((turn, at) => turn.broken ?? mine(turn, at, plan, owed)),
       owed.map((turn, at) => mine(turn, at, plan, owed)),
     ) ?? pass;
 const change = (f: (turn: Seen, at: number, all: Seen[]) => Seen) => (trace: readonly Observation[]) => {
   const all = seen(trace);
   return trace.map((o, at) => ({ ...o, value: f(all[at], at, all) }));
 };
-const everywhere = <T>({ calls, shown, drawn }: Seen, pick: (shown: Shown) => T) => [
-  calls.map((c) => pick(c.shown)),
-  pick(shown),
-  drawn && pick(drawn),
-];
+/** What `pick` finds in the visits after each call, after the turn, and in what the screens were given last. */
+const everywhere = <T>({ calls, shown, drawn }: Seen, { either }: Seen, pick: (visits: Visit[]) => T) => {
+  const all = ({ tab, stacks }: Shown) => [tab, stacks.map(pick)];
+  return [calls.map((c) => all(c.shown)), all(shown), either?.mount ? null : drawn && pick(drawn)];
+};
+/** The errors, or those of the model when `errors` has only ones that are allowed, each once. */
+function reported({ errors }: Seen, { either, errors: owed }: Seen) {
+  const allowed =
+    either && errors.length && errors.every((path, at) => either.errors.includes(path) && errors.indexOf(path) === at);
+  return allowed ? owed : errors;
+}
+/** The first array that the screens were given although the rules do not pass through it, or not after the others. */
+function stray({ published }: Seen, { passed }: Seen, pick: (visits: Visit[]) => unknown) {
+  const owed = passed.map((stack) => JSON.stringify(pick(stack)));
+  let at = 0;
+  for (const given of published.map((stack) => JSON.stringify(pick(stack)))) {
+    at = owed.indexOf(given, at);
+    if (at < 0) return given;
+  }
+  return null;
+}
+const places = (stack: Visit[]) => stack.map(({ path, id, guarded }) => [path, id, guarded]);
+const holes = (stack: Visit[]) => stack.map(({ id, empty }) => [id, empty]);
+const visit = (path: string, id: number, empty = false): Visit => ({ path, id, empty, guarded: false });
+/** One more screen on top of the first stack. */
+const onTop = (turn: Seen, more: Visit): Seen => ({
+  ...turn,
+  shown: { ...turn.shown, stacks: [[...turn.shown.stacks[0], more]] },
+});
 const common = { histories, model: expected, reached, driver: drive };
 
 oracleProperty<Plan, Seen[]>({
@@ -355,8 +487,8 @@ oracleProperty<Plan, Seen[]>({
     authority,
     limits: 'What the router gives to its screens. How a host takes a screen away is not covered.',
   },
-  check: turnsOf('one group', (turn) => [
-    everywhere(turn, groupsOf),
+  check: turnsOf('one group', (turn, at, _, owed) => [
+    everywhere(turn, owed[at], groupsIn),
     turn.groups.filter(([drawn, active]) => drawn !== active),
   ]),
   calibrations: [
@@ -385,8 +517,9 @@ oracleProperty<Plan, Seen[]>({
     authority,
     limits: 'The history, its tabs and its guards. Links and the back button of a browser are not covered.',
   },
-  check: turnsOf('last navigation', (turn) => [
-    everywhere(turn, paths),
+  check: turnsOf('last navigation', (turn, at, _, owed) => [
+    everywhere(turn, owed[at], places),
+    stray(turn, owed[at], places),
     turn.calls.map((c) => c.refused),
     turn.prevented,
   ]),
@@ -395,11 +528,37 @@ oracleProperty<Plan, Seen[]>({
       name: 'the load that answers first wins',
       law: 'last navigation',
       history: { constructed: 'a later navigation takes the place' },
-      corrupt: change((turn, at) =>
-        at === 3
-          ? { ...turn, shown: { ...turn.shown, stacks: [[...turn.shown.stacks[0], ['/member-a', false, false]]] } }
-          : turn,
-      ),
+      corrupt: change((turn, at) => (at === 3 ? onTop(turn, visit('/member-a', 1)) : turn)),
+    },
+    {
+      name: 'the screens are given what they had before',
+      law: 'last navigation',
+      history: { constructed: 'a route opens when it is there' },
+      corrupt: change((turn, at, all) => (at === 2 ? { ...turn, drawn: all[1].drawn } : turn)),
+    },
+    {
+      name: 'the route is given alone for a moment',
+      law: 'last navigation',
+      history: { constructed: 'a route opens when it is there' },
+      corrupt: change((turn, at) => (at === 2 ? { ...turn, published: [[visit('/member-a', 1)]] } : turn)),
+    },
+    {
+      name: 'the screens are the same but another visit',
+      law: 'last navigation',
+      history: { constructed: 'a step back that changes nothing takes the place' },
+      corrupt: change((turn, at) => (at === 2 ? { ...turn, drawn: [visit('/member', 1)] } : turn)),
+    },
+    {
+      name: 'the guard that the loader ended comes back',
+      law: 'last navigation',
+      history: { constructed: 'a loader ends the guard of the screen that opens it' },
+      corrupt: change((turn, at, all) => (at === 3 ? { ...turn, shown: all[1].shown, drawn: all[1].drawn } : turn)),
+    },
+    {
+      name: 'a guard that another one ended is asked',
+      law: 'last navigation',
+      history: { constructed: 'a guard ends the other one' },
+      corrupt: change((turn, at) => (at === 3 ? { ...turn, prevented: 2 } : turn)),
     },
     {
       name: 'a route is in the history before it is there',
@@ -416,11 +575,16 @@ oracleProperty<Plan, Seen[]>({
   owns: ['packages/router-core/src/history.js#createRouter', 'packages/core/src/first-mount.js'],
   law: {
     statement:
-      'For every load that fails while a navigation or an empty screen on the display waits for it, there is exactly one uncaught error, with the name of the route, and none for any other load.',
+      'For every load that fails while a navigation or an empty screen on the display waits for it, there is exactly one uncaught error, with the name of the route, and none for any other load. Each navigation asks once for the routes that it opens and for an empty screen on the display, when it is called.',
     authority,
-    limits: 'The order of two errors of one turn is not decided.',
+    limits:
+      'The order of two errors of one turn is not decided. If one of them leaves nobody who waits for the other, the other may be reported or not.',
   },
-  check: turnsOf('one error', (turn) => turn.errors),
+  check: turnsOf('one error', (turn, at, _, owed) => [
+    reported(turn, owed[at]),
+    turn.asked,
+    turn.calls.map((c) => c.asked),
+  ]),
   calibrations: [
     {
       name: 'the mount and the screen both report it',
@@ -433,6 +597,30 @@ oracleProperty<Plan, Seen[]>({
       law: 'one error',
       history: { constructed: 'nobody waits for the load that fails' },
       corrupt: change((turn, at) => (at === 3 ? { ...turn, errors: ['/member-a'] } : turn)),
+    },
+    {
+      name: 'two loads of one navigation fail in one turn and nobody hears of it',
+      law: 'one error',
+      history: { constructed: 'two loads of one navigation fail in one turn' },
+      corrupt: change((turn, at) => (at === 2 ? { ...turn, errors: [] } : turn)),
+    },
+    {
+      name: 'one of two loads that fail in one turn is reported twice',
+      law: 'one error',
+      history: { constructed: 'two loads of one navigation fail in one turn' },
+      corrupt: change((turn, at) => (at === 2 ? { ...turn, errors: ['/member-a', '/member-a'] } : turn)),
+    },
+    {
+      name: 'a loader that runs is called again',
+      law: 'one error',
+      history: { constructed: 'two loaders choose each other' },
+      corrupt: change((turn, at) => (at === 0 ? { ...turn, asked: ['/guest', '/member', '/member'] } : turn)),
+    },
+    {
+      name: 'a navigation asks twice',
+      law: 'one error',
+      history: { constructed: 'a pushed route fails' },
+      corrupt: change((turn, at) => (at === 3 ? { ...turn, asked: [...turn.asked, ...turn.asked] } : turn)),
     },
     {
       name: 'the way back to an empty screen does not ask again',
@@ -455,21 +643,41 @@ oracleProperty<Plan, Seen[]>({
   owns: ['packages/router-core/src/history.js#createRouter'],
   law: {
     statement:
-      'For every history there is always a screen. Only the first one at launch or of a group that was just chosen can be empty, and it is drawn again as soon as its component is there.',
+      'For every history there is always a screen. Only the first one at launch or of a group that was just chosen can be empty, and it is drawn again once, as soon as its component is there.',
     authority,
     limits: 'What the router gives to its screens, at each moment that it gives something.',
   },
-  check: turnsOf('a screen', (turn) => everywhere(turn, holes)),
+  check: turnsOf('a screen', (turn, at, _, owed) => [
+    everywhere(turn, owed[at], holes),
+    stray(turn, owed[at], holes),
+    turn.redrawn,
+  ]),
   calibrations: [
     {
       name: 'a rejected push leaves an empty page',
       law: 'a screen',
       history: { constructed: 'a pushed route fails' },
+      corrupt: change((turn, at) => (at === 2 ? onTop(turn, visit('/member-a', 1, true)) : turn)),
+    },
+    {
+      name: 'an empty page is given for a moment',
+      law: 'a screen',
+      history: { constructed: 'a loader opens its own route' },
       corrupt: change((turn, at) =>
-        at === 2
-          ? { ...turn, shown: { ...turn.shown, stacks: [[...turn.shown.stacks[0], ['/member-a', true, false]]] } }
-          : turn,
+        at === 1 ? { ...turn, published: [[visit('/member', 0), visit('/member-a', 1, true)]] } : turn,
       ),
+    },
+    {
+      name: 'the component is there at once but the page is not drawn again',
+      law: 'a screen',
+      history: { constructed: 'an empty screen has its component at once when it is asked for again' },
+      corrupt: change((turn, at, all) => (at === 1 ? { ...turn, drawn: all[0].drawn } : turn)),
+    },
+    {
+      name: 'the page is drawn twice',
+      law: 'a screen',
+      history: { constructed: 'a loader is slow first and at once later' },
+      corrupt: change((turn, at) => (at === 2 ? { ...turn, redrawn: ['/member'] } : turn)),
     },
     {
       name: 'the screen stays empty although its component is there',
@@ -490,13 +698,25 @@ oracleProperty<Plan, Seen[]>({
     authority,
     limits: 'One router. A root that another router waits for is not covered.',
   },
-  check: turnsOf('one mount', (turn) => turn.mounts),
+  check: turnsOf('one mount', (turn, at, _, owed) => (owed[at].either?.mount ? null : turn.mounts)),
   calibrations: [
     {
       name: 'it mounts twice',
       law: 'one mount',
       history: { constructed: 'the app mounts when its first route is there' },
       corrupt: change((turn) => (turn.mounts[0] ? { ...turn, mounts: [2, 0] } : turn)),
+    },
+    {
+      name: 'a start after the mount mounts again',
+      law: 'one mount',
+      history: { constructed: 'the mount starts again when it is over' },
+      corrupt: change((turn, at) => (at ? { ...turn, mounts: [2, 0] } : turn)),
+    },
+    {
+      name: 'a root that its loader ended mounts',
+      law: 'one mount',
+      history: { constructed: 'the first loader ends the root' },
+      corrupt: change((turn, at) => (at ? { ...turn, mounts: [1, 0] } : turn)),
     },
     {
       name: 'a root that lost its place mounts',
@@ -525,7 +745,9 @@ oracleProperty<Plan, Seen[]>({
   },
   check: turnsOf('the group mounts', (turn, at, plan, owed) => {
     const changed = plan.turns.slice(0, at).some((t) => choices(t)) || groupsOf(owed[0].shown)[0] !== plan.begins;
-    return plan.native && changed ? [turn.mounts[0], turn.drawn && groupsOf(turn.drawn)] : null;
+    return plan.native && changed && !owed[at].either?.mount
+      ? [turn.mounts[0], turn.drawn && groupsIn(turn.drawn)]
+      : null;
   }),
   calibrations: [
     {

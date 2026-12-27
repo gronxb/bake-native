@@ -66,13 +66,15 @@ export function createRouter(entries, options = {}) {
   let shown;
   // The navigation that a loader holds back. While `open`, the same turn of JavaScript can still add to it.
   let waiting;
-  // The loads of the current group. Another group starts with none, so that nothing of the old one answers for it.
-  let loads;
+  // How many navigations there were, see `owner`.
+  let moves = 0;
+  // The loads that run, also for a group that was left: its loader is not called again when the group comes back, so
+  // two loaders that choose each other's group end.
+  const loads = new Map();
   const reported = new WeakSet();
-  // The load whose error the mount reports.
-  let awaited;
-  // Asks again what a mount that waits still needs.
-  let watch;
+  // What the first mount waits for. It reports the error of that load.
+  let mountWait;
+  let unfollow;
   let publish;
 
   function launch() {
@@ -107,11 +109,10 @@ export function createRouter(entries, options = {}) {
   function now() {
     while (!current || regrouped()) {
       waiting = undefined;
-      loads = new Map();
       current = launch();
       // The first read tells its reader. Nobody has another history yet.
       shown ??= current;
-      fill(current);
+      fill();
     }
     return current;
   }
@@ -119,41 +120,46 @@ export function createRouter(entries, options = {}) {
   // A native host asks before it mounts the app, because it has the baked first screen on the display. The answer
   // follows the history: another group or a navigation before the mount can open a screen that is there.
   beforeFirstMount(() => {
-    fill(now());
-    const empty = () => visitsOf(now()).find(({ entry }) => loads.get(entry))?.entry;
-    const first = empty();
-    if (!first) return;
-    let unsubscribe;
-    const end = () => {
-      unsubscribe();
-      watch = undefined;
-      awaited = undefined;
-    };
-    const ready = new Promise((resolve, reject) => {
-      const look = () => {
-        const entry = empty();
-        const next = entry && loads.get(entry);
-        if (entry && next === awaited) return;
-        awaited = next;
-        if (!next) return resolve(end());
-        // The mount can have asked again since then.
-        const waits = () => watch === look && next === awaited;
-        next.then(
-          () => waits() && look(),
-          (error) => {
-            if (!waits()) return;
-            reported.add(next);
-            reject(error);
-            end();
-          },
-        );
-      };
-      watch = look;
-      unsubscribe = subscribeScreenGroup(look);
-      look();
-    });
-    return { what: `The route "${first.path}"`, ready, end };
+    now();
+    // With a wait the history has changed, and its screens have been asked for.
+    if (!mountWait) fill();
+    followMount();
+    return mountWait;
   });
+
+  /** Waits for the empty screen of now. The wait before that is ready, and the mount asks again. */
+  function followMount() {
+    const entry = visitsOf(now()).find((screen) => loads.has(screen.entry))?.entry;
+    const load = loads.get(entry);
+    if (load === mountWait?.load) return;
+    const before = mountWait;
+    waitForMount(load && mountOn(entry, load));
+    before?.changed();
+  }
+
+  function mountOn({ path }, load) {
+    const wait = { load, what: `The route "${path}"`, end: () => waitForMount(undefined) };
+    wait.ready = new Promise((resolve, reject) => {
+      wait.changed = resolve;
+      load.then(
+        () => wait === mountWait && followMount(),
+        (error) => {
+          if (wait !== mountWait) return;
+          reported.add(load);
+          waitForMount(undefined);
+          reject(error);
+        },
+      );
+    });
+    return wait;
+  }
+
+  function waitForMount(wait) {
+    // Without a mounted app nobody else follows the group.
+    unfollow?.();
+    unfollow = wait && subscribeScreenGroup(followMount);
+    mountWait = wait;
+  }
 
   const read = () => now().screens;
   const state = createStateStore(read, () => now().tabs?.selected.id ?? null);
@@ -168,94 +174,120 @@ export function createRouter(entries, options = {}) {
     if (shown === current) return;
     publishNow();
     state.notify();
-    watch?.();
+    if (mountWait) followMount();
   }
 
-  /** The same visits with other fields: no news for the hooks. */
-  function put(next) {
+  /**
+   * Makes the visits that `which` finds anew, with `fields`: a page is drawn again only for another visit. No news for
+   * the hooks.
+   */
+  function remake(which, fields) {
+    const made = new Map();
+    const make = (screen) => {
+      if (!which(screen)) return screen;
+      if (!made.has(screen)) made.set(screen, { ...screen, ...fields });
+      return made.get(screen);
+    };
+    // Also in the history that waits, which has the same visits under the next one.
+    if (waiting) waiting.next = mapVisits(waiting.next, make);
+    const next = mapVisits(current, make);
+    if (next === current) return;
     const told = shown === current;
     current = next;
     if (told) publishNow();
   }
 
-  function commit(next) {
+  function take(held) {
     waiting = undefined;
-    current = next;
-    // First: a loader that answers at once leaves nothing empty.
-    fill(next);
-    draw();
+    current = held.next;
   }
 
-  /** The promise of a component that is not there yet. A loader that throws is a load that fails. */
+  /**
+   * Taken before a loader is called and asked after it, and at each end of a load. A loader is code of the app: it can
+   * navigate, choose a group or release a guard. The last navigation owns the history, and what was read before the
+   * call is old.
+   */
+  function owner() {
+    const move = moves;
+    const group = screenGroupChanges();
+    return () => move === moves && group === screenGroupChanges();
+  }
+
+  /**
+   * The promise of a component that is not there yet. A loader that throws is a load that fails. The one place that calls
+   * a loader.
+   */
   function loading(entry) {
-    const own = loads;
-    if (own.has(entry)) return own.get(entry);
-    // A loader is code of the app: it can navigate, or choose another group.
-    own.set(entry, undefined);
+    if (loads.has(entry)) return loads.get(entry);
+    let give;
+    let refuse;
+    const load = new Promise((resolve, reject) => {
+      give = resolve;
+      refuse = reject;
+    });
+    // Before the call: a loader that opens its own route waits for this load too.
+    loads.set(entry, load);
     let answer;
     try {
       answer = resolveRouteComponent(entry);
     } catch (cause) {
       answer = Promise.reject(cause);
     }
-    own.delete(entry);
-    if (typeof answer?.then !== 'function') return;
-    const load = answer.then(
+    if (typeof answer?.then !== 'function') {
+      loads.delete(entry);
+      give();
+      return;
+    }
+    answer.then(
       (component) => {
-        own.delete(entry);
-        if (isLive(own)) entry.component = component;
+        loads.delete(entry);
+        entry.component = component;
+        // Whoever asked for it, an empty screen of this route on the display gets it too.
+        if (!regrouped()) refresh(entry);
+        give();
       },
-      (cause) => {
-        own.delete(entry);
-        throw new Error(`The route "${entry.path}" did not load: ${cause?.message ?? cause}`, { cause });
-      },
+      (cause) => refuse(notLoaded(entry, cause)),
     );
-    own.set(entry, load);
-    // Whoever asked for it, an empty screen of this route on the display gets it too.
-    load.then(
-      () => isLive(own) && refresh(entry),
-      (error) => {
-        if (isLive(own) && visitsOf(current).some((screen) => screen.entry === entry)) fail(load, error);
-      },
-    );
+    load.catch((error) => {
+      const onDisplay = visitsOf(now()).some((screen) => screen.entry === entry);
+      // Not before those who wait for it know: a mount that asks in between would find nothing to wait for.
+      loads.delete(entry);
+      if (onDisplay) fail(load, error);
+    });
     return load;
   }
 
-  const isLive = (own) => own === loads && !regrouped();
-
   // An uncaught error, and one for each load, also when a screen and a navigation wait for the same.
   function fail(load, error) {
-    if (load === awaited || reported.has(load)) return;
+    if (load === mountWait?.load || reported.has(load)) return;
     reported.add(load);
     throw error;
   }
 
-  /** Loads what the screens of `history` still need. They are empty until then. A failed load is asked for again. */
-  function fill(history) {
-    const own = loads;
-    for (const { entry } of visitsOf(history)) {
-      const before = shown;
+  /** Loads what the screens on the display still need. They are empty until then. A failed load is asked for again. */
+  function fill() {
+    const owns = owner();
+    for (const { entry } of visitsOf(current)) {
+      const empty = !entry.component;
       const load = loading(entry);
-      if (!isLive(own)) return;
-      // The loader has navigated, which showed this screen empty.
-      if (!load && shown !== before) refresh(entry);
+      if (regrouped()) return;
+      // There at once, but it can have been drawn empty before.
+      if (empty && !load && entry.component) refresh(entry);
+      // Another navigation has asked for its own screens.
+      if (!owns()) return;
     }
   }
 
-  /** Draws the screens of `entry` again. A page is drawn again only for another visit. */
-  function refresh(entry) {
-    const filled = (screen) => (screen.entry === entry ? { ...screen } : screen);
-    if (waiting) waiting.next = mapVisits(waiting.next, filled);
-    const next = mapVisits(current, filled);
-    if (next !== current) put(next);
-  }
+  /** Draws the screens of `entry` again. */
+  const refresh = (entry) => remake((screen) => screen.entry === entry, {});
 
   /** Shows `next` in this call, or once, when the component of every screen that it opens is there. */
   function show(next) {
+    // A loader can change `held.next`, so nothing below uses `next` again.
     const held = { next, open: false };
     waiting = held;
-    // The last navigation owns the history. One that a loader made is later than this one.
-    const owns = () => waiting === held && !regrouped();
+    moves++;
+    const owns = owner();
     const there = new Set(visitsOf(current).map(({ key }) => key));
     const needed = new Set();
     for (const { key, entry } of visitsOf(next)) {
@@ -263,17 +295,26 @@ export function createRouter(entries, options = {}) {
       if (!owns()) return;
       if (load) needed.add(load);
     }
-    if (!needed.size) return commit(next);
+    // At once, or an empty screen asks again now, and does not wait for the new one.
+    if (!needed.size) take(held);
+    fill();
+    if (!needed.size) return draw();
+    if (!owns()) return;
     held.open = true;
     Promise.resolve().then(() => (held.open = false));
     const all = Array.from(needed, (load) =>
       load.catch((error) => {
         if (!owns()) return;
+        moves++;
         waiting = undefined;
         fail(load, error);
       }),
     );
-    Promise.all(all).then(() => owns() && commit(held.next));
+    Promise.all(all).then(() => {
+      if (!owns()) return;
+      take(held);
+      draw();
+    });
   }
 
   /**
@@ -314,10 +355,10 @@ export function createRouter(entries, options = {}) {
   }
 
   function connect(setScreens) {
-    publish = setScreens;
     const unsubscribe = subscribeScreenGroup(changeGroup);
     const before = shown;
     shown = now();
+    publish = setScreens;
     setScreens(shown.screens);
     if (before && before !== shown) state.notify();
     return () => {
@@ -327,23 +368,25 @@ export function createRouter(entries, options = {}) {
   }
 
   function navigate(type, path, { params, search, transition } = {}) {
+    const entry = config.entryMap[path];
+    if (!entry) throw new RangeError(`Unknown route "${path}"`);
+    // Before the history is read: a getter of the app runs here.
+    const screen = visit(
+      String(sequence++),
+      entry,
+      Object.freeze({ ...params }),
+      Object.freeze({ ...entry.defaultSearch, ...search }),
+      transition,
+      hidesTabBar(entry),
+    );
     change((history) => {
       const { group, tabs, screens } = history;
-      const entry = config.entryMap[path];
-      if (!entry) throw new RangeError(`Unknown route "${path}"`);
       if (entry.group && entry.group !== group) throw new RangeError(`Inactive screen group "${entry.group}"`);
       if (tabs) validateTab(tabs, path);
       for (const name of Object.keys(entry.defaultParams)) {
-        if (typeof params?.[name] !== 'string') throw new TypeError(`Missing string parameter "${name}" for ${path}`);
+        if (typeof screen.route.params[name] !== 'string')
+          throw new TypeError(`Missing string parameter "${name}" for ${path}`);
       }
-      const screen = visit(
-        String(sequence++),
-        entry,
-        Object.freeze({ ...params }),
-        Object.freeze({ ...entry.defaultSearch, ...search }),
-        transition,
-        hidesTabBar(entry),
-      );
       if (!tabs && groups.has(group) && screens[0].entry.path === NOT_FOUND_SCREEN) return open(group, screen);
       return reduce(history, { type, screen });
     });
@@ -354,11 +397,11 @@ export function createRouter(entries, options = {}) {
   function setGuards(key, change) {
     const visit = findVisit(key);
     if (!visit) return;
-    const guards = change(visit.guards ?? []);
-    const hold = (screen) => (screen.key === key ? { ...screen, guards, preventDismiss: guards.length > 0 } : screen);
-    // Also in the history that waits, which has this screen under the next one.
-    if (waiting) waiting.next = mapVisits(waiting.next, hold);
-    put(mapVisits(current, hold));
+    const before = visit.guards ?? [];
+    const guards = change(before);
+    // Ended before.
+    if (guards.length === before.length) return;
+    remake((screen) => screen.key === key, { guards, preventDismiss: guards.length > 0 });
   }
 
   /** Keeps the visit `key` when the user goes back natively, until the returned call. The app's own `pop` still works. */

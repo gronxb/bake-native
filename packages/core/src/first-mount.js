@@ -2,11 +2,13 @@
 // app is mounted once, with its content, and not before with a hole in it.
 
 let handedOver;
+// The last root. Another one takes its place, also while it waits.
+let latest;
 
 /**
- * Hands over what the first mount waits for. `load()` is asked at the mount and gives `{ what, ready }`: a promise and
- * its name for messages, and `end()` when nobody waits for it any more. It gives nothing when all is there. The last
- * one handed over counts.
+ * Hands over what the first mount waits for. `load()` gives nothing when all is there. Otherwise it gives
+ * `{ what, ready }`: a promise and its name for messages. When the promise is there, `load()` is asked again.
+ * `end()`, if given, is called when nobody waits any more before that. The last one handed over counts.
  */
 export function beforeFirstMount(load) {
   handedOver = load;
@@ -23,30 +25,48 @@ export function createFirstMount(mount) {
   let wait;
   let state = 'waiting';
 
+  function endWait() {
+    const ended = wait;
+    wait = undefined;
+    ended?.end?.();
+  }
+
   function start() {
-    if (state === 'cancelled') return;
+    if (state !== 'waiting') return;
     // Taken out: another root does not wait for it.
     load = handedOver ?? load;
     handedOver = undefined;
     // The last start owns the mount. An older one mounts and reports nothing.
     const own = ++turn;
-    wait?.end?.();
-    wait = load?.();
-    if (report) report.waitsFor = wait?.what;
-    if (!wait) {
+    endWait();
+    const next = load?.();
+    // `load` calls code of the app, which can start this root again or end it.
+    if (own !== turn) {
+      if (next !== wait) next?.end?.();
+      return;
+    }
+    wait = next;
+    if (report) report.waitsFor = next?.what;
+    if (!next) {
       state = 'mounted';
       return mount();
     }
-    const done = wait.ready.then(
-      () => own === turn && start(),
+    const done = next.ready.then(
+      () => {
+        if (own !== turn) return;
+        wait = undefined;
+        start();
+      },
       (error) => {
-        if (own === turn) throw error;
+        if (own !== turn) return;
+        wait = undefined;
+        throw error;
       },
     );
     if (report) done.catch((error) => (report.error = error));
   }
 
-  return {
+  const root = {
     start,
     get mounted() {
       return state === 'mounted';
@@ -55,9 +75,11 @@ export function createFirstMount(mount) {
     cancel() {
       if (state !== 'waiting') return false;
       turn++;
-      wait?.end?.();
       state = 'cancelled';
+      endWait();
       return true;
     },
   };
+  latest?.cancel();
+  return (latest = root);
 }

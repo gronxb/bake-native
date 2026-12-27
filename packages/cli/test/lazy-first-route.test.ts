@@ -11,6 +11,8 @@ const NAMED = `import('./About').then((m) => ({ default: m.About }))`;
 const READY = {
   'the default export': `() => import('./About')`,
   'a named export': `() => ${NAMED}`,
+  // As in the guide.
+  'the component of a named export': `() => import('./About').then((file) => file.About)`,
   'an async function': `async () => { await null; return ${NAMED}; }`,
 };
 const NOT_READY = {

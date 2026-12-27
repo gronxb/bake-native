@@ -6,6 +6,8 @@ import { app, build, open, RENDERERS, type Renderer } from './built-app.ts';
 const LOADERS = {
   'the default export': `() => import('./About')`,
   'a named export': `() => import('./About').then((m) => ({ default: m.About }))`,
+  // As in the guide.
+  'the component of a named export': `() => import('./About').then((file) => file.About)`,
 };
 
 function source(renderer: Renderer, loader: string): Record<'App' | 'About', string> {
