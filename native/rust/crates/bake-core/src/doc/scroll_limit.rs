@@ -20,7 +20,7 @@ pub(super) struct ScrollMove {
 fn limited(offset: f32, old: f32, new: f32, pixel: f32) -> f32 {
     // The other end is the start now, and a finger that held the content past an end does not hold it there.
     if new < 0. && old >= 0. || new > 0. && old < 0. {
-        return start_of(new);
+        return if old.is_finite() && old != 0. { offset.clamp(0., new.abs()) } else { start_of(new) }; // PLANTED FAULT
     }
     let was_inside = (0.0..=old.abs() + pixel).contains(&offset);
     if !was_inside && start_of(new) == start_of(old) {
