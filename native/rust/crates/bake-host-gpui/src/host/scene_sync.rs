@@ -18,6 +18,12 @@ use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState, SlotEvent};
 
 use super::BakeDesktopHost;
 
+#[cfg(test)]
+thread_local! {
+    /// How often a host of this thread looked at all its lists. It does that after each of its commits.
+    pub(in crate::host) static LIST_WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl BakeDesktopHost {
     fn viewport_changed(&self, w: f32, h: f32, dpr: f32) -> bool {
         (self.doc.viewport_w - w).abs() > 0.5
@@ -157,6 +163,8 @@ impl BakeDesktopHost {
     /// and virtual content size back to `bake-core`, and dispatch any `(Bind | Unbind)` events.
     /// Returns `true` if any slot event mutated the JS document and requires another commit pass.
     pub fn sync_virtual_lists(&mut self) -> bool {
+        #[cfg(test)]
+        LIST_WALKS.set(LIST_WALKS.get() + 1);
         unsafe fn collect_lists(
             node: *mut Node,
             host: &mut crate::native_host::GpuiNativeHost,

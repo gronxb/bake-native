@@ -1,7 +1,10 @@
 //! `scroll` tells the app of each offset that changed, whoever changed it, once per drawn frame.
-//! The root is smaller than the window and does not start at its corner.
+//! The root does not start at the corner of the window, and the scroller not at the corner of the root.
 use super::*;
-use bake_core::style_keys::{BAKE_LIST_FLAG_STICKY_BOTTOM, HANDLER_LAYOUT, HANDLER_SCROLL, StyleKey};
+use crate::host::scene_sync::LIST_WALKS;
+use bake_core::style_keys::{
+    BAKE_LIST_FLAG_INVERTED, BAKE_LIST_FLAG_STICKY_BOTTOM, HANDLER_LAYOUT, HANDLER_LIST_BIND_ONLY, HANDLER_SCROLL, StyleKey,
+};
 use bake_core::tags::Tag;
 
 const KINDS: [Tag; 2] = [Tag::ScrollView, Tag::List];
@@ -9,6 +12,7 @@ const KINDS: [Tag; 2] = [Tag::ScrollView, Tag::List];
 /// 150 px that show ten rows of 50 px. An event of a list also has the height of its content, and whether it is at its end.
 fn boot(kind: Tag, flags: u32) -> BakeDesktopHost {
     let mut host = BakeDesktopHost::new(400., 600., 1.);
+    host.set_root_window_origin(60., 90.);
     load(&mut host, kind, flags);
     for _ in 0..3 {
         frame(&mut host);
@@ -224,14 +228,14 @@ fn a_handler_that_scrolls_gets_one_event_per_frame() {
         eval(&host, "onScroll = function (y) { __bn.scrollTo(scroll, 0, y + 10, false); }; onScroll(0)");
         for y in [10, 20, 30, 40] {
             assert!(host.has_pending_rafs(), "{kind:?}: {y}");
-            let events = frame(&mut host);
-            assert_eq!(events.len(), 1, "{kind:?}: {events:?}");
-            assert!(events[0].starts_with(&format!("0 {y}")), "{kind:?}: {events:?}");
+            let expected = if kind == Tag::List { format!("0 {y} of 500 end false") } else { format!("0 {y}") };
+            assert_eq!(frame(&mut host), [expected], "{kind:?}");
         }
     }
 }
 
-/// A baked page can scroll before its app runs, and is drawn then.
+/// A baked page can scroll before its app runs, and is drawn then. The node has no handler: `element.scrollTop` of a
+/// `ScrollView` comes from this event, so JavaScript hears of it also then.
 #[test]
 fn a_scroll_before_the_runtime_is_told_when_it_is_there() {
     let mut host = BakeDesktopHost::new(400., 600., 1.);
@@ -323,9 +327,195 @@ fn an_app_that_hears_of_a_scroll_and_changes_nothing_costs_no_other_frame() {
         for step in 1..=5 {
             eval(&host, &format!("__bn.scrollTo(scroll, 0, {}, false)", step * 10));
             assert!(!turn(&mut host, 400.).1, "{kind:?}: step {step}");
+            assert!(!host.has_pending_rafs(), "{kind:?}: step {step}: no frame waits");
         }
         let before = host.logs().len();
         eval(&host, "console.log('heard ' + heard)");
         assert_eq!(host.logs()[before].1, "heard 5", "SETUP: {kind:?}");
     }
+}
+
+/// Two scrollers, one below the other: `a` at (30, 40) and `b` at (30, 190), each 200 x 150.
+fn boot_two(kind: Tag) -> BakeDesktopHost {
+    let mut host = BakeDesktopHost::new(400., 600., 1.);
+    host.set_root_window_origin(60., 90.);
+    host.load_stylesheet("body { margin: 0 }");
+    let js = format!(
+        "var root = __bn.root(), page = __bn.create({view}), names = {{}};
+        var heard = {{ a: function () {{}}, b: function () {{}} }};
+        __bn.attr(page, 'style', 'width: 200px; margin: 40px 0 0 30px');
+        function scroller(name) {{
+            var scroll = __bn.create({kind});
+            __bn.attr(scroll, 'style', 'flex-shrink: 0; width: 200px; height: 150px');
+            if ({list}) {{
+                __bn.style(scroll, {height}, 50, 0);
+                __bn.style(scroll, {count}, 10, 0);
+            }}
+            for (var i = 0; i < 10; i++) {{
+                var row = __bn.create({view});
+                __bn.attr(row, 'style', 'width: 200px; height: 50px; flex-shrink: 0');
+                __bn.insert(scroll, row, null);
+            }}
+            __bn.insert(page, scroll, null);
+            __bn.handlers(scroll, {HANDLER_SCROLL});
+            names[__bn.key(scroll)] = name;
+            return scroll;
+        }}
+        var a = scroller('a'), b = scroller('b');
+        __bn.insert(root, page, null);
+        __bnDispatch = function (key, type, n, extra) {{
+            if (type !== 'scroll') return 0;
+            console.log(names[key] + ' ' + extra.y + ({list} ? ' end ' + extra.isAtEnd : ''));
+            heard[names[key]](extra.y);
+            return 1;
+        }};
+        __bn.commit();",
+        view = Tag::View as u32,
+        kind = kind as u32,
+        list = kind == Tag::List,
+        count = StyleKey::ListItemCount as u32,
+        height = StyleKey::ListItemHeight as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "two.js").unwrap();
+    for _ in 0..3 {
+        frame(&mut host);
+    }
+    assert!(!host.has_pending_rafs(), "SETUP: the page is still");
+    host
+}
+
+/// The wheel moves `a` to 10 and `b` to 30 in one frame.
+fn wheel_both(host: &mut BakeDesktopHost) {
+    assert!(host.handle_scroll(100., 100., 0., 10.), "SETUP: a");
+    assert!(host.handle_scroll(100., 250., 0., 30.), "SETUP: b");
+}
+
+/// Chromium 159.0.8154.6, where `b` waits at 30 and the handler of `a` scrolls it to 350: `a 10` and `b 350` in this frame,
+/// `b 350` once more in the next one. An event has the values of now, and all of them from the same offset.
+#[test]
+fn a_handler_that_scrolls_a_waiting_scroller_changes_all_of_its_event() {
+    for (kind, first, second) in [
+        (Tag::ScrollView, ["a 10", "b 350"], "b 350"),
+        (Tag::List, ["a 10 end false", "b 350 end true"], "b 350 end true"),
+    ] {
+        let mut host = boot_two(kind);
+        eval(&host, "heard.a = function () { heard.a = function () {}; __bn.scrollTo(b, 0, 350, false); }");
+        wheel_both(&mut host);
+        assert_eq!(frame(&mut host), first, "{kind:?}");
+        assert_eq!(frame(&mut host), [second], "{kind:?}: a frame later");
+        assert_eq!(frame(&mut host), [""; 0], "{kind:?}: two frames later");
+    }
+}
+
+/// Its id is no node of the page any more when its turn comes.
+#[test]
+fn a_handler_that_removes_a_waiting_scroller_takes_its_event_away() {
+    for (kind, first) in [(Tag::ScrollView, "a 10"), (Tag::List, "a 10 end false")] {
+        let mut host = boot_two(kind);
+        eval(&host, "heard.a = function () { __bn.remove(page, b); __bn.commit(); }");
+        wheel_both(&mut host);
+        assert_eq!(frame(&mut host), [first], "{kind:?}");
+        assert_eq!(frame(&mut host), [""; 0], "{kind:?}: a frame later");
+    }
+}
+
+/// Chromium 159.0.8154.6 sends one event, with 0, for a box that was scrolled and has no scroll box when the frame comes:
+/// `display: none` on it or on its parent, `overflow: visible` and `overflow: clip`. With `overflow: hidden` it has one.
+/// The box stands where it was when it is back.
+#[test]
+fn a_box_that_goes_after_a_scroll_tells_that_it_has_no_offset() {
+    const PAGE: &str = "width: 200px; margin: 40px 0 0 30px";
+    let page = |css: &str| format!("__bn.attr(page, 'style', '{css}'); __bn.commit()");
+    let own = |css: &str| {
+        format!("__bn.attr(scroll, 'style', 'flex-shrink: 0; width: 200px; height: 150px; {css}'); __bn.commit()")
+    };
+    let hidden = "display: none";
+    let list = ["0 0 of 0 end true", "0 15 of 500 end false"];
+    for (kind, shown, away, back, [told, after]) in [
+        (Tag::ScrollView, own(""), own(hidden), own(""), ["0 0", "0 15"]),
+        (Tag::ScrollView, own(""), page(hidden), page(PAGE), ["0 0", "0 15"]),
+        (Tag::List, own(""), own(hidden), own(""), list),
+        (Tag::List, own(""), page(hidden), page(PAGE), list),
+        (Tag::View, own("overflow: auto"), own("overflow: visible"), own("overflow: auto"), ["0 0", "0 15"]),
+        (Tag::View, own("overflow: auto"), own("overflow: clip"), own("overflow: auto"), ["0 0", "0 15"]),
+        (Tag::View, own("overflow: auto"), own("overflow: hidden"), own("overflow: auto"), ["0 10", "0 15"]),
+    ] {
+        let mut host = boot(kind, 0);
+        eval(&host, &shown);
+        assert_eq!(frame(&mut host), [""; 0], "SETUP: {kind:?}");
+        assert!(host.handle_scroll(100., 100., 0., 10.), "SETUP: {kind:?}");
+        eval(&host, &away);
+        assert_eq!(frame(&mut host), [told], "{kind:?}: {away}");
+        assert_eq!(frame(&mut host), [""; 0], "{kind:?}: {away}: a frame later");
+        eval(&host, &back);
+        for _ in 0..2 {
+            assert_eq!(frame(&mut host), [""; 0], "{kind:?}: {back}");
+        }
+        assert!(host.handle_scroll(100., 100., 0., 5.), "{kind:?}: it scrolls again");
+        assert_eq!(frame(&mut host), [after], "{kind:?}: {back}: it stood where it was");
+    }
+}
+
+/// Chromium 159.0.8154.6, for a wheel and for the app: `scroll` with 10, the callback, which reads 10 and scrolls to 20, and
+/// `scroll` with 20 in the next frame.
+#[test]
+fn an_app_hears_of_a_scroll_before_its_animation_frame() {
+    for (kind, ten, twenty) in [
+        (Tag::ScrollView, "0 10", "0 20"),
+        (Tag::List, "0 10 of 500 end false", "0 20 of 500 end false"),
+    ] {
+        for wheel in [true, false] {
+            let mut host = boot(kind, 0);
+            eval(
+                &host,
+                "requestAnimationFrame(function () { console.log('callback'); __bn.scrollTo(scroll, 0, 20, false); })",
+            );
+            if wheel {
+                assert!(host.handle_scroll(100., 100., 0., 10.));
+            } else {
+                eval(&host, "__bn.scrollTo(scroll, 0, 10, false)");
+            }
+            assert_eq!(frame(&mut host), [ten, "callback"], "{kind:?}, wheel: {wheel}");
+            assert_eq!(frame(&mut host), [twenty], "{kind:?}, wheel: {wheel}: a frame later");
+            assert_eq!(frame(&mut host), [""; 0], "{kind:?}, wheel: {wheel}: two frames later");
+        }
+    }
+}
+
+/// The host commits and looks at every list again after it told the app. A list whose rows alone are heard of, or
+/// nothing, needs no second commit.
+#[test]
+fn a_list_without_a_scroll_handler_costs_no_second_commit() {
+    let walks = |host: &mut BakeDesktopHost| {
+        let before = LIST_WALKS.get();
+        let events = frame(host).len();
+        (events, LIST_WALKS.get() - before)
+    };
+    for (mask, tells) in [(HANDLER_SCROLL, true), (HANDLER_SCROLL | HANDLER_LIST_BIND_ONLY, false), (0, false)] {
+        let mut host = boot(Tag::List, 0);
+        eval(&host, &format!("__bn.handlers(scroll, {mask}); __bn.commit()"));
+        frame(&mut host);
+        assert_eq!(walks(&mut host), (0, 1), "SETUP: {mask}: a still page");
+        assert!(host.handle_scroll(100., 100., 0., 10.), "SETUP: {mask}");
+        assert_eq!(walks(&mut host), if tells { (1, 2) } else { (0, 1) }, "{mask}");
+    }
+}
+
+/// The wheel and the app move the same scroller before one frame. The app was last.
+#[test]
+fn a_wheel_and_then_the_app_in_one_frame_are_one_event() {
+    for (kind, expected) in [(Tag::ScrollView, "0 100"), (Tag::List, "0 100 of 500 end false")] {
+        let mut host = boot(kind, 0);
+        assert!(host.handle_scroll(100., 100., 0., 10.));
+        assert_event(&mut host, "__bn.scrollTo(scroll, 0, 100, false)", expected);
+    }
+}
+
+/// An inverted list starts at its end, and its offset counts from the top like that of the others.
+#[test]
+fn an_inverted_list_tells_the_offset_from_its_top() {
+    let mut host = boot(Tag::List, BAKE_LIST_FLAG_INVERTED);
+    assert!(host.handle_scroll(100., 100., 0., -100.));
+    assert_eq!(frame(&mut host), ["0 250 of 500 end false"]);
+    assert_event(&mut host, "__bn.scrollTo(scroll, 0, 350, false)", "0 350 of 500 end true");
 }
