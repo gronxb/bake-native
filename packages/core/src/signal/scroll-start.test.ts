@@ -171,11 +171,14 @@ function bordered(rtl: boolean, sizes: number[], id: number, at: string) {
     const size = sizes[i]!;
     return { x: rtl ? 190 - before - size : 10 + before, y: 20 + before, width: size, height: size };
   };
-  host.offsetMetrics = () => ({ clientLeft: 10, clientTop: 20, clientWidth: 180, clientHeight: 170 });
+  // No native host has it.
+  delete host.offsetMetrics;
   host.scrollSize = () => ({ width: all, height: all, x: 0, y: 0, ...(rtl && { left: 180 - all }) });
   host.computedStyle = (handle: unknown, property: string) => {
     if (property === 'direction') return rtl ? 'rtl' : 'ltr';
-    return property.startsWith('overflow-') && isBox(handle) ? 'scroll' : '';
+    if (!isBox(handle)) return '';
+    if (/^border-.*-width$/.test(property)) return property === 'border-top-width' ? '20px' : '10px';
+    return property.startsWith('overflow-') ? 'scroll' : '';
   };
   const session: any = createSignalSession(host);
   const commands: any[] = [1, 2, 3, 4].flatMap((item) => [

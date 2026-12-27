@@ -157,3 +157,20 @@ test.each([
   });
   expect(onEndReached).not.toHaveBeenCalled();
 });
+
+// On the web a row can tell its box before the container does, and a row further on can scroll in between.
+test.each(['ltr', 'rtl'])('scrollToLocation works before the content container told its width, %s', (direction) => {
+  const { root, commands, scrollTo } = mount(direction);
+  const ref = createRef<SectionListHandle>();
+  const sections = [{ data: [1, 2, 3] }];
+  const contentContainerStyle = { paddingTop: 1 };
+  root.render(
+    () => h(SectionList, { ref, horizontal: true, sections, renderItem: () => h('span'), contentContainerStyle }),
+    {},
+  );
+  const layouts = commands.filter((c) => /layout/i.test(c.type) && c.listener).map((c) => c.listener.id);
+  const lefts = direction === 'rtl' ? [400, 300, 0] : [0, 200, 300];
+  [200, 100, 300].forEach((width, i) => root.dispatchEvent(layouts[i + 1], { x: lefts[i], y: 0, width, height: 40 }));
+  ref.current!.scrollToLocation({ sectionIndex: 0, itemIndex: 2, animated: false });
+  expect(scrollTo.mock.lastCall![0].left).toBe(direction === 'rtl' ? -300 : 300);
+});

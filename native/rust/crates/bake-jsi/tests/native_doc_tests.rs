@@ -1106,3 +1106,55 @@ fn an_element_tells_the_offset_of_the_document() {
     }
     eval(&rt, r#"if (read(last) !== "70/80") throw Error("the finger: " + read(last));"#);
 }
+
+/// `scrollIntoView` of packages/core over the bridge of an app, so it has nothing that only a mock of the bridge gives.
+/// The box has 200 by 200 px with a border of 20 px at its top and 10 px at the other sides. Chromium 159.0.8154.6.
+#[test]
+fn scroll_into_view_keeps_an_item_inside_the_border() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    let module = |source: &str| {
+        let lines = source.lines().filter(|line| !line.starts_with("import "));
+        lines.map(|line| line.strip_prefix("export ").unwrap_or(line)).collect::<Vec<_>>().join("\n")
+    };
+    eval(&rt, &format!(
+        "{}\n{}\nglobalThis.commandsOf = createElementCommands;",
+        module(include_str!("../../../../../packages/core/src/signal/geometry.js")),
+        module(include_str!("../../../../../packages/core/src/signal/element-commands.js")),
+    ));
+    eval(
+        &rt,
+        r#"
+        var b = __bn, wrong = [];
+        var BOX = "width:200px;height:200px;flex-shrink:0;overflow:scroll;border:10px solid red;";
+        function rows(what, style, item, read, wants) {
+            var nodes = new Map(), box = { id: 1, handle: b.create(0), parent: null };
+            nodes.set(1, box);
+            b.attr(box.handle, "style", BOX + style);
+            [300, 100, 300].forEach(function (size, i) {
+                var rec = { id: i + 2, handle: b.create(0), parent: box };
+                nodes.set(rec.id, rec);
+                b.attr(rec.handle, "style", "flex-shrink:0;" + item(size));
+                b.insert(box.handle, rec.handle);
+            });
+            b.insert(b.root(), box.handle);
+            b.commit();
+            var commands = commandsOf({ bn: b, nodes: nodes, byKey: new Map(), rootRec: null, scheduleDirectCommit: function () { b.commit(); } });
+            wants.forEach(function (want) {
+                b.scrollTo(box.handle, 0, 0, false);
+                commands.scrollIntoView(want[0], { block: want[1], inline: want[1] });
+                var is = read(b.scrollSize(box.handle));
+                if (is !== want[2]) wrong.push(what + ", item " + want[0] + " " + want[1] + ": " + is + ", Chromium " + want[2]);
+            });
+        }
+        rows("down", "border-top-width:20px", function (size) { return "width:50px;height:" + size + "px"; },
+            function (s) { return s.y; }, [[3, "start", 300], [3, "end", 230], [4, "end", 530], [4, "nearest", 400]]);
+        rows("right-to-left", "flex-direction:row;direction:rtl", function (size) { return "height:50px;width:" + size + "px"; },
+            function (s) { return s.x; }, [[3, "start", -300], [3, "end", -220], [4, "end", -520], [4, "nearest", -400]]);
+        // A width in another unit, and one that the border style takes away.
+        rows("thin", "border-top-width:1.25em;font-size:16px;border-bottom-style:none", function (size) { return "width:50px;height:" + size + "px"; },
+            function (s) { return s.y; }, [[4, "end", 520]]);
+        if (wrong.length) throw Error(wrong.length + " of 9:\n" + wrong.join("\n"));
+    "#,
+    );
+}
