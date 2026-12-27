@@ -1,5 +1,5 @@
 //! The conditions of `@supports` that native answers: `(-bake-native: true)` and a probe of
-//! `backdrop-filter`, alone, behind `not` or joined.
+//! `backdrop-filter`, alone or behind `not`.
 
 use crate::properties::{self, Prop};
 use crate::text;
@@ -33,64 +33,36 @@ fn after_not(query: &str) -> Option<&str> {
 /// Brackets around a condition, as Tailwind writes them in development, do not change its answer.
 pub(crate) fn native_gate(condition: &str) -> Option<bool> {
     let condition = text::lower(condition);
-    let query = text::trim(&condition);
+    let mut query = text::trim(&condition);
     // A browser reads `not(` as a function. This one spelling was always taken as web only.
     if let Some(rest) = query.strip_prefix("not(")
         && rest.chars().filter(|c| !c.is_whitespace()).eq("-bake-native:true)".chars())
     {
         return Some(false);
     }
-    answer(query)
-}
-
-/// `not (a)`, `(a)`, `(a) and (b)` or `(a) or (b)`: an answer only when every part has one.
-fn answer(query: &str) -> Option<bool> {
-    if let Some(rest) = after_not(query) {
-        return in_brackets(rest).and_then(part).map(|yes| !yes);
-    }
-    let mut rest = query;
-    let mut joined_by: Option<&str> = None;
-    let mut whole: Option<bool> = None;
+    let mut wanted = true;
     loop {
-        let close = rest.starts_with('(').then(|| text::matching_paren(rest.as_bytes(), 0))??;
-        let next = part(text::trim(&rest[1..close]))?;
-        whole = Some(match (whole, joined_by) {
-            (Some(yes), Some("and")) => yes && next,
-            (Some(yes), _) => yes || next,
-            (None, _) => next,
-        });
-        rest = text::trim(&rest[close + 1..]);
-        if rest.is_empty() {
-            return whole;
+        if let Some(rest) = after_not(query) {
+            wanted = !wanted;
+            query = rest;
         }
-        let word = ["and", "or"].into_iter().find(|word| {
-            rest.strip_prefix(*word).is_some_and(|after| after.starts_with(char::is_whitespace))
-        })?;
-        // `and` beside `or` needs brackets.
-        if joined_by.is_some_and(|before| before != word) {
-            return None;
+        query = in_brackets(query)?;
+        if !query.starts_with('(') && after_not(query).is_none() {
+            break;
         }
-        joined_by = Some(word);
-        rest = text::trim(&rest[word.len()..]);
     }
-}
-
-/// What is between two brackets: a condition again, or a declaration.
-fn part(inner: &str) -> Option<bool> {
-    if inner.starts_with('(') || after_not(inner).is_some() {
-        return answer(inner);
-    }
-    let (name, value) = inner.split_once(':')?;
+    let (name, value) = query.split_once(':')?;
     let value = text::trim(value);
-    match text::trim(name) {
-        "-bake-native" if value == "true" => Some(true),
+    let supported = match text::trim(name) {
+        "-bake-native" if value == "true" => true,
         "backdrop-filter" | "-webkit-backdrop-filter" => {
             let probe = text::function(value)
                 .is_some_and(|(func, args)| func == "var" && args.trim().starts_with("--") && args.trim().len() > 2);
-            Some(probe || backdrop_supported(value))
+            probe || backdrop_supported(value)
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    Some(supported == wanted)
 }
 
 #[cfg(test)]
@@ -135,25 +107,6 @@ mod tests {
     }
 
     #[test]
-    fn a_joined_condition_has_an_answer_when_every_part_has_one() {
-        check(&[
-            // Tailwind writes this pair in production, with and without the outer brackets.
-            ("(-webkit-backdrop-filter: blur(4px)) or (backdrop-filter: blur(4px))", Some(true)),
-            ("((-webkit-backdrop-filter:var(--tw)) or (backdrop-filter:var(--tw)))", Some(true)),
-            ("(backdrop-filter: url(#f)) or (backdrop-filter: blur(1px))", Some(true)),
-            ("(backdrop-filter: blur(1px)) or (backdrop-filter: url(#f))", Some(true)),
-            ("(backdrop-filter: url(#f)) or (-webkit-backdrop-filter: url(#f))", Some(false)),
-            ("(-bake-native: true) and (backdrop-filter: blur(1px))", Some(true)),
-            ("(-bake-native: true)\nAND\n(backdrop-filter: url(#f))", Some(false)),
-            ("(not (-bake-native: true)) and (backdrop-filter: blur(1px))", Some(false)),
-            ("(not (-bake-native: true)) or (backdrop-filter: blur(1px))", Some(true)),
-            ("not ((-bake-native: true) and (backdrop-filter: blur(1px)))", Some(false)),
-            ("(backdrop-filter: none) and (-bake-native: true) and (backdrop-filter: url(#f))", Some(false)),
-            ("((backdrop-filter: url(#f)) or (-bake-native: true)) and (backdrop-filter: none)", Some(true)),
-        ]);
-    }
-
-    #[test]
     fn any_other_condition_has_no_answer() {
         let others = [
             "",
@@ -171,14 +124,7 @@ mod tests {
             "not (-bake-native: true) and (display: grid)",
             "((-bake-native: true) or (display: flex))",
             "(backdrop-filter: blur(1px)) and (display: grid)",
-            "(-bake-native: true) and (backdrop-filter: blur(1px)) or (backdrop-filter: none)",
-            "(-bake-native: true) and not (backdrop-filter: blur(1px))",
-            "not (-bake-native: true) or (-bake-native: true)",
-            "(-bake-native: true) and",
-            "(-bake-native: true) and()",
-            "(-bake-native: true) or(-bake-native: true)",
-            "(-bake-native: true) (-bake-native: true)",
-            "and (-bake-native: true)",
+            "(backdrop-filter: blur(1px)) or (backdrop-filter: url(#f))",
             "(-bake-native: true",
             "((-bake-native: true)",
             "(-bake-native: true))",

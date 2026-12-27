@@ -44,21 +44,6 @@ fn a_native_only_rule_is_applied() {
 }
 
 #[test]
-fn a_joined_condition_is_read_alike_by_the_check_and_the_cascade() {
-    let supported = "(-webkit-backdrop-filter: blur(4px)) or (backdrop-filter: blur(4px))";
-    let refused = "(not (-bake-native: true)) and (backdrop-filter: blur(4px))";
-    for (condition, applied) in [(supported, true), (refused, false)] {
-        for css in sheets(condition, "color: red") {
-            assert_eq!(color(&css) == rgb(255.0, 0.0, 0.0), applied, "{css}");
-        }
-        for css in sheets(condition, "vertical-align: baseline") {
-            let ids: Vec<_> = lint(&css).iter().map(|d| d.id).collect();
-            assert_eq!(ids, if applied { vec!["css-vertical-align"] } else { vec![] }, "{css}");
-        }
-    }
-}
-
-#[test]
 fn the_build_checks_what_native_applies() {
     let ids = |css: &str| lint(css).iter().map(|d| d.id).collect::<Vec<_>>();
     for condition in WEB_ONLY {
