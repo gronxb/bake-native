@@ -3,6 +3,7 @@
 use super::{Node, VisitEnv, VisitState, lifted_parent_offset};
 use bake_core::node::GeneratedKind;
 use bake_core::paint_effects::replay::{BorderPaint, PaintBackdrop, clip_box};
+use bake_core::style::Frame;
 use bake_host::paint::{DRAW_VIEW, IMAGE, TEXT};
 use crate::drawn_text::NotDrawn;
 use crate::native_host::{GpuiRetainedView, GpuiViewId};
