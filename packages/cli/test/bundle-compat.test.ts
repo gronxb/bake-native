@@ -421,14 +421,18 @@ const moduleBundle = () => bundleOf(SHARE, { modules: ['Share'], views: { Video:
 
 test('release check: first-party modules and native views the package compiles in (provides.modules / views)', () => {
   const bundle = moduleBundle();
-  // bake package records the modules and views of the bundle it packages: that bundle fits.
+  // Every host has the built-in modules, so every package provides all of them.
   const pkg = packageManifest(config(SHARE), bundle);
-  assert.deepEqual(pkg.provides.modules, ['Share']);
+  assert.deepEqual(pkg.provides.modules, ['Clipboard', 'Linking', 'Share']);
   assert.deepEqual(pkg.provides.views, { Video: VIDEO });
   assert.deepEqual(releaseCheck(bundle, pkg), { ok: true, reasons: [] });
-  // A host packaged from a bundle without them: the module and the view are missing.
+  // A view that is in the binary and that the packaged bundle does not render: an update can render it.
+  const linked = packageManifest(config(SHARE), ABI, undefined, { Video: VIDEO });
+  assert.deepEqual(linked.provides.views, { Video: VIDEO });
+  assert.deepEqual(releaseCheck(bundle, linked), { ok: true, reasons: [] });
+  // A shipped package without them, as an older bake made it: the module and the view are missing.
   const bare = packageManifest(config(SHARE), ABI);
-  assert.deepEqual(bare.provides.modules, []);
+  bare.provides.modules = [];
   assert.deepEqual(releaseCheck(bundle, bare).reasons, [
     "module `Share`: the package does not include it (repackage the app with this bundle's bake)",
     "view `Video`: the package does not include it (rebuild the app's host with this bundle's bake)",
@@ -479,7 +483,6 @@ test('bake release check CLI on Android: --against an AAR or APK reads assets/ba
   const missing = run('without.apk');
   assert.equal(missing.status, 1);
   assert.deepEqual(JSON.parse(missing.stdout).reasons, [
-    "module `Share`: the package does not include it (repackage the app with this bundle's bake)",
     "view `Video`: the package does not include it (rebuild the app's host with this bundle's bake)",
   ]);
   const none = run('empty.aar');
