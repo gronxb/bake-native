@@ -54,3 +54,22 @@ test(
     await expect(screen.getByText(isMobile(platform) ? 'Favorites 1' : 'Favorites 2')).toBeVisible();
   },
 );
+
+test(
+  'a screen with a hidden header opens, shows more and closes with its own button',
+  { tags: scenarioTags('screen-stack') },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'screen-stack');
+    await screen.getByText('Notes', { exact: true }).tap();
+    for (const closed of [1, 2]) {
+      await screen.getByText('Open the sketch', { exact: true }).tap();
+      await expect(screen.getByText('Sketch without a bar', { exact: true })).toBeVisible();
+      await expect(screen.getByTestId('colors'), 'a new sketch starts without them').toHaveCount(0);
+      await screen.getByText('Show the colors', { exact: true }).tap();
+      await expect(screen.getByText('Red', { exact: true })).toBeVisible();
+      await screen.getByText('Close sketch', { exact: true }).tap();
+      await expect(screen.getByText(`Notes closed ${closed}`, { exact: true })).toBeVisible();
+      await expect(screen.getByText('Sketch without a bar', { exact: true })).toBeHidden();
+    }
+  },
+);
