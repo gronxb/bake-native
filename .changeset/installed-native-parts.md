@@ -1,0 +1,12 @@
+---
+"bake-native": minor
+"@bake-native/core": minor
+---
+
+**Breaking change.** Every native module and view that the app has is now in the app, called or not. An over-the-air update brings JavaScript only, so it can call them later. Before, a build left out the ones that the code did not use yet.
+
+An iOS build now needs the usage text of every installed module. Without it the build stops and names the line to add to `bake.config.ts`, for example `permissions: { microphone: 'Record a voice note.' }`. Write `microphone: false` when the app will not ask for it. On Android the same case is a warning.
+
+An error in the native code of an installed module now stops the build before the app calls the module. `bake package ios` and `bake package spm` stop when the app has native views of its own, also when no screen shows them. On macOS and Windows the app's own copy of `Clipboard`, `Linking` or `Share` now replaces the built-in one, as on iOS and Android. A view in Rust or a module that the prebuilt desktop host cannot take stops `bake package`.
+
+Android apps get the `VIBRATE` permission with the built-in haptics, and `ACCESS_NETWORK_STATE` with the `Network` module. Neither shows a prompt.

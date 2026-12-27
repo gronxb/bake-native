@@ -8,16 +8,15 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FIRST_PARTY, addModules } from '@bake-native/codegen';
+import { addModules } from '@bake-native/codegen';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { GPUI_BUILTIN_METHODS, inspectDesktopCustomRequirements } from '../src/desktop-host-plan.ts';
+import { inspectDesktopCustomRequirements } from '../src/desktop-host-plan.ts';
 import { selectDesktopReferencedModules } from '../src/dev/desktop-runner.ts';
 import { packageManifest } from '../src/package.ts';
 import { bake, repo } from './native-link-support.ts';
@@ -138,16 +137,7 @@ describe('the prebuilt desktop hosts', () => {
 
 /** Clipboard, Linking and Share are in every host: each needs every member of their specs. */
 describe('the modules every host has', () => {
-  const sources = (dir: string) =>
-    readdirSync(join(repo, dir))
-      .filter((file) => file.endsWith('.swift'))
-      .map((file) => readFileSync(join(repo, dir, file), 'utf8'))
-      .join('\n');
   const hosts: Record<string, (member: string) => boolean> = {
-    ios: (
-      (text) => (m: string) =>
-        text.includes(`"${m}"`)
-    )(sources('native/uikit/Sources')),
     android: (
       (text) => (m: string) =>
         text.includes(`"${m}"`)
@@ -157,10 +147,6 @@ describe('the modules every host has', () => {
         'utf8',
       ),
     ),
-    desktop: (m) => {
-      const [name, member] = m.split('.') as [string, string];
-      return GPUI_BUILTIN_METHODS[name]!.has(member);
-    },
   };
   for (const [host, has] of Object.entries(hosts))
     test(`${host} has every member of Clipboard, Linking and Share`, () => {
@@ -169,8 +155,9 @@ describe('the modules every host has', () => {
     });
 
   test('a build unit names sources that exist', () => {
-    const units = Object.values(FIRST_PARTY).flatMap(({ name, build }: any) =>
-      [build.apple?.sources, build.android?.dir].filter(Boolean).map((path) => `${name}: ${path}`),
+    const support = JSON.parse(readFileSync(join(repo, 'packages/core/src/native-support.json'), 'utf8'));
+    const units = Object.entries<any>({ ...support.modules, ...support.views }).flatMap(([name, { build }]) =>
+      [build?.apple?.sources, build?.android?.dir].filter(Boolean).map((path) => `${name}: ${path}`),
     );
     expect(units.filter((u) => !existsSync(join(repo, u.split(': ')[1]!)))).toEqual([]);
   });

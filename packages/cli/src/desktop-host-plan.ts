@@ -107,23 +107,26 @@ export function inspectDesktopCustomRequirements({
 
   const linksDesktopCode = (modName: string) =>
     appModules.some((m) => m.kind !== 'view' && m.module === modName && targetFiles(m.files ?? [], target).length > 0);
-  // Detect calls to members of built-in modules not covered by GPUI's built-in subset (e.g. Linking.openSettings).
-  const extendedBuiltins = new Set<string>();
-  for (const key of Object.keys(manifest?.requires?.native ?? {})) {
-    const dot = key.indexOf('.');
-    if (dot <= 0) continue;
-    const modName = key.slice(0, dot);
-    const member = key.slice(dot + 1);
-    const builtinMembers = GPUI_BUILTIN_METHODS[modName];
-    if (builtinMembers && !builtinMembers.has(member)) {
-      extendedBuiltins.add(modName);
-    }
-  }
-  const allReferenced = new Set<string>([...requiredModules, ...optionalModules, ...extendedBuiltins]);
+  // A member of a built-in module that this host lacks: only the app's own copy could answer the call.
+  const beyondHost = new Set(
+    Object.keys(manifest?.requires?.native ?? {}).flatMap((key) => {
+      const [modName, member] = key.split('.', 2) as [string, string];
+      return member && GPUI_BUILTIN_METHODS[modName]?.has(member) === false ? [modName] : [];
+    }),
+  );
+  // Every module of the app is in the host, called or not: an update could not bring one later.
+  const linked = new Set<string>([
+    ...requiredModules,
+    ...optionalModules,
+    ...availablePlugins,
+    ...unsupportedByModule.keys(),
+    ...beyondHost,
+  ]);
 
-  for (const modName of [...allReferenced].sort()) {
-    if (GPUI_BUILTIN_MODULES.has(modName) && !extendedBuiltins.has(modName)) continue;
-    const isRequired = requiredModules.has(modName) || extendedBuiltins.has(modName);
+  for (const modName of [...linked].sort()) {
+    // Every host has the built-in modules. The app's own copy of one wins, as on iOS and Android.
+    if (GPUI_BUILTIN_MODULES.has(modName) && !availablePlugins.has(modName) && !beyondHost.has(modName)) continue;
+    const isRequired = requiredModules.has(modName) || beyondHost.has(modName);
     const hasPlugin = availablePlugins.has(modName);
     if (hasPlugin) {
       customModules.push(modName);
@@ -141,17 +144,12 @@ export function inspectDesktopCustomRequirements({
     }
   }
 
-  const usedViews = new Set(Object.keys(manifest?.requires?.views ?? {}));
   const customViewsFound: string[] = [];
   for (const view of customViews) {
     const hasRustDef = view.files.some(
       (f) => f.path.endsWith('.rs') && classify(f.path).role === 'impl' && desktopViewDefinition(f.text),
     );
-    if (!hasRustDef) continue;
-    // If manifest lists views, include only those used; if manifest omitted views, include any Rust desktop view.
-    if (usedViews.size === 0 || usedViews.has(view.viewName ?? view.name) || usedViews.has(view.name)) {
-      customViewsFound.push(view.viewName ?? view.name);
-    }
+    if (hasRustDef) customViewsFound.push(view.viewName ?? view.name);
   }
   customViewsFound.sort();
 
@@ -380,13 +378,13 @@ export function decideDesktopBuildMode({
       : '';
     if (!hostDirHasCargo) {
       throw new Error(
-        `${osLabel} packaging requires a Cargo host build because this app uses ${why}, ` +
+        `${osLabel} packaging requires a Cargo host build because this app has ${why}, ` +
           `but ${hostDir}/Cargo.toml is missing.${pluginHint} generate the host with \`pnpm create bake-app --targets ${target}\` ` +
           `and pass \`--bakenative <checkout>\`.`,
       );
     }
     throw new Error(
-      `${osLabel} packaging requires compiling a custom GPUI host because this app uses ${why}.${pluginHint} ` +
+      `${osLabel} packaging requires compiling a custom GPUI host because this app has ${why}.${pluginHint} ` +
         `pass \`--bakenative <checkout>\` pointing to a BakeNative source checkout with Rust and Hermes built, ` +
         `or remove those custom desktop native extensions to use the prebuilt ${toolchainPkg} host.`,
     );

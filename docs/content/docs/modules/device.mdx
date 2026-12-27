@@ -28,7 +28,7 @@ Call `await Network.getState()` for a single reading. Call the function returned
 Android checks whether the OS has validated internet access. Elsewhere `isInternetReachable` mirrors `isConnected`.
 
 <Callout title="Android network access">
-  Add `<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />` inside the `<manifest>` element of your app’s `AndroidManifest.xml`.
+  The build adds the `ACCESS_NETWORK_STATE` permission for this module. Android shows no prompt for it.
 </Callout>
 
 ## Notifications [#notifications]

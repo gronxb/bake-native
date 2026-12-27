@@ -11,12 +11,14 @@ import {
   appModules,
   appUnits,
   desktopPluginFiles,
+  specsSchema,
   targetFiles,
   targetNativeDeps,
   type AppModuleUnit,
   type ModuleSpec,
   type WindowsCrate,
 } from '@bake-native/codegen';
+import { memberSignatures } from '@bake-native/compiler';
 import type { DesktopTarget } from './desktop-host-plan.ts';
 import { execTool } from './tool-run.ts';
 
@@ -172,6 +174,18 @@ export function resolveDesktopPluginUnits(
     frameworks: (deps.all.apple?.frameworks ?? []) as string[],
     crates: (deps.all.windows?.crates ?? []) as WindowsCrate[],
   };
+}
+
+/** The member signatures of the modules a desktop host of this app has: `provides.native` of its package. */
+export function linkedMemberSignatures(root: string, target: DesktopTarget): Record<string, string> {
+  const specs = appModuleSpecs(root);
+  const linked = appModules(root)
+    .filter((m) => m.kind !== 'view' && m.platforms.includes(target))
+    .flatMap((m) => specs.get(m.module!) ?? []);
+  return memberSignatures(
+    specsSchema(linked),
+    linked.map((spec) => spec.name),
+  );
 }
 
 /** Compute the content fingerprint for the current desktop plugin modules without compiling. */

@@ -19,6 +19,8 @@ import type { IntlUse } from './build-checks.ts';
 import { buildAndroidIntlLibraries } from './android-intl-library.ts';
 import { packageRoot as here } from './toolchain.js';
 import { packageManifest } from './package.js';
+import { linkedViewSignatures, ownViewNames } from './build-modules.ts';
+import { appViews } from './build-plugins.ts';
 import { COMPAT } from './compat.js';
 import { materializeAppleRuntime } from './apple-runtime.ts';
 import type { PackageConfig } from './package.js';
@@ -60,7 +62,12 @@ export async function writeAppPackages(
     const t0 = performance.now();
     const bundleDir = join(opts.out, target);
     const bundleManifest = JSON.parse(readFileSync(join(bundleDir, 'manifest.json'), 'utf8'));
-    const manifest = packageManifest(pkg, bundleManifest, opts.permissions?.declared);
+    const manifest = packageManifest(
+      pkg,
+      bundleManifest,
+      opts.permissions?.declared,
+      linkedViewSignatures(opts.root, target),
+    );
     const outDir = join(opts.out, `${target}-package`);
     rmSync(outDir, { recursive: true, force: true });
     mkdirSync(outDir, { recursive: true });
@@ -97,14 +104,7 @@ export async function writeAppPackages(
       };
       continue;
     }
-    const views = Object.keys(bundleManifest.requires?.views ?? {});
-    // The view's JSI glue calls the core's C ABI and JSI, which the separate runtime framework a
-    // package links against keeps hidden (docs/design/native-views.md §6): refuse, do not ship a
-    // package whose views would be missing at run time.
-    if (views.length)
-      throw new Error(
-        `bake package ios: native views (${views.join(', ')}) are not packaged yet: the runtime framework does not export the C ABI their JSI glue calls. Instead: bake package spm --embed-runtime`,
-      );
+    refuseOwnViews('bake package ios', opts.root, target);
     const runtime = await applePackageRuntime(opts);
     const xcf = await buildPackageXCFramework({
       product: pkg.name,
@@ -118,7 +118,6 @@ export async function writeAppPackages(
       work: join(opts.root, '.bake/package', target),
       outDir,
       version: pkg.version,
-      modules: manifest.provides.modules,
     });
     writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
     const swiftPackage = join(outDir, 'Package.swift');
@@ -168,6 +167,19 @@ async function embeddedRuntimeNotices(slices: string[], product: string): Promis
   ];
 }
 
+/**
+ * A view's JSI glue calls the core's C ABI and JSI, which the runtime framework keeps hidden
+ * (docs/design/native-views.md §6). The package would miss the view, rendered now or by a later update.
+ */
+function refuseOwnViews(command: string, root: string, target: string) {
+  const views = ownViewNames(root, appViews(root), target);
+  if (views.length)
+    throw new Error(
+      `${command}: the app has native views (${views.join(', ')}), and a package cannot hold them yet. ` +
+        `An over-the-air update could not add them later either. Link the app into the host project with \`bake native link --target ${target}\`, or remove the views.`,
+    );
+}
+
 /** dist/<target>-spm for one built native target. */
 export async function packageXCFramework(opts: Record<string, any>, target: string, runtime: string) {
   const t0 = performance.now();
@@ -182,15 +194,13 @@ export async function packageXCFramework(opts: Record<string, any>, target: stri
   mkdirSync(spm, { recursive: true });
   const version = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')).version;
   const tools = opts.embedRuntime ? await runtimeTools() : null;
-  const bundleManifest = JSON.parse(readFileSync(join(opts.out, target, 'manifest.json'), 'utf8'));
+  refuseOwnViews('bake package spm', opts.root, target);
   await buildAppXCFramework({
     product,
     target,
     bundleDir: join(opts.out, target),
     runtime,
     version,
-    modules: bundleManifest.requires?.modules ?? [],
-    views: Object.keys(bundleManifest.requires?.views ?? {}),
     embedRuntime: tools?.stageRuntime,
     work: join(opts.root, '.bake/xcframework', target),
     outDir: spm,
