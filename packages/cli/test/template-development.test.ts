@@ -20,8 +20,8 @@ export default function App() ${renderer === 'react' ? `{ return (${jsx}); }` : 
 `;
       const css = await build(app(renderer, { 'src/styles.css': sheet }, source), renderer, mode, ['windows']);
       assert.match(css, /\.flex[^{]*\{\s*display:\s*flex/);
-      // The condition this test is about is in the sheet, as this mode writes it.
-      const condition = /@supports\s*(.*?)\s*\{/.exec(css)?.[1].replace(/\s/g, '');
+      // The condition of the preflight is in the sheet, as this mode writes it. Others stand before it.
+      const condition = /@supports([^{]*)\{\s*@layer preflight/.exec(css)?.[1].replace(/\s/g, '');
       assert.equal(condition, mode === 'development' ? '(not(-bake-native:true))' : 'not(-bake-native:true)');
     });
   }
