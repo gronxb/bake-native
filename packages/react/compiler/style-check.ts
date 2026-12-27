@@ -116,3 +116,20 @@ export function checkReactStyle(
     }
   }
 }
+
+/**
+ * The `style` prop of a component of the app. Its elements get the object as a value the build cannot follow, so
+ * the object is checked where it is written. Any other value of the prop is left to the component.
+ */
+export function checkComponentStyle(ctx: ReactStyleCheckContext, node: any): void {
+  const { scope, file, source, loc, report, styles } = ctx;
+  const reading = { resolve: (expr: any) => alternatives(expr, scope, new Set(), false), sides: scope.sides };
+  for (const val of alternatives(node, scope)) {
+    if (val?.type !== 'ObjectExpression') continue;
+    const css = styleCss(val, reading);
+    if (css) styles.push({ ...loc(file, source, val.start), css });
+    for (const err of inlineStyleIssues(val, reading)) {
+      report({ start: err.start || val.start }, err.id, err.message, err.subject);
+    }
+  }
+}

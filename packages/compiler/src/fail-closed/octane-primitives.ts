@@ -178,6 +178,8 @@ export function octanePrimitiveIssues(
   bakeTarget: string,
   addStyle: (slot: any) => void,
   addInlineStyle?: (slot: any, tag: string) => void,
+  /** The style of any other component. */
+  addComponentStyle?: (slot: any) => void,
 ): any[] {
   const components = new Map<string, string>();
   const styleOnlyComponents = new Map<string, string>();
@@ -220,7 +222,6 @@ export function octanePrimitiveIssues(
     const found = unusedPropIssue(tag, String(name));
     if (found) out.push({ ...found, start, tag, nth: 0 });
   };
-  if (components.size === 0 && styleOnlyComponents.size === 0 && imported.size === 0) return out;
   walkLive(
     program,
     (node) => {
@@ -251,7 +252,13 @@ export function octanePrimitiveIssues(
         return;
       }
       const tag = components.get(component.name);
-      if (!tag) return;
+      if (!tag) {
+        for (const entry of props.arguments[0].elements) {
+          const [op, key, value] = entry.elements;
+          if (lit(op) !== 'spread' && lit(key) === 'style') addComponentStyle?.(value);
+        }
+        return;
+      }
       const allowed =
         tag === 'Image'
           ? OCTANE_IMAGE_PROPS

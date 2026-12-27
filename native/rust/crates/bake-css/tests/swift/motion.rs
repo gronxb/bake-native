@@ -144,7 +144,7 @@ fn keyframe_animations() {
 fn keyframe_paint_properties() {
     let css = "@keyframes k { from { color: red; border-color: blue; outline-color: lime; box-shadow: 0 0 4px red; filter: blur(var(--b, 2px)) } }
 .a { color: black; --b: 3px; animation: k 1s }";
-    // The build refuses the filter only; the engine still reads it.
+    // The build refuses the filter only. The engine reads it, and no host draws it.
     assert_eq!(lint(css).iter().map(|d| d.id).collect::<Vec<_>>(), ["css-filter-function"]);
     let st = style(css, n("div").cls("a"));
     let f = &st.motion.animations[0].frames[0];

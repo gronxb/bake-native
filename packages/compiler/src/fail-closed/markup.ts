@@ -307,6 +307,19 @@ export function markupIssues(
       }
     }
   };
+  /**
+   * The `style` prop of a component of the app. Its elements get the object as a value the build cannot follow, so
+   * the object is checked where it is written. Any other value of the prop is left to the component.
+   */
+  const checkComponentStyle = (slot: any): void => {
+    if (target === 'web') return;
+    for (const val of follow(slot)) {
+      if (val?.type !== 'ObjectExpression') continue;
+      addStyle(val);
+      for (const finding of inlineStyleIssues(val, reading))
+        if (once(`${finding.start}:${finding.id}:${finding.subject}`)) out.push(finding);
+    }
+  };
   const inits = new Map<string, any>();
   const dead = deadBranches(program);
   walkLive(
@@ -568,7 +581,14 @@ export function markupIssues(
   out.push(
     ...(hostBindings.length ? elementRefIssues(program, dead, [], undefined, undefined, hostBindings) : []),
     ...(hasBakeList ? listIssues(program) : []),
-    ...octanePrimitiveIssues(program, dead, target, addStyle, (slot, tag) => checkInlineStyle(slot, tag, 0, false)),
+    ...octanePrimitiveIssues(
+      program,
+      dead,
+      target,
+      addStyle,
+      (slot, tag) => checkInlineStyle(slot, tag, 0, false),
+      checkComponentStyle,
+    ),
   );
   return { issues: out, styles: styles.filter(({ css, start }) => once(`${start}:${css}`)), events, views };
 }
