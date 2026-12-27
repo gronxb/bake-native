@@ -37,8 +37,19 @@ extension BakeUIKitHost {
 
   /// A part of a commit for `list` comes now. The others follow until `flushPendingListUpdates` has them all.
   func beginCommit(of list: BakeCollectionList) {
-    // That runs for any command, so the list does not wait for the next commit.
-    if list.beginCommit() { enqueueCommand {} }
+    if list.beginCommit() { closeListsLater() }
+  }
+
+  /// A commit closes its lists itself. One that ended before that must not leave a list waiting. When none waits, this
+  /// does nothing: a flush would measure rows that have the slots of others until their own commit.
+  private func closeListsLater() {
+    guard !listCloseScheduled else { return }
+    listCloseScheduled = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.listCloseScheduled = false
+      if self.trackedLists.allObjects.contains(where: { $0.metrics.inCommit }) { self.flushPendingListUpdates() }
+    }
   }
 
   func clearPendingListScrollTo(for list: BakeCollectionList) {

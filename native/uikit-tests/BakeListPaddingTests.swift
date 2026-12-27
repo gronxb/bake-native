@@ -383,7 +383,7 @@ final class BakeListPaddingTests: XCTestCase {
     )
     let mixes: [Mix] = [
       ("higher rows", [], false, nil, 10, 60, 420, 300),
-      ("at its end, a row in view grows and two come", [.dynamicHeight, .stickyToBottom], false, 8, 12, 50, 460, 310),
+      ("at its end, a row in view grows and two come", [.dynamicHeight, .stickyToBottom], false, 9, 12, 50, 460, 310),
       ("on its way to 420, a row in view grows and two come", .dynamicHeight, true, 5, 12, 50, 420, 310),
     ]
     for mix in mixes {
@@ -520,7 +520,7 @@ final class BakeListPaddingTests: XCTestCase {
       list.endCommit()
       XCTAssertFalse(list.metrics.inCommit, "\(rows) rows")
       list.setListConfig(itemCount: 10, itemHeight: 50)
-      list.frame.size.height = 200
+      list.applyFrame(CGRect(x: 40, y: 120, width: 200, height: 200))
       list.layoutIfNeeded()
       if rows > 0 { XCTAssertEqual(list.contentOffset.y, 300) }
     }
