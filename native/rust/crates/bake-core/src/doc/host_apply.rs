@@ -272,6 +272,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 (*node).applied.snapped_frame = None;
                 new_view = true;
                 stats.host_calls += 1;
+                if (*node).kind.is_scroll_or_list() {
+                    self.note_new_scroller(node);
+                }
             }
             (*node).applied.view_kind = Some(vk);
         }

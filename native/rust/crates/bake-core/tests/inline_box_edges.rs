@@ -405,3 +405,39 @@ fn an_inline_box_in_a_scroller_keeps_its_edges_while_it_scrolls() {
         }
     }
 }
+
+/// The screen gets another scale, and nothing else changes. Here every place stays the same number in CSS px, and only the
+/// pixels differ: letters of 48 px and a padding of 0.25 px are whole layout steps at each of these scales, and the ascent
+/// of 80 px, the descent of 24 px and the line are whole device pixels. In the other tests the numbers change too, and
+/// then the paint is sent anyway.
+#[test]
+fn an_inline_box_gets_the_device_pixels_of_a_new_scale() {
+    const EXACT: &str = "width: 600px; height: 120px; font: 80px/120px FixtureMono";
+    const PADDED: (&str, &str) = ("background-color: #00f; padding: 0 0.25px", "cdefgh");
+    let (mut wrong, mut same_numbers) = (Vec::new(), 0);
+    for from in SCALES {
+        for to in SCALES.into_iter().filter(|&to| to != from) {
+            for (left, top) in [(0, 0), (8, 16)] {
+                unsafe {
+                    let mut doc = mock(from);
+                    let root = doc.root;
+                    let style = format!("position: absolute; left: {left}px; top: {top}px; {EXACT}");
+                    let (line, boxed) = paragraph_with(&mut doc, root, &style, PADDED);
+                    commit(&mut doc);
+                    let (host, chromium) = edges(&doc, line, boxed);
+                    assert!(near(&host, &chromium), "SETUP: right at {from}: drawn {host:.3?}, Chromium {chromium:?}");
+                    let place = (*boxed).applied.frame;
+                    doc.set_environment(false, to, false, "en-US");
+                    commit(&mut doc);
+                    same_numbers += usize::from((*boxed).applied.frame == place);
+                    let (host, chromium) = edges(&doc, line, boxed);
+                    if !near(&host, &chromium) {
+                        wrong.push(format!("{left}, {top}, {from} to {to}: drawn {host:.3?}, Chromium {chromium:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(same_numbers, 60, "SETUP: the place in CSS px is the same number at both scales");
+    assert!(wrong.is_empty(), "{} of 60:\n{}", wrong.len(), wrong.join("\n"));
+}

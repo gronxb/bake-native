@@ -25,8 +25,10 @@ import {
   usesTimelineScrollport,
   validateListProps,
   mergeStyle,
+  refreshProps,
 } from '@bake-native/core/host';
 import { hostStyle, styleKind } from './style.js';
+import { useWebRefresh } from './web-refresh.js';
 
 // A List given a style is a View-like scrollport on the web, as `bake-list` is on native.
 const listKind = styleKind('ScrollView', undefined);
@@ -149,6 +151,7 @@ function NativeList({
   recycleViews,
   initialCount,
   onScroll,
+  refresh,
   className,
   style,
   forwardedRef,
@@ -233,6 +236,7 @@ function NativeList({
       className,
       onBind: pool.onBind,
       onScroll: onScroll ? handleNativeScroll : undefined,
+      ...refresh,
     },
     slots,
   );
@@ -293,11 +297,14 @@ function TimelineWebList({
   keyExtractor,
   recycleItems,
   onScroll,
+  refreshing,
+  onRefresh,
   className,
   style,
   forwardedRef,
 }) {
   const el = useRef(null);
+  useWebRefresh(el, { refreshing, onRefresh });
   const [, rerender] = useReducer(bump, 0);
   const onScrollRef = useRef(onScroll);
   onScrollRef.current = onScroll;
@@ -490,6 +497,8 @@ function VirtualDivList({
   recycleViews,
   overscan,
   initialCount,
+  refreshing,
+  onRefresh,
   className,
   style,
 }) {
@@ -503,6 +512,8 @@ function VirtualDivList({
   const viewport = useRef({ y: 0, height: 0 });
   const top = useRef(0);
   const el = useRef(null);
+  // Without a style the page scrolls, not the List.
+  useWebRefresh(el, port ? { refreshing, onRefresh } : {});
   const count = data.length;
   const update = useCallback(() => {
     const { y, height } = viewport.current;
@@ -613,6 +624,7 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       recycleViews,
       initialCount,
       onScroll,
+      refresh: refreshProps(props),
       className,
       style,
       forwardedRef,
@@ -632,6 +644,8 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       keyExtractor,
       recycleItems,
       onScroll,
+      refreshing: props.refreshing,
+      onRefresh: props.onRefresh,
       className,
       style,
       forwardedRef,
@@ -646,6 +660,8 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
     recycleViews,
     overscan,
     initialCount,
+    refreshing: props.refreshing,
+    onRefresh: props.onRefresh,
     className,
     style,
   });
