@@ -297,7 +297,7 @@ Larger `overscan` values can keep more rows in memory.
 
   renderItem: { type: '({ item, index }) => JSX', required: true, description: 'Render a single row using its value and zero-based index.' },
 
-  style: { type: 'object', description: 'Set a height for independent scrolling or omit for page scrolling. From the next release, its padding scrolls with the rows.' },
+  style: { type: 'object', description: 'Set a height for independent scrolling or omit for page scrolling. From the next release, its padding scrolls with the rows. justifyContent and alignContent have no effect.' },
 
   onScroll: { type: '({ scrollOffset, contentHeight, viewportHeight, isAtEnd }) => void', description: 'From the next release, contentHeight includes the padding. isAtEnd is true in its last 24 pixels. Needs a style.' },
 

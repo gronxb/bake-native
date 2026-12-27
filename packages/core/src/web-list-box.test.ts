@@ -5,7 +5,7 @@ import { test } from 'vitest';
 import { createListBox } from './web-list-box.js';
 
 function fakeList() {
-  const observers: { box: string; run: () => void; stopped: boolean }[] = [];
+  const observers: { box: string; run: (entries: any[]) => void; stopped: boolean }[] = [];
   const listeners = { node: new Map<string, any>(), win: new Map<string, any>() };
   const target = (map: Map<string, any>) => ({
     addEventListener: (type: string, run: any) => void map.set(type, run),
@@ -19,8 +19,8 @@ function fakeList() {
       return { paddingTop: state.above + 'px', paddingBottom: state.below + 'px' };
     },
     ResizeObserver: class {
-      own = { box: '', run: () => {}, stopped: false };
-      constructor(run: () => void) {
+      own = { box: '', run: (_: any[]) => {}, stopped: false };
+      constructor(run: (entries: any[]) => void) {
         this.own.run = run;
         observers.push(this.own);
       }
@@ -68,13 +68,14 @@ test('a render reads the padding when the class or a declaration is another one,
 
 test('both boxes, the window and the first event of each scroll say that the padding may have changed', () => {
   const { node, observers, listeners } = fakeList();
+  const entry = [{ contentRect: { top: 10, height: 110 } }];
   let heard = 0;
   const stop = createListBox().watch(node, () => heard++);
   assert.deepEqual(
     observers.map(({ box }) => box),
     ['content-box', 'border-box'],
   );
-  for (const observer of observers) observer.run();
+  for (const observer of observers) observer.run(entry);
   listeners.win.get('resize')();
   assert.equal(heard, 3);
   const scroll = (timeStamp: number) => {
@@ -86,4 +87,38 @@ test('both boxes, the window and the first event of each scroll say that the pad
   stop();
   assert.ok(observers.every(({ stopped }) => stopped));
   assert.deepEqual([listeners.node.size, listeners.win.size], [0, 0]);
+});
+
+test('the first call of an observer is heard only when the box is another one than the one that was read', () => {
+  // The List is 150 high, with a padding of 10 and 30.
+  for (const [top, height, client, first] of [
+    [10, 110, 150, 0],
+    [10, 110.4, 150, 0],
+    [10, 90, 150, 1],
+    [30, 110, 150, 1],
+    [10, 110, 170, 1],
+  ] as const) {
+    const { node, state, observers } = fakeList();
+    const box = createListBox();
+    let heard = 0;
+    box.watch(node, () => heard++);
+    box.read(node);
+    state.height = client;
+    for (const observer of observers) {
+      heard = 0;
+      observer.run([{ contentRect: { top, height } }]);
+      assert.equal(heard, first, `first call with ${[top, height, client]}`);
+      observer.run([{ contentRect: { top, height } }]);
+      assert.equal(heard, first + 1);
+    }
+  }
+});
+
+test('the render that a new List comes from does not read the padding again, the next style does', () => {
+  const { node, state } = fakeList();
+  const box = createListBox();
+  box.read(node);
+  assert.deepEqual([box.rendered(node, 'a', { paddingTop: 10 }), state.reads], [false, 1]);
+  box.rendered(node, 'a', { paddingTop: 20 });
+  assert.equal(state.reads, 2);
 });

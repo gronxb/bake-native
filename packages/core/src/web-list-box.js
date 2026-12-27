@@ -31,7 +31,9 @@ function sameStyle(a, b) {
  * right again at the next scroll.
  */
 export function createListBox() {
+  // The class and the style that the padding was read with. Nobody said them yet: the next render has them.
   let known = false;
+  let named = false;
   let lastClass;
   let lastStyle;
   const box = {
@@ -52,10 +54,19 @@ export function createListBox() {
     },
     /** Reads the box after a render with this class and this style. Whether it changed. */
     rendered(node, className, style) {
-      const same = known && className === lastClass && sameStyle(style, lastStyle);
+      const same = known && (!named || (className === lastClass && sameStyle(style, lastStyle)));
+      named = true;
       lastClass = className;
       lastStyle = style;
       return box.read(node, !same);
+    },
+    /** Whether the box is still the one that was read, by its content box. `clientHeight` is a whole number. */
+    holds(node, { top, height }) {
+      const { clientHeight } = node;
+      const free = clientHeight - height;
+      return (
+        clientHeight === box.height && Math.abs(top - box.above) < 0.1 && Math.abs(free - box.above - box.below) < 1
+      );
     },
     /** Calls `run` whenever something other than a render may have changed the box. Returns how to stop. */
     watch(node, run) {
@@ -69,7 +80,13 @@ export function createListBox() {
       // observer has one box for each element.
       const observers = win.ResizeObserver
         ? ['content-box', 'border-box'].map((name) => {
-            const observer = new win.ResizeObserver(run);
+            let isFirst = true;
+            const observer = new win.ResizeObserver(([{ contentRect }]) => {
+              // An observer always calls once at its start. Mostly the box is still the one that was read.
+              const isRead = isFirst && known && box.holds(node, contentRect);
+              isFirst = false;
+              if (!isRead) run();
+            });
             observer.observe(node, { box: name });
             return observer;
           })
