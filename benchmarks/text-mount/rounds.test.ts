@@ -206,10 +206,17 @@ test('a program of ours that is not on the list stops a lease before its first r
 });
 
 const LANES = lanesOf('# ours\nlane-a /a/one.jsonl\nlane-b /a/two.jsonl\n');
+/** The lines of ps with a start and `seconds` of processor time. */
 const STARTED = PS.split('\n')
-  .map((line) => line.replace(/^( *\d+ +\d+ \S+ +)/, '$1Fri Dec 25 14:00:00 2026 '))
+  .map((line) => line.replace(/^( *\d+ +\d+ \S+ +)/, '$1Fri Dec 25 14:00:00 2026   0:01.00 '))
   .join('\n');
-const seen = (ps: string, times: Record<string, number>) =>
+/** A clock that only sleep moves. The sampler asks it for the length of an interval too. */
+const madeClock = () => {
+  let at = 0;
+  const pass = (ms: number) => (at += ms);
+  return { at: () => at, pass, clock: { now: () => at, sleep: pass }, sample: () => ({ at, busy: 0 }) };
+};
+const seen = (ps: string, times: Record<string, number>, sample = () => ({ at: 0, busy: 0 })) =>
   look({
     lanes: LANES,
     patterns: patternsOf(EMULATOR),
@@ -217,46 +224,53 @@ const seen = (ps: string, times: Record<string, number>) =>
     time: (file: string) => times[file]!,
     user: 'me',
     self: 71,
+    sample,
   });
+const lanesIn = (found: object[]) => found.filter((one) => 'lane' in one);
 
 test('a lane that wakes during a lease is seen after its pair, also when its commands are over', () => {
   // A real case: five entries of one lane beside a row, with a look after each pair of 16 seconds.
   const at = (time: string) => Date.parse(`2026-12-25T${time}`);
   const entries = ['14:16:57', '14:18:55', '14:21:10', '14:23:10', '14:47:30'].map(at);
   const file = (now: number) => entries.findLast((entry) => entry <= now) ?? 0;
-  let now = at('14:09:42');
-  const next = watcher('', () => seen(STARTED, { '/a/one.jsonl': 0, '/a/two.jsonl': file(now) }));
-  const found: object[] = [...next()];
-  for (; now < at('14:51:14');) {
-    now += 16_000;
-    found.push(...next());
+  const start = at('14:09:42');
+  const { at: passed, pass, clock, sample } = madeClock();
+  const now = () => start + passed();
+  const next = watcher('', () => seen(STARTED, { '/a/one.jsonl': 0, '/a/two.jsonl': file(now()) }, sample), clock);
+  expect(next()).toEqual([]);
+  const looks: object[][] = [];
+  const woke: number[] = [];
+  for (; now() < at('14:51:14');) {
+    const before = now();
+    pass(16_000);
+    looks.push(next());
+    if (entries.some((entry) => entry > before && entry <= now())) woke.push(looks.length);
   }
-  expect(found).toEqual(
-    ['14:16:57', '14:18:55', '14:21:10', '14:23:10', '14:47:30'].map((time) => ({
-      lane: 'lane-b',
-      at: time,
-    })),
-  );
-  expect(besideLine(found)).toContain('RAN BESIDE IT, 5 times: lane lane-b at 14:16:57');
+  expect(woke).toHaveLength(5);
+  expect(looks.flatMap((found, i) => lanesIn(found).map(() => i + 1))).toEqual(woke);
+  expect(marksOf(looks).pairs).toEqual(woke);
+  // No name and no time of a lane.
+  expect(lanesIn(looks.flat())).toEqual(woke.map(() => ({ lane: true })));
+  expect(besideLine(looks.flat())).toMatch(/^SOMETHING RAN BESIDE IT, count=5; /);
 });
 
 /** An agent with `seconds` of processor time. */
 const agent = (seconds: string, pid = 95, parent = 1) =>
   `\n   ${pid}     ${parent} me       Fri Dec 25 13:00:00 2026   ${seconds} /opt/agent/bin/agent serve secret`;
-/** A watcher over made-up lines of ps, one for each look, with a clock that only sleep moves. */
+/** A watcher over made-up lines of ps, one for each look, 16 seconds apart. The start takes two looks, so its state is given twice. */
 const agentWatcher = (states: string[]) => {
-  let at = 0;
+  const { at, pass, clock, sample } = madeClock();
   const now = () => {
+    pass(16_000);
     const patterns = patternsOf(`${EMULATOR}\n/opt/agent/bin/agent # agent: a lane of ours`);
     const ps = () => STARTED + (states.length > 1 ? states.shift()! : states[0]!);
-    return look({ lanes: lanesOf('lane-a agent\nlane-b agent'), patterns, ps, user: 'me', self: 71 });
+    return look({ lanes: lanesOf('lane-a agent\nlane-b agent'), patterns, ps, user: 'me', self: 71, sample });
   };
-  const clock = { now: () => at, sleep: (ms: number) => (at += ms) };
-  return { next: watcher('', now, clock), waited: () => at, from: { now, clock } };
+  return { next: watcher('', now, clock), waited: at, from: { now, clock } };
 };
-/** The marks of a row with one look after each pair. The first state is that of the start. */
+/** The marks of a row with one look after each pair. The first state is that of the start, which needs two looks. */
 const agentRow = (...states: string[]) => {
-  const { next } = agentWatcher([...states]);
+  const { next } = agentWatcher([states[0]!, ...states]);
   next();
   const looks = states.slice(1).map(() => next());
   return { ...marksOf(looks), said: besideLine(looks.flat()) };
@@ -265,19 +279,18 @@ const agentRow = (...states: string[]) => {
 test('a pair with an agent at one of its ends is marked, whether it works or not', () => {
   expect(agentRow('', '', agent('0:00.70'), '', '')).toMatchObject({ pairs: [2, 3], load: false });
   expect(agentRow('', '', agent('0:00.70'), agent('0:00.70'), '', '').pairs).toEqual([2, 3, 4]);
-  expect(agentRow('', '', '')).toMatchObject({ pairs: [], said: CLEAN });
-  expect(agentRow('', agent('1:12.50')).said).toBe(
-    'SOMETHING RAN BESIDE IT, 1 times: an agent since 13:00:00, 72.50 s of work',
-  );
+  expect(agentRow('', '', '')).toMatchObject({ pairs: [], load: false });
+  expect(agentRow('', '', '').said).toMatch(new RegExp(`^${CLEAN}; CPU count=0 `));
+  expect(agentRow('', agent('1:12.50')).said).toMatch(/^SOMETHING RAN BESIDE IT, count=1; CPU .* agents=1 loads=0/);
 });
 
 test('an agent that is seen only between the two sides marks its pair and no other', () => {
-  const { next } = agentWatcher(['', '', '', agent('0:00.70'), '', '', '']);
+  const { next } = agentWatcher(['', '', '', '', agent('0:00.70'), '', '', '']);
   next();
   const looks = [1, 2, 3].map(() => [...next(true), ...next()]);
   expect(marksOf(looks).pairs).toEqual([2]);
   // A build that starts between the two sides is still told apart, and it still marks the next pair too.
-  const build = agentWatcher(['', '\n   96     1 me       Fri Dec 25 14:23:09 2026   0:00.10 /usr/bin/make all']);
+  const build = agentWatcher(['', '', '\n   96     1 me       Fri Dec 25 14:23:09 2026   0:00.10 /usr/bin/make all']);
   build.next();
   expect(marksOf([[...build.next(true), ...build.next()], []])).toMatchObject({ pairs: [1, 2], load: true });
 });
@@ -285,23 +298,38 @@ test('an agent that is seen only between the two sides marks its pair and no oth
 test('no row starts while an agent runs, also when it is the one that started this script', () => {
   const later = agentWatcher([agent('1:10.00'), agent('1:10.01'), '']);
   expect(later.next()).toEqual([]);
-  expect(later.waited()).toBe(20_000);
+  // Four looks of 16 s, two waits of 10 s for the agent and one quiet interval of 30 s.
+  expect(later.waited()).toBe(4 * 16_000 + 2 * 10_000 + 30_000);
   for (const parent of [1, 0]) {
     const never = agentWatcher([agent('2:00.00', parent ? 95 : 1, parent)]);
-    expect(() => never.next()).toThrow('NOT STARTED');
-    expect(never.waited()).toBe(600_000);
+    expect(() => never.next()).toThrow(/^NOT STARTED: an agent still runs count=1/);
+    expect(never.waited()).toBeGreaterThan(570_000);
+    expect(never.waited()).toBeLessThanOrEqual(616_000);
   }
 });
 
-test('a program that is not on the list and came during the wait for the agent stops the start', () => {
-  const came = '\n   96     1 me       Fri Dec 25 14:23:09 2026   0:00.10 ';
-  for (const program of ['/usr/bin/make all', '/usr/bin/git fetch secret'])
-    expect(() => agentWatcher([agent('1:10.00'), came + program]).next()).toThrow(
-      /^NOT STARTED: not on the list of programs: (make|git)$/,
-    );
-  // One that only ran beside the agent, or that is on the list, does not.
-  expect(agentWatcher([`${agent('1:10.00')}${came}/usr/bin/git fetch`, '']).next()).toEqual([]);
-  expect(agentWatcher([agent('1:10.00'), `${came}/opt/sdk/emulator/helper`]).next()).toEqual([]);
+/** A program of ours that is on no list, with `seconds` of processor time. */
+const stranger = (seconds: string, command = '/usr/bin/git fetch secret') =>
+  `\n   96     1 me       Fri Dec 25 14:23:09 2026   ${seconds} ${command}`;
+
+test('a build stops the start, and a program that is on no list only when it works', () => {
+  const after = (...states: string[]) => agentWatcher([agent('1:10.00'), ...states]);
+  expect(() => after(stranger('0:00.00', '/usr/bin/make all secret')).next()).toThrow(/^NOT STARTED: loads=1/);
+  expect(after(stranger('0:05.00')).next()).toEqual([]);
+  // 2 % of a core in the first quiet interval of 46 s are 0.92 s.
+  const busy = after(stranger('0:05.00'), stranger('0:05.93'));
+  expect(busy.next()).toEqual([]);
+  expect(busy.waited()).toBe(4 * 16_000 + 10_000 + 2 * 30_000); // a second interval
+  const quiet = after(stranger('0:05.00'), stranger('0:05.92'));
+  expect(quiet.next()).toEqual([]);
+  expect(quiet.waited()).toBe(3 * 16_000 + 10_000 + 30_000);
+  const always = after(...Array.from({ length: 40 }, (_, i) => stranger(`0:${String(i + 10)}.00`)));
+  expect(() => always.next()).toThrow(/^NOT STARTED: CPU count=1 peak=2\.174%/);
+});
+
+test('a program that is on no list marks its pair when it works, and only that pair', () => {
+  const row = agentRow('', stranger('0:00.10'), stranger('0:00.42'), stranger('0:00.75'), stranger('0:00.75'));
+  expect(row).toMatchObject({ pairs: [3], load: false });
 });
 
 test('the space is read again after the wait of the first look', () => {
@@ -322,45 +350,50 @@ test('the command of the shell scripts has the same rule, and after a start that
       };
       return { run, waited };
     };
-    const row = command([agent('1:10.00'), '', agent('0:00.70'), '', '', '']);
-    expect(row.run('look', 'lanes')).toBe(CLEAN);
-    expect(row.waited()).toBe(10_000);
-    expect(row.run('look', 'lanes', 'inside')).toContain('an agent since 13:00:00, 0.70 s of work');
+    const row = command([agent('1:10.00'), '', '', agent('0:00.70'), '', '', '']);
+    expect(row.run('look', 'lanes')).toMatch(new RegExp(`^${CLEAN}; intervals=1 CPU `));
+    expect(row.waited()).toBe(3 * 16_000 + 10_000 + 30_000);
+    expect(row.run('look', 'lanes', 'inside')).toMatch(/^SOMETHING RAN BESIDE IT, count=1; .* agents=1 /);
     row.run('look', 'lanes');
     row.run('look', 'lanes');
     expect(JSON.parse(row.run('marks', '20'))).toMatchObject({ pairs: [1], looks: 2, closed: null });
 
     const never = command([agent('2:00.00')]);
-    for (const _ of [1, 2]) expect(() => never.run('look', 'lanes')).toThrow('NOT STARTED');
-    expect(never.waited()).toBe(600_000);
+    expect(() => never.run('look', 'lanes')).toThrow('NOT STARTED');
+    const waited = never.waited();
+    expect(() => never.run('look', 'lanes')).toThrow('NOT STARTED');
+    expect(never.waited()).toBe(waited);
   } finally {
     rmSync(folder, { recursive: true });
   }
 });
 
 test('without the processor time in the lines of ps an agent is an error, not a quiet one', () => {
-  expect(() => agentRow(agent(''))).toThrow('how long');
+  expect(() => agentRow(agent(''))).toThrow('CPU counter unavailable');
 });
 
-test('a process of ours that starts during a lease is seen with its time and without its arguments', () => {
+test('a process of ours that starts during a lease is counted without its name, and one of others is not', () => {
   const times = { '/a/one.jsonl': 1, '/a/two.jsonl': 2 };
-  const before = seen(STARTED, times);
-  expect(newSince(before, seen(STARTED, times))).toEqual([]);
+  const at = (ms: number) => () => ({ at: ms, busy: 0 });
+  const before = seen(STARTED, times, at(0));
+  expect(newSince(before, seen(STARTED, times, at(16_000)))).toMatchObject([{ cpu: true, listed: true, count: 0 }]);
   const later = `${STARTED}
-   90     1 me       Fri Dec 25 14:23:09 2026 /usr/bin/git fetch secret
-   91     1 me       Fri Dec 25 14:24:09 2026 /opt/sdk/emulator/helper
-   92     1 other    Fri Dec 25 14:24:09 2026 /usr/bin/git fetch`;
-  const found = newSince(before, seen(later, times));
-  expect(found).toEqual([
-    { process: 'git', at: '14:23:09', listed: false },
-    { process: 'helper', at: '14:24:09', listed: true },
-  ]);
-  expect(besideLine(found)).toBe(
-    'SOMETHING RAN BESIDE IT, 1 times: git at 14:23:09; new processes of known programs: helper 1',
+   90     1 me       Fri Dec 25 14:23:09 2026   0:00.40 /usr/bin/git fetch secret
+   91     1 me       Fri Dec 25 14:24:09 2026   0:09.00 /opt/sdk/emulator/helper
+   92     1 other    Fri Dec 25 14:24:09 2026   0:09.00 /usr/bin/git fetch`;
+  const found = newSince(before, seen(later, times, at(16_000)));
+  expect(found).toMatchObject([{ cpu: true, listed: false, count: 1, peak: 2.5, sum: 2.5, loads: 0 }]);
+  const line = besideLine(found);
+  expect(line).toMatch(/^SOMETHING RAN BESIDE IT, count=1; CPU count=1 peak=2\.500% /);
+  expect(line + JSON.stringify(found)).not.toMatch(/git|helper|secret|14:2/);
+  expect(() => seen(PS, times)).toThrow('CPU counter unavailable');
+  // The number of an ended process can come back: a device that started again is load.
+  const again = seen(
+    STARTED.replace('14:00:00 2026   0:01.00 /opt', '14:30:00 2026   0:00.10 /opt'),
+    times,
+    at(16_000),
   );
-  expect(() => seen(PS, times)).toThrow('does not say when');
-  // The number of an ended process can come back.
-  expect(newSince(before, seen(STARTED.replace('14:00:00 2026 /opt', '14:30:00 2026 /opt'), times))).toHaveLength(1);
+  expect(marksOf([newSince(before, again)]).load).toBe(true);
 });
 
 test('the lanes are a fixed list, and a file that is gone is an error without its path', () => {
@@ -372,12 +405,12 @@ test('the lanes are a fixed list, and a file that is gone is an error without it
     throw new Error('no such file /a/one.jsonl');
   };
   expect(() => look({ lanes: LANES, patterns: [], ps: () => STARTED, time: gone, user: 'me', self: 71 })).toThrow(
-    /^the session file of lane-a cannot be read$/,
+    /^lane clock unavailable$/,
   );
 });
 
-const WOKE = { lane: 'lane-b', at: '14:23:10' };
-const ALARM = 'SOMETHING RAN BESIDE IT, 1 times: lane lane-b at 14:23:10';
+const WOKE = { lane: true };
+const ALARM = 'SOMETHING RAN BESIDE IT, count=1';
 const CLEAN = 'nothing of ours was seen beside it';
 
 test('what ran beside a lease is in the line of its round, and stands before the answer', () => {
@@ -394,10 +427,14 @@ test('what ran beside a lease is in the line of its round, and stands before the
 });
 
 test('a lease looks between two sides too, and an agent that was there only then marks its round', () => {
-  // The looks: the start, then for each round one after each side.
-  const states = Array.from({ length: 60 }, (_, i) => (i === 2 ? agent('0:00.70') : ''));
+  // The looks: two of the start, then for each round one after each side.
+  const states = Array.from({ length: 60 }, (_, i) => (i === 3 ? agent('0:00.70') : ''));
   const { lines } = runLease({ beside: agentWatcher(states).next });
-  expect(lines.filter((line) => line.beside)).toMatchObject([{ round: 0, beside: [{ agent: true, inside: true }] }]);
+  const agents = lines.map(({ round, beside = [] }) => ({
+    round,
+    agents: (beside as { agent?: boolean }[]).filter((one) => one.agent),
+  }));
+  expect(agents.filter((line) => line.agents.length)).toMatchObject([{ round: 0, agents: [{ inside: true }] }]);
 });
 
 test('a row is judged with all rounds and without the marked ones, by the rule of its plan', () => {
@@ -463,9 +500,12 @@ test('with an alarm no number is printed before the decision', () => {
     );
     expect(printed({ ...given, decided: true })).toBe(`${given.line}\n+1.25 %`);
   }
-  const known = [{ process: 'helper', at: '14:24:09', listed: true }];
-  expect(alarmed(known)).toBe(false);
-  expect(besideLine(known)).toMatch(new RegExp(`^${CLEAN}; new processes`));
+  const { next } = agentWatcher(['']);
+  next();
+  const quiet = next();
+  expect(quiet).not.toEqual([]);
+  expect(alarmed(quiet)).toBe(false);
+  expect(besideLine(quiet)).toMatch(new RegExp(`^${CLEAN}; CPU count=0 `));
   expect(printed({ line: CLEAN, alarm: false, decided: false, file: 'f', numbers })).toBe(`${CLEAN}\n+1.25 %`);
 });
 
@@ -497,8 +537,8 @@ test('a trial that breaks off names what ran beside its last start', () => {
 });
 
 test('each line of the list has a reason, and none lets everything through', () => {
-  expect(() => patternsOf('/opt/sdk/')).toThrow('no reason');
-  expect(() => patternsOf('.* # all')).toThrow('for everything');
+  expect(() => patternsOf('/opt/sdk/')).toThrow('missing program rule reason');
+  expect(() => patternsOf('.* # all')).toThrow('unbounded program rule');
   expect(() => patternsOf(readFileSync(LIST, 'utf8'))).not.toThrow();
 });
 

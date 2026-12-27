@@ -1,7 +1,5 @@
-// Before the first run of a timed row: which of our own programs run on this machine, and is each one on the written list?
-//   host-processes.mjs [<list>]    prints the ones that are not on it. Exit status 1 when there is one
-// The list is host-processes.txt: one pattern in a line, for the whole beginning of a command line, and a reason after " # ".
-// A reason that begins with "agent:" is for the program of a lane, which stands there all the time: it may run, and beside.mjs asks after each pair how long it worked.
+// Launch checks reject load. The interval sampler makes the CPU decision.
+// Never include a command, program name, or pattern in a diagnostic.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { userInfo } from 'node:os';
@@ -19,7 +17,8 @@ const LOAD =
 const SCRIPT =
   /(^|\/)(vitest|gradle|pnpm|npm|nx|typescript|tsc|tsgo|oxlint|oracle-gaps|playwright|vite|rolldown|simlock|agent-device|bake|make|prepare|check|check-[\w-]+)(\.[cm]?[jt]s)?(\/|$)/;
 /** One more device on this machine. It is load also when the list lets the row's own device through, since that one runs before the first look. */
-const DEVICE = /^(qemu-system-.*|launchd_sim)$/;
+const DEVICE = /^(qemu-system-.*|launchd_sim|Simulator|emulator)$/;
+export const isDevice = (command) => DEVICE.test(basename(programOf(command)[0]));
 
 const LONGEST_PATH = 1024; // of macOS, in bytes
 /** Never an error: a look that throws would void a row. A name that is too long or a closed folder has no file for us. */
@@ -67,9 +66,14 @@ export function patternsOf(text) {
     .filter((line) => line && !line.startsWith('#'))
     .map((line) => {
       const [pattern, reason] = line.split(' # ');
-      if (!reason?.trim()) throw new Error(`no reason on the list: ${line}`);
-      const starts = new RegExp(`^(?:${pattern.trim()})`);
-      if (starts.test('') || starts.test('/some/other program')) throw new Error(`a pattern for everything: ${line}`);
+      if (!reason?.trim()) throw new Error('missing program rule reason');
+      let starts;
+      try {
+        starts = new RegExp(`^(?:${pattern.trim()})`);
+      } catch {
+        throw new Error('invalid program rule');
+      }
+      if (starts.test('') || starts.test('/some/other program')) throw new Error('unbounded program rule');
       return Object.assign(starts, { agent: reason.trim().startsWith('agent:') });
     });
 }
@@ -87,7 +91,7 @@ export function processesOf(said) {
         /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(?:([A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d \d{4})\s+(?:(\d+):(\d\d\.\d\d)\s+)?)?(.*)$/.exec(
           line,
         );
-      if (!found) throw new Error(`not a line of ps: ${line}`);
+      if (!found) throw new Error('invalid process sample');
       const [, pid, parent, user, since, minutes, seconds, command] = found;
       const worked = minutes && { worked: Number(minutes) * 60 + Number(seconds) };
       return { pid: Number(pid), parent: Number(parent), user, since, ...worked, command };
@@ -95,7 +99,7 @@ export function processesOf(said) {
 }
 
 /** Our processes, without the programs of macOS. This script, the programs that started it and its own `ps` are left out. */
-export function ours(processes, { user, self }) {
+export function ours(processes, { user, self, includeParents = false }) {
   const own = new Set();
   for (let pid = self; pid > 1 && !own.has(pid); pid = processes.find((one) => one.pid === pid)?.parent ?? 0)
     own.add(pid);
@@ -103,7 +107,10 @@ export function ours(processes, { user, self }) {
     throw new Error('this script is not in the list of ps');
   return processes.filter(
     ({ pid, parent, user: of, command }) =>
-      of === user && !own.has(pid) && !(parent === self && /^(\/bin\/)?ps /.test(command)) && !SYSTEM.test(command),
+      of === user &&
+      (includeParents || !own.has(pid)) &&
+      !(parent === self && /^(\/bin\/)?ps /.test(command)) &&
+      (!SYSTEM.test(command) || isDevice(command)),
   );
 }
 
@@ -112,26 +119,45 @@ export function unknown(processes, patterns, who) {
   return ours(processes, who).filter(({ command }) => !patterns.some((pattern) => pattern.test(command)));
 }
 
-/** Throws when something of ours runs that is not on the list. */
+// Importers include CLIs with no outer try/catch. Keep the exception
+// useful to their guards without exposing a stack or the underlying stderr.
+export function safeError(message) {
+  const failure = new Error(message);
+  failure.stack = message;
+  return failure;
+}
+
 export function onlyKnown(
   list = LIST,
-  ps = () => execFileSync('ps', ['-axo', 'pid=,ppid=,user=,args='], { encoding: 'utf8', maxBuffer: 1 << 26 }),
+  ps = () =>
+    execFileSync('ps', ['-axo', 'pid=,ppid=,user=,args='], {
+      encoding: 'utf8',
+      maxBuffer: 1 << 26,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }),
 ) {
-  const found = unknown(processesOf(ps()), patternsOf(readFileSync(list, 'utf8')), {
-    user: userInfo().username,
-    self: process.pid,
-  });
-  if (found.length)
-    throw new Error(
-      `not on ${list}:\n${found.map(({ pid, command }) => `${pid} ${command.slice(0, 200)}`).join('\n')}`,
-    );
+  let count;
+  try {
+    const patterns = patternsOf(readFileSync(list, 'utf8'));
+    const rows = ours(processesOf(ps()), { user: userInfo().username, self: process.pid, includeParents: true });
+    count = rows.filter(
+      ({ command }) =>
+        !isDevice(command) &&
+        isLoad(
+          command,
+          patterns.some((q) => q.test(command)),
+        ),
+    ).length;
+  } catch {
+    throw safeError('invalid process sample');
+  }
+  if (count) throw safeError('NOT STARTED: load count=' + count);
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)
   try {
     onlyKnown(process.argv[2]);
-    console.log('every process of ours is on the list');
-  } catch (error) {
-    console.error(error.message);
+  } catch {
+    console.error('NOT STARTED: load or invalid process sample');
     process.exitCode = 1;
   }

@@ -73,6 +73,7 @@ Hold the Android display at 60 Hz: the run stops at another rate.
 
 **No agent runs beside an Android row.** The row waits up to 10 minutes for the last one to end, and does not start otherwise. So start it detached, and end the turn that
 started it. An agent that comes later marks its pair. `beside.mjs` looks before each side, so an agent that comes and goes between two looks can be missed.
+Other programs of ours that are not on the list may use 2 % of a core each and 10 % together. Above that the start waits, and a pair is marked. A build stops the start and makes the row void.
 
 ### A row in several leases of a device, for #514
 
