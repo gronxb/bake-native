@@ -856,7 +856,7 @@ fn a_paragraph_in_another_room_shows_what_a_new_one_shows() {
     for row in [true, false] {
         let around = if row { "row" } else { "column" };
         println!("\nin a {around}:");
-        let (seen, failed) = try_all(1, 60, |seed| paragraph(seed, 30, row));
+        let (seen, failed) = try_all(1, 1000, |seed| paragraph(seed, 30, row));
         if !failed.is_empty() {
             red.push(format!("in a {around}, see above: {failed:?}"));
         }
