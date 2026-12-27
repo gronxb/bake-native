@@ -149,10 +149,22 @@ class NamedFontsOnlyTest {
         BakeTypefaceCache.setDefaultFamily(register("Hebrew", hebrew))
         declareBrand()
         val own = register("Own", sans)
-        for (families in listOf(listOf("Brand"), listOf(own), listOf("Brand", own), listOf("monospace"))) {
+        for (families in listOf(listOf("Brand"), listOf(own), listOf("Brand", own))) {
             assertEquals("$families", inFile(hebrew, HEBREW), drawn(families, HEBREW))
         }
         assertEquals("no other font comes after it", inFile(sans, ARABIC), drawn(listOf("Brand"), ARABIC))
+    }
+
+    /**
+     * Before Android 12 the characters of `monospace` are read from the phone's own files, which a JVM does not have. There
+     * the font of the system also counts its fallbacks. `SecondFontFamilyDeviceTest` checks the files on a phone.
+     */
+    @Config(sdk = [34])
+    @Test
+    fun theDefaultFontComesAfterAFontOfTheSystem() {
+        BakeTypefaceCache.setDefaultFamily(register("Hebrew", hebrew))
+        assertEquals(false, BakeSystemFonts.glyphs("monospace", Typeface.MONOSPACE)?.has(HEBREW[0].code))
+        assertEquals(inFile(hebrew, HEBREW), drawn(listOf("monospace"), HEBREW))
     }
 
     @Test
