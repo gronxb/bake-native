@@ -101,9 +101,10 @@ final class BlurWorkCountTests: XCTestCase {
       return Self.now
     }
     for n in 0..<3 { _ = frame(n) }
-    let before = (shown.first?.alpha, shown.first?.layer.transform.m41, shown.first?.layer.transform.m11, paneView?.layer.transform.m41)
+    // A box that is only shifted moves by its layer's `position` (`BakeView.reapplyDirectTransform`), a letter by its matrix.
+    let before = (shown.first?.alpha, shown.first?.layer.transform.m41, shown.first?.layer.transform.m11, paneView?.layer.position.x)
     let all = (3..<13).map(frame)
-    let after = (shown.first?.alpha, shown.first?.layer.transform.m41, shown.first?.layer.transform.m11, paneView?.layer.transform.m41)
+    let after = (shown.first?.alpha, shown.first?.layer.transform.m41, shown.first?.layer.transform.m11, paneView?.layer.position.x)
     if move.contains("animation") || glass?.contains("animation") == true {
       XCTAssertFalse(before == after, "SETUP \(row): something moves")
     }
