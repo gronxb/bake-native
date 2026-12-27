@@ -61,7 +61,8 @@ final class TextBelowBoxTests: XCTestCase {
   /// below the box.
   private func ink(_ label: BakeText) throws -> [Int] {
     let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
+    // The scale of the views: at another one the same line has other pixels in a view of another height.
+    format.scale = CGFloat(label.textScale)
     format.opaque = false
     label.layer.displayIfNeeded()
     for view in label.subviews { view.layer.displayIfNeeded() }
@@ -77,9 +78,9 @@ final class TextBelowBoxTests: XCTestCase {
       ))
       ctx.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
     }
-    let pixels = alpha
+    let (pixels, rows) = (alpha, height / 12)
     return (0..<12).map { index in
-      pixels[(index * line * width)..<((index + 1) * line * width)].filter { $0 > 127 }.count
+      pixels[(index * rows * width)..<((index + 1) * rows * width)].filter { $0 > 127 }.count
     }
   }
 
@@ -113,10 +114,13 @@ final class TextBelowBoxTests: XCTestCase {
       XCTAssertEqual(label.bounds.height, 20)
       XCTAssertEqual(try ink(label), whole)
     }
-    // The other way: nothing is left of the lines.
+    // The other way: nothing is left of the lines, and the label is as if it never had them.
+    var fresh: (ink: [Int], room: CGRect?) = ([], nil)
+    try withText("Terms", css: "height: 20px;") { fresh = (try ink($0), $0.overflowTextView?.frame) }
+    XCTAssertEqual(fresh.ink.map { $0 > 0 }, [true] + Array(repeating: false, count: 11), "SETUP")
     try withText("Terms", first: terms, css: "height: 20px;") { label in
-      XCTAssertEqual(try ink(label).map { $0 > 0 }, [true] + Array(repeating: false, count: 11))
-      XCTAssertTrue(label.subviews.filter { $0 is BakeOverflowTextView }.isEmpty)
+      XCTAssertEqual(try ink(label), fresh.ink)
+      XCTAssertEqual(label.overflowTextView?.frame, fresh.room)
     }
   }
 
@@ -165,7 +169,7 @@ final class TextBelowBoxTests: XCTestCase {
     }
     // The core measures no new price, so it says that five letters may be five lines. The label sees that they are one.
     for price in ["1", "12.5", "99.95"] {
-      try withText(price, first: "0", css: "height: 20px;") { XCTAssertNil($0.overflowTextView, price) }
+      try withText(price, first: "0", css: "height: 20px;") { XCTAssertTrue($0.runsOutBelow, price) }
     }
     XCTAssertEqual(lines.countedTexts, before)
     try withText(terms, css: "height: 20px;") { XCTAssertTrue($0.runsOutBelow) }
