@@ -135,19 +135,24 @@ export function attachWebRefresh(box, commit) {
     spinner.draw(now);
   }
 
-  /** What is under the finger hears the same as when the browser scrolls: a `pointercancel`, then nothing more of it. */
+  /**
+   * What is under the finger hears the same as when the browser scrolls: a `pointercancel`, then no move and no release.
+   * The window stops them, as React's capture handlers run at its root, above the box. The finger still leaves
+   * (`pointerout`, `pointerleave`), so what began when it entered ends.
+   */
   function endPress(target) {
     const down = pointer;
     pointer = null;
     if (!down) return;
-    target.dispatchEvent(new box.ownerDocument.defaultView.PointerEvent('pointercancel', down));
+    const { defaultView: view } = box.ownerDocument;
+    target.dispatchEvent(new view.PointerEvent('pointercancel', down));
     const swallow = (event) => {
       if (event.pointerId !== down.pointerId) return;
       event.stopPropagation();
       if (event.type !== 'pointermove')
-        for (const type of REST) box.removeEventListener(type, swallow, { capture: true });
+        for (const type of REST) view.removeEventListener(type, swallow, { capture: true });
     };
-    for (const type of REST) box.addEventListener(type, swallow, { capture: true });
+    for (const type of REST) view.addEventListener(type, swallow, { capture: true });
   }
 
   const onDown = (event) => {

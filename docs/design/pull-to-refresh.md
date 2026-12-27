@@ -44,8 +44,8 @@ async function onRefresh() {
 
 **In a browser.** The spinner stands in a shadow tree of the scroller, so no child is added between the renderer's rows.
 
-What is under the finger gets a `pointercancel` when the pull begins, and nothing more of that finger.
-So a pull presses nothing.
+What is under the finger gets a `pointercancel` when the pull begins, and then no `pointermove` or `pointerup` of that finger.
+So a pull presses nothing. When the finger lifts, `pointerout` and `pointerleave` still come.
 
 Only a box with `onRefresh` listens to touches, and it gets `overscroll-behavior-y: contain` where the app left `auto`.
 
@@ -53,7 +53,7 @@ Only a box with `onRefresh` listens to touches, and it gets `overscroll-behavior
 
 - We add no words of our own. The browser's spinner is a busy `progressbar` with the scroller's `aria-label`.
 - An app names the state in its own language, for example with a short text in the list's header.
-- The spinner has the CSS `color` of the scroller. On iOS and Android this comes with their pull requests.
+- The spinner has the CSS `color` of the scroller. On the other four targets this comes with their pull requests.
 - A mouse, a keyboard and a screen reader cannot pull, and macOS and Windows never call `onRefresh`. The app also needs a button.
 - A `List` without a `style` does not scroll by itself, so both props do nothing there. The last pull request makes that an error.
 - Our CSS subset has no `overscroll-behavior`: writing it is an error. So an app cannot stop a pull from passing to the outer scroller.
@@ -76,11 +76,11 @@ Both props stay a build error on all five targets until every host has them. Ord
 |---|---|---|---|---|
 | E1 | Every change to the rules is noticed by a law | `pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261226 --source packages/core/src/refresh-pull.js` | `oracle-gaps: done`, 0 gaps | ✅ 2026-12-27 |
 | E2 | The browser follows cases.json | `pnpm exec vitest run packages/core/src/web-refresh.test.ts` | `41 passed` | ✅ 2026-12-27 |
-| E3 | Real touches in Chromium, both renderers: nothing pressed or moved, rows stay in order | `pnpm exec vitest run tests/pull-to-refresh/web.test.ts` | `32 passed` | ✅ 2026-12-27 |
+| E3 | Real touches in Chromium, both renderers: nothing pressed or moved, rows stay in order | `pnpm exec vitest run tests/pull-to-refresh/web.test.ts` | `34 passed` | ✅ 2026-12-27 |
 | E4 | A native host hears every answer and nothing else | `cargo test --manifest-path native/rust/Cargo.toml -p bake-core --test refresh` | `5 passed` | ✅ 2026-12-27 |
 | E5 | On native, the answer is what the handler set before it returned, in both renderers | `pnpm exec vitest run packages/react/src/pull-refresh.native.test.ts packages/octane/src/pull-refresh.native.test.ts` | `26 passed` | ✅ 2026-12-27 |
 | E6 | Both props are refused in both renderers on five targets | `pnpm exec vitest run packages/compiler/test/octane-unused-props.test.ts packages/react/compiler/unsent-events.test.ts` | `10 passed` | ✅ 2026-12-27 |
-| E7 | iOS, Android, macOS and Windows draw the spinner | [cases.json](pull-to-refresh/cases.json) in each host's own tests | iOS and Android pass `all`, their group, `nested` and `place`; macOS and Windows pass `place` and the rows without a touch: 5, 14, 16, d, and 17 while it loads | ⏳ not built |
+| E7 | iOS, Android, macOS and Windows draw the spinner | [cases.json](pull-to-refresh/cases.json) in each host's own tests | iOS and Android pass `all`, their group, `nested` and `place`; macOS and Windows pass `place` and the rows without a touch: 5, 14, 16, d, and 17 while it loads; each draws it in the scroller's `color` | ⏳ not built |
 
 ## Not doing
 
