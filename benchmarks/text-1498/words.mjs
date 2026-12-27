@@ -32,7 +32,7 @@ export function looksOf(pairs, words) {
   return pairs.map(({ began, ended }) => {
     const near = ({ at }) => at >= began && at <= ended + SLACK;
     const whole = all.some(({ at }) => at <= began) && all.some(({ at }) => at >= ended);
-    if (!whole || !all.some(near)) return [{ unknown: true }];
+    if (!whole || !all.some(near)) return [];
     // Also a later word, when its time reaches back into the pair.
     return all
       .filter((one, i) => near(one) || (one.at > ended && all[i - 1].at < ended))
