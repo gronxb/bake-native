@@ -319,7 +319,7 @@ Import `createOctaneSignalAdapter` from `@bake-native/octane/signal`.
 Call the adapter's `list({ data, itemHeight, poolSize, renderSlot })`.
 Each `renderSlot(indexSignal, data, slotIndex)` receives a changing row index and a fixed slot index.
 
-The pool defaults to 20 slots, capped at the number of items.
+The pool starts with 20 slots and grows when more rows are in view, up to the number of items.
 
 </Accordion>
 </Accordions>

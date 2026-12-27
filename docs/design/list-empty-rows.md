@@ -49,7 +49,9 @@ The slot pool makes that many and a quarter more, and never fewer again.
 
 The host asks for one need once, and only when every row with a slot has its height. So 10,000 rows of height 0 get no slot each: the 24 slots look at them in turn.
 
-That bounds the slots: the rows with a height on the screen, one for each run near it, and the quarter more. iOS and Android count the runs near the screen only when a run is inside it or a row is marked.
+That bounds the slots: the rows with a height on the screen, one for each run near it, and the quarter more. On macOS and Windows, two more rows past each edge count too.
+
+iOS and Android count the runs near the screen only when a run is inside it or a row is marked.
 
 The rows above the screen follow the rule of [list-place.md](list-place.md). [zero.json](list-place/zero.json) has Chromium's results for 30 changes with rows of height 0. The tests E1 to E4 of that page read it for every engine.
 
@@ -71,9 +73,9 @@ Chromium never keeps the place of an empty row. The row that stays is the first 
 | E1 | closed sections in Chromium, React and Octane | `pnpm exec vitest run tests/style-order/list-empty-rows.test.ts` | 22 passed | ⏳ |
 | E2 | the choice is the one in the table | in `native/rust`: `cargo test -p bake-core list_empty_rows`; at the root: `pnpm exec vitest run packages/core/src/list-empty-rows.test.ts` | 2 passed; 15 passed | ⏳ |
 | E3 | the desktop list opens a row without a slot | in `native/rust`: `cargo test -p bake-host-gpui` | all tests pass | ⏳ |
-| E4 | Android binds no more rows than it has slots | in `native/android`: `gradlew :bakenative:testDebugUnitTest --tests '*ListEmptyRowsTest' --tests '*ListGrowingSlotsTest' --tests '*ListSlot*Test'` | 0 failed | ⏳ |
-| E5 | iOS makes a cell for a row of height 0 | `xcodebuild test` with `-only-testing:BakeNativeKitTests/BakeListEmptyRowsTests -only-testing:BakeNativeKitTests/BakeListGrowingSlotsTests` | 0 failures | ⏳ |
-| E6 | the slot pool grows when a host asks, React and Octane | `pnpm exec vitest run packages/core/src/list-slot-growth.test.ts packages/react/src/list-growth.test.ts packages/octane/src/list-growth.test.ts` | 0 failed | ⏳ |
+| E4 | Android gives each row in view a slot, and a visible row keeps its own | in `native/android`: `gradlew :bakenative:testDebugUnitTest --tests '*ListEmptyRowsTest' --tests '*ListGrowingSlotsTest' --tests '*ListSlot*Test'` | 0 failed | ⏳ |
+| E5 | iOS makes a cell for a row of height 0, and gives each row in view a slot | `xcodebuild test` with `-only-testing:BakeNativeKitTests/BakeListEmptyRowsTests -only-testing:BakeNativeKitTests/BakeListGrowingSlotsTests -only-testing:BakeNativeKitTests/BakeListSlotNeedTests` | 0 failures | ⏳ |
+| E6 | the slot pool grows when a host asks, React and Octane | `pnpm exec vitest run packages/core/src/list-slot-growth.test.ts packages/react/src/list-growth.test.ts packages/octane/src/list-growth.test.ts` | 25 passed | ⏳ |
 | E7 | sections open and close on five targets | `pnpm e2e:<platform> scenarios/list-sections` | 6 passed | ⏳ |
 
 ## Not doing
