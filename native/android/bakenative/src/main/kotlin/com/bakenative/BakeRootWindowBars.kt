@@ -51,7 +51,7 @@ internal fun View.laidOutPlaceInWindow(): Long {
 private fun BakeNativeRootView.barsOverRootPx(bars: BakeWindowBars, place: Long): IntArray {
     val window = rootView
     return barsOverRootPx(
-        bars.windowPx, bars.givenPx, xOf(place), yOf(place), width, height, window.width, window.height,
+        bars.windowPx, bars.givenPx, xOf(place), 0, width, height, window.width, window.height,
     )
 }
 
