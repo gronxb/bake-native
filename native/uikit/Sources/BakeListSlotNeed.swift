@@ -10,6 +10,8 @@ struct BakeListSlotNeed {
   private var named: [Int: Int] = [:]
   /// A height changed, and the cells are still those of before it. The next layout says how many rows are in view.
   var waitsForLayout = false
+  /// How often the list asked the core.
+  private(set) var questions = 0
 
   /// The slot that JavaScript makes for `row`, or made.
   func slot(for row: Int) -> Int? { named[row] }
@@ -36,6 +38,7 @@ struct BakeListSlotNeed {
   /// The slots to ask for and their rows, the last slot first. `closed` has a row of each closed run near the screen
   /// that has no slot, and `short` is how many of these runs get none of the `slots`.
   mutating func ask(_ laidOut: [UInt32], closed: [Int], short: Int, slots: Int) -> [(slot: Int, row: Int)] {
+    questions += 1
     var numbers = [UInt32](repeating: 0, count: laidOut.count + 2 * closed.count)
     let count = bake_native_list_slot_need(
       laidOut, laidOut.count / 2, closed.map(UInt32.init(clamping:)), closed.count, short, slots, asked, &numbers
