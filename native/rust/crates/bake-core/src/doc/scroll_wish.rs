@@ -159,11 +159,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 self.move_scroll(node, x, y);
                 continue;
             }
-            // The animation starts where the commit has put the content.
-            if let Some(i) = self.scroll_moves.iter().position(|&moved| moved == node) {
-                self.scroll_moves.remove(i);
-                self.tell_scroll(node, false);
-            }
+            // What moved before it is told before it, also this node: the animation starts where the commit has put the
+            // content.
+            self.tell_scroll_moves();
             self.set_scroll_offset(node, x, y);
             self.tell_scroll(node, true);
         }

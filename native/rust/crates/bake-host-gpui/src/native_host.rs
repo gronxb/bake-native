@@ -557,8 +557,7 @@ impl NativeHostConfig for GpuiNativeHost {
         // maybe after another request. This one counts when it moves the list.
         let to = offset.clamp(0., list.max_scroll(len));
         let to = if list.horizontal { (to, 0.) } else { (0., to) };
-        let from = std::mem::replace(&mut state.scroll_offset, to);
-        if (to.0 - from.0).abs().max((to.1 - from.1).abs()) > 1e-3 {
+        if std::mem::replace(&mut state.scroll_offset, to) != to {
             self.app_scrolled(view);
         }
     }
