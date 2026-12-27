@@ -33,11 +33,14 @@ Nothing is dropped, and no run is repeated in its folder.
 
 - **The time is the app's own.** The host reads its clock before and after the first commit (`firstCommitMs`) and logs the number. No clock on the starting machine and no `adb` call is in it, so a slow way to the device makes a run longer and no row slower.
 - `run-android.sh` starts on the Mac mini in `slot bench`. It takes the file that holds the merges, looks at the load and at our processes there, and gives the file back, also after an error. After 20 minutes the merge queue gets a turn between two pairs, 10 minutes at most.
-- **The emulator can run on another machine.** Nothing here looks at that one, so the list of `../text-mount/host-processes.txt` is not used and stays empty. A lane on it runs its own check, from before the start until after the end, at least once in each pair. Its processes stay there. Back comes one file, `WORDS`, with a line for each look: `2026-12-28T09:00:00Z quiet` or `... not quiet`.
+- **The emulator can run on another machine.** Nothing here looks at that one, so the list of `../text-mount/host-processes.txt` is not used and stays empty. A lane on it runs its own check, from before the start until a minute after the end, at least once in each pair. Its processes stay there. Back comes one file, `WORDS`, with a line for each look: `2026-12-28T09:00:00Z quiet`, `... not quiet` or `... ours`.
+  - **A word is about the whole time since the word before it** (the CPU used in between), not about one instant. When that time reaches back into the pair before, it marks that one too.
+  - `ours`: a build, a test or a lease of ours ran there, but not the lease of this run, which ends at least a minute after the last pair. Inside a pair it makes the whole run void: `judge` prints no number.
+  - The lines come as plain text in a message, and the lane that starts the run writes the file: one message with a new `quiet` for the start, one with all lines after the end. No names of programs.
   - A start needs a `quiet` that is at most 5 minutes old. It waits 10 minutes for it.
   - The answer needs a word for each pair. One pair without a word, and nobody answers. A `not quiet` marks its pair: the verdict is made with all pairs and without the marked ones and has to be the same, and more than 15 % marked pairs of a step close the row.
 - **The time limit comes from the trial:** its slowest side, for 60 pairs, and a quarter more, but 90 minutes at most. When 30 pairs do not fit into 90 minutes, no run starts: then nobody lowers the pairs or the starts, and it goes to the audit. When the pairs that the control asks for do not fit any more, the row is "CANNOT ANSWER" before the planted side runs.
-- **A run that breaks off is void**, also when the way to the device drops, or hangs for 5 minutes. It has printed no number, and nobody opens its files. It may start once more, in a new folder, and only once.
+- **A run that breaks off is void**, also when the way to the device drops, or hangs for 5 minutes. So is one with a word `ours`. It has printed no number, and nobody opens its files. It may start once more, in a new folder, and only once.
 
 ## Commands
 

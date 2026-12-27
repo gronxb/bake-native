@@ -236,6 +236,9 @@ export function judge({ plan, control, planted, compare }, looksAt = (pairs) => 
   const looks = looksAt([...control, ...planted, ...compare]);
   const lines = [besideLine(looks.flat())];
   const answers = {};
+  const whole = marksOf(looks);
+  // Load of ours, or a pair that nobody knows about, closes every row, wherever it was.
+  const shut = whole.load || whole.unknown ? closedBy(whole, looks.length) : undefined;
   const marksIn = (start, count) => marksOf(looks.slice(start, start + count));
   const twice = (pairs, start, row, answerOf) =>
     judgedTwice(marksIn(start, pairs.length), pairs.length, (keep) => ({
@@ -258,6 +261,7 @@ export function judge({ plan, control, planted, compare }, looksAt = (pairs) => 
     );
     const pairs = compare.filter((pair) => row in pair.first);
     answers[row] =
+      shut ??
       closedBy(marks, control.length) ??
       plan[row].closed ??
       enough.closed ??

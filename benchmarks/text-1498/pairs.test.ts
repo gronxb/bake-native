@@ -166,7 +166,8 @@ async function timed(seconds: number, limit: number, noise = 1) {
     () => {},
     { now: () => now, until: limit * 60_000, rest: async () => {} },
   );
-  return { seen, end: await run.then(judge, (error: Error) => error.message), now: () => now };
+  const found = await run.catch((error: Error) => error.message);
+  return { seen, found, end: typeof found === 'string' ? found : judge(found) };
 }
 
 test('a run that does not fit any more ends after the control, and none begins a pair too late', async () => {
@@ -202,18 +203,42 @@ test('only a new "quiet" lets a run start, and a wrong line is not repeated', ()
   }
 });
 
-test('each pair needs a word from its own time', () => {
+test('each pair needs a word from its own time, and a word is about the time since the one before', () => {
   const pairs = [
     { began: 0, ended: 50_000 },
     { began: 200_000, ended: 250_000 },
     { began: 400_000, ended: 450_000 },
   ];
-  const words = [
-    { at: 40_000, quiet: true },
-    { at: 210_000, quiet: true },
-    { at: 300_000, quiet: false },
-  ];
-  expect(looksOf(pairs, words)).toEqual([[], LOAD, [{ unknown: true }]]);
+  const quiet = [0, 40_000, 210_000].map((at) => ({ at, word: 'quiet' }));
+  const unknown = [{ unknown: true }];
+  expect(looksOf(pairs, [...quiet, { at: 300_000, word: 'not quiet' }])).toEqual([[], LOAD, unknown]);
+  // From 210 s to 360 s: too late for a word of the second pair, but its time reaches back into it.
+  const late = [{ lane: 'load', at: '00:06:00' }];
+  expect(looksOf(pairs, [...quiet, { at: 360_000, word: 'not quiet' }])).toEqual([[], late, unknown]);
+  // No word before the first pair, and none after the end of the last one.
+  expect(looksOf(pairs.slice(0, 1), quiet.slice(1))).toEqual([unknown]);
+  expect(looksOf(pairs.slice(0, 1), quiet.slice(0, 2))).toEqual([unknown]);
+});
+
+test('the words decide whether a whole run has an answer', async () => {
+  // 30 pairs of 60 s, and a word every 30 s.
+  const { found } = await timed(30, 30);
+  const words = Array.from({ length: 63 }, (_, n) => ({ at: n * 30_000, word: 'quiet' }));
+  const judged = (more: { at: number; word: string }[], from = words) =>
+    judge(found, (pairs: { began: number; ended: number }[]) => looksOf(pairs, [...from, ...more]));
+  expect(judged([]).answers.korean).toBe('ok');
+  // Ours: void inside a pair of any step, and nothing before the first one.
+  expect(judged([{ at: -30_000, word: 'ours' }]).answers.korean).toBe('ok');
+  for (const at of [285_000, 885_000, 1_485_000]) {
+    const { answers, lines } = judged([{ at, word: 'ours' }]);
+    expect(answers.korean).toContain('VOID');
+    expect(lines.join('\n')).not.toContain(' ms');
+  }
+  // Nobody has a word for pair 23.
+  const holed = words.filter(({ at }) => at < 1_320_000 || at > 1_440_000);
+  const { answers, lines } = judged([], holed);
+  expect(answers.korean).toContain('a look failed');
+  expect(lines.join('\n')).not.toContain(' ms');
 });
 
 test('the merge queue gets a turn after 20 minutes, and only our own file goes', async () => {
