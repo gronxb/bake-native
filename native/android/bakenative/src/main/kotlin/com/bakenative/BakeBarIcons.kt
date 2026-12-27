@@ -17,8 +17,13 @@ internal object BakeBarIcons {
     fun forColors(status: Int, navigation: Int): Int {
         val dark = isDarkLuminance(status)
         if (navigation == status) return if (dark) WHITE else DARK
-        val top = if (dark) WHITE else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-        return if (isDarkLuminance(navigation)) top else top or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        return withNavigation(if (dark) WHITE else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR, navigation)
+    }
+
+    /** The modal's status icons still belong to the page behind it. */
+    fun withNavigation(icons: Int, color: Int): Int {
+        val bit = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        return if (isDarkLuminance(color)) icons and bit.inv() else icons or bit
     }
 
     /**
@@ -70,10 +75,7 @@ internal object BakeBarIcons {
     }
 }
 
-/**
- * An open modal covers the bars, so its window decides about their icons. The window of a sheet keeps
- * Android's white ones: it dims the page, or Android paints its bars black when it is as tall as the root.
- */
+/** BottomSheet draws inside this edge-to-edge modal. A legacy floating dialog has its own window. */
 internal fun BakeNativeRootView.syncModalBarIcons() {
     val modal = modalState.dialog?.window ?: return
     // A dialog covers the tab bar, so it keeps the page's contrast on both transparent bars.
@@ -82,5 +84,6 @@ internal fun BakeNativeRootView.syncModalBarIcons() {
     } else {
         BakeBarIcons.shown(hostActivity()?.window ?: return)
     }
-    BakeBarIcons.set(modal, icons)
+    val strip = if (Build.VERSION.SDK_INT < 35) modalState.bottomStripColor(density) else 0
+    BakeBarIcons.set(modal, if (strip == 0) icons else BakeBarIcons.withNavigation(icons, strip))
 }

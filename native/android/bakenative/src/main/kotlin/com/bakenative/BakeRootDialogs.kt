@@ -419,7 +419,6 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
     var dlg = modalState.dialog
     var container = modalState.container
     var backdrop = modalState.backdropView
-    syncModalBarIcons()
     if (dlg != null &&
         dlg.isShowing &&
         container != null &&
@@ -437,6 +436,8 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             AndroidOverlayHostOps,
         )
     ) {
+        // A new paint need not move a layer.
+        syncModalBarIcons()
         return
     }
     val act = hostActivity()
@@ -467,6 +468,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
                 val hPx = if (v.height > 0) v.height else act.window?.decorView?.height ?: this@presentOrUpdateModalDialog.height
                 updateModalViewport(wPx, hPx, insets, v.rootWindowInsets)
                 applyImeWindowInsets(insets)
+                syncModalBarIcons()
                 insets
             }
             if (Build.VERSION.SDK_INT >= 30) {
@@ -478,6 +480,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                 val window = v.rootWindowInsets
                 updateModalViewport(v.width, v.height, window ?: lastModalInsets, window)
+                syncModalBarIcons()
             }
         }
         val newDialog = object : BakeInputDialog(act, android.R.style.Theme_Translucent_NoTitleBar, this) {
@@ -550,6 +553,11 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         container = newContainer
         backdrop = newBackdrop
         syncModalBarIcons()
+        if (Build.VERSION.SDK_INT < 35) {
+            host.onModalTransformReset = { view ->
+                if (view.rootView === newContainer.rootView) syncModalBarIcons()
+            }
+        }
         val decor = act.window?.decorView
         val seedW = if (decor != null && decor.width > 0) decor.width else width
         val seedH = if (decor != null && decor.height > 0) decor.height else height
@@ -581,6 +589,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         density = density,
         ops = AndroidOverlayHostOps,
     )
+    syncModalBarIcons()
 }
 
 internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean) {
@@ -592,6 +601,7 @@ internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean)
     }
     val dlg = modalState.dialog
     modalState.dialog = null
+    host.onModalTransformReset = null
     modalState.container = null
     modalState.backdropView = null
     modalState.hasBackdropArgb = false

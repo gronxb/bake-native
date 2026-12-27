@@ -1,10 +1,13 @@
 package com.bakenative
 
 import android.graphics.Color
+import android.graphics.Insets
 import android.graphics.Rect
+import android.os.Build
 import android.os.Looper
 import android.view.View
 import android.view.Window
+import android.view.WindowInsets
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import com.bakenative.batch.HostNodeKind
@@ -24,7 +27,12 @@ import org.robolectric.annotation.Config
 /** BottomSheet is an explicit Modal with a bottom-aligned surface. The host card stops above the system bar. */
 @Suppress("DEPRECATION")
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], qualifiers = WINDOW_400_BY_800, shadows = [ShadowRootWithLayers::class], instrumentedPackages = ["com.bakenative"])
+@Config(
+    sdk = [28, 29, 30, 34],
+    qualifiers = WINDOW_400_BY_800,
+    shadows = [ShadowRootWithLayers::class],
+    instrumentedPackages = ["com.bakenative"],
+)
 class SheetNavigationIconsTest {
     private val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
     private val activity = controller.get()
@@ -69,8 +77,25 @@ class SheetNavigationIconsTest {
         controller.pause().stop().destroy()
     }
 
-    private fun buttons(window: Window): String =
-        if (window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR != 0) "dark" else "white"
+    private fun buttons(window: Window): String {
+        val dark = window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR != 0
+        if (Build.VERSION.SDK_INT >= 30 && window !== host) {
+            val bits = window.insetsController!!.systemBarsAppearance
+            val navigation = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            assertEquals("new and old navigation flags agree", dark, bits and navigation != 0)
+        }
+        return if (dark) "dark" else "white"
+    }
+
+    private fun inset(window: Window, bottom: Int, side: Int = 0) {
+        val bars = Rect(0, 0, side, bottom)
+        val insets = if (Build.VERSION.SDK_INT < 30) {
+            insetsBelow30(bars, bars).also { tellWindow(window.decorView, it) }
+        } else {
+            WindowInsets.Builder().setInsets(WindowInsets.Type.navigationBars(), Insets.of(bars)).build()
+        }
+        checkNotNull(root.modalState.container).dispatchApplyWindowInsets(insets)
+    }
 
     private fun open(hostColor: Int, sheet: Int, atBottom: Boolean = true): Window {
         host.navigationBarColor = hostColor
@@ -87,10 +112,7 @@ class SheetNavigationIconsTest {
         val window = checkNotNull(root.modalState.dialog?.window)
         val container = checkNotNull(root.modalState.container)
         assertSame(window.decorView, surface.rootView)
-        val bars = Rect(0, 0, 0, bar)
-        val insets = insetsBelow30(bars, bars)
-        tellWindow(window.decorView, insets)
-        container.dispatchApplyWindowInsets(insets)
+        inset(window, bar)
         val w = container.width
         val h = container.height
         assertTrue("modal reaches outside the card", w > root.width && h > root.height)
@@ -126,5 +148,105 @@ class SheetNavigationIconsTest {
     fun aSurfaceThatStopsAtTheCardLeavesTheHostContrast() {
         val window = open(Color.BLACK, Color.WHITE, atBottom = false)
         assertEquals("the card ends above the strip", "white", buttons(window))
+    }
+
+    @Test
+    fun theFrontSurfaceCanBeInsideAClearWrapper() {
+        val window = open(Color.BLACK, Color.WHITE)
+        val wrapper = BakeView(activity)
+        modal.removeView(surface)
+        modal.addView(wrapper)
+        wrapper.addView(surface)
+        wrapper.applyFrame(0, 0, modal.width, modal.height)
+        root.onAfterNativeMutation()
+        assertEquals("nested white surface", "dark", buttons(window))
+        val other = BakeView(activity)
+        wrapper.addView(other)
+        other.applyFrame(0, surface.top, surface.right, surface.bottom)
+        other.applyVisual(Color.BLACK, 0f, 0f, 0f, 0f, 0f, 0, 1f, true, 0f)
+        root.onAfterNativeMutation()
+        assertEquals("black surface in front", "white", buttons(window))
+        other.visibility = View.GONE
+        root.onAfterNativeMutation()
+        assertEquals("white again", "dark", buttons(window))
+    }
+
+    private fun slide(y: Float) = root.host.setTransformDirect(3L, 1f, 0f, 0f, 1f, 0f, y, 50f, 50f)
+
+    @Test
+    fun openingAndSnappingBackNeedNoCommitAtRest() {
+        slide(180f)
+        val window = open(Color.BLACK, Color.WHITE)
+        assertEquals("still below the window", "white", buttons(window))
+        slide(0f)
+        assertEquals("opening finished", "dark", buttons(window))
+        slide(100f)
+        root.onAfterNativeMutation()
+        assertEquals("no settled surface", "white", buttons(window))
+        slide(40f)
+        assertEquals("still moving", "white", buttons(window))
+        slide(0f)
+        assertEquals("snap finished", "dark", buttons(window))
+    }
+
+    @Test
+    fun paintAndInsetsCanChangeWithoutMovingTheSheet() {
+        val window = open(Color.BLACK, Color.WHITE)
+        inset(window, bottom = 0, side = bar)
+        assertEquals("side strip", "white", buttons(window))
+        inset(window, bar)
+        assertEquals("bottom strip", "dark", buttons(window))
+        surface.applyVisual(Color.BLACK, 20f, 20f, 0f, 0f, 0f, 0, 1f, true, 0f)
+        root.onAfterNativeMutation()
+        assertEquals("dark theme", "white", buttons(window))
+    }
+
+    @Test
+    fun anotherModalUsesItsOwnContrastAndClosingRestoresTheHost() {
+        val window = open(Color.BLACK, Color.WHITE)
+        val first = ShadowRootWithLayers.layers
+        val second = BakeModalView(activity)
+        second.applyFrame(0, 0, modal.width, modal.height)
+        root.pageScrollView.addView(second)
+        ShadowRootWithLayers.layers = first + ShadowRootWithLayers.Layer(second, true, modal.width.toFloat(), modal.height.toFloat())
+        root.syncOverlayAndScrollLock()
+        assertEquals("empty modal above sheet", "white", buttons(window))
+        ShadowRootWithLayers.layers = first
+        root.syncOverlayAndScrollLock()
+        assertEquals("sheet visible again", "dark", buttons(window))
+        ShadowRootWithLayers.layers = emptyList()
+        root.syncOverlayAndScrollLock()
+        assertNull(root.modalState.dialog)
+        assertEquals(Color.BLACK, host.navigationBarColor)
+        assertEquals("white", buttons(host))
+    }
+
+    @Test
+    fun onlyASolidOpaqueFillAcrossTheStripCanOverrideButtons() {
+        val window = open(Color.BLACK, Color.WHITE)
+        fun fallback(reason: String) {
+            root.onAfterNativeMutation()
+            assertEquals(reason, "white", buttons(window))
+        }
+        val w = modal.width
+        val h = modal.height
+        surface.applyFrame(5, h - 180, w, h)
+        fallback("left edge uncovered")
+        surface.applyFrame(0, h - bar + 1, w, h)
+        fallback("top of strip uncovered")
+        surface.applyFrame(0, h - 180, w, h)
+        surface.alpha = 0.5f
+        fallback("view opacity")
+        surface.applyVisual(0x7fffffff, 0f, 0f, 0f, 0f, 0f, 0, 1f, true, 0f)
+        fallback("paint alpha")
+        surface.applyVisual(Color.WHITE, 0f, 0f, 0f, 0f, 0f, 0, 1f, true, 0f)
+        surface.applyGradient(90f, 2, Color.BLACK, Color.WHITE, 0, 0, 0f, 1f, 0f, 0f)
+        fallback("gradient")
+        surface.applyGradient(0f, 0, 0, 0, 0, 0, 0f, 0f, 0f, 0f)
+        surface.applyBackgroundImage("missing.png", 0, 0, bundleAssetPrefix = null, bundleDir = null)
+        fallback("image")
+        surface.applyBackgroundImage("", 0, 0, bundleAssetPrefix = null, bundleDir = null)
+        root.onAfterNativeMutation()
+        assertEquals("plain fill again", "dark", buttons(window))
     }
 }

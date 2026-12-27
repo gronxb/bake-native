@@ -108,6 +108,33 @@ class ListAndWindowAllocationTest {
         }
     }
 
+    @Test
+    fun aSheetOverTheNavigationStrip() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val window = BakeView(activity)
+        val modal = BakeModalView(activity)
+        val wrapper = BakeView(activity)
+        val sheet = BakeView(activity)
+        window.addView(modal)
+        modal.addView(wrapper)
+        wrapper.addView(sheet)
+        window.applyFrame(0, 0, 400, 800)
+        modal.applyFrame(0, 0, 400, 800)
+        wrapper.applyFrame(0, 0, 400, 800)
+        sheet.applyFrame(0, 600, 400, 800)
+        sheet.applyVisual(Color.WHITE, 20f, 20f, 0f, 0f, 0f, 0, 1f, true, 0f)
+        val state = ModalOverlayState().apply {
+            container = window
+            lastInsetBottom = 48f
+            hoistedModals.add(HoistedOverlayRecord(modal, null, -1, 0, 0f, 0f, 400f, 800f, true, true, true))
+        }
+        check("sheet contrast on every commit") {
+            val color = state.bottomStripColor(1f)
+            check(color == Color.WHITE)
+            check(BakeBarIcons.withNavigation(BakeBarIcons.WHITE, color) == android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
+        }
+    }
+
     private fun checkActionBar(name: String, activity: Activity, shows: Boolean) {
         activity.actionBar?.hide()
         check(name, android = { check(activity.actionBar?.isShowing != true) }) { check(hasHostActionBar(activity) == shows) }

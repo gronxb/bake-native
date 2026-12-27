@@ -39,9 +39,7 @@ internal fun BakeNativeRootView.refreshTabBarStrip() {
  * underneath the active screen, or one that misses the bottom of the window, cannot supply it. */
 internal fun BakeNativeRootView.bottomBarColor(page: Int): Int {
     val tab = pinnedTabBar ?: return page
-    if (imeBottomInsetPx > 0 || windowSafeBottomPx <= 0 || tab.parent !== this || tab.visibility != View.VISIBLE ||
-        tab.bottom != height || tab.height < windowSafeBottomPx || tab.left != 0 || tab.right != width
-    ) return page
+    if (imeBottomInsetPx > 0 || !tab.coversBottomStrip(this, windowSafeBottomPx)) return page
     val window = rootView
     val place = laidOutPlaceInWindow()
     if (xOf(place) != 0 || width != window.width || yOf(place) + height != window.height) return page

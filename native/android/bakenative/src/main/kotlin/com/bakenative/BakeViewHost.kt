@@ -116,6 +116,7 @@ class BakeViewHost(
     internal val alerts = BakeAlertPresenter(this)
     internal var rootViewProvider: (() -> View?)? = null
     internal var modalContainerProvider: (() -> ViewGroup?)? = null
+    internal var onModalTransformReset: ((View) -> Unit)? = null
     internal var rootScrollProvider: (() -> Pair<Int, Int>)? = null
     internal var rootWindowOriginProvider: (() -> FloatArray)? = null
     internal var readRootWindowOriginInto: ((FloatArray) -> Unit)? = null
@@ -172,6 +173,11 @@ class BakeViewHost(
         view: Long, a: Float, b: Float, c: Float, d: Float, tx: Float, ty: Float, ox: Float, oy: Float,
     ) {
         batchApplier.setTransformDirect(view, DecodedTransform2D(a, b, c, d, tx, ty), ox, oy)
+        // A direct slide back to rest has neither a layout nor a commit. Ignore intermediate drag positions.
+        val reset = onModalTransformReset ?: return
+        if (ty == 0f && tx == 0f && a == 1f && d == 1f && b == 0f && c == 0f) {
+            batchRegistry.lookup(view)?.let(reset)
+        }
     }
 
     @JvmName("setOpacityDirect")
