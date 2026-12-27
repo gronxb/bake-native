@@ -65,7 +65,7 @@ It refuses an update that needs a [permission](/docs/reference/config-platforms#
 - calls a [built-in method](#built-in-apis) the installed app lacks. A package from 0.13.0 counts as having the methods of 0.13.0
 - shows a view of `native/<name>` the installed app lacks. For a package from 0.13.0 or older, it only warns
 
-It then also warns about [permissions it cannot judge](/docs/reference/manifest), and prints the native modules and views [the host app must register](/docs/guides/binary-distribution#host-modules).
+From that release, it also warns about [permissions it cannot judge](/docs/reference/manifest), and prints the native modules and views [the host app must register](/docs/guides/binary-distribution#host-modules).
 
 For an iOS or Android package from 0.13.0, pass the `.xcframework`, `.aar` or `.apk`. From only a folder or JSON file it cannot tell the target, and the next release says so.
 
@@ -77,7 +77,7 @@ The installed app does not check that an update fits it, so check each one befor
 - run: ./publish-update.sh dist/ios # your own upload
 ```
 
-From the next release, `bake package ios`, `bake package android` and `bake build` of a feature package print this command.
+From the next release, `bake package ios`, `bake package android` and `bake build` of a feature package print the `bake release check` command.
 
 Archive `dist/symbols/<target>/` with each update for [production crash symbolication](/docs/guides/crash-symbolication).
 
