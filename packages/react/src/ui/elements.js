@@ -2,7 +2,7 @@ import { Modal } from '../components.js';
 import { useNativeHost } from '../host-target.js';
 import { createContext, createElement as h, useContext, useRef } from 'react';
 import { CUSTOM_TYPE, lineClampStyle, submitOnKey } from '@bake-native/core/host';
-import { sliderKeyValue, snap } from './slider-values.js';
+import { ariaBoolean, sliderKeyValue, snap } from './slider-values.js';
 
 const PickerContext = createContext(null);
 const align = { start: 'flex-start', center: 'center', end: 'flex-end' };
@@ -146,7 +146,7 @@ function RangeSlider(p) {
     className: cls('bake-ui-range', p.className, p.class),
     style: p.style,
     'aria-label': p.accessibilityLabel,
-    'aria-hidden': p['aria-hidden'],
+    'aria-hidden': ariaBoolean(p['aria-hidden']),
     min: String(p.min ?? 0),
     max: String(p.max ?? 1),
     step: p.step == null ? 'any' : String(p.step),
@@ -184,7 +184,7 @@ function CssSlider(p) {
       style: p.style,
       role: 'slider',
       'aria-label': p.accessibilityLabel,
-      'aria-hidden': p['aria-hidden'],
+      'aria-hidden': ariaBoolean(p['aria-hidden']),
       // The value a range input has of its own: read by assistive technology, moved by its keys.
       'aria-valuemin': min,
       'aria-valuemax': max,
