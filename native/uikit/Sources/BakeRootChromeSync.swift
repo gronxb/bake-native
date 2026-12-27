@@ -6,7 +6,8 @@ import UIKit
 extension BakeNativeRootView {
   // MARK: - Chrome Restoration
 
-  func restoreSavedSystemChrome() {
+  /// `keepsBar`: the bar the screens share stays as it is.
+  func restoreSavedSystemChrome(keepsBar: Bool = false) {
     unregisterWindowTraitObserver()
     setDarkTraits(false)
     guard let saved = savedSystemChrome else { return }
@@ -17,7 +18,7 @@ extension BakeNativeRootView {
     }
     if !isHostingExternalHeader {
       BakeHostBar.giveBack(vc.navigationItem)
-      if let nav = vc.navigationController { BakeHostBar.setTint(nil, on: nav.navigationBar) }
+      if !keepsBar, let nav = vc.navigationController { BakeHostBar.setTint(nil, on: nav.navigationBar) }
     }
     if !isHostingExternalHeader, vc.contentScrollView(for: .top) === pageScrollView {
       vc.setContentScrollView(nil, for: .top)

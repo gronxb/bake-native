@@ -481,7 +481,9 @@ public final class BakeNativeRootView: UIView {
       }
       schedulePostCommitChromeSync()
     } else {
-      restoreSavedSystemChrome()
+      // Under a pushed page of ours the root leaves the window too. The bar is that page's then.
+      let front = hostViewController()?.navigationController?.topViewController as? BakePageController
+      restoreSavedSystemChrome(keepsBar: front?.isPage(of: self) == true)
     }
   }
 
