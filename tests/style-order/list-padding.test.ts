@@ -199,6 +199,27 @@ async function filled([listProps, before, after, start]: any): Promise<any> {
   return got;
 }
 
+/** How often a new List asks the browser for its own style until it is still. */
+async function firstReads([listProps]: any): Promise<any> {
+  const real = window.getComputedStyle;
+  let count = 0;
+  window.getComputedStyle = (el, ...rest) => {
+    if (el.getAttribute('role') === 'list') count++;
+    return real.call(window, el, ...rest);
+  };
+  const box = document.body.appendChild(document.createElement('div'));
+  const app = (globalThis as any).show(box);
+  const { plain, ...own } = listProps;
+  const data = Array.from({ length: 100 }, (_, i) => ({ id: 'r' + i, height: 50 }));
+  const style = { height: 150.4, paddingTop: 10.3, paddingBottom: 30.6 };
+  app.render({ list: { ...own, ...(plain ? {} : { onScroll() {} }) }, style, data });
+  for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+  window.getComputedStyle = real;
+  app.end();
+  box.remove();
+  return count;
+}
+
 /** How often a List asks the browser for its own style in 20 renders, 20 changes of its rows and one long scroll. */
 async function reads([listProps]: any): Promise<any> {
   const g = globalThis as any;
@@ -340,6 +361,10 @@ for (const name of ['react', 'octane'] as const)
         await page.setViewportSize({ width: 800, height: 600 });
         const got = await page.evaluate(filled, [props, sheet, 'the window', 2000]);
         assert.deepEqual(got, all);
+      });
+
+      test(`${kind}: a new List reads its padding once`, async () => {
+        assert.equal(await page.evaluate(firstReads, [props]), 1);
       });
 
       test(`${kind}: no render reads the padding, and a scroll reads it once`, async () => {
