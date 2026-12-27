@@ -10,16 +10,17 @@ impl DocCore {
     pub(super) unsafe fn content_shift(&self, container: *const Node) -> f64 {
         let n = &*container;
         let rtl_page = n.is_root && n.computed.inherited.direction == 1;
-        // Each box that a layout places asks this of its container, so the usual answer comes first.
-        let before = self.layout.overflow_before(n.layout_id, rtl_page);
-        if before == 0. || rtl_page || !n.is_root && n.effective_view_kind() == VIEW_KIND_SCROLL { before } else { 0. }
+        if rtl_page || !n.is_root && n.effective_view_kind() == VIEW_KIND_SCROLL {
+            self.layout.overflow_before(n.layout_id, rtl_page)
+        } else {
+            0.
+        }
     }
 
     /// How far `node` is moved with the content that holds it: that of its parent, or of its containing block.
-    pub(super) unsafe fn shift_of(&self, node: *const Node, is_top_layer: bool) -> f64 {
+    pub(super) unsafe fn shift_of(&self, node: *const Node) -> f64 {
         let position = (*node).computed.position;
         let holder = match position {
-            _ if is_top_layer => return 0.,
             POSITION_ABSOLUTE | POSITION_FIXED => containing_block_of(node, position),
             _ => (*node).parent,
         };

@@ -86,6 +86,7 @@ impl<H: NativeHostConfig> Doc<H> {
             snapped_origin,
             scroll_origin,
             parent_in_scroll,
+            0.,
             stats,
         );
     }
@@ -98,6 +99,7 @@ impl<H: NativeHostConfig> Doc<H> {
         snapped_origin: (f32, f32),
         scroll_origin: (f32, f32),
         parent_in_scroll: Frame,
+        parent_shift: f64,
         stats: &mut CommitStats,
     ) {
         let mut dirty = (*node).dirty;
@@ -160,7 +162,11 @@ impl<H: NativeHostConfig> Doc<H> {
                 raw.w = width;
             }
             let mut offset = offset_in_parent(node, from_block, self.page_offset_of(node, is_top_layer), is_top_layer, grid);
-            offset.0 += self.shift_of(node, is_top_layer);
+            offset.0 += match (*node).computed.position {
+                _ if is_top_layer => 0.,
+                POSITION_ABSOLUTE | POSITION_FIXED => self.shift_of(node),
+                _ => parent_shift,
+            };
             let rel = Frame { x: grid.exact(offset.0) as f32, y: grid.exact(offset.1) as f32, ..raw };
             // A row of a List counts from its own corner, so the place of the parent cannot lead to the page.
             // A top layer needs no parent: its containing block is the page or the window.
@@ -592,6 +598,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 ((my_in_scroll.x, my_in_scroll.y), my_in_scroll)
             };
 
+        let child_shift = if (*node).is_root || vk == VIEW_KIND_SCROLL { self.content_shift(node) } else { 0. };
         let child_len = (*node).children.len();
         let child_recheck_lifts = recheck_lifts
             || recreated_view
@@ -607,6 +614,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 my_snapped_origin,
                 child_scroll_origin,
                 child_parent_in_scroll,
+                child_shift,
                 stats,
             );
             has_candidate |= (*c).applied.has_lift_candidate || crate::paint_order::can_lift(&*c);

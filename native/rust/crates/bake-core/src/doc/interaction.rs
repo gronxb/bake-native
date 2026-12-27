@@ -199,7 +199,7 @@ impl DocCore {
         }
         let mut frame = (*node).applied.frame.unwrap_or_default();
         if let Some((x, _)) = crate::place::offset(node) {
-            let shift = self.shift_of(node, false);
+            let shift = self.shift_of(node);
             if shift != 0. {
                 frame.x = self.layout.grid().exact(x - shift) as f32;
             }
