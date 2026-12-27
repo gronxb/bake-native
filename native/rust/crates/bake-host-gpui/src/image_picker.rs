@@ -4,6 +4,7 @@ use std::io::{Cursor, Read};
 use std::path::PathBuf;
 
 use bake_jsi::JsiValue;
+use bake_services::file_address::address_or_path;
 use gpui::{App, PathPromptOptions, Task};
 use image::{ImageFormat, ImageReader};
 
@@ -124,11 +125,7 @@ fn read_images(paths: Vec<PathBuf>, count: usize, mut remaining: u64) -> Result<
             .into_dimensions()
             .map_err(|_| "E_ARGUMENT: invalid image header")?;
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let uri = if cfg!(windows) {
-            format!("file:///{}", path.to_string_lossy().replace('\\', "/"))
-        } else {
-            format!("file://{}", path.display())
-        };
+        let uri = address_or_path(&path).map_err(|why| format!("E_ARGUMENT: {why}"))?;
         images.push(JsiValue::Object(vec![
             ("name".into(), JsiValue::String(name.into_owned())),
             ("uri".into(), JsiValue::String(uri)),
@@ -147,7 +144,7 @@ mod tests {
     fn selected_images_keep_bytes_and_preview_uri_within_count_and_byte_limits() {
         let directory = std::env::temp_dir().join(format!("bake-picker-{}", std::process::id()));
         fs::create_dir(&directory).unwrap();
-        let photo = directory.join("내 사진.png");
+        let photo = directory.join("내 a#b%20c 사진.png");
         let fake = directory.join("fake.png");
         image::RgbaImage::new(2, 1).save(&photo).unwrap();
         let bytes = fs::read(&photo).unwrap();
@@ -158,13 +155,14 @@ mod tests {
         let files = picked.as_array().unwrap();
         assert_eq!(files.len(), 1);
         let file = &files[0];
-        assert_eq!(file.get("name").unwrap().as_str(), Some("내 사진.png"));
+        assert_eq!(file.get("name").unwrap().as_str(), Some("내 a#b%20c 사진.png"));
         assert_eq!(file.get("type").unwrap().as_str(), Some("image/png"));
         assert_eq!(
             file.get("bytes").unwrap().as_bytes(),
             Some(bytes.as_slice())
         );
         let uri = file.get("uri").unwrap().as_str().unwrap();
+        assert!(uri.ends_with("/%EB%82%B4%20a%23b%2520c%20%EC%82%AC%EC%A7%84.png"), "{uri}");
         assert_eq!(crate::images::load_source_bytes(uri, None).unwrap(), bytes);
         let too_large = read_images(vec![photo.clone(), photo], 2, 2 * size - 1);
         let bad_image = read_images(vec![fake], 1, size);

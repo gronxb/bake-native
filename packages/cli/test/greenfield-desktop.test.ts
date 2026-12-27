@@ -11,7 +11,7 @@ const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const bake = join(repo, 'packages/cli/dist/bake.js');
 
 for (const target of ['mac', 'windows']) {
-  test(`${target} links used registry and app modules into the generated desktop host`, async () => {
+  test(`${target} links every registry and app module into the generated desktop host`, async () => {
     const root = mkdtempSync(join(tmpdir(), 'bake-desktop-link-'));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     await addModules(['app-info'], { root, targets: [target], registry: join(repo, 'registry/r') });
@@ -41,11 +41,19 @@ for (const target of ['mac', 'windows']) {
     const greetingSpec = join(gpui, target === 'mac' ? 'swift/GreetingSpec.swift' : 'greeting_spec.rs');
     assert.ok(existsSync(greetingSpec));
 
-    link(['AppInfo']);
+    // An update brings JavaScript only, so a module that no call names yet is linked too.
+    link([]);
     assert.match(registry(), /AppInfo/);
-    assert.doesNotMatch(registry(), /Greeting/, 'unused implementations are no longer linked');
-    assert.ok(!existsSync(greetingSpec), 'unused specs are removed on relink');
+    assert.match(registry(), /Greeting/);
+    assert.ok(existsSync(greetingSpec));
 
+    rmSync(join(root, 'native/greeting'), { recursive: true });
+    link([]);
+    assert.match(registry(), /AppInfo/);
+    assert.doesNotMatch(registry(), /Greeting/, 'a removed module is no longer linked');
+    assert.ok(!existsSync(greetingSpec), 'its spec is removed on relink');
+
+    rmSync(join(root, 'native/app-info'), { recursive: true });
     link([]);
     assert.match(registry(), /fn registry_modules\(/);
     assert.doesNotMatch(registry(), /AppInfo/);

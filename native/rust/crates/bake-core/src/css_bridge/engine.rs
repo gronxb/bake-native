@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bake_css::{
     ColorScheme, ComputedStyle as CssComputed, CssDirection, ElementState, MediaEnvironment,
-    PseudoElement, Rgba, SafeAreaInsets,
+    PseudoElement, SafeAreaInsets,
 };
 
 use super::backend::{CssBackend, CssBackendResolver, DefaultCssBackend};
@@ -435,11 +435,8 @@ impl<B: CssBackend> CssEngine<B> {
             return 0;
         }
         self.with_resolver(|r| {
-            let painted = |c: Option<Rgba>| c.filter(|c| c.a > 0.0);
-            painted(r.html_style().background_color)
-                .or(painted(r.body_style().background_color))
-                .map(rgba_to_argb)
-                .unwrap_or(0)
+            let color = bake_css::StyleResolver::canvas_source(r.html_style(), r.body_style()).background_color;
+            color.filter(|c| c.a > 0.0).map_or(0, rgba_to_argb)
         })
     }
 
@@ -450,8 +447,8 @@ impl<B: CssBackend> CssEngine<B> {
         self.with_resolver(|r| rgba_to_argb(r.canvas_background()))
     }
 
-    /// The CSS Canvas system color underneath a transparent page.
-    pub(crate) fn canvas_color_argb(&self) -> u32 {
+    /// The `Canvas` color for the root's color-scheme (ARGB, opaque), whatever html and body paint over it.
+    pub fn canvas_color_argb(&self) -> u32 {
         self.with_resolver(|r| rgba_to_argb(r.html_style().canvas_color()))
     }
 

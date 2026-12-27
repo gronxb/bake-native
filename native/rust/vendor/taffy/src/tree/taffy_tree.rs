@@ -177,6 +177,10 @@ pub struct TaffyTree<NodeContext = ()> {
     pub track_written: bool,
     /// See `track_written`.
     pub written: Vec<NodeId>,
+
+    /// Bake patch 21: see [`BlockItemLists`](crate::compute::BlockItemLists)
+    #[cfg(feature = "block_layout")]
+    block_item_lists: crate::compute::BlockItemLists,
 }
 
 /// Cumulative layout work of a [`TaffyTree`] (oct patch 2). Deterministic for a given tree and
@@ -639,6 +643,11 @@ where
     }
 
     #[inline(always)]
+    fn block_item_lists(&mut self) -> Option<&mut crate::compute::BlockItemLists> {
+        Some(&mut self.taffy.block_item_lists)
+    }
+
+    #[inline(always)]
     fn compute_block_child_layout(
         &mut self,
         node_id: NodeId,
@@ -763,6 +772,8 @@ impl<NodeContext> TaffyTree<NodeContext> {
             counters: LayoutCounters::default(),
             track_written: false,
             written: Vec::new(),
+            #[cfg(feature = "block_layout")]
+            block_item_lists: Default::default(),
         }
     }
 

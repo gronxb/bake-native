@@ -59,6 +59,7 @@ impl DocCore {
         }
         self.keyboard.remove(node);
         self.forget_scroll_wish(node);
+        self.forget_refresh(node);
         self.child_changes.forget(node);
     }
 
@@ -71,6 +72,9 @@ impl DocCore {
         if !(*child).attached_to_tree {
             (*child).refs.fetch_add(1, Ordering::Relaxed);
             (*child).attached_to_tree = true;
+        }
+        if !(*child).parent.is_null() {
+            self.page_box_changed(child, page_background::Change::Moved);
         }
         (*child).parent = parent;
         let children = &(*parent).children;
@@ -191,7 +195,6 @@ impl<H: NativeHostConfig> Doc<H> {
             self.input.set_active(std::ptr::null_mut());
         }
         if !old_parent.is_null() {
-            self.page_background_changed(page_background::Change::Moved);
             self.forget_moved_press(child);
             if let Some(pos) = (*old_parent).children.iter().position(|&c| c == child) {
                 self.note_child_change(old_parent, pos, (*old_parent).children.len() - pos - 1);
@@ -225,7 +228,7 @@ impl<H: NativeHostConfig> Doc<H> {
             self.note_child_change(parent, pos, (*parent).children.len() - pos - 1);
             (*parent).children.remove(pos);
         }
-        self.page_background_changed(page_background::Change::Removed);
+        self.page_box_changed(child, page_background::Change::Removed);
         self.detach_view(child);
         self.rename_by_child(child, true);
         self.detach_subtree(child);
@@ -239,14 +242,16 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         self.note_child_change(parent, 0, 0);
         let children: Vec<*mut Node> = std::mem::take(&mut (*parent).children);
-        self.page_background_changed(page_background::Change::Cleared);
         self.rename_by_cleared(&children);
         for child in children {
+            self.page_box_changed(child, page_background::Change::Cleared);
             self.detach_view(child);
             self.detach_subtree(child);
         }
         self.layout_state.invalidate();
-        mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
+        // The styles of the root bring back what the page paints itself.
+        let own = if (*parent).is_root { DIRTY_STYLE } else { 0 };
+        mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT | own);
     }
 
     pub(super) unsafe fn detach_subtree(&mut self, node: *mut Node) {
@@ -356,7 +361,9 @@ impl<H: NativeHostConfig> Doc<H> {
             (*node).view = std::ptr::null_mut();
         }
         self.nodes.remove(&node);
-        self.layout.remove((*node).layout_id);
+        if (*node).page_box().is_none() {
+            self.layout.remove((*node).layout_id);
+        }
         self.live_nodes = self.live_nodes.saturating_sub(1);
         drop(Box::from_raw(node));
     }

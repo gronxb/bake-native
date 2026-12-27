@@ -9,6 +9,15 @@ internal object BakeHitTestLogic {
         width > 0 && height > 0 && x >= 0f && y >= 0f && x < width.toFloat() && y < height.toFloat()
 
     /**
+     * Whether `(x, y)` lies inside a border of the given widths. `overflow` clips there (CSS
+     * Overflow 3), so on the border a clipping box is hit itself, not its children.
+     */
+    fun isInsideBorder(
+        x: Float, y: Float, width: Int, height: Int,
+        left: Float, top: Float, right: Float, bottom: Float,
+    ): Boolean = x >= left && y >= top && x < width - right && y < height - bottom
+
+    /**
      * Returns child indices ordered front-to-back: descending by [zValues], breaking ties by
      * descending child index (matching CSS paint order and Android's Z-sorted touch dispatch).
      */

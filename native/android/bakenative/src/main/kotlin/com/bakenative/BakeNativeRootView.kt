@@ -151,6 +151,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var savedWindowChrome: SavedWindowChromeState? = null
     internal var lastSyncedWindowChromeBg: Int = 0
     internal var lastSyncedBarColor: Int = 0
+    internal var lastSyncedNavigationBarColor: Int = 0
     internal var lastSyncedPageBg: Int = 0
     internal var hermesStarted = false
     internal var hermesStarting = false
@@ -159,6 +160,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     internal val mainHandler = Handler(Looper.getMainLooper())
     internal var imeBottomInsetPx: Int = 0
+        set(value) {
+            val changed = (field > 0) != (value > 0)
+            field = value
+            if (changed) refreshTabBarStrip()
+        }
     internal val tapTouchSlopPx: Int = ViewConfiguration.get(context).scaledTouchSlop
     internal var measuredContentHeightDp: Float = 0f
     internal var destroying = false
@@ -410,12 +416,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     /** Send a host event from native Android code to JS listeners (`host.on(name, cb)`). */
     fun sendEvent(name: String, payload: Any? = null) { sendHostEventValue(name, payload) }
 
-    /** Settle a pending JS promise created by an async native module call. */
+    /**
+     * Settle a pending JS promise created by an async native module call. Called while an update of the page is applied, as
+     * from the prop setter of a native view, it settles right after that update.
+     */
     fun settlePromise(promiseId: Long, ok: Boolean, value: Any?) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post { settlePromise(promiseId, ok, value) }
             return
         }
+        if (heldUntilTheBatchEnds { settlePromise(promiseId, ok, value) }) return
         val h = nativeHandle
         if (h != 0L) {
             withDeferredListSync { nativeSettlePromise(h, promiseId, ok, value) }
@@ -423,12 +433,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
     }
 
-    /** Evaluate an inline JS snippet in this root's Hermes runtime (queued if Hermes has not started yet). */
+    /**
+     * Evaluate an inline JS snippet in this root's Hermes runtime (queued if Hermes has not started yet). It gives nothing
+     * back. Called while an update of the page is applied, it runs right after that update, so not before this returns.
+     */
     fun evalScript(code: String, url: String = "eval.js") {
         pendingFirstLoad?.let {
             it.calls.add { evalScript(code, url) }
             return
         }
+        if (heldUntilTheBatchEnds { evalScript(code, url) }) return
         nativeHandle.takeIf { it != 0L }?.let { withDeferredListSync { nativeEvalScript(it, code, url) } }
     }
 
@@ -600,6 +614,10 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeReset(handle: Long)
     @PublishedApi internal external fun nativeSetScrollOffset(handle: Long, nodePtr: Long, x: Float, y: Float)
     @PublishedApi internal external fun nativeScrollLimit(handle: Long, nodePtr: Long, horizontal: Boolean): Float
+    @PublishedApi internal external fun nativeListEmptyRows(
+        runs: IntArray, tops: FloatArray, runCount: Int, marked: IntArray, markedCount: Int,
+        offset: Float, viewport: Float, maxScroll: Float, inverted: Boolean, edge: Float, limit: Int, out: IntArray,
+    ): Int
     @PublishedApi internal external fun nativeSetListSlotRow(handle: Long, listNodePtr: Long, slotIndex: Int, row: Int)
     @PublishedApi internal external fun nativeSetListSlotLayout(handle: Long, listNodePtr: Long, slotIndex: Int, row: Int, xDp: Float, yDp: Float)
     @PublishedApi internal external fun nativeSetListContentSize(handle: Long, listNodePtr: Long, widthDp: Float, heightDp: Float)

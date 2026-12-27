@@ -44,6 +44,10 @@ internal object NativeCalls {
     val textLanguages = mutableListOf<String>()
     val dark = mutableListOf<Boolean>()
     val fontScales = mutableListOf<Float>()
+    /** The types of [nodeEvents] that came while another native call still ran. */
+    val nestedNodeEvents = mutableListOf<String>()
+    /** The handler of the page. */
+    var onNodeEvent: ((node: Long, type: String, number: Double) -> Unit)? = null
     /** Type and payload of every event of a node, in order. */
     val nodeEvents = mutableListOf<Pair<String, Any?>>()
     /** Whether the root wraps its content, each time the host said so. */
@@ -72,6 +76,8 @@ internal object NativeCalls {
         textLanguages.clear()
         dark.clear()
         fontScales.clear()
+        nestedNodeEvents.clear()
+        onNodeEvent = null
         nodeEvents.clear()
         wrapsContent.clear()
         trims.clear()
@@ -80,6 +86,17 @@ internal object NativeCalls {
         js = null
         inNextCommit = null
         depth = 0
+    }
+
+    fun nodeEvent(node: Long, type: String, number: Double, payload: Any?) {
+        nodeEvents += type to payload
+        if (depth > 0) nestedNodeEvents += type
+        depth++
+        try {
+            onNodeEvent?.invoke(node, type, number)
+        } finally {
+            depth--
+        }
     }
 
     fun take(): List<String> = log.toList().also { log.clear() }
@@ -206,6 +223,10 @@ class ShadowNativeRoot : ShadowViewGroup() {
     fun nativeEvalScript(handle: Long, code: String, url: String) = NativeCalls.enter("eval $code")
 
     @Implementation
+    fun nativeSettlePromise(handle: Long, promiseId: Long, ok: Boolean, value: Any?) =
+        NativeCalls.enter("settle $promiseId $ok $value")
+
+    @Implementation
     fun nativeLoadStylesheet(handle: Long, css: String): Boolean {
         NativeCalls.enter("css $css")
         return true
@@ -214,13 +235,13 @@ class ShadowNativeRoot : ShadowViewGroup() {
     // jni_events.rs drops an event without a node unless it is pointerover or closerequest.
     @Implementation
     fun nativeDispatchEvent(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean {
-        NativeCalls.nodeEvents += type to extra
+        NativeCalls.nodeEvent(nodePtr, type, payload, extra)
         return false
     }
 
     @Implementation
     fun nativeDispatchEventFlags(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Int {
-        NativeCalls.nodeEvents += type to extra
+        NativeCalls.nodeEvent(nodePtr, type, payload, extra)
         return 0
     }
 

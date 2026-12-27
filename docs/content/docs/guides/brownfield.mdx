@@ -281,7 +281,9 @@ Set `adjustResize` on every activity that shows a BakeNative screen:
     android:windowSoftInputMode="adjustResize" />
 ```
 
-In a window that is not edge-to-edge, Android then ends the page above the keyboard. With `adjustPan` it moves the whole window up instead.
+Outside edge-to-edge mode, `adjustResize` usually shortens the page to end above the keyboard.
+In split screen on Android 9, it can move the lower window up without shrinking it.
+With `adjustPan`, Android moves the window to keep the field visible.
 
 You can also set `adjustResize` in the activity's `onCreate`. Do not set it later: Android 9 can forget it then and use `adjustPan`.
 
@@ -306,6 +308,8 @@ Web builds (`bake build --target web`) mount into `#root`. Put `#root` inside a 
 ```
 
 `<ScreenStack>` fills its parent (`height: 100%`) when the parent has a definite height. Full-page mounts fall back to `100vh` (minus any tab bar space). A [`<List>` without a `style` prop](/docs/guides/lists#page-scroll-lists) listens to the nearest vertically scrolling ancestor and updates as rows or container sizes change.
+
+An open `Modal` covers the page around the container, but does not block it. See [When a web page surrounds your app](/docs/reference/api-modal#layers-web).
 
 ## Measure embedding cost [#embedding-cost]
 

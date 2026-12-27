@@ -13,7 +13,7 @@ final class NarrowTextTests: XCTestCase {
   /// CSS of its last word, the text is a paragraph of two pieces.
   private func withText(
     _ text: String = "Mina Kim", part: String? = nil, width: Double, css: String = "",
-    check: (BakeText) throws -> Void
+    font: String = "font-family: system-ui;", check: (BakeText) throws -> Void
   ) throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let owner = UIViewController()
@@ -47,13 +47,15 @@ final class NarrowTextTests: XCTestCase {
       body { margin: 0 }
       .box {
         position: absolute; left: 100px; top: 20px; width: \(width)px; color: black;
-        font-size: 16px; line-height: 20px; \(css)
+        font-size: 16px; line-height: 20px; \(font) \(css)
       }
       .part { \(part ?? "") }
       """
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, sheet, sheet.utf8.count), 0)
-    _ = bake_native_doc_commit(doc, 240, 200)
+    root.commitForTesting(width: 240, height: 200)
     try check(try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText))
+    let word = try XCTUnwrap(root.wordWidthsForTesting(like: "box", width: 240, height: 200))
+    XCTAssertEqual(word.core, word.label, accuracy: word.pixel, "SETUP: the core and the label have one font, \(font) \(css)")
   }
 
   func testAWordThatDoesNotFitIsDrawnOutsideTheBox() throws {
@@ -318,6 +320,24 @@ final class NarrowTextTests: XCTestCase {
     }
   }
 
+  /// The same price in an app without a `font-family`: the core and the label both take the initial font. The price is
+  /// narrower in it, so it is one line of the label in this box, and a word that the core places in a narrower one.
+  func testAPriceInTheInitialFontIsOneLine() throws {
+    for (width, placed) in [(96.0, false), (90, true)] {
+      var whole: CGFloat = 0
+      try withText("$121.42", width: width, css: price + "min-height: 60px;", font: "") { label in
+        XCTAssertEqual(label.inlinePaint?.fragments.map(\.line), placed ? [0] : nil, "\(width)")
+        whole = try lowestInk(label)
+        XCTAssertGreaterThan(whole, 15, "the letters need more room than a line of 14 px below, \(width)")
+        XCTAssertLessThan(whole, 26, "no second line, \(width)")
+      }
+      try withText("$121.42", width: width, css: price, font: "") { label in
+        XCTAssertEqual(label.bounds.size, CGSize(width: width, height: 14))
+        XCTAssertEqual(try lowestInk(label), whole, accuracy: 0.34, "\(width)")
+      }
+    }
+  }
+
   /// An ordinary heading of two lines, broken by the host, with a line less than half as high as its letters. The same
   /// heading with a padding of 20 px has all its ink inside the box, so it says where the ink belongs.
   func testAHeadingOfTwoLinesIsDrawnAboveAndBelowTheBox() throws {
@@ -380,20 +400,67 @@ final class NarrowTextTests: XCTestCase {
     }
   }
 
+  /// How many lines the host breaks the text into.
+  private func brokenLines(_ label: BakeText) -> Int {
+    let text = NSAttributedString(string: label.rawText, attributes: [.font: label.font as Any])
+    let typesetter = BakeTextLines.shared.paragraph(text, scale: label.textScale).typesetter
+    let width = Double(label.bounds.width - label.contentInsets.left - label.contentInsets.right) + 0.05
+    var (start, lines) = (0, 0)
+    while start < text.length {
+      start += BakeTextLayoutLogic.lineLength(typesetter, of: text.string as NSString, from: start, width: width)
+      lines += 1
+    }
+    return lines
+  }
+
   /// Text whose letters fit their line gets no second view: body text, a heading and a text with a padding.
   func testAnOrdinaryTextOfTwoLinesGetsNoSecondView() throws {
     for css in [
-      "line-height: normal;", "font-size: 14px; line-height: 20px;", "font-size: 16px; line-height: 24px;",
+      "line-height: normal;", "width: 140px; font-size: 14px; line-height: 20px;", "font-size: 16px; line-height: 24px;",
       "font-size: 24px; line-height: 32px;", "font-size: 30px; line-height: 36px;", "padding: 3px 5px;",
       // A box higher than its lines, by half a line and by less than one: it holds two lines and not three.
       "min-height: 50px;", "height: 50px;", "min-height: 58px;",
     ] {
       try withText("Paid on Friday, 12 December", width: 170, css: css) { label in
         XCTAssertNil(label.inlinePaint, css)
-        XCTAssertGreaterThan(label.bounds.height, 34, "more than one line, \(css)")
+        // Not from the height of the box: some of these are higher than one line by themselves.
+        XCTAssertGreaterThan(brokenLines(label), 1, "SETUP: more than one line, \(css)")
         XCTAssertNil(label.overflowTextView, css)
       }
     }
+  }
+
+  /// The second views that are really made for ordinary text of two lines in the font of the system: none. A
+  /// text with an underline offset is the control: it always gets one, so the count can see a view.
+  func testOrdinaryTextInTheSystemFontMakesNoSecondView() throws {
+    let bold = "font-weight: 700;"
+    let sizes = [(12, 16, ""), (14, 20, ""), (16, 24, ""), (18, 28, ""), (20, 28, ""), (14, 20, bold)]
+    for text in ["Paid on Friday, 12 December", "금요일 12월 12일에 결제했습니다"] {
+      for (size, line, css) in sizes {
+        for (more, wanted) in [("", 0), ("text-decoration: underline; text-underline-offset: 12px;", 1)] {
+          let name = "\(text) at \(size)/\(line) \(css) \(more)"
+          let style = "font-size: \(size)px; line-height: \(line)px; \(css)\(more)"
+          try withText(text, width: Double(size * 10), css: style) { label in
+            XCTAssertEqual(label.bounds.height, CGFloat(line * 2), accuracy: 0.01, "SETUP: two lines, \(name)")
+            let made = label.subviews.filter { $0 is BakeOverflowTextView }.count
+            let room = label.computeTextOverflowPadding()
+            XCTAssertEqual(made, wanted, "\(name): \(fonts(of: text, in: label)), \(room)")
+          }
+        }
+      }
+    }
+  }
+
+  /// The fonts that draw `text`, with their ascent and descent.
+  private func fonts(of text: String, in label: BakeText) -> String {
+    let base = label.font ?? UIFont.systemFont(ofSize: 0)
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: base]))
+    let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
+    let names = runs.map { run in
+      let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String] as? UIFont ?? base
+      return "\(font.fontName) \(CTFontGetAscent(font as CTFont))/\(CTFontGetDescent(font as CTFont))"
+    }
+    return Set(names).sorted().joined(separator: ", ")
   }
 
   /// The control: a text that fits stays with the label and gets no picture of its own.

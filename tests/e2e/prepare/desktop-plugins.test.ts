@@ -143,45 +143,64 @@ describe('decidePlugin with the CLI', () => {
   };
   const root = join(repo, 'tests', 'registry-modules');
   const manifest = (requires: object) => ({ requires });
+  // What tests/registry-modules has in native/ for Windows, called or not: an update could not bring one later.
+  // Its Clipboard and Share stay out, because the host answers every member of them. Linking has more members.
+  const INSTALLED = [
+    'ActivityResult',
+    'AppInfo',
+    'Audio',
+    'Biometrics',
+    'Crypto',
+    'FileSystem',
+    'Hinge',
+    'Lifecycle',
+    'Linking',
+    'Location',
+    'Network',
+    'Notifications',
+    'Permissions',
+    'ScreenUtils',
+    'SecureStorage',
+    'Sqlite',
+    'StoreReview',
+  ];
 
-  it('leaves the host built-ins to the host and compiles the rest the example implements', () => {
+  it('leaves the host built-ins to the host and compiles the rest the example has installed', () => {
     const decision = decidePlugin(
       cli,
       root,
       'windows',
       manifest({ nativeModules: ['AppInfo', 'Clipboard', 'Share'], optionalNativeModules: ['Sqlite'] }),
     );
-    expect(decision).toEqual({ modules: ['AppInfo', 'Sqlite'], gaps: [] });
+    expect(decision).toEqual({ modules: INSTALLED, gaps: [] });
   });
 
-  it('compiles a built-in module when the bundle calls a member the host does not have', () => {
-    const decision = decidePlugin(
-      cli,
-      root,
-      'windows',
-      manifest({ nativeModules: ['Linking'], native: { 'Linking.openSettings': 'x', 'Clipboard.getString': 'y' } }),
-    );
-    expect(decision.modules).toEqual(['Linking']);
+  it('compiles the example’s Linking, which has members the host does not have, called or not', () => {
+    const native = { 'Linking.openSettings': 'x', 'Clipboard.getString': 'y' };
+    for (const requires of [{ nativeModules: ['Linking'], native }, { nativeModules: ['Linking'] }, {}])
+      expect(decidePlugin(cli, root, 'windows', manifest(requires)).modules).toEqual(INSTALLED);
   });
 
-  it('needs no plugin for a bundle that calls only built-ins', () => {
-    expect(decidePlugin(cli, root, 'windows', manifest({ nativeModules: ['Clipboard', 'Storage'] }))).toEqual({
-      modules: [],
-      gaps: [],
-    });
+  it('needs no plugin for an example without native modules of its own', () => {
+    const bare = join(repo, 'examples', 'app');
+    for (const target of ['windows', 'mac'] as const)
+      expect(decidePlugin(cli, bare, target, manifest({ nativeModules: ['Clipboard', 'Storage'] }))).toEqual({
+        modules: [],
+        gaps: [],
+      });
   });
 
   it('reports a required module the example has no Windows implementation of', () => {
     const decision = decidePlugin(cli, root, 'windows', manifest({ nativeModules: ['Haptics', 'AppInfo'] }));
     expect(decision).toEqual({
-      modules: ['AppInfo'],
+      modules: INSTALLED,
       gaps: ['modules without a windows plugin implementation: Haptics'],
     });
   });
 
-  it('compiles the same module on macOS, where the example implements it in Swift', () => {
+  it('compiles that module on macOS, where the example implements it in Swift', () => {
     expect(decidePlugin(cli, root, 'mac', manifest({ nativeModules: ['Haptics'] }))).toEqual({
-      modules: ['Haptics'],
+      modules: [...INSTALLED, 'Haptics'].sort(),
       gaps: [],
     });
   });
@@ -244,7 +263,11 @@ describe('installPlugin', () => {
     });
     expect(calls).toEqual([`remove ${installed}`]);
     expect(present.has(installed)).toBe(false);
-    expect(installPlugin({ modules: [], gaps: [] }, installed, deps)).toEqual({ status: 'none', gaps: [], removed: false });
+    expect(installPlugin({ modules: [], gaps: [] }, installed, deps)).toEqual({
+      status: 'none',
+      gaps: [],
+      removed: false,
+    });
   });
 
   it('reports a plugin that does not build, with the end of the compiler output', () => {

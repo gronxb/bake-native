@@ -55,6 +55,8 @@ pub const SILENT_HANDLERS: u32 = HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT;
 /// The view stands for a `<button>`, whatever its role: a press or Tab gives it focus. Core only;
 /// hosts never see it.
 pub const HANDLER_BUTTON: u32 = 1 << 23;
+/// Core to hosts only, above the bits of a `.baked` row: a scroll view that no finger moves (`Node::holds_scroll`).
+pub const HOST_SCROLL_HELD: u32 = 1 << 24;
 
 // A `.baked` row stores 24 handler bits (`baked.rs`), and a release build would drop a higher one
 // without an error. `tools/signal-schema.ts` checks the same limit for a flag missing from this list.
@@ -93,6 +95,24 @@ pub const BAKE_LIST_FLAG_DYNAMIC_HEIGHT: u32 = 1 << 0;
 pub const BAKE_LIST_FLAG_STICKY_BOTTOM: u32 = 1 << 1;
 pub const BAKE_LIST_FLAG_ALIGN_END: u32 = 1 << 2;
 pub const BAKE_LIST_FLAG_INVERTED: u32 = 1 << 3;
+
+/// A slot that no `<List>` has: `initialCount` is less. A host binds it to a `LIST_NEWS_*` in place of a row.
+pub const LIST_ASKS_FOR_ITEMS: u32 = 0xffff;
+/// An empty row has no slot. From now on JavaScript says in `data-bake-list-changed` which rows get another item.
+pub const LIST_NEWS_ASK: u32 = 0;
+/// The list has no empty row any more, and that ends.
+pub const LIST_NEWS_STOP: u32 = 1;
+/// Once for a list: [`crate::list_empty_rows::EmptyRows::short`].
+pub const LIST_NEWS_NO_SLOT: u32 = 2;
+
+/// In place of a row, for the hosts that get the goal of a scroll as a number ([`crate::list_goal`]). No goal.
+pub const LIST_GOAL_NONE: i32 = -1;
+/// The end of the list.
+pub const LIST_GOAL_END: i32 = -2;
+/// The list follows its end from now on (`stickyToBottom`).
+pub const LIST_GOAL_PINNED: i32 = -3;
+/// The app asked for an offset.
+pub const LIST_GOAL_OFFSET: i32 = -4;
 
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
