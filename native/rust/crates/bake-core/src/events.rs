@@ -306,11 +306,22 @@ unsafe fn hit_test_local<const ANY: bool>(
         n.computed.inherited.pointer_events
     };
     if pe != 3 && shows_content && let Some(p) = &n.paragraph {
-        // The images have views above the words, in their own order and each with its own transform.
-        for image in crate::paint_order::live_images(node, overlays).into_iter().rev() {
-            let (ox, oy) = crate::paint_order::lifted_parent_offset(image, node);
-            let hit = hit_test_node::<ANY>(image, px - ox, py - oy, acc_sx, acc_sy, overlays);
-            if !hit.is_null() {
+        if p.has_images() {
+            // The images have views above the words, each with its own transform. Their order is the one of the last
+            // commit, as the host has it: a direct write moves no view between the others.
+            let mut top: Option<((i32, bool), *mut Node)> = None;
+            crate::doc::inline_text::visit_images(n, &mut |image| {
+                let level = (*image).stack_key.map_or((0, false), |key| key.0);
+                if top.is_some_and(|(highest, _)| highest > level) {
+                    return;
+                }
+                let (ox, oy) = crate::paint_order::lifted_parent_offset(image, node);
+                let hit = hit_test_node::<ANY>(image, px - ox, py - oy, acc_sx, acc_sy, overlays);
+                if !hit.is_null() {
+                    top = Some((level, hit));
+                }
+            });
+            if let Some((_, hit)) = top {
                 return hit;
             }
         }

@@ -38,8 +38,9 @@ mod shaping;
 #[cfg(test)]
 mod tests;
 pub use boxes::InlineBoxPaint;
-pub(crate) use image::paragraph_of_image;
+pub(crate) use image::{paragraph_of_image, visit_images};
 pub(super) use image::{image_insets, opacity_of_spans};
+use geometry::Space;
 use shaping::Advances;
 pub use shaping::RunDirection;
 
@@ -76,8 +77,8 @@ pub(crate) struct ParagraphState {
     runs: Vec<Run>,
     boxes: Vec<(*mut Node, Option<usize>)>,
     hits: Vec<(usize, LayoutNodeId, Frame)>,
-    /// Where the ellipsis is, from the border box as in `hits`.
-    ellipsis_box: Option<Frame>,
+    /// Where an ellipsis stands, from the border box as in `hits`. Only for a paragraph with images.
+    ellipsis_boxes: Vec<Frame>,
     pub(crate) paint: Vec<PaintFragment>,
     /// The inline items the host has (`Node::inline_items` counts them): boxes, then text.
     pub(crate) box_paint: Vec<InlineBoxPaint>,
@@ -107,12 +108,11 @@ pub(crate) struct ParagraphState {
     /// are read from here, by the layout dump: the paragraph paints their content through the outer one.
     nested: Vec<(usize, Atom)>,
     images: Vec<image::InlineImage>,
-    /// The width it was prepared for. `basis` is that width, or 0 if it is not definite.
-    available: Option<MeasureWidth>,
-    basis: f32,
+    /// What it was prepared for.
+    space: Space,
     positioned: bool,
     relative_basis: bool,
-    /// An image has a percentage as its width, which depends on `available` also where `basis` is 0.
+    /// An image has a percentage, which depends on `space.own` also where `space.basis` is 0.
     relative_image: bool,
     /// A text without inline boxes that is too narrow for one of its words (`narrow_text`).
     pub(crate) plain: bool,
@@ -309,11 +309,11 @@ impl ParagraphState {
         // Box indices follow DOM preorder, even on lines where several boxes
         // are still open and the line breaker emits their fragments outside in.
         let inside = |f: &Frame| x >= f.x && y >= f.y && x < f.x + f.w && y < f.y + f.h;
-        let on_ellipsis = self.ellipsis_box.as_ref().is_some_and(inside);
+        let on_ellipsis = self.ellipsis_boxes.iter().any(inside);
         let &(_, id, _) = self
             .hits
             .iter()
-            .filter(|(index, _, f)| inside(f) && !self.draws_image(*index) && !(on_ellipsis && self.hides_box(*index)))
+            .filter(|(index, _, f)| inside(f) && self.finds_in_line(*index, on_ellipsis))
             .max_by_key(|(index, _, _)| *index)?;
         find(root, id)
     }
@@ -475,7 +475,7 @@ impl Builder {
             let cs = style(c, dpr);
             self.state.boxes.push((child, parent));
             self.state.relative_basis |= geometry::depends_on_width(&c.computed);
-            let mut bx = geometry::edges(&c.computed, self.state.basis, parent, &cs);
+            let mut bx = geometry::edges(&c.computed, self.state.space.basis, parent, &cs);
             // The build refuses `vertical-align`, and such a text stands on the baseline. It still ends the shaping.
             let vertical_align = c.css_computed.as_deref().map(|css| css.vertical_align);
             bx.shaped_apart = vertical_align.is_some_and(|align| align != bake_css::CssVerticalAlign::Baseline);
@@ -491,23 +491,17 @@ impl Builder {
                 || (n.computed.display == DISPLAY_INLINE_FLEX && c.computed.display == DISPLAY_BLOCK && !is_text_run(c))
             {
                 let item = self.push_atomic(parent, vertical_align, nowrap);
-                let own_width = geometry::content_width(&c.computed, self.state.basis);
-                let available = match (own_width, self.state.available) {
-                    (Some(width), _) => MeasureWidth::Definite(width),
-                    (None, Some(MeasureWidth::MinContent)) => MeasureWidth::MinContent,
-                    (None, _) => MeasureWidth::MaxContent,
-                };
-                let mut inner = prepare(child, metrics, styled, font, available, false);
+                let space = self.state.space.inside(&c.computed);
+                let mut inner = prepare(child, metrics, styled, font, space, false);
                 layout_lines(&mut inner, MeasureWidth::MaxContent, 0);
-                // A percentage is as `auto` for the width of the box, and then it counts from that width (CSS Sizing 3 §5.2.1).
-                if available == MeasureWidth::MaxContent && (inner.relative_basis || inner.relative_image) {
-                    let width = inner.layout.width;
-                    inner = prepare(child, metrics, styled, font, MeasureWidth::Definite(width as f32), false);
+                let width = inner.layout.width;
+                if inner.relative_image && let Some(space) = self.state.space.settled(space, width as f32) {
+                    inner = prepare(child, metrics, styled, font, space, false);
                     layout_lines(&mut inner, MeasureWidth::MaxContent, 0);
                     inner.layout.width = width;
                 }
                 inner.position();
-                let geometry = geometry::atomic(&c.computed, &self.boxes[index], self.state.basis, &inner.layout);
+                let geometry = geometry::atomic(&c.computed, &self.boxes[index], self.state.space.basis, &inner.layout);
                 self.state.relative_basis |= inner.relative_basis;
                 self.state.relative_image |= inner.relative_image;
                 let first = self.state.runs.len();
@@ -560,14 +554,13 @@ unsafe fn prepare(
     metrics: &mut Measurement<impl NativeHostConfig>,
     styled: Option<StyledMeasureFn>,
     font: Option<StyledFontMetricsFn>,
-    available: MeasureWidth,
+    space: Space,
     reuse: bool,
 ) -> ParagraphState {
     let root = &*ptr;
     let block = style(root, metrics.dpr);
     let mut b = Builder::default();
-    b.state.available = Some(available);
-    b.state.basis = basis_of(available);
+    b.state.space = space;
     // A relayout has about as many runs and boxes as the last one.
     if let Some(previous) = &root.paragraph {
         let (runs, boxes) = (previous.runs.len(), previous.boxes.len());
@@ -691,10 +684,6 @@ unsafe fn prepare(
     b.state
 }
 
-fn basis_of(available: MeasureWidth) -> f32 {
-    match available { MeasureWidth::Definite(w) => w, _ => 0. }
-}
-
 pub(super) unsafe fn layout(
     ptr: *mut Node,
     width: MeasureWidth,
@@ -702,11 +691,12 @@ pub(super) unsafe fn layout(
     styled: Option<StyledMeasureFn>,
     font: Option<StyledFontMetricsFn>,
 ) -> (f32, f32) {
+    let space = Space::new(width);
     let old = (*ptr).paragraph.as_ref().unwrap();
-    if old.refresh || old.shaped.is_none() || (old.relative_basis && old.basis != basis_of(width))
-        || (old.relative_image && old.available != Some(width))
+    if old.refresh || old.shaped.is_none() || (old.relative_basis && old.space.basis != space.basis)
+        || (old.relative_image && old.space.own != width)
     {
-        let prepared = prepare(ptr, metrics, styled, font, width, true);
+        let prepared = prepare(ptr, metrics, styled, font, space, true);
         let state = (*ptr).paragraph.as_mut().unwrap();
         let old = std::mem::replace(&mut **state, prepared);
         state.adopt(old);

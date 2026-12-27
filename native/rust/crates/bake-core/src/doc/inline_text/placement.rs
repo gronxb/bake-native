@@ -285,8 +285,11 @@ impl<H: NativeHostConfig> Doc<H> {
                 ellipsis::apply_paragraph_ellipsis(p, ptr, width, &hooks, &mut m, styled, font, own);
         }
         p.hits.clear();
-        let ellipsis = if p.has_ellipsis { p.paint.iter().find(|f| f.is_ellipsis) } else { None };
-        p.ellipsis_box = ellipsis.map(|f| Frame { x: f.frame.x + left, y: f.frame.y + top, ..f.frame });
+        p.ellipsis_boxes.clear();
+        if p.has_ellipsis && p.has_images() {
+            let at = |f: &PaintFragment| Frame { x: f.frame.x + left, y: f.frame.y + top, ..f.frame };
+            p.ellipsis_boxes.extend(p.paint.iter().filter(|f| f.is_ellipsis).map(at));
+        }
         p.box_order.clear();
         p.spans.clear();
         p.spans.resize(p.boxes.len(), SpanBox::default());

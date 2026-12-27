@@ -49,8 +49,52 @@ pub(super) fn insets(s: &StyleComputed, basis: f32) -> [f64; 4] {
     ]
 }
 
+pub(super) fn basis_of(width: MeasureWidth) -> f32 {
+    match width { MeasureWidth::Definite(w) => w, _ => 0. }
+}
+
+/// What the percentages in a text count from.
+#[derive(Clone, Copy)]
+pub(super) struct Space {
+    /// For its texts, 0 if it is not definite. In an inline-block it is still the width of the text around it.
+    pub basis: f32,
+    /// For its images: the width of its own content.
+    pub own: MeasureWidth,
+    /// Only its width is asked for, or that of a box around it.
+    intrinsic: bool,
+}
+
+impl Default for Space {
+    fn default() -> Self {
+        Self::new(MeasureWidth::MaxContent)
+    }
+}
+
+impl Space {
+    pub fn new(width: MeasureWidth) -> Self {
+        Self { basis: basis_of(width), own: width, intrinsic: !matches!(width, MeasureWidth::Definite(_)) }
+    }
+
+    /// In an inline-block with the style `s`.
+    pub fn inside(self, s: &StyleComputed) -> Self {
+        let own = match (content_width(s, self.basis), self.own) {
+            (Some(width), _) => MeasureWidth::Definite(width),
+            (None, MeasureWidth::MinContent) => MeasureWidth::MinContent,
+            (None, _) => MeasureWidth::MaxContent,
+        };
+        Self { own, intrinsic: self.intrinsic || own == MeasureWidth::MaxContent, ..self }
+    }
+
+    /// The percentage of an image is as `auto` for the `width` of its inline-block, and then it counts from that width
+    /// (CSS Sizing 3 §5.2.1). `None` where only a width is asked for: inline-blocks in one another would double the work
+    /// each time.
+    pub fn settled(self, inside: Self, width: f32) -> Option<Self> {
+        (!self.intrinsic && inside.intrinsic).then_some(Self { own: MeasureWidth::Definite(width), intrinsic: false, ..self })
+    }
+}
+
 /// The width of the content of an inline-block, `None` when it comes from the content.
-pub(super) fn content_width(s: &StyleComputed, basis: f32) -> Option<f32> {
+fn content_width(s: &StyleComputed, basis: f32) -> Option<f32> {
     if s.width == Dim::Auto {
         return None;
     }
@@ -147,6 +191,26 @@ pub(super) fn depends_on_width(s: &StyleComputed) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_image_in_an_inline_block_counts_from_that_box_and_a_text_does_not() {
+        let mut s = StyleComputed::resolve(Tag::Text, &Default::default(), Default::default(), 400., 300., 16.);
+        let line = Space::new(MeasureWidth::Definite(300.));
+        let auto = line.inside(&s);
+        assert_eq!((auto.basis, auto.own), (300., MeasureWidth::MaxContent));
+        let settled = line.settled(auto, 40.).unwrap();
+        assert_eq!((settled.basis, settled.own), (300., MeasureWidth::Definite(40.)));
+        assert!(auto.settled(auto.inside(&s), 40.).is_none(), "only the width of the box around it is asked for");
+        assert_eq!(Space::new(MeasureWidth::MinContent).inside(&s).own, MeasureWidth::MinContent);
+        s.width = Dim::Percent(50.);
+        s.padding_left = Dim::Point(10.);
+        for (box_sizing, own) in [(0, 150.), (1, 140.)] {
+            s.box_sizing = box_sizing;
+            assert_eq!(line.inside(&s).own, MeasureWidth::Definite(own));
+            assert!(line.settled(line.inside(&s), 40.).is_none(), "its width is known");
+            assert!(auto.settled(auto.inside(&s), 40.).is_none(), "a known width in a box without one");
+        }
+    }
 
     #[test]
     fn only_percentages_require_new_edges_when_the_container_changes_width() {

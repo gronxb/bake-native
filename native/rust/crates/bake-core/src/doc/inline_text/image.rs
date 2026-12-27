@@ -48,6 +48,20 @@ pub(crate) unsafe fn paragraph_of_image(node: &Node) -> Option<*mut Node> {
     found
 }
 
+/// Calls `visit` for the images on the screen, in the order of the text. They come from the live tree, not from the
+/// paragraph: a removal can precede the next commit.
+pub(crate) unsafe fn visit_images(node: &Node, visit: &mut impl FnMut(*mut Node)) {
+    for &child in &node.children {
+        match (*child).kind {
+            _ if (*child).computed.display == DISPLAY_NONE => {}
+            // An image that no line shows has no place.
+            Tag::Image if (*child).applied.place.is_some() => visit(child),
+            Tag::Image => {}
+            _ => visit_images(&*child, visit),
+        }
+    }
+}
+
 /// The spans around an image have no view that could fade it: their opacity goes into its own.
 pub(in crate::doc) unsafe fn opacity_of_spans(node: &Node) -> f32 {
     paragraph_of_image(node).map_or(1., |p| boxes::effective_span_opacity(node.parent, p))
@@ -72,12 +86,13 @@ pub(in crate::doc) unsafe fn image_insets(node: &Node) -> Option<[f32; 4]> {
 
 impl Builder {
     pub(super) unsafe fn push_image(&mut self, node: *mut Node, index: usize, parent: Option<usize>, nowrap: bool, dpr: f32) {
-        let available = self.state.available.unwrap_or(MeasureWidth::MaxContent);
+        let Space { own, .. } = self.state.space;
         let c = &(*node).computed;
-        let size = crate::layout::replaced_size(node, available, dpr);
-        self.state.relative_image |= [c.width, c.min_width, c.max_width].into_iter().any(Dim::is_relative);
-        self.state.images.push(InlineImage { index, basis: self.state.basis, drawn: None });
-        let geometry = geometry::replaced(c, self.state.basis, size);
+        let size = crate::layout::replaced_size(node, own, dpr);
+        let basis = geometry::basis_of(own);
+        self.state.relative_image |= geometry::depends_on_width(c) || c.min_width.is_relative() || c.max_width.is_relative();
+        self.state.images.push(InlineImage { index, basis, drawn: None });
+        let geometry = geometry::replaced(c, basis, size);
         let item = self.push_atomic(parent, self.boxes[index].vertical_align, nowrap);
         self.state.atoms.push(Atom {
             index, item, offset: 0, geometry, lines: Vec::new(), boxes: Vec::new(), paint: Vec::new(),
@@ -99,25 +114,19 @@ impl ParagraphState {
     pub(super) fn place_image(&mut self, index: usize, bounds: Option<Frame>, frame: Frame) -> bool {
         // In the order of `boxes`, as `collect` visits them.
         let Ok(at) = self.images.binary_search_by_key(&index, |image| image.index) else { return false };
-        let is_hidden = self.hides_box(index);
+        // The ellipsis stands in its place.
+        let is_hidden = self.hidden_boxes.iter().any(|&b| self.layout.boxes[b].inline_box == index);
         let drawn = bounds.filter(|_| !is_hidden).map(|b| Drawn { frame, offset: (b.x, b.y) });
         self.images[at].drawn = drawn;
         drawn.is_some()
     }
 
-    /// Whether the ellipsis stands in the place of `boxes[index]`.
-    pub(super) fn hides_box(&self, index: usize) -> bool {
-        self.hidden_boxes.iter().any(|&b| self.layout.boxes[b].inline_box == index)
-    }
-
-    /// Whether `node` is an image on the screen.
-    pub(crate) fn draws(&self, node: *mut Node) -> bool {
-        self.images.iter().any(|image| image.drawn.is_some() && self.boxes[image.index].0 == node)
-    }
-
-    /// Whether `boxes[index]` is an image on the screen. A touch finds it as a box of its own (`events.rs`).
-    pub(super) fn draws_image(&self, index: usize) -> bool {
-        self.images.binary_search_by_key(&index, |image| image.index).is_ok_and(|at| self.images[at].drawn.is_some())
+    /// Whether a touch finds `boxes[index]` at its place in the line. An image on the screen is found as a box of its
+    /// own (`events.rs`), and one that the ellipsis hides gets no touch under the ellipsis.
+    pub(super) fn finds_in_line(&self, index: usize, on_ellipsis: bool) -> bool {
+        self.images
+            .binary_search_by_key(&index, |image| image.index)
+            .map_or(true, |at| self.images[at].drawn.is_none() && !on_ellipsis)
     }
 
     /// The images on the screen, in the order of the text.

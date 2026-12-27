@@ -153,7 +153,7 @@ fn every_box_is_where_chromium_has_it() {
             }
         }
     }
-    assert!(images >= 38, "the fixture has {images} images");
+    assert!(images >= 39, "the fixture has {images} images");
     assert!(wrong.is_empty(), "{} wrong boxes\n{}", wrong.len(), wrong.join("\n"));
 }
 
@@ -299,22 +299,46 @@ fn a_touch_finds_an_image_where_it_is_painted() {
             let want = both.get(upper).copied().unwrap_or(link);
             assert_eq!(doc.hit_test(8., 10.), want, "{first:?} and {second:?}");
         }
-        // The ellipsis takes the touch. Beside it the hidden box is still found.
-        let mut doc = page(
-            ".cut { width:90px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .chip { display:inline-block }",
-        );
-        for tag in [Tag::Image, Tag::Text] {
+    }
+}
+
+/// Such a write moves no view between the others: the upper image stays the upper one until the next commit.
+#[test]
+fn a_touch_after_a_direct_write_finds_the_image_that_the_host_has_on_top() {
+    unsafe {
+        for opacity in [true, false] {
+            let mut doc = page(".over { margin-left:-16px }");
             let root = doc.root;
-            let line = put(&mut doc, root, Tag::Text, "line cut");
-            text(&mut doc, line, "AAAAAAAA");
-            let hidden = put(&mut doc, line, tag, if tag == Tag::Image { "icon" } else { "chip" });
-            if tag == Tag::Text {
-                text(&mut doc, hidden, "XY");
-            }
-            text(&mut doc, line, " and more words");
+            let line = put(&mut doc, root, Tag::Text, "line");
+            let [lower, upper] = ["icon", "icon over"].map(|class| image(&mut doc, line, class, ""));
             commit(&mut doc);
-            assert_eq!((doc.hit_test(82., 10.), doc.hit_test(88., 10.)), (line, hidden), "{tag:?}");
-            doc.remove_node(root, line);
+            if opacity {
+                doc.set_opacity_direct(lower, 0.5);
+            } else {
+                doc.set_transform_direct(lower, Transform2D { tx: 1., ..Transform2D::IDENTITY });
+            }
+            assert_eq!(view(&doc, line).children, [id(lower), id(upper)], "opacity: {opacity}");
+            assert_eq!(doc.hit_test(8., 10.), upper, "opacity: {opacity}");
+        }
+    }
+}
+
+/// Beside it the hidden image is still found, as with `document.elementFromPoint` in Chromium 159.0.8154.6.
+#[test]
+fn the_ellipsis_of_each_line_takes_the_touch() {
+    unsafe {
+        let mut doc = page(".cut { width:90px; white-space:pre; overflow:hidden; text-overflow:ellipsis }");
+        let root = doc.root;
+        let line = put(&mut doc, root, Tag::Text, "line cut");
+        let hidden = [" and more words\n", " and more words"].map(|rest| {
+            text(&mut doc, line, "AAAAAAAA");
+            let icon = image(&mut doc, line, "icon", "");
+            text(&mut doc, line, rest);
+            icon
+        });
+        commit(&mut doc);
+        for (icon, y) in hidden.into_iter().zip([10., 34.]) {
+            assert_eq!((doc.hit_test(82., y), doc.hit_test(88., y)), (line, icon), "y: {y}");
         }
     }
 }
