@@ -310,7 +310,19 @@ const appRouter = createRouter([
 ]);
 ```
 
-From the next release, the current screen stays until the new one has loaded. If it does not load, the current screen still stays, the error names the route, and the next navigation tries again.
+From the next release, the current screen stays until the new one has loaded:
+
+- **Several calls together**, such as `push` and then `replace`, are shown together. Code after an `await` counts as a later call. A later call replaces a navigation that still loads.
+- **A route that does not load** leaves the current screen. The error names the route, and the next navigation tries again. A load that fails after another navigation is not reported.
+- **Signing out** with [screen groups](/docs/guides/screens#remember-the-signed-in-screen) always leaves the signed-in screens, even if the first guest route does not load. That route is then empty.
+
+### The first route on native [#lazy-first-route]
+
+From the next release, a native app starts with the content of its first route, loaded with `import()` alone or with `.then(...)`. Version 0.13.0 bakes a route with `.then(...)` empty.
+
+A baked route must not wait for a timer or a request: the build stops and names it. Set `bake: false` on such a route. If it still waits at launch, taps before it is ready are lost.
+
+If the first route does not load on a device, the baked frame stays, or an empty screen without one. The error names the route.
 
 In version 0.13.0, a web app shows an empty screen while a route with `lazy` loads.
 
