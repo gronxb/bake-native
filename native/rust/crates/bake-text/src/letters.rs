@@ -1,4 +1,5 @@
-//! Which characters belong to the letter before them (UAX #29, extended grapheme clusters).
+//! Letters as a reader sees them (UAX #29, extended grapheme clusters): which characters belong to the one before them,
+//! and where one ends.
 
 use crate::letter_marks::LETTER_MARKS;
 
@@ -16,4 +17,67 @@ pub(crate) fn extends(c: u32) -> bool {
             LETTER_MARKS.get(at).is_some_and(|&(first, _)| first <= c)
         }
     }
+}
+
+/// The code point at UTF-16 offset `i` (a lone surrogate as itself).
+pub(crate) fn char_at(text: &[u16], i: usize) -> u32 {
+    let c = text[i] as u32;
+    if (0xD800..0xDC00).contains(&c) && i + 1 < text.len() && (0xDC00..0xE000).contains(&(text[i + 1] as u32)) {
+        0x10000 + ((c - 0xD800) << 10) + (text[i + 1] as u32 - 0xDC00)
+    } else {
+        c
+    }
+}
+
+/// The code point that ends just before UTF-16 offset `i`.
+pub(crate) fn char_before(text: &[u16], i: usize) -> u32 {
+    let c = text[i - 1] as u32;
+    if (0xDC00..0xE000).contains(&c) && i >= 2 && (0xD800..0xDC00).contains(&(text[i - 2] as u32)) {
+        char_at(text, i - 2)
+    } else {
+        c
+    }
+}
+
+/// The character that the marks before UTF-16 offset `i` belong to, as a mark itself has no say in `word-break`. Without
+/// marks it is the character before `i`.
+pub(crate) fn base_before(text: &[u16], mut i: usize) -> u32 {
+    loop {
+        let c = char_before(text, i);
+        i -= if c > 0xFFFF { 2 } else { 1 };
+        if i == 0 || !extends(c) {
+            return c;
+        }
+    }
+}
+
+/// A grapheme cluster boundary before UTF-16 offset `i` (0 < i < len) as far as line breaking
+/// needs one: not inside a surrogate pair, a combining sequence, an emoji ZWJ sequence or a
+/// regional indicator pair, nor inside a shaped cluster (a unit with no advance of its own).
+pub fn cluster_boundary(text: &[u16], advances: &[f64], i: usize) -> bool {
+    if i == 0 || i >= text.len() {
+        return false;
+    }
+    let unit = text[i] as u32;
+    if (0xDC00..0xE000).contains(&unit) {
+        return false;
+    }
+    let (prev, cur) = (char_before(text, i), char_at(text, i));
+    if extends(cur) || prev == 0x200D || (prev == 0x0D && cur == 0x0A) {
+        return false;
+    }
+    let ri = |c: u32| (0x1F1E6..=0x1F1FF).contains(&c);
+    if ri(prev) && ri(cur) {
+        // Pairs from the start of the run of indicators.
+        let mut n = 0;
+        let mut j = i;
+        while j >= 2 && ri(char_before(text, j)) {
+            n += 1;
+            j -= 2;
+        }
+        return n % 2 == 0;
+    }
+    // A shaped cluster's later units carry no advance (a ligature, a conjunct); a zero-width
+    // space is a boundary of its own.
+    advances.get(i).is_none_or(|&a| a != 0.0) || cur == 0x200B || prev == 0x200B
 }

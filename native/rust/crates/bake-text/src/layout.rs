@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::backend::{FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, TextBackend};
 use crate::counters::{LAYOUTS_CREATED, SHAPE_CALLS};
-use crate::letters::extends;
+use crate::letters::{base_before, char_at, cluster_boundary, extends};
 use crate::line_cache::{Broken, LineCache};
 use crate::line_fit::{ceil_px, past_the_box};
 use crate::style::{BlockStyle, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak};
@@ -472,7 +472,7 @@ impl TextLayout {
     /// Tab-free lines are reshaped on their own; others use the paragraph's advances.
     pub fn cut_width(&self, start: usize, end: usize) -> f64 {
         // Only a cut after a letter is reshaped (Chromium keeps the shaped advance of punctuation).
-        if end <= start || !self.tabs_in(start, end).is_empty() || !letter(char_before(&self.text, end)) {
+        if end <= start || !self.tabs_in(start, end).is_empty() || !letter(base_before(&self.text, end)) {
             return self.line_width(start, end);
         }
         let runs: Vec<ShapeRun<'_>> = self
@@ -649,57 +649,6 @@ pub fn hangs(c: u16) -> bool {
     is_document_space(c) || is_other_space_separator(c)
 }
 
-/// The code point at UTF-16 offset `i` (a lone surrogate as itself).
-fn char_at(text: &[u16], i: usize) -> u32 {
-    let c = text[i] as u32;
-    if (0xD800..0xDC00).contains(&c) && i + 1 < text.len() && (0xDC00..0xE000).contains(&(text[i + 1] as u32)) {
-        0x10000 + ((c - 0xD800) << 10) + (text[i + 1] as u32 - 0xDC00)
-    } else {
-        c
-    }
-}
-
-/// The code point that ends just before UTF-16 offset `i`.
-fn char_before(text: &[u16], i: usize) -> u32 {
-    let c = text[i - 1] as u32;
-    if (0xDC00..0xE000).contains(&c) && i >= 2 && (0xD800..0xDC00).contains(&(text[i - 2] as u32)) {
-        char_at(text, i - 2)
-    } else {
-        c
-    }
-}
-
-/// A grapheme cluster boundary before UTF-16 offset `i` (0 < i < len) as far as line breaking
-/// needs one: not inside a surrogate pair, a combining sequence, an emoji ZWJ sequence or a
-/// regional indicator pair, nor inside a shaped cluster (a unit with no advance of its own).
-pub fn cluster_boundary(text: &[u16], advances: &[f64], i: usize) -> bool {
-    if i == 0 || i >= text.len() {
-        return false;
-    }
-    let unit = text[i] as u32;
-    if (0xDC00..0xE000).contains(&unit) {
-        return false;
-    }
-    let (prev, cur) = (char_before(text, i), char_at(text, i));
-    if extends(cur) || prev == 0x200D || (prev == 0x0D && cur == 0x0A) {
-        return false;
-    }
-    let ri = |c: u32| (0x1F1E6..=0x1F1FF).contains(&c);
-    if ri(prev) && ri(cur) {
-        // Pairs from the start of the run of indicators.
-        let mut n = 0;
-        let mut j = i;
-        while j >= 2 && ri(char_before(text, j)) {
-            n += 1;
-            j -= 2;
-        }
-        return n % 2 == 0;
-    }
-    // A shaped cluster's later units carry no advance (a ligature, a conjunct); a zero-width
-    // space is a boundary of its own.
-    advances.get(i).is_none_or(|&a| a != 0.0) || cur == 0x200B || prev == 0x200B
-}
-
 /// A letter or digit for `word-break` (a typographic letter unit of any script).
 fn letter(c: u32) -> bool {
     char::from_u32(c).is_some_and(|ch| ch.is_alphanumeric()) && !extends(c)
@@ -725,7 +674,7 @@ fn word_break(text: &[u16], advances: &[f64], mode: WordBreak, breaks: &mut Vec<
         WordBreak::Normal => {}
         WordBreak::BreakAll => {
             for i in 1..text.len() {
-                let (prev, cur) = (char_before(text, i), char_at(text, i));
+                let (prev, cur) = (base_before(text, i), char_at(text, i));
                 // A hyphen may also start the next line after a letter (Chromium's break-all).
                 let hyphen = cur == 0x2D && letter(prev);
                 if cluster_boundary(text, advances, i) && (letter(cur) && breaks_before_letter(prev) || hyphen) {
@@ -736,7 +685,7 @@ fn word_break(text: &[u16], advances: &[f64], mode: WordBreak, breaks: &mut Vec<
             breaks.dedup();
         }
         WordBreak::KeepAll => {
-            breaks.retain(|&p| !(p > 0 && p < text.len() && letter(char_before(text, p)) && letter(char_at(text, p))));
+            breaks.retain(|&p| !(p > 0 && p < text.len() && letter(base_before(text, p)) && letter(char_at(text, p))));
         }
     }
 }
