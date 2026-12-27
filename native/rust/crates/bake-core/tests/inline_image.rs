@@ -738,7 +738,7 @@ fn a_box_with_an_animation_shows_its_image_as_in_the_first_frame() {
                 let before = doc.host.calls.len();
                 doc.tick_motion_and_flush(1000.);
                 check(&doc, "at the first tick", first);
-                // Another style halfway changes nothing of it.
+                // Another style halfway takes no view away. What is painted until the next tick is not asked here.
                 doc.tick_motion_and_flush(1500.);
                 doc.set_class_list(nodes[1], &format!("{enter} red"));
                 commit(&mut doc);
