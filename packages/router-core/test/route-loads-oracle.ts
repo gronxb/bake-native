@@ -181,7 +181,10 @@ export function expected(plan: Plan): Seen[] {
     if (loader === 'leaves') choose(other(active));
     if (loader === 'frees') {
       if (last && all(view).some((screen) => screen.guards.length)) notes.push('frees while a navigation waits');
-      for (const screen of guarded) screen.guards = [];
+      for (const screen of guarded) {
+        if (screen.guards.length && !all(view).includes(screen)) notes.push('ends the guard of a screen that is gone');
+        screen.guards = [];
+      }
       pass();
     }
     if (!native || router === 'mounted' || router === 'lost') return;

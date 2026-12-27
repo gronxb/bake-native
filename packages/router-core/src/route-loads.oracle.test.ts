@@ -231,6 +231,11 @@ const constructed = [
     build: before(['there', 'frees', 'there'], there, [guard('counts'), push(1), [['back']], ['swipe']]),
   },
   {
+    name: 'a loader ends the guard of a screen that is gone',
+    enters: ['ends the guard of a screen that is gone'],
+    build: before(['there', 'there', 'frees'], there, [push(1), guard('counts'), [['back']], push(2)]),
+  },
+  {
     name: 'an answer, a navigation and another group in one turn',
     enters: ['an answer and a group in one turn', 'another group'],
     build: before(slow, slow, [
