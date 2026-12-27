@@ -28,6 +28,8 @@ struct BakeListEmptyRuns {
   fileprivate(set) var short = 0
   /// The answer of the core, and room to sort it.
   fileprivate var chosen: [UInt32] = []
+  /// From which run and until which one they are up to a viewport away.
+  fileprivate var near: [UInt32] = [0, 0]
   fileprivate var speakers: [Int] = []
   fileprivate var extra: [Int] = []
 
@@ -320,17 +322,21 @@ extension BakeListMetrics {
     let limit = empty.rests ? 0 : max(0, slots - empty.inView)
     let room = empty.tops.count + limit
     if empty.chosen.count < room { empty.chosen = Array(repeating: 0, count: room * 3 / 2) }
-    var isShort = false
     let count = bake_native_list_empty_rows(
       empty.runs, empty.tops, empty.tops.count, empty.marked, empty.marked.count,
-      Float(offset), Float(viewportExtent), Float(maxScroll), inverted, Float(Self.viewEdge), limit, &empty.chosen, &isShort
+      Float(offset), Float(viewportExtent), Float(maxScroll), inverted, Float(Self.viewEdge), limit, &empty.chosen, &empty.near
     )
-    empty.isShort = isShort && empty.knowsHeights && !empty.rests
+    let lack = Int(empty.near[1]) - Int(empty.near[0]) - limit
+    empty.isShort = lack > 0 && empty.knowsHeights && !empty.rests
+    empty.short = empty.isShort ? lack : 0
+    empty.shortRows.removeAll(keepingCapacity: true)
+    // Each run has one row then, in its place.
+    if empty.isShort {
+      for run in Int(empty.near[0])..<Int(empty.near[1]) { empty.shortRows.append(Int(empty.chosen[run])) }
+    }
 
     empty.speakers.removeAll(keepingCapacity: true)
     empty.extra.removeAll(keepingCapacity: true)
-    empty.shortRows.removeAll(keepingCapacity: true)
-    let near = Float(offset - viewportExtent)...Float(offset + 2 * viewportExtent)
     var place = 0
     for run in empty.tops.indices {
       let from = place
@@ -339,10 +345,8 @@ extension BakeListMetrics {
       let nearest = empty.nearest(to: Int(empty.runs[2 * run]), in: self, offset: offset)
       let speaker = empty.chosen[place - 1] == nearest ? place - 1 : from
       empty.speakers.append(Int(empty.chosen[speaker]))
-      if empty.isShort && near.contains(empty.tops[run]) { empty.shortRows.append(Int(empty.chosen[speaker])) }
       for other in from..<place where other != speaker { empty.extra.append(Int(empty.chosen[other])) }
     }
-    empty.short = max(0, empty.shortRows.count - limit)
     // The core counts a run at the edge as in view. The next step of a scroll would take these cells away again.
     if !needs(empty.extra, empty, offset) { empty.extra.removeAll(keepingCapacity: true) }
     if empty.speakers == shownEmptyRows && empty.extra == extraEmptyRows { return false }

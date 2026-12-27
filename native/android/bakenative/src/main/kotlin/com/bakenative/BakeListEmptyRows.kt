@@ -3,7 +3,11 @@ package com.bakenative
 import androidx.recyclerview.widget.ListUpdateCallback
 import kotlin.math.max
 
-/** `EmptyRows::choose_in_list` of the core. It writes the rows in order to `out` and returns how many, at most one for each run and `limit` more. The answer is `count.inv()` when a run near the screen has none of the `limit` slots. */
+/**
+ * `EmptyRows::choose_in_list` of the core. It writes the rows in order to `out` and returns how many, at most one for each run and
+ * `limit` more. Two numbers follow them: from which run and until which one the runs are up to a viewport away. With more of them than
+ * `limit` some have no slot, and there is exactly one row of each run, in the same places.
+ */
 internal fun interface BakeEmptyRowChoice {
     fun choose(
         runs: IntArray, tops: FloatArray, runCount: Int, marked: IntArray, markedCount: Int,
@@ -206,17 +210,19 @@ internal class BakeListEmptyRows(
         // that the reader scrolls by.
         val rests = markedCount == 0 && reach.runsInView == 0
         val limit = if (rests) 0 else max(0, slots - reach.rows)
-        if (chosen.size < runCount + limit) chosen = IntArray((runCount + limit) * 3 / 2)
-        val answer = choice.choose(
+        if (chosen.size < runCount + limit + 2) chosen = IntArray((runCount + limit + 2) * 3 / 2)
+        val chosenCount = choice.choose(
             runs, tops, runCount, marked, markedCount,
             offset, metrics.viewportExtentDp, metrics.maxScrollDp(), metrics.inverted, metrics.edgeDp, limit, chosen,
         )
-        if (answer == -1) return -1
-        val chosenCount = if (answer < 0) answer.inv() else answer
+        if (chosenCount < 0) return -1
         hasMore = chosenCount > runCount
-        short = answer < 0 && unknown < 0 && !rests
-        if (short) nameClosedRuns(runCount, offset, limit)
-        if (answer < 0) metrics.awaitedRow = unknown
+        val near = chosen[chosenCount]
+        val nearEnd = chosen[chosenCount + 1]
+        val lack = nearEnd - near - limit
+        short = lack > 0 && unknown < 0 && !rests
+        if (short) need.closedRuns(chosen.copyOfRange(near, nearEnd), lack)
+        if (lack > 0) metrics.awaitedRow = unknown
         if (shown.size < count - metrics.emptyRows + chosenCount) shown = IntArray(count)
         var at = 0
         var next = 0
@@ -227,13 +233,6 @@ internal class BakeListEmptyRows(
             shown[at++] = row
         }
         return at
-    }
-
-    /** The first chosen row of each run that is up to a viewport away. [limit] slots are left for these runs. */
-    private fun nameClosedRuns(runCount: Int, offset: Float, limit: Int) {
-        val viewport = metrics.viewportExtentDp
-        val near = (0 until runCount).filter { tops[it] in offset - viewport..offset + 2 * viewport }
-        need.closedRuns(IntArray(near.size) { i -> chosen.first { it >= runs[2 * near[i]] } }, max(0, near.size - limit))
     }
 }
 

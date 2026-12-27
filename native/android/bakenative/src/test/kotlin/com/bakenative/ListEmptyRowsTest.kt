@@ -43,7 +43,10 @@ private val core = BakeEmptyRowChoice { runs, tops, runCount, marked, markedCoun
     val again = marked.take(markedCount).toSet()
     val rows = (rule(near, again, limit) + rule(far, again, 0)).sorted()
     rows.forEachIndexed { i, row -> out[i] = row }
-    if (near.size > limit) rows.size.inv() else rows.size
+    val first = maxOf(0, all.indexOfFirst { it.distance <= viewport })
+    out[rows.size] = first
+    out[rows.size + 1] = first + near.size
+    rows.size
 }
 
 /** Rows that are 0 high in a list of 300 x 200 with 24 slots. A slot gets a frame only when its size changes, as the core does it. */
