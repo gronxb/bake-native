@@ -15,8 +15,15 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
     /// `false`: there is no such call, or no room for them. Then the word has to be measured.
     pub unsafe fn learn_number(&mut self, n: &Node, word: &str) -> bool {
         let (font, numeric) = (Font::of(n, self.dpr), crate::text_extras::inherited_font_variant_numeric(n));
-        let Some(text) = self.fonts.borrow_mut().number_table(font, numeric).and_then(|table| table.question(word)) else {
-            return false;
+        let text = {
+            let mut fonts = self.fonts.borrow_mut();
+            let Some(table) = fonts.number_table(font, numeric) else { return false };
+            // A number before it brought all of these.
+            if table.bound(word, 0.).is_some() {
+                return true;
+            }
+            let Some(text) = table.question(word) else { return false };
+            text
         };
         let advances = match bake_text::TextSystem::installed() {
             Some(backend) => Some(shaped_advances(&*backend, &text, &style(n, self.dpr).text, false)),
@@ -67,15 +74,16 @@ impl NumberWidths {
         self.chars.iter().position(|&known| known == c)
     }
 
-    /// `word` is no wider than this. `None`: it has a character or a pair that was not seen.
-    pub fn bound(&self, word: &str, letter_spacing: f32) -> Option<f32> {
+    /// The sum of the widest advances: `word` is no wider than this, before anyone rounds. `None`: it has a character or a
+    /// pair that was not seen.
+    pub fn bound(&self, word: &str, letter_spacing: f32) -> Option<f64> {
         let (mut width, mut before) = (0., None);
         for c in word.chars() {
             let at = self.index(c)?;
             if before.is_some_and(|before: usize| self.seen[before] & 1 << at == 0) {
                 return None;
             }
-            width += self.widest[at] + letter_spacing;
+            width += f64::from(self.widest[at]) + f64::from(letter_spacing);
             before = Some(at);
         }
         Some(width)
@@ -200,7 +208,7 @@ mod tests {
         assert_eq!(table.bound("1,1", 2.), Some(27.));
         for n in 0..5000 {
             let word = format!("${},{:03}", n * 7919 % 100, n * 31 % 1000);
-            let width = advances(&word).iter().sum::<f32>();
+            let width = f64::from(advances(&word).iter().sum::<f32>());
             assert!(width <= table.bound(&word, 0.).unwrap(), "{word}");
         }
         // The check sees a table that takes no account of pairs.
@@ -208,7 +216,7 @@ mod tests {
         without.learn("1", &[6.]);
         without.learn("7", &[5.]);
         without.seen = [u64::MAX; CAPACITY];
-        assert!(advances("17").iter().sum::<f32>() > without.bound("17", 0.).unwrap());
+        assert!(f64::from(advances("17").iter().sum::<f32>()) > without.bound("17", 0.).unwrap());
     }
 
     #[test]

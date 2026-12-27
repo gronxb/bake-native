@@ -9,12 +9,18 @@
 //! widths of its characters (`number_widths`). Only the words left over are measured.
 use super::fixed_text::has_fixed_size;
 use super::font_cache::Font;
+use super::letter_spacing::counted;
 use super::measurement::Measurement;
 use super::number_widths::is_number;
 use super::text::{each_token, laid_out_text};
-use super::text_measure::{measurer, node_font_families, widest_token};
+use super::text_measure::{measurer, node_font_families};
 use super::*;
+use bake_services::TextMeasureCache;
 use std::cell::RefCell;
+
+/// How many words of one text get a place among the measured texts of the page (2,048, the oldest goes first). So a very
+/// long text does not push out all the others. Each pass asks for its other words again.
+const KEPT_WORDS: usize = 256;
 
 /// Whether a line of `n` may only break between words. Otherwise a word is cut where the box ends
 /// (`overflow-wrap`, `break-all`), or no line breaks at the box at all (`nowrap`, `pre`).
@@ -44,33 +50,45 @@ fn is_system_font(family: &str) -> bool {
     family == "Times" || bake_css::is_generic_family(family)
 }
 
-/// Gives `found` each word of `text` that could be wider than `width`, and whether a table knows its characters. Asks nothing
-/// and allocates nothing.
+/// The most that a host can answer for a word whose letters add up to `sum`. It rounds up to a layout unit, and so does the
+/// core after it added `spacing`. Both add in `f32`. Too much here only asks for one word more; too little would cut one.
+fn largest_answer(sum: f64, letters: f64, spacing: f32, unit: f64) -> f64 {
+    let rounded = if spacing == 0. { unit } else { 2. * unit };
+    sum + rounded + 4. * f64::from(f32::EPSILON) * (sum.abs() + 2. * letters * f64::from(spacing.abs()))
+}
+
+/// Gives `found` each word of `text` that could be wider than `width`, how wide it can be, and whether a table knows its
+/// characters. Asks nothing and allocates nothing.
 unsafe fn doubtful<'a>(
-    n: &Node, text: &'a str, width: f32, fonts: &RefCell<FontCache>, dpr: f32, mut found: impl FnMut(&'a str, bool),
+    n: &Node, text: &'a str, width: f32, fonts: &RefCell<FontCache>, dpr: f32, mut found: impl FnMut(&'a str, f64, bool),
 ) {
     let i = &n.computed.inherited;
-    // A measured width is rounded up to a layout unit.
-    let room = width - 1. / (64. * dpr);
+    let (room, unit, spacing) = (f64::from(width), bake_text::layout_unit(dpr.into()), counted(i.letter_spacing));
     let fonts = fonts.borrow();
     let (w, tables) = fonts.letters(Font::of(n, dpr));
-    let by_w = w.map(|w| CharWidth::new(i.font_size, w, i.letter_spacing));
+    let by_w = w.map(|w| CharWidth::new(i.font_size, w, spacing));
     // The digits of an app's own font can be wider than 1 em and "W". An auto height leaves that out, see `CharWidth`.
     let own_font = has_fixed_size(n) && node_font_families(n).first().is_some_and(|name| !is_system_font(name));
     each_token(text, false, i.word_break == 2, |word| {
         let any_digit = own_font && word.bytes().any(|byte| byte.is_ascii_digit());
-        if !any_digit && by_w.is_some_and(|by_w| by_w.surely_fits(word, room)) {
+        let letters = word.chars().count() as f64;
+        let by_w = by_w.filter(|_| !any_digit).map_or(f64::INFINITY, |by_w| by_w.bound(word));
+        let by_w = largest_answer(by_w, letters, spacing, unit);
+        if by_w <= room {
             return;
         }
-        let bound = if tables.is_empty() || !is_number(word) {
+        let by_table = if tables.is_empty() || !is_number(word) {
             None
         } else {
             let numeric = crate::text_extras::inherited_font_variant_numeric(n);
             let table = tables.iter().find(|table| table.numeric == numeric);
-            table.and_then(|table| table.bound(word, i.letter_spacing))
+            let sum = table.and_then(|table| table.bound(word, spacing));
+            // Android rounds each advance to 1/256 device px, at another size for one character than for the word.
+            sum.map(|sum| largest_answer(sum + letters * unit / 4., letters, spacing, unit))
         };
-        if bound.is_none_or(|bound| bound > room) {
-            found(word, bound.is_some());
+        let bound = by_table.map_or(by_w, |by_table| by_table.min(by_w));
+        if bound > room {
+            found(word, bound, by_table.is_some());
         }
     });
 }
@@ -87,7 +105,7 @@ pub(super) unsafe fn surely_fits(n: &Node, width: f32, fonts: &RefCell<FontCache
         return true;
     }
     let mut whole = true;
-    doubtful(n, &laid_out_text(n), width, fonts, dpr, |_, _| whole = false);
+    doubtful(n, &laid_out_text(n), width, fonts, dpr, |_, _, _| whole = false);
     if whole {
         fits(n, width);
     }
@@ -101,7 +119,7 @@ pub(super) unsafe fn learns_that_it_fits<H: NativeHostConfig>(n: &Node, width: f
     }
     let text = laid_out_text(n);
     let (mut whole, mut new_numbers) = (true, Vec::new());
-    doubtful(n, &text, width, metrics.fonts, metrics.dpr, |word, known| {
+    doubtful(n, &text, width, metrics.fonts, metrics.dpr, |word, _, known| {
         whole = false;
         if !known && is_number(word) {
             new_numbers.push(word);
@@ -137,28 +155,55 @@ pub(super) unsafe fn prepare<H: NativeHostConfig>(
 }
 
 /// Whether a word of `text` does not fit in `width`, for a text that does not fit on one line there. Most texts have no
-/// word that could be too wide: they cost no measure and no allocation. Any other word is measured, so the answer is exact.
+/// word that could be too wide: they cost no measure and no allocation. Any other word counts, however many there are, so the
+/// answer is exact. What the core keeps of a font or of older texts saves questions and never changes the answer.
 pub(super) unsafe fn settle<H: NativeHostConfig>(
     n: &Node, text: &str, width: f32, metrics: &mut Measurement<'_, H>, styled: Option<StyledMeasureFn>,
     measure: &impl Fn(&mut Measurement<'_, H>, &str, f32, u8) -> (f32, f32),
 ) -> bool {
     let (i, dpr) = (&n.computed.inherited, metrics.dpr);
     // "W" is asked only when a word fits at 1 em, and once for each font.
-    let by_em = CharWidth::new(i.font_size, 0., i.letter_spacing);
+    let by_em = CharWidth::new(i.font_size, 0., counted(i.letter_spacing));
     let mut any = false;
     each_token(text, false, i.word_break == 2, |word| any |= by_em.surely_fits(word, width - 1. / (64. * dpr)));
     if any {
         metrics.widest_letter(n, styled);
     }
     let mut words = Vec::new();
-    doubtful(n, text, width, metrics.fonts, dpr, |word, _| words.push(word));
+    // Without a word that fits at 1 em, "W" is known only if another text asked for it. Then nothing is left out by it.
+    doubtful(n, text, width, metrics.fonts, dpr, |word, bound, _| words.push((if any { bound } else { f64::INFINITY }, word)));
     if words.is_empty() {
         fits(n, width);
         return false;
     }
-    let widest = widest_token(words, &mut |word, width, lines| measure(metrics, word, width, lines));
+    let widest = widest_word(words, metrics, |metrics, word| measure(metrics, word, f32::INFINITY, 1).0);
     n.narrow_below.set(widest);
     is_narrow(width, widest, dpr)
+}
+
+/// The width of the widest of `words`, each with the most it can be. A word is asked for alone and once, the one that can be
+/// widest first, until none is left that can be wider than an answer.
+fn widest_word<H>(
+    mut words: Vec<(f64, &str)>, metrics: &mut Measurement<'_, H>,
+    ask: impl Fn(&mut Measurement<'_, H>, &str) -> f32,
+) -> f32 {
+    words.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    words.dedup();
+    let mut widest = 0_f32;
+    let mut of_the_page = None;
+    for (at, (bound, word)) in words.into_iter().enumerate() {
+        if bound <= f64::from(widest) {
+            break;
+        }
+        if at == KEPT_WORDS {
+            of_the_page = Some(std::mem::replace(metrics.cache, TextMeasureCache::new(0)));
+        }
+        widest = widest.max(ask(metrics, word));
+    }
+    if let Some(cache) = of_the_page {
+        *metrics.cache = cache;
+    }
+    widest
 }
 
 /// How wide a character of a font can be, to know without a measure that a word fits.
@@ -176,26 +221,32 @@ impl CharWidth {
     }
 
     /// Whether `word` is no wider than `room` in any case. "No" says only that it has to be measured.
+    fn surely_fits(self, word: &str, room: f32) -> bool {
+        self.bound(word) <= f64::from(room)
+    }
+
+    /// The most that `word` can be wide, before anyone rounds. Infinite: only a measure tells.
     ///
     /// Known limit, in every box: the average character of a word is taken to be no wider than 1 em and "W", twice that
     /// outside of ASCII. A word that breaks this, such as "mmmm" in a font with an "m" of 2 em, can stay with its host,
     /// which cuts it. Only the digits of an app's own font are measured, and only in a box of fixed width and height.
     /// Other scripts, ligature signs such as U+FDFD and the icons of a font have no such bound.
-    fn surely_fits(self, word: &str, room: f32) -> bool {
+    fn bound(self, word: &str) -> f64 {
+        let (widest, spacing) = (f64::from(self.widest), f64::from(self.spacing));
         let mut width = 0.;
         for c in word.chars() {
             let bound = match c {
-                '!'..='~' => self.widest,
+                '!'..='~' => widest,
                 // Latin, Greek, Cyrillic and their marks; dashes, quotes and "…"; joined emoji.
                 '\u{A1}'..='\u{52F}' | '\u{2010}'..='\u{2027}' | '\u{200D}' | '\u{FE0F}' | '\u{1F000}'..='\u{1FAFF}'
                 // Kana, ideographs, Hangul and full-width forms.
                 | '\u{3001}'..='\u{30FF}' | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7A3}'
-                | '\u{F900}'..='\u{FAFF}' | '\u{FF01}'..='\u{FF60}' => 2. * self.widest,
-                _ => return false,
+                | '\u{F900}'..='\u{FAFF}' | '\u{FF01}'..='\u{FF60}' => 2. * widest,
+                _ => return f64::INFINITY,
             };
-            width += bound + self.spacing;
+            width += bound + spacing;
         }
-        width <= room
+        width
     }
 }
 

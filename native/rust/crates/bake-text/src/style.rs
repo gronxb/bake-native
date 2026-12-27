@@ -332,6 +332,16 @@ impl From<CssLineHeight> for LineHeight {
     }
 }
 
+/// CSS `tab-size`: how many spaces lie between two tab stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TabSize(pub u8);
+
+impl Default for TabSize {
+    fn default() -> Self {
+        Self(8)
+    }
+}
+
 /// Block-level properties, from the containing element's style. Its `text` is the block font:
 /// the line box height and the half-leading come from it, not from the runs.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -339,6 +349,7 @@ pub struct BlockStyle {
     pub text: TextStyle,
     pub line_height: LineHeight,
     pub white_space: WhiteSpace,
+    pub tab_size: TabSize,
     pub text_align: TextAlign,
     /// Line breaking.
     pub word_break: WordBreak,
@@ -356,6 +367,7 @@ impl From<&ComputedStyle> for BlockStyle {
             text: TextStyle::from(s),
             line_height: s.line_height.into(),
             white_space: s.white_space.into(),
+            tab_size: TabSize(s.c1.tab_size),
             text_align: s.text_align.into(),
             word_break,
             overflow_wrap,

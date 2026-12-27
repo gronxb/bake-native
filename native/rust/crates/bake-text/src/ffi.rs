@@ -388,6 +388,7 @@ unsafe fn block_style(b: &BakeTextBlock) -> BlockStyle {
             _ => TextAlign::Start,
         },
         rtl: b.direction == 1,
+        tab_size: Default::default(),
     }
 }
 

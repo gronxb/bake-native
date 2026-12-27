@@ -309,6 +309,10 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         let measure_slice = |metrics: &mut Measurement<'_, H>, s: &str, eff_max_w: f32, ml: u8| {
             measure_lines(metrics, s, eff_max_w, ml, line_height)
         };
+        // Only its width counts, so no line is counted.
+        let measure_word = |metrics: &mut Measurement<'_, H>, s: &str, eff_max_w: f32, ml: u8| {
+            measure_lines(metrics, s, eff_max_w, ml, 0.0)
+        };
 
         let mut narrow = false;
         let (w, mut h) = match width_mode {
@@ -333,7 +337,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     // host may first break the line where Chromium does not, as Core Text does after a slash.
                     let (whole, line_h) = measure_slice(metrics, text, f32::INFINITY, 1);
                     if narrow_text::is_narrow(v, whole, dpr) {
-                        narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_slice);
+                        narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_word);
                     } else {
                         narrow_text::fits(n, v);
                     }
@@ -347,7 +351,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     };
                     // One line that is not cut holds the whole text, so every word fits.
                     if size.1 > one_line * 1.5 {
-                        narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_slice);
+                        narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_word);
                     } else {
                         narrow_text::fits(n, v);
                     }
@@ -393,7 +397,8 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
     }
 }
 
-/// The width of the widest token. Measures up to the 8 longest ones by approximate width weight, so min-content stays
+/// The width of the widest token, for `min-content` only: an estimate. Whether a word sticks out of its box is not one, see
+/// `narrow_text::settle`. Measures up to the 8 longest ones by approximate width weight, so min-content stays
 /// O(1) even for large paragraphs. `measure` takes a text, a width and a line limit.
 pub(super) fn widest_token(mut tokens: Vec<&str>, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32)) -> f32 {
     tokens.sort_unstable_by(|a, b| {
