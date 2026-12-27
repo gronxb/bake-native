@@ -118,6 +118,9 @@ fn differs(got: [f32; 4], want: &Value) -> bool {
     got.iter().enumerate().any(|(i, v)| (f64::from(*v) - want[i].as_f64().unwrap()).abs() > if i % 2 == 0 { 0.15 } else { 0.01 })
 }
 
+/// These cases are in `a_percentage_in_a_box_without_a_width_is_as_auto_for_now`.
+const NO_WIDTH: &str = "no width: ";
+
 #[test]
 fn every_box_is_where_chromium_has_it() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/inline-image-chromium.json")).unwrap();
@@ -125,6 +128,9 @@ fn every_box_is_where_chromium_has_it() {
     let mut images = 0;
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
+        if name.starts_with(NO_WIDTH) {
+            continue;
+        }
         unsafe {
             let mut doc = mock_doc();
             mono::install(&mut doc);
@@ -155,6 +161,40 @@ fn every_box_is_where_chromium_has_it() {
     }
     assert!(images >= 38, "the fixture has {images} images");
     assert!(wrong.is_empty(), "{} wrong boxes\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A limit: an image of 40 x 20 in an inline-block without a width keeps its size, also with `width: 50%`. The box is as
+/// wide as in Chromium, which then counts the percentage from the 40 of the box and makes the image 20 wide.
+#[test]
+fn a_percentage_in_a_box_without_a_width_is_as_auto_for_now() {
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/inline-image-chromium.json")).unwrap();
+    let mut cases = 0;
+    for case in fixture["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        if !name.starts_with(NO_WIDTH) {
+            continue;
+        }
+        unsafe {
+            let mut doc = mock_doc();
+            mono::install(&mut doc);
+            let root = doc.root;
+            let line = put(&mut doc, root, Tag::Text, "line");
+            let (mut css, mut nodes) = (LINE.to_string(), Vec::new());
+            build(&mut doc, line, &case["children"], &mut css, &mut nodes);
+            doc.load_stylesheet(&css);
+            commit(&mut doc);
+            let at = nodes.iter().position(|(_, spec)| !spec["img"].is_null()).unwrap();
+            let ((icon, spec), (around, box_spec)) = (&nodes[at], nodes[..at].iter().rev().find(|(_, spec)| !spec["children"].is_null()).unwrap());
+            let frame = (**icon).applied.frame.unwrap();
+            let start = if box_spec["css"].as_str().unwrap().contains("padding") { 6. } else { 0. };
+            assert_eq!([frame.x, frame.w, frame.h], [start, 40., 20.], "{name}");
+            let (got, want) = ((**around).applied.frame.unwrap().w, box_spec["box"][2].as_f64().unwrap());
+            assert!((f64::from(got) - want).abs() <= 0.15, "{name}: the box is {got} wide, not {want}");
+            assert!(differs(in_line(*icon, line), &spec["box"]), "{name}: no limit any more, so take the prefix off the name");
+            cases += 1;
+        }
+    }
+    assert_eq!(cases, 7);
 }
 
 #[test]
@@ -299,22 +339,51 @@ fn a_touch_finds_an_image_where_it_is_painted() {
             let want = both.get(upper).copied().unwrap_or(link);
             assert_eq!(doc.hit_test(8., 10.), want, "{first:?} and {second:?}");
         }
-        // The ellipsis takes the touch. Beside it the hidden box is still found.
-        let mut doc = page(
-            ".cut { width:90px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .chip { display:inline-block }",
-        );
-        for tag in [Tag::Image, Tag::Text] {
+    }
+}
+
+/// Such a write moves no view between the others: the upper image stays the upper one until the next commit.
+#[test]
+fn a_touch_after_a_direct_write_finds_the_image_that_the_host_has_on_top() {
+    unsafe {
+        for opacity in [true, false] {
+            let mut doc = page(".over { margin-left:-16px } .red { background-color:red }");
             let root = doc.root;
-            let line = put(&mut doc, root, Tag::Text, "line cut");
-            text(&mut doc, line, "AAAAAAAA");
-            let hidden = put(&mut doc, line, tag, if tag == Tag::Image { "icon" } else { "chip" });
-            if tag == Tag::Text {
-                text(&mut doc, hidden, "XY");
-            }
-            text(&mut doc, line, " and more words");
+            let line = put(&mut doc, root, Tag::Text, "line");
+            let [lower, upper] = ["icon", "icon over"].map(|class| image(&mut doc, line, class, ""));
             commit(&mut doc);
-            assert_eq!((doc.hit_test(82., 10.), doc.hit_test(88., 10.)), (line, hidden), "{tag:?}");
-            doc.remove_node(root, line);
+            if opacity {
+                doc.set_opacity_direct(lower, 0.5);
+            } else {
+                doc.set_transform_direct(lower, Transform2D { tx: 1., ..Transform2D::IDENTITY });
+            }
+            assert_eq!(view(&doc, line).children, [id(lower), id(upper)], "opacity: {opacity}");
+            assert_eq!(doc.hit_test(8., 10.), upper, "opacity: {opacity}");
+            // The next commit that paints the image gives it its new place in both.
+            doc.set_class_list(lower, "icon red");
+            commit(&mut doc);
+            assert_eq!(view(&doc, line).children, [id(upper), id(lower)], "opacity: {opacity}, after a commit");
+            assert_eq!(doc.hit_test(8., 10.), lower, "opacity: {opacity}, after a commit");
+        }
+    }
+}
+
+/// Beside it the hidden image is still found, as with `document.elementFromPoint` in Chromium 159.0.8154.6.
+#[test]
+fn the_ellipsis_of_each_line_takes_the_touch() {
+    unsafe {
+        let mut doc = page(".cut { width:90px; white-space:pre; overflow:hidden; text-overflow:ellipsis }");
+        let root = doc.root;
+        let line = put(&mut doc, root, Tag::Text, "line cut");
+        let hidden = [" and more words\n", " and more words"].map(|rest| {
+            text(&mut doc, line, "AAAAAAAA");
+            let icon = image(&mut doc, line, "icon", "");
+            text(&mut doc, line, rest);
+            icon
+        });
+        commit(&mut doc);
+        for (icon, y) in hidden.into_iter().zip([10., 34.]) {
+            assert_eq!((doc.hit_test(82., y), doc.hit_test(88., y)), (line, icon), "y: {y}");
         }
     }
 }

@@ -665,3 +665,71 @@ fn a_changed_font_synthesis_of_an_ancestor_reaches_the_runs() {
         }
     }
 }
+
+/// An inline-block is laid out once, also with an image in percent in it, however many boxes are around it.
+#[test]
+fn an_image_in_percent_costs_the_same_in_one_box_and_in_many() {
+    unsafe {
+        for every_second in ["", ";width:200px"] {
+            let more_than_in_pixels = [1, 5, 10].map(|depth| {
+                let [percent, pixels] = ["width:50%", "width:40px"].map(|size| {
+                    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                    doc.styled_measure = Some(fixed_measure);
+                    let mut parent = doc.root;
+                    let mut add = |tag: Tag, style: &str| {
+                        let node = doc.create_node(tag);
+                        doc.set_attr(node, "style", Some(style));
+                        doc.insert_node(parent, node, std::ptr::null_mut());
+                        parent = node;
+                        node
+                    };
+                    add(Tag::Text, "display:block;width:300px;font-size:16px;line-height:24px");
+                    for i in 0..depth {
+                        add(Tag::Text, &format!("display:inline-block{}", if i % 2 == 0 { every_second } else { "" }));
+                    }
+                    let icon = add(Tag::Image, size);
+                    doc.set_intrinsic_size(icon, 40., 20.);
+                    ALLOCATIONS.set(Some(0));
+                    doc.commit(300., 200.);
+                    let allocations = ALLOCATIONS.replace(None).unwrap() as isize;
+                    let has_basis = !every_second.is_empty() && depth % 2 == 1 && size == "width:50%";
+                    let want = if has_basis { 100. } else { 40. };
+                    assert_eq!((*icon).applied.frame.unwrap().w, want, "SETUP: {size} in {depth} boxes{every_second}");
+                    allocations
+                });
+                percent - pixels
+            });
+            assert!(more_than_in_pixels.iter().all(|&n| n == more_than_in_pixels[0]), "{every_second:?}: {more_than_in_pixels:?}");
+        }
+    }
+}
+
+/// A touch asks every image in the text. That needs no list of them.
+#[test]
+fn a_touch_on_a_text_with_images_allocates_what_one_on_a_text_does() {
+    unsafe {
+        let [text, one, many] = [0, 1, 12].map(|images| {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.styled_measure = Some(fixed_measure);
+            let mut add = |parent: *mut Node, tag: Tag, style: &str| {
+                let node = doc.create_node(tag);
+                doc.set_attr(node, "style", Some(style));
+                doc.insert_node(parent, node, std::ptr::null_mut());
+                node
+            };
+            let line = add(std::ptr::null_mut(), Tag::Text, "display:block;width:300px;font-size:16px;line-height:24px");
+            let word = add(line, Tag::Text, "");
+            let icons: Vec<_> = (0..images).map(|_| add(line, Tag::Image, "width:16px;height:16px")).collect();
+            doc.set_text(word, "word");
+            let page = doc.root;
+            doc.insert_node(page, line, std::ptr::null_mut());
+            doc.commit(300., 200.);
+            ALLOCATIONS.set(Some(0));
+            let found = [8., 32. + 8., 290.].map(|x| doc.hit_test(x, 12.));
+            let allocations = ALLOCATIONS.replace(None).unwrap();
+            assert_eq!(found[1], icons.first().copied().unwrap_or(line), "SETUP: {images} images");
+            allocations
+        });
+        assert_eq!((one, many), (text, text), "with 1 and with 12 images, and without one");
+    }
+}
