@@ -192,21 +192,19 @@ impl DocCore {
     }
 }
 
-/// `overflow-x` and `overflow-y`. `computed` has one number for `scroll` and `auto`, and one for `clip` and `hidden`.
-/// What CSS text says is kept beside it; what the element's style object says is only that number.
+/// `overflow-x` and `overflow-y` of the computed pair that layout and scrolling read. It has one number for `scroll` and
+/// `auto`, and one for `clip` and `hidden`. CSS text says which of the two words it was, the element's style object does not.
 fn overflow_keywords(n: &Node) -> (&'static str, &'static str) {
     let (x, y) = (n.computed.overflow_x, n.computed.overflow_y);
     let keyword = |axis: StyleKey, number: u8, beside: u8, css: fn(&bake_css::ComputedStyle) -> &'static str| {
         let own = [StyleKey::Overflow, axis].into_iter().any(|key| n.style.get(key).is_some());
-        match (n.css_computed.as_deref(), number) {
-            (Some(style), _) if !own => match css(style) {
-                // The `overflow: auto` of an element that scrolls is only in the number.
-                "visible" if number == 2 => "auto",
-                "clip" if beside == 2 => "hidden",
-                value => value,
-            },
-            (_, 1) => "hidden",
-            (_, 2) => "auto",
+        let text = n.css_computed.as_deref().filter(|_| !own).map(css);
+        match number {
+            // Beside an axis that scrolls, `clip` is `hidden`.
+            1 if text == Some("clip") && beside != 2 => "clip",
+            1 => "hidden",
+            2 if text == Some("scroll") => "scroll",
+            2 => "auto",
             _ => "visible",
         }
     };
