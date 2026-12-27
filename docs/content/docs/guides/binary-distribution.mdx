@@ -150,9 +150,9 @@ setContentView(root)
 </Tab>
 </Tabs>
 
-Other views from `bake add` or `bake view new` go into `requires` too. The host [registers them by name](/docs/reference/native-module-specs#host-registration).
-
 Every iOS and Android host already has `CameraView`, `WebView`, `Clipboard`, `Haptics`, `Linking` and `Share`. Leave these out of `requires`.
+
+Other views from `bake add` or `bake view new` go into `requires` too. The host [registers them by name](/docs/reference/native-module-specs#host-registration).
 
 `bake release check` cannot look into the host app, so it can pass although a module is not registered. From the next release, it prints the modules and views in `requires` that the update uses.
 
