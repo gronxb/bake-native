@@ -85,6 +85,7 @@ impl DocCore {
                 _ => "static",
             }
             .to_owned(),
+            "direction" => if c.inherited.direction == 1 { "rtl" } else { "ltr" }.to_owned(),
             "opacity" => format_num(c.opacity),
             "transform" => {
                 let active = n.direct_transform.or_else(|| c.has_transform.then_some(c.transform));

@@ -1,0 +1,5 @@
+---
+'@bake-native/core': patch
+---
+
+`getComputedStyle(element).direction` tells the direction that the element has on a native target, also an inherited one and one that changes later. It always said `ltr`.
