@@ -247,7 +247,8 @@ impl BakeGpuiView {
                             };
                             let win_w = h.doc.viewport_w;
                             let win_h = h.doc.viewport_h + page_top;
-                            let _ = h.sync_window_size(win_w, win_h, view.show_titlebar);
+                            let scale = h.doc.dpr;
+                            let _ = h.sync_window_size(win_w, win_h, scale, view.show_titlebar);
                             Some((
                                 h.a11y_tree_in_window(page_top),
                                 h.a11y_announcements().to_vec(),
@@ -470,7 +471,7 @@ impl Render for BakeGpuiView {
             // mounted animated node immediately samples its 0% keyframe before its first paint.
             let motion_active = h.tick_motion();
             let _ = h.take_visual_dirty();
-            let modal_open = h.sync_window_size(win_w, win_h, self.show_titlebar);
+            let modal_open = h.sync_window_size(win_w, win_h, window.scale_factor(), self.show_titlebar);
             let needs_next = motion_active > 0
                 || h.has_pending_rafs()
                 || h.has_pending_host_commands();

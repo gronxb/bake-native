@@ -79,10 +79,10 @@ fn a_modal_that_gets_the_window_size_from_the_host_gives_one_event() {
     unsafe { host.doc.show_modal(modal) };
     host.commit_current();
     let before = events(&host).len();
-    assert!(host.sync_window_size(400., 340., true));
+    assert!(host.sync_window_size(400., 340., 1.0, true));
     assert_eq!(events(&host)[before..], ["layout 340"]);
     // A steady frame.
-    assert!(host.sync_window_size(400., 340., true));
+    assert!(host.sync_window_size(400., 340., 1.0, true));
     assert_eq!(events(&host).len(), before + 1);
 }
 

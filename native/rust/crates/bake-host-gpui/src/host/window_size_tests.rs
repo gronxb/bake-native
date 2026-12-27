@@ -1,6 +1,7 @@
 //! The system can give a window another size at any time, also right after it opened. The accessibility tree is
 //! built before a frame is painted, so the page needs the new size by then: a page that stays still gets no second
 //! frame that would correct the tree.
+use bake_core::style_keys::HANDLER_LAYOUT;
 use bake_core::tags::Tag;
 
 use super::BakeDesktopHost;
@@ -54,7 +55,7 @@ fn page(titlebar: bool, modal_open: bool) -> BakeDesktopHost {
 
 /// What a frame does before its elements are laid out: the tree is read right after it.
 fn before_paint(host: &mut BakeDesktopHost, window_height: f32, titlebar: bool) {
-    host.sync_window_size(W, window_height, titlebar);
+    host.sync_window_size(W, window_height, 1., titlebar);
 }
 
 /// What painting does with the size that the page's element got.
@@ -109,6 +110,96 @@ fn a_new_window_size_is_one_commit_and_one_event_and_painting_adds_no_layout() {
         assert_eq!(host.doc.layout_runs, layouts, "title bar {titlebar}");
         assert_eq!(resizes(&host), events + 1, "title bar {titlebar}");
     }
+}
+
+#[test]
+fn two_sizes_before_one_paint_leave_the_last_one() {
+    for titlebar in [true, false] {
+        let mut host = page(titlebar, false);
+        let events = resizes(&host);
+        before_paint(&mut host, 800., titlebar);
+        before_paint(&mut host, 674., titlebar);
+        assert_eq!(end_of(&host, "footer", titlebar), (674., false), "title bar {titlebar}");
+        let layouts = host.doc.layout_runs;
+        paint(&mut host, 674., titlebar);
+        assert_eq!(host.doc.layout_runs, layouts, "title bar {titlebar}");
+        assert_eq!(resizes(&host), events + 2, "title bar {titlebar}");
+    }
+}
+
+/// A screen reader that points at a place from the tree finds the same element there.
+#[test]
+fn the_hit_test_finds_the_button_where_the_tree_of_the_frame_says() {
+    for titlebar in [true, false] {
+        let mut host = page(titlebar, false);
+        before_paint(&mut host, 674., titlebar);
+        let tree = host.a11y_tree_in_window(bar(titlebar)).expect("a tree");
+        paint(&mut host, 674., titlebar);
+        let footer = tree.find_by_test_id("footer").expect("the footer");
+        let middle = footer.frame.y + footer.frame.h / 2. + bar(titlebar);
+        let hit = host.hit_test_a11y_keys_in_window(W / 2., middle, bar(titlebar));
+        assert!(hit.contains(&footer.node_key), "title bar {titlebar}: nothing at {middle}");
+    }
+}
+
+/// GPUI ends the title bar and the window at whole device pixels: 34 px are 42.5 of them at 125 %.
+#[test]
+fn the_page_gets_the_size_of_its_element_and_the_scale_of_the_window() {
+    for (window, scale, titlebar, element) in [
+        ((401.6, 674.4), 1.25, true, (401.6, 640.)),
+        ((401.6, 674.4), 1.25, false, (401.6, 674.4)),
+        ((402., 674.), 1.5, true, (402., 640.)),
+        // The same size on a screen with another scale.
+        ((W, ASKED + TITLEBAR_HEIGHT), 2., true, (W, ASKED)),
+    ] {
+        let mut host = page(titlebar, false);
+        host.sync_window_size(window.0, window.1, scale, titlebar);
+        let got = (host.doc.viewport_w, host.doc.viewport_h);
+        assert!(
+            (got.0 - element.0).abs() < 0.001 && (got.1 - element.1).abs() < 0.001,
+            "{window:?} at {scale}, title bar {titlebar}: {got:?}, not {element:?}"
+        );
+        assert_eq!(host.doc.dpr, scale, "{window:?}, title bar {titlebar}");
+        let layouts = host.doc.layout_runs;
+        host.build_scene_split(element.0, element.1, scale, true);
+        assert_eq!(host.doc.layout_runs, layouts, "{window:?} at {scale}, title bar {titlebar}");
+    }
+}
+
+/// The same order as before the size moved to the start of the frame.
+#[test]
+fn a_new_size_tells_resize_then_the_layout_with_its_media_queries_then_the_limited_scroll() {
+    let mut host = BakeDesktopHost::new(W, ASKED, 1.);
+    host.load_stylesheet(
+        "body { margin: 0 } .top { height: 50vh; flex-shrink: 0 } .rest { height: 1500px; flex-shrink: 0 } @media (min-height: 900px) { .top { height: 40vh } }",
+    );
+    let js = format!(
+        "var top_ = __bn.create({view}), rest = __bn.create({view});
+        __bn.attr(top_, 'class', 'top');
+        __bn.attr(rest, 'class', 'rest');
+        __bn.insert(__bn.root(), top_, null);
+        __bn.insert(__bn.root(), rest, null);
+        __bn.handlers(top_, {HANDLER_LAYOUT});
+        __bnHostEvent = function (name, value) {{
+            if (name === 'resize') console.log(name);
+            if (name === 'scroll') console.log('scroll ' + value.y);
+        }};
+        __bnDispatch = function (key, type) {{
+            if (type !== 'layout' || key !== 0) return 0;
+            console.log('layout ' + __bn.localRect(top_).height);
+            return 1;
+        }};
+        __bn.commit();",
+        view = Tag::View as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "order.js").unwrap();
+    frame(&mut host, ASKED, false);
+    assert!(host.scroll_page_by(5000.));
+    let before = host.logs().len();
+    assert_eq!(host.logs().last().map(|(_, line)| line.as_str()), Some("scroll 1063"), "SETUP");
+    frame(&mut host, 1000., false);
+    let told: Vec<&str> = host.logs()[before..].iter().map(|(_, line)| line.as_str()).collect();
+    assert_eq!(told, ["resize", "layout 400", "scroll 900"]);
 }
 
 #[test]
