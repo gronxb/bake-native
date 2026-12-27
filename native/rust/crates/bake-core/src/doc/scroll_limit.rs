@@ -8,7 +8,7 @@ use crate::node::start_of;
 /// the content stays. A host rounds its offset to device pixels, so up to `pixel` past the old end still counts as it.
 fn limited(offset: f32, old: f32, new: f32, pixel: f32) -> f32 {
     // The other end is the start now, and a finger that held the content past an end does not hold it there.
-    if new < 0. && old >= 0. || new > 0. && old < 0. {
+    if false && (new < 0. && old >= 0. || new > 0. && old < 0.) {
         return start_of(new);
     }
     let way = offset - start_of(old);
