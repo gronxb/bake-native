@@ -1,0 +1,166 @@
+// The permissions of a packaged desktop app. A text in Info.plist, an entitlement and a capability are part of the
+// app: an over-the-air update brings JavaScript only and can never add one. So the package has every permission that
+// bake.config.ts names, used by today's bundle or not, and says so in BakeNativePackage.json. Signing and installer
+// tools are fakes here: nothing is signed, installed or started.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { releaseCheck } from '@bake-native/compiler';
+import { describe, expect, test } from 'vitest';
+import { loadBakeConfig } from '../cli/config/loader.ts';
+import { desktopPackager } from '../cli/desktop-app.ts';
+import { tempDir, writeFakeBundle, writeFakeToolchain } from './desktop-app-support.ts';
+
+type Desktop = 'mac' | 'windows';
+interface Packaged {
+  /** By key, the texts of Info.plist. */
+  plist: Record<string, string>;
+  /** The entitlements that codesign got. */
+  entitlements: string;
+  /** The AppxManifest.xml that makeappx got. */
+  appx: string;
+  /** BakeNativePackage.json. */
+  pkg: any;
+}
+
+const SIGNED = { identity: 'Developer ID Application: Example (TEAM123456)', hardenedRuntime: true, timestamp: true };
+
+/** Packages an app whose config has `permissions` and whose bundle requires `used`. */
+async function pack(target: Desktop, permissions: unknown, used: string[] = []): Promise<Packaged> {
+  const root = tempDir('bake-desktop-permissions-');
+  const toolchain = join(root, 'toolchain');
+  writeFakeToolchain(toolchain, target);
+  const settings = { targets: [target], app: { appId: 'com.example.notes', name: 'Notes' }, permissions };
+  writeFileSync(join(root, 'bake.config.ts'), `export default ${JSON.stringify(settings)};\n`);
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'notes', version: '1.0.0', type: 'module' }));
+  mkdirSync(join(root, 'assets'));
+  writeFileSync(join(root, 'assets/logo.png'), 'fake-png');
+  const config = (await loadBakeConfig(root))!;
+  const found: Partial<Packaged> = {};
+  const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1]!;
+  const options = {
+    root,
+    out: join(root, 'dist'),
+    target,
+    viewport: '800x600',
+    app: {
+      appId: 'com.example.notes',
+      name: 'Notes',
+      window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+    },
+    // What the config says about permissions, as `writeMobileApp` gets it.
+    permissions: config.permissions,
+    macPackage: { minimumSystemVersion: '14.0', resources: [], signing: SIGNED },
+    windowsPackage: {
+      resources: [],
+      msix: {
+        publisher: 'CN=Example',
+        logo: join(root, 'assets/logo.png'),
+        minVersion: '10.0.19041.0',
+        maxVersionTested: '10.0.26100.0',
+      },
+    },
+  };
+  const run = desktopPackager(options as Parameters<typeof desktopPackager>[0], {
+    platform: target === 'mac' ? 'darwin' : 'win32',
+    arch: target === 'mac' ? 'arm64' : 'x64',
+    env: {},
+    toolchainDir: () => toolchain,
+    repoCheckout: null,
+    exec: ((cmd: string, args: string[]) => {
+      if (cmd === 'codesign' && args.includes('--entitlements'))
+        found.entitlements = readFileSync(after(args, '--entitlements'), 'utf8');
+      if (cmd === 'makeappx') {
+        found.appx = readFileSync(join(after(args, '/d'), 'AppxManifest.xml'), 'utf8');
+        writeFileSync(after(args, '/p'), 'fake-msix');
+      }
+      return '';
+    }) as any,
+  });
+  const { output } = await run(writeFakeBundle(join(root, 'dist', target), used.length ? { permissions: used } : {}));
+  if (target === 'mac') {
+    const plist = readFileSync(join(output, 'Contents/Info.plist'), 'utf8');
+    found.plist = Object.fromEntries(
+      [...plist.matchAll(/<key>([^<]+)<\/key>\s*<string>([^<]*)<\/string>/g)].map(([, key, text]) => [key, text]),
+    );
+  }
+  const pkg = target === 'mac' ? 'Contents/Resources/BakeNativePackage.json' : 'BakeNativePackage.json';
+  found.pkg = JSON.parse(readFileSync(join(output, pkg), 'utf8'));
+  return found as Packaged;
+}
+
+/** Why an update that starts to need `permission` is refused by the installed app. */
+function refusals(pkg: any, permission: string): string[] {
+  const dir = tempDir('bake-desktop-update-');
+  const update = writeFakeBundle(dir, { permissions: [permission] });
+  return releaseCheck(JSON.parse(readFileSync(update['manifest.json']!, 'utf8')), pkg).reasons;
+}
+
+const NOTE = 'Record a voice note.';
+
+describe('macOS', () => {
+  test('Info.plist has the text of a permission that the config names and no code uses yet', async () => {
+    const { plist } = await pack('mac', { microphone: NOTE, camera: 'Scan <a> receipt & more.' });
+    expect(plist).toMatchObject({
+      NSMicrophoneUsageDescription: NOTE,
+      NSCameraUsageDescription: 'Scan &lt;a&gt; receipt &amp; more.',
+    });
+  });
+
+  test('the location has the key that macOS reads, not the one of iOS', async () => {
+    const { plist } = await pack('mac', { location: 'Find shops near you.' });
+    expect(plist).toHaveProperty('NSLocationUsageDescription', 'Find shops near you.');
+    expect(plist).not.toHaveProperty('NSLocationWhenInUseUsageDescription');
+  });
+
+  // The hardened runtime closes these resources without the entitlement, whatever Info.plist says.
+  test('a signed app has the entitlement of each named permission', async () => {
+    const { entitlements } = await pack('mac', { microphone: NOTE, camera: 'Scan it.', location: 'Find shops.' });
+    for (const key of ['device.audio-input', 'device.camera', 'personal-information.location'])
+      expect(entitlements).toMatch(new RegExp(`<key>com\\.apple\\.security\\.${key}</key>\\s*<true/>`));
+  });
+
+  test('an app without permissions gets no text and no entitlement for them', async () => {
+    const { plist, entitlements } = await pack('mac', {});
+    expect(Object.keys(plist).filter((key) => key.endsWith('UsageDescription'))).toEqual([]);
+    expect(entitlements).not.toMatch(/audio-input|device\.camera|personal-information/);
+  });
+
+  test('`false` gives no text and no entitlement', async () => {
+    const { plist, entitlements } = await pack('mac', { microphone: false });
+    expect(plist).not.toHaveProperty('NSMicrophoneUsageDescription');
+    expect(entitlements).not.toContain('audio-input');
+  });
+});
+
+describe('Windows', () => {
+  test('the MSIX declares the capability of each named permission, after the restricted one', async () => {
+    const { appx } = await pack('windows', { microphone: NOTE, camera: 'Scan it.', location: 'Find shops.' });
+    const names = [...appx.matchAll(/<(?:\w+:)?(?:Device)?Capability Name="([^"]+)" \/>/g)].map(([, name]) => name);
+    expect(names[0]).toBe('runFullTrust');
+    expect(names.slice(1).sort()).toEqual(['location', 'microphone', 'webcam']);
+  });
+
+  test('an app without permissions declares none', async () => {
+    const { appx } = await pack('windows', {});
+    expect(appx).not.toContain('DeviceCapability');
+  });
+});
+
+describe.each(['mac', 'windows'] as const)('an update for %s', (target) => {
+  test('may start to use a permission that the installed app has', async () => {
+    const { pkg } = await pack(target, { microphone: NOTE });
+    expect(pkg.provides.permissions).toEqual(['microphone']);
+    expect(refusals(pkg, 'microphone')).toEqual([]);
+  });
+
+  test('is refused for one that the installed app lacks', async () => {
+    const { pkg } = await pack(target, {});
+    expect(refusals(pkg, 'microphone')).toEqual([expect.stringContaining('permission `microphone`')]);
+  });
+
+  // The package repeats what its bundle requires, so it says that it has a permission that nobody gave it.
+  test('is not told that the app has a permission because its first bundle wanted it', async () => {
+    const { pkg } = await pack(target, {}, ['microphone']);
+    expect(pkg.provides.permissions ?? []).toEqual([]);
+  });
+});
