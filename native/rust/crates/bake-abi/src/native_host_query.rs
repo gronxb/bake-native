@@ -1,7 +1,11 @@
 //! UIKit document query entry points. Node handles must come from the native API.
 #![allow(unsafe_op_in_unsafe_fn)]
+use bake_core::list_goal::{self, Goal, Request};
+use bake_core::list_place::RowEdit;
 use bake_core::style::Frame;
+use bake_core::text_extras::{DecorationLines, decoration_lines};
 use bake_core::{doc::{NativeDoc, PageLook}, node::Node};
+use std::cell::RefCell;
 use std::ffi::c_char;
 use std::ffi::c_void;
 
@@ -23,6 +27,19 @@ pub extern "C" fn bake_native_sticky_offset(
 ) -> StickyOffset {
     let (x, y) = constraint.offset_for_scroll(scroll_x, scroll_y, width, height);
     StickyOffset { x, y }
+}
+
+/// Where the lines of `text-decoration` go, in device px. The host gives the baseline of a line it broke itself and the
+/// ascent that placed it. `underline_offset` is CSS px, and `NAN` for `auto`.
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_native_decoration_lines(
+    baseline: f32,
+    font_size: f32,
+    ascent: f32,
+    underline_offset: f32,
+    scale: f32,
+) -> DecorationLines {
+    decoration_lines(baseline, font_size, ascent, Some(underline_offset).filter(|offset| offset.is_finite()), scale)
 }
 
 /// # Safety
@@ -413,7 +430,110 @@ pub unsafe extern "C" fn bake_native_node_list_rows(
     count as i32
 }
 
-/// Reads the optional `<bake-list>` scroll-to-index command.
+/// The rows of a `<bake-list>` that got another item since the change `last_seq`, as `[from, until]` for each
+/// run. They count in the rows of now. Writes the number of the newest change, which is where a new view starts
+/// (it asks with `UINT32_MAX`). Returns how many numbers the runs have. With too little room none is written.
+/// # Safety
+/// Use a live native document and its borrowed nodes or null, serialized without
+/// reentry. `out_rows` must be writable for `capacity` numbers and `out_seq` for one.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_node_list_items(
+    list: *const Node,
+    last_seq: u32,
+    out_seq: *mut u32,
+    out_rows: *mut u32,
+    capacity: usize,
+) -> usize {
+    if list.is_null() || (*list).removed {
+        return 0;
+    }
+    *out_seq = bake_core::list_empty_rows::newest_items_seq(list);
+    let rows = || bake_core::list_empty_rows::changed_items(list, last_seq);
+    let count = rows().count() * 2;
+    if count <= capacity {
+        for (i, row) in rows().flat_map(|rows| [rows.start, rows.end]).enumerate() {
+            *out_rows.add(i) = row;
+        }
+    }
+    count
+}
+
+/// Which of the rows that are 0 high have a cell, in order (`EmptyRows::choose_in_list` of the core). `runs` has
+/// `[from, until]` for each run of them and `tops` its place. `marked` has the rows that are to be measured again,
+/// in order. Returns how many rows it wrote: never more than `run_count + limit`, which `out_rows` has room for.
+/// `out_short` says that a run near the screen has none of the `limit` slots.
+/// # Safety
+/// The inputs must be readable for their counts, `out_rows` writable for `run_count + limit` numbers and `out_short`
+/// for one value.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_list_empty_rows(
+    runs: *const u32,
+    tops: *const f32,
+    run_count: usize,
+    marked: *const u32,
+    marked_count: usize,
+    offset: f32,
+    viewport: f32,
+    max_scroll: f32,
+    inverted: bool,
+    edge: f32,
+    limit: usize,
+    out_rows: *mut u32,
+    out_short: *mut bool,
+) -> usize {
+    let place = bake_core::list_empty_rows::ListPlace { offset, viewport, max_scroll, inverted, edge };
+    let runs = (0..run_count).map(|i| place.run(*runs.add(2 * i), *runs.add(2 * i + 1), *tops.add(i)));
+    let marked = if marked_count == 0 { &[] } else { std::slice::from_raw_parts(marked, marked_count) };
+    let is_marked = |row: u32| marked.binary_search(&row).is_ok();
+    thread_local!(static KEPT: RefCell<bake_core::list_empty_rows::EmptyRows> = RefCell::default());
+    KEPT.with_borrow_mut(|empty| {
+        empty.runs.clear();
+        empty.runs.extend(runs);
+        empty.choose_in_list(viewport, is_marked, limit);
+        *out_short = empty.short;
+        std::ptr::copy_nonoverlapping(empty.rows.as_ptr(), out_rows, empty.rows.len());
+        empty.rows.len()
+    })
+}
+
+/// `bake_core::list_goal::start`: what a scroll goes on to, as a number. `request` is a row, `LIST_GOAL_END` or
+/// `LIST_GOAL_OFFSET`. The answer is a row, `LIST_GOAL_NONE`, `LIST_GOAL_END` or `LIST_GOAL_PINNED`.
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_native_list_goal_start(request: i32, sticky: bool, target: f32, max_scroll: f32) -> i32 {
+    list_goal::start(Request::from_number(request), sticky, target, max_scroll).number()
+}
+
+/// `bake_core::list_goal::after_rows`: the goal after rows came or went, or after their number changed. `edits` has
+/// `[at, removed, added]` for each run, `numbers` in all.
+/// # Safety
+/// `edits` must be readable for `numbers` values, or `numbers` be 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_list_goal_after_rows(
+    goal: i32,
+    edits: *const u32,
+    numbers: usize,
+    count: u32,
+    stays_at_start: bool,
+) -> i32 {
+    let numbers = if numbers == 0 { &[] } else { std::slice::from_raw_parts(edits, numbers) };
+    let edits: Vec<RowEdit> =
+        numbers.chunks_exact(3).map(|e| RowEdit { at: e[0], removed: e[1], added: e[2] }).collect();
+    list_goal::after_rows(Goal::from_number(goal), &edits, count, stays_at_start).number()
+}
+
+/// `bake_core::list_goal::is_over`.
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_native_list_goal_is_over(goal: i32, moving: bool, viewport: f32, measured: bool) -> bool {
+    list_goal::is_over(Goal::from_number(goal), moving, viewport, measured)
+}
+
+/// `bake_core::list_goal::view_edge`.
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_native_list_view_edge(pixel: f32) -> f32 {
+    list_goal::view_edge(pixel)
+}
+
+/// Reads the optional `<bake-list>` command of `scrollToIndex` and `scrollToEnd`: a row, or `LIST_GOAL_END`.
 /// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
@@ -421,14 +541,14 @@ pub unsafe extern "C" fn bake_native_node_list_rows(
 pub unsafe extern "C" fn bake_native_node_list_commands(
     list: *const Node,
     out_scroll_seq: *mut u32,
-    out_scroll_index: *mut u32,
+    out_scroll_goal: *mut i32,
     out_scroll_animated: *mut u8,
 ) {
     if !out_scroll_seq.is_null() {
         *out_scroll_seq = 0;
     }
-    if !out_scroll_index.is_null() {
-        *out_scroll_index = 0;
+    if !out_scroll_goal.is_null() {
+        *out_scroll_goal = 0;
     }
     if !out_scroll_animated.is_null() {
         *out_scroll_animated = 0;
@@ -436,12 +556,12 @@ pub unsafe extern "C" fn bake_native_node_list_commands(
     if list.is_null() || (*list).removed {
         return;
     }
-    if let Some((seq, index, animated)) = bake_core::node::parse_list_scroll_index_attr(list) {
+    if let Some((seq, request, animated)) = bake_core::node::parse_list_scroll_index_attr(list) {
         if !out_scroll_seq.is_null() {
             *out_scroll_seq = seq;
         }
-        if !out_scroll_index.is_null() {
-            *out_scroll_index = index;
+        if !out_scroll_goal.is_null() {
+            *out_scroll_goal = request.number();
         }
         if !out_scroll_animated.is_null() {
             *out_scroll_animated = u8::from(animated);

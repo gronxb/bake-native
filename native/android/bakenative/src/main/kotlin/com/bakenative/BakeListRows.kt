@@ -10,17 +10,6 @@ internal class BakeListRows(val seq: Int, val edits: IntArray, val oldRow: Int, 
     val atStart: Boolean get() = oldRow == AT_START
     val keepsRow: Boolean get() = oldRow >= 0
 
-    /** The new index of an old row, or -1 when it went. */
-    fun rowAfter(row: Int): Int {
-        var now = row
-        for (e in edits.indices step 3) {
-            if (row < edits[e]) break
-            if (row < edits[e] + edits[e + 1]) return -1
-            now += edits[e + 2] - edits[e + 1]
-        }
-        return now
-    }
-
     /** Whether rows came or went between two old rows, or the [upper] one went. A row that is replaced or leaves its order went. */
     fun changeBetween(upper: Int, kept: Int): Boolean {
         for (e in edits.indices step 3) if (edits[e] <= kept && edits[e] + edits[e + 1] > upper) return true

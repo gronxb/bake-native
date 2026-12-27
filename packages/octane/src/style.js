@@ -12,6 +12,7 @@ import {
   pressEvent,
   validateStyleProperty,
   encoderOrder,
+  mapRole,
   mergeStyle,
   webSourceOrder,
 } from '@bake-native/core/host';
@@ -25,13 +26,12 @@ const checked =
 const engine = createStyleEngine(checked);
 
 export const StyleSheet = engine.StyleSheet;
-export { passesThrough, validateStyleProperty };
+export { mapRole, passesThrough, validateStyleProperty };
 
 const WEB = import.meta.env?.BAKE_TARGET === 'web';
 // On native the encoder does this once more, after all merges (core style-keys.js).
 export const inOrder = WEB ? webSourceOrder : encoderOrder;
 const write = WEB ? addWhole : addLonghands;
-const ROLE_NAMES = { header: 'heading', image: 'img', adjustable: 'slider' };
 
 function isPlainObject(v) {
   if (v == null || typeof v !== 'object' || Array.isArray(v)) return false;
@@ -202,10 +202,6 @@ export function looseStyle(style, defaults) {
     }
   }
   return keepMark(result, style);
-}
-
-export function mapRole(role) {
-  return typeof role === 'string' ? (ROLE_NAMES[role] ?? role) : undefined;
 }
 
 export function mapAriaHidden(value) {
