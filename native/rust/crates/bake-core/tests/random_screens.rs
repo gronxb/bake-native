@@ -22,6 +22,8 @@
 //! With scrolling, the new document has in each scroller the offset of the model (`scroll_model.rs`): an offset
 //! within the range of the box stays there and never passes a new end, one outside is the overscroll of the host, and
 //! a box that is hidden, moved, or no scroller for a while keeps its own (CSSOM View, measured in Chromium 159).
+//! A commit that moves a box sends one command, to a place inside the new range on both axes. So an overscroll ends too
+//! when only the other axis is limited. A box whose offset is outside after the commit got no command.
 //! A scrolled box that gets `overflow: hidden` looks like a scroller at its offset, marked for the host as held.
 //! Limits: no scroll of the app moves a hidden box (Chromium does that), and none comes in the event that hides or shows it.
 //! Limits: no animated scroll, and nothing changes after an app scroll in the same event. The shift of a sticky box is
