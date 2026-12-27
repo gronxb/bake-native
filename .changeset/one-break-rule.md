@@ -2,4 +2,8 @@
 "@bake-native/core": patch
 ---
 
-A word stays whole where it does in a browser: the minus of "-12,000", the "." after a Korean or Chinese character, the hyphen of "가-나". A text could get a box that is too narrow for such a piece, and the host then cut it. The other way round, a text with "–", "—", "?" or emoji side by side can now get as narrow as in a browser. `word-break: break-all` and `keep-all` break at the places of a browser too: "$64,231.50" keeps its "$" with the first digit.
+A text breaks its lines, and gets as narrow as it can, at the same places as in a browser.
+
+- "-12,000" keeps its minus.
+- "가-나" breaks after the hyphen, not before it.
+- "$64,231.50" with `word-break: break-all` keeps "$6" together.
