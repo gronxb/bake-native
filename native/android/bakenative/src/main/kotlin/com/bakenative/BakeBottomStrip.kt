@@ -1,7 +1,6 @@
 package com.bakenative
 
 import android.view.View
-import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import kotlin.math.roundToInt
 
@@ -9,9 +8,21 @@ import kotlin.math.roundToInt
 private fun View.coversStrip(x: Float, y: Float, width: Int, height: Int, inset: Int): Boolean =
     x <= 0f && x + this.width >= width && y <= height - inset && y + this.height >= height
 
-internal fun View.coversBottomStrip(page: ViewGroup, inset: Int): Boolean =
-    inset > 0 && parent === page && visibility == View.VISIBLE &&
-        coversStrip(left.toFloat(), top.toFloat(), page.width, page.height, inset)
+/** The strip is inside the rounded box if all four corners clear their respective quarter ellipses.
+ * The distances are the amounts by which the translated box extends past the strip on each side.
+ */
+private fun BakeBoxVisual.coversCorners(left: Float, top: Float, right: Float, bottom: Float): Boolean =
+    !hasAnyRadius || (radii.includesCorner(0, left, top) && radii.includesCorner(2, right, top) &&
+        radii.includesCorner(4, right, bottom) && radii.includesCorner(6, left, bottom))
+
+private fun FloatArray.includesCorner(index: Int, x: Float, y: Float): Boolean {
+    val rx = this[index]
+    val ry = this[index + 1]
+    if (x >= rx || y >= ry) return true
+    val dx = 1f - x / rx
+    val dy = 1f - y / ry
+    return dx * dx + dy * dy <= 1f
+}
 
 // Reading View.matrix materializes a Matrix in Robolectric. Only translations are supported here.
 private fun View.onlyTranslated(): Boolean =
@@ -40,8 +51,10 @@ private fun View.stripColor(
     if (y >= h || y + height <= h - inset) return 0
     val x = parentX + left + translationX
     if (!coversStrip(x, y, w, h, inset) || !onlyTranslated()) return 0
+    val paintBox = if (this is BakeView) box else (background as? BakeBoxDrawable)?.box ?: return 0
+    val covers = paintBox.coversCorners(-x, h - inset - y, x + width - w, y + height - h)
     if (this is BakeView) {
-        if (groupAlpha != 255) return 0
+        if (groupAlpha != 255 || (!covers && box.overflowClip)) return 0
         if (this !is BakeScroll) {
             var color = 0
             var frontZ = Float.NEGATIVE_INFINITY
@@ -58,14 +71,11 @@ private fun View.stripColor(
             if (color != 0) return color
         }
         if (this is BakeModalView || hasBackgroundImage) return 0
-        return box.solidStripColor()
     }
-    // Other native widgets, including a List, draw their own box behind their contents.
-    return (background as? BakeBoxDrawable)?.box?.solidStripColor() ?: 0
+    return if (covers && paintBox.hasBg && paintBox.bgArgb ushr 24 == 255 && paintBox.gradStopCount < 2) {
+        paintBox.bgArgb
+    } else 0
 }
-
-private fun BakeBoxVisual.solidStripColor(): Int =
-    if (hasBg && bgArgb ushr 24 == 255 && gradStopCount < 2 && radii[4] == 0f && radii[6] == 0f) bgArgb else 0
 
 internal fun interface ModalIconWriter {
     fun set(icons: Int)
@@ -90,16 +100,21 @@ internal class ModalStripWatch(
 
     override fun onViewAttachedToWindow(v: View) = start(v.viewTreeObserver)
 
-    override fun onViewDetachedFromWindow(v: View) = stop()
+    override fun onViewDetachedFromWindow(v: View) = removeDrawListener()
 
     fun start(tree: ViewTreeObserver) {
         if (observer === tree) return
+        removeDrawListener()
         observer = tree
         tree.addOnPreDrawListener(this)
     }
 
     fun stop() {
         state.container?.removeOnAttachStateChangeListener(this)
+        removeDrawListener()
+    }
+
+    private fun removeDrawListener() {
         val tree = observer ?: return
         observer = null
         if (tree.isAlive) tree.removeOnPreDrawListener(this)
