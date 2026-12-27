@@ -41,7 +41,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   var slots = BakeListSlots<UIView>()
   var slotOwners: [ObjectIdentifier: BakeListSlotCell] = [:]
 
-  var onBindSlot: (@MainActor (Int, Int) -> Void)?
+  private var onBindSlot: (@MainActor (Int, Int) -> Void)?
+  /// The number of a slot that is not there yet and the row that lacks one.
+  private(set) var onAskForSlot: (@MainActor (Int, Int) -> Void)?
   private var onUnbindSlot: (@MainActor (Int) -> Void)?
   private var onScrollEvent: (@MainActor (BakeListScrollEvent) -> Void)?
   var onScrollOffset: (@MainActor (UIView, CGPoint) -> Void)?
@@ -330,7 +332,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       }
       if needsPostLayoutPass { setNeedsLayout() }
       sweepOffscreenBoundCells()
-      emptyCells.lookAgain(metrics, slotOwners.values) { [weak self] in self?.syncDynamicSlotMeasurements() }
+      emptyCells.lookAgain(metrics, slotOwners.values, lacksSlots: lacksSlots) { [weak self] in self?.syncDynamicSlotMeasurements() }
       askForSlots()
     }
 
@@ -480,9 +482,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   func setBindHandlers(
     onBind: (@MainActor (Int, Int) -> Void)?,
     onUnbind: (@MainActor (Int) -> Void)?,
-    onScroll: (@MainActor (BakeListScrollEvent) -> Void)? = nil
+    onScroll: (@MainActor (BakeListScrollEvent) -> Void)? = nil,
+    onAskForSlot: (@MainActor (Int, Int) -> Void)? = nil
   ) {
     onBindSlot = onBind
+    self.onAskForSlot = onAskForSlot
     onUnbindSlot = onUnbind
     onScrollEvent = onScroll
     if onScroll == nil {
@@ -731,8 +735,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       slotView = slots.take(for: row, named: slotNeed.slot(for: row))
       if slotView == nil && !slots.isBaked {
         let visibleIds = Set(visibleCells.map { ObjectIdentifier($0) })
-        let owner = slotOwners.toTakeOver(for: row, in: metrics, visible: visibleIds, bounds)
-        if let old = owner, let reclaimed = old.hostedSlotView {
+        if let old = slotOwners.toTakeOver(for: row, in: metrics, visible: visibleIds), let reclaimed = old.hostedSlotView {
           unbindCell(old, slotView: reclaimed)
           old.hostedSlotView = nil
           slotOwners.removeValue(forKey: ObjectIdentifier(reclaimed))

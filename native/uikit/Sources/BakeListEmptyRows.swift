@@ -368,12 +368,15 @@ final class BakeListEmptyCells {
     bind(BakeEventFlagDecoder.listAsksForItems, news)
   }
 
-  /// The height of an empty row is certain when JavaScript had its turn, and then other rows get the cells. No
-  /// commit has to come for that.
+  /// A height that a layout read is certain when JavaScript had its turn. No commit has to come for that: a slot whose
+  /// row looks as before brings none. Then other rows get the cells of empty ones, and a list that `lacksSlots` asks.
   func lookAgain(
-    _ list: BakeListMetrics, _ cells: some Sequence<BakeListSlotCell>, look: @escaping @MainActor () -> Void
+    _ list: BakeListMetrics, _ cells: some Sequence<BakeListSlotCell>, lacksSlots: Bool, look: @escaping @MainActor () -> Void
   ) {
-    guard list.markedRows > 0, !looksAgain, cells.contains(where: { list.isMarked($0.boundRow) }) else { return }
+    let waits = lacksSlots && list.dynamicHeight
+    guard waits || list.markedRows > 0, !looksAgain, cells.contains(where: {
+      list.isMarked($0.boundRow) || (waits && $0.boundRow >= 0 && !list.isMeasured($0.boundRow))
+    }) else { return }
     looksAgain = true
     DispatchQueue.main.async { [weak self] in
       self?.looksAgain = false

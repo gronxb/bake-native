@@ -4,7 +4,7 @@ import XCTest
 @testable import BakeNativeKit
 
 /// Each row in view has a slot, whatever number of slots a List starts with. The list asks JavaScript for the slots that
-/// it lacks: it binds a slot that is not there yet to the row that needs it.
+/// it lacks: it names a slot that is not there yet for the row that needs it.
 final class BakeListGrowingSlotsTests: XCTestCase {
   /// The slots of the renderers: an ask gives as many slots and a quarter more, and a new slot shows its named row first.
   @MainActor
@@ -30,7 +30,10 @@ final class BakeListGrowingSlotsTests: XCTestCase {
       self.answers = answers
       self.high = high
       self.rows = rows
-      list.setBindHandlers(onBind: { [weak self] slot, row in self?.bind(slot, row) }, onUnbind: nil)
+      list.setBindHandlers(
+        onBind: { [weak self] slot, row in self?.bind(slot, row) }, onUnbind: nil,
+        onAskForSlot: { [weak self] slot, row in self?.ask(slot, row) }
+      )
       render()
       list.setListConfig(itemCount: rows, itemHeight: estimate, flags: flags)
       list.applyFrame(CGRect(x: 40, y: 120, width: 300, height: 200))
@@ -40,11 +43,12 @@ final class BakeListGrowingSlotsTests: XCTestCase {
 
     private func bind(_ slot: Int, _ row: Int) {
       if slot == BakeEventFlagDecoder.listAsksForItems { return }
-      if slot < slots.count {
-        binds.append([slot, row])
-        draw(slot, row)
-        return
-      }
+      XCTAssertLessThan(slot, slots.count, "a bind is for a slot that is there")
+      binds.append([slot, row])
+      draw(slot, row)
+    }
+
+    private func ask(_ slot: Int, _ row: Int) {
       asks += 1
       named[slot] = row
       // From the ask on: an inverted list gives the first slots, which JavaScript has drawn already, to other rows.

@@ -1,7 +1,7 @@
 import CoreGraphics
 
-/// Each row in view has a slot. A list that has too few asks JavaScript for more: it binds the slots that are not
-/// there yet to the rows that lack one, the last slot first, which says how many there have to be. One need is asked
+/// Each row in view has a slot. A list that has too few asks JavaScript for more: it names the slots that are not
+/// there yet for the rows that lack one, the last slot first, which says how many there have to be. One need is asked
 /// for once, however long the render takes.
 struct BakeListSlotNeed {
   /// The next number has its own meaning.
@@ -63,10 +63,12 @@ struct BakeListSlotNeed {
 import UIKit
 
 extension BakeCollectionList {
+  /// A row on the screen or a closed run near it has no slot.
+  var lacksSlots: Bool { cellsWait || metrics.emptyRuns.isShort }
+
   func registerSlot(_ slotView: UIView, at index: Int) {
     guard slots.insert(slotView, at: index), metrics.itemCount > 0 else { return }
-    let isAsked = cellsWait || metrics.emptyRuns.isShort
-    if isAsked && hasPerformedInitialLoad && !needsReload && slots.index(of: slotView) == slots.count - 1 {
+    if lacksSlots && hasPerformedInitialLoad && !needsReload && slots.index(of: slotView) == slots.count - 1 {
       // The rows that have a slot keep it. The layout gives the new slots to the others.
       if metrics.emptyRows > 0 { metrics.emptyRowsChanged = true }
       setNeedsLayout()
@@ -78,7 +80,9 @@ extension BakeCollectionList {
   /// It asks when the rows that have a slot have their heights: before that nobody knows how many rows are in view, and
   /// rows that turn out 0 high need none.
   func askForSlots() {
-    guard cellsWait || metrics.emptyRuns.isShort, let onBindSlot, !slots.isBaked else { return }
+    guard lacksSlots, let onAskForSlot, !slots.isBaked else { return }
+    // The next layout gives the new slots to the cells that wait.
+    if cellsWait && slots.hasFree { return }
     guard hasPerformedInitialLoad, !needsReload, !metrics.emptyRowsChanged else { return }
     let bound = Set(slotOwners.values.map(\.boundRow).filter { $0 >= 0 })
     if metrics.dynamicHeight && !bound.allSatisfy({ metrics.isMeasured($0) }) { return }
@@ -92,7 +96,7 @@ extension BakeCollectionList {
       slots: slots.count
     )
     // JavaScript may render at the first bind. The slots that are there then get their rows from the list.
-    for ask in asks where ask.slot >= slots.count { onBindSlot(ask.slot, ask.row) }
+    for ask in asks where ask.slot >= slots.count { onAskForSlot(ask.slot, ask.row) }
   }
 }
 #endif
