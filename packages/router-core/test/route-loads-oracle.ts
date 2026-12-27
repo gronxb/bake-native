@@ -4,8 +4,11 @@ import { createFirstMount } from '../../core/src/first-mount.js';
 import { createRouter, group, tab, tabs } from '../src/history.js';
 
 export type Group = 'member' | 'guest';
-/** What the loader of a route does. `leaves` and `goes` do it once: they choose the other group, or open the first route. */
-export type Loader = 'there' | 'at once' | 'slow' | 'throws' | 'leaves' | 'goes';
+/**
+ * What the loader of a route does. `leaves` and `goes` are slow, and choose the other group or open the first route when
+ * they are called first. `opens`, only for a first route, pushes the second one then and gives its component at once.
+ */
+export type Loader = 'there' | 'at once' | 'slow' | 'throws' | 'leaves' | 'goes' | 'opens';
 export type Call =
   | ['push' | 'replace' | 'reset', number]
   | ['back']
@@ -30,6 +33,8 @@ export type Plan = { native: boolean; tabbed: boolean; begins: Group; loaders: L
 
 export type Shown = { tab: number; stacks: [path: string, empty: boolean, guarded: boolean][][] };
 export type Seen = {
+  /** The router threw what it never may. Nothing after it was seen. */
+  broken?: string;
   /** After each call, before anything else can run. */
   calls: { refused: boolean; shown: Shown }[];
   shown: Shown;
@@ -51,8 +56,13 @@ export const groupOf = (path: string) => path.slice(1).split('-')[0];
 type Screen = { path: string; guarded: boolean };
 type View = { tab: number; stacks: Map<number, Screen[]> };
 
-const loaderOf = ({ loaders }: Plan, path: string) =>
-  loaders[(groupOf(path) === 'member' ? 0 : 3) + ['', '-a', '-b'].indexOf(path.slice(1 + groupOf(path).length))];
+/** Two loaders that open each other have no last navigation, so the second one is only slow then. */
+function loaderOf({ loaders }: Plan, path: string): Loader {
+  const name = groupOf(path);
+  const own = name === 'member' ? loaders.slice(0, 3) : loaders.slice(3);
+  const loader = own[['', '-a', '-b'].indexOf(path.slice(1 + name.length))];
+  return loader === 'goes' && own[0] === 'opens' ? 'slow' : loader;
+}
 
 /** What the rules say for each turn. */
 export function expected(plan: Plan): Seen[] {
@@ -86,7 +96,8 @@ export function expected(plan: Plan): Seen[] {
     const loader = loaderOf(plan, path);
     const first = !calledOnce.has(path);
     calledOnce.add(path);
-    if (loader === 'at once') return void there.add(path);
+    if (first && loader === 'opens') call(['push', 1]);
+    if (loader === 'at once' || loader === 'opens') return void there.add(path);
     const before = changes;
     if (first && loader === 'leaves') choose(other(active));
     if (first && loader === 'goes') navigate((v) => withFront(v, [{ path: pathOf(active, 0), guarded: false }]));
@@ -257,11 +268,13 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
     const lazy = () => {
       const first = !calledOnce.has(path);
       calledOnce.add(path);
-      if (loader === 'at once') return { default: Page };
+      if (first && loader === 'opens') router.push(pathOf(name, 1));
+      if (loader === 'at once' || loader === 'opens') return { default: Page };
       if (loader === 'throws') throw new Error('broken file');
       const load = { path, changes, end: (_: boolean) => {} };
       const answer = new Promise<{ default: typeof Page }>((resolve, reject) => {
-        load.end = (well) => (well ? resolve({ default: Page }) : reject(new Error('offline')));
+        load.end = (well) =>
+          well ? resolve({ default: Page }) : reject([new Error('offline'), undefined, 'offline'][at]);
       });
       loads.push(load);
       if (first && loader === 'leaves') choose(other(name));
@@ -279,13 +292,14 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
   const failures: string[] = [];
   const listen = (error: unknown) =>
     failures.push(
-      /^The route "(\S+)" did not load: (offline|broken file)$/.exec((error as Error)?.message)?.[1] ?? String(error),
+      /^The route "(\S+)" did not load: (offline|broken file|undefined)$/.exec((error as Error)?.message)?.[1] ??
+        String(error),
     );
   const listeners = process.listeners('unhandledRejection');
   process.removeAllListeners('unhandledRejection');
   process.on('unhandledRejection', listen);
 
-  const router = createRouter(groups);
+  let router: ReturnType<typeof createRouter>;
   type Visit = { key: string; route: { path: string }; entry: { component?: unknown }; preventDismiss?: boolean };
   const shown = (): Shown => {
     const screens: Visit[] = router.read();
@@ -308,7 +322,6 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
     });
   };
   const mounts = [0, 0];
-  let lost = false;
   const root = createFirstMount(() => {
     mounts[0]++;
     connect();
@@ -361,10 +374,10 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
       } else connect();
     }
     if (e[0] === 'another root' && native) {
-      lost ||= root.cancel();
+      root.cancel();
       createFirstMount(() => mounts[1]++).start();
     }
-    if (e[0] === 'start again' && native && !root.mounted && !lost) root.start();
+    if (e[0] === 'start again' && native && !root.mounted) root.start();
   }
   async function turn(act: () => Seen['calls']) {
     failures.length = prevented = 0;
@@ -384,6 +397,7 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
   }
 
   try {
+    router = createRouter(groups);
     await turn(() => {
       choose(begins);
       if (native) root.start();
@@ -396,9 +410,14 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
         event(t);
         return [];
       });
+  } catch (error) {
+    observe({ broken: String(error) } as Seen);
   } finally {
-    root.cancel();
-    disconnect?.();
+    // The next plan has a router of its own, also after this one broke.
+    try {
+      root.cancel();
+      disconnect?.();
+    } catch {}
     process.off('unhandledRejection', listen);
     for (const listener of listeners) process.on('unhandledRejection', listener);
   }

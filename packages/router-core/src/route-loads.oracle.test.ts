@@ -65,7 +65,7 @@ const event: fc.Arbitrary<Event> = fc.oneof(
   },
 );
 // A first route that opens itself would never be there.
-const first = of('there', 'at once', 'slow', 'throws', 'leaves');
+const first = of('there', 'at once', 'slow', 'throws', 'leaves', 'opens');
 const more = of('there', 'at once', 'slow', 'throws', 'leaves', 'goes');
 const arbitrary: fc.Arbitrary<Plan> = fc.record({
   native: fc.boolean(),
@@ -132,6 +132,11 @@ const constructed = [
     name: 'a loader opens another route',
     enters: ['goes'],
     build: before(['there', 'goes', 'there'], there, [push(2), push(1), loaded(1), push(1)]),
+  },
+  {
+    name: 'the first loader opens the second route before it gives its component',
+    enters: ['opens another'],
+    build: before(['opens', 'there', 'there'], there, [[['back']]]),
   },
   {
     name: 'the empty first screen is asked for again by a push and by the way back',
@@ -278,6 +283,7 @@ const choices = (turn: Turn) => (isCalls(turn) ? turn.filter(([what]) => what ==
 function* reached({ native, tabbed, begins, turns, loaders }: Plan, _: unknown, owed: Seen[]) {
   let chosen = 0;
   if (groupsOf(owed[0].shown)[0] !== begins) yield 'a loader leaves';
+  if (owed[0].shown.stacks[0].length > 1) yield 'opens another';
   for (const [at, turn] of turns.entries()) {
     const [was, is] = [owed[at], owed[at + 1]];
     const moved = JSON.stringify(paths(was.shown)) !== JSON.stringify(paths(is.shown));
@@ -325,7 +331,7 @@ const turnsOf =
     differs(
       'turn',
       law,
-      seen(trace).map((turn, at) => mine(turn, at, plan, owed)),
+      seen(trace).map((turn, at) => turn.broken ?? mine(turn, at, plan, owed)),
       owed.map((turn, at) => mine(turn, at, plan, owed)),
     ) ?? pass;
 const change = (f: (turn: Seen, at: number, all: Seen[]) => Seen) => (trace: readonly Observation[]) => {
@@ -337,14 +343,12 @@ const everywhere = <T>({ calls, shown, drawn }: Seen, pick: (shown: Shown) => T)
   pick(shown),
   drawn && pick(drawn),
 ];
-const router = ['packages/router-core/src/history.js#createRouter'];
-const mount = ['packages/core/src/first-mount.js'];
 const common = { histories, model: expected, reached, driver: drive };
 
 oracleProperty<Plan, Seen[]>({
   ...common,
   id: 'route-loads-group',
-  owns: router,
+  owns: ['packages/router-core/src/history.js#createRouter'],
   law: {
     statement:
       'For every history, from the call that chooses a group on, no screen of another group is in the history or drawn, whatever loads answer later.',
@@ -374,7 +378,7 @@ oracleProperty<Plan, Seen[]>({
 oracleProperty<Plan, Seen[]>({
   ...common,
   id: 'route-loads-last-navigation',
-  owns: router,
+  owns: ['packages/router-core/src/history.js#createRouter'],
   law: {
     statement:
       'For every history, the screens are those of the last navigation whose routes are there, and an older one that still waits changes nothing any more.',
@@ -409,7 +413,7 @@ oracleProperty<Plan, Seen[]>({
 oracleProperty<Plan, Seen[]>({
   ...common,
   id: 'route-loads-one-error',
-  owns: [...router, ...mount],
+  owns: ['packages/router-core/src/history.js#createRouter', 'packages/core/src/first-mount.js'],
   law: {
     statement:
       'For every load that fails while a navigation or an empty screen on the display waits for it, there is exactly one uncaught error, with the name of the route, and none for any other load.',
@@ -448,7 +452,7 @@ oracleProperty<Plan, Seen[]>({
 oracleProperty<Plan, Seen[]>({
   ...common,
   id: 'route-loads-always-a-screen',
-  owns: router,
+  owns: ['packages/router-core/src/history.js#createRouter'],
   law: {
     statement:
       'For every history there is always a screen. Only the first one at launch or of a group that was just chosen can be empty, and it is drawn again as soon as its component is there.',
@@ -479,7 +483,7 @@ oracleProperty<Plan, Seen[]>({
 oracleProperty<Plan, Seen[]>({
   ...common,
   id: 'route-loads-one-mount',
-  owns: [...router, ...mount],
+  owns: ['packages/router-core/src/history.js#createRouter', 'packages/core/src/first-mount.js'],
   law: {
     statement:
       'For every app that waits for its first screen, there is at most one mount, and none after another root took its place or after that load failed, until the mount is started again.',
@@ -512,7 +516,7 @@ oracleProperty<Plan, Seen[]>({
 oracleProperty<Plan, Seen[]>({
   ...common,
   id: 'route-loads-another-group-mounts',
-  owns: [...router, ...mount],
+  owns: ['packages/router-core/src/history.js#createRouter', 'packages/core/src/first-mount.js'],
   law: {
     statement:
       'For every app that waits for its first screen, the choice of another group mounts it as soon as the first screen of that group is there, also when the first load never answers.',

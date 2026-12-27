@@ -310,21 +310,28 @@ const appRouter = createRouter([
 ]);
 ```
 
+`./About` needs a default export. For a named one, write `import('./About').then((file) => file.About)`.
+
+In version 0.13.0, a React web app shows an empty screen while the route loads. An Octane web app does not open such a route at all.
+
 From the next release, the current screen stays until the new one has loaded:
 
-- **Several calls together**, such as `push` and then `replace`, are shown together. Code after an `await` counts as a later call. A later call replaces a navigation that still loads.
-- **A route that does not load** leaves the current screen. The error names the route, and the next navigation tries again. A load that fails after another navigation is not reported.
-- **Signing out** with [screen groups](/docs/guides/screens#remember-the-signed-in-screen) always leaves the signed-in screens, even if the first guest route does not load. That route is then empty.
+- **Several calls together**, such as `push` and then `replace`, are shown together. Code after an `await` counts as a later call.
+- **A later call** replaces a navigation that still loads. Going back drops it.
+- **If a route does not load**, the current screen stays. The app gets an uncaught error with the name of the route, which an error boundary does not catch.
+- **To try again**, navigate again. On native, a file that threw while loading does not run again until the app restarts.
 
-### The first route on native [#lazy-first-route]
+### The first route [#lazy-first-route]
 
-From the next release, a native app starts with the content of its first route, loaded with `import()` alone or with `.then(...)`. Version 0.13.0 bakes a route with `.then(...)` empty.
+Use `component` for the first route, and for the first route of each [screen group](/docs/guides/screens#remember-the-signed-in-screen). With `lazy`, it has no earlier screen to keep:
 
-A baked route must not wait for a timer or a request: the build stops and names it. Set `bake: false` on such a route. If it still waits at launch, taps before it is ready are lost.
+- **On the web**, the first route is empty until it has loaded.
+- **After `setScreenGroup`**, the app switches at once. The new first route is empty until it has loaded.
+- **On native**, the whole app waits for the first route at launch, behind the baked frame. If it does not load, the app has to be restarted.
 
-If the first route does not load on a device, the baked frame stays, or an empty screen without one. The error names the route.
+The build stops if a baked route waits for a timer or a request, or does not load. Set `bake: false` on such a route. If it still waits at launch, taps before it is ready are lost.
 
-In version 0.13.0, a web app shows an empty screen while a route with `lazy` loads.
+Version 0.13.0 bakes a React route with `import().then(...)` empty. From the next release, it has its content.
 
 ## What gets baked?
 

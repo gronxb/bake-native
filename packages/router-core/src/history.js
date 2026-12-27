@@ -159,7 +159,7 @@ export function createRouter(entries, options = {}) {
   const state = createStateStore(read, () => now().tabs?.selected.id ?? null);
 
   function publishNow() {
-    const same = shown?.screens === current.screens;
+    const same = shown.screens === current.screens;
     shown = current;
     publish?.(same ? [...current.screens] : current.screens);
   }
