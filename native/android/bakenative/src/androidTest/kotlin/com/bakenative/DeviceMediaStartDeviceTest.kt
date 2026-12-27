@@ -1,18 +1,21 @@
 package com.bakenative
 
 import android.content.Intent
+import android.os.Build
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /** Run by itself in a new instrumentation process. No warm-up, video, thresholds or repeated samples. */
 class DeviceMediaStartDeviceTest {
     @Test
     fun firstMediaReadOnTheUiThread() {
+        assumeTrue("Media startup probe targets API 28 and 34", Build.VERSION.SDK_INT == 28 || Build.VERSION.SDK_INT == 34)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java)

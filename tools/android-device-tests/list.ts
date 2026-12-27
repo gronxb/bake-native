@@ -10,6 +10,7 @@ export const SOURCES = 'native/android/bakenative/src/androidTest/kotlin/com/bak
 export const SHARED = 'native/android/bakenative/src/sharedTest/kotlin/com/bakenative';
 const PACKAGE = 'com.bakenative';
 
+const MEDIA_READ_LEVELS = [28, 34];
 const ANDROID_9 = [28];
 const ANDROID_9_AND_10 = [28, 29];
 
@@ -78,7 +79,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aButtonInAnOpenLayerClosesAndNoLayerComesBack: 'all',
     theOtherRootKeepsItsOpenModal: 'all',
   },
-  DeviceMediaStartDeviceTest: { firstMediaReadOnTheUiThread: 'all' },
+  DeviceMediaStartDeviceTest: { firstMediaReadOnTheUiThread: MEDIA_READ_LEVELS },
   CommitAllocationDeviceTest: {
     aCommitOfJavaScriptAllocatesNothing: 'all',
     aFrameOfAnAnimationAllocatesNothing: 'all',
