@@ -372,13 +372,27 @@ fn text_measure_and_raster_share_the_same_core_text_line() {
 }
 
 #[cfg(test)]
-fn drawn_names(text: &str, families: &[&str]) -> Vec<String> {
+fn sample_fonts() -> crate::fonts::AppFontRegistry {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5");
-    let css = r#"font-family: "Sample"; src: url("fonts/BakeParitySans-Regular.ttf");"#;
-    let mut fonts = crate::fonts::AppFontRegistry::from_manifest_css(&[css.into()], &dir);
+    let bodies = [
+        r#"font-family: "Sample"; src: url("fonts/BakeParitySans-Regular.ttf");"#.to_owned(),
+        r#"font-family: "Hebrew"; src: url("fonts/BakeParityHebrew-Regular.ttf");"#.to_owned(),
+    ];
+    crate::fonts::AppFontRegistry::from_manifest_css(&bodies, &dir)
+}
+
+#[cfg(test)]
+fn drawn_names(text: &str, families: &[&str]) -> Vec<String> {
+    drawn_names_before(text, families, "Wanted")
+}
+
+/// The fonts of a line, in an app whose default font is `default`.
+#[cfg(test)]
+fn drawn_names_before(text: &str, families: &[&str], default: &str) -> Vec<String> {
+    let mut fonts = sample_fonts();
     let families: Vec<String> = families.iter().map(|&f| f.to_owned()).collect();
     let line = fonts.raster_line(
-        text, false, &families, Some("Wanted"), 16.0, 400, false, true, true, 0xff00_0000, 0xff00_0000,
+        text, false, &families, Some(default), 16.0, 400, false, true, true, 0xff00_0000, 0xff00_0000,
         CssFontSmoothing::Auto, 2.0, 0, 0.0, false, 0,
     );
     line.unwrap().fonts.names().to_vec()
@@ -400,6 +414,36 @@ fn a_line_names_the_system_font_that_drew_a_missing_glyph() {
     assert_eq!(names[0], "Sample", "{names:?}");
     assert_eq!(names.len(), 2, "{names:?}");
     assert!(!names[1].is_empty() && names[1] != "Sample", "{names:?}");
+}
+
+/// CSS Fonts 4, font matching: a declared font that the list does not name is never used.
+#[cfg(test)]
+#[test]
+fn a_font_that_is_not_named_is_not_used() {
+    assert_eq!(drawn_names("אחד", &["Sample", "Hebrew"]), ["Hebrew"], "the control: it is named");
+    let names = drawn_names("אחד", &["Sample"]);
+    assert!(!names.is_empty() && !names.iter().any(|name| name.contains("Hebrew") && name.contains("Parity")), "{names:?}");
+    assert!(!names.contains(&"Hebrew".to_owned()), "{names:?}");
+}
+
+/// The app's default font comes after the named ones and before the system's.
+#[cfg(test)]
+#[test]
+fn the_default_font_comes_after_the_named_ones() {
+    assert_eq!(drawn_names_before("אחד", &["Sample"], "Hebrew"), ["Hebrew"]);
+    assert_eq!(drawn_names_before("AV", &["Sample"], "Hebrew"), ["Sample"]);
+    assert_eq!(drawn_names_before("AV אחד", &["Sample"], "Hebrew"), ["Sample", "Hebrew"]);
+}
+
+/// The line is measured in the fonts that draw it.
+#[cfg(test)]
+#[test]
+fn a_line_in_the_default_font_has_the_width_of_that_font() {
+    let width = |families: &[&str], default: Option<&str>| {
+        let families: Vec<String> = families.iter().map(|&f| f.to_owned()).collect();
+        sample_fonts().measure_line_width("אחד", &families, default, 16.0, 400, false, 0).unwrap()
+    };
+    assert_eq!(width(&["Sample"], Some("Hebrew")), width(&["Hebrew"], None));
 }
 
 /// As `mac_glyphs`: a text that is painted in a mixed color has the edges of its own color.

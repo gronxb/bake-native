@@ -21,9 +21,9 @@
    (two columns), an unfolded foldable on its side, a tablet or a desktop window from 52rem
    (sidebar + content). Tailwind's lg is 64rem; 52rem catches the iPhone Duo open in landscape,
    whose page is about 866pt wide once the side safe area is taken off. Plain @media (width >= ...): @container
-   and container-type are web-only in bake (css-at-rule, css-property). Do not write the bare
+   and container-type are web-only in bake (css-container). Do not write the bare
    word for that query kind in src/: Tailwind scans comments too and emits its utility of that
-   name, whose @container query native targets reject (css-at-rule). */
+   name, whose @container query native targets reject (css-container). */
 @theme {
   --breakpoint-lg: 52rem;
 }

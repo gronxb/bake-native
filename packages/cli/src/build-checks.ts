@@ -5,6 +5,7 @@ import { linkNativeImports, nativeApiBindings, nativeBundleUses } from './native
 import { appModules, parseModuleSpec, readLock, type ModuleSpec } from '@bake-native/codegen';
 import {
   allowed,
+  componentStyleMessage,
   componentDeclarations,
   decodeMappings,
   dialogWarnings,
@@ -51,6 +52,8 @@ export interface CssSource {
   file: string;
   line: number;
   css: string;
+  /** An object in the `style` of a component. */
+  component?: true;
 }
 
 export interface SourcePos {
@@ -243,6 +246,8 @@ export function lintCSS({ sources, target, androidMinSdk, preview }: any): any[]
   };
   const out = execTool(nativeTool('bake-css-lint'), [], { input: JSON.stringify(input) });
   const diags: any[] = JSON.parse(out);
+  const ofComponents = new Set(allSources.filter((s) => s.component).map((s) => `${s.file}:${s.line}`));
+  for (const d of diags) if (ofComponents.has(`${d.file}:${d.line}`)) d.message = componentStyleMessage(d.message);
   if (!previewStyles.length) return diags;
   return diags.filter((d) => d.file !== PREVIEW_SHEET_FILE && d.id !== 'css-line-clamp-overflow');
 }
@@ -367,7 +372,10 @@ export function moduleSupport(modules: any[], uses: any[], target: string, locke
       available.push(m);
     } else {
       const noopSpec = specs.get(m.module)?.unsupported === 'noop';
-      const call = uses.find((u) => u.module === m.module && !u.optional && !(noopSpec && (u.viaSpec || u.noop)));
+      // An `open` use is a call that does not name its module, so it is no call of this one.
+      const call = uses.find(
+        (u) => u.module === m.module && !u.open && !u.optional && !(noopSpec && (u.viaSpec || u.noop)),
+      );
       if (!call) {
         required.delete(m.module);
         continue;
@@ -530,7 +538,7 @@ export function prepareBundleCheck(
     swiftUses,
     styles: styles.map((st: any) => {
       const w = where(st.start);
-      return { file: w.file, line: w.line, css: st.css };
+      return { file: w.file, line: w.line, css: st.css, ...(st.component && { component: st.component }) };
     }),
   };
 }

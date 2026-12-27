@@ -104,15 +104,15 @@ export function App() @{
   },
   onPressIn: {
     type: '(event) => void',
-    description: 'Runs when the button starts to look pressed: at once, or 100 ms after a touch in content that can scroll on iOS and Android. A quicker tap runs it at the lift.',
+    description: 'Runs when the button starts to look pressed: at once, or 100 ms after a touch in content that can scroll on iOS and Android. A quicker tap runs it at the lift. In version 0.13.0, it never waits, and a right click runs it too, on the web and Android also a middle click. From the next release, only a finger or the main mouse button starts a press.',
   },
   onPressOut: {
     type: '(event) => void',
-    description: 'Runs when the press ends. On iOS and Android that is at the lift, up to 150 ms after it for a quick tap in content that can scroll, or when the finger moves away or starts a scroll. On macOS and Windows it also runs when the mouse leaves the button. On the web it runs with onPointerUp only.',
+    description: 'Runs once for every onPressIn, when the press ends, unless the button is removed first. On iOS and Android that is at the lift, up to 150 ms after it for a quick tap in content that can scroll, or when the finger moves away or starts a scroll. On macOS, Windows and the web it also runs when the mouse leaves the button. On the web it also runs when the browser starts to scroll or the window loses focus. In version 0.13.0, it runs with onPointerUp only, on every platform.',
   },
   disabled: {
     type: 'boolean',
-    description: 'Stops onPress, onLongPress, onPressIn, onPressOut and onKeyDown, and marks the button disabled for assistive technology. On native targets, a press that already began still runs onPressOut.',
+    description: 'Stops onPress, onLongPress, onPressIn, onPressOut and onKeyDown, and marks the button disabled for assistive technology. From the next release, a press that already began still runs onPressOut.',
   },
   style: {
     type: 'StyleProp<ViewStyle> | ({ pressed }) => StyleProp<ViewStyle>',
@@ -177,23 +177,22 @@ From the next release, `accessible={false}` on the outer one lets VoiceOver reac
 
 ## Presses and scrolling [#presses-and-scrolling]
 
+This section describes the next release.
+
 On iOS and Android, a finger on a button in a list may be about to scroll. `Pressable` does what a system list does:
 
-- **A drag never looks like a press.** The pressed style, `onPressIn` and `:active` wait 100 ms, and do not come at all if the content scrolls first. Where nothing can scroll, they come at once.
+- **A drag never looks like a press.** The pressed style, `onPressIn` and `:active` wait 100 ms, and do not come if the content scrolls first. Where nothing can scroll, they come at once.
 - **A quick tap still shows.** `onPress` runs when the finger lifts, and the pressed style shows for at least 150 ms.
-- **A touch that stops a moving list only stops it.** It presses nothing, moves no focus and leaves the keyboard open. On iOS this is also true while the list bounces back at its end.
+- **A touch that stops a moving list only stops it.** It presses nothing, moves no focus and leaves the keyboard open. On iOS this includes its bounce.
 
-On the web, macOS and Windows nothing waits: `onPressIn` comes at pointer down, `onPressOut` at pointer up. On the web, `onPressOut` does not run if the browser starts to scroll or the mouse button is released outside the button. Use `onPointerCancel` and `onPointerLeave` there.
+On the web, macOS and Windows nothing waits: `onPressIn` comes at pointer down, `onPressOut` at pointer up.
 
 The order of the last two events differs too:
 
 - **iOS and Android:** `onPress` comes before `onPressOut` if the content can scroll and the finger lifts in less than about 250 ms.
 - **Everywhere else, and after a longer hold:** `onPressOut` comes first.
 
-Do not read in `onPress` what `onPressOut` stores:
-
-- Use `onPress` alone for the action.
-- Use `onPointerUp` for the moment the finger or the mouse button lifts.
+Do not read in `onPress` what `onPressOut` stores. Use `onPointerUp` for the moment of the lift.
 
 `onPointerDown` and `onPointerUp` do not wait for the pressed style. If the touch becomes a scroll, `onPointerCancel` runs instead of `onPointerUp`.
 
@@ -210,6 +209,8 @@ To keep a text field focused while its toolbar button is pressed, cancel `onPoin
 ```
 
 Your own Android `ScrollView` around a BakeNative view keeps the touch that stops it. The BakeNative view gets no pointer events then.
+
+**Version 0.13.0:** on every platform, `onPressOut` runs with `onPointerUp` only: also handle `onPointerCancel` and `onPointerLeave`. These also run without a press or a second time. Do there only what may run twice, and remove them after the upgrade.
 
 ## Layout and display [#layout-and-display]
 

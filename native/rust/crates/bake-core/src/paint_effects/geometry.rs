@@ -1,6 +1,6 @@
 //! Predicates, ink outset math, rounded-rect geometry, and premultiplied pixel blending.
 
-use bake_css::{BackgroundStyle, CssFilterOp, CssOutlineStyle, EffectsStyle, Rgba};
+use bake_css::{BackgroundStyle, CssOutlineStyle, EffectsStyle, Rgba};
 use bake_svg::{clamp_border_radii, RoundedRect, SvgRgba};
 
 use super::BoxEffectSpec;
@@ -14,16 +14,15 @@ pub fn needs_gradient_image(bg: &BackgroundStyle) -> bool {
 }
 
 /// True when `fx` requires the offscreen Skia effects rasterizer (multiple/inset/spread
-/// `box-shadow`, CSS `outline`, or CSS `filter`).
+/// `box-shadow` or CSS `outline`).
 pub fn has_box_effects(fx: &EffectsStyle, border_is_ring: bool) -> bool {
     let has_outline = fx.outline_style != CssOutlineStyle::None && fx.outline_width > 0.0;
-    let has_filter = fx.filter.iter().any(CssFilterOp::is_supported);
     let has_shadow = if border_is_ring {
         fx.box_shadow.iter().any(|s| s.inset) || fx.box_shadow.len() > 1
     } else {
         !fx.box_shadow.is_empty()
     };
-    has_outline || has_filter || has_shadow
+    has_outline || has_shadow
 }
 
 /// True when `bg` declares a non-default `background-size`, `background-position` (pixel/calc
@@ -83,19 +82,7 @@ pub fn effects_outsets(fx: &EffectsStyle, scale: f32) -> [f32; 4] {
     } else {
         0.0
     };
-    let mut raw = bake_css::ink_outsets(&fx.box_shadow, outline_extent, &fx.filter);
-    // W3C Filter Effects 1 `drop-shadow` takes Gaussian sigma directly (3*sigma reach), whereas
-    // `ink_outsets` uses the box-shadow `1.5*blur` convention; expand outsets so drop-shadows
-    // never clip at the offscreen bitmap edge.
-    for &op in &fx.filter {
-        if let CssFilterOp::DropShadow(s) = op {
-            let reach = (s.blur * 3.0).ceil();
-            raw[0] = raw[0].max((reach - s.y).max(0.0));
-            raw[1] = raw[1].max((reach + s.x).max(0.0));
-            raw[2] = raw[2].max((reach + s.y).max(0.0));
-            raw[3] = raw[3].max((reach - s.x).max(0.0));
-        }
-    }
+    let raw = bake_css::ink_outsets(&fx.box_shadow, outline_extent);
     let s = scale.max(1.0);
     raw.map(|v| {
         if v <= 0.0 {
@@ -199,7 +186,7 @@ pub(super) fn composite_premul_over(dst: &mut [u8], src: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake_css::{CssShadow, GradientDirection, GradientStop, LinearGradient, Rare};
+    use bake_css::{CssFilterOp, CssShadow, GradientDirection, GradientStop, LinearGradient, Rare};
 
     #[test]
     fn shadow_radius_follows_css_backgrounds_3_curve() {
@@ -257,23 +244,13 @@ mod tests {
         assert!(has_box_effects(&fx, true));
     }
 
+    /// A `filter` that changes no pixel stays in the style for its stacking context. It needs no bitmap.
     #[test]
-    fn effects_outsets_expands_for_drop_shadow_three_sigma() {
+    fn a_filter_makes_no_bitmap() {
         let mut fx = Rare::<EffectsStyle>::new();
-        fx.write().filter = vec![CssFilterOp::DropShadow(CssShadow {
-            x: 5.0,
-            y: -2.0,
-            blur: 4.0,
-            spread: 0.0,
-            color: Rgba::BLACK,
-            inset: false,
-        })];
-        let out = effects_outsets(&fx, 1.0);
-        // reach = ceil(4*3) = 12; top = 12 - (-2) = 14 (+1 pad = 15), right = 12 + 5 = 17 (+1 = 18)
-        assert_eq!(out[0], 15.0);
-        assert_eq!(out[1], 18.0);
-        assert_eq!(out[2], 11.0);
-        assert_eq!(out[3], 8.0);
+        fx.write().filter = vec![CssFilterOp::Blur(0.0), CssFilterOp::Brightness(1.0)];
+        assert!(!has_box_effects(&fx, false));
+        assert_eq!(effects_outsets(&fx, 1.0), [0.0; 4]);
     }
 
     #[test]

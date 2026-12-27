@@ -179,7 +179,6 @@ private var bakeFontCache: [UInt64: BakeCachedFont] = [:]
 @MainActor
 enum BakeFontRegistry {
   static var defaultFamily: String?
-  static var fallbackFamilies: [String] = []
   static var defaultFaces: BakeDefaultFontFaces?
   /// Counts the changes of the default font. A text that is on screen takes its font again when this is another number.
   private(set) static var generation = 0
@@ -197,12 +196,6 @@ enum BakeFontRegistry {
     defaultNames = names
     invalidateCaches()
     return changed
-  }
-
-  static func setFallbackFamilies(_ families: [String]) {
-    if fallbackFamilies == families { return }
-    fallbackFamilies = families
-    invalidateCaches()
   }
 
   /// The font that draws a style of the default family.
@@ -270,16 +263,16 @@ private func bakeMakeFont(size: CGFloat, weight: UInt16, italic: Bool, numericBi
     if italic, !desc.symbolicTraits.contains(.traitItalic), let italicDesc = desc.withSymbolicTraits(.traitItalic) {
       desc = italicDesc
     }
-    let fallbacks = BakeFontRegistry.fallbackFamilies.filter { $0.caseInsensitiveCompare(fam) != .orderedSame }
-    if !fallbacks.isEmpty {
-      let cascade = fallbacks.map { UIFontDescriptor(fontAttributes: [.family: $0]) }
-      desc = desc.addingAttributes([.cascadeList: cascade])
-    }
     if numericBits != 0 {
       desc = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: desc as CTFontDescriptor) as UIFontDescriptor
     }
     return UIFont(descriptor: desc, size: size)
   }
+  return bakeMakeSystemFont(size: size, weight: weight, italic: italic, numericBits: numericBits)
+}
+
+@MainActor
+func bakeMakeSystemFont(size: CGFloat, weight: UInt16, italic: Bool, numericBits: UInt8) -> UIFont {
   let w = BakeViewFontWeightBucket(weight: weight).uiFontWeight
   let base = UIFont.systemFont(ofSize: size, weight: w)
   let resolved: UIFont

@@ -368,7 +368,7 @@ internal fun BakeText.ensureInlineTextCache() {
         fp.letterSpacing = if (!frag.isEllipsis && run.fontSizeDp > 0f) run.letterSpacingDp / run.fontSizeDp else 0f
         fp.fontFeatureSettings = numericFeatures
         fp.typeface = if (frag.isEllipsis) signTypeface(sign, families, run.weight, run.italic, run.synthesis)
-        else resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(slice, run.weight, run.italic, run.synthesis)
+        else resolved?.primaryTypeface ?: BakeTypefaceCache.get(run.weight, run.italic, run.synthesis)
         val fontRuns = resolved?.runs
         val fragW = frag.w * d
         val deco = if (frag.isEllipsis) 0 else (run.textDecoration and 3)

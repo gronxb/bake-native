@@ -15,7 +15,13 @@ import {
   verifyModules,
   viewIssues,
 } from '@bake-native/codegen';
-import { annotateVendorFindings, builtinViewIssues, isVendorPath, withoutSourceMarks } from '@bake-native/compiler';
+import {
+  annotateVendorFindings,
+  builtinViewIssues,
+  customViewUses,
+  isVendorPath,
+  withoutSourceMarks,
+} from '@bake-native/compiler';
 import { splitNativeChunks, type ResumableWake } from './native-chunks.ts';
 import { linkNativeImports } from './native-bundle.ts';
 import {
@@ -189,6 +195,11 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   for (const { chunk, start, ...issue } of dev ? [] : builtinViewIssues(linkedChunks, target, ownViews)) {
     errors.push({ ...chunk.where(start), ...issue });
   }
+  // The views of `native/<name>` on screen, each with the first place. As above, `bake dev` cannot tell.
+  const registryViews = new Set<string>(installed.filter((m) => m.kind === 'view').map((m) => m.module));
+  const shownViews = new Map<string, { file?: string; line?: number }>();
+  for (const { view, chunk, start } of dev ? [] : customViewUses(linkedChunks, registryViews))
+    if (!shownViews.has(view)) shownViews.set(view, chunk.where(start));
   for (let i = 0; i < prepared.length; i++) {
     const p = prepared[i];
     const meta = uncachedChunks[i];
@@ -326,6 +337,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     support,
     calls,
     linkedViews,
+    shownViews,
     views,
     viewTags,
     nativeDeps,

@@ -50,7 +50,7 @@ rules! {
         "opacity, box-shadow, a prepared image or backdrop-filter: blur(), or wrap the rule in @supports not (-bake-native: true)";
     "css-pseudo-never" => "pseudo-classes that never match on native (:visited, :lang(), :empty, :invalid, :has() on html / body / :root, ...)",
         "the engine treats them as never matching", "a class you set from state";
-    "css-at-rule" => "at-rules other than @media, @container, @layer, @property, @keyframes and @supports", "the engine skips them",
+    "css-at-rule" => "at-rules other than @media, @layer, @property, @keyframes and @supports", "the engine skips them",
         "wrap web-only rules in @supports not (-bake-native: true)";
     "css-font-face-remote" => "@font-face src: url() of a remote font (http:, https:, //)", "native hosts load fonts only from the app bundle, before the first frame",
         "the font file in the app (url(./fonts/brand.woff2)): bake build bundles it";
@@ -65,8 +65,9 @@ rules! {
         "width / height / orientation / aspect-ratio / resolution / prefers-color-scheme / prefers-reduced-motion / hover / pointer";
     "css-keyframes-property" => "@keyframes properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height, and filter with a value that draws nothing",
         "native does not animate the other layout properties (width, margins, padding, insets) or the rest", "animate transform / opacity, height, or the paint properties";
-    "css-transition-property" => "transitions of properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height, and filter, which has no effect (and those Chromium does not animate either)",
-        "native does not animate the other layout properties (width, margins, padding, insets) or the rest", "transition transform / opacity, height, or the paint properties";
+    "css-transition-property" => "transitions outside opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow and height. Names Chromium leaves unchanged and filter are accepted without effect",
+        "the property changes at once without a transition. In a list with an animated property or all, fill, stroke, stroke-dasharray and stroke-dashoffset have no effect on the transition",
+        "transition a supported property such as color or opacity";
     "css-animation-paused" => "animation-play-state: paused (in the animation shorthand)", "it is ignored: the animation runs",
         "add / remove the animation with a class";
     "css-display-table" => "display: table and table display roles",
@@ -124,9 +125,15 @@ rules! {
         "a generated box has no interaction state of its own (the core matches these on elements)", "the pseudo-class on the element: .a:hover::before";
     "css-forgiving-selector" => ":is() / :where() with an entry the engine cannot parse",
         "the unparsable entry would be dropped silently", "remove or fix the entry";
-    "css-container-feature" => "@container queries other than size features (width / inline-size / height / block-size / aspect-ratio / orientation)",
-        "style() / scroll-state() and unknown container features evaluate to false silently",
-        "width / inline-size / height / block-size / aspect-ratio / orientation";
+    "css-container" => "@container, container, container-type and container-name",
+        "BakeNative keeps a small CSS subset, and container queries are not in it",
+        "@media for the size of the window, or onLayout for the size of a box";
+    "css-page-effect" => "opacity below 1, transforms, backdrop-filter, clip-path, transitions and animations on html, body, :root and #root (allowed: the value none, also for transforms, and a transition of 0s)",
+        "the page is not a view, so nothing can fade, move, clip or animate it",
+        "the declaration on a View in #root that holds the page, or @supports not (-bake-native: true)";
+    "css-page-overflow" => "overflow other than visible on #root (html and body may set overflow)",
+        "the page scrolls as a whole, and #root neither clips nor scrolls",
+        "a View in #root with this overflow, or overflow: hidden on html or body for a page that does not scroll";
     "css-appearance" => "appearance values other than none / auto / button", "they would be approximated by auto", "appearance: none or auto";
     "css-cursor" => "cursor values other than auto / default / pointer / text / not-allowed / grab / grabbing / crosshair / col-resize / row-resize / ew-resize / ns-resize / none / copy / alias / context-menu",
         "native desktop hosts map only that cursor set (touch screens have no hover pointer)",

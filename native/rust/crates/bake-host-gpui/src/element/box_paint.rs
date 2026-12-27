@@ -246,8 +246,6 @@ pub(super) fn paint_box_surface(
                 background_clip: rec.background_clip,
                 css_background: rec.css_background.clone(),
                 css_effects: rec.css_effects.clone(),
-                children: Vec::new(),
-                clip_children: rec.content_clip.is_some(),
                 ua_focus_ring: false,
             };
             let raw_fx_bounds = Bounds {
