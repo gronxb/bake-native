@@ -351,7 +351,8 @@ mod tests {
             min_content_tokens("a\u{200B}-\u{200B}b", WordBreak::BreakAll),
             ["a", "-", "b"]
         );
-        // Under `keep-all`, CJK closing/sentence punctuation allows breaking after itself.
+        // `keep-all` forbids a break between two letters only, not after "。" or before "「": the lines of Chromium 159.0.8154.6 in a
+        // box of 0px, measured as in `break_rules_chromium.mjs`.
         assert_eq!(
             min_content_tokens("東京。大阪、京都「日本」世界", WordBreak::KeepAll),
             ["東京。", "大阪、", "京都", "「日本」", "世界"]
