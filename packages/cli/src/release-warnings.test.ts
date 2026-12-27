@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { RUNTIME_PROVIDES } from '@bake-native/compiler';
+import { onTestFinished, test, vi } from 'vitest';
+import { releaseCommand } from '../cli/release.ts';
+import { releaseWarnings } from './release-warnings.ts';
+
+test('a permission that an unclear call may need is named when the package does not have it', () => {
+  const bundle = { unclearPermissions: ['camera', 'microphone'] };
+  const [warning, ...more] = releaseWarnings(bundle, { provides: { permissions: ['microphone'] } });
+  assert.deepEqual(more, []);
+  assert.match(warning!, /cannot judge the permission `camera`/);
+  assert.equal(releaseWarnings(bundle, {}).length, 2);
+  assert.deepEqual(releaseWarnings({}, {}), []);
+});
+
+test('bake release check prints it, whatever the result is', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bake-release-warnings-'));
+  const exitCode = process.exitCode;
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+    process.exitCode = exitCode;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const bundle = join(dir, 'manifest.json');
+  const against = join(dir, 'BakeNativePackage.json');
+  writeFileSync(bundle, JSON.stringify({ unclearPermissions: ['camera'], requires: {} }));
+  writeFileSync(against, JSON.stringify({ id: 'shop', provides: { runtime: RUNTIME_PROVIDES } }));
+  const run = (json: boolean) => releaseCommand({ command: 'release check', bundle, against, json } as any);
+  run(false);
+  assert.match(log.mock.calls.flat().join('\n'), /! cannot judge the permission `camera`/);
+  run(true);
+  assert.match(JSON.parse(String(write.mock.calls.at(-1)![0])).warnings[0], /cannot judge the permission `camera`/);
+});

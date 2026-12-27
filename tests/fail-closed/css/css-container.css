@@ -1,0 +1,4 @@
+/* expect: css-container */
+@container (min-width: 20rem) { .a { color: red } }
+.card { container: card / inline-size; }
+.b { container-type: inline-size; container-name: b; }

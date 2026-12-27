@@ -649,9 +649,9 @@ impl ComputedStyle {
         if self.fx.outline_style == CssOutlineStyle::None { 0.0 } else { self.fx.outline_width.max(0.0) }
     }
 
-    /// Any paint effect (shadow, outline, filter) is set.
+    /// Any paint effect (shadow, outline) is set.
     pub fn has_effects(&self) -> bool {
-        !self.fx.box_shadow.is_empty() || !self.fx.text_shadow.is_empty() || self.used_outline_width() > 0.0 || !self.fx.filter.is_empty()
+        !self.fx.box_shadow.is_empty() || !self.fx.text_shadow.is_empty() || self.used_outline_width() > 0.0
     }
 
     /// Convenience: `overflow_x`/`overflow_y` combined (x, y).

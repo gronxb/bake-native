@@ -9,6 +9,7 @@ import { string } from '@optique/core/valueparser';
 import { bundleFilesCheck } from '../src/bundle-files.ts';
 import { releaseCheck } from '@bake-native/compiler';
 import { aarPackageManifest } from '../src/aar-check.js';
+import { releaseWarnings } from '../src/release-warnings.ts';
 import { releaseFingerprint, releaseFingerprintCommand } from './fingerprint.ts';
 
 const releaseCheckCmd = command(
@@ -116,7 +117,8 @@ export function releaseCommand(o: InferValue<typeof release>) {
   const compat = releaseCheck(bundle, pkg);
   const files = isDir ? bundleFilesCheck(bundlePath, bundle) : [];
   const reasons = [...compat.reasons, ...files];
-  const result = { ok: reasons.length === 0, reasons };
+  const warnings = releaseWarnings(bundle, pkg);
+  const result = { ok: reasons.length === 0, reasons, ...(warnings.length ? { warnings } : {}) };
   const pkgLabel = [pkg.name ?? pkg.id ?? '(unknown package)', pkg.version ?? ''].filter(Boolean).join(' ');
   if (o.json) {
     process.stdout.write(
@@ -132,5 +134,6 @@ export function releaseCommand(o: InferValue<typeof release>) {
     );
     for (const r of result.reasons) console.log(`    ${r}`);
   }
+  if (!o.json) for (const w of warnings) console.log(`  ! ${w}`);
   process.exitCode = result.ok ? 0 : 1;
 }

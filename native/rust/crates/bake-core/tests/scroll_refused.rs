@@ -122,6 +122,7 @@ fn a_box_that_is_away_takes_no_scroll() {
 }
 
 /// The host view of a scroller can be a new one after its box did not scroll. It has to stand where the document says.
+/// Nobody scrolled: `a_box_that_is_back_where_it_was_sends_nothing` in `bake-host-gpui` has the events of these steps.
 #[test]
 fn the_host_knows_the_offset_of_a_box_that_is_back() {
     for (name, tag, away, back) in AWAY {
@@ -131,13 +132,12 @@ fn the_host_knows_the_offset_of_a_box_that_is_back() {
             away(&mut page);
             page.commit();
             page.told();
-            page.doc.take_unreported_scrolls();
             back(&mut page);
             page.commit();
             let is_new = (*page.scroll).view != before;
             assert_eq!(is_new, matches!(tag, Tag::View), "{name}: only a box with another kind of view gets a new one");
             assert_eq!(page.told(), if is_new { vec![STAYS] } else { vec![] }, "{name}");
-            assert!(page.doc.take_unreported_scrolls().is_empty(), "{name}: nobody scrolled");
+            assert_eq!(page.offset(), STAYS, "{name}: nobody scrolled");
         }
     }
 }
