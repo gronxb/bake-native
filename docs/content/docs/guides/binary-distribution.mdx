@@ -167,7 +167,7 @@ A class whose `init` needs arguments stops the build. Name its module in `requir
 
 Android packages and `bake package spm` cannot compile modules in yet, so the host brings them there. The same `requires` list works for all three commands.
 
-In version 0.13.0, `modules` is one folder, and the host registers these modules too.
+In version 0.13.0, copy the iOS Swift files of these modules into one folder, but not `*.mac.swift` or the generated contracts. Name it as `modules`, a string. The host registers these modules too.
 
 ## Find the Android runtime [#android-aar]
 
