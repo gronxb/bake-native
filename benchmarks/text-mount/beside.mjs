@@ -6,7 +6,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { cpus, userInfo } from 'node:os';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isDevice, isLoad, LIST, ours, patternsOf, processesOf } from './host-processes.mjs';
+import { isDevice, isLoad, LIST, ours, patternsOf, processesOf, safeError } from './host-processes.mjs';
 
 /** The lanes of the list. An empty list is an error: then nobody would be watched. */
 export function lanesOf(text) {
@@ -18,11 +18,11 @@ export function lanesOf(text) {
       const [, name, file] = /^(\S+)\s+(.+)$/.exec(line) ?? [];
       if (file === 'agent') return { name };
       if (!file || !isAbsolute(file) || /[*?]/.test(file))
-        throw new Error('a line of the lanes is not "<short name> <absolute path>" or "<short name> agent"');
+        throw safeError('a line of the lanes is not "<short name> <absolute path>" or "<short name> agent"');
       return { name, file };
     });
-  if (!lanes.length) throw new Error('the list of lanes is empty');
-  if (new Set(lanes.map(({ name }) => name)).size !== lanes.length) throw new Error('a lane is on the list twice');
+  if (!lanes.length) throw safeError('the list of lanes is empty');
+  if (new Set(lanes.map(({ name }) => name)).size !== lanes.length) throw safeError('a lane is on the list twice');
   return lanes;
 }
 
@@ -53,7 +53,7 @@ export function look({
     try {
       files[i] = time(lane.file);
     } catch {
-      throw new Error('lane clock unavailable');
+      throw safeError('lane clock unavailable');
     }
   }
   const all = processesOf(ps());
@@ -71,10 +71,11 @@ export function look({
     const agent = patterns.some((q) => q.agent && q.test(p.command));
     if (agent && !(advisory && ancestors.has(p.pid))) agents++;
     if (!observed.has(p) && !ancestors.has(p.pid)) continue;
-    if (!p.since || !Number.isFinite(p.worked)) throw new Error('CPU counter unavailable');
-    const listed = agent || ancestors.has(p.pid) || patterns.some((q) => q.test(p.command));
-    const device = observed.has(p) && isDevice(p.command);
-    const load = observed.has(p) && !agent && !device && isLoad(p.command);
+    if (!p.since || !Number.isFinite(p.worked)) throw safeError('CPU counter unavailable');
+    const approved = patterns.some((q) => q.test(p.command));
+    const listed = approved || ancestors.has(p.pid);
+    const device = isDevice(p.command);
+    const load = !device && isLoad(p.command, approved);
     processes.push({ key: keyOf(p), ms: Math.round(p.worked * 1000), listed, device, load });
   }
   return { files, processes, agents, at, busy };
@@ -85,7 +86,7 @@ export function look({
 // interval. Work gone before the next snapshot is visible in residual only.
 export function interval(before, now) {
   const duration = now.at - before.at;
-  if (!(duration > 0)) throw new Error('invalid CPU interval');
+  if (!(duration > 0)) throw safeError('invalid CPU interval');
   const prior = new Map(before.processes.map((p) => [p.key, p]));
   let count = 0,
     sum = 0,
@@ -95,7 +96,7 @@ export function interval(before, now) {
   for (const p of now.processes) {
     const prev = prior.get(p.key);
     const used = p.ms - (prev?.ms ?? 0);
-    if (!Number.isFinite(used) || used < 0) throw new Error('invalid CPU delta');
+    if (!Number.isFinite(used) || used < 0) throw safeError('invalid CPU delta');
     if (p.load || (p.device && !prev?.device)) loads++;
     if (p.listed) {
       own += used;
@@ -160,11 +161,11 @@ function withoutAgent(now, { now: time, sleep }) {
       const s = baseline(first, last, true);
       agents = s.agents;
       if (!agents) {
-        if (s.loads || s.breach) throw new Error('NOT STARTED: ' + summary(s));
+        if (s.loads || s.breach) throw safeError('NOT STARTED: ' + summary(s));
         return { ...last, baseline: s };
       }
     }
-    if (time() - began >= START_WAIT) throw new Error('NOT STARTED: an agent still runs count=' + agents);
+    if (time() - began >= START_WAIT) throw safeError('NOT STARTED: an agent still runs count=' + agents);
     sleep(10_000);
   }
 }
@@ -186,6 +187,7 @@ const ps = () =>
     encoding: 'utf8',
     env: { ...process.env, LC_ALL: 'C' },
     maxBuffer: 1 << 26,
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
 function state(lanes, advisory = false) {
   try {
@@ -198,7 +200,7 @@ function state(lanes, advisory = false) {
       advisory,
     });
   } catch {
-    throw new Error('invalid process sample');
+    throw safeError('invalid process sample');
   }
 }
 
@@ -286,7 +288,7 @@ export function closedBy({ pairs, load, unknown }, total) {
  * holds. `total`: all pairs of the row. twice.py is the same for a kit in Python, and twice-cases.json holds the cases for both.
  */
 export function judgedTwice(marks, total, judged) {
-  if (marks.pairs.some((pair) => !(pair >= 1 && pair <= total))) throw new Error(`a mark is no pair of 1 to ${total}`);
+  if (marks.pairs.some((pair) => !(pair >= 1 && pair <= total))) throw safeError(`a mark is no pair of 1 to ${total}`);
   const closed = closedBy(marks, total);
   if (closed) return { closed };
   const all = judged(() => true);
@@ -341,9 +343,9 @@ export function main([action, kept, given, ...more], { now: from = state, clock 
     );
     return;
   }
-  if (action !== 'look' || !given) throw new Error('see the first lines of this file');
+  if (action !== 'look' || !given) throw safeError('see the first lines of this file');
   const before = existsSync(kept) ? JSON.parse(readFileSync(kept, 'utf8')) : undefined;
-  if (before?.notStarted) throw new Error(before.notStarted);
+  if (before?.notStarted) throw safeError(before.notStarted);
   let now;
   try {
     now = before ? from(given) : withoutAgent(() => from(given), clock);

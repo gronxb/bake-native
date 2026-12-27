@@ -90,3 +90,61 @@ test('only the explicit advisory ignores an ancestor agent', () => {
   assert.equal(step(0, 0, '', input).agents, 1);
   assert.equal(step(0, 0, '', { ...input, advisory: true }).agents, 0);
 });
+
+import { spawnSync } from 'node:child_process';
+import { writeFileSync, mkdtempSync, unlinkSync, rmdirSync } from 'node:fs';
+import { userInfo, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { onlyKnown } from './host-processes.mjs';
+
+const worker = 'node /synthetic/simlock/service.js';
+const rule = 'node /synthetic/simlock/service[.]js$ # fixed standing service';
+test('explicitly approved service is quiet at baseline and throughout a pair', () => {
+  const states = [0, 1000, 2000].map((ms) => step(0, ms, worker, { patterns: patternsOf(rule) }));
+  const next = watcher('', () => states.shift(), { now: () => 0, sleep: () => {} });
+  next();
+  assert.deepEqual(marksOf([next()]), { pairs: [], load: false, unknown: false });
+});
+test('onlyKnown uses the service rule and still rejects a build', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'synthetic-rule-')),
+    file = join(dir, 'rules');
+  try {
+    writeFileSync(file, rule);
+    const ps = (cmd) =>
+      [process.pid + ' 1 ' + userInfo().username + ' node sampler', '999991 1 ' + userInfo().username + ' ' + cmd].join(
+        '\n',
+      );
+    assert.doesNotThrow(() => onlyKnown(file, () => ps(worker)));
+    assert.throws(() => onlyKnown(file, () => ps('cargo build')), /NOT STARTED/);
+  } finally {
+    unlinkSync(file);
+    rmdirSync(dir);
+  }
+});
+test('a build in the parent chain at zero CPU blocks even the advisory', () => {
+  for (const advisory of [true, false]) {
+    const input = {
+      advisory,
+      ps: () => line(15, 'cargo build', 0) + '\n' + line(12, 'node sampler', 0).replace('12 1 ', '12 15 '),
+    };
+    const states = [step(0, 0, '', input), step(0, 1000, '', input)];
+    assert.throws(
+      watcher('', () => states.shift(), { now: () => 0, sleep: () => {} }),
+      /NOT STARTED: CPU .*loads=1/,
+    );
+  }
+});
+test('imported checker does not expose paths or argv on a failed read', () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      "import {onlyKnown} from './host-processes.mjs';onlyKnown('/missing/synthetic-secret',()=>{throw Error('bad')})",
+    ],
+    { cwd: new URL('.', import.meta.url), encoding: 'utf8' },
+  );
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /invalid process sample/);
+  assert.doesNotMatch(result.stderr + result.stdout, /synthetic-secret|file:|host-processes[.]mjs|ENOENT/);
+});

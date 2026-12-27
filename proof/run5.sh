@@ -21,8 +21,9 @@ if [ "$script" != d.sh ]; then
   node "$H/host/beside/host-processes.mjs" || exit 3
 fi
 bash $script "$serial" "$part" > "$out" 2>&1 & p=$!
-[ $script != d.sh ] || python3 -I "$H/proof/first-look.py" "$PWD/ad/$part-beside.json" $p &
+if [ "$script" = d.sh ]; then python3 -I "$H/proof/first-look.py" "$PWD/ad/$part-beside.json" $p & first=$!; fi
 wait $p; r=$?
+if [ "$script" = d.sh ] && ! wait "$first"; then echo "first look unavailable"; exit 79; fi
 [ $script != d.sh ] || cat "ad/$part-beside-first.txt" 2>/dev/null
 if grep -q 'LOAD DETECTED' "ad/$part-beside-first.txt" 2>/dev/null; then echo "$part: VOID, load during the first look"; exit 80; fi
 echo "$part, start $from, end $(date +%T), exit $r"

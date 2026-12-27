@@ -99,7 +99,7 @@ export function processesOf(said) {
 }
 
 /** Our processes, without the programs of macOS. This script, the programs that started it and its own `ps` are left out. */
-export function ours(processes, { user, self }) {
+export function ours(processes, { user, self, includeParents = false }) {
   const own = new Set();
   for (let pid = self; pid > 1 && !own.has(pid); pid = processes.find((one) => one.pid === pid)?.parent ?? 0)
     own.add(pid);
@@ -108,7 +108,7 @@ export function ours(processes, { user, self }) {
   return processes.filter(
     ({ pid, parent, user: of, command }) =>
       of === user &&
-      !own.has(pid) &&
+      (includeParents || !own.has(pid)) &&
       !(parent === self && /^(\/bin\/)?ps /.test(command)) &&
       (!SYSTEM.test(command) || isDevice(command)),
   );
@@ -119,15 +119,39 @@ export function unknown(processes, patterns, who) {
   return ours(processes, who).filter(({ command }) => !patterns.some((pattern) => pattern.test(command)));
 }
 
-// Called before the binding two-snapshot baseline by the JS trial drivers.
+// Importers include CLIs with no outer try/catch. Keep the exception
+// useful to their guards without exposing a stack or the underlying stderr.
+export function safeError(message) {
+  const failure = new Error(message);
+  failure.stack = message;
+  return failure;
+}
+
 export function onlyKnown(
   list = LIST,
-  ps = () => execFileSync('ps', ['-axo', 'pid=,ppid=,user=,args='], { encoding: 'utf8' }),
+  ps = () =>
+    execFileSync('ps', ['-axo', 'pid=,ppid=,user=,args='], {
+      encoding: 'utf8',
+      maxBuffer: 1 << 26,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }),
 ) {
-  patternsOf(readFileSync(list, 'utf8'));
-  const rows = ours(processesOf(ps()), { user: userInfo().username, self: process.pid });
-  const loads = rows.filter(({ command }) => isLoad(command) && !isDevice(command));
-  if (loads.length) throw new Error('NOT STARTED: load count=' + loads.length);
+  let count;
+  try {
+    const patterns = patternsOf(readFileSync(list, 'utf8'));
+    const rows = ours(processesOf(ps()), { user: userInfo().username, self: process.pid, includeParents: true });
+    count = rows.filter(
+      ({ command }) =>
+        !isDevice(command) &&
+        isLoad(
+          command,
+          patterns.some((q) => q.test(command)),
+        ),
+    ).length;
+  } catch {
+    throw safeError('invalid process sample');
+  }
+  if (count) throw safeError('NOT STARTED: load count=' + count);
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)

@@ -395,4 +395,6 @@ def main():
             if part not in done: status(part,stamp(),None,'not-run')
         status('end',stamp(),result,'finished' if result==0 else 'stopped')
 
-if __name__=='__main__': sys.exit(main())
+if __name__=='__main__':
+    try: sys.exit(main())
+    except Exception: sys.exit('preflight unavailable')
