@@ -278,7 +278,7 @@ fn a_new_opacity_or_transform_of_an_image_in_a_text_allocates_nothing() {
             m.doc.insert_node(parent, icon, before);
             m.commit();
             assert!((*icon).view_attached, "SETUP");
-            let text = MockHostConfig::view_from_raw((*m.p).view);
+            let (text, image) = (MockHostConfig::view_from_raw((*m.p).view), MockHostConfig::view_from_raw((*icon).view));
             for change in ["style opacity", "direct opacity", "direct transform"] {
                 // The first round fills the buffers that later commits reuse, and a first override changes its owner.
                 for round in 0..4 {
@@ -297,7 +297,13 @@ fn a_new_opacity_or_transform_of_an_image_in_a_text_allocates_nothing() {
                     m.doc.commit(300., 200.);
                     let allocations = ALLOCATIONS.replace(None).unwrap();
                     let name = format!("in a span: {in_span}, its opacity {span_opacity}, {change}, round {round}");
-                    assert!(m.doc.host.calls.len() > 1, "{name}: the host is told");
+                    let to_image = m.doc.host.calls.iter().filter(|call| match call {
+                        HostCall::SetVisual { view, .. } => *view == image,
+                        HostCall::SetOpacityDirect { view, .. } => *view == image,
+                        HostCall::SetTransformDirect { view, .. } => *view == image,
+                        _ => false,
+                    });
+                    assert_eq!(to_image.count(), 1, "{name}: the image is told once: {:?}", m.doc.host.calls);
                     assert_eq!(m.doc.layout_runs, layouts, "{name}: no layout");
                     let told_text = m.doc.host.calls.iter().any(|call| {
                         matches!(call, HostCall::SetText { view, .. } | HostCall::SetVisual { view, .. } if *view == text)
