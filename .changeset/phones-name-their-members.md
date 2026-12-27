@@ -11,3 +11,4 @@ iOS and Android apps now tell JavaScript which methods their native modules have
 - Each root has its own list, read when its bundle starts.
 - `bake release check` now counts `hasNative` on iOS and Android too: a call of a built-in method behind it no longer needs the method in the installed app.
 - An app from 0.13.0 has no list. An update for it carries the names of the built-in methods that came after 0.13.0, so `hasNative` is `false` for those. Limit: such an app that registers its own `Linking` by hand, and does not name it in `native-modules.json`, also answers `false` for those, even when its module has them.
+- `Linking.openURL`, `Linking.openSettings` and `Share.share` print one console warning when the app has no native part for them. Before, they did nothing without a word. What they return is unchanged, and a call behind `hasNative` stays silent.
