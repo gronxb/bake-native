@@ -7,7 +7,6 @@ use bake_core::node::Node;
 use bake_core::paint_order::passed_scroll;
 use bake_core::style_keys::HANDLER_PRESS;
 use bake_core::tags::Tag;
-use bake_jsi::JsiValue;
 
 use super::BakeDesktopHost;
 use crate::drawn_text::DrawnText;
@@ -156,8 +155,9 @@ fn abs_doc_rect(node: *mut Node) -> (f32, f32, f32, f32) {
         while !p.is_null() {
             let pf = (*p).applied.frame.unwrap_or_default();
             let (px, py) = passed_scroll(p);
-            x += pf.x + px - (*p).scroll_x;
-            y += pf.y + py - (*p).scroll_y;
+            let scroll = (*p).shown_scroll();
+            x += pf.x + px - scroll.0;
+            y += pf.y + py - scroll.1;
             p = (*p).parent;
         }
         (x, y, w, h)
@@ -334,29 +334,12 @@ impl BakeDesktopHost {
             return None;
         }
         let id = unsafe { u64::from((*target).layout_id) };
-        let (old_x, old_y) = unsafe { ((*target).scroll_x, (*target).scroll_y) };
-        unsafe {
-            if (*target).is_root {
-                self.set_live_scroll(target, x, y);
-            } else {
-                self.doc.scroll_to(target, x, y, false);
-            }
-        }
+        unsafe { self.doc.scroll_to(target, x, y, false) };
         self.commit_current();
         let target = self.live_node(id)?;
         let offset = unsafe { ((*target).scroll_x, (*target).scroll_y) };
-        if target == self.doc.root {
-            if offset.1 != old_y {
-                self.notify_page_scroll(offset.1);
-            }
-        } else if offset.0 != old_x || offset.1 != old_y {
-            if let Some(rt) = &self.runtime {
-                let payload = JsiValue::Object(vec![
-                    ("x".to_owned(), JsiValue::Number(offset.0 as f64)),
-                    ("y".to_owned(), JsiValue::Number(offset.1 as f64)),
-                ]);
-                rt.dispatch_event(target, "scroll", offset.1 as f64, Some(&payload));
-            }
+        // As at the start of the next frame.
+        if self.tell_scrolls() {
             self.commit_current();
         }
         Some(offset)
@@ -458,11 +441,22 @@ mod tests {
     use super::*;
     use crate::drawn_text::{DrawnFonts, NotDrawn};
 
+    unsafe extern "C" fn measure_nothing(
+        _: *mut std::ffi::c_void, _: *const u8, _: usize, _: f32, _: u16, _: u8, _: f32, w: *mut f32, h: *mut f32,
+    ) {
+        unsafe { (*w, *h) = (0., 0.) };
+    }
+
     #[test]
     fn the_layout_dump_keeps_the_error_of_a_failed_line_count() {
         let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
-        host.load_stylesheet("body { margin: 0 } .none { display: block; width: 0 }");
+        host.load_stylesheet("body { margin: 0 } .none { display: block }");
         unsafe {
+            // A font without height.
+            (host.doc.styled_measure, host.doc.styled_font_metrics) = (None, None);
+            let hooks = host.doc.hooks_mut();
+            hooks.font_metrics = None;
+            hooks.measure_text = Some(measure_nothing);
             let root = host.doc.root;
             let text = host.doc.create_node(Tag::Text);
             host.doc.set_class_list(text, "none");
@@ -472,7 +466,7 @@ mod tests {
         host.commit_current();
         let dump: serde_json::Value = serde_json::from_str(&host.layout_dump_json()).unwrap();
         let node = &dump["nodes"][0];
-        assert_eq!(node["linesError"], "no content width", "{dump}");
+        assert_eq!(node["linesError"], "no line height", "{dump}");
         assert!(node.get("lines").is_none(), "{dump}");
     }
 

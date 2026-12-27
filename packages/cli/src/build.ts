@@ -49,7 +49,9 @@ import { errorLines, failureResult } from './build-errors.ts';
 import { runAppTypecheck, type TypecheckResult } from './typecheck-pass.ts';
 import { buildWeb } from './build-web.ts';
 import { webModules } from './web-modules.ts';
-import { BUILD_FAVICON_FILE, withFavicon } from './web-favicon.ts';
+import { BUILD_FAVICON_FILE } from './web-favicon.ts';
+import type { BakeViewportFit } from './viewport-fit.ts';
+import { webPage } from './web-page.ts';
 import { buildNative } from './build-native.ts';
 import { type NativeDevState, type NativeDevResult } from './build-hmr.ts';
 import { PACKAGED_TARGETS } from './build-modules.ts';
@@ -155,6 +157,7 @@ export function prepare(
   },
   /** The app icon (bake.config.ts `app.icon`, an absolute PNG path): the web page's favicon. */
   webIcon?: string,
+  viewportFit?: BakeViewportFit,
 ): string {
   const react = renderer === 'react';
   const source = react ? 'src/App.tsx' : 'src/App.tsrx';
@@ -264,13 +267,7 @@ export function prepare(
   else rmSync(favicon, { force: true });
   writeEntry(
     join(gen, 'index.html'),
-    withFavicon(
-      `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body><div id="root"></div><script type="module" src="./web-entry.js"></script></body></html>
-`,
-      webIcon && './' + BUILD_FAVICON_FILE,
-    ),
+    webPage({ entry: './web-entry.js', favicon: webIcon && './' + BUILD_FAVICON_FILE, viewportFit }),
   );
   return gen;
 }
@@ -478,6 +475,7 @@ export async function preflight(opts: Record<string, any>, cached?: Preflight | 
         tools.adapterStyles,
         opts.screens,
         opts.webIcon,
+        opts.viewportFit,
       );
       const nativeTargets = opts.targets.some((t: string) => t !== 'web');
       if (renderer === 'react' && nativeTargets) {

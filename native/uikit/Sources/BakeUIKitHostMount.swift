@@ -12,7 +12,7 @@ extension BakeUIKitHost {
     if let removedNode = viewToNode.removeValue(forKey: ObjectIdentifier(v)) {
       handlerBindings.removeValue(forKey: removedNode)
     }
-    (v as? BakeScrollView)?.nodePtr = nil
+    (v as? BakeScrollView)?.applyScrollRange(nil)
     let key = ObjectIdentifier(v)
     if stickyPlacements[key] != nil { setSticky(view: v, constraint: nil) }
     if let sui = portalHosts.removeValue(forKey: key)?.host {
@@ -37,7 +37,7 @@ extension BakeUIKitHost {
       trackedLists.remove(list)
     }
     if v is BakeTabBarView {
-      tabBarViewCount = max(0, tabBarViewCount - 1)
+      tabBars.removeAll { $0 === v }
     } else if v is BakeHeaderView {
       headerViewCount = max(0, headerViewCount - 1)
     }

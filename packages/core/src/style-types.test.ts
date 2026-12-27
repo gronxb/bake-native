@@ -1,4 +1,4 @@
-// The keywords and units of style.d.ts against the native CSS checker, in both directions.
+// The names, keywords and units of the style types against the native CSS checker, in both directions.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { globSync, readFileSync } from 'node:fs';
@@ -6,6 +6,13 @@ import { join } from 'node:path';
 import { afterEach, test } from 'vitest';
 import { parseSync } from '../../compiler/src/index.ts';
 import { nativeTool } from '../../cli/src/toolchain.ts';
+import {
+  engineStyleDts,
+  styleObjectName,
+  stylePropertiesJs,
+  styleProperties,
+} from '../../../tools/style-properties.ts';
+import { isUnitless, toCssPropName } from './signal/extra-css.js';
 import { ENUM_TABLES } from './signal/inline-style-contract.js';
 import { validateStyleProperty } from './style.js';
 
@@ -14,15 +21,21 @@ afterEach(() => {
   delete globals.__bn;
 });
 
+const source = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8');
+const lintCss = (args: string[], input = '') =>
+  execFileSync(nativeTool('bake-css-lint'), args, { input, encoding: 'utf8', maxBuffer: 1 << 28 });
+const features = JSON.parse(lintCss(['--supported-features']));
+
 // The types as the parser reads them, so a keyword cannot be missed or stay on a list.
-const file = new URL('./style.d.ts', import.meta.url);
-const { program } = parseSync('style.ts', readFileSync(file, 'utf8'));
 const declared = new Map<string, any>();
-for (const node of program.body as any[]) {
-  const it = node.declaration ?? node;
-  if (it.type === 'TSTypeAliasDeclaration') declared.set(it.id.name, it.typeAnnotation);
-  if (it.type === 'TSInterfaceDeclaration') declared.set(it.id.name, it.body.body);
+for (const file of ['./engine-style.d.ts', './style.d.ts']) {
+  for (const node of parseSync('style.ts', source(file)).program.body as any[]) {
+    const it = node.declaration ?? node;
+    if (it.type === 'TSTypeAliasDeclaration') declared.set(it.id.name, it.typeAnnotation);
+    if (it.type === 'TSInterfaceDeclaration') declared.set(it.id.name, it.body.body);
+  }
 }
+const members: any[] = [...declared.get('EngineStyle'), ...declared.get('ViewStyle')];
 
 interface Values {
   keywords: string[];
@@ -59,7 +72,7 @@ function read(type: any): Values {
 
 /** What each property takes in CSS text. Not the colors, fonts and transforms, which take any text. */
 const types = new Map<string, string[]>();
-for (const member of [...declared.get('ViewStyle'), ...declared.get('TextStyle')]) {
+for (const member of members) {
   const type = member.typeAnnotation.typeAnnotation;
   const { keywords, suffixes, open } = read(type);
   if (!open && type.type !== 'TSNumberKeyword')
@@ -73,27 +86,21 @@ const NOT_OFFERED = new Map([
 ]);
 
 /** The values of `candidates` that the React check with the real CSS checker takes, by property. */
-function accepted(candidates: (name: string) => string[]) {
-  const pairs = [...types.keys()].flatMap((name) => candidates(name).map((value) => ({ name, value })));
+function accepted(candidates: (name: string) => (string | number)[], names = [...types.keys()]) {
+  const pairs = names.flatMap((name) => candidates(name).map((value) => ({ name, value })));
   const asked: string[][] = pairs.map(() => []);
   const passed = pairs.map(({ name, value }, i) => {
     // A new host each time: the check remembers what a host took.
     globals.__bn = { lintInlineStyle: (css: string) => void asked[i]!.push(css) };
     try {
-      validateStyleProperty(name, value, 'Text');
+      validateStyleProperty(name, value);
       return true;
     } catch {
       return false;
     }
   });
   const input = asked.flatMap((list, i) => list.map((css) => ({ file: String(i), line: 1, css: `x { ${css} }` })));
-  const found: { file: string }[] = JSON.parse(
-    execFileSync(nativeTool('bake-css-lint'), {
-      input: JSON.stringify(input),
-      encoding: 'utf8',
-      maxBuffer: 1 << 28,
-    }),
-  );
+  const found: { file: string }[] = JSON.parse(lintCss([], JSON.stringify(input)));
   for (const { file } of found) passed[Number(file)] = false;
   return pairs.filter((_, i) => passed[i]).map(({ name, value }) => `${name}: ${value}`);
 }
@@ -108,6 +115,46 @@ const words = new Set([
 ]);
 
 const entries = [...types].flatMap(([name, values]) => values.map((value) => `${name}: ${value}`));
+
+/** React Native names that CSS does not have. */
+const NOT_CSS = [
+  ...['paddingHorizontal', 'paddingVertical', 'marginHorizontal', 'marginVertical'],
+  ...['shadowColor', 'shadowOffset', 'shadowRadius', 'shadowOpacity', 'elevation'],
+];
+
+test('the types name every property of the CSS engine once, and nothing else but the React Native names', () => {
+  const engine = styleProperties(features).map(styleObjectName);
+  assert.ok(engine.length > 250 && engine.includes('boxShadow') && engine.includes('WebkitLineClamp'));
+  assert.deepEqual(members.map((member) => member.key.name).sort(), [...engine, ...NOT_CSS].sort());
+});
+
+test('the generated files are up to date (pnpm support-list)', () => {
+  assert.equal(source('./signal/bake-css-props.js'), stylePropertiesJs(features));
+  assert.equal(
+    source('./engine-style.d.ts'),
+    engineStyleDts(features, source('./style.d.ts'), (input) => lintCss([], input)),
+  );
+});
+
+test('the types take a number where the native checker does', () => {
+  const numeric = (type: any): boolean =>
+    type.type === 'TSNumberKeyword' ||
+    (type.type === 'TSUnionType' && type.types.some(numeric)) ||
+    (type.type === 'TSTypeReference' &&
+      declared.get(type.typeName.name)?.type !== undefined &&
+      numeric(declared.get(type.typeName.name)));
+  const css = members.filter((member) => !NOT_CSS.includes(member.key.name));
+  const typed = css.filter((member) => numeric(member.typeAnnotation.typeAnnotation)).map((member) => member.key.name);
+  // An `order` takes whole numbers only, and the check does not ask about the number 1.
+  const taken = accepted(
+    (name) => (isUnitless(toCssPropName(name)) ? [1.5, '1'] : [1.5]),
+    css.map((member) => member.key.name),
+  );
+  const names = new Set(taken.map((entry) => entry.slice(0, entry.indexOf(':'))));
+  // The engine reads any word or number here, and only the words have a meaning.
+  assert.ok(names.delete('colorScheme'));
+  assert.deepEqual(typed.sort(), [...names].sort());
+});
 
 test('the native checker takes every keyword and unit of the types', () => {
   assert.ok(types.size > 50 && entries.includes('width: 1rem') && entries.includes('width: 1%'), entries.join('\n'));

@@ -2,8 +2,9 @@
 //! hit_test(100., 50.) → the second of two adjacent 100px boxes, in either DOM order.
 //! hit_test(10., 10.) → the top overlay's child, or the next blocker on a pass-through miss.
 //!
-//! H1 (CSS 2.2 Appendix E, half-open border boxes). For every uncaptured point the
-//! frontmost eligible clipped and transformed box in paint order wins, or none.
+//! H1 (CSS 2.2 Appendix E, CSS Overflow 3 §3, half-open boxes). For every uncaptured point the
+//! frontmost eligible clipped and transformed box in paint order wins, or none. A box wins inside
+//! its border edge. What it clips shows, and wins, only inside its padding edge.
 //! Model the visible intervals in viewport space, independently of inverse traversal.
 //! H2 (Overlay O2). For every blocking layer with a listener, only an uninterrupted
 //! outside tap against that same highest blocker fires once without auto-hide.
@@ -130,6 +131,62 @@ fn h1_transformed_descendant_of_none_is_clipped_after_scroll() {
                 assert_eq!(doc.hit_test(x, 50.), expected, "x={x} scroll={scroll}");
             }
         }
+    }
+}
+
+#[test]
+fn h1_a_clipping_box_owns_its_border_and_its_content_ends_at_the_padding_edge() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let clip = add(&mut doc, root, Tag::View, 10., 20.);
+        // The child covers the whole box, also when it is scrolled.
+        let child = add(&mut doc, clip, Tag::View, -50., -50.);
+        (*child).applied.frame = Some(Frame { x: -50., y: -50., w: 300., h: 300. });
+        let [top, right, bottom, left] = [3., 5., 7., 11.];
+        (*clip).computed.border_width_top = top;
+        (*clip).computed.border_width_right = right;
+        (*clip).computed.border_width_bottom = bottom;
+        (*clip).computed.border_width_left = left;
+        let border = |x: f32, y: f32| (10.0..110.).contains(&x) && (20.0..120.).contains(&y);
+        let padding = |x: f32, y: f32| {
+            (10. + left..110. - right).contains(&x) && (20. + top..120. - bottom).contains(&y)
+        };
+        let mut border_edge_misses = 0;
+        for (overflow, ring) in [(1, false), (2, false), (1, true), (0, false)] {
+            (*clip).computed.overflow_x = overflow;
+            (*clip).computed.overflow_y = overflow;
+            (*clip).computed.border_is_ring = ring;
+            for scroll in [0., 30.] {
+                doc.set_scroll_offset(clip, 0., scroll);
+                for x in 9..=110 {
+                    for y in 19..=120 {
+                        let (x, y) = (x as f32, y as f32);
+                        // A ring lies outside the box, so the padding edge is the border edge.
+                        let shows = if overflow == 0 {
+                            (-40.0..260.).contains(&x) && (-30. - scroll..270. - scroll).contains(&y)
+                        } else {
+                            border(x, y) && (ring || padding(x, y))
+                        };
+                        let owed = if shows {
+                            child
+                        } else if border(x, y) {
+                            clip
+                        } else {
+                            null_mut()
+                        };
+                        let what = format!("overflow={overflow} ring={ring} scroll={scroll} x={x} y={y}");
+                        assert_eq!(doc.hit_test(x, y), owed, "{what}");
+                        // Calibration: a clip at the border edge gives the child here.
+                        if overflow != 0 && border(x, y) && owed != child {
+                            border_edge_misses += 1;
+                        }
+                    }
+                }
+            }
+        }
+        let ring_area = 100 * 100 - (100 - 5 - 11) * (100 - 3 - 7);
+        assert_eq!(border_edge_misses, 2 * 2 * ring_area, "border-edge calibration");
     }
 }
 

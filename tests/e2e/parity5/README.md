@@ -266,10 +266,17 @@ the same rect, paint and font checks. Exact geometry and pixel checks are unchan
 | `bake-slider` | `input[type=range]` |
 | `bake-spinner` | `span` |
 | `bake-webview` | `iframe` |
+| `bake-container` | `article`, the Markdown view |
+| `bake-text` in an `article` | `p`, `code` |
 
 The native layout dump already emits HTML names for some primitives, including
 `svg` and `img`. The table applies only when the dump retains a host tag.
 For example, `bake-image` against `span` still reports a different element.
+
+The desktop Markdown view has one box more than its `article`: it keeps the caller's `gap` and
+`alignItems` away from the blocks. `article-box.ts` leaves it out, and what is in it is compared as usual.
+It must be the only child, with the rect of the outer box, and paint, clip and fade nothing. If the dump
+does not say so (`clips`, `opacity`), the box is a different element.
 
 ## Pixels
 
@@ -312,7 +319,11 @@ one difference parity5 accepts, and only where it can be told apart from everyth
   way. A layer that only dims the text (the backdrop of a dialog with the dialog on it, #449) does
   not cut it either: the glyphs are judged in the dimmed colour (`overlays`). Its own box must be one
   plain translucent colour over the whole text box, the same colour and place in both dumps, with
-  square corners, opacity 1 and no image, filter or transform. **Limit:** dark letters that a host
+  square corners, opacity 1 and no image, filter or transform. When the layer itself paints nothing,
+  one child of the same size may do the dimming (React Native's Modal, `dimsPath`), if nothing in the
+  layer is painted under that child. An outline or focus ring in a layer keeps its box plus the
+  outline's width and offset, the larger of the two sides; when a dump does not record them
+  (`outline`), the whole layer keeps its pixels. **Limit:** dark letters that a host
   forgets to dim, on a light page, can stay inside the ink and colour limits (#1d1d1f on #d9f0df under
   20 % black: ink ×0.962). The page around them is still exact, and light letters fail (ink ×1.149).
 - **Colour.** Each native glyph pixel must be a mix of the background under it (from the no-glyph
