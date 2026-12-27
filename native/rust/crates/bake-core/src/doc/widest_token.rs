@@ -37,19 +37,25 @@ fn letters(token: &str) -> usize {
     drawn(token).map(|c| 1 + usize::from(weight(c) == WIDE)).sum()
 }
 
+/// How long `token` is: each character counts, also one that no font gives a width, and an ideograph twice. A host without
+/// fonts adds up widths in this way.
+fn characters(token: &str) -> usize {
+    token.chars().map(|c| 1 + usize::from(is_wide(c.into()) && c < '\u{1F000}')).sum()
+}
+
 /// The width of the widest token, for `min-content` only. Whether a word sticks out of its box is no estimate, see
-/// `narrow_text::settle`. Measures the ones that should be widest, and the one with the most letters. `measure` takes a
-/// text, a width and a line limit.
+/// `narrow_text::settle`. Measures the ones that should be widest, the one with the most letters and the longest one.
+/// `measure` takes a text, a width and a line limit.
 pub(super) fn widest_token(mut tokens: Vec<&str>, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32)) -> f32 {
     let wide = |token: &str| drawn(token).map(weight).sum::<usize>();
     tokens.sort_unstable_by(|a, b| wide(b).cmp(&wide(a)).then_with(|| b.cmp(a)));
     tokens.dedup();
     if tokens.len() > MEASURED {
-        let (first, rest) = tokens.split_at_mut(MEASURED);
-        let most = first.iter().map(|token| letters(token)).max();
-        let longest = rest.iter_mut().max_by_key(|token| letters(token));
-        if let Some(longest) = longest.filter(|token| Some(letters(token)) > most) {
-            std::mem::swap(&mut first[MEASURED - 1], longest);
+        // Two are always measured. Of pieces with the same count it is the last in the order of Unicode: an emoji, not a word.
+        for count in [letters as fn(&str) -> usize, characters] {
+            if let Some(at) = (0..tokens.len()).max_by_key(|&at| (count(tokens[at]), tokens[at])) {
+                tokens[..=at].rotate_right(1);
+            }
         }
     }
     tokens.iter().take(MEASURED).map(|token| measure(token, f32::INFINITY, 1).0).fold(0.0, f32::max)
@@ -74,7 +80,7 @@ mod tests {
         widest_token(pieces.to_vec(), &mut |piece, _, _| (width(piece), 1.))
     }
 
-    /// The estimate of 0.13: a letter counts 1 and an ideograph 2, and the first eight are measured.
+    /// The estimate that this one replaced: a letter counts 1 and an ideograph 2, and the first eight are measured.
     fn widest_before(pieces: &[&str], width: fn(&str) -> f32) -> f32 {
         let count = |piece: &str| piece.chars().map(|c| 1 + usize::from(is_wide(c.into()) && c < '\u{1F000}')).sum::<usize>();
         let mut pieces = pieces.to_vec();
