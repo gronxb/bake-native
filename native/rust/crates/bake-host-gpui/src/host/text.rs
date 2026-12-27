@@ -227,7 +227,6 @@ where
 
 /// The byte offsets in `para` where a line may start (CSS soft wrap opportunities + `word-break`).
 fn wrap_opportunities(para: &str, word_break: u8) -> Vec<usize> {
-    use bake_text::TextBackend;
     let utf16: Vec<u16> = para.encode_utf16().collect();
     let mut byte_at = Vec::with_capacity(utf16.len() + 1);
     for (b, c) in para.char_indices() {
@@ -236,57 +235,8 @@ fn wrap_opportunities(para: &str, word_break: u8) -> Vec<usize> {
         }
     }
     byte_at.push(para.len());
-    let uax14 = bake_text::FixedBackend.line_breaks(&utf16);
-    let mut ops: Vec<usize> = bake_text::soft_wrap_opportunities(&utf16, uax14)
-        .into_iter()
-        .map(|p| byte_at[p])
-        .collect();
-    let is_opening = |c: char| {
-        matches!(
-            c,
-            '(' | '[' | '{' | '«' | '‘' | '“' | '‹' | '〈' | '《' | '「' | '『' | '【' | '〔'
-                | '〖' | '〘' | '〚' | '（' | '［' | '｛'
-        )
-    };
-    for (b, c) in para.char_indices() {
-        if c == '\u{200B}' {
-            let after = b + c.len_utf8();
-            if after < para.len()
-                && para[after..].chars().next().is_some_and(|n| !n.is_whitespace())
-            {
-                ops.push(after);
-            }
-        }
-    }
-    match word_break {
-        1 => {
-            let mut prev: Option<char> = None;
-            for (b, c) in para.char_indices() {
-                if c == '\u{200B}' {
-                    continue;
-                }
-                if let Some(p) = prev {
-                    let allow = (c.is_alphanumeric() && !p.is_whitespace() && !is_opening(p))
-                        || ((c == '-' || c == '\u{2010}') && p.is_alphanumeric());
-                    if allow {
-                        ops.push(b);
-                    }
-                }
-                prev = Some(c);
-            }
-        }
-        2 => {
-            ops.retain(|&b| {
-                let before = para[..b].chars().next_back();
-                let after = para[b..].chars().next();
-                !matches!((before, after), (Some(p), Some(n)) if p.is_alphanumeric() && n.is_alphanumeric())
-            });
-        }
-        _ => {}
-    }
-    ops.sort_unstable();
-    ops.dedup();
-    ops
+    let points = bake_text::wrap_points(&utf16, bake_text::WordBreak::from_code(word_break));
+    points.into_iter().map(|at| byte_at[at]).collect()
 }
 
 /// The width of a box that hugs a text, CSS fit-content: the text's `own` width, without a soft line
@@ -409,6 +359,26 @@ mod tests {
                 ("b".to_owned(), false),
             ]
         );
+    }
+
+    /// Chromium's places: `bake-core/src/doc/break_rules_chromium.tsv`.
+    #[test]
+    fn each_word_break_starts_its_lines_where_chromium_does() {
+        let lines = |text: &str, word_break: u8| {
+            let ends = wrap_opportunities(text, word_break).into_iter().chain([text.len()]);
+            let lines = ends.scan(0, |from, to| Some(text[std::mem::replace(from, to)..to].trim_end().to_owned()));
+            lines.collect::<Vec<_>>().join(" | ")
+        };
+        for (text, normal, break_all, keep_all) in [
+            ("$64,231.50", "$64,231.50", "$6 | 4, | 2 | 3 | 1. | 5 | 0", "$64,231.50"),
+            ("가-나", "가- | 나", "가- | 나", "가- | 나"),
+            ("a(b", "a(b", "a | (b", "a(b"),
+            ("人々", "人々", "人々", "人々"),
+            ("가나", "가 | 나", "가 | 나", "가나"),
+            ("e\u{301}a", "e\u{301}a", "e\u{301} | a", "e\u{301}a"),
+        ] {
+            assert_eq!([0, 1, 2].map(|mode| lines(text, mode)), [normal, break_all, keep_all], "{text}");
+        }
     }
 
     #[test]

@@ -728,6 +728,13 @@ fn word_break(text: &[u16], advances: &[f64], mode: WordBreak, breaks: &mut Vec<
     }
 }
 
+/// The UTF-16 offsets where a line may start by the rules of this crate, for a host that breaks its lines without a layout.
+pub fn wrap_points(text: &[u16], mode: WordBreak) -> Vec<usize> {
+    let mut all = soft_wrap_opportunities(text, line_breaks(text, WordBreak::Normal));
+    word_break(text, &[], mode, &mut all);
+    all
+}
+
 pub fn soft_wrap_opportunities(text: &[u16], uax14: Vec<usize>) -> Vec<usize> {
     wrap_opportunities(text, uax14, WhiteSpace::Normal)
 }

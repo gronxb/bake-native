@@ -52,6 +52,6 @@ pub use backend::{FontMetrics, GlyphMask, LineBox, LineWidth, OutlineVerb, Paint
 pub use faces::{ChainEntry, FaceSource, FontFace, FontFaceSet};
 pub use fixed::FixedBackend;
 pub use line_fit::{ceil_px, host_room, layout_unit, line_fits, snapped_width};
-pub use layout::{Line, TextLayout, TruncPiece, cluster_boundary, ellipsis, hangs, line_height, single_line_width, soft_wrap_opportunities};
+pub use layout::{Line, TextLayout, TruncPiece, cluster_boundary, ellipsis, hangs, line_height, single_line_width, soft_wrap_opportunities, wrap_points};
 pub use style::{BlockStyle, LineHeight, OverflowWrap, TabSize, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak, baseline_offset, line_breaking, round_device};
 pub use system::TextSystem;
