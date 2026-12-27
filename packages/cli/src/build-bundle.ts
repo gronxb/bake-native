@@ -6,6 +6,7 @@ import {
   devAppSources as bundlerDevAppSources,
   stripJsonc,
   tsconfigPathsPlugin,
+  type PlainFileNotice,
 } from '@bake-native/bundler-vite';
 import { directReport } from '@bake-native/compiler';
 import { canvasDependencies } from '@bake-native/compiler';
@@ -199,6 +200,7 @@ export async function bundleNative(
   let builtins: ReturnType<typeof nodeBuiltinImports> | null = null;
   let nodeGlobal: ReturnType<typeof nodeGlobalPlugin> | null = null;
   let moduleGraph: ReturnType<typeof moduleGraphPlugin> | null = null;
+  let plainFiles: PlainFileNotice[] = [];
   let loadedModules = new Set<string>();
   // bake dev: each loaded module's static and dynamic imports (swift-ui-dev.ts reaching).
   let moduleImports = new Map<string, string[]>();
@@ -229,6 +231,7 @@ export async function bundleNative(
     moduleGraph = moduleGraphPlugin(opts.root);
     platform = platformFiles(opts.root, target);
     workers = nativeWorkersPlugin(opts.root, parseAst);
+    plainFiles = [];
     loadedModules = new Set<string>();
     moduleImports = new Map<string, string[]>();
     return withPlatformFindings(
@@ -295,6 +298,7 @@ export async function bundleNative(
               moduleGraph!.plugin,
             ],
             define: nativeDefines(target, opts, caps, direct, isHmr),
+            onPlainFile: (notice) => plainFiles.push(notice),
           }),
         ),
     );
@@ -437,6 +441,7 @@ export async function bundleNative(
     swiftImports: ui.swiftImports,
     capabilities: finalCaps,
     direct,
+    plainFiles,
     loadedModules,
     moduleImports,
     getImportersOf: (moduleGraph as ReturnType<typeof moduleGraphPlugin> | null)?.getImportersOf,
