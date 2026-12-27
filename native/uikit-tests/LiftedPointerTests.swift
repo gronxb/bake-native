@@ -44,6 +44,12 @@ final class LiftedPointerTests: XCTestCase {
       b.handlers(row, \(BAKE_HANDLER_PRESS));
       if (\(pointer)) b.handlers(card, \(BAKE_HANDLER_POINTER));
       b.insert(row, badge, null); b.insert(card, row, null); b.insert(b.root(), card, null);
+      globalThis.__bnHostEvent = function(name, ownPress) {
+        if (name !== "changeListeners") return;
+        b.handlers(row, \(BAKE_HANDLER_PRESS | BAKE_HANDLER_POINTER));
+        if (ownPress) b.handlers(badge, \(BAKE_HANDLER_PRESS));
+        b.commit();
+      };
       globalThis.__bnDispatch = function(key, type, value) {
         if (type === "press") {
           var who = key === b.key(badge) ? "badge" : key === b.key(row) ? "row" : "other";
@@ -90,21 +96,15 @@ final class LiftedPointerTests: XCTestCase {
   }
 
   private func changeListenersDuringTouch(ownPress: Bool) throws {
-    let (_, row, badge) = try mount(throughJS: true)
+    let (_, _, badge) = try mount(throughJS: true)
     root.touchStream.clock = { 1000 }
-    let tap = try XCTUnwrap(taps(badge).first)
-    let finger = Touch(badge)
+    let tap = try XCTUnwrap(taps(badge).first), finger = Touch(badge)
     let observer = try XCTUnwrap(BakeActivePressGesture.nearest(to: badge))
     XCTAssertTrue(observer.gestureRecognizer(observer, shouldReceive: finger))
     observer.touchesBegan([finger], with: UIEvent())
     XCTAssertEqual(root.touchStream.relayPayload, -1001)
     tap.touchesBegan([finger], with: UIEvent())
-    let node = try XCTUnwrap(root.host.findNode(for: row))
-    bake_native_node_set_handlers(node, UInt32(BAKE_HANDLER_PRESS | BAKE_HANDLER_POINTER))
-    if ownPress {
-      bake_native_node_set_handlers(try XCTUnwrap(root.host.findNode(for: badge)), UInt32(BAKE_HANDLER_PRESS))
-    }
-    bake_native_doc_commit_current(try XCTUnwrap(root.core), nil)
+    root.sendEvent("changeListeners", payload: ownPress)
     XCTAssertTrue(badge.bakeHasPointerHandler, "SETUP: the new mask reached the badge")
     let active = try XCTUnwrap(taps(badge).first)
     root.touchStream.clock = { 1040 }
