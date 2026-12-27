@@ -76,10 +76,20 @@ const styleOf = (c: Case, { padding = c.padding, height = c.height ?? 150 }: Par
     ? {}
     : { paddingTop: padding[0], paddingRight: padding[1], paddingBottom: padding[2], paddingLeft: padding[3] }),
 });
+/** The same declarations for a style sheet. */
+const cssOf = (style: object) =>
+  Object.entries(style)
+    .map(([name, value]) => {
+      const own = name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+      return `${own}: ${typeof value === 'number' ? value + 'px' : value};`;
+    })
+    .join(' ');
 const rowsOf = (count: number) => Array.from({ length: count }, (_, i) => ({ id: 'r' + i, height: 50 }));
 
-/** Runs the steps of a case on a List. A scroll `to` an offset is one of the reader, to the `end` or a `row` one of the app. */
-async function history([c, listProps, styles, data]: any): Promise<any> {
+/** Runs the steps of a case on a List. A scroll `to` an offset is one of the reader, to the `end` or a `row` one of the
+ * app. The box and its padding come from the `style` of the List, from a `class` of each step, or from one `sheet`
+ * that changes without a render of the app. */
+async function history([c, listProps, styles, data, from = 'style']: any): Promise<any> {
   const g = globalThis as any;
   const frames = async () => {
     for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
@@ -91,8 +101,21 @@ async function history([c, listProps, styles, data]: any): Promise<any> {
   let event: any = null;
   const extra = listProps.plain ? {} : { ref: handle, onScroll: (e: any) => (event = { ...e }) };
   const { plain, ...own } = listProps;
-  let style = styles[0];
-  const className = c.padding === 'inline-start' ? 'inline-start' : undefined;
+  const sheet = document.head.appendChild(document.createElement('style'));
+  let style: any;
+  let className = c.padding === 'inline-start' ? 'inline-start' : undefined;
+  const dress = (step: number) => {
+    if (from === 'style') style = styles[step];
+    else {
+      style ??= {};
+      className = from === 'class' ? 'box' + step : 'box';
+      sheet.textContent =
+        from === 'class'
+          ? styles.map((css: string, i: number) => `.box${i} { ${css} }`).join('')
+          : `.box { ${styles[step]} }`;
+    }
+  };
+  dress(0);
   const render = () => app.render({ list: { ...own, ...extra }, className, style, data });
   render();
   const node = box.querySelector('[role=list]') as HTMLElement;
@@ -117,15 +140,102 @@ async function history([c, listProps, styles, data]: any): Promise<any> {
     if (step.to === 'end' && !plain) handle.current.scrollToEnd();
     else if (step.to !== undefined) node.scrollTop = step.to === 'end' ? 1e6 : step.to;
     if (step.row !== undefined) handle.current.scrollToIndex({ index: step.row });
-    if (step.padding) style = styles[i + 1];
+    if (step.padding) dress(i + 1);
     if (step.heights) data = data.map((row: any, r: number) => ({ ...row, height: step.heights[r] ?? row.height }));
     if (step.add) {
       const from = data.length;
       data = [...data, ...Array.from({ length: step.add }, (_, n) => ({ id: 'r' + (from + n), height: 50 }))];
     }
-    if (step.padding || step.heights || step.add) render();
+    if ((step.padding && from !== 'sheet') || step.heights || step.add) render();
     got.push(await look());
   }
+  app.end();
+  box.remove();
+  sheet.remove();
+  return got;
+}
+
+/** Whether rows fill the viewport of a List whose padding changes from `before` to `after` in a style sheet, before and
+ * after the reader scrolls on by 30 px, with what the app hears of that scroll. */
+async function filled([listProps, before, after, start]: any): Promise<any> {
+  const g = globalThis as any;
+  const frames = async () => {
+    for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+  };
+  const sheet = document.head.appendChild(document.createElement('style'));
+  sheet.textContent = before;
+  const box = document.body.appendChild(document.createElement('div'));
+  const app = g.show(box);
+  const { plain, ...own } = listProps;
+  let event: any = null;
+  const extra = plain ? {} : { onScroll: (e: any) => (event = { ...e }) };
+  const data = Array.from({ length: 100 }, (_, i) => ({ id: 'r' + i, height: 50 }));
+  app.render({ list: { ...own, ...extra }, className: 'box', style: {}, data });
+  const node = box.querySelector('[role=list]') as HTMLElement;
+  await frames();
+  node.scrollTop = start;
+  await frames();
+  await new Promise((done) => setTimeout(done, 200));
+  const isFilled = () => {
+    const { top, height } = node.getBoundingClientRect();
+    const rows = [...node.querySelectorAll('[data-bake-slot]')].map((row) => row.getBoundingClientRect());
+    for (let y = top + 1; y < top + height; y += 10)
+      if (!rows.some((row) => row.top <= y && row.bottom >= y)) return false;
+    return true;
+  };
+  const got: any = { start: isFilled() };
+  if (after === 'the window') await g.narrow();
+  else sheet.textContent = after;
+  await frames();
+  got.changed = isFilled();
+  event = null;
+  node.scrollTop = start + 30;
+  await frames();
+  got.scrolled = isFilled();
+  got.heard = plain || (event.contentHeight === node.scrollHeight && event.viewportHeight === node.clientHeight);
+  app.end();
+  box.remove();
+  sheet.remove();
+  return got;
+}
+
+/** How often a List asks the browser for its own style in 20 renders, 20 changes of its rows and one long scroll. */
+async function reads([listProps]: any): Promise<any> {
+  const g = globalThis as any;
+  const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+  const box = document.body.appendChild(document.createElement('div'));
+  const app = g.show(box);
+  const { plain, ...own } = listProps;
+  const extra = plain ? {} : { onScroll() {} };
+  let data = Array.from({ length: 100 }, (_, i) => ({ id: 'r' + i, height: 50 }));
+  const render = () =>
+    app.render({ list: { ...own, ...extra }, style: { height: 150, paddingTop: 10, paddingBottom: 30 }, data });
+  render();
+  const node = box.querySelector('[role=list]') as HTMLElement;
+  for (let i = 0; i < 4; i++) await frame();
+  const real = window.getComputedStyle;
+  let count = 0;
+  window.getComputedStyle = (el, ...rest) => {
+    if (el === node) count++;
+    return real.call(window, el, ...rest);
+  };
+  const during = async (step: (i: number) => void) => {
+    count = 0;
+    for (let i = 0; i < 20; i++) {
+      step(i);
+      await frame();
+    }
+    return count;
+  };
+  const got = {
+    renders: await during(render),
+    rows: await during((i) => {
+      data = [...data, { id: 'n' + i, height: 50 }];
+      render();
+    }),
+    scroll: await during((i) => (node.scrollTop = 40 * (i + 1))),
+  };
+  window.getComputedStyle = real;
   app.end();
   box.remove();
   return got;
@@ -146,6 +256,7 @@ for (const name of ['react', 'octane'] as const)
     beforeAll(async () => {
       browser = await chromium.launch();
       page = await browser.newPage();
+      await page.exposeFunction('narrow', () => page.setViewportSize({ width: 450, height: 600 }));
       still = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
       await page.setContent(html(''));
       await page.addScriptTag({ type: 'module', content: await bundle(name, APPS[name], {}) });
@@ -190,6 +301,53 @@ for (const name of ['react', 'octane'] as const)
                 isAtEnd: place.fromEnd <= 24,
               });
         });
+
+    // The measured numbers do not depend on where the padding comes from.
+    for (const from of ['class', 'sheet'] as const)
+      for (const [kind, props, runs] of kinds)
+        for (const c of cases.filter((c) => runs(c) && c.steps.some((step) => step.padding)))
+          test(`${kind}, the padding from a ${from}: ${c.name}`, async () => {
+            const own = {
+              ...props,
+              ...(c.start === 'inverted' && { inverted: true }),
+              ...(c.start === 'end' && { stickyToBottom: true }),
+              ...(c.alignToEnd && { alignToEnd: true }),
+            };
+            const styles = [styleOf(c), ...c.steps.map((step) => styleOf(c, step))].map(cssOf);
+            const got = await page.evaluate(history, [c, own, styles, rowsOf(c.count), from]);
+            assert.deepEqual(
+              got.map((state: any) => state.place),
+              [c.at, ...c.steps.map((step) => step.at)],
+            );
+          });
+
+    const tall = '.box { box-sizing: content-box; width: 200px; height: 150px; scrollbar-width: none; ';
+    const all = { start: true, changed: true, scrolled: true, heard: true };
+    for (const [kind, props] of kinds) {
+      test(`${kind}: a fixed height with box-sizing: content-box, more padding below`, async () => {
+        const got = await page.evaluate(filled, [props, tall + '}', tall + 'padding-bottom: 900px }', 1000]);
+        assert.deepEqual(got, all);
+      });
+
+      test(`${kind}: the padding moves from the top to the bottom, right again when the reader scrolls`, async () => {
+        const [above, below] = ['padding-top: 900px }', 'padding-bottom: 900px }'].map((padding) => tall + padding);
+        const got = await page.evaluate(filled, [props, above, below, 2000]);
+        assert.deepEqual({ ...got, changed: true }, all);
+      });
+
+      test(`${kind}: a narrow window moves the padding from the bottom to the top`, async () => {
+        const sheet = `${tall}padding-bottom: 900px } @media (max-width: 500px) { .box { padding: 900px 0 0 } }`;
+        await page.setViewportSize({ width: 800, height: 600 });
+        const got = await page.evaluate(filled, [props, sheet, 'the window', 2000]);
+        assert.deepEqual(got, all);
+      });
+
+      test(`${kind}: no render reads the padding, and a scroll reads it once`, async () => {
+        const { renders, rows, scroll } = await page.evaluate(reads, [props]);
+        assert.deepEqual({ renders, rows }, { renders: 0, rows: 0 });
+        assert.ok(scroll >= 1 && scroll <= 3, `${scroll} reads in a scroll of 20 frames`);
+      });
+    }
 
     for (const [kind, props] of kinds)
       test(`${kind}: the rows are at their place in the HTML of the server`, async () => {
