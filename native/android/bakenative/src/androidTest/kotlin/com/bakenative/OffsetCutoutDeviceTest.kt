@@ -30,7 +30,7 @@ class OffsetCutoutDeviceTest {
     private enum class Edge { TOP, LEFT, RIGHT }
 
     /** The expected strip is the intersection of the window's unsafe edge and the measured card. */
-    private fun checkEdge(screen: ImeTestScreen, edge: Edge, depth: Int) {
+    private fun checkEdge(w: Android9Windows, screen: ImeTestScreen, edge: Edge, depth: Int) {
         val win = screen.read { window(screen.decor) }
         val width = win.frame.width()
         val height = win.frame.height()
@@ -45,13 +45,15 @@ class OffsetCutoutDeviceTest {
                 )
                 screen.root.requestApplyInsets()
             }
-            screen.waitFor("SETUP: card at $edge gap=$gap") {
+            w.waitFor("SETUP: card at $edge gap=$gap", 8000) {
                 val card = screen.root.frameOnScreen()
-                !screen.root.isLayoutRequested && when (edge) {
+                val pending = screen.root.isLayoutRequested
+                val actual = when (edge) {
                     Edge.TOP -> card.top - win.frame.top
                     Edge.LEFT -> card.left - win.frame.left
                     Edge.RIGHT -> win.frame.right - card.right
-                } == gap
+                }
+                (!pending && actual == gap) to "actual=$actual pending=$pending card=$card window=$win"
             }
             screen.instrumentation.waitForIdleSync()
             val (card, px, dp) = screen.read {
@@ -68,7 +70,8 @@ class OffsetCutoutDeviceTest {
                 Edge.RIGHT -> strip.left = strip.right - depth
             }
             val expected = if (!strip.intersect(card)) 0 else if (edge == Edge.TOP) strip.height() else strip.width()
-            assertTrue("SETUP: partial then clear", if (gap < depth) expected in 1 until depth else expected == 0)
+            assertTrue("SETUP: partial then clear, edge=$edge depth=$depth gap=$gap overlap=$expected card=$card",
+                if (gap < depth) expected in 1 until depth else expected == 0)
             val record = "$edge window=$win card=$card expected=$expected px, got $px px and $dp dp"
             android.util.Log.i("Android9Windows", record)
             if (px != expected || kotlin.math.abs(dp * screen.root.density - expected) > 0.01f) failures += record
@@ -91,37 +94,38 @@ class OffsetCutoutDeviceTest {
                 screen.root.ignoresSafeArea = true
             }
             screen.lookBeforeEachFrame()
-            screen.waitFor("SETUP: edge-to-edge decor") {
-                screen.decor.rootWindowInsets?.systemWindowInsetTop == 0 &&
-                    screen.parent.frameOnScreen().top == screen.decor.frameOnScreen().top
+            w.waitFor("SETUP: edge-to-edge decor", 8000) {
+                val inset = screen.decor.rootWindowInsets?.systemWindowInsetTop
+                val parent = screen.parent.frameOnScreen()
+                val decor = screen.decor.frameOnScreen()
+                (inset == 0 && parent.top == decor.top) to "systemTop=$inset parent=$parent decor=$decor"
             }
             action(screen)
         }
 
     private fun verifyWindow(w: Android9Windows, screen: ImeTestScreen, expected: Window, orientation: Int) {
-        var last = ""
-        w.note("restore expected: $expected orientation=$orientation split=false")
-        screen.waitFor("RESTORE: original rotation, window bounds and insets") {
+        w.waitFor("RESTORE: expected $expected orientation=$orientation split=false", 8000) {
             val decor = screen.decor
             val activity = screen.activity
-            val actual = if (decor.isAttachedToWindow && decor.rootWindowInsets != null) window(decor) else null
-            val state = "$actual attached=${decor.isAttachedToWindow} orientation=${activity.requestedOrientation} " +
-                "split=${activity.isInMultiWindowMode}"
-            if (state != last) {
-                w.note("restore observed: $state")
-                last = state
-            }
-            actual == expected && activity.requestedOrientation == orientation && !activity.isInMultiWindowMode
+            val attached = decor.isAttachedToWindow
+            val actual = if (attached && decor.rootWindowInsets != null) window(decor) else null
+            val requested = activity.requestedOrientation
+            val split = activity.isInMultiWindowMode
+            (actual == expected && requested == orientation && !split) to
+                "actual=$actual attached=$attached orientation=$requested split=$split"
         }
     }
 
     private fun checkCutout(w: Android9Windows, screen: ImeTestScreen) {
-        screen.waitFor("SETUP: a real cutout above the card") {
-            val insets = screen.decor.rootWindowInsets ?: return@waitFor false
-            (insets.displayCutout?.safeInsetTop ?: 0) > insets.systemWindowInsetTop
+        w.waitFor("SETUP: a real cutout above the card", 8000) {
+            val insets = screen.decor.rootWindowInsets
+            val safeTop = insets?.displayCutout?.safeInsetTop
+            val systemTop = insets?.systemWindowInsetTop
+            (systemTop != null && (safeTop ?: 0) > systemTop) to
+                "cutoutTop=$safeTop systemTop=$systemTop attached=${screen.decor.isAttachedToWindow}"
         }
         val upright = screen.read { window(screen.decor) }
-        checkEdge(screen, Edge.TOP, upright.top)
+        checkEdge(w, screen, Edge.TOP, upright.top)
         val activity = screen.activity
         val previous = screen.read { activity.requestedOrientation }
         w.during(restore = {
@@ -129,18 +133,19 @@ class OffsetCutoutDeviceTest {
             verifyWindow(w, screen, upright, previous)
         }) {
             screen.main { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-            val sideVisible = screen.comes(10000) {
-                val cutout = screen.decor.rootWindowInsets?.displayCutout
-                screen.decor.width > screen.decor.height && cutout != null &&
-                    (cutout.safeInsetLeft > 0 || cutout.safeInsetRight > 0)
+            w.waitFor("SETUP: a side cutout in landscape") {
+                val decor = screen.decor
+                val cutout = decor.rootWindowInsets?.displayCutout
+                (decor.width > decor.height && cutout != null && (cutout.safeInsetLeft > 0 || cutout.safeInsetRight > 0)) to
+                    "frame=${decor.frameOnScreen()} left=${cutout?.safeInsetLeft} right=${cutout?.safeInsetRight}"
             }
             val sideways = screen.read { window(screen.decor) }
             w.note("landscape: $sideways")
-            check(sideVisible && (sideways.left > 0 || sideways.right > 0)) {
+            check(sideways.frame.width() > sideways.frame.height() && (sideways.left > 0 || sideways.right > 0)) {
                 "SETUP: the tall cutout has to lie on a side in landscape: $sideways"
             }
-            if (sideways.left > 0) checkEdge(screen, Edge.LEFT, sideways.left)
-            else checkEdge(screen, Edge.RIGHT, sideways.right)
+            if (sideways.left > 0) checkEdge(w, screen, Edge.LEFT, sideways.left)
+            else checkEdge(w, screen, Edge.RIGHT, sideways.right)
         }
     }
 
@@ -154,7 +159,7 @@ class OffsetCutoutDeviceTest {
         val original = overlays(w)
         w.note("before: $original")
         check("[ ] $tall" in original && original.none { it.startsWith("[x]") }) {
-            "SETUP: need the stock emulator with its tall cutout available and no cutout selected"
+            "SETUP: need tall available and all cutouts off, overlays=$original"
         }
         // An overlay changes system resources and can recreate the activity. Change it between
         // tasks and compare like-for-like edge-to-edge windows, never a detached decor.
@@ -172,7 +177,7 @@ class OffsetCutoutDeviceTest {
             w.shell("cmd overlay enable --user 0 $tall")
             val enabled = overlays(w)
             w.note("enabled overlays: $enabled")
-            check("[x] $tall" in enabled) { "SETUP: could not enable the tall display cutout" }
+            check("[x] $tall" in enabled) { "SETUP: could not enable tall, overlays=$enabled" }
             portrait(w) { checkCutout(w, it) }
         }
     }

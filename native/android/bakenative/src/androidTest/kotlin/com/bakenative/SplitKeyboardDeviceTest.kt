@@ -7,7 +7,6 @@ import android.view.View
 import android.view.WindowManager.LayoutParams
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,28 +25,32 @@ class SplitKeyboardDeviceTest {
             // Leave a gap on every edge, including between the card and the navigation bar.
             screen.parent.setPadding(32, 24, 32, 24)
         }
-        var last = ""
-        screen.waitFor("SETUP: field in an offset root in the lower window") {
+        w.waitFor("SETUP: field in an offset root in the lower window", 8000) {
             val above = upper.window.decorView.frameOnScreen()
             val window = screen.decor.frameOnScreen()
             val card = screen.root.frameOnScreen()
             val field = screen.field.frameOnScreen()
             val resumed = w.resumed(screen.activity)
-            val laidOut = screen.root.isLaidOut && !screen.root.isLayoutRequested && screen.field.isLaidOut
-            val state = "upper=$above split=${upper.isInMultiWindowMode} lower=$window split=${screen.activity.isInMultiWindowMode} " +
-                "resumed=$resumed focus=${screen.decor.hasWindowFocus()} laidOut=$laidOut card=$card field=$field"
-            if (last != state) {
-                w.note(state)
-                last = state
-            }
-            upper.isInMultiWindowMode && !above.isEmpty && above.top == 0 && above.bottom <= window.top &&
-                screen.activity.isInMultiWindowMode && resumed && laidOut && screen.decor.hasWindowFocus() && window.top > 0 &&
-                window.contains(card) && card.top > window.top && card.left > window.left &&
-                card.right < window.right && card.bottom < window.bottom && !field.isEmpty && card.contains(field)
+            val rootLaidOut = screen.root.isLaidOut
+            val pending = screen.root.isLayoutRequested
+            val fieldLaidOut = screen.field.isLaidOut
+            val upperSplit = upper.isInMultiWindowMode
+            val lowerSplit = screen.activity.isInMultiWindowMode
+            val focus = screen.decor.hasWindowFocus()
+            val docked = upperSplit && !above.isEmpty && above.top == 0 && above.bottom <= window.top &&
+                lowerSplit && window.top > 0
+            val ready = resumed && focus && rootLaidOut && !pending && fieldLaidOut
+            val inset = window.contains(card) && card.top > window.top && card.left > window.left &&
+                card.right < window.right && card.bottom < window.bottom
+            val inside = !field.isEmpty && card.contains(field)
+            (docked && ready && inset && inside) to
+                ("docked=$docked ready=$ready inset=$inset inside=$inside upper=$above split=$upperSplit " +
+                    "lower=$window split=$lowerSplit resumed=$resumed focus=$focus card=$card laidOut=$rootLaidOut " +
+                    "pending=$pending field=$field laidOut=$fieldLaidOut")
         }
         screen.waitUntilQuiet()
         val before = frames(screen)
-        assertFalse("SETUP: the keyboard starts closed", screen.keyboardIsShown())
+        assertEquals("SETUP: initial mInputShown", false, screen.keyboardIsShown())
         assertEquals("a split is not a keyboard", false to 0, screen.read { screen.isOpen() to screen.height() })
         assertTrue("no show on entering split", screen.read { screen.events.none { it.first.endsWith("Show") } })
         val tap = screen.read { screen.field.frameOnScreen() }
@@ -62,11 +65,12 @@ class SplitKeyboardDeviceTest {
         val events = screen.read { screen.events.toList() }
         w.note("adjustResize lower window: before=$before open=$open resized=$resized " +
             "rootShrank=${open.root.height() < before.root.height()} IME top=$top overlap=$covered px asked=$asked dp events=$events")
-        assertTrue("SETUP: field focused in the lower task", screen.read {
-            screen.activity.isInMultiWindowMode && screen.field.isFocused && screen.decor.hasWindowFocus()
-        })
-        assertTrue("SETUP: keyboard crosses the original card", top in (before.root.top + 1) until before.root.bottom)
-        assertTrue("SETUP: the card still has a visible part", open.root.height() > 0 && open.root.top < top)
+        val (split, focused, active) = screen.read {
+            Triple(screen.activity.isInMultiWindowMode, screen.field.isFocused, screen.decor.hasWindowFocus())
+        }
+        assertTrue("SETUP: lower task split=$split fieldFocus=$focused windowFocus=$active", split && focused && active)
+        assertTrue("SETUP: keyboard top=$top crosses original card=${before.root}", top in (before.root.top + 1) until before.root.bottom)
+        assertTrue("SETUP: visible card=${open.root} above keyboard top=$top", open.root.height() > 0 && open.root.top < top)
         assertTrue("split keyboard is visible even when Android resizes the card", screen.read { screen.isOpen() })
         assertEquals("remaining overlap in the lower window", "didShow" to covered, events.lastOrNull())
         assertEquals("getHeight in dp", covered / screen.root.density.toDouble(), asked, 0.01)
@@ -121,25 +125,23 @@ class SplitKeyboardDeviceTest {
             w.during(restore = {
                 var split = false
                 w.main { split = upper.isInMultiWindowMode }
-                if (split) assertTrue("RESTORE: exit split", toggle())
-                var last = ""
-                w.waitFor("RESTORE: upper task did not return to the original window") {
+                if (split) assertEquals("RESTORE: exit split toggle", true, toggle())
+                w.waitFor("RESTORE: upper task back at $initial") {
                     val current = decor.frameOnScreen()
-                    val state = "upper=$current split=${upper.isInMultiWindowMode} focus=${decor.hasWindowFocus()}"
-                    if (last != state) {
-                        w.note("restore observed: $state")
-                        last = state
-                    }
-                    !upper.isInMultiWindowMode && decor.hasWindowFocus() && current == initial
+                    val docked = upper.isInMultiWindowMode
+                    val focus = decor.hasWindowFocus()
+                    (!docked && focus && current == initial) to "upper=$current split=$docked focus=$focus"
                 }
-                assertFalse("RESTORE: keyboard still open", "mInputShown=true" in w.shell("dumpsys input_method"))
+                assertEquals("RESTORE: mInputShown", false, "mInputShown=true" in w.shell("dumpsys input_method"))
                 assertEquals("RESTORE: keyboard changed", ime, w.shell("settings get secure default_input_method"))
                 w.note("restored full window $initial, keyboard closed")
             }) {
-                assertTrue("SETUP: enter split", toggle())
-                w.waitFor("SETUP: upper window docked") {
+                assertEquals("SETUP: enter split toggle", true, toggle())
+                w.waitFor("SETUP: upper window docked from $initial") {
                     val frame = decor.frameOnScreen()
-                    upper.isInMultiWindowMode && !frame.isEmpty && frame.top == initial.top && frame.bottom < initial.bottom
+                    val split = upper.isInMultiWindowMode
+                    (split && !frame.isEmpty && frame.top == initial.top && frame.bottom < initial.bottom) to
+                        "upper=$frame split=$split"
                 }
                 // Recents can have focus in the lower half. An adjacent launch would then go above it.
                 w.withTask(ImeTestPlainActivity::class.java) { lower ->
