@@ -18,8 +18,10 @@ use crate::style::Frame;
 use crate::style_keys::HANDLER_PRESS;
 use crate::tags::Tag;
 
+/// A box with the role `none` hears a press and has no action of its own: it is no element, so its children stay.
 unsafe fn has_own_press(n: &Node) -> bool {
     n.handlers & HANDLER_PRESS != 0
+        && !n.a11y.has_role_none()
         && (!super::names_another(n) || super::labelled_control(n).is_null())
 }
 
