@@ -134,7 +134,7 @@ Name [every font you use](/docs/reference/config-styles#name-every-font) in `fon
 
 Import the stylesheet from JavaScript. A nested CSS `@import` causes `css-font-face-import`, and `@font-face` in a component `<style>` causes `css-font-face-scoped`.
 
-From the next release, text fields on iOS and Android use `font-family`. Set `font-family: inherit` to use the font around the field. Without `font-family`, a field on iOS and Android uses the system's font, and Chromium uses its own.
+From the next release, text fields on iOS and Android use `font-family`. Set `font-family: inherit` to use the font around the field. Without it, an `<input>` uses the system's font on iOS and Android, and the font around it on the web.
 
 On macOS and Windows, a field always uses the system font.
 

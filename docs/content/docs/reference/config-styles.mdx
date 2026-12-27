@@ -103,6 +103,8 @@ An Android host app can also register a TTF or OTF file on the device with `Bake
 
   From the next release, `system-ui` is the system's font on iOS and Android, also when your host sets a default font. In version 0.13.0, iOS uses the default font for it, and Android ignores it.
 
+  React's `<Text>` uses `system-ui` when you set no font. To use your font, or the font of an existing host app, set `:root { --font-sans: "Brand" }`.
+
   On macOS, a list with a font of your app skips the system fonts in it, so name your own fonts first. In version 0.13.0, Android uses only the first font of the list that the app has. There, iOS and Android can fill missing characters from a font that is not named.
 </Callout>
 
