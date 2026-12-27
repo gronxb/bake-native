@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.view.View
 import android.view.ViewTreeObserver
+import android.widget.ImageView
 import kotlin.math.roundToInt
 
 /** Android can set only one button contrast across the width of the navigation bar. */
@@ -29,14 +30,19 @@ private fun View.onlyTranslated(): Boolean =
     scaleX == 1f && scaleY == 1f && rotation == 0f && rotationX == 0f && rotationY == 0f &&
         BakeStickyHelper.activeAnimationMatrix(this) == null
 
-/** Only the top modal owns these buttons. A transparent result keeps its page's icons. */
+// Only opaque ARGB colors can win. Zero lets the next surface through, while this nonzero
+// transparent value blocks the paint behind it and keeps the page's icons.
+private const val UNKNOWN_PAINT = 1
+
+/** Only the top modal owns these buttons. Resolve unknown paint after comparing siblings in Z order. */
 internal fun ModalOverlayState.bottomStripColor(density: Float, visit: ((View) -> Unit)? = null): Int {
     val window = container ?: return 0
     val layer = hoistedModals.lastOrNull() ?: return 0
     if (!layer.isModal || lastInsetBottom <= 0f || window.width <= 0 || window.height <= 0) return 0
     val modal = layer.view as? BakeModalView ?: return 0
     if (modal.parent !== window) return 0
-    return modal.stripColor(0f, 0f, window.width, window.height, (lastInsetBottom * density).roundToInt(), visit)
+    val paint = modal.stripColor(0f, 0f, window.width, window.height, (lastInsetBottom * density).roundToInt(), visit)
+    return if (paint == UNKNOWN_PAINT) 0 else paint
 }
 
 /** The frontmost covering child takes precedence over its parent's paint. Stop at scroll viewports:
@@ -51,7 +57,15 @@ private fun View.stripColor(
     if (y >= h || y + height <= h - inset) return 0
     val x = parentX + left + translationX
     if (!coversStrip(x, y, w, h, inset) || !onlyTranslated()) return 0
-    val paintBox = if (this is BakeView) box else (background as? BakeBoxDrawable)?.box ?: return 0
+    val paintBox = when (this) {
+        is BakeNativeCustomView -> return UNKNOWN_PAINT
+        is BakeView -> box
+        is BakeText -> box
+        is BakeImageView -> box
+        is BakeRecyclerList -> (background as? BakeBoxDrawable)?.box ?: return 0
+        is ImageView -> return if (drawable is BakePathIcon && background == null) 0 else UNKNOWN_PAINT
+        else -> return UNKNOWN_PAINT
+    }
     val covers = paintBox.coversCorners(-x, h - inset - y, x + width - w, y + height - h)
     if (this is BakeView) {
         if (groupAlpha != 255 || (!covers && box.overflowClip)) return 0
@@ -70,11 +84,13 @@ private fun View.stripColor(
             }
             if (color != 0) return color
         }
-        if (this is BakeModalView || hasBackgroundImage) return 0
+        if (this is BakeModalView) return 0
     }
-    return if (covers && paintBox.hasBg && paintBox.bgArgb ushr 24 == 255 && paintBox.gradStopCount < 2) {
-        paintBox.bgArgb
-    } else 0
+    if (!covers) return 0
+    if (paintBox.gradStopCount >= 2 || this is BakeImageView ||
+        (this is BakeView && hasBackgroundImage) || (this is BakeText && bgImgDrawer?.hasSource == true)
+    ) return UNKNOWN_PAINT
+    return if (paintBox.hasBg && paintBox.bgArgb ushr 24 == 255) paintBox.bgArgb else 0
 }
 
 internal fun interface ModalIconWriter {
