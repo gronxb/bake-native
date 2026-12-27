@@ -358,8 +358,8 @@ extension BakeNativeRootView {
   /// Registers a synchronous per-root native module callable as `native.<name>.<method>(...args)`.
   /// Returning `nil` falls through to an async handler registered under the same module name (if any),
   /// or returns `null` otherwise. Throwing raises a synchronous JS Error.
-  /// A page that already runs knows a new `name` from the next root on. A new handler for a name that it knows
-  /// counts at once.
+  /// After the page has started, a new `name` is known only in a new root view. A new handler for a name that the
+  /// page knows counts at once.
   public func registerModule(_ name: String, handler: @escaping @MainActor (String, [Any]) throws -> Any?) {
     host.registerModule(name, handler: handler)
   }

@@ -398,9 +398,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     fun registerModule(module: BakeNativeModule) { installGeneratedModule(module, moduleSubscriptions) }
 
     /**
-     * Registers synchronous methods of [name]. Returning null falls through to async; Unit answers null. A page that
-     * already runs knows a new [name] from the next load on. A new handler for a name that it knows counts at once, or
-     * soon after when you register it on another thread than the main one.
+     * Registers synchronous methods of [name]. Returning null falls through to async; Unit answers null. After the
+     * page has started, a new [name] is known only in a new root view. A new handler for a name that the page knows
+     * counts at once, or soon after when you register it on another thread than the main one.
      */
     fun registerModule(name: String, handler: (method: String, args: List<Any?>) -> Any?) { host.registerModule(name, handler) }
 
