@@ -129,6 +129,40 @@ export function safeError(message) {
   return failure;
 }
 
+// An exec launcher is eligible only under the agent that actually launched
+// this check. Unknown, missing and mixed child sets all stay load.
+const FORBIDDEN = /\b(build|install|test|run|compile)\b/i;
+const PROTOCOL = /(?:^|[-_.])mcp(?:[-_.]|$)/i;
+function protocolChild(command) {
+  const [exe, args] = programOf(command);
+  if (basename(exe) !== 'node' || FORBIDDEN.test(args)) return false;
+  const [entry, rest] = programOf(args);
+  return !rest.trim() && PROTOCOL.test(basename(entry)) && !isLoad(command);
+}
+
+export function launcherHelpers(rows, patterns, { user, self }) {
+  const byId = new Map(rows.map((p) => [p.pid, p]));
+  const visited = new Set();
+  const helpers = new Set();
+  let owner = byId.get(self);
+  while (owner && owner.pid > 1 && !visited.has(owner.pid)) {
+    if (owner.user === user && patterns.some((rule) => rule.agent && rule.test(owner.command))) {
+      for (const p of rows) {
+        if (p.user !== user || p.parent !== owner.pid) continue;
+        const [exe, args] = programOf(p.command);
+        if (!/^(npm|pnpm|yarn|npx)$/.test(basename(exe)) || !/^exec\s+/.test(args) || FORBIDDEN.test(args)) continue;
+        const children = rows.filter((child) => child.parent === p.pid);
+        if (children.length && children.every((child) => child.user === user && protocolChild(child.command)))
+          helpers.add(p);
+      }
+      break;
+    }
+    visited.add(owner.pid);
+    owner = byId.get(owner.parent);
+  }
+  return helpers;
+}
+
 export function onlyKnown(
   list = LIST,
   ps = () =>
@@ -141,7 +175,10 @@ export function onlyKnown(
   let count;
   try {
     const patterns = patternsOf(readFileSync(list, 'utf8'));
-    const rows = ours(processesOf(ps()), { user: userInfo().username, self: process.pid, includeParents: true });
+    const all = processesOf(ps());
+    const who = { user: userInfo().username, self: process.pid, includeParents: true };
+    const helpers = launcherHelpers(all, patterns, who);
+    const rows = ours(all, who).filter((p) => !helpers.has(p));
     count = rows.filter(
       ({ command }) =>
         !isDevice(command) &&

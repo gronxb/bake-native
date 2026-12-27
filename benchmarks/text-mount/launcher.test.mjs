@@ -100,3 +100,37 @@ test('a helper appearing during a pair marks only its CPU interval; the binding 
   assert.deepEqual(marksOf([newSince(a, b), newSince(b, c)]), { pairs: [1], load: false, unknown: false });
   assert.equal(check({ advisory: false }).code, 78);
 });
+
+import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
+import { join } from 'node:path';
+import { onlyKnown } from './host-processes.mjs';
+
+test('every forbidden word in exec arguments disqualifies a helper', () => {
+  for (const word of ['build', 'install', 'test', 'run', 'compile']) {
+    assert.equal(check({ command: runner + ' ' + word }).at, 0);
+  }
+});
+test('the preliminary process gate uses the same direct-parent and child checks', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mock-runner-'));
+  const path = join(dir, 'rules');
+  const row = (pid, parent, command) => [pid, parent, userInfo().username, command].join(' ');
+  const ps = (parent, command, child) => () =>
+    [
+      row(90001, 1, 'agent'),
+      row(90002, 1, 'agent'),
+      row(process.pid, 90001, 'node sampler.mjs'),
+      row(90003, parent, command),
+      row(90004, 90003, child),
+    ].join('\n');
+  try {
+    writeFileSync(path, 'agent # agent: synthetic');
+    assert.doesNotThrow(() => onlyKnown(path, ps(90001, runner, protocol)));
+    assert.throws(() => onlyKnown(path, ps(90002, runner, protocol)), /load count/);
+    assert.throws(() => onlyKnown(path, ps(90001, runner, 'node /synthetic/tsc')), /load count/);
+    assert.throws(() => onlyKnown(path, ps(90001, 'pnpm test', protocol)), /load count/);
+  } finally {
+    unlinkSync(path);
+    rmdirSync(dir);
+  }
+});

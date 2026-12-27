@@ -6,7 +6,16 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { cpus, userInfo } from 'node:os';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isDevice, isLoad, LIST, ours, patternsOf, processesOf, safeError } from './host-processes.mjs';
+import {
+  isDevice,
+  isLoad,
+  launcherHelpers,
+  LIST,
+  ours,
+  patternsOf,
+  processesOf,
+  safeError,
+} from './host-processes.mjs';
 
 /** The lanes of the list. An empty list is an error: then nobody would be watched. */
 export function lanesOf(text) {
@@ -59,6 +68,7 @@ export function look({
   const all = processesOf(ps());
   const { at, busy } = sample();
   const observed = new Set(ours(all, { user, self }));
+  const helpers = launcherHelpers(all, patterns, { user, self });
   const ancestors = new Set();
   for (let pid = self; pid > 1 && !ancestors.has(pid);) {
     ancestors.add(pid);
@@ -73,9 +83,10 @@ export function look({
     if (!observed.has(p) && !ancestors.has(p.pid)) continue;
     if (!p.since || !Number.isFinite(p.worked)) throw safeError('CPU counter unavailable');
     const approved = patterns.some((q) => q.test(p.command));
-    const listed = approved || ancestors.has(p.pid);
+    const helper = helpers.has(p);
+    const listed = !helper && (approved || ancestors.has(p.pid));
     const device = isDevice(p.command);
-    const load = !device && isLoad(p.command, approved);
+    const load = !helper && !device && isLoad(p.command, approved);
     processes.push({ key: keyOf(p), ms: Math.round(p.worked * 1000), listed, device, load });
   }
   return { files, processes, agents, at, busy };
