@@ -95,22 +95,24 @@ impl DocCore {
 
     /// `scrollLeft` and `scrollTop` of a live `node` (CSSOM View §6), zero when it has no box or does not scroll. A scroll
     /// that waits for the commit counts already. It is never before the start, but its far end is not known yet.
-    /// While styles wait too, nobody knows the side of the start, and the app reads the `scrollLeft` that it asked for.
+    /// While styles wait too, nobody knows the side of the start. The app reads the `scrollLeft` that it asked for then, and
+    /// `scrollTop` by the side that the last layout had.
     pub unsafe fn scroll_offset(&self, node: *const Node) -> (f32, f32) {
         let waits = self.scroll_wishes.iter().find(|wish| std::ptr::eq(wish.node, node));
         if let Some(ScrollWish { to: Target::Offset { x, y, .. }, .. }) = waits {
             if Self::settled_box(node).is_none() {
-                return (*x, y.max(0.));
+                return (*x, from_start(*y, self.starts_at_end(node).1));
             }
             if self.takes_scroll(node) {
-                return (if self.starts_right(node) { x.min(0.) } else { x.max(0.) }, y.max(0.));
+                let (right, low) = self.starts_at_end(node);
+                return (from_start(*x, right), from_start(*y, low));
             }
         }
         // The way up last: most elements that are read do not scroll.
         if !((*node).is_root || (*node).is_scroll_container()) || !Self::has_box(node) {
             return (0., 0.);
         }
-        (self.scroll_left(node, (*node).scroll_x), (*node).scroll_y)
+        self.scroll_from_start(node, ((*node).scroll_x, (*node).scroll_y))
     }
 
     /// The offset that `node` can show, after a layout. Only a scroll view, a list and the page have a limit.
@@ -122,7 +124,7 @@ impl DocCore {
         } else {
             return (x, y);
         };
-        (x.max(0.).min(max.0.abs()), y.max(0.).min(max.1))
+        (x.max(0.).min(max.0.abs()), y.max(0.).min(max.1.abs()))
     }
 
     /// The host of a list reports its content after the commit that changes the rows. Until then the rows count with
@@ -143,6 +145,11 @@ impl DocCore {
     }
 }
 
+/// What the app asked for, never before the start of the content.
+fn from_start(asked: f32, starts_at_end: bool) -> f32 {
+    if starts_at_end { asked.min(0.) } else { asked.max(0.) }
+}
+
 /// The hosts read the commands of a list after a commit that visits something. A command changes no style and no box.
 pub(super) unsafe fn visit_list(list: *mut Node) {
     mark_dirty(list, DIRTY_SUBTREE);
@@ -159,7 +166,8 @@ impl<H: NativeHostConfig> Doc<H> {
             return false;
         }
         if !self.layout_dirty() && (*self.root).dirty == 0 && self.scroll_wishes.is_empty() {
-            self.scroll_now(node, (*node).offset_of(x), y, animated);
+            let (x, y) = (*node).offset_of((x, y));
+            self.scroll_now(node, x, y, animated);
             return false;
         }
         self.wish(node, Target::Offset { x, y, animated });
@@ -199,8 +207,8 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             self.end_scroll_index(node);
             // Only now the start of the content is known.
-            let wanted = ((*node).offset_of(x), y);
-            let (x, y) = self.within_new_range(node, wanted.0, y);
+            let wanted = (*node).offset_of((x, y));
+            let (x, y) = self.within_new_range(node, wanted.0, wanted.1);
             if (x, y) == ((*node).scroll_x, (*node).scroll_y) {
                 if (*node).kind == Tag::List && !self.will_move_host(node) {
                     self.tell_list_wish(node, wanted);
