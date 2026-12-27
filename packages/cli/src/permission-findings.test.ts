@@ -12,6 +12,13 @@ const repo = join(import.meta.dirname, '../../..');
 const specFile = join(repo, 'registry/modules/activity-result/ActivityResult.native.ts');
 // `captureMedia` needs the camera; the pickers need nothing.
 const spec = parseModuleSpec(readFileSync(specFile, 'utf8'), 'ActivityResult.native.ts');
+const locationFile = join(repo, 'registry/modules/location/Location.native.ts');
+// Every member of it needs the location.
+const location = parseModuleSpec(readFileSync(locationFile, 'utf8'), 'Location.native.ts');
+const SPECS = new Map([
+  ['ActivityResult', spec],
+  ['Location', location],
+]);
 const NATIVE = ['native', 'hasNative', 'invoke'];
 const HEAD = 'const native = {};\nfunction hasNative(path) {}\nfunction invoke(module, method) {}\n';
 // A helper that names the module and the member only at run time.
@@ -22,19 +29,26 @@ const HELPER = `function optional(module, method, ...args) {
 optional('StatusBar', 'setHidden', true);`;
 const PICK = 'native.ActivityResult.pickMedia();\n';
 
-function findings(target: 'ios' | 'android', code: string, shared: any = {}, installed = true) {
+function findings(
+  target: 'ios' | 'android',
+  code: string,
+  shared: any = {},
+  installed = true,
+  modules = ['ActivityResult'],
+) {
+  const specs = [...SPECS].filter(([name]) => modules.includes(name));
   const text = HEAD + code;
   const calls = nativeBundleUses(
     parseAst(text),
     (offset) => ({ file: 'src/App.tsx', line: text.slice(0, offset).split('\n').length }),
     ({ line }) => NATIVE[line - 1],
-    ['ActivityResult'],
+    modules,
   ).filter((use) => !use.probe);
   return permissionFindings(target, {
     calls,
-    specs: new Map([['ActivityResult', spec]]),
+    specs: new Map(specs),
     views: [],
-    parts: installed ? [{ label: 'native.ActivityResult', permissions: specPermissions(spec) }] : [],
+    parts: installed ? specs.map(([name, s]) => ({ label: `native.${name}`, permissions: specPermissions(s) })) : [],
     config: resolvePermissions({ shared, targets: [target] }),
   });
 }
@@ -83,18 +97,27 @@ test('the manifest requires what clear calls need, and lists what it cannot judg
   assert.deepEqual([clear.required, clear.unclear], [['camera'], []]);
 });
 
-test('a permission of the whole module is needed by a call that does not name its member', () => {
-  const location = { permissions: ['location'], members: [{ name: 'getCurrentPosition', permissions: ['motion'] }] };
-  const calls = [{ module: 'Location', member: null, file: 'src/App.tsx', line: 4 }];
-  const found = permissionFindings('android', {
-    calls,
-    specs: new Map([['Location', location]]),
-    views: [],
-    parts: [{ label: 'native.Location', permissions: ['location', 'motion'] }],
-    config: resolvePermissions({ shared: { location: false }, targets: ['android'] }),
-  });
-  assert.deepEqual([found.required, found.unclear], [['location'], ['motion']]);
-  assert.match(found.errors[0]!.message, /src\/App\.tsx:4 calls native\.Location, .*`location: false`/);
+test.each([
+  ['a call with a computed member', 'native.Location[name]();', 'native\\.Location'],
+  ['the module as a value', 'const where = native.Location; use(where);', 'native\\.Location'],
+  ['a call that names its member', 'native.Location.getCurrentPosition();', 'native\\.Location\\.getCurrentPosition'],
+])('a permission of the whole module is needed by %s', (_, code, call) => {
+  const found = findings('android', code, { location: false }, true, ['Location']);
+  assert.deepEqual([found.required, found.unclear], [['location'], []]);
+  assert.match(found.errors[0]!.message, new RegExp(`src/App\\.tsx:4 calls ${call}, .*\`location: false\``));
+});
+
+test('a call with a computed module needs nothing for sure, also not from a module that needs it for every member', () => {
+  const found = findings('android', HELPER, {}, true, ['ActivityResult', 'Location']);
+  assert.deepEqual([found.required, found.unclear, found.errors], [[], ['camera', 'location'], []]);
+  for (const permission of ['camera', 'location'])
+    assert.ok(
+      found.warnings.some(
+        (text) =>
+          text.includes(`"${permission}"`) && text.includes('src/App.tsx:6 does not name the native module it calls'),
+      ),
+      found.warnings.join('\n'),
+    );
 });
 
 test('no code of our own packages leaves the module of a native call open', () => {
