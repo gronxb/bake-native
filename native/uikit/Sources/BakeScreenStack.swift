@@ -226,6 +226,8 @@ final class BakePageController: UIViewController {
     let host = root?.hostViewController().map(nav.viewControllers.contains) == true ? barBefore : barWithoutHeader
     let bar = nav.navigationBar
     if bar.tintColor == tintLeft { BakeHostBar.setTint(host.tint, on: bar) }
+    // Nothing tells who set the other two last. With another page in front by now they stay as they are.
+    guard let front, nav.topViewController === front else { return }
     if bar.prefersLargeTitles == (barWithoutHeader.largeTitles || appliedSpec?.largeTitle == true) {
       bar.prefersLargeTitles = host.largeTitles
     }
