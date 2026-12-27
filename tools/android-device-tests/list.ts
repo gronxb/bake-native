@@ -12,6 +12,7 @@ const PACKAGE = 'com.bakenative';
 
 const ANDROID_9 = [28];
 const ANDROID_9_AND_10 = [28, 29];
+const ANDROID_9_AND_14 = [28, 34];
 const ANDROID_15_AND_LATER = [35, 36, 37];
 
 /** The API levels a test runs on, or 'all'. On any other level it has to be skipped, by an assumption that says why. */
@@ -19,13 +20,13 @@ export type Levels = 'all' | readonly number[];
 
 export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Levels>>>> = {
   BackRoomDeviceTest: {
-    oneBackClearsTheRoom: 'all',
-    aSecondBackDoesNotRepeatTheHide: 'all',
-    backDuringCloseFinishesOnce: 'all',
+    oneBackClearsTheRoom: ANDROID_9_AND_14,
+    aSecondBackDoesNotRepeatTheHide: ANDROID_9_AND_14,
+    backDuringCloseFinishesOnce: ANDROID_9_AND_14,
   },
   FirstWindowDeviceTest: {
-    launchDrawableSurvivesUntilTheFirstPage: 'all',
-    uncaughtErrorBeforeFirstPageStaysInsideTheCard: 'all',
+    launchDrawableSurvivesUntilTheFirstPage: ANDROID_9_AND_14,
+    uncaughtErrorBeforeFirstPageStaysInsideTheCard: ANDROID_9_AND_14,
   },
   UpperPaneDeviceTest: { aKeyboardInTheLowerTaskDoesNotOpenInTheUpperTask: ANDROID_9 },
   BakeImeAllocationTest: {

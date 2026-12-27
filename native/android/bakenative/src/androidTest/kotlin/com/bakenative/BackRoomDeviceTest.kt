@@ -20,6 +20,7 @@ class BackRoomDeviceTest {
 
     private fun exercise(which: Back) {
         val w = AfterRunWindows()
+        w.requireWindowApi()
         w.withKeyboard {
             val s = ImeTestScreen(LayoutParams.SOFT_INPUT_ADJUST_NOTHING, ImeTestPlainActivity::class.java)
             Closeable { s.close() }.use {

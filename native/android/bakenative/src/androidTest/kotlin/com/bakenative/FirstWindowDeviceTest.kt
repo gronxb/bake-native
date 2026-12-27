@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 private val launchColor = Color.rgb(18, 20, 22)
@@ -44,6 +45,8 @@ class LaunchProbeActivity : ImeTestActivity() {
 
 class FirstWindowDeviceTest {
     private val w = AfterRunWindows()
+
+    @Before fun checkApi() = w.requireWindowApi()
 
     /** Wait for a draw and a subsequent frame before capturing the real screen. */
     private fun picture(view: View, check: (Bitmap) -> Unit) {

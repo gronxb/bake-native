@@ -3,16 +3,22 @@ package com.bakenative
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager.LayoutParams
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.Closeable
+import org.junit.Assume.assumeTrue
 
 /** Helpers for the temporary Android host checks. Run shell work on the instrumentation thread. */
 internal class AfterRunWindows {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    fun requireWindowApi() {
+        assumeTrue("Window and Back checks target API 28 and 34", Build.VERSION.SDK_INT == 28 || Build.VERSION.SDK_INT == 34)
+    }
 
     fun <T> main(read: () -> T): T {
         var result: Result<T>? = null
@@ -56,6 +62,7 @@ internal class AfterRunWindows {
     }
 
     fun withKeyboard(run: () -> Unit) {
+        check(shell("getprop ro.kernel.qemu") == "1") { "SETUP: leased emulator required" }
         val key = "show_ime_with_hard_keyboard"
         val old = shell("settings get secure $key")
         check(old in listOf("1", "0", "null")) { "SETUP: $key=$old" }

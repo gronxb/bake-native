@@ -20,7 +20,6 @@ class UpperPaneDeviceTest {
     @Test
     fun aKeyboardInTheLowerTaskDoesNotOpenInTheUpperTask() {
         assumeTrue("Android 9 split-screen action", android.os.Build.VERSION.SDK_INT == 28)
-        check(w.shell("getprop ro.kernel.qemu") == "1") { "SETUP: leased emulator required" }
         w.withKeyboard {
             val upper = ImeTestScreen(LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             Closeable { upper.close() }.use {
