@@ -70,6 +70,9 @@ function calledPermissions(
   return { clear, unclear };
 }
 
+const MAC_DEV_HOST =
+  "`bake dev` runs BakeNative's own app, which has none of your app's texts, so macOS may refuse the call or end the program. ";
+
 export interface PermissionFindings {
   /** Permissions of the parts in use: `requires.permissions` of the manifest. */
   required: string[];
@@ -147,9 +150,10 @@ export function permissionFindings(
     : {
         ...found,
         warnings: [
-          ...later.map(({ message }) => `${message} \`bake build\` stops here.`),
+          ...later.map(({ message }) => `${message} ${target === 'mac' ? MAC_DEV_HOST : ''}\`bake build\` stops here.`),
           ...open.map((problem) => problem.message),
           ...byHost,
+          ...((target === 'mac' && config?.mac?.notes) || []),
         ],
       };
 }

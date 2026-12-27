@@ -82,11 +82,17 @@ export interface ResolvedDesktopPermissions {
   entitlements: string[];
   /** Windows: the names of the device capabilities of an MSIX package. */
   capabilities: string[];
+  /** What the config says and the app cannot show: one line each for the build. */
+  notes: string[];
 }
 
-function usageOf(name: BakePermissionName, value: BakePermissionValue, key: string): string {
+const ownText = (value: BakePermissionValue): string => {
   const own = typeof value === 'object' ? (value.mac ?? value.usage) : value;
-  const text = typeof own === 'string' ? own.trim() : '';
+  return typeof own === 'string' ? own.trim() : '';
+};
+
+function usageOf(name: BakePermissionName, value: BakePermissionValue, key: string): string {
+  const text = ownText(value);
   if (text) return text;
   throw new Error(
     `permissions.${name}: macOS requires a usage description string for ${key} (set a string, { usage: "..." }, or { mac: false })`,
@@ -106,6 +112,7 @@ export function resolveDesktopPermissions(
     infoPlist: {},
     entitlements: [],
     capabilities: [],
+    notes: [],
   };
   for (const name of names) {
     const value = Object.hasOwn(own, name) ? own[name] : shared[name];
@@ -121,7 +128,15 @@ export function resolveDesktopPermissions(
       continue;
     }
     // `location` comes before `locationAlways`, so its text stays when both are there.
-    if (spec.macUsageKey) found.infoPlist[spec.macUsageKey] ??= usageOf(name, value, spec.macUsageKey);
+    if (spec.macUsageKey) {
+      const shown = (found.infoPlist[spec.macUsageKey] ??= usageOf(name, value, spec.macUsageKey));
+      const text = ownText(value);
+      if (text && text !== shown)
+        found.notes.push(
+          `macOS has one text for the location: it shows that of \`permissions.location\` ("${shown}"), ` +
+            `and never that of \`permissions.${name}\` ("${text}").`,
+        );
+    }
     if (spec.macEntitlement) found.entitlements.push(spec.macEntitlement);
   }
   found.entitlements = [...new Set(found.entitlements)].sort();

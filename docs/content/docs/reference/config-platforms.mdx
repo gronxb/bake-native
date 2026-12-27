@@ -145,9 +145,13 @@ From the next release, `bake package desktop` puts every permission you name int
 | `bluetooth` | `NSBluetoothAlwaysUsageDescription` | None |
 | `notifications`, `biometrics` | None | None |
 
+Microsoft recommends these capabilities for a full-trust app, which a BakeNative app is. They are not required.
+
+macOS shows one reason for the location. With different texts for `location` and `locationAlways`, it shows the one of `location`, and the build says so.
+
 A signed macOS app also gets the matching entitlements, except for `bluetooth`. If you set your own [`signing.entitlements`](/docs/reference/config-desktop), add the keys there: the packager stops and prints each missing line.
 
-`bake dev` runs BakeNative's own desktop app, without your reasons. Check them in the packaged app.
+`bake dev` runs BakeNative's own desktop app, without your reasons. macOS may refuse such a call there, or end the program. Check them in the packaged app.
 
 ### Check the prompt
 
