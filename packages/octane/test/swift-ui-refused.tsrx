@@ -1,4 +1,4 @@
-import { Host, Picker, Text, TextField, Toggle, tag } from '../src/swift-ui/index.tsrx';
+import { Host, Picker, Tab, TabView, Text, TextField, Toggle, tag } from '../src/swift-ui/index.tsrx';
 import { useState } from 'octane';
 
 // The page of `swift-ui-refused-cases.ts` in core.
@@ -22,6 +22,10 @@ export function App({ first, ready }) @{
     }
     <Host>
       <Toggle label="Second" isOn={true} />
+      <TabView selection={state.tab} onSelectionChange={state.onTabChange}>
+        <Tab value="one" title="One" />
+        <Tab value="two" title="Two" />
+      </TabView>
     </Host>
   </>
 }

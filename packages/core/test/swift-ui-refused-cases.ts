@@ -4,13 +4,16 @@ import { createSignalSession } from '../src/signal/signal-driver.js';
 
 // A SwiftUI control shows what the app says, also when the app did not take the value of a tap. The host keeps the
 // tapped value until a tree answers it. Each renderer runs these cases with the same page of its own: two `Host`s,
-// the first with a `Toggle`, a `Picker`, a `TextField` and a `Text`, the second with a `Toggle`.
+// the first with a `Toggle`, a `Picker`, a `TextField` and a `Text`, the second with a `Toggle` and a `TabView`.
 
 export interface PageState {
   isOn?: boolean;
   onIsOnChange?: (isOn: boolean) => void;
   selection?: string | null;
   onSelectionChange?: (selection: string) => void;
+  /** Of the `TabView` in the second `Host`. */
+  tab?: string;
+  onTabChange?: (tab: string) => void;
   note?: string;
   gone?: boolean;
   /** The first `Host` is not on the page. */
@@ -84,12 +87,11 @@ export function refusedValueCases(renderer: any, App: unknown) {
       set: (next: PageState) => setState((state) => ({ ...state, ...next })),
       /** The trees that the hosts got since the last look: which host, and the tree. */
       trees: () => sent.splice(0).map((s) => ({ host: hosts.indexOf(s.host), tree: JSON.parse(s.json) as Tree })),
-      raw: () => sent.splice(0).map((s) => s.json),
       /** What the host sends for a tap. `change` is its number; a host of version 0.13.0 has none. */
-      tap(kind: string, key: string, value: unknown, change?: number, host = 0) {
+      tap(kind: string, key: string, value: unknown, change?: number, host = 0, viewKey = bn.key(hosts[host])) {
         const target = find(firstTrees[host], kind)!;
         const envelope = { event: `${key}change`.toLowerCase(), payload: { [key]: value }, change };
-        signal.dispatchFromNative(root, element, null, bn.key(hosts[host]), 'swiftui', target.id, envelope);
+        signal.dispatchFromNative(root, element, null, viewKey, 'swiftui', target.id, envelope);
       },
       close() {
         root.dispose?.();
@@ -193,6 +195,29 @@ export function refusedValueCases(renderer: any, App: unknown) {
     page.close();
   });
 
+  test('a Host that the listener removes gets nothing more', async () => {
+    const page = await mount({ isOn: false, onIsOnChange: () => page.set({ away: true }) });
+    page.tap('toggle', 'isOn', true, 1);
+    await settle();
+    expect(page.trees()).toEqual([]);
+    // The event of a view that nobody knows, for a control of a Host that is still there.
+    expect(() => page.tap('toggle', 'isOn', false, 1, 1, 9999)).not.toThrow();
+    expect(page.trees()).toEqual([]);
+    page.close();
+  });
+
+  test('a listener that throws: the value goes back, and the error is still the one of the listener', async () => {
+    const page = await mount({
+      isOn: true,
+      onIsOnChange() {
+        throw new Error('of the listener');
+      },
+    });
+    expect(() => page.tap('toggle', 'isOn', false, 1)).toThrow('of the listener');
+    expect(page.trees().map((t) => [t.tree.answered, find(t.tree, 'toggle')!.props.isOn])).toEqual([[1, true]]);
+    page.close();
+  });
+
   test('a control without a listener goes back', async () => {
     const page = await mount({ isOn: true });
     page.tap('toggle', 'isOn', false, 1);
@@ -231,7 +256,7 @@ export function refusedValueCases(renderer: any, App: unknown) {
     expect(other.trees()).toEqual([]);
     page.set({ note: 'later' });
     await settle();
-    expect(page.trees().map((t) => [t.host, t.tree.answered])).toEqual([[0, undefined]]);
+    expect(page.trees().map((t) => [t.host, t.tree.answered])).toEqual([[0, 0]]);
     page.close();
     other.close();
   });
@@ -245,30 +270,44 @@ export function refusedValueCases(renderer: any, App: unknown) {
     page.set({ away: false });
     await settle();
     const back = page.trees();
-    expect(back.map((t) => [t.host, 'answered' in t.tree])).toEqual([[2, false]]);
+    expect(back.map((t) => [t.host, t.tree.answered])).toEqual([[2, 0]]);
     page.firstTrees[2] = back[0].tree;
     page.tap('toggle', 'isOn', false, 1, 2);
     expect(page.trees().map((t) => [t.host, t.tree.answered])).toEqual([[2, 1]]);
     page.close();
   });
 
-  test('a host of version 0.13.0 sends no number: it gets the same tree with another ending each time', async () => {
-    const page = await mount({ isOn: true, onIsOnChange() {} });
-    expect(page.firstTrees.every((tree) => !('answered' in tree))).toBe(true);
-    page.tap('toggle', 'isOn', false);
+  test('a tree says 0 until the app has heard a change: a first tap that is on its way stays', async () => {
+    const page = await mount({ isOn: true });
+    expect(page.firstTrees.map((tree) => tree.answered)).toEqual([0, 0]);
+    page.set({ note: 'sent before the tap was heard' });
     await settle();
-    page.tap('toggle', 'isOn', false);
-    await settle();
-    const raw = page.raw();
-    expect(new Set(raw).size).toBe(2);
-    const { answered: _, ...tree } = JSON.parse(raw[0]);
-    expect(tree).toEqual(page.firstTrees[0]);
+    expect(page.trees().map((t) => t.tree.answered)).toEqual([0]);
     page.close();
-    const noted = await mount({ isOn: true, onIsOnChange: () => noted.set({ note: 'kept' }) });
-    noted.tap('toggle', 'isOn', false);
+  });
+
+  test('a TabView: a refused tab goes back, and without selection it keeps its own', async () => {
+    const page = await mount({ tab: 'one', onTabChange() {} });
+    page.tap('tabview', 'selection', 'two', 1, 1);
     await settle();
-    expect(noted.trees().length).toBe(1);
-    noted.close();
+    expect(page.trees().map((t) => [t.host, t.tree.answered, find(t.tree, 'tabview')!.props.selection])).toEqual([
+      [1, 1, 'one'],
+    ]);
+    page.close();
+    const own = await mount({});
+    own.tap('tabview', 'selection', 'two', 1, 1);
+    await settle();
+    expect(own.trees()).toEqual([]);
+    own.close();
+  });
+
+  test('a host of version 0.13.0 sends no number and gets no tree: it would drop the text that waits', async () => {
+    const page = await mount({ isOn: true, onIsOnChange() {} });
+    page.tap('textfield', 'text', 'typed');
+    page.tap('toggle', 'isOn', false);
+    await settle();
+    expect(page.trees()).toEqual([]);
+    page.close();
   });
 
   test('a TextField is not changed: a refused text sends no tree', async () => {
