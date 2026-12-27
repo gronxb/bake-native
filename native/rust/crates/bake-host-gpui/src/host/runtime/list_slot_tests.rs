@@ -4,7 +4,7 @@
 use super::*;
 use bake_core::node::{ListSlotBinding, Node};
 use bake_core::style_keys::{BAKE_LIST_FLAG_DYNAMIC_HEIGHT, HANDLER_SCROLL, StyleKey};
-use bake_core::tags::Tag;
+use bake_core::tags::{DISPLAY_FLEX, DISPLAY_NONE, Tag};
 
 const VIEW: f32 = 600.;
 
@@ -20,7 +20,7 @@ fn open(rows: u32, slots: u32, estimate: f32, flags: u32, high: &str, answers: b
     host.set_root_window_origin(60., 90.);
     let js = format!(
         "var list = __bn.create({list}), slots = [], shown = [], named = [], capacity = {slots}, answers = {answers};
-        var asks = 0, renders = 0, drawn = {{}};
+        var asks = 0, renders = 0, drawn = {{}}, rows = {rows};
         function high(row) {{ return {high}; }}
         function draw(id, row) {{
             if (shown[id] === row) return;
@@ -30,7 +30,11 @@ fn open(rows: u32, slots: u32, estimate: f32, flags: u32, high: &str, answers: b
         }}
         function render() {{
             renders++;
-            while (slots.length < Math.min(capacity, {rows})) {{
+            while (slots.length > rows) {{
+                __bn.remove(list, slots.pop());
+                shown.pop();
+            }}
+            while (slots.length < Math.min(capacity, rows)) {{
                 var id = slots.length, slot = __bn.create({view});
                 __bn.style(slot, {width}, 200, 0);
                 __bn.style(slot, {shrink}, 0, 0);
@@ -38,6 +42,12 @@ fn open(rows: u32, slots: u32, estimate: f32, flags: u32, high: &str, answers: b
                 draw(id, named[id] === undefined ? id : named[id]);
                 __bn.insert(list, slot, null);
             }}
+        }}
+        function data(count) {{
+            rows = count;
+            __bn.style(list, {count}, rows, 0);
+            render();
+            __bn.commit();
         }}
         function twice() {{ return named.filter(function (row) {{ return drawn[row] > 1; }}).length; }}
         __bnDispatch = function (key, type, n) {{
@@ -155,6 +165,50 @@ fn a_slow_render_is_asked_for_once_and_a_larger_view_asks_again() {
     page.frame();
     assert!(page.slots() >= 31, "{} slots", page.slots());
     assert_eq!(page.number("renders"), 2);
+}
+
+#[test]
+fn data_that_shrinks_before_the_render_has_its_slots_when_it_grows_again() {
+    let mut page = open(400, 3, 50., 0, "50", false);
+    page.frame();
+    let asks = page.number("asks");
+    assert!(asks > 0, "SETUP: the view has 12 rows and 3 slots");
+    page.eval("data(2)");
+    page.frame();
+    assert_eq!(page.slots(), 2);
+    page.eval("data(400)");
+    for _ in 0..3 {
+        page.frame();
+    }
+    assert!(page.blank() <= 0., "{} px without a row, {} slots", page.blank(), page.slots());
+    assert_eq!(page.number("asks"), asks, "the need was told, and JavaScript kept it");
+}
+
+/// A list that is not displayed has no view, and gets a new one when it is back.
+#[test]
+fn a_new_view_of_the_list_has_the_slots_that_the_old_one_asked_for() {
+    for rendered in ["hidden", "shown again"] {
+        let mut page = open(400, 3, 50., 0, "50", false);
+        page.frame();
+        assert!(page.number("asks") > 0, "SETUP: the view has 12 rows and 3 slots");
+        let display = |value: u8| format!("__bn.style(list, {}, {value}, 0); __bn.commit()", StyleKey::Display as u32);
+        page.eval(&display(DISPLAY_NONE));
+        page.frame();
+        if rendered == "hidden" {
+            page.eval("render(); __bn.commit()");
+            page.frame();
+        }
+        page.eval(&display(DISPLAY_FLEX));
+        page.frame();
+        if rendered != "hidden" {
+            page.eval("render(); __bn.commit()");
+        }
+        for _ in 0..3 {
+            page.frame();
+        }
+        assert!(page.blank() <= 0., "rendered while {rendered}: {} px without a row", page.blank());
+        assert_eq!(page.number("renders"), 2, "rendered while {rendered}");
+    }
 }
 
 /// Of rows without a height more and more fit into the view. The list has to look at all of them, with the slots it has.

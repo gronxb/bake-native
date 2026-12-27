@@ -38,6 +38,7 @@ class ListGrowingSlotsTest {
     private var capacity = 3
     private var asks = 0
     private var renders = 0
+    private var count = 400
 
     /** Off: a render waits for [render]. */
     private var answers = true
@@ -55,7 +56,11 @@ class ListGrowingSlotsTest {
     private fun render(list: BakeRecyclerList) {
         renders++
         root.withDeferredListSync {
-            while (slots.size < capacity) {
+            while (slots.size > count) {
+                root.host.removeChild(list, slots.removeAt(slots.lastIndex))
+                shown.remove(slots.size)
+            }
+            while (slots.size < minOf(capacity, count)) {
                 val slot = root.host.createView(VIEW_KIND_VIEW)
                 slots += slot
                 draw(slots.lastIndex, named[slots.lastIndex] ?: slots.lastIndex)
@@ -86,19 +91,33 @@ class ListGrowingSlotsTest {
         capacity = 3
         asks = 0
         renders = 0
+        count = 400
         this.high = high
         activity.setContentView(root, ViewGroup.LayoutParams(600, 800))
         main.idle()
         root.pageScrollView.applyFrame(0, 0, 600, 800)
+        return newView(flags, estimate, ::render)
+    }
+
+    /** A view for the list. [fill] gives it its slots. */
+    private fun newView(flags: Int, estimate: Float, fill: (BakeRecyclerList) -> Unit): BakeRecyclerList {
         val host = root.host
         val list = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
         root.pageScrollView.addView(list)
         list.setBindHandlers(onBind = { slot, row -> bind(list, slot, row) }, onUnbind = null)
-        render(list)
+        fill(list)
         host.setListFlags(list, flags)
-        host.setListConfig(list, 400, estimate, false)
+        host.setListConfig(list, count, estimate, false)
         host.setFrame(list, 40f, 120f, 300f, 200f)
         return list
+    }
+
+    /** The view goes and another one takes its slots, as when the core makes it anew. The pool of JavaScript stays. */
+    private fun replace(old: BakeRecyclerList): BakeRecyclerList {
+        old.setBindHandlers(null, null)
+        slots.forEach { root.host.removeChild(old, it) }
+        root.pageScrollView.removeView(old)
+        return newView(0, 20f) { list -> slots.forEachIndexed { i, slot -> root.host.insertChild(list, slot, i) } }
     }
 
     /** The rows in view that no slot shows. */
@@ -149,6 +168,42 @@ class ListGrowingSlotsTest {
         assertEquals("the commit that brings the slots shows them", emptyList<Int>(), blank(list))
         settle()
         assertEquals("one render", listOf(2, 7 + 17), listOf(renders, asks))
+    }
+
+    @Test
+    fun dataThatShrinksBeforeTheRenderHasItsSlotsWhenItGrowsAgain() {
+        answers = false
+        val list = open(0, 20f, 20f)
+        settle()
+        assertEquals("10 rows in view and 3 slots", 7, asks)
+        for (rows in listOf(2, 400)) {
+            count = rows
+            root.withDeferredListSync {
+                root.host.setListConfig(list, rows, 20f, false)
+                render(list)
+            }
+            settle()
+            assertEquals("$rows rows: without a slot", emptyList<Int>(), blank(list))
+        }
+        assertEquals("the need was told, and JavaScript kept it", listOf(13, 7), listOf(slots.size, asks))
+    }
+
+    @Test
+    fun aNewViewOfTheListHasTheSlotsThatTheOldOneAskedFor() {
+        answers = false
+        var list = open(0, 20f, 20f)
+        settle()
+        assertEquals("10 rows in view and 3 slots", 7, asks)
+        list = replace(list)
+        settle()
+        assertEquals("a new view does not know of the ask before it", 14, asks)
+        render(list)
+        settle()
+        assertEquals("rows without a slot", emptyList<Int>(), blank(list))
+        list = replace(list)
+        settle()
+        assertEquals("a new view after the render", emptyList<Int>(), blank(list))
+        assertEquals("slots, asks and renders", listOf(13, 14, 2), listOf(slots.size, asks, renders))
     }
 
     private data class Case(val what: String, val flags: Int, val estimate: Float, val high: Float)

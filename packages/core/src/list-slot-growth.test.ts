@@ -102,6 +102,29 @@ test('the pool never shrinks, and has no more slots than the data has rows', () 
   assert.equal(pool.update(rows, 3).slots.length, 50);
 });
 
+test('data that shrinks between the ask and the render has its slots when it grows again', () => {
+  const pool = shownPool();
+  assert.equal(pool.bind(39, 39), true);
+  const short = pool.prepare(rows.slice(0, 2), 3);
+  assert.equal(short.slots.length, 2);
+  assert.equal(pool.commit(short), false);
+  // The host asked for this need once and does not ask again.
+  const { slots } = pool.update(rows, 3);
+  assert.equal(slots.length, 50);
+  assert.ok(slots.every((slot) => slot.index >= 0 && slot.index < rows.length));
+});
+
+test('a new view of a list, which asks from the start again, gets the slots that the pool has', () => {
+  const pool = shownPool();
+  assert.equal(pool.bind(39, 39), true);
+  assert.equal(pool.bind(39, 39), false);
+  assert.equal(slotsOf(pool), 50);
+  pool.update(rows, 3);
+  assert.equal(pool.bind(39, 39), false);
+  assert.equal(slotsOf(pool), 50);
+  assert.equal(pool.bind(59, 59), true);
+});
+
 test('an ask during a render that has the old number of slots is not lost', () => {
   const pool = shownPool();
   const old = pool.prepare(rows.slice(), 3);
