@@ -152,7 +152,7 @@ internal class BakeTextMeasurer(
         if (runs.isNullOrEmpty()) {
             paint.typeface = face
             BakeBenchCounts.text++
-            BakeAndroid9Calls.textRunAdvances(paint, advanceChars, start, end, rtl, advances)
+            paint.getTextRunAdvances(advanceChars, start, end - start, start, end - start, rtl, advances, start)
             return
         }
         for (i in runs.indices) {
@@ -162,7 +162,7 @@ internal class BakeTextMeasurer(
             if (to <= from) continue
             paint.typeface = run.typeface
             BakeBenchCounts.text++
-            BakeAndroid9Calls.textRunAdvances(paint, advanceChars, from, to, rtl, advances)
+            paint.getTextRunAdvances(advanceChars, from, to - from, from, to - from, rtl, advances, from)
         }
     }
 
