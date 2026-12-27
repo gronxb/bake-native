@@ -98,6 +98,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var layoutWidthPx: Int = -1
     internal var layoutDirty: Boolean = true
     internal var canUseDirectSingleLine: Boolean = false
+    /** The width of the whole text on one line, in device pixels. Below 0 when it was not measured that way. */
     internal var measuredDirectW: Float = 0f
     internal var measuredLines: BakeTextLines? = null
     internal var directLine: Any? = null

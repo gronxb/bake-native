@@ -81,13 +81,16 @@ private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int): Boolean =
 private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val runs = resolvedRuns
     val fm = paint.fontMetrics
-    val whole = staysWhole(BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines), widthUnits)
-    val atLetter = cutsAtLetter(textOverflow) && !whole
+    val cutsAtLetter = cutsAtLetter(textOverflow)
+    val widestPx = if (cutsAtLetter && directMeasuredWidthPx == widthUnits && measuredDirectW >= 0f) measuredDirectW
+    else BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines)
+    val whole = staysWhole(widestPx, widthUnits)
+    val atLetter = cutsAtLetter && !whole
     // Lines drawn by the layout are cut out one by one, so they must not lie over each other.
     val extra = (lineHeightPx - (fm.descent - fm.ascent)).coerceAtLeast(0f) * BakeTextLineBreaker.LAYOUT_SCALE
-    fun buildLayout(src: CharSequence, limitLines: Int): StaticLayout =
+    fun buildLayout(src: CharSequence, limitLines: Int, unbroken: Boolean = whole): StaticLayout =
         BakeTextLineBreaker.breakLines(
-            if (lastLetterSpacingPx == 0f) src else withoutSpacingAtBreaks(src), paint, widthUnits, whole || atLetter,
+            if (lastLetterSpacingPx == 0f) src else withoutSpacingAtBreaks(src), paint, widthUnits, unbroken,
         ) {
             setTextDirection(directionHeuristic())
             setLineSpacing(extra, 1f)
@@ -142,7 +145,9 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
         val signRuns = runsWithSign(clampedRuns, prefix.length + last.length, sign, signFace)
         layoutRuns = signRuns
         val source = if (signRuns != null) BakeFontRegistry.toSpannable(clampedText, signRuns) else clampedText
-        return buildLayout(source, clampLines)
+        val layout = buildLayout(source, clampLines)
+        // The letters were chosen to fit with the sign. Only a first letter that does not fit still needs a wider layout.
+        return if (atLetter && layout.lineCount > 1) buildLayout(source, clampLines, unbroken = true) else layout
     }
     layoutCutAtLetter = atLetter
     // `paint` measures one font; with several, the sign can still wrap onto a line of its own.
@@ -219,6 +224,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
                 canUseDirectSingleLine = staysWhole(measuredDirectW, widthUnits)
                 if (canUseDirectSingleLine) directLine = line
             } else {
+                measuredDirectW = -1f
                 canUseDirectSingleLine = false
             }
         }

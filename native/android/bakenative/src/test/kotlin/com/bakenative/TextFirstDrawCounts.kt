@@ -117,10 +117,14 @@ class ShadowCountedWidths {
     companion object {
         var asked = 0
 
+        /** The letters in them. */
+        var letters = 0
+
         @JvmStatic
         @Implementation
         fun getDesiredWidth(source: CharSequence, paint: TextPaint): Float {
             asked++
+            letters += source.length
             return Shadow.directlyOn<Float, Layout>(
                 Layout::class.java,
                 "getDesiredWidth",
