@@ -98,12 +98,25 @@ enum BakeTextLayoutLogic {
     return space - (space / 2 * s).rounded(.down) / s
   }
 
-  /// Where a placeholder of `size` starts in the content box `box` when it is too wide for it, else nil. CSS aligns
-  /// such a line to its start, whatever `text-align` says. Its middle is the middle of the box, on a device pixel.
-  static func tooWidePlaceholderOrigin(_ size: CGSize, in box: CGRect, rtl: Bool, scale: CGFloat) -> CGPoint? {
-    guard size.width > box.width else { return nil }
+  /// Where a placeholder of `size` starts in the content box `box` when it is too wide or too high for it, else nil.
+  /// CSS aligns a line that is too wide to its start, whatever `text-align` says. The middle of the line is the middle
+  /// of the box, on a device pixel.
+  static func tooLargePlaceholderOrigin(
+    _ size: CGSize, in box: CGRect, textAlign: UInt8, direction: UInt8, scale: CGFloat
+  ) -> CGPoint? {
+    guard size.width > box.width || size.height > box.height else { return nil }
     let s = scale.isFinite ? max(1, scale) : 1
-    return CGPoint(x: rtl ? box.maxX - size.width : box.minX, y: ((box.midY - size.height / 2) * s).rounded() / s)
+    let free = box.width - size.width
+    let before: CGFloat = if free < 0 {
+      direction == 1 ? free : 0
+    } else {
+      switch fieldAlignment(textAlign: textAlign, direction: direction) {
+      case .center: free / 2
+      case .right: free
+      default: 0
+      }
+    }
+    return CGPoint(x: box.minX + before, y: ((box.midY - size.height / 2) * s).rounded() / s)
   }
 
   /// Whether `NSParagraphStyle` explicit line-height should be applied (skipped for single-line boxes
