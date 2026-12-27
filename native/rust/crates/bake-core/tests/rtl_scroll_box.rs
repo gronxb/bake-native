@@ -848,3 +848,36 @@ fn a_scroll_that_waits_is_read_as_its_box_will_take_it() {
         assert!(wrong.is_empty(), "{} of 10:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
+
+/// A limit, with its numbers. The layout of a box without children knows its direction and not its `flex-direction`. So
+/// while the first content of a `row-reverse` box waits, the app reads a scroll as if the box had the other start. The
+/// commit takes the scroll to the right place. Chromium 159.0.8154.6 has that place in both columns.
+#[test]
+fn only_an_empty_row_reverse_box_is_read_from_the_wrong_side_and_only_until_the_commit() {
+    unsafe {
+        const NONE: [&str; 0] = [];
+        let mut wrong = Vec::new();
+        for (items, rtl, to, waiting, chromium) in [
+            (&NONE[..], false, -25., 0., -25.),
+            (&NONE[..], false, 25., 25., 0.),
+            (&NONE[..], true, -25., -25., 0.),
+            (&NONE[..], true, 25., 0., 25.),
+            (&[CARD][..], false, -25., -25., -25.),
+            (&[CARD][..], false, 25., 0., 0.),
+            (&[CARD][..], true, -25., 0., 0.),
+            (&[CARD][..], true, 25., 25., 25.),
+        ] {
+            let mut page = Page::new(rtl, None, Tag::View, "overflow:scroll;flex-direction:row-reverse", items);
+            add(&mut page.doc, page.scroll, Tag::View, "width:600px;height:400px;flex-shrink:0");
+            assert!(page.doc.scroll_to(page.scroll, to, 40., false), "it waits");
+            let waits = page.doc.scroll_offset(page.scroll);
+            page.commit();
+            let is = (waits, page.doc.scroll_offset(page.scroll));
+            let want = ((waiting, 40.), (chromium, 40.));
+            if is != want {
+                wrong.push(format!("{} items, right-to-left {rtl}, to {to}: {is:?}, not {want:?}", items.len()));
+            }
+        }
+        assert!(wrong.is_empty(), "{} of 8:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
