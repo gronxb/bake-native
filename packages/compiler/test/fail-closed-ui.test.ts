@@ -88,7 +88,7 @@ describe('fail-closed/ui-issues and ui-scope', () => {
         assert.deepEqual(check('trackColor={x}'), []);
         assert.deepEqual(
           check(
-            'onValueChange={set} disabled name="a" formValue="b" class="c" style={{ margin: 4 }} nativeID="n" testID="t" accessibilityLabel="l" accessibilityRole="checkbox" aria-label="m" aria-describedby="d" data-kind="k" key="1" {...rest}',
+            'onValueChange={set} disabled hidden name="a" formValue="b" class="c" style={{ margin: 4 }} nativeID="n" testID="t" accessibilityLabel="l" accessibilityRole="checkbox" aria-label="m" aria-describedby="d" data-kind="k" key="1" {...rest}',
           ),
           [],
         );

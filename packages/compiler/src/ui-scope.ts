@@ -177,6 +177,7 @@ export const UI_ROOT: Record<string, UiRootSpec> = {
       'value',
       'onValueChange',
       'disabled',
+      'hidden',
       'name',
       'formValue',
       'style',

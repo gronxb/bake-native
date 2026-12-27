@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 
 globalThis.__BAKE_TARGET__ = 'ios';
-const { createElement: h } = await import('react');
 const { reactRenderer } = await import('./native-reconciler.js');
 const primitives = await import('./primitives.js');
 const components = await import('./components.js');
 
-function commits(...elements) {
+/** The commands of one mounted component, per render. */
+function commits(component, ...renders) {
   const batches = [];
   const root = reactRenderer.createRoot({
     id: 'native',
@@ -19,7 +19,7 @@ function commits(...elements) {
     prepareBatch: (_container, batch) => ({ apply: () => batches.push(batch.commands) }),
   });
   try {
-    for (const element of elements) root.render(() => element, {});
+    for (const props of renders) root.render(component, props);
     return batches;
   } finally {
     root.dispose();
@@ -33,22 +33,18 @@ const all = { View, SafeAreaView, Text, Pressable, ScrollView, TextInput, Switch
 
 test.each(Object.entries(all))('%s passes `hidden` to its element', (_, component) => {
   for (const value of [true, '', 'hidden'])
-    assert.equal(
-      found(commits(h(component, { hidden: value }))[0], 'create').props.hidden,
-      true,
-      JSON.stringify(value),
-    );
+    assert.equal(found(commits(component, { hidden: value })[0], 'create').props.hidden, true, JSON.stringify(value));
   for (const props of [{ hidden: false }, { hidden: undefined }, {}])
-    assert.equal(Boolean(found(commits(h(component, props))[0], 'create').props.hidden), false, JSON.stringify(props));
+    assert.equal(Boolean(found(commits(component, props)[0], 'create').props.hidden), false, JSON.stringify(props));
 });
 
 test.each(Object.entries(all))('%s hides and shows after the first commit', (_, component) => {
-  const [, off, on] = commits(h(component, {}), h(component, { hidden: true }), h(component, { hidden: false }));
+  const [, off, on] = commits(component, {}, { hidden: true }, { hidden: false });
   assert.equal(found(off, 'update').props.hidden, true);
   assert.equal(Boolean(found(on, 'update').props.hidden), false);
 });
 
 test('`until-found` is refused: a native target has no find in page', () => {
   for (const component of Object.values(all))
-    assert.throws(() => commits(h(component, { hidden: 'until-found' })), /hidden/);
+    assert.throws(() => commits(component, { hidden: 'until-found' }), /hidden/);
 });
