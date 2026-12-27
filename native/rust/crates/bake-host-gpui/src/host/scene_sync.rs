@@ -18,6 +18,12 @@ use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState, SlotEvent};
 
 use super::BakeDesktopHost;
 
+#[cfg(test)]
+thread_local! {
+    /// How often a host of this thread looked at all its lists. It does that after each of its commits.
+    pub(in crate::host) static LIST_WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl BakeDesktopHost {
     fn viewport_changed(&self, w: f32, h: f32, dpr: f32) -> bool {
         (self.doc.viewport_w - w).abs() > 0.5
@@ -35,6 +41,16 @@ impl BakeDesktopHost {
         }
         if changed {
             self.dispatch_or_queue_host_event("resize", bake_jsi::JsiValue::Null);
+        }
+    }
+
+    /// The commit of a drawn frame. The window read the page for a screen reader before it. A new size, or what the app
+    /// did when it heard of a layout, changed it since then.
+    fn commit_drawn_frame(&mut self) {
+        let commits = self.doc.host.commit_count();
+        self.commit_current();
+        if self.doc.host.commit_count() != commits {
+            self.mark_visual_dirty();
         }
     }
 
@@ -83,11 +99,6 @@ impl BakeDesktopHost {
             && self.doc.take_layout_report()
         {
             rt.dispatch_layout();
-            last_stats = unsafe { self.doc.commit(w, h) };
-            self.sync_lists_for_this_frame();
-        }
-        // A handler that answers with a shorter content is heard at the next commit.
-        if self.report_limited_scrolls() {
             last_stats = unsafe { self.doc.commit(w, h) };
             self.sync_lists_for_this_frame();
         }
@@ -140,6 +151,8 @@ impl BakeDesktopHost {
     /// and virtual content size back to `bake-core`, and dispatch any `(Bind | Unbind)` events.
     /// Returns `true` if any slot event mutated the JS document and requires another commit pass.
     pub fn sync_virtual_lists(&mut self) -> bool {
+        #[cfg(test)]
+        LIST_WALKS.set(LIST_WALKS.get() + 1);
         unsafe fn collect_lists(
             node: *mut Node,
             host: &mut crate::native_host::GpuiNativeHost,
@@ -320,7 +333,7 @@ impl BakeDesktopHost {
         if self.viewport_changed(w, h, dpr) {
             self.set_viewport(w, h, dpr);
         }
-        self.commit_current();
+        self.commit_drawn_frame();
         unsafe {
             build_scene_frame_split(
                 &self.doc,
@@ -394,16 +407,44 @@ impl BakeDesktopHost {
         due.len()
     }
 
+    /// The start of a frame, in the order of HTML: the `scroll` events, then the callbacks of `requestAnimationFrame`,
+    /// then (in the commit after this) the layout. So a scroll that the layout makes is told in the next frame.
+    /// Returns how much there was to do.
     pub fn flush_rafs(&mut self) -> usize {
+        // Only a commit knows where such a list goes and how high its rows are.
+        if self.a_told_list_still_has_to_move() {
+            self.commit_current();
+        }
+        // Before the app hears: what it scrolls then asks for the next frame.
+        let requested = self.doc.host.take_frame_request();
+        if self.tell_scrolls() {
+            self.commit_current();
+        }
         let now = self.state.now_ms();
         let rafs = self.state.timers.drain_frames();
-        let count = rafs.len() + self.doc.host.timers.drain_frames().len();
+        let count = rafs.len() + usize::from(requested);
         if let Some(rt) = &self.runtime {
             for (_, id) in rafs {
                 rt.fire_raf(id, now);
             }
         }
         count
+    }
+
+    /// Whether a scroll waits for the window to draw. The tick of the window can run many times before that, and a scroll is
+    /// told once per drawn frame. So the tick leaves [`Self::flush_rafs`] to that frame, and asks for it.
+    pub(crate) fn scroll_waits_for_drawing(&mut self) -> bool {
+        let now = self.state.now_ms();
+        self.doc.host.scrolled.is_for_the_next_drawn_frame(now)
+    }
+
+    /// The tick of the window: the timers that are due, then a frame unless a scroll waits for the window to draw. Returns
+    /// how much there was to do, and whether a scroll waits.
+    pub(crate) fn tick_timers_and_frame(&mut self) -> (usize, bool) {
+        // First, because a timer can scroll.
+        let timers = self.flush_due_timers();
+        let scroll_waits = self.scroll_waits_for_drawing();
+        (timers + if scroll_waits { 0 } else { self.flush_rafs() }, scroll_waits)
     }
 
     /// Advance CSS transitions and `@keyframes` animations to the host's monotonic clock,
@@ -440,7 +481,7 @@ impl BakeDesktopHost {
     }
 
     pub fn has_pending_rafs(&self) -> bool {
-        self.state.timers.has_frames() || self.doc.host.timers.has_pending_frames()
+        self.state.timers.has_frames() || self.doc.host.frame_requested()
     }
 
     pub fn has_pending_timers_or_rafs(&self) -> bool {

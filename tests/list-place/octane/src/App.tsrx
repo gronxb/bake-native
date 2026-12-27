@@ -24,6 +24,7 @@ export function App() @{
   const answers = useRef(null);
   const [noteCount, setNoteCount] = useState(40);
   const [open, setOpen] = useState(false);
+  const [notesAtEnd, setNotesAtEnd] = useState(false);
   const [more, setMore] = useState(0);
   const [seen, setSeen] = useState('Still');
   const motion = useRef({ arms: null, place: 0, height: HEIGHT, start: 0, from: null, called: null, back: 0 });
@@ -118,7 +119,7 @@ export function App() @{
           </View>
         } @else {
           <List ref={notes} class="notes" style={{}} data={Array.from({ length: noteCount }, (_, i) => 'n' + i)}
-            keyExtractor={(item) => item} estimatedItemHeight={40}
+            keyExtractor={(item) => item} estimatedItemHeight={40} onScroll={({ isAtEnd }) => setNotesAtEnd(isAtEnd)}
             renderItem={({ item }) => <Row name="note" item={item} height={NOTE_ROW} />} />
         }
         <Button label="Open answers" onPress={() => setOpen(true)} />
@@ -128,6 +129,7 @@ export function App() @{
         <Button label="Add note" onPress={() => setNoteCount((n) => n + 1)} />
         <Button label="Last note" onPress={toNote(noteCount - 1, true)} />
         <Button label="Last note now" onPress={toNote(noteCount - 1, false)} />
+        <Text testID="notes-at-end">{notesAtEnd ? 'At the end' : 'Not at the end'}</Text>
       </View>
     </View>
   </View>
