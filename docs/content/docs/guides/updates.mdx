@@ -65,9 +65,9 @@ From the next release, it refuses an update that shows a view of `native/<name>`
 
 From the next release, it refuses an update that calls a [built-in method](#built-in-apis) which the installed app lacks, or that was built for another target.
 
-For an iOS or Android package from 0.13.0, pass the `.xcframework`, `.aar` or `.apk`. From only a folder or JSON file it cannot tell the target, and says so.
+For an iOS or Android package from 0.13.0, pass the `.xcframework`, `.aar` or `.apk`. From only a folder or JSON file it cannot tell the target. From the next release, it says so.
 
-The installed app compares nothing, so check every update before you publish it. In CI, commit `shipped/` or download it in an earlier step:
+The installed app does not check that an update fits it, so check every update before you publish it. In CI, commit `shipped/` or download it in an earlier step:
 
 ```yaml title=".github/workflows/update.yml"
 - run: npx bake build --target ios
@@ -81,13 +81,22 @@ Archive `dist/symbols/<target>/` alongside each published update for [production
 
 ### Updates that call built-in APIs [#built-in-apis]
 
-`Linking`, `Share` and other [built-in APIs](/docs/reference/built-in-apis) have a native part in the app. From the next release, the check compares each method the update calls:
+`Linking`, `Share` and other [built-in APIs](/docs/reference/built-in-apis) have a native part in the app. From the next release, the check compares each method the update calls.
+
+If your app has its own copy, such as `native/linking` in starter apps, these rules do not apply to `Linking`. The check compares [method signatures](/docs/reference/manifest#requires) instead, and `hasNative` is not a guard on any target:
+
+| `Linking` comes from | The update needs |
+| --- | --- |
+| Your copy in `native/linking` | The methods it calls |
+| `@bake-native/react` or another BakeNative package | Every method of your copy |
+
+Without a copy, this update needs one method:
 
 ```tsx
 import { Linking } from '@bake-native/react';
 
 export function HelpButton() {
-  // An update with this call needs `openURL` and nothing else of `Linking`.
+  // Without `native/linking`, the update needs only `openURL` of `Linking`.
   return (
     <view role="button" onClick={() => Linking.openURL('https://example.com/help')}>
       <text>Help</text>
@@ -96,11 +105,14 @@ export function HelpButton() {
 }
 ```
 
-- **Name the method.** A call like `Linking[name](url)` needs them all. If the installed app lacks one, the check prints the call's file and line.
-- **`typeof Linking.openSettings` is no guard.** The update brings this JavaScript object, so it always has the method.
-- **`hasNative('Linking.openSettings')` is a guard on macOS and Windows.** iOS and Android apps answer `true` for every method of a module they have. There the check still refuses the update if the installed app lacks the method.
+| Code in the update | What the check does |
+| --- | --- |
+| `Linking.openURL(url)` | Needs `openURL` |
+| `Linking[name](url)` | Needs every method that the call could mean. If the installed app lacks one, it prints the file and line of the call |
+| `typeof Linking.openSettings` | Not a guard. The update brings this JavaScript object, so it always has the method |
+| `hasNative('Linking.openSettings')` | A guard on macOS and Windows. iOS and Android apps answer `true` for every method of a module they have, so there the check still refuses the update if the installed app lacks the method |
 
-These rules hold for the built-in objects from `@bake-native/core`, `/react` and `/octane`. A module copied into `native/<name>` is compared by [its own signatures](/docs/reference/manifest#requires), and `hasNative` is no guard for it on any target.
+Without a copy, the check compares method names only. It does not notice a new argument or option of a method that the app already has.
 
 From the next release, `bake build` warns with the file and line when a target has the module but not the method. Put such a call behind [`import.meta.env.BAKE_TARGET`](/docs/guides/web-apis).
 
