@@ -116,6 +116,30 @@ test('Slider forwards style and class/className cleanly on Web and Native withou
   );
 });
 
+test('Slider passes aria-hidden on to its host element on every target, also through a spread', async () => {
+  const props = { value: 0.5, accessibilityLabel: 'Volume' };
+  try {
+    for (const target of ['web', 'windows', 'mac', 'ios', 'android']) {
+      vi.resetModules();
+      vi.stubGlobal('__BAKE_TARGET__', target);
+      const { DirectHost: Native } = await import('../host-target.js');
+      const { Slider: TargetSlider } = await import('./elements.js');
+      const host = (more: object) => {
+        const page = h(Native.Provider, { value: target !== 'web' }, h(TargetSlider, { ...props, ...more }));
+        return /^<[^>]*>/.exec(renderToStaticMarkup(page))![0];
+      };
+      for (const value of [true, 'true']) assert.match(host({ 'aria-hidden': value }), / aria-hidden="true"/, target);
+      for (const value of [false, 'false'])
+        assert.match(host({ 'aria-hidden': value }), / aria-hidden="false"/, target);
+      for (const more of [{}, { 'aria-hidden': undefined }]) assert.doesNotMatch(host(more), /aria-hidden/, target);
+      assert.match(host({ 'aria-hidden': true }), / aria-label="Volume"/, target);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
 test('React CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via onLayout and getBoundingClientRect', async () => {
   try {
     for (const mode of ['web', 'windows', 'mac'] as const) {
