@@ -9,7 +9,9 @@ import XCTest
 /// shows is therefore the start of what a wide field shows, pixel by pixel.
 @MainActor
 final class PlaceholderFitTests: XCTestCase {
-  private static let height: CGFloat = 60, inset: CGFloat = 13, wide: CGFloat = 400, scale = 2
+  private static let height: CGFloat = 60, inset: CGFloat = 13, wide: CGFloat = 400
+  /// The scale of the screen: at another one the layers of UIKit are resampled, and equal texts get unequal pixels.
+  private static let scale = Int(UIScreen.main.scale)
   private nonisolated static let latin = "name@acme.dev", hebrew = "שלום עולם שלום"
 
   private struct Look: Equatable {
@@ -17,6 +19,8 @@ final class PlaceholderFitTests: XCTestCase {
     var size: Float = 31.0588
     var argb: UInt32 = 0xFF00_0000
     var rtl = false
+    /// `text-align`: 0 start, 1 center, 2 right.
+    var align: UInt8 = 0
   }
 
   private struct Picture: Equatable {
@@ -33,6 +37,7 @@ final class PlaceholderFitTests: XCTestCase {
     meta.weight = 400
     meta.max_lines = 1
     meta.direction = look.rtl ? 1 : 0
+    meta.text_align = look.align
     meta.inset_left = Float(Self.inset)
     meta.inset_right = Float(Self.inset)
     field.applyTextStyle(meta)
@@ -77,16 +82,20 @@ final class PlaceholderFitTests: XCTestCase {
     return NSAttributedString(string: look.text, attributes: [.font: font]).size().width.rounded(.up)
   }
 
-  /// Compares a field whose content box has `part` of the width of the text with the wide one.
+  /// Compares a field whose content box has `part` of the width of the text with the wide one, which shows the text
+  /// from its start.
   private func assertCut(_ look: Look, part: CGFloat, line: UInt = #line) throws {
     let box = (textWidth(look) * part).rounded(.down)
     let narrow = try picture(field(look, width: box + 2 * Self.inset))
-    let whole = try picture(field(look, width: Self.wide))
+    var start = look
+    start.align = 0
+    let whole = try picture(field(start, width: Self.wide))
     let inset = Int(Self.inset) * Self.scale, shown = Int(box) * Self.scale
-    let start = look.rtl ? whole.columns.count - inset - shown : inset
-    let what = "\(look.text) at \(look.size) in \(part) of its width"
+    let first = look.rtl ? whole.columns.count - inset - shown : inset
+    let ink = [narrow, whole].map { "\($0.ink.first ?? -1)...\($0.ink.last ?? -1)" }
+    let what = "\(look.text) at \(look.size), align \(look.align), in \(part) of its width, ink \(ink)"
     XCTAssertFalse(whole.ink.isEmpty, "SETUP: \(what)", line: line)
-    let same = (0..<shown).filter { narrow.columns[inset + $0] == whole.columns[start + $0] }.count
+    let same = (0..<shown).filter { narrow.columns[inset + $0] == whole.columns[first + $0] }.count
     XCTAssertEqual(same, shown, "\(what): columns as in the wide field", line: line)
     let outside = narrow.ink.filter { $0 < inset || $0 >= inset + shown }
     XCTAssertEqual(outside, [], "\(what): ink beside the content box", line: line)
@@ -99,6 +108,14 @@ final class PlaceholderFitTests: XCTestCase {
 
   func testARightToLeftPlaceholderIsCutAtItsLeft() throws {
     for part in [0.93, 0.5] { try assertCut(Look(text: Self.hebrew, rtl: true), part: part) }
+  }
+
+  /// CSS Text 3, 6.1: a line that is too long for its box is aligned to its start, whatever `text-align` says.
+  func testATooWidePlaceholderShowsItsStartInEveryAlignment() throws {
+    for align: UInt8 in [1, 2] {
+      try assertCut(Look(align: align), part: 0.93)
+      try assertCut(Look(text: Self.hebrew, rtl: true, align: align), part: 0.93)
+    }
   }
 
   /// The control: a text that fits is the same in both fields.
