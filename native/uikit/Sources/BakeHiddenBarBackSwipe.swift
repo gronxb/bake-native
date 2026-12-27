@@ -54,8 +54,10 @@ final class BakeHiddenBarBackSwipe: NSObject, UIGestureRecognizerDelegate {
   }
 
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-    guard let nav, nav.viewControllers.count > 1, nav.transitionCoordinator == nil,
+    guard let nav, nav.viewControllers.count > 1,
           let page = nav.topViewController as? BakePageController, !page.preventsDismiss else { return false }
+    // While a page moves, only UIKit knows whether it can turn that around. Since iOS 26 it can, with a bar.
+    if nav.transitionCoordinator != nil, original?.gestureRecognizerShouldBegin?(gestureRecognizer) != true { return false }
     // `BakeScreenInteractivePop` drives a page with an animation of its own.
     return page.animator == nil || !(nav.delegate is BakeNativeRootView)
   }

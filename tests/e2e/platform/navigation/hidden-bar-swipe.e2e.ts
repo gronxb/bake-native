@@ -34,6 +34,8 @@ for (const over of ['the page', 'a strip that scrolls sideways'] as const) {
           expect(strip.y, 'the strip is at mid height').toBeLessThan(middle);
           expect(strip.y + strip.height, 'the strip is at mid height').toBeGreaterThan(middle);
         }
+        // UIKit takes the page below off the screen when the push is over.
+        await expect(open, 'the page is at rest').toBeHidden();
         await device!.unstable_raw.client.interactions.gesture({ kind: 'swipe', preset: 'right-edge' });
         await expect(screen.getByText(`Notes closed ${closed}`, { exact: true }), 'the swipe works').toBeVisible();
         await expect(sketch).toBeHidden();

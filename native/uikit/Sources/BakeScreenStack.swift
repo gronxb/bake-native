@@ -162,9 +162,10 @@ final class BakePageController: UIViewController {
     nav.view.layoutIfNeeded()
   }
 
-  /// While a page moves, `viewDidAppear` and `viewDidDisappear` follow. A swipe that runs keeps its delegate.
+  /// Also while a page slides in, because the user can swipe it back then. A swipe that runs keeps its delegate:
+  /// `viewDidAppear` and `viewDidDisappear` follow.
   private func syncBackSwipe() {
-    guard let nav = navigationController, nav.transitionCoordinator == nil else { return }
+    guard let nav = navigationController, nav.transitionCoordinator?.initiallyInteractive != true else { return }
     BakeHiddenBarBackSwipe.sync(nav)
   }
 
