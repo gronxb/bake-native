@@ -23,7 +23,7 @@ pub(super) unsafe fn visit_children(env: &mut VisitEnv<'_>, node: *mut Node, sta
         }
         let [lo, hi] = link.node_id;
         let key = u64::from(lo) | (u64::from(hi) << 32);
-        let Some(child) = env.doc.layout.node_context(key.into()) else { continue };
+        let Some(child) = env.doc.painted_node(key) else { continue };
         if (*child).view.addr() != id.0 || env.doc.overlays.is_open(child) {
             continue;
         }

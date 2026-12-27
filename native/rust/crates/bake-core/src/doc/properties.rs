@@ -25,6 +25,14 @@ impl DocCore {
             .unwrap_or(std::ptr::null_mut())
     }
 
+    /// The node of a painted view, by the layout ID in its paint link.
+    ///
+    /// # Safety
+    /// The document tree must be stable on the calling thread.
+    pub unsafe fn painted_node(&self, id: u64) -> Option<*mut Node> {
+        self.layout.node_context(crate::layout::layout_node_id(bake_host::NodeId::from_bits(id)))
+    }
+
     /// Tree references also exist inside unmounted subtrees. Follow the parent
     /// chain to distinguish those nodes from descendants of this document.
     ///
