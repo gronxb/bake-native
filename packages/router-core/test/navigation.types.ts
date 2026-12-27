@@ -1,4 +1,6 @@
 import { createRouter, group, route, tab, tabs, type ScreenTransition } from '@bake-native/router-core';
+import { route as octaneRoute } from '@bake-native/octane-router';
+import { route as reactRoute } from '@bake-native/react-router';
 import { pushScreen, replaceScreen } from '@bake-native/screens';
 
 const router = createRouter([
@@ -84,3 +86,26 @@ tabRouter.push('home');
 tabRouter.switchTab('missing');
 // @ts-expect-error Dynamic routes inside tabs still require params.
 tabRouter.push('/message/$id');
+
+// A route can load its component when it opens. The router is typed the same.
+const About = ({ route }: { route: { path: string } }) => route.path;
+const lazyRouter = createRouter([
+  route('/', { lazy: async () => ({ default: About }) }),
+  route('/about', { lazy: () => Promise.resolve(About) }),
+  route('/loaded', { lazy: () => ({ default: About }) }),
+  route('/user/$id', { defaultSearch: { tab: 'posts' }, lazy: async () => ({ default: About }) }),
+]);
+lazyRouter.push('/about');
+lazyRouter.push('/user/$id', { params: { id: '1' }, search: { tab: 'likes' } });
+// @ts-expect-error The path still names its parameters.
+lazyRouter.push('/user/$id');
+// @ts-expect-error A module without a default export is no screen.
+route('/about', { lazy: async () => ({ About }) });
+// @ts-expect-error A route needs a component or a loader.
+route('/about', {});
+
+// Both renderers give out the same `route`.
+export const bothRenderers = [
+  createRouter([octaneRoute('/', { component: () => null }), octaneRoute('/about', { lazy: async () => About })]),
+  createRouter([reactRoute('/', { component: () => null }), reactRoute('/about', { lazy: async () => About })]),
+];

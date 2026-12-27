@@ -98,7 +98,7 @@ pub struct GpuiVirtualListState {
     asked_for_items: bool,
     /// One row of each empty run near the screen that has no slot.
     runs_without_slot: Vec<u32>,
-    slot_ask: slot_need::SlotAsk,
+    slot_need: bake_core::list_slot_need::SlotNeed,
     initialized_sticky: bool,
     /// The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list. That
     /// ends when the reader scrolls, and when rows came or went between the row there and the one that
@@ -169,7 +169,7 @@ impl GpuiVirtualListState {
             asks_for_items: false,
             asked_for_items: false,
             runs_without_slot: Vec::new(),
-            slot_ask: Default::default(),
+            slot_need: Default::default(),
             initialized_sticky: false,
             holds_top: false,
             goal: Goal::None,

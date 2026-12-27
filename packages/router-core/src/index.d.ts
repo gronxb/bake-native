@@ -55,11 +55,24 @@ type Group<Name extends string = string, Routes extends Entries = Entries> = {
   readonly __bnGroup: { readonly routes: Routes };
 };
 
+type RouteOptions<Path extends `/${string}`, Query extends Search> = Pick<
+  BakeRouteOptions<Path>,
+  'defaultParams' | 'default' | 'bake'
+> & { defaultSearch?: Query };
+type RouteComponent<Path extends string, Query extends Search> = (props: RouteProps<Path, Query>) => unknown;
+type RouteModule<Path extends string, Query extends Search> =
+  | RouteComponent<Path, Query>
+  | { readonly default: RouteComponent<Path, Query> };
+
 export function route<Path extends `/${string}`, Query extends Search = Record<string, never>>(
   path: Path,
-  options: Pick<BakeRouteOptions<Path>, 'defaultParams' | 'default' | 'bake'> & {
-    component: (props: RouteProps<Path, Query>) => unknown;
-    defaultSearch?: Query;
+  options: RouteOptions<Path, Query> & { component: RouteComponent<Path, Query> },
+): Route<Path, NoInfer<Query>>;
+/** A route whose file is loaded when it opens: `lazy: () => import('./About')`. */
+export function route<Path extends `/${string}`, Query extends Search = Record<string, never>>(
+  path: Path,
+  options: RouteOptions<Path, Query> & {
+    lazy: () => RouteModule<Path, Query> | Promise<RouteModule<Path, Query>>;
   },
 ): Route<Path, NoInfer<Query>>;
 

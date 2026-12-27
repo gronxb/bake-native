@@ -1,10 +1,10 @@
 import type { ReactElement } from 'react';
-import type { BakeRouteOptions } from '@bake-native/core';
-import type { RouterState, Router, RouteProps, route as defineRoute } from '@bake-native/router-core';
+import type { RouterState, Router } from '@bake-native/router-core';
 
 export {
   createRouter,
   group,
+  route,
   tab,
   tabs,
   setScreenGroup,
@@ -30,22 +30,6 @@ export {
   type UntimedScreenTransitionContext,
   type ZoomScreenTransitionContext,
 } from '@bake-native/router-core';
-type LazyScreen<Path extends string, Query extends Record<string, string>> = (
-  props: RouteProps<Path, Query>,
-) => unknown;
-type LazyModule<Path extends string, Query extends Record<string, string>> =
-  | LazyScreen<Path, Query>
-  | { default: LazyScreen<Path, Query> };
-
-export declare const route: typeof defineRoute & {
-  <Path extends `/${string}`, Query extends Record<string, string> = Record<string, never>>(
-    path: Path,
-    options: Pick<BakeRouteOptions<Path>, 'defaultParams' | 'default' | 'bake'> & {
-      defaultSearch?: Query;
-      lazy: () => LazyModule<Path, Query> | Promise<LazyModule<Path, Query>>;
-    },
-  ): ReturnType<typeof defineRoute<Path, Query>>;
-};
 
 export declare function RouterProvider(props: { router: Router }): ReactElement;
 /** Read the closest provider's router. Pass the app router type to check destinations and parameters. */

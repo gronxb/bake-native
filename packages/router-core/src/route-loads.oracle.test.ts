@@ -72,7 +72,7 @@ const arbitrary: fc.Arbitrary<Plan> = fc.record({
   tabbed: fc.boolean(),
   begins: of('member', 'guest'),
   loaders: fc.tuple(first, more, more, first, more, more),
-  turns: fc.array(fc.oneof(fc.array(call, { minLength: 1, maxLength: 3 }), event), { maxLength: 12 }),
+  turns: fc.array(fc.oneof(fc.array(call, { minLength: 1, maxLength: 3 }), event), { maxLength: 13 }),
 });
 
 type Options = { native?: boolean; tabbed?: boolean };
@@ -275,8 +275,9 @@ const paths = ({ tab, stacks }: Shown) => [
 const holes = ({ stacks }: Shown) => stacks.map((stack) => stack.map(([, hole]) => hole));
 const choices = (turn: Turn) => (isCalls(turn) ? turn.filter(([what]) => what === 'group').length : 0);
 
-function* reached({ native, tabbed, turns, loaders }: Plan, _: unknown, owed: Seen[]) {
+function* reached({ native, tabbed, begins, turns, loaders }: Plan, _: unknown, owed: Seen[]) {
   let chosen = 0;
+  if (groupsOf(owed[0].shown)[0] !== begins) yield 'a loader leaves';
   for (const [at, turn] of turns.entries()) {
     const [was, is] = [owed[at], owed[at + 1]];
     const moved = JSON.stringify(paths(was.shown)) !== JSON.stringify(paths(is.shown));
@@ -296,14 +297,14 @@ function* reached({ native, tabbed, turns, loaders }: Plan, _: unknown, owed: Se
     if (left && choices(turn)) yield 'another group';
     if (left && !choices(turn)) yield 'a loader leaves';
     if (choices(turn) && (chosen += choices(turn)) > 1) yield 'chosen again';
-    if (what === 'late' && (chosen || groupsOf(owed[0].shown)[0] !== groupsOf(was.shown)[0])) yield 'late answer';
+    if (what === 'late' && (chosen || groupsOf(owed[0].shown)[0] !== begins)) yield 'late answer';
     if (what === 'link' && was.drawn) yield 'away';
     if (native && !was.mounts[0]) {
       if (is.mounts[0]) yield 'mounts later';
       if (what === 'another root') yield 'lost its place';
       if (what === 'start again') yield 'started again';
     }
-    if (native && is.errors.length && !owed.at(-1)!.mounts[0]) yield 'never mounts';
+    if (native && !is.mounts[0] && !holes(is.shown).flat().includes(true)) yield 'never mounts';
   }
 }
 const histories = {
