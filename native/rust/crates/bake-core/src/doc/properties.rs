@@ -324,6 +324,10 @@ impl<H: NativeHostConfig> Doc<H> {
         let svg = n.effective_view_kind() == VIEW_KIND_SVG;
         let first_override = n.direct_opacity.is_none();
         let crosses_boundary = (n.computed.opacity < 1.0) != (clamped < 1.0);
+        // The glass in a box that was transparent has no picture yet. A commit gives it one.
+        let shows_glass = self.glasses.seen()
+            && n.computed.opacity <= glass::UNSEEN_OPACITY && clamped > glass::UNSEEN_OPACITY
+            && (!n.children.is_empty() || n.computed.backdrop_blur > 0.);
         n.direct_opacity = Some(clamped);
         n.computed.opacity = clamped;
 
@@ -334,6 +338,7 @@ impl<H: NativeHostConfig> Doc<H> {
             && n.computed.display != DISPLAY_NONE && n.computed.inherited.visibility == 0
             && !n.computed.clip_path_empty && !svg
             && !(crosses_boundary && (crate::paint_order::can_lift(n) || !n.children.is_empty()))
+            && !shows_glass
             && self.host.supports_direct_opacity()
             && let Some(vis) = n.applied.visual.as_mut()
         {

@@ -152,7 +152,9 @@ final class BackdropSnapshotTests: XCTestCase {
     }
   }
 
-  func testMotionTickRefreshesBackdropBlurForBehindAndSelfOpacityTransitions() {
+  /// The boxes here are not in a document, so no tick can ask for the picture. Which ticks do:
+  /// `testAMotionFrameDrawsAGlassAgainOnlyForWhatItShows`.
+  func testBackdropBlurFollowsTheOpacityBehindItAndItsOwn() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
     let root = BakeNativeRootView(frame: window.bounds)
     root.backgroundColor = .white
@@ -177,14 +179,14 @@ final class BackdropSnapshotTests: XCTestCase {
     root.host.refreshBackdropBlurs(in: root)
     XCTAssertNil(bakeBackdropBlurLayer(of: glass, create: false))
 
-    // Mid-transition tick: both behind and glass rise to alpha 0.5.
+    // Mid-transition: both behind and glass rise to alpha 0.5.
     behind.alpha = 0.5
     glass.alpha = 0.5
-    root.handleMotionTick(nowMs: 50)
+    root.host.refreshBackdropBlurs(in: root)
     guard let midLayer = bakeBackdropBlurLayer(of: glass, create: false),
           let midRaw = midLayer.contents
     else {
-      XCTFail("expected backdropBlurLayer to be recreated during motion tick")
+      XCTFail("expected backdropBlurLayer to be recreated in mid-transition")
       return
     }
     let midCG = midRaw as! CGImage
@@ -193,10 +195,10 @@ final class BackdropSnapshotTests: XCTestCase {
     XCTAssertGreaterThan(midRGB.r, 200)
     XCTAssertLessThan(midRGB.g, 190)
 
-    // Completion tick: both reach alpha 1.0.
+    // Completion: both reach alpha 1.0.
     behind.alpha = 1.0
     glass.alpha = 1.0
-    root.handleMotionTick(nowMs: 300)
+    root.host.refreshBackdropBlurs(in: root)
     guard let endLayer = bakeBackdropBlurLayer(of: glass, create: false),
           let endRaw = endLayer.contents
     else {
@@ -233,7 +235,7 @@ final class BackdropSnapshotTests: XCTestCase {
 
     root.host.refreshBackdropBlurs(in: root)
     toast.alpha = 1
-    root.handleMotionTick(nowMs: 250)
+    root.host.refreshBackdropBlurs(in: root)
 
     XCTAssertFalse(toast.isHidden)
     XCTAssertEqual(toast.alpha, 1.0, accuracy: 0.01)

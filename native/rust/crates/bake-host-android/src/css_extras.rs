@@ -173,6 +173,9 @@ unsafe fn sync_backdrop_blur(
             }
         }
     }
+    if radius_dp > 0. && bake_core::doc::in_unseen_box(n) {
+        radius_dp = 0.;
+    }
     let bits = radius_dp.to_bits();
     {
         let cache = inst.backdrop_blur_cache.borrow();

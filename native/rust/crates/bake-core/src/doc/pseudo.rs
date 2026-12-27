@@ -97,6 +97,7 @@ impl DocCore {
         }
 
         if children_changed {
+            self.glasses.recount();
             (*node).dirty |= DIRTY_CHILDREN | DIRTY_LAYOUT;
             self.layout_state.invalidate();
         }
