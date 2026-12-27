@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { type NativeCapabilities, nativeDefines, newMembersDefine } from '../src/build-bundle.ts';
+import { resolveAppPackageConfig } from '../src/package.ts';
 
 const SINCE = vi.hoisted(() => ({
   ios: { Linking: ['openTomorrow'], Share: ['shareTwice'] },
@@ -30,6 +31,7 @@ function app(files: Record<string, string> = {}): string {
   }
   return root;
 }
+const PACKAGED = JSON.stringify({ name: 'probe', bakenative: { package: { name: 'Probe' } } });
 const define = (target: string, root: string) => newMembersDefine(target, { root }, SINCE);
 
 test('the bundle carries the later members of its own target', () => {
@@ -49,16 +51,46 @@ test("the app's own copy of a module counts on the targets that it is written fo
   expect(define('android', root)).toEqual({ __BAKE_NEW_MEMBERS__: JSON.stringify(SINCE.android) });
 });
 
-test('a module that the host app is said to bring counts too', () => {
-  const schema = JSON.stringify({ modules: [{ name: 'Linking', methods: [] }] });
-  const config = JSON.stringify({ name: 'probe', bakenative: { package: { name: 'Probe' } } });
-  const root = app({ 'package.json': config, 'native-modules.json': schema });
-  expect(define('android', root)).toEqual({});
+/** native-modules.json: what the app says that its host brings. */
+const written = (...members: string[]) =>
+  JSON.stringify({
+    version: 1,
+    modules: [{ name: 'Linking', members: members.map((name) => ({ kind: 'function', name })) }],
+  });
+
+test('a member that the host app is said to bring is not taken away, with and without a package entry', () => {
+  const later = { __BAKE_NEW_MEMBERS__: JSON.stringify(SINCE.android) };
+  for (const config of ['{"name":"probe"}', PACKAGED]) {
+    const root = app({ 'package.json': config, 'native-modules.json': written('openURL', 'openTomorrow') });
+    expect(define('android', root), config).toEqual({});
+    expect(define('ios', root), config).toEqual({ __BAKE_NEW_MEMBERS__: '{"Share":["shareTwice"]}' });
+    // The same module without the method: the host does not have it.
+    const old = app({ 'package.json': config, 'native-modules.json': written('openURL') });
+    expect(define('android', old), config).toEqual(later);
+  }
+});
+
+test('`bake package` and both kinds of `bake dev` bundle ask the same file', () => {
+  const root = app({ 'native-modules.json': written('openTomorrow') });
+  const packages = { appPackages: { android: resolveAppPackageConfig(root) } };
+  for (const opts of [{ root }, { root, ...packages }])
+    for (const hmr of [false, true])
+      expect(nativeDefines('android', opts, {} as NativeCapabilities, false, hmr)).not.toHaveProperty(
+        '__BAKE_NEW_MEMBERS__',
+      );
+});
+
+test('a native view does not own the name of a module', () => {
+  const root = app({
+    'native/linking/Linking.native.ts':
+      "import { NativeView } from '@bake-native/core';\nexport interface Linking extends NativeView { title: string }\n",
+    'native/linking/Linking.swift': 'final class Linking: LinkingSpec {}\n',
+  });
+  expect(define('ios', root)).toEqual({ __BAKE_NEW_MEMBERS__: JSON.stringify(SINCE.ios) });
 });
 
 const SPEC =
   "import { NativeModule } from '@bake-native/core';\nexport interface Linking extends NativeModule { openShop(): void }\n";
-const PACKAGED = JSON.stringify({ name: 'probe', bakenative: { package: { name: 'Probe' } } });
 
 test('a module for Android alone takes no name from iOS in an app that is a package', () => {
   const root = app({

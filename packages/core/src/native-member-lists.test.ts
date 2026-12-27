@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
 const g = globalThis as any;
-const NAMES = ['__bn', '__bnAllowedModules', '__bnAllowedMethods', '__BAKE_NEW_MEMBERS__'];
+const NAMES = ['__bn', '__bnAllowedModules', '__bnAllowedMethods', '__bnFailedConstants', '__BAKE_NEW_MEMBERS__'];
 let before: Record<string, unknown>;
 beforeEach(() => {
   before = Object.fromEntries(NAMES.map((name) => [name, g[name]]));
@@ -25,7 +25,8 @@ async function on(lists?: Record<string, string[]>, later?: Record<string, strin
   if (later) g.__BAKE_NEW_MEMBERS__ = later;
   else delete g.__BAKE_NEW_MEMBERS__;
   const core = await import(/* @vite-ignore */ new URL(`./native.js?members-${copies++}`, import.meta.url).href);
-  return { has: core.hasNative, linking: core.NativeModuleRegistry.get('Linking') };
+  const registry = core.NativeModuleRegistry;
+  return { has: core.hasNative, registry, linking: registry.get('Linking') };
 }
 const LATER = { Linking: ['openTomorrow'] };
 
@@ -61,4 +62,24 @@ test('a bundle without later members, as every one today, answers as before', as
   const { has } = await on();
   expect(has('Linking.openTomorrow')).toBe(true);
   expect(has('Missing.open')).toBe(false);
+});
+
+/** `currency` threw when the app registered Shop, so the host throws that error again when it is read. */
+test('the error for a missing name reads no constant and makes no method', async () => {
+  const { registry } = await on({ Linking: ['openURL'], Shop: ['currency', 'open'] });
+  const asked: string[] = [];
+  g.__bnFailedConstants = { Shop: ['currency'] };
+  g.__bn.invokeModule = (module: string, member: string) => {
+    asked.push(`${module}.${member}`);
+    throw Object.assign(new Error('no currency'), { code: 'E_CURRENCY' });
+  };
+  const shop = registry.getEnforcing('Shop');
+  expect(() => shop.missing()).toThrow(
+    expect.objectContaining({
+      code: 'E_UNKNOWN_FUNCTION',
+      message: 'native.Shop has no member "missing" (has: currency, open)',
+    }),
+  );
+  expect(asked).toEqual([]);
+  expect(() => shop.currency).toThrow(expect.objectContaining({ code: 'E_CURRENCY' }));
 });
