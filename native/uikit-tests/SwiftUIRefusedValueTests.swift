@@ -158,17 +158,58 @@ final class SwiftUIRefusedValueTests: XCTestCase {
     XCTAssertNil(try shown(older, "picker", "selection"), "an older bundle leaves the key out for no choice")
   }
 
+  /// Moves the switch to off as a finger does. These tests run without an app, and `sendActions(for:)` reaches a target with
+  /// a selector, as SwiftUI's is, only through one. So this calls what the switch has registered.
+  private func turnOff(_ control: UISwitch) -> [String] {
+    control.setOn(false, animated: false)
+    var called: [String] = []
+    control.enumerateEventHandlers { action, targetAction, event, _ in
+      guard event.contains(.valueChanged) else { return }
+      if let action {
+        action.performWithSender(control, target: nil)
+        called.append("action")
+      } else if let (target, selector) = targetAction, let target {
+        _ = (target as AnyObject).perform(selector, with: control, with: nil)
+        called.append("\(type(of: target)) \(selector)")
+      }
+    }
+    return called
+  }
+
+  /// Ends when the main run loop has drawn what has changed: just before it sleeps, after SwiftUI and Core Animation.
+  private func waitForDrawing() {
+    let drawn = expectation(description: "the run loop has drawn")
+    let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, .max) { _, _ in
+      drawn.fulfill()
+    }
+    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    wait(for: [drawn], timeout: 5)
+  }
+
   func testTheSwitchOnTheScreenGoesBack() throws {
     let host = open()
     func find(_ view: UIView) -> UISwitch? { (view as? UISwitch) ?? view.subviews.lazy.compactMap(find).first }
     let control = try XCTUnwrap(find(host), "SwiftUI draws a Toggle as a UISwitch")
     XCTAssertTrue(control.isOn)
-    control.setOn(false, animated: false)
-    control.sendActions(for: .valueChanged)
-    XCTAssertEqual(sent.map(\.key), ["isOn"], "SwiftUI heard the switch")
-    host.applyPayload(tree(answered: sent.last?.change ?? 1))
-    for _ in 0..<30 where !control.isOn { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
-    XCTAssertTrue(control.isOn, "the switch shows what the app says")
+    let listen = host.onSwiftUIEvent
+
+    for inTheSameTurn in [true, false] {
+      sent = []
+      host.onSwiftUIEvent = { [weak self, weak host] id, type, envelope in
+        listen?(id, type, envelope)
+        guard inTheSameTurn, let self, let host else { return }
+        host.applyPayload(self.tree(answered: self.sent.last?.change ?? 1))
+      }
+      let called = turnOff(control)
+      XCTAssertEqual(sent.map(\.key), ["isOn"], "SwiftUI heard the switch, which called \(called)")
+      if !inTheSameTurn {
+        waitForDrawing()
+        XCTAssertFalse(control.isOn, "the tapped value shows until the app answers")
+        host.applyPayload(tree(answered: sent.last?.change ?? 2))
+      }
+      for _ in 0..<30 where !control.isOn { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+      XCTAssertTrue(control.isOn, "the switch shows what the app says, answered in the same turn: \(inTheSameTurn)")
+    }
   }
 }
 #endif
