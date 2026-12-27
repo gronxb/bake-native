@@ -108,13 +108,23 @@ Keep the shipped package for [update compatibility checks](/docs/guides/updates)
 ## Register native modules in the host [#register-modules]
 
 If the feature has its own modules in `native/<name>`, the host team compiles each one together with its [generated contract](/docs/reference/native-module-specs#generate-a-contract).
-Only `bake package ios` can compile Swift modules in. Put their iOS code in a folder of its own and name it as `modules`:
+
+Only `bake package ios` can compile Swift modules in. Leave a module that uses a third-party SDK to the host.
+Copy their iOS Swift files, but not `*.mac.swift` or the generated contracts, into one folder and name it as `modules`:
 
 ```json title="package.json"
-"bakenative": {
-  "package": { "modules": "native/ios" }
+{
+  "bakenative": {
+    "package": {
+      "name": "Checkout",
+      "id": "com.example.checkout",
+      "modules": "native/ios" // [!code ++]
+    }
+  }
 }
 ```
+
+Keep the originals in `native/<name>`: without them the iOS build can stop, because the module has no iOS implementation. Copy them again after each change.
 
 In both cases the host registers every module in `configure`, which runs before the bundle loads:
 
@@ -141,11 +151,12 @@ setContentView(root)
 </Tabs>
 
 No package holds the views you add with `bake add` or `bake view new`. The host [registers each view](/docs/reference/native-module-specs#host-registration) too.
+An Android package does not hold the views in `native/views` either, and the command does not say so.
 
 Register every module and view before you ship the host, because an update cannot add it.
 For an `ios` or `android` package, `bake release check` counts these modules as present. It can pass although the host has no such module.
 
-From the next release, the command warns and names the modules it does not include. Version 0.13.0 leaves them out without a message.
+From the next release, `bake package` warns and names the modules it does not include. Version 0.13.0 leaves them out without a message.
 
 ## Find the Android runtime [#android-aar]
 
