@@ -404,6 +404,19 @@ mod tests {
         }
     }
 
+    /// The kept letters and the sign may be this much wider than the box here: `PROBE_SLACK`, 0.05 px. iOS allows 0.01 px
+    /// and Android nothing on its grid of 1/64 px, so at 2/64 px too much only this host keeps the letter.
+    #[test]
+    fn letters_and_the_sign_may_pass_the_box_by_the_slack() {
+        // "a" and the sign are 10 wide, and "b" is wider by `more`.
+        for (steps, kept) in [(0, "aaaaaaaab"), (2, "aaaaaaaab"), (3, "aaaaaaaab"), (4, "aaaaaaaa")] {
+            let more = steps as f32 / 64.0;
+            let measure = |s: &str| s.chars().map(|c| if c == 'b' { 10.0 + more } else { 10.0 }).sum::<f32>();
+            let out = wrap_text_lines_styled("aaaaaaaabaa", 100.0, 1, true, false, true, 0, measure);
+            assert_eq!(out, vec![(kept.to_owned(), true)], "100 px and {steps}/64");
+        }
+    }
+
     #[test]
     fn word_break_break_all_packs_next_word_prefix_onto_current_line() {
         let measure = |s: &str| (s.chars().count() as f32) * 10.0;
