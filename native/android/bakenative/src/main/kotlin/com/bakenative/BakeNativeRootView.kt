@@ -151,6 +151,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var savedWindowChrome: SavedWindowChromeState? = null
     internal var lastSyncedWindowChromeBg: Int = 0
     internal var lastSyncedBarColor: Int = 0
+    internal var lastSyncedNavigationBarColor: Int = 0
     internal var lastSyncedPageBg: Int = 0
     internal var hermesStarted = false
     internal var hermesStarting = false
@@ -159,6 +160,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     internal val mainHandler = Handler(Looper.getMainLooper())
     internal var imeBottomInsetPx: Int = 0
+        set(value) {
+            val changed = (field > 0) != (value > 0)
+            field = value
+            if (changed) refreshTabBarStrip()
+        }
     internal val tapTouchSlopPx: Int = ViewConfiguration.get(context).scaledTouchSlop
     internal var measuredContentHeightDp: Float = 0f
     internal var destroying = false
@@ -345,6 +351,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             if (nativeHandle != 0L) {
                 syncEnvironmentFromContext()
                 nativeSetExternalChrome(nativeHandle, !fitsContent, !fitsContent)
+                nativeSetWrapsContent(nativeHandle, fitsContent)
             }
         }
     }
@@ -607,6 +614,10 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeReset(handle: Long)
     @PublishedApi internal external fun nativeSetScrollOffset(handle: Long, nodePtr: Long, x: Float, y: Float)
     @PublishedApi internal external fun nativeScrollLimit(handle: Long, nodePtr: Long, horizontal: Boolean): Float
+    @PublishedApi internal external fun nativeListEmptyRows(
+        runs: IntArray, tops: FloatArray, runCount: Int, marked: IntArray, markedCount: Int,
+        offset: Float, viewport: Float, maxScroll: Float, inverted: Boolean, limit: Int, out: IntArray,
+    ): Int
     @PublishedApi internal external fun nativeSetListSlotRow(handle: Long, listNodePtr: Long, slotIndex: Int, row: Int)
     @PublishedApi internal external fun nativeSetListSlotLayout(handle: Long, listNodePtr: Long, slotIndex: Int, row: Int, xDp: Float, yDp: Float)
     @PublishedApi internal external fun nativeSetListContentSize(handle: Long, listNodePtr: Long, widthDp: Float, heightDp: Float)
@@ -631,6 +642,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?
     @PublishedApi internal external fun nativeSetExternalChrome(handle: Long, externalHeader: Boolean, externalTabBar: Boolean)
+    @PublishedApi internal external fun nativeSetWrapsContent(handle: Long, wraps: Boolean)
     @PublishedApi internal external fun nativeSetRootScrollOffset(handle: Long, xDp: Float, yDp: Float)
     @PublishedApi internal external fun nativeSetScreen(handle: Long, screen: String?)
     @PublishedApi internal external fun nativeSetScreenGroup(handle: Long, group: String?)

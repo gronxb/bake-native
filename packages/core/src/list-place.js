@@ -23,12 +23,13 @@ export function rowsChangeBetween(edits, upper, kept) {
 
 /**
  * The first visible row that is still there, as `[old index, new index]`, or null. The old rows
- * `first` to `last` are visible. A list that starts at its last row (`stickyToBottom`) looks from there.
+ * `first` to `last` are in view, and one that `isEmpty` is not visible. A list that starts at its last row
+ * (`stickyToBottom`) looks from there.
  */
-export function rowThatStays(edits, first, last, fromLastRow = false) {
+export function rowThatStays(edits, first, last, fromLastRow = false, isEmpty = () => false) {
   for (let n = 0; n <= last - first; n++) {
     const row = fromLastRow ? last - n : first + n;
-    const now = rowAfterEdits(edits, row);
+    const now = isEmpty(row) ? -1 : rowAfterEdits(edits, row);
     if (now >= 0) return [row, now];
   }
   return null;

@@ -257,6 +257,10 @@ pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack,
 /// The `order` that counts for painting. A box out of the flow is painted as with `order: 0`
 /// (CSS Display 3 §3).
 pub(crate) fn paint_order_value(node: &Node) -> i32 {
+    // What the page paints itself lies below its children.
+    if node.page_box().is_some() {
+        return i32::MIN;
+    }
     if matches!(node.computed.position, POSITION_ABSOLUTE | POSITION_FIXED) { 0 } else { node.computed.order }
 }
 

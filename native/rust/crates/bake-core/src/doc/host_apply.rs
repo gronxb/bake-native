@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::PlacedFrom;
 
 impl DocCore {
     /// The size and insets of the scrollport of a sticky box in `parent`, and the place in it of the
@@ -158,7 +159,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if !layout_ran && let Some(width) = text_width {
                 raw.w = width;
             }
-            let mut offset = offset_in_parent(node, from_block, is_top_layer, grid);
+            let mut offset = offset_in_parent(node, from_block, self.page_offset_of(node, is_top_layer), is_top_layer, grid);
             if !(*node).parent.is_null()
                 && (*(*node).parent).is_root
                 && (*node).computed.position != POSITION_FIXED
@@ -232,6 +233,7 @@ impl<H: NativeHostConfig> Doc<H> {
         // switching from INPUT -> CONTROL, or CSS `overflow: auto` switching VIEW -> SCROLL).
         let args = host_values::view_args((*node).kind, vk, (*node).control.as_ref(), (*node).custom_type_id());
         let mut recreated_view = false;
+        let mut new_view = false;
         if !(*node).is_root
             && !(*node).view.is_null()
             && ((*node).applied.view_kind.is_some_and(|prev_vk| prev_vk != vk)
@@ -268,6 +270,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 (*node).host_view_args = Some(args);
                 // A first view still needs its frame when it opens at zero size.
                 (*node).applied.snapped_frame = None;
+                new_view = true;
                 stats.host_calls += 1;
             }
             (*node).applied.view_kind = Some(vk);
@@ -495,6 +498,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 eff_handlers |= crate::style_keys::HANDLER_KEYBOARD_SCROLL;
             }
             eff_handlers &= !crate::style_keys::HANDLER_BUTTON;
+            if vk == VIEW_KIND_SCROLL && (*node).holds_scroll() {
+                eff_handlers |= crate::style_keys::HOST_SCROLL_HELD;
+            }
             if (dirty & (DIRTY_HANDLERS | DIRTY_STYLE | DIRTY_VISUAL)) != 0
                 || (*node).applied.handlers != Some(eff_handlers)
             {
@@ -558,7 +564,13 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
 
+        let hidden = hidden || (*node).is_root && self.layout.page_hidden();
         if hidden || (*node).paragraph.is_some() {
+            if (*node).is_root {
+                for idx in 0..(*node).children.len() {
+                    stats.host_calls += self.detach_view(*(*node).children.as_ptr().add(idx));
+                }
+            }
             self.clear_skipped_children(node, hidden, stats);
             (*node).dirty = 0;
             return;
@@ -568,7 +580,11 @@ impl<H: NativeHostConfig> Doc<H> {
         // using the scrollable content extent as the sticky limit box so sticky headers/labels remain
         // stuck across the full scrollable range (not clipped to the viewport box).
         let (child_scroll_origin, child_parent_in_scroll) =
-            if (*node).is_root || matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
+            if (*node).is_root {
+                let mut page = self.layout.page_frame(PlacedFrom::Flow, (self.viewport_w, self.viewport_h));
+                page.x += self.root_rtl_shift;
+                ((0.0, 0.0), page)
+            } else if matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
                 let (content_w, content_h) = self.layout.scrollable_size((*node).layout_id);
                 (
                     (0.0, 0.0),
@@ -606,7 +622,9 @@ impl<H: NativeHostConfig> Doc<H> {
         self.attach_host_children(node, stats);
         // The children have their new places, so the host knows its content too.
         if layout_ran && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
-            self.limit_scroll(node);
+            self.limit_scroll(node, new_view);
+        } else if new_view && vk == VIEW_KIND_SCROLL {
+            self.tell_scroll_range(node, None);
         }
         // A new view stands at 0. Nobody scrolled, so this is no `scroll` event.
         if recreated_view

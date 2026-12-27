@@ -152,6 +152,12 @@ export declare const INNER_BUTTON: 'bakenative-button';
 export declare function defineInnerButton(): void;
 /** Whether a disabled button inside the one that hears this pointer event takes the press, on the web. */
 export declare function pressIsTaken(event: unknown): boolean;
+/** The ARIA name of a role the app wrote. */
+export declare function mapRole(role: unknown): string | undefined;
+/** The role of a View, a Text or a Pressable: the written one, or `none` with `accessible={false}`. */
+export declare function boxRole(props: object): string | undefined;
+/** Whether a Pressable with this role is no button: `none` or `presentation`. */
+export declare function hasNoRole(role: string | undefined): boolean;
 /** The press event for a click, or for the event that began the press. */
 export declare function pressEvent(event: unknown): PressEvent;
 /**
@@ -314,6 +320,8 @@ export interface ListWindow<T = unknown> {
   readonly first: number;
   /** The value of `data-bake-list-rows` on a native list. */
   readonly rows: string | undefined;
+  /** The value of `data-bake-list-changed` on a native list. */
+  readonly items: string | undefined;
   row(slot: ListSlot): number;
   key(index: number): string;
   rowChange(slot: ListSlot): number | undefined;
@@ -354,7 +362,7 @@ export declare function createMeasureRounds(list: {
   apply(row: number, key: string, height: number): boolean;
   hasRow(row: number, key: string): boolean;
 }): {
-  measure(row: number, key: string, height: number): void;
+  measure(row: number, key: string, node: Pick<Element, 'getBoundingClientRect' | 'getClientRects'>): void;
   rendered(): void;
   stop(): void;
 };

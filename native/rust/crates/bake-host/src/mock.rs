@@ -7,13 +7,13 @@ use crate::config::NativeHostConfig;
 use crate::mock_trampolines;
 use crate::paint::PaintSpan;
 use crate::types::{
-    ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ControlPatch, CustomPayload, FocusChange, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
 
 pub use crate::mock_records::{
-    HostCall, MockViewId, MockViewState, OwnedA11y, OwnedControlPatch, OwnedCustomPayload,
+    HostCall, MockScrollRange, MockViewId, MockViewState, OwnedA11y, OwnedControlPatch, OwnedCustomPayload,
     OwnedHttpReq, OwnedImage, OwnedModuleCall, OwnedTextMeasureReq, OwnedTextRun, OwnedTextRuns,
 };
 
@@ -30,6 +30,8 @@ pub struct MockHostConfig {
     pub paint: BTreeMap<MockViewId, Vec<u32>>,
     /// Every page height, in order. Not one of `calls`, since most hosts read it themselves.
     pub page_heights: Vec<f32>,
+    /// Every range of a scroll view, in order. Not one of `calls` either.
+    pub scroll_ranges: Vec<MockScrollRange>,
     /// The size of the last full paint, and the last `flat`, which a span without items sends too.
     pub paint_spans: BTreeMap<MockViewId, PaintSpan>,
     next_id: usize,
@@ -58,6 +60,7 @@ impl MockHostConfig {
             direct_gpu_calls: 0,
             paint: BTreeMap::new(),
             page_heights: Vec::new(),
+            scroll_ranges: Vec::new(),
             paint_spans: BTreeMap::new(),
             next_id: 2,
         }
@@ -333,6 +336,10 @@ impl NativeHostConfig for MockHostConfig {
         self.page_heights.push(height);
     }
 
+    fn set_scroll_range(&mut self, view: Self::View, x: f32, y: f32) {
+        self.scroll_ranges.push(MockScrollRange { view, x, y, calls_before: self.calls.len() });
+    }
+
     fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {
         self.direct_gpu_calls += 1;
         if let Some(state) = self.views.get_mut(&view) {
@@ -392,9 +399,9 @@ impl NativeHostConfig for MockHostConfig {
         self.calls.push(HostCall::SetA11y { view, a11y: owned });
     }
 
-    fn set_focus(&mut self, view: Self::View, focused: bool) {
+    fn set_focus(&mut self, view: Self::View, focused: FocusChange) {
         if let Some(state) = self.views.get_mut(&view) {
-            state.focused = focused;
+            state.focused = focused.has_focus();
         }
         self.calls.push(HostCall::SetFocus { view, focused });
     }
