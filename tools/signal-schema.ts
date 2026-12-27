@@ -29,7 +29,7 @@ const source = [styles, tags, rust('custom_view.rs'), rust('a11y.rs')].join('\n'
 const constants = new Map<string, string>();
 const values: Record<string, number> = {};
 for (const [, name, expr] of source.matchAll(
-  /^pub const (STYLE_SCHEMA_VERSION|KIND_TABLE_VERSION|UNIT_\w+|HANDLER_\w+|VIEW_KIND_\w+|CUSTOM_TYPE_\w+|BAKE_A11Y_\w+): \w+ = (.+);/gm,
+  /^pub const (STYLE_SCHEMA_VERSION|KIND_TABLE_VERSION|UNIT_\w+|HANDLER_\w+|HOST_\w+|VIEW_KIND_\w+|CUSTOM_TYPE_\w+|BAKE_A11Y_\w+): \w+ = (.+);/gm,
 )) {
   if (name === 'UNIT_MAX') continue;
   const key = name.replace(/^BAKE_/, '');
@@ -104,7 +104,7 @@ const kt =
 // Keep the reviewed public macro names, order, padding and documentation in the header.
 const macros = new Map([...constants].filter(([name]) => !name.endsWith('_VERSION')));
 const c = readFileSync(new URL(header, root), 'utf8').replace(
-  /^(#define BAKE_((?:VIEW_KIND|CUSTOM_TYPE|UNIT|HANDLER|A11Y)_\w+)[ \t]+).*$/gm,
+  /^(#define BAKE_((?:VIEW_KIND|CUSTOM_TYPE|UNIT|HANDLER|HOST|A11Y)_\w+)[ \t]+).*$/gm,
   (_, prefix, name) => {
     const expr = macros.get(name);
     if (!expr) throw new Error(`Unknown or duplicate BAKE_${name} in ${header}`);
