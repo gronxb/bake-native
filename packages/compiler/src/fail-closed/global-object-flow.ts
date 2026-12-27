@@ -3,7 +3,17 @@
 // a property, or a read has a name that cannot be read here, nobody can say which globals are used: an `Escape`.
 import { FUNCTION_TYPES, lit, walkAst } from './ast-utils.ts';
 import { staticPropName, unwrapExpr } from './guards.ts';
-import { isBound, isFunctionText, isRead, parameter, readsRest, scopeNames } from './global-object-syntax.ts';
+import {
+  definedValues,
+  isBound,
+  isFunctionText,
+  isObjectMethod,
+  isRead,
+  parameter,
+  readsRest,
+  scopeNames,
+  textStart,
+} from './global-object-syntax.ts';
 
 /** Where the global object leaves what can be followed. */
 export interface Escape {
@@ -49,6 +59,9 @@ interface Target {
 const HARMLESS =
   /^(?:hasOwn|has|is|getPrototypeOf|isExtensible|defineProperty|defineProperties|deleteProperty|set|assign)$/;
 
+/** Functions of `Object` that define something on their first argument and return it. */
+const RETURNS_FIRST = /^(?:assign|defineProperty|defineProperties)$/;
+
 /** Names under which the global object may hold itself. */
 const ITSELF = /^(?:globalThis|self|window|global)$/;
 
@@ -67,6 +80,7 @@ export class GlobalObjectFlow {
   /** What each function returns. */
   private readonly returns = new Map<any, any[]>();
   private readonly usesThis = new Set<any>();
+  private readonly usesArguments = new Set<any>();
   private readonly answers = new Map<any, boolean>();
   private readonly canvas: boolean;
   private readonly wanted: readonly string[];
@@ -74,7 +88,7 @@ export class GlobalObjectFlow {
   /** `wanted`: the names that matter. `canvas`: whether `self` is the global object too. */
   constructor(programs: any[], wanted: Iterable<string>, canvas = false) {
     this.canvas = canvas;
-    this.wanted = [...wanted];
+    this.wanted = [...wanted, 'globalThis', 'self', 'window', 'global'];
     for (const program of programs) this.programs.push(this.read(program));
     this.handToParameters();
   }
@@ -104,13 +118,15 @@ export class GlobalObjectFlow {
     const readBy = (key: any, node: any): void => {
       const { found, all } = this.keysOf(key);
       for (const name of found) names.add(name);
-      if (!all) escapes.push({ node, how: 'computed read' });
+      if (!all || found.some((name) => this.isItself(name))) escapes.push({ node, how: 'computed read' });
     };
     for (const { sinks, stores, computed, open, calls } of this.programs) {
       for (const { expr, how } of sinks) if (this.mayBeGlobal(expr)) escapes.push({ node: expr, how });
       for (const { object, name = '', expr } of stores)
         if (this.mayBeGlobal(expr) && !(ITSELF.test(name) && this.mayBeGlobal(object)))
           escapes.push({ node: expr, how: 'property' });
+        else if (!name && this.functionsOf(expr).found.some((fn) => this.usesThis.has(fn)) && this.mayBeGlobal(object))
+          escapes.push({ node: object, how: 'this' });
       for (const { object, key, node } of computed) if (this.mayBeGlobal(object)) readBy(key, node);
       for (const fn of open)
         for (const value of this.returns.get(fn) ?? [])
@@ -142,17 +158,29 @@ export class GlobalObjectFlow {
         return visit(n.argument);
       case 'MemberExpression': {
         const name = staticPropName(n.property, n.computed);
-        const itself = name === 'globalThis' || (ITSELF.test(name ?? '') && this.stored.has(name!));
-        return itself && visit(n.object);
+        return name !== undefined && this.isItself(name) && visit(n.object);
       }
       case 'CallExpression':
       case 'NewExpression': {
         const callee = unwrapExpr(n.callee);
         if (isFunctionText(callee)) return !this.binding(callee.callee);
-        return this.target(n).found.some((fn) => any(this.returns.get(fn)));
+        const { found, builtin } = this.target(n);
+        if (builtin && callee.object.name === 'Object' && RETURNS_FIRST.test(builtin)) return visit(n.arguments[0]);
+        if (callee.type === 'MemberExpression' && staticPropName(callee.property, callee.computed) === 'valueOf')
+          return visit(callee.object);
+        return found.some((fn) => any(this.returns.get(fn)));
       }
     }
     return false;
+  }
+
+  /** Whether the global object holds itself under this name. */
+  private isItself(name: string): boolean {
+    return name === 'globalThis' || (ITSELF.test(name) && this.stored.has(name));
+  }
+
+  private readsThis({ found, all }: { found: any[]; all: boolean }): boolean {
+    return !all || found.some((fn) => this.usesThis.has(fn));
   }
 
   private binding(id: any): Binding | undefined {
@@ -236,13 +264,22 @@ export class GlobalObjectFlow {
     }
     if (from?.type === 'Identifier' && /^(?:Object|Reflect)$/.test(from.name) && !this.binding(from))
       return { found: [], all: true, args, builtin: method };
-    // `globalThis.start()` runs a function of the bundle with the global object as `this`.
+    // `globalThis.start()` runs a function of the bundle.
     const own = method !== undefined && this.stored.get(method);
-    if (own && from?.type === 'Identifier' && from.name === 'globalThis' && !this.binding(from)) {
+    if (own && this.isGlobal(from)) {
       const parts = [...own].map((value) => this.functionsOf(value));
-      return { found: parts.flatMap((p) => p.found), all: parts.every((p) => p.all), args, self: from };
+      return { found: parts.flatMap((p) => p.found), all: parts.every((p) => p.all), args };
     }
     return { found: [], all: false, args };
+  }
+
+  /** The global object as `this` of `object.method()`, where the bundle has a method of this name that reads it. */
+  private receiver(call: any): any {
+    const callee = unwrapExpr(call.callee);
+    if (call.type !== 'CallExpression' || callee?.type !== 'MemberExpression') return undefined;
+    const own = this.stored.get(staticPropName(callee.property, callee.computed) ?? '');
+    if (!own || !this.mayBeGlobal(callee.object)) return undefined;
+    return [...own].some((value) => this.readsThis(this.functionsOf(value))) ? callee.object : undefined;
   }
 
   /**
@@ -304,14 +341,16 @@ export class GlobalObjectFlow {
 
   private leaksOfCall(call: any, readBy: (key: any, node: any) => void, out: Escape[]): void {
     const { found, all, args, self, builtin } = this.target(call);
-    if (self && (!all || found.some((fn) => this.usesThis.has(fn))) && this.mayBeGlobal(self))
-      out.push({ node: self, how: 'this' });
+    const object = self ? this.readsThis({ found, all }) && this.mayBeGlobal(self) && self : this.receiver(call);
+    if (object) out.push({ node: object, how: 'this' });
     for (const [i, arg] of args.entries()) {
       const spread = arg.type === 'SpreadElement';
-      if (!spread && !builtin && all && !found.some((fn) => !parameter(fn, i) && readsRest(fn, i))) continue;
+      if (!spread && !builtin && all && !found.some((fn) => this.usesArguments.has(fn) || readsRest(fn, i))) continue;
       const expr = spread ? arg.argument : arg;
       if (!this.mayBeGlobal(expr)) continue;
       if (builtin && i === 0 && !spread) {
+        const { getters } = definedValues(call);
+        if (getters.some((getter) => this.readsThis(this.functionsOf(getter)))) out.push({ node: arg, how: 'this' });
         if (HARMLESS.test(builtin)) continue;
         if (/^(?:getOwnPropertyDescriptor|get)$/.test(builtin) && args[1] && this.mayBeGlobal(expr)) {
           readBy(args[1], call);
@@ -375,6 +414,14 @@ export class GlobalObjectFlow {
     };
     const later: (() => void)[] = [];
 
+    /** `this` and `arguments` in an arrow function are those of the function around it. */
+    const usedBy = (set: Set<any>): void => {
+      for (let i = functions.length - 1; i >= 0; i--) {
+        set.add(functions[i]);
+        if (functions[i].type !== 'ArrowFunctionExpression') break;
+      }
+    };
+
     const visit = (node: any, parent: any): void => {
       if (!node || typeof node.type !== 'string') return;
       const names = scopeNames(node);
@@ -386,15 +433,16 @@ export class GlobalObjectFlow {
       switch (node.type) {
         case 'Identifier':
           this.scopes.set(node, scope!);
+          if (node.name === 'arguments' && staticPropName(parent.property, parent.computed) !== 'length')
+            usedBy(this.usesArguments);
           break;
         case 'ThisExpression':
-          for (let i = functions.length - 1; i >= 0; i--) {
-            this.usesThis.add(functions[i]);
-            if (functions[i].type !== 'ArrowFunctionExpression') break;
-          }
+          usedBy(this.usesThis);
           break;
         case 'ReturnStatement':
           if (node.argument) this.returns.get(functions.at(-1))?.push(node.argument);
+          // A promise or an iterator hands the value on.
+          if (functions.at(-1)?.async || functions.at(-1)?.generator) sink(node.argument, 'result');
           break;
         case 'VariableDeclarator':
           if (node.init) later.push(() => write(node.id, node.init));
@@ -454,11 +502,21 @@ export class GlobalObjectFlow {
           break;
         case 'CallExpression':
         case 'NewExpression':
-          if (!isFunctionText(node)) out.calls.push(node);
+          if (isFunctionText(node)) break;
+          out.calls.push(node);
+          for (const { key, computed, value } of definedValues(node).values) store(key, computed, value ?? UNKNOWN);
+          break;
+        case 'TaggedTemplateExpression':
+          out.calls.push({
+            type: 'CallExpression',
+            callee: node.tag,
+            arguments: [UNKNOWN, ...node.quasi.expressions],
+          });
           break;
         default:
           if (!FUNCTION_TYPES.has(node.type)) break;
           this.returns.set(node, node.body.type === 'BlockStatement' ? [] : [node.body]);
+          if (node.async && node.body.type !== 'BlockStatement') sink(node.body, 'result');
           if (node.type === 'FunctionDeclaration' && node.id)
             later.push(() => before?.names.get(node.id.name)?.values.add(node));
           for (const p of node.params) if (p.type !== 'Identifier') later.push(() => write(p, null));
@@ -484,25 +542,4 @@ export class GlobalObjectFlow {
     for (const fn of out.open) for (const p of fn.params) if (p.type === 'Identifier') write(p, null);
     return out;
   }
-}
-
-/** The fixed text that a joined text starts with. */
-function textStart(n: any): string {
-  if (n.type === 'TemplateLiteral') return n.quasis[0].value.cooked ?? '';
-  if (n.type !== 'BinaryExpression' || n.operator !== '+') return '';
-  const left = unwrapExpr(n.left);
-  return String(lit(left) ?? textStart(left));
-}
-
-/** `Object.prototype.hasOwnProperty`, also from `{}`. Its functions only ask about `this`. */
-function isObjectMethod(n: any): boolean {
-  if (n?.type !== 'MemberExpression' || n.computed) return false;
-  const from = unwrapExpr(n.object);
-  if (from.type === 'ObjectExpression') return !from.properties.length;
-  return (
-    from.type === 'MemberExpression' &&
-    staticPropName(from.property, from.computed) === 'prototype' &&
-    from.object.type === 'Identifier' &&
-    from.object.name === 'Object'
-  );
 }

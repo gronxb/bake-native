@@ -1,5 +1,5 @@
 // Questions about single nodes that the flow of the global object asks (global-object-flow.ts).
-import { FUNCTION_TYPES, lit, walkAst } from './ast-utils.ts';
+import { FUNCTION_TYPES, lit } from './ast-utils.ts';
 import { blockNames, functionNames, loopNames, patternNames, switchNames } from './bindings.ts';
 import { staticPropName, unwrapExpr } from './guards.ts';
 
@@ -13,11 +13,12 @@ export function isBound(fn: any, parent: any): boolean {
   return /^(?:Call|New)Expression$/.test(p?.type) && unwrapExpr(p.callee) === fn;
 }
 
-/** A name that hands its value on: no declaration, no key, no write and no call of it. */
+/** A name that hands its value on: no declaration, no key, no write and no call of it. `fn.bind()` hands `fn` on. */
 export function isRead(id: any, parent: any): boolean {
   switch (parent?.type) {
     case 'MemberExpression':
-      return parent.computed && parent.property === id;
+      if (parent.object === id) return staticPropName(parent.property, parent.computed) === 'bind';
+      return parent.computed;
     case 'Property':
       return parent.value === id;
     case 'VariableDeclarator':
@@ -43,12 +44,43 @@ export function parameter(fn: any, index: number): any {
   return name?.type === 'Identifier' ? name : undefined;
 }
 
-/** Whether a function can reach an argument that has no plain parameter: a pattern, a rest or `arguments`. */
+/** Whether an argument goes to a pattern or a rest instead of a plain parameter. */
 export function readsRest(fn: any, index: number): boolean {
-  if (fn.params[index] || fn.params.at(-1)?.type === 'RestElement') return true;
-  let found = false;
-  walkAst(fn.body, (n) => (found ||= n.type === 'Identifier' && n.name === 'arguments'));
-  return found;
+  return !parameter(fn, index) && Boolean(fn.params[index] || fn.params.at(-1)?.type === 'RestElement');
+}
+
+interface Defined {
+  /** What `Object.defineProperty(object, key, { value })` stores. No `value`: one that cannot be read here. */
+  values: { key: any; computed: boolean; value?: any }[];
+  /** The functions that run at a read or a write, with the object as `this`. */
+  getters: any[];
+}
+
+/** What a call of `defineProperty` or `defineProperties` puts on its first argument. */
+export function definedValues(call: any): Defined {
+  const out: Defined = { values: [], getters: [] };
+  const callee = unwrapExpr(call.callee);
+  const [, second, third] = call.arguments;
+  if (callee?.type !== 'MemberExpression' || !/^(?:Object|Reflect)$/.test(callee.object.name)) return out;
+  const add = (key: any, computed: boolean, descriptor: any): void => {
+    const parts = descriptor?.type === 'ObjectExpression' ? descriptor.properties : undefined;
+    if (!parts) return void out.values.push({ key, computed });
+    for (const p of parts) {
+      const name = p.type === 'Property' ? staticPropName(p.key, p.computed) : undefined;
+      if (name === 'value') out.values.push({ key, computed, value: p.value });
+      else if (name === 'get' || name === 'set') out.getters.push(p.value);
+      else if (name === undefined) out.values.push({ key, computed });
+    }
+  };
+  switch (staticPropName(callee.property, callee.computed)) {
+    case 'defineProperty':
+      if (second) add(second, true, unwrapExpr(third));
+      break;
+    case 'defineProperties':
+      for (const p of unwrapExpr(second)?.properties ?? [])
+        if (p.type === 'Property') add(p.key, p.computed, unwrapExpr(p.value));
+  }
+  return out;
 }
 
 export function scopeNames(node: any): string[] | undefined {
@@ -80,5 +112,26 @@ export function isFunctionText(n: any): boolean {
     n.callee.name === 'Function' &&
     n.arguments.length === 1 &&
     /^\s*return\s+this\s*;?\s*$/.test(lit(n.arguments[0]) ?? '')
+  );
+}
+
+/** The fixed text that a joined text starts with. */
+export function textStart(n: any): string {
+  if (n.type === 'TemplateLiteral') return n.quasis[0].value.cooked ?? '';
+  if (n.type !== 'BinaryExpression' || n.operator !== '+') return '';
+  const left = unwrapExpr(n.left);
+  return String(lit(left) ?? textStart(left));
+}
+
+/** `Object.prototype.hasOwnProperty`, also from `{}`. Its functions only ask about `this`; `valueOf` returns it. */
+export function isObjectMethod(n: any): boolean {
+  if (n?.type !== 'MemberExpression' || n.computed || n.property.name === 'valueOf') return false;
+  const from = unwrapExpr(n.object);
+  if (from.type === 'ObjectExpression') return !from.properties.length;
+  return (
+    from.type === 'MemberExpression' &&
+    staticPropName(from.property, from.computed) === 'prototype' &&
+    from.object.type === 'Identifier' &&
+    from.object.name === 'Object'
   );
 }

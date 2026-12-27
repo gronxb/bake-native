@@ -119,6 +119,57 @@ describe('the global object that is handed on', () => {
       ALL,
     ],
     ['as `this`', '(function () { use(this.fetch); }).call(globalThis);', ALL],
+    [
+      'as `this` of a method that is called on a variable',
+      'const g = globalThis; g.load = function () { return this.fetch("/"); }; g.load();',
+      ALL,
+    ],
+    [
+      'as `this` of a method that is called on a parameter',
+      'function start(g) { g.load(); } globalThis.load = function () { this.fetch("/"); }; start(globalThis); start(client);',
+      ALL,
+    ],
+    [
+      'as `this` of a method that is defined on it',
+      "Object.defineProperty(globalThis, 'load', { value() { return this.fetch; } }); use(globalThis.load());",
+      ALL,
+    ],
+    [
+      'as `this` of a getter that is defined on it',
+      "Object.defineProperty(globalThis, 'app', { get() { return this.fetch; } }); use(globalThis.app);",
+      ALL,
+    ],
+    [
+      'as `this` of a method under a name that is known when the app runs',
+      'globalThis[name()] = function () { return this.fetch; };',
+      ALL,
+    ],
+    ['by a promise', '(async () => globalThis)().then((g) => g.fetch("/"));', ALL],
+    [
+      'by a promise of a named function',
+      'async function find() { return globalThis; } find().then((g) => g.fetch("/"));',
+      ALL,
+    ],
+    ['by a generator', 'function* find() { return globalThis; } use(find().next().value.fetch);', ALL],
+    ['by `Object.assign`', 'use(Object.assign(globalThis, { a: 1 }).fetch);', ['webFetch']],
+    [
+      'by `Object.defineProperty`',
+      "const g = Object.defineProperty(globalThis, 'a', { value: 1 }); use(g.fetch);",
+      ['webFetch'],
+    ],
+    ['by `Object.defineProperties`', 'use(Object.defineProperties(globalThis, {}).fetch);', ['webFetch']],
+    ['to a template tag', 'client.tag`${globalThis}`;', ALL],
+    [
+      'to a template tag of the bundle',
+      'function tag(_, g) { return g.fetch; } use(tag`${globalThis}`);',
+      ['webFetch'],
+    ],
+    ['by `valueOf`', 'use(globalThis.valueOf().fetch);', ['webFetch']],
+    ['by a borrowed `valueOf`', 'use(Object.prototype.valueOf.call(globalThis).fetch);', ALL],
+    ['by a bound function', 'const get = () => globalThis; const again = get.bind(null); use(again().fetch);', ALL],
+    ['to `arguments`', 'function load(g) { return arguments[0].fetch; } use(load(globalThis));', ALL],
+    ['by its own name in a list', "for (const name of ['app', 'globalThis']) use(globalThis[name].fetch);", ALL],
+    ['by `Reflect.get` of its own name', "use(Reflect.get(globalThis, 'globalThis').fetch);", ALL],
   ])('%s', (_, code, expected) => {
     expect(groups(code)).toEqual(expected);
   });
@@ -163,6 +214,23 @@ describe('the global object that is handed on', () => {
     ['a key that starts like no global of a group', 'use(globalThis[`__app_${name()}`]);'],
     ['a name that is written', 'globalThis[name()] = 1; delete globalThis[name()];'],
     ['`hasOwnProperty` of an empty object', "const has = {}.hasOwnProperty; use(has.call(globalThis, 'app'));"],
+    [
+      'a class in older syntax that is made from it',
+      'globalThis.Client = function () { this.a = 1; }; const g = globalThis; use(new globalThis.Client(), new g.Client());',
+    ],
+    [
+      'a method of the bundle that does not read `this`',
+      'const g = globalThis; g.load = function () { return 1; }; use(g.load());',
+    ],
+    [
+      '`arguments` of another function, and a count of them',
+      'function load(g) { g.app = function () { use(arguments[0]); }; if (arguments.length) use(g.app); } load(globalThis);',
+    ],
+    ['a promise of something else', 'const find = async () => globalThis.app; find().then((g) => g.fetch("/"));'],
+    [
+      'a getter that does not read `this`',
+      "Object.defineProperty(globalThis, 'app', { configurable: true, get: () => client });",
+    ],
     ['another object', 'function load(g) { return g.fetch("/"); } use(load(client));'],
   ])('counts nothing for %s', (_, code) => {
     expect(groups(code)).toEqual([]);
