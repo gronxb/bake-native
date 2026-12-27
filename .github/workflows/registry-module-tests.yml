@@ -98,6 +98,12 @@ jobs:
         if: runner.os == 'Windows'
         with:
           node-version: 24
+      # bake-host-android starts a JVM in its tests. The image's default on Windows is JDK 8, whose jvm.dll lies elsewhere.
+      - uses: actions/setup-java@v4
+        if: runner.os == 'Windows'
+        with:
+          distribution: temurin
+          java-version: 17
       - name: ninja
         if: runner.os == 'Windows'
         run: choco install ninja -y --no-progress
