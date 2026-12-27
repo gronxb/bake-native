@@ -445,9 +445,10 @@ Verify both the WPT layout suite and the Chromium layout differential before rem
 ## 21. The item lists of blocks are used again
 
 A `TaffyTree` keeps the emptied `Vec<BlockItem>`s of the blocks it has laid out (`BlockItemLists` in
-[`src/compute/block.rs`](src/compute/block.rs)). `compute_block_layout` takes one and gives it back.
-`LayoutBlockContainer::block_item_lists` hands them out; a tree without them allocates as before. A tree
-keeps at most 16 lists with room for 16 items each.
+[`src/compute/block.rs`](src/compute/block.rs)). `generate_item_list` fills one of them, and `compute_inner`
+gives it back on every way out. `LayoutBlockContainer::block_item_lists` hands them out; a tree without them
+allocates as before. A tree keeps at most 16 lists with room for 16 items each. Neither function is inlined:
+`compute_inner` is recursive, so what it holds counts for each nested block.
 
 **Why.** The page of an app is a chain of blocks: the window, `html` and `body`. Each took one heap
 allocation in every layout, so three in every commit that runs one. An item inside the recursive function
