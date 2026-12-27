@@ -138,6 +138,43 @@ fn a_rule_for_what_is_in_a_changed_box_counts_when_the_box_was_hidden() {
     assert!(wrong.is_empty(), "{} of {ran}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// The two sizes that random lists found (#1164): 9 px that are missing, so that a text does not wrap, and 9 px too many.
+#[test]
+fn a_padding_from_a_rule_for_a_changed_box_counts_when_the_box_was_hidden() {
+    const LONG: &str = "a longer text that has to wrap on a small screen";
+    const PADDED: &str = ".outer { width: 380px } .gone { display: none } .side { flex-direction: row }
+        .word { font-size: 13px } .open .word { padding-left: 9px }";
+    unsafe fn page(kind: Tag, class: &str, text: &str) -> Page {
+        let mut page = Page::new(kind, ["page", "outer", class], text);
+        page.doc.set_stylesheet("test", PADDED);
+        if kind == Tag::List { page.doc.set_style(page.outer, StyleKey::Width, 380., UNIT_POINT); }
+        commit(&mut page.doc);
+        page
+    }
+    unsafe {
+        let size = |page: &Page| {
+            let (core, host) = (page.doc.node_rect(page.words), view(&page.doc, page.words).frame.unwrap());
+            [(core.w, core.h), (host.w, host.h)]
+        };
+        let mut wrong = Vec::new();
+        for kind in [Tag::View, Tag::List] {
+            for (text, before, after) in [(LONG, "", "open"), ("last", "side open", "side")] {
+                let expected = size(&page(kind, after, text));
+                assert_ne!(size(&page(kind, before, text)), expected, "SETUP: {before:?} and {after:?} have two sizes");
+                let mut changed = page(kind, before, text);
+                changed.doc.set_class_list(changed.inner, &format!("{before} other"));
+                changed.step("hide");
+                commit(&mut changed.doc);
+                changed.doc.set_class_list(changed.inner, after);
+                changed.step("show");
+                commit(&mut changed.doc);
+                if size(&changed) != expected { wrong.push(format!("{kind:?}, {text:?}: {:?}, expected {expected:?}", size(&changed))) }
+            }
+        }
+        assert_eq!(wrong, [""; 0]);
+    }
+}
+
 /// The box that changes is not on the screen, and the one that a `:has()` rule styles is.
 #[test]
 fn a_change_in_a_hidden_box_counts_for_a_box_outside_of_it() {
