@@ -126,6 +126,8 @@ final class HostFontMetricsTests: XCTestCase {
   /// The width Chromium gives an `<input>` in Bake Parity Sans at 3x, with 8px of padding and border.
   /// From the rounded advance of 'x' the 15px field was 167.667 and the 19.07px one 213.667.
   func testDefaultFieldWidthsMatchChromium() throws {
+    // The default font of this class is the same file, and would hide that the field's own family is not used.
+    BakeFontRegistry.setDefaultFamily(nil)
     BakeBundleFonts.use(try loadFontManifest([("Probe", "400")]))
     defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     let root = BakeNativeRootView(frame: .zero)
@@ -139,7 +141,7 @@ final class HostFontMetricsTests: XCTestCase {
     ]
     let rules = chromium.enumerated().map { ".f\($0.offset) { font-size:\($0.element.0)px }" }
     let css = "bake-container { display:flex; flex-direction:column; align-items:flex-start } "
-      + "bake-textinput { font-family:Probe } " + rules.joined(separator: " ")
+      + "input { font-family:Probe } " + rules.joined(separator: " ")
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
     let column = try XCTUnwrap(bake_native_node_create(doc, 0))
     bake_native_node_insert(bake_native_doc_root(doc), column, nil)
