@@ -521,7 +521,7 @@ pub unsafe extern "C" fn bake_native_list_slot_need(
 ) -> usize {
     let laid_out = (0..count).map(|i| LaidOutRow::from_facts(*laid_out.add(2 * i), *laid_out.add(2 * i + 1)));
     let closed = (0..closed_count).map(|i| *closed.add(i));
-    let mut need = SlotNeed { asked, ..SlotNeed::default() };
+    let mut need = SlotNeed::after(asked);
     let asks = need.ask(laid_out, closed, short_runs, slots, || true);
     for (i, &(slot, row)) in asks.iter().enumerate() {
         *out_asks.add(2 * i) = slot;

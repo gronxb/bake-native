@@ -24,7 +24,7 @@ pub extern "system" fn Java_com_bakenative_BakeListSlotNeedRule_nativeAsk<'local
         env.get_int_array_region(&closed, 0, &mut runs)?;
         let rows = rows.chunks_exact(2).map(|row| LaidOutRow::from_facts(row[0] as u32, row[1] as u32));
         let runs = runs.iter().map(|&row| row as u32);
-        let mut need = SlotNeed { asked: asked.max(0) as usize, ..SlotNeed::default() };
+        let mut need = SlotNeed::after(asked.max(0) as usize);
         let asks = need.ask(rows, runs, short.max(0) as usize, slots.max(0) as usize, || true);
         let asks: Vec<jint> = asks.iter().flat_map(|&(slot, row)| [slot as jint, row as jint]).collect();
         let out = env.new_int_array(asks.len() as jint)?;
