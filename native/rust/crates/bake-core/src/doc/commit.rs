@@ -6,7 +6,7 @@ impl DocCore {
     unsafe fn prepare_commit(&mut self, w: f32, h: f32, stats: &mut CommitStats) -> bool {
         // A host can also write `dpr` alone, as the desktop host does when its window goes to another screen.
         if let Some(old_pixel) = self.layout.set_scale(self.dpr) {
-            self.drop_old_scale(old_pixel);
+            self.drop_old_scale(old_pixel.min(1.0 / self.dpr));
             self.clear_measurements();
             self.css.set_environment(w, h, self.dark_mode, self.dpr);
             self.mark_all_dirty();
