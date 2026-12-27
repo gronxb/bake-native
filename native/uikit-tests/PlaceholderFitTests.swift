@@ -7,6 +7,10 @@ import XCTest
 /// A placeholder that is wider than its field keeps its font size and is cut at the content box, as in Chromium 159: at
 /// `font-size: 31.0588px` a text 251.9px wide in a box 234.9px wide is drawn at 31.0588px. The part that a narrow field
 /// shows is therefore the start of what a wide field shows, pixel by pixel.
+///
+/// Measured on iOS 27.2 (iPhone 18 Pro), the `minimumScaleFactor` of the label in which UIKit draws a placeholder: 1.0
+/// at 14 points, 0.875 at 16 and 0.4507579 at 31.0588, the same in boxes 174 and 374 points wide and 26 to 52 high.
+/// `adjustsFontSizeToFitWidth` was false in all of them. Other sizes were not measured.
 @MainActor
 final class PlaceholderFitTests: XCTestCase {
   private static let height: CGFloat = 60, inset: CGFloat = 13, wide: CGFloat = 400
