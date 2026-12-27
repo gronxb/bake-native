@@ -555,15 +555,15 @@ fn probe_an_overflowing_margin() {
                 let inner = add(&mut doc, scroll, Tag::View, kid);
                 doc.commit(400., 800.);
                 if let Some((scale, rtl)) = then {
-                    let end = (*scroll).scroll_limit.0;
+                    let end = doc.scroll_left_end(scroll);
                     doc.set_scroll_offset(scroll, end + 30., 0.);
                     doc.set_environment(false, scale, rtl, "ar");
                     doc.commit(400., 800.);
                 }
                 println!(
-                    "PROBE {name}, {first:?} then {then:?}: around {:?} box {:?} kid {:?} metrics {:?} far end {} limit {:?} offset {} kind {}",
+                    "PROBE {name}, {first:?} then {then:?}: around {:?} box {:?} kid {:?} metrics {:?} far end {} offset {} kind {}",
                     doc.node_rect(around), doc.node_rect(scroll), doc.node_rect(inner), doc.node_scroll_metrics(scroll),
-                    doc.scroll_left_end(scroll), (*scroll).scroll_limit, (*scroll).scroll_x, (*scroll).effective_view_kind(),
+                    doc.scroll_left_end(scroll), (*scroll).scroll_x, (*scroll).effective_view_kind(),
                 );
             }
         }
