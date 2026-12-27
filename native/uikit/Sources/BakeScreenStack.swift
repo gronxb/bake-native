@@ -47,8 +47,8 @@ final class BakePageController: UIViewController {
   private var rootWasUnder = false
   /// The host has its bar again. UIKit can still name this page as the top until it is gone.
   private var gaveBarBack = false
-  /// A page of the host covers this one, which is still in the list. The bar is as this page left it.
-  private var isUnderHostPage = false
+  /// A page of the host slides in over this one or in its place; UIKit does not say which until the end.
+  private var mayBeReplaced = false
   /// The bar came with the transition that shows this page.
   private var barSlidIn = false
   /// How often this page was laid out once more under its bar. For tests.
@@ -180,7 +180,7 @@ final class BakePageController: UIViewController {
     super.viewWillAppear(animated)
     view.accessibilityElementsHidden = false
     gaveBarBack = false
-    isUnderHostPage = false
+    mayBeReplaced = false
     root?.readHostBarAgain()
     syncHeader()
     updateBar(animated: animated)
@@ -201,7 +201,14 @@ final class BakePageController: UIViewController {
     let coming = nav.transitionCoordinator?.viewController(forKey: .to).flatMap { $0.navigationController === nav ? $0 : nil }
     let front = coming ?? (nav.topViewController === self ? nil : nav.topViewController)
     let exit = pageExit(from: nav, to: front)
-    isUnderHostPage = exit == .covered && front != nil && !(front is BakePageController)
+    if exit == .covered, front != nil, !(front is BakePageController), let transition = nav.transitionCoordinator {
+      mayBeReplaced = true
+      // A page that is replaced leaves its controller as the transition ends. One that stays was only covered, and the
+      // bar is the host's from then on.
+      transition.animate(alongsideTransition: nil) { [weak self] _ in
+        DispatchQueue.main.async { self?.mayBeReplaced = false }
+      }
+    }
     guard exit != .covered else { return }
     if case .toHost(let rootStays) = exit {
       gaveBarBack = true
@@ -216,8 +223,8 @@ final class BakePageController: UIViewController {
   /// it itself, and without it the user could have no way back.
   private func giveBarBackLate(in nav: UINavigationController) {
     let front = nav.viewControllers.last { $0 !== self }
-    guard isUnderHostPage, let barWithoutHeader, let barBefore, let front, !(front is BakePageController) else { return }
-    isUnderHostPage = false
+    guard mayBeReplaced, let barWithoutHeader, let barBefore, let front, !(front is BakePageController) else { return }
+    mayBeReplaced = false
     let host = root?.hostViewController().map(nav.viewControllers.contains) == true ? barBefore : barWithoutHeader
     let bar = nav.navigationBar
     if BakeHostBar.pageTint(of: bar) != nil { BakeHostBar.setTint(host.tint, on: bar) }
