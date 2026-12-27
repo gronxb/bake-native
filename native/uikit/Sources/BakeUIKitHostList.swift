@@ -68,12 +68,16 @@ extension BakeUIKitHost {
     }
 
     let liveLists = trackedLists.allObjects
-    let forLists = listCommands(of: liveLists)
+    var forLists = listCommands(of: liveLists)
 
     // A list limits its offset, moves and reports only at `endCommit`, when it has all parts of the commit.
     for list in liveLists {
       let id = ObjectIdentifier(list)
       if list.isDynamicHeight || forLists[id]?.rows != nil || pendingListConfigs[id] != nil { list.beginCommit() }
+      if list.metrics.inCommit, let wish = takeWish(of: id, &forLists) {
+        list.wish = wish
+        didWork = true
+      }
     }
     // First: the offset stays for the new padding, and heights and rows count with it.
     for entry in pendingListConfigs.values { entry.box.list?.setEdges(entry.edges) }
@@ -144,6 +148,20 @@ extension BakeUIKitHost {
     }
 
     return didWork
+  }
+
+  /// The scroll of the app that ends with the commit of its list. An animated one starts after it.
+  private func takeWish(of id: ObjectIdentifier, _ commands: inout [ObjectIdentifier: ListCommands]) -> BakeListWish? {
+    if let scroll = commands[id]?.scroll {
+      if scroll.animated { return nil }
+      commands[id]?.scroll = nil
+      // The offset came before it.
+      pendingListScrollTos.removeValue(forKey: id)
+      return BakeListWish(place: scroll.place)
+    }
+    guard let entry = pendingListScrollTos[id], !entry.animated else { return nil }
+    pendingListScrollTos.removeValue(forKey: id)
+    return BakeListWish(place: .offset, offset: entry.offset)
   }
 
   /// What this commit tells a list to do.

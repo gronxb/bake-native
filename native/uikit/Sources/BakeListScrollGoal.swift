@@ -61,6 +61,13 @@ internal struct BakeListScrollGoal {
   }
 }
 
+/// A scroll that the app asks for in a commit. Only the end of the commit knows where that is.
+internal struct BakeListWish {
+  let place: BakeListScrollGoal.Place
+  /// The one of a scroll to an offset.
+  var offset: CGPoint = .zero
+}
+
 /// The rule is in the core (`list_goal.rs`), which counts a row or one of `BAKE_LIST_GOAL_*`.
 extension BakeListScrollGoal.Place {
   init(number: Int32) {

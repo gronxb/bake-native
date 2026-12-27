@@ -29,6 +29,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private var isInCellForItem: Bool = false
   private var isApplyingProgrammaticOffset: Bool = false
   let appScroll = BakeListAppScroll()
+  /// Where the app scrolls to in the open commit, without an animation.
+  var wish: BakeListWish?
   let cells = BakeListCells()
   private var reports = BakeListReports()
   var coreReports: BakeListCoreReports { cells.coreReports }
@@ -348,17 +350,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let oldHorizontal = metrics.horizontal
     let oldFlags = metrics.flags
 
-    let changed = oldCount != nextCount
-      || abs(oldH - nextH) > 0.01
-      || oldHorizontal != horizontal
-      || oldFlags != flags
-
-    guard changed else { return }
+    let orientationOrModeChanged = oldHorizontal != horizontal || oldFlags != flags || abs(oldH - nextH) > 0.01
+    guard orientationOrModeChanged || oldCount != nextCount else { return }
     if nextCount != oldCount { appScroll.rowsChanged(nil, count: nextCount, in: metrics) }
-
-    let orientationOrModeChanged = oldHorizontal != horizontal
-      || oldFlags != flags
-      || abs(oldH - nextH) > 0.01
 
     if oldFlags.contains(.dynamicHeight) != flags.contains(.dynamicHeight) {
       cells.setDynamicHeight(flags.contains(.dynamicHeight))
@@ -366,18 +360,10 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
     // Check incremental append eligibility BEFORE mutating configuredItemCount, because
     // `numberOfItems(inSection: 0)` reflects UICollectionView's cached item count.
-    let canIncrementalAppend = hasPerformedInitialLoad
-      && !needsReload
-      && !isInLayoutPass
-      && !cells.slots.isEmpty
-      && bounds.width > 0
-      && bounds.height > 0
-      && oldCount > 0
-      && nextCount > oldCount
-      && (nextCount - oldCount) <= 256
-      && !orientationOrModeChanged
-      && loadedItemCount == oldCount
-      && numberOfItems(inSection: 0) == oldCount
+    let isAppend = oldCount > 0 && nextCount > oldCount && nextCount - oldCount <= 256 && !orientationOrModeChanged
+    let hasCells = hasPerformedInitialLoad && !cells.slots.isEmpty && bounds.width > 0 && bounds.height > 0
+    let canIncrementalAppend = isAppend && hasCells && !needsReload && !isInLayoutPass
+      && loadedItemCount == oldCount && numberOfItems(inSection: 0) == oldCount
 
     syncMetricsViewportIfNeeded()
     let isPart = metrics.inCommit
@@ -419,27 +405,29 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       loadedItemCount = nextCount
       let indexPaths = (oldCount..<nextCount).map { IndexPath(item: $0, section: 0) }
       let deltaAlong = targetAlong - currentAlong
-      let adjustInverted = flags.contains(.inverted) && abs(deltaAlong) > 0.25
-      if adjustInverted {
+      let adjusts = (flags.contains(.inverted) || wish != nil) && abs(deltaAlong) > 0.25
+      if adjusts {
         // Shift contentOffset atomically with the layout invalidation inside `insertItems` so
-        // previously visible rows never leave the viewport (zero unbind/rebind churn).
+        // previously visible rows never leave the viewport (zero unbind/rebind churn), and a scroll of the app
+        // binds only the rows where it ends.
         let left = isPart ? targetAlong - currentAlongAxisOffset : deltaAlong
         listLayout.pendingContentOffsetAdjustment = metrics.horizontal ? CGPoint(x: left, y: 0) : CGPoint(x: 0, y: left)
         listLayout.pendingTargetContentOffset = offsets.contentOffset(for: pointForAlongAxis(targetAlong))
       }
       let insert = { UIView.performWithoutAnimation { self.insertItems(at: indexPaths) } }
-      if adjustInverted {
+      if adjusts {
         programmatically(insert)
         listLayout.pendingContentOffsetAdjustment = .zero
         listLayout.pendingTargetContentOffset = nil
-        moveContentOffset(by: deltaAlong, done: currentAlongAxisOffset - currentAlong)
       } else {
         insert()
-        if appScroll.goal != nil {
-          moveContentOffset(by: shift)
-        } else if abs(currentAlongAxisOffset - targetAlong) > 0.25 {
-          moveContentOffset(by: deltaAlong, done: currentAlongAxisOffset - currentAlong)
-        }
+      }
+      if takeWish() {
+        // The list stands where the app wants it.
+      } else if !adjusts && appScroll.goal != nil {
+        moveContentOffset(by: shift)
+      } else if adjusts || abs(currentAlongAxisOffset - targetAlong) > 0.25 {
+        moveContentOffset(by: deltaAlong, done: currentAlongAxisOffset - currentAlong)
       }
       syncContentSizeToCoreIfNeeded()
       cells.reportPlaces(of: self)
@@ -524,20 +512,36 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private func closeCommit() -> (shift: CGFloat, target: CGFloat) {
     nextEdges = nil
     let shift = metrics.scrollOffset - standing
-    return (shift, metrics.closeCommit(onItsWay: appScroll.isMoving))
+    let target = metrics.closeCommit(onItsWay: appScroll.isMoving)
+    if configuredItemCount == 0 && wish?.place != .offset { wish = nil }
+    guard let wish else { return (shift, target) }
+    let end = self.target(of: wish)
+    return (shift, metrics.horizontal ? end.x : end.y)
+  }
+
+  /// Goes to where the app scrolls in this commit, if it does.
+  private func takeWish() -> Bool {
+    guard let wish else { return false }
+    self.wish = nil
+    _ = scroll(to: wish.place, wish.offset, animated: false)
+    return true
+  }
+
+  private func target(of wish: BakeListWish) -> CGPoint {
+    clamped(metrics.offset(of: wish.place).map(pointForAlongAxis) ?? wish.offset)
   }
 
   /// All parts of the commit are in. The list goes to its place and says so, once.
   internal func endCommit() {
     guard metrics.inCommit else { return }
     let (shift, target) = closeCommit()
-    guard commitChanged else { return }
+    guard commitChanged || wish != nil else { return }
     setNeedsLayout()
     syncContentSizeToCoreIfNeeded()
     if tellsPlaces { cells.reportPlaces(of: self) }
-    guard configuredItemCount > 0 else { return }
     let isInLayout = isInLayoutPass || isInCellForItem
-    if isInLayout { needsPostLayoutPass = true }
+    if isInLayout && configuredItemCount > 0 { needsPostLayoutPass = true }
+    if takeWish() || configuredItemCount == 0 { return }
     let hasCells = hasPerformedInitialLoad && bounds.width > 0 && bounds.height > 0
     if hasCells && appScroll.goal != nil && pendingScrollOffset == nil {
       moveContentOffset(by: shift)
@@ -671,7 +675,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     syncMetricsViewportIfNeeded()
     // UIKit would go on with a fling beside the scroll. A finger that moves the list ends the scroll instead.
     if isDecelerating { programmatically { setContentOffset(contentOffset, animated: false) } }
-    let end = clamped(metrics.offset(of: place).map(pointForAlongAxis) ?? offset)
+    let end = target(of: BakeListWish(place: place, offset: offset))
     let along = metrics.horizontal ? end.x : end.y
     metrics.onProgrammaticScroll(offset: along)
     let hasSize = bounds.width > 0 && bounds.height > 0

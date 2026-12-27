@@ -438,19 +438,22 @@ internal struct BakeListMetrics: Sendable {
     return top < scrollOffset && !(heights.isMeasured(row) && bottom > scrollOffset + Self.viewEdge)
   }
 
-  /// Called when the user drags or scrolls to `offset` along the main axis.
+  /// Called when the user drags or scrolls to `offset` along the main axis. In an open commit the reader still sees the
+  /// rows of before, so those limit the offset.
   @discardableResult
   mutating func onUserScroll(offset: CGFloat) -> Bool {
     holdsTop = false
-    let clamped = min(maxScroll, max(0, offset))
+    let end = inCommit ? endBefore : maxScroll
+    let clamped = min(end, max(0, offset))
+    let isAtEnd = end <= 0.5 || end - clamped <= Self.stickyBottomThreshold
     scrollOffset = clamped
     if stickyToBottom {
-      isPinnedToBottom = isAtBottom(scrollOffset: clamped)
+      isPinnedToBottom = isAtEnd
       initializedSticky = true
     } else if inverted {
       initializedSticky = true
     }
-    return isAtBottom(scrollOffset: clamped)
+    return isAtEnd
   }
 
   /// Called on programmatic `scrollTo` along the main axis.

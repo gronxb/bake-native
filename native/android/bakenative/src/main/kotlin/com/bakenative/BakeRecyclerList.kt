@@ -471,7 +471,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         var wish = batch.wish(pending.isNewIndex(batch.indexSeq))
         val parts = batch.parts(frame, metrics, rowsCome)
         // They go between `openCommit` and `closeCommit`, where the list only takes them in, and then `settleCommit`.
-        val several = !metrics.inCommit && parts > 0 && (parts > 1 || wish != LIST_GOAL_NONE)
+        val several = !metrics.inCommit && (parts > 1 || wish != LIST_GOAL_NONE)
         if (several && wish != LIST_GOAL_NONE) endScroll()
         val before = liveOffset()
         var follows = false

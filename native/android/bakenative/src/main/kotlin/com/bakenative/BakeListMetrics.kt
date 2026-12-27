@@ -272,7 +272,9 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
      * one-time initial bottom scroll for `stickyToBottom` or `inverted` lists.
      */
     fun setViewportExtent(nextViewportDp: Float): Boolean {
-        viewportExtentDp = if (nextViewportDp.isFinite() && nextViewportDp > 0f) nextViewportDp else 0f
+        val next = if (nextViewportDp.isFinite() && nextViewportDp > 0f) nextViewportDp else 0f
+        if (next != viewportExtentDp) portChanged()
+        viewportExtentDp = next
         if (consumeInitialBottomScroll() != null) {
             return true
         }
