@@ -20,10 +20,10 @@
 // A pair is one launch of the base and one of the change, straight after each other, and the order changes from pair to
 // pair. The time of a launch is the median of its 20 rounds.
 // 1. Base against base comes first, with 20 pairs. The needed number of pairs is 20 * (half width / 1.5)^2 * 1.2,
-//    rounded up to an even number and never below 20, the largest of both rows and both arms. It is fixed before the
+//    rounded up to an even number and never below 20, the largest of both pages and both arms. It is fixed before the
 //    change build runs. Above 100 the answer is "cannot answer".
 // 2. If more than 20 are needed, base against base runs again as a new set with that number.
-// 3. The last base against base has a half width of at most 1.5 points and a median between -1 % and +1 %, in both rows
+// 3. The last base against base has a half width of at most 1.5 points and a median between -1 % and +1 %, in both pages
 //    and both arms. If not, the answer is "cannot answer" and the change build does not run.
 // 4. Base against change runs with exactly that number of pairs. "visible" decides: its whole range at or below +3 % is
 //    a pass, its whole range above is a fail, a range that crosses +3 % is "cannot answer". A half width above 1.5
