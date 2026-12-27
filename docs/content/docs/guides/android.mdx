@@ -154,6 +154,8 @@ Check taps and images in Checkout. For missing images, verify the asset prefix (
 
 From the next release, a red panel over the screen shows [a JavaScript error that no code catches](/docs/guides/brownfield#javascript-errors). By default, only debug builds show it.
 
+A root runs one bundle. To load another one, create a new root. From the next release, another `loadBundle` or `loadBundleFromAssets` call after JavaScript has started does nothing and logs a warning.
+
 Call `root.destroy()` when removing a root from a running activity. The Compose example uses `onRelease`.
 
 This removes the root's screens and tabs. Create a new root to reopen the screen.

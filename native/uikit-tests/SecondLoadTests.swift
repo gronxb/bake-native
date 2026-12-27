@@ -144,6 +144,25 @@ final class SecondLoadTests: XCTestCase {
     }
   }
 
+  func testTheHostHearsItOnce() throws {
+    for (name, load) in try ways() {
+      withRoot { root, _ in
+        var warnings: [String] = []
+        root.warn = { warnings.append($0) }
+        root.loadBundle(baked: nil, bundle: Self.app, initialSize: root.bounds.size, deferHermes: false)
+        XCTAssertEqual(warnings, [], name)
+        load(root)
+        load(root)
+        XCTAssertEqual(
+          warnings, ["This root view already runs a bundle. Create a new root view to load another one."], name)
+        root.destroy()
+        root.saidOneBundle = false
+        load(root)
+        XCTAssertEqual(warnings.count, 1, "after destroy, \(name)")
+      }
+    }
+  }
+
   func testAnotherRootLoadsAsBefore() {
     withRoot { running, _ in
       running.loadBundle(baked: nil, bundle: Self.app, initialSize: running.bounds.size, deferHermes: false)

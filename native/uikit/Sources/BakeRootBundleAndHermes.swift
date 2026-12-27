@@ -4,9 +4,25 @@ import Foundation
 import UIKit
 
 extension BakeNativeRootView {
+  /// Whether JavaScript has started in this root, or starts with the next frame. A root runs one bundle in its life:
+  /// another one would add its first screen to the page of the running app. So each way to load asks this first, and
+  /// does nothing then. `resetDocument` empties the root for the dev server's next build, which loads as the first one.
+  private func alreadyRunsABundle() -> Bool {
+    let starts = pendingDeferredHermes || deferredHermesFallback != nil || deferredHermesDisplayLink != nil
+    guard doc != nil, hermesStarted || starts else { return false }
+    if !saidOneBundle {
+      saidOneBundle = true
+      warn("This root view already runs a bundle. Create a new root view to load another one.")
+    }
+    return true
+  }
+
   /// Loads a Signal Engine bundle directory containing `app.hbc` (or `app.js`), optional
   /// `manifest.json` + `frames/<screen>.baked` / `frame.baked`, optional `app.css`, and optional
   /// `assets/` + `fonts/` subdirectories.
+  ///
+  /// A root runs one bundle in its life. Once JavaScript starts, another load does nothing and logs a
+  /// warning. Create a new root view to load another bundle.
   public func loadBundle(
     at directory: URL,
     initialSize: CGSize? = nil,
@@ -27,7 +43,7 @@ extension BakeNativeRootView {
     deferHermes: Bool = true
   ) {
     // A closed root reads nothing: not the bundle, not the saved language.
-    guard doc != nil else { return }
+    guard doc != nil, !alreadyRunsABundle() else { return }
     bundleDirectory = directory
     host.bundleDirectory = directory
     bundleScreen = screen
@@ -139,6 +155,7 @@ extension BakeNativeRootView {
     initialSize: CGSize? = nil,
     deferHermes: Bool = true
   ) {
+    guard !alreadyRunsABundle() else { return }
     let dir = hbcURL.deletingLastPathComponent()
     bundleDirectory = dir
     host.bundleDirectory = dir
@@ -154,7 +171,7 @@ extension BakeNativeRootView {
     initialSize: CGSize? = nil,
     deferHermes: Bool = true
   ) {
-    guard let doc else { return }
+    guard let doc, !alreadyRunsABundle() else { return }
     pendingPreHermesEvents.removeAll()
     bundleInitialSize = initialSize
     #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)

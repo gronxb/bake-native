@@ -100,6 +100,9 @@ public final class BakeNativeRootView: UIView {
   var pendingHostEvents: [(String, Any?)] = []
   var pendingPreHermesEvents: [(BakeUIKitHost.HandlerBinding, String, Double, Any?)] = []
   var hermesStarted = false
+  var saidOneBundle = false
+  /// Where a warning for the host app goes.
+  var warn: (String) -> Void = { NSLog("[BakeNative] %@", $0) }
   var cssAutoLoaded = false
   var motionDisplayLink: BakeNativeDisplayLink?
   var dismissKeyboardTap: BakeDismissKeyboardTapGesture?
