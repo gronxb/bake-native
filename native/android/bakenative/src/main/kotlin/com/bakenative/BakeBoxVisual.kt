@@ -98,6 +98,7 @@ internal class BakeBoxVisual {
     val radii = FloatArray(8)
     val contour = FloatArray(8)
     private val strokeRadii = FloatArray(8)
+    private var backgroundInsetPx = 0f
     private val endpoints = FloatArray(4)
     internal val colors = IntArray(4)
     internal var splitBorder = false
@@ -128,6 +129,7 @@ internal class BakeBoxVisual {
         radii[7] = v.radiusY.fourth * density
         hasAnyRadius = radii.any { it > 0f }
         hasUniformRadius = radii.all { it == radii[0] }
+        resolveBackgroundInset()
         if (v.gradient.stopCount < 2) return
         val e = v.endpoints
         endpoints[0] = e.first * density
@@ -318,10 +320,16 @@ internal class BakeBoxVisual {
             drawPaddingBoxBackground(canvas, w, h)
             return
         }
-        if (gradStopCount >= 2) {
-            drawFill(canvas, w, h, gradientPaint(w, h))
-        } else if (hasBg) {
-            drawFill(canvas, w, h, checkNotNull(fill))
+        // Shrink only the painted shape. The gradient still spans the original box.
+        val paint = when {
+            gradStopCount >= 2 -> gradientPaint(w, h)
+            hasBg -> checkNotNull(fill)
+            else -> return
+        }
+        if (backgroundInsetPx > 0f) {
+            drawStrokeShape(canvas, w, h, backgroundInsetPx, paint)
+        } else {
+            drawFill(canvas, w, h, paint)
         }
     }
 
@@ -382,6 +390,7 @@ internal class BakeBoxVisual {
         strokeRadii[6] = (bbl - half).coerceAtLeast(0f); strokeRadii[7] = strokeRadii[6]
         unequal = hasAnyBorder && (bt != maxW || br != maxW || bb != maxW || bl != maxW)
         splitBorder = hasAnyBorder && isSplit
+        resolveBackgroundInset()
         stroke?.let { sp ->
             sp.strokeCap = if (styleKind == 2) Paint.Cap.ROUND else Paint.Cap.BUTT
             sp.pathEffect = when (styleKind) {
@@ -395,6 +404,30 @@ internal class BakeBoxVisual {
     /** Each side's border width, px (after `applyVisual`, which sets them all to the widest). */
     fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) {
         sideWidths[0] = left; sideWidths[1] = top; sideWidths[2] = right; sideWidths[3] = bottom
+        backgroundInsetPx = 0f
+    }
+
+    // Canvas antialiases fill and stroke separately. A solid opaque stroke can hide
+    // the fill edge at its centerline, even at one device pixel.
+    private fun resolveBackgroundInset() {
+        val width = borderWidthPx
+        backgroundInsetPx = if (hasAnyRadius && hasBorder && solidBorder && !borderIsRing &&
+            !paddingBoxClip && !splitBorder && !unequal && borderSidesMask == 0x0F &&
+            (colors[0] ushr 24) == 255 && sideWidths.all { it == width } &&
+            radii[0] == radii[1] && radii[2] == radii[3] && radii[4] == radii[5] && radii[6] == radii[7]
+        ) width * 0.5f else 0f
+    }
+
+    private fun drawStrokeShape(canvas: Canvas, w: Float, h: Float, half: Float, paint: Paint) {
+        rect.set(half, half, w - half, h - half)
+        if (hasUniformRadius) {
+            val r = strokeRadii[0]
+            canvas.drawRoundRect(rect, r, r, paint)
+        } else {
+            clipPath.rewind()
+            clipPath.addRoundRect(rect, strokeRadii, Path.Direction.CW)
+            canvas.drawPath(clipPath, paint)
+        }
     }
 
     fun drawBorder(canvas: Canvas, w: Float, h: Float) {
@@ -444,17 +477,10 @@ internal class BakeBoxVisual {
         }
         val half = borderWidthPx * 0.5f
         if (borderSidesMask == 0x0F && !splitBorder) {
-            rect.set(half, half, w - half, h - half)
             if (hasAnyRadius) {
-                if (hasUniformRadius) {
-                    val r = strokeRadii[0]
-                    canvas.drawRoundRect(rect, r, r, borderPaint)
-                } else {
-                    clipPath.rewind()
-                    clipPath.addRoundRect(rect, strokeRadii, Path.Direction.CW)
-                    canvas.drawPath(clipPath, borderPaint)
-                }
+                drawStrokeShape(canvas, w, h, half, borderPaint)
             } else {
+                rect.set(half, half, w - half, h - half)
                 canvas.drawRect(rect, borderPaint)
             }
         } else if (hasAnyRadius || splitBorder) {
