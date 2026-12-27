@@ -148,12 +148,7 @@ impl DocCore {
                     (*root).children.insert(at, node);
                     changed = true;
                 }
-                (Some(node), None) => {
-                    (*root).children.remove(at);
-                    self.retired_pseudos.push(node);
-                    self.page_background_changed(page_background::Change::Generated);
-                    changed = true;
-                }
+                (Some(_), None) => {}
                 (None, None) => {}
             }
             at += usize::from(look.is_some());
