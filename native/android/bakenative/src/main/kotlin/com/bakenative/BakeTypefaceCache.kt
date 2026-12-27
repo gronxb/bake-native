@@ -171,7 +171,7 @@ internal object BakeTypefaceCache {
         val face = faceFor(weight, italic) ?: return null
         return BakeLastFont(
             face.file,
-            fakeBold = weight >= 600 && face.weight < 600 && (fontSynthesis and FONT_SYNTHESIS_WEIGHT) != 0,
+            fakeBold = weight >= 600 && face.weight < 600,
             fakeItalic = italic && !face.italic && (fontSynthesis and FONT_SYNTHESIS_STYLE) != 0,
         )
     }
