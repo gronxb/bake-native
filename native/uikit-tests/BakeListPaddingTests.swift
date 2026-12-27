@@ -373,6 +373,86 @@ final class BakeListPaddingTests: XCTestCase {
     }
   }
 
+  /// A commit has parts: the box, the padding, the rows, their heights. Only all of them say where the content ends, so
+  /// nobody hears of an offset that was right between two of them, and a scroll keeps its goal. Ten rows of 50 have 100 pt
+  /// of padding below them, in a box of 150. In the commit the padding goes. A higher box after it limits the offset again.
+  @MainActor
+  func testACommitLimitsTheOffsetAfterItsLastPart() throws {
+    typealias Mix = (
+      name: String, flags: BakeListFlags, isAnimated: Bool, grows: Int?, rows: Int, item: Double, to: CGFloat, then: CGFloat
+    )
+    let mixes: [Mix] = [
+      ("higher rows", [], false, nil, 10, 60, 420, 300),
+      ("at its end, a row in view grows and two come", [.dynamicHeight, .stickyToBottom], false, 8, 12, 50, 460, 310),
+      ("on its way to 420, a row in view grows and two come", .dynamicHeight, true, 5, 12, 50, 420, 310),
+    ]
+    for mix in mixes {
+      let host = BakeUIKitHost()
+      let page = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 500))
+      host.rootView = page
+      var table = host.nativeHost.makeVTable()
+      let doc = try XCTUnwrap(bake_native_doc_new(&table, Unmanaged.passUnretained(page).toOpaque()))
+      host.docPtr = BakeDocument(doc, host: host, content: page)
+      defer { host.docPtr = nil }
+      let node = try XCTUnwrap(bake_native_node_create(doc, 4))
+      bake_native_node_set_style(node, 113, Double(mix.flags.rawValue), UInt8(BAKE_UNIT_POINT))
+      let slots = try (0..<14).map { _ in try XCTUnwrap(bake_native_node_create(doc, BAKE_VIEW_KIND_VIEW)) }
+      for slot in slots {
+        bake_native_node_set_style(slot, 4, 50, UInt8(BAKE_UNIT_POINT))
+        bake_native_node_insert(node, slot, nil)
+      }
+      bake_native_node_insert(try XCTUnwrap(bake_native_doc_root(doc)), node, nil)
+
+      func commit(height: Int, below: Int, rows: Int, item: Double) {
+        let style = "width:200px;height:\(height)px;margin:120px 0 0 40px;padding-bottom:\(below)px"
+        bake_native_node_set_attr(node, "style", 5, style, style.utf8.count)
+        bake_native_node_set_style(node, 110, Double(rows), UInt8(BAKE_UNIT_POINT))
+        bake_native_node_set_style(node, 111, item, UInt8(BAKE_UNIT_POINT))
+        _ = bake_native_doc_commit(doc, 400, 500)
+        host.flushPendingListUpdates()
+      }
+      commit(height: 150, below: 100, rows: 10, item: 50)
+      let list = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeCollectionList)
+      list.layoutIfNeeded()
+      let isAtEnd = mix.flags.contains(.stickyToBottom)
+      if !isAtEnd { list.scrollToProgrammatic(CGPoint(x: 0, y: 420), animated: mix.isAnimated) }
+      if mix.isAnimated {
+        list.appScroll.move(to: 0.145)
+        list.standAtAppScroll(isTouched: false)
+      }
+      list.layoutIfNeeded()
+      if mix.isAnimated {
+        XCTAssertEqual(list.contentOffset.y, 200, accuracy: 10, "SETUP: \(mix.name)")
+      } else {
+        XCTAssertEqual(list.contentOffset.y, isAtEnd ? 450 : 420, "SETUP: \(mix.name)")
+      }
+
+      if let row = mix.grows {
+        let cell = try XCTUnwrap(list.cellForItem(at: [0, row]) as? BakeListSlotCell, "SETUP: row \(row) is in view")
+        let shown = try XCTUnwrap(cell.hostedSlotView)
+        let slot = try XCTUnwrap(slots.first { slot in
+          guard let view = bake_native_node_view(slot) else { return false }
+          return bakeMountedView(view) === shown
+        })
+        bake_native_node_set_style(slot, 4, 60, UInt8(BAKE_UNIT_POINT))
+      }
+      var offsets: Set<CGFloat> = []
+      list.onScrollOffset = { offsets.insert($1.y) }
+      commit(height: 150, below: 0, rows: mix.rows, item: mix.item)
+      if mix.isAnimated {
+        XCTAssertEqual(list.programmaticScrollTarget?.y, mix.to, mix.name)
+        list.appScroll.move(to: 0.3)
+        list.standAtAppScroll(isTouched: false)
+      }
+      list.layoutIfNeeded()
+      XCTAssertEqual(list.contentOffset.y, mix.to, mix.name)
+      if !mix.isAnimated { XCTAssertTrue(offsets.isSubset(of: [mix.to]), "\(mix.name): \(offsets)") }
+      commit(height: 300, below: 0, rows: mix.rows, item: mix.item)
+      list.layoutIfNeeded()
+      XCTAssertEqual(list.contentOffset.y, mix.then, "\(mix.name), then a higher box")
+    }
+  }
+
   /// The rows that stay in view keep their cells.
   @MainActor
   func testAChangeOfThePaddingBindsOnlyTheRowsThatComeIn() throws {

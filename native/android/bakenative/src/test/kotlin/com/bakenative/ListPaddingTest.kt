@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import kotlin.math.abs
 import kotlin.math.max
 import org.junit.Assert.assertEquals
@@ -173,6 +174,85 @@ class ListPaddingTest {
             }
         }
         assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** One commit on ten rows of 50 with 100 px of padding below them, in a box of 150. The list is at 420 of 450. */
+    private class Mix(val name: String, val want: Float, val flags: Int = 0, val parts: (BakeRecyclerList) -> Unit)
+
+    private fun BakeRecyclerList.lastRowGrows() {
+        val container = checkNotNull(view(9)) { "SETUP: row 9 is in view" } as ViewGroup
+        recordSlotFrameDp(container.getChildAt(0), 200f, 110f)
+    }
+
+    private val mixes = listOf(
+        Mix("higher rows", 420f) { it.queueListConfig(10, 60f, false) },
+        Mix("more rows, and the list now follows its end", 450f) {
+            it.queueListFlags(LIST_FLAG_STICKY_BOTTOM)
+            it.queueListConfig(12, 50f, false)
+        },
+        Mix("named rows, and the list now follows its end", 450f) {
+            it.queueListFlags(LIST_FLAG_STICKY_BOTTOM)
+            it.queueRows(BakeListRows(1, intArrayOf(10, 0, 2), 8, 8))
+            it.queueListConfig(12, 50f, false)
+        },
+        Mix("a row grows in view and one comes", 420f, LIST_FLAG_DYNAMIC_HEIGHT) {
+            it.lastRowGrows()
+            it.queueListConfig(11, 50f, false)
+        },
+        Mix("a lower box", 420f) { it.applyFrameDeferred(40, 120, 240, 120 + 80) },
+        Mix("another place, higher rows", 420f) {
+            it.applyFrameDeferred(40, 150, 240, 150 + 150)
+            it.queueListConfig(10, 60f, false)
+        },
+    )
+
+    /** Only all parts of a commit say where the content ends. Nobody hears of an offset that was right between two of them. */
+    @Test
+    fun aCommitLimitsTheOffsetAfterItsLastPart() {
+        val wrong = mixes.mapNotNull { mix ->
+            val list = list(named("padding"))
+            list.setListFlags(mix.flags)
+            list.setListEdges(BakeListEdges(paddingBottom = 100f))
+            list.scrollToDp(0f, 420f)
+            assertEquals("SETUP: ${mix.name}", 0f to 420f, list.currentScrollOffsetDp())
+            val said = LinkedHashSet<Float>()
+            val sizes = LinkedHashSet<Float>()
+            list.onScrollEvent = { _, y, _, _, _, _, _ -> said += y }
+            list.onScrollOffset = { _, y -> said += y }
+            list.onContentSize = { _, h -> sizes += h }
+            mix.parts(list)
+            list.queueListEdges(BakeListEdges())
+            list.syncDynamicSlotMeasurements()
+            list.flushPendingUpdates()
+            val got = list.currentScrollOffsetDp().second
+            val ok = got == mix.want && (said - mix.want).isEmpty() && sizes.size == 1
+            if (ok) null else "${mix.name}: $got, said $said, sizes $sizes, not ${mix.want}"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** Whatever a commit brought, a box that becomes higher after it limits the offset at once. */
+    @Test
+    fun aCommitThatBringsNothingNewEndsToo() {
+        val nothing = listOf<(BakeRecyclerList) -> Unit>(
+            { it.queueRows(BakeListRows(1, intArrayOf(10, 0, 2), 8, 8)) },
+            { it.queueListConfig(10, 50f, false) },
+            { it.queueListFlags(0) },
+            { it.queueListEdges(BakeListEdges(paddingBottom = 100f)) },
+            {},
+        )
+        val offsets = nothing.map { parts ->
+            val list = list(named("padding"))
+            list.applyRows(BakeListRows(1, intArrayOf(9, 0, 1), 8, 8), 10)
+            list.setListEdges(BakeListEdges(paddingBottom = 100f))
+            list.scrollToDp(0f, 420f)
+            parts(list)
+            list.flushPendingUpdates()
+            list.applyFrameDeferred(40, 120, 240, 120 + 200)
+            list.flushPendingUpdates()
+            list.currentScrollOffsetDp().second
+        }
+        assertEquals(List(5) { 400f }, offsets)
     }
 
     /** The list follows its end, also when a row goes and more padding than its height comes in one commit. */

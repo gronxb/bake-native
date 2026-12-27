@@ -408,6 +408,12 @@ fn a_list_with_new_rows_and_new_edges_scrolls_to_its_new_end() {
                 (200., 48., (45, padding), 2200., (50, padding), 2240.),
                 (150., 50., (10, ""), 500., (10, padding), 390.),
                 (150., 50., (10, ""), 500., (10, "border:2px solid"), 354.),
+                // The rows are higher than the app said. One that comes counts with what the app said.
+                (150., 40., (10, ""), 500., (10, padding), 390.),
+                (150., 40., (10, padding), 540., (12, ""), 430.),
+                (150., 40., (10, ""), 500., (12, padding), 470.),
+                // Two rows are lower than the box, and the host reports the box.
+                (150., 50., (2, ""), 150., (10, padding), 390.),
             ] {
                 let mut doc = mock_doc();
                 let list = list(&mut doc, 0);
@@ -443,6 +449,51 @@ fn a_list_with_new_rows_and_new_edges_scrolls_to_its_new_end() {
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
+}
+
+/// Any mix of new rows, padding and box in one commit, on rows that are not as high as the app said: the document sends
+/// the host to the end that the host will have.
+#[test]
+fn the_end_of_a_commit_is_the_one_that_the_host_will_have() {
+    let mut random = 7u32;
+    let mut pick = |choices: &[f32]| {
+        random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        choices[(random >> 16) as usize % choices.len()]
+    };
+    let mut wrong = vec![];
+    for at in 0..300 {
+        unsafe {
+            let mut doc = mock_doc();
+            let list = list(&mut doc, 0);
+            let (said, real) = (pick(&[20., 40., 50.]), pick(&[20., 40., 50., 64., 90.]));
+            doc.set_style(list, StyleKey::ListItemHeight, said.into(), UNIT_POINT);
+            let mut rows = pick(&[20., 45., 100.]);
+            let mut content = rows * real;
+            let mut take = |doc: &mut Doc, rows: f32| {
+                let (size, above, below) = (pick(&[100., 150., 160.]), pick(&[0., 12., 90.]), pick(&[0., 40., 300.]));
+                let style = format!("width:200px;height:{size}px;flex-shrink:0;padding:{above}px 0 {below}px");
+                doc.set_attr(list, "style", Some(&style));
+                doc.set_style(list, StyleKey::ListItemCount, rows.into(), UNIT_POINT);
+                (size, above + below)
+            };
+            let (_, padding) = take(&mut doc, rows);
+            doc.commit(W, H);
+            doc.set_list_content_size(list, 200., content + padding);
+            for step in 0..3 {
+                rows += step as f32;
+                content += step as f32 * said;
+                let (size, padding) = take(&mut doc, rows);
+                doc.scroll_to(list, 0., 1e6, false);
+                doc.commit(W, H);
+                let end = (content + padding - size).max(0.);
+                if ((*list).scroll_y - end).abs() > 0.05 {
+                    wrong.push(format!("{at}.{step}: rows of {real}, said {said}: {}, not {end}", (*list).scroll_y));
+                }
+                doc.set_list_content_size(list, 200., content + padding);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of 900: {:#?}", wrong.len(), &wrong[..wrong.len().min(8)]);
 }
 
 /// `scrollToIndex` is an attribute, and the host turns it into an offset. It is a wish like the others: one that comes

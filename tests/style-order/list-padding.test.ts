@@ -236,6 +236,36 @@ async function afterSwap([listProps, before, after, start, act]: any): Promise<a
   return got;
 }
 
+/** Two rows go at the end and as much padding comes below them, in one render. Where the List stands and what it heard. */
+async function rowsForPadding([listProps]: any): Promise<any> {
+  const frames = async () => {
+    for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+  };
+  const box = document.body.appendChild(document.createElement('div'));
+  const app = (globalThis as any).show(box);
+  const { plain, ...own } = listProps;
+  const heard: number[] = [];
+  const extra = plain ? {} : { ref: { current: null }, onScroll: (e: any) => heard.push(e.scrollOffset) };
+  const render = (count: number, paddingBottom: number) =>
+    app.render({
+      list: { ...own, ...extra },
+      style: { height: 150, paddingBottom, scrollbarWidth: 'none' },
+      data: Array.from({ length: count }, (_, i) => ({ id: 'r' + i, height: 50 })),
+    });
+  render(12, 0);
+  const node = box.querySelector('[role=list]') as HTMLElement;
+  await frames();
+  node.scrollTop = 420;
+  await frames();
+  heard.length = 0;
+  render(10, 100);
+  await frames();
+  const got = [node.scrollTop, ...heard.filter((offset) => offset !== 420)];
+  app.end();
+  box.remove();
+  return got;
+}
+
 /** How often a new List asks the browser for its own style until it is still. */
 async function firstReads([listProps]: any): Promise<any> {
   const real = window.getComputedStyle;
@@ -416,6 +446,10 @@ for (const name of ['react', 'octane'] as const)
           // 100 rows of 50, and a viewport of 250 with the padding in it.
           assert.deepEqual(await go(tall + '}', below, 1000, 'scrollToEnd'), [4850, 'r97', 0]);
         });
+
+      test(`${kind}: padding that comes as rows go leaves the offset alone`, async () => {
+        assert.deepEqual(await page.evaluate(rowsForPadding, [props]), [420]);
+      });
 
       test(`${kind}: a new List reads its padding once`, async () => {
         assert.equal(await page.evaluate(firstReads, [props]), 1);

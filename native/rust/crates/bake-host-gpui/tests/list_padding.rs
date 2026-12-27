@@ -1,6 +1,7 @@
 //! A desktop List with padding and a border, in a page that is larger than it and away from its corner. The numbers are
 //! those of "padding and a border" in `docs/design/list-place/padding.json`, moved by the place of the list.
 
+use bake_core::node::ListSlotBinding;
 use bake_core::style::Frame;
 use bake_core::style_keys::{BAKE_LIST_FLAG_DYNAMIC_HEIGHT, StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
@@ -108,6 +109,29 @@ fn rows_that_come_as_the_padding_goes_leave_the_offset_alone() {
     }
     let _ = painted(&mut host);
     assert_eq!(unsafe { (*list).scroll_y }, 420.0);
+}
+
+/// The box becomes higher, rows come at the end and one in view grows, in one commit. With the old rows a box of 300 could
+/// scroll by 210. With the new ones it can scroll by 410, so 350 stays.
+#[test]
+fn a_higher_box_and_more_rows_leave_the_offset_alone() {
+    let style = |height| format!("width:200px;height:{height}px;margin:120px 0 0 40px");
+    let mut host = host(&style(150));
+    let _ = painted(&mut host);
+    host.handle_scroll(AT.0 + 100.0, AT.1 + 75.0, 0.0, 350.0);
+    let _ = painted(&mut host);
+    unsafe {
+        let list = (&(*host.document().root).children)[0];
+        assert_eq!((*list).scroll_y, 350.0, "SETUP");
+        let has_row_8 = |slot: &&_| matches!((***slot).list_slot_binding, ListSlotBinding::Bound { row: 8, .. });
+        let slot = *(*list).children.iter().find(has_row_8).expect("SETUP: row 8 has a slot");
+        let doc = host.document_mut();
+        doc.set_attr(slot, "style", Some("width:100%;height:60px;background-color:#ff0000"));
+        doc.set_attr(list, "style", Some(&style(300)));
+        doc.set_style(list, StyleKey::ListItemCount, 14.0, UNIT_POINT);
+        let _ = painted(&mut host);
+        assert_eq!((*list).scroll_y, 350.0);
+    }
 }
 
 /// The offset stays, so the rows go down by what is new above them.
