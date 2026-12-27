@@ -89,11 +89,14 @@ class TextCutCostAllocationTest {
         view.title(text)
         ShadowCountedLayouts.built = 0
         ShadowCountedLayouts.letters = 0
+        ShadowCountedWidths.asked = 0
+        ShadowCountedWidths.letters = 0
         paint.questions = 0
         paint.letters = 0
         view.drawBakeText(canvas)
         val cost = Cost(
-            ShadowCountedLayouts.built, ShadowCountedLayouts.letters, paint.questions, paint.letters, view.staticLayout?.text.toString(),
+            ShadowCountedLayouts.built, ShadowCountedLayouts.letters, paint.questions + ShadowCountedWidths.asked,
+            paint.letters + ShadowCountedWidths.letters, view.staticLayout?.text.toString(),
         )
         assertTrue("SETUP: cut, $cost", cost.shown.endsWith("\u2026"))
         assertTrue("SETUP: the counters see a layout and a width, $cost", cost.layouts > 0 && cost.questions > 0)
@@ -101,13 +104,13 @@ class TextCutCostAllocationTest {
         view.title(text)
         view.drawBakeText(canvas)
         assertEquals("an unchanged title builds no layout", cost.layouts, ShadowCountedLayouts.built)
-        assertEquals("an unchanged title asks for no width", cost.questions, paint.questions)
+        assertEquals("an unchanged title asks for no width", cost.questions, paint.questions + ShadowCountedWidths.asked)
         return cost
     }
 
     /** Only the letters near the cut matter, so a longer text has no more parts to measure. */
     @Test
-    @Config(shadows = [ShadowCountedLayouts::class])
+    @Config(shadows = [ShadowCountedLayouts::class, ShadowCountedWidths::class])
     fun aLongerTextAsksForNoMoreWidths() {
         val costs = listOf(40, 120, 300).map { width ->
             val short = cost(TITLE, width)
@@ -122,16 +125,23 @@ class TextCutCostAllocationTest {
         }
     }
 
-    /** The hundred titles of the device test, for the comparison of two commits. */
+    /**
+     * The hundred titles of the device test, for the comparison of two commits. The whole text is measured once and gives the
+     * guess once. Then one part fits, and one letter more does not. The letters that are left are one layout.
+     */
     @Test
-    @Config(shadows = [ShadowCountedLayouts::class])
-    fun theCostOfAHundredTitles() {
-        for (width in listOf(40, 120, 300)) {
+    @Config(shadows = [ShadowCountedLayouts::class, ShadowCountedWidths::class])
+    fun aCutTitleAsksForFourWidthsAndOneLayout() {
+        val all = listOf(40, 120, 300).map { width ->
             val costs = List(100) { cost("Title 0-$it of the product list that is far too long for its row", width) }
             println(
                 "100 titles at $width px: ${costs.sumOf { it.layouts }} layouts of ${costs.sumOf { it.layoutLetters }} letters, " +
                     "${costs.sumOf { it.questions }} widths of ${costs.sumOf { it.letters }} letters",
             )
+            width to costs
+        }
+        for ((width, costs) in all) for (cost in costs) {
+            assertTrue("$width px: $cost", cost.layouts == 1 && cost.questions <= 4)
         }
     }
 
