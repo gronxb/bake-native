@@ -1,9 +1,10 @@
 //! Rasterize custom faces and DirectWrite lines, including shadows and decorations.
-use super::{TextPaintParams, argb_to_hsla, paint_underline_quad, spaced_width};
+use super::super::geometry::TextPlacement;
+use super::{DecoratedLine, TextPaintParams, argb_to_hsla, spaced_width};
 use crate::element::box_paint::paint_with_opacity;
 use crate::images::SvgImageCache;
 use crate::text_shadows::{ShadowedText, TextMask};
-use gpui::{App, BorderStyle, Bounds, Corners, Edges, Pixels, Window, point, px, quad, size};
+use gpui::{App, Bounds, Corners, Pixels, Window, point, px, size};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -77,7 +78,8 @@ pub(super) fn paint_custom_face_text(
         p.keep_line(svg_cache, paint_str, *has_ell, x_off);
         let x_pos = f32::from(text_bounds.origin.x) + x_off;
         let y_pos = f32::from(text_bounds.origin.y + lh * (idx as f32));
-        let target_baseline = bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
+        let placement = TextPlacement::raster(y_pos + above + asc_r, s);
+        let target_baseline = placement.draw_y;
         let x_snapped = (x_pos * scale * 4.0).round() * 0.25;
         let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
         let raster_line = |argb, mask_argb| app_fonts.borrow_mut().raster_line(
@@ -161,30 +163,22 @@ pub(super) fn paint_custom_face_text(
                 let _ = window.paint_image(img_bounds, Corners::all(px(0.0)), img, 0, false);
             });
         }
-        if (p.text_decoration & 3) != 0 && line_w > 0.5 {
-            let deco_color = argb_to_hsla(eff_argb, eff_opacity);
+        if (p.text_decoration & 3) != 0 {
+            let color = argb_to_hsla(eff_argb, eff_opacity);
+            let decorated = DecoratedLine {
+                x: x_pos,
+                width: line_w,
+                baseline: placement.decoration_baseline,
+                font_size: p.font_size,
+                ascent: asc_r,
+                underline_offset: p.underline_offset,
+                scale,
+            };
             if (p.text_decoration & 1) != 0 {
-                paint_underline_quad(
-                    window,
-                    x_pos,
-                    target_baseline,
-                    line_w,
-                    p.font_size,
-                    p.underline_offset,
-                    deco_color,
-                );
+                decorated.paint_underline(color, window);
             }
             if (p.text_decoration & 2) != 0 {
-                let thickness = (1.0 / scale).max(1.0);
-                let sy = target_baseline - asc_r * 0.35;
-                window.paint_quad(quad(
-                    Bounds::new(point(px(x_pos), px(sy)), size(px(line_w), px(thickness))),
-                    Corners::all(px(0.0)),
-                    deco_color,
-                    Edges::all(px(0.0)),
-                    gpui::transparent_black(),
-                    BorderStyle::Solid,
-                ));
+                decorated.paint_line_through(color, window);
             }
         }
     }
