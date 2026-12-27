@@ -17,6 +17,10 @@ type Case = {
 };
 const table = new URL('../../../docs/design/list-place/cases.json', import.meta.url);
 const { viewport, cases }: { viewport: number; cases: Case[] } = JSON.parse(readFileSync(table, 'utf8'));
+// The same for rows that are 0 high, or become so.
+const zeroTable = new URL('../../../docs/design/list-place/zero.json', import.meta.url);
+type ZeroScroll = { name: string; start: Case['start']; rows: number[]; index: number; expected: number };
+const zero: { viewport: number; cases: Case[]; scrolls: ZeroScroll[] } = JSON.parse(readFileSync(zeroTable, 'utf8'));
 type Row = { id: string; height: number };
 
 /** The old and the new rows of a case. A row that stays is the same object, unless its height changes. */
@@ -59,9 +63,28 @@ function offsetAfter(c: Case) {
   return layout.scrollY;
 }
 
-for (const c of cases) {
+for (const c of [...cases, ...zero.cases]) {
   test(`as Chromium: ${c.start}: ${c.name}`, () => {
     assert.equal(offsetAfter(c), c.expected);
+  });
+}
+
+for (const c of zero.scrolls) {
+  test(`as Chromium: ${c.start}: a scroll to ${c.name}`, () => {
+    const data = c.rows.map((height, i) => ({ id: 'r' + i, height }));
+    const layout = createTimelineLayout({ dynamic: true });
+    layout.setViewport(zero.viewport);
+    layout.syncConfig({
+      data,
+      keyExtractor: (row: Row) => row.id,
+      estimatedHeight: 50,
+      dynamic: true,
+      inverted: c.start === 'inverted',
+    });
+    data.forEach((row, i) => layout.measureRow(i, row.id, row.height));
+    layout.scrollToIndex(c.index);
+    // Chromium rounds the edge of a row without a height to the next pixel.
+    assert.ok(Math.abs(layout.scrollY - c.expected) <= 1, `${layout.scrollY}, Chromium ${c.expected}`);
   });
 }
 
