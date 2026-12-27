@@ -1,90 +1,110 @@
-# Underlines as Chromium draws them
+# Underlines and line-throughs as Chromium draws them
 
-> **TL;DR** An underline is one rect per run: thickness `max(1, size / 10)`, a gap of `max(1, ceil(T / 2))` below the baseline, snapped to whole CSS px. It matches Chromium 159 in all 39 measured cases; no host draws it yet.
+> **TL;DR** One core function places both lines in whole device px, and all four native hosts draw its numbers. The rule matches Chromium 159 in all 340 measured lines, and the core gives all 272 distinct results. [Some text](#not-doing) keeps the system's line.
 
-Status: Accepted · Owner: gronxb · Date: 2026-12-12 · Type: reference
+Status: Proposed · Owner: gronxb · Date: 2026-12-24 · Type: decision
 
 ## Problem
 
-Scope: `text-decoration: underline` with `text-decoration-thickness`, `text-underline-position` and `text-underline-offset` all `auto`, as the examples use it.
+Scope: `text-decoration: underline | line-through` with an `auto` thickness, and `text-underline-offset` (#442, #1007).
 
-Core Text's own underline (`kCTUnderlineStyleAttributeName`) is thinner than Chromium's and not on whole pixels.
-That made an underlined link fail parity5: norrow `p.link` "See all", ink ×0.888 (×0.991 on iOS with this rule, commit `d2dbb2254`).
-The current hosts still draw platform underlines, so the rule needs one written source.
+Each host had its own line-through. A 40 px text got a line of 1 px on macOS and Windows and of about 2 px on Android 14. Chromium's is 4 px.
+
+Underlines had one rule in four copies. It rounded to whole CSS px, so on a screen above 1x the line was up to about a CSS px off.
 
 ## Decision
 
-We draw an underline with Chromium's rule, in CSS px, for the run's font size `size` and the line's alphabetic baseline `B`.
-`B` is unsnapped, in the coordinates the page is painted in: the document, or an inner scroller's content.
+`decoration_lines` in `native/rust/crates/bake-core/src/text_extras.rs` is the only copy that a host draws from. All lengths are device px, y down, except `offset`.
+
+`size` is the font size, `B` the baseline, `A` the ascent that placed `B`, `offset` a given `text-underline-offset` in CSS px.
 
 ```text
-T      = max(1, size / 10)              thickness
-gap    = max(1, ceil(T / 2))            offset below the baseline
-top    = floor(B + gap + 0.5)           whole CSS px
-height = max(1, floor(T))               whole CSS px
-x, width: the run's left edge and advance (not snapped)
+T            = max(1, size / 10)
+boxTop       = floor(B - A + 0.5)                  the top of the text's box, rounded
+gap          = ceil(T / 2)                         for `auto`
+             = roundf(offset * scale)              for a given offset; a half goes away from zero
+underline    = boxTop + round(A) + gap
+line-through = boxTop + floor(2 * A / 3 - T / 2 + 0.5)
+thickness    = floor(T)
+x, width: the text's left edge and advance (not snapped)
 ```
 
-The colour is the text colour (`text-decoration-color: auto`); the rect is filled after the glyphs.
-The snapping is in the page's CSS px, not device px.
-At 3x a 13 px underline is 3 device px thick and starts on a whole CSS px.
+A line has the colour of its text and is painted after the glyphs. Only macOS's painter for system fonts paints the underline before them (`text_paint.rs`), as Chromium does for every underline.
 
-A host that draws each text view into its own bitmap must draw with user space in document coordinates.
-Inside an inner scroller, that is its content coordinates, without the scroll offset.
+One call gives both tops and the thickness. iOS and Android ask once while they draw a line of text with both, and iOS once more for the room an underline needs. macOS and Windows ask once for each.
 
-| Chromium source (main, 2026-11) | What it gives |
-|---|---|
-| `core/style/text_decoration_thickness.cc` `TextDecorationThickness::Resolve` | auto thickness `font_size / 10.0f` |
-| `paint/text_decoration_info.cc` `ComputeThickness` | thickness at least 1 |
-| `core/layout/text_decoration_offset.cc` `ComputeUnderlineOffsetAuto` | `auto` is `kNearAlphabeticBaselineAuto` in horizontal text: whole-px ascent plus `gap`, so `B + gap` |
-| `paint/decoration_line_painter.cc` `DrawLineAsRect` → `SnapYAxis` | `y = floorf(y + 0.5)`, `height = max(floorf(height), 1)`, in the layer's CSS px |
+The core first rounds `size`, `A` and `B` to 1/64 px, Blink's layout unit. That takes away the noise of a host that comes from CSS px.
 
-Where the rule is drawn today:
+A host breaks lines and finds baselines itself, so it asks while it draws. A text with inline paint comes in pieces that the core places; for those, iOS and Android use the core's baseline and ascent. Text without a line makes no call.
 
-| Code | Underline | Follows the rule |
+| Host | How it asks | Extra cost for each lined text line |
 |---|---|---|
-| Core Text backend, `native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift` `drawUnderlines` | the rule; glyph baselines still round to whole device px | yes; linked only by `BakeTextAppleTests`, no host |
-| iOS host, `native/uikit/Sources/BakeViews.swift` | UIKit `NSUnderlineStyle.single` | no |
-| macOS and Windows host, `native/rust/crates/bake-host-gpui/src/element.rs` | GPUI `UnderlineStyle`, 1 px | no |
-| Android host, `native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt` | `Paint.isUnderlineText` | no |
-| `native/rust/crates/bake-text-windows/src/draw.rs` `decorate` | font underline metrics, unsnapped; GPUI uses this crate only to measure | no |
+| macOS, Windows | a Rust call, `element/text_paint/decoration.rs` | none |
+| iOS | a C call, `bake_native_decoration_lines` | none that allocates |
+| Android | a JNI call, `BakeDecorationLines.rule` | one call when the view records its drawing; the three numbers come back in one `long` |
 
-Measured with [`underline-probe.ts`](../../tests/e2e/parity5/underline-probe.ts) on Chromium 159 and Bake Parity Sans.
-Each size is one line of transparent underlined text, `line-height: normal`, at top `10 + n × 100.37` px.
-Baselines and rows are device px; the number in parentheses is the thickness in device px.
+Chromium's files at commit `5e16107da39e`; each path follows `https://chromium.googlesource.com/chromium/src/+/5e16107da39e/third_party/blink/renderer/`:
 
-| font-size | baseline 1x | rows 1x | baseline 2x | rows 2x | baseline 3x | rows 3x |
-| ---: | ---: | --- | ---: | --- | ---: | --- |
-| 10px | 22.00 | 23–23 (1) | 44.00 | 46–47 (2) | 66.00 | 69–71 (3) |
-| 12px | 124.36 | 125–125 (1) | 248.72 | 250–251 (2) | 373.08 | 375–377 (3) |
-| 13px | 225.73 | 227–227 (1) | 451.47 | 454–455 (2) | 677.20 | 681–683 (3) |
-| 14px | 327.11 | 328–328 (1) | 654.22 | 656–657 (2) | 981.33 | 984–986 (3) |
-| 15px | 428.47 | 429–429 (1) | 856.94 | 858–859 (2) | 1285.41 | 1287–1289 (3) |
-| 16px | 530.84 | 532–532 (1) | 1061.69 | 1064–1065 (2) | 1592.53 | 1596–1598 (3) |
-| 18px | 633.22 | 634–634 (1) | 1266.44 | 1268–1269 (2) | 1899.66 | 1902–1904 (3) |
-| 20px | 735.58 | 737–738 (2) | 1471.16 | 1474–1477 (4) | 2206.73 | 2211–2216 (6) |
-| 24px | 840.95 | 843–844 (2) | 1681.91 | 1686–1689 (4) | 2522.86 | 2529–2534 (6) |
-| 28px | 945.33 | 947–948 (2) | 1890.66 | 1894–1897 (4) | 2835.98 | 2841–2846 (6) |
-| 32px | 1050.69 | 1053–1055 (3) | 2101.38 | 2106–2111 (6) | 3152.06 | 3159–3167 (9) |
-| 40px | 1160.06 | 1162–1165 (4) | 2320.13 | 2324–2331 (8) | 3480.19 | 3486–3497 (12) |
-| 48px | 1270.44 | 1273–1276 (4) | 2540.88 | 2546–2553 (8) | 3811.31 | 3819–3830 (12) |
+| Chromium source | What it gives |
+|---|---|
+| `core/style/text_decoration_thickness.cc` | `size / 10` for `auto` |
+| `core/paint/text_decoration_info.cc` | at least 1 px, and the line-through's place `2 * A / 3 - T / 2` |
+| `core/layout/text_decoration_offset.cc` | the underline's `gap` |
+| `core/paint/text_fragment_painter.cc` | the rounded box top, and the paint order |
+| `core/paint/decoration_line_painter.cc` `SnapYAxis` | the last rounding of top and thickness |
+
+The tests of every host read the measured rows from [`text-lines.tsv`](../../native/rust/crates/bake-text/corpus/text-lines.tsv). A test that asks for a missing row fails. Two of its sizes, Bake Parity Sans, as top from the baseline and thickness:
+
+| Line | Size | 1x | 2x | 2.625x | 3x |
+|---|---|---|---|---|---|
+| underline, `auto` | 16px | 1 (1) | 2 (3) | 3 (4) | 3 (4) |
+| underline, `auto` | 40px | 2 (4) | 4 (8) | 6 (10) | 6 (12) |
+| line-through | 16px | -7 (1) | -14 (3) | -18 (4) | -21 (4) |
+| line-through | 40px | -17 (4) | -35 (8) | -46 (10) | -52 (12) |
+
+## Alternatives
+
+| Option | Why not |
+|---|---|
+| The same rule in CSS px, as before | differs from Chromium in 210 of the 255 lines above 1x (`CSS px rule` in E1's output) |
+| Copies in Swift and Kotlin | they have to be kept equal by hand |
+| Send finished numbers with the text | the core does not know the baselines of lines that a host breaks |
 
 ## Expected result
 
+E1 needs `fonts/Ahem.ttf` of web-platform-tests, which is not in this repository. E5 and E6 call the core, so build it from the same commit first:
+
+```sh
+BAKE_RUST_SLICES=ios-sim tools/build-rust-apple.sh
+# Android: needs ANDROID_NDK_ROOT; add BAKE_ANDROID_ABIS=x86_64 for an x86_64 emulator
+BAKE_HERMES_ARTIFACTS=<dir> sh native/android/bakenative/build-rust.sh
+```
+
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
-| E1 | Chromium still draws the measured table | `cd tests/e2e; node parity5/underline-probe.ts` | 39 lines (`underline rows 23..23 (… thick 1)`) whose baseline, rows and thickness equal the table above | ✅ 2026-12-12 |
-| E2 | The rule predicts every measured case | the Decision formula on each E1 line, with `B` = that line's baseline / scale (CSS px); compare `top × scale` and `floor(T) × scale` | 39 of 39 start rows and thicknesses match | ✅ 2026-12-12 |
-| E3 | The Core Text backend implements the rule | `native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift:550-553` | `max(1, size / 10)`, `max(1, (thickness / 2).rounded(.up))`, `(baseline + gap + 0.5).rounded(.down)`, `max(1, thickness.rounded(.down))` | ✅ 2026-12-12 |
-| E4 | No host links the Core Text backend | `rg -l BakeTextCoreText native/uikit native/android native/rust/crates/bake-host-gpui Package.swift` | no match, exit 1 | ✅ 2026-12-12 |
-| E5 | iOS uses the platform underline | `native/uikit/Sources/BakeViews.swift:2347`, `:2665` | `attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue` | ✅ 2026-12-12 |
-| E6 | GPUI draws a fixed 1 px underline | `native/rust/crates/bake-host-gpui/src/element.rs:897-898` | `UnderlineStyle { thickness: px(1.0)` | ✅ 2026-12-12 |
-| E7 | Android uses the platform underline | `native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt:1431` | `paint.isUnderlineText = (textDecoration and 1) != 0` | ✅ 2026-12-12 |
+| E1 | Chromium follows the rule | `cd tests/e2e; node parity5/underline-probe.ts <Ahem.ttf>` | `device px rule 0` in all 8 summary lines: 4 of 39 lines, 4 of 46. The probe has its own copy of the rule | ✅ 2026-12-26 |
+| E2 | The core gives the measured rows | `cargo test --manifest-path native/rust/Cargo.toml -p bake-core --test text_lines` | 2 passed; the 272 rows are compared for six box tops | ✅ 2026-12-26 |
+| E3 | macOS and Windows paint them | `cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint` | exit 0 and two `ok` lines, on a display of 1x, 2x, 2.625x or 3x. A window shows 40 px text in a system font and an app font: line-through, `auto` underline, and that underline half a device px lower | ✅ 2026-12-26 on Windows at 1x · ⏳ macOS |
+| E4 | Android paints them | `sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest --tests '*TextLinesPlaceTest'` | 16 passed: 8 tests on API 28 and 34. The numbers come from `text-lines.tsv` instead of the core; only E6 proves the JNI call | ✅ 2026-12-26: whole Kotlin module, 2,401 tests, 0 failed, 1 skipped (`TextLinesPlaceTest` is part of it) |
+| E5 | iOS paints them | `RUNNER_TEMP=<dir> node tools/apple-host-tests.ts <simulator udid> <new .xcresult path> -only-testing:BakeNativeKitTests/BakeTextLinesPlaceTests` | 4 passed, at the simulator's own scale (`label.textScale`) | ✅ 2026-12-26 at 3x (iPhone 18 Pro) |
+| E6 | Android's library gives these numbers | `sh native/android/gradlew --project-dir native/android :bakenative:assembleDebugAndroidTest`, then `node tools/android-device-tests/run.ts --serial <adb serial>` | `DecorationLinesDeviceTest` passed | ⏳ not run yet on a device, API 28 and 34 |
+
+## Not doing
+
+| Case | Chromium | Here |
+|---|---|---|
+| Android: line-through of right-to-left and justified text; both lines of text with several styles and no inline paint | the rule above | the system's line; the next pull request changes it |
+| iOS: justified text without an ellipsis, `text-underline-offset` or a numeric font variant; labels with several styles | the rule above | the system's line; the next pull request changes it |
+| A glyph crosses the underline (`text-decoration-skip-ink: auto`) | a gap in the line | the line goes through the glyph, and the CSS check refuses the property (`css-property`). The probe turned it off for 116 of the 340 lines: Ahem's underlines and given offsets |
+| A line that a parent sets | the parent's font and colour | each piece of text uses its own (#976). The 340 lines include such parents: the rule fits with the parent's font, but the hosts draw another line |
+| An underline and an emoji (`PaintExceptLineThrough` runs before the glyphs) | the emoji covers the line | the line covers the emoji, except in macOS's painter for system fonts |
+| `overline` | a line above the text | the CSS check refuses it (`css-text-decoration`) |
+| Desktop: text behind a `backdrop-filter: blur()` | its lines are blurred with it | the blurred copy has the glyphs without their lines (`backdrop/text_composite.rs`) |
+
+`BakeTextCoreText.swift` keeps the old underline rule, and `bake-text-windows/src/draw.rs` the font's own lines. No host paints with either.
 
 ## Risks
 
 | Risk | Signal | Response |
 |---|---|---|
-| Hosts keep platform underlines | parity5 cells with underlined links fail on ink, as norrow "See all" did | port `drawUnderlines` to each host's text path |
-| Chromium changes the rule | E1 output differs from the table | rerun the probe, update the table and the formula |
-| Snapping in a text view's local px instead of the page's | underlines jump 1 CSS px between views at fractional tops | draw in document coordinates, as the Decision says |
+| Chromium changes the rule | E1 ends with another number than 0 | read the source again, write `text-lines.tsv` again with the command at the top of `underline-rows.ts`, change the core |
