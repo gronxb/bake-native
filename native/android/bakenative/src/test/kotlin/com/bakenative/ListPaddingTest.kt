@@ -3,8 +3,10 @@ package com.bakenative
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.max
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -135,11 +137,10 @@ class ListPaddingTest {
         val wrong = cases.flatMap { case ->
             val list = list(case)
             case.steps.mapNotNull { step ->
-                val said = LinkedHashSet<Float>()
-                list.onScrollEvent = { _, y, _, _, _, _, _ -> said += y }
-                list.onScrollOffset = { _, y -> said += y }
+                val heard = Heard(list)
                 list.take(case, step)
-                if ((said - step.at.offset).isEmpty()) null else "${case.name}, ${step.text}: $said"
+                val others = (heard.offsets + heard.scrolls).filter { it != step.at.offset }
+                if (others.isEmpty()) null else "${case.name}, ${step.text}: $heard"
             }
         }
         assertEquals(emptyList<String>(), wrong)
@@ -158,10 +159,7 @@ class ListPaddingTest {
             list.setListEdges(BakeListEdges(paddingBottom = 100f))
             list.scrollToDp(0f, 420f)
             assertEquals("SETUP", 0f to 420f, list.currentScrollOffsetDp())
-            val said = LinkedHashSet<Float>()
-            list.onScrollEvent = { _, y, _, _, _, _, _ -> said += y }
-            list.onScrollOffset = { _, y -> said += y }
-            bound.clear()
+            val heard = Heard(list)
             if (height != 150) list.applyFrameDeferred(40, 120, 240, 120 + height)
             list.queueListEdges(BakeListEdges())
             if (namesRows) list.queueRows(BakeListRows(1, intArrayOf(10, 0, 2), 8, 8))
@@ -169,12 +167,131 @@ class ListPaddingTest {
             list.flushPendingUpdates()
             val want = if (height == 150) 420f else 400f
             val got = list.currentScrollOffsetDp().second
-            val above = bound.filter { it < 8 }
-            if (got != want || (said - want).isNotEmpty() || above.isNotEmpty() || list.row(11) == null) {
-                wrong += "$height px, names rows $namesRows: $got, said $said, bound $above, not $want"
+            val above = heard.rows.filter { it < 8 }
+            val once = heard.offsets == listOf(want) && heard.scrolls.all { it == want } && heard.early.isEmpty()
+            if (got != want || !once || above.isNotEmpty() || list.row(11) == null) {
+                wrong += "$height px, names rows $namesRows: $got, $heard, not $want"
             }
         }
         assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** What a commit says from its first part to its last layout, in order: the offsets, the content, the scrolls and the slots. */
+    private class Heard(list: BakeRecyclerList) {
+        val offsets = ArrayList<Float>()
+        val sizes = ArrayList<Float>()
+        val scrolls = ArrayList<Float>()
+        val rows = ArrayList<Int>()
+        val unbound = ArrayList<Int>()
+        /** Said while parts of the commit were still missing. */
+        val early = ArrayList<String>()
+
+        init {
+            fun say(what: String) { if (list.metrics.inCommit) early += what }
+            list.onScrollOffset = { _, y -> say("offset $y"); offsets += y }
+            list.onContentSize = { _, h -> say("content $h"); sizes += h }
+            list.onScrollEvent = { _, y, _, _, _, _, _ -> say("scroll $y"); scrolls += y }
+            list.onSlotLayout = { slot, row, _, _ -> say("slot $slot has row $row") }
+            list.setBindHandlers({ _, row -> say("bind $row"); rows += row }, { slot -> say("unbind $slot"); unbound += slot })
+        }
+
+        override fun toString() = "offsets $offsets, contents $sizes, scrolls $scrolls, rows $rows, unbound $unbound, early $early"
+    }
+
+    /**
+     * The scrolls of `docs/design/list-place/commits.json`, through the queue of a commit. The list goes from where it was to
+     * where the scroll ends, with one layout: it says one offset, and binds no row that shows only on the way.
+     */
+    @Test
+    fun aScrollInACommitGoesThereInOneStep() {
+        val table = JSONObject(File("../../../docs/design/list-place/commits.json").readText()).getJSONArray("cases")
+        val cases = (0 until table.length()).map(table::getJSONObject).filter { it.getJSONObject("set").has("to") }
+        assertEquals("SETUP", 46, cases.size)
+        val wrong = cases.mapNotNull { case ->
+            val set = case.getJSONObject("set")
+            val atEnd = case.optBoolean("atEnd")
+            val measured = if (set.has("measured")) LIST_FLAG_DYNAMIC_HEIGHT else 0
+            val list = list(named("padding"))
+            list.setListFlags(if (atEnd) measured or LIST_FLAG_STICKY_BOTTOM else measured)
+            list.setListEdges(BakeListEdges(paddingBottom = 60f))
+            if (!atEnd) list.scrollToDp(0f, 400f)
+            val from = if (atEnd) 410f else 400f
+            assertEquals("SETUP: ${case.getString("name")}", 0f to from, list.currentScrollOffsetDp())
+
+            val heard = Heard(list)
+            if (set.has("box")) list.applyFrameDeferred(40, 120, 240, 120 + set.getInt("box"))
+            if (set.has("below")) list.queueListEdges(BakeListEdges(paddingBottom = set.getInt("below").toFloat()))
+            if (set.has("measured")) {
+                val container = checkNotNull(list.view(8)) { "SETUP: row 8 is in view" } as ViewGroup
+                list.recordSlotFrameDp(container.getChildAt(0), 200f, set.getInt("measured").toFloat())
+            }
+            if (set.has("follows")) list.queueListFlags(measured or LIST_FLAG_STICKY_BOTTOM)
+            if (set.has("count") || set.has("row")) {
+                list.queueListConfig(set.optInt("count", 10), set.optInt("row", 50).toFloat(), false)
+            }
+            list.queueScrollTo(0f, set.getInt("to").toFloat(), false)
+            list.syncDynamicSlotMeasurements()
+            list.flushPendingUpdates()
+
+            val want = case.getInt("offset").toFloat()
+            val box = set.optInt("box", 150)
+            val row = set.optInt("row", 50)
+            val first = (want / max(50, row)).toInt() - 1
+            val last = ((want + box) / minOf(row, set.optInt("measured", 50))).toInt() + 1
+            val far = heard.rows.filter { it !in first..last }
+            val ok = heard.offsets == listOf(want) && heard.sizes.size == 1 && heard.scrolls.all { it == want } &&
+                heard.scrolls.size <= 1 && heard.rows.size == heard.rows.toSet().size && far.isEmpty() &&
+                heard.unbound.size == heard.unbound.toSet().size && heard.early.isEmpty() &&
+                list.currentScrollOffsetDp().second == want
+            if (ok) null else "${case.getString("name")}: $heard, far $far, not $want"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** A row and the end are where the rows and the heights of the whole commit put them, and only the last wish counts. */
+    @Test
+    fun aScrollToARowInACommitCountsWithTheRowsOfThatCommit() {
+        val wishes = listOf<Pair<Float, (BakeRecyclerList) -> Unit>>(
+            150f to { it.queueScrollTo(0f, 20f, false); it.queueScrollToIndex(1, 3, false) },
+            450f to { it.queueScrollToIndex(1, 3, false); it.queueScrollToIndex(2, LIST_GOAL_END, false) },
+            20f to { it.queueScrollToIndex(1, LIST_GOAL_END, false); it.queueScrollTo(0f, 20f, false) },
+        )
+        for ((want, wish) in wishes) {
+            val list = list(named("padding"))
+            list.setListEdges(BakeListEdges(paddingBottom = 100f))
+            list.scrollToDp(0f, 420f)
+            val heard = Heard(list)
+            list.queueListEdges(BakeListEdges())
+            list.queueRows(BakeListRows(1, intArrayOf(10, 0, 2), 8, 8))
+            list.queueListConfig(12, 50f, false)
+            wish(list)
+            list.flushPendingUpdates()
+            assertEquals("$heard", listOf(listOf(want), listOf(600f)), listOf(heard.offsets, heard.sizes))
+        }
+    }
+
+    /**
+     * Within 24 dp of its end a `stickyToBottom` list follows it, but only a new end or a new box takes it there. The list
+     * moves on its page, and its rows are measured again and are as high as before.
+     */
+    @Test
+    fun aListThatOnlyMovesOnItsPageStaysNearItsEnd() {
+        val list = list(named("padding"))
+        list.setListEdges(BakeListEdges())
+        list.setListFlags(LIST_FLAG_STICKY_BOTTOM or LIST_FLAG_DYNAMIC_HEIGHT)
+        list.scrollToDp(0f, 340f)
+        assertEquals("SETUP: it follows its end", true to 340f, list.metrics.isPinnedToBottom to list.currentScrollOffsetDp().second)
+        val heard = Heard(list)
+        list.applyFrameDeferred(50, 120, 250, 270)
+        list.syncDynamicSlotMeasurements()
+        list.flushPendingUpdates()
+        assertEquals("$heard", 340f to emptyList<Float>(), list.currentScrollOffsetDp().second to heard.scrolls)
+        assertEquals("it is at its new place", 50, list.left)
+        list.applyFrameDeferred(60, 120, 260, 270)
+        list.queueListEdges(BakeListEdges(paddingLeft = 5f))
+        list.syncDynamicSlotMeasurements()
+        list.flushPendingUpdates()
+        assertEquals("a new padding is a new box", 350f, list.currentScrollOffsetDp().second)
     }
 
     /** One commit on ten rows of 50 with 100 px of padding below them, in a box of 150. The list is at 420 of 450. */
@@ -216,18 +333,15 @@ class ListPaddingTest {
             list.setListEdges(BakeListEdges(paddingBottom = 100f))
             list.scrollToDp(0f, 420f)
             assertEquals("SETUP: ${mix.name}", 0f to 420f, list.currentScrollOffsetDp())
-            val said = LinkedHashSet<Float>()
-            val sizes = LinkedHashSet<Float>()
-            list.onScrollEvent = { _, y, _, _, _, _, _ -> said += y }
-            list.onScrollOffset = { _, y -> said += y }
-            list.onContentSize = { _, h -> sizes += h }
+            val heard = Heard(list)
             mix.parts(list)
             list.queueListEdges(BakeListEdges())
             list.syncDynamicSlotMeasurements()
             list.flushPendingUpdates()
             val got = list.currentScrollOffsetDp().second
-            val ok = got == mix.want && (said - mix.want).isEmpty() && sizes.size == 1
-            if (ok) null else "${mix.name}: $got, said $said, sizes $sizes, not ${mix.want}"
+            val ok = got == mix.want && heard.offsets == listOf(mix.want) && heard.scrolls.all { it == mix.want } &&
+                heard.sizes.size == 1 && heard.early.isEmpty() && heard.unbound.size == heard.unbound.toSet().size
+            if (ok) null else "${mix.name}: $got, $heard, not ${mix.want}"
         }
         assertEquals(emptyList<String>(), wrong)
     }

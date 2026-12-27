@@ -123,6 +123,30 @@ class BakeListPaddingTest {
         state.flush { assertFalse("only once", it.hasEdges) }
     }
 
+    /** The rows were measured. The app then says another height, or takes one of them away: the others keep their own. */
+    @Test
+    fun measuredRowsCountWithTheirOwnHeights() {
+        val table = JSONObject(File("../../../docs/design/list-place/commits.json").readText()).getJSONArray("heights")
+        for (case in (0 until table.length()).map(table::getJSONObject)) {
+            val set = case.getJSONObject("set")
+            val estimate = case.getInt("estimate").toFloat()
+            val metrics = BakeListMetrics()
+            metrics.setFlags(LIST_FLAG_DYNAMIC_HEIGHT)
+            metrics.setScrollport(150f, 0f, 0f)
+            metrics.setConfig(10, estimate)
+            val heights = case.getJSONArray("heights")
+            for (row in 0 until 10) metrics.recordMeasuredExtent(row, heights.getInt(row).toFloat())
+            metrics.onProgrammaticScroll(case.getInt("at").toFloat())
+            metrics.openCommit(metrics.currentScrollOffsetDp)
+            metrics.setScrollport(150f, 0f, set.optInt("below", 0).toFloat())
+            metrics.setConfig(set.optInt("count", 10), set.optDouble("row", estimate.toDouble()).toFloat())
+            metrics.closeCommit()
+            if (set.has("to")) metrics.onProgrammaticScroll(set.getInt("to").toFloat())
+            val want = case.getInt("end").toFloat() to case.getInt("offset").toFloat()
+            assertEquals(case.getString("name"), want, metrics.maxScrollDp() to metrics.currentScrollOffsetDp)
+        }
+    }
+
     /** `docs/design/list-place/commits.json`: every part of a commit alone and in pairs. No part limits the list or takes it to its end before the last. */
     @Test
     fun everyCommitOfTheTableEndsWhereItSays() {
