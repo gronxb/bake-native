@@ -168,11 +168,8 @@ Use `KeyboardAvoidingView` or `KeyboardAwareScrollView` when the keyboard covers
   On Android, `Keyboard` reports a floating keyboard that takes no window space as closed, with height 0.
 </Callout>
 
-Before Android 11, a field in a floating sheet does not report the keyboard. A floating sheet is an Android window of its own that is less tall than the page, and the system moves it above the keyboard.
-
-[Modal](/docs/reference/api-modal) and [BottomSheet](/docs/reference/ui-bottom-sheet) are not floating sheets. Their window fills the page, also when the content is small, so their fields do report the keyboard.
-
-The keyboard may already be open when the floating sheet opens. Before Android 11, `Keyboard` then keeps reporting the part that covers the page, also while the sheet is open. When a field in the sheet takes the keyboard over, you can get one hide and one show.
+On Android, [Modal](/docs/reference/api-modal) and [BottomSheet](/docs/reference/ui-bottom-sheet) use a window that fills the page even when the content is small.
+Fields in both components report the keyboard.
 
 In your own Android activity, [set `adjustResize`](/docs/guides/brownfield#android-keyboard).
 
