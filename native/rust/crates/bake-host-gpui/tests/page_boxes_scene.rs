@@ -188,12 +188,17 @@ fn the_title_bar_takes_the_color_at_the_top_edge() {
     let dark = "height: 120px; background: #123456";
     let gradient = "html { background: linear-gradient(#f00, #0f0) }";
     let (green, yellow) = (0xff00_aa00_u32, 0xffff_dd00);
+    let mut wrong = Vec::new();
     for (rule, kid, expected) in [
         ("#root { background: #fd0 }", BLUE, yellow),
         // The window has the color of `body`, and `#root` lies over it.
         ("body { background: #0a0 } #root { background: #fd0; height: 120px }", BLUE, yellow),
         ("body { background: #0a0 } #root { background: #fd0; margin-top: 10px }", BLUE, green),
         ("body { background: #0a0; padding: 10px } #root { background: #fd0 }", BLUE, green),
+        // A box that ends at the edge or above it has no color there.
+        ("body { background: #0a0 } #root { background: #fd0; height: 0 }", BLUE, green),
+        ("body { background: #0a0 } #root { background: #fd0; height: 20px; margin-top: -20px }", BLUE, green),
+        ("body { background: #0a0 } #root { background: #fd0; height: 60px; margin-top: -20px }", BLUE, yellow),
         // A column in the middle of the window.
         ("body { background: #0a0 } #root { background: #fd0; width: 100px; margin: 0 auto }", BLUE, green),
         ("html { background: #0a0 } body { background: #fd0 }", BLUE, yellow),
@@ -205,6 +210,10 @@ fn the_title_bar_takes_the_color_at_the_top_edge() {
     ] {
         let mut host = page(&format!("body {{ margin: 0 }} {rule}"), &[kid]);
         host.commit_current();
-        assert_eq!(host.detect_page_background_argb(), expected, "{rule}");
+        let color = host.detect_page_background_argb();
+        if color != expected {
+            wrong.push(format!("{rule}: {color:x}, not {expected:x}"));
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
