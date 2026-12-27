@@ -372,9 +372,9 @@ extension BakeNativeRootView {
     host.registerAsyncModule(name, handler: handler)
   }
 
-  /// Registers readonly constant properties exposed on `native.<name>.<prop>`.
+  /// Registers readonly constant properties exposed on `native.<name>.<prop>`. Their values are read now.
   public func registerModuleConstants(_ name: String, constants: [String: Any]) {
-    host.registerModuleConstants(name, constants: constants)
+    host.setModuleConstants(name, copies: BakeJsiValueCodec.copy(constants))
   }
 
   /// Dispatches a host event (`host.on(name, cb)` in JS) with a native Swift payload (zero JSON across JSI).

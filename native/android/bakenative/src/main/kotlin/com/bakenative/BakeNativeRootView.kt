@@ -406,14 +406,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         handler: (method: String, args: List<Any?>, resolve: (Any?) -> Unit, reject: (String) -> Unit) -> Unit,
     ) { host.registerAsyncModule(name, handler) }
 
-    /** Register read-only constant properties exposed on `native.<name>.<key>` (e.g. `GalleryScreen.route`). */
-    fun registerModuleConstants(name: String, constants: Map<String, Any?>) {
-        val keys = constants.keys.toList()
+    /** Register read-only constant properties exposed on `native.<name>.<key>` (e.g. `GalleryScreen.route`). Their values are read now. */
+    fun registerModuleConstants(name: String, constants: Map<String, Any?>) { setConstants(name, constantCopies(constants)) }
+
+    /** [constants] is a copy of ours: it runs no code of the app. */
+    internal fun setConstants(name: String, constants: Map<String, Any?>) {
         host.moduleMembers.change { members ->
-            host.registerModule(name) { method, _ -> if (constants.containsKey(method)) constants[method] else null }
+            host.registerModule(name) { method, _ -> constants[method] }
             members.constants[name] = constants
             // A handler for promises stays, and only it knows its methods.
-            if (!host.customAsyncModules.containsKey(name)) members.lists[name] = keys
+            if (!host.customAsyncModules.containsKey(name)) members.lists[name] = constants.keys.toList()
         }
     }
 

@@ -205,8 +205,6 @@ class BakeViewHost(
     fun unregisterModule(name: String): Unit = moduleMembers.change { members ->
         customModules.remove(name)
         customAsyncModules.remove(name)
-        members.constants.remove(name)
-        members.failed.remove(name)
         val builtin = BUILTIN_MEMBERS[name]
         if (builtin == null) members.lists.remove(name) else members.lists[name] = builtin
     }

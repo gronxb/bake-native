@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.bakenative.BakeNativeRootView
+import com.bakenative.constantCopy
 
 // The root view passes structured values both ways: arguments arrive as lists, maps and primitives.
 internal class PromiseHandle(private val resolveValue: (Any?) -> Unit, private val rejectError: (String) -> Unit) {
@@ -35,7 +36,7 @@ internal fun BakeNativeRootView.installGeneratedModule(
     for ((key, member) in members) {
         val get = member.value ?: continue
         try {
-            constants[key] = get()
+            constants[key] = constantCopy(get())
         } catch (error: Throwable) {
             if (error is VirtualMachineError || error is ThreadDeath) throw error
             failures[key] = BakeNativeModuleError.from(error)
@@ -44,7 +45,7 @@ internal fun BakeNativeRootView.installGeneratedModule(
     val name = module.name
     val names = members.keys.toList()
     host.moduleMembers.change { known ->
-        registerModuleConstants(name, constants)
+        setConstants(name, constants)
         registerModule(name) { method, args ->
             failures[method]?.let { throw it }
             val member = members[method] ?: throw BakeNativeModuleError("E_UNKNOWN_FUNCTION", method)

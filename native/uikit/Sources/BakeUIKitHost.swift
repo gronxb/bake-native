@@ -303,12 +303,13 @@ final class BakeUIKitHost {
     }
   }
 
-  func registerModuleConstants(_ name: String, constants: [String: Any]) {
+  /// `copies`: from `BakeJsiValueCodec.copy`, so that reading them runs no code of the app.
+  func setModuleConstants(_ name: String, copies: [String: Any]) {
     registering {
-      moduleConstants[name] = constants
+      moduleConstants[name] = copies
       // Only a handler knows its methods. The built-in module of this name still answers beside the constants.
       if syncModules[name] == nil, asyncModules[name] == nil, BakeBuiltinModules.members[name] == nil {
-        moduleMembers[name] = Array(constants.keys)
+        moduleMembers[name] = Array(copies.keys)
       }
     }
   }

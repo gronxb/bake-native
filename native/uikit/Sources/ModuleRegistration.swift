@@ -22,9 +22,9 @@ extension BakeNativeRootView {
     let installed = InstalledModules.Module(object, name: name, release: release)
     installedModules.add(installed)
     let members = Dictionary(uniqueKeysWithValues: definitions.map { ($0.name, $0) })
-    let constants = members.compactMapValues { $0.value?() }
+    let constants = BakeJsiValueCodec.copy(members.compactMapValues { $0.value?() })
     host.registering {
-      registerModuleConstants(name, constants: constants)
+      host.setModuleConstants(name, copies: constants)
       registerModule(name) { [weak self, installedModules] method, args in
         guard let member = members[method] else { throw BakeNativeModuleError(code: "E_UNKNOWN_FUNCTION", method) }
         installedModules.use(installed)
