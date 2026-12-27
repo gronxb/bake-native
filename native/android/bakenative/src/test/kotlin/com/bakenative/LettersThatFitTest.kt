@@ -185,6 +185,21 @@ class LettersThatFitTest {
         assertTrue("SETUP: a search that takes a longer part for a wider one is wrong for some", otherThanHalving > 0)
     }
 
+    /** Never to land. How many widths the search asks for with Android's own guess. */
+    @Test
+    fun printTheWidthsAskedFor() {
+        val paint = TextPaint().apply { textSize = 1024f }
+        val asked = sortedMapOf<String, MutableList<Int>>()
+        for ((kind, text) in titles()) for (limit in listOf(700f, 2100f, 3333f, 6400f)) {
+            var count = 0
+            if (ceil(paint.drawnAdvance(text, 0, text.length)) <= limit) continue
+            val guess = paint.getOffsetForAdvance(text, 0, text.length, 0, text.length, false, limit)
+            lettersThatFit(text, guess) { count++; ceil(paint.drawnAdvance(text, 0, it)) <= limit }
+            asked.getOrPut(kind) { mutableListOf() } += count
+        }
+        for ((kind, counts) in asked) println("widths asked for, $kind: ${counts.sum()} in ${counts.size} cuts, at most ${counts.max()}")
+    }
+
     /** The end found, with no more questions than a search that halves may ask, and three. */
     private fun foundSoon(name: String, text: String, letters: Int, guess: Int, fits: (end: Int) -> Boolean): Int {
         val allowed = 3 + 2 * log2(letters.toFloat())
