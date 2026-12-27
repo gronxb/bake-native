@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute, posix, relative } from 'node:path';
 import { chunkManifest } from '@bake-native/compiler';
+import { lowerRouteLoaders } from './route-loaders.ts';
 
 export { chunkManifest };
 
@@ -323,16 +324,7 @@ export function splitNativeChunks(
         return id === undefined ? all : `require(${JSON.stringify(id)})`;
       },
     );
-    // Lower route lazy loaders (`__bnLoad` / `lazy`) to direct synchronous `require(...)` on native
-    // because `__bn.evalChunk` evaluates local `.hbc` chunks synchronously with zero Suspense flash.
-    // Preserve newline count so downstream lines keep exact source map line alignment.
-    return withLogicalIds.replace(
-      /(\b(?:__bnLoad|lazy)\s*:\s*\(\)\s*=>\s*)Promise\.resolve\(\)\.then\(\s*(?:\(\)\s*=>\s*|function\s*\(\)\s*\{\s*return\s+)((?:\/\*[^*]*\*\/\s*)?(?:__toESM\()?require\(["'][^"']+["']\)\)?)\s*;?\s*\}?\s*\)/g,
-      (match: string, p1: string, p2: string) => {
-        const newlines = (match.match(/\n/g) ?? []).length;
-        return p1 + p2 + (newlines > 0 ? '\n'.repeat(newlines) : '');
-      },
-    );
+    return lowerRouteLoaders(withLogicalIds);
   };
   const extraChunks: NativeExtraChunk[] = [];
   const lazyChunkCode = new Map<string, string>();
