@@ -160,6 +160,15 @@ final class PlaceholderFitTests: XCTestCase {
     }
   }
 
+  /// The start side comes from the `direction` of the field, not from the letters of the text.
+  func testALowFieldStartsRightToLeftTextAtItsOwnStart() throws {
+    let look = Look(text: Self.hebrew)
+    let ink = try picture(field(look, width: Self.wide, height: 30)).ink
+    // The first letter has a few pixels of its own space beside it.
+    let first = try XCTUnwrap(ink.first), start = Int(Self.inset) * Self.scale
+    XCTAssertTrue((start..<start + 4 * Self.scale).contains(first), "\(look): ink from \(first), box from \(start)")
+  }
+
   /// The control: a text that fits is the same in both fields.
   func testAPlaceholderThatFitsIsDrawnAsBefore() throws {
     for look in [Look(), Look(size: 16), Look(text: Self.hebrew, rtl: true)] { try assertCut(look, part: 1.1) }
