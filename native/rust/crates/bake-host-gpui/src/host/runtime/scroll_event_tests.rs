@@ -497,6 +497,22 @@ fn a_plain_and_an_animated_scroll_that_wait_for_one_commit_are_told_in_their_ord
     }
 }
 
+/// So the handler of the plain one, which was first, can take the animated one away.
+#[test]
+fn the_handler_of_a_plain_scroll_removes_the_scroller_of_an_animated_one_after_it() {
+    for (kind, b) in [(Tag::ScrollView, "b 30"), (Tag::List, "b 30 end false")] {
+        let mut host = boot_two(kind);
+        eval(
+            &host,
+            "heard.b = function () { __bn.remove(page, a); __bn.commit(); };
+            __bn.attr(page, 'style', 'width: 210px; margin: 40px 0 0 30px');
+            __bn.scrollTo(b, 0, 30, false); __bn.scrollTo(a, 0, 10, true); __bn.commit()",
+        );
+        assert_eq!(frame(&mut host), [b], "{kind:?}");
+        assert_eq!(frame(&mut host), [""; 0], "{kind:?}: a frame later");
+    }
+}
+
 /// Chromium 159.0.8154.6 sends one event, with 0, for a box that was scrolled and has no scroll box when the frame comes:
 /// `display: none` on it or on its parent, `overflow: visible` and `overflow: clip`. With `overflow: hidden` it has one.
 /// The box stands where it was when it is back.
