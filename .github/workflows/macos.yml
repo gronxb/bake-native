@@ -228,13 +228,43 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" --compile
-      - name: 'Expected green: the whole iOS suite, 1069 tests, #1360 with #1359'
+      - name: 'Expected green: the whole iOS suite, 1073 tests, #1360 with #1359'
         if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
-        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" whole-suite-1360-h
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" whole-suite-1360-j
+      - name: 'EXPECTED RED: EmptyStackBarTests, 1 of 26'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" bar-red-c
+      - name: 'EXPECTED RED: EmptyStackBarTests, 2 of 25'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" bar-red-a
       - name: 'EXPECTED RED: EmptyStackBarTests, 1 of 22'
         if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
-        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" buried-page-red
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" bar-red-b
+      - name: 'Expected green: ScrollOffsetWithoutListenerTests, 1 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" scroll-offset-green
+      - name: 'EXPECTED RED: ScrollOffsetWithoutListenerTests, 1 of 1'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" scroll-offset-red
+      - name: 'Expected green: LiftedPointerTests, 4 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" lifted-green
+      - name: 'EXPECTED RED: LiftedPointerTests, 3 of 4'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" lifted-red

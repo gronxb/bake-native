@@ -33,8 +33,7 @@ pub enum CssFilterOp {
     Opacity(f64),
     Saturate(f64),
     DropShadow(CssShadow),
-    /// A filter function no host draws (`sepia()`, `invert()`, `hue-rotate()`): it draws nothing.
-    /// The lint rejects every filter that draws (`css-filter-function`).
+    /// `sepia()`, `invert()` or `hue-rotate()`: no host draws it, also not in `backdrop-filter`.
     Unsupported,
 }
 
@@ -164,6 +163,30 @@ pub(crate) fn filters(raw: &str, length: LenFn, color: ColorFn, current: Rgba) -
     Some(out)
 }
 
+/// Whether `filter` functions leave every pixel as they find it. Native hosts draw no `filter`: the
+/// build refuses any other value, and one that comes at run time computes to `none`.
+pub(crate) fn is_identity(raw: &str, length: LenFn) -> bool {
+    text::split_top_level(text::trim(raw), b' ').iter().filter(|f| !f.is_empty()).all(|function| {
+        if let Some((name, args)) = text::function(function)
+            && matches!(name.as_str(), "sepia" | "invert" | "hue-rotate")
+        {
+            let args = text::trim(args);
+            return (args.is_empty() && name == "hue-rotate") || text::dimension(args).is_some_and(|(amount, _)| amount == 0.0);
+        }
+        // No color matters: a `drop-shadow()` always draws.
+        filters(function, length, &|_| None, Rgba::BLACK).is_some_and(|ops| {
+            ops.iter().all(|op| match *op {
+                CssFilterOp::Blur(amount) | CssFilterOp::Grayscale(amount) => amount == 0.0,
+                CssFilterOp::Brightness(amount)
+                | CssFilterOp::Contrast(amount)
+                | CssFilterOp::Opacity(amount)
+                | CssFilterOp::Saturate(amount) => amount == 1.0,
+                CssFilterOp::DropShadow(_) | CssFilterOp::Unsupported => false,
+            })
+        })
+    })
+}
+
 /// `outline-style` keywords (`auto` and the 3D styles parse; the lint rejects them).
 pub(crate) const OUTLINE_STYLES: [&str; 10] = ["none", "auto", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"];
 
@@ -174,7 +197,7 @@ pub fn blur_extent(sigma: f64) -> f64 {
 }
 
 /// How far a set of effects paints outside the border box: (top, right, bottom, left), px.
-pub fn ink_outsets(box_shadows: &[CssShadow], outline: f64, filters: &[CssFilterOp]) -> [f64; 4] {
+pub fn ink_outsets(box_shadows: &[CssShadow], outline: f64) -> [f64; 4] {
     let mut o = [0.0f64; 4];
     let grow = |o: &mut [f64; 4], x: f64, y: f64, r: f64| {
         o[0] = o[0].max(r - y);
@@ -187,28 +210,6 @@ pub fn ink_outsets(box_shadows: &[CssShadow], outline: f64, filters: &[CssFilter
     }
     for v in o.iter_mut() {
         *v = v.max(outline);
-    }
-    // Filters apply in order to everything before them.
-    for f in filters {
-        match f {
-            CssFilterOp::Blur(sigma) => {
-                let e = blur_extent(*sigma);
-                for v in o.iter_mut() {
-                    *v += e;
-                }
-            }
-            CssFilterOp::DropShadow(s) => {
-                // Chrome blurs drop-shadow() with sigma = its blur (feGaussianBlur stdDeviation).
-                let e = blur_extent(s.blur);
-                let base = o;
-                // The shadow is the whole input moved: its outsets plus the offset.
-                o[0] = o[0].max(base[0] + e - s.y);
-                o[1] = o[1].max(base[1] + e + s.x);
-                o[2] = o[2].max(base[2] + e + s.y);
-                o[3] = o[3].max(base[3] + e - s.x);
-            }
-            _ => {}
-        }
     }
     o.map(|v| v.max(0.0).ceil())
 }
@@ -265,7 +266,7 @@ mod tests {
     fn ink() {
         let s = shadows("4px 6px 10px 2px red", true, &px, &col, CUR).unwrap();
         // sigma 5, extent 15, spread 2: right 21, bottom 23, left 13, top 11.
-        assert_eq!(ink_outsets(&s, 0.0, &[]), [11.0, 21.0, 23.0, 13.0]);
-        assert_eq!(ink_outsets(&[], 5.0, &[CssFilterOp::Blur(2.0)]), [11.0; 4]);
+        assert_eq!(ink_outsets(&s, 0.0), [11.0, 21.0, 23.0, 13.0]);
+        assert_eq!(ink_outsets(&[], 5.0), [5.0; 4]);
     }
 }

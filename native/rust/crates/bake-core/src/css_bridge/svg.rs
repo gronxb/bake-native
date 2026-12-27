@@ -257,7 +257,15 @@ impl<B: CssBackend> CssEngine<B> {
             }
             let parent = &ancestors.last()?.1;
             let style = session.resolve_descendant(node, parent);
-            let overrides = collect_declared_overrides(&style, true);
+            let mut overrides = collect_declared_overrides(&style, true);
+            // The host owns the outer SVG. Inside it, each shape or group composites
+            // once. Leave presentation attributes alone unless CSS overrides them.
+            if style.declared.contains_key("opacity") {
+                overrides.push(("opacity", format_css_number(style.opacity)));
+            }
+            if style.declared.contains_key("display") {
+                overrides.push(("display", style.display.as_str().to_owned()));
+            }
             record_element_edits(xml, node, &style, &overrides, &[], &mut edits);
             if node.first_element_child().is_some() {
                 ancestors.push((node, style));

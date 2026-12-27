@@ -1,0 +1,3 @@
+/* expect: css-page-overflow */
+html, body { overflow: hidden; }
+#root { overflow: auto; }
