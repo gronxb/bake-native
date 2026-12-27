@@ -184,7 +184,7 @@ impl BakeDesktopHost {
                 let prev_y = unsafe { (*root).scroll_y };
                 let next_y = (prev_y + delta_y).clamp(0.0, max_y);
                 if (next_y - prev_y).abs() > 0.01 {
-                    unsafe { self.set_live_scroll(root, (*root).scroll_x, next_y) };
+                    unsafe { self.set_live_scroll(root, 0.0, next_y) };
                     self.notify_page_scroll(next_y);
                     return true;
                 }
