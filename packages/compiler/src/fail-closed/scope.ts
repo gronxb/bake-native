@@ -1,7 +1,7 @@
 // Lexical scope analysis: pattern binding extraction, globalThis alias tracking,
 // and free global reference discovery. Polarity-aware guard extraction lives in `./guards.ts`.
 import { VISITOR_KEYS } from './ast-utils.ts';
-import { patternNames } from './bindings.ts';
+import { parameterNames, patternNames } from './bindings.ts';
 import { alwaysExits, conditionGuards, staticPropName, unwrapExpr, type GuardSets } from './guards.ts';
 
 import { alwaysSets, answersWithoutError, asksIfItExists, throwsWhenMissing } from './questions.ts';
@@ -63,10 +63,12 @@ export function freeReferences(
       owners.push(undefined);
     }
   }
+  /** By place in `scopes`: what a function declares, while the defaults of its parameters are visited. */
+  const parametersAt = new Map<number, Set<string>>();
   /** The place in `scopes` of the scope that declares a name; -1 for a global. */
   const placeOf = (name: string): number => {
     let i = scopes.length - 1;
-    while (i >= 0 && !scopes[i].has(name)) i--;
+    while (i >= 0 && !(parametersAt.get(i) ?? scopes[i]).has(name)) i--;
     return i;
   };
   const scopeOf = (name: string): Set<string> | undefined => scopes[placeOf(name)];
@@ -247,7 +249,10 @@ export function freeReferences(
       if (bound.has(fn)) flow.addParameters(fn);
       else flow.escape(fn, fn);
     }
+    const place = scopes.length - 1;
+    if (fn.params.some((p: any) => p.type !== 'Identifier')) parametersAt.set(place, new Set(parameterNames(fn)));
     for (const p of fn.params) visitPattern(p, fn);
+    parametersAt.delete(place);
     if (fn.body.type === 'BlockStatement') visitStatements(fn.body.body, fn.body, 'body');
     else {
       if (follow) flow.handOn(fn.body, fn);

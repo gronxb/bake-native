@@ -1,42 +1,45 @@
 // Questions about single nodes that the flow of the global object asks (global-object-flow.ts).
 import { FUNCTION_TYPES, lit } from './ast-utils.ts';
-import { blockNames, functionNames, loopNames, patternNames, switchNames } from './bindings.ts';
+import { blockNames, functionNames, loopNames, parameterNames, patternNames, switchNames } from './bindings.ts';
 import { staticPropName, unwrapExpr } from './guards.ts';
 
-/** A function that only a name holds, or that is called on the spot. */
-export function isBound(fn: any, parent: any): boolean {
-  if (fn.type === 'FunctionDeclaration') return !/^Export/.test(parent?.type);
-  const p = parent;
-  if (p?.type === 'VariableDeclarator') return p.id.type === 'Identifier';
-  if (p?.type === 'ParenthesizedExpression' || p?.type === 'ChainExpression') return true;
-  if (p?.type === 'MemberExpression') return /^(?:call|apply)$/.test(staticPropName(p.property, p.computed) ?? '');
-  return /^(?:Call|New)Expression$/.test(p?.type) && unwrapExpr(p.callee) === fn;
-}
-
-/** A name that hands its value on: no declaration, no key, no write and no call of it. `fn.bind()` hands `fn` on. */
+/** A name that hands its value on: no declaration, no key and no write of it. */
 export function isRead(id: any, parent: any): boolean {
   switch (parent?.type) {
     case 'MemberExpression':
-      if (parent.object === id) return staticPropName(parent.property, parent.computed) === 'bind';
-      return parent.computed;
+      return parent.object === id || parent.computed;
     case 'Property':
+    case 'PropertyDefinition':
       return parent.value === id;
     case 'VariableDeclarator':
       return parent.init === id;
     case 'AssignmentExpression':
-      return parent.right === id;
-    case 'CallExpression':
-    case 'NewExpression':
-      return parent.callee !== id;
+      return parent.right === id || parent.operator !== '=';
     case 'UnaryExpression':
     case 'BinaryExpression':
     case 'IfStatement':
     case 'MethodDefinition':
-    case 'PropertyDefinition':
-      return parent.type === 'PropertyDefinition' && parent.value === id;
+      return false;
   }
   return !FUNCTION_TYPES.has(parent?.type) || parent.body === id;
 }
+
+/** The function that a call runs on the spot: `f()`, or `f.call(…)` with every argument in the text. */
+export function calledDirectly(call: any): any {
+  const callee = unwrapExpr(call.callee);
+  if (callee?.type !== 'MemberExpression' || call.type !== 'CallExpression') return callee;
+  const fn = unwrapExpr(callee.object);
+  const written = !call.arguments.some((arg: any) => arg.type === 'SpreadElement');
+  const isFunction = fn.type === 'Identifier' || FUNCTION_TYPES.has(fn.type);
+  return written && isFunction && staticPropName(callee.property, callee.computed) === 'call' ? fn : undefined;
+}
+
+/**
+ * The nodes whose parts are read by GlobalObjectFlow, or only asked. A value in any other node goes to a place that
+ * nobody can follow.
+ */
+export const READ_NODES =
+  /^(?!With|Throw|ExportSpecifier|ExportDefault)(?:Program|\w*(?:Statement|Literal|Pattern|Declarator|Identifier|Specifier)|(?:Variable|Function|Class|Import|Export\w+)Declaration|(?:Object|Function|ArrowFunction|Class|Unary|Binary|Logical|Conditional|Sequence|Assignment|Update|Member|Call|New|TaggedTemplate|This|Await|Parenthesized|Chain)Expression|ClassBody|MethodDefinition|PropertyDefinition|Property|StaticBlock|SwitchCase|CatchClause|RestElement|TemplateElement|MetaProperty|Super)$/;
 
 export function parameter(fn: any, index: number): any {
   const p = fn.params[index];
@@ -50,55 +53,61 @@ export function readsRest(fn: any, index: number): boolean {
 }
 
 interface Defined {
-  /** What `Object.defineProperty(object, key, { value })` stores. No `value`: one that cannot be read here. */
+  /** What the call stores under a key. No `value`: one that cannot be read here. */
   values: { key: any; computed: boolean; value?: any }[];
   /** The functions that run at a read or a write, with the object as `this`. */
   getters: any[];
-  /** Whether a description cannot be read here. It may have a getter. */
+  /** Whether something is not written in the call. It may be a getter, or a method that nobody sees. */
   unread: boolean;
 }
 
-/** The objects that an expression may be, and whether it can be nothing else. */
-type ObjectsOf = (expr: any) => { found: any[]; all: boolean };
-const written: ObjectsOf = (expr) =>
-  expr?.type === 'ObjectExpression' ? { found: [expr], all: true } : { found: [], all: false };
-
-/** What a call of `defineProperty` or `defineProperties` puts on its first argument. */
-export function definedValues(call: any, objectsOf: ObjectsOf = written): Defined {
+/** What a call of a function of `Object` or `Reflect` puts on its first argument. */
+export function definedValues(call: any): Defined {
   const out: Defined = { values: [], getters: [], unread: false };
   const callee = unwrapExpr(call.callee);
   if (callee?.type !== 'MemberExpression' || !/^(?:Object|Reflect)$/.test(callee.object.name)) return out;
   const properties = (expr: any): any[] => {
-    const { found, all } = objectsOf(unwrapExpr(expr));
-    const parts = found.flatMap((object) => object.properties);
-    if (!all || parts.some((p) => p.type !== 'Property')) out.unread = true;
-    return parts.filter((p) => p.type === 'Property');
+    const parts = unwrapExpr(expr)?.type === 'ObjectExpression' ? unwrapExpr(expr).properties : [undefined];
+    const known = parts.filter((p: any) => {
+      const name = p?.type === 'Property' && p.kind === 'init' ? staticPropName(p.key, p.computed) : undefined;
+      return name !== undefined && name !== '__proto__';
+    });
+    if (known.length < parts.length) out.unread = true;
+    return known;
   };
   const add = (key: any, computed: boolean, descriptor: any): void => {
-    const before = out.unread;
-    out.unread = false;
+    const before = out.values.length;
     for (const p of properties(descriptor)) {
-      const name = staticPropName(p.key, p.computed);
+      const name = staticPropName(p.key, p.computed)!;
       if (name === 'value') out.values.push({ key, computed, value: p.value });
       else if (name === 'get' || name === 'set') out.getters.push(p.value);
-      else if (name === undefined) out.unread = true;
     }
-    if (out.unread) out.values.push({ key, computed });
-    out.unread ||= before;
+    // What a getter gives is unknown.
+    if (out.values.length === before) out.values.push({ key, computed });
   };
   const [, second, third] = call.arguments;
   switch (staticPropName(callee.property, callee.computed)) {
     case 'defineProperty':
-      if (second) add(second, true, third);
+      add(second, true, third);
       break;
     case 'defineProperties':
       for (const p of properties(second)) add(p.key, p.computed, p.value);
+      break;
+    case 'set':
+      out.values.push({ key: second, computed: true, value: third });
+      break;
+    case 'assign':
+      for (const from of call.arguments.slice(1)) properties(from);
   }
   return out;
 }
 
-export function scopeNames(node: any): string[] | undefined {
-  if (FUNCTION_TYPES.has(node.type)) return functionNames(node);
+export function scopeNames(node: any, parent: any): string[] | undefined {
+  if (FUNCTION_TYPES.has(node.type)) return parameterNames(node);
+  if (FUNCTION_TYPES.has(parent?.type) && node.type === 'BlockStatement') {
+    const outer = new Set(parent.params.flatMap((p: any) => patternNames(p)));
+    return functionNames({ params: [], body: node }).filter((name) => name !== 'arguments' && !outer.has(name));
+  }
   switch (node.type) {
     case 'Program':
     case 'BlockStatement':
@@ -137,9 +146,10 @@ export function textStart(n: any): string {
   return String(lit(left) ?? textStart(left));
 }
 
-/** `Object.prototype.hasOwnProperty`, also from `{}`. Its functions only ask about `this`; `valueOf` returns it. */
+/** `Object.prototype.hasOwnProperty`, also from `{}`: functions that only ask about `this`. */
 export function isObjectMethod(n: any): boolean {
-  if (n?.type !== 'MemberExpression' || n.computed || n.property.name === 'valueOf') return false;
+  if (n?.type !== 'MemberExpression' || n.computed) return false;
+  if (!/^(?:hasOwnProperty|isPrototypeOf|propertyIsEnumerable|toString)$/.test(n.property.name)) return false;
   const from = unwrapExpr(n.object);
   if (from.type === 'ObjectExpression') return !from.properties.length;
   return (
@@ -148,4 +158,16 @@ export function isObjectMethod(n: any): boolean {
     from.object.type === 'Identifier' &&
     from.object.name === 'Object'
   );
+}
+
+const SYMBOLS =
+  /^(?:asyncDispose|asyncIterator|dispose|hasInstance|isConcatSpreadable|iterator|match|matchAll|replace|search|species|split|toPrimitive|toStringTag|unscopables)$/;
+
+/** The name `Symbol` in `Symbol()`, `Symbol.for()` and `Symbol.iterator`. Any other use of it may give a text. */
+export function symbolName(n: any): any {
+  const from = unwrapExpr(n.type === 'CallExpression' ? n.callee : n);
+  if (from.type !== 'MemberExpression') return from !== n && from.type === 'Identifier' ? from : undefined;
+  const name = staticPropName(from.property, from.computed) ?? '';
+  const object = unwrapExpr(from.object);
+  return object.type === 'Identifier' && (from === n ? SYMBOLS.test(name) : name === 'for') ? object : undefined;
 }

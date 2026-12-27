@@ -10,23 +10,10 @@ export interface MemberRead {
   object: any;
 }
 
-/** Collects the reads of the names `wanted`: call it with every node of a program. */
+/** Collects the reads of the names `wanted`: call it with every node of a program. GlobalObjectFlow reads patterns. */
 export function collectMemberRead(node: any, parent: any, wanted: (name: string) => boolean, out: MemberRead[]): void {
-  const add = (key: any, computed: boolean, object: any): void => {
-    const name = staticPropName(key, computed);
-    if (name !== undefined && wanted(name)) out.push({ name, node: key, object });
-  };
-  if (node.type === 'MemberExpression') {
-    const written = parent?.type === 'AssignmentExpression' && parent.operator === '=' && parent.left === node;
-    if (!written) add(node.property, node.computed, node.object);
-    return;
-  }
-  const [pattern, object] =
-    node.type === 'VariableDeclarator'
-      ? [node.id, node.init]
-      : node.type === 'AssignmentExpression'
-        ? [node.left, node.right]
-        : [];
-  if (pattern?.type === 'ObjectPattern' && object)
-    for (const p of pattern.properties) if (p.type !== 'RestElement') add(p.key, p.computed, object);
+  if (node.type !== 'MemberExpression') return;
+  if (parent?.type === 'AssignmentExpression' && parent.operator === '=' && parent.left === node) return;
+  const name = staticPropName(node.property, node.computed);
+  if (name !== undefined && wanted(name)) out.push({ name, node: node.property, object: node.object });
 }

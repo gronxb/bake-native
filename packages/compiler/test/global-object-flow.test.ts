@@ -198,6 +198,134 @@ describe('the global object that is handed on', () => {
     ['by a bound function', 'const get = () => globalThis; const again = get.bind(null); use(again().fetch);', ALL],
     ['to `arguments`', 'function load(g) { return arguments[0].fetch; } use(load(globalThis));', ALL],
     ['by its own name in a list', "for (const name of ['app', 'globalThis']) use(globalThis[name].fetch);", ALL],
+    [
+      'to a function that gets a list before it',
+      'function load(path, g) { return g.fetch(path); } function run(...a) { return load(...a, globalThis); } run("/");',
+      ALL,
+    ],
+    [
+      'by a name that `apply` hands over',
+      'function read(k) { return globalThis[k]; } read("Date"); read.apply(null, ["fetch"])("/");',
+      ALL,
+    ],
+    ['to a class in a variable', 'const C = class { constructor(g) { g.fetch("/"); } }; new C(globalThis);', ALL],
+    ['to a proxy', 'const run = new Proxy((g) => g.fetch("/"), {}); run(globalThis);', ALL],
+    [
+      'by a function that writes it to itself and to another object',
+      'function put(o) { o.self = globalThis; } const env = {}; put(globalThis); put(env); env.self.fetch("/");',
+      ALL,
+    ],
+    [
+      'to a function of `Reflect` under a name in a parameter',
+      'function read(m) { return Reflect[m](globalThis, "fetch"); } read("get")("/");',
+      ALL,
+    ],
+    [
+      'to a function of `Object` under a name in a parameter',
+      'function read(m) { return Object[m](globalThis, "fetch"); } read("getOwnPropertyDescriptor").value("/");',
+      ALL,
+    ],
+    ['by a pattern in a pattern', 'const { globalThis: { fetch: f } } = globalThis; f("/");', ['webFetch']],
+    [
+      'by a pattern in a default',
+      'function load(g, { fetch: f } = g) { return f("/"); } load(globalThis);',
+      ['webFetch'],
+    ],
+    ['by a text from a symbol', 'const k = Symbol.keyFor(Symbol.for("fetch")); const f = globalThis[k]; f("/");', ALL],
+    [
+      'as `this` of a getter that is written later',
+      'const d = {}; d.get = function () { return this.fetch; }; Object.defineProperty(globalThis, "requestFn", d); const f = globalThis.requestFn; f("/");',
+      ALL,
+    ],
+    [
+      'as a default, where the body has a variable of its name',
+      'function load(g = globalThis) { var globalThis; return g.fetch("/"); } load();',
+      ['webFetch'],
+    ],
+    [
+      'by a function from a text in a variable',
+      'const root = Function("return this"); root().fetch("/"); use(root().app);',
+      ALL,
+    ],
+    ['by a function from a text that `call` runs', 'use(Function("return this").call(null).fetch);', ALL],
+    ['by a text', 'const g = (0, eval)("this"); g.fetch("/");', ALL],
+    ['by a function from another text', 'use(new Function("return fetch")());', ALL],
+    ['by a constructor that is handed on', 'const F = Function; use(F("return this")().fetch);', ALL],
+    ['by `Function` that the object holds', 'use(globalThis.Function("return this")().fetch);', ALL],
+    ['by a class that extends `Function`', 'class F extends Function {} use(new F("return fetch")());', ALL],
+    [
+      'by a name that a list hands over',
+      'function read(k) { return globalThis[k]; } read("Date"); read(...names)("/");',
+      ALL,
+    ],
+    [
+      'by a name that `call` takes from a list',
+      'function read(k) { return globalThis[k]; } read("Date"); read.call(...names)("/");',
+      ALL,
+    ],
+    [
+      'by a name that `bind` hands over',
+      'function read(k) { return globalThis[k]; } read("Date"); read.bind(null, "fetch")()("/");',
+      ALL,
+    ],
+    [
+      'by a name that a function hands to itself',
+      'const read = function again(k, n) { return n ? again("fetch", 0) : globalThis[k]; }; read("Date", 1)("/");',
+      ['webFetch'],
+    ],
+    ['by a name that was thrown', 'try { run(); } catch (k) { if (use()) k = "Date"; globalThis[k]("/"); }', ALL],
+    ['by an exported function', 'export const get = () => globalThis;', ALL],
+    ['by a name that another chunk hands over', 'export const read = (k) => globalThis[k]; read("Date");', ALL],
+    ['by an export that is written later', 'export let g; g = globalThis;', ALL],
+    ['by an export from a pattern', 'export const { globalThis: g } = globalThis;', ALL],
+    [
+      'to a method that is named `call`',
+      'const rpc = { call(a, g) { return g.fetch("/"); } }; rpc.call(1, globalThis);',
+      ALL,
+    ],
+    [
+      'to a function of the runtime by `call`',
+      'function load(g) { g.fetch("/"); } setTimeout.call(null, load, 0, globalThis);',
+      ALL,
+    ],
+    ['to a function that `apply` runs', 'function load(g) { g.fetch("/"); } load.apply(null, ...[[globalThis]]);', ALL],
+    ['in a variable that nobody declares', 'use((root = globalThis), root.fetch);', ALL],
+    [
+      'as `this` of a method that `Reflect.set` stores',
+      'Reflect.set(globalThis, "load", function () { return this.fetch; }); globalThis.load();',
+      ALL,
+    ],
+    [
+      'as `this` of a method that `Object.assign` copies',
+      'const o = {}; o[name()] = function () { return this.fetch; }; Object.assign(globalThis, o); globalThis.load();',
+      ALL,
+    ],
+    [
+      'as `this` of a method that a getter gives',
+      'Object.defineProperty(globalThis, "load", { get: () => function () { return this.fetch; } }); globalThis.load();',
+      ALL,
+    ],
+    [
+      'as `this` of a getter from `__defineGetter__`',
+      'globalThis.__defineGetter__("app", function () { return this.fetch; });',
+      ALL,
+    ],
+    [
+      'as `this` of a method of its prototype',
+      'const p = {}; p[name()] = function () { return this.fetch; }; globalThis.__proto__ = p;',
+      ALL,
+    ],
+    ['as `this` of an instance of an unknown class', 'globalThis[name()] = new Client();', ALL],
+    [
+      'to a function that the bundle writes to `Object`',
+      'Object.is = function (g, k) { return g[k]; }; use(Object.is(globalThis, "fetch"));',
+      ALL,
+    ],
+    [
+      'in a description in a variable',
+      "const app = { value: 1 }; Object.defineProperty(globalThis, 'app', app); use(app);",
+      ALL,
+    ],
     ['by `Reflect.get` of its own name', "use(Reflect.get(globalThis, 'globalThis').fetch);", ALL],
   ])('%s', (_, code, expected) => {
     expect(groups(code)).toEqual(expected);
@@ -221,6 +349,10 @@ describe('the global object that is handed on', () => {
     ['by a list', '[globalThis.window] = [globalThis];', ALL],
   ])('under the name `window` %s', (_, code, expected) => {
     expect(groups(`${code} use(globalThis.window.fetch);`)).toEqual(expected);
+  });
+
+  test('a read of the bare name `window`', () => {
+    expect(groups('globalThis.window = globalThis; use(window.fetch);')).toEqual(['webFetch']);
   });
 
   test('a default in a pattern that is named `window`', () => {
@@ -286,7 +418,7 @@ describe('the global object that is handed on', () => {
     ],
     [
       'values that are no functions, under an unknown name',
-      'globalThis[name()] = { a: 1 }; globalThis[name()] = [1]; globalThis[name()] = new Client();',
+      'globalThis[name()] = { a: 1 }; globalThis[name()] = [1]; globalThis[name()] = new Map();',
     ],
     [
       'a value under a symbol or a name in a parameter, that is not called on it',
@@ -294,14 +426,14 @@ describe('the global object that is handed on', () => {
       function add(g, name, value) { Object.defineProperty(g, name, { value }); g[name] = value; }
       add(globalThis, 'app', make()); add(globalThis, 'other', make()); use(globalThis.app);`,
     ],
-    [
-      'a description in a variable',
-      "const app = { value: 1, writable: true }; Object.defineProperty(globalThis, 'app', app);",
-    ],
     ['a promise of something else', 'const find = async () => globalThis.app; find().then((g) => g.fetch("/"));'],
     [
       'a getter that does not read `this`',
       "Object.defineProperty(globalThis, 'app', { configurable: true, get: () => client });",
+    ],
+    [
+      'a question whether a text can run',
+      'try { const F = Function; new F(""); } catch {} use(client instanceof Function);',
     ],
     ['another object', 'function load(g) { return g.fetch("/"); } use(load(client));'],
   ])('counts nothing for %s', (_, code) => {
