@@ -62,7 +62,7 @@ class BakeStyledFontsTest {
     /** Held for the whole run, as `Typeface.create` is only right for a base that lives on. */
     private fun base(rule: BakeFontFaceRule, weight: Int = 400): Typeface {
         val variation = if (rule.isVariable) "'wght' $weight" else null
-        val font = if (Build.VERSION.SDK_INT >= 29) Fonts29.typeface(rule, weight, variation, emptyList(), 400, false)
+        val font = if (Build.VERSION.SDK_INT >= 29) Fonts29.typeface(rule, weight, rule.italic, variation, null, 400, false)
         else Typeface.Builder(rule.file!!).apply { if (variation != null) setFontVariationSettings(variation) }.build()
         return font.also { held += it }
     }
@@ -88,7 +88,7 @@ class BakeStyledFontsTest {
     @Test
     fun theDefaultFontLooksAsBefore() {
         val base = (if (Build.VERSION.SDK_INT >= 29) Fonts29.typeface(BakeFontBytes.of(sans)) else Typeface.createFromFile(sans)).also { held += it }
-        // Gone after the test: a registered file is a fallback for every other font.
+        // Gone after the test.
         BakeTypefaceCache.registerFont("Default", sans.copyTo(File(folder.root, "d.ttf")))
         BakeTypefaceCache.setDefaultFamily("Default")
         for (weight in listOf(400, 500, 700)) for (italic in listOf(false, true)) for (text in listOf("Hamburg", "한글 HI")) {

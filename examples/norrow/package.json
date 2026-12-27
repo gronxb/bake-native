@@ -22,7 +22,7 @@
       "id": "com.bakenative.example.norrow",
       "modules": "native/ios",
       "schema": "native-modules.json",
-      "requires": []
+      "requires": ["NorrowShare"]
     }
   }
 }

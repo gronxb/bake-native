@@ -328,6 +328,8 @@ export interface ListSlot {
   subscribe(listener: (index: number) => void, shown?: number, view?: ListWindow): () => void;
 }
 export interface ListWindow<T = unknown> {
+  /** What each slot of a native list gets. More slots alone leave it as it is. */
+  readonly forSlots: ListWindow<T>;
   readonly slots: readonly ListSlot[];
   readonly data: readonly T[];
   readonly count: number;
@@ -361,12 +363,18 @@ export declare function createListSlotPool(
 ): {
   readonly capacity: number;
   prepare: PrepareListWindow;
-  commit(view: ListWindow): void;
+  /** True when the native host needs more slots than `view` has: render again. */
+  commit(view: ListWindow): boolean;
   update: PrepareListWindow;
   scroll(y: number, top: number, height: number, itemHeight: number, overscan: number): boolean;
   waitWhile(inUse?: () => boolean): void;
-  bind(slot: number, index: number, endPress?: () => void): void;
-  onBind(event: { slot: number; position: number; endPress?: () => void }): void;
+  /** True when the native host needs more slots than the list has: render again. */
+  bind(slot: number, index: number, endPress?: () => void): boolean;
+  /**
+   * For the `bind` event of a native list. A page with its own slots has to know: a `slot` at or past its slot count
+   * asks for `slot + 1` slots, the new one for row `position`. Slot 65535 is news about empty rows, not a slot.
+   */
+  onBind(event: { slot: number; position: number; endPress?: () => void }): boolean;
   /** `data-bake-scroll-index` for a row of the data that the list shows now, or for its end. */
   scrollCommand(index: number | 'end', animated?: boolean): string;
   dispose(): void;

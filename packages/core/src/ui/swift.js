@@ -155,6 +155,17 @@ export const accessibilityLabel = (value) => m('accessibilityLabel', { value });
 export const textFieldStyle = (style) => m('textFieldStyle', { style });
 
 /**
+ * A Slider. SwiftUI builds it anew, and a drag ends, when a modifier comes or goes. So `accessibilityHidden` follows the
+ * presence of `aria-hidden`, and its value follows the prop.
+ */
+export const sliderModifiers = (props) => [
+  ...styleModifiers(props.style),
+  ...common(props, props.disabled),
+  ...(props.accessibilityLabel != null ? [accessibilityLabel(props.accessibilityLabel)] : []),
+  ...('aria-hidden' in props ? [m('accessibilityHidden', { value: String(props['aria-hidden']) === 'true' })] : []),
+];
+
+/**
  * The content of a BottomSheet. SwiftUI builds the content anew, and its field loses the focus, when a modifier comes
  * or goes. So `interactiveDismissDisabled` follows the presence of `preventDismiss`, and its value follows the prop.
  */

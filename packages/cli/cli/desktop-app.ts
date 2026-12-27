@@ -22,7 +22,7 @@ import {
   type DesktopManifestSummary,
 } from '../src/desktop-host-plan.ts';
 import { customViewCandidates } from '../src/desktop-installed.ts';
-import { linkedViewSignatures } from '../src/build-modules.ts';
+import { binaryViews } from '../src/build-modules.ts';
 import {
   buildDesktopIntlPlugin,
   resolveDesktopJsiInclude,
@@ -577,7 +577,7 @@ export function desktopPackager(
         arch: desktopArch,
         bundleManifest,
         linkedNative: linkedMemberSignatures(root, target),
-        linkedViews: linkedViewSignatures(root, target),
+        ...binaryViews(root, target),
       });
 
       const bundleFilePath = artifacts['app.hbc'] ?? artifacts['app.js'];

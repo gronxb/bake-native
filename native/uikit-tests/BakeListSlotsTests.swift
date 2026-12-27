@@ -34,6 +34,18 @@ final class BakeListSlotsTests: XCTestCase {
     XCTAssertNil(pool.take(for: 2))
   }
 
+  func testARowGetsTheSlotThatWasMadeForIt() {
+    var pool = BakeListSlots<Slot>()
+    let slots = (0..<4).map { _ in Slot() }
+    for (i, slot) in slots.enumerated() { pool.insert(slot, at: i) }
+    XCTAssertTrue(pool.take(for: 9, named: 2) === slots[2])
+    XCTAssertTrue(pool.take(for: 10, named: 2) === slots[0], "another row has it")
+    XCTAssertTrue(pool.take(for: 11, named: 7) === slots[1], "it is not there")
+    XCTAssertTrue(pool.hasFree)
+    XCTAssertTrue(pool.take(for: 12) === slots[3])
+    XCTAssertFalse(pool.hasFree)
+  }
+
   func testASlotWaitsUntilJavaScriptHearsOfItsLastBind() throws {
     var pool = BakeListSlots<Slot>()
     let slots = (0..<3).map { _ in Slot() }

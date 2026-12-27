@@ -3,8 +3,51 @@ use bake_core::doc::Doc;
 use bake_core::node::Node;
 use bake_core::style_keys::{HANDLER_BUTTON, HANDLER_POINTER, HANDLER_PRESS};
 use bake_core::tags::Tag;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::ptr::null_mut;
 
 use crate::host::BakeDesktopHost;
+
+/// Gives the next [`Node`] of a thread the memory of the one that it freed. The system does that when it likes.
+struct KeepsPlace;
+
+#[global_allocator]
+static ALLOCATOR: KeepsPlace = KeepsPlace;
+
+thread_local! {
+    /// The node whose memory is kept, and whether it is free by now. Null in every test that does not ask for it.
+    static KEPT: Cell<(*mut u8, bool)> = const { Cell::new((null_mut(), false)) };
+}
+
+// SAFETY: every call goes to System with its pointer and layout, but for one block. The thread that names a live node
+// keeps the block of it from System when it is freed, and hands it out once, for a `Node` again: so with its own layout.
+unsafe impl GlobalAlloc for KeepsPlace {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let (place, is_free) = KEPT.get();
+        if is_free && layout == Layout::new::<Node>() {
+            KEPT.set((null_mut(), false));
+            return place;
+        }
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if KEPT.get() == (ptr, false) {
+            KEPT.set((ptr, true));
+            return;
+        }
+        unsafe { System.dealloc(ptr, layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        unsafe { System.realloc(ptr, layout, size) }
+    }
+}
 
 /// `body` runs with `add(parent, tag, name, class)`, which logs `<type>@<name>` of its events.
 fn page(body: &str) -> BakeDesktopHost {
@@ -213,7 +256,7 @@ fn a_new_sheet_in_the_memory_of_the_pressed_one_stays_open() {
         let mut show = |host: &mut BakeDesktopHost, sheet| {
             host.doc.set_attr(sheet, "class", Some("sheet"));
             host.doc.set_attr(sheet, "open", Some(""));
-            host.doc.insert_node(root, sheet, std::ptr::null_mut());
+            host.doc.insert_node(root, sheet, null_mut());
             host.commit_current();
         };
         let sheet = host.doc.create_node(Tag::Modal);
@@ -223,10 +266,10 @@ fn a_new_sheet_in_the_memory_of_the_pressed_one_stays_open() {
 
         host.doc.remove_node(root, sheet);
         Doc::release_node_async(sheet);
+        KEPT.set((sheet.cast(), false));
         assert_eq!(host.doc.drain_release_queue(), 1);
-        // The allocator gives the memory back at once or after a few nodes. Without that the test proves nothing.
-        let next = (0..10_000).map(|_| host.doc.create_node(Tag::Modal)).find(|&node| node == sheet);
-        let next = next.expect("a node in the memory of the freed sheet");
+        let next = host.doc.create_node(Tag::Modal);
+        assert_eq!(next, sheet, "a node in the memory of the freed sheet");
         show(&mut host, next);
         assert!(backdrop(&host, next));
         host.handle_pointer_up(300.0, 470.0);

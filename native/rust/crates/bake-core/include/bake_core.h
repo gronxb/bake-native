@@ -104,7 +104,6 @@ typedef struct bake_node bake_node;
 /* What it says, in place of the row: an empty row has no slot, no row is empty any more, a closed section stays closed. */
 #define BAKE_LIST_NEWS_ASK       0u
 #define BAKE_LIST_NEWS_STOP      1u
-#define BAKE_LIST_NEWS_NO_SLOT   2u
 
 /* The goal of a scroll in a list, in place of a row: none, the end, "the list follows its end now", an offset. */
 #define BAKE_LIST_GOAL_NONE      (-1)
