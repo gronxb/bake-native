@@ -128,6 +128,10 @@ A `View` starts as a flex column with border-box sizing: `display: 'flex'`, `fle
     type: 'boolean',
     description: 'Hides the view and its subtree from assistive technology.',
   },
+  hidden: {
+    type: 'boolean',
+    description: 'From the next release: takes the view and its subtree off the screen, out of the layout and away from screen readers.',
+  },
 }} />
 
 `View` also takes the rest of the accessibility props: `accessible`, `accessibilityHint`, `accessibilityElementsHidden`, `accessibilityState`, `accessibilityValue`, `accessibilityLiveRegion`, `importantForAccessibility` and the `aria-*` attributes.
@@ -143,6 +147,28 @@ For a row around a text field, see [Pressable](/docs/reference/api-pressable#pro
 To move a view every frame, keep a `ViewRef` and call `ref.current.setTransform(transform().translate(x, y))`. See [transform](/docs/reference/api-transform).
 
 To read window coordinates on demand (including scroll offsets and transforms, aligned with `<Modal>`), call `ref.current?.measureInWindow((x, y, width, height) => ...)`. Detached or unmounted refs call the callback with `(0, 0, 0, 0)`; a ref that was never attached does not call it.
+
+### Hide with `hidden` [#hidden]
+
+From the next release, `hidden` works on `View`, `SafeAreaView`, `Text`, `Image`, `Pressable`, `ScrollView`, `TextInput`, `Switch` and `ActivityIndicator`. Version 0.13.0 does not have it.
+
+```tsx
+<View hidden={!open}>
+  <Text>Details</Text>
+</View>
+```
+
+As in HTML, a `display` of your own wins over `hidden`, from a class or from `style`. The [Tailwind starters](/docs/guides/shadcn) turn this around: there `hidden` wins over a class such as `flex`.
+
+In an app with Tailwind that you made before, add this rule to `src/styles.css`. Without it, `hidden` with the class `flex` hides the view on the web only.
+
+```css title="src/styles.css"
+@layer base {
+  [hidden]:where(:not([hidden='until-found'])) { display: none !important; } /* [!code ++] */
+}
+```
+
+`hidden="until-found"` stops the build, because native targets have no find in page. A `Modal` has `visible` instead. For `CustomView`, `Chart` and `WebView`, put the component in a `<View hidden>`.
 
 <Cards>
   <Card title="Text" href="/docs/reference/api-text" description="Show a string inside a view." />

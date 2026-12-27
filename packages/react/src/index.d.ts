@@ -180,6 +180,8 @@ export interface ViewProps extends StandardProps {
   'aria-valuetext'?: string;
   /** Hides the view and its subtree from VoiceOver, TalkBack and other assistive technology, as on a `div`. */
   'aria-hidden'?: boolean | 'true' | 'false';
+  /** Takes the element out of the page, as in HTML. A `display` of the app wins over it. */
+  hidden?: boolean | '' | 'hidden';
 }
 
 export interface TextProps extends Omit<ViewProps, 'onLayout'> {
@@ -312,7 +314,7 @@ export interface ActivityIndicatorProps extends Omit<ViewProps, 'children' | 're
   color?: string;
 }
 
-export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'onLayout'> {
+export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'hidden' | 'onLayout'> {
   level?: number;
   passThrough?: boolean;
   trapFocus?: boolean;
@@ -325,7 +327,7 @@ export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'onL
   onKeyDown?: (event: KeyboardEventLike) => void;
 }
 
-export interface ChartProps extends ViewProps {
+export interface ChartProps extends Omit<ViewProps, 'hidden'> {
   points?: Float32Array | readonly number[];
   lineColor?: string;
 }
@@ -336,7 +338,7 @@ export interface CustomViewEvent<Detail = unknown> {
   readonly nativeEvent: unknown;
 }
 
-export interface CustomViewProps extends ViewProps {
+export interface CustomViewProps extends Omit<ViewProps, 'hidden'> {
   customTypeId?: number | string;
   customPayload?: unknown;
   onCustomEvent?: (event: CustomViewEvent) => void;

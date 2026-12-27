@@ -1,4 +1,4 @@
-import { boxRole, mapRole } from '@bake-native/core/host';
+import { boxRole, hiddenAttribute, mapRole } from '@bake-native/core/host';
 
 export const hostEvents = [
   'onPointerDown',
@@ -55,7 +55,13 @@ export function applyA11yProps(host, props, standard = false, box = standard) {
   if (typeof (value = props.testID) === 'string') host['data-testid'] = value;
 }
 
+/** The sheet of the target hides the element. */
+export function applyHidden(host, props) {
+  if (props.hidden != null && hiddenAttribute(props.hidden)) host.hidden = true;
+}
+
 export function applyHostProps(host, props) {
   applyA11yProps(host, props, true);
+  applyHidden(host, props);
   if (Number.isInteger(props.tabIndex)) host.tabIndex = props.tabIndex;
 }

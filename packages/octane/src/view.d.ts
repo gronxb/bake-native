@@ -154,6 +154,8 @@ export interface TextProps extends StandardProps {
   role?: string;
   /** Hides the view and its subtree from VoiceOver, TalkBack and other assistive technology, as on a `div`. */
   'aria-hidden'?: boolean | 'true' | 'false';
+  /** Takes the element out of the page, as in HTML. A `display` of the app wins over it. */
+  hidden?: boolean | '' | 'hidden';
   'aria-label'?: string;
   'aria-describedby'?: string;
   'aria-description'?: string;

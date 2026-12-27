@@ -44,4 +44,8 @@
   :where(bake-textinput, .bake-textinput) {
     box-sizing: border-box; margin: 0; padding: 0; border: none;
   }
+  /* The `[hidden]` of the browser loses to the `display` of the rules above. This one loses to a class of the app. */
+  :where(.bake-image, .bake-pressable, bake-container, .bake-view, .bn-view, bake-text, .bake-text):where([hidden]) {
+    display: none;
+  }
 }

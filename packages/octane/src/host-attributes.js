@@ -1,4 +1,4 @@
-import { boxRole } from '@bake-native/core/host';
+import { boxRole, hiddenAttribute } from '@bake-native/core/host';
 import { mapAriaFlag, mapAriaHidden, wrapPressHandler } from './style.js';
 
 const hostEvents = new Set([
@@ -159,6 +159,7 @@ export function hostAttributes(props, explicit) {
   }
   if (extra !== undefined) host['data-bake-attrs'] = extra;
   if (hides(props)) host['aria-hidden'] = 'true';
+  if (props.hidden != null) host.hidden = hiddenAttribute(props.hidden);
   if ((props.nativeID ?? props.id) != null) host.id = props.nativeID ?? props.id;
   if (props.testID != null) host['data-testid'] = props.testID;
   return host;

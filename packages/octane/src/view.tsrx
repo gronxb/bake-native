@@ -9,7 +9,7 @@ import {
   textAttributes,
 } from './host-attributes.js';
 import { ForwardedViewWeb, BakeNativeSafeAreaViewWeb, BakeNativeContainerWeb, BakeNativeImageWeb, BakeNativeTextWeb } from './view-web.tsrx';
-import { boxRole, imageFit, imageSource, lineClampStyle, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
+import { boxRole, hiddenAttribute, imageFit, imageSource, lineClampStyle, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
 import { keepMark, octaneStyle, wrapNativeLayoutHandler } from './style.js';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
@@ -33,6 +33,7 @@ export function NativeBox(p) @{
     class={props.class ?? props.className}
     style={style}
     id={host.id}
+    hidden={host.hidden}
     data-bake-button={host['data-bake-button']}
     tabIndex={host.tabIndex}
     role={host.role}
@@ -140,6 +141,7 @@ function BakeNativeTextNative(props) @{
     style={style}
     numberOfLines={numberOfLines}
     id={host.id}
+    hidden={host.hidden}
     tabIndex={host.tabIndex}
     role={host.role}
     aria-label={host['aria-label']}
@@ -219,6 +221,7 @@ function BakeNativeImageNative(props) @{
     class={cls}
     style={nativeImageStyle(props) /* bake-allow aot-static-style -- checked at the call site */}
     id={props.nativeID}
+    hidden={hiddenAttribute(props.hidden)}
     data-testid={props.testID}
     aria-label={props['aria-label'] ?? props.accessibilityLabel}
     aria-description={props['aria-description'] ?? props.accessibilityHint}

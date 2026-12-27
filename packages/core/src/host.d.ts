@@ -130,7 +130,7 @@ export declare function within(
 export declare const fireEvent: import('./test-harness/types.js').FireEventFn;
 
 /** ActivityIndicator's web ring for a `side`-pixel indicator: a three-quarter border in `currentColor`. */
-export declare function webSpinnerStyle(side: number): Record<string, string | number>;
+export declare function webSpinnerStyle(side: number, hidden?: boolean): Record<string, string | number>;
 /** Turns `el` once every 0.8 s; the result stops it. */
 export declare function spinWebElement(el: unknown): () => void;
 /** What `onPress` and `onLongPress` get. */
@@ -162,7 +162,11 @@ export declare function mapRole(role: unknown): string | undefined;
 /** The role of a View, a Text or a Pressable: the written one, or `none` with `accessible={false}`. */
 export declare function boxRole(props: object): string | undefined;
 /** Whether a Pressable with this role is no button: `none` or `presentation`. */
-export declare function hasNoRole(role: string | undefined): boolean;
+export declare function hasNoRole(role: string /** The `hidden` attribute for a prop: `true`, `""` and `"hidden"` hide. Anything else leaves it out. */
+export declare function hiddenAttribute(value: unknown): true | undefined;
+/** Why this value of `hidden` is refused, or undefined. */
+export declare function hiddenValueError(value: unknown): string | undefined;
+| undefined): boolean;
 /** The press event for a click, or for the event that began the press. */
 export declare function pressEvent(event: unknown): PressEvent;
 /**

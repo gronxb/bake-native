@@ -75,3 +75,56 @@ it('a web build, which reads each module alone, refuses the same props on an imp
     ['prop-unused', 'hidesWhenStopped'],
   ]);
 });
+
+// `tag` with `hidden` as a native bundle has it (with the definition) and as a web module does (an import).
+const hiddenOn = (tag: string, value: string, target: string) => {
+  const attrs = `props([['set', 'hidden', ${value}]])`;
+  const code =
+    target === 'web'
+      ? `import { ${tag} } from '@bake-native/octane';\nfunction App() { render('native', ${tag}, ${attrs}); }`
+      : `const Unit = defineUniversalComponent('native', function ${NATIVE_NAMES[tag] ?? tag}(p) { return p; });
+         function App() { render('native', Unit, ${attrs}); }`;
+  return markupIssues(parseSync('App.tsrx.ts', code).program, target, { code }).issues.filter(
+    (i) => i.subject === 'hidden',
+  );
+};
+const NATIVE_NAMES: Record<string, string> = {
+  View: 'BakeNativeContainer',
+  SafeAreaView: 'BakeNativeSafeAreaView',
+  Text: 'BakeNativeText',
+  Image: 'BakeNativeImage',
+};
+const TARGETS = ['ios', 'android', 'mac', 'windows', 'web'];
+
+it('hidden is taken by the primitives of Octane, and until-found is refused, on all five targets', () => {
+  for (const target of TARGETS)
+    for (const tag of ['View', 'SafeAreaView', 'Text', 'Image', 'Pressable', 'ScrollView', 'TextInput', 'Switch']) {
+      for (const value of ['true', 'false', `''`, `'hidden'`, 'undefined', 'off'])
+        expect(hiddenOn(tag, value, target), `${tag} hidden={${value}}, ${target}`).toEqual([]);
+      const found = hiddenOn(tag, `'until-found'`, target);
+      expect(
+        found.map((i) => i.id),
+        `${tag}, ${target}`,
+      ).toEqual(['hidden-value']);
+      expect(found[0].message).toContain('Use hidden={true}');
+    }
+});
+
+it('hidden is refused where Octane does not take it, on all five targets', () => {
+  for (const target of TARGETS)
+    for (const [tag, instead] of [
+      ['Modal', 'visible'],
+      ['CustomView', '<View hidden>'],
+      ['Chart', '<View hidden>'],
+      ['WebView', '<View hidden>'],
+      ['KeyboardAwareScrollView', '<View hidden>'],
+      ['KeyboardToolbar', '<View hidden>'],
+    ]) {
+      const found = hiddenOn(tag, 'true', target);
+      expect(
+        found.map((i) => i.id),
+        `${tag}, ${target}`,
+      ).toEqual(['prop-unused']);
+      expect(found[0].message).toContain(instead);
+    }
+});

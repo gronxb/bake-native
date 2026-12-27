@@ -19,5 +19,7 @@ export function App() @{
         <Action name="Send" look="send" />
       }
     </View>
+    <Pressable class="btn" accessibilityLabel="Undo" hidden={busy}><Text>Undo</Text></Pressable>
+    <Pressable class="btn" accessibilityLabel="Help"><Text>Help</Text></Pressable>
   </View>
 }
