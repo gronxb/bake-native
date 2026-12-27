@@ -131,4 +131,46 @@ class BakeListSlotNeedTest {
         assertEquals(LIST_ASKS_FOR_ITEMS - 2, told.first().first)
         assertFalse(need.isDue())
     }
+
+    /** The same rows have the same answer, also when their number says that more slots could be needed. */
+    @Test
+    fun theCoreIsAskedOnceForTheSameRows() {
+        val questions = countQuestions()
+        metrics.recordMeasuredExtent(5, 0f, 0f)
+        need.closedRuns(intArrayOf(5), 1)
+        repeat(5) { look(5) }
+        assertEquals("row 5 is laid out, and its run is near the screen", listOf(3 to 5), news())
+        assertEquals("questions", 1, questions())
+        look(5, 21)
+        assertEquals("one more row", listOf(4 to 21, 3 to 5), news())
+        assertEquals("questions", 2, questions())
+        need.forget()
+        look(5, 21)
+        assertEquals("JavaScript heard nothing before", listOf(4 to 21, 3 to 5), news())
+        assertEquals("questions", 3, questions())
+    }
+
+    @Test
+    fun theCoreIsAskedOnceForMoreRowsThanNumbers() {
+        val questions = countQuestions()
+        metrics.setConfig(200_000, 20f)
+        repeat(3) {
+            need.startLook()
+            for (row in 3 until 70_000) need.visit(row, hasSlot = false)
+            need.ask()
+        }
+        assertEquals(LIST_ASKS_FOR_ITEMS - 1 - 3, told.size)
+        assertEquals("questions", 1, questions())
+    }
+
+    /** How often the core is asked from now on. [CoreListGoals] takes the counter away again. */
+    private fun countQuestions(): () -> Int {
+        var questions = 0
+        val core = BakeListSlotNeedRule.core
+        BakeListSlotNeedRule.core = BakeListSlotNeedRule.Core { laidOut, count, closed, short, slots, asked ->
+            questions++
+            core.ask(laidOut, count, closed, short, slots, asked)
+        }
+        return { questions }
+    }
 }
