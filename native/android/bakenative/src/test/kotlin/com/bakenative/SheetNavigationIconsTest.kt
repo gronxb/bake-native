@@ -223,6 +223,7 @@ class SheetNavigationIconsTest {
     fun slidingBackCoversTheStripBeforeTheTransformReachesIdentity() {
         slide(180f)
         val window = open(Color.BLACK, Color.WHITE)
+        surface.applyVisual(Color.WHITE, 0f, 0f, 0f, 0f, 0f, 0, 1f, true, 0f)
         assertEquals("offscreen", "white", buttons(window))
         slide(132f)
         assertEquals("exactly 48 pixels remain", "dark", buttons(window))
@@ -231,6 +232,7 @@ class SheetNavigationIconsTest {
     @Test
     fun twentyDragFramesKeepContrastUntilTheEdgeCrossesTheStrip() {
         val window = open(Color.BLACK, Color.WHITE)
+        surface.applyVisual(Color.WHITE, 0f, 0f, 0f, 0f, 0f, 0, 1f, true, 0f)
         val observer = window.decorView.viewTreeObserver
         var changes = 0
         val watch = ModalStripWatch(root.modalState, root.density) { changes++ }
@@ -298,6 +300,21 @@ class SheetNavigationIconsTest {
     }
 
     @Test
+    fun theSameContainerCanDetachAndReattachBeforeDismissal() {
+        val window = open(Color.BLACK, Color.WHITE)
+        val container = checkNotNull(root.modalState.container)
+        val parent = container.parent as android.view.ViewGroup
+        val index = parent.indexOfChild(container)
+        val observer = window.decorView.viewTreeObserver
+        assertEquals(1, watches(observer))
+        parent.removeView(container)
+        assertEquals(0, watches(observer))
+        parent.addView(container, index)
+        assertEquals(1, watches(observer))
+        assertEquals("attached again", "dark", buttons(window))
+    }
+
+    @Test
     fun destroyingTheActivityRemovesTheListener() {
         val observer = open(Color.BLACK, Color.WHITE).decorView.viewTreeObserver
         assertEquals(1, watches(observer))
@@ -314,6 +331,27 @@ class SheetNavigationIconsTest {
         child.applyVisual(color, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
         root.onAfterNativeMutation()
         return child
+    }
+
+    @Test
+    fun theFootersBottomCurveCanMovePastTheStrip() {
+        val window = open(Color.BLACK, Color.WHITE)
+        val child = footer(Color.BLACK)
+        child.applyFrame(0, 0, surface.width, surface.height)
+        child.applyVisual(Color.BLACK, 0f, 0f, 12f, 12f, 0f, 0, 1f, false, 0f)
+        child.translationY = 11f
+        assertEquals("the curve still cuts the strip", "dark", buttons(window))
+        child.translationY = 20f
+        assertEquals("the whole curve is below the window", "white", buttons(window))
+    }
+
+    @Test
+    fun theTopCurveCanReachTheStripBeforeTheBoxEdge() {
+        val window = open(Color.BLACK, Color.WHITE)
+        slide(112f)
+        assertEquals("20 pixels above the strip", "dark", buttons(window))
+        slide(113f)
+        assertEquals("the rounded corner cuts the strip", "white", buttons(window))
     }
 
     @Test
