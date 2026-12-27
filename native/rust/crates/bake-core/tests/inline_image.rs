@@ -420,13 +420,14 @@ fn an_image_stays_in_a_box_that_clips_or_moves_it() {
 }
 
 /// What the host has of each node, with nodes by their index: the kind of its view, its frame, its words and the views in
-/// it. Then how many views live, and what a touch finds on a grid of points.
+/// it. Then what a touch finds on a grid of points. A text that goes into a line keeps its view for later, outside of the
+/// host's tree: that is no view here.
 unsafe fn screen(doc: &MockDoc, nodes: &[*mut Node]) -> Vec<String> {
     let index = |view: MockViewId| nodes.iter().position(|&n| !(*n).view.is_null() && id(n) == view);
     let mut lines = Vec::new();
     for &node in nodes {
         let at = (*node).applied.frame;
-        if (*node).view.is_null() {
+        if !(*node).view_attached {
             lines.push(format!("no view, {at:?}"));
             continue;
         }
@@ -435,7 +436,6 @@ unsafe fn screen(doc: &MockDoc, nodes: &[*mut Node]) -> Vec<String> {
         let words: Option<String> = v.text_runs.as_ref().map(|t| t.runs.iter().map(|r| r.text.as_str()).collect());
         lines.push(format!("{:?} {:?} {words:?} {children:?}, {at:?}", v.kind, v.frame));
     }
-    lines.push(format!("{} views", doc.host.views_created - doc.host.views_released));
     for y in [4., 16., 28., 40., 60.] {
         let mut row = Vec::new();
         for x in (2..180u16).step_by(6) {
@@ -481,6 +481,8 @@ fn a_box_that_changes_between_the_line_and_its_own_view_looks_as_new() {
             let (fresh, own) = render(style);
             assert_eq!(screen(&doc, &nodes), screen(&fresh, &own), "step {step}: {style:?}");
             assert_eq!(commit(&mut doc), [], "step {step}: {style:?}");
+            let live = doc.host.views_created - doc.host.views_released;
+            assert!(live as usize <= nodes.len(), "step {step}: {live} views for {} nodes", nodes.len());
         }
     }
 }
