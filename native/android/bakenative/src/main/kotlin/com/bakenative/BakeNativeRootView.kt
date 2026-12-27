@@ -155,8 +155,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var lastSyncedPageBg: Int = 0
     internal var hermesStarted = false
     internal var hermesStarting = false
-    /** The first screen shows, and JavaScript starts with the next frame. */
-    internal var hermesPosted = false
+    /** From just before a bundle's first screen goes into the document, or its JavaScript starts, until [jniReset]. */
+    internal var documentHasBundle = false
     internal var saidOneBundle = false
     internal var pendingHbc: ByteArray? = null
     internal var pendingFirstLoad: PendingFirstLoad? = null
@@ -480,8 +480,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
      * first layout and gets the width laid out there, so no other size is ever rendered. The app
      * does not run before that. Events, scripts and stylesheets sent until then follow in order.
      *
-     * A root runs one bundle in its life. Once JavaScript starts, another load does nothing and logs a warning.
-     * Create a new root view to load another bundle.
+     * A root view takes one bundle. Once its first screen shows, or its JavaScript starts, another load does nothing
+     * and logs a warning. To load another bundle, create a new root view.
      */
     fun loadBundle(
         directory: File, initialWidthDp: Float, initialHeightDp: Float,

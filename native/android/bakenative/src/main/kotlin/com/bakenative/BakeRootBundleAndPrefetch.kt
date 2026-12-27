@@ -50,15 +50,15 @@ private fun BakeNativeRootView.resolveScreenAndPrefetch(
 }
 
 /**
- * Whether JavaScript has started in this root, or starts with the next frame. A root runs one bundle in its life: another
- * one would add its first screen to the page of the running app. So each way to load asks this first, and does nothing then.
- * [BakeNativeRootView.resetForReload] empties the root for the dev server's next build, which loads as the first one.
+ * Whether this root's document has a bundle. A root view takes one bundle: another one would add its first screen to the
+ * page of the first. So each way to load asks this before anything else, and does nothing then. A bundle that still waits
+ * for the first layout ([PendingFirstLoad]) is not in the document, so a later one replaces it.
  */
-private fun BakeNativeRootView.alreadyRunsABundle(): Boolean {
-    if (nativeHandle == 0L || !(hermesStarted || hermesStarting || hermesPosted)) return false
+private fun BakeNativeRootView.alreadyHasABundle(): Boolean {
+    if (nativeHandle == 0L || !documentHasBundle) return false
     if (!saidOneBundle) {
         saidOneBundle = true
-        Log.w("BakeNative", "This root view already runs a bundle. Create a new root view to load another one.")
+        Log.w("BakeNative", "This root view already has a bundle. Create a new root view to load another one.")
     }
     return true
 }
@@ -70,7 +70,7 @@ internal fun BakeNativeRootView.loadBundleDirectoryImpl(
     screen: String?,
     params: Map<String, String>?,
 ) {
-    if (alreadyRunsABundle()) return
+    if (alreadyHasABundle()) return
     val h = nativeHandle
     if (h == 0L) return
     bundleDir = directory
@@ -111,7 +111,7 @@ internal fun BakeNativeRootView.loadBundleFromAssetsImpl(
     screen: String?,
     params: Map<String, String>?,
 ) {
-    if (alreadyRunsABundle()) return
+    if (alreadyHasABundle()) return
     val h = nativeHandle
     if (h == 0L) return
     val prefix = assetPrefix.trimEnd('/')
@@ -200,7 +200,7 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
     initialWidthDp: Float,
     initialHeightDp: Float,
 ) {
-    if (alreadyRunsABundle()) return
+    if (alreadyHasABundle()) return
     val h = nativeHandle
     if (h == 0L) return
     devState.pendingPreHermesEvents.clear()
@@ -297,6 +297,7 @@ private fun BakeNativeRootView.layoutAgainBeforeDraw() {
 }
 
 private fun BakeNativeRootView.showFirstScreen(h: Long, first: PendingFirstLoad) {
+    documentHasBundle = true
     host.waitsForJs = true
     val bakedBytes = first.baked
     val bakedRc = if (bakedBytes != null) {
@@ -323,7 +324,6 @@ private fun BakeNativeRootView.showFirstScreen(h: Long, first: PendingFirstLoad)
             "firstCommit=$now views=${host.viewsCreated} visited=$visited hostCalls=${updated.lastHostCalls} layoutMs=${updated.lastLayoutMs}",
         )
         if (!holdHydration) {
-            hermesPosted = true
             Choreographer.getInstance().postFrameCallback {
                 post { startHermesIfNeeded() }
             }
@@ -451,7 +451,6 @@ internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = 
     val hbc = pendingHbc
     if (h == 0L || hbc == null) return
     hermesStarting = true
-    hermesPosted = false
     pendingHbc = null
 
     appRoots.start(this, isAppRoot)

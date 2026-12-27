@@ -262,6 +262,7 @@ extension BakeNativeRootView {
 
   /// Starts an empty document whose views go into `pageContentView`.
   func createDocument() {
+    documentHasBundle = false
     let nativeHost = host.nativeHost
     nativeHost.onEvent = { [weak host] id, type, value, payload in
       host?.afterPatch { [weak host] in

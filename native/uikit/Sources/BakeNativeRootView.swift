@@ -100,6 +100,8 @@ public final class BakeNativeRootView: UIView {
   var pendingHostEvents: [(String, Any?)] = []
   var pendingPreHermesEvents: [(BakeUIKitHost.HandlerBinding, String, Double, Any?)] = []
   var hermesStarted = false
+  /// From just before a bundle's first screen goes into the document until `createDocument` makes an empty one.
+  var documentHasBundle = false
   var saidOneBundle = false
   /// Where a warning for the host app goes.
   var warn: (String) -> Void = { NSLog("[BakeNative] %@", $0) }

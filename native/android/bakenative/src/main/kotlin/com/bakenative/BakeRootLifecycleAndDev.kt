@@ -451,7 +451,6 @@ internal fun BakeNativeRootView.resetForReload(h: Long) {
     devState.visibilityTracker = BakeVisibilityTracker()
     hermesStarted = false
     hermesStarting = false
-    hermesPosted = false
     pendingHbc = null
     pendingFirstLoad = null
     devState.intrinsicCommitPending = false

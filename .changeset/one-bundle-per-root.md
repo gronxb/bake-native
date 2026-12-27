@@ -2,4 +2,4 @@
 "@bake-native/core": patch
 ---
 
-A second `loadBundle` call on a root whose app already runs does nothing on iOS and Android, and logs one warning. Before, it added the first screen of the second bundle to the running app and changed the size of its page. Create a new root view to load another bundle.
+A root view takes one bundle. On iOS and Android, a second `loadBundle` call after the first screen shows, or after JavaScript starts, does nothing and logs one warning. Before, it added the first screen of the second bundle to the page of the first. To load another bundle, create a new root view.
