@@ -63,6 +63,8 @@ pub struct GpuiRetainedView {
     pub(crate) list: Option<Box<GpuiVirtualListState>>,
     /// Both APIs write this single main-axis request for lists.
     pub list_scroll_to: Option<(f32, bool)>,
+    /// It came with other parts of a commit, and only the end of the commit knows where that is.
+    list_scroll_waits: bool,
     pub handlers: Option<(NodeId, u32)>,
     pub a11y: Option<OwnedA11y>,
     pub focused: bool,
@@ -92,6 +94,7 @@ impl GpuiRetainedView {
             list_config: None,
             list: None,
             list_scroll_to: None,
+            list_scroll_waits: false,
             handlers: None,
             a11y: None,
             focused: false,
@@ -291,8 +294,8 @@ impl GpuiNativeHost {
                 .list
                 .get_or_insert_with(|| Box::new(GpuiVirtualListState::new_with_config(config, pool)));
             list.begin_commit(config.edges, len);
-            if let Some((offset, _)) = view.list_scroll_to.take() {
-                list.wish(Request::Offset, offset);
+            if std::mem::take(&mut view.list_scroll_waits) {
+                list.wish(Request::Offset, view.list_scroll_to.map_or(0., |(offset, _)| offset));
             }
             list.sync_config_with_viewport(config, pool, len);
             view.scroll_offset = list.scroll_xy();
@@ -554,13 +557,13 @@ impl NativeHostConfig for GpuiNativeHost {
         let waits = self.dirty_lists.contains(&view);
         let state = self.view_mut(view);
         state.list_scroll_to = Some((offset, animated));
+        state.list_scroll_waits = waits && !desktop;
         let Some(list) = &mut state.list else { return };
         let len = list.viewport_len(state.frame.w, state.frame.h);
         if !desktop {
             if waits {
                 return;
             }
-            state.list_scroll_to = None;
             list.scroll_to(offset, len);
             state.scroll_offset = list.scroll_xy();
             return;

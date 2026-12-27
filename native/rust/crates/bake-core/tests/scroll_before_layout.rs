@@ -521,7 +521,8 @@ fn the_end_of_a_commit_is_the_one_that_the_host_will_have() {
                 let style = format!("width:200px;height:{size}px;flex-shrink:0;padding:{above}px 0 {below}px");
                 doc.set_attr(list, "style", Some(&style));
                 doc.set_style(list, StyleKey::ListItemCount, rows.into(), UNIT_POINT);
-                (size, above + below)
+                // A box is never smaller than its padding (CSS Sizing 3, `box-sizing`).
+                (size.max(above + below), above + below)
             };
             let (_, padding) = take(&mut doc, rows);
             doc.commit(W, H);
@@ -561,6 +562,7 @@ fn a_scroll_in_a_commit_of_the_table_ends_where_it_says() {
         unsafe {
             let mut doc = mock_doc();
             let list = list(&mut doc, 10);
+            let row_8 = node(&mut doc, list, Tag::View, ROW);
             let take = |doc: &mut Doc, [size, below, rows, height, flags]: [f64; 5]| {
                 let style = format!("width:200px;height:{size}px;flex-shrink:0;padding-bottom:{below}px");
                 doc.set_attr(list, "style", Some(&style));
@@ -574,6 +576,9 @@ fn a_scroll_in_a_commit_of_the_table_ends_where_it_says() {
             let follows = at_end || set["follows"] == true;
             let [size, below, rows] = [part("box", 150.), part("below", 60.), part("count", 10.)];
             take(&mut doc, [size, below, rows, part("row", 50.), flags(follows)]);
+            if !set["measured"].is_null() {
+                set_style(&mut doc, row_8, &format!("height:{}px;flex-shrink:0", part("measured", 50.)));
+            }
             doc.scroll_to(list, 0., part("to", 0.) as f32, false);
             doc.commit(W, H);
             host_closes(&mut doc, list, case["end"].as_f64().unwrap() as f32);
