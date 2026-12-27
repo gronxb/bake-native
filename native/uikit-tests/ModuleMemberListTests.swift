@@ -23,6 +23,14 @@ final class ModuleMemberListTests: XCTestCase {
     }
   }
 
+  private final class Linking: BakeNativeModule {
+    static let name = "Linking"
+    let bakeNativeMembers: [BakeNativeMember]
+    init(function: String) {
+      bakeNativeMembers = [BakeNativeGenerated.function(function, [], returns: "string") { _ in "" }]
+    }
+  }
+
   /// What `js` logs in a new root that `setUp` prepared.
   @MainActor
   private func log(_ js: String, setUp: (BakeNativeRootView) -> Void = { _ in }) -> String {
@@ -91,15 +99,61 @@ final class ModuleMemberListTests: XCTestCase {
     XCTAssertEqual(load(js, in: second), "no list|openShop")
   }
 
-  /// A root reads its modules when the bundle starts. One that comes later is not there until the next load.
+  /// A page that answers the event `name` with the list of that module.
+  private func asked(_ modules: [String]) -> String {
+    "globalThis.__bnHostEvent = function (name) { "
+      + modules.map { "if (name === '\($0)') { \(members($0)) }" }.joined(separator: " ") + " };"
+  }
+
   @MainActor
-  func testAModuleRegisteredAfterTheStartIsNotThereBeforeTheNextLoad() {
+  func testAModuleRegisteredAfterTheStartChangesTheListOfItsRootAtOnce() {
+    let first = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
+    let second = BakeNativeRootView(frame: CGRect(x: 10, y: 40, width: 100, height: 100))
+    defer { first.destroy(); second.destroy() }
+    var logs: [String] = []
+    for root in [first, second] {
+      XCTAssertEqual(load(asked(["Linking", "Share"]), in: root), "")
+      root.onJsLog = { _, message in logs.append(message) }
+    }
+    first.registerModule(OwnLinking())
+    first.sendEvent("Linking")
+    first.registerModule(Linking(function: "openCart"))
+    first.sendEvent("Linking")
+    first.registerModule("Linking") { _, _ in nil }
+    first.sendEvent("Linking")
+    first.registerAsyncModule("Share") { _, _, settle in settle(.success(nil)) }
+    first.sendEvent("Share")
+    XCTAssertEqual(logs, ["openShop", "openCart", "no list", "no list"])
+    logs = []
+    second.sendEvent("Linking")
+    XCTAssertEqual(logs, ["canOpenURL,getInitialURL,openSettings,openURL"])
+  }
+
+  /// A root runs one page. A name that is new after its start stays unknown there: JavaScript asks
+  /// `__bnAllowedModules` first, and that is read once.
+  @MainActor
+  func testANewNameAfterTheStartStaysUnknown() {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
     defer { root.destroy() }
-    let js = members("Shop") + "console.log(globalThis.__bnAllowedModules.includes('Shop'));"
-    XCTAssertEqual(load(js, in: root), "no list|false")
+    let known = "console.log(globalThis.__bnAllowedModules.includes('Shop'));"
+    XCTAssertEqual(load("globalThis.__bnHostEvent = function () { \(known) }; \(known)", in: root), "false")
+    var logs: [String] = []
+    root.onJsLog = { _, message in logs.append(message) }
     root.registerModule(Shop())
-    XCTAssertEqual(load(js, in: root), "currency,open|true")
+    root.sendEvent("ask")
+    XCTAssertEqual(logs, ["false"])
+  }
+
+  @MainActor
+  func testAModuleRegisteredByACallOfTheStartingPageIsInItsListWhenTheCallReturns() {
+    let js = "__bn.invokeModule('Late', 'register', []);" + members("Linking")
+    XCTAssertEqual(
+      log(js) { root in
+        root.registerModule("Late") { [weak root] _, _ in
+          root?.registerModule(OwnLinking())
+          return nil
+        }
+      }, "openShop")
   }
 }
 #endif

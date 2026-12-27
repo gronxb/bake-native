@@ -104,6 +104,23 @@ The type checks catch signature mismatches. The button test catches a method tha
   For explicitly generated contracts, add `--check` to `bake module gen`. It reports stale output without writing files.
 </Callout>
 
+## Ask whether a method is there [#has-native]
+
+`hasNative('Greeter.hello')` from `@bake-native/core` asks the installed app. An [over-the-air update](/docs/guides/updates#built-in-apis) can run in an older app that lacks the method.
+
+macOS and Windows answer exactly. On iOS and Android, it depends on the installed app:
+
+| Module in the installed app | `hasNative` for its methods |
+| --- | --- |
+| Next release: built-in, or registered as an object, such as `registerModule(GreeterModule())` | Exact |
+| Next release: only a handler, such as `registerModule("Greeter") { … }` | Always `true` |
+| Next release, Android: only `registerModuleConstants` | `true` only for the constants |
+| Version 0.13.0, any module | `false` only for built-in methods added after 0.13.0, else `true` |
+
+So a 0.13.0 app answers `true` for misspelled names, and for `Storage.keys`, which iOS never had. From the next release, `bake build` warns with the file and line when a target has a built-in module but not the method. Put such a call behind [`import.meta.env.BAKE_TARGET`](/docs/guides/web-apis).
+
+If a 0.13.0 app has its own `Linking` handler, methods added after 0.13.0 answer `false` even when the handler has them. To call such a method, ship a new app version first. Adding a contract to the update does not help: the check then refuses the update, because the installed app has no contract.
+
 ## Register a view in an existing host [#host-registration]
 
 Compile the scaffolded view into your host and register its name before loading the bundle. Registering the factory is enough: the host creates the view when a screen shows it. Starter apps generate registration on rebuild.

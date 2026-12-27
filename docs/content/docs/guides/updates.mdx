@@ -69,7 +69,7 @@ It then also warns about [permissions it cannot judge](/docs/reference/manifest)
 
 For an iOS or Android package from 0.13.0, pass the `.xcframework`, `.aar` or `.apk`. From only a folder or JSON file it cannot tell the target, and the next release says so.
 
-The installed app does not check updates, so check each one before you publish it. In CI, commit `shipped/` or download it in an earlier step:
+The installed app does not check that an update fits it, so check each one before you publish it. In CI, commit `shipped/` or download it in an earlier step:
 
 ```yaml title=".github/workflows/update.yml"
 - run: npx bake build --target ios
@@ -98,31 +98,18 @@ export function HelpButton() {
 }
 ```
 
-`hasNative` from `@bake-native/core` asks the app whether it has a method. In version 0.13.0, iOS and Android answer `true` for every method of a module the app has. These rules need an update built with the next release:
+`hasNative` from `@bake-native/core` asks the app whether it has a method. Not every installed app can answer exactly: see [what `hasNative` answers](/docs/reference/native-module-specs#has-native). These rules need an update built with the next release:
 
 | Code in the update | What the check does |
 | --- | --- |
 | `Linking.openURL(url)` | Needs `openURL` |
 | `Linking[name](url)` | Needs every method the call could mean, and prints the file and line if one is missing |
-| `typeof Linking.openSettings` | Changes nothing: this object comes with the update, so it always has the method |
+| `typeof Linking.openSettings` | Changes nothing: the call behind it still needs the method. The `Linking` object comes with the update, so it always has the method |
 | `hasNative('Linking.openSettings')` | A call of a built-in method behind this check does not need the method |
 
 The check compares method names only, not arguments or options.
 
-`hasNative` is exact on macOS and Windows. On iOS and Android, it depends on the installed app:
-
-| Module in the installed app | `hasNative` for its methods |
-| --- | --- |
-| Next release: built-in, or with a [contract](/docs/reference/native-module-specs#generate-a-contract) | Exact |
-| Version 0.13.0 | `false` only for built-in methods added after 0.13.0, else `true` |
-| Any version: a handler without a contract | Always `true` |
-| Next release, Android: only `registerModuleConstants` | `true` only for the constants |
-
-So a 0.13.0 app answers `true` for misspelled names, and for `Storage.keys`, which iOS never had. From the next release, `bake build` warns about such calls. Put them behind [`import.meta.env.BAKE_TARGET`](/docs/guides/web-apis).
-
-If a 0.13.0 app has its own `Linking` handler, methods added after 0.13.0 answer `false` even when the handler has them. Ship a new app version first: with a contract in the update, the check refuses the installed app.
-
-If your app has its own copy, such as `native/linking` in starter apps, this table replaces the rules above. The same holds for `Share` and `native/share`:
+If your app has its own copy, such as `native/linking` in starter apps, this table replaces the rules above for `Linking`. The same holds for `Share` and `native/share`:
 
 | `Linking` comes from | The update needs |
 | --- | --- |
@@ -135,7 +122,7 @@ A native fix of a [registry module](/docs/modules/registry) needs a new app vers
 
 ### Updates with extra `Intl` APIs [#intl]
 
-From the next release, an app can name [extra `Intl` APIs](/docs/guides/web-apis#intl-list) in `intl`. An update cannot bring them, and `bake release check` refuses it. Ship a new app version first when:
+From the next release, an app can name [extra `Intl` APIs](/docs/guides/web-apis#intl-list) in `intl`. They are part of the native app, so an update cannot bring them. `bake release check` refuses the update, and you must ship a new app version first, when:
 
 - the installed app was built with 0.13.0, and the update has `intl`
 - the update calls an API that the installed app does not have
