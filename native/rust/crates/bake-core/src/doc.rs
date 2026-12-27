@@ -11,7 +11,6 @@ mod committing;
 #[cfg(debug_assertions)]
 pub use committing::is_committing;
 mod restyle;
-mod scale_change;
 mod scroll_limit;
 mod scroll_wish;
 mod computed_style;
