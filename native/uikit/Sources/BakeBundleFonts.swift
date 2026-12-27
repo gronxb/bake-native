@@ -271,7 +271,8 @@ final class BakeBundleFonts {
   }
 
   /// The font for a family that the app does not declare: a generic one, the app's default font (`fallbackFont`, which
-  /// is the system's when the app sets none), the system's, or an installed one. Nil when there is none: the next family of the list is asked.
+  /// is the system's when the app sets none), the system's, or an installed one. Nil when there is none: the next family
+  /// of the list is asked.
   private static func platformFont(
     _ family: String,
     size: CGFloat,
