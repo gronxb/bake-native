@@ -1,0 +1,101 @@
+package com.bakenative
+
+import android.app.Activity
+import android.view.MotionEvent
+import android.widget.FrameLayout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** What Android sends across the native boundary. The core and device tests check the final DOM recipient. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 34])
+class LiftedPointerTest {
+    private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val page = FrameLayout(activity)
+    private val card = BakeView(activity)
+    private val row = BakeView(activity)
+    private val badge = BakeView(activity)
+    private val events = mutableListOf<String>()
+    private var onUp: () -> Unit = {}
+    private val host = createPointerTestHost(activity) { node, type, _, _ ->
+        events += "$node $type"
+        if (type == "pointerup") onUp()
+    }
+    private val relay = HANDLER_PRESS or HOST_PRESS_RELAY
+
+    private fun mount(mask: Int) {
+        page.addView(card)
+        card.addView(row)
+        card.addView(badge)
+        activity.setContentView(page)
+        page.layout(0, 0, 480, 640)
+        card.applyFrame(40, 80, 280, 240)
+        row.applyFrame(0, 0, 180, 100)
+        badge.applyFrame(0, 0, 60, 60)
+        host.setHandlers(row, 2L, HANDLER_PRESS)
+        host.setHandlers(badge, 3L, mask)
+        assertTrue("SETUP: lifted badge is on screen", badge.isAttachedToWindow && badge.parent === row.parent)
+        assertFalse(badge.isClickable)
+    }
+
+    private fun send(action: Int, x: Float = 59f) {
+        val event = MotionEvent.obtain(100L, 100L + action, action, card.left + x, card.top + 20f, 0)
+        try { page.dispatchTouchEvent(event) } finally { event.recycle() }
+    }
+
+    @Test fun anInSlopReleaseAcrossTheEdgeStillSendsTheTapToCore() {
+        mount(relay)
+        send(MotionEvent.ACTION_DOWN)
+        send(MotionEvent.ACTION_UP, 61f)
+        assertEquals(listOf("3 press"), events)
+    }
+
+    @Test fun acquiringAnOwnClickInPointerUpDispatchesOnce() {
+        mount(relay or HANDLER_POINTER)
+        onUp = { host.setHandlers(badge, 3L, HANDLER_POINTER or HANDLER_PRESS) }
+        send(MotionEvent.ACTION_DOWN)
+        send(MotionEvent.ACTION_UP)
+        assertTrue(badge.isClickable)
+        assertEquals(listOf("3 pointerdown", "3 pointerup", "3 press"), events)
+    }
+
+    @Test fun theMixedMaskFromTheCoreSendsOneStreamAndOneClick() {
+        // See a_tap_consumed_by_the_relay_still_carries_the_cards_pointer.
+        mount(relay or HANDLER_POINTER)
+        host.setHandlers(card, 1L, HANDLER_POINTER)
+        BakePointerPassThrough.set(row, true)
+        send(MotionEvent.ACTION_DOWN)
+        send(MotionEvent.ACTION_UP)
+        assertEquals(listOf("3 pointerdown", "3 pointerup", "3 press"), events)
+    }
+
+    @Test fun removingTheBadgeInPointerUpDropsTheTap() {
+        mount(relay or HANDLER_POINTER)
+        onUp = { card.removeView(badge) }
+        send(MotionEvent.ACTION_DOWN)
+        send(MotionEvent.ACTION_UP)
+        assertEquals(listOf("3 pointerdown", "3 pointerup"), events)
+    }
+
+    @Test fun aCancellationOrSecondFingerEndsTheTap() {
+        mount(relay)
+        send(MotionEvent.ACTION_DOWN)
+        send(MotionEvent.ACTION_CANCEL)
+        send(MotionEvent.ACTION_DOWN)
+        val pointers = Array(2) { i -> MotionEvent.PointerProperties().apply { id = i } }
+        val points = Array(2) { i -> MotionEvent.PointerCoords().apply { x = 99f - i; y = 100f } }
+        val event = MotionEvent.obtain(
+            100L, 101L, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            2, pointers, points, 0, 0, 1f, 1f, 0, 0, 0, 0,
+        )
+        try { page.dispatchTouchEvent(event) } finally { event.recycle() }
+        send(MotionEvent.ACTION_UP)
+        assertTrue(events.isEmpty())
+    }
+}

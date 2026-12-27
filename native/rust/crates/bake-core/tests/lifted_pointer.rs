@@ -303,3 +303,86 @@ fn press_in_and_active_already_follow_the_logical_parent() {
         assert!(!(*p.outer).element_state.contains(ElementState::ACTIVE));
     }
 }
+
+#[test]
+fn a_tap_consumed_by_the_relay_still_carries_the_cards_pointer() {
+    unsafe {
+        let mut p = Page::new("", "relative", HANDLER_PRESS);
+        let card = (*p.outer).parent;
+        let mask = |p: &Page| p.view(p.child).handlers.unwrap().1;
+        assert_eq!(mask(&p), HANDLER_PRESS | RELAY);
+        p.doc.set_handlers(card, HANDLER_POINTER);
+        p.commit();
+        assert_eq!(mask(&p), BOTH | RELAY);
+        p.doc.host.calls.clear();
+        assert_eq!(p.doc.commit(320., 480.).host_calls, 0);
+        assert!(p.doc.host.calls.iter().all(|c| matches!(c, HostCall::OnCommitEnd)));
+        p.doc.set_handlers(card, 0);
+        p.commit();
+        assert_eq!(mask(&p), HANDLER_PRESS | RELAY);
+    }
+}
+
+#[test]
+fn moving_a_relay_between_cards_changes_the_pointer_route() {
+    unsafe {
+        let mut p = Page::new("", "relative", HANDLER_PRESS);
+        let root = p.doc.root;
+        let card = add(&mut p.doc, root, "card");
+        let row = add(&mut p.doc, card, "outer");
+        p.doc.set_handlers(card, HANDLER_POINTER);
+        p.doc.set_handlers(row, HANDLER_PRESS);
+        p.commit();
+        let mask = |p: &Page| p.view(p.child).handlers.unwrap().1;
+        assert_eq!(mask(&p), HANDLER_PRESS | RELAY);
+        p.doc.insert_node(row, p.child, null_mut());
+        p.commit();
+        p.assert_target();
+        assert_eq!(mask(&p), BOTH | RELAY);
+        p.doc.insert_node(p.outer, p.child, null_mut());
+        p.commit();
+        assert_eq!(mask(&p), HANDLER_PRESS | RELAY);
+    }
+}
+
+#[test]
+fn a_lift_inside_a_lift_keeps_the_pointer_listener_above_both() {
+    unsafe {
+        let mut p = Page::new("", "relative", HANDLER_PRESS);
+        let card = (*p.outer).parent;
+        let root = p.doc.root;
+        let wrapper = add(&mut p.doc, root, "off");
+        p.doc.set_class_list(card, "card on");
+        p.doc.set_handlers(wrapper, HANDLER_POINTER);
+        p.doc.insert_node(wrapper, card, null_mut());
+        p.commit();
+        p.assert_target();
+        assert!((*card).applied.lifted.is_some() && (*p.child).applied.lifted.is_some());
+        assert_eq!(p.view(card).handlers.unwrap().1, HANDLER_POINTER);
+        assert_eq!(p.view(p.child).handlers.unwrap().1, BOTH | RELAY);
+    }
+}
+
+#[test]
+fn crossing_the_badge_edge_by_two_pixels_clicks_the_row() {
+    use bake_core::press::Press;
+    unsafe {
+        let mut p = Page::new("", "relative", HANDLER_PRESS);
+        let f = p.doc.node_rect(p.child);
+        let x = f.x + f.w;
+        let y = f.y + 10.;
+        for (up, target) in [(x + 1., p.outer), (x - 1., p.child)] {
+            assert_eq!(p.doc.hit_test(x - 1., y), p.child);
+            assert_eq!(p.doc.hit_test(up, y), target);
+            p.doc.touch_step(x - 1., y, 1, 0, 100);
+            p.doc.touch_step(up, y, 4, 0, 120);
+            let Press::Up { pressed, released } = p.doc.input.press else {
+                panic!("no release recorded for the relay");
+            };
+            assert_eq!(p.doc.click_target(pressed, released), target);
+        }
+        p.doc.touch_step(x - 1., y, 1, 0, 200);
+        p.doc.touch_step(0., 0., 0, 0, 210);
+        assert!(p.doc.input.press.pressed().is_none());
+    }
+}

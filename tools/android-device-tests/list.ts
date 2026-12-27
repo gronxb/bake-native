@@ -145,6 +145,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   LiftedPointerDeviceTest: {
     aTouchOnALiftedChildReachesTheRow: 'all',
     aDragOnALiftedChildScrollsWithoutClickingTheRow: 'all',
+    anInSlopLiftOutsideTheBadgeClicksTheCommonRow: 'all',
+    aNestedLiftSendsOneStreamToTheCardAndOneClickThroughTheRow: 'all',
+  },
+  PointerAllocationDeviceTest: {
+    anOrdinaryTapAddsNoBytesToThePressCallback: 'all',
+    aRelayedTapAddsNoBytesToThePressCallback: 'all',
   },
   HostEventInCommitDeviceTest: {
     aFieldThatATurnHidesTellsChangeAndBlurAndThePageWorksOn: 'all',
