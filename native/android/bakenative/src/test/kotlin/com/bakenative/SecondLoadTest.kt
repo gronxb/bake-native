@@ -105,6 +105,7 @@ class SecondLoadTest {
         for ((name, load) in ways()) {
             openRunningApp()
             NativeCalls.prefetchesUser = true
+            root.initialProps = mapOf("user" to "ada")
             val before = state()
             load()
             // Also a third call.
