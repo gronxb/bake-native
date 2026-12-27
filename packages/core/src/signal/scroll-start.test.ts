@@ -153,3 +153,50 @@ test.each([
     expect([size, ...to]).toEqual([size, want, want]);
   }
 });
+
+/**
+ * A box of 200 by 200 px with a border of 20 px at its top and 10 px at the other sides, at its start. So the content has
+ * 180 by 170 px of room. Chromium 159.0.8154.6.
+ */
+function bordered(rtl: boolean, sizes: number[], id: number, at: string) {
+  const host: any = createMockHost();
+  let to = [0, 0];
+  host.scrollTo = (_: unknown, x: number, y: number) => void (to = [x, y]);
+  const all = sizes.reduce((sum, size) => sum + size, 0);
+  const isBox = (handle: unknown) => handle === session.nodes.get(1)!.handle;
+  host.rect = (handle: unknown) => {
+    if (isBox(handle)) return { x: 0, y: 0, width: 200, height: 200 };
+    const i = [2, 3, 4].findIndex((item) => session.nodes.get(item).handle === handle);
+    const before = sizes.slice(0, i).reduce((sum, size) => sum + size, 0);
+    const size = sizes[i]!;
+    return { x: rtl ? 190 - before - size : 10 + before, y: 20 + before, width: size, height: size };
+  };
+  host.offsetMetrics = () => ({ clientLeft: 10, clientTop: 20, clientWidth: 180, clientHeight: 170 });
+  host.scrollSize = () => ({ width: all, height: all, x: 0, y: 0, ...(rtl && { left: 180 - all }) });
+  host.computedStyle = (handle: unknown, property: string) => {
+    if (property === 'direction') return rtl ? 'rtl' : 'ltr';
+    return property.startsWith('overflow-') && isBox(handle) ? 'scroll' : '';
+  };
+  const session: any = createSignalSession(host);
+  const commands: any[] = [1, 2, 3, 4].flatMap((item) => [
+    { op: 'create', id: item, type: 'View', props: {} },
+    { op: 'insert', id: item, parent: item === 1 ? null : 1 },
+  ]);
+  session.applyBatch({ commands }, { dispatchEvent() {} }, (item: number) => ({ id: item }));
+  session.scrollIntoView(id, { block: at, inline: at });
+  return to.map((value) => value + 0);
+}
+
+test.each([
+  [[90, 90, 10], 2, { start: [0, 0], end: [0, 0], center: [0, 0], nearest: [0, 0] }],
+  [[90, 90, 10], 3, { start: [10, 20], end: [0, 10], center: [10, 20], nearest: [0, 10] }],
+  [[90, 90, 10], 4, { start: [10, 20], end: [10, 20], center: [10, 20], nearest: [10, 20] }],
+  [[300, 100, 300], 2, { start: [0, 0], end: [120, 130], center: [60, 65], nearest: [0, 0] }],
+  [[300, 100, 300], 3, { start: [300, 300], end: [220, 230], center: [260, 265], nearest: [220, 230] }],
+  [[300, 100, 300], 4, { start: [400, 400], end: [520, 530], center: [460, 465], nearest: [400, 400] }],
+])('scrollIntoView keeps an item inside the border of the box, items %j, number %i', (sizes, id, wants) => {
+  for (const [at, [x, y]] of Object.entries(wants)) {
+    expect([at, ...bordered(false, sizes, id, at)]).toEqual([at, x, y]);
+    expect(['rtl', at, ...bordered(true, sizes, id, at)]).toEqual(['rtl', at, 0 - x!, y]);
+  }
+});

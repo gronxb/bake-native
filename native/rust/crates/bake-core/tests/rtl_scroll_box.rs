@@ -791,3 +791,55 @@ fn a_scroll_that_waits_is_never_read_before_the_start() {
         assert!(wrong.is_empty(), "{} of 5:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
+
+/// What the last layout and the settled styles say about a box is known while a scroll waits: where its content starts,
+/// and whether it scrolls at all. Chromium 159.0.8154.6. While the styles of the box wait too, the app reads what it asked for.
+#[test]
+fn a_scroll_that_waits_is_read_as_its_box_will_take_it() {
+    unsafe {
+        const BIG: &str = "width:600px;height:400px;flex-shrink:0";
+        const NONE: [&str; 0] = [];
+        type Change = fn(&mut Page);
+        let turn_right: Change = |page| {
+            page.doc.set_attr(page.scroll, "style", Some(&format!("{SIZE};overflow:scroll;direction:rtl")));
+        };
+        let turn_left: Change = |page| {
+            page.doc.set_attr(page.scroll, "style", Some(&format!("{SIZE};overflow:scroll;direction:ltr")));
+        };
+        let more: Change = |page| {
+            add(&mut page.doc, page.scroll, Tag::View, BIG);
+        };
+        let beside: Change = |page| {
+            let root = page.doc.root;
+            add(&mut page.doc, root, Tag::View, CARD);
+        };
+        let show: Change = |page| {
+            page.doc.set_attr((*page.scroll).parent, "style", Some(""));
+        };
+        let (scrolls, plain) = ("overflow:scroll", "");
+        let mut wrong = Vec::new();
+        for (what, rtl, parent, style, items, change, to, want) in [
+            ("a turn to the right", false, "", scrolls, &[BIG][..], turn_right, -30., (-30., 40.)),
+            ("a turn to the left", true, "", scrolls, &[BIG][..], turn_left, 30., (30., 40.)),
+            ("content after no range, before the start", true, "", scrolls, &[CARD][..], more, 25., (0., 40.)),
+            ("content after none, before the start", true, "", scrolls, &NONE[..], more, 25., (0., 40.)),
+            ("content after no range", true, "", scrolls, &[CARD][..], more, -25., (-25., 40.)),
+            ("left-to-right content, before the start", false, "", scrolls, &[CARD][..], more, -25., (0., 40.)),
+            ("left-to-right content", false, "", scrolls, &[CARD][..], more, 25., (25., 40.)),
+            ("a parent that is hidden", true, "display:none", scrolls, &[BIG][..], beside, -30., (0., 0.)),
+            ("a parent that is shown again", true, "display:none", scrolls, &[BIG][..], show, -30., (-30., 40.)),
+            ("a box that does not scroll", true, "", plain, &[BIG][..], beside, -30., (0., 0.)),
+        ] {
+            let mut page = Page::new(rtl, Some(parent), Tag::View, style, items);
+            change(&mut page);
+            assert!(page.doc.scroll_to(page.scroll, to, 40., false), "{what}: it waits");
+            let waits = page.doc.scroll_offset(page.scroll);
+            page.commit();
+            let is = (waits, page.doc.scroll_offset(page.scroll));
+            if is != (want, want) {
+                wrong.push(format!("{what}: {is:?}, Chromium {want:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{} of 10:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}

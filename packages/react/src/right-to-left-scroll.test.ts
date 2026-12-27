@@ -80,7 +80,8 @@ for (const [direction, wrapped, lefts, wants] of [
       {},
     );
     const layouts = commands.filter((c) => /layout/i.test(c.type) && c.listener).map((c) => c.listener.id);
-    expect(layouts).toHaveLength(3);
+    expect(layouts).toHaveLength(wrapped ? 4 : 3);
+    if (wrapped) root.dispatchEvent(layouts.shift(), { x: 0, y: 0, width: 800, height: 41 });
     [200, 100, 300].forEach((width, i) => root.dispatchEvent(layouts[i], { x: lefts[i], y: 0, width, height: 40 }));
     const reached = [0, 1, 2].map((itemIndex) => {
       ref.current!.scrollToLocation({ sectionIndex: 0, itemIndex, animated: false });
@@ -99,4 +100,60 @@ test.each([
   root.render(() => h(ScrollView, { ref, horizontal: true, style: { flexDirection: 'row-reverse' } }), {});
   ref.current!.scrollToEnd({ animated: false });
   expect(scrollTo).toHaveBeenCalledWith({ left, top: 0, behavior: 'auto' });
+});
+
+// Chromium 159.0.8154.6: rows of 200, 100 and 300 px in a content container of 200 px, which they stick out of.
+test.each([
+  ['ltr', [0, 200, 300], [0, 200, 300]],
+  ['rtl', [0, -100, -400], [0, -200, -300]],
+])('scrollToLocation goes to a row outside a narrow content container, %s', (direction, lefts, wants) => {
+  const { root, commands, scrollTo } = mount(direction);
+  const ref = createRef<SectionListHandle>();
+  const sections = [{ data: [1, 2, 3] }];
+  const contentContainerStyle = { width: 200 };
+  root.render(
+    () => h(SectionList, { ref, horizontal: true, sections, renderItem: () => h('span'), contentContainerStyle }),
+    {},
+  );
+  const layouts = commands.filter((c) => /layout/i.test(c.type) && c.listener).map((c) => c.listener.id);
+  expect(layouts).toHaveLength(4);
+  root.dispatchEvent(layouts.shift(), { x: 0, y: 0, width: 200, height: 40 });
+  [200, 100, 300].forEach((width, i) => root.dispatchEvent(layouts[i], { x: lefts[i]!, y: 0, width, height: 40 }));
+  const reached = [0, 1, 2].map((itemIndex) => {
+    ref.current!.scrollToLocation({ sectionIndex: 0, itemIndex, animated: false });
+    return scrollTo.mock.lastCall![0].left + 0;
+  });
+  expect(reached).toEqual(wants);
+});
+
+// A bounce before the start is further from the end than the start is, not nearer.
+test.each([
+  ['a vertical list', false, 'ltr', { y: -30 }],
+  ['a left-to-right row', true, 'ltr', { x: -30 }],
+  ['a right-to-left row', true, 'rtl', { x: 30 }],
+])('a bounce at the start of %s is not taken for a scroll to the end', (_, horizontal, direction, contentOffset) => {
+  const { root, commands } = mount(direction);
+  const onEndReached = vi.fn();
+  // The padding makes the vertical list a plain scroll view.
+  root.render(
+    () =>
+      h(SectionList, {
+        horizontal,
+        sections: [{ data: [1, 2, 3] }],
+        renderItem: () => h('span'),
+        contentContainerStyle: { alignItems: 'center' },
+        onEndReached,
+        onEndReachedThreshold: 0,
+      }),
+    {},
+  );
+  const scroll = commands.find((c) => c.type === 'scroll').listener.id;
+  root.dispatchEvent(scroll, {
+    nativeEvent: {
+      contentOffset,
+      contentSize: { width: 220, height: 220 },
+      layoutMeasurement: { width: 200, height: 200 },
+    },
+  });
+  expect(onEndReached).not.toHaveBeenCalled();
 });
