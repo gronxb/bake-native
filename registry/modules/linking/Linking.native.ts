@@ -8,8 +8,8 @@
 //   await Linking.openSettings();                       // after the user denied a permission
 //
 // The spec for Linking.ios.swift, Linking.mac.swift, Linking.kt (Android: ACTION_VIEW intents),
-// linking.rs (Windows) and Linking.web.ts. `javascript:`, `data:`, `blob:` and `about:` URLs are
-// refused (E_ARGUMENT). URLs received while the app runs are the host event `url` on every host.
+// linking.rs (Windows) and Linking.web.ts. `javascript:`, `data:`, `blob:`, `about:` and `file:`
+// URLs are refused (E_ARGUMENT). URLs received while the app runs are the host event `url` on every host.
 import { NativeModuleRegistry, type NativeModule } from '@bake-native/core';
 
 /**
@@ -19,6 +19,7 @@ import { NativeModuleRegistry, type NativeModule } from '@bake-native/core';
 export interface Linking extends NativeModule {
   /**
    * Opens `url` with the app that handles it.
+   * @throws E_ARGUMENT not an absolute URL, or a `javascript:`, `data:`, `blob:`, `about:` or `file:` URL
    * @throws E_UNAVAILABLE no app handles the URL
    */
   openURL(url: string): Promise<void>;
