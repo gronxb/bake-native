@@ -270,7 +270,7 @@ final class PushedPageTests: PageAppearanceTestCase {
       await screen.settle()
       let page = try await push(pushedIsDark ? "dark" : "light", on: screen, animated: true)
       try await Task.sleep(nanoseconds: 800_000_000)
-      let swipe = Swipe()
+      let swipe = SwipeBackDriver()
       let old = screen.nav.delegate
       screen.nav.delegate = swipe
       XCTAssertNotNil(screen.nav.popViewController(animated: true))
@@ -292,7 +292,7 @@ final class PushedPageTests: PageAppearanceTestCase {
 
 /// Moves the front page to the right as far as `update` says.
 @MainActor
-private final class Swipe: UIPercentDrivenInteractiveTransition, UINavigationControllerDelegate,
+final class SwipeBackDriver: UIPercentDrivenInteractiveTransition, UINavigationControllerDelegate,
   UIViewControllerAnimatedTransitioning
 {
   func navigationController(

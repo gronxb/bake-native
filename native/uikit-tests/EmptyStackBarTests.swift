@@ -351,7 +351,7 @@ final class EmptyStackBarTests: XCTestCase {
   }
 
   @MainActor
-  func testAPageWithoutAHeaderHasTheHostsTintAgainWhenARedPageOverItLeaves() throws {
+  func testAPageWithoutAHeaderHasTheHostsTintAgainOnlyWhenARedPageOverItLeaves() throws {
     for stack in [true, false] {
       let screen = Screen(stack: stack, frame: nil, hostBarHidden: false)
       defer { screen.end() }
@@ -359,7 +359,21 @@ final class EmptyStackBarTests: XCTestCase {
       let tint = try rgba(nav.navigationBar.tintColor)
       screen.send("open", "plain", pages: 2)
       screen.send("open", "large red", pages: 3)
-      XCTAssertNotEqual(try rgba(nav.navigationBar.tintColor), tint, "SETUP: the page over it has a tint")
+      let red = try rgba(nav.navigationBar.tintColor)
+      XCTAssertNotEqual(red, tint, "SETUP: the page over it has a tint")
+      // A swipe back that the finger gives up.
+      let swipe = SwipeBackDriver()
+      let delegate = nav.delegate
+      nav.delegate = swipe
+      XCTAssertNotNil(nav.popViewController(animated: true))
+      swipe.update(0.4)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), tint, "SETUP: the page below sets the bar while the finger moves")
+      swipe.cancel()
+      screen.settle(pages: 3)
+      nav.delegate = delegate
+      XCTAssertEqual(nav.viewControllers.count, 3, "SETUP: the swipe was given up")
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), red, "stack \(stack): the page that stayed lost its tint")
       screen.back(to: 2)
       XCTAssertEqual(try rgba(nav.navigationBar.tintColor), tint, "stack \(stack): the red tint stayed")
     }
