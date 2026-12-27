@@ -4,6 +4,9 @@
 # picture_edges and blurred_text open a window. They have no "test result:" line, so the last step reads their own
 # lines, and they count from here (Audit, 26 Dec). Name them alone, with --features layout-dump:
 #   -f run="-p bake-host-gpui --features layout-dump --test picture_edges --test blurred_text --no-fail-fast"
+# To run one test of bake-host-gpui many times in a row, each time in a new process, name it in full:
+#   -f repeat=host::pointer::click::tests::a_name -f times=200
+# The step "Repeat" then follows the usual tests, also after a red one, and its last line is "REPEAT <sha> <n> of <times> passed".
 # Limits: a virtual display (Hyper-V) at window scale 1. A real graphics card and other scales are not tried here;
 # they stay the one run per release on a PC.
 # Nothing secret, nothing uploaded. The one cache is the built Hermes for Windows, which only runs of this branch can
@@ -26,6 +29,14 @@ on:
         type: choice
         options: [ubuntu-latest, windows-2022]
         default: ubuntu-latest
+      repeat:
+        description: The full name of one test of bake-host-gpui --lib that runs many times after the others. Empty for none
+        type: string
+        default: ''
+      times:
+        description: How many times, 1 to 200
+        type: string
+        default: '200'
 
 permissions:
   contents: read
@@ -44,11 +55,15 @@ jobs:
           COMMITS: ${{ inputs.commits }}
           RUN: ${{ inputs.run }}
           MACHINE: ${{ inputs.os }}
+          REPEAT: ${{ inputs.repeat }}
+          TIMES: ${{ inputs.times }}
           LC_ALL: C
         run: |
           [[ $COMMITS =~ ^[0-9a-f\ ]+$ ]] || { echo "commits: only full lower-case SHAs and spaces"; exit 1; }
           [[ $RUN =~ ^[A-Za-z0-9\ _=.:,/-]+$ ]] || { echo "run: a sign that is not allowed"; exit 1; }
           [[ $MACHINE == ubuntu-latest || $MACHINE == windows-2022 ]] || { echo "os: ubuntu-latest or windows-2022"; exit 1; }
+          [[ -z $REPEAT || $REPEAT =~ ^[A-Za-z0-9_:]+$ ]] || { echo "repeat: only one full test name"; exit 1; }
+          [[ $TIMES =~ ^([1-9][0-9]?|1[0-9][0-9]|200)$ ]] || { echo "times: 1 to 200"; exit 1; }
           read -ra commits <<< "$COMMITS"
           (( ${#commits[@]} >= 1 && ${#commits[@]} <= 6 )) || { echo "commits: one to six, not ${#commits[@]}"; exit 1; }
           for sha in "${commits[@]}"; do
@@ -218,3 +233,39 @@ jobs:
               printf "RESULT %s passed %d failed %d\n", sha, passed, failed
               if (failed || bad || !(passed + failed + windows)) exit 1
             }' "$log"
+      # After "Result", so that its line is there even if the time ends in here. A pass that hangs is ended after two minutes.
+      - name: Repeat
+        if: ${{ !cancelled() && inputs.repeat != '' && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        timeout-minutes: 35
+        env:
+          REPEAT: ${{ inputs.repeat }}
+          TIMES: ${{ inputs.times }}
+        run: |
+          # The features and the profile of "run", up to its "--".
+          read -ra args <<< "$RUN"
+          same=()
+          for ((i = 0; i < ${#args[@]}; i++)); do
+            case ${args[i]} in
+              --) break ;;
+              --features | -F | --profile) same+=("${args[i]}" "${args[i + 1]}"); i=$((i + 1)) ;;
+              --features=* | --profile=* | --all-features | --no-default-features | --release | -r) same+=("${args[i]}") ;;
+            esac
+          done
+          one=(cargo test --locked -q -p bake-host-gpui --lib ${same[@]+"${same[@]}"})
+          echo "${one[*]} -- --exact $REPEAT, $TIMES times"
+          "${one[@]}" --no-run
+          log="$RUNNER_TEMP/repeat.log" passed=0 start=$SECONDS
+          while (( passed < TIMES )); do
+            code=0
+            timeout 120 "${one[@]}" -- --exact "$REPEAT" > "$log" 2>&1 || code=$?
+            # Exit code 0 is not enough: a wrong name runs no test and is green.
+            if (( code )) || ! grep -qE '^test result: ok\. 1 passed; 0 failed;' "$log"; then
+              echo "pass $((passed + 1)) of $TIMES is red, exit code $code. Its log:"
+              cat "$log"
+              echo "REPEAT $COMMIT $passed of $TIMES passed"
+              exit 1
+            fi
+            passed=$((passed + 1))
+            if (( passed % 25 == 0 )); then echo "$passed passed, $((SECONDS - start)) s"; fi
+          done
+          echo "REPEAT $COMMIT $passed of $TIMES passed"
