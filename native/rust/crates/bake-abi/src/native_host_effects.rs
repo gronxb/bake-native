@@ -130,6 +130,13 @@ struct TextStyle {
     numeric: u8,
     offset: Option<f32>,
 }
+
+/// Whether some text of `n` shows. A child of a hidden text can be visible again, and a text run has no style of its own.
+unsafe fn shows_text(n: &Node) -> bool {
+    n.computed.inherited.visibility != 1
+        || n.children.iter().filter_map(|&c| c.as_ref()).any(|c| !c.removed && c.css_computed.is_some() && shows_text(c))
+}
+
 unsafe fn text_style(n: &Node) -> TextStyle {
     let mut t = TextStyle {
         family: String::new(), synthesis: 3, shadows: String::new(),
@@ -148,7 +155,12 @@ unsafe fn text_style(n: &Node) -> TextStyle {
         return t;
     }
     t.offset = inherited_underline_offset(n);
-    for shadow in inherited_text_shadow(n) {
+    let shadows = inherited_text_shadow(n);
+    // The host paints a shadow in its own color, so the transparent letters of a hidden text would not stop it.
+    if shadows.is_empty() || !shows_text(n) {
+        return t;
+    }
+    for shadow in shadows {
         if !t.shadows.is_empty() {
             t.shadows.push(';');
         }

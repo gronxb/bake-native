@@ -52,7 +52,7 @@ extension BakeText {
           let meta = lastMeta,
           // Without ink nothing is outside the box. A shadow has a color of its own.
           meta.argb >> 24 != 0 || !textShadows.isEmpty,
-          clampedPrefix == nil || (meta.text_decoration & 1) != 0,
+          clampedPrefix == nil || (meta.text_decoration & 1) != 0 || runsOutBelow,
           textAlignment != .justified || needsCoreTextTypography
     else { return .zero }
 
