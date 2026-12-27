@@ -337,33 +337,55 @@ test('React checks props spread onto a host when the element is created', (t) =>
   const { build, source } = app(t, 'react');
   const screen = (use) =>
     source(`function Row(props: any) { return <bake-container data-slot="row" {...props} />; }
-export function App() { return ${use}; }`);
+export function App() { return ${use}; }
+function wide() { return 'wide'; }`);
   screen('<Row role="status" aria-label="State"><bake-text>Ready</bake-text></Row>');
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
   screen(`<Row style={{ pointerEvents: 'none', marginTop: 8 }} onClick={() => {}}><bake-text>Ready</bake-text></Row>`);
   assert.equal(build('android').ok, true);
-  for (const [use, rule, alternative] of [
-    ['<Row title="tip"><bake-text>Ready</bake-text></Row>', 'attribute-title', /Instead: visible text or aria-label/],
+  const created = [1, 71];
+  for (const [use, rule, place, alternative] of [
+    [
+      '<Row title="tip"><bake-text>Ready</bake-text></Row>',
+      'attribute-title',
+      created,
+      /Instead: visible text or aria-label/,
+    ],
+    // A value that the build reads is refused where it is written, before anything is created.
     [
       '<Row style={{ marginTop: "wide" }}><bake-text>Ready</bake-text></Row>',
+      'css-value',
+      [2, 5],
+      /`margin-top: wide` is not supported on native targets.* An object in the `style` of a component is checked as CSS/,
+    ],
+    // One that comes from a function is found when the element is created.
+    [
+      '<Row style={{ marginTop: wide() }}><bake-text>Ready</bake-text></Row>',
       'react-host-props',
+      created,
       /Instead: a class, or write a supported style on the element itself/,
     ],
-    ['<Row onClick="open"><bake-text>Ready</bake-text></Row>', 'react-host-props', /Pass a function for onClick/],
+    [
+      '<Row onClick="open"><bake-text>Ready</bake-text></Row>',
+      'react-host-props',
+      created,
+      /Pass a function for onClick/,
+    ],
     [
       '<Row src="/a.png"><bake-text>Ready</bake-text></Row>',
       'react-host-props',
+      created,
       /Instead: write src on the element itself/,
     ],
-  ] as Array<[string, string, RegExp]>) {
+  ] as Array<[string, string, number[], RegExp]>) {
     screen(use);
     for (const target of ['ios', 'android']) {
       const report = build(target);
       assert.equal(report.ok, false, use);
       const error = report.errors?.find((e) => e.id === rule);
       assert.ok(error, JSON.stringify(report));
-      const place = [error.file, error.line, error.column];
-      assert.deepEqual(place, ['src/App.tsx', 1, 71], `the error for a spread prop points to ${place.join(':')}`);
+      const found = [error.file, error.line, error.column];
+      assert.deepEqual(found, ['src/App.tsx', ...place], `the error for ${use} points to ${found.join(':')}`);
       assert.match(error.message, alternative);
     }
   }
