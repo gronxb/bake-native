@@ -79,17 +79,6 @@ impl<H: NativeHostConfig> Doc<H> {
         }
     }
 
-    /// Tells the host the range of a scroll view inside the page, unless it is as many device pixels as `known`.
-    pub(super) unsafe fn tell_scroll_range(&mut self, node: *mut Node, known: Option<(f32, f32)>) {
-        let range = (*node).scroll_limit;
-        let pixels = |(x, y): (f32, f32)| ((x * self.dpr).round(), (y * self.dpr).round());
-        // Before its first layout nobody knows the range.
-        let changed = range.1.is_finite() && known.is_none_or(|known| pixels(known) != pixels(range));
-        if changed && !(*node).is_root && !(*node).view.is_null() {
-            self.host.set_scroll_range(H::view_from_raw((*node).view), range.0, range.1);
-        }
-    }
-
     /// Call at the end of a commit. The host gets each scroll view that the commit moved once, at its last offset.
     pub(super) unsafe fn tell_scroll_moves(&mut self) {
         while let Some(node) = self.scroll_moves.pop() {
