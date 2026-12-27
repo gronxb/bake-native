@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 use bake_jsi::JsiValue;
 
 mod open_link;
+use open_link::open_settings;
 pub use open_link::open_url;
 
 pub fn platform_os_name() -> &'static str {
@@ -300,6 +301,8 @@ pub fn invoke_builtin_module(
             open_url(&url)?;
             Ok(JsiValue::Null)
         }
+        ("Linking", "openSettings") => open_settings(false).map(|()| JsiValue::Null),
+        ("Linking", "openNotificationSettings") => open_settings(true).map(|()| JsiValue::Null),
         ("Share", "share") => share(args.first()),
         ("BakeDialogs", "alert" | "confirm" | "prompt" | "showAlert") => {
             Err(crate::dialogs::ERR_NO_WINDOW.to_owned())

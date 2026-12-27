@@ -81,7 +81,14 @@ impl BakeDesktopHost {
             ("Clipboard", &["writeText", "readText", "setString", "getString"]),
             (
                 "Linking",
-                &["canOpenURL", "getInitialURL", "getInitialURLSync", "openURL"],
+                &[
+                    "canOpenURL",
+                    "getInitialURL",
+                    "getInitialURLSync",
+                    "openNotificationSettings",
+                    "openSettings",
+                    "openURL",
+                ],
             ),
             ("Share", &["share"]),
             (

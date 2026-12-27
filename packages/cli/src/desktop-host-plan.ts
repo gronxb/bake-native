@@ -12,7 +12,14 @@ export type DesktopTarget = 'mac' | 'windows';
 export const GPUI_BUILTIN_METHODS: Readonly<Record<string, ReadonlySet<string>>> = {
   Platform: new Set(['info', 'getOS']),
   Clipboard: new Set(['writeText', 'readText', 'setString', 'getString']),
-  Linking: new Set(['canOpenURL', 'getInitialURL', 'getInitialURLSync', 'openURL']),
+  Linking: new Set([
+    'canOpenURL',
+    'getInitialURL',
+    'getInitialURLSync',
+    'openNotificationSettings',
+    'openSettings',
+    'openURL',
+  ]),
   Share: new Set(['share']),
   BakeDialogs: new Set(['alert', 'confirm', 'prompt', 'showAlert', 'canPresentAlert', 'dismissAlert', 'pickImages']),
   HttpStream: new Set(['open', 'abort']),

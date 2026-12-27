@@ -1,4 +1,4 @@
-//! `Linking.openURL`: hands a link to the app that the system chose for it.
+//! `Linking` on a desktop: hands a link to the app that the system chose for it, and opens the system settings.
 
 /// The file that Windows opens for `url`: the link itself, whole. A space and a double quote separate the arguments of
 /// the app that opens it, and no URL has them, so they go as the escapes that the URL Standard gives them.
@@ -86,6 +86,63 @@ pub fn open_url(url: &str) -> Result<(), String> {
     }
 }
 
+/// System Settings at Privacy & Security or at Notifications. macOS has no page for one app.
+#[cfg(any(test, target_os = "macos"))]
+fn macos_settings(notifications: bool) -> &'static str {
+    if notifications {
+        "x-apple.systempreferences:com.apple.preference.notifications"
+    } else {
+        "x-apple.systempreferences:com.apple.preference.security"
+    }
+}
+
+/// Only an app from a package (MSIX) has a page of its own.
+#[cfg(any(test, target_os = "windows"))]
+fn windows_settings(notifications: bool, packaged: bool) -> &'static str {
+    match (notifications, packaged) {
+        (true, _) => "ms-settings:notifications",
+        (false, true) => "ms-settings:appsfeatures-app",
+        (false, false) => "ms-settings:privacy",
+    }
+}
+
+/// Whether the process belongs to a package.
+#[cfg(target_os = "windows")]
+fn is_packaged() -> bool {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentPackageFamilyName(length: *mut u32, name: *mut u16) -> i32;
+    }
+    const APPMODEL_ERROR_NO_PACKAGE: i32 = 15700;
+    let mut length = 0u32;
+    unsafe { GetCurrentPackageFamilyName(&mut length, std::ptr::null_mut()) != APPMODEL_ERROR_NO_PACKAGE }
+}
+
+/// `Linking.openSettings` and `Linking.openNotificationSettings`, with the pages that the registry module opens.
+pub fn open_settings(notifications: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        open_on_windows(windows_settings(notifications, is_packaged()))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let status = std::process::Command::new("open")
+            .arg(macos_settings(notifications))
+            .status()
+            .map_err(|e| format!("E_FAILED: System Settings did not open ({e})"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("E_FAILED: System Settings did not open ({status})"))
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = notifications;
+        Err("E_UNAVAILABLE: this system has no settings page to open".to_owned())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +212,17 @@ mod tests {
         for code in [0, 5, 8, 32] {
             let err = windows_error(code, "tel:1");
             assert!(err.starts_with("E_FAILED: "), "{err}");
+        }
+    }
+
+    #[test]
+    fn each_settings_call_has_the_page_of_the_registry_module() {
+        assert_eq!(macos_settings(false), "x-apple.systempreferences:com.apple.preference.security");
+        assert_eq!(macos_settings(true), "x-apple.systempreferences:com.apple.preference.notifications");
+        assert_eq!(windows_settings(false, false), "ms-settings:privacy");
+        assert_eq!(windows_settings(false, true), "ms-settings:appsfeatures-app");
+        for packaged in [false, true] {
+            assert_eq!(windows_settings(true, packaged), "ms-settings:notifications");
         }
     }
 }
