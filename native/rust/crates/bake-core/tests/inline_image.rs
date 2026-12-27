@@ -378,6 +378,7 @@ fn a_touch_before_the_commit_does_not_find_an_image_that_moved() {
 fn an_image_stays_in_a_box_that_clips_or_moves_it() {
     const CLIP: &str = "width:10px; overflow:hidden";
     const MOVE: &str = "transform:translateX(50px)";
+    let mut wrong = Vec::new();
     unsafe {
         for (place, rest) in [
             ("position:absolute; left:100px; top:0", CLIP),
@@ -390,26 +391,32 @@ fn an_image_stays_in_a_box_that_clips_or_moves_it() {
             let mut doc = page(&format!(".wide {{ width:40px; height:20px }} .box {{ {place}; {rest} }}"));
             let root = doc.root;
             let line = put(&mut doc, root, Tag::Text, "line");
-            text(&mut doc, line, "A");
+            let words = text(&mut doc, line, "A");
             let around = put(&mut doc, line, Tag::Text, "box");
             let span = put(&mut doc, around, Tag::Text, "");
             let icon = image(&mut doc, span, "wide", "");
             commit(&mut doc);
             let [x, y, ..] = in_line(icon, line);
             let moved = if rest == MOVE { 50. } else { 0. };
-            assert_eq!(doc.hit_test(x + moved + 4., y + 4.), icon, "{place}; {rest}: the part that is drawn");
+            if doc.hit_test(x + moved + 4., y + 4.) != icon {
+                wrong.push(format!("{place}; {rest}: no touch on the part that is drawn, image at {x}, {y}"));
+            }
             let outside = match rest {
                 CLIP => Some(30.),
                 MOVE => Some(4.),
                 _ => None,
             };
-            if let Some(outside) = outside {
-                assert_eq!(doc.hit_test(x + outside, y + 4.), line, "{place}; {rest}: the part that is not drawn");
+            // The words are a block of their own beside such a box, as wide as the line.
+            if outside.is_some_and(|outside| ![line, words].contains(&doc.hit_test(x + outside, y + 4.))) {
+                wrong.push(format!("{place}; {rest}: a touch on the part that is not drawn"));
             }
-            assert_eq!(view(&doc, line).kind, HostNodeKind::View, "{place}; {rest}");
-            assert_eq!(view(&doc, around).children, [id(icon)], "{place}; {rest}");
+            let holder = doc.host.views.get(&id(around)).map(|v| v.children.clone());
+            if view(&doc, line).kind != HostNodeKind::View || holder != Some(vec![id(icon)]) {
+                wrong.push(format!("{place}; {rest}: the box has no view with the image"));
+            }
         }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Such a write moves no view between the others: the upper image stays the upper one until the next commit.

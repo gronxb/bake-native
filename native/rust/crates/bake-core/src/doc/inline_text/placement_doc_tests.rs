@@ -671,7 +671,8 @@ fn a_changed_font_synthesis_of_an_ancestor_reaches_the_runs() {
 fn an_image_in_percent_costs_the_same_in_one_box_and_in_many() {
     unsafe {
         for every_second in ["", ";width:200px"] {
-            let costs = [1, 5, 10].map(|depth| {
+            // The first document of a thread also fills what all of them share, so its costs do not count.
+            let costs = [1, 1, 5, 10].map(|depth| {
                 let [percent, pixels] = ["width:50%", "width:40px"].map(|size| {
                     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
                     doc.styled_measure = Some(fixed_measure);
@@ -697,7 +698,7 @@ fn an_image_in_percent_costs_the_same_in_one_box_and_in_many() {
                 });
                 (percent, percent - pixels)
             });
-            let [one, five, ten] = costs;
+            let [_, one, five, ten] = costs;
             assert!(ten.0 < 3 * five.0, "{every_second:?}: twice the boxes cost about twice as much: {costs:?}");
             assert!(five.1 == one.1 && ten.1 == one.1, "{every_second:?}: more than for an image in px: {costs:?}");
         }
