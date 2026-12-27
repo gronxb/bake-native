@@ -130,16 +130,18 @@ Android names below omit the `android.permission.` prefix. Use the full name in 
 
 ### Check the prompt
 
-Request access at runtime where required. A permission that is missing or `false` for the target you build gives:
+Request access at runtime where required.
+
+From the next release, a permission that is missing or `false` for the target you build gives this result. The list below says what version 0.13.0 does.
 
 | Your code | Build |
 | --- | --- |
 | Calls a method that needs it: `native.ActivityResult.captureMedia()` | Error `permission-missing` |
 | Calls a module that needs it for every method: `native.Location[name]()` | Error `permission-missing` |
 | Shows a view that needs it, such as `CameraView` | Error `permission-missing` |
-| Computes the method name: `native.ActivityResult[name]()` | As for a part your code does not call |
+| Computes the method or module name: `native.ActivityResult[name]()`, `native[name].start()` | No error for the call. The next table applies, as for a part your code does not call |
 
-From the next release, the build also checks every module and view you add, used or not. An example is recording in an app that only plays audio.
+The build also checks every module and view you add, used or not. An example is recording in an app that only plays audio.
 
 | `permissions.microphone` | iOS build | Android build |
 | --- | --- | --- |
@@ -152,7 +154,7 @@ Version 0.13.0 differs:
 
 - On iOS too, a call that needs `notifications` stops the build without an entry.
 - It does not check unused parts, or a view you add with `bake add`.
-- A computed name, also inside `StatusBar` or `Linking`, asks for the permissions of every installed module. `false` does not settle that.
+- A computed method name asks for every permission of that module. A computed module name, also inside `StatusBar` or `Linking`, asks for those of every installed module. `false` settles neither.
 - A permission that you declare for one platform also counts for the other.
 
 For example, [add a scanner](/docs/modules/views#camera-view) with `requestPermission={true}` and rebuild.
