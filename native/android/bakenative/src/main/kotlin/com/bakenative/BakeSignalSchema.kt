@@ -29,7 +29,6 @@ internal const val HOST_SCROLL_HELD = 1 shl 24
 internal const val LIST_ASKS_FOR_ITEMS = 0xffff
 internal const val LIST_NEWS_ASK = 0
 internal const val LIST_NEWS_STOP = 1
-internal const val LIST_NEWS_NO_SLOT = 2
 internal const val LIST_GOAL_NONE = -1
 internal const val LIST_GOAL_END = -2
 internal const val LIST_GOAL_PINNED = -3
