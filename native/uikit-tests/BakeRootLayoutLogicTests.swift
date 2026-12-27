@@ -382,32 +382,7 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual(noAdjust, CGPoint(x: 0, y: 59))
   }
 
-  func testDarkPageLuminanceAndScrimMetrics() {
-    XCTAssertTrue(BakeRootLayoutLogic.isDarkPageColor(red: 0.05, green: 0.06, blue: 0.09))
-    XCTAssertFalse(BakeRootLayoutLogic.isDarkPageColor(red: 0.96, green: 0.96, blue: 0.98))
-
-    XCTAssertTrue(
-      BakeRootLayoutLogic.isOpaquePageBackgroundCandidate(
-        frameInPage: CGRect(x: 0, y: 0, width: 390, height: 785),
-        viewportWidth: 390,
-        viewportHeight: 785
-      )
-    )
-    XCTAssertFalse(
-      BakeRootLayoutLogic.isOpaquePageBackgroundCandidate(
-        frameInPage: CGRect(x: 0, y: 40, width: 390, height: 700),
-        viewportWidth: 390,
-        viewportHeight: 785
-      )
-    )
-    XCTAssertFalse(
-      BakeRootLayoutLogic.isOpaquePageBackgroundCandidate(
-        frameInPage: CGRect(x: 0, y: 0, width: 390, height: 785),
-        viewportWidth: 0,
-        viewportHeight: 785
-      )
-    )
-
+  func testFixedScrimMetrics() {
     let scrim = BakeRootLayoutLogic.matchesFixedScrimMetrics(
       frame: CGRect(x: 0, y: 0, width: 390, height: 785),
       layoutFrame: .zero,

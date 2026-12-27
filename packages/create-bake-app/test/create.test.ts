@@ -423,6 +423,9 @@ test('target filtering omits unselected native hosts, scripts, and screens packa
   }
   const appSwift = readFileSync(join(mobileApp, 'ios/App/App.swift'), 'utf8');
   assert.match(appSwift, /isNavigationBarHidden\s*=\s*true/);
+  // Under a visible bar UIKit asks the navigation controller for the status bar style, not the screen.
+  assert.match(appSwift, /childForStatusBarStyle: UIViewController\? \{ topViewController \}/);
+  assert.doesNotMatch(appSwift, /[^\w]UINavigationController\(rootViewController/);
   // The framework from npm is a release build, so only the app can ask for the error panel, and only in debug.
   const panel = [...appSwift.matchAll(/^\s*#if DEBUG\n\s*rootView\.showsUncaughtErrors = true\n\s*#endif$/gm)];
   assert.equal(panel.length, 1);

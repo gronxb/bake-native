@@ -128,6 +128,8 @@ export const SCENARIOS = {
   'host-layout-react': scenario('react/host-layout', english),
   'layout-loop': scenario('octane/layout-loop'),
   'layout-loop-react': scenario('react/layout-loop'),
+  'page-root': scenario('octane/page-root'),
+  'page-root-react': scenario('react/page-root'),
   'font-scale-react': scenario('react/font-scale', english),
   pretext: scenario('octane/pretext'),
   'pretext-react': scenario('react/pretext'),

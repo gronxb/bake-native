@@ -440,9 +440,8 @@ class BakeScroll(context: Context) : BakeView(context) {
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (scrollLocked) {
-            return false
-        }
+        // It only takes the touch of its own press, if it has one. The page never does.
+        if (scrollLocked) return !boxPassesTouches && isClickable
         if (velocityTracker == null) velocityTracker = VelocityTracker.obtain()
         velocityTracker?.addMovement(ev)
         when (ev.actionMasked) {
@@ -451,8 +450,9 @@ class BakeScroll(context: Context) : BakeView(context) {
                 downX = ev.x; lastX = ev.x
                 downY = ev.y; lastY = ev.y
                 if (takesTouch) return true
-                // A fixed page stays above its siblings even when its content fits the viewport.
-                return !boxPassesTouches && (maxScrollX() > 0 || maxScrollY() > 0 || BakeStickyHelper.isFixed(this))
+                // A fixed page stays above its siblings, and a box takes its press, even when its content fits the viewport.
+                return !boxPassesTouches &&
+                    (maxScrollX() > 0 || maxScrollY() > 0 || isClickable || BakeStickyHelper.isFixed(this))
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = lastX - ev.x

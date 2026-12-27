@@ -225,9 +225,9 @@ impl NativeHostConfig for HostCallbacks {
             unsafe { f(self.ctx, view, node.bits() as usize as *mut Node, mask) }
         }
     }
-    fn set_focus(&mut self, view: Self::View, focused: bool) {
+    fn set_focus(&mut self, view: Self::View, change: FocusChange) {
         if let Some(f) = self.set_focus {
-            unsafe { f(self.ctx, view, focused.into()) }
+            unsafe { f(self.ctx, view, change as u8) }
         }
     }
     fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {

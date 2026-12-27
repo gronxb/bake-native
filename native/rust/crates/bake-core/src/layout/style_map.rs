@@ -142,24 +142,12 @@ pub(super) fn to_taffy_style(
         } else {
             Direction::Ltr
         };
-        if s.display == DISPLAY_BLOCK {
-            ts.display = Display::Block;
-            ts.size = Size {
-                width: Dimension::length(root_w),
-                height: Dimension::auto(),
-            };
-            ts.min_size = Size {
-                width: LengthPercentageAuto::length(root_w),
-                height: LengthPercentageAuto::length(root_h),
-            };
-        } else {
-            ts.display = Display::Flex;
-            ts.flex_direction = FlexDirection::Column;
-            ts.size = Size {
-                width: Dimension::length(root_w),
-                height: Dimension::length(root_h),
-            };
-        }
+        // The window. What the page adds to it lies in the boxes of `page_root`.
+        ts.display = Display::Block;
+        ts.size = Size {
+            width: Dimension::length(root_w),
+            height: Dimension::length(root_h),
+        };
         ts.padding = Rect {
             top: to_lp(s.padding_top, grid),
             right: to_lp(s.padding_right, grid),
