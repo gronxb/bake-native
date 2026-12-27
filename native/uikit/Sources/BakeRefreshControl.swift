@@ -19,14 +19,13 @@ final class BakeRefreshControl: UIRefreshControl, BakeDecorationView {
   private var answer: Bool?
   /// Out of its window since the last `catchUp`, as in a scroller that is hidden.
   private var left = false
-  private lazy var pulled = BakeNativeTargetAction { [weak self] _ in
-    if let self, self.hears, !self.loads { self.onPull?() }
-  }
 
   init(of scroller: UIScrollView) {
     self.scroller = scroller
     super.init()
-    addTarget(pulled, action: BakeNativeTargetAction.selector, for: .valueChanged)
+    addAction(UIAction { [weak self] _ in
+      if let self, self.hears, !self.loads { self.onPull?() }
+    }, for: .valueChanged)
   }
 
   @available(*, unavailable)
