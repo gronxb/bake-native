@@ -37,6 +37,7 @@ const CSS: &str = r#"
 .other { font-family: Three, Five; }
 .unslanted { font-synthesis: weight; }
 .real { font-synthesis: none; }
+.gone { display: none; }
 "#;
 
 struct Mixed {
@@ -239,6 +240,61 @@ fn writing_the_inline_items_from_a_snapped_corner_allocates_nothing() {
         let exact = decoded_paint(&m.doc, m.p).inline_boxes[0].xywh;
         assert_ne!(items[0].xywh, exact, "the box was written");
     }
+}
+
+/// What a child with `display: none` adds to a commit is what it added before a text could hold images (measured on
+/// f753b67f6 with this test). It has no view to take away.
+#[test]
+fn a_hidden_child_of_a_text_without_an_image_costs_what_it_cost_before() {
+    let mut added = std::collections::BTreeSet::new();
+    unsafe {
+        for (class, span_class) in [("p", ""), ("p", "pill"), ("p nowrap narrow", "pill")] {
+            let costs = [false, true].map(|with_hidden| {
+                let mut m = mixed(class, span_class);
+                let hidden = m.doc.create_node(if with_hidden { Tag::Text } else { Tag::View });
+                if with_hidden {
+                    m.doc.set_class_list(hidden, "gone");
+                    m.doc.set_text(hidden, "never shown");
+                    m.doc.insert_node(m.p, hidden, m.span);
+                }
+                let mut costs = Vec::new();
+                // The first round fills the buffers and caches that later commits reuse.
+                for round in 0..3 {
+                    for (text, argb, opacity) in [("two", 0xff11_2233u32, 0.5), ("six", 0xff44_5566, 0.75)] {
+                        for change in 0..4 {
+                            match change {
+                                0 => m.doc.set_text(m.lead, text),
+                                1 => m.color(argb),
+                                2 => m.doc.set_style(m.p, StyleKey::Opacity, opacity, UNIT_POINT),
+                                _ => {} // Nothing is new.
+                            }
+                            m.doc.host.calls.clear();
+                            ALLOCATIONS.set(Some(0));
+                            let stats = m.doc.commit(300., 200.);
+                            let allocations = ALLOCATIONS.replace(None).unwrap();
+                            if round > 0 {
+                                costs.push((change, stats.host_calls, m.doc.host.calls.clone(), allocations));
+                            }
+                        }
+                    }
+                }
+                assert!((*hidden).view.is_null() && !(*hidden).view_attached, "it has no view");
+                costs
+            });
+            assert!(costs[0].iter().any(|c| c.1 > 0), "the commits do reach the host");
+            for (without, with) in costs[0].iter().zip(&costs[1]) {
+                let new: Vec<_> = with.2.iter().filter(|call| !without.2.contains(call)).collect();
+                assert!(new.iter().all(|call| matches!(call, HostCall::SetText { .. })), "{class} {span_class}: {new:?}");
+                assert_eq!(with.1 - without.1, new.len() as u32, "{class} {span_class}: no call goes and none is doubled");
+                added.insert((class, span_class, with.0, new.len(), with.3 as i64 - without.3 as i64));
+            }
+        }
+    }
+    let added: Vec<_> = added.into_iter().filter(|a| (a.3, a.4) != (0, 0)).collect();
+    // A new opacity (2) sends the text again: a known cost of `main` (#1159).
+    let as_before = [("p", "", 47), ("p", "pill", 47), ("p nowrap narrow", "pill", 53)]
+        .map(|(class, span, opacity)| [(class, span, 0, 0, 7), (class, span, 1, 0, 6), (class, span, 2, 1, opacity)]);
+    assert_eq!(added, as_before.concat(), "(class, class of the span, change, texts sent, allocations)");
 }
 
 #[test]
