@@ -17,7 +17,18 @@ class Readiness(unittest.TestCase):
                     else:n.initial_look()
                 invoke.assert_called_once()
                 self.assertEqual(invoke.call_args.args[1],660)
+                self.assertIs(invoke.call_args.kwargs['monitor'],True)
                 self.assertEqual(log.read_text().split()[1:],[str(code),'intervals=3'])
+    def test_early_checks_and_watches_disk(self):
+        with patch.object(n.sys,'argv',['night.py','--early']), patch.object(n,'invoke',return_value=(0,'')) as invoke, patch.object(n.os,'umask'):
+            with patch.object(n,'space',return_value=30999):
+                with self.assertRaises(n.Halt) as caught:n.main()
+                self.assertEqual(caught.exception.code,76)
+                invoke.assert_not_called()
+            with patch.object(n,'space',return_value=31000):
+                self.assertEqual(n.main(),0)
+                invoke.assert_called_once()
+                self.assertIs(invoke.call_args.kwargs['monitor'],True)
     def test_cutoff_still_reserves_the_other_parts(self):
         with patch.multiple(n,END=100,space=lambda:48000),patch.object(n,'invoke') as invoke:
             with self.assertRaises(n.Halt) as raised:n.initial_look()

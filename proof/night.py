@@ -262,7 +262,7 @@ def initial_look():
     # The sampler owns the single ten-minute window. Never resample its refusal.
     check(time.time()+(50+48+44+12+4*15+11)*60 < END,'night-deadline',75)
     check(space()>=31000,'disk-stop',76)
-    rc,report=invoke(['node',B/'beside.mjs','baseline',H/'host/lanes.txt'],660)
+    rc,report=invoke(['node',B/'beside.mjs','baseline',H/'host/lanes.txt'],660,monitor=True)
     with (OUT/'preflight').open('x') as log: print(stamp(),rc,report,file=log)
     check(rc==0,'agents-or-CPU-at-start' if rc in (78,79) else 'sampler-failed',rc)
 
@@ -355,7 +355,8 @@ def main():
     global OUT
     os.umask(0o077)
     if sys.argv[1:]==['--early']:
-        rc,report=invoke(['node',B/'beside.mjs','early',H/'host/lanes.txt'],660)
+        check(space()>=31000,'disk-stop',76)
+        rc,report=invoke(['node',B/'beside.mjs','early',H/'host/lanes.txt'],660,monitor=True)
         print(report)
         return rc
     check(sys.argv[1:] in (['--go'],['--go','--numbers-only']) and os.getenv('GO')=='1','no-go')
@@ -387,4 +388,5 @@ def main():
 
 if __name__=='__main__':
     try: sys.exit(main())
+    except Halt as error: sys.exit(error.code)
     except Exception: sys.exit('preflight unavailable')
