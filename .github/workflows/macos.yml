@@ -244,8 +244,8 @@ jobs:
         env:
           BAKE_CHECK_DESKTOP_TESTS: '1'
         run: |
-          git fetch -q --no-tags --depth=1 origin 9f8e13f30d15999fd167a1c3153dd98be88260cd
-          git checkout -q --force --detach 9f8e13f30d15999fd167a1c3153dd98be88260cd
+          git fetch -q --no-tags --depth=1 origin ef4f316fc13d80cf1ddfa5556e0340f97607c59b
+          git checkout -q --force --detach ef4f316fc13d80cf1ddfa5556e0340f97607c59b
           echo "RUN AT $(git rev-parse HEAD)"; df -h . | tail -1
           x=0; set -o pipefail
           cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --lib --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/gpui.log" || x=$?

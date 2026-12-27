@@ -1,6 +1,6 @@
 {
   "linking-green": {
-    "commit": "9f8e13f30d15999fd167a1c3153dd98be88260cd",
+    "commit": "ef4f316fc13d80cf1ddfa5556e0340f97607c59b",
     "rust": true,
     "only": ["BuiltinLinkingTests", "ModuleRegistrationTests"],
     "expected": {
