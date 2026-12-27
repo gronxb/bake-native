@@ -40,8 +40,8 @@ const KNOWN = new Set(Object.keys(OS).flatMap((target) => Object.keys(hostMember
 export function memberFindings(
   target: string,
   calls: readonly MemberCall[],
-  /** Modules that the app brings itself: `requires.native` and `requires.nativeModules` speak about them. */
-  own: ReadonlySet<string>,
+  /** Members that the app brings itself: `requires.native` and `requires.nativeModules` speak about them. */
+  brings: (module: string, member: string) => boolean,
   objects: ReadonlyMap<string, ObjectMethods>,
 ): MemberFindings {
   const host = hostMembers(target);
@@ -63,20 +63,23 @@ export function memberFindings(
     const { file, line } = call;
     const modules = call.module === null ? Object.keys(host) : [call.module];
     for (const module of modules) {
-      if (own.has(module)) continue;
       const has = host[module];
       const methods = call.object ? (objects.get(module) ?? {}) : undefined;
       // A property that core's object does not have reads `undefined` and calls nothing.
-      const members = !call.member
+      const named = !call.member
         ? null
         : methods
           ? Object.hasOwn(methods, call.member)
             ? methods[call.member]!
             : []
           : [call.member];
+      const members = named?.filter((name) => !brings(module, name));
       if (!members) {
         if (!has) continue;
-        need(module, methods ? [...new Set(Object.values(methods).flat())].filter((m) => has.includes(m)) : has);
+        const all = methods ? [...new Set(Object.values(methods).flat())].filter((m) => has.includes(m)) : has;
+        const ours = all.filter((name) => !brings(module, name));
+        if (all.length && !ours.length) continue;
+        need(module, ours);
         unclear.set(`${module} ${file}:${line}`, { module, file, line });
         continue;
       }

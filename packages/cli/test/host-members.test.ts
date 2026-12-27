@@ -54,9 +54,10 @@ test('a method may call another native name, or two, and one that hides its name
   expect(() => readCoreObjects(object("NativeModuleRegistry.get('Share').share(url);"))).toThrow('core Linking.open');
 });
 
+const none = () => false;
 test('a bundle carries the members that its target got after 0.13.0, without the modules of the app', () => {
   const since = { ios: { Linking: ['openTomorrow'], Share: ['shareTwice'] } };
-  expect(newMembers('ios', new Set(), since)).toEqual(since.ios);
-  expect(newMembers('ios', new Set(['Linking']), since)).toEqual({ Share: ['shareTwice'] });
-  expect(newMembers('android', new Set(), since)).toEqual({});
+  expect(newMembers('ios', none, since)).toEqual(since.ios);
+  expect(newMembers('ios', (module) => module === 'Linking', since)).toEqual({ Share: ['shareTwice'] });
+  expect(newMembers('android', none, since)).toEqual({});
 });

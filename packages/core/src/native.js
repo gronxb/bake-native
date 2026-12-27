@@ -205,6 +205,12 @@ function missingModule(name) {
 const hasMember = (name, module, key) =>
   key in Object.prototype && webModules.has(name) && !hostModule(name) ? Object.hasOwn(module, key) : key in module;
 
+/** For the text of an error. `Object.keys` would read every constant, and one can throw its own error. */
+const memberNames = (module) =>
+  Reflect.ownKeys(module)
+    .filter((key) => typeof key === 'string')
+    .join(', ') || 'nothing';
+
 const moduleProxies = new Map();
 function moduleProxy(name) {
   let proxy = moduleProxies.get(name);
@@ -220,10 +226,7 @@ function moduleProxy(name) {
           const m = lookup(name);
           if (!m) throw missingModule(name);
           if (!hasMember(name, m, key)) {
-            throw error(
-              `native.${name} has no member "${String(key)}" (has: ${Object.keys(m).join(', ') || 'nothing'})`,
-              'E_UNKNOWN_FUNCTION',
-            );
+            throw error(`native.${name} has no member "${String(key)}" (has: ${memberNames(m)})`, 'E_UNKNOWN_FUNCTION');
           }
           if (EVENT.test(key) && typeof m[key] === 'function') return eventMember(name, key);
           return m[key];

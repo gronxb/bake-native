@@ -9,7 +9,7 @@ const OBJECTS = new Map<string, ObjectMethods>([
 ]);
 const at = { file: 'src/App.tsx', line: 3, column: 5 };
 const find = (target: string, call: Partial<MemberCall>, own: string[] = []) =>
-  memberFindings(target, [{ module: 'Linking', ...at, ...call }], new Set(own), OBJECTS);
+  memberFindings(target, [{ module: 'Linking', ...at, ...call }], (module) => own.includes(module), OBJECTS);
 const NOTHING = { moduleMembers: {}, unclearMembers: [], warnings: [] };
 
 test("a method of core's object needs the native members that it calls", () => {
@@ -74,4 +74,16 @@ test.each<[string, string, Partial<MemberCall>, string | undefined]>([
   expect(moduleMembers).toEqual({});
   expect(warnings).toEqual(warning ? [expect.stringContaining(warning)] : []);
   if (warning) expect(warnings[0]).toMatch(/^src\/App\.tsx:3:5: warning: .*`import\.meta\.env\.BAKE_TARGET`$/);
+});
+
+test('of a module that the host says it brings, only the members in its list need nothing of ours', () => {
+  const brings = (module: string, member: string) => module === 'Linking' && ['openURL', 'openShop'].includes(member);
+  const need = (call: Partial<MemberCall>) =>
+    memberFindings('ios', [{ module: 'Linking', ...at, ...call }], brings, OBJECTS);
+  expect(need({ member: 'openURL' })).toEqual(NOTHING);
+  expect(need({ member: 'openShop' })).toEqual(NOTHING);
+  expect(need({ member: 'openSettings' }).moduleMembers).toEqual({ Linking: ['openSettings'] });
+  expect(need({ member: null }).moduleMembers.Linking).toEqual(
+    hostMembers('ios').Linking!.filter((name) => name !== 'openURL'),
+  );
 });

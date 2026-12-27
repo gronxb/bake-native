@@ -49,6 +49,7 @@ import { prebuiltHostWarning } from './desktop-installed.ts';
 import { permissionFindings } from './permission-findings.ts';
 import { coreObjects, coreSource } from './core-objects.ts';
 import { memberFindings } from './host-member-calls.ts';
+import { moduleBrings } from './module-owners.ts';
 import { specPermissions } from './installed-permissions.ts';
 import { hermescCompile, compileNative } from './build-hermes.ts';
 import {
@@ -251,7 +252,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   const members = memberFindings(
     target,
     [...calls.filter((u: any) => !u.abs || !coreSource(u.abs)), ...objectCalls],
-    new Set([...ownModuleNames, ...provided]),
+    moduleBrings(target, opts as { root: string }),
     coreObjects().methods,
   );
   if (!dev) sourceWarnings.push(...members.warnings);
