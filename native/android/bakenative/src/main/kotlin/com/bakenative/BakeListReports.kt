@@ -32,6 +32,8 @@ internal class BakeListReports(private val metrics: BakeListMetrics, private val
 
     private val scrollEvents = BakeListScrollEvents()
 
+    val horizontal get() = box.horizontal
+
     private val contentWidthDp get() = if (box.horizontal) metrics.contentExtentDp() else box.widthDp
     private val contentHeightDp get() = if (box.horizontal) box.heightDp else metrics.contentExtentDp()
 

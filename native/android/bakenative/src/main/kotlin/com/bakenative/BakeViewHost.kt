@@ -77,12 +77,17 @@ class BakeViewHost(
     internal var onSetListSlotRow: (listNodePtr: Long, slotIndex: Int, row: Int) -> Unit = { _, _, _ -> }
     /** A `<List>`'s slot now occupies `(xDp, yDp)` in content coordinates (`row < 0` = unbound). */
     internal var onSetListSlotLayout: ((listNodePtr: Long, slotIndex: Int, row: Int, xDp: Float, yDp: Float) -> Unit)? = null
+    /** The core's choice of the empty rows of a `<List>` that are items. */
+    internal var chooseEmptyRows: BakeEmptyRowChoice? = null
     /** A `<List>`'s virtualized content extent `(widthDp, heightDp)` in dp. */
     internal var onSetListContentSize: (listNodePtr: Long, widthDp: Float, heightDp: Float) -> Unit =
         { _, _, _ -> }
     internal var onScrollLimit: BakeScrollLimit? = null
     internal val listSlotParents = WeakHashMap<View, BakeRecyclerList>()
     internal var deferListSync: Boolean = false
+
+    /** A bundle is on the screen, and its JavaScript has not drawn yet. An event for it would be lost. */
+    internal var waitsForJs: Boolean = false
 
     /** False while Rust holds the document, for a batch or another JNI call. */
     internal fun canCallNative(): Boolean = !deferListSync && !batchRegistry.applying
@@ -360,6 +365,9 @@ class BakeViewHost(
     internal fun applyListRows(view: View, seq: Int, edits: IntArray, oldRow: Int, newRow: Int) =
         applyListRowsImpl(view, BakeListRows(seq, edits, oldRow, newRow))
 
+    @JvmName("applyListItems")
+    internal fun applyListItems(view: View, rows: IntArray) = applyListItemsImpl(view, rows)
+
     @JvmName("applyListScrollToIndex")
     internal fun applyListScrollToIndex(view: View, seq: Int, index: Int, animated: Boolean) = applyListScrollToIndexImpl(view, seq, index, animated)
 
@@ -419,7 +427,7 @@ class BakeViewHost(
     ): Long = measurer.measure(text, fontSizeDp, weight, maxLines, maxWidthDp)
 
     /** The core's `font_metrics`: [ascent, descent, line-height: normal] of the font [measureText] uses. */
-    fun fontMetrics(fontSizeDp: Float, weight: Int): FloatArray = measurer.lineMetrics("", fontSizeDp, weight)
+    fun fontMetrics(fontSizeDp: Float, weight: Int): FloatArray = measurer.lineMetrics(fontSizeDp, weight)
 
     private fun runAdvances(
         families: String, text: String, size: Float, weight: Int, italic: Boolean, rtl: Boolean, numeric: Int,

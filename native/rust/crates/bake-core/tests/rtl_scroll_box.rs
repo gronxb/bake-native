@@ -7,7 +7,7 @@
 mod support;
 use bake_core::baked::{encode_baked_from_doc, load_baked};
 use bake_core::doc::KeyboardFrame;
-use bake_core::{node::Node, style_keys::{StyleKey, UNIT_POINT}, tags::Tag};
+use bake_core::{node::Node, style_keys::{HANDLER_PARENT_LAYOUT, StyleKey, UNIT_POINT}, tags::Tag};
 use bake_host::{HostCall, MockViewId};
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
@@ -17,6 +17,11 @@ unsafe fn add(doc: &mut MockDoc, parent: *mut Node, tag: Tag, style: &str) -> *m
     doc.set_attr(node, "style", Some(style));
     doc.insert_node(parent, node, null_mut());
     node
+}
+
+/// `scrollLeft` at the end of the content.
+unsafe fn left_end(doc: &MockDoc, node: *const Node) -> f32 {
+    doc.scroll_left_end(node, doc.node_scroll_metrics(node).1.0)
 }
 
 const SIZE: &str = "width:200px;height:100px;flex-shrink:0";
@@ -442,5 +447,578 @@ fn a_held_box_keeps_its_way_from_the_start() {
             page.restyle(page.scroll, &hidden);
             assert_eq!((page.lefts(), (*page.scroll).holds_scroll()), (vec![left], held), "hidden at {from}");
         }
+    }
+}
+
+/// A `ScrollView` scrolls without a word about `overflow`, also when its other styles are CSS.
+#[test]
+fn a_scroll_view_needs_no_overflow_style() {
+    unsafe {
+        for style in ["", "opacity:1", "overflow-x:visible", "overflow-y:clip"] {
+            for (rtl, left, end) in [(false, 0., 100.), (true, -100., -100.)] {
+                let mut doc = mock_doc();
+                doc.set_environment(false, 1., rtl, "ar");
+                let root = doc.root;
+                let scroll = add(&mut doc, root, Tag::ScrollView, style);
+                let wide = add(&mut doc, scroll, Tag::View, "width:500px;height:400px;flex-shrink:0");
+                doc.commit(400., 800.);
+                let told = (doc.node_rect(wide).x, left_end(&doc, scroll));
+                assert_eq!(told, (left, end), "{style:?}, right-to-left {rtl}");
+            }
+        }
+    }
+}
+
+/// The user agent's `overflow: auto` is the same with CSS and without it, for both elements that scroll. What the app writes
+/// on both axes wins.
+#[test]
+fn both_elements_that_scroll_have_the_same_default() {
+    unsafe {
+        for tag in [Tag::ScrollView, Tag::List] {
+            for (style, want) in [("", "auto"), ("opacity:1", "auto"), ("overflow-y:visible", "auto"), ("overflow:hidden", "hidden")] {
+                let mut doc = mock_doc();
+                let root = doc.root;
+                let node = add(&mut doc, root, tag, style);
+                doc.commit(400., 800.);
+                let told = ["overflow-x", "overflow-y"].map(|name| doc.computed_style_prop(node, name));
+                assert_eq!(told, [want, want], "{tag:?} {style:?}");
+            }
+        }
+    }
+}
+
+/// The far end is `scrollLeft` at it. Chromium has the same numbers at a scale of 1 and 1.5, for `fixed` and `absolute`.
+#[test]
+fn a_box_out_of_flow_counts_only_on_the_side_that_scrolls() {
+    unsafe {
+        // The insets, then the place and the far end: left to right without a width of the box and with 100 px, then
+        // right to left.
+        for (inset, wants) in [
+            ("left:2px", [(2., 12.), (2., 0.), (2., 0.), (2., 0.)]),
+            ("right:2px", [(-12., 0.), (88., 0.), (-12., -12.), (88., 0.)]),
+            ("left:-30px", [(-30., 0.), (-30., 0.), (-30., -30.), (-30., -30.)]),
+            ("right:-30px", [(20., 30.), (120., 30.), (20., 0.), (120., 0.)]),
+            ("left:95px", [(95., 105.), (95., 5.), (95., 0.), (95., 0.)]),
+            ("", [(0., 10.), (0., 0.), (-10., -10.), (90., 0.)]),
+        ] {
+            for position in ["fixed", "absolute"] {
+                for (i, want) in wants.into_iter().enumerate() {
+                    for scale in [1., 1.5] {
+                        let (rtl, size) = (i > 1, ["", "width:100px;height:60px"][i % 2]);
+                        let mut doc = mock_doc();
+                        doc.set_environment(false, scale, rtl, "ar");
+                        let root = doc.root;
+                        let row = add(&mut doc, root, Tag::View, "flex-direction:row;flex-wrap:wrap");
+                        let scroll = add(&mut doc, row, Tag::ScrollView, &format!("transform:translateX(5px);{size}"));
+                        let out = add(&mut doc, scroll, Tag::View, &format!("position:{position};top:2px;{inset}"));
+                        add(&mut doc, out, Tag::View, "width:10px;height:10px");
+                        doc.commit(400., 800.);
+                        let left = doc.node_rect(out).x - doc.node_rect(scroll).x;
+                        let told = (left.round(), left_end(&doc, scroll).round());
+                        assert_eq!(told, want, "{position} {inset:?}, {size:?}, right-to-left {rtl}, {scale}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The finger holds the content past the end while the box turns around. That is no place in the content, so the box goes to
+/// its new start.
+#[test]
+fn a_turn_ends_the_bounce_of_a_plain_scroll_view() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let scroll = add(&mut doc, root, Tag::ScrollView, "opacity:1");
+        let wide = add(&mut doc, scroll, Tag::View, "width:500px;height:400px;flex-shrink:0");
+        doc.commit(400., 800.);
+        doc.set_scroll_offset(scroll, -30., 0.);
+        doc.set_environment(false, 1.5, true, "ar");
+        doc.commit(400., 800.);
+        assert_eq!(((*scroll).scroll_x, doc.node_rect(wide).x), (100., -100.));
+    }
+}
+
+/// As above, but all content fits after the turn. The start is 0 then on both sides, and there the host ends its own
+/// bounce. The content that comes back finds the box at its start, also after a second turn.
+#[test]
+fn a_turn_without_a_range_leaves_the_bounce_to_the_host() {
+    unsafe {
+        const WIDE: &str = "width:500px;height:400px;flex-shrink:0";
+        for (released, turned_back, want) in
+            [(true, false, (100., -100.)), (false, false, (100., -100.)), (true, true, (0., 0.)), (false, true, (-30., 30.))]
+        {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let scroll = add(&mut doc, root, Tag::ScrollView, "opacity:1");
+            let wide = add(&mut doc, scroll, Tag::View, WIDE);
+            doc.commit(400., 800.);
+            doc.set_scroll_offset(scroll, -30., 0.);
+            doc.set_environment(false, 1.5, true, "ar");
+            doc.set_attr(wide, "style", Some("display:none"));
+            doc.commit(400., 800.);
+            assert_eq!(left_end(&doc, scroll), 0.);
+            if turned_back {
+                doc.set_environment(false, 1.5, false, "ar");
+                doc.commit(400., 800.);
+            }
+            if released {
+                doc.set_scroll_offset(scroll, 0., 0.);
+                assert_eq!(doc.scroll_left(scroll, (*scroll).scroll_x), 0.);
+            }
+            doc.set_attr(wide, "style", Some(WIDE));
+            doc.commit(400., 800.);
+            // The last row: left-to-right again, and the finger still holds it.
+            assert_eq!(((*scroll).scroll_x, doc.node_rect(wide).x), want, "released {released}, turned back {turned_back}");
+        }
+    }
+}
+
+/// A child with `align-self: stretch` is never narrower than its padding and border (CSS Sizing 3 §5.2), so it can be wider
+/// than its line. Then it stands at the start of the line, which is the right side in a right-to-left column.
+#[test]
+fn a_stretched_child_that_does_not_fit_starts_at_the_start() {
+    unsafe {
+        let mut wrong = Vec::new();
+        // Its place and width in a box of 13 px, left to right and right to left.
+        for (kid, own, want) in [
+            ("padding:11px", "", [(0., 22.), (-9., 22.)]),
+            ("padding:6px;margin:3px 5px", "", [(5., 12.), (-4., 12.)]),
+            ("border:solid 11px", "", [(0., 22.), (-9., 22.)]),
+            ("padding:11px;max-width:5px", "", [(0., 22.), (-9., 22.)]),
+            ("padding:11px;min-width:30px", "", [(0., 30.), (-17., 30.)]),
+            ("padding:11px", "flex-wrap:wrap", [(0., 22.), (-9., 22.)]),
+            ("padding:11px", "align-items:flex-end", [(-9., 22.), (0., 22.)]),
+            ("padding:11px", "align-items:center", [(-4.5, 22.), (-4.5, 22.)]),
+            ("padding:0 60%", "", [(0., 15.59375), (-2.59375, 15.59375)]),
+        ] {
+            for overflow in ["visible", "scroll"] {
+                for (rtl, want) in [false, true].into_iter().zip(want) {
+                    let mut doc = mock_doc();
+                    doc.set_environment(false, 1., rtl, "ar");
+                    let root = doc.root;
+                    let parent = add(&mut doc, root, Tag::View, &format!("width:13px;flex-shrink:0;overflow:{overflow};{own}"));
+                    let child = add(&mut doc, parent, Tag::View, kid);
+                    doc.commit(400., 800.);
+                    let rect = doc.node_rect(child);
+                    let told = (rect.x - doc.node_rect(parent).x, rect.w);
+                    if (told.0 - want.0).abs() > 0.02 || (told.1 - want.1).abs() > 0.02 {
+                        wrong.push(format!("{kid} {own}, overflow {overflow}, right-to-left {rtl}: {told:?}, not {want:?}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}
+
+/// The finger holds a box past an end while a commit changes its content. A host ends that by itself, so it gets no
+/// command as long as the content stays where it is in the numbers of the host. When the start of the content moves, the
+/// host has to be told, and an offset outside the new range is no place: each host would make another one of it.
+#[test]
+fn an_overscroll_gets_no_command_or_one_inside_the_range() {
+    unsafe {
+        let mut wrong = Vec::new();
+        // Whether it is right-to-left before and after, the offset of the host, the new width of the content, and the
+        // offset that the host gets.
+        for (before, after, held, width, tell) in [
+            (true, true, -30., 500., Some(0.)),
+            (true, true, -30., 700., Some(70.)),
+            (true, true, -30., 100., Some(0.)),
+            (true, true, 430., 500., Some(300.)),
+            (true, true, 430., 700., Some(500.)),
+            (true, true, 430., 100., Some(0.)),
+            (true, false, -30., 100., Some(0.)),
+            (true, false, 430., 100., Some(0.)),
+            (true, false, -30., 500., Some(0.)),
+            (false, true, -30., 100., None),
+            (false, true, 430., 100., None),
+            (false, true, -30., 500., Some(300.)),
+            (false, false, -30., 500., None),
+            (false, false, -30., 100., None),
+            (false, false, 430., 500., None),
+            (false, false, 430., 700., None),
+        ] {
+            let mut page = Page::new(before, None, Tag::ScrollView, "overflow:scroll", &[ROW]);
+            page.doc.set_scroll_offset(page.scroll, held, 0.);
+            page.doc.set_environment(false, 1., after, "ar");
+            page.widen(width);
+            let is = ((*page.scroll).scroll_x, page.told(page.scroll));
+            let want = (tell.unwrap_or(held), Vec::from_iter(tell));
+            if is != want {
+                wrong.push(format!("right-to-left {before} to {after}, held at {held}, content {width}: {is:?}, not {want:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{} of 16:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// The place in the parent is that of the parent at its start, also when the box is placed from another one.
+#[test]
+fn an_absolute_box_counts_from_its_own_parent() {
+    unsafe {
+        const OUT: &str = "position:absolute;left:5px;top:0;width:20px;height:20px";
+        const AROUND: &str = "width:200px;flex-shrink:0";
+        let mut wrong = Vec::new();
+        for (what, around, style, child, deep, want) in [
+            ("held by the box", "", "position:relative", "", false, 405.),
+            ("held by the child", "", "", "position:relative", false, 5.),
+            ("held by a box outside", "position:relative", "", "", false, 405.),
+            ("held by the box, deep", "", "position:relative", "", true, -95.),
+            ("held by a box outside, deep", "position:relative", "", "", true, -95.),
+        ] {
+            let around = format!("{AROUND};{around}");
+            let mut page = Page::new(true, Some(&around), Tag::ScrollView, &format!("overflow:scroll;{style}"), &[&format!("{ROW};{child}")]);
+            let mut parent = page.items[0];
+            if deep {
+                parent = add(&mut page.doc, parent, Tag::View, "width:100px;height:30px");
+            }
+            let out = add(&mut page.doc, parent, Tag::View, OUT);
+            page.commit();
+            for left in [0., -100., -400.] {
+                page.user_scrolls(left);
+                let is = page.doc.node_layout_frame(out).x;
+                if is != want {
+                    wrong.push(format!("{what}, scrolled {left}: {is}, Chromium {want}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}
+
+/// `onParentLayout` is noted when the place that it tells changes, also when the numbers of the host stay. JavaScript reads
+/// the places then and leaves out an equal one, so a note too many is no event.
+#[test]
+fn a_place_in_the_parent_is_noted_when_it_changes() {
+    unsafe {
+        let mut wrong = Vec::new();
+        for (what, box_width, second, place, noted) in [
+            ("the box grows", 250, "width:200px;height:50px;flex-shrink:0", 50., true),
+            ("nothing changes", 200, CARD, 0., false),
+        ] {
+            const BOX: &str = "overflow:scroll;flex-direction:row";
+            let mut page = Page::new(true, None, Tag::ScrollView, BOX, &[CARD; 3]);
+            page.doc.set_handlers(page.items[0], HANDLER_PARENT_LAYOUT);
+            page.commit();
+            let count = page.doc.layout_changes();
+            page.doc.set_attr(page.items[1], "style", Some(second));
+            page.restyle(page.scroll, &format!("width:{box_width}px;height:100px;flex-shrink:0;{BOX}"));
+            let is = (page.doc.node_layout_frame(page.items[0]).x, page.doc.layout_changes() != count);
+            if is != (place, noted) {
+                wrong.push(format!("{what}: {is:?}, not {:?}", (place, noted)));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}
+
+/// The width that `max-width` leaves is never below the padding (CSS Sizing 3 §5.2), and `wrap-reverse` shows which width
+/// the layout placed the child with: it stands at the other side of its line.
+#[test]
+fn a_stretched_child_stands_at_the_far_side_of_a_reversed_line() {
+    unsafe {
+        for overflow in ["visible", "auto"] {
+            for (rtl, max, want) in [
+                (false, "", (0., 100.)),
+                (false, "max-width:5px", (78., 22.)),
+                (true, "", (0., 100.)),
+                (true, "max-width:5px", (0., 22.)),
+            ] {
+                let mut doc = mock_doc();
+                doc.set_environment(false, 1., rtl, "ar");
+                let root = doc.root;
+                let style = format!("width:100px;flex-shrink:0;flex-wrap:wrap-reverse;align-content:stretch;overflow:{overflow}");
+                let parent = add(&mut doc, root, Tag::View, &style);
+                let child = add(&mut doc, parent, Tag::View, &format!("padding:11px;{max}"));
+                doc.commit(400., 800.);
+                let rect = doc.node_rect(child);
+                assert_eq!((rect.x - doc.node_rect(parent).x, rect.w), want, "right-to-left {rtl}, {max:?}, overflow {overflow}");
+            }
+        }
+    }
+}
+
+/// A command names both axes. So one for the height ends an overscroll sideways too, in every direction of the text.
+#[test]
+fn a_command_ends_the_overscroll_of_both_axes() {
+    unsafe {
+        for rtl in [false, true] {
+            const TALL: &str = "width:600px;height:400px;flex-shrink:0";
+            let mut page = Page::new(rtl, None, Tag::ScrollView, "overflow:scroll", &[TALL]);
+            for (held, ends) in [(-30., 0.), (430., 400.)] {
+                page.restyle(page.items[0], TALL);
+                page.doc.set_scroll_offset(page.scroll, held, 300.);
+                page.restyle(page.items[0], "width:600px;height:200px;flex-shrink:0");
+                assert_eq!(((*page.scroll).scroll_x, (*page.scroll).scroll_y), (ends, 100.), "right-to-left {rtl}, held at {held}");
+                assert_eq!(page.told(page.scroll), [ends]);
+            }
+        }
+    }
+}
+
+/// A scroll that waits for the commit of another change. No side before the start is ever a place, so the app does not read
+/// one. Chromium 159.0.8154.6 does the layout for the read. The far end is known only after it.
+#[test]
+fn a_scroll_that_waits_is_never_read_before_the_start() {
+    unsafe {
+        let mut wrong = Vec::new();
+        for (rtl, to, want) in [
+            (false, (-25., -25.), (0., 0.)),
+            (true, (25., -25.), (0., 0.)),
+            (false, (30., 0.), (30., 0.)),
+            (true, (-30., 0.), (-30., 0.)),
+        ] {
+            let mut page = Page::new(rtl, None, Tag::ScrollView, "overflow:scroll", &[ROW]);
+            let root = page.doc.root;
+            add(&mut page.doc, root, Tag::View, CARD);
+            assert!(page.doc.scroll_to(page.scroll, to.0, to.1, false), "it waits");
+            let waits = page.doc.scroll_offset(page.scroll);
+            page.commit();
+            let is = (waits, page.doc.scroll_offset(page.scroll));
+            if is != (want, want) {
+                wrong.push(format!("right-to-left {rtl}, to {to:?}: {is:?}, Chromium {want:?}"));
+            }
+        }
+        // Before its first layout nobody knows the side of the start.
+        let mut page = Page::new(true, None, Tag::View, "", &[]);
+        let root = page.doc.root;
+        let scroll = add(&mut page.doc, root, Tag::ScrollView, &format!("{SIZE};overflow:scroll"));
+        add(&mut page.doc, scroll, Tag::View, ROW);
+        page.doc.scroll_to(scroll, -30., 0., false);
+        let waits = page.doc.scroll_offset(scroll);
+        page.commit();
+        let is = (waits, page.doc.scroll_offset(scroll));
+        if is != ((-30., 0.), (-30., 0.)) {
+            wrong.push(format!("a new box: {is:?}, Chromium -30"));
+        }
+        assert!(wrong.is_empty(), "{} of 5:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// What the last layout and the settled styles say about a box is known while a scroll waits: where its content starts,
+/// and whether it scrolls at all. Chromium 159.0.8154.6. While the styles of the box wait too, the app reads what it asked for.
+#[test]
+fn a_scroll_that_waits_is_read_as_its_box_will_take_it() {
+    unsafe {
+        const BIG: &str = "width:600px;height:400px;flex-shrink:0";
+        const NONE: [&str; 0] = [];
+        type Change = fn(&mut Page);
+        let turn_right: Change = |page| {
+            page.doc.set_attr(page.scroll, "style", Some(&format!("{SIZE};overflow:scroll;direction:rtl")));
+        };
+        let turn_left: Change = |page| {
+            page.doc.set_attr(page.scroll, "style", Some(&format!("{SIZE};overflow:scroll;direction:ltr")));
+        };
+        let more: Change = |page| {
+            add(&mut page.doc, page.scroll, Tag::View, BIG);
+        };
+        let beside: Change = |page| {
+            let root = page.doc.root;
+            add(&mut page.doc, root, Tag::View, CARD);
+        };
+        let show: Change = |page| {
+            page.doc.set_attr((*page.scroll).parent, "style", Some(""));
+        };
+        let (scrolls, plain) = ("overflow:scroll", "");
+        let mut wrong = Vec::new();
+        for (what, rtl, parent, style, items, change, to, want) in [
+            ("a turn to the right", false, "", scrolls, &[BIG][..], turn_right, -30., (-30., 40.)),
+            ("a turn to the left", true, "", scrolls, &[BIG][..], turn_left, 30., (30., 40.)),
+            ("content after no range, before the start", true, "", scrolls, &[CARD][..], more, 25., (0., 40.)),
+            ("content after none, before the start", true, "", scrolls, &NONE[..], more, 25., (0., 40.)),
+            ("content after no range", true, "", scrolls, &[CARD][..], more, -25., (-25., 40.)),
+            ("left-to-right content, before the start", false, "", scrolls, &[CARD][..], more, -25., (0., 40.)),
+            ("left-to-right content", false, "", scrolls, &[CARD][..], more, 25., (25., 40.)),
+            ("a parent that is hidden", true, "display:none", scrolls, &[BIG][..], beside, -30., (0., 0.)),
+            ("a parent that is shown again", true, "display:none", scrolls, &[BIG][..], show, -30., (-30., 40.)),
+            ("a box that does not scroll", true, "", plain, &[BIG][..], beside, -30., (0., 0.)),
+        ] {
+            let mut page = Page::new(rtl, Some(parent), Tag::View, style, items);
+            change(&mut page);
+            assert!(page.doc.scroll_to(page.scroll, to, 40., false), "{what}: it waits");
+            let waits = page.doc.scroll_offset(page.scroll);
+            page.commit();
+            let is = (waits, page.doc.scroll_offset(page.scroll));
+            if is != (want, want) {
+                wrong.push(format!("{what}: {is:?}, Chromium {want:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{} of 10:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// A limit, with its numbers. The layout of a box without children knows its direction and not its `flex-direction`. So
+/// while the first content of a `row-reverse` box waits, the app reads a scroll as if the box had the other start. The
+/// commit takes the scroll to the right place. Chromium 159.0.8154.6 has that place in both columns.
+#[test]
+fn only_an_empty_row_reverse_box_is_read_from_the_wrong_side_and_only_until_the_commit() {
+    unsafe {
+        const NONE: [&str; 0] = [];
+        let mut wrong = Vec::new();
+        for (items, rtl, to, waiting, chromium) in [
+            (&NONE[..], false, -25., 0., -25.),
+            (&NONE[..], false, 25., 25., 0.),
+            (&NONE[..], true, -25., -25., 0.),
+            (&NONE[..], true, 25., 0., 25.),
+            (&[CARD][..], false, -25., -25., -25.),
+            (&[CARD][..], false, 25., 0., 0.),
+            (&[CARD][..], true, -25., 0., 0.),
+            (&[CARD][..], true, 25., 25., 25.),
+        ] {
+            let mut page = Page::new(rtl, None, Tag::View, "overflow:scroll;flex-direction:row-reverse", items);
+            add(&mut page.doc, page.scroll, Tag::View, "width:600px;height:400px;flex-shrink:0");
+            assert!(page.doc.scroll_to(page.scroll, to, 40., false), "it waits");
+            let waits = page.doc.scroll_offset(page.scroll);
+            page.commit();
+            let is = (waits, page.doc.scroll_offset(page.scroll));
+            let want = ((waiting, 40.), (chromium, 40.));
+            if is != want {
+                wrong.push(format!("{} items, right-to-left {rtl}, to {to}: {is:?}, not {want:?}", items.len()));
+            }
+        }
+        assert!(wrong.is_empty(), "{} of 8:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// An app hears of scrolls in the order in which they were made (CSSOM View §13.2). Content that grows at the start moves
+/// the host, and is no scroll. So it takes no place in this order.
+#[test]
+fn a_moved_start_takes_no_place_in_the_order_of_the_scrolls() {
+    unsafe {
+        const GROWS: (f32, f32) = (0., 700.);
+        // From its far end, which comes nearer: that is a scroll.
+        const SHRINKS: (f32, f32) = (-400., 500.);
+        let mut wrong = Vec::new();
+        for (what, (from, width), the_box_is_first, want) in [
+            ("the start moves, then the other box and this one", GROWS, false, ["other", "box"]),
+            ("the start moves, then this box and the other one", GROWS, true, ["box", "other"]),
+            ("the layout scrolls it, then the other box and this one", SHRINKS, false, ["box", "other"]),
+        ] {
+            let mut page = Page::new(true, None, Tag::ScrollView, "overflow:scroll", &[ROW]);
+            let root = page.doc.root;
+            let other = add(&mut page.doc, root, Tag::ScrollView, &format!("{SIZE};overflow:scroll"));
+            add(&mut page.doc, other, Tag::View, "width:200px;height:400px;flex-shrink:0");
+            page.commit();
+            page.user_scrolls(from);
+            page.doc.set_attr(page.items[0], "style", Some(&format!("width:{width}px;height:50px;flex-shrink:0")));
+            let mut scrolls = [(other, 0., 10.), (page.scroll, -20., 0.)];
+            if the_box_is_first { scrolls.reverse() }
+            for (node, left, top) in scrolls {
+                assert!(page.doc.scroll_to(node, left, top, false), "{what}: it waits");
+            }
+            page.commit();
+            let name = |id: MockViewId| if id == MockViewId((*other).view as usize) { "other" } else { "box" };
+            let told: Vec<_> = page.doc.host.calls.iter().filter_map(|call| match call {
+                HostCall::SetScrollTo { view, .. } => Some(name(*view)),
+                _ => None,
+            }).collect();
+            let at = (page.doc.scroll_offset(page.scroll), page.doc.scroll_offset(other));
+            if told != want || at != ((-20., 0.), (0., 10.)) {
+                wrong.push(format!("{what}: told {told:?} at {at:?}, not {want:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{} of 3:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// What happens around a turn of direction. `Gone` is `display: none`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum How {
+    Shown,
+    ThereAndBackInOneEvent,
+    WhileGone,
+    ThereAndBackWhileGone,
+    WhileItDoesNotScroll,
+}
+use How::*;
+
+/// `direction` turns while a page or box of 200 px stands 60 px from its start and 40 px down. All from Chromium
+/// 159.0.8154.6: the other direction has no such `scrollLeft`, so it goes to 0, and `scrollTop` stays. A turn and one back
+/// that no layout of the box sees are none. A host counts from the left end.
+#[test]
+fn a_turn_goes_to_the_start_and_keeps_the_height() {
+    unsafe {
+        let (mut wrong, mut tried) = (Vec::new(), 0);
+        for what in ["the page", "a box", "a hidden box", "a box that turns itself"] {
+            for from_rtl in [false, true] {
+                for how in [Shown, ThereAndBackInOneEvent, WhileGone, ThereAndBackWhileGone, WhileItDoesNotScroll] {
+                    if what == "the page" && !matches!(how, Shown | ThereAndBackInOneEvent) {
+                        continue;
+                    }
+                    let mut doc = mock_doc();
+                    doc.load_stylesheet("body { margin: 0 }");
+                    let root = doc.root;
+                    let outer = add(&mut doc, root, Tag::View, "width:100%");
+                    let scroll = if what == "the page" { root } else { add(&mut doc, outer, Tag::View, "") };
+                    let holder = if what == "the page" { outer } else { scroll };
+                    add(&mut doc, holder, Tag::View, "width:700px;height:900px;flex-shrink:0");
+                    let set = |doc: &mut MockDoc, rtl: bool, more: &str| {
+                        let itself = what == "a box that turns itself";
+                        if !itself {
+                            doc.set_environment(false, 1., rtl, "ar");
+                        }
+                        if what != "the page" {
+                            let direction = if itself { ["direction:ltr", "direction:rtl"][usize::from(rtl)] } else { "" };
+                            doc.set_attr(scroll, "style", Some(&format!("{SIZE};{more};{direction}")));
+                        }
+                    };
+                    let scrolls = if what == "a hidden box" { "overflow:hidden" } else { "overflow:auto" };
+                    let gone = format!("{scrolls};display:none");
+                    let gone = gone.as_str();
+                    let range = if what == "the page" { 300. } else { 500. };
+                    let start = |rtl: bool| if rtl { range } else { 0. };
+
+                    set(&mut doc, from_rtl, "overflow:auto");
+                    doc.commit(400., 300.);
+                    assert_eq!((*scroll).scroll_x, start(from_rtl), "{what}, {how:?}: before the test");
+                    let left = if from_rtl { -60. } else { 60. };
+                    doc.set_scroll_offset(scroll, start(from_rtl) + left, 40.);
+                    set(&mut doc, from_rtl, scrolls);
+                    doc.commit(400., 300.);
+                    let at = (doc.scroll_left(scroll, (*scroll).scroll_x), (*scroll).scroll_y);
+                    assert_eq!(at, (left, 40.), "{what}, {how:?}: before the test");
+                    let to = !from_rtl;
+                    let turns: Vec<(bool, &str)> = match how {
+                        Shown => vec![(to, scrolls)],
+                        ThereAndBackInOneEvent => vec![(from_rtl, scrolls)],
+                        WhileGone => vec![(from_rtl, gone), (to, gone), (to, scrolls)],
+                        ThereAndBackWhileGone => vec![
+                            (from_rtl, gone), (to, gone), (from_rtl, gone), (from_rtl, scrolls),
+                        ],
+                        WhileItDoesNotScroll => vec![(from_rtl, "overflow:visible"), (to, "overflow:visible"), (to, scrolls)],
+                    };
+                    if how == ThereAndBackInOneEvent {
+                        set(&mut doc, to, scrolls);
+                    }
+                    for (rtl, more) in turns {
+                        set(&mut doc, rtl, more);
+                        doc.host.calls.clear();
+                        doc.commit(400., 300.);
+                    }
+
+                    tried += 1;
+                    let stays = matches!(how, ThereAndBackInOneEvent | ThereAndBackWhileGone);
+                    let want = if stays { (left, 40.) } else { (0., 40.) };
+                    let is = (doc.scroll_left(scroll, (*scroll).scroll_x), (*scroll).scroll_y);
+                    let view = MockViewId((*scroll).view as usize);
+                    let told: Vec<_> = doc.host.calls.iter().filter_map(|call| match call {
+                        HostCall::SetScrollTo { view: of, x, y, animated } if *of == view => Some((*x, *y, *animated)),
+                        _ => None,
+                    }).collect();
+                    // A box that is gone keeps its host view, so that one still stands there.
+                    let host = match how {
+                        ThereAndBackInOneEvent | ThereAndBackWhileGone => vec![],
+                        _ => vec![(start(to), 40., false)],
+                    };
+                    if (is, &told) != (want, &host) {
+                        wrong.push(format!("{what}, from right to left {from_rtl}, {how:?}: {is:?} {told:?}, not {want:?} {host:?}"));
+                    }
+                }
+            }
+        }
+        assert_eq!(tried, 34);
+        assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
     }
 }

@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::effects::{self, CssFilterOp};
+use crate::effects;
 use crate::lengths;
 use crate::lint::native_gate;
 use crate::lint_custom_prop::Vars;
@@ -15,7 +15,6 @@ use crate::lint_vars::substitutions;
 use crate::nesting::{self, BodyItem};
 use crate::properties;
 use crate::text;
-use crate::types::Rgba;
 
 pub(crate) struct FilterFinding {
     /// The refused declaration.
@@ -229,6 +228,8 @@ fn vars(value: &str) -> Option<Vec<VarCall>> {
 
 /// Whether a `filter` value without `var()` changes a pixel. True for one that cannot be read.
 fn draws(value: &str) -> bool {
+    // The build cannot resolve every length, but it knows a zero one.
+    let length = |t: &str| lengths::lin(t).filter(|length| length.is_zero()).map(|_| 0.0);
     let value: String = value.chars().map(|c| if c.is_whitespace() { ' ' } else { c }).collect();
     text::split_top_level(&value, b' ')
         .iter()
@@ -236,30 +237,8 @@ fn draws(value: &str) -> bool {
         .filter(|function| !function.is_empty() && !function.contains(UNSET))
         .any(|function| {
             let lower = text::lower(function);
-            lower != "none" && properties::wide(&lower).is_none() && !is_identity(function)
+            lower != "none" && properties::wide(&lower).is_none() && !effects::is_identity(function, &length)
         })
-}
-
-/// One filter function that leaves every pixel as it is.
-fn is_identity(function: &str) -> bool {
-    if let Some((name, args)) = text::function(function)
-        && matches!(name.as_str(), "sepia" | "invert" | "hue-rotate")
-    {
-        let args = text::trim(args);
-        return (args.is_empty() && name == "hue-rotate") || text::dimension(args).is_some_and(|(amount, _)| amount == 0.0);
-    }
-    // Only a zero length and no color matter: a `drop-shadow()` always draws.
-    let length = |t: &str| lengths::lin(t).filter(|length| length.is_zero()).map(|_| 0.0);
-    effects::filters(function, &length, &|_| None, Rgba::rgb(0.0, 0.0, 0.0)).is_some_and(|ops| {
-        ops.iter().all(|op| match *op {
-            CssFilterOp::Blur(amount) | CssFilterOp::Grayscale(amount) => amount == 0.0,
-            CssFilterOp::Brightness(amount)
-            | CssFilterOp::Contrast(amount)
-            | CssFilterOp::Opacity(amount)
-            | CssFilterOp::Saturate(amount) => amount == 1.0,
-            CssFilterOp::DropShadow(_) | CssFilterOp::Unsupported => false,
-        })
-    })
 }
 
 /// The values of `vars` that `own`, the custom properties of the linted source, does not hold.

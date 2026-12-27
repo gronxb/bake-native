@@ -26,8 +26,10 @@ import com.bakenative.BakeText
 import com.bakenative.BakeTextInput
 import com.bakenative.BakeView
 import com.bakenative.BakeViewHost
+import com.bakenative.CoreListGoals
 import com.bakenative.ensureLayout
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -39,6 +41,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AndroidBatchRegistryTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val root = BakeView(RuntimeEnvironment.getApplication())
     private var commits = 0
     private val callbacks = mutableListOf<String>()

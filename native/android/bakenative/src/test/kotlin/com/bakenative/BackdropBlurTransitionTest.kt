@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,6 +19,11 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BackdropBlurTransitionTest {
+    private companion object {
+        /** What the core adds to a tick that changed something a glass can show. */
+        const val BEHIND_GLASS = 1 shl 30
+    }
+
     private class CountingBakeView(context: Context) : BakeView(context) {
         var invalidateCount: Int = 0
             private set
@@ -99,7 +105,7 @@ class BackdropBlurTransitionTest {
                 borderWidthPx = 0f, borderArgb = 0,
                 opacity = 0.5f, overflowClip = false, elevationPx = 0f,
             )
-            1
+            1 or BEHIND_GLASS
         }
         root.onMotionFrameTick(16_000_000L)
         assertTrue("motion tick must mark backdrop blur dirty while remaining > 0", root.backdropBlurDirty)
@@ -120,7 +126,7 @@ class BackdropBlurTransitionTest {
                 borderWidthPx = 0f, borderArgb = 0,
                 opacity = 1f, overflowClip = false, elevationPx = 0f,
             )
-            0
+            0 or BEHIND_GLASS
         }
         root.onMotionFrameTick(250_000_000L)
         assertTrue("final motion tick must mark backdrop blur dirty when remaining == 0", root.backdropBlurDirty)
@@ -174,7 +180,7 @@ class BackdropBlurTransitionTest {
                 borderWidthPx = 0f, borderArgb = 0,
                 opacity = 0.5f, overflowClip = false, elevationPx = 0f,
             )
-            1
+            1 or BEHIND_GLASS
         }
         root.onMotionFrameTick(100_000_000L)
         render(root)
@@ -189,7 +195,7 @@ class BackdropBlurTransitionTest {
                 borderWidthPx = 0f, borderArgb = 0,
                 opacity = 1f, overflowClip = false, elevationPx = 0f,
             )
-            0
+            0 or BEHIND_GLASS
         }
         root.onMotionFrameTick(300_000_000L)
         val finalBmp = render(root)
@@ -238,7 +244,7 @@ class BackdropBlurTransitionTest {
                 opacity = 1f, overflowClip = false, elevationPx = 0f,
                 zIndex = 20,
             )
-            0
+            0 or BEHIND_GLASS
         }
         root.onMotionFrameTick(250_000_000L)
         val endFrame = render(root)
@@ -253,5 +259,35 @@ class BackdropBlurTransitionTest {
             "expected green toast body at (60,60), got #${Integer.toHexString(lowerPx)}",
             Color.green(lowerPx) > 200 && Color.red(lowerPx) < 40 && Color.blue(lowerPx) < 40,
         )
+    }
+
+    /** Thirty frames of a movement that no glass can show, as a spinner inside the only glass. */
+    @Test
+    fun aTickDrawsTheGlassesAgainOnlyWhenTheCoreSaysSo() {
+        val (activity, root) = newAttachedRoot()
+        val glass = BakeView(activity)
+        glass.applyFrame(10, 10, 110, 110)
+        glass.setBackdropBlurRadius(4f)
+        root.host.backdropBlurViews.add(glass)
+        root.pageScrollView.addView(glass)
+        var pictures = 0
+        root.devState.backdropBlurFn = { _, _, _, _ -> pictures++ }
+        root.onAfterNativeMutation()
+        render(root)
+        assertEquals("the commit", 1, pictures)
+        for ((ticked, expected) in listOf(1 to 0, (1 or BEHIND_GLASS) to 30)) {
+            pictures = 0
+            root.devState.tickMotionForTest = { ticked }
+            repeat(30) { frame ->
+                root.onMotionFrameTick(16_000_000L * (frame + 1))
+                render(root)
+            }
+            assertEquals("a tick that answers $ticked", expected, pictures)
+        }
+        pictures = 0
+        root.devState.tickMotionForTest = { BEHIND_GLASS }
+        root.onMotionFrameTick(900_000_000L)
+        render(root)
+        assertEquals("the last frame of a movement", 1, pictures)
     }
 }

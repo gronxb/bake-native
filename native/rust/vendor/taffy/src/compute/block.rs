@@ -326,7 +326,29 @@ use super::common::scrollable_overflow::{
 };
 use super::common::sizing_keyword::{SizingKeywordResolution, resolve_sizing_keyword};
 
+/// Bake patch 21: the emptied item lists of the blocks a tree has laid out. The next blocks fill them again, so a layout
+/// that runs again allocates none. What it keeps has a limit, and the lists end with the tree.
+#[derive(Debug, Clone, Default)]
+pub struct BlockItemLists(Vec<Vec<BlockItem>>);
+
+impl BlockItemLists {
+    /// The most lists it keeps (one for each nested block), and the most items a kept list has room for
+    const LIMIT: usize = 16;
+}
+
+/// Gives the list of a laid out block back to its tree. Not inlined: [`compute_inner`] is recursive, and its frame counts.
+#[inline(never)]
+fn give_back_item_list(tree: &mut impl LayoutBlockContainer, mut items: Vec<BlockItem>) {
+    if let Some(BlockItemLists(lists)) = tree.block_item_lists() {
+        items.clear();
+        if (1..=BlockItemLists::LIMIT).contains(&items.capacity()) && lists.len() < BlockItemLists::LIMIT {
+            lists.push(items);
+        }
+    }
+}
+
 /// Per-child data that is accumulated and modified over the course of the layout algorithm
+#[derive(Debug, Clone)]
 struct BlockItem {
     /// The identifier for the associated node
     node_id: NodeId,
@@ -652,11 +674,13 @@ fn compute_inner(
 
     // Short-circuit if computing size and both dimensions known
     if let (RunMode::ComputeSize, Some(container_outer_height)) = (run_mode, known_dimensions.height) {
+        give_back_item_list(tree, items);
         return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: container_outer_height });
     }
 
     // We can also short-circuit if the width is known and only the width has been requested.
     if run_mode == RunMode::ComputeSize && inputs.axis == RequestedAxis::Horizontal {
+        give_back_item_list(tree, items);
         return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: 0.0 });
     }
 
@@ -834,6 +858,7 @@ fn compute_inner(
     // Note: it is important that we return the margin-collapsing related outputs here as Parent block containers
     // rely on the `top_margin`/`bottom_margin` of their children to compute their own intrinsic height.
     if run_mode == RunMode::ComputeSize {
+        give_back_item_list(tree, items);
         return output;
     }
 
@@ -883,6 +908,7 @@ fn compute_inner(
             candidates.append(&mut item.oof_candidates);
         }
     }
+    give_back_item_list(tree, items);
 
     let absolute_position_inset = resolved_border + scrollbar_gutter;
     let absolute_position_area = final_outer_size - absolute_position_inset.sum_axes();
@@ -937,14 +963,18 @@ fn compute_inner(
     output
 }
 
-/// Create a `Vec` of `BlockItem` structs where each item in the `Vec` represents a child of the current node
-#[inline]
+/// Create a `Vec` of `BlockItem` structs where each item in the `Vec` represents a child of the current node.
+/// Not inlined, as [`give_back_item_list`].
+#[inline(never)]
 fn generate_item_list(
-    tree: &impl LayoutBlockContainer,
+    tree: &mut impl LayoutBlockContainer,
     node: NodeId,
     node_inner_size: Size<Option<f32>>,
 ) -> Vec<BlockItem> {
-    tree.child_ids(node)
+    let mut items = tree.block_item_lists().and_then(|lists| lists.0.pop()).unwrap_or_default();
+    let tree = &*tree;
+    let children = tree
+        .child_ids(node)
         .map(|child_node_id| (child_node_id, tree.get_block_child_style(child_node_id)))
         .filter(|(_, style)| style.box_generation_mode() != BoxGenerationMode::None)
         .enumerate()
@@ -1045,8 +1075,9 @@ fn generate_item_list(
                 final_layout: None,
                 oof_candidates: OofCandidates::new(),
             }
-        })
-        .collect()
+        });
+    items.extend(children);
+    items
 }
 
 /// Resolve the `stretch` sizing keyword for an item's height style. In the block axis the

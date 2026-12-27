@@ -5,6 +5,7 @@ import { BUILTIN_VIEWS } from '@bake-native/core/host';
 import {
   BUILTIN_VIEW_SUPPORT,
   builtinViewIssues,
+  customViewUses,
   type BuiltinViewIssue,
   type BundleChunk,
 } from '../src/fail-closed/builtin-views.ts';
@@ -69,6 +70,17 @@ test('dead uses, unused views, own implementations and other views are not repor
   assert.deepEqual(run('const Browser = defineCustomView({ name: "WebView" });'), []);
   assert.deepEqual(run(react, 'windows', new Set(['WebView'])), []);
   assert.deepEqual(run(react.replace('"WebView"', '"Swatch"')), []);
+});
+
+test('customViewUses finds the live uses of the named views, whoever brings them', () => {
+  const gauge = react.replaceAll('WebView', 'Gauge');
+  const uses = (names: string[], code = gauge) => customViewUses([chunk('app.js', code)], new Set(names));
+  assert.deepEqual(
+    uses(['Gauge', 'Other']).map(({ view, chunk, start }) => [view, chunk.sourceOf(start)]),
+    [['Gauge', 'App.tsx']],
+  );
+  assert.deepEqual(uses(['Other']), []);
+  assert.deepEqual(uses(['Gauge'], gauge.replace('createElement(Gauge', 'createElement(Text')), []);
 });
 
 test('a view that is only used in its own file is reported at its definition', () => {

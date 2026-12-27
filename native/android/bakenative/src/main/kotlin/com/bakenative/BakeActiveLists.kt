@@ -6,7 +6,7 @@ import java.lang.ref.WeakReference
 internal class BakeActiveLists {
     private val lists = ArrayList<WeakReference<BakeRecyclerList>>()
 
-    /** Only for the walk that runs now: it would keep a removed list. */
+    /** The copies of the walks that run now, an inner one behind the one outside of it. Empty after them: it would keep a removed list. */
     private val walked = ArrayList<BakeRecyclerList>()
 
     val size: Int get() = lists.size
@@ -28,15 +28,17 @@ internal class BakeActiveLists {
 
     /**
      * Whether [measure] is true for any of them; it runs for each. It can bind rows and call the page, which adds and
-     * removes lists. So this walks a copy, and every list that was there at the start has its turn.
+     * removes lists. So this walks a copy, and every list that was there at the start has its turn. A commit of the
+     * page walks them again inside this walk.
      */
     inline fun measureEach(measure: (BakeRecyclerList) -> Boolean): Boolean {
         var any = false
+        val start = walked.size
         try {
             for (i in lists.indices) lists[i].get()?.let(walked::add)
-            for (i in walked.indices) if (measure(walked[i])) any = true
+            for (i in start until walked.size) if (measure(walked[i])) any = true
         } finally {
-            walked.clear()
+            while (walked.size > start) walked.removeAt(walked.lastIndex)
         }
         return any
     }

@@ -8,6 +8,15 @@ type ByFramework = (framework: Framework) => string;
 /** Registry modules that the pages install with `bake add`. */
 export const MODULES = ['arrangement-view', 'camera-view', 'enriched-markdown', 'hinge', 'web-view'];
 
+/** The `permissions` that the pages tell a reader of `modules` to put into bake.config.ts. */
+export const permissionsOf = (pages: readonly { source: string }[], modules: readonly string[]): string =>
+  pages
+    .map(({ source }) => source.replaceAll('\r', ''))
+    .filter((source) => modules.some((name) => new RegExp(`bake add [^\\n]*\\b${name}\\b`).test(source)))
+    .flatMap((source) => [...source.matchAll(/^```ts title="bake\.config\.ts"\npermissions: \{\n([^]*?)^\},$/gm)])
+    .map(([, entries]) => entries)
+    .join('');
+
 /** Files that a page tells the reader to add, or leaves out. `asset` is a picture or a video. */
 const PAGE_FILES: Record<string, Record<string, 'asset' | ByFramework>> = {
   'guides/media.mdx': { 'cover.png': 'asset', 'media/intro.png': 'asset', 'media/intro.mp4': 'asset' },
@@ -121,6 +130,7 @@ export const NOT_RUN: { page: string; first: string; reason: string }[] = [
   { page: 'reference/ui-picker.mdx', first: 'const [size', reason: 'lines to change in the example' },
   { page: 'reference/ui-tab-bar.mdx', first: '{', reason: 'one entry of a list' },
   { page: 'testing.mdx', first: 'import { afterEach', reason: 'a test file' },
+  { page: 'reference/api-style-sheet.mdx', first: "import { Card } from 'some-package'", reason: 'needs a package' },
 ];
 
 const isAt = (example: DocExample) => (entry: { page: string; first: string }) =>

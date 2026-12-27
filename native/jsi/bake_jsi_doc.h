@@ -9,7 +9,7 @@ extern "C" {
 
 // Mirrors bake-jsi/src/doc_ops.rs. String arguments are borrowed UTF-8 byte spans.
 enum { JSI_TEXT, JSI_IMAGE, JSI_CLASS, JSI_CUSTOM_PAYLOAD };
-enum { JSI_RECT, JSI_SCROLL_SIZE, JSI_LAYOUT_FRAME, JSI_IS_IN_MODAL };
+enum { JSI_RECT, JSI_LAYOUT_FRAME, JSI_IS_IN_MODAL };
 enum { JSI_FOCUS, JSI_BLUR, JSI_FOCUS_REPORT };
 enum { JSI_MODAL = 1, JSI_HIDE };
 
@@ -42,6 +42,8 @@ void bake_jsi_core_check_entry(void *);
 #endif
 void bake_jsi_core_note_key_down(void *, uint8_t shortcut);
 double bake_jsi_core_scroll_left(void *, bake_node *, double x);
+// False as long as `bake_jsi_core_scroll_left` gives each number back. Read it before the call.
+const bool *bake_jsi_core_starts_at_the_right(void *);
 void bake_jsi_core_observe_keyboard(void *, uint8_t, uint8_t);
 uint8_t bake_jsi_core_read_keyboard(void *, double out[7]);
 void bake_jsi_core_init_viewport(void *, float, float);
@@ -66,6 +68,8 @@ uint8_t bake_jsi_core_insert(JsiDocHandle, bake_node *, bake_node *, bake_node *
 void bake_jsi_core_remove(JsiDocHandle, bake_node *, bake_node *);
 void bake_jsi_core_clear(JsiDocHandle, bake_node *);
 void bake_jsi_core_geometry(void *, bake_node *, uint8_t, float *);
+// scrollWidth, scrollHeight, scrollLeft, scrollTop, and scrollLeft at the far end.
+void bake_jsi_core_scroll_state(void *, bake_node *, float out[5]);
 uint32_t bake_jsi_core_layout_changes(void *);
 void bake_jsi_core_measure_in_window(void *, bake_node *, float, float, float *);
 size_t bake_jsi_core_computed_style(void *, bake_node *, const uint8_t *, size_t, uint8_t *, size_t);

@@ -2,9 +2,7 @@ package com.bakenative
 
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.round
 
 /**
  * Where Chromium puts a text line's baseline, device px: the line box `lineH` tall from `top`,
@@ -53,13 +51,6 @@ internal data class BakeResolvedTypefaceStyle(
     val effectiveItalic: Boolean,
 )
 
-internal data class BakeDecorationMetrics(
-    val underlineTop: Float,
-    val underlineThickness: Float,
-    val strikeTop: Float,
-    val strikeThickness: Float,
-)
-
 /**
  * Pure text layout, font synthesis, line-box, decoration, and packed-metric calculations.
  */
@@ -94,19 +85,6 @@ internal object BakeTextLayoutMath {
         val wb = java.lang.Float.floatToRawIntBits(w).toLong() and 0xFFFFFFFFL
         val hb = java.lang.Float.floatToRawIntBits(h).toLong() and 0xFFFFFFFFL
         return (wb shl 32) or hb
-    }
-
-    fun firstPrivateUseCodePoint(text: String): Int {
-        var i = 0
-        val n = text.length
-        while (i < n) {
-            val cp = Character.codePointAt(text, i)
-            if ((cp in 0xE000..0xF8FF) || (cp in 0xF0000..0xFFFFD) || (cp in 0x100000..0x10FFFD)) {
-                return cp
-            }
-            i += Character.charCount(cp)
-        }
-        return -1
     }
 
     /** Names a style in the typeface cache. */
@@ -180,37 +158,6 @@ internal object BakeTextLayoutMath {
         letterSpacingPx: Float,
         adjustPreApi35Tracking: Boolean,
     ): Float = if (adjustPreApi35Tracking) originX + letterSpacingPx * 0.5f else originX
-
-    fun computeDecorationMetrics(
-        baselineY: Float,
-        textSizePx: Float,
-        underlinePosPx: Float = 0f,
-        underlineThickPx: Float = 0f,
-        strikePosPx: Float = 0f,
-        strikeThickPx: Float = 0f,
-    ): BakeDecorationMetrics {
-        val ulThick = if (underlineThickPx > 0f) {
-            max(1f, round(underlineThickPx))
-        } else {
-            max(1f, round(textSizePx / 15f))
-        }
-        val ulTop = if (underlinePosPx > 0f) {
-            round(baselineY + underlinePosPx)
-        } else {
-            round(baselineY + max(1f, ceil(ulThick * 0.5f)))
-        }
-        val stThick = if (strikeThickPx > 0f) {
-            max(1f, round(strikeThickPx))
-        } else {
-            ulThick
-        }
-        val stTop = if (strikePosPx != 0f) {
-            round(baselineY + strikePosPx)
-        } else {
-            round(baselineY - textSizePx * 0.3f - stThick * 0.5f)
-        }
-        return BakeDecorationMetrics(ulTop, ulThick, stTop, stThick)
-    }
 
     /**
      * The baseline of line [index]. The lines follow each other from the top of the content box (CSS Inline 3),

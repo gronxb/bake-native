@@ -47,7 +47,7 @@ internal object NativeCalls {
     /** The types of [nodeEvents] that came while another native call still ran. */
     val nestedNodeEvents = mutableListOf<String>()
     /** The handler of the page. */
-    var onNodeEvent: ((type: String) -> Unit)? = null
+    var onNodeEvent: ((node: Long, type: String, number: Double) -> Unit)? = null
     /** Type and payload of every event of a node, in order. */
     val nodeEvents = mutableListOf<Pair<String, Any?>>()
     /** Whether the root wraps its content, each time the host said so. */
@@ -88,12 +88,12 @@ internal object NativeCalls {
         depth = 0
     }
 
-    fun nodeEvent(type: String, payload: Any?) {
+    fun nodeEvent(node: Long, type: String, number: Double, payload: Any?) {
         nodeEvents += type to payload
         if (depth > 0) nestedNodeEvents += type
         depth++
         try {
-            onNodeEvent?.invoke(type)
+            onNodeEvent?.invoke(node, type, number)
         } finally {
             depth--
         }
@@ -235,13 +235,13 @@ class ShadowNativeRoot : ShadowViewGroup() {
     // jni_events.rs drops an event without a node unless it is pointerover or closerequest.
     @Implementation
     fun nativeDispatchEvent(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean {
-        NativeCalls.nodeEvent(type, extra)
+        NativeCalls.nodeEvent(nodePtr, type, payload, extra)
         return false
     }
 
     @Implementation
     fun nativeDispatchEventFlags(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Int {
-        NativeCalls.nodeEvent(type, extra)
+        NativeCalls.nodeEvent(nodePtr, type, payload, extra)
         return 0
     }
 

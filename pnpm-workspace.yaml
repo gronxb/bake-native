@@ -50,3 +50,7 @@ onlyBuiltDependencies:
 overrides:
   # Keep the engine's attach-only SDK and the CLI that starts its daemon on the same version.
   '@e2e-dev/mobile>agent-device': 0.22.8
+
+# Keep the real keyboard for every Android open until the mobile engine exposes this option.
+patchedDependencies:
+  '@e2e-dev/mobile@0.13.1': patches/e2e-dev-mobile-0.13.1.patch

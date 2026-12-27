@@ -25,6 +25,19 @@ impl DocCore {
             .unwrap_or(std::ptr::null_mut())
     }
 
+    /// The node of a painted view, by the layout ID in its paint link. The layout knows the node of every box but
+    /// the page's own three, so only a miss looks at the nodes that paint the page.
+    ///
+    /// # Safety
+    /// The document tree must be stable on the calling thread.
+    pub unsafe fn painted_node(&self, id: u64) -> Option<*mut Node> {
+        let id = crate::layout::layout_node_id(bake_host::NodeId::from_bits(id));
+        self.layout.node_context(id).or_else(|| {
+            let root = &*self.root;
+            root.children[..page_boxes(root)].iter().copied().find(|&node| (*node).layout_id == id)
+        })
+    }
+
     /// Tree references also exist inside unmounted subtrees. Follow the parent
     /// chain to distinguish those nodes from descendants of this document.
     ///
@@ -324,6 +337,9 @@ impl<H: NativeHostConfig> Doc<H> {
         let svg = n.effective_view_kind() == VIEW_KIND_SVG;
         let first_override = n.direct_opacity.is_none();
         let crosses_boundary = (n.computed.opacity < 1.0) != (clamped < 1.0);
+        // The glass in a box that was transparent has no picture yet. A commit gives it one.
+        let shows_glass = n.computed.opacity <= glass::UNSEEN_OPACITY && clamped > glass::UNSEEN_OPACITY
+            && self.glasses.any_in(node);
         n.direct_opacity = Some(clamped);
         n.computed.opacity = clamped;
 
@@ -334,6 +350,7 @@ impl<H: NativeHostConfig> Doc<H> {
             && n.computed.display != DISPLAY_NONE && n.computed.inherited.visibility == 0
             && !n.computed.clip_path_empty && !svg
             && !(crosses_boundary && (crate::paint_order::can_lift(n) || !n.children.is_empty()))
+            && !shows_glass
             && self.host.supports_direct_opacity()
             && let Some(vis) = n.applied.visual.as_mut()
         {

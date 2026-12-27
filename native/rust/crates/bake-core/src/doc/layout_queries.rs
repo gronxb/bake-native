@@ -5,6 +5,9 @@ impl DocCore {
     /// What the layout's place of `node` leaves out, in device pixels: a box that no other box of the document
     /// contains is placed from a box of the page. Zero for every other box.
     pub(super) unsafe fn page_offset_of(&self, node: *const Node, is_top_layer: bool) -> (f64, f64) {
+        if let Some(i) = (*node).page_box() {
+            return self.layout.page_box_origin(i);
+        }
         let position = (*node).computed.position;
         let from = match position {
             _ if is_top_layer => return (0., 0.),

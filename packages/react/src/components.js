@@ -17,6 +17,7 @@ import {
   overlayOptions,
   syncOverlay,
   customViewBindings,
+  refreshProps,
   scrollLeftAt,
   spinWebElement,
   submitOnKey,
@@ -29,6 +30,7 @@ import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { checked } from './checked.js';
 import { Image, Pressable, View, applyA11yProps } from './primitives.js';
 import { validatePrimitiveProp } from './primitives.contract.js';
+import { useWebRefresh } from './web-refresh.js';
 import { StyleSheet, hostStyle, styleKind } from './style.js';
 
 import { useNativeHost } from './host-target.js';
@@ -138,9 +140,8 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
         const node = innerRef.current;
         if (!node || typeof node.scrollTo !== 'function') return;
         const behavior = options?.animated === false ? 'auto' : 'smooth';
-        const width = typeof node.scrollWidth === 'number' ? node.scrollWidth : 1e6;
-        const left = horizontal ? scrollLeftAt(node, width) : 0;
-        const top = horizontal ? 0 : typeof node.scrollHeight === 'number' ? node.scrollHeight : 1e6;
+        const left = horizontal ? scrollLeftAt(node, node.scrollWidth ?? 1e6) : 0;
+        const top = horizontal ? 0 : (node.scrollHeight ?? 1e6);
         node.scrollTo({ left, top, behavior });
       },
       getScrollableNode() {
@@ -157,6 +158,8 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
   });
   useHostLayout(hostProps, props.onLayout);
   if (onScroll) hostProps.onScroll = onScroll;
+  if (isNative) Object.assign(hostProps, refreshProps(props));
+  useWebRefresh(innerRef, props);
   if (contentContainerStyle) {
     return createElement(
       tag,

@@ -82,7 +82,8 @@ function browserLayout(document) {
   };
 }
 
-function useWebLayout(host, onLayout) {
+// `tag` changes when the host gets another element, which then needs a listener of its own.
+function useWebLayout(host, onLayout, tag) {
   const layoutRef = useRef(null);
   // ScrollView already owns the element ref for its imperative scroll handle.
   const element = host.ref ?? layoutRef;
@@ -101,7 +102,7 @@ function useWebLayout(host, onLayout) {
       documents.set(doc, group);
     }
     return group.observe(box, (event) => listener.current(event));
-  }, [enabled, element]);
+  }, [enabled, element, tag]);
   if (enabled) host.ref = element;
 }
 

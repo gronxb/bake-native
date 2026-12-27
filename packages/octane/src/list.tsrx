@@ -1,5 +1,6 @@
 import { WebSlotBox, WebListBox, WebListSpacer } from './list-web.tsrx';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'octane';
+import { useWebRefresh } from './hooks.tsrx';
 import { octaneStyle, withDefaults } from './style.js';
 import { host } from '@bake-native/core';
 import {
@@ -12,6 +13,7 @@ import {
   listRowKey,
   encodeListFlags,
   listPageTop,
+  refreshProps,
   usesTimelineScrollport,
   validateListProps,
 } from '@bake-native/core/host';
@@ -120,11 +122,7 @@ function TimelineWebRow(props) @{
     if (!dynamic) return;
     const node = rowEl.current;
     if (!node) return;
-    const measure = () => {
-      const rectH = typeof node.getBoundingClientRect === 'function' ? node.getBoundingClientRect().height : 0;
-      const hVal = rectH > 0 ? rectH : node.offsetHeight || 0;
-      if (hVal > 0) props.onMeasure(index, itemKey, hVal);
-    };
+    const measure = () => props.onMeasure(index, itemKey, node);
     measure();
     if (typeof ResizeObserver === 'function') {
       const ro = new ResizeObserver(measure);
@@ -283,19 +281,25 @@ export function BakeList(props) @{
   };
   const style = octaneStyle(props.style);
   const useNativeList = !WEB && style != null;
+  const refresh = useNativeList ? refreshProps(props) : null;
   const win = useMemo(() => createListSlotPool(initialPool, useNativeList), [useNativeList]);
   const top = useRef(0);
   const view = useRef({ y: 0, height: 0 });
   const el = useRef(null);
   const onScrollRef = useRef(null);
   useLayoutEffect(() => { onScrollRef.current = props.onScroll; }, [props.onScroll]);
+  // Without a style the page scrolls, not the List.
+  if (WEB) useWebRefresh(el, style == null ? {} : { refreshing: props.refreshing, onRefresh: props.onRefresh });
   const smoothTargetRef = useRef(null);
   const programmaticScrollRef = useRef(null);
   const useTimelineWeb = WEB && style != null && usesTimelineScrollport(props);
   const slotWindow = useTimelineWeb ? null : win.prepare(props.data, win.capacity, keyExtractor, recycleItems);
   useLayoutEffect(() => {
-    if (slotWindow) win.commit(slotWindow);
+    if (slotWindow && win.commit(slotWindow)) renderWindow(bump);
   }, [win, slotWindow]);
+  const handleBind = useMemo(() => (event) => {
+    if (win.onBind(event)) renderWindow(bump);
+  }, [win]);
   const scrollInside = WEB && style != null && !useTimelineWeb;
   const className = props.class ?? props.className;
 
@@ -401,11 +405,10 @@ export function BakeList(props) @{
             node.scrollTo({ left: 0, top: offset, behavior: options?.animated ? 'smooth' : 'auto' });
           },
           scrollToEnd(options) {
-            const node = el.current;
-            if (!node || typeof node.scrollTo !== 'function') return;
-            const target = Math.max(Number(node.scrollHeight) || 0, n * h);
-            dropWaitingIndex();
-            node.scrollTo({ left: 0, top: target, behavior: options?.animated ? 'smooth' : 'auto' });
+            if (n === 0) return;
+            // Not as an offset: the end moves when rows get their heights, and only the host knows where it is.
+            indexWaits.current = true;
+            setScrollIndexAttr(win.scrollCommand('end', options?.animated));
           },
           scrollToIndex(options) {
             if (n === 0) return;
@@ -416,7 +419,7 @@ export function BakeList(props) @{
         };
     assignRef(props.ref, handle);
     return () => assignRef(props.ref, null);
-  }, [props.ref, useTimelineWeb, n, h]);
+  }, [props.ref, useTimelineWeb, n]);
 
   useLayoutEffect(() => {
     if (!useTimelineWeb) return;
@@ -533,15 +536,9 @@ export function BakeList(props) @{
   if (useTimelineWeb && timelineRef.current) {
     const tl = timelineRef.current;
     timelineContentH = tl.contentHeight();
-    const range = tl.slotRange(initialPool);
-    const keys = tl.slotKeys(range, keyExtractor, recycleItems);
-    for (let i = range.start; i < range.end; i++) {
-      timelineRows.push({
-        index: i,
-        top: tl.rowTop(i),
-        key: keys[i - range.start],
-      });
-    }
+    const rows = tl.slotRows(initialPool);
+    const keys = tl.slotKeys(rows, keyExtractor, recycleItems);
+    rows.forEach((index, place) => timelineRows.push({ index, top: tl.rowTop(index), key: keys[place] }));
   }
 
   @if (useNativeList) {
@@ -551,17 +548,20 @@ export function BakeList(props) @{
       listItemHeight={h}
       listFlags={listFlags}
       data-bake-list-rows={slotWindow.rows}
+      data-bake-list-changed={slotWindow.items}
       data-bake-scroll-index={scrollIndexAttr}
       style={style}
       class={className}
-      onBind={win.onBind}
+      onBind={handleBind}
       onScroll={onNativeScroll}
+      data-bake-refreshing={refresh['data-bake-refreshing']}
+      onRefresh={refresh.onRefresh}
     >
       @for (const slot of slotWindow.slots; key slot.id) {
         @if (props.renderSlot) {
           <NativeSignalSlot
             slot={slot}
-            view={slotWindow}
+            view={slotWindow.forSlots}
             itemHeight={h}
             dynamic={dynamic}
             renderSlot={props.renderSlot}
@@ -572,7 +572,7 @@ export function BakeList(props) @{
             data={props.data}
             itemHeight={h}
             dynamic={dynamic}
-            view={slotWindow}
+            view={slotWindow.forSlots}
             recycleViews={recycleViews}
             renderItem={props.renderItem}
           />

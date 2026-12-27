@@ -184,34 +184,46 @@ pub const CORE_TRANSITIONABLE: [&str; 9] = [
 ///   transitions discrete properties with `transition-behavior: allow-discrete`;
 /// - `text-decoration-color`: native draws decorations in `currentColor`, which animates with
 ///   `color`;
-/// - `fill`, `stroke`: native SVG paints come from attributes and `currentColor` (the `<svg>`
-///   view's `color`, which animates); an HTML element's `fill` / `stroke` draw nothing;
 /// - `backdrop-filter` and its prefix: native does not accept the property itself.
 ///
 /// Custom properties (`--*`) are accepted too: an unregistered custom property does not
 /// interpolate in Chromium.
-pub const NO_OP_TRANSITION: [&str; 9] = [
+const NO_OP_TRANSITION: [&str; 7] = [
     "display",
     "content-visibility",
     "overlay",
     "pointer-events",
     "text-decoration-color",
-    "fill",
-    "stroke",
     "backdrop-filter",
     "-webkit-backdrop-filter",
 ];
 
-/// Whether native accepts a transition of `p` (lowercase): animated (host or core), a no-op as
-/// in Chromium ([`NO_OP_TRANSITION`], custom properties), `all` or `none`.
-pub fn transition_accepted(p: &str) -> bool {
-    HOST_ANIMATABLE.contains(&p)
-        || CORE_TRANSITIONABLE.contains(&p)
-        || CORE_LAYOUT_ANIMATABLE.contains(&p)
-        || NO_OP_TRANSITION.contains(&p)
-        || p.starts_with("--")
-        || p == "all"
-        || p == "none"
+/// The first unsupported name in a parsed, lowercase transition-property list.
+/// Tailwind includes SVG paints alongside properties that do animate. Keep those
+/// lists intact, but report a request for SVG motion alone.
+pub(crate) fn unsupported_transition(properties: &str) -> Option<&str> {
+    let mut svg = None;
+    let mut animates = false;
+    for p in properties.split(',').map(text::trim) {
+        if p == "none" || p.starts_with("--") {
+            continue;
+        }
+        if crate::support::property_rule(p).is_some() {
+            return Some(p);
+        }
+        if p == "all"
+            || HOST_ANIMATABLE.contains(&p)
+            || CORE_TRANSITIONABLE.contains(&p)
+            || CORE_LAYOUT_ANIMATABLE.contains(&p)
+        {
+            animates = true;
+        } else if matches!(p, "fill" | "stroke" | "stroke-dasharray" | "stroke-dashoffset") {
+            svg.get_or_insert(p);
+        } else if !NO_OP_TRANSITION.contains(&p) {
+            return Some(p);
+        }
+    }
+    if animates { None } else { svg }
 }
 
 /// Whether native animates `p` (lowercase) in `@keyframes`.

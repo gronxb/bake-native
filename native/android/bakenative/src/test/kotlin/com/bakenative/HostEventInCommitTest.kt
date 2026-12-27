@@ -136,7 +136,7 @@ class HostEventInCommitTest {
     @Test
     fun theHandlerOfAHiddenFieldCanChangeThePageAndThePageStillTakesWrites() {
         editTheField()
-        NativeCalls.onNodeEvent = { type ->
+        NativeCalls.onNodeEvent = { _, type, _ ->
             if (type == "change") registry.commit {
                 registry.createView(20, HostNodeKind.View, 0)
                 registry.insertChild(1, 20, 0)

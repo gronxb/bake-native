@@ -457,17 +457,19 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
 
   bind("scrollSize", 1,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-        float f[4]{};
+        float f[5]{};
         if (count >= 1) {
           if (bake_node *node = unwrapNode(rt, args[0])) {
-            bake_jsi_core_geometry(doc.ctx, node, JSI_SCROLL_SIZE, f);
+            bake_jsi_core_scroll_state(doc.ctx, node, f);
           }
         }
         jsi::Object o(rt);
-        o.setProperty(rt, "width", static_cast<double>(f[2]));
-        o.setProperty(rt, "height", static_cast<double>(f[3]));
+        o.setProperty(rt, "width", static_cast<double>(f[0]));
+        o.setProperty(rt, "height", static_cast<double>(f[1]));
+        o.setProperty(rt, "x", static_cast<double>(f[2]));
+        o.setProperty(rt, "y", static_cast<double>(f[3]));
         // The far end of `scrollLeft`, only when the content starts at its right end.
-        if (f[0] < 0) o.setProperty(rt, "left", static_cast<double>(f[0]));
+        if (f[4] < 0) o.setProperty(rt, "left", static_cast<double>(f[4]));
         return o;
       });
 

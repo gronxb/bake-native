@@ -126,6 +126,9 @@ impl DocCore {
         eff_w: f32,
         eff_h: f32,
     ) {
+        if (*node).page_box().is_some() {
+            return;
+        }
         let paragraph = inline_text::is_paragraph(&*node);
         let changed = paragraph != (*node).paragraph.as_ref().is_some_and(|p| !p.plain);
         if paragraph {

@@ -976,3 +976,187 @@ fn page_x_counts_from_the_start_of_a_right_to_left_page() {
     assert_eq!(tap(), 680.);
     eval(&rt, r#"if (heard.join(" ") !== "20/20 20/20") throw Error(heard.join(" "));"#);
 }
+
+/// A pointer that leaves everything is over no node, and the box that it left gets this `pageX` (CSSOM View §7).
+#[test]
+fn page_x_is_right_when_the_pointer_leaves() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, heard = [], wide = b.create(0);
+        b.stylesheet("html { direction: rtl } body { margin: 0 }", "page");
+        b.attr(wide, "style", "width:1000px;height:50px;flex-shrink:0");
+        b.insert(b.root(), wide);
+        b.commit();
+        globalThis.__bnDispatch = function (key, type, payload, extra) { heard.push(key + ":" + extra.pageX); return 1; };
+    "#,
+    );
+    let page = &raw mut *doc;
+    // The range is 680. Chromium 159.0.8154.6: at the start `pageX` is `clientX`, and 20 less when scrolled by -20.
+    for left in [0., 20.] {
+        let root = now(page).root;
+        unsafe { (&mut *page).set_scroll_offset(root, 680. - left, 0.) };
+        let at = JsiValue::Object(vec![
+            ("clientX".into(), JsiValue::Number(60.)),
+            ("pageX".into(), JsiValue::Number(60. + f64::from(680. - left))),
+        ]);
+        rt.dispatch_event(null_mut(), "pointerover", 1., Some(&at));
+    }
+    eval(&rt, r#"if (heard.join(" ") !== "0:60 0:40") throw Error(heard.join(" "));"#);
+    // The start lies between two pixels, and the host stands on the one beside it. The page is not scrolled then.
+    eval(&rt, r#"heard = []; b.attr(wide, "style", "width:420.375px;height:50px;flex-shrink:0"); b.commit();"#);
+    let root = now(page).root;
+    unsafe {
+        assert_eq!(now(page).scroll_left(root, 0.), -100.375);
+        (&mut *page).set_scroll_offset(root, 100., 0.);
+    }
+    let at = JsiValue::Object(vec![("clientX".into(), JsiValue::Number(60.)), ("pageX".into(), JsiValue::Number(160.))]);
+    rt.dispatch_event(null_mut(), "pointerover", 1., Some(&at));
+    eval(&rt, r#"if (heard.join(" ") !== "0:60") throw Error(heard.join(" "));"#);
+}
+
+/// The way of a pointer or of a scroll sends many events. One of a left-to-right page asks the core nothing.
+#[cfg(debug_assertions)]
+#[test]
+fn an_event_of_a_left_to_right_page_asks_for_no_scroll_left() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, box = b.create(0), wide = b.create(0);
+        b.attr(box, "style", "width:200px;height:50px;overflow:scroll");
+        b.attr(wide, "style", "width:600px;height:50px;flex-shrink:0");
+        b.insert(box, wide);
+        b.insert(b.root(), box);
+        b.commit();
+        globalThis.__bnDispatch = function () { return 1; };
+    "#,
+    );
+    let node = unsafe { (&(*doc.root).children)[0] };
+    let number = |name: &str| (name.to_owned(), JsiValue::Number(20.));
+    let pointer = JsiValue::Object(vec![number("clientX"), number("pageX")]);
+    let scroll = JsiValue::Object(vec![number("x"), number("y")]);
+    let calls = ["pointermove", "pointerover", "scroll"].map(|event| {
+        let before = doc_ops::SCROLL_LEFT_CALLS.get();
+        rt.dispatch_event(node, event, 1., Some(if event == "scroll" { &scroll } else { &pointer }));
+        doc_ops::SCROLL_LEFT_CALLS.get() - before
+    });
+    assert_eq!(calls, [0; 3]);
+}
+
+/// The offset that the document has, whoever moved the box, and zero for what has no box or does not scroll (CSSOM View §6).
+/// Chromium 159.0.8154.6, a box of 200 by 100 px with 600 by 400 px of content.
+#[test]
+fn an_element_tells_the_offset_of_the_document() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, wrong = [];
+        var BOX = "width:200px;height:100px;flex-shrink:0;overflow:auto;";
+        var BIG = "width:600px;height:400px;flex-shrink:0";
+        var last;
+        function read(node) { var s = b.scrollSize(node); return s.x + "/" + s.y; }
+        function row(what, change, ltr, rtl) {
+            [["ltr", 1, ltr], ["rtl", -1, rtl]].forEach(function (c) {
+                var around = b.create(0), box = b.create(0), big = b.create(0), dir = "direction:" + c[0] + ";";
+                b.attr(box, "style", BOX + dir);
+                b.attr(big, "style", BIG);
+                b.insert(box, big); b.insert(around, box); b.insert(b.root(), around);
+                b.commit();
+                change({ to: function (x, y) { b.scrollTo(box, x * c[1], y, false); b.commit(); },
+                    box: function (style) { b.attr(box, "style", BOX + dir + style); b.commit(); },
+                    around: function (style) { b.attr(around, "style", style); b.commit(); },
+                    big: function (style) { b.attr(big, "style", style); b.commit(); },
+                    turn: function () { b.attr(box, "style", BOX + "direction:" + (c[1] > 0 ? "rtl" : "ltr")); b.commit(); } });
+                if (read(box) !== c[2]) wrong.push(what + ", " + c[0] + ": " + read(box) + ", Chromium " + c[2]);
+                last = box;
+            });
+        }
+        row("past the end", function (s) { s.to(9999, 9999); }, "400/300", "-400/300");
+        row("before the start", function (s) { s.to(-25, -25); }, "0/0", "0/0");
+        row("visible", function (s) { s.to(50, 60); s.box("overflow:visible"); }, "0/0", "0/0");
+        row("hidden", function (s) { s.to(50, 60); s.box("overflow:hidden"); }, "50/60", "-50/60");
+        row("visible and back", function (s) { s.to(50, 60); s.box("overflow:visible"); s.box(""); }, "50/60", "-50/60");
+        row("display none", function (s) { s.to(50, 60); s.box("display:none"); }, "0/0", "0/0");
+        row("none around it", function (s) { s.to(50, 60); s.around("display:none"); }, "0/0", "0/0");
+        row("none and back", function (s) { s.to(50, 60); s.box("display:none"); s.box(""); }, "50/60", "-50/60");
+        row("less content", function (s) { s.to(50, 60); s.big("width:220px;height:110px;flex-shrink:0"); }, "20/10", "-20/10");
+        row("a turn", function (s) { s.to(9999, 60); s.turn(); }, "0/60", "0/60");
+        if (wrong.length) throw Error(wrong.length + " of 20:\n" + wrong.join("\n"));
+        // A scroll that waits for the commit of another change is told at once.
+        b.scrollTo(last, 0, 0, false);
+        var more = b.create(0);
+        b.insert(b.root(), more);
+        b.scrollTo(last, 30, 40, false);
+        if (read(last) !== "30/40") throw Error("a scroll that waits: " + read(last));
+        b.commit();
+        if (read(last) !== "30/40") throw Error("after its commit: " + read(last));
+    "#,
+    );
+    // The finger, on a host that sends no event because nobody listens.
+    unsafe {
+        let around = *(&(*doc.root).children).iter().rev().nth(1).unwrap();
+        let node = (&(*around).children)[0];
+        doc.set_scroll_offset(node, 70., 80.);
+    }
+    eval(&rt, r#"if (read(last) !== "70/80") throw Error("the finger: " + read(last));"#);
+}
+
+/// `scrollIntoView` of packages/core over the bridge of an app, so it has nothing that only a mock of the bridge gives.
+/// The box has 200 by 200 px with a border of 20 px at its top and 10 px at the other sides. Chromium 159.0.8154.6.
+#[test]
+fn scroll_into_view_keeps_an_item_inside_the_border() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    let module = |source: &str| {
+        let lines = source.lines().filter(|line| !line.starts_with("import "));
+        lines.map(|line| line.strip_prefix("export ").unwrap_or(line)).collect::<Vec<_>>().join("\n")
+    };
+    eval(&rt, &format!(
+        "{}\n{}\nglobalThis.commandsOf = createElementCommands;",
+        module(include_str!("../../../../../packages/core/src/signal/geometry.js")),
+        module(include_str!("../../../../../packages/core/src/signal/element-commands.js")),
+    ));
+    eval(
+        &rt,
+        r#"
+        var b = __bn, wrong = [];
+        var BOX = "width:200px;height:200px;flex-shrink:0;overflow:scroll;border:10px solid red;";
+        function rows(what, style, item, read, wants) {
+            var nodes = new Map(), box = { id: 1, handle: b.create(0), parent: null };
+            nodes.set(1, box);
+            b.attr(box.handle, "style", BOX + style);
+            [300, 100, 300].forEach(function (size, i) {
+                var rec = { id: i + 2, handle: b.create(0), parent: box };
+                nodes.set(rec.id, rec);
+                b.attr(rec.handle, "style", "flex-shrink:0;" + item(size));
+                b.insert(box.handle, rec.handle);
+            });
+            b.insert(b.root(), box.handle);
+            b.commit();
+            var commands = commandsOf({ bn: b, nodes: nodes, byKey: new Map(), rootRec: null, scheduleDirectCommit: function () { b.commit(); } });
+            wants.forEach(function (want) {
+                b.scrollTo(box.handle, 0, 0, false);
+                commands.scrollIntoView(want[0], { block: want[1], inline: want[1] });
+                var is = read(b.scrollSize(box.handle));
+                if (is !== want[2]) wrong.push(what + ", item " + want[0] + " " + want[1] + ": " + is + ", Chromium " + want[2]);
+            });
+        }
+        rows("down", "border-top-width:20px", function (size) { return "width:50px;height:" + size + "px"; },
+            function (s) { return s.y; }, [[3, "start", 300], [3, "end", 230], [4, "end", 530], [4, "nearest", 400]]);
+        rows("right-to-left", "flex-direction:row;direction:rtl", function (size) { return "height:50px;width:" + size + "px"; },
+            function (s) { return s.x; }, [[3, "start", -300], [3, "end", -220], [4, "end", -520], [4, "nearest", -400]]);
+        // A width in another unit, and one that the border style takes away.
+        rows("thin", "border-top-width:1.25em;font-size:16px;border-bottom-style:none", function (size) { return "width:50px;height:" + size + "px"; },
+            function (s) { return s.y; }, [[4, "end", 520]]);
+        rows("ring", "border:none;box-shadow:0 0 0 10px red", function (size) { return "width:50px;height:" + size + "px"; },
+            function (s) { return s.y; }, [[4, "end", 500]]);
+        if (wrong.length) throw Error(wrong.length + " of 10:\n" + wrong.join("\n"));
+    "#,
+    );
+}

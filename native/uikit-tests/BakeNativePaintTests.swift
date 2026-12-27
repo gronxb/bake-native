@@ -668,37 +668,18 @@ final class BakeNativePaintTests: XCTestCase {
     }
   }
 
-  func testBlurIncludesChildPaintAndRestoresLiveChildOnReset() throws {
+  // No host draws a `filter`. The build refuses one that would, so it can only come at run time.
+  func testAFilterDrawsNothingAndLeavesTheChildrenLive() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
     let panel = try add("panel", to: root)
     let dot = try add("dot", to: root, parent: panel)
-    let css = ".panel, .dot { width:40px; height:40px } .dot { background-color:red }"
-    try commit(root, css + ".panel { filter:blur(4px) }")
-    let blurred = try overlay(panel)
-    XCTAssertLessThan(blurred.frame.minX, 0)
-    XCTAssertEqual(try view(dot).alpha, 0)
-    let edge = try pixel(blurred, -1, 20)
-    XCTAssertTrue((1..<128).contains(edge[3]))
-    XCTAssertEqual(edge[0], edge[3])
-    XCTAssertEqual(try pixel(blurred, 20, 20), [255, 0, 0, 255])
-    try commit(root, css)
-    XCTAssertNil(blurred.superview)
-    XCTAssertEqual(try view(dot).alpha, 1)
-  }
-
-  func testGrayscalePrecedesBlueDropShadow() throws {
-    let root = BakeNativeRootView(frame: .zero)
-    defer { root.destroy() }
-    let box = try add("box", to: root)
-    try commit(root, """
-      .box { width:40px; height:40px; background-color:red;
-             filter:grayscale(1) drop-shadow(8px 0 0 blue) }
-      """)
-    let image = try overlay(box)
-    XCTAssertEqual(try view(box).backgroundColor, .clear)
-    XCTAssertEqual(try pixel(image, 20, 20), [54, 54, 54, 255])
-    XCTAssertEqual(try pixel(image, 44, 20), [0, 0, 255, 255])
+    let css = ".panel, .dot { width:40px; height:40px; background-color:red }"
+    for value in ["blur(4px)", "grayscale(1) drop-shadow(8px 0 0 blue)", "blur(0)", "none"] {
+      try commit(root, css + ".panel { filter:\(value) }")
+      XCTAssertFalse(try view(panel).subviews.contains { $0 is BakeEffectsOverlayView }, value)
+      XCTAssertEqual(try view(dot).alpha, 1, value)
+    }
   }
 
   func testBackdropSurvivesSizeOnlyPaint() throws {
@@ -709,6 +690,43 @@ final class BakeNativePaintTests: XCTestCase {
       try commit(root, ".glass {width:\(width)px;height:50px;backdrop-filter:blur(8px)}")
       XCTAssertEqual(bakeBackdropBlurRadius(of: try view(box)), 8)
     }
+  }
+
+  /// A movement inside the only glass leaves its picture alone. One behind it brings a new one, in the last frame too.
+  func testAMotionFrameDrawsAGlassAgainOnlyForWhatItShows() throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    defer { root.destroy() }
+    root.layoutIfNeeded()
+    let behind = try add("behind", to: root)
+    let menu = try add("menu", to: root)
+    let glass = try add("glass", to: root, parent: menu)
+    _ = try add("inside", to: root, parent: glass)
+    let css = ".behind, .glass {position:absolute;width:80px;height:50px} .behind {background-color:red} .glass {backdrop-filter:blur(4px)}"
+      + ".inside {width:10px;height:10px} .menu, .behind, .inside {transition:opacity 100ms linear}"
+    func picture() throws -> CGImage? {
+      guard let contents = bakeBackdropBlurLayer(of: try view(glass), create: false)?.contents else { return nil }
+      return (contents as! CGImage)
+    }
+    var now = 0.0
+    /// For each frame of a movement: whether the glass has a new picture.
+    func frames(_ rule: String) throws -> [Bool] {
+      try commit(root, css + rule)
+      root.host.refreshBackdropBlurs(in: root)
+      now += 1000
+      return try [0.0, 50, 100, 150].map { step in
+        let before = try picture()
+        root.handleMotionTick(nowMs: now + step)
+        return try picture() !== before
+      }
+    }
+    _ = try frames("")
+    XCTAssertEqual(try frames(".inside {opacity:0.5}"), [false, false, false, false])
+    XCTAssertEqual(try frames(".behind {opacity:0.5}"), [true, true, true, false])
+    _ = try frames(".menu {opacity:0}")
+    try commit(root, css + ".menu {opacity:0} ")
+    XCTAssertNil(try picture(), "a closed menu has no glass")
+    XCTAssertEqual(try frames(""), [false, true, true, false])
+    XCTAssertNotNil(try picture())
   }
 
   func testBackdropClipsToRoundedBoxAndClearsOnHideResetAndRemoval() throws {
@@ -789,7 +807,7 @@ final class BakeNativePaintTests: XCTestCase {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
     let box = try add("box", to: root)
-    let css = ".box {width:40px;height:40px;background-color:red;filter:blur(2px)}"
+    let css = ".box {width:40px;height:40px;background-color:red;outline:2px dotted blue}"
     try commit(root, css)
     let target = try view(box)
     let image = try overlay(box)

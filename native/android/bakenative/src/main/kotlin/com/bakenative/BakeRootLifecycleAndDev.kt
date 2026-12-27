@@ -56,7 +56,6 @@ internal class RootDevState {
 internal fun BakeNativeRootView.onAfterNativeMutation() {
     scheduleMotionFrameIfNeeded()
     updateFitsContentIfNeeded()
-    syncSystemBarsToPageBackground()
     arrangeChrome {
         if (host.headerViewCount > 0 || activeHeader != null) {
             syncHeaderChrome()
@@ -64,6 +63,8 @@ internal fun BakeNativeRootView.onAfterNativeMutation() {
         if (host.tabBarViewCount > 0 || pinnedTabBar != null) {
             syncPinnedTabBar()
         }
+        // A hidden bar can give its place to a different bar in this very commit.
+        syncSystemBarsToPageBackground()
     }
     syncOverlayAndScrollLock()
     invalidateBackdropBlurs()
@@ -104,13 +105,14 @@ internal fun BakeNativeRootView.refreshActiveBackdropBlurs() {
 internal fun BakeNativeRootView.onMotionFrameTick(frameTimeNanos: Long) {
     devState.motionCallbackPosted = false
     val nowMs = frameTimeNanos.toDouble() / 1_000_000.0
-    val remaining = devState.tickMotionForTest?.invoke(nowMs) ?: run {
+    val ticked = devState.tickMotionForTest?.invoke(nowMs) ?: run {
         val h = nativeHandle
         if (h == 0L) return
         jniTickMotion(h, nowMs)
     }
+    val remaining = ticked and MOTION_GLASS_REFRESH.inv()
     updateFitsContentIfNeeded()
-    invalidateBackdropBlurs()
+    if (ticked != remaining) invalidateBackdropBlurs()
     if (remaining > 0) {
         if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
             syncDecorOuterScrim(motionActive = true)
@@ -245,7 +247,9 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
                 updateVisibility("hidden")
             }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-            override fun onActivityDestroyed(activity: Activity) {}
+            override fun onActivityDestroyed(activity: Activity) {
+                if (activity === act) modalState.stopStripWatch()
+            }
         }
         devState.activityLifecycleCallbacks = cb
         devState.registeredLifecycleApp = app

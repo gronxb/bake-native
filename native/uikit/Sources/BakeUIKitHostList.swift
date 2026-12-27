@@ -5,7 +5,7 @@ import UIKit
 
 extension BakeUIKitHost {
   func installListFeedback(_ list: BakeCollectionList) {
-    list.onSlotLayout = { [weak self, weak list] slot, row, origin in
+    list.coreReports.onSlotLayout = { [weak self, weak list] slot, row, origin in
       self?.afterPatch { [weak self, weak list, weak slot] in
         guard let self, let list, let slot, let doc = self.docPtr, let node = self.findNode(for: list) else { return }
         // Editors and native chrome are backed by a stable handle distinct from the mounted view.
@@ -21,7 +21,7 @@ extension BakeUIKitHost {
         ) }
       }
     }
-    list.onContentSize = { [weak self] list, size in
+    list.coreReports.onContentSize = { [weak self, weak list] size in
       self?.afterPatch { [weak self, weak list] in
         guard let self, let list, let doc = self.docPtr, let node = self.findNode(for: list) else { return }
         doc.use { core in bake_native_doc_set_list_content_size(core, node, Float(size.width), Float(size.height)) }
@@ -83,7 +83,11 @@ extension BakeUIKitHost {
     for list in liveLists {
       guard let rows = forLists[ObjectIdentifier(list)]?.rows else { continue }
       let config = pendingListConfigs[ObjectIdentifier(list)]
-      list.applyRows(rows, count: config.map { max(0, $0.itemCount) } ?? rows.countAfter(list.metrics.itemCount))
+      list.applyRows(
+        rows,
+        count: config.map { max(0, $0.itemCount) } ?? rows.countAfter(list.metrics.itemCount),
+        flags: config.map { BakeListFlags(rawValue: $0.flags) }
+      )
       didWork = true
     }
 
@@ -113,8 +117,14 @@ extension BakeUIKitHost {
     }
 
     for list in liveLists {
+      guard let items = forLists[ObjectIdentifier(list)]?.items else { continue }
+      list.applyItems(items)
+      didWork = true
+    }
+
+    for list in liveLists {
       guard let scroll = forLists[ObjectIdentifier(list)]?.scroll else { continue }
-      _ = list.scrollToIndex(scroll.index, animated: scroll.animated)
+      _ = list.scroll(to: scroll.place, animated: scroll.animated)
       didWork = true
     }
 
@@ -124,7 +134,9 @@ extension BakeUIKitHost {
   /// What this commit tells a list to do.
   private struct ListCommands {
     var rows: BakeListRows?
-    var scroll: (index: Int, animated: Bool)?
+    /// The rows that got another item. They count in the new rows.
+    var items: [Range<Int>]?
+    var scroll: (place: BakeListScrollGoal.Place, animated: Bool)?
   }
 
   /// The commands of the lists that have one. This reads each node before any list calls JavaScript.
@@ -135,13 +147,16 @@ extension BakeUIKitHost {
       if let rows = newRows(of: list, node) {
         found[ObjectIdentifier(list), default: ListCommands()].rows = rows
       }
+      if let items = newItems(of: list, node) {
+        found[ObjectIdentifier(list), default: ListCommands()].items = items
+      }
       var seq: UInt32 = 0
-      var index: UInt32 = 0
+      var goal: Int32 = 0
       var animated: UInt8 = 0
-      bake_native_node_list_commands(node, &seq, &index, &animated)
+      bake_native_node_list_commands(node, &seq, &goal, &animated)
       if seq > 0 && seq != list.lastScrollIndexSeq {
         list.lastScrollIndexSeq = seq
-        found[ObjectIdentifier(list), default: ListCommands()].scroll = (Int(index), animated != 0)
+        found[ObjectIdentifier(list), default: ListCommands()].scroll = (.init(number: goal), animated != 0)
       }
     }
     return found
@@ -163,6 +178,23 @@ extension BakeUIKitHost {
     if found.count > 24 { found = read(found.count) }
     list.lastRowsSeq = seq
     return found.count < 0 ? nil : BakeListRows(edits: found.edits, oldRow: Int(oldRow), newRow: Int(newRow))
+  }
+
+  /// The rows that got another item since this list looked. A new view has not drawn one yet, so it starts here.
+  private func newItems(of list: BakeCollectionList, _ node: OpaquePointer) -> [Range<Int>]? {
+    let last = list.lastItemsSeq ?? .max
+    var seq: UInt32 = 0
+    var count = 0
+    func read(_ room: Int) -> [UInt32] {
+      withUnsafeTemporaryAllocation(of: UInt32.self, capacity: room) { rows in
+        count = bake_native_node_list_items(node, last, &seq, rows.baseAddress, room)
+        return count <= room ? Array(rows[..<count]) : []
+      }
+    }
+    var rows = read(8)
+    if count > 8 { rows = read(count) }
+    list.lastItemsSeq = seq
+    return rows.isEmpty ? nil : stride(from: 0, to: rows.count, by: 2).map { Int(rows[$0])..<Int(rows[$0 + 1]) }
   }
 
   func syncDynamicListSlotsAfterCommit() {

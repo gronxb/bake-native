@@ -156,7 +156,10 @@ impl DocCore {
         if levels == 0 {
             return None;
         }
-        for &child in &(*parent).children {
+        // A wrapper covers what the page paints itself, and `#root` covers `body`.
+        let parent = &*parent;
+        let (own, children) = parent.children.split_at(page_boxes(parent));
+        for &child in children.iter().chain(own.iter().rev()) {
             let node = &*child;
             let Some(frame) = node.applied.snapped_frame else { continue };
             let top = top + frame.y;

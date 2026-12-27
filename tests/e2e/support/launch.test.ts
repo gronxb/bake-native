@@ -22,9 +22,11 @@ function recorder() {
       clearState: async () => void calls.push(['app.clearState']),
     },
     device: {
+      unstable_raw: { deviceId: 'phone', session: 'test-0', selection: { platform: 'android' as const } },
       openApp: async (...args: unknown[]) => void calls.push(['device.openApp', ...args]),
     },
     deps: {
+      checkKeyboard() {},
       writeDesktopLaunch: (...args: unknown[]) => {
         calls.push(['writeDesktopLaunch', ...args]);
         return 'launch.json';
@@ -106,4 +108,18 @@ test('a missing fixture is named', async () => {
   await assert.rejects(launch({ device, platform: 'web' }, plan, deps), /the app fixture is required on web/);
   await assert.rejects(launch({ app, platform: 'android' }, plan, deps), /the device fixture is required on android/);
   await assert.rejects(launch({ device, platform: 'macos' }, plan, deps), /the app fixture is required on macos/);
+});
+
+test('Android setup sees a keyboard change during launch, before the scenario can tap', async () => {
+  const { device, deps, calls } = recorder();
+  const session = { deviceId: 'emulator-5560', session: 'android-0', selection: { platform: 'android' as const } };
+  const checkKeyboard = (raw: typeof session) => {
+    assert.deepEqual(calls, [['device.openApp', BROWNFIELD, { relaunch: true, launchArguments: plan.android() }]]);
+    assert.equal(raw, session);
+    throw new Error('SETUP: helper keyboard');
+  };
+  await assert.rejects(
+    launch({ device: { ...device, unstable_raw: session }, platform: 'android' }, plan, { ...deps, checkKeyboard }),
+    /SETUP: helper keyboard/,
+  );
 });

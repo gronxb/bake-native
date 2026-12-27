@@ -35,7 +35,7 @@ import {
 } from './source-bindings.ts';
 import { unsentEventIssue } from '@bake-native/core/host';
 import { modifierEntries, spreadProps } from './spread-props.ts';
-import { checkReactStyle, literal } from './style-check.ts';
+import { checkComponentStyle, checkReactStyle, literal } from './style-check.ts';
 import { REACT_UI, REACT_UI_ROOT } from './ui-table.ts';
 import * as contract from '../src/primitives.contract.js';
 import { reactViewWrapper } from './native-view-codegen.ts';
@@ -158,24 +158,22 @@ function checkSource(
   const shared = native || !/(?:^|\/)node_modules\/|\.web\.[^.]+$/.test(file);
   const hostProps: any[] = [];
   // The pass that looks for places to instrument reports nothing, so it reads no styles.
+  const styleContext = () => ({
+    scope,
+    native,
+    file,
+    source,
+    loc,
+    report,
+    validateStyleProperty: contract.validateStyleProperty,
+    styles: result.styles,
+  });
   const checkStyle = (node: any, component: string | null, at: any, inSvg = false) =>
-    instrument ||
-    checkReactStyle(
-      {
-        scope,
-        native,
-        file,
-        source,
-        loc,
-        report,
-        validateStyleProperty: contract.validateStyleProperty,
-        styles: result.styles,
-      },
-      node,
-      component,
-      at,
-      inSvg,
-    );
+    instrument || checkReactStyle(styleContext(), node, component, at, inSvg);
+  const componentStyle = (attributes: any[]) => {
+    if (instrument || !native) return;
+    for (const { name, value } of attributes) if (name === 'style') checkComponentStyle(styleContext(), value);
+  };
 
   function host(tagNode, attributes, use = tagNode, call?: any) {
     const binding = (shared && intrinsicBinding(tagNode)) || reference(tagNode, scope);
@@ -185,6 +183,7 @@ function checkSource(
     const isReactPkg = isReactModule(binding?.module);
     if (isReactPkg && name === 'List') {
       checkReactList(tagNode, attributes, scope, literal, report);
+      componentStyle(attributes);
       result.events.add('layout');
       return;
     }
@@ -196,7 +195,7 @@ function checkSource(
     const swift = binding?.module === '@bake-native/react/ui/swift-ui';
     const intrinsic =
       !binding && (tagNode.type === 'Literal' || (tagNode.type === 'JSXIdentifier' && /^[a-z]/.test(name)));
-    if (!(view || primitive || universal || swift || (shared && intrinsic))) return;
+    if (!(view || primitive || universal || swift || (shared && intrinsic))) return componentStyle(attributes);
     if (view) {
       result.views.add(view.tag);
       result.viewLocations.set(view.name, loc(file, source, use.start));
@@ -354,6 +353,7 @@ function checkSource(
         const drawnBySwift = universal && !uiFromRoot && SWIFT_UI_TARGETS.includes(target) && name !== 'Host';
         if (drawnBySwift && REACT_UI_ROOT[name] && supported?.includes(key) && /^class(?:Name)?$/.test(key))
           report(at, 'ui-style', `${swiftClassMessage(name, key, target, '@bake-native/react')}.`, key);
+        if (key === 'style' && supported?.includes(key) && !drawnBySwift) componentStyle([{ name: key, value }]);
         if (drawnBySwift && key === 'style') {
           for (const val of alternatives(value, scope))
             if (
@@ -404,6 +404,7 @@ function checkSource(
         continue;
       }
       if (shared && tag.type !== 'Literal' && !reference(tag, scope)) {
+        componentStyle(attrs);
         // Keep web component props and explicit JSX members such as <Dialog.Root />.
         if (!native) {
           if (tag.type === 'JSXMemberExpression') continue;

@@ -41,4 +41,27 @@ private func fixedStyle(on controller: UIViewController) -> UIUserInterfaceStyle
   }
   return controller.parent?.overrideTraitCollection(forChild: controller)?.userInterfaceStyle ?? .unspecified
 }
+
+/// Says when a trait of one view changes, until it watches another one. Only iOS 17 and later can.
+@MainActor
+final class BakeTraitWatch {
+  private weak var view: UIView?
+  private var registration: AnyObject?
+
+  @available(iOS 17.0, *)
+  func watch(_ next: UIView, _ traits: [UITrait], changed: @escaping @MainActor () -> Void) {
+    guard view !== next || registration == nil else { return }
+    stop()
+    view = next
+    registration = next.registerForTraitChanges(traits) { (_: UIView, _) in MainActor.assumeIsolated { changed() } }
+  }
+
+  func stop() {
+    if #available(iOS 17.0, *), let registration = registration as? UITraitChangeRegistration {
+      view?.unregisterForTraitChanges(registration)
+    }
+    registration = nil
+    view = nil
+  }
+}
 #endif

@@ -50,6 +50,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if lifted || (*node).is_chrome() {
             stats.host_calls += self.detach_view(node);
         }
+        self.end_overscroll(node);
         (*node).applied.place = PagePlace::ORIGIN;
         // The frame says "empty" from here on. The drawing does not: no ring equals this one, so a box that comes
         // back empty is drawn again.
@@ -253,6 +254,7 @@ impl<H: NativeHostConfig> Doc<H> {
             (*node).view = std::ptr::null_mut();
             self.page_box_changed(node, page_background::Change::Kind);
             (*node).applied = Applied::default();
+            self.end_overscroll(node);
             (*node).dirty |= DIRTY_INITIAL;
             dirty = (*node).dirty;
             recreated_view = true;
@@ -271,6 +273,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 (*node).applied.snapped_frame = None;
                 new_view = true;
                 stats.host_calls += 1;
+                if (*node).kind.is_scroll_or_list() {
+                    self.note_new_scroller(node);
+                }
             }
             (*node).applied.view_kind = Some(vk);
         }
@@ -630,10 +635,11 @@ impl<H: NativeHostConfig> Doc<H> {
         // A new view stands at 0. Nobody scrolled, so this is no `scroll` event.
         if recreated_view
             && vk == VIEW_KIND_SCROLL
+            && !(*node).view.is_null()
             && ((*node).scroll_x, (*node).scroll_y) != (0.0, 0.0)
-            && !self.scroll_moves.contains(&node)
+            && !self.will_move_host(node)
         {
-            self.tell_scroll(node, false);
+            self.host.restore_scroll(H::view_from_raw((*node).view), (*node).scroll_x, (*node).scroll_y);
             stats.host_calls += 1;
         }
 
