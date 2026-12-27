@@ -266,6 +266,25 @@ class NamedFontsOnlyTest {
         }
     }
 
+    /** `system-ui` is a font like the others: what it has it draws, and an app font behind it draws only the rest. */
+    @Test
+    fun theSystemsFontInFrontDrawsWhatItHas() {
+        val named = register("Hebrew", hebrew)
+        declareBrand()
+        for (default in listOf(null, named)) {
+            BakeTypefaceCache.setDefaultFamily(default)
+            for (first in listOf("system-ui", "sans-serif")) {
+                assertEquals("$first $default", inTypeface(Typeface.DEFAULT, "HI"), drawn(listOf(first, "Brand"), "HI"))
+            }
+        }
+        BakeTypefaceCache.setDefaultFamily(null)
+        val icons = register("Icons", iconFont(repositoryFile("native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf"), folder.newFile("icons.ttf")))
+        for (first in listOf("system-ui", "sans-serif")) {
+            assertEquals("$first, an icon", measured(listOf(icons), ICON), measured(listOf(first, icons), ICON), 0.01f)
+        }
+        assertNull("only the system's font: nothing is looked at", BakeFontRegistry.resolve(listOf("system-ui", "sans-serif"), 400, false, FONT_SYNTHESIS_ALL, "HI $KOREAN"))
+    }
+
     /** A field is drawn with spans, so it needs no font behind another one. */
     @Test
     fun aFieldTakesTheSameFonts() {
