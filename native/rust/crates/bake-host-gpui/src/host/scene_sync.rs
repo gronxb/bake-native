@@ -265,7 +265,11 @@ impl BakeDesktopHost {
                 }
 
                 self.sync_list_geometry(node, &mut vl, frame);
-                let events = vl.events_for_javascript(events, self.runtime.is_some());
+                let mut events = vl.events_for_javascript(events, self.runtime.is_some());
+                if self.runtime.is_some() {
+                    // After the events of the first screen: they take the place of all others.
+                    events.extend(vl.ask_for_slots(vp_len));
+                }
                 self.doc.host.list_slot((*node).view).unwrap().list = Some(vl);
                 if !events.is_empty() {
                     pending_dispatches.push((u64::from((*node).layout_id), (*node).handlers, events));

@@ -3,7 +3,11 @@ package com.bakenative
 import androidx.recyclerview.widget.ListUpdateCallback
 import kotlin.math.max
 
-/** `EmptyRows::choose_in_list` of the core. It writes the rows in order to `out` and returns how many, at most one for each run and `limit` more. The answer is `count.inv()` when a run near the screen has none of the `limit` slots. */
+/**
+ * `EmptyRows::choose_in_list` of the core. It writes the rows in order to `out` and returns how many, at most one for each run and
+ * `limit` more. Two numbers follow them: from which run and until which one the runs are up to a viewport away. With more of them than
+ * `limit` some have no slot, and there is exactly one row of each run, in the same places.
+ */
 internal fun interface BakeEmptyRowChoice {
     fun choose(
         runs: IntArray, tops: FloatArray, runCount: Int, marked: IntArray, markedCount: Int,
@@ -26,16 +30,17 @@ internal class BakeListEmptyRows(
 ) {
     var choice: BakeEmptyRowChoice? = null
     val reach = BakeListReach(metrics)
+    val need = BakeListSlotNeed(metrics, slots)
 
     /** The offset of the last choice, and whether a run has more than the one item it always has. */
     private var chosenAt = Float.NaN
     private var hasMore = false
     private var asked = false
 
-    /** A run near the screen has no slot, and whether JavaScript heard that. */
+    /** A run near the screen has no slot. */
     private var short = false
-    private var toldShort = false
     private var posted = false
+    private var looks = false
 
     /** A row that is laid out has no slot. One may be free when other rows opened or went. */
     private var waits = false
@@ -66,13 +71,29 @@ internal class BakeListEmptyRows(
     /** After a measurement. It ends when a look finds nothing new: the other marked rows are far away. */
     fun measured() {
         val moves = (metrics.markedRows > 0 || waits) && (binds != bindsAtLook || metrics.markedRows != markedAtLook)
-        if (slots.refused || moves) postLook()
+        if (slots.refused || moves || (!looks && (waits || short) && need.isDue())) postLook()
+    }
+
+    /** JavaScript made slots. True when rows that are laid out without one have been given them. */
+    fun slotsCame(): Boolean {
+        if (!waits && !short) return false
+        if (short) metrics.emptyRowsChanged = true
+        val waited = waits
+        if (waits) tryAgain()
+        postLook()
+        return waited
+    }
+
+    private fun tryAgain() {
+        need.startLook()
+        waits = bindAgain()
+        need.endRun()
     }
 
     /** JavaScript took over a first screen that was there before it, and heard nothing until now. */
     fun jsListens() {
         asked = false
-        toldShort = false
+        need.forget()
         if (metrics.emptyRows > 0) metrics.emptyRowsChanged = true
         postLook()
     }
@@ -85,8 +106,15 @@ internal class BakeListEmptyRows(
             bindsAtLook = binds
             markedAtLook = metrics.markedRows
             slots.beginTurn()
-            if (waits) waits = bindAgain()
+            looks = true
+            if (waits) tryAgain()
             look()
+            looks = false
+            // Another look comes when rows were laid out in this one.
+            if (!posted) {
+                need.endLook()
+                need.ask()
+            }
         }
     }
 
@@ -115,12 +143,14 @@ internal class BakeListEmptyRows(
         metrics.awaitedRow = -1
         val old = metrics.shownRows
         short = false
+        need.noClosedRuns()
         hasMore = false
         val size = if (metrics.emptyRows > 0) findShownRows(slots.items.size, offset) else -1
         val same = if (size < 0) old == null else old != null && isShown(old, size)
         val next = if (same) old else if (size < 0) null else shown.copyOf(size)
         metrics.shownRows = next
-        if (onBind != null) tellNews(onBind)
+        if (onBind != null) askForItems(onBind)
+        if (short && need.isDue()) postLook()
         if (same) return false
         val count = metrics.itemCount
         tellShownRows(old ?: IntArray(count) { it }, next ?: IntArray(count) { it }, metrics.inverted, changes)
@@ -135,16 +165,11 @@ internal class BakeListEmptyRows(
     }
 
     /** An empty row that is no item cannot say that it grew, so JavaScript names the rows that get another item of the data. */
-    private fun tellNews(onBind: (Int, Int) -> Unit) {
+    private fun askForItems(onBind: (Int, Int) -> Unit) {
         val asks = metrics.emptyRows > 0 && (asked || metrics.adapterCount < metrics.itemCount)
-        if (asks != asked) {
-            asked = asks
-            onBind(LIST_ASKS_FOR_ITEMS, if (asks) LIST_NEWS_ASK else LIST_NEWS_STOP)
-        }
-        if (short && !toldShort) {
-            toldShort = true
-            onBind(LIST_ASKS_FOR_ITEMS, LIST_NEWS_NO_SLOT)
-        }
+        if (asks == asked) return
+        asked = asks
+        onBind(LIST_ASKS_FOR_ITEMS, if (asks) LIST_NEWS_ASK else LIST_NEWS_STOP)
     }
 
     /** Writes the rows that are items to [shown] and returns how many, or -1 when every row is one. */
@@ -185,16 +210,19 @@ internal class BakeListEmptyRows(
         // that the reader scrolls by.
         val rests = markedCount == 0 && reach.runsInView == 0
         val limit = if (rests) 0 else max(0, slots - reach.rows)
-        if (chosen.size < runCount + limit) chosen = IntArray((runCount + limit) * 3 / 2)
-        val answer = choice.choose(
+        if (chosen.size < runCount + limit + 2) chosen = IntArray((runCount + limit + 2) * 3 / 2)
+        val chosenCount = choice.choose(
             runs, tops, runCount, marked, markedCount,
             offset, metrics.viewportExtentDp, metrics.maxScrollDp(), metrics.inverted, metrics.edgeDp, limit, chosen,
         )
-        if (answer == -1) return -1
-        val chosenCount = if (answer < 0) answer.inv() else answer
+        if (chosenCount < 0) return -1
         hasMore = chosenCount > runCount
-        short = answer < 0 && unknown < 0 && !rests
-        if (answer < 0) metrics.awaitedRow = unknown
+        val near = chosen[chosenCount]
+        val nearEnd = chosen[chosenCount + 1]
+        val lack = nearEnd - near - limit
+        short = lack > 0 && unknown < 0 && !rests
+        if (short) need.closedRuns(chosen.copyOfRange(near, nearEnd), lack)
+        if (lack > 0) metrics.awaitedRow = unknown
         if (shown.size < count - metrics.emptyRows + chosenCount) shown = IntArray(count)
         var at = 0
         var next = 0

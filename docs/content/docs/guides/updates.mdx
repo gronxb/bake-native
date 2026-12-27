@@ -61,6 +61,8 @@ The check counts [modules the host registers](/docs/guides/binary-distribution#r
 
 It refuses an update that needs a [permission](/docs/reference/config-platforms#permissions) the package lacks. From the next release, it also warns about [permissions it cannot judge](/docs/reference/manifest).
 
+From the next release, it refuses an update that shows a view of `native/<name>` which the installed app lacks. For a package from version 0.13.0 or older, it only warns. It also prints the native modules and views that [the host app must have registered](/docs/guides/binary-distribution#host-modules).
+
 Archive `dist/symbols/<target>/` alongside each published update for [production crash symbolication](/docs/guides/crash-symbolication).
 
 ## Switch bundles at launch

@@ -9,6 +9,9 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     const check = (attrs: string, target = 'windows') =>
       uiIssues(`import { Slider } from '@bake-native/octane/ui'; const s = <Slider ${attrs} />;`, UI_SCOPE, target);
     assert.deepEqual(check('accessibilityLabel="Volume"'), []);
+    for (const target of ['ios', 'android', 'mac', 'windows', 'web'])
+      for (const attr of ['aria-hidden', 'aria-hidden={true}', 'aria-hidden="true"', 'aria-hidden={x}'])
+        assert.deepEqual(check(attr, target), [], `${target} ${attr}`);
     assert.deepEqual(check('style={{ width: "100%" }} class="custom" className="alt"', 'web'), []);
     assert.deepEqual(check('style={{ width: "100%" }} class="custom" className="alt"', 'windows'), []);
     assert.deepEqual(check('style={{ width: 240 }}', 'ios'), []);
@@ -46,6 +49,7 @@ describe('fail-closed/ui-issues and ui-scope', () => {
             [['ui-prop', prop]],
             `${line} ${target}`,
           );
+        assert.deepEqual(check('aria-hidden={x}'), [], `${line} ${target}`);
         assert.match(check('minimumValue={1}')[0].message, /Instead: min \(ui-prop\)/);
         assert.match(check('thumbTintColor="red"')[0].message, /each platform draws the slider in its own colors/);
         assert.match(check('aria-label="Volume"')[0].message, /Instead: accessibilityLabel \(ui-prop\)/);

@@ -212,7 +212,12 @@ extension BakeUIKitHost {
             self.onDispatchEvent?(node, "bind", packed, nil)
           },
           onUnbind: flags.isListBindOnly ? nil : unbind,
-          onScroll: flags.isListBindOnly ? nil : scroll
+          onScroll: flags.isListBindOnly ? nil : scroll,
+          // For JavaScript that is a bind of a slot that it has to make.
+          onAskForSlot: { [weak self] slotIdx, pos in
+            let packed = BakeEventFlagDecoder.packListBindPayload(slotIdx: slotIdx, position: pos)
+            self?.onDispatchEvent?(node, "bind", packed, nil)
+          }
         )
       } else {
         list.setBindHandlers(onBind: nil, onUnbind: nil, onScroll: nil)

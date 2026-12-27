@@ -38,6 +38,7 @@ export const UI_COMPONENTS: Record<string, UiComponentSpec> = {
       'step',
       'disabled',
       'accessibilityLabel',
+      'aria-hidden',
       'testID',
       'style',
       'class',

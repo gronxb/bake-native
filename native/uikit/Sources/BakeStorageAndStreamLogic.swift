@@ -299,7 +299,6 @@ enum BakeEventFlagDecoder {
   static let listAsksForItems = Int(BAKE_LIST_ASKS_FOR_ITEMS)
   static let listNewsAsk = Int(BAKE_LIST_NEWS_ASK)
   static let listNewsStop = Int(BAKE_LIST_NEWS_STOP)
-  static let listNewsNoSlot = Int(BAKE_LIST_NEWS_NO_SLOT)
   static let stickyFixedEdgeBit: UInt32 = 16
 
   static func decodeHandlerMask(_ mask: UInt32) -> BakeHandlerMaskFlags {
