@@ -171,12 +171,13 @@ async function embeddedRuntimeNotices(slices: string[], product: string): Promis
  * A view's JSI glue calls the core's C ABI and JSI, which the runtime framework keeps hidden
  * (docs/design/native-views.md §6). The package would miss the view, rendered now or by a later update.
  */
-function refuseOwnViews(command: string, root: string, target: string) {
+export function refuseOwnViews(command: string, root: string, target: string) {
   const views = ownViewNames(root, appViews(root), target);
   if (views.length)
     throw new Error(
-      `${command}: the app has native views (${views.join(', ')}), and a package cannot hold them yet. ` +
-        `An over-the-air update could not add them later either. Link the app into the host project with \`bake native link --target ${target}\`, or remove the views.`,
+      `${command}: the app has its own native views (${views.join(', ')}), and a package cannot hold them, shown or not. ` +
+        `An update could not add them later either. Remove from native/views what the package does not need: ` +
+        `${views.map((name) => `${name}.native.ts`).join(', ')}.`,
     );
 }
 
