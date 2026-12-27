@@ -1,5 +1,6 @@
 ---
 "@bake-native/core": patch
+"@bake-native/compiler": patch
 "bake-native": patch
 ---
 
