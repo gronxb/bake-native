@@ -47,6 +47,7 @@ test('bake build records exactly the first-party modules each app uses, and gene
       const manifest = JSON.parse(readFileSync(join(root, 'dist', target, 'manifest.json'), 'utf8'));
       assert.deepEqual(manifest.requires.modules, wantRuntime, `${name} (${target}) requires.modules`);
       assert.deepEqual(r.registration.modules, wantRuntime);
+      // The host has the built-in modules; the registration has the app's own copies.
       if (hasOwned) {
         const nativeMods = [...new Set(Object.keys(manifest.requires.native ?? {}).map((k) => k.split('.')[0]))].sort();
         assert.deepEqual(nativeMods, want, `${name} (${target}) requires.native owned modules`);
@@ -57,7 +58,7 @@ test('bake build records exactly the first-party modules each app uses, and gene
       );
       assert.match(
         swift,
-        new RegExp(`names: \\[String\\] = \\[${wantRuntime.map((n) => `"${n}"`).join(', ')}\\]`),
+        new RegExp(`names: \\[String\\] = \\[${(hasOwned ? want : []).map((n) => `"${n}"`).join(', ')}\\]`),
         `${name} (${target}) registration`,
       );
     }
@@ -89,9 +90,9 @@ test('bake native link: the union of several bundles, unchanged on a second run'
   // build.gradle.kts, BakeNativeAppModules.kt, min-sdk, BakeNativeBundleModules.kt, the app's Share
   // (native/share, bake add share: copied) and its contract. Owned registry modules are tracked in
   // requires.native (not requires.modules).
-  assert.match(first.stdout, /android: no first-party modules; app modules Share \(6 written\)/);
+  assert.match(first.stdout, /android: no built-in modules called; app modules Share \(6 written\)/);
   const second = spawnSync(process.execPath, args, { encoding: 'utf8' });
-  assert.match(second.stdout, /android: no first-party modules; app modules Share \(unchanged\)/);
+  assert.match(second.stdout, /android: no built-in modules called; app modules Share \(unchanged\)/);
   // A bundle for another target is refused.
   writeFileSync(join(out, 'x.json'), '{}');
   const wrong = spawnSync(

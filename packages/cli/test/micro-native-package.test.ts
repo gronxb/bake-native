@@ -152,7 +152,11 @@ test('a packaged AAR declares API 28 when the app sets no android.minSdk', { ski
     JSON.stringify({ hostProtocol: 1, batchDigest: 'abc', hermesBytecode: 96, requires: { modules: [], views: {} } }),
   );
   const android = resolveAppPackageConfig(root, new Set(), { appId: 'com.acme.checkout', name: 'Checkout' });
-  const { android: built } = await writeAppPackages({ targets: ['android'], root, out }, { android });
+  const { android: built } = await writeAppPackages(
+    { targets: ['android'], root, out },
+    { android },
+    { targets: { android: { ok: true } } },
+  );
   const manifest = readZip(readFileSync(built!.aar!)).find((entry) => entry.name === 'AndroidManifest.xml');
   assert.match(manifest!.data().toString('utf8'), /android:minSdkVersion="28"/);
 });

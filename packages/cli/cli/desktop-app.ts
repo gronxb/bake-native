@@ -21,6 +21,8 @@ import {
   WINDOWS_VC_DLLS,
   type DesktopManifestSummary,
 } from '../src/desktop-host-plan.ts';
+import { customViewCandidates } from '../src/desktop-installed.ts';
+import { linkedViewSignatures } from '../src/build-modules.ts';
 import {
   buildDesktopIntlPlugin,
   resolveDesktopJsiInclude,
@@ -28,6 +30,7 @@ import {
 } from '../src/desktop-intl-build.ts';
 import {
   buildDesktopModulePlugin,
+  linkedMemberSignatures,
   resolveDesktopPluginUnits,
   WINDOWS_DESKTOP_PLUGIN_FILE,
   type DesktopPluginBuildResult,
@@ -63,7 +66,7 @@ import {
   type NoticeComponent,
 } from '../src/notices.ts';
 import { packageRoot } from '../src/package-root.js';
-import { appModules, appViewModules } from '@bake-native/codegen';
+import { appModules } from '@bake-native/codegen';
 import { isCompiledJsSource } from '../src/bundle-files.ts';
 import { desktopDisplayName } from '../src/desktop-launch.ts';
 import { commitDesktopPublish, planDesktopPublish } from '../src/desktop-publish.ts';
@@ -479,11 +482,6 @@ export function desktopPackager(
 
   return async (artifacts: Record<string, string>) => {
     const bundleManifest = readBundleManifest(artifacts);
-    const customViewCandidates = appViewModules(root).map((v) => ({
-      name: v.name,
-      viewName: v.module ?? v.name,
-      files: v.files.map((f) => ({ path: f.path, text: readFileSync(join(v.dir, f.path), 'utf8') })),
-    }));
     const pluginResolution = resolveDesktopPluginUnits(root, target);
     const availablePluginModules = pluginResolution.units.map((u) => u.module);
     const jsiInclude =
@@ -500,7 +498,7 @@ export function desktopPackager(
       appModules: appModules(root),
       availablePluginModules,
       unsupportedPluginModules: pluginResolution.unsupported,
-      customViews: customViewCandidates,
+      customViews: customViewCandidates(root),
       supportsDynamicIntl: Boolean(jsiInclude),
     });
 
@@ -578,6 +576,8 @@ export function desktopPackager(
         target,
         arch: desktopArch,
         bundleManifest,
+        linkedNative: linkedMemberSignatures(root, target),
+        linkedViews: linkedViewSignatures(root, target),
       });
 
       const bundleFilePath = artifacts['app.hbc'] ?? artifacts['app.js'];

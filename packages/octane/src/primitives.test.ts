@@ -685,14 +685,19 @@ for (const target of ['windows', 'web']) {
           commands.some((c) => c.op === 'event' && c.type === 'onAnimationStart' && c.listener),
           target === 'web',
         );
+        // On the web a press begins at the button and ends in its window.
+        const win = new EventTarget();
+        const button = Object.assign(new EventTarget(), { ownerDocument: { defaultView: win }, isConnected: true });
+        const down = { currentTarget: button, pointerId: 1 };
         for (const name of [...names, ...presses]) {
           const listener = commands
             .slice()
             .reverse()
             .find((c) => c.op === 'event' && c.type === name)?.listener;
           assert.ok(listener, name);
-          root.dispatchEvent(listener.id, {});
+          root.dispatchEvent(listener.id, target === 'web' && name === 'onPointerDown' ? down : {});
         }
+        for (const type of ['pointerup', 'click']) win.dispatchEvent(Object.assign(new Event(type), { pointerId: 1 }));
         assert.deepEqual(seen.sort(), [...names, ...(Component === Pressable ? ['in', 'out', 'press'] : [])].sort());
       } finally {
         root.unmount();

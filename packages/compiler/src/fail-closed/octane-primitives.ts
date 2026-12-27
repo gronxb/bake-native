@@ -176,7 +176,7 @@ export function octanePrimitiveIssues(
   program: any,
   dead: Set<any>,
   bakeTarget: string,
-  addStyle: (slot: any) => void,
+  addStyle: (slot: any, tag: string) => void,
   addInlineStyle?: (slot: any, tag: string) => void,
 ): any[] {
   const components = new Map<string, string>();
@@ -244,7 +244,7 @@ export function octanePrimitiveIssues(
           if (reportUnsentEvent(styleOnlyTag, name, value, entry.start)) continue;
           reportUnused(styleOnlyTag, name, entry.start);
           if (typeof name === 'string' && STYLE_PROP_NAMES.has(name)) {
-            addStyle(value);
+            addStyle(value, styleOnlyTag);
             addInlineStyle?.(value, styleOnlyTag);
           }
         }
@@ -301,7 +301,7 @@ export function octanePrimitiveIssues(
             out.push({ id: 'safe-area-edges', subject: name, message: e.message, start: entry.start, tag, nth: 0 });
           }
         } else if (name === 'style') {
-          addStyle(value);
+          addStyle(value, tag);
           addInlineStyle?.(value, tag);
         } else if (tag === 'Image') {
           try {

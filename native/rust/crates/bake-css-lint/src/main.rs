@@ -147,8 +147,9 @@ mod tests {
             assert_eq!(ids(target, ".a { display: table }"), ["css-display-table"], "{target}");
             assert_eq!(ids(target, "html:has(> svg) { color: red }"), ["css-pseudo-never"]);
             assert!(ids(target, ".a:has(> svg)::before { display: grid }").is_empty());
-            assert!(ids(target, "@container (width > 1px) { .a { opacity: 0.5 } }").is_empty());
-            assert_eq!(ids(target, "@container (width > 1px) { .a { filter: blur(2px) } }"), ["css-filter-function"]);
+            assert!(ids(target, "@media (width > 1px) { .a { opacity: 0.5 } }").is_empty());
+            assert_eq!(ids(target, "@media (width > 1px) { .a { filter: blur(2px) } }"), ["css-filter-function"]);
+            assert_eq!(ids(target, "@container (width > 1px) { .a { opacity: 0.5 } }"), ["css-container"]);
             assert!(ids(target, ".a { display: flex; color: red }").is_empty(), "{target}");
             // Web-only rules behind the native gate are left to the web.
             assert!(ids(target, "@supports not (-bake-native: true) { .a { display: table } }").is_empty(), "{target}");
