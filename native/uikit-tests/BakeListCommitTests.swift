@@ -139,7 +139,7 @@ final class BakeListCommitTests: XCTestCase {
   /// Everything in the order in which the list says it. The core hears an offset again when the layout confirms it, so an
   /// offset counts when it is another one than the last.
   @MainActor
-  private final class Heard: CustomStringConvertible {
+  private final class Heard {
     var offsets: [CGFloat] = []
     var scrolls: [CGFloat] = []
     var rows: [Int] = []
@@ -207,7 +207,7 @@ final class BakeListCommitTests: XCTestCase {
       let far = heard.rows.filter { !(first...last).contains($0) }
       let isRight = list.contentOffset.y == want && heard.offsets == [want] && heard.scrolls.count <= 1
         && heard.scrolls.allSatisfy { $0 == want } && far.isEmpty && heard.early.isEmpty
-      if !isRight { wrong.append("\(name): at \(list.contentOffset.y), not \(want); \(heard), far \(far)") }
+      if !isRight { wrong.append("\(name): at \(list.contentOffset.y), not \(want); \(heard.description), far \(far)") }
     }
     XCTAssertTrue(wrong.isEmpty, "\(wrong.count) of \(cases.count):\n" + wrong.joined(separator: "\n"))
   }
@@ -225,8 +225,8 @@ final class BakeListCommitTests: XCTestCase {
       page.scrolls(to: payload)
       let heard = Heard(page.list)
       page.commit()
-      XCTAssertEqual(heard.offsets, [want], "\(payload): \(heard)")
-      XCTAssertEqual(page.list.contentOffset.y, want, "\(payload): \(heard)")
+      XCTAssertEqual(heard.offsets, [want], "\(payload): \(heard.description)")
+      XCTAssertEqual(page.list.contentOffset.y, want, "\(payload): \(heard.description)")
     }
   }
 
@@ -245,7 +245,7 @@ final class BakeListCommitTests: XCTestCase {
     page.left = 50
     page.commit()
     XCTAssertEqual(page.list.frame.minX, 50, "it is at its new place")
-    XCTAssertEqual(page.list.contentOffset.y, 340, "\(heard)")
+    XCTAssertEqual(page.list.contentOffset.y, 340, "\(heard.description)")
     XCTAssertEqual(heard.scrolls, [])
     page.padding = "0 0 0 5px"
     page.commit()
