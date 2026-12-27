@@ -326,10 +326,14 @@ internal object BakeFontRegistry {
         val source = rule.sourceId ?: return null
         // Draws what this font lacks. Android 9 cannot attach it, so there it is a font of the list.
         val last = if (Build.VERSION.SDK_INT < 29) null else BakeTypefaceCache.lastFont(requestedWeight, requestedItalic, fontSynthesis)
-        val key = "v=${rule.isVariable}|i=${rule.italic}|w=$targetWeight|fb=$needFakeBold|fi=$needFakeItalic|${last?.key}"
+        // The system's fonts, which draw the rest, take it too. In steps of 100, so an animated weight makes few typefaces.
+        val textWeight = if (synthWeight) requestedWeight.coerceIn(100, 900) / 100 * 100 else 400
+        val textItalic = synthStyle && requestedItalic
+        val key = "v=${rule.isVariable}|i=${rule.italic}|w=$targetWeight|fb=$needFakeBold|fi=$needFakeItalic|" +
+            "t=$textWeight|$textItalic|${last?.key}"
         typefaces[source, key]?.let { return it }
 
-        val built = buildTypeface(rule, source, targetWeight, needFakeBold, needFakeItalic, last) ?: return null
+        val built = buildTypeface(rule, source, targetWeight, needFakeBold, needFakeItalic, textWeight, textItalic, last) ?: return null
         typefaces[source, key] = built
         return built
     }
@@ -340,12 +344,18 @@ internal object BakeFontRegistry {
         targetWeight: Int,
         fakeBold: Boolean,
         fakeItalic: Boolean,
+        textWeight: Int,
+        textItalic: Boolean,
         last: BakeLastFont?,
     ): Typeface? {
         val variation = if (rule.isVariable) "'wght' $targetWeight" else null
         val fileWeight = targetWeight.coerceIn(100, 900)
         val direct = if (Build.VERSION.SDK_INT < 29) null else { _: Int, _: Boolean ->
-            Fonts29.typeface(rule, fileWeight, variation, last, fakeBold, fakeItalic)
+            // Android adds the bold from a difference of 200 on.
+            val drawnWeight = if (fakeBold) maxOf(textWeight, fileWeight + 200) else textWeight
+            Fonts29.typeface(
+                rule, if (fakeBold) fileWeight else drawnWeight, textItalic && !fakeItalic, variation, last, drawnWeight, textItalic,
+            )
         }
         if (fakeBold || fakeItalic) {
             val base = BakeStyledFonts.Base(source, typefaces.stamp(source), variation)
