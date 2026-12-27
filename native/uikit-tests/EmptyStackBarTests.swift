@@ -5,7 +5,7 @@ import XCTest
 
 /// A page has a navigation bar only when it renders a `<Header>`.
 final class EmptyStackBarTests: XCTestCase {
-  /// `open <page> [header|red|dark|light] [template]` pushes a page, `replace` puts it in the place of the top one, `reset` leaves all pages, `header <page> [red]` gives a page a `<Header>`; `red` has a tint and
+  /// `open <page> [header|red|dark|light] [template]` pushes a page, `replace` puts it in the place of the top one, `reset` leaves all pages, `header <page> [red]` gives a page (`root`: the root's own) a `<Header>`; `red` has a tint and
   /// a large title.
   private static let script = """
     const pages = {};
@@ -19,7 +19,7 @@ final class EmptyStackBarTests: XCTestCase {
     const header = (key, look) => {
       const view = __bn.createCustom(8);
       __bn.customPayload(view, JSON.stringify({ title: key, ...(look === "red" ? { tintColor: "#ff0000", largeTitle: true } : look === "dark" ? { backgroundColor: "#112233" } : look === "light" ? { backgroundColor: "#ffffff" } : {}) }));
-      __bn.insert(pages[key], view, null);
+      __bn.insert(pages[key] ?? __bn.root(), view, null);
     };
     globalThis.__bakeHostEvent = (name, payload) => {
       const [key, look, template = "default"] = String(payload).split(" ");
@@ -427,15 +427,45 @@ final class EmptyStackBarTests: XCTestCase {
     }
   }
 
+  /// The ways to the host's `first` page, under the root, from a page over the root.
+  @MainActor
+  private var waysPastTheRoot: [(String, (UINavigationController, UIViewController) -> Void)] {
+    [
+      ("pop to the first page", { nav, _ in nav.popToRootViewController(animated: true) }),
+      ("a new list of pages", { nav, first in nav.setViewControllers([first], animated: true) }),
+    ]
+  }
+
+  @MainActor
+  func testTheHostsPageHasItsOwnBarWhenARootWithAHeaderLeavesUnderAPage() throws {
+    for (way, leave) in waysPastTheRoot {
+      let screen = Screen(stack: false, frame: nil, hostBarHidden: true)
+      defer { screen.end() }
+      let nav = try XCTUnwrap(screen.nav)
+      nav.navigationBar.tintColor = .green
+      let first = UIViewController()
+      nav.setViewControllers([first, screen.owner], animated: false)
+      screen.settle(pages: 2)
+      screen.send("header", "root red", pages: 2)
+      screen.settle(pages: 2) { nav.navigationBar.prefersLargeTitles }
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.red), "SETUP: the root's Header, \(way)")
+      XCTAssertTrue(nav.navigationBar.prefersLargeTitles, "SETUP: \(way)")
+      XCTAssertFalse(nav.isNavigationBarHidden, "SETUP: \(way)")
+      screen.send("open", "day light", pages: 3)
+      leave(nav, first)
+      screen.settle(pages: 1)
+      XCTAssertTrue(nav.topViewController === first, "SETUP: \(way)")
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.green), "\(way): the tint of the root's Header stayed")
+      XCTAssertFalse(nav.navigationBar.prefersLargeTitles, "\(way): the large titles of the root's Header stayed")
+      XCTAssertTrue(nav.isNavigationBarHidden, "\(way): the bar of the root's Header stayed")
+    }
+  }
+
   /// White buttons of a dark root belong to the root's page: not to a light page over it, and not to the host's page
   /// under it, also when the root and a page over it leave at once.
   @MainActor
   func testTheWhiteButtonsOfADarkRootStayWithIt() throws {
-    let ways: [(String, (UINavigationController, UIViewController) -> Void)] = [
-      ("pop to the first page", { nav, _ in nav.popToRootViewController(animated: true) }),
-      ("a new list of pages", { nav, first in nav.setViewControllers([first], animated: true) }),
-    ]
-    for (way, leave) in ways {
+    for (way, leave) in waysPastTheRoot {
       let screen = Screen(stack: false, frame: nil, hostBarHidden: false)
       defer { screen.end() }
       screen.window.overrideUserInterfaceStyle = .light
