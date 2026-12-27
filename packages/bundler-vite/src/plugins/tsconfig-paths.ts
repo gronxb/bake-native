@@ -128,18 +128,23 @@ export function tsconfigPathsPlugin(
   const exists = io.exists ?? existsSync;
   const readFile = io.readFile ?? ((path: string) => readFileSync(path, 'utf8'));
   const tsconfigPath = join(root, 'tsconfig.json');
-  let rules: TsconfigPathRule[] = [];
-  if (exists(tsconfigPath)) {
+  const read = (): TsconfigPathRule[] => {
     try {
-      rules = parseTsconfigPathRules(readFile(tsconfigPath), root);
+      return exists(tsconfigPath) ? parseTsconfigPathRules(readFile(tsconfigPath), root) : [];
     } catch {
       // Ignore unreadable tsconfig.json; the bundler will report unresolved imports normally.
+      return [];
     }
-  }
+  };
+  let rules = read();
 
   return {
     name: 'bake-tsconfig-paths',
     enforce: 'pre' as const,
+    /** Reads `tsconfig.json` again, for a dev server that outlives a change of it. */
+    reload(): void {
+      rules = read();
+    },
     async resolveId(this: any, id: string, importer: string | undefined, options: any) {
       if (!rules.length || !importer || id.startsWith('\0') || id.startsWith('.') || id.startsWith('/')) return null;
       for (const candidate of matchTsconfigPath(id, rules)) {

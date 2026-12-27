@@ -6,6 +6,8 @@
 use crate::node::{ListSlotBinding, Node, list_slot_offset};
 use crate::style_keys::{BAKE_LIST_FLAG_INVERTED, BAKE_LIST_FLAG_STICKY_BOTTOM};
 
+pub(crate) const LIST_ROWS: &str = "data-bake-list-rows";
+
 /// `removed` old rows from `at` on went, and `added` new ones came in their place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowEdit {
@@ -155,7 +157,7 @@ fn number_of(change: &str) -> Option<u32> {
 /// # Safety
 /// `list` must be live.
 pub unsafe fn newest_rows_seq(list: *const Node) -> u32 {
-    (*list).get_attr("data-bake-list-rows").and_then(|changes| number_of(changes.rsplit(';').next()?)).unwrap_or(0)
+    (*list).get_attr(LIST_ROWS).and_then(|changes| number_of(changes.rsplit(';').next()?)).unwrap_or(0)
 }
 
 /// The changes of the rows in `data-bake-list-rows="seq:at:removed:added:...;seq:..."` that came after
@@ -169,7 +171,7 @@ pub unsafe fn list_rows_command(list: *const Node, last_seq: u32) -> Option<Rows
     if newest <= last_seq {
         return None;
     }
-    let changes = (*list).get_attr("data-bake-list-rows")?;
+    let changes = (*list).get_attr(LIST_ROWS)?;
     if changes.split(';').next().and_then(number_of)? > last_seq + 1 {
         // JavaScript keeps no long history. With a change missing nothing is known of the old rows.
         let rows = (*list).computed.list_item_count;
@@ -194,7 +196,7 @@ pub unsafe fn row_now(list: *const Node, row: u32, last_seq: u32) -> u32 {
     if newest_rows_seq(list) <= last_seq {
         return row;
     }
-    let Some(changes) = (*list).get_attr("data-bake-list-rows") else { return row };
+    let Some(changes) = (*list).get_attr(LIST_ROWS) else { return row };
     if changes.split(';').next().and_then(number_of).is_none_or(|first| first > last_seq + 1) {
         return row;
     }
@@ -240,10 +242,13 @@ unsafe fn place_to_keep(list: &Node, edits: &[RowEdit]) -> Keep {
 
 /// The lowest and the highest row with a part in the viewport, from what the host reported for its
 /// slots. A row ends where the next one begins: the height of a slot may be that of its new row already.
+/// A slot that came with the new rows has none of the old ones: the host reported the others, and not this one.
 unsafe fn visible_rows(list: &Node, across: bool, offset: f32, viewport: f32) -> Option<(u32, u32)> {
     let mut rows: Vec<(f32, u32)> = Vec::with_capacity(list.children.len());
+    let reported = list.children.iter().any(|&slot| (*slot).list_slot_binding != ListSlotBinding::Default);
     for (index, &slot) in list.children.iter().enumerate() {
         let row = match (*slot).list_slot_binding {
+            ListSlotBinding::Default if reported => continue,
             ListSlotBinding::Unbound => continue,
             ListSlotBinding::Bound { row, .. } => row,
             ListSlotBinding::Default => index as u32,

@@ -267,6 +267,8 @@ In Compose, store the reported height in dp and apply it with `Modifier.height`.
 
 Let the parent scroll. Avoid viewport-relative heights, fixed positioning and scroll listeners inside the card.
 
+With `fitsContent`, the page is as high as its content, so `height`, `min-height` and `max-height` on `html`, `body` and `#root` have no effect. Set a height in `px` on a view inside the card instead.
+
 ## Set the Android keyboard mode [#android-keyboard]
 
 <Availability scope="core" targets="android" />
@@ -304,6 +306,8 @@ Web builds (`bake build --target web`) mount into `#root`. Put `#root` inside a 
 ```
 
 `<ScreenStack>` fills its parent (`height: 100%`) when the parent has a definite height. Full-page mounts fall back to `100vh` (minus any tab bar space). A [`<List>` without a `style` prop](/docs/guides/lists#page-scroll-lists) listens to the nearest vertically scrolling ancestor and updates as rows or container sizes change.
+
+An open `Modal` covers the page around the container, but does not block it. See [When a web page surrounds your app](/docs/reference/api-modal#layers-web).
 
 ## Measure embedding cost [#embedding-cost]
 

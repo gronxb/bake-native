@@ -48,9 +48,11 @@ import com.bakenative.VIEW_KIND_VIEW
 import com.bakenative.flushPendingListUpdates
 import com.bakenative.releaseViewResources
 import com.bakenative.setA11yImpl
+import com.bakenative.setFocusImpl
 import com.bakenative.setListFlags
 import com.bakenative.setTextInsets
 import com.bakenative.setTransformMatrix
+import com.bakenative.showKeyboardSoon
 
 /** One registry per host. Rust allocates monotonically from 2, reserving 1 for the supplied root. */
 internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRegistry {
@@ -204,8 +206,12 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
     override fun setFrame(view: Long, x: Float, y: Float, w: Float, h: Float) =
         host.setFrame(resolve(view), x, y, w, h)
 
-    override fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean) =
-        command(view) { host.setScrollTo(it, x, y, animated) }
+    override fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean) {
+        // A list queues it with its rows. After the batch, a row that is bound first would run it before the list has its place.
+        val target = resolve(view)
+        if (target is BakeRecyclerList) host.setScrollTo(target, x, y, animated)
+        else command(view) { host.setScrollTo(it, x, y, animated) }
+    }
 
     override fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) =
         setTransformDirect(view, transform, ox, oy)
@@ -348,5 +354,8 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         with(a11y) { host.setA11yImpl(resolve(view), role, headingLevel, flags, label, value, testId, hint) }
     }
 
-    override fun setFocus(view: Long, focused: Boolean) = command(view) { host.setFocus(it, focused) }
+    override fun setFocus(view: Long, focused: Boolean, keyboard: Boolean) =
+        command(view) { host.setFocusImpl(it, focused, keyboard) }
+
+    override fun showKeyboard(view: Long) = command(view) { showKeyboardSoon(it) }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::PlacedFrom;
 
 impl DocCore {
     /// The size and insets of the scrollport of a sticky box in `parent`, and the place in it of the
@@ -45,7 +46,8 @@ impl<H: NativeHostConfig> Doc<H> {
     // consuming pending style/content updates needed when the subtree returns.
     unsafe fn clear_hidden_frames(&mut self, node: *mut Node, stats: &mut CommitStats) {
         let lifted = (*node).applied.lifted.is_some();
-        if lifted {
+        // A host puts native chrome outside the page, so it does not leave with the view over it either.
+        if lifted || (*node).is_chrome() {
             stats.host_calls += self.detach_view(node);
         }
         (*node).applied.place = PagePlace::ORIGIN;
@@ -147,6 +149,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 h: self.viewport_h,
             };
             (*node).applied.frame = Some(rf);
+            let n = &(*node).computed;
+            self.page_painted(node, n.background_color, n.opacity, page_background::Change::Paint);
             (rf, PagePlace::ORIGIN, (0.0, 0.0), rf)
         } else if hidden {
             (Frame::default(), PagePlace::ORIGIN, (0., 0.), Frame::default())
@@ -155,7 +159,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if !layout_ran && let Some(width) = text_width {
                 raw.w = width;
             }
-            let mut offset = offset_in_parent(node, from_block, is_top_layer, grid);
+            let mut offset = offset_in_parent(node, from_block, self.page_offset_of(node, is_top_layer), is_top_layer, grid);
             if !(*node).parent.is_null()
                 && (*(*node).parent).is_root
                 && (*node).computed.position != POSITION_FIXED
@@ -247,8 +251,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.host_calls += 1;
             }
             (*node).view = std::ptr::null_mut();
+            self.page_box_changed(node, page_background::Change::Kind);
             (*node).applied = Applied::default();
-            self.page_background_changed(page_background::Change::Kind);
             (*node).dirty |= DIRTY_INITIAL;
             dirty = (*node).dirty;
             recreated_view = true;
@@ -353,7 +357,12 @@ impl<H: NativeHostConfig> Doc<H> {
         };
 
         let mut inline_changed = false;
+        if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
+            self.settle_narrow_text(node, vk, my_frame, &mut dirty);
+        }
         if (*node).paragraph.is_some() {
+            // The core breaks these lines. Balanced ones are of a wider box, and Chromium balances no text that overflows.
+            (*node).balanced_text = None;
             let changes = if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
                 self.place_paragraph(node, my_frame, stats)
             } else if dirty & (DIRTY_VISUAL | DIRTY_SUBTREE | DIRTY_STYLE) != 0 {
@@ -406,12 +415,8 @@ impl<H: NativeHostConfig> Doc<H> {
                     &(*node).computed, in_port(my_in_scroll), in_port(sticky_limit), size, insets,
                 )
             };
-            if sticky.is_none() && (*node).applied.sticky.is_some() {
-                if self.host.supports(|h| h.set_sticky.is_some()) {
-                    self.host.set_sticky(H::view_from_raw(view), None);
-                    stats.host_calls += 1;
-                }
-                (*node).applied.sticky = None;
+            if sticky.is_none() {
+                stats.host_calls += self.clear_sticky(node);
             }
 
             if dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_INHERIT | DIRTY_A11Y |
@@ -491,6 +496,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 eff_handlers |= crate::style_keys::HANDLER_KEYBOARD_SCROLL;
             }
             eff_handlers &= !crate::style_keys::HANDLER_BUTTON;
+            if vk == VIEW_KIND_SCROLL && (*node).holds_scroll() {
+                eff_handlers |= crate::style_keys::HOST_SCROLL_HELD;
+            }
             if (dirty & (DIRTY_HANDLERS | DIRTY_STYLE | DIRTY_VISUAL)) != 0
                 || (*node).applied.handlers != Some(eff_handlers)
             {
@@ -554,7 +562,13 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
 
+        let hidden = hidden || (*node).is_root && self.layout.page_hidden();
         if hidden || (*node).paragraph.is_some() {
+            if (*node).is_root {
+                for idx in 0..(*node).children.len() {
+                    stats.host_calls += self.detach_view(*(*node).children.as_ptr().add(idx));
+                }
+            }
             self.clear_skipped_children(node, hidden, stats);
             (*node).dirty = 0;
             return;
@@ -564,7 +578,11 @@ impl<H: NativeHostConfig> Doc<H> {
         // using the scrollable content extent as the sticky limit box so sticky headers/labels remain
         // stuck across the full scrollable range (not clipped to the viewport box).
         let (child_scroll_origin, child_parent_in_scroll) =
-            if (*node).is_root || matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
+            if (*node).is_root {
+                let mut page = self.layout.page_frame(PlacedFrom::Flow, (self.viewport_w, self.viewport_h));
+                page.x += self.root_rtl_shift;
+                ((0.0, 0.0), page)
+            } else if matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
                 let (content_w, content_h) = self.layout.scrollable_size((*node).layout_id);
                 (
                     (0.0, 0.0),
@@ -603,6 +621,15 @@ impl<H: NativeHostConfig> Doc<H> {
         // The children have their new places, so the host knows its content too.
         if layout_ran && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
             self.limit_scroll(node);
+        }
+        // A new view stands at 0. Nobody scrolled, so this is no `scroll` event.
+        if recreated_view
+            && vk == VIEW_KIND_SCROLL
+            && ((*node).scroll_x, (*node).scroll_y) != (0.0, 0.0)
+            && !self.scroll_moves.contains(&node)
+        {
+            self.tell_scroll(node, false);
+            stats.host_calls += 1;
         }
 
         (*node).dirty = 0;

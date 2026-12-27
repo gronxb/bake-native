@@ -250,7 +250,7 @@ impl DocCore {
                 return (host && (pan_x || pan_y))
                     || (pan_y && !self.root_scroll_locked() && self.content_height() - self.viewport_h > 0.5);
             }
-            if matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
+            if n.takes_scroll() {
                 let (_, (x, y)) = self.node_scroll_metrics(node);
                 if (pan_x && x > 0.) || (pan_y && y > 0.) {
                     return true;

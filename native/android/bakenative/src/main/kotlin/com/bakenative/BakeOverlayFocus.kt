@@ -30,6 +30,8 @@ internal fun BakeNativeRootView.focusThatMoves(
 /**
  * Runs [move], which gives a layer around [focused] another parent. Android takes the focus from a view that
  * leaves its parent, but the core keeps it there: [focused] gets it back, and the app sees no blur and no focus event.
+ * Android then gives the focus to the first field of the window that the layer leaves, also to one of the host app.
+ * When the layer goes to another window, that field would keep it and show a cursor, so nothing takes it meanwhile.
  */
 internal fun BakeNativeRootView.keepFocus(focused: View, move: () -> Unit) {
     val field = focused as? EditText
@@ -38,8 +40,9 @@ internal fun BakeNativeRootView.keepFocus(focused: View, move: () -> Unit) {
     val selectionEnd = field?.selectionEnd ?: -1
     val listener = focused.onFocusChangeListener
     focused.onFocusChangeListener = null
+    val left = focused.rootView
     try {
-        move()
+        if (left is ViewGroup) left.withBlockedDescendants(move) else move()
         focused.requestFocus()
     } finally {
         focused.onFocusChangeListener = listener
@@ -56,14 +59,23 @@ internal fun BakeNativeRootView.keepFocus(focused: View, move: () -> Unit) {
  * Shows the keyboard for [field] at the end of this turn, when its layer is in place. Android refuses that while
  * the window of a layer that just opened has no focus yet, so then the field asks again once it has.
  */
-internal fun showKeyboardSoon(field: View) {
+internal fun showKeyboardSoon(field: View) = askSoon(field, ::askForKeyboard)
+
+/** As [showKeyboardSoon], for a keyboard that a field of the closed layer has left open. Below API 30 it would stay. */
+internal fun hideKeyboardSoon(field: View) = askSoon(field, ::askForNoKeyboard)
+
+/** The last wish for a field counts: an older one that still waits for the window must not undo it. */
+private fun askSoon(field: View, wish: (View) -> Boolean) {
+    val input = field as? BakeTextInput
+    val turn = if (input == null) 0 else ++input.keyboardWishes
+    val ask = { if (input != null && input.keyboardWishes != turn) true else wish(field) }
     field.post {
-        if (askForKeyboard(field) || field.hasWindowFocus()) return@post
+        if (ask() || field.hasWindowFocus()) return@post
         field.viewTreeObserver.addOnWindowFocusChangeListener(object : ViewTreeObserver.OnWindowFocusChangeListener {
             override fun onWindowFocusChanged(hasFocus: Boolean) {
                 if (!hasFocus) return
                 field.viewTreeObserver.removeOnWindowFocusChangeListener(this)
-                field.post { askForKeyboard(field) }
+                field.post { ask() }
             }
         })
     }
@@ -75,4 +87,10 @@ private fun askForKeyboard(field: View): Boolean {
     val imm = field.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return true
     @Suppress("DEPRECATION")
     return imm.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+}
+
+private fun askForNoKeyboard(field: View): Boolean {
+    if (!field.isFocused || !field.isShown) return true
+    val imm = field.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return true
+    return imm.hideSoftInputFromWindow(field.windowToken, 0)
 }

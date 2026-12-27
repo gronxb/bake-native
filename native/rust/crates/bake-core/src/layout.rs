@@ -2,9 +2,11 @@
 //! Uses `tree.disable_rounding()` for exact coordinates, in device pixels, plus all local Blink parity patches.
 
 mod device_grid;
+mod fixed_box;
 mod flex_text;
 mod grid;
 mod measure;
+mod page_root;
 mod style_map;
 
 use bake_css::ComputedStyle as CssComputed;
@@ -14,6 +16,7 @@ use taffy::prelude::{
 };
 
 pub(crate) use device_grid::DeviceGrid;
+pub(crate) use fixed_box::{Room, Shrunk};
 pub(crate) use flex_text::flex_text_offset;
 use measure::{apply_leaf_baselines, measure_leaf_node};
 use style_map::{justify_self_to_taffy, set_math_grid, to_taffy_style};
@@ -26,6 +29,7 @@ use crate::tags::{
 };
 
 pub(crate) use measure::LayoutEnv;
+pub(crate) use page_root::{PageStyles, PlacedFrom, holder as page_holder};
 pub use measure::{MeasureWidth, HEADER_HEIGHT, LARGE_HEADER_HEIGHT};
 
 pub type LayoutNodeId = taffy::NodeId;
@@ -67,8 +71,10 @@ pub struct TaffyLayout {
     #[cfg(test)]
     pub(crate) child_writes: u32,
     tree: TaffyTree<*mut Node>,
+    pub(crate) rooms: fixed_box::Rooms,
     env: LayoutEnv,
     grid: DeviceGrid,
+    page: Option<page_root::PageBoxes>,
 }
 
 impl Default for TaffyLayout {
@@ -85,8 +91,10 @@ impl TaffyLayout {
         tree.disable_rounding();
         Self {
             tree,
+            rooms: Default::default(),
             env: LayoutEnv::default(),
             grid: DeviceGrid::ONE,
+            page: None,
             runs: 0,
             #[cfg(test)]
             child_writes: 0,
@@ -125,13 +133,6 @@ impl TaffyLayout {
     /// Synthetic layout wrappers have no document node.
     pub fn node_context(&self, id: LayoutNodeId) -> Option<*mut Node> {
         self.tree.get_node_context(id).copied().filter(|ptr| !ptr.is_null())
-    }
-
-    pub fn content_height(&self, id: LayoutNodeId) -> f32 {
-        self.tree
-            .layout(id)
-            .map(|l| self.grid.css(l.scrollable_overflow_rect.bottom().max(0.0)))
-            .unwrap_or(0.0)
     }
 
     /// The box's `scrollWidth` / `scrollHeight` (its client size plus the reachable scroll range,
@@ -185,9 +186,10 @@ impl TaffyLayout {
     where
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     {
-        let (env, grid) = (self.env, self.grid);
+        let (env, grid) = (&self.env, self.grid);
         set_math_grid(grid);
         self.runs = self.runs.saturating_add(1);
+        self.rooms.forget();
         let _ = self.tree.compute_layout_with_measure(
             root,
             avail,
@@ -243,6 +245,7 @@ impl TaffyLayout {
     }
 
     pub fn detach_from_parent(&mut self, id: LayoutNodeId) {
+        self.rooms.forget();
         if let Some(parent) = self.tree.parent(id) {
             let _ = self.tree.remove_child(parent, id);
         }
@@ -316,6 +319,8 @@ impl LayoutEngine for TaffyLayout {
     }
 
     fn remove(&mut self, id: LayoutNodeId) {
+        self.rooms.forget();
+        self.remove_page(id);
         let _ = self.tree.remove(id);
     }
 
@@ -376,7 +381,7 @@ impl LayoutEngine for TaffyLayout {
                                 let parent_ts = to_taffy_style(
                                     &(*layout_parent).computed,
                                     (*layout_parent).css_computed.as_deref(),
-                                    (*layout_parent).is_root,
+                                    false,
                                     false,
                                     w,
                                     h,
@@ -405,6 +410,7 @@ impl LayoutEngine for TaffyLayout {
                 }
             }
         }
+        self.rooms.forget();
         let _ = self.tree.set_style(id, ts);
     }
 
@@ -413,10 +419,12 @@ impl LayoutEngine for TaffyLayout {
         {
             self.child_writes += 1;
         }
-        let _ = self.tree.set_children(id, children);
+        self.rooms.forget();
+        let _ = self.tree.set_children(self.child_box(id), children);
     }
 
     fn mark_dirty(&mut self, id: LayoutNodeId) {
+        self.rooms.forget();
         let _ = self.tree.mark_dirty(id);
     }
 

@@ -1,10 +1,12 @@
 //! Leaf node measurement (native chrome, form controls, replaced media, text) and baseline output.
 
 use taffy::prelude::{AvailableSpace, LengthPercentage, LengthPercentageAuto, Size, Style};
+use std::cell::RefCell;
+use std::rc::Rc;
 use taffy::LayoutOutput;
 
 use super::{device_grid::DeviceGrid, flex_text_offset};
-use crate::doc::{DocHooks, StyledFontMetricsFn};
+use crate::doc::{DocHooks, FontCache, StyledFontMetricsFn};
 use crate::node::Node;
 use crate::tags::{Tag, VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
 
@@ -19,7 +21,7 @@ pub enum MeasureWidth {
 
 /// Snapshot of document state read during layout, copied in before layout runs so Taffy
 /// callbacks never dereference `Node::doc` while `&mut Doc` is active.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct LayoutEnv {
     pub hooks: DocHooks,
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
@@ -28,6 +30,8 @@ pub(crate) struct LayoutEnv {
     pub external_tabbar: bool,
     /// The size that the host draws a switch in.
     pub switch_size: Option<(f32, f32)>,
+    /// The document's own, shared because layout asks for fonts while the measurer is borrowed.
+    pub fonts: Rc<RefCell<FontCache>>,
 }
 
 impl Default for LayoutEnv {
@@ -39,6 +43,7 @@ impl Default for LayoutEnv {
             external_header: false,
             external_tabbar: false,
             switch_size: None,
+            fonts: Rc::default(),
         }
     }
 }
@@ -156,7 +161,7 @@ pub(super) fn measure_leaf_node<F>(
     style: &Style,
     known_dims: Size<Option<f32>>,
     avail_space: Size<AvailableSpace>,
-    env: LayoutEnv,
+    env: &LayoutEnv,
     grid: DeviceGrid,
     measure: &mut F,
 ) -> Size<f32>
@@ -326,7 +331,7 @@ pub(super) fn apply_leaf_baselines(
     text_ptr: *mut Node,
     parent_w: Option<f32>,
     style: &Style,
-    env: LayoutEnv,
+    env: &LayoutEnv,
     grid: DeviceGrid,
     out: &mut LayoutOutput,
 ) {
@@ -353,7 +358,7 @@ pub(super) fn apply_leaf_baselines(
         return;
     }
     if let Some((metrics, line_h)) =
-        unsafe { env.hooks.query_line_font(env.styled_font_metrics, text_ptr) }
+        unsafe { env.hooks.query_line_font(env.styled_font_metrics, text_ptr, &env.fonts, env.dpr) }
     {
         let b = metrics.baseline_in(line_h, env.dpr);
         let bottom = lp(style.padding.bottom) + lp(style.border.bottom);

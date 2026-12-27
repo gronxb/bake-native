@@ -78,6 +78,7 @@ impl DocCore {
 
 impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn commit(&mut self, w: f32, h: f32) -> CommitStats {
+        let _committing = committing::Committing::enter(std::ptr::from_mut(self).cast_const().cast());
         self.viewport_w = w;
         self.viewport_h = h;
 

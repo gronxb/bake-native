@@ -1,5 +1,6 @@
 import { test } from 'e2e';
 import { type Fixtures, scenarioTags } from '../../scenarios.ts';
+import { hostedOnly } from '../../support/hosted-only.ts';
 import { MODULE_PATTERNS, openVerifier, verifyModule } from '../../support/registry-modules/helpers.ts';
 import type { Platform } from '../../support/platform.ts';
 
@@ -62,6 +63,7 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
     platform,
     screen,
   }: Fixtures) => {
+    hostedOnly(platform, 'store review');
     await openVerifier({ app, device, platform, screen });
     await screen.getByTestId('review').tap();
     // iOS: StoreKit takes the request (a development build shows the prompt; it is not submitted).
@@ -101,6 +103,7 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
     platform,
     screen,
   }: Fixtures) => {
+    hostedOnly(platform, 'keychain');
     const f = { app, device, platform, screen };
     const result = screen.getByTestId('secure-result');
     await openVerifier(f);
@@ -140,6 +143,7 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
     platform,
     screen,
   }: Fixtures) => {
+    hostedOnly(platform, 'clipboard');
     await verifyModule({ app, device, platform, screen }, 'clipboard', MODULE_PATTERNS.clipboard);
   });
 
@@ -148,6 +152,7 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
   });
 
   test('all 20 first-party modules pass together via Run All', async ({ app, device, platform, screen }: Fixtures) => {
+    hostedOnly(platform, 'clipboard, keychain and store review');
     await openVerifier({ app, device, platform, screen });
     await screen.getByTestId('run-all').tap();
     await screen
