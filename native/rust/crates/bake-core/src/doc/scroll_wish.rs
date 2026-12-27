@@ -125,19 +125,18 @@ impl DocCore {
         (x.max(0.).min(max.0.abs()), y.max(0.).min(max.1))
     }
 
-    /// The host of a list reports its content after the commit that changes the rows. Until then the rows count with
-    /// the height that the app gave.
+    /// The host of a list reports its content after the commit that changes the rows or the edges. Until then the rows
+    /// count with the heights of its last report, and new ones with the height that the app gave.
     unsafe fn within_new_range(&self, node: *mut Node, x: f32, y: f32) -> (f32, f32) {
-        let mut to = self.within_scroll_range(node, x, y);
-        if (*node).effective_view_kind() == VIEW_KIND_LIST {
-            let (content, port) = (crate::node::list_estimate(&*node), (*node).applied.frame.unwrap_or_default());
-            if (*node).computed.list_horizontal {
-                to.0 = to.0.max(x.min(content - port.w));
-            } else {
-                to.1 = to.1.max(y.min(content - port.h));
-            }
+        if (*node).effective_view_kind() != VIEW_KIND_LIST {
+            return self.within_scroll_range(node, x, y);
         }
-        to
+        let (content, port) = (crate::node::list_estimate(&*node), (*node).applied.frame.unwrap_or_default());
+        if (*node).computed.list_horizontal {
+            (x.max(0.).min((content - port.w).max(0.)), 0.)
+        } else {
+            (0., y.max(0.).min((content - port.h).max(0.)))
+        }
     }
 }
 

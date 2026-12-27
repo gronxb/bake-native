@@ -56,7 +56,7 @@ impl DocCore {
             return;
         }
         if width.is_finite() && height.is_finite() {
-            (*list).list_content_extent = Some((width.max(0.0), height.max(0.0)));
+            crate::node::note_list_content(&mut *list, (width.max(0.0), height.max(0.0)));
         }
     }
 
