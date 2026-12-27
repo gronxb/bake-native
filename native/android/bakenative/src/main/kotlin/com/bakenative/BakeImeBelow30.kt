@@ -195,6 +195,7 @@ internal fun BakeNativeRootView.readImeBelow30(): Int {
     val state = imeState.below30
     state.question.sure()
     state.isInset = false
+    if (hostActivity()?.isInMultiWindowMode == true) return 0
     val view = imeOwnerBelow30() ?: return 0
     val insets = view.rootWindowInsets ?: return 0
     val window = view.rootView
