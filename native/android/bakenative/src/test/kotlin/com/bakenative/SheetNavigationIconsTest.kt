@@ -79,6 +79,7 @@ class SheetNavigationIconsTest {
     }
 
     private fun buttons(window: Window): String {
+        if (window !== host) window.decorView.viewTreeObserver.dispatchOnPreDraw()
         val dark = window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR != 0
         if (Build.VERSION.SDK_INT >= 30 && window !== host) {
             val bits = window.insetsController!!.systemBarsAppearance
@@ -183,11 +184,96 @@ class SheetNavigationIconsTest {
         assertEquals("opening finished", "dark", buttons(window))
         slide(100f)
         root.onAfterNativeMutation()
-        assertEquals("no settled surface", "white", buttons(window))
+        assertEquals("80 pixels of the sheet still cover the 48-pixel strip", "dark", buttons(window))
         slide(40f)
-        assertEquals("still moving", "white", buttons(window))
+        assertEquals("still covering", "dark", buttons(window))
         slide(0f)
         assertEquals("snap finished", "dark", buttons(window))
+    }
+
+    @Test
+    fun fadingOutRevealsTheLowerSurfaceWithoutACommit() {
+        val window = open(Color.WHITE, Color.WHITE)
+        val lower = BakeView(activity)
+        modal.addView(lower, 0)
+        lower.applyFrame(0, surface.top, modal.width, modal.height)
+        lower.applyVisual(Color.BLACK, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
+        root.onAfterNativeMutation()
+        assertEquals("white sheet", "dark", buttons(window))
+        root.host.setOpacityDirect(3L, 0f)
+        assertEquals("black lower surface", "white", buttons(window))
+    }
+
+    @Test
+    fun slidingOutRevealsTheHostWithoutACommit() {
+        val window = open(Color.BLACK, Color.WHITE)
+        assertEquals("white sheet", "dark", buttons(window))
+        slide(180f)
+        assertEquals("sheet is offscreen", "white", buttons(window))
+    }
+
+    @Test
+    fun slidingBackCoversTheStripBeforeTheTransformReachesIdentity() {
+        slide(180f)
+        val window = open(Color.BLACK, Color.WHITE)
+        assertEquals("offscreen", "white", buttons(window))
+        slide(132f)
+        assertEquals("exactly 48 pixels remain", "dark", buttons(window))
+    }
+
+    @Test
+    fun twentyDragFramesKeepContrastUntilTheEdgeCrossesTheStrip() {
+        val window = open(Color.BLACK, Color.WHITE)
+        var previous = buttons(window)
+        var changes = 0
+        fun frame(y: Float) {
+            slide(y)
+            val current = buttons(window)
+            if (previous != current) changes++
+            previous = current
+        }
+        repeat(20) { frame((it + 1) * 6f) }
+        assertEquals("still covering", 0, changes)
+        frame(133f)
+        assertEquals("47 pixels remain", 1, changes)
+        frame(140f)
+        assertEquals("still short", 1, changes)
+    }
+
+    private fun footer(color: Int): BakeView {
+        val child = BakeView(activity)
+        surface.addView(child)
+        child.applyFrame(0, surface.height - bar, surface.width, surface.height)
+        child.applyVisual(color, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
+        root.onAfterNativeMutation()
+        return child
+    }
+
+    @Test
+    fun aBlackFooterCoversItsWhiteParent() {
+        val window = open(Color.BLACK, Color.WHITE)
+        footer(Color.BLACK)
+        assertEquals("black footer", "white", buttons(window))
+        slide(1f)
+        assertEquals("footer moved with parent and no longer covers", "dark", buttons(window))
+    }
+
+    @Test
+    fun repaintingOnlyTheChildChangesContrast() {
+        val window = open(Color.BLACK, Color.WHITE)
+        val child = footer(Color.WHITE)
+        assertEquals("white footer", "dark", buttons(window))
+        child.applyVisual(Color.BLACK, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
+        root.onAfterNativeMutation()
+        assertEquals("black footer", "white", buttons(window))
+    }
+
+    @Test
+    fun aScaledSheetDoesNotSupplyTheStrip() {
+        val window = open(Color.BLACK, Color.WHITE)
+        assertEquals("full width", "dark", buttons(window))
+        root.host.setTransformDirect(3L, 0.5f, 0f, 0f, 1f, 0f, 0f, 50f, 50f)
+        assertEquals("scaled", "white", buttons(window))
     }
 
     @Test
