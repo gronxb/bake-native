@@ -23,6 +23,8 @@ private val pageColor = Color.rgb(207, 229, 241)
 /** The host sets its launch drawable before Android draws this activity. No bundle yet. */
 class LaunchProbeActivity : ImeTestActivity() {
     lateinit var root: BakeNativeRootView
+    internal lateinit var launchCapture: LaunchCapture
+        private set
 
     @Suppress("DEPRECATION")
     override fun onCreate(state: Bundle?) {
@@ -35,6 +37,7 @@ class LaunchProbeActivity : ImeTestActivity() {
             syncsHostWindowChrome = true
         }
         setContentView(root)
+        launchCapture = LaunchCapture(root)
     }
 
     override fun onDestroy() {
@@ -49,7 +52,7 @@ class FirstWindowDeviceTest {
     @Before fun checkApi() = w.requireWindowApi()
 
     /** Wait for a draw and a subsequent frame before capturing the real screen. */
-    private fun picture(view: View, check: (Bitmap) -> Unit) {
+    private fun picture(view: View, launch: LaunchProbeActivity? = null, check: (Bitmap) -> Unit) {
         val done = CountDownLatch(1)
         w.main {
             view.invalidate()
@@ -57,6 +60,7 @@ class FirstWindowDeviceTest {
         }
         assertTrue("SETUP: frame arrived", done.await(5, TimeUnit.SECONDS))
         w.instrumentation.waitForIdleSync()
+        if (launch != null) return launch.launchCapture.picture(w, launch.window, check)
         val screen = checkNotNull(w.instrumentation.uiAutomation.takeScreenshot())
         try { check(screen) } finally { screen.recycle() }
     }
@@ -64,7 +68,8 @@ class FirstWindowDeviceTest {
     @Suppress("DEPRECATION")
     @Test fun launchDrawableSurvivesUntilTheFirstPage() {
         w.task(LaunchProbeActivity::class.java) { host ->
-            val root = (host as LaunchProbeActivity).root
+            val probe = host as LaunchProbeActivity
+            val root = probe.root
             val window = host.window
             fun colors(stage: String, painted: Boolean) {
                 val page = if (painted) pageColor else launchColor
@@ -76,10 +81,11 @@ class FirstWindowDeviceTest {
                     listOf(Color.TRANSPARENT, Color.TRANSPARENT, launchColor, Color.DKGRAY, Color.BLACK)
                 assertEquals(stage, expected, state)
                 val box = w.main { root.afterRunFrame() }
-                picture(root) { screen -> assertEquals("$stage screen pixel at $box", page, screen.getPixel(box.centerX(), box.centerY())) }
+                picture(root, if (painted) null else probe) { screen -> assertEquals("$stage screen pixel at $box", page, screen.getPixel(box.centerX(), box.centerY())) }
             }
             colors("before bundle", false)
             w.main {
+                probe.launchCapture.remove()
                 val page = """
                     var box = __bn.create(0);
                     __bn.attr(box, "style", "width: 100%; height: 100%; background-color: #cfe5f1");
