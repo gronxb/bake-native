@@ -226,4 +226,50 @@ class LiftedPointerTest {
     @Test fun theCardGainsItsPressInTheChildsPointerDown() = checkCardStartsListening(true)
 
     @Test fun theCardGainsItsPressInTheChildsPointerUp() = checkCardStartsListening(false)
+
+    private fun checkLateRelay(duringDown: Boolean) {
+        mount(0)
+        host.setHandlers(row, 2L, 0)
+        val child = BakeView(activity)
+        badge.addView(child)
+        child.applyFrame(0, 0, badge.width, badge.height)
+        host.setHandlers(child, 4L, HANDLER_POINTER)
+        val listen = {
+            host.setHandlers(row, 2L, HANDLER_PRESS)
+            host.setHandlers(badge, 3L, relay)
+        }
+        if (duringDown) onDown = listen else onUp = listen
+        send(MotionEvent.ACTION_DOWN)
+        send(MotionEvent.ACTION_UP)
+        assertTrue("SETUP: the badge became a relay", host.handlerBinding(3L)?.relaysPress == true)
+        assertEquals(listOf("4 pointerdown", "4 pointerup"), events)
+        onDown = {}
+        onUp = {}
+        events.clear()
+        send(MotionEvent.ACTION_DOWN, start = 200L)
+        send(MotionEvent.ACTION_UP, start = 200L)
+        assertEquals(listOf("4 pointerdown", "4 pointerup", "3 press"), events)
+        assertEquals(listOf(-201.0), presses)
+    }
+
+    @Test fun aRelayAddedInPointerDownWaitsForTheNextTouch() = checkLateRelay(true)
+
+    @Test fun aRelayAddedInPointerUpWaitsForTheNextTouch() = checkLateRelay(false)
+
+    @Test fun aSwitchInsideALiftedBadgeSendsOnlyTheSwitchPress() {
+        mount(relay)
+        val control = BakeControlView(activity)
+        badge.addView(control)
+        control.applyControl(BakeControlView.KIND_TOGGLE, "", false, false, 0.0)
+        control.applyFrame(0, 0, badge.width, badge.height)
+        host.setHandlers(control, 4L, HANDLER_CHANGE)
+        val toggle = control.getChildAt(0) as android.widget.CompoundButton
+        assertFalse(toggle.isChecked)
+        send(MotionEvent.ACTION_DOWN, 30f)
+        send(MotionEvent.ACTION_UP, 30f)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(toggle.isChecked)
+        assertEquals(listOf("4 press", "4 input", "4 change"), events)
+        assertEquals(listOf(1.0), presses)
+    }
 }
