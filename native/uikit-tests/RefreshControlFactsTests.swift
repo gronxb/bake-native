@@ -99,6 +99,33 @@ final class RefreshControlFactsTests: XCTestCase {
     }
   }
 
+  /// `refreshing` goes false, and the scroller has no `onRefresh`: the host wants to end and drop the control in one go.
+  func testAControlThatLeavesRightAfterItsEndTakesItsRoomWithIt() async throws {
+    for (name, box, control) in try scrollers() {
+      try await begin(box, control)
+      XCTAssertEqual(box.contentInset.top, control.frame.height, accuracy: 0.5, "\(name), SETUP: it loads")
+      control.endRefreshing()
+      box.refreshControl = nil
+      try await settle(box) { box.contentInset.top == 0 && box.contentOffset.y == 0 }
+      XCTAssertEqual(box.contentInset.top, 0, accuracy: 0.5, "\(name): the inset after")
+      XCTAssertEqual(box.contentOffset.y, 0, accuracy: 0.5, "\(name): the content after")
+    }
+  }
+
+  /// `refreshing` goes true and false before UIKit has shown anything.
+  func testAnEndRightAfterTheBeginLeavesNoRoom() async throws {
+    for (name, box, control) in try scrollers() {
+      box.setContentOffset(CGPoint(x: 0, y: -control.frame.height), animated: false)
+      control.beginRefreshing()
+      XCTAssertTrue(control.isRefreshing, "\(name), SETUP: it began")
+      control.endRefreshing()
+      try await settle(box) { box.contentInset.top == 0 && box.contentOffset.y == 0 }
+      XCTAssertFalse(control.isRefreshing, name)
+      XCTAssertEqual(box.contentInset.top, 0, accuracy: 0.5, "\(name): the inset after")
+      XCTAssertEqual(box.contentOffset.y, 0, accuracy: 0.5, "\(name): the content after")
+    }
+  }
+
   /// A bar covers the top 96 of the box, and the app pads its content for that (`place` in cases.json). Moved bounds of
   /// the control are to draw the spinner 96 lower, and its room stays as high as before.
   func testMovedBoundsDrawTheSpinnerBelowABar() async throws {
