@@ -140,6 +140,10 @@ extension BakeUIKitHost {
     let flags = BakeEventFlagDecoder.decodeHandlerMask(mask)
     let key = ObjectIdentifier(view)
     let previous = viewToNode.updateValue(node, forKey: key)
+    if let previous, let binding = handlerBindings[previous], let relay = binding.pressRelay {
+      view.removeGestureRecognizer(relay)
+      binding.pressRelay = nil
+    }
     if let previous, previous != node { handlerBindings.removeValue(forKey: previous) }
     if !flags.hasAnyHandler {
       handlerBindings.removeValue(forKey: node)
@@ -153,7 +157,18 @@ extension BakeUIKitHost {
     }
 
     // 1. Press gesture (BakeView, BakeScrollView, BakeText, BakeImageView, BakeSvgView)
-    if let text = view as? BakeText, flags.wantsPress {
+    if mask & UInt32(BAKE_HOST_PRESS_RELAY) != 0 {
+      // A pressable view also uses its own gesture for accessibilityActivate(). A tap
+      // borrowed from a DOM ancestor is for touches only, even after a change of listener.
+      (view as? BakePressableView)?.setPressHandler(nil)
+      let relay = BakeNativeTapGesture { [weak self] _ in
+        self?.onDispatchEvent?(node, "press", 0, nil)
+      }
+      relay.cancelsTouchesInView = false
+      handlerBindings[node]?.pressRelay = relay
+      view.addGestureRecognizer(relay)
+      view.isUserInteractionEnabled = true
+    } else if let text = view as? BakeText, flags.wantsPress {
       text.setTextPressHandler { [weak self] gesture in
         guard let self else { return }
         var target = node

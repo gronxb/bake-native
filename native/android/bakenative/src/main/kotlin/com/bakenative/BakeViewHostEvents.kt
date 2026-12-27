@@ -176,14 +176,17 @@ private fun BakeViewHost.pointerViewAt(parent: ViewGroup, x: Float, y: Float): V
 internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) {
     // The root ScrollView owns scrolling and its listener. Never intercept its touches.
     if (view === rootViewProvider?.invoke()) return
+    val relay = hasHandlerFlag(mask, HOST_PRESS_RELAY)
     if (nodePtr != 0L) {
         val previous = viewNodePtrs[view]
         if (previous != null && previous != nodePtr) handlerBindings.remove(previous)
         nodeViews[nodePtr and BakeViewHost.NODE_KEY_MASK] = WeakReference(view)
         viewNodePtrs[view] = nodePtr
         if (mask == 0) handlerBindings.remove(nodePtr)
-        else if (previous != nodePtr || nodePtr !in handlerBindings) {
-            handlerBindings[nodePtr] = BakeViewHost.HandlerBinding(nodePtr)
+        else {
+            val current = if (previous == nodePtr) handlerBindings[nodePtr] else null
+            val binding = current ?: BakeViewHost.HandlerBinding(nodePtr).also { handlerBindings[nodePtr] = it }
+            binding.relaysPress = relay
         }
     }
     BakeTouchAction.set(view, mask)
@@ -192,7 +195,9 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
         view.scrollsForKeyboard = hasHandlerFlag(mask, HANDLER_KEYBOARD_SCROLL)
         view.scrollLocked = hasHandlerFlag(mask, HOST_SCROLL_HELD)
     }
-    val hasPress = hasHandlerFlag(mask, HANDLER_PRESS)
+    // A lifted view can receive a tap for a logical parent. Android's clickable flag would
+    // give that view a pressed look, a focus stop and an accessibility action of its own.
+    val hasPress = !relay && hasHandlerFlag(mask, HANDLER_PRESS)
     if (view !is BakeHeaderView && view !is BakeTabBarView && view !is BakeControlView) {
         if (hasPress) {
             view.isClickable = true
@@ -209,10 +214,15 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
     if (wantsPointer) pointerViews[view] = true else pointerViews.remove(view)
     if (wantsWheelHandler(mask)) wheelViews[view] = true else wheelViews.remove(view)
     val blocksScroll = blocksScrollHandler(mask)
-    val consumesTouch = touchListenerConsumesEvent(mask)
+    // Native editors and scrollers still need their own onTouchEvent.
+    val consumesTouch = if (relay) {
+        view !is BakeScroll && view !is BakeRecyclerList && view !is BakeTextInput &&
+            view !is BakeControlView && view !is BakeNativeCustomView
+    } else touchListenerConsumesEvent(mask)
     val trackPress = hasPress && view is BakeView
-    if (!consumesTouch && !trackPress) pointerTapTrackers.remove(view)
-    if (trackPress || wantsTouchListener(mask)) {
+    val tracksTap = relay || trackPress || consumesTouch
+    if (!tracksTap) pointerTapTrackers.remove(view)
+    if (tracksTap || wantsTouchListener(mask)) {
         view.setOnTouchListener { v, ev ->
             // A scroller took this touch for itself. The root sends its pointer events.
             if (stoppedScroll(ev)) return@setOnTouchListener false
@@ -224,17 +234,20 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
                         v.parent?.requestDisallowInterceptTouchEvent(false)
                 }
             }
-            val tap = (trackPress || consumesTouch) && trackTap(v, ev)
+            val tap = tracksTap && trackTap(v, ev)
             if (wantsPointer) {
                 dispatchPointerTouchEvent(v, ev, nodePtr)
             }
-            if (consumesTouch && tap && v.isAttachedToWindow && v.visibility == View.VISIBLE && !v.isClickable) {
-                val ancestor = findPressableAncestor(v)
-                if (ancestor != null && isLiftInsideViewOrAncestor(v, ancestor, ev.x, ev.y)) {
-                    ancestor.performClick()
-                }
+            if ((relay || consumesTouch) && tap && v.isAttachedToWindow && v.visibility == View.VISIBLE && !v.isClickable) {
+                finishTap(v, if (relay) v else findPressableAncestor(v), ev)
             }
             if (v is BakeScroll) {
+                // Even when its content fits and Android would drop the down, the box
+                // still needs the lift. Give the scroller each event exactly once.
+                if (relay && !v.boxPassesTouches) {
+                    v.onTouchEvent(ev)
+                    return@setOnTouchListener true
+                }
                 // It ends its drag and coasts with the lift, so it does not click by itself. Posted, as Android does, and
                 // dropped as there when a commit came first that took the box or its press away.
                 if (hasPress && tap) {
@@ -256,7 +269,18 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
         view.setOnTouchListener(null)
     }
 
-    bindViewSpecificHandlers(view, nodePtr, mask)
+    bindViewSpecificHandlers(view, nodePtr, if (relay) mask and (HANDLER_PRESS or HOST_PRESS_RELAY).inv() else mask)
+}
+
+private fun BakeViewHost.finishTap(view: View, target: View?, event: MotionEvent) {
+    if (target == null || !isLiftInsideViewOrAncestor(view, target, event.x, event.y)) return
+    if (target.isClickable) {
+        target.performClick()
+        return
+    }
+    // A pointerup can remove the binding before the click.
+    val binding = viewNodePtrs[target]?.let { handlerBinding(it) } ?: return
+    if (binding.relaysPress) onDispatchEvent(binding.nodePtr, "press", 0.0, null)
 }
 
 internal fun isLiftInsideViewOrAncestor(v: View, ancestor: View, localX: Float, localY: Float): Boolean {
@@ -278,6 +302,9 @@ internal fun BakeViewHost.findPressableAncestor(view: View): View? {
                 null
             }
         }
+        // A pointer-only descendant consumed the touch. Stop at the same binding that
+        // would have received the tap had that descendant left it to this view.
+        if (cur.isEnabled && viewNodePtrs[cur]?.let { handlerBinding(it) }?.relaysPress == true) return cur
         // Stop at modal boundary (after allowing a clickable BakeModalView itself above)
         // or once we leave BakeNative-managed views (e.g. Dialog FrameLayout / brownfield host).
         if (cur is BakeModalView) return null

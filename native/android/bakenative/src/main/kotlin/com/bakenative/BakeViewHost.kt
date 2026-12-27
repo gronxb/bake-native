@@ -70,7 +70,9 @@ class BakeViewHost(
     /** Views of `BakeNativeCustomViewRegistry.register(name) { … }`, until they are released. */
     internal val factoryPasses = java.util.IdentityHashMap<View, NativeViewPass>()
     // Each view/node binding has its own identity, even if a released address is reused.
-    internal class HandlerBinding(val nodePtr: Long)
+    internal class HandlerBinding(val nodePtr: Long) {
+        var relaysPress = false
+    }
     internal val handlerBindings = HashMap<Long, HandlerBinding>()
 
     /** A `<List>`'s slot (the list node's child `slotIndex`) now shows `row`. */

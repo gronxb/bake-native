@@ -130,6 +130,16 @@ fn contains_absolute(node: &Node) -> bool {
 /// lies outside `p` passes the overflow of `p`. A stacking context that is no containing block
 /// (`opacity`, `isolation`, `z-index` on a flex item) still holds, clips and scrolls all that is in it.
 pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> Option<*mut Node> {
+    lift_past(node, overlays, |_| {})
+}
+
+/// Visit just the ancestors skipped on the way to the paint parent. Discard the visits if
+/// there is no lift. Painting itself needs only the target, so its visitor compiles away.
+pub(crate) unsafe fn lift_past(
+    node: *const Node,
+    overlays: &OverlayStack,
+    mut skipped: impl FnMut(&Node),
+) -> Option<*mut Node> {
     let n = &*node;
     if !can_lift(n) || n.parent.is_null() {
         return None;
@@ -143,6 +153,7 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
             if (*p).removed || (*p).computed.is_hidden() || overlays.is_modal(p) {
                 return None;
             }
+            skipped(&*p);
             p = (*p).parent;
         }
         return (!p.is_null() && p != dom_parent).then_some(p);
@@ -171,6 +182,7 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
         if contains {
             absolute = style.position == POSITION_ABSOLUTE;
         }
+        skipped(&*p);
         p = (*p).parent;
     }
     None

@@ -65,6 +65,8 @@ impl<H: NativeHostConfig> Doc<H> {
         1
     }
 
+    /// Return the listeners missing from the native event path. The paint parent itself
+    /// still sees the touch. JavaScript bubbles from the lifted box through its DOM parents.
     pub(super) unsafe fn sync_lifted_frame(
         &mut self,
         node: *mut Node,
@@ -72,8 +74,9 @@ impl<H: NativeHostConfig> Doc<H> {
         emit_frame: Frame,
         exact_frame: Frame,
         stats: &mut CommitStats,
-    ) {
-        let lifted = crate::paint_order::lift_target(node, &self.overlays)
+    ) -> u32 {
+        let mut skipped = 0;
+        let lifted = crate::paint_order::lift_past(node, &self.overlays, |p| skipped |= p.handlers)
             .filter(|&target| !(*target).view.is_null())
             .map(|target| {
                 let to = self.snapped_origin(target);
@@ -104,6 +107,7 @@ impl<H: NativeHostConfig> Doc<H> {
             (*parent).paint_order_dirty = true;
         }
         self.sync_frame(node, emit_frame, exact_frame, frame_unknown || previous != lifted, stats);
+        if lifted.is_some() { skipped & (crate::style_keys::HANDLER_POINTER | HANDLER_PRESS) } else { 0 }
     }
 
     pub(super) unsafe fn sync_frame(

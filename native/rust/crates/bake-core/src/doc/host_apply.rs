@@ -298,9 +298,11 @@ impl<H: NativeHostConfig> Doc<H> {
             old.w != emit_frame.w || old.h != emit_frame.h
         }) || (*node).paint_ring.0.is_nan();
         (*node).applied.place = my_place;
-        if !(*node).is_root {
-            self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);
-        }
+        let relay = if (*node).is_root {
+            0
+        } else {
+            self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats)
+        };
 
         if !self.motion.animations.is_empty() && (layout_ran || dirty & DIRTY_STYLE != 0) {
             self.motion.apply_initial_paint(&mut *node);
@@ -493,6 +495,14 @@ impl<H: NativeHostConfig> Doc<H> {
             let mut eff_handlers = (*node).handlers | (*node).computed.touch_action_handler_bits();
             if let Some(p) = &(*node).paragraph {
                 eff_handlers |= p.handlers;
+            }
+            // Only the host needs this route. Focus, accessibility and the first-screen
+            // snapshot all use the original listeners. A view keeps its own press action.
+            if relay != 0 {
+                if relay & !eff_handlers & HANDLER_PRESS != 0 {
+                    eff_handlers |= crate::style_keys::HOST_PRESS_RELAY;
+                }
+                eff_handlers |= relay;
             }
             if vk == VIEW_KIND_SCROLL && matches!((*node).computed.inherited.pointer_events, 1 | 2) {
                 eff_handlers |= crate::style_keys::HANDLER_SCROLL_BOX_NONE;

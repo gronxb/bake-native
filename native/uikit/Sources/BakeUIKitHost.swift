@@ -62,6 +62,7 @@ final class BakeUIKitHost {
   // Retaining a binding across boot distinguishes a reused address from the original target.
   final class HandlerBinding {
     let node: OpaquePointer
+    var pressRelay: BakeNativeTapGesture?
     init(_ node: OpaquePointer) { self.node = node }
   }
 

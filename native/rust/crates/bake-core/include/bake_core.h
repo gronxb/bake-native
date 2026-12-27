@@ -92,6 +92,8 @@ typedef struct bake_node bake_node;
 #define BAKE_HANDLER_BUTTON            (1u << 23)
 /* In the mask of set_handlers only: a scroll view that no finger moves */
 #define BAKE_HOST_SCROLL_HELD          (1u << 24)
+/* In set_handlers only. Forward the touch without adding an accessibility action. */
+#define BAKE_HOST_PRESS_RELAY          (1u << 25)
 
 /* List behavior flags (StyleKey::ListFlags bitmask) */
 #define BAKE_LIST_FLAG_DYNAMIC_HEIGHT  (1u << 0)
