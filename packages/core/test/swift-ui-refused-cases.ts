@@ -119,7 +119,7 @@ export function refusedValueCases(renderer: any, App: unknown) {
     expect(heard).toEqual([tapped]);
     const trees = page.trees();
     expect(trees.map((t) => [t.host, t.tree.answered])).toEqual([[0, 1]]);
-    expect(find(trees[0].tree, kind)!.props[key] ?? null).toBe(said);
+    expect(find(trees[0].tree, kind)!.props[key]).toBe(said);
     page.close();
   });
 
@@ -201,11 +201,24 @@ export function refusedValueCases(renderer: any, App: unknown) {
     page.close();
   });
 
-  test('a Toggle without isOn is off, and goes back to off', async () => {
-    const page = await mount({});
-    page.tap('toggle', 'isOn', true, 1);
+  test.each([
+    ['toggle', 'isOn', true, { isOn: false }],
+    ['picker', 'selection', 'date', { selection: 'name' }],
+  ])('%s without %s keeps its own value, until the app gives one', async (kind, key, tapped, given) => {
+    const page = await mount({ isOn: true, selection: 'name', [key]: undefined });
+    page.tap(kind, key, tapped, 1);
     await settle();
-    expect(page.trees().map((t) => [t.tree.answered, find(t.tree, 'toggle')!.props.isOn])).toEqual([[1, false]]);
+    expect(page.trees()).toEqual([]);
+    page.set({ note: 'later' });
+    await settle();
+    const later = page.trees();
+    expect(later.map((t) => t.tree.answered)).toEqual([1]);
+    expect(key in find(later[0].tree, kind)!.props).toBe(false);
+    page.set(given);
+    await settle();
+    expect(page.trees().map((t) => [t.tree.answered, find(t.tree, kind)!.props])).toEqual([
+      [1, expect.objectContaining(given)],
+    ]);
     page.close();
   });
 

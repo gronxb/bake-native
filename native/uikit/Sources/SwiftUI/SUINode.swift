@@ -95,6 +95,13 @@ package struct SUINode: Codable, Equatable, Identifiable, Sendable {
     }
   }
 
+  /// The node with this id: this one, or one below it.
+  func node(_ id: Int) -> SUINode? {
+    if id == self.id { return self }
+    for child in children { if let found = child.node(id) { return found } }
+    return nil
+  }
+
   package var modifiers: [SUIValue] { props["modifiers"]?.array ?? [] }
   package subscript(_ key: String) -> SUIValue? { props[key] }
   package func string(_ key: String) -> String? { props[key]?.string }

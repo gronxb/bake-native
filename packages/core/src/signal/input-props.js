@@ -1,5 +1,5 @@
 import { CUSTOM_TYPE, TAG_ID } from './tags.js';
-import { sendSwiftUiTree } from './swift-ui.js';
+import { givesSwiftUiProp, sendSwiftUiTree } from './swift-ui.js';
 
 export function isTextFieldRec(rec) {
   return rec.kind === TAG_ID.TextInput;
@@ -105,14 +105,15 @@ const SWIFT_UI_VALUES = { isonchange: 'isOn', selectionchange: 'selection' };
 
 /**
  * Controlled SwiftUI controls: after the listeners of a value change have run, a value that `props` does not have goes
- * back. No commit sends the host an equal tree, so it gets one here, unless a commit of a listener has told it already.
+ * back. A value that the app does not give belongs to the control. No commit sends the host an equal tree, so it gets
+ * one here, unless a commit of a listener has told it already.
  */
 export function restoreControlledSwiftUi(bn, host, target, eventPayload, scheduleDirectCommit) {
   const key = SWIFT_UI_VALUES[String(eventPayload?.event).toLowerCase()];
   if (!key || host.swiftUiTold || target.subtreeRoot !== host || !host.handle || typeof bn.customPayload !== 'function')
     return;
   const controlled = target.props?.[key];
-  if (controlled === undefined || controlled === eventPayload.payload?.[key]) return;
+  if (!givesSwiftUiProp(target.type, key, controlled) || controlled === eventPayload.payload?.[key]) return;
   // A host of version 0.13.0 sends no number. It skips a tree that is equal to the last one, so each needs a new one.
   if (!(eventPayload.change > 0)) host.swiftUiAnswered = (host.swiftUiAnswered ?? 0) + 1;
   sendSwiftUiTree(bn, host);

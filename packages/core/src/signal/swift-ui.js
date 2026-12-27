@@ -98,7 +98,12 @@ export function dispatchSwiftUiEvent(host, suiTarget, parsedPayload, root, eleme
   return (handledSui ? 1 : 0) | (prevented ? 2 : 0);
 }
 
-function serializeSwiftUiProps(props) {
+/** Whether the app gives a prop: one that is left out belongs to the control. `selection: null` of a `Picker` is no choice. */
+export function givesSwiftUiProp(type, key, value) {
+  return value === null ? type === 'swiftui-picker' && key === 'selection' : value !== undefined;
+}
+
+function serializeSwiftUiProps(type, props) {
   const out = {};
   if (!props) return out;
   for (const k in props) {
@@ -106,7 +111,7 @@ function serializeSwiftUiProps(props) {
       continue;
     }
     const v = props[k];
-    if (v === undefined || v === null || typeof v === 'function' || typeof v === 'symbol') continue;
+    if (!givesSwiftUiProp(type, k, v) || typeof v === 'function' || typeof v === 'symbol') continue;
     out[k] = v;
   }
   return out;
@@ -118,7 +123,7 @@ function isExplicitFixedDim(entry) {
 
 function serializeSwiftUiNode(rec) {
   const kind = rec.type.startsWith('swiftui-') ? rec.type.slice(8) : rec.type;
-  const props = serializeSwiftUiProps(rec.props);
+  const props = serializeSwiftUiProps(rec.type, rec.props);
   if (kind === 'bakeview') {
     const contentChild = rec.children.length === 1 && rec.children[0].type !== '#text' ? rec.children[0] : null;
     if (
