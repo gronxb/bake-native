@@ -477,14 +477,14 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
 
     private fun syncGroupAlphaAfterAlphaChange() {
-        updateGroupAlpha(BakeAlphaLogic.effectiveAlphaByte(alpha, BakeAndroid9Calls.transitionAlpha(this).also { BakeBenchCounts.opacity++ }))
+        updateGroupAlpha(BakeAlphaLogic.effectiveAlphaByte(alpha, this.transitionAlpha.also { BakeBenchCounts.opacity++ }))
     }
 
     // Hardware View.draw sends 255 to clear its drawing alpha after recording, even
     // for translucent views. Keep the effective alpha for the next recording because
     // Android calls setDisplayListProperties only after draw(Canvas) has finished.
     override fun onSetAlpha(alpha: Int): Boolean = updateGroupAlpha(
-        if (alpha == 255) (this.alpha * BakeAndroid9Calls.transitionAlpha(this).also { BakeBenchCounts.opacity++ } * 255f).toInt() else alpha,
+        if (alpha == 255) (this.alpha * this.transitionAlpha.also { BakeBenchCounts.opacity++ } * 255f).toInt() else alpha,
     )
 
     // Android can omit the effective alpha callback when a transition ends at 1.
@@ -495,7 +495,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
 
     override fun setTransitionAlpha(alpha: Float) {
         BakeBenchCounts.opacity++
-        BakeAndroid9Calls.superSetTransitionAlpha(this, alpha) { super.setTransitionAlpha(alpha) }
+        super.setTransitionAlpha(alpha)
         syncGroupAlphaAfterAlphaChange()
     }
 
