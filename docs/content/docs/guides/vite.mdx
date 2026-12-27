@@ -93,7 +93,7 @@ This table is for the next release. In version 0.13.0, native targets take the f
 | iOS, Android, macOS, Windows | The one for `bake-native`, then the one for `react-native`, then the default one |
 | Web | The one for browsers, then the default one |
 
-If any `react-native` file of a package needs React Native, your app gets the default files for the whole package.
+If any `react-native` file of a package needs React Native, your app skips all `react-native` files of that package.
 
 A file for browsers may need a page with a `document`, so native targets skip it.
 When your app gets the default file instead, the build says so once per package for each native target:

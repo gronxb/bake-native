@@ -6,6 +6,7 @@ mod fixed_box;
 mod flex_text;
 mod grid;
 mod measure;
+mod page_root;
 mod replaced;
 mod style_map;
 
@@ -29,6 +30,7 @@ use crate::tags::{
 };
 
 pub(crate) use measure::LayoutEnv;
+pub(crate) use page_root::{PageStyles, PlacedFrom, holder as page_holder};
 pub(crate) use replaced::{replaced_size, use_natural_ratio};
 pub use measure::{MeasureWidth, HEADER_HEIGHT, LARGE_HEADER_HEIGHT};
 
@@ -74,6 +76,7 @@ pub struct TaffyLayout {
     pub(crate) rooms: fixed_box::Rooms,
     env: LayoutEnv,
     grid: DeviceGrid,
+    page: Option<page_root::PageBoxes>,
 }
 
 impl Default for TaffyLayout {
@@ -93,6 +96,7 @@ impl TaffyLayout {
             rooms: Default::default(),
             env: LayoutEnv::default(),
             grid: DeviceGrid::ONE,
+            page: None,
             runs: 0,
             #[cfg(test)]
             child_writes: 0,
@@ -131,13 +135,6 @@ impl TaffyLayout {
     /// Synthetic layout wrappers have no document node.
     pub fn node_context(&self, id: LayoutNodeId) -> Option<*mut Node> {
         self.tree.get_node_context(id).copied().filter(|ptr| !ptr.is_null())
-    }
-
-    pub fn content_height(&self, id: LayoutNodeId) -> f32 {
-        self.tree
-            .layout(id)
-            .map(|l| self.grid.css(l.scrollable_overflow_rect.bottom().max(0.0)))
-            .unwrap_or(0.0)
     }
 
     /// The box's `scrollWidth` / `scrollHeight` (its client size plus the reachable scroll range,
@@ -325,6 +322,7 @@ impl LayoutEngine for TaffyLayout {
 
     fn remove(&mut self, id: LayoutNodeId) {
         self.rooms.forget();
+        self.remove_page(id);
         let _ = self.tree.remove(id);
     }
 
@@ -385,7 +383,7 @@ impl LayoutEngine for TaffyLayout {
                                 let parent_ts = to_taffy_style(
                                     &(*layout_parent).computed,
                                     (*layout_parent).css_computed.as_deref(),
-                                    (*layout_parent).is_root,
+                                    false,
                                     false,
                                     w,
                                     h,
@@ -424,7 +422,7 @@ impl LayoutEngine for TaffyLayout {
             self.child_writes += 1;
         }
         self.rooms.forget();
-        let _ = self.tree.set_children(id, children);
+        let _ = self.tree.set_children(self.child_box(id), children);
     }
 
     fn mark_dirty(&mut self, id: LayoutNodeId) {

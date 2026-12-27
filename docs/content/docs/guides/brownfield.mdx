@@ -267,6 +267,8 @@ In Compose, store the reported height in dp and apply it with `Modifier.height`.
 
 Let the parent scroll. Avoid viewport-relative heights, fixed positioning and scroll listeners inside the card.
 
+With `fitsContent`, the page is as high as its content, so `height`, `min-height` and `max-height` on `html`, `body` and `#root` have no effect. Set a height in `px` on a view inside the card instead.
+
 ## Set the Android keyboard mode [#android-keyboard]
 
 <Availability scope="core" targets="android" />
