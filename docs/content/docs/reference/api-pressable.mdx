@@ -104,7 +104,7 @@ export function App() @{
   },
   onPressIn: {
     type: '(event) => void',
-    description: 'Runs when the button starts to look pressed: at once, or 100 ms after a touch in content that can scroll on iOS and Android. A quicker tap runs it at the lift. In version 0.13.0, it never waits, and a right click runs it too, on the web also a middle click. From the next release, only the main button starts a press.',
+    description: 'Runs when the button starts to look pressed: at once, or 100 ms after a touch in content that can scroll on iOS and Android. A quicker tap runs it at the lift. In version 0.13.0, it never waits, and a right click runs it too, on the web and Android also a middle click. From the next release, only a finger or the main mouse button starts a press.',
   },
   onPressOut: {
     type: '(event) => void',
