@@ -274,6 +274,55 @@ fn a_long_number_sticks_out_whatever_the_page_knows_of_its_digits() {
     }
 }
 
+/// Android cuts a font size to 1/64 px. A word is measured at 64 times its size, where this is nearly nothing, and the
+/// characters of a number at their own size, where it is not. The second word has no digit: a host that adds up its letters
+/// in `f32` gets a little more than letters times size.
+#[test]
+fn a_word_sticks_out_however_its_host_rounds_the_size_and_the_sum() {
+    fn cut(size: f32, steps: f32) -> f32 {
+        (size * steps).floor() / steps
+    }
+    fn letter(c: char, size: f32, steps: f32) -> f32 {
+        match c {
+            '0'..='9' => cut(size, steps) / 2.,
+            'W' => 8.,
+            _ => size,
+        }
+    }
+    unsafe extern "C" fn measure(
+        _: *mut c_void, text: *const u8, len: usize, size: f32, _: u16, _: u8, max_w: f32, w: *mut f32, h: *mut f32,
+    ) {
+        unsafe {
+            let text = std::str::from_utf8(std::slice::from_raw_parts(text, len)).unwrap();
+            let whole = text.chars().fold(0_f32, |sum, c| sum + letter(c, size, 64. * 64.));
+            *w = whole.min(max_w);
+            *h = 22. * (whole / max_w).ceil().max(1.);
+        }
+    }
+    for (word, dpr, style) in [
+        // 160.146px, and 160px from the table.
+        ("1".repeat(20), 1., "width: 160.109375px; font-size: 16.0146484375px"),
+        // 3892.075px, and 465 x 8.37px are 3892.050px.
+        ("M".repeat(465), 1.5, "width: 3892.0625px; font-size: 8.37px"),
+    ] {
+        for old in [None, Some("1"), Some("a")] {
+            unsafe {
+                let mut doc = screen(true);
+                doc.dpr = dpr;
+                doc.hooks_mut().measure_text = Some(measure);
+                doc.run_advances =
+                    Some(|_, text, size, _, _, _, _| Some(text.chars().map(|c| letter(c, size, 64.)).collect()));
+                let node = add(&mut doc, "box", old.unwrap_or(&word));
+                doc.set_attr(node, "style", Some(&format!("flex-shrink: 0; overflow: hidden; {style}")));
+                doc.commit(390., 844.);
+                doc.set_text(node, &word);
+                doc.commit(390., 844.);
+                assert!(by_core(node), "{} letters after {old:?}", word.len());
+            }
+        }
+    }
+}
+
 /// A font with kerning, in em: a "1" is narrower before "," or ".", and wider before "7".
 fn kerned(text: &str) -> Vec<f32> {
     let chars: Vec<char> = text.chars().collect();

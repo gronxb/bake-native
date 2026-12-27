@@ -138,6 +138,49 @@ fn another_width_of_the_box_gives_the_lines_of_a_new_page() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// At 96px "WWWW", 80px wide, surely fits, so it is no part of the answer there. Back at 50px it counts again, also when the
+/// layout still has its answer for that width.
+#[test]
+fn a_box_that_was_wider_for_a_moment_has_the_lines_of_a_new_page() {
+    const WORDS: &str = "WWWW lllllll WWWW lllllll";
+    /// The text in a box of `width`, its own or the one of its parent, and the node that has the width.
+    unsafe fn at(own: bool, more: &str, width: u32) -> (Box<Doc>, *mut Node, *mut Node) {
+        let (mut doc, text) = page(more, WORDS);
+        if own {
+            doc.set_attr(text, "style", Some(&format!("{FONT}; {more}; width: {width}px")));
+            doc.commit(390., 844.);
+            return (doc, text, text);
+        }
+        let parent = doc.create_node(Tag::View);
+        doc.set_attr(parent, "style", Some(&format!("width: {width}px")));
+        doc.insert_node(doc.root, parent, null_mut());
+        doc.insert_node(parent, text, null_mut());
+        doc.commit(390., 844.);
+        (doc, parent, text)
+    }
+    let mut wrong = Vec::new();
+    for own in [true, false] {
+        for more in ["overflow: hidden", "height: 20px; overflow: hidden"] {
+            unsafe {
+                let (mut doc, sized, text) = at(own, more, 50);
+                for (step, width) in [50, 96, 50, 96, 50].into_iter().enumerate() {
+                    if step > 0 {
+                        let style = if own { format!("{FONT}; {more}; width: {width}px") } else { format!("width: {width}px") };
+                        doc.set_attr(sized, "style", Some(&style));
+                        doc.commit(390., 844.);
+                    }
+                    let (_new, _, new_text) = at(own, more, width);
+                    if pieces(text) != pieces(new_text) || pieces(text).is_empty() != (width == 96) {
+                        let (seen, want) = (pieces(text), pieces(new_text));
+                        wrong.push(format!("own width {own}, {more}, step {step}, {width}px: {seen:?}, a new page {want:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// The second text with a number learns its characters, all at once for the same price.
 #[test]
 fn a_price_that_is_there_twenty_times_is_one_question() {
