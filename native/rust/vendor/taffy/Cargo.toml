@@ -57,7 +57,7 @@ rustdoc-args = [
 
 [features]
 alloc = []
-block_layout = []
+block_layout = ["dep:smallvec"]
 calc = []
 content_size = []
 debug = ["std"]

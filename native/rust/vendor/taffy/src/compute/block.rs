@@ -12,7 +12,6 @@ use crate::tree::{
 use crate::tree::{Baselines, CollapsibleMarginSet, Layout, LayoutInput, LayoutOutput, RunMode, SizingMode};
 use crate::util::MaybeMath;
 use crate::util::debug::debug_log;
-use crate::util::sys::Vec;
 use crate::util::sys::f32_max;
 use crate::util::{MaybeResolve, ResolveOrZero};
 use crate::{
@@ -937,13 +936,16 @@ fn compute_inner(
     output
 }
 
-/// Create a `Vec` of `BlockItem` structs where each item in the `Vec` represents a child of the current node
+/// The items of a block. Bake patch 21: a block with one child lists it without an allocation.
+type BlockItems = smallvec::SmallVec<[BlockItem; 1]>;
+
+/// Create a list of `BlockItem` structs where each item represents a child of the current node
 #[inline]
 fn generate_item_list(
     tree: &impl LayoutBlockContainer,
     node: NodeId,
     node_inner_size: Size<Option<f32>>,
-) -> Vec<BlockItem> {
+) -> BlockItems {
     tree.child_ids(node)
         .map(|child_node_id| (child_node_id, tree.get_block_child_style(child_node_id)))
         .filter(|(_, style)| style.box_generation_mode() != BoxGenerationMode::None)

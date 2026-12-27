@@ -441,3 +441,14 @@ content lets the row shrink to its parent's 90px width and squeezes the label to
 
 Drop this change when upstream sizing preserves the 100px row and 60px label without it.
 Verify both the WPT layout suite and the Chromium layout differential before removal.
+
+## 21. A block with one child lists it without an allocation
+
+In [`src/compute/block.rs`](src/compute/block.rs), `generate_item_list` returns a
+`SmallVec<[BlockItem; 1]>` instead of a `Vec`. The `block_layout` feature needs `smallvec` for it,
+which the `grid` feature has brought in already.
+
+**Why.** The page of an app is a chain of such blocks: the window, `html` and `body`. Each took one
+heap allocation in every layout, so three in every commit that runs one.
+
+**Verification.** `bake-core` `tests/page_root_allocations.rs`.

@@ -50,7 +50,7 @@ default = [
 #! ### Algorithms
 
 ## Enables the Block layout algorithm. See [`compute_block_layout`](crate::compute_block_layout).
-block_layout = []
+block_layout = ["dep:smallvec"]
 ## Enables the Float layout algorithm. This is a sub-feature of block layout.
 float_layout = []
 ## Enables the Flexbox layout algorithm. See [`compute_flexbox_layout`](crate::compute_flexbox_layout).
