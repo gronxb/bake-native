@@ -54,7 +54,7 @@ export function BakeNativeTextWeb(props) @{
   <span
     ref={ref}
     class={cls}
-    style={lineClampStyle(octaneStyle(props.style), props.numberOfLines, false, host.hidden)}
+    style={lineClampStyle(octaneStyle(props.style), props.numberOfLines)}
     {...host}
   >{props.children}</span>
 }

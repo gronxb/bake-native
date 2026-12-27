@@ -345,7 +345,7 @@ function useTextElement(props, writer) {
   if (host.role == null && /^[1-6]$/.test(host['aria-level'])) host.role = 'heading';
   if (written) host.ref = viewRefCallback(ref);
   applyPress(host, props.onPress);
-  host.style = lineClampStyle(host.style, props.numberOfLines, false, host.hidden);
+  host.style = lineClampStyle(host.style, props.numberOfLines);
   const child = props.children;
   return createElement(
     textTag,

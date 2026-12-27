@@ -338,7 +338,7 @@ export interface CustomViewEvent<Detail = unknown> {
   readonly nativeEvent: unknown;
 }
 
-export interface CustomViewProps extends ViewProps {
+export interface CustomViewProps extends Omit<ViewProps, 'hidden'> {
   customTypeId?: number | string;
   customPayload?: unknown;
   onCustomEvent?: (event: CustomViewEvent) => void;
@@ -360,7 +360,7 @@ export interface DefineCustomViewSpec<Props extends ViewProps = ViewProps> {
   readonly serializePayload?: (props: Props) => unknown;
   /** Handle typed native events emitted by `onCustomEvent` / `setCustomEventEmitter`. */
   readonly onEvent?: (event: CustomViewEvent<Record<string, unknown> | null>, props: Props) => void;
-  /** Render the web implementation when running on `web`. It gets every prop: put `hidden` on its element. */
+  /** Render the web implementation when running on `web`. */
   readonly renderWeb?: (props: Props, ref: unknown) => ReactElement | string | null;
 }
 

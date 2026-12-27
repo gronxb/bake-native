@@ -72,7 +72,8 @@ export function Text(p) {
         letterSpacing: px(t.letterSpacing),
         lineHeight: lineHeight(t),
         textAlign: t.textAlign,
-        ...(lines > 1 && lineClampStyle(undefined, lines, false, p.hidden)),
+        // An inline `display` would show a hidden text.
+        ...(lines > 1 && !p.hidden && lineClampStyle(undefined, lines)),
         ...p.style,
       },
     },

@@ -589,15 +589,8 @@ export function Chart(props) @{
   }
 }
 
-/** An inline `display` of ours would show a hidden view. */
-function webViewDefaults(hidden) {
-  if (!hiddenAttribute(hidden)) return WEB_VIEW_DEFAULTS;
-  const { display: _, ...rest } = WEB_VIEW_DEFAULTS;
-  return rest;
-}
-
 export function CustomView(props) @{
-  const style = octaneStyle(props.style, WEB ? webViewDefaults(props.hidden) : undefined);
+  const style = octaneStyle(props.style, WEB ? WEB_VIEW_DEFAULTS : undefined);
   const cls = props.class ?? props.className;
   @if (WEB) {
     <div
@@ -606,7 +599,7 @@ export function CustomView(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+      {...extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
     >{props.children}</div>
   } @else {
     <bake-custom
@@ -615,7 +608,7 @@ export function CustomView(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      data-bake-attrs={hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
       customTypeId={props.customTypeId}
       customPayload={props.customPayload}
       points={props.points}
@@ -637,7 +630,7 @@ export function defineCustomView(spec) {
         <>{spec.renderWeb(props, props.ref)}</>
       } @else {
         <CustomView
-          {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+          {...extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
           accessibilityRole={props.accessibilityRole ?? props.role}
           style={props.style}
           class={props.class ?? props.className}
@@ -648,7 +641,7 @@ export function defineCustomView(spec) {
     } @else {
       const { customPayload, onCustomEvent } = bindings(props);
       <CustomView
-        {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+        {...extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
         accessibilityRole={props.accessibilityRole ?? props.role}
         style={props.style}
         class={props.class ?? props.className}

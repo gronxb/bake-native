@@ -1,5 +1,4 @@
-import { boxRole, hiddenAttribute, hiddenValueError, mapRole } from '@bake-native/core/host';
-import { checked } from './checked.js';
+import { boxRole, hiddenAttribute, mapRole } from '@bake-native/core/host';
 
 export const hostEvents = [
   'onPointerDown',
@@ -58,10 +57,7 @@ export function applyA11yProps(host, props, standard = false, box = standard) {
 
 /** The sheet of the target hides the element. */
 export function applyHidden(host, props) {
-  if (props.hidden == null) return;
-  const refused = checked ? hiddenValueError(props.hidden) : undefined;
-  if (refused) throw new Error(refused);
-  if (hiddenAttribute(props.hidden)) host.hidden = true;
+  if (props.hidden != null && hiddenAttribute(props.hidden)) host.hidden = true;
 }
 
 export function applyHostProps(host, props) {

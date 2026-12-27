@@ -393,7 +393,6 @@ export const CustomView = forwardRef(function CustomView(props, ref) {
   const isNative = useNativeHost();
   const tag = isNative ? 'bake-custom' : 'div';
   const hostProps = buildHostProps('View', customKind, props, ref, { marker: !isNative && 'bake-view' });
-  applyHidden(hostProps, props);
   if (isNative) {
     return createElement(tag, { ...props, ...hostProps });
   }
@@ -422,7 +421,6 @@ export function defineCustomView(spec) {
       style: props.style,
       className: props.className ?? props.class,
       accessible: props.accessible,
-      hidden: props.hidden,
       onLayout: props.onLayout,
       customTypeId: resolvedTypeId,
       ...bindings(props),
