@@ -42,7 +42,7 @@ Edit files outside `native/greeter/generated/`, which holds the three native con
 
 In a separate iOS or Android host, compile the generated contract and the implementation together. Call `root.registerModule(GreeterModule())` before loading the bundle.
 
-[`bake package`](/docs/reference/cli#packaging) leaves this code to the host, but `bake release check` counts the module as present.
+If the host uses a package from `bake package ios`, `android` or `spm`, [register the module in `configure`](/docs/guides/binary-distribution#register-modules).
 
 ## Change a method and regenerate [#change-a-method]
 

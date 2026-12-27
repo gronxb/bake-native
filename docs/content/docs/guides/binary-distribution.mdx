@@ -59,9 +59,7 @@ struct Cart: View {
 Use `CheckoutView(fitsContent: true)` for a card inside a scroll view.
 
 <Callout type="warn" title="Does the feature use custom native views?">
-  The standard iOS feature package cannot include these views yet.
-  Use [direct integration](/docs/guides/ios) or build a Swift package with `--embed-runtime` from a BakeNative checkout.
-  Link only one copy of the runtime in your app.
+  An iOS package cannot include the views in `native/views` yet. Use [direct integration](/docs/guides/ios).
 </Callout>
 
 </Tab>
@@ -106,6 +104,42 @@ override fun onDestroy() {
 
 Open the host app and navigate to Checkout. It should work with the development server stopped.
 Keep the shipped package for [update compatibility checks](/docs/guides/updates).
+
+## Register native modules in the host [#register-modules]
+
+If the feature has its own modules in `native/<name>`, the package does not include their Swift or Kotlin code, unless it compiles it in.
+On iOS it does so for the folder that `modules` names in `bakenative.package`.
+
+The host team compiles each other module together with its [generated contract](/docs/reference/native-module-specs#generate-a-contract).
+Then it registers the module in `configure`, which runs before the bundle loads:
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+```swift
+CheckoutView(configure: { root in
+  root.registerModule(GreeterModule()) // [!code ++]
+})
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin
+root = Checkout.mount(container) { view ->
+    view.registerModule(GreeterModule()) // [!code ++]
+}
+```
+
+Here `container` is a `ViewGroup` in your layout. `mount` replaces `createView`.
+
+</Tab>
+</Tabs>
+
+Register every module before you ship the host, because an update cannot add it.
+For an `ios` or `android` package, `bake release check` counts these modules as present. It can pass although the host has no such module.
+
+From the next release, the command names these modules in a warning. Version 0.13.0 leaves them out without a message.
 
 ## Find the Android runtime [#android-aar]
 

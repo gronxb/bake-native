@@ -100,7 +100,7 @@ export default defineConfig({
 });
 ```
 
-From the next release, every native module and view you add is in the app, called or not. Declare the permissions of all of them: an over-the-air update can call them later, but it cannot add a permission. Version 0.13.0 has only the ones your code uses.
+From the next release, every native module and view you add is in the app, called or not. Declare the permissions of all of them: an over-the-air update can call them later, but it cannot add a permission. Version 0.13.0 includes only the modules and views your code uses.
 
 A reason string supplies the iOS usage description and selects the default Android permissions.
 
@@ -130,11 +130,11 @@ Android names below omit the `android.permission.` prefix. Use the full name in 
 
 ### Check the prompt
 
-Request access at runtime where required. A missing declaration for a module your code calls is the build error `permission-missing`.
+Request access at runtime where required. In every version, calling a protected method, or showing a protected view, without its permission is the build error `permission-missing`.
 
-From the next release, iOS builds also stop for an installed module that your code does not call. Android builds warn. Version 0.13.0 does not check such a module.
+From the next release, an iOS build also stops when an installed module or view has a protected part your code does not use. An example is recording in an app that only plays audio. An Android build warns.
 
-If your app will never ask, set the permission to `false`, for example `microphone: false` for playback only.
+Version 0.13.0 does not check unused parts. If your app never uses that part, set the permission to `false`, for example `microphone: false`.
 
 For example, [add a scanner](/docs/modules/views#camera-view) with `requestPermission={true}` and rebuild.
 On an iPhone that hasn't granted or denied access, open the scanner and look for **Scan a receipt.** in the prompt.
