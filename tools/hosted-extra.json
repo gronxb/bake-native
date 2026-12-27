@@ -1,0 +1,58 @@
+{
+  "placeholder-red": {
+    "commit": "0b475d7ba059dd39f61a91af0de0b0d746dc87ad",
+    "rust": true,
+    "only": ["PlaceholderFitTests"],
+    "expected": {
+      "PlaceholderFitTests/testAChangedDirectionAloneMovesTheCut": {
+        "failed": [178, 179]
+      },
+      "PlaceholderFitTests/testAChangedPlaceholderIsDrawnAgain": "passed",
+      "PlaceholderFitTests/testAPlaceholderThatFitsIsDrawnAsBefore": "passed",
+      "PlaceholderFitTests/testAPlaceholderThatIsTooWideKeepsItsSizeAndIsCut": {
+        "failed": [123]
+      },
+      "PlaceholderFitTests/testARightToLeftPlaceholderIsCutAtItsLeft": {
+        "failed": [127]
+      },
+      "PlaceholderFitTests/testATooWidePlaceholderShowsItsStartInEveryAlignment": {
+        "failed": [133, 134]
+      },
+      "PlaceholderFitTests/testAnAccessibilityTextSizeDoesNotMakeThePlaceholderSmaller": {
+        "must": [140, 141],
+        "may": [140, 141]
+      }
+    }
+  },
+  "placeholder-green": {
+    "commit": "8958231d16774764d35f8976aea784acf656c2f9",
+    "rust": true,
+    "only": ["PlaceholderFitTests", "BakeTextLayoutLogicTests"],
+    "expected": {
+      "PlaceholderFitTests/testAChangedDirectionAloneMovesTheCut": "passed",
+      "PlaceholderFitTests/testAChangedPlaceholderIsDrawnAgain": "passed",
+      "PlaceholderFitTests/testAPlaceholderThatFitsIsDrawnAsBefore": "passed",
+      "PlaceholderFitTests/testAPlaceholderThatIsTooWideKeepsItsSizeAndIsCut": "passed",
+      "PlaceholderFitTests/testARightToLeftPlaceholderIsCutAtItsLeft": "passed",
+      "PlaceholderFitTests/testATooWidePlaceholderShowsItsStartInEveryAlignment": "passed",
+      "PlaceholderFitTests/testAnAccessibilityTextSizeDoesNotMakeThePlaceholderSmaller": "passed",
+      "BakeTextLayoutLogicTests/testAFieldHasItsTextInTheMiddleOfItsLine": "passed",
+      "BakeTextLayoutLogicTests/testAlignmentMappingForLabelsAndFields": "passed",
+      "BakeTextLayoutLogicTests/testAnAutomaticUnderlineCountsFromTheExactBaseline": "passed",
+      "BakeTextLayoutLogicTests/testBlinkFirstLineBaselineAndHalfLeadingDelta": "passed",
+      "BakeTextLayoutLogicTests/testClippingSuppressesGlyphAndUnderlineOverflowButKeepsShadows": "passed",
+      "BakeTextLayoutLogicTests/testDeviceRowRoundsOnceAndAHalfGoesTowardsTheBottom": "passed",
+      "BakeTextLayoutLogicTests/testInsetsOnDeviceRowsGiveTheSnappedFrame": "passed",
+      "BakeTextLayoutLogicTests/testInstalledFamilyUsesTheSameMeasureForCanvasAndWrapping": "passed",
+      "BakeTextLayoutLogicTests/testLineClampDisplayStringAndEllipsis": "passed",
+      "BakeTextLayoutLogicTests/testOnlyATooWidePlaceholderGetsAnOriginAndItIsAtItsStart": "passed",
+      "BakeTextLayoutLogicTests/testOverflowPaddingForShadowsAscenderDescenderUnderlineStrokeAndItalic": "passed",
+      "BakeTextLayoutLogicTests/testOverflowingSingleLinePaintsFromStartUnlessClipped": "passed",
+      "BakeTextLayoutLogicTests/testShouldApplyLineHeightGating": "passed",
+      "BakeTextLayoutLogicTests/testSingleLineFitAndAlignedLineX": "passed",
+      "BakeTextLayoutLogicTests/testSingleLineToleranceAndEffectiveDrawBox": "passed",
+      "BakeTextLayoutLogicTests/testSystemHeadingUsesChromiumBaselineAtDeviceScale": "passed",
+      "BakeTextLayoutLogicTests/testTextMetaInsetsSanitizesNonFinite": "passed"
+    }
+  }
+}
