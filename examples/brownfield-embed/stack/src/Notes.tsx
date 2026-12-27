@@ -61,20 +61,26 @@ function Note({ asking, tries, onText, onAsk, onLeave }: NoteProps) {
 }
 
 function Sketch({ onLeave }: { onLeave: () => void }) {
+  const [colors, setColors] = useState(false);
   return (
     <View className="page">
       <Header title="Sketch" hidden />
       <Text className="small">Sketch without a bar</Text>
-      <ScrollView horizontal testID="colors" className="strip">
-        {['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Violet'].map((color) => (
-          <View key={color} className="swatch">
-            <Text className="small">{color}</Text>
-          </View>
-        ))}
-      </ScrollView>
+      <Pressable className="action" onPress={() => setColors(true)}>
+        Show the colors
+      </Pressable>
       <Pressable className="action" onPress={onLeave}>
         Close sketch
       </Pressable>
+      {colors && (
+        <ScrollView horizontal testID="colors" className="strip">
+          {['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Violet'].map((color) => (
+            <View key={color} className="swatch">
+              <Text className="small">{color}</Text>
+            </View>
+          ))}
+        </ScrollView>
+      )}
     </View>
   );
 }

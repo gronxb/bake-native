@@ -171,6 +171,28 @@ fn a_layer_fills_the_window_from_a_row_of_a_scrolled_or_inverted_list() {
     }
 }
 
+/// The page starts at (25, 15) in its root: a layer counts from the window and not from the page.
+#[test]
+fn a_page_with_a_margin_moves_no_layer() {
+    unsafe {
+        for (in_window, full, bottom) in [(true, WINDOW, 804.), (false, CARD, 160.)] {
+            let RowLayer { mut doc, list, layer, button, menu, .. } =
+                layer_in_a_row_of(in_window, "aria-modal", |doc, _, _| {
+                    doc.load_stylesheet("body { margin: 10px 0 0 20px } #root { padding: 5px }");
+                });
+            assert_eq!(host_box(&doc, list)[..2], [53., 63.], "SETUP: the page moves the List");
+            assert_eq!(layer_box(&doc, layer), full);
+            assert_eq!(host_box(&doc, button), [0., bottom, 120., 40.]);
+            assert_eq!(host_box(&doc, menu), [12., 90., 80., 30.]);
+            // A Modal without a window of its own is measured from the window too, so it says nothing about the page.
+            if in_window {
+                let rect = doc.measure_in_window(menu, 45., 300.);
+                assert_eq!([rect.x, rect.y], [12., 90.]);
+            }
+        }
+    }
+}
+
 /// An `<Overlay>` (a menu, a tooltip) is the other kind of layer: it lets taps through where it is empty.
 #[test]
 fn an_overlay_in_a_list_row_has_the_same_places() {

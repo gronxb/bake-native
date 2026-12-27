@@ -8,7 +8,7 @@ extension BakeNativeRootView {
 
   /// `keepsBar`: the bar the screens share stays as it is.
   func restoreSavedSystemChrome(keepsBar: Bool = false) {
-    unregisterWindowTraitObserver()
+    stopWatchingStyleAround()
     setDarkTraits(false)
     guard let saved = savedSystemChrome else { return }
     savedSystemChrome = nil
@@ -405,6 +405,7 @@ extension BakeNativeRootView {
     screenStack?.mount()
     updateContentHeightIfNeeded()
     layoutPinnedTabBarIfNeeded()
+    screenStack?.layoutTabBars()
     syncOverlayBackdrop()
     syncSystemBarsToPageBackground()
     syncHeaderChromeIfNeeded()

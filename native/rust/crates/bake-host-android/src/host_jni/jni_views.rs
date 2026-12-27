@@ -209,6 +209,20 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetEx
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetWrapsContent<'local>(
+    _env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    handle: jlong,
+    wraps: jboolean,
+) {
+    if handle == 0 {
+        return;
+    }
+    let (_held, inst) = hold_mut(handle);
+    inst.doc.set_wraps_content(wraps != JNI_FALSE);
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetRootScrollOffset<
     'local,
 >(
