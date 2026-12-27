@@ -68,7 +68,7 @@ impl BakeDesktopHost {
     /// committing when the modal layer or its viewport changed so accessibility trees read before
     /// paint observe the full-window modal layout. Ordinary non-modal frames and steady modal
     /// frames do not commit. Returns whether a modal overlay is currently open.
-    pub(crate) fn sync_modal_layer(&mut self, win_w: f32, win_h: f32, show_titlebar: bool) -> bool {
+    pub(crate) fn sync_window_size(&mut self, win_w: f32, win_h: f32, show_titlebar: bool) -> bool {
         let was_separate = self.separate_modal_layer;
         let modal_open = self.doc.has_modal();
         let viewport_changed = if show_titlebar && modal_open {

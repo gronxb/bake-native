@@ -264,7 +264,7 @@ mod tests {
         let win_page_top = crate::TITLEBAR_HEIGHT;
         let win_h = 800.0 + win_page_top;
         let mut win_host = host_with_bottom_anchored_modal_textbox(400.0, 800.0, win_page_top);
-        assert!(win_host.sync_modal_layer(400.0, win_h, true));
+        assert!(win_host.sync_window_size(400.0, win_h, true));
         let win_tree = win_host
             .a11y_tree_in_window(win_page_top)
             .expect("windows a11y tree");
@@ -302,7 +302,7 @@ mod tests {
         let mac_page_top = 38.0;
         let mac_h = 800.0 + mac_page_top;
         let mut mac_host = host_with_bottom_anchored_modal_textbox(400.0, 800.0, mac_page_top);
-        assert!(mac_host.sync_modal_layer(400.0, mac_h, true));
+        assert!(mac_host.sync_window_size(400.0, mac_h, true));
         let mac_tree = mac_host
             .a11y_tree_in_window(mac_page_top)
             .expect("macOS a11y tree");
@@ -340,7 +340,7 @@ mod tests {
     }
 
     #[test]
-    fn sync_modal_layer_is_zero_cost_when_unchanged_and_commits_on_transitions() {
+    fn sync_window_size_is_zero_cost_when_unchanged_and_commits_on_transitions() {
         use bake_core::tags::Tag;
         let page_top = crate::TITLEBAR_HEIGHT;
         let mut host = crate::host::BakeDesktopHost::new(400.0, 800.0, 1.0);
@@ -377,10 +377,10 @@ mod tests {
 
         // 1. Ordinary non-modal frame: zero layout cost.
         let runs_idle = host.doc.layout_runs;
-        assert!(!host.sync_modal_layer(400.0, 800.0 + page_top, true));
+        assert!(!host.sync_window_size(400.0, 800.0 + page_top, true));
         assert_eq!(host.doc.layout_runs, runs_idle);
 
-        // 2. Open modal -> sync_modal_layer commits once for the new modal viewport.
+        // 2. Open modal -> sync_window_size commits once for the new modal viewport.
         let modal_ptr = unsafe {
             let root = host.doc.root;
             (&(*root).children)[0]
@@ -388,18 +388,18 @@ mod tests {
         unsafe { host.doc.show_modal(modal_ptr) };
         host.commit_current();
         let runs_before_open = host.doc.layout_runs;
-        assert!(host.sync_modal_layer(400.0, 800.0 + page_top, true));
+        assert!(host.sync_window_size(400.0, 800.0 + page_top, true));
         assert!(host.doc.layout_runs > runs_before_open);
 
         // 3. Steady modal frame (unchanged window size): zero redundant layout cost.
         let runs_steady = host.doc.layout_runs;
-        assert!(host.sync_modal_layer(400.0, 800.0 + page_top, true));
+        assert!(host.sync_window_size(400.0, 800.0 + page_top, true));
         assert_eq!(host.doc.layout_runs, runs_steady);
 
         // 4. Window resize while modal is open -> commits and updates a11y to new height.
         let resized_h = 900.0;
         let runs_before_resize = host.doc.layout_runs;
-        assert!(host.sync_modal_layer(400.0, resized_h, true));
+        assert!(host.sync_window_size(400.0, resized_h, true));
         assert!(host.doc.layout_runs > runs_before_resize);
         let resized_tree = host.a11y_tree_in_window(page_top).expect("resized tree");
         let resized_field = resized_tree.find_by_role("textbox", Some("Sheet input"))[0];
@@ -415,11 +415,11 @@ mod tests {
         // 5. Modal closes -> clears modal viewport and commits once; next ordinary frame is free.
         unsafe { host.doc.hide_overlay(modal_ptr) };
         host.commit_current();
-        assert!(!host.sync_modal_layer(400.0, resized_h, true));
+        assert!(!host.sync_window_size(400.0, resized_h, true));
         assert!(!host.separate_modal_layer());
         assert!(host.doc.modal_viewport().is_none());
         let runs_after_close = host.doc.layout_runs;
-        assert!(!host.sync_modal_layer(400.0, resized_h, true));
+        assert!(!host.sync_window_size(400.0, resized_h, true));
         assert_eq!(host.doc.layout_runs, runs_after_close);
     }
 }

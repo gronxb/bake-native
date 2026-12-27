@@ -43,6 +43,8 @@ mod text;
 mod text_commit;
 mod text_field;
 mod timers;
+#[cfg(test)]
+mod window_size_tests;
 
 use std::collections::HashMap;
 use std::ffi::CString;
