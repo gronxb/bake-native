@@ -201,6 +201,14 @@ export function refusedValueCases(renderer: any, App: unknown) {
     page.close();
   });
 
+  test('a Toggle without isOn is off, and goes back to off', async () => {
+    const page = await mount({});
+    page.tap('toggle', 'isOn', true, 1);
+    await settle();
+    expect(page.trees().map((t) => [t.tree.answered, find(t.tree, 'toggle')!.props.isOn])).toEqual([[1, false]]);
+    page.close();
+  });
+
   test('two Hosts and two roots: only the Host of the tap gets an answer', async () => {
     const page = await mount({ isOn: true });
     const other = await mount({ isOn: true });
