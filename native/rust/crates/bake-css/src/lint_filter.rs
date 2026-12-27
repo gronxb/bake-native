@@ -9,11 +9,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::effects;
 use crate::lengths;
-use crate::lint::native_gate;
 use crate::lint_custom_prop::Vars;
 use crate::lint_vars::substitutions;
 use crate::nesting::{self, BodyItem};
 use crate::properties;
+use crate::supports::native_gate;
 use crate::text;
 
 pub(crate) struct FilterFinding {
