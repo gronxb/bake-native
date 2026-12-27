@@ -9,7 +9,8 @@ import {
   defineInnerButton,
   spinWebElement,
   startLongPress,
-  pressIsTaken,
+  beginsPress,
+  holdWebPress,
   submitOnKey,
   viewRefCallback,
   webSpinnerStyle,
@@ -68,7 +69,16 @@ export function Pressable(props) @{
     longPressRef.current?.();
     longPressRef.current = null;
   };
-  useEffect(() => cancelLongPress, []);
+  // Web: drops the press this button follows, and what to call at its end.
+  const dropRef = useRef(null);
+  const pressOutRef = useRef(null);
+  useEffect(() => () => {
+    cancelLongPress();
+    dropRef.current?.();
+  }, []);
+  if (WEB) useLayoutEffect(() => {
+    pressOutRef.current = props.onPressOut;
+  });
   if (WEB) useWebLayout(elRef, props.onLayout);
   const state = props.accessibilityState;
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
@@ -122,23 +132,16 @@ export function Pressable(props) @{
         ...host,
         onClick,
         onPointerDown: (e) => {
-          const own = !pressIsTaken(e);
-          if (own) begin(e);
+          const own = !isDisabled && beginsPress(e);
+          if (own) {
+            begin(e);
+            dropRef.current = holdWebPress(e, (event) => {
+              end();
+              pressOutRef.current?.(event);
+            });
+          }
           host.onPointerDown?.(e);
-          if (own && !isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
-        },
-        onPointerUp: (e) => {
-          end();
-          host.onPointerUp?.(e);
-          if (!isDisabled && typeof props.onPressOut === 'function' && !pressIsTaken(e)) props.onPressOut(e);
-        },
-        onPointerCancel: (e) => {
-          end();
-          host.onPointerCancel?.(e);
-        },
-        onPointerLeave: (e) => {
-          end();
-          host.onPointerLeave?.(e);
+          if (own && typeof props.onPressIn === 'function') props.onPressIn(e);
         },
       }
     : {

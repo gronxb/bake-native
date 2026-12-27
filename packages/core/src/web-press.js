@@ -1,0 +1,83 @@
+// A press on the web: when it begins, and its one end. Every renderer uses this module, and so can an app
+// without one. On a native target the engine decides both (signal/press-events.js).
+import { pressIsTaken } from './inner-button.js';
+
+/** The `pointerdown` of the press that a button follows, as long as it lasts. */
+const followed = new WeakMap();
+
+/**
+ * Whether this `pointerdown` begins a press of the button that hears it: the first finger or the main mouse
+ * button, where no disabled button takes it and no other pointer presses the button already.
+ */
+export function beginsPress(event) {
+  const down = event.nativeEvent ?? event;
+  if (down.isPrimary === false || down.button || pressIsTaken(event)) return false;
+  return (followed.get(event.currentTarget) ?? down) === down;
+}
+
+/** What `onPressOut` gets. The button hears no event of its own for a lift outside it, so this names it. */
+function pressOutEvent(event, button, start) {
+  const at = event.pointerId === undefined ? start : event;
+  return {
+    type: 'pressout',
+    nativeEvent: event,
+    currentTarget: button,
+    target: start.target,
+    pointerId: start.pointerId,
+    pointerType: start.pointerType,
+    clientX: at.clientX,
+    clientY: at.clientY,
+    pageX: at.pageX,
+    pageY: at.pageY,
+    timeStamp: event.timeStamp,
+    preventDefault() {},
+    stopPropagation() {},
+  };
+}
+
+/**
+ * Follows the press that began with the `pointerdown` `start`, and calls `end` once: when that pointer lifts
+ * anywhere, leaves the button or is taken by the browser for a scroll, or when the window loses the focus. The
+ * button may be disabled by then. A button that is gone gets no end.
+ *
+ * `end` runs after the listeners of the lift and before its click. The result drops the press without an end.
+ */
+export function holdWebPress(start, end) {
+  const button = start.currentTarget;
+  const down = start.nativeEvent ?? start;
+  const win = button.ownerDocument.defaultView;
+  let follows = new AbortController();
+  let timer;
+  followed.set(button, down);
+  const stop = () => {
+    follows.abort();
+    clearTimeout(timer);
+  };
+  const drop = () => {
+    stop();
+    followed.delete(button);
+  };
+  const finish = (event) => {
+    drop();
+    if (button.isConnected) end(pressOutEvent(event, button, down));
+  };
+  // The window hears the lift first, so that no handler can hide it. The end waits for those handlers.
+  const lifted = (event) => {
+    if (event.pointerId !== down.pointerId) return;
+    stop();
+    follows = new AbortController();
+    const last = () => finish(event);
+    win.addEventListener(event.type, last, { signal: follows.signal });
+    // One of these is next where a handler stopped the lift.
+    for (const type of ['mouseup', 'click'])
+      win.addEventListener(type, last, { capture: true, signal: follows.signal });
+    timer = setTimeout(last);
+  };
+  const { signal } = follows;
+  for (const type of ['pointerup', 'pointercancel']) win.addEventListener(type, lifted, { capture: true, signal });
+  // Not captured: the `blur` of an element does not come here.
+  win.addEventListener('blur', finish, { signal });
+  const left = (event) => event.pointerId === down.pointerId && finish(event);
+  button.addEventListener('pointerleave', left, { signal });
+  return drop;
+}

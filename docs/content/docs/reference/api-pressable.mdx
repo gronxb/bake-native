@@ -108,11 +108,11 @@ export function App() @{
   },
   onPressOut: {
     type: '(event) => void',
-    description: 'Runs when the press ends. On iOS and Android that is at the lift, up to 150 ms after it for a quick tap in content that can scroll, or when the finger moves away or starts a scroll. On macOS and Windows it also runs when the mouse leaves the button. On the web it runs with onPointerUp only.',
+    description: 'Runs when the press ends. On iOS and Android that is at the lift, up to 150 ms after it for a quick tap in content that can scroll, or when the finger moves away or starts a scroll. On the web that is at the lift, or when the browser starts to scroll. On macOS, Windows and the web it also runs when the mouse leaves the button.',
   },
   disabled: {
     type: 'boolean',
-    description: 'Stops onPress, onLongPress, onPressIn, onPressOut and onKeyDown, and marks the button disabled for assistive technology. On native targets, a press that already began still runs onPressOut.',
+    description: 'Stops onPress, onLongPress, onPressIn, onPressOut and onKeyDown, and marks the button disabled for assistive technology. A press that already began still runs onPressOut.',
   },
   style: {
     type: 'StyleProp<ViewStyle> | ({ pressed }) => StyleProp<ViewStyle>',
@@ -177,7 +177,7 @@ On iOS and Android, a finger on a button in a list may be about to scroll. `Pres
 - **A quick tap still shows.** `onPress` runs when the finger lifts, and the pressed style shows for at least 150 ms.
 - **A touch that stops a moving list only stops it.** It presses nothing, moves no focus and leaves the keyboard open. On iOS this is also true while the list bounces back at its end, where a plain `UIButton` does press.
 
-On the web, macOS and Windows nothing waits: `onPressIn` comes at pointer down, `onPressOut` at pointer up. On the web, `onPressOut` does not run if the browser starts to scroll or the mouse button is released outside the button. Use `onPointerCancel` and `onPointerLeave` there.
+On the web, macOS and Windows nothing waits: `onPressIn` comes at pointer down, `onPressOut` at pointer up, or earlier if the mouse leaves the button. On the web it also comes when the browser starts to scroll. With `touch-action: none`, a finger that slides off ends the press at its lift there, but during the slide on iOS and Android.
 
 The order of the last two events differs too:
 

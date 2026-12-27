@@ -1,8 +1,10 @@
 import { useNativeHost } from './host-target.js';
-import { createContext, createElement, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, createElement, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  beginsPress,
   checkWebPressableDisplay,
   defineInnerButton,
+  holdWebPress,
   imageFit,
   imageSource,
   INNER_BUTTON,
@@ -10,7 +12,6 @@ import {
   mergeStyle,
   pressEvent,
   safeAreaStyle,
-  pressIsTaken,
   startLongPress,
   viewRefCallback,
 } from '@bake-native/core/host';
@@ -146,10 +147,10 @@ function compose(first, second) {
   };
 }
 
-// On the web, a disabled button inside this one takes the press.
+// On the web a `pointerdown` is not always a press of this button.
 function ownPress(handler) {
   return (event) => {
-    if (!pressIsTaken(event)) handler(event);
+    if (beginsPress(event)) handler(event);
   };
 }
 
@@ -242,9 +243,6 @@ function pressableAttributes(props, direct = false, written = false) {
     if (typeof props.onPressIn === 'function') {
       if (direct) host.onPressIn = props.onPressIn;
       else host.onPointerDown = compose(host.onPointerDown, ownPress(props.onPressIn));
-    }
-    if (!direct && typeof props.onPressOut === 'function') {
-      host.onPointerUp = compose(host.onPointerUp, ownPress(props.onPressOut));
     }
   }
   // Also while disabled: a press that began before still ends.
@@ -433,7 +431,19 @@ function PressableDynamic(props) {
     longPressRef.current?.();
     longPressRef.current = null;
   };
-  useEffect(() => clearLongPress, []);
+  // Web: drops the press this button follows, and what to call at its end.
+  const dropRef = useRef(null);
+  const pressOutRef = useRef(null);
+  useEffect(
+    () => () => {
+      clearLongPress();
+      dropRef.current?.();
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    pressOutRef.current = props.onPressOut;
+  });
   const resolvedStyle = typeof props.style === 'function' ? props.style({ pressed }) : props.style;
   const resolvedChildren = typeof props.children === 'function' ? props.children({ pressed }) : props.children;
   const nextProps = { ...props, style: resolvedStyle, children: resolvedChildren };
@@ -451,8 +461,9 @@ function PressableDynamic(props) {
       origClick?.(e);
     };
   }
+  const shows = typeof props.style === 'function' || typeof props.children === 'function';
   const begin = (e) => {
-    if (!disabled) setPressed(true);
+    if (!disabled && shows) setPressed(true);
     clearLongPress();
     if (onLongPress) longPressRef.current = startLongPress(e, onLongPress, props.delayLongPress);
   };
@@ -464,10 +475,14 @@ function PressableDynamic(props) {
     host.onPressOut = compose(end, host.onPressOut);
     if (!disabled) host.onPressIn = keepsEnd(host.onPressOut, compose(begin, host.onPressIn));
   } else {
-    host.onPointerDown = compose(ownPress(begin), host.onPointerDown);
-    host.onPointerUp = compose(end, host.onPointerUp);
-    host.onPointerCancel = compose(end, host.onPointerCancel);
-    host.onPointerLeave = compose(end, host.onPointerLeave);
+    const hold = (e) => {
+      begin(e);
+      dropRef.current = holdWebPress(e, (event) => {
+        end();
+        pressOutRef.current?.(event);
+      });
+    };
+    if (!disabled) host.onPointerDown = compose(ownPress(hold), host.onPointerDown);
   }
   if (!direct) {
     useHostLayout(host, props.onLayout);
@@ -481,7 +496,9 @@ export const Pressable = /* @__PURE__ */ primitive(function Pressable(props) {
   if (
     typeof props.style === 'function' ||
     typeof props.children === 'function' ||
-    typeof props.onLongPress === 'function'
+    typeof props.onLongPress === 'function' ||
+    // By its name: a handler that comes and goes must not make another button.
+    (!native && 'onPressOut' in props)
   ) {
     return createElement(PressableDynamic, props);
   }
