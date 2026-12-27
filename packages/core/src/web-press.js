@@ -73,7 +73,8 @@ export function holdWebPress(start, end) {
   // stays down, the main one sends no `pointerup` at all, only a `mouseup`.
   const isMouse = down.pointerType === 'mouse';
   win.addEventListener('mouseup', (event) => (lift || (isMouse && event.button === 0)) && finish(event), captured);
-  const clicked = (event) => (lift || (event.pointerId ?? down.pointerId) === down.pointerId) && finish(event);
+  // A click without that ID, as `button.click()` sends it, says nothing about this press.
+  const clicked = (event) => (lift || event.pointerId === down.pointerId) && finish(event);
   win.addEventListener('click', clicked, captured);
   // A lift can get lost, for example in a menu of the system. The next press of that kind ends this one.
   const again = (event) => event.isPrimary && event.pointerType === down.pointerType && finish(event);

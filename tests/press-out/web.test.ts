@@ -15,7 +15,7 @@ const SCREEN = `p.gone ? <Text>Gone</Text> : <View><Pressable testID="button" di
     onPressIn={() => log('in')} onPressOut={(event) => { log('out'); if (p.throws) throw new Error('out'); p.seen?.(event); }}
     onPress={() => log('press')}>
     <Text>Press</Text>
-  </Pressable>{p.plain && <Pressable style={{ width: 200, height: 80 }} onPressIn={() => log('in')} onPress={() => log('press')}><Text>Plain</Text></Pressable>}
+  </Pressable>{p.plain && <Pressable style={{ width: 200, height: 80 }} onPress={() => log('press')} {...(p.starts ? { onPressIn: () => log('in') } : {})} {...(p.late ? { onPressOut: () => log('out') } : {})}><Text>Plain</Text></Pressable>}
   {p.pull && <ScrollView refreshing={false} onRefresh={() => log('refresh')} style={{ position: 'absolute', top: 200, width: 200, height: 200 }}>
     <Pressable style={{ width: 200, height: 80, flexShrink: 0 }} onPressIn={() => log('in')} onPressOut={() => log('out')} onPress={() => log('press')}><Text>Row</Text></Pressable>
     <View style={{ height: 600 }}/>
@@ -208,10 +208,20 @@ for (const name of ['react', 'octane'] as const) {
       await show({ plain: true });
       await page.mouse.move(100, 120);
       await page.mouse.down();
-      assert.equal(await raw(), 'in');
       assert.equal(await listeners(), 0);
       await page.mouse.up();
-      assert.equal(await heard('plain'), 'in press');
+      assert.equal(await heard('plain'), 'press');
+    });
+
+    test('an onPressOut that comes while the button is pressed', async () => {
+      await show({ plain: true, starts: true });
+      await page.mouse.move(100, 120);
+      await page.mouse.down();
+      await render({ plain: true, starts: true, late: true });
+      await page.mouse.up();
+      // A limit of React: a first `onPressOut` makes another button, and the pressed one is gone.
+      assert.equal(await heard('late onPressOut'), name === 'react' ? 'in' : 'in out press');
+      assert.equal(await listeners(), 0);
     });
 
     test('the main mouse button ends the press while another one stays down', async () => {

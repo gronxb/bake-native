@@ -72,11 +72,11 @@ export function Pressable(props) @{
     longPressRef.current = null;
   };
   // Web: drops the press this button follows, and what to call at its end.
-  const dropRef = useRef(null);
-  const pressOutRef = useRef(null);
+  const dropRef = WEB ? useRef(null) : null;
+  const pressOutRef = WEB ? useRef(null) : null;
   useEffect(() => () => {
     cancelLongPress();
-    dropRef.current?.();
+    dropRef?.current?.();
   }, []);
   if (WEB) useLayoutEffect(() => {
     pressOutRef.current = props.onPressOut;
@@ -133,8 +133,9 @@ export function Pressable(props) @{
     end();
     props.onPressOut?.(e);
   };
-  // Web: only these need the end of a press. `onPressOut` by its name, as it may come and go while pressed.
+  // Web: only these need the end of a press. `onPressOut` may come while pressed, so `onPressIn` is enough.
   const needsEnd =
+    'onPressIn' in props ||
     'onPressOut' in props ||
     typeof props.onLongPress === 'function' ||
     typeof props.style === 'function' ||

@@ -102,16 +102,16 @@ export function App() @{
   },
   onPressIn: {
     type: '(event) => void',
-    description: 'Runs when the button starts to look pressed: at once, or 100 ms after a touch in content that can scroll on iOS and Android. A quicker tap runs it at the lift. In version 0.13.0, a right or middle click runs it too on the web, no longer from the next release.',
+    description: 'Runs when the button starts to look pressed: at once, or 100 ms after a touch in content that can scroll on iOS and Android. A quicker tap runs it at the lift. In version 0.13.0, it never waits. On the web, version 0.13.0 also runs it for a right or middle click. The next release does not.',
   },
   onPressOut: {
     type: '(event) => void',
-    description: 'Runs when the press ends. On iOS and Android that is at the lift, up to 150 ms after it for a quick tap in content that can scroll, or when the finger moves away or starts a scroll. On macOS and Windows it also runs when the mouse leaves the button. From the next release, the web runs it once for every onPressIn: also when the mouse leaves the button, the browser starts to scroll or the window loses focus. In version 0.13.0, the web runs it with onPointerUp only.',
+    description: 'Runs once for every onPressIn, when the press ends, unless the button is removed first. On iOS and Android that is at the lift, up to 150 ms after it for a quick tap in content that can scroll, or when the finger moves away or starts a scroll. On macOS, Windows and the web it also runs when the mouse leaves the button. On the web it also runs when the browser starts to scroll or the window loses focus. In version 0.13.0, it runs with onPointerUp only, on every platform.',
   },
   disabled: {
     type: 'boolean',
     default: 'false',
-    description: 'Stops onPress, onPressIn and onLongPress, and skips the press feedback.',
+    description: 'Stops onPress and onPressIn, and skips the press feedback. From the next release, a press that already began still runs onPressOut.',
   },
   style: {
     type: 'StyleProp<ViewStyle>',

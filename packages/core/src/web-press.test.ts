@@ -115,8 +115,8 @@ test('a lift that the window never hears ends with the mouse button or the click
   assert.deepEqual([mouse.ends.length, mouse.ends[0].clientX, mouse.listeners()], [1, 9, 0]);
   const finger = start('touch');
   sends(finger.win, 'mouseup', { button: 0 });
-  sends(finger.win, 'click', { pointerId: -1 });
-  assert.equal(finger.ends.length, 0, 'a mouse and the keyboard are not this finger');
+  for (const more of [{}, { pointerId: -1 }]) sends(finger.win, 'click', more);
+  assert.equal(finger.ends.length, 0, 'a mouse, `button.click()` and the keyboard are not this finger');
   sends(finger.win, 'click', { pointerId: 1 });
   assert.deepEqual([finger.ends.length, finger.listeners()], [1, 0]);
 });
