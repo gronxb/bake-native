@@ -16,7 +16,7 @@ test(
     assert.equal(a.mismatch, '', a.mismatch);
     assert.equal(a.first_commit_shift, 0, `the first commit moved views by ${a.first_commit_shift} px`);
     assert.equal(typeof a.settle_shift, 'number', `no settle shift reported: ${JSON.stringify(a)}`);
-    // Two 44 px rows and their 8 px gaps come in: the footer moves 104 px.
+    // Two rows (44 px and their borders) and their 8 px gaps come in: the footer moves 108 px.
     console.log(`first-screen shift: first commit ${a.first_commit_shift} px, settle ${a.settle_shift} px`);
     assert.ok(a.settle_shift > 0, 'the update with the real rows moved nothing');
   },

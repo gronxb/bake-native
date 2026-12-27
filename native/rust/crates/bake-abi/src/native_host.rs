@@ -318,6 +318,7 @@ pub unsafe extern "C" fn bake_native_doc_set_hooks(
         doc.styled_measure = None;
         doc.styled_font_metrics = None;
         doc.char_advances = None;
+        doc.word_advances = None;
         doc.ellipsis_width = None;
         doc.set_switch_size_hook(None);
         doc.set_hooks(DocHooks {
@@ -442,6 +443,16 @@ pub unsafe extern "C" fn bake_native_doc_set_external_chrome(
 
 /// # Safety
 /// Use a live document or null on its thread, without reentry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_set_wraps_content(doc: *mut NativeDoc, wraps: u8) {
+    if doc.is_null() {
+        return;
+    }
+    (*doc).set_wraps_content(wraps != 0);
+}
+
+/// # Safety
+/// Use a live document or null on its thread, without reentry.
 /// Nonempty input slices must be readable for their declared lengths.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_doc_set_stylesheet(
@@ -482,6 +493,17 @@ pub unsafe extern "C" fn bake_native_doc_touch(
     let report = doc.touch_step(x, y, step, facts, now_ms);
     *target = report.node.as_ref().map_or(0, |node| u64::from(node.layout_id));
     u32::from(report.flags) | (u32::from(report.wake_ms) << 8)
+}
+
+/// A hardware key went down. `shortcut`: Control, Alt or Command is held.
+///
+/// # Safety
+/// Use a live document or null on its thread, without reentry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_note_key_down(doc: *mut NativeDoc, shortcut: u8) {
+    if let Some(doc) = doc.as_mut() {
+        doc.note_key_down(shortcut != 0);
+    }
 }
 
 /// `BAKE_MOTION_LAYOUT_REPORT` in the C header: `bake_native_doc_take_layout_report` has something to give.

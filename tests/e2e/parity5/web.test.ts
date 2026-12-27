@@ -91,12 +91,14 @@ test('Chromium records a scrim that lets taps through, and leaves the page as it
           'pointer-events: none; background: rgba(0, 0, 0, 0.2)',
           '<p style="margin: 0; height: 40px; background: white">over</p>',
         ) +
+        layer('background: rgba(0, 0, 0, 0.2); bottom: 1px') +
+        layer('bottom: 1px', '<div style="height: 39px; background: rgba(0, 0, 0, 0.2)"></div>') +
         `</div></body>`,
     );
     const dump = await chromiumSnap({
       webDir: site,
       width: 200,
-      height: 160,
+      height: 240,
       scale: 1,
       scheme: 'light',
       json: join(dir, 'web.json'),
@@ -111,6 +113,14 @@ test('Chromium records a scrim that lets taps through, and leaves the page as it
     assert.equal(text(2).overlays, undefined);
     assert.equal(text(3).overlays, undefined);
     assert.equal(text(3).layers?.[0].paints, true);
+    // A scrim that ends inside the text dims only a part of it: the layer keeps its pixels.
+    for (const row of [4, 5]) {
+      assert.equal(text(row).overlays, undefined);
+      assert.deepEqual(
+        text(row).layers.map((l: any) => [l.paints, l.rect[3]]),
+        [[true, 39]],
+      );
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -313,6 +323,76 @@ test('a page knows the native target it is compared with before its first script
     };
     assert.equal(await shown('windows'), 'windows');
     assert.equal(await shown(), 'undefined');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('Chromium records how far an outline goes, and the child that dims the page for its layer', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-dims-child-web-'));
+  try {
+    const site = join(dir, 'site');
+    mkdirSync(site);
+    const fill = 'position: absolute; inset: 0';
+    const dim = `${fill}; background-color: rgba(0, 0, 0, 0.2)`;
+    const panel = 'width: 60px; height: 10px; background: white';
+    // [name, the layer's own style, what is in it, whether its child does the dimming]
+    const cases: [string, string, string, boolean][] = [
+      ['the panel in the child', '', `<div style="${dim}"><p style="margin: 0; ${panel}"></p></div>`, true],
+      [
+        'a placed panel after it',
+        '',
+        `<div style="${dim}"></div><div style="position: relative; ${panel}"></div>`,
+        true,
+      ],
+      ['a clear box before it', '', `<div style="${fill}"></div><div style="${dim}"></div>`, true],
+      ['a panel in the flow lies under it', '', `<div style="${dim}"></div><div style="${panel}"></div>`, false],
+      ['a panel before it', '', `<div style="position: relative; ${panel}"></div><div style="${dim}"></div>`, false],
+      ['one pixel smaller', '', `<div style="${dim}; bottom: 1px"></div>`, false],
+      ['the layer paints', 'border-top: 1px solid red', `<div style="${dim}"></div>`, false],
+      ['the layer has round corners', 'border-radius: 8px; overflow: hidden', `<div style="${dim}"></div>`, false],
+      ['the layer is faded', 'opacity: 0.5', `<div style="${dim}"></div>`, false],
+      ['a round child', '', `<div style="${dim}; border-radius: 8px"></div>`, false],
+    ];
+    const rows = cases.map(
+      ([, style, inner]) =>
+        `<div style="position: relative; height: 40px"><span style="display: block; height: 40px">text</span>` +
+        `<div style="${fill}; ${style}">${inner}</div></div>`,
+    );
+    const outlines = [
+      'outline: 2px solid red; outline-offset: 4px',
+      'outline: auto',
+      'outline: 2px solid transparent',
+      'outline: none',
+    ];
+    writeFileSync(
+      join(site, 'index.html'),
+      `<!doctype html><body style="margin: 0"><div id="root">${rows.join('')}` +
+        `${outlines.map((css) => `<div style="height: 10px; ${css}"></div>`).join('')}</div></body>`,
+    );
+    const dump = await chromiumSnap({
+      webDir: site,
+      width: 200,
+      height: 480,
+      scale: 1,
+      scheme: 'light',
+      json: join(dir, 'web.json'),
+      png: join(dir, 'web.png'),
+    });
+    const at = (path: string) => dump.nodes.find((n: any) => n.path === path);
+    const found = cases.map(([name], i) => {
+      const { layers, overlays } = at(`${i}/0`);
+      return [name, layers[0].dims, layers[0].dimsPath && at(layers[0].dimsPath).background, overlays];
+    });
+    const wanted = cases.map(([name, , , child]) => {
+      const color = child ? '#00000033' : undefined;
+      return [name, color, color, child ? [color] : undefined];
+    });
+    assert.deepEqual(found, wanted);
+    assert.deepEqual(
+      outlines.map((_, i) => at(`${cases.length + i}`).outline),
+      [[2, 4], [3, 0], undefined, undefined],
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

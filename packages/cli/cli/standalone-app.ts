@@ -1,8 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { BakeConfig } from '../src/config.js';
-import { renderAndroidPermissionsManifest, type ResolvedPermissions } from '@bake-native/codegen';
+import { appFolderProblem, renderAndroidPermissionsManifest, type ResolvedPermissions } from '@bake-native/codegen';
 import { buildXcodeGenGreenfieldDeps, readGreenfieldAppleDeps } from '../src/ios-greenfield-deps.js';
+import { ANDROID_LAUNCH_THEME, androidSplash, iosSplash } from './splash-files.js';
 
 type Target = 'ios' | 'android';
 
@@ -43,19 +44,27 @@ export function standaloneApp(value: unknown, root: string, fail: (what: string)
     return { bytes, width, height };
   }
   function settings(entries: Map<string, unknown>, name: string) {
+    const look = (value: unknown, name: string, extra: string[] = []) => {
+      const entries = fields(value, name, ['image', 'backgroundColor', ...extra]);
+      return {
+        image: image(entries.get('image'), `${name}.image`),
+        backgroundColor: optionalString(
+          entries.get('backgroundColor'),
+          `${name}.backgroundColor`,
+          /^#[\da-f]{6}$/i,
+          'an opaque #RRGGBB color',
+        ),
+        dark: entries.get('dark'),
+      };
+    };
     const s = entries.get('splash');
-    const splash = s === undefined ? undefined : fields(s, `${name}.splash`, ['image', 'backgroundColor']);
+    const splash = s === undefined ? undefined : look(s, `${name}.splash`, ['dark']);
     return {
       appId: optionalString(entries.get('appId'), `${name}.appId`, APP_ID, 'a reverse-DNS ID, such as com.example.app'),
       icon: image(entries.get('icon'), `${name}.icon`),
       splash: splash && {
-        image: image(splash.get('image'), `${name}.splash.image`),
-        backgroundColor: optionalString(
-          splash.get('backgroundColor'),
-          `${name}.splash.backgroundColor`,
-          /^#[\da-f]{6}$/i,
-          'an opaque #RRGGBB color',
-        ),
+        ...splash,
+        dark: splash.dark === undefined ? undefined : look(splash.dark, `${name}.splash.dark`),
       },
     };
   }
@@ -118,6 +127,17 @@ export function standaloneApp(value: unknown, root: string, fail: (what: string)
             fail('app.android.adaptiveIcon requires foregroundImage and backgroundColor');
           return { foreground, backgroundColor };
         })();
+  type Look = NonNullable<ReturnType<typeof settings>['splash']>;
+  /** Each field from the target, else from the shared settings. In dark mode, else from the light ones. */
+  function launchScreen(local: Look | undefined, common: Look | undefined) {
+    const image = local?.image ?? common?.image;
+    const backgroundColor = local?.backgroundColor ?? common?.backgroundColor ?? '#ffffff';
+    const darkImage = local?.dark?.image ?? common?.dark?.image;
+    const darkColor = local?.dark?.backgroundColor ?? common?.dark?.backgroundColor;
+    const dark =
+      darkImage || darkColor ? { image: darkImage ?? image, backgroundColor: darkColor ?? backgroundColor } : undefined;
+    return { image, backgroundColor, dark };
+  }
   function resolveTarget(target: Target) {
     const local = target === 'ios' ? ios : android;
     const appId = local.appId ?? common.appId;
@@ -127,13 +147,7 @@ export function standaloneApp(value: unknown, root: string, fail: (what: string)
     const icon = local.icon ?? common.icon;
     if (target === 'ios' && icon && (icon.width !== 1024 || icon.height !== 1024))
       fail('app.ios.icon must be a 1024×1024 PNG');
-    const splash =
-      local.splash || common.splash
-        ? {
-            image: local.splash?.image ?? common.splash?.image,
-            backgroundColor: local.splash?.backgroundColor ?? common.splash?.backgroundColor ?? '#ffffff',
-          }
-        : undefined;
+    const splash = local.splash || common.splash ? launchScreen(local.splash, common.splash) : undefined;
     return { appId, name, icon, splash, adaptiveIcon: target === 'android' ? adaptiveIcon : undefined };
   }
   const desktop = all.get('desktop');
@@ -246,6 +260,8 @@ export function standaloneApp(value: unknown, root: string, fail: (what: string)
     const { appId, icon } = target === 'mac' ? mac : windows;
     if (!appId || (target === 'mac' ? !APPLE_ID.test(appId) : appId.length > 128))
       fail(`set app.appId or app.${target}.appId to a reverse-DNS identifier valid on ${target}`);
+    const problem = appFolderProblem(target, appId);
+    if (problem) fail(`app.appId or app.${target}.appId: ${problem}`);
     return { appId, name, publisher, copyright, icon, window, tray: trayFields && { click, menu } };
   }
   return { resolveTarget, resolveDesktop };
@@ -286,25 +302,9 @@ export function writeMobileApp(
       put(`${catalog}/BakeNativeAppIcon.appiconset/icon.png`, app.icon.bytes);
     }
     if (app.splash) {
-      launch.UIColorName = 'BakeNativeLaunchBackground';
-      const { backgroundColor } = app.splash;
-      const channel = (offset: number) => (parseInt(backgroundColor.slice(offset, offset + 2), 16) / 255).toFixed(6);
-      const components = { red: channel(1), green: channel(3), blue: channel(5), alpha: '1.000' };
-      put(
-        `${catalog}/BakeNativeLaunchBackground.colorset/Contents.json`,
-        json({
-          colors: [{ idiom: 'universal', color: { 'color-space': 'srgb', components } }],
-          info,
-        }),
-      );
-      if (app.splash.image) {
-        launch.UIImageName = 'BakeNativeLaunchImage';
-        put(
-          `${catalog}/BakeNativeLaunchImage.imageset/Contents.json`,
-          json({ images: [{ filename: 'launch.png', idiom: 'universal', scale: '3x' }], info }),
-        );
-        put(`${catalog}/BakeNativeLaunchImage.imageset/launch.png`, app.splash.image.bytes);
-      }
+      const splash = iosSplash(app.splash);
+      Object.assign(launch, splash.launch);
+      for (const [path, data] of Object.entries(splash.files)) put(path, data);
     }
     if (app.icon || app.splash) put(`${catalog}/Contents.json`, json({ info }));
     const greenfield = root ? buildXcodeGenGreenfieldDeps(root, readGreenfieldAppleDeps(root)) : null;
@@ -351,22 +351,8 @@ export function writeMobileApp(
     properties.set('icon', '@mipmap/bakenative_adaptive');
   }
   if (app.splash) {
-    properties.set('theme', '@style/BakeNativeLaunchTheme');
-    const base = '<item name="android:windowActionBar">false</item><item name="android:windowNoTitle">true</item>';
-    const image = app.splash.image;
-    if (image) put('res/drawable-nodpi/bakenative_launch.png', image.bytes);
-    put(
-      'res/values/bakenative-launch.xml',
-      `<resources><style name="BakeNativeLaunchTheme" parent="@style/Theme.App">${base}<item name="android:windowBackground">@drawable/bakenative_launch_window</item></style><color name="bakenative_launch_background">${app.splash.backgroundColor}</color></resources>\n`,
-    );
-    put(
-      'res/drawable/bakenative_launch_window.xml',
-      `<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@color/bakenative_launch_background"/>${image ? '<item android:gravity="center" android:width="144dp" android:height="144dp" android:drawable="@drawable/bakenative_launch"/>' : ''}</layer-list>\n`,
-    );
-    put(
-      'res/values-v31/bakenative-launch.xml',
-      `<resources><style name="BakeNativeLaunchTheme" parent="@style/Theme.App">${base}<item name="android:windowSplashScreenBackground">${app.splash.backgroundColor}</item>${image ? '<item name="android:windowSplashScreenAnimatedIcon">@drawable/bakenative_launch</item>' : ''}</style></resources>\n`,
-    );
+    properties.set('theme', ANDROID_LAUNCH_THEME);
+    for (const [path, data] of Object.entries(androidSplash(app.splash))) put(path, data);
   }
   put('app.properties', [...properties].map(([key, value]) => `${key}=${value.replaceAll('\\', '\\\\')}\n`).join(''));
 }

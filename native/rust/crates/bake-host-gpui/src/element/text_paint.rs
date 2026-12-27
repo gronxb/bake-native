@@ -9,6 +9,7 @@ use gpui::{
     StrikethroughStyle, TextRun, Window, point, px, quad, size,
 };
 
+use crate::drawn_text::{gpui_fonts, painted_with};
 use crate::host::wrap_text_lines_styled;
 use crate::images::SvgImageCache;
 use crate::scene::{PaintContent, PaintRecord};
@@ -223,7 +224,8 @@ pub(super) fn paint_text_content(
     let text_bounds = inset_bounds(p.bounds, p.insets);
     let content_w: f32 = text_bounds.size.width.into();
     let content_h: f32 = text_bounds.size.height.into();
-    if content_w <= 0.5 || content_h <= 0.5 {
+    // A box without width still shows its text: only `overflow` cuts it off.
+    if content_h <= 0.5 {
         return 0;
     }
     let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();
@@ -351,6 +353,7 @@ fn paint_gpui_text(
         );
         let baseline_y =
             draw_y + (lh_f + f32::from(shaped.ascent) - f32::from(shaped.descent)) * 0.5;
+        painted_with(svg_cache, p.rec.node_ptr, &gpui_fonts(window, shaped, resolved_fid));
         if has_underline {
             paint_underline_quad(
                 window,
@@ -491,9 +494,10 @@ fn paint_gpui_text(
         }
     };
 
+    let room = bake_text::host_room(content_w, scale.into());
     let fits_single = !p.text.contains('\n') && {
         let width = spaced_width(p.text, shape_single(p.text, window).width.into(), ls);
-        fits_one_line(width, [content_w, content_h], lh.into(), p.max_lines)
+        fits_one_line(width, [room, content_h], lh.into(), p.max_lines)
     };
     if fits_single {
         paint_line_str(p.text, false, text_bounds.origin.y, window, cx);
@@ -504,7 +508,7 @@ fn paint_gpui_text(
         let fs_px = px(p.font_size);
         let wrapped = wrap_text_lines_styled(
             p.text,
-            content_w,
+            room,
             p.max_lines,
             p.ellipsis,
             p.preserve_spaces,

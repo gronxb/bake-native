@@ -439,6 +439,7 @@
     "crypto",
     "websocket",
     "dialogs",
+    "match-media",
     "visibility",
     "custom-properties",
     "lazy-chunks",

@@ -5,6 +5,7 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.CharacterStyle
 import android.text.style.MetricAffectingSpan
 import android.widget.Button
 import android.widget.CheckBox
@@ -490,11 +491,11 @@ class AndroidBatchRegistryTest {
         assertEquals("🌄가", text.textValue)
         assertEquals("title", text.tag)
         assertEquals("hint", text.createAccessibilityNodeInfo().hintText)
-        val source = text.ensureLayout(200).text as Spanned
+        val source = text.ensureLayout(200f).text as Spanned
         val span = source.getSpans(2, 3, MetricAffectingSpan::class.java).single()
         assertEquals(2, source.getSpanStart(span))
         val paint = TextPaint()
-        span.updateDrawState(paint)
+        for (style in source.getSpans(2, 3, CharacterStyle::class.java)) style.updateDrawState(paint)
         assertEquals(-65536, paint.color)
         assertEquals(18f * host.density, paint.textSize, 0.001f)
         assertTrue(paint.isUnderlineText)

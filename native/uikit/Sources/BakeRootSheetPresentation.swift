@@ -184,6 +184,7 @@ extension BakeNativeRootView {
       sheetView.bakeIsHoistedOverlay = true
     }
 
+    sheetVC.follow(presentedStyle)
     sheetVC.attach(view: sheetView, frame: rawFrame)
 
     if sheetVC.presentingViewController == nil && !sheetVC.isBeingPresented,

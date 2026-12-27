@@ -8,6 +8,7 @@
 //! Coordinates are CSS px of the box; [`BoxCanvas::new`] maps them to the bitmap like
 //! [`crate::rasterize_at`] (device scale, pixel phase, whole-pixel device origin).
 
+mod blend;
 mod coverage;
 mod ring;
 use coverage::Coverage;
@@ -247,42 +248,9 @@ impl BoxCanvas {
         self.pixels.iter().skip(3).step_by(4).all(|&a| a == 0)
     }
 
-    /// Paints `color` through `coverage` (times the open clip layer's clip): Skia lowp's
-    /// `scale_u8` + `srcover`.
-    fn blend(&mut self, coverage: &Coverage, color: SvgRgba, clip: Option<&Coverage>) {
-        let src = premul(color);
-        if src[3] == 0 {
-            return;
-        }
-        let (w, h) = (self.width as i32, self.height as i32);
-        let x0 = coverage.left.max(0);
-        let y0 = coverage.top.max(0);
-        let x1 = (coverage.left + coverage.width).min(w);
-        let y1 = (coverage.top + coverage.height).min(h);
-        for y in y0..y1 {
-            let row = ((y - coverage.top) * coverage.width) as usize;
-            for x in x0..x1 {
-                let mut c = coverage.data[row + (x - coverage.left) as usize] as u32;
-                if let Some(clip) = clip {
-                    c = mul_div255_round(c, clip.at(x, y) as u32);
-                }
-                if c == 0 {
-                    continue;
-                }
-                let i = (y as usize * self.width as usize + x as usize) * 4;
-                let s = src.map(|v| if c == 255 { v as u32 } else { div255(v as u32 * c) });
-                let inv = 255 - s[3];
-                for k in 0..4 {
-                    let d = self.pixels[i + k] as u32;
-                    self.pixels[i + k] = (s[k] + div255(d * inv)).min(255) as u8;
-                }
-            }
-        }
-    }
-
     fn fill_path(&mut self, path: &SkPath, color: SvgRgba) {
         if let Some(c) = self.coverage(path, 0) {
-            self.blend(&c, color, None);
+            self.blend(&c, color);
         }
     }
 
@@ -429,7 +397,7 @@ impl BoxCanvas {
                 mask.data[i] = mul_div255_round(mask.data[i] as u32, keep) as u8;
             }
         }
-        self.blend(&mask, color, None);
+        self.blend(&mask, color);
     }
 
     /// `SkBlurMask::BlurRect` of a device-space rect, in the bitmap.
@@ -468,7 +436,7 @@ impl BoxCanvas {
         let sigma = sigma.min(128.0) as f64;
         let src = Coverage { left, top, width: width as i32, height, data: coverage[..(width as usize * height as usize)].to_vec() };
         let mask = if 3.0 * sigma <= 1.0 { src } else { blur_coverage(&src, sigma, blur_border(sigma)) };
-        self.blend(&mask, color, None);
+        self.blend(&mask, color);
     }
 }
 

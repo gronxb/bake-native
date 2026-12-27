@@ -744,6 +744,7 @@ export function createSignalSession(bn, opts = {}) {
     dispose() {
       scheduler.dispose();
       this.disposeVisibility?.();
+      this.disposeMatchMedia?.();
       overlayClose.dispose();
       events.dispose();
     },

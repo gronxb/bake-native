@@ -742,7 +742,7 @@ export function formatFileReport(report: BakedFileReport, opts: InspectBakedOpti
 
   const statusSymbol = report.ok ? '✓' : '✗';
   lines.push(`  Status:   ${statusSymbol} ${report.ok ? 'valid' : 'errors found'} (${pairingNotes.join(', ')})`);
-  lines.push(`  Viewport: ${h.refWidth} × ${h.refHeight}${h.flags ? ` · flags=0x${h.flags.toString(16)}` : ''}`);
+  lines.push(`  Viewport: ${h.refWidth} × ${h.refHeight}${h.lightOnly ? ' · light mode only' : ''}`);
 
   const secParts = [
     `nodes ${s.nodes.count} (${formatBytes(s.nodes.bytes)})`,

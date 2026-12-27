@@ -115,6 +115,7 @@ For a Cancel action, edit a separate draft and copy it to the greeting only on *
 | --- | --- | --- | --- |
 | `isPresented` | `boolean` | yes | Opens the sheet when `true`. Start with `false`. |
 | `onIsPresentedChange` | `(isPresented: boolean) => void` | yes | Receives `false` when the user dismisses the sheet. Store it so the open state stays in sync. |
+| `preventDismiss` | `boolean` | no | While `true`, a swipe, Back, Escape or a press outside can't close the sheet. Add your own Close button. See [Keep unsaved text](#prevent-dismiss). |
 | `accessibilityLabel` | `string` | no | Names the sheet. Label its fields separately. |
 | `children` | elements | no | The form and its actions. The sheet sizes itself to its content. |
 
@@ -127,13 +128,53 @@ For custom heights or a callback after the dismissal animation on iOS, use the [
   Press **Edit name** again to check that the sheet reopens.
 </Callout>
 
+## Keep unsaved text [#prevent-dismiss]
+
+Set `preventDismiss` while the sheet holds something the user could lose.
+
+In the example above, replace the `name` state and the sheet. The code is the same in React and Octane. Show `saved` in the greeting.
+
+```tsx
+const [saved, setSaved] = useState('Ada');
+const [draft, setDraft] = useState(saved);
+const close = async () => {
+  if (draft !== saved && !(await confirm('Discard your changes?'))) return;
+  setDraft(saved);
+  setOpen(false);
+};
+const save = () => {
+  setSaved(draft);
+  setOpen(false);
+};
+
+<BottomSheet
+  isPresented={open}
+  onIsPresentedChange={setOpen}
+  preventDismiss={draft !== saved} // [!code ++]
+  accessibilityLabel="Edit name"
+>
+  <SheetBody>
+    <Text>Display name</Text>
+    <TextInput accessibilityLabel="Display name" value={draft} onChangeText={setDraft} />
+    <Button label="Save" onPress={save} />
+    <Button label="Close" variant="text" onPress={close} />
+  </SheetBody>
+</BottomSheet>
+```
+
+A swipe, Back, Escape and a press outside then do nothing. No event tells you that the user tried, and `onIsPresentedChange` isn't called.
+
+Pass `preventDismiss` from the start and change only its value. On iOS, a sheet that gets the prop while it is open can take the focus from its field once.
+
+**Close** asks with [confirm](/docs/reference/api-dialogs) only when the text changed, then closes the sheet. This works on every platform.
+
 ## Platform differences [#platforms]
 
 | Target | How the sheet appears |
 | --- | --- |
 | iOS | A SwiftUI sheet sized to its content. |
-| Android | A dialog anchored to the bottom edge. Back or a tap outside closes it. |
-| macOS and Windows | A dialog at the bottom edge of the window. Escape or a click outside closes it. |
+| Android | A dialog anchored to the bottom edge. Back or a tap outside closes it, unless `preventDismiss` is `true`. |
+| macOS and Windows | A dialog at the bottom edge of the window. Escape or a click outside closes it, unless `preventDismiss` is `true`. |
 | Web | A modal dialog. Focus returns to the trigger when it closes. |
 
 <Cards>

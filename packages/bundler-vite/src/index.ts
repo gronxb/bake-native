@@ -8,13 +8,16 @@ export {
   DEV_REFRESH,
   devAppSources,
   NATIVE_EXPORT_CONDITION,
+  NATIVE_MAIN_FIELDS,
   NATIVE_RESOLVE_CONDITIONS,
   nativeResolveConfig,
   normalizeBuildOutputs,
   OCTANE_PURE_FUNCTIONS,
   resolveConditionsForTarget,
 } from './native-build.ts';
+export { browserFileOf, nativePackageFiles, type PlainFileNotice } from './plugins/package-files.ts';
 export { createFindingLedger } from './plugins/finding-ledger.ts';
+export { createImportLedger } from './plugins/import-ledger.ts';
 export {
   matchTsconfigPath,
   parseTsconfigPathRules,
@@ -33,6 +36,7 @@ export {
   type FindingCollector,
   type FindingLedger,
   type HotSendStats,
+  type ImportLedger,
   type ManagedViteBuildKey,
   type NativeBuildParams,
   type PostcssModule,

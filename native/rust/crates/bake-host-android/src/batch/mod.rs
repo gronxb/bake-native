@@ -16,4 +16,6 @@ pub use wire::{DecodedBatchOp, PackedCommitBatch, decode_packed_batch};
 #[cfg(test)]
 mod oracles;
 #[cfg(test)]
+mod scroll_wait_tests;
+#[cfg(test)]
 pub(crate) mod tests;

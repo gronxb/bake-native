@@ -27,6 +27,7 @@ import com.bakenative.BakeChart
 import com.bakenative.BakeSvgView
 import com.bakenative.BakeControlView
 import com.bakenative.BakeRecyclerList
+import com.bakenative.BakeScroll
 import com.bakenative.BakeStickyConstraint
 import com.bakenative.BakeStickyHelper
 import com.bakenative.BakeText
@@ -47,9 +48,11 @@ import com.bakenative.VIEW_KIND_VIEW
 import com.bakenative.flushPendingListUpdates
 import com.bakenative.releaseViewResources
 import com.bakenative.setA11yImpl
+import com.bakenative.setFocusImpl
 import com.bakenative.setListFlags
 import com.bakenative.setTextInsets
 import com.bakenative.setTransformMatrix
+import com.bakenative.showKeyboardSoon
 
 /** One registry per host. Rust allocates monotonically from 2, reserving 1 for the supplied root. */
 internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRegistry {
@@ -203,8 +206,12 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
     override fun setFrame(view: Long, x: Float, y: Float, w: Float, h: Float) =
         host.setFrame(resolve(view), x, y, w, h)
 
-    override fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean) =
-        command(view) { host.setScrollTo(it, x, y, animated) }
+    override fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean) {
+        // A list queues it with its rows. After the batch, a row that is bound first would run it before the list has its place.
+        val target = resolve(view)
+        if (target is BakeRecyclerList) host.setScrollTo(target, x, y, animated)
+        else command(view) { host.setScrollTo(it, x, y, animated) }
+    }
 
     override fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) =
         setTransformDirect(view, transform, ox, oy)
@@ -279,10 +286,14 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         })
     }
 
+    override fun setPageHeight(view: Long, height: Float) {
+        (resolve(view) as? BakeScroll)?.pageHeightDp = height
+    }
+
     override fun setText(view: Long, runs: DecodedTextRuns) = host.applyBatchText(resolve(view), runs)
 
-    override fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float) =
-        host.setTextInsets(resolve(view), top, right, bottom, left)
+    override fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float, unbroken: Boolean) =
+        host.setTextInsets(resolve(view), top, right, bottom, left, unbroken)
 
     override fun setImage(view: Long, image: DecodedImage) {
         with(image) {
@@ -343,5 +354,8 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         with(a11y) { host.setA11yImpl(resolve(view), role, headingLevel, flags, label, value, testId, hint) }
     }
 
-    override fun setFocus(view: Long, focused: Boolean) = command(view) { host.setFocus(it, focused) }
+    override fun setFocus(view: Long, focused: Boolean, keyboard: Boolean) =
+        command(view) { host.setFocusImpl(it, focused, keyboard) }
+
+    override fun showKeyboard(view: Long) = command(view) { showKeyboardSoon(it) }
 }

@@ -6,30 +6,23 @@ import { fileURLToPath } from 'node:url';
 import { compile as compileOctane } from 'octane/compiler';
 import { build } from 'vite';
 import { onTestFinished, test } from 'vitest';
+import { type NativeCapabilities, nativeDefines } from './build-bundle.ts';
 import { emitFrames, framePlan } from './build-frames.ts';
 import { formatCaughtError, previewCommit, previewScreens } from './build-preview.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
+/** The flags of a release build whose app uses no optional feature. */
+const BUILD_FLAGS = Object.entries(
+  nativeDefines('ios', {}, new Proxy({} as NativeCapabilities, { get: () => false }), false, false),
+).filter(([name, value]) => name.startsWith('__BAKE_') && /^(true|false)$/.test(value));
+
 const NATIVE_DEFINES: Record<string, string> = {
-  __BAKE_DEV__: 'false',
-  __BAKE_DIRECT__: 'false',
-  __BAKE_HOST_TEMPLATES__: 'false',
-  __BAKE_FRAME_EXCLUDED__: 'false',
-  __BAKE_WEB_FETCH__: 'false',
-  __BAKE_WEB_SOCKET__: 'false',
-  __BAKE_WEB_CRYPTO__: 'false',
-  __BAKE_DIALOGS__: 'false',
-  __BAKE_VISIBILITY__: 'false',
-  __BAKE_VIEW_REF__: 'false',
-  __BAKE_ELEMENT_API__: 'false',
-  __BAKE_CANVAS__: 'false',
-  __BAKE_MEDIA__: 'false',
-  __BAKE_PHASE_TIMINGS__: 'false',
+  ...Object.fromEntries(BUILD_FLAGS),
   'process.env.NODE_ENV': '"production"',
 };
 
-async function bundleReactApp(appSource: string) {
+async function bundleReactApp(appSource: string, defines: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'bake-preview-react-'));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'junction');
@@ -44,12 +37,15 @@ async function bundleReactApp(appSource: string) {
     mode: 'production',
     logLevel: 'silent',
     oxc: { jsx: { runtime: 'automatic', development: false } },
-    define: NATIVE_DEFINES,
+    define: { ...NATIVE_DEFINES, ...defines },
     resolve: {
       alias: {
         '@bake-native/core/host-runtime': join(repo, 'packages/core/src/host-runtime.js'),
         '@bake-native/core/host': join(repo, 'packages/core/src/host.js'),
         '@bake-native/core': join(repo, 'packages/core/src/index.js'),
+        '@bake-native/react-router': join(repo, 'packages/react-router/src/index.js'),
+        '@bake-native/react/ui': join(repo, 'packages/react/src/ui/index.js'),
+        '@bake-native/react/screens': join(repo, 'packages/react/src/screen-stack.js'),
         '@bake-native/react/renderer': join(repo, 'packages/react/src/renderer.js'),
         '@bake-native/react': join(repo, 'packages/react/src/index.js'),
       },
@@ -449,4 +445,96 @@ test('formatCaughtError ignores framework/runtime frames and falls back to non-s
     onlyRuntime,
     'screen "home": src/App.tsx:1:1: ErrorBoundary "AppBoundary" caught a render error during first-frame baking: boom',
   );
+});
+
+test('a first render may read the color scheme, which it sees as light, and no other media query', async () => {
+  const app = (body: string) =>
+    bundleReactApp(`import { useColorScheme } from '@bake-native/react';\nexport function App() {\n  ${body}\n}\n`, {
+      __BAKE_MATCH_MEDIA__: 'true',
+    });
+  const [hook, plain, wide, none] = await Promise.all([
+    app('return <bake-container>{useColorScheme()}</bake-container>;'),
+    app("return <bake-container>{String(matchMedia('( PREFERS-color-scheme:DARK )').matches)}</bake-container>;"),
+    app("return <bake-container>{String(matchMedia('(min-width: 600px)').matches)}</bake-container>;"),
+    app('return <bake-container>{String(typeof useColorScheme)}</bake-container>;'),
+  ]);
+  const text = (p: any): string => {
+    const texts: string[] = [];
+    const walk = (node: any) => (node.text && texts.push(node.text), node.children.forEach(walk));
+    walk(p.mockBn._root);
+    return texts.join('');
+  };
+  const bake = ({ code }: { code: string }) => previewCommit(code, 'src/App.tsx', '', 'ios', true);
+
+  for (const [bundle, shown] of [
+    [hook, 'light'],
+    [plain, 'false'],
+  ] as const) {
+    const preview = bake(bundle);
+    assert.equal(preview.reads, undefined, JSON.stringify(preview.reads));
+    assert.equal(text(preview), shown);
+    assert.equal(preview.mockBn._stats.readsColorScheme, true);
+  }
+  assert.deepEqual(
+    bake(wide).reads?.map((read) => read.what),
+    ["matchMedia('(min-width: 600px)').matches"],
+  );
+  assert.equal(bake(none).mockBn._stats.readsColorScheme, false);
+});
+
+/** The iOS bake of a React app, given the source of `src/App.tsx`. */
+async function bakeReactApp(appSource: string) {
+  const { root, code, chunk } = await bundleReactApp(appSource, { __BAKE_TARGET__: '"ios"' });
+  return previewScreens(
+    { root, baked: true },
+    'ios',
+    { react: { reactRootParams: () => null }, parseAst: () => null, postcss: null } as any,
+    { js: code, css: '', chunks: [chunk], dev: false, lintTarget: { target: 'ios' }, bundle: { errors: [] } } as any,
+  );
+}
+
+/** An app with a route `/`, which it opens, and a second route `/settings` that draws `Settings`. */
+const withSettingsRoute = (settings: string, options = '') => `
+import { createRouter, route, RouterProvider } from '@bake-native/react-router';
+${settings}
+const router = createRouter([
+  route('/', { component: () => <bake-text>Home</bake-text> }),
+  route('/settings', { component: Settings${options} }),
+]);
+export function App() {
+  return <RouterProvider router={router} />;
+}
+`;
+
+test('a Picker with a class in a Host stops the iOS build in the first frame of every baked screen, and only there', async () => {
+  const picker = '<Picker class="wide" selectedValue="a"><Picker.Item value="a" label="A" /></Picker>';
+  const component = (name: string, jsx: string) =>
+    `import { Host, Picker } from '@bake-native/react/ui';\nexport function ${name}() { return ${jsx}; }\n`;
+  const refused =
+    /First-screen bake failed for ios[^]*src\/App\.tsx:[^]*`class` on `<Picker>` inside a Host does nothing on ios/;
+  await assert.rejects(bakeReactApp(component('App', `<Host>${picker}</Host>`)), refused);
+  assert.equal((await bakeReactApp(component('App', picker))).preview.hasCommit, true);
+
+  const settings = component('Settings', `<Host>${picker}</Host>`);
+  await assert.rejects(bakeReactApp(withSettingsRoute(settings)), (error: Error) => {
+    assert.match(error.message, refused);
+    assert.match(error.message, /screen "\/settings"/);
+    return true;
+  });
+  const unbaked = await bakeReactApp(withSettingsRoute(settings, ', bake: false'));
+  assert.deepEqual([...unbaked.screenPreviews.keys()], ['/']);
+});
+
+test('useWindowDimensions stops the build in the first frame of every baked screen, and not with bake: false', async () => {
+  const settings = `import { useWindowDimensions } from '@bake-native/react';
+function Settings() { return <bake-text>{String(useWindowDimensions().width)}</bake-text>; }`;
+  await assert.rejects(bakeReactApp(withSettingsRoute(settings)), (error: any) => {
+    assert.deepEqual(
+      error.errors.map((e: any) => [e.rule, e.loc.file]),
+      [['first-screen-read', 'src/App.tsx']],
+    );
+    return true;
+  });
+  const unbaked = await bakeReactApp(withSettingsRoute(settings, ', bake: false'));
+  assert.deepEqual([...unbaked.screenPreviews.keys()], ['/']);
 });

@@ -16,7 +16,8 @@ use bake_core::tags::{
     VIEW_KIND_TEXTAREA,
 };
 use bake_core::text_extras::{
-    font_synthesis_bits, inherited_font_variant_numeric, inherited_underline_offset, rgba_to_argb_u32,
+    font_synthesis_bits, inherited_font_variant_numeric, inherited_text_shadow, inherited_underline_offset,
+    rgba_to_argb_u32,
 };
 use bake_css::{CssFilterOp, CssShadow};
 use bake_core::tags::VIEW_KIND_VIEW;
@@ -69,26 +70,18 @@ unsafe fn text_extras(node: *const Node, input: bool) -> TextExtras {
         ..Default::default()
     };
     // A field draws no underline and no shadow.
-    if !input {
+    if !input && let Some(n) = node.as_ref() {
         text.underline = canonical_underline_offset_bits(inherited_underline_offset(node));
+        text.shadows = format_text_shadows(inherited_text_shadow(n));
     }
-    // Synthesis comes from the nearest style, family and shadows from
-    // their nearest nonempty declarations (which can be different nodes).
+    // Synthesis comes from the nearest style, family from the nearest one that names a family.
     let mut styles = std::iter::successors(node.as_ref(), |n| n.parent.as_ref())
         .filter_map(|n| n.css_computed.as_deref());
-    if let Some(cs) = styles.next() {
-        text.synthesis = font_synthesis_bits(cs);
-        for style in std::iter::once(cs).chain(styles) {
-            if text.family.is_empty() && !style.font_family.is_empty() {
-                text.family = style.font_family.join(",");
-            }
-            if !input && text.shadows.is_empty() && !style.fx.text_shadow.is_empty() {
-                text.shadows = format_text_shadows(&style.fx.text_shadow);
-            }
-            if !text.family.is_empty() && (input || !text.shadows.is_empty()) {
-                break;
-            }
-        }
+    if let Some(nearest) = styles.clone().next() {
+        text.synthesis = font_synthesis_bits(nearest);
+    }
+    if let Some(style) = styles.find(|style| !style.font_family.is_empty()) {
+        text.family = style.font_family.join(",");
     }
     text
 }
@@ -118,7 +111,7 @@ pub(crate) unsafe fn sync_android_css_extras(inst: &AndroidDirectInstance) {
         inst.backdrop_blur_cache.borrow_mut().remove(&id);
         inst.effects_cache.borrow_mut().remove(&id);
         inst.text_extras_cache.borrow_mut().remove(&id);
-        inst.list_prepend_seq_cache.borrow_mut().remove(&id);
+        inst.list_rows_seq_cache.borrow_mut().remove(&id);
         inst.list_scroll_index_seq_cache.borrow_mut().remove(&id);
     }
     let root = inst.doc.root;
@@ -360,28 +353,43 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
     let view = node.view;
     let view_key = view as usize;
     let m = METHODS.get().unwrap();
-    if let Some((seq, delta)) = bake_core::node::parse_list_prepend_attr(node) {
-        let prev = inst.list_prepend_seq_cache.borrow().get(&view_key).copied();
-        if prev != Some(seq) {
-            let view_obj = inst.view(env, view);
-            if view_obj.is_null() {
-                return;
-            }
-            let v = env.auto_local(view_obj);
-            let _ = env.call_method_unchecked(
-                inst.host_ref.as_obj(),
-                m.apply_list_prepend,
-                ReturnType::Primitive(Primitive::Void),
-                &[
-                    JValue::Object(&v).as_jni(),
-                    JValue::Int(seq as jint).as_jni(),
-                    JValue::Int(delta as jint).as_jni(),
-                ],
-            );
-            inst.list_prepend_seq_cache
-                .borrow_mut()
-                .insert(view_key, seq);
+    let newest = bake_core::list_place::newest_rows_seq(node);
+    let (first, sent) = *inst.list_rows_seq_cache.borrow_mut().entry(view_key).or_insert((newest, newest));
+    let new_rows = newest > sent;
+    if new_rows {
+        let view_obj = inst.view(env, view);
+        if view_obj.is_null() {
+            return;
         }
+        let v = env.auto_local(view_obj);
+        // JavaScript can commit twice before the view applies the first change. Then this one has both.
+        let applied = env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.applied_list_rows,
+            ReturnType::Primitive(Primitive::Int),
+            &[JValue::Object(&v).as_jni()],
+        );
+        let applied = applied.and_then(|seq| seq.i()).unwrap_or(0) as u32;
+        let Some(rows) = bake_core::list_place::list_rows_command(node, applied.max(first)) else { return };
+        let numbers: Vec<jint> =
+            rows.edits.iter().flat_map(|e| [e.at as jint, e.removed as jint, e.added as jint]).collect();
+        let Ok(edits) = env.new_int_array(numbers.len() as jint) else { return };
+        let edits = env.auto_local(edits);
+        let _ = env.set_int_array_region(&edits, 0, &numbers);
+        let (old_row, new_row) = rows.keep.as_pair();
+        let _ = env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.apply_list_rows,
+            ReturnType::Primitive(Primitive::Void),
+            &[
+                JValue::Object(&v).as_jni(),
+                JValue::Int(rows.seq as jint).as_jni(),
+                JValue::Object(&edits).as_jni(),
+                JValue::Int(old_row).as_jni(),
+                JValue::Int(new_row).as_jni(),
+            ],
+        );
+        inst.list_rows_seq_cache.borrow_mut().insert(view_key, (first, rows.seq));
     }
     if let Some((seq, index, animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
         let prev = inst
@@ -389,7 +397,9 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
             .borrow()
             .get(&view_key)
             .copied();
-        if prev != Some(seq) {
+        // With new rows also a command that the view has not taken yet: its row can have another index now.
+        // The view takes each number once.
+        if new_rows || prev != Some(seq) {
             let view_obj = inst.view(env, view);
             if view_obj.is_null() {
                 return;
@@ -448,6 +458,28 @@ mod tests {
             let field = text_extras(child, true);
             assert_eq!((field.family.as_str(), field.synthesis), ("Outer", 2));
             assert_eq!((field.shadows.as_str(), field.underline), ("", f32::NAN.to_bits()));
+        }
+    }
+
+    /// Chromium 159: `text-shadow` is inherited, and `none` ends it.
+    #[test]
+    fn a_text_has_the_shadow_of_its_own_style() {
+        use bake_core::{doc::Doc, tags::Tag};
+        use bake_host::MockHostConfig;
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        unsafe {
+            doc.load_stylesheet(".outer { text-shadow: 1px 2px 3px black } .flat { text-shadow: none }");
+            let outer = doc.create_node(Tag::View);
+            doc.set_class_list(outer, "outer");
+            doc.insert_node(doc.root, outer, std::ptr::null_mut());
+            let texts = ["", "flat"].map(|class| {
+                let text = doc.create_node(Tag::Text);
+                doc.set_class_list(text, class);
+                doc.insert_node(outer, text, std::ptr::null_mut());
+                text
+            });
+            doc.commit(320., 480.);
+            assert_eq!(texts.map(|text| text_extras(text, false).shadows), ["1.000,2.000,3.000,4278190080", ""]);
         }
     }
 

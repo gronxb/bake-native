@@ -1,10 +1,11 @@
 //! Inline-style and motion-color inheritance overrides for the `bake-css` cascade.
 
 use bake_css::{
-    ComputedStyle as CssComputed, CssDirection, CssDisplay, CssPosition, CssTextAlign, inherited_keyword_factor,
+    ComputedStyle as CssComputed, CssDirection, CssDisplay, CssOverflowWrap, CssPointerEvents, CssPosition, CssTextAlign,
+    CssTextTransform, CssTextWrap, CssVisibility, CssWhiteSpace, CssWordBreak, inherited_keyword_factor,
 };
 
-use super::convert::{argb_to_rgba, rgba_to_argb};
+use super::convert::{argb_to_rgba, cursor_from_u8, cursor_to_u8, rgba_to_argb};
 use crate::line_height::inherited_css_line_height_from_inline;
 use crate::node::Node;
 use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
@@ -13,10 +14,13 @@ use crate::style_keys::{StyleKey, UNIT_AUTO};
 use crate::tags::{DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX};
 
 /// The cascade parent `node`'s children inherit from: its stylesheet style with its own inline
-/// `style` on top for the inherited text properties and propagating text decorations. Inline style
+/// `style` on top for the inherited properties and propagating text decorations. Inline style
 /// is part of the cascade (CSS Cascade 4 §6.1), so a child inherits a parent's inline `font-weight`
 /// or `text-decoration` as it inherits a class's; on native every RN style is inline. None when
-/// the inline style sets none of them. An element without `parent_css` inherits from `root_css`.
+/// the inline style sets none of them, or only what `css` has already: then no style is copied.
+/// An element without `parent_css` inherits from `root_css`.
+///
+/// `tests/inherited_properties.rs` finds an inherited `StyleKey` without an arm.
 pub(crate) fn inherit_inline_style(
     css: &CssComputed,
     inline: &StyleSpecified,
@@ -25,62 +29,116 @@ pub(crate) fn inherit_inline_style(
     root_css: Option<&CssComputed>,
 ) -> Option<CssComputed> {
     let mut out: Option<CssComputed> = None;
+    macro_rules! set {
+        ($field:ident, $value:expr) => {{
+            let value = $value;
+            if out.as_ref().unwrap_or(css).$field != value {
+                out.get_or_insert_with(|| css.clone()).$field = value;
+            }
+        }};
+    }
+    macro_rules! set_c1 {
+        ($field:ident, $value:expr) => {{
+            let value = $value;
+            if out.as_ref().unwrap_or(css).c1.$field != value {
+                out.get_or_insert_with(|| css.clone()).c1.write().$field = value;
+            }
+        }};
+    }
     for entry in &inline.entries {
         let Some(key) = StyleKey::from_u16(entry.key) else {
             continue;
         };
-        if !matches!(
-            key,
-            StyleKey::Direction
-                | StyleKey::Color
-                | StyleKey::FontSize
-                | StyleKey::FontWeight
-                | StyleKey::FontStyle
-                | StyleKey::LetterSpacing
-                | StyleKey::LineHeight
-                | StyleKey::TextAlign
-                | StyleKey::TextDecoration
-        ) {
-            continue;
-        }
-        let o = out.get_or_insert_with(|| css.clone());
         match key {
             StyleKey::Direction => {
-                o.direction = if inherited.direction == 1 {
-                    CssDirection::Rtl
-                } else {
-                    CssDirection::Ltr
-                };
+                set!(direction, if inherited.direction == 1 { CssDirection::Rtl } else { CssDirection::Ltr });
             }
-            StyleKey::Color => o.color = argb_to_rgba(inherited.color),
+            StyleKey::Color => {
+                if rgba_to_argb(out.as_ref().unwrap_or(css).color) != inherited.color {
+                    set!(color, argb_to_rgba(inherited.color));
+                }
+            }
             // The cascade has decided the size and its share already.
             StyleKey::FontSize if css.has_inline_font_size => {}
             StyleKey::FontSize => {
                 if let Some(relative) = inline.relative_font_size() {
-                    o.font_size = f64::from(inherited.font_size);
+                    set!(font_size, f64::from(inherited.font_size));
                     // Where this is left, the cascade computes a child's size from `medium` again.
                     let parent = parent_css.or(root_css).and_then(|p| p.font_size_keyword_factor);
-                    o.font_size_keyword_factor = inherited_keyword_factor(parent, relative);
+                    set!(font_size_keyword_factor, inherited_keyword_factor(parent, relative));
                 }
             }
-            StyleKey::FontWeight => o.font_weight = i64::from(inherited.font_weight),
-            StyleKey::FontStyle => o.italic = inherited.font_style == 1,
-            StyleKey::LetterSpacing => o.letter_spacing = f64::from(inherited.letter_spacing),
+            StyleKey::FontWeight => set!(font_weight, i64::from(inherited.font_weight)),
+            StyleKey::FontStyle => set!(italic, inherited.font_style == 1),
+            StyleKey::LetterSpacing => set!(letter_spacing, f64::from(inherited.letter_spacing)),
             StyleKey::LineHeight => {
+                let o = out.get_or_insert_with(|| css.clone());
                 if let Some(lh) = inherited_css_line_height_from_inline(*entry, inherited.line_height) {
                     o.line_height = lh;
                 }
             }
             StyleKey::TextAlign => {
-                o.text_align = match inherited.text_align {
-                    0 => CssTextAlign::Start,
+                set!(text_align, match inherited.text_align {
                     1 => CssTextAlign::Center,
                     2 => CssTextAlign::End,
                     3 => CssTextAlign::Justify,
                     _ => CssTextAlign::Start,
+                });
+            }
+            StyleKey::TextTransform => {
+                set!(text_transform, match inherited.text_transform {
+                    1 => CssTextTransform::Uppercase,
+                    2 => CssTextTransform::Lowercase,
+                    3 => CssTextTransform::Capitalize,
+                    _ => CssTextTransform::None,
+                });
+            }
+            StyleKey::WhiteSpace => {
+                let white_space = match inherited.white_space {
+                    1 => CssWhiteSpace::Nowrap,
+                    2 => CssWhiteSpace::Pre,
+                    3 => CssWhiteSpace::PreWrap,
+                    4 => CssWhiteSpace::PreLine,
+                    _ => CssWhiteSpace::Normal,
                 };
+                set!(white_space, white_space);
+                // The shorthand sets whether lines wrap, and leaves how they are balanced.
+                let wraps = !matches!(white_space, CssWhiteSpace::Nowrap | CssWhiteSpace::Pre);
+                let balances = matches!(css.c1.text_wrap, CssTextWrap::Balance | CssTextWrap::Pretty);
+                if !(wraps && balances) {
+                    set_c1!(text_wrap, CssTextWrap::Auto);
+                }
+            }
+            StyleKey::WordBreak => {
+                set_c1!(word_break, match inherited.word_break {
+                    1 => CssWordBreak::BreakAll,
+                    2 => CssWordBreak::KeepAll,
+                    _ => CssWordBreak::Normal,
+                });
+            }
+            StyleKey::OverflowWrap => {
+                set_c1!(overflow_wrap, match inherited.overflow_wrap {
+                    1 => CssOverflowWrap::BreakWord,
+                    2 => CssOverflowWrap::Anywhere,
+                    _ => CssOverflowWrap::Normal,
+                });
+            }
+            StyleKey::Visibility => {
+                set!(visibility, if inherited.visibility == 1 { CssVisibility::Hidden } else { CssVisibility::Visible });
+            }
+            // `box-none` and `box-only` are no CSS values: the children keep what the stylesheets give.
+            StyleKey::PointerEvents => match inherited.pointer_events {
+                0 => set_c1!(pointer_events, CssPointerEvents::Auto),
+                1 => set_c1!(pointer_events, CssPointerEvents::None),
+                _ => {}
+            },
+            StyleKey::Cursor => {
+                if cursor_to_u8(&out.as_ref().unwrap_or(css).cursor) != inherited.cursor {
+                    set!(cursor, cursor_from_u8(inherited.cursor).to_owned());
+                }
             }
             StyleKey::TextDecoration => {
+                let o = out.get_or_insert_with(|| css.clone());
                 let mask = entry.value as u8;
                 o.text_decoration_underline = (mask & 1) != 0;
                 o.text_decoration_line_through = (mask & 2) != 0;
@@ -364,6 +422,47 @@ mod tests {
         let derived = inherit_inline_style(&base, &inline, &inh, None, None).expect("inherited override");
         assert_eq!(derived.font_weight, 700);
         assert_eq!(derived.text_align, CssTextAlign::Center);
+    }
+
+    #[test]
+    fn inherit_inline_style_copies_no_style_for_values_it_has() {
+        let mut inline = StyleSpecified::default();
+        for key in [
+            StyleKey::Direction, StyleKey::Color, StyleKey::FontWeight, StyleKey::FontStyle, StyleKey::LetterSpacing,
+            StyleKey::TextAlign, StyleKey::TextTransform, StyleKey::WhiteSpace, StyleKey::WordBreak,
+            StyleKey::OverflowWrap, StyleKey::Visibility, StyleKey::PointerEvents, StyleKey::Cursor,
+        ] {
+            inline.set(key, 0.0, UNIT_POINT);
+        }
+        let mut css = CssComputed::default();
+        let mut inh = InheritedStyle::default();
+        assert!(inherit_inline_style(&css, &inline, &inh, None, None).is_none());
+        // The same cursor under another name stays what the stylesheet says.
+        css.cursor = "no-drop".to_owned();
+        inh.cursor = 3;
+        assert!(inherit_inline_style(&css, &inline, &inh, None, None).is_none());
+        inh.cursor = 1;
+        assert_eq!(inherit_inline_style(&css, &inline, &inh, None, None).expect("a new cursor").cursor, "pointer");
+    }
+
+    /// Chromium: `white-space` resets `text-wrap: nowrap`, and keeps `balance`.
+    #[test]
+    fn an_inline_white_space_keeps_only_how_lines_are_balanced() {
+        let text_wrap = |from: CssTextWrap, white_space: u8| {
+            let mut css = CssComputed::default();
+            css.c1.write().text_wrap = from;
+            let mut inline = StyleSpecified::default();
+            inline.set(StyleKey::WhiteSpace, f64::from(white_space), UNIT_POINT);
+            let inh = InheritedStyle { white_space, ..InheritedStyle::default() };
+            inherit_inline_style(&css, &inline, &inh, None, None).unwrap_or(css).c1.text_wrap
+        };
+        for white_space in 0..=4 {
+            assert_eq!(text_wrap(CssTextWrap::Nowrap, white_space), CssTextWrap::Auto, "{white_space}");
+        }
+        for (white_space, kept) in [(0, true), (1, false), (2, false), (3, true), (4, true)] {
+            let expected = if kept { CssTextWrap::Balance } else { CssTextWrap::Auto };
+            assert_eq!(text_wrap(CssTextWrap::Balance, white_space), expected, "{white_space}");
+        }
     }
 
     #[test]

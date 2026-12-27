@@ -14,8 +14,8 @@ use crate::doc::ReleaseQueue;
 use crate::layout::LayoutNodeId;
 use crate::style::{Applied, InheritedStyle, StyleComputed, StyleSpecified};
 use crate::tags::{
-    Tag, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_FLEX, VIEW_KIND_CONTROL, VIEW_KIND_SCROLL,
-    VIEW_KIND_TEXT, VIEW_KIND_VIEW,
+    Tag, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_FLEX, VIEW_KIND_CONTROL, VIEW_KIND_LIST,
+    VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
 };
 
 pub const DIRTY_STYLE: u16 = 1 << 0;
@@ -60,10 +60,30 @@ pub enum ListSlotBinding {
     Bound { row: u32, offset: Option<(f32, f32)> },
 }
 
+/// The attribute of a `List` that scrolls with its page.
+pub(crate) const VIRTUAL_LIST_ATTR: &str = "data-bake-virtual";
+
+/// What moves with a box that follows the keyboard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum KeyboardCarries {
+    #[default]
+    Nothing,
+    /// The motion is a transform: all that is in the box.
+    All,
+    /// The motion stands in for the layout at its end: what the box contains.
+    Contained,
+    /// The motion stands in for scrolling: what the scroll view around the box contains.
+    Scrolled,
+}
+
 pub struct Node {
     pub doc: *mut c_void,
     pub kind: Tag,
     pub is_root: bool,
+    /// The host shows this page on a screen of its own, over the root's page.
+    pub(crate) on_own_screen: bool,
+    /// Somebody asked for the colour of this page, or of one in it (`doc::page_background`).
+    pub(crate) page_asked: std::cell::Cell<bool>,
     pub parent: *mut Node,
     pub children: Vec<*mut Node>,
     /// Expected child in a sequential FFI walk. Always check it against the live children.
@@ -74,7 +94,10 @@ pub struct Node {
     // CSS selector inputs (only consulted when stylesheets are loaded)
     pub id: Option<String>,
     pub classes: Vec<String>,
+    /// Only [`Node::set_attr`] writes them.
     pub attributes: Vec<(String, String)>,
+    /// Whether [`VIRTUAL_LIST_ATTR`] is set. Every node is asked for its reading order, so the name is not looked up there.
+    pub(crate) is_virtual_list: bool,
     pub element_state: ElementState,
     /// Cached `bake-css` computed style when stylesheets are active on the document.
     pub generated: Option<GeneratedKind>,
@@ -87,6 +110,8 @@ pub struct Node {
     pub computed: StyleComputed,
     /// Optional compositor-bypass direct transform/opacity overrides (survive restyles).
     pub(crate) keyboard_y: f32,
+    /// Set while the box follows the keyboard, also when that is closed and `keyboard_y` is 0.
+    pub(crate) keyboard_carries: KeyboardCarries,
     pub direct_transform: Option<crate::style::Transform2D>,
     pub direct_transform_origin: Option<(f32, f32)>,
     pub direct_opacity: Option<f32>,
@@ -103,10 +128,17 @@ pub struct Node {
     /// The default width of a text field. Only layout fills it, and only when it needs one.
     pub(crate) default_width: std::cell::Cell<Option<crate::text_field_size::DefaultWidth>>,
     pub(crate) paragraph: Option<Box<crate::doc::inline_text::ParagraphState>>,
+    /// In a content box narrower than this, a word of the text sticks out (`doc::narrow_text`). Layout sets
+    /// it when it measures the text and needs to know. 0: every word fits, or nobody asked.
+    pub(crate) narrow_below: std::cell::Cell<f32>,
     /// The text of a flex container is its anonymous flex item: the item's box from the content
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
     /// the text in it.
     pub text_item_insets: [f32; 4],
+    /// The narrowest box in which the core breaks no line of this text, see `doc/unbroken.rs`. Infinite when unknown.
+    pub(crate) unbroken_from: std::cell::Cell<f32>,
+    /// The same for the lines of `balanced_text`.
+    pub(crate) balanced_from: f32,
     /// Remaining lines for this run after wrapping siblings. Some(0) means exhausted.
     pub(crate) shared_line_limit: Option<u8>,
     pub a11y: A11yProps,
@@ -118,6 +150,8 @@ pub struct Node {
     pub relational_key: Option<u64>,
     pub scroll_x: f32,
     pub scroll_y: f32,
+    /// How far the last layout let a scroll view scroll. Without one, any offset from 0 on was inside.
+    pub(crate) scroll_limit: (f32, f32),
     /// Binding state of a virtualized `<List>` slot reported by its native host recycler.
     pub list_slot_binding: ListSlotBinding,
     /// Virtualized scroll content extent `(width, height)` reported by a `<List>` host recycler.
@@ -163,6 +197,13 @@ pub struct Node {
 }
 
 impl Node {
+    /// Whether a transform can move this box without a commit, moved at the moment or not. Such a box is a
+    /// stacking context, as with `will-change: transform`: what it holds must hang on its view to follow it.
+    /// Transforms and sticky boxes of the style are contexts by their computed values.
+    pub(crate) fn transforms_without_commit(&self) -> bool {
+        self.keyboard_carries == KeyboardCarries::All || self.direct_transform.is_some()
+    }
+
     /// Compose user * translate(0, y) without replacing the animation or its pivot.
     pub(crate) fn presented_transform(&self) -> crate::style::Transform2D {
         let mut t = self.computed.transform;
@@ -188,6 +229,8 @@ impl Node {
             doc,
             kind,
             is_root,
+            on_own_screen: false,
+            page_asked: Default::default(),
             parent: std::ptr::null_mut(),
             children: Vec::new(),
             walk_index: std::cell::Cell::new(0),
@@ -195,6 +238,7 @@ impl Node {
             id: None,
             classes: Vec::new(),
             attributes: Vec::new(),
+            is_virtual_list: false,
             element_state: ElementState::NONE,
             generated: None,
             pending_pseudo_css: None,
@@ -202,6 +246,7 @@ impl Node {
             container_size: None,
             computed,
             keyboard_y: 0.,
+            keyboard_carries: KeyboardCarries::Nothing,
             direct_transform: None,
             direct_transform_origin: None,
             direct_opacity: None,
@@ -213,7 +258,10 @@ impl Node {
             custom: None,
             control: None,
             paragraph: None,
+            narrow_below: Default::default(),
             text_item_insets: [0.0; 4],
+            unbroken_from: std::cell::Cell::new(f32::INFINITY),
+            balanced_from: f32::INFINITY,
             shared_line_limit: None,
             default_width: Default::default(),
             a11y: A11yProps::default(),
@@ -221,6 +269,7 @@ impl Node {
             relational_key: None,
             scroll_x: 0.0,
             scroll_y: 0.0,
+            scroll_limit: (f32::INFINITY, f32::INFINITY),
             list_slot_binding: ListSlotBinding::Default,
             list_content_extent: None,
             handlers: 0,
@@ -255,6 +304,11 @@ impl Node {
         self.generated.is_some()
     }
 
+    /// Whether selectors see this node among the children of its parent: an element, and no string.
+    pub(crate) fn is_sibling(&self) -> bool {
+        !self.is_generated() && !crate::doc::is_text_run(self)
+    }
+
     pub fn list_slot_row(&self) -> Option<u32> {
         match self.list_slot_binding {
             ListSlotBinding::Bound { row, .. } => Some(row),
@@ -284,6 +338,9 @@ impl Node {
         } else {
             std::borrow::Cow::Owned(name.to_ascii_lowercase())
         };
+        if key == VIRTUAL_LIST_ATTR {
+            self.is_virtual_list = value.is_some();
+        }
         if let Some(pos) = self.attributes.iter().position(|(k, _)| k == key.as_ref()) {
             match value {
                 Some(v) => {
@@ -316,9 +373,10 @@ impl Node {
     }
 
     /// Whether a listener needs this box as a target of its own when it is drawn. A silent bit only asks for
-    /// a report, so a box that only `onLayout` observes is drawn as one without a listener.
+    /// a report, and `HANDLER_BUTTON` is no listener, so a box with only those is drawn as one without a listener.
     pub fn hears_input(&self) -> bool {
-        self.handlers & !crate::style_keys::SILENT_HANDLERS != 0
+        use crate::style_keys::{HANDLER_BUTTON, SILENT_HANDLERS};
+        self.handlers & !(SILENT_HANDLERS | HANDLER_BUTTON) != 0
     }
 
     pub(crate) fn is_chrome(&self) -> bool {
@@ -356,7 +414,7 @@ impl Node {
             return VIEW_KIND_CONTROL;
         }
         let mut base = self.kind.host_view_kind();
-        if base == VIEW_KIND_TEXT && self.paragraph.is_none()
+        if base == VIEW_KIND_TEXT && self.paragraph.as_ref().is_none_or(|p| p.plain)
             && (!self.children.is_empty()
                 || (self.text.as_deref().unwrap_or("").is_empty()
                     && matches!(
@@ -366,10 +424,55 @@ impl Node {
         {
             base = VIEW_KIND_VIEW;
         }
-        if base == VIEW_KIND_VIEW && (self.computed.overflow_x == 2 || self.computed.overflow_y == 2) {
+        let auto = self.computed.overflow_x == 2 || self.computed.overflow_y == 2;
+        if base == VIEW_KIND_VIEW && (auto || self.is_hidden_scroller()) {
             return VIEW_KIND_SCROLL;
         }
         base
+    }
+
+    /// A view that was scrolled and has `overflow: hidden` now. Its host keeps the scroll view, which draws and hits the
+    /// content at the offset, and no finger moves it (CSS Overflow 3 §3.1). A hidden view that was never scrolled is a plain one.
+    pub fn holds_scroll(&self) -> bool {
+        self.computed.overflow_x != 2
+            && self.computed.overflow_y != 2
+            && self.is_hidden_scroller()
+            && self.kind.host_view_kind() != VIEW_KIND_SCROLL
+            && self.effective_view_kind() == VIEW_KIND_SCROLL
+    }
+
+    /// Whether the user and the app can scroll this box.
+    pub fn takes_scroll(&self) -> bool {
+        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) && !self.holds_scroll()
+    }
+
+    /// Scrolled, or held already: also when shorter content brings it back to (0, 0), it stays what it is until its
+    /// `overflow` changes. Its native view is not made anew then.
+    fn is_hidden_scroller(&self) -> bool {
+        let held = || self.applied.handlers.is_some_and(|mask| mask & crate::style_keys::HOST_SCROLL_HELD != 0);
+        self.hides_overflow() && ((self.scroll_x, self.scroll_y) != (0.0, 0.0) || held())
+    }
+
+    /// `overflow` other than `visible` and `clip`, which is no scroll container (CSS Overflow 3 §3.1). `computed` has
+    /// one number for `hidden` and `clip`.
+    fn hides_overflow(&self) -> bool {
+        use bake_css::CssOverflow::{Clip, Visible};
+        (self.computed.overflow_x != 0 || self.computed.overflow_y != 0)
+            && !self.css_computed.as_deref().is_some_and(|css| {
+                matches!((css.overflow_x, css.overflow_y), (Clip | Visible, Clip | Visible))
+            })
+    }
+
+    /// The offset that moves the content of this box now (CSSOM View §4). `scroll_x` and `scroll_y` outlive a time in
+    /// which the box does not scroll, so that it stands there again after it. Until then its content is not moved.
+    /// A box with `overflow: hidden` is a scroll container without a scrollbar and keeps its content moved.
+    pub fn shown_scroll(&self) -> (f32, f32) {
+        let kept = (self.scroll_x, self.scroll_y);
+        if kept == (0.0, 0.0) || self.is_root || self.is_scroll_container() { kept } else { (0.0, 0.0) }
+    }
+
+    fn is_scroll_container(&self) -> bool {
+        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) || self.hides_overflow()
     }
 }
 
@@ -421,19 +524,8 @@ pub unsafe fn is_in_unbound_list_slot(mut node: *const Node) -> bool {
     false
 }
 
-/// Parse `<bake-list data-bake-list-prepend="seq:delta">` into `(seq, delta)`.
-///
-/// # Safety
-/// `list` must be live.
-pub unsafe fn parse_list_prepend_attr(list: *const Node) -> Option<(u32, u32)> {
-    let raw = (*list).get_attr("data-bake-list-prepend")?;
-    let mut parts = raw.split(':');
-    let seq = parts.next()?.parse::<u32>().ok()?;
-    let delta = parts.next()?.parse::<u32>().ok()?;
-    if seq > 0 && delta > 0 { Some((seq, delta)) } else { None }
-}
-
-/// Parse `<bake-list data-bake-scroll-index="seq:index:animated">` into `(seq, index, animated)`.
+/// Parse `<bake-list data-bake-scroll-index="seq:index:animated:rows">` into `(seq, index, animated)`.
+/// JavaScript counted `index` in the rows after change `rows`. The one here counts in the rows of now.
 ///
 /// # Safety
 /// `list` must be live.
@@ -443,6 +535,8 @@ pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, u3
     let seq = parts.next()?.parse::<u32>().ok()?;
     let index = parts.next()?.parse::<u32>().ok()?;
     let animated = parts.next().is_some_and(|v| v == "1" || v == "true");
+    let rows = parts.next().and_then(|rows| rows.parse().ok());
+    let index = rows.map_or(index, |rows| crate::list_place::row_now(list, index, rows));
     if seq > 0 { Some((seq, index, animated)) } else { None }
 }
 

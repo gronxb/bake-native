@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-list-place",
+  "private": true,
+  "type": "module",
+  "description": "Two Lists that get rows above the ones on the screen, and lose them again. tests/e2e/scenarios/list-place drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

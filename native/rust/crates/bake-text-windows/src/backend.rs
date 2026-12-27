@@ -618,6 +618,11 @@ impl TextBackend for DirectWriteBackend {
         Some((avg, max))
     }
 
+    /// Each run is shaped as items of its own.
+    fn kerns_over_seams(&self) -> bool {
+        false
+    }
+
     fn shape(&self, text: &[u16], runs: &[ShapeRun<'_>]) -> Shaped {
         self.shape_directed(text, runs, false)
     }
@@ -752,6 +757,11 @@ impl TextBackend for DirectWriteBackend {
 
     fn outline(&self, paragraph: &Paragraph) -> Option<Vec<bake_text::OutlineVerb>> {
         crate::outline::outline(paragraph.downcast_ref::<DwParagraph>()?)
+    }
+
+    fn drawn_families(&self, paragraph: &Paragraph) -> Vec<String> {
+        let items = paragraph.downcast_ref::<DwParagraph>().map_or(&[][..], |p| &p.items);
+        items.iter().filter(|item| !item.glyphs.is_empty()).map(|item| item.font.drawn_family()).collect()
     }
 
     fn glyph_mask(&self, paragraph: &Paragraph, origin: (f64, f64), scale: f64, color: [f64; 4]) -> Option<Vec<bake_text::GlyphMask>> {

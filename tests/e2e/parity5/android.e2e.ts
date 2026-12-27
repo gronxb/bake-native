@@ -7,6 +7,7 @@ import { test } from '../android/fixtures.ts';
 import { FocusLost } from '../android/focus.ts';
 import { EMULATOR_FAULT, EmulatorFault } from './android-host.ts';
 import { variantOf } from './cell.ts';
+import { isFullWindow, windowFault } from './full-window.ts';
 import { artifactNote, knownArtifacts } from './known-artifacts.ts';
 import { platformChecks } from './platform.ts';
 import { classifyDesktopReference } from './reference-raster.ts';
@@ -48,6 +49,11 @@ const SIZES = {
   'phone-native': { size: [392, 784], display: null, density: null },
 } as const;
 type Size = keyof typeof SIZES;
+/** At 2.625x a whole window is not a whole number of CSS px. Only for the full-window cells
+ *  (full-window.ts), the display is 392×784 dp there, and the device's own size is
+ *  put back and checked after each of them, also a failed one. */
+const FULL_WINDOW_NATIVE = { size: SIZES['phone-native'].size, display: [1029, 2058], density: null } as const;
+const nativeWindow = (c: Cell) => c.size === 'phone-native' && isFullWindow(c.name);
 interface Cell {
   name: string;
   variant: string;
@@ -149,7 +155,8 @@ async function runCell(p5: any, c: Cell, os: string) {
   const before = await p5.systemServer();
   let emulator: string | null = null;
   try {
-    const s = SIZES[c.size];
+    const s = nativeWindow(c) ? FULL_WINDOW_NATIVE : SIZES[c.size];
+    const fullWindow = isFullWindow(c.name);
     const settle = await p5.setDisplay(s);
     // The default system font size (a flicker -font<N> cell in the same worker leaves its own).
     await p5.adb.fontScale(1);
@@ -174,7 +181,7 @@ async function runCell(p5: any, c: Cell, os: string) {
         bundle,
         out: o,
         scheme: c.scheme,
-        size: s.size.join('x'),
+        size: fullWindow ? 'window' : s.size.join('x'),
         hold: !warm,
         innerScroll,
         readyText,
@@ -185,11 +192,17 @@ async function runCell(p5: any, c: Cell, os: string) {
         continue;
       }
       const snap = await timed('snapshot', () => p5.waitFile(o, 'snapshot.json'));
+      const fault = fullWindow && windowFault(snap);
+      if (fault) throw new Error(fault);
       await pause(200);
+      if (fullWindow) await timed('bars', () => p5.stillBars(snap.barsPx));
       await timed('capture', () => p5.capture(join(raw, 'snapshot.png'), snap.page));
       writeFileSync(join(raw, 'snapshot.json'), JSON.stringify(snap, null, 2));
       await p5.next();
       const h1 = await timed('hydrated', () => p5.waitFile(o, 'hydrated.json'));
+      const hydratedFault = fullWindow && windowFault(h1);
+      if (hydratedFault) throw new Error(hydratedFault);
+      if (fullWindow) await timed('bars', () => p5.stillBars(h1.barsPx));
       await timed('capture', () =>
         p5.capture(join(raw, 'hydrated.png'), h1.page, join(raw, 'display.png'), {
           file: join(raw, 'hydrated-screen.png'),
@@ -219,7 +232,13 @@ async function runCell(p5: any, c: Cell, os: string) {
       // The page's viewport is the view below the header bar (navigation) and above the native
       // tab bar (`tabBar`: x, y, w, h).
       const tabBar = Array.isArray(h1.tabBar) ? h1.tabBar[3] : 0;
-      const expectViewport = [s.size[0], Math.round((s.size[1] - (h1.pageInView ?? 0) - tabBar) * 1000) / 1000];
+      const expectViewport = nativeWindow(c)
+        ? [...s.size]
+        : fullWindow
+          ? undefined // the window's, which windowFault checked
+          : [s.size[0], Math.round((s.size[1] - (h1.pageInView ?? 0) - tabBar) * 1000) / 1000];
+      // The WebView's page stays inside the system bars, so it cannot be as high as the window.
+      if (WEBVIEW && fullWindow) referenceNotes.push('text ink judged against desktop Chromium: full-window cell');
       try {
         report = await expectParity({
           dir,
@@ -228,7 +247,7 @@ async function runCell(p5: any, c: Cell, os: string) {
           expectViewport,
           innerScroll: c.innerScroll,
           actions: c.actions,
-          reference: WEBVIEW ? webviewReference(p5, c, referenceNotes) : undefined,
+          reference: WEBVIEW && !fullWindow ? webviewReference(p5, c, referenceNotes) : undefined,
           hydrated: { dump: h1, png: join(raw, 'hydrated.png'), dump2: h2, png2: join(raw, 'hydrated-again.png') },
           snapshot,
           meta: {
@@ -239,6 +258,7 @@ async function runCell(p5: any, c: Cell, os: string) {
             adoptionCheck: check,
             launch: h1.launch,
             pageInView: h1.pageInView,
+            ...(fullWindow ? { systemBars: 'hidden', window: h1.window, displayPx: s.display ?? 'own' } : {}),
           },
           failures,
           after: (r: any) => {
@@ -321,14 +341,22 @@ for (const c of selected) {
   test(`parity5 android: ${c.name}`, { platforms: ['android'], timeout: 600000, video: 'off' }, async ({ p5 }: any) => {
     os ||= await p5.os();
     let r: Awaited<ReturnType<typeof runCell>>;
-    for (let attempt = 0; ; attempt++) {
-      r = await runCell(p5, c, os);
-      if (!r.emulator || attempt >= retries) break;
-      console.log(
-        `[parity5 android] ${c.name}: emulator fault (${r.emulator.slice(0, 150)}); waiting for the system, then again`,
-      );
-      await p5.waitSystem();
-      p5.forgetDisplay();
+    const attempts = async () => {
+      for (let attempt = 0; ; attempt++) {
+        r = await runCell(p5, c, os);
+        if (!r.emulator || attempt >= retries) return;
+        console.log(
+          `[parity5 android] ${c.name}: emulator fault (${r.emulator.slice(0, 150)}); waiting for the system, then again`,
+        );
+        await p5.waitSystem();
+        p5.forgetDisplay();
+      }
+    };
+    try {
+      await (isFullWindow(c.name) ? p5.withoutFullScreenMessage(attempts) : attempts());
+    } finally {
+      // Waits until the device reports its own size again, and throws if it does not.
+      if (nativeWindow(c)) await p5.setDisplay(SIZES['phone-native']);
     }
     console.log(
       `[parity5 android] ${c.name}: ${Object.entries(r.times)

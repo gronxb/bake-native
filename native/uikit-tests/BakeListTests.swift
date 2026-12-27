@@ -330,13 +330,17 @@ final class BakeListMetricsTests: XCTestCase {
     XCTAssertEqual(inv.scrollOffsetForIndex(5), expectedRow5, accuracy: 0.01)
   }
 
-  func testPrependShiftsMeasuredHeightsAndPreservesAnchorNormalAndInverted() {
-    // 1. Direct BakeHeightIndex.prepend verification against brute-force sums.
+  func testRowsAtTheFrontMoveMeasuredHeightsAndKeepThePlace() {
+    func front(_ added: Int, _ row: Int) -> BakeListRows {
+      BakeListRows(edits: [0, 0, added], oldRow: row, newRow: row + added)
+    }
+
+    // 1. BakeHeightIndex against brute-force sums.
     var idx = BakeHeightIndex(count: 5, defaultExtent: 50, dynamic: true)
     _ = idx.setMeasured(row: 0, extent: 90)
     _ = idx.setMeasured(row: 2, extent: 130)
     _ = idx.setMeasured(row: 4, extent: 75)
-    idx.prepend(delta: 3)
+    idx.apply(front(3, 0), count: 8)
     let expected: [Double] = [50, 50, 50, 90, 50, 130, 50, 75]
     XCTAssertEqual(idx.count, expected.count)
     var running = 0.0
@@ -348,7 +352,7 @@ final class BakeListMetricsTests: XCTestCase {
       }
     }
 
-    // 2. Normal dynamic list: prepend shifts measured heights and advances scrollOffset by delta * defaultExtent.
+    // 2. A normal list: the measured heights and the offset move.
     var normal = BakeListMetrics()
     normal.setViewport(size: CGSize(width: 390, height: 200), currentScrollOffset: 0)
     normal.syncConfig(itemCount: 10, itemHeight: 50, horizontal: false, flags: [.dynamicHeight], currentScrollOffset: 0)
@@ -357,7 +361,7 @@ final class BakeListMetricsTests: XCTestCase {
     _ = normal.onUserScroll(offset: 250)
     let row4ViewportBefore = normal.rowOrigin(at: 4) - normal.scrollOffset
 
-    let nextNormalOffset = normal.prepend(delta: 3, currentScrollOffset: normal.scrollOffset)
+    let nextNormalOffset = normal.apply(front(3, 2), count: 13, currentScrollOffset: normal.scrollOffset)
     XCTAssertEqual(normal.itemCount, 13)
     XCTAssertEqual(normal.rowExtent(at: 0), 50, accuracy: 0.01)
     XCTAssertEqual(normal.rowExtent(at: 5), 120, accuracy: 0.01, "old row 2 shifted to row 5")
@@ -365,7 +369,7 @@ final class BakeListMetricsTests: XCTestCase {
     XCTAssertEqual(nextNormalOffset, 400, accuracy: 0.01, "scrollOffset advances by 3 * 50 = 150")
     XCTAssertEqual(normal.rowOrigin(at: 7) - normal.scrollOffset, row4ViewportBefore, accuracy: 0.01, "old row 4 (now 7) stays locked")
 
-    // 3. Inverted unpinned dynamic list: prepend shifts measured heights and keeps scrollOffset unchanged.
+    // 3. An inverted list: newer rows come below the screen.
     var inv = BakeListMetrics()
     inv.setViewport(size: CGSize(width: 390, height: 400), currentScrollOffset: 0)
     inv.syncConfig(itemCount: 10, itemHeight: 100, horizontal: false, flags: [.dynamicHeight, .inverted], currentScrollOffset: 0)
@@ -374,7 +378,7 @@ final class BakeListMetricsTests: XCTestCase {
     _ = inv.onUserScroll(offset: 200)
     let row7ViewportBefore = inv.rowOrigin(at: 7) - inv.scrollOffset
 
-    let nextInvOffset = inv.prepend(delta: 2, currentScrollOffset: inv.scrollOffset)
+    let nextInvOffset = inv.apply(front(2, 7), count: 12, currentScrollOffset: inv.scrollOffset)
     XCTAssertEqual(inv.itemCount, 12)
     XCTAssertEqual(inv.rowExtent(at: 0), 100, accuracy: 0.01)
     XCTAssertEqual(inv.rowExtent(at: 4), 150, accuracy: 0.01, "old row 2 shifted to row 4")
@@ -382,12 +386,12 @@ final class BakeListMetricsTests: XCTestCase {
     XCTAssertEqual(nextInvOffset, 200, accuracy: 0.01, "inverted unpinned scrollOffset stays unchanged")
     XCTAssertEqual(inv.rowOrigin(at: 9) - inv.scrollOffset, row7ViewportBefore, accuracy: 0.01, "old row 7 (now 9) stays locked")
 
-    // 4. Sticky-to-bottom pinned list stays pinned at newMax after prepend.
+    // 4. A stickyToBottom list at its end stays there.
     var sticky = BakeListMetrics()
     sticky.setViewport(size: CGSize(width: 390, height: 300), currentScrollOffset: 0)
     sticky.syncConfig(itemCount: 10, itemHeight: 60, horizontal: false, flags: [.dynamicHeight, .stickyToBottom], currentScrollOffset: 0)
     XCTAssertTrue(sticky.isPinnedToBottom)
-    let stickyAfter = sticky.prepend(delta: 2, currentScrollOffset: sticky.scrollOffset)
+    let stickyAfter = sticky.apply(front(2, 9), count: 12, currentScrollOffset: sticky.scrollOffset)
     XCTAssertEqual(stickyAfter, sticky.maxScroll, accuracy: 0.01)
     XCTAssertEqual(stickyAfter, 420, accuracy: 0.01)
   }
@@ -1155,12 +1159,12 @@ final class BakeListUIKitTests: XCTestCase {
   }
 
   @MainActor
-  func testPrependCommandInBakeNativeRootViewShiftsHeightsAndPreservesAnchor() throws {
-    // Normal dynamic list: prepend 3 items at index 0 while scrolled down.
+  func testRowsCommandInBakeNativeRootViewMovesHeightsAndKeepsThePlace() throws {
+    // A normal list, scrolled down: 3 rows at the front.
     let jsNormal = """
       var root = __bn.root();
       var list = __bn.create(4);
-      __bn.attr(list, "data-testid", "prepend-list");
+      __bn.attr(list, "data-testid", "rows-list");
       __bn.style(list, 3, 390, 0);
       __bn.style(list, 4, 200, 0);
       __bn.style(list, 110, 10, 0);
@@ -1189,9 +1193,9 @@ final class BakeListUIKitTests: XCTestCase {
         }
       };
       globalThis.__bnHostEvent = function(name, payload) {
-        if (name === "prependThree") {
+        if (name === "addThree") {
           rowHeights = [50, 50, 50].concat(rowHeights);
-          __bn.attr(list, "data-bake-list-prepend", "1:3");
+          __bn.attr(list, "data-bake-list-rows", "1:0:0:3");
           __bn.style(list, 110, rowHeights.length, 0);
           __bn.commit();
         }
@@ -1215,7 +1219,7 @@ final class BakeListUIKitTests: XCTestCase {
     list1.layoutIfNeeded()
     let row3Before = list1.metrics.rowOrigin(at: 3) - list1.contentOffset.y
 
-    root1.sendEvent("prependThree")
+    root1.sendEvent("addThree")
     list1.layoutIfNeeded()
 
     XCTAssertEqual(list1.metrics.itemCount, 13)
@@ -1224,11 +1228,11 @@ final class BakeListUIKitTests: XCTestCase {
     XCTAssertEqual(list1.contentOffset.y, 350, accuracy: 1.0, "scrollOffset shifted by 3 * 50")
     XCTAssertEqual(list1.metrics.rowOrigin(at: 6) - list1.contentOffset.y, row3Before, accuracy: 1.0)
 
-    // Inverted dynamic list (unpinned): prepend 2 items at index 0 shifts measured heights and keeps scrollOffset unchanged.
+    // An inverted list, scrolled up: 2 rows at the front, which is below the screen.
     let jsInv = """
       var root = __bn.root();
       var list = __bn.create(4);
-      __bn.attr(list, "data-testid", "inv-prepend-list");
+      __bn.attr(list, "data-testid", "inv-rows-list");
       __bn.style(list, 3, 390, 0);
       __bn.style(list, 4, 300, 0);
       __bn.style(list, 110, 10, 0);
@@ -1257,9 +1261,9 @@ final class BakeListUIKitTests: XCTestCase {
         }
       };
       globalThis.__bnHostEvent = function(name, payload) {
-        if (name === "prependTwo") {
+        if (name === "addTwo") {
           rowHeights = [80, 80].concat(rowHeights);
-          __bn.attr(list, "data-bake-list-prepend", "1:2");
+          __bn.attr(list, "data-bake-list-rows", "1:0:0:2");
           __bn.style(list, 110, rowHeights.length, 0);
           __bn.commit();
         }
@@ -1283,7 +1287,7 @@ final class BakeListUIKitTests: XCTestCase {
     list2.layoutIfNeeded()
     let row7Before = list2.metrics.rowOrigin(at: 7) - list2.contentOffset.y
 
-    root2.sendEvent("prependTwo")
+    root2.sendEvent("addTwo")
     list2.layoutIfNeeded()
 
     XCTAssertEqual(list2.metrics.itemCount, 12)

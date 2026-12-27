@@ -12,7 +12,7 @@ use bake_core::custom_view::CUSTOM_TYPE_CHART;
 mod support;
 use support::{mock_doc, MockDoc};
 use bake_core::doc::Doc;
-use bake_host::{HostCall, HostNodeKind, MockHostConfig, MockViewId};
+use bake_host::{FocusChange, HostCall, HostNodeKind, MockHostConfig, MockViewId};
 use bake_core::motion::{ActiveTransition, Easing, MotionProp};
 use bake_core::overlay::{position_anchored, CloseAction};
 use bake_core::sticky::POSITION_STICKY;
@@ -977,9 +977,9 @@ fn rc6_rc12_rc13_rc14_rc15_rc17_calc_sticky_fixed_a11y_focus_svg_bg_and_motion_e
 
         // Verify RC-17 set_focus callback
         doc.focus_node(btn, true);
-        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: true }));
+        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: FocusChange::Focus }));
         doc.focus_node(std::ptr::null_mut(), false);
-        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: false }));
+        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: FocusChange::Blur }));
 
         // Verify animationend fired via bake_doc_tick_motion -> on_motion_end
         doc.tick_motion_and_flush(1000.0);
@@ -1032,8 +1032,8 @@ fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
               --safe-bottom: env(safe-area-inset-bottom);
             }
             body { background: #0f172a; color: #e2e8f0; }
-            .chat { font-size: 15px; line-height: 20px; width: 90px; }
-            .chat-clamped { font-size: 15px; line-height: 20px; width: 90px; -webkit-line-clamp: 2; }
+            .chat { font-size: 15px; line-height: 20px; width: 90px; overflow-wrap: anywhere; }
+            .chat-clamped { font-size: 15px; line-height: 20px; width: 90px; overflow-wrap: anywhere; -webkit-line-clamp: 2; }
             bake-modal.styled { background-color: rgba(10, 20, 30, 0.5); }
             .strip { display: flex; flex-direction:row; gap: 8px; overflow-x: auto; height: 72px; width: 358px; }
             .strip-label { position: sticky; left: 0; flex: 0 0 72px; height: 64px; }
@@ -3114,6 +3114,14 @@ fn measure_in_window_aligns_page_scroll_transform_and_modal_window_coords() {
         doc.insert_node(modal, modal_child, std::ptr::null_mut());
         doc.insert_node(card, modal, std::ptr::null_mut());
         doc.insert_node(scroller, card, std::ptr::null_mut());
+        // More than the box holds, so that the offset below exists.
+        let more = doc.create_node(Tag::View);
+        doc.set_style(more, StyleKey::Width, 400.0, UNIT_POINT);
+        doc.set_style(more, StyleKey::Height, 300.0, UNIT_POINT);
+        for box_ in [card, more] {
+            doc.set_style(box_, StyleKey::FlexShrink, 0.0, UNIT_POINT);
+        }
+        doc.insert_node(scroller, more, std::ptr::null_mut());
         doc.insert_node(doc.root, scroller, std::ptr::null_mut());
 
         doc.set_scroll_offset(scroller, 4.0, 12.0);
@@ -3296,6 +3304,14 @@ fn bounding_client_rect_aligns_with_measure_in_window_on_offset_root_with_opaque
 
         doc.insert_node(modal, cover, std::ptr::null_mut());
         doc.insert_node(scroller, target, std::ptr::null_mut());
+        // More than the box holds, so that the offset below exists.
+        let more = doc.create_node(Tag::View);
+        doc.set_style(more, StyleKey::Width, 400.0, UNIT_POINT);
+        doc.set_style(more, StyleKey::Height, 300.0, UNIT_POINT);
+        for box_ in [target, more] {
+            doc.set_style(box_, StyleKey::FlexShrink, 0.0, UNIT_POINT);
+        }
+        doc.insert_node(scroller, more, std::ptr::null_mut());
         doc.insert_node(doc.root, header, std::ptr::null_mut());
         doc.insert_node(doc.root, scroller, std::ptr::null_mut());
         doc.insert_node(doc.root, modal, std::ptr::null_mut());

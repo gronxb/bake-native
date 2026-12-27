@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-focus-ring-octane",
+  "private": true,
+  "type": "module",
+  "description": "The Octane version of ../react. A dialog that opens by a key or by a press, whose first control shows its focus ring or not. tests/e2e/scenarios/focus-ring drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

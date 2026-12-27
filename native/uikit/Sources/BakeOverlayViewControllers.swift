@@ -87,6 +87,7 @@ class BakeModalViewController: UIViewController {
   let scrimView = UIView()
   var onViewportChange: (@MainActor (CGSize, UIEdgeInsets) -> Void)?
   var onEscapeKey: (@MainActor () -> Void)?
+  var onKeyDown: (@MainActor (Set<UIPress>) -> Void)?
   private var dismissKeyboardTap: BakeDismissKeyboardTapGesture?
   private var lastReportedSize: CGSize = .zero
   private var lastReportedInsets: UIEdgeInsets = .zero
@@ -153,6 +154,7 @@ class BakeModalViewController: UIViewController {
   }
 
   override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    onKeyDown?(presses)
     if presses.contains(where: { $0.key?.keyCode == .keyboardEscape }) {
       onEscapeKey?()
       return
@@ -231,6 +233,13 @@ final class BakeSheetViewController: UIViewController, UISheetPresentationContro
     } else {
       sheet.detents = [.medium()]
     }
+  }
+
+  /// The sheet is light or dark as the page under it is, not as the system is.
+  func follow(_ style: UIUserInterfaceStyle) {
+    guard overrideUserInterfaceStyle != style else { return }
+    overrideUserInterfaceStyle = style
+    setNeedsStatusBarAppearanceUpdate()
   }
 
   func attach(view contentView: UIView, frame: CGRect) {

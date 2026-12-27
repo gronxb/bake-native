@@ -156,7 +156,12 @@ extension BakeNativeRootView {
       self.updateMotionLink()
     }
     host.onSettlePromise = { [weak self] reqId, ok, value, err in
-      guard let self, let rt = self.runtime else { return }
+      guard let self else { return }
+      if self.host.applyingPatch {
+        self.host.enqueueCommand { [weak host = self.host] in host?.onSettlePromise?(reqId, ok, value, err) }
+        return
+      }
+      guard let rt = self.runtime else { return }
       if ok {
         let rawVal = BakeJsiValueCodec.toRaw(value)
         defer { bake_jsi_value_free(rawVal) }
@@ -171,6 +176,8 @@ extension BakeNativeRootView {
     }
     host.onDrainWorkerEvents = { [weak self] in
       guard let self, let rt = self.runtime else { return }
+      // Nodes that Hermes gave back after a trim. A function further out can still use one: then the next commit frees it.
+      if let doc = self.doc, doc.uses == 0 { _ = doc.use { core in bake_native_doc_drain_release_queue(core) } }
       if rt.use({ js in bake_jsi_drain_worker_events(js) }) > 0 {
         self.updateMotionLink()
         self.schedulePostCommitChromeSync()
@@ -287,6 +294,7 @@ extension BakeNativeRootView {
     if let doc {
       doc.use { core in bake_native_doc_set_canvas_presenter(core, presentCanvas) }
       doc.use { core in bake_native_doc_set_external_chrome(core, fitsContent ? 0 : 1, fitsContent ? 0 : 1) }
+      doc.use { core in bake_native_doc_set_wraps_content(core, fitsContent ? 1 : 0) }
       host.installDocumentHooks(doc: doc)
     }
     host.docPtr = doc

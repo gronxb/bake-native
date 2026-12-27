@@ -38,7 +38,7 @@ use bake_core::{
     tags::Tag,
 };
 use bake_host::{
-    HostCall as Op, HostNodeKind, ListConfig, MockHostConfig, MockViewId, NativeHostConfig,
+    FocusChange, HostCall as Op, HostNodeKind, ListConfig, MockHostConfig, MockViewId, NativeHostConfig,
     Transform2D as HostTransform,
 };
 
@@ -74,8 +74,17 @@ fn compare_commit(actual: &mut Doc<Android>, model: &mut Doc<MockHostConfig>) ->
     expected.retain(|op| !matches!(op, Op::MeasureText { .. }));
     let batches = std::mem::take(&mut actual.host.sink.batches);
     assert_eq!(batches.len(), 1);
-    let decoded = decode_packed_batch(&batches[0]);
+    let mut decoded = decode_packed_batch(&batches[0]);
+    let mut heights = vec![];
+    decoded.retain(|op| match op {
+        Op::SetPageHeight { height, .. } => {
+            heights.push(*height);
+            false
+        }
+        _ => true,
+    });
     assert_eq!(decoded, expected);
+    assert_eq!(heights, std::mem::take(&mut model.host.page_heights));
     assert_eq!(actual.layout_runs, model.layout_runs);
     actual.host.on_commit_end();
     assert!(actual.host.sink.batches.is_empty(), "empty commit flushed");
@@ -202,7 +211,7 @@ fn single_flush_reconstructs_all_mutations_in_order() {
             interact(&mut a, live);
             interact(&mut m, original);
             let changes = compare_commit(&mut a, &mut m);
-            saw!(changes, Op::SetFocus { focused: true, .. });
+            saw!(changes, Op::SetFocus { focused: FocusChange::Focus, .. });
             saw!(
                 changes,
                 Op::SetScrollTo {
@@ -237,7 +246,7 @@ fn single_flush_reconstructs_all_mutations_in_order() {
                             offset: 0.,
                             animated: false
                         },
-                        Op::SetFocus { focused: false, .. },
+                        Op::SetFocus { focused: FocusChange::Blur, .. },
                         Op::SetScrollTo {
                             x: 0.,
                             y: 0.,
@@ -269,6 +278,63 @@ unsafe fn synthesis_texts<H: NativeHostConfig>(doc: &mut Doc<H>) -> [*mut Node; 
         doc.set_text(run, "run ");
     }
     [single, mixed]
+}
+
+// A resize that breaks a line, or joins it again, changes nothing of the text but that one bit.
+#[test]
+fn the_unbroken_lines_cross_with_a_text_and_alone() {
+    unsafe {
+        let build = |spacing: f32| {
+            let (mut a, mut m) = (android(), reference());
+            let live = spaced_and_mixed_texts(&mut a, spacing);
+            let original = spaced_and_mixed_texts(&mut m, spacing);
+            ((a, live), (m, original))
+        };
+        for (spacing, single) in [(1., [true, false]), (0., [false, false])] {
+            let ((mut a, live), (mut m, original)) = build(spacing);
+            let sent = compare_commit(&mut a, &mut m);
+            let told: Vec<_> = sent
+                .iter()
+                .filter_map(|op| match op {
+                    Op::SetText { runs, .. } => Some(runs.unbroken),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(told, [single[0], true], "spacing {spacing}");
+            for (width, single, paragraph) in [(50., single[1], false), (200., single[0], true)] {
+                a.set_style(live, StyleKey::Width, width, UNIT_POINT);
+                m.set_style(original, StyleKey::Width, width, UNIT_POINT);
+                let sent = compare_commit(&mut a, &mut m);
+                assert!(!sent.iter().any(|op| matches!(op, Op::SetText { .. })), "{width} px: a text again");
+                let told: Vec<_> = sent
+                    .iter()
+                    .filter_map(|op| match op {
+                        Op::SetTextInsets { unbroken, .. } => Some(*unbroken),
+                        _ => None,
+                    })
+                    .collect();
+                let expected = if spacing == 0. { vec![paragraph] } else { vec![single, paragraph] };
+                assert_eq!(told, expected, "spacing {spacing}, {width} px");
+            }
+        }
+    }
+}
+
+// A text of one style and one of two, in a column of 200 px. Each is 54 px wide without spacing.
+unsafe fn spaced_and_mixed_texts<H: NativeHostConfig>(doc: &mut Doc<H>, spacing: f32) -> *mut Node {
+    let column = append(doc, doc.root, Tag::View);
+    doc.set_style(column, StyleKey::Width, 200., UNIT_POINT);
+    let single = append(doc, column, Tag::Text);
+    doc.set_style(single, StyleKey::FontSize, 10., UNIT_POINT);
+    doc.set_style(single, StyleKey::LetterSpacing, f64::from(spacing), UNIT_POINT);
+    doc.set_text(single, "abcd efgh");
+    let mixed = append(doc, column, Tag::Text);
+    doc.set_style(mixed, StyleKey::FontSize, 10., UNIT_POINT);
+    for part in ["abcd ", "efgh"] {
+        let run = append(doc, mixed, Tag::Text);
+        doc.set_text(run, part);
+    }
+    column
 }
 
 // Every commit after the first changes nothing but the value. `weight` and `style` alone are the
@@ -322,6 +388,11 @@ fn idle_commands_reach_the_sink_without_another_renderer_commit() {
         check(&mut a, &mut m);
         a.focus_node(input, true);
         m.focus_node(input_ref, true);
+        check(&mut a, &mut m);
+        // The field has the focus and the keyboard is closed.
+        a.focus_node_from_script(input);
+        m.focus_node_from_script(input_ref);
+        assert!(matches!(m.host.calls[..], [Op::SetFocus { focused: FocusChange::ShowKeyboard, .. }]));
         check(&mut a, &mut m);
         a.focus_node(std::ptr::null_mut(), false);
         m.focus_node(std::ptr::null_mut(), false);
@@ -456,7 +527,7 @@ fn bridge_drop_delivers_only_outstanding_mutations() {
         let mut batches = vec![];
         let mut host = AndroidHostBridge::new(Capture(&mut batches));
         host.begin_commit();
-        host.set_focus(AndroidViewId::ROOT, true);
+        host.set_focus(AndroidViewId::ROOT, FocusChange::Focus);
         if committed {
             host.on_commit_end();
         }
@@ -465,7 +536,7 @@ fn bridge_drop_delivers_only_outstanding_mutations() {
             batches,
             [vec![Op::SetFocus {
                 view: MockViewId(1),
-                focused: true
+                focused: FocusChange::Focus
             }]]
         );
     }
@@ -530,7 +601,7 @@ fn direct_writes_wait_only_for_creation_of_their_target() {
         }
         assert!(!host.has_pending_commit());
         host.begin_commit();
-        host.set_focus(first, true);
+        host.set_focus(first, FocusChange::Focus);
         host.set_opacity_direct(last, 0.5);
         host.on_commit_end();
         let mut writes = [DirectOpacity(first, 0.3), DirectTransform(last, t, 3., 4.)];
@@ -593,28 +664,61 @@ fn direct_view_ref_writes_are_immediate_and_never_replayed() {
     }
 }
 
+/// Nobody can scroll further for any of these texts: the window is higher than all their lines.
 #[test]
 fn fixed_text_updates_only_text_without_layout() {
     unsafe {
         let mut doc = android();
         let node = fixed_text(&mut doc);
+        doc.set_style(node, StyleKey::LineHeight, 20., UNIT_POINT);
+        doc.commit(320., 8000.);
+        doc.host.sink.batches.clear();
         let before = doc.layout_runs;
         for text in ["short", "wide ".repeat(64).as_str(), "", "한글\0🌄"] {
             doc.set_text(node, text);
             assert!(doc.host.sink.batches.is_empty());
             assert!(doc.host.has_pending_commit());
-            doc.commit(320., 480.);
+            doc.commit(320., 8000.);
             assert!(!doc.host.has_pending_commit());
             assert_eq!(doc.layout_runs, before);
-            let batches = std::mem::take(&mut doc.host.sink.batches);
-            assert_eq!(batches.len(), 1);
-            let ops = decode_packed_batch(&batches[0]);
-            assert!(
-                matches!(&ops[..], [Op::SetText {view: MockViewId(2), runs}] if runs.runs.len() == 1 && runs.runs[0].text == text),
-                "{ops:?}"
-            );
+            assert!(after_text(&mut doc, text).is_empty());
         }
     }
+}
+
+/// The page ends with the text that runs out of the fixed box, so these texts run one layout each. The host gets
+/// the text and the new height of the page, and no frame.
+#[test]
+fn fixed_text_that_runs_out_of_the_page_updates_text_and_page_height() {
+    unsafe {
+        let mut doc = android();
+        let node = fixed_text(&mut doc);
+        let end = doc.content_height();
+        for (text, runs_out) in [("wide ".repeat(256).as_str(), true), ("short", false)] {
+            let before = doc.layout_runs;
+            doc.set_text(node, text);
+            assert!(doc.host.sink.batches.is_empty());
+            doc.commit(320., 480.);
+            assert!(!doc.host.has_pending_commit());
+            assert_eq!(doc.layout_runs, before + 1);
+            assert_eq!(doc.content_height() > end, runs_out);
+            let page = Op::SetPageHeight { view: MockViewId(1), height: doc.content_height() };
+            assert_eq!(after_text(&mut doc, text), [page]);
+        }
+    }
+}
+
+/// The last commit sent one batch, with `text` for the view of [`fixed_text`] first. Returns what came after it.
+fn after_text(doc: &mut Doc<Android>, text: &str) -> Vec<Op> {
+    let batches = std::mem::take(&mut doc.host.sink.batches);
+    assert_eq!(batches.len(), 1);
+    let mut ops = decode_packed_batch(&batches[0]);
+    let first = ops.remove(0);
+    assert!(
+        matches!(&first, Op::SetText {view: MockViewId(2), runs} if runs.runs.len() == 1 && runs.runs[0].text == text),
+        "{first:?}"
+    );
+    ops
 }
 
 #[test]

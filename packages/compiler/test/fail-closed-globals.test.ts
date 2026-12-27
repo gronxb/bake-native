@@ -35,6 +35,11 @@ describe('fail-closed/globals and support', () => {
     const usage = globalUsage([parseAst('crypto.randomUUID(); alert("hi");')]);
     assert.equal(usage.bundles.has('webCrypto'), true);
     assert.equal(usage.bundles.has('dialogs'), true);
+    assert.equal(usage.bundles.has('matchMedia'), false);
+    for (const code of ["matchMedia('print').matches", "globalThis.matchMedia?.('print')"]) {
+      assert.equal(globalUsage([parseAst(code)]).bundles.has('matchMedia'), true, code);
+      assert.deepEqual(globalIssues(parseAst(code)), []);
+    }
   });
 
   test('reports unsupported globals, console, crypto, events, computedStyle, and dialog issues/warnings', () => {

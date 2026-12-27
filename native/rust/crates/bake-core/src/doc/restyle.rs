@@ -76,47 +76,8 @@ impl DocCore {
                     self.dpr,
                     None,
                 );
-                // When CSS stylesheets are active, the document root behaves as a standard block
-                // viewport container so page children (e.g. `<main class="app">`) are never
-                // flex-shrunk to fit the viewport height.
-                if (*node).is_root && has_css {
-                    resolved.display = DISPLAY_BLOCK;
-                    if (*node).style.get(StyleKey::BackgroundColor).is_none() {
-                        let bg = self.css.root_background_argb();
-                        if (bg >> 24) != 0 {
-                            resolved.background_color = bg;
-                        }
-                    }
-                    if (*node).style.get(StyleKey::Overflow).is_none()
-                        && (*node).style.get(StyleKey::OverflowY).is_none()
-                        && let Some(ov_y) = self.css.root_overflow_y()
-                    {
-                        resolved.overflow_y = ov_y;
-                    }
-                    if self.css.root_direction() == 1 {
-                        resolved.inherited.direction = 1;
-                    }
-                    if (*node).style.get(StyleKey::FontSize).is_none()
-                        && let Some(body_fs) = self.css.body_font_size()
-                    {
-                        resolved.inherited.font_size = body_fs;
-                    }
-                    // `body`'s margin: Chromium lays the page out inside it (8px unless reset).
-                    if let Some([t, r, bm, l]) = self.css.body_margin() {
-                        let own = |k| (*node).style.get(k).is_some();
-                        if !own(StyleKey::PaddingTop) {
-                            resolved.padding_top = t;
-                        }
-                        if !own(StyleKey::PaddingRight) {
-                            resolved.padding_right = r;
-                        }
-                        if !own(StyleKey::PaddingBottom) {
-                            resolved.padding_bottom = bm;
-                        }
-                        if !own(StyleKey::PaddingLeft) {
-                            resolved.padding_left = l;
-                        }
-                    }
+                if (*node).is_root {
+                    self.style_page(&mut resolved, eff_w, eff_h, eff_root_font_size);
                 }
                 resolved
             } else {
@@ -322,9 +283,9 @@ impl DocCore {
                 if hidden_changed {
                     // Inherited visibility can change without a style mutation on this node.
                     (*node).dirty |= DIRTY_A11Y;
-                    if touches_label((*node).parent, node, true) {
-                        self.labels_dirty = true;
-                    }
+                    self.rename_by_child(node, true);
+                } else if new_computed.inherited.text_transform != old_inherited.text_transform {
+                    self.rename_outer(node);
                 }
                 (*node).computed = new_computed;
                 if hidden_changed && !self.banners.is_empty() {
@@ -341,8 +302,11 @@ impl DocCore {
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;
             }
+            // The core tells which cursor shows, so a text with a new one is not sent again.
+            let text_inherited_changed = inherited_changed
+                && InheritedStyle { cursor: old_inherited.cursor, ..new_computed.inherited } != old_inherited;
             if (*node).kind.is_text_host()
-                && (inherited_changed
+                && (text_inherited_changed
                     || css_diff.font_family
                     || css_diff.font_synthesis
                     || text_decoration_changed
@@ -351,11 +315,13 @@ impl DocCore {
                 (*node).dirty |= DIRTY_TEXT;
                 let text_metrics_changed =
                     paint::text_metrics_differ(&old_computed, &new_computed, css_diff.font_family);
-                let fixed_box = matches!(new_computed.width, Dim::Point(_) | Dim::Percent(_))
-                    && matches!(new_computed.height, Dim::Point(_));
-                if text_metrics_changed && !fixed_box {
+                if text_metrics_changed {
+                    (*node).unbroken_from.set(f32::INFINITY);
                     self.layout.mark_dirty((*node).layout_id);
-                    self.layout_state.invalidate();
+                    // Another font can run out of a fixed box by another amount.
+                    if !self.font_keeps_layout(node) {
+                        self.layout_state.invalidate();
+                    }
                 }
             }
             if (*node).kind == Tag::TextInput {

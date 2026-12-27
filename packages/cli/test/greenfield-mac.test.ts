@@ -21,7 +21,7 @@ test.runIf(process.platform === 'darwin')(
     const root = join(repo, 'tests/registry-modules');
     const out = mkdtempSync(join(tmpdir(), 'bake-swift-registry-'));
     onTestFinished(() => rmSync(out, { recursive: true, force: true }));
-    const linked = appModules(root).filter((m) => ['Haptics', 'Network'].includes(m.module));
+    const linked = appModules(root).filter((m) => ['AppInfo', 'Network'].includes(m.module));
     const files = greenfieldMacFiles(appUnits('mac', appModuleSources(linked, root, 'mac')), appModuleSpecs(root));
     writeRegistration(out, files);
     const main = join(out, 'main.swift');
@@ -53,6 +53,6 @@ MainActor.assumeIsolated {
       },
     );
     assert.deepEqual(dispatch, slots);
-    assert.ok(slots.includes('supported constant') && slots.includes('onChange event'));
+    assert.ok(slots.includes('bundleId constant') && slots.includes('onChange event'));
   },
 );

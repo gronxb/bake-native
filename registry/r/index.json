@@ -4,7 +4,7 @@
   "name": "bakenative",
   "modules": {
     "activity-result": {
-      "latest": "1.1.2",
+      "latest": "1.1.3",
       "description": "Typed native presentation primitives for media pickers, camera capture, document pickers, in-app browsers and OAuth sessions.",
       "versions": {
         "1.0.0": {
@@ -301,6 +301,93 @@
             }
           ],
           "sha256": "76cc4b0cc53c730d73be38485df51a97931e78704b734e9c8e16d655aed9f9dc"
+        },
+        "1.1.3": {
+          "module": "ActivityResult",
+          "description": "Typed native presentation primitives for media pickers, camera capture, document pickers, in-app browsers and OAuth sessions.",
+          "bake": ">=0.14.0",
+          "dependencies": [
+            "permissions"
+          ],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "ActivityResult.ios.swift",
+              "role": "impl",
+              "platforms": [
+                "ios"
+              ],
+              "sha256": "d07e10bf25007fa6e5bf259c359fee8c1ee676f54d17e38687793da9eba4fcea"
+            },
+            {
+              "path": "ActivityResult.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "9e9f70e99612a5b32e58cd83a6b8b13b875bd68410bf60534ef6bd1af0f20897"
+            },
+            {
+              "path": "ActivityResult.mac.swift",
+              "role": "impl",
+              "platforms": [
+                "mac"
+              ],
+              "sha256": "697da5838be126b01659b2f74a061a3be53a7a58939d51ffad97ad5ae390db8a"
+            },
+            {
+              "path": "ActivityResult.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "d9212a904a76efa26022363eef4148a5d24ca8ab357804d5c8433ffa35bef223"
+            },
+            {
+              "path": "ActivityResult.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "cf8030b2376dc7894648e80e6f7be09c2781de7614404757a83e793d7fcc68ab"
+            },
+            {
+              "path": "ActivityResultTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "0637566033ca5e8c6b72bc0862a60fd9d212538cf4b85311316e61e8900be1aa"
+            },
+            {
+              "path": "ActivityResultTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "76910395941f08ec3d21114eed93185c3cea6fb582aa87038f403b06544523ea"
+            },
+            {
+              "path": "activity_result.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "6bcac461efb158158269d52f0c1c6a06e6a030b3b81366ce4109fcdb240eccd4"
+            }
+          ],
+          "sha256": "76d1843fe81d36fa9c57e472b011e6f5e70251eb1b91b10cfce5580bad0ee87f"
         }
       }
     },
@@ -1199,7 +1286,7 @@
       }
     },
     "audio": {
-      "latest": "1.1.3",
+      "latest": "1.1.4",
       "description": "Audio playback, seeking, volume control, looping, status events, and microphone recording.",
       "versions": {
         "1.0.0": {
@@ -1548,6 +1635,86 @@
             }
           ],
           "sha256": "fd6773da99f4dc4f5ddb9ec4dec868a7e90743f9016f589e05f6fec1a6acb551"
+        },
+        "1.1.4": {
+          "module": "Audio",
+          "description": "Audio playback, seeking, volume control, looping, status events, and microphone recording.",
+          "bake": ">=0.14.0",
+          "dependencies": [
+            "permissions"
+          ],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "Audio.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "eabf046f707d7640ab44020c5856f90ae5bc37bebd15391424e6f482dd0db931"
+            },
+            {
+              "path": "Audio.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "48bc50bc37349dd7a9ba9619f6dd8dd04813ef04d36ce0b7752aa4f4cf69a487"
+            },
+            {
+              "path": "Audio.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "cadf860465434da87b82d2b05b363ca45862eaec3d4b3f72d43cecbf08851055"
+            },
+            {
+              "path": "Audio.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "445424c256e13993543cfe3280fac6cd8a3be440f611146bfdb5174483c195bb"
+            },
+            {
+              "path": "AudioTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "c1da7349558e9245f35496cef92d7378a24dd563f52a2a22d4c840c67d9e0b22"
+            },
+            {
+              "path": "AudioTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "a88f8fda7505414e8a65236626e2507fb69cfe7502cd197f5d61ba71dbdeb1c9"
+            },
+            {
+              "path": "audio.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "b9d6d18c69daffdba89fa448bf1f63dc6dc82f487881533fdb45f0d1f4b53e43"
+            }
+          ],
+          "sha256": "a2e84ea87290d95b2d25b83dcb933176f4f04e092675a7522d519c85400a1425"
         }
       }
     },
@@ -3078,7 +3245,7 @@
       }
     },
     "enriched-markdown": {
-      "latest": "1.0.10",
+      "latest": "1.0.11",
       "description": "High-performance native rich Markdown view (UITextView + NSAttributedString on iOS, TextView + SpannableStringBuilder on Android, semantic HTML on Web, BakeNative elements on macOS and Windows) with GFM, inline spans, native selection, link events, and streaming auto-height.",
       "versions": {
         "1.0.0": {
@@ -4530,12 +4697,154 @@
             }
           ],
           "sha256": "90ff8769b38c155a26aa261d3d1ec7a4a48a8646c2c519e25350b1dc21facc72"
+        },
+        "1.0.11": {
+          "module": "EnrichedMarkdown",
+          "kind": "view",
+          "description": "High-performance native rich Markdown view (UITextView + NSAttributedString on iOS, TextView + SpannableStringBuilder on Android, semantic HTML on Web, BakeNative elements on macOS and Windows) with GFM, inline spans, native selection, link events, and streaming auto-height.",
+          "bake": ">=0.0.1",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "EnrichedMarkdown.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "4980d2a891857e9810b62e02ffa8350c1090c989a62338c32adc3ab2e6175bd7"
+            },
+            {
+              "path": "EnrichedMarkdown.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "fd921eaaa03d390e48503c628fdb55a2c177fa61f9572c42f7245b8d1f5200ee"
+            },
+            {
+              "path": "EnrichedMarkdown.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "435ca3e6aa15fcf679a2b33e77507b9435d773d5bae011ed6a050315d425dad7"
+            },
+            {
+              "path": "EnrichedMarkdownTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "b1d326d9deb60a35e1392f19a4c71a4c2b1a5f096ebfcfed8a2db416c03ac78e"
+            },
+            {
+              "path": "index.tsrx",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "bbc9be63b80c04756a83e21313d99f6fcf8dd184c87d6d34f846085d275e36e0"
+            },
+            {
+              "path": "index.tsx",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "666124cd524c982c3b423ae006da86ba6b1403c51fd57f529e71989d133784b6"
+            },
+            {
+              "path": "markdown.portable.tsx",
+              "role": "impl",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "c530906559acfc6627f881f3299b7587d3ad1921a1b9e91d7c396f218c556a89"
+            },
+            {
+              "path": "markdown.web.tsx",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "6fd35b985a3975dfe151bac81e9a7ef7040d3840edb8f80313472d175b956f86"
+            },
+            {
+              "path": "parser.ts",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "a6802d0774d5af1b35f677a08223170771ae714dd7bd0b903f137212a657b26a"
+            },
+            {
+              "path": "render.tsx",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "83b52d6d69842934362ff1f29d65db88eab13d40cf9ac348b14f66a1fca96441"
+            },
+            {
+              "path": "render.web.tsx",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "a249ca8aebf22c1bd9d072567a93e960a2e81a86220f370bdd756b7d798202d4"
+            },
+            {
+              "path": "types.ts",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "717476193fcca95b6e261059ce1d16cc6090e011e55008bef4665852b03736f5"
+            }
+          ],
+          "sha256": "93932d1a40dbcb67a3e48d89d41c93abe92f4427077ec613b1800249176b7110"
         }
       }
     },
     "file-system": {
-      "latest": "1.1.3",
-      "description": "Sandboxed file I/O, temporary file handoff, directory operations and HTTP file downloads.",
+      "latest": "2.1.0",
+      "description": "File I/O in the app's folders and at any path that the app may open, temporary file handoff, directory operations and HTTP file downloads.",
       "versions": {
         "1.0.0": {
           "module": "FileSystem",
@@ -4858,6 +5167,240 @@
             }
           ],
           "sha256": "ac75b2fb356af7674800e25640ff2442fc2019f568dd0e3fe87d0e67d15ac8b8"
+        },
+        "1.1.4": {
+          "module": "FileSystem",
+          "description": "Sandboxed file I/O, temporary file handoff, directory operations and HTTP file downloads.",
+          "bake": ">=0.0.1",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "FileSystem.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "2320cb70303f4050bc7826421b3c909229cdb900ebaddd8a4c122b337ebca3e5"
+            },
+            {
+              "path": "FileSystem.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "cab3feaa9c37780c549e1a7ca1eed886fe46255b5bdd81116996b88e265d19ff"
+            },
+            {
+              "path": "FileSystem.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "327c2bf823573837795f6ff9b7d586b60beba0c7bb5673b83bfdd2b80a609a8d"
+            },
+            {
+              "path": "FileSystem.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "894dc08134f28154e5dfde0ef547cd577660daf9695817456ad13e546a56de56"
+            },
+            {
+              "path": "FileSystemTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "5305e7f8b85102d2215a38fc68fea9edf0c17857adb9dbeee4ace54a7452354b"
+            },
+            {
+              "path": "FileSystemTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "b1111b5808865d76115cd893e6e6fbd1b33968cacd94f10e46340028087a26cf"
+            },
+            {
+              "path": "file_system.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "203f0f8dda6b3e8ba685669651ad2daaeca07cf931e9355eb793a173a446b59f"
+            }
+          ],
+          "sha256": "0c6f56b6e9be1ac3e08e516893d3d0de811a16e9aac9d58da296a01e38d99e08"
+        },
+        "2.0.0": {
+          "module": "FileSystem",
+          "description": "Sandboxed file I/O, temporary file handoff, directory operations and HTTP file downloads.",
+          "bake": ">=0.14.0",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "FileSystem.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "2320cb70303f4050bc7826421b3c909229cdb900ebaddd8a4c122b337ebca3e5"
+            },
+            {
+              "path": "FileSystem.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "9df467a3ab9c4d31e64b750de325ac9d77416a896dfd94f4380ba8ebebeeb610"
+            },
+            {
+              "path": "FileSystem.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "969ef0f6d4eb21e95186daf24d817f2d1990b27c798ccbe871a201afa90ff498"
+            },
+            {
+              "path": "FileSystem.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "894dc08134f28154e5dfde0ef547cd577660daf9695817456ad13e546a56de56"
+            },
+            {
+              "path": "FileSystemTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "5305e7f8b85102d2215a38fc68fea9edf0c17857adb9dbeee4ace54a7452354b"
+            },
+            {
+              "path": "FileSystemTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "cd5f980913333cd82779079e576de5b26d8192586e07c8f0595a1c7f6baf3d29"
+            },
+            {
+              "path": "file_system.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "1d3d9db9f91254127a0a6efb7a26c3bf8c6f4269d2346afae5ca91ae137eb815"
+            }
+          ],
+          "sha256": "683a3207ef4847941913a678cfd66acf0b6196fe322d6fcb51de7d49f3c51c75"
+        },
+        "2.1.0": {
+          "module": "FileSystem",
+          "description": "File I/O in the app's folders and at any path that the app may open, temporary file handoff, directory operations and HTTP file downloads.",
+          "bake": ">=0.14.0",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "FileSystem.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "573453f58227b183f132eb5f000f1739ab59f7514ac6faccff29370add13f7e3"
+            },
+            {
+              "path": "FileSystem.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "0d2585fa4f187a59c586e040c06f49b5099e0c23429072b1babd1dbf2aa9acd3"
+            },
+            {
+              "path": "FileSystem.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "3307d4f0df01fefe63ca500f7ecbb644dd59ff963e993152563a6fa470a28af9"
+            },
+            {
+              "path": "FileSystem.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "f181ce5345b739de2a0c9ec9069b40314c527ca1f1cb3ce6926b09693cab3d0e"
+            },
+            {
+              "path": "FileSystemTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "bfa98063d11ac4e8e726688a0d0eb33c8ad82c0e2aa2043ae9346857d0f5ed9d"
+            },
+            {
+              "path": "FileSystemTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "ef585c4f8cb9a69c31ec80f7861a7bb4bc8e8bcc4d969dafedb435328d37fc5d"
+            },
+            {
+              "path": "file_system.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "3487a79126892ece2cb041c9d8ff029360eaae1212fe9f602f245b21a13cd378"
+            }
+          ],
+          "sha256": "e99b60855deb85e30d38388920bbfe026d642de37cfa6c1ed8e0a1b69993b165"
         }
       }
     },
@@ -5804,7 +6347,7 @@
       }
     },
     "kv-storage": {
-      "latest": "1.0.2",
+      "latest": "1.1.0",
       "description": "A synchronous key/value store of strings that persists across restarts (UserDefaults, SharedPreferences, a JSON file on Windows, localStorage), in named stores: a replacement for react-native-mmkv.",
       "versions": {
         "1.0.0": {
@@ -6076,6 +6619,96 @@
             }
           ],
           "sha256": "50432ffcbcd7374a98bce79fad5d97b8da1428f55f2abf963e7cc9f2578fcd0a"
+        },
+        "1.1.0": {
+          "module": "KvStorage",
+          "description": "A synchronous key/value store of strings that persists across restarts (UserDefaults, SharedPreferences, a JSON file on Windows, localStorage), in named stores: a replacement for react-native-mmkv.",
+          "bake": ">=0.14.0",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "KvStorage.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "976ce26fc0302fc74ff719406116879088c333d31b4e9dfc77cc520f6ed47eca"
+            },
+            {
+              "path": "KvStorage.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "b74e34080128a73be609e0963e79967e939f1a5796426d1a5be0227b24b5898b"
+            },
+            {
+              "path": "KvStorage.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "9bfd96aff6057a42cf47a38efef04cbf69e411b671ad894f6ce0eed5769d91fb"
+            },
+            {
+              "path": "KvStorage.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "fc950534692c32e8a99b5f5b67aa0e7369da7777d449c7747c2c46684fe03689"
+            },
+            {
+              "path": "KvStorageTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "064a5832faaa3bbe194b85ae06e16d75438f64bc3a53489af8d38c0c21ca5969"
+            },
+            {
+              "path": "KvStorageTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "9b15d37fb9b1f537f3ca9a865e93bcf085ae7f17d73b77fe5588a62c2158ef11"
+            },
+            {
+              "path": "createKvStorage.ts",
+              "role": "doc",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "09c09ef819c518ca654e4fffef7484808a160b6b6497e2b2df1edb86bbbc6705"
+            },
+            {
+              "path": "kv_storage.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "8f46415dfef8e4c54dfdaa3e7686cd495b7d392f8a87909360dbc3519807d034"
+            }
+          ],
+          "sha256": "b8a425300ca3c521d56dafe3b06fc776a8b6544e731ec5f380bc21d1b06abe02"
         }
       }
     },
@@ -9078,7 +9711,7 @@
       }
     },
     "secure-storage": {
-      "latest": "1.0.4",
+      "latest": "2.0.0",
       "description": "Strings in the platform's secure store (Keychain, Android Keystore, Credential Manager), and reading what expo-secure-store wrote.",
       "versions": {
         "1.0.0": {
@@ -9470,6 +10103,162 @@
             }
           ],
           "sha256": "634d39fd48d0dabbbb4838a7f9ad15d66a4fd607384fab7d1bea6514339ff69d"
+        },
+        "1.0.5": {
+          "module": "SecureStorage",
+          "description": "Strings in the platform's secure store (Keychain, Android Keystore, Credential Manager), and reading what expo-secure-store wrote.",
+          "bake": ">=0.0.1",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "SecureStorage.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "b823ebee966147bda872efc95d93e59f775b72cc457defdadf6217f53532fd6b"
+            },
+            {
+              "path": "SecureStorage.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "898bc72340e94af5c812e1745b78ec578a721088b933506cede5257d6d697c34"
+            },
+            {
+              "path": "SecureStorage.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "639e76222ddcaf29e6e0458a88ac38720467740cbea4400c27ba6e58b031f01d"
+            },
+            {
+              "path": "SecureStorage.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "c87fd29080c0b012f6fa97450f5389826b97c352d60613ea4b1f9b0140fba368"
+            },
+            {
+              "path": "SecureStorageTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "ac078bb91fd31990de9a5140ec8ca8279b908bd6dc5b6045175ab755558cd44f"
+            },
+            {
+              "path": "SecureStorageTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "2084a1d94c6b1f6cb37ac2b3e65031f4ad46be6125fbf6853c62f4459d860521"
+            },
+            {
+              "path": "secure_storage.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "ac3d84880546849588a102943a100d1ba21b59437b09c11b6efa7e6b66d1fb5b"
+            }
+          ],
+          "sha256": "7b92736d9703232a52e2631b7593f14f4b6f76e41a221b6d5ba40910b5eaf102"
+        },
+        "2.0.0": {
+          "module": "SecureStorage",
+          "description": "Strings in the platform's secure store (Keychain, Android Keystore, Credential Manager), and reading what expo-secure-store wrote.",
+          "bake": ">=0.14.0",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "SecureStorage.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "b823ebee966147bda872efc95d93e59f775b72cc457defdadf6217f53532fd6b"
+            },
+            {
+              "path": "SecureStorage.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "67e6630a2d0a9789a6eb14e1b0fc555d9e97058482f84923b291306f1277a0af"
+            },
+            {
+              "path": "SecureStorage.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "18d9f559a32502b91a050508f246e679c3f896ea78277b21858e8cf7559d1194"
+            },
+            {
+              "path": "SecureStorage.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "c87fd29080c0b012f6fa97450f5389826b97c352d60613ea4b1f9b0140fba368"
+            },
+            {
+              "path": "SecureStorageTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "ac078bb91fd31990de9a5140ec8ca8279b908bd6dc5b6045175ab755558cd44f"
+            },
+            {
+              "path": "SecureStorageTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "abbfe3cb367ba0696a662448719f454896e6410c98728ce05ecb278a87ab8275"
+            },
+            {
+              "path": "secure_storage.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "28d2e0f1e64bafca4619df5e3c56399930b271bd84ac5856eba5ab342b34286f"
+            }
+          ],
+          "sha256": "32b933fb9e38bfec9db55600d9b343b46025aca51aa97f35b01e93a918a8f789"
         }
       }
     },
@@ -10304,7 +11093,7 @@
       }
     },
     "sqlite": {
-      "latest": "1.1.3",
+      "latest": "2.0.0",
       "description": "Local SQLite database access with parameterized queries, executions, and transactional batches.",
       "versions": {
         "1.0.0": {
@@ -10628,6 +11417,162 @@
             }
           ],
           "sha256": "c70f2b5db46b98a902995a736b9ff9225fb6a2762ff3d2d8890d8e64751726ef"
+        },
+        "1.2.0": {
+          "module": "Sqlite",
+          "description": "Local SQLite database access with parameterized queries, executions, and transactional batches.",
+          "bake": ">=0.0.1",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "Sqlite.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "c0063dcd31598fb8f3f2ce9f30a2ef3af6a4a614ef360926dbf04e59dd9d5676"
+            },
+            {
+              "path": "Sqlite.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "24925b3a6141068a68a43fa2fcffdf72d3a9858d698b275feab2c85e56d8050e"
+            },
+            {
+              "path": "Sqlite.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "4df59e18c29420165b08356dd42eeedf444c32aee2095df4bf58b2af5b98f8b1"
+            },
+            {
+              "path": "Sqlite.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "814ed6dff7686355f79aa89a8f4557576da704bccc62c351967d6a2050fecfa0"
+            },
+            {
+              "path": "SqliteTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "0a4b9bcf736cb10e26c7f15478fc7ee37f77a3d26f3b127ac5f99171b93266af"
+            },
+            {
+              "path": "SqliteTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "dcccb2e8353c8493e61d29967a7a2538c7a84ca86b602c41de27912574a9bcec"
+            },
+            {
+              "path": "sqlite.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "965d3d8f61c22e1fed3dcaed22619a0cdb16194b91d0f82ccd5f2f24e90a160c"
+            }
+          ],
+          "sha256": "e893739a9fcd54beb8fbd5fe54335ddbe6a88bbcdf06f61a81988539ab0d5217"
+        },
+        "2.0.0": {
+          "module": "Sqlite",
+          "description": "Local SQLite database access with parameterized queries, executions, and transactional batches.",
+          "bake": ">=0.14.0",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "Sqlite.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "c0063dcd31598fb8f3f2ce9f30a2ef3af6a4a614ef360926dbf04e59dd9d5676"
+            },
+            {
+              "path": "Sqlite.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "75429d287f8ffd78a9ade2bae7fed64967375a527cec6c9070ba26027c9e322b"
+            },
+            {
+              "path": "Sqlite.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "482caa8218c48f912b6e94cf61cf2adb7a3769c16467df021a3a55a18d8d20d3"
+            },
+            {
+              "path": "Sqlite.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "814ed6dff7686355f79aa89a8f4557576da704bccc62c351967d6a2050fecfa0"
+            },
+            {
+              "path": "SqliteTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "0a4b9bcf736cb10e26c7f15478fc7ee37f77a3d26f3b127ac5f99171b93266af"
+            },
+            {
+              "path": "SqliteTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "efb29a525362249d34ee0b26f81c038f94d3e2d374f92c00cdb8534b9dd9e519"
+            },
+            {
+              "path": "sqlite.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "881525e1e36809570312b52c08f034327fd3d49128450acd35d2cc758d90d833"
+            }
+          ],
+          "sha256": "5b6d598882377553a99efe35cbdfcb29026f9e906aa50a13ca48f7361df73164"
         }
       }
     },

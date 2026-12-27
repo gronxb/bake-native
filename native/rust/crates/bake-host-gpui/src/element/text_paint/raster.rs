@@ -44,7 +44,7 @@ pub(super) fn paint_custom_face_text(
         // An empty line with an ellipsis: drawn with the glyph the core measured.
         vec![(String::new(), true)]
     } else {
-        p.line_rule().lines(p.text, [content_w, content_h], lh_f, advance, ellipsis_width)
+        p.line_rule().lines(p.text, [bake_text::host_room(content_w, s), content_h], lh_f, advance, ellipsis_width)
     };
     let asc_r = bake_text::round_device(f64::from(font_asc.abs()), s) as f32;
     let desc_r = bake_text::round_device(f64::from(font_desc.abs()), s) as f32;
@@ -146,7 +146,7 @@ pub(super) fn paint_custom_face_text(
             }
         }
         if let Some((img, ox, oy, iw, ih, _, _, _)) =
-            svg_cache.borrow_mut().get_or_raster_font_line(key, || {
+            svg_cache.borrow_mut().get_or_raster_font_line(p.rec.node_ptr, key, || {
                 raster_line(eff_argb, colors.ink)
             })
         {

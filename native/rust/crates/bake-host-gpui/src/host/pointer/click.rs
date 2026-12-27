@@ -75,6 +75,7 @@ impl BakeDesktopHost {
     }
 
     fn click_with_focus(&mut self, hit: *mut Node, x: f32, y: f32) -> bool {
+        unsafe { self.doc.note_press(hit) };
         if hit.is_null() {
             self.set_focus_with_events(std::ptr::null_mut(), false);
             return false;

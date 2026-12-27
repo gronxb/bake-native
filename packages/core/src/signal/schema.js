@@ -35,6 +35,7 @@ export const HANDLER_SCROLL_BOX_NONE = 1 << 19;
 export const HANDLER_PRESS_STATE = 1 << 20;
 export const HANDLER_KEYBOARD_SCROLL = 1 << 21;
 export const HANDLER_PARENT_LAYOUT = 1 << 22;
+export const HANDLER_BUTTON = 1 << 23;
 export const KIND_TABLE_VERSION = 4;
 
 export const TAG_NAMES = [

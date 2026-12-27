@@ -1,7 +1,9 @@
 use super::*;
+use crate::node::KeyboardCarries;
 use crate::paint_order::scrolls_with;
 
 mod binding;
+mod field_in_view;
 mod focus_scroll;
 pub use binding::KeyboardFrame;
 pub use focus_scroll::SCROLL_FOCUS;
@@ -27,6 +29,11 @@ impl KeyboardSignal {
         let i = self.bindings.iter().position(|b| b.node == node)?;
         let old = self.bindings.swap_remove(i);
         Some((old.layout, old.origin))
+    }
+
+    /// Whether the user has the keyboard. One that is on its way out counts as closed.
+    pub(super) fn is_open(&self) -> bool {
+        self.frame.visible && !self.hiding
     }
 
     fn active(&self, node: *mut Node) -> Option<&Binding> {
@@ -110,6 +117,7 @@ impl DocCore {
         let scrolled = !parent.is_null() && self.keyboard.scrolls(parent);
         let (old, origin) = self.keyboard.remove(node).unwrap_or_default();
         (*node).keyboard_y = 0.;
+        (*node).keyboard_carries = KeyboardCarries::Nothing;
         let mut layout = 0.;
         if (PADDING..=SCROLL).contains(&kind) && offset.is_finite() && closed.is_finite()
             && (kind != TOOLBAR || (offset >= 0. && closed >= 0.))
@@ -119,6 +127,11 @@ impl DocCore {
             b.update(self.keyboard.frame);
             if !b.suspended { (*node).keyboard_y = b.y; }
             layout = b.layout;
+            (*node).keyboard_carries = match kind {
+                PADDING | HEIGHT => KeyboardCarries::Contained,
+                SCROLL => KeyboardCarries::Scrolled,
+                _ => KeyboardCarries::All,
+            };
             self.keyboard.bindings.push(b);
         }
         if old != 0. || layout != 0. { self.keyboard_layout_dirty(node); }
@@ -170,7 +183,7 @@ impl<H: NativeHostConfig> Doc<H> {
                     } else {
                         current + self.reveal(field, parent, next.height, plan.clearance)
                     };
-                    self.scroll_to(parent, (*parent).scroll_x, y, false);
+                    self.scroll_now(parent, (*parent).scroll_x, y, false);
                     settled = true;
                 }
             } else if !resized && b.y != old.y && !(*node).view.is_null() {
@@ -371,6 +384,7 @@ mod tests {
                 assert_eq!(doc.node_rect(field).h, 40.);
                 doc.focus_node(field, true);
                 doc.scroll_to(scroll, 0., 40., false);
+                doc.commit(390., 844.); // The focus has moved, so the scroll waits for the commit.
                 doc.keyboard.observers = 2;
                 let initial = doc.node_rect(field).y;
                 for opening in [true, false] {

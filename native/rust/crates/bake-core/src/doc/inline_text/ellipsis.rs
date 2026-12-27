@@ -2,8 +2,11 @@
 //! Single unified inline-coordinate pass for both LTR and RTL (mirrored around `content_width`).
 //! Hosts never trim or position inline ellipses; they draw the emitted `is_ellipsis` fragment
 //! styled with the block's run and aligned to the line's baseline.
+use super::known_widths::{CutBox, KnownWidths, WordCut, WordWidths};
+use super::shaping::word_advances;
 use super::{measure_inline_str, style, PaintFragment, ParagraphState};
 use crate::doc::measurement::Measurement;
+use crate::doc::text_sign::Sign;
 use crate::doc::{DocHooks, EllipsisWidthFn, StyledFontMetricsFn, StyledMeasureFn};
 use crate::node::Node;
 use crate::style::Frame;
@@ -12,30 +15,37 @@ use bake_text::inline::{BoxFragment, InlineLine};
 use bake_text::{TextSystem, cluster_boundary, hangs};
 use std::ops::Range;
 
-/// The width of the "…" a cut line of `n` ends in, as Blink sets it up: the font's glyph for it
+/// How much wider than its room a part may be when it was measured alone: each measure has a rounding of its own.
+const PROBE_SLACK: f32 = 0.05;
+
+/// The sign a cut line of `n` ends in and its width, as Blink sets it up: the font's glyphs for it
 /// without the forms of a script, and no letter spacing.
 unsafe fn measure_ellipsis(
     n: &Node,
     m: &mut Measurement<impl NativeHostConfig>,
     styled: Option<StyledMeasureFn>,
     own: Option<EllipsisWidthFn>,
-) -> f32 {
+) -> (Sign, f32) {
     if TextSystem::installed().is_some() {
-        return TextSystem::ellipsis(&style(n, m.dpr).text).1 as f32;
+        return Sign::installed(&style(n, m.dpr).text);
     }
+    let sign = m.sign(n, own);
     let i = &n.computed.inherited;
     let numeric = crate::text_extras::inherited_font_variant_numeric(n);
-    if let Some(width) = own.and_then(|width| m.ellipsis_width(width, n, numeric)) {
-        return width;
-    }
-    styled
-        .and_then(|measure| m.styled(measure, n, "…", 1, f32::INFINITY, numeric))
-        .unwrap_or_else(|| m.measure(Some(n), "…", i.font_size, i.font_weight, 1, f32::INFINITY))
-        .0
+    let width = m.ellipsis(n, numeric, |m| {
+        if let Some(width) = own.and_then(|width| m.ellipsis_width(width, n, sign.text(), numeric)) {
+            return width;
+        }
+        styled
+            .and_then(|measure| m.styled(measure, n, sign.text(), 1, f32::INFINITY, numeric))
+            .unwrap_or_else(|| m.measure(Some(n), sign.text(), i.font_size, i.font_weight, 1, f32::INFINITY))
+            .0
+    });
+    (sign, width)
 }
 
-/// Measures the block's `"…"` and font metrics and runs `apply_inline_ellipsis` in place, only when
-/// the last line needs an ellipsis. A paragraph without one is not measured.
+/// Measures the block's sign and font metrics and runs `apply_inline_ellipsis` in place, only when
+/// a line needs an ellipsis. A paragraph without one is not measured.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn apply_paragraph_ellipsis(
     p: &mut ParagraphState,
@@ -48,44 +58,75 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
     own: Option<EllipsisWidthFn>,
 ) -> bool {
     p.hidden_boxes.clear();
+    let advances = p.word_advances.take();
     let text_overflow = (*ptr).computed.text_overflow == 1;
-    let Some(&line) = p.layout.lines.last() else { return false };
-    if !needs_ellipsis(&line, width, p.clamped, text_overflow) {
-        return false;
-    }
-    let last_line = p.layout.lines.len() - 1;
+    // `text-overflow` cuts every line that is too wide, a clamp only the last one.
+    let last = p.layout.lines.len().wrapping_sub(1);
+    let clamped = p.clamped;
+    let needs = |(i, line): (usize, &InlineLine)| needs_ellipsis(line, width, clamped && i == last, text_overflow);
+    let Some(first) = p.layout.lines.iter().enumerate().position(needs) else { return false };
     let rtl = (*ptr).computed.inherited.direction == 1;
-    // Without an atomic inline there is no root to look up: empty lists say so.
-    let (box_atomic_root, frag_atomic_root) =
-        if p.atoms.is_empty() { Default::default() } else { atomic_roots(p, ptr) };
-
-    let ell_w = measure_ellipsis(&*ptr, metrics, styled, own);
+    let sign = measure_ellipsis(&*ptr, metrics, styled, own);
     let (block_ascent, block_descent) = hooks
-        .query_node_font_metrics(font, &*ptr)
+        .kept_font_metrics(font, &*ptr, metrics.fonts, metrics.dpr)
         .map(|fm| (fm.ascent, fm.descent))
         .unwrap_or_else(|| {
             let fs = (*ptr).computed.inherited.font_size;
             (fs * 0.8, fs * 0.25)
         });
-    let runs = &p.runs;
-    apply_inline_ellipsis(
-        &mut p.paint,
-        &p.layout.boxes,
-        &mut p.hidden_boxes,
-        &box_atomic_root,
-        &frag_atomic_root,
-        last_line,
-        &line,
-        block_ascent,
-        block_descent,
-        width,
-        rtl,
-        p.clamped,
-        text_overflow,
-        ell_w,
-        runs.len(),
-        |run, prefix, rtl| measure_inline_str(&*runs[run].node, prefix, rtl, metrics, styled),
-    )
+    // Another width of the box cuts the same word again, without a layout of its text before.
+    let cut_box = CutBox { width, ellipsis: sign.1, dpr: metrics.dpr };
+    let known = match p.word_cut.filter(|cut| cut.in_box == cut_box) {
+        _ if !p.one_word => None,
+        Some(cut) => Some(WordWidths::Cut(cut)),
+        None => advances.or_else(|| word_advances(&*ptr, &p.runs[0].text, metrics)).map(|advances| {
+            WordWidths::All(KnownWidths::new(advances, (*ptr).computed.inherited.letter_spacing, metrics.dpr))
+        }),
+    };
+    let slack = if known.is_some() { cut_box.slack() } else { PROBE_SLACK };
+    let mut cut = false;
+    for i in first..=last {
+        let line = p.layout.lines[i];
+        if !needs((i, &line)) {
+            continue;
+        }
+        // Without an atomic inline there is no root to look up: empty lists say so. A line cut before has
+        // moved the fragments.
+        let (box_atomic_root, frag_atomic_root) =
+            if p.atoms.is_empty() { Default::default() } else { atomic_roots(p, ptr) };
+        let runs = &p.runs;
+        cut |= apply_inline_ellipsis(
+            &mut p.paint,
+            &p.layout.boxes,
+            &mut p.hidden_boxes,
+            &box_atomic_root,
+            &frag_atomic_root,
+            i,
+            &line,
+            block_ascent,
+            block_descent,
+            width,
+            rtl,
+            clamped && i == last,
+            text_overflow,
+            sign,
+            runs.len(),
+            slack,
+            |run, part, rtl| match &known {
+                Some(known) => known.of(part),
+                None => measure_inline_str(&*runs[run].node, part, rtl, metrics, styled),
+            },
+        );
+    }
+    if known.is_some() {
+        let kept = p.paint.first().filter(|f| !f.is_ellipsis);
+        p.word_cut = kept.map(|f| WordCut { in_box: cut_box, end: f.text.len(), width: f.frame.w });
+    }
+    if first < last {
+        // Each "…" was added at the end: put it back into its line.
+        p.paint.sort_by_key(|f| f.line);
+    }
+    cut
 }
 
 /// The outermost atomic inline around each box and each fragment of `p`, itself included.
@@ -99,6 +140,10 @@ unsafe fn atomic_roots(p: &ParagraphState, ptr: *mut Node) -> (Vec<Option<usize>
         roots[i] = p.boxes[i].1.and_then(|parent| roots[parent]).or(roots[i]);
     }
     let of_fragment = |f: &PaintFragment| {
+        // The "…" of an earlier line belongs to the block itself.
+        if f.is_ellipsis {
+            return None;
+        }
         let mut node = p.runs[f.run].node;
         while !node.is_null() && node != ptr {
             if let Some(i) = p.boxes.iter().position(|&(n, _)| n == node) {
@@ -158,7 +203,7 @@ impl LineItem {
     }
 }
 
-/// Ends the final visible line in an ellipsis per CSS Overflow 4 §4.1, measured against Chromium:
+/// Ends the line `last_line` in an ellipsis per CSS Overflow 4 §4.1, measured against Chromium:
 /// - Triggers when `clamped || (text_overflow_ellipsis && line_overflows)`.
 /// - The room is counted from the line's own start, so `text-align` never costs characters. A
 ///   clamped line with room keeps everything and the ellipsis follows the whole line, inline-box
@@ -191,8 +236,9 @@ pub(super) fn apply_inline_ellipsis(
     rtl: bool,
     clamped: bool,
     text_overflow_ellipsis: bool,
-    ellipsis_w: f32,
+    (sign, sign_w): (Sign, f32),
     block_run: usize,
+    slack: f32,
     mut measure_part: impl FnMut(usize, &str, bool) -> f32,
 ) -> bool {
     let last_u32 = last_line as u32;
@@ -204,7 +250,7 @@ pub(super) fn apply_inline_ellipsis(
         return false;
     }
 
-    let ell_w = ellipsis_w.max(0.0);
+    let ell_w = sign_w.max(0.0);
     let (line_start, line_end) = to_inline(line.x as f32, line_width, content_width, rtl);
     let cut = line_start + (content_width - ell_w).max(0.0);
     let ell_start = if line_end <= cut + 0.25 {
@@ -245,7 +291,9 @@ pub(super) fn apply_inline_ellipsis(
                     // ones of a piece in the line's direction, the first ones of any other piece.
                     let keep_last = piece_rtl != rtl;
                     if let Some((kept, w)) =
-                        fit_piece(&f.text, end - start, cut - start, !kept_any, keep_last, |s| measure_part(run, s, piece_rtl))
+                        fit_piece(&f.text, end - start, cut - start, slack, !kept_any, keep_last, |s| {
+                            measure_part(run, s, piece_rtl)
+                        })
                     {
                         let utf16 = |s: &str| s.encode_utf16().count() as u32;
                         f.utf8_end = f.utf8_start + kept.end as u32;
@@ -283,7 +331,7 @@ pub(super) fn apply_inline_ellipsis(
     let (ell_x, _) = to_physical(ell_start, ell_start + ell_w, content_width, rtl);
     fragments.push(PaintFragment {
         run: block_run,
-        text: "…".to_owned(),
+        text: sign.text().to_owned(),
         frame: Frame {
             x: ell_x,
             y: line_baseline - block_ascent,
@@ -354,12 +402,13 @@ fn line_items(
 
 /// The longest part of `text` (`width` wide) from its first letter on, or up to its last one with
 /// `keep_last`, cut at a grapheme boundary (`bake_text::cluster_boundary`, the rule line breaking
-/// uses) and no wider than `avail`: its bytes and its width. When not even one grapheme fits, that
+/// uses) and no wider than `avail` and `slack`: its bytes and its width. When not even one grapheme fits, that
 /// grapheme if `keep_one`, else `None`.
 fn fit_piece(
     text: &str,
     width: f32,
     avail: f32,
+    slack: f32,
     keep_one: bool,
     keep_last: bool,
     mut measure: impl FnMut(&str) -> f32,
@@ -389,23 +438,24 @@ fn fit_piece(
         0 => 0..text.len(),
         gone => end(gone - 1)..text.len(),
     };
-    // Every probe measures text. Start where an average character width puts the cut, go away
-    // from there in doubling steps, and halve what is left once a step passes its middle.
+    // Every probe measures text. Start where the average character width puts the cut, and go on with
+    // the room that the last probe left. Letters far from the average need more: then halve what is left.
+    let average = width / count as f32;
     let (mut lo, mut hi) = (0, count);
-    let mut mid = ((avail / width * count as f32) as usize).min(count - 1);
-    let mut step = 1;
+    let mut mid = ((avail / average) as usize).min(count - 1);
+    let mut probes = 0;
     let mut best = None;
     while lo < hi {
         let w = measure(&text[part(mid)]);
-        if w <= avail + 0.05 {
+        probes += 1;
+        let guess = (mid as f32 + ((avail - w) / average).round()) as usize;
+        if w <= avail + slack {
             best = Some((part(mid), w));
             lo = mid + 1;
-            mid = (mid + step).min((lo + hi) / 2);
         } else {
             hi = mid;
-            mid = mid.saturating_sub(step).max((lo + hi) / 2);
         }
-        step *= 2;
+        mid = if probes < 4 { guess.clamp(lo, hi.max(lo + 1) - 1) } else { (lo + hi) / 2 };
     }
     best.or_else(|| keep_one.then(|| (part(0), measure(&text[part(0)]))))
 }
@@ -452,7 +502,7 @@ mod tests {
         let (no_boxes, no_frags) = (vec![None; boxes.len()], vec![None; frags.len()]);
         apply_inline_ellipsis(
             frags, boxes, &mut Vec::new(), &no_boxes, &no_frags, 0, &l, 14.0, 4.0,
-            content_width, rtl, clamped, true, 10.0, 9, |_, s, _| s.chars().count() as f32 * 10.0,
+            content_width, rtl, clamped, true, (Sign::Ellipsis, 10.0), 9, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         )
     }
 
@@ -495,7 +545,7 @@ mod tests {
             for (tenth, keep_last) in (0..=11).flat_map(|t| [(t, false), (t, true)]) {
                 let avail = full * tenth as f32 / 10.0;
                 let mut probes = 0;
-                let cut = fit_piece(text, full, avail, false, keep_last, |s| {
+                let cut = fit_piece(text, full, avail, PROBE_SLACK, false, keep_last, |s| {
                     probes += 1;
                     width(s)
                 });
@@ -569,7 +619,7 @@ mod tests {
         let mut hidden = Vec::new();
         assert!(apply_inline_ellipsis(
             &mut frags, &boxes, &mut hidden, &[Some(0), Some(1)], &[None], 0, &line(0.0, 170.0, 16.0), 14.0, 4.0,
-            100.0, false, false, true, 10.0, 9, |_, s, _| s.chars().count() as f32 * 10.0,
+            100.0, false, false, true, (Sign::Ellipsis, 10.0), 9, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         ));
         assert_eq!(hidden, [0, 1]);
         assert_eq!(frags[1].frame.x, 40.0);
@@ -585,7 +635,7 @@ mod tests {
         }];
         let ok = apply_inline_ellipsis(
             &mut frags, &boxes, &mut Vec::new(), &[None], &[None], 0, &line(0.0, 108.0, 18.0), 13.0, 4.0,
-            70.0, false, false, true, 10.0, 99, |_, s, _| s.chars().count() as f32 * 10.0,
+            70.0, false, false, true, (Sign::Ellipsis, 10.0), 99, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(ok);
         assert_eq!(frags.len(), 2);
@@ -605,7 +655,7 @@ mod tests {
         }];
         let rok = apply_inline_ellipsis(
             &mut rfrags, &rboxes, &mut Vec::new(), &[None], &[None], 0, &line(-24.0, 104.0, 18.0), 13.0, 4.0,
-            80.0, true, false, true, 10.0, 99, |_, s, _| s.chars().count() as f32 * 10.0,
+            80.0, true, false, true, (Sign::Ellipsis, 10.0), 99, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(rok);
         assert_eq!(rfrags[0].text, "0123456");
@@ -626,7 +676,7 @@ mod tests {
         }];
         let ok = apply_inline_ellipsis(
             &mut frags, &boxes, &mut hidden, &[Some(0)], &[None, Some(0)], 0, &line(0.0, 102.0, 16.0), 14.0, 4.0,
-            70.0, false, false, true, 10.0, 2, |_, s, _| s.chars().count() as f32 * 10.0,
+            70.0, false, false, true, (Sign::Ellipsis, 10.0), 2, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(ok);
         assert_eq!(hidden, [0], "overflowing atomic inline-block must be hidden whole");
@@ -639,7 +689,7 @@ mod tests {
         let mut nfrags = vec![frag(0.0, 40.0, "WXYZ", 0, false)];
         let nok = apply_inline_ellipsis(
             &mut nfrags, &[], &mut Vec::new(), &[], &[None], 0, &line(0.0, 40.0, 16.0), 14.0, 4.0,
-            15.0, false, false, true, 10.0, 1, |_, s, _| s.chars().count() as f32 * 10.0,
+            15.0, false, false, true, (Sign::Ellipsis, 10.0), 1, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(nok);
         assert_eq!(nfrags.len(), 2);
@@ -656,7 +706,7 @@ mod tests {
         }];
         let aok = apply_inline_ellipsis(
             &mut afrags, &aboxes, &mut ahidden, &[Some(0)], &[Some(0)], 0, &line(0.0, 50.0, 16.0), 14.0, 4.0,
-            20.0, false, false, true, 10.0, 1, |_, s, _| s.chars().count() as f32 * 10.0,
+            20.0, false, false, true, (Sign::Ellipsis, 10.0), 1, PROBE_SLACK, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(aok);
         assert!(ahidden.is_empty(), "first atomic inline on line must be kept (clipped, not hidden)");

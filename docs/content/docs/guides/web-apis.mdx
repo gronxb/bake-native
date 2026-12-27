@@ -5,11 +5,11 @@ description: Share fetch and WebSocket code across platforms. Branch only for AP
 
 <Availability scope="core" />
 
-For runtime values like screen width, keyboard height and language, see [Built-in APIs](/docs/reference/built-in-apis).
+For screen width, keyboard height and language, see [Built-in APIs](/docs/reference/built-in-apis).
 
 ## Run code on one platform [#unsupported-is-a-build-error]
 
-Keep the same component in React or Octane. Use `import.meta.env.BAKE_TARGET` to isolate browser APIs such as `document.title`.
+Use `import.meta.env.BAKE_TARGET` to isolate browser APIs such as `document.title`.
 
 ```ts title="src/platform.ts"
 export const platform = import.meta.env.BAKE_TARGET;
@@ -34,7 +34,7 @@ Import `platform` from `./platform` in your root component and render `<Text>{pl
 | **Single line** | `// bake-allow <rule-id>` or `/* bake-allow <rule-id> */` on the line or line above |
 | **Editor types** | Extend `@bake-native/core/tsconfig.native.json` to flag unsupported globals in TypeScript |
 
-Run `bake build --json` to read structured diagnostics in the build report, or browse the [support list](/docs/reference/support).
+Run `bake build --json` for structured diagnostics, or browse the [support list](/docs/reference/support).
 
 ## Upload a file with fetch [#networking]
 
@@ -53,7 +53,7 @@ async function upload(url: string, bytes: Uint8Array<ArrayBuffer>) {
 }
 ```
 
-Let `fetch` set `Content-Type` with the multipart boundary. Append more files under the same field name for a multi-file upload.
+Let `fetch` set `Content-Type` with the multipart boundary. Append more files under the same field name.
 
 For a raw upload, pass a `Blob`, `ArrayBuffer` or typed array as `body`. A view sends only its selected bytes.
 
@@ -63,7 +63,14 @@ For a raw upload, pass a `Blob`, `ArrayBuffer` or typed array as `body`. A view 
 - `FileReader` reads a `Blob` or `File` as an array buffer, data URL, binary string or UTF-8 text.
 - Native hosts buffer uploads and do not accept stream request bodies. `formData()` parses `multipart/form-data` and `application/x-www-form-urlencoded` responses. Rebuild native hosts for binary fetch support.
 
-Use absolute HTTP(S) URLs on native and let the host follow redirects. Cookie storage depends on the host.
+Use absolute HTTP(S) URLs on native. The host follows redirects, and cookie storage depends on it.
+
+To keep a request at the address you named, set `redirect`:
+
+- `redirect: 'error'` rejects with a `TypeError` at the first redirect, and no other address sees the request. Use it when a request carries a secret.
+- Rebuild the native app to use `'error'`. If an update reaches an app you have not rebuilt, these requests reject with a `TypeError` and nothing is sent.
+- A native release build stops if a request with `redirect: 'error'` runs while the first screen mounts. Send it after a user action, or set `prefetch: false` in `bake.config.ts`, which stops the app from sending any first-screen request early.
+- `redirect: 'manual'` is not supported on native. The build fails when you write it directly in `fetch()` or `new Request()`; otherwise `fetch` rejects before sending.
 
 Android cleartext HTTP requires a [Network Security Config](/docs/guides/media#network-images-on-android).
 
@@ -184,11 +191,47 @@ useEffect(() => {
   Use [`onPressOutside` on Modal](/docs/reference/api-modal#props) for outside taps and `onRequestClose` for Back or Escape.
   Listen for `pointerdown` on an element ref.
 
+## Dark mode and root size in JavaScript [#media-queries]
+
+`matchMedia` answers like `@media`, for the root: the view or window that shows your app.
+
+```ts title="src/theme.ts"
+const dark = matchMedia('(prefers-color-scheme: dark)');
+
+export function watchTheme(show: (theme: 'dark' | 'light') => void) {
+  const update = () => show(dark.matches ? 'dark' : 'light');
+  update();
+  dark.addEventListener('change', update);
+  return () => dark.removeEventListener('change', update);
+}
+```
+
+Import `useState` and `useEffect` from your framework.
+
+```tsx title="src/App.tsx"
+import { watchTheme } from './theme';
+
+// In your component, with the hooks of your framework:
+const [theme, setTheme] = useState('light');
+useEffect(() => watchTheme(setTheme), []);
+```
+
+`useColorScheme()` from `@bake-native/react` returns the scheme and updates when it changes.
+
+| Query | Answer on native targets |
+|---|---|
+| `prefers-color-scheme` | Light or dark setting of the root |
+| `width`, `height`, `orientation`, `aspect-ratio` | Size of the root, not of the screen |
+| `resolution` | Pixel density of the display |
+| `hover`, `pointer`, `prefers-reduced-motion` | Always `hover`, `fine` and `no-preference` for now |
+
+Prefer CSS `@media`: a first-render read, like `useColorScheme()`, [costs the instant dark screen](/docs/concepts/instant-first-frame#dark-mode).
+
 ## Replace browser-only APIs
 
 | Unavailable API | Replacement |
 |---|---|
-| `window`; most of `document` | `document.activeElement` ([Element refs](/docs/guides/styling-and-controls#element-apis)) and visibility (`visibilityState`, `hidden`, `visibilitychange`); put classes or CSS variables on the top `<View>`/`<view>` and use `Appearance` (in `@bake-native/react`) or CSS `@media (prefers-color-scheme)` for light and dark mode, or isolate web-only DOM code in `*.web.*` files or `import.meta.env.BAKE_TARGET === 'web'` |
+| `window`; most of `document` | `document.activeElement` ([Element refs](/docs/guides/styling-and-controls#element-apis)) and visibility (`visibilityState`, `hidden`, `visibilitychange`); put classes or CSS variables on the top `<View>`/`<view>` and use CSS `@media (prefers-color-scheme)` or [`matchMedia`](#media-queries) for light and dark mode, or isolate web-only DOM code in `*.web.*` files or `import.meta.env.BAKE_TARGET === 'web'` |
 | `EventSource`, `XMLHttpRequest`, `ReadableStream` constructor | `fetch` with a response reader or a [native module](/docs/guides/native-modules) |
 | Link navigation | In `onPress`, call [`router.push`](/docs/guides/router#use-router) inside the app or `Linking.openURL` for external URLs |
 

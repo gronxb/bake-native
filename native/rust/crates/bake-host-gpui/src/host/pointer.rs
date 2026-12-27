@@ -3,6 +3,7 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+use bake_core::focus_visible::press_focus_target;
 use bake_core::node::Node;
 use bake_core::style::Frame;
 use bake_core::style_keys::{
@@ -320,32 +321,12 @@ impl BakeDesktopHost {
         CursorStyle::Arrow
     }
 
-    pub(super) unsafe fn nearest_focusable_ancestor(&self, mut cur: *mut Node) -> *mut Node {
-        while !cur.is_null() {
-            if !(*cur).removed && !(*cur).computed.is_hidden() {
-                let disabled = (*cur).a11y.disabled
-                    || (*cur).control.as_ref().is_some_and(|c| c.disabled);
-                if !disabled && ((*cur).tab_index.is_some()
-                    || ((*cur).control.is_some() && bake_core::events::is_focusable(cur))
-                    // A press handler infers an AX button but does not request pointer focus.
-                    || matches!((*cur).a11y.role_override, Some(AxRole::Button | AxRole::Link)))
-                {
-                    return cur;
-                }
-            }
-            if self.doc.overlays.is_modal(cur) {
-                break;
-            }
-            cur = (*cur).parent;
-        }
-        std::ptr::null_mut()
-    }
-
     fn focus_pointer_hit(&mut self, hit: *mut Node, x: f32, y: f32) -> Option<*mut Node> {
         let id = unsafe { u64::from((*hit).layout_id) };
-        let target = unsafe { self.nearest_focusable_ancestor(hit) };
+        let target = unsafe { press_focus_target(hit, &self.doc.overlays) };
         let focus_id = unsafe { target.as_ref().map(|n| u64::from(n.layout_id)) };
-        self.set_focus_with_events(target, false);
+        let visible = self.doc.press_shows_focus(target);
+        self.set_focus_with_events(target, visible);
         let hit = self.live_node(id)?;
         if let Some(field) = focus_id.and_then(|id| self.live_node(id))
             && field == self.doc.input.focused && unsafe { Self::is_text_control(field) }
@@ -365,6 +346,7 @@ impl BakeDesktopHost {
             ClickRoute::DismissSheet(_) => std::ptr::null_mut(),
         };
         self.touch_action_lock = Self::resolve_touch_action_lock(hit);
+        unsafe { self.doc.note_press(hit) };
         let prev_active = self.doc.input.active;
         let prev_focused = self.doc.input.focused;
         unsafe { self.doc.input.set_active(hit) };
@@ -518,6 +500,9 @@ impl BakeDesktopHost {
     pub fn handle_secondary_button(&mut self, x: f32, y: f32, down: bool) -> bool {
         self.take_over_press(x, y, down);
         let hit = unsafe { self.hit_test_desktop(x, y) };
+        if down {
+            unsafe { self.doc.note_press(hit) };
+        }
         let target = self.nearest_pointer_node(hit);
         if target.is_null() {
             return false;

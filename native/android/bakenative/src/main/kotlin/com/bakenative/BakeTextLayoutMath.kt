@@ -1,6 +1,5 @@
 package com.bakenative
 
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -59,11 +58,6 @@ internal data class BakeDecorationMetrics(
     val underlineThickness: Float,
     val strikeTop: Float,
     val strikeThickness: Float,
-)
-
-internal data class BakeLineBox(
-    val top: Float,
-    val height: Float,
 )
 
 /**
@@ -146,32 +140,6 @@ internal object BakeTextLayoutMath {
         return BakeResolvedTypefaceStyle(typefaceKey(weight, italic, fontSynthesis), effWeight, effItalic)
     }
 
-    fun computeEffectiveLayoutWidth(
-        availW: Int,
-        desiredW: Int,
-        tolPx: Int,
-        maxLines: Int,
-        textOverflow: Int,
-        singleLineBox: Boolean,
-        hasSpaces: Boolean,
-        sizedToText: Boolean = false,
-    ): Int = if (maxLines == 1 && textOverflow == 0) {
-        max(1, max(availW, desiredW))
-    } else if (desiredW > availW && desiredW - availW <= tolPx &&
-        (maxLines == 1 || singleLineBox || !hasSpaces || sizedToText)
-    ) {
-        desiredW
-    } else {
-        max(1, availW)
-    }
-
-    /**
-     * The box got its width from its longest line. [StaticLayout][android.text.StaticLayout] takes whole
-     * pixels, so a box of 94.4 px, laid out at 94, would break a line that fits.
-     */
-    fun isSizedToText(contentW: Float, desiredW: Float): Boolean =
-        abs(contentW - desiredW) <= 1f / 16f
-
     fun dropLastCodePoint(text: String): String {
         if (text.isEmpty()) return text
         val drop = if (
@@ -244,17 +212,13 @@ internal object BakeTextLayoutMath {
         return BakeDecorationMetrics(ulTop, ulThick, stTop, stThick)
     }
 
-    fun computeLineBox(
-        lineIndex: Int,
-        lineCount: Int,
-        insetTopPx: Float,
-        contentH: Float,
-        lineStep: Float,
-    ): BakeLineBox {
-        val singleCentered = lineCount == 1 && contentH > lineStep
-        val top = if (singleCentered) insetTopPx else insetTopPx + lineIndex * lineStep
-        val height = if (singleCentered) contentH else lineStep
-        return BakeLineBox(top, height)
+    /**
+     * The baseline of line [index]. The lines follow each other from the top of the content box (CSS Inline 3),
+     * however high the box is. A [lineHeightPx] of 0 is `line-height: normal`, the height of the text.
+     */
+    fun lineBaseline(index: Int, insetTopPx: Float, lineHeightPx: Float, ascentPx: Float, textH: Float): Float {
+        val lineH = if (lineHeightPx > 0f) lineHeightPx else textH
+        return chromiumBaseline(insetTopPx + index * lineH, lineH, ascentPx, textH)
     }
 
     fun computeRtlLineDx(

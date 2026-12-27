@@ -1,3 +1,4 @@
+import type { Ref } from 'octane';
 import type { JSX } from 'octane/jsx-runtime';
 import type { StyleProp, TextStyle, ViewStyle } from '@bake-native/core';
 import type { ViewProps } from './view.js';
@@ -20,6 +21,8 @@ export interface PressEvent {
     readonly pageY?: number;
     readonly timestamp?: number;
   };
+  /** Keeps the press, or the long press, from the elements around this one. */
+  stopPropagation(): void;
 }
 
 export interface PressableStateCallbackType {
@@ -82,6 +85,7 @@ export interface TextInputHandle {
 }
 
 export interface TextInputProps extends Omit<ViewProps, 'children' | 'ref' | 'aria-hidden' | 'style'> {
+  ref?: Ref<TextInputHandle>;
   style?: OctaneStyle<TextStyle>;
   value?: string;
   defaultValue?: string;

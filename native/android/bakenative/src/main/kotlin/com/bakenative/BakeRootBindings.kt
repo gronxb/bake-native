@@ -1,6 +1,5 @@
 package com.bakenative
 
-import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Looper
@@ -39,11 +38,21 @@ internal inline fun <T> BakeNativeRootView.withDeferredListSync(block: () -> T):
     }
 }
 
+/**
+ * Whether [tell] has to wait: Rust holds the document while a batch is applied, so nothing may reach JavaScript then.
+ * It is told after the batch, in the order in which it came. The core finds nobody if its node has left the page by then.
+ */
+internal inline fun BakeNativeRootView.heldUntilTheBatchEnds(crossinline tell: () -> Unit): Boolean {
+    if (!host.batchRegistry.applying) return false
+    host.batchRegistry.afterBatch { tell() }
+    return true
+}
+
 internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
     context = context,
     onDispatchEvent = { nodePtr, type, payload, extra ->
         val h = nativeHandle
-        if (h != 0L) {
+        if (h != 0L && !heldUntilTheBatchEnds { host.onDispatchEvent(nodePtr, type, payload, extra) }) {
             if (!hermesStarted) {
                 queuePreHermesEventIfEligible(nodePtr, type, payload, extra)
             } else {
@@ -74,7 +83,7 @@ internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
     },
     onDispatchHostEvent = { name, payload ->
         val h = nativeHandle
-        if (h != 0L) {
+        if (h != 0L && !heldUntilTheBatchEnds { host.onDispatchHostEvent(name, payload) }) {
             withDeferredListSync { nativeDispatchHostEvent(h, name, payload) }
             onAfterNativeMutation()
         }
@@ -99,8 +108,9 @@ internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
 }
 
 internal fun BakeNativeRootView.bindViewHost() {
-    val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
+    // The launch drawable belongs to the window. Keep it visible until a page paints.
+    // A software canvas skips a view group without a background, and with it its overlay: the error panel.
+    setWillNotDraw(false)
     host.rootViewProvider = { pageScrollView }
     host.modalContainerProvider = { modalState.container }
     // A page opens with nothing focused (the body has the focus, as in a browser). Out of touch
@@ -165,10 +175,12 @@ internal fun BakeNativeRootView.bindViewHost() {
         }
     }
     addView(pageScrollView)
+    // The answer matters to callers that act on the user's input (pointerdown, wheel, keys and text of a field, a press
+    // on a control). None of them runs in a batch, so an event that waits answers 0.
     host.onDispatchEventFlags = { nodePtr, type, payload, extra ->
         if (type == "pointerdown") activePress.flushDown()
         val h = nativeHandle
-        if (h != 0L) {
+        if (h != 0L && !heldUntilTheBatchEnds { host.dispatchEventFlags(nodePtr, type, payload, extra) }) {
             if (!hermesStarted) {
                 queuePreHermesEventIfEligible(nodePtr, type, payload, extra)
                 0
@@ -181,7 +193,11 @@ internal fun BakeNativeRootView.bindViewHost() {
             0
         }
     }
+    host.earlyImages.jsListens = { hermesStarted }
     host.onSettlePromise = { promiseId, ok, value -> settlePromise(promiseId, ok, value) }
+    host.onUncaughtError = { message ->
+        if (showsUncaughtErrors) mainHandler.post { showUncaughtError(message) }
+    }
     host.onDrainWorkerEvents = {
         val h = nativeHandle
         if (h != 0L && withDeferredListSync { nativeDrainWorkerEvents(h) } > 0 && hermesStarted) onAfterNativeMutation()
@@ -219,9 +235,9 @@ internal fun BakeNativeRootView.jniPreHermesInput(type: String, queued: Int, bak
 internal fun BakeNativeRootView.jniDispatchEventFlags(h: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Int = ifOpen(h, 0) { withDeferredListSync { nativeDispatchEventFlags(h, nodePtr, type, payload, extra) } }
 internal fun BakeNativeRootView.jniClose(h: Long) = nativeClose(h)
 internal fun BakeNativeRootView.jniDestroy(h: Long): Boolean = nativeDestroy(h)
+internal fun BakeNativeRootView.jniNoteKeyDown(h: Long, shortcut: Boolean) = ifOpen(h, Unit) { nativeNoteKeyDown(h, shortcut) }
 internal fun BakeNativeRootView.jniTickMotion(h: Long, nowMs: Double): Int = ifOpen(h, 0) { withDeferredListSync { nativeTickMotion(h, nowMs) } }
 internal fun BakeNativeRootView.jniHasActiveMotion(h: Long): Boolean = ifOpen(h, false) { nativeHasActiveMotion(h) }
-internal fun BakeNativeRootView.jniContentHeight(h: Long): Float = ifOpen(h, 0f) { nativeContentHeight(h) }
 internal fun BakeNativeRootView.jniSetStylesheet(h: Long, key: String, css: String): Boolean = ifOpen(h, false) { nativeSetStylesheet(h, key, css) }
 internal fun BakeNativeRootView.jniEvalPatch(h: Long, code: ByteArray, url: String): String? = ifOpen(h, null) { withDeferredListSync { nativeEvalPatch(h, code, url) } }
 internal fun BakeNativeRootView.jniTakeGlobalNumber(h: Long, name: String, fallback: Double): Double = ifOpen(h, fallback) { nativeTakeGlobalNumber(h, name, fallback) }
@@ -253,6 +269,7 @@ internal fun BakeNativeRootView.jniOpenSheetView(h: Long): View? = ifOpen(h, nul
 internal fun BakeNativeRootView.jniSetModalViewport(h: Long, w: Float, hDp: Float, top: Float, right: Float, bottom: Float, left: Float) = ifOpen(h, Unit) { nativeSetModalViewport(h, w, hDp, top, right, bottom, left) }
 internal fun BakeNativeRootView.jniClearModalViewport(h: Long) = ifOpen(h, Unit) { nativeClearModalViewport(h) }
 internal fun BakeNativeRootView.jniSetExternalChrome(h: Long, externalHeader: Boolean, externalTabBar: Boolean) = ifOpen(h, Unit) { nativeSetExternalChrome(h, externalHeader, externalTabBar) }
+internal fun BakeNativeRootView.jniSetWrapsContent(h: Long, wraps: Boolean) = ifOpen(h, Unit) { nativeSetWrapsContent(h, wraps) }
 internal fun BakeNativeRootView.jniSetScreen(h: Long, screen: String?) = ifOpen(h, Unit) { nativeSetScreen(h, screen) }
 internal fun BakeNativeRootView.jniSetScreenGroup(h: Long, group: String?) = ifOpen(h, Unit) { nativeSetScreenGroup(h, group) }
 internal fun BakeNativeRootView.jniSetScreenParams(h: Long, params: Any?) = ifOpen(h, Unit) { nativeSetScreenParams(h, params) }
@@ -262,18 +279,6 @@ internal fun BakeNativeRootView.jniResolvePrefetches(manifestJson: String?, reso
 internal fun BakeNativeRootView.jniFontsChanged(h: Long) = ifOpen(h, Unit) { nativeFontsChanged(h) }
 internal fun BakeNativeRootView.jniLayoutDumpJson(h: Long): String? = ifOpen(h, null) { nativeLayoutDumpJson(h) }
 internal fun BakeNativeRootView.jniViewForNode(h: Long, nodePtr: Long): View? = ifOpen(h, null) { nativeViewForNode(h, nodePtr) }
-
-internal fun BakeNativeRootView.syncEnvironmentFromContext(cfg: Configuration = context.resources.configuration): Boolean {
-    host.measurer.useLanguagesOf(context)
-    val h = nativeHandle
-    if (h == 0L) return false
-    val dark = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    // All of them: the core measures the text again when this value changes.
-    val languages = context.resources.configuration.locales.toLanguageTags().ifEmpty { "en-US" }
-    nativeSetEnvironment(h, dark, density, locale.rtl, languages)
-    val fontScale = fontScaleOverride?.takeIf { it.isFinite() && it > 0f } ?: cfg.fontScale
-    return withDeferredListSync { nativeSetFontScale(h, fontScale) }
-}
 
 internal fun BakeNativeRootView.sendHostEventValue(name: String, payload: Any?) = sendHostEventValueImpl(name, payload)
 internal fun BakeNativeRootView.updateVisibility(state: String) = updateVisibilityImpl(state)

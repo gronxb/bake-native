@@ -44,6 +44,17 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTouch
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown(
+    _env: JNIEnv<'_>,
+    _thiz: JClass<'_>,
+    handle: jlong,
+    shortcut: jboolean,
+) {
+    let Some((_held, inst)) = try_hold(handle) else { return };
+    inst.doc.note_key_down(shortcut != JNI_FALSE);
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePreHermesInput<
     'local,
 >(
@@ -328,9 +339,13 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDrain
     if handle == 0 {
         return 0;
     }
+    let (held, inst) = hold_mut(handle);
+    // Nodes that Hermes gave back after a trim. A function further out can still use one: then the next commit frees it.
+    if !held.is_shared() {
+        inst.doc.drain_release_queue();
+    }
     #[cfg(feature = "hermes")]
     {
-        let (_held, inst) = hold(handle);
         let _fonts = inst.services.enter();
         let Some(rt) = &inst.runtime else { return 0 };
         rt.drain_worker_events() as jint

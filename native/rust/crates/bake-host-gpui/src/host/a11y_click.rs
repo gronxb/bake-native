@@ -8,6 +8,7 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+use bake_core::focus_visible::press_focus_target;
 use bake_core::node::Node;
 use bake_core::style::Frame;
 use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
@@ -97,8 +98,10 @@ impl BakeDesktopHost {
     /// `(x, y)`, with focus moved first as a click on it moves it.
     fn dispatch_click_sequence(&mut self, target: *mut Node, x: f32, y: f32) -> bool {
         let id = unsafe { u64::from((*target).layout_id) };
-        let focus = unsafe { self.nearest_focusable_ancestor(target) };
-        self.set_focus_with_events(focus, false);
+        unsafe { self.doc.note_press(target) };
+        let focus = unsafe { press_focus_target(target, &self.doc.overlays) };
+        let visible = self.doc.press_shows_focus(focus);
+        self.set_focus_with_events(focus, visible);
         let listening = self.nearest_listening(id, HANDLER_POINTER);
         let scroll = if self.doc.root.is_null() {
             (0.0, 0.0)
@@ -192,7 +195,7 @@ mod tests {
 #[cfg(test)]
 mod host_tests {
     use bake_core::node::Node;
-    use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
+    use bake_core::style_keys::{HANDLER_BUTTON, HANDLER_POINTER, HANDLER_PRESS};
     use bake_core::tags::Tag;
 
     use crate::host::BakeDesktopHost;
@@ -241,7 +244,7 @@ mod host_tests {
             "#,
             button = Tag::View as u32,
             div = Tag::View as u32,
-            mask = HANDLER_POINTER | HANDLER_PRESS,
+            mask = HANDLER_POINTER | HANDLER_PRESS | HANDLER_BUTTON,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "a11y_click_triggers.js")
             .expect("eval");
@@ -309,7 +312,7 @@ mod host_tests {
             add({input}, "field", 0);
             add({div}, "text", 0);
             add({div}, "trigger", {pointer} | {press});
-            __bn.attr(add({button}, "hidden", {press}), "role", "button");
+            __bn.attr(add({button}, "hidden", {press} | {stands_for_button}), "role", "button");
             add({div}, "cover", 0, "cover");
             add({div}, "spacer", 0, "spacer");
             add({div}, "fixed", {pointer} | {press}, "fixed");
@@ -326,6 +329,7 @@ mod host_tests {
             button = Tag::View as u32,
             pointer = HANDLER_POINTER,
             press = HANDLER_PRESS,
+            stands_for_button = HANDLER_BUTTON,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "a11y_click_page.js")
             .expect("eval");

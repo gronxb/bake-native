@@ -45,7 +45,20 @@ final class BakeHeaderView: UIView, BakeFramedView {
   private var isLargeTitle = false
   private var itemTintColor: UIColor = .tintColor
   private var visualOpacity: CGFloat = 1.0
-  private(set) var spec: BakeHeaderSpec?
+  private(set) var spec: BakeHeaderSpec? {
+    didSet {
+      guard spec != oldValue else { return }
+      Self.specCount += 1
+      specNumber = Self.specCount
+    }
+  }
+  /// Another number for every spec of every header: one that stays says that the spec did.
+  private(set) var specNumber = 0
+  private static var specCount = 0
+  /// How the header looks where it is drawn in the page. The root sets it from the page behind it.
+  var contentStyle: BakeBarStyle = .system {
+    didSet { if contentStyle != oldValue { applyContentStyle() } }
+  }
   var hostedExternally: Bool = false {
     didSet {
       if oldValue != hostedExternally {
@@ -100,6 +113,13 @@ final class BakeHeaderView: UIView, BakeFramedView {
     if bgAlpha > 0 {
       backgroundColor = bakeColor(visual.bg_argb)
     }
+  }
+
+  private func applyContentStyle() {
+    guard let spec else { return }
+    titleLabel.textColor = spec.titleColor(over: contentStyle)
+    subtitleLabel.textColor = spec.subtitleColor(over: contentStyle)
+    blurView?.effect = UIBlurEffect(style: contentStyle.material(.systemChromeMaterial))
   }
 
   private func syncExternalHostState() {
@@ -181,11 +201,7 @@ final class BakeHeaderView: UIView, BakeFramedView {
     } else {
       itemTintColor = .tintColor
     }
-    if let titleColCss {
-      titleLabel.textColor = titleColCss
-    } else {
-      titleLabel.textColor = .label
-    }
+    applyContentStyle()
 
     if transparent {
       backgroundColor = .clear
@@ -196,7 +212,7 @@ final class BakeHeaderView: UIView, BakeFramedView {
     } else if let blurEffect, !blurEffect.isEmpty && blurEffect != "none" {
       backgroundColor = .clear
       let bv = blurView ?? {
-        let v = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+        let v = UIVisualEffectView(effect: UIBlurEffect(style: contentStyle.material(.systemChromeMaterial)))
         insertSubview(v, at: 0)
         blurView = v
         return v
@@ -385,6 +401,8 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
   private let tabBar = UITabBar()
   private var tabIds: [String] = []
   private var lastBgColorStr: String?
+  /// The background the app gave the bar.
+  private(set) var barColor: UIColor?
   var onTabSelect: (@MainActor (String) -> Void)?
 
   override init(frame: CGRect) {
@@ -412,6 +430,12 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
     self.layer.zPosition = CGFloat(visual.z_index)
   }
 
+  /// This bar is ours, so its traits can follow the page: labels, icons and material with them.
+  func follow(pageIsDark: Bool) {
+    let style: UIUserInterfaceStyle = pageIsDark ? .dark : .light
+    if tabBar.overrideUserInterfaceStyle != style { tabBar.overrideUserInterfaceStyle = style }
+  }
+
   func applyPayload(_ json: String) {
     guard let data = json.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
@@ -429,7 +453,8 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
     let bgStr = obj["backgroundColor"] as? String
     if bgStr != lastBgColorStr {
       lastBgColorStr = bgStr
-      if let bg = BakeResourceLoader.parseCssColor(bgStr) {
+      barColor = BakeResourceLoader.parseCssColor(bgStr)
+      if let bg = barColor {
         let appearance = UITabBarAppearance()
         appearance.configureWithOpaqueBackground()
         appearance.backgroundColor = bg
@@ -455,7 +480,8 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
 
     for (idx, item) in rawItems.enumerated() {
       let id = ids[idx]
-      let title = labeled ? (item["title"] as? String ?? item["label"] as? String) : nil
+      let name = item["title"] as? String ?? item["label"] as? String
+      let title = labeled ? name : nil
       let iconName = (item["icon"] as? String) ?? (item["systemImage"] as? String)
       let selectedIconName = (item["selectedSystemImage"] as? String) ?? (item["selectedIcon"] as? String)
       let img = iconName.flatMap { Self.resolveSymbol($0) }
@@ -483,6 +509,9 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
         barItem.badgeValue = badgeVal
         uiItems.append(barItem)
       }
+      // UIKit names a tab after its label. Without one it has no name.
+      barItem.accessibilityLabel = labeled ? nil : name
+      barItem.isEnabled = item["disabled"] as? Bool != true
       if id == selectedId {
         selectedItem = barItem
       }
@@ -523,7 +552,7 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
   }
 
   func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
-    guard item.tag >= 0 && item.tag < tabIds.count else { return }
+    guard item.isEnabled, item.tag >= 0 && item.tag < tabIds.count else { return }
     onTabSelect?(tabIds[item.tag])
   }
 }
@@ -540,6 +569,9 @@ final class BakeModalView: BakeView {
   override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
     if !bakeIsHoistedOverlay {
       for press in presses where press.key?.keyCode == .keyboardEscape {
+        // Escape stops here, so the root would not hear of the key.
+        sequence(first: self as UIView, next: \.superview).lazy.compactMap { $0 as? BakeNativeRootView }
+          .first?.noteKeyDown(presses)
         onDismiss?()
         return
       }

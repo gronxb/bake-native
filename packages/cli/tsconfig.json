@@ -15,6 +15,7 @@
   "include": [
     "src",
     "cli",
+    "test/config-react-native-compat.test.ts",
     "tsdown.config.ts"
   ]
 }

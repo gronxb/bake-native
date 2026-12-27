@@ -33,7 +33,7 @@ export function webStages(
       step(
         'a var() next to its own side, in the bake-core the docs build made',
         vitest,
-        ['run', 'tests/style-order/core.test.ts'],
+        ['run', 'tests/style-order/core.test.ts', 'tests/style-order/custom-properties.test.ts'],
         { env: { BAKE_CORE_WASM: STUDIO_WASM } },
       ),
       step('Bake Inspector Playwright E2E (tests/e2e/bake-studio/web.ts)', 'node', [

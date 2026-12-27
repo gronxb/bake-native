@@ -16,7 +16,8 @@ internal class ActiveHttpStream(
 internal fun BakeViewHost.openHttpStreamTyped(args: List<Any?>): Array<Any?> {
     val parsed = parseHttpStreamOptions(args) ?: return arrayOf(-1, "HttpStream.open requires a URL")
     val streamId = nextHttpStreamId.getAndIncrement()
-    if (!parsed.isBinaryBody) {
+    // A prefetch follows redirects, so only a request that may follow takes one.
+    if (parsed.followRedirects && !parsed.isBinaryBody) {
         if (prefetchStore.claim(
                 streamId,
                 parsed.method,
@@ -51,6 +52,7 @@ internal fun BakeViewHost.openHttpStreamTyped(args: List<Any?>): Array<Any?> {
                 connectTimeout = 15_000
                 readTimeout = if (parsed.streaming) 0 else 15_000
                 useCaches = !parsed.streaming
+                instanceFollowRedirects = parsed.followRedirects
             }
             handle.connRef.set(conn)
             for ((k, v) in parsed.headers) {

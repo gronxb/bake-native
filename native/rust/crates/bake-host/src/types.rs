@@ -19,6 +19,35 @@ pub(crate) unsafe fn utf8_from_raw<'a>(ptr: *const u8, len: usize) -> &'a str {
     std::str::from_utf8(bytes).unwrap_or("")
 }
 
+/// What [`crate::NativeHostConfig::set_focus`] tells a view. Every value but [`Self::Blur`] gives it the focus.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FocusChange {
+    Blur = 0,
+    /// A text field also opens the keyboard.
+    Focus = 1,
+    /// A layer that closes gives the focus back, and the keyboard was closed when it opened. It stays closed.
+    FocusWithoutKeyboard = 2,
+    /// The view has the focus already. The app calls `focus()` on it again while the keyboard is closed.
+    ShowKeyboard = 3,
+}
+
+impl FocusChange {
+    pub const fn has_focus(self) -> bool {
+        !matches!(self, Self::Blur)
+    }
+
+    /// The value of the C interface. An unknown one gives the focus, as each host does.
+    pub const fn from_u8(v: u8) -> Self {
+        match v {
+            0 => Self::Blur,
+            2 => Self::FocusWithoutKeyboard,
+            3 => Self::ShowKeyboard,
+            _ => Self::Focus,
+        }
+    }
+}
+
 /// Core native host view primitives.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -207,6 +236,9 @@ pub struct ResolvedTextRun {
     pub line_height: f32,
     /// CSS `font-synthesis`: bit 0 allows a synthetic bold, bit 1 a synthetic slant.
     pub synthesis: u8,
+    /// Its letters join those of the run before, as inside an Arabic word, and both have one font. A host that draws
+    /// the runs shapes the two as one text, as the core measured them. Every other run it shapes apart.
+    pub joins_previous: bool,
 }
 
 impl Default for ResolvedTextRun {
@@ -224,6 +256,7 @@ impl Default for ResolvedTextRun {
             letter_spacing: 0.0,
             line_height: 0.0,
             synthesis: FONT_SYNTHESIS_ALL,
+            joins_previous: false,
         }
     }
 }
@@ -257,6 +290,7 @@ impl ResolvedTextRun {
             letter_spacing,
             line_height,
             synthesis: FONT_SYNTHESIS_ALL,
+            joins_previous: false,
         }
     }
 
@@ -264,6 +298,12 @@ impl ResolvedTextRun {
     #[inline]
     pub fn with_synthesis(self, synthesis: u8) -> Self {
         Self { synthesis, ..self }
+    }
+
+    /// The run with [`joins_previous`](Self::joins_previous).
+    #[inline]
+    pub fn with_joins_previous(self, joins_previous: bool) -> Self {
+        Self { joins_previous, ..self }
     }
 
     /// # Safety
@@ -289,9 +329,14 @@ pub struct ResolvedTextRuns {
     pub runs_len: usize,
     pub max_lines: u8,
     pub text_align: u8,
+    /// The sign a cut text ends in: 0 none, 1 "…", 2 "..." (the font has no "…"). A paragraph the core
+    /// lays out has one only when it is cut. The host cuts any other text and draws this sign then.
     pub text_overflow: u8,
     pub direction: u8,
     pub text_transform: u8,
+    /// The core made the box for unbroken lines: only the text's own line breaks end them. When `false`, a host with
+    /// [`BREAKS_LINES`](crate::NativeHostConfig::BREAKS_LINES) decides by the width of the text.
+    pub unbroken: bool,
     pub insets: [f32; 4],
 }
 
@@ -305,6 +350,7 @@ impl Default for ResolvedTextRuns {
             text_overflow: 0,
             direction: 0,
             text_transform: 0,
+            unbroken: false,
             insets: [0.0; 4],
         }
     }
@@ -330,8 +376,14 @@ impl ResolvedTextRuns {
             text_overflow,
             direction,
             text_transform,
+            unbroken: false,
             insets,
         }
+    }
+
+    #[inline]
+    pub fn with_unbroken(self, unbroken: bool) -> Self {
+        Self { unbroken, ..self }
     }
 
     /// # Safety

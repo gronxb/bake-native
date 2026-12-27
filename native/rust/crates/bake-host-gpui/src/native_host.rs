@@ -14,7 +14,7 @@ use crate::text_field::{FieldLine, kept_lines};
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState};
 
 use bake_host::{
-    ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
+    ControlPatch, CustomPayload, FocusChange, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
     NodeId, OwnedA11y, OwnedControlPatch, OwnedCustomPayload, OwnedHttpReq, OwnedImage, OwnedModuleCall,
     OwnedTextRuns, ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
@@ -280,6 +280,7 @@ impl NativeHostConfig for GpuiNativeHost {
     // The scene paints from the exact frame of each node.
     const DRAWS_IN_SNAPPED_FRAMES: bool = false;
     const SYSTEM_DRAWS_SWITCH: bool = false;
+    const REPORTS_SET_SCROLL: bool = false;
 
     fn view_to_raw(view: Self::View) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)
@@ -512,8 +513,8 @@ impl NativeHostConfig for GpuiNativeHost {
         self.view_mut(view).a11y = Some(unsafe { OwnedA11y::from_raw(a11y) });
     }
 
-    fn set_focus(&mut self, view: Self::View, focused: bool) {
-        self.view_mut(view).focused = focused;
+    fn set_focus(&mut self, view: Self::View, change: FocusChange) {
+        self.view_mut(view).focused = change.has_focus();
     }
 
     fn on_commit_end(&mut self) {
@@ -546,16 +547,9 @@ impl NativeHostConfig for GpuiNativeHost {
             return Size::new(w, h);
         }
         // Same headless fallback as the desktop host before a shaper is installed.
-        let width = |s: &str| crate::host::estimate_text_width(s, req.font_size, req.weight);
-        let lines = crate::host::wrap_text_lines(text, req.max_width, req.max_lines, true, width);
-        let mut w = lines.iter().map(|line| width(line)).fold(0., f32::max);
-        if req.max_width > 0. {
-            w = w.min(req.max_width);
-        }
-        Size::new(
-            w.ceil(),
-            lines.len().max(1) as f32 * (req.font_size * 1.25).ceil().max(1.),
-        )
+        let (w, h) =
+            crate::host::estimate_text_size(text, req.font_size, req.weight, req.max_lines, req.max_width);
+        Size::new(w, h)
     }
 
     fn request_frame(&mut self) {

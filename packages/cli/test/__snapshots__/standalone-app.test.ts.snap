@@ -1,0 +1,191 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a launch screen without a dark variant writes the files it always wrote > android 1`] = `
+{
+  "AndroidManifest.xml": "<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+</manifest>
+",
+  "app.properties": "appId=org.example.test
+theme=@style/BakeNativeLaunchTheme
+",
+  "res/drawable-nodpi/bakenative_launch.png": 1,
+  "res/drawable/bakenative_launch_window.xml": "<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@color/bakenative_launch_background"/><item android:gravity="center" android:width="144dp" android:height="144dp" android:drawable="@drawable/bakenative_launch"/></layer-list>
+",
+  "res/values-v31/bakenative-launch.xml": "<resources><style name="BakeNativeLaunchTheme" parent="@style/Theme.App"><item name="android:windowActionBar">false</item><item name="android:windowNoTitle">true</item><item name="android:windowSplashScreenBackground">#FFFFFF</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/bakenative_launch</item></style></resources>
+",
+  "res/values/bakenative-launch.xml": "<resources><style name="BakeNativeLaunchTheme" parent="@style/Theme.App"><item name="android:windowActionBar">false</item><item name="android:windowNoTitle">true</item><item name="android:windowBackground">@drawable/bakenative_launch_window</item></style><color name="bakenative_launch_background">#FFFFFF</color></resources>
+",
+}
+`;
+
+exports[`a launch screen without a dark variant writes the files it always wrote > android, color only 1`] = `
+{
+  "AndroidManifest.xml": "<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+</manifest>
+",
+  "app.properties": "appId=org.example.test
+theme=@style/BakeNativeLaunchTheme
+",
+  "res/drawable/bakenative_launch_window.xml": "<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@color/bakenative_launch_background"/></layer-list>
+",
+  "res/values-v31/bakenative-launch.xml": "<resources><style name="BakeNativeLaunchTheme" parent="@style/Theme.App"><item name="android:windowActionBar">false</item><item name="android:windowNoTitle">true</item><item name="android:windowSplashScreenBackground">#155EEF</item></style></resources>
+",
+  "res/values/bakenative-launch.xml": "<resources><style name="BakeNativeLaunchTheme" parent="@style/Theme.App"><item name="android:windowActionBar">false</item><item name="android:windowNoTitle">true</item><item name="android:windowBackground">@drawable/bakenative_launch_window</item></style><color name="bakenative_launch_background">#155EEF</color></resources>
+",
+}
+`;
+
+exports[`a launch screen without a dark variant writes the files it always wrote > android, no splash 1`] = `
+{
+  "AndroidManifest.xml": "<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+</manifest>
+",
+  "app.properties": "appId=org.example.test
+",
+}
+`;
+
+exports[`a launch screen without a dark variant writes the files it always wrote > ios 1`] = `
+{
+  "BakeNativeBrand.xcassets/BakeNativeLaunchBackground.colorset/Contents.json": "{
+  "colors": [
+    {
+      "idiom": "universal",
+      "color": {
+        "color-space": "srgb",
+        "components": {
+          "red": "1.000000",
+          "green": "1.000000",
+          "blue": "1.000000",
+          "alpha": "1.000"
+        }
+      }
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}
+",
+  "BakeNativeBrand.xcassets/BakeNativeLaunchImage.imageset/Contents.json": "{
+  "images": [
+    {
+      "filename": "launch.png",
+      "idiom": "universal",
+      "scale": "3x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}
+",
+  "BakeNativeBrand.xcassets/BakeNativeLaunchImage.imageset/launch.png": 1,
+  "BakeNativeBrand.xcassets/Contents.json": "{
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}
+",
+  "settings.yml": "{
+  "targetTemplates": {
+    "BakeNativeBranding": {
+      "settings": {
+        "base": {
+          "PRODUCT_BUNDLE_IDENTIFIER": "org.example.test"
+        }
+      },
+      "info": {
+        "properties": {
+          "UILaunchScreen": {
+            "UIColorName": "BakeNativeLaunchBackground",
+            "UIImageName": "BakeNativeLaunchImage"
+          }
+        }
+      }
+    }
+  }
+}
+",
+}
+`;
+
+exports[`a launch screen without a dark variant writes the files it always wrote > ios, color only 1`] = `
+{
+  "BakeNativeBrand.xcassets/BakeNativeLaunchBackground.colorset/Contents.json": "{
+  "colors": [
+    {
+      "idiom": "universal",
+      "color": {
+        "color-space": "srgb",
+        "components": {
+          "red": "0.082353",
+          "green": "0.368627",
+          "blue": "0.937255",
+          "alpha": "1.000"
+        }
+      }
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}
+",
+  "BakeNativeBrand.xcassets/Contents.json": "{
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}
+",
+  "settings.yml": "{
+  "targetTemplates": {
+    "BakeNativeBranding": {
+      "settings": {
+        "base": {
+          "PRODUCT_BUNDLE_IDENTIFIER": "org.example.test"
+        }
+      },
+      "info": {
+        "properties": {
+          "UILaunchScreen": {
+            "UIColorName": "BakeNativeLaunchBackground"
+          }
+        }
+      }
+    }
+  }
+}
+",
+}
+`;
+
+exports[`a launch screen without a dark variant writes the files it always wrote > ios, no splash 1`] = `
+{
+  "settings.yml": "{
+  "targetTemplates": {
+    "BakeNativeBranding": {
+      "settings": {
+        "base": {
+          "PRODUCT_BUNDLE_IDENTIFIER": "org.example.test"
+        }
+      },
+      "info": {
+        "properties": {
+          "UILaunchScreen": {}
+        }
+      }
+    }
+  }
+}
+",
+}
+`;

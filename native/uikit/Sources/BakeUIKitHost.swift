@@ -110,7 +110,8 @@ final class BakeUIKitHost {
   /// Views created before they were registered: those nodes are empty boxes. See `BakeViews.isRegistered`.
   /// No lock: this class is `@MainActor`, so views are created and the question is answered on main.
   var missingViewTypes: Set<UInt32> = []
-  var tabBarViewCount: Int = 0
+  /// The mounted `<TabBar>`s, the first one first. The root shows one of them.
+  var tabBars: [BakeTabBarView] = []
   var headerViewCount: Int = 0
   var fixedViewCount: Int = 0
   /// Device pixels per CSS pixel. Rust keys measured sizes by this scale.
@@ -198,6 +199,8 @@ final class BakeUIKitHost {
   var handlerBindings: [OpaquePointer: HandlerBinding] = [:]
   let trackedBundleViews = NSHashTable<UIView>.weakObjects()
   var pendingCustomEvents: [PendingCustomEvent] = []
+  /// Images that loaded or failed before JavaScript could hear it. Asked again when it can.
+  let earlyImages = NSHashTable<BakeImageView>.weakObjects()
   /// Managed by `BakeNativeRootView`: false while baked Frame 0 is displayed prior to Hermes
   /// hydration so custom view events emitted on Frame 0 (e.g. `contentSizeChange`) are buffered
   /// and replayed once JS adopts the views.

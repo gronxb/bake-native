@@ -19,6 +19,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -156,5 +158,83 @@ class EnrichedMarkdownTest {
         // Malformed JSON payload fails closed without corrupting rendered text.
         view.applyCustomPayload("{not-valid-json")
         assertEquals("Hello world", view.textView.text.toString())
+    }
+
+    /** The height that the view reports, in dp. [margins]: the `marginBottom` of a block, by its key. */
+    private fun height(markdown: String, vararg margins: Pair<String, Double>): Float {
+        val view = createView()
+        var reported = 0f
+        view.setIntrinsicSizeReporter { _, h -> reported = h }
+        // The tall lines keep the height above the least one, 18.
+        val style = JSONObject().put("paragraph", JSONObject().put("fontSize", 14).put("lineHeight", 80))
+        for ((block, margin) in margins) {
+            val own = style.optJSONObject(block) ?: JSONObject().also { style.put(block, it) }
+            own.put("marginBottom", margin)
+        }
+        view.applyCustomPayload(JSONObject().put("markdown", markdown).put("markdownStyle", style).toString())
+        return reported
+    }
+
+    /** As the <article> of the web view, whose height has the margin of its last block in it. */
+    @Test fun theSpaceBelowTheLastParagraphIsPartOfTheHeight() {
+        val text = height("One\n\nTwo", "paragraph" to 0.0)
+        assertTrue("more than the least height: $text", text > 18f)
+        assertEquals(text + 8f, height("One\n\nTwo", "paragraph" to 8.0), 0f)
+        assertEquals("8 is the default", text + 8f, height("One\n\nTwo"), 0f)
+    }
+
+    /** The defaults of markdown.web.tsx, and a `marginBottom` of the block's own. */
+    @Test fun eachKindOfLastBlockHasTheSpaceOfTheWebBelowIt() {
+        val blocks = listOf(
+            Triple("## Title", "h2", 6f),
+            Triple("```\ncode\n```", "codeBlock", 10f),
+            Triple("> Quote", "blockquote", 10f),
+            Triple("| A | B |\n| --- | --- |\n| 1 | 2 |", "table", 10f),
+            Triple("---", "thematicBreak", 12f),
+        )
+        for ((markdown, key, space) in blocks) {
+            val page = "Before\n\n$markdown"
+            val without = height(page, key to 0.0)
+            assertTrue("$key, more than the least height: $without", without > 18f)
+            assertEquals(key, without + space, height(page), 0f)
+            assertEquals(key, without + 20f, height(page, key to 20.0), 0f)
+            assertEquals("$key is not last", height("$page\n\nAfter"), height("$page\n\nAfter", key to 20.0), 0f)
+        }
+    }
+
+    /** The margin of a list collapses with the 4 of its last item. The same words without a list have no such space. */
+    @Test fun theSpaceBelowAListIsAtLeastTheOneOfItsLastItem() {
+        for ((list, words) in listOf("- One\n- Two" to "\u2022 One\n\u2022 Two", "1. One\n2. Two" to "1 One\n2 Two")) {
+            val text = height(words, "paragraph" to 0.0)
+            assertEquals(list, text + 8f, height(list), 0f)
+            assertEquals(list, text + 20f, height(list, "list" to 20.0), 0f)
+            assertEquals(list, text + 4f, height(list, "list" to 0.0), 0f)
+            assertEquals(list, text + 8f, height(list, "paragraph" to 40.0), 0f)
+        }
+    }
+
+    @Test fun anEmptyTextHasNoSpaceBelowIt() {
+        assertEquals(height("", "paragraph" to 0.0), height("", "paragraph" to 40.0), 0f)
+    }
+
+    /** 9 dp at a density of 2.625 are 23.6 px, so 24. Cut to 23, some of these heights are 1 dp too low. */
+    @Test
+    @Config(qualifiers = "420dpi")
+    fun theSpaceIsRoundedToWholePixels() {
+        val density = 2.625f
+        assertEquals(density, RuntimeEnvironment.getApplication().resources.displayMetrics.density, 0f)
+        val view = createView()
+        var reported = 0f
+        view.setIntrinsicSizeReporter { _, h -> reported = h }
+        var told = 0
+        // Several line heights: a text of some heights hides the lost pixel in whole dp.
+        for (lineHeight in 60..80) for (margin in 1..8) {
+            val style = JSONObject().put("paragraph", JSONObject().put("lineHeight", lineHeight).put("marginBottom", margin))
+            view.applyCustomPayload(JSONObject().put("markdown", "One\n\nTwo").put("markdownStyle", style).toString())
+            val text = view.textView.measuredHeight
+            assertEquals("$margin dp", ceil((text + (margin * density).roundToInt()) / density), reported, 0f)
+            if (ceil((text + (margin * density).toInt()) / density) != reported) told++
+        }
+        assertTrue("no margin tells a rounded space from a cut one", told > 0)
     }
 }

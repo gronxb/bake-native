@@ -114,6 +114,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       refreshLineHeightModeIfNeeded()
       refreshClampedTextIfNeeded()
       updateOverflowTextLayer()
+    } else if lastClampedWidth < 0, lastEllipsis {
+      refreshClampedTextIfNeeded()
+      updateOverflowTextLayer()
     }
     bakeLayoutOuterRing(of: self)
   }
@@ -355,6 +358,13 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     }
   }
 
+  /// The core has taken its pieces back, so the label cuts its text itself. A new text often comes in the same
+  /// commit and is cut then, so the old one is not shaped here.
+  func cutTextInNextLayout() {
+    lastClampedWidth = -1
+    setNeedsLayout()
+  }
+
   private func refreshClampedTextIfNeeded() {
     guard !hasStyledRuns else { return }
     guard lastMaxLines > 0, lastEllipsis, let meta = lastMeta, let f = font else { return }
@@ -393,7 +403,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     rawText = value.string
     contentInsets = BakeTextLayoutLogic.textMetaEdgeInsets(meta).uiEdgeInsets
     lastMaxLines = meta.max_lines
-    lastEllipsis = meta.text_overflow == 1
+    lastEllipsis = meta.text_overflow != 0
     numberOfLines = Int(meta.max_lines)
     syncLineBreakMode()
     updateOverflowTextLayer()
@@ -517,7 +527,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     resolvedTextColor = resolvedColor
     textColor = resolvedColor
     lastMaxLines = meta.max_lines
-    lastEllipsis = meta.text_overflow == 1
+    lastEllipsis = meta.text_overflow != 0
     numberOfLines = Int(meta.max_lines)
     syncLineBreakMode()
 

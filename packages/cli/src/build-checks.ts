@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { FIRST_PARTY_MODULES } from '@bake-native/compiler';
 import { linkNativeImports, nativeApiBindings, nativeBundleUses } from './native-bundle.ts';
@@ -25,6 +25,7 @@ import { execTool } from './tool-run.js';
 import { HERMES_TARGETS, intlMessage, intlUses } from '@bake-native/compiler';
 import { isExtension } from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
+import { createFileLookup } from './file-lookup.ts';
 import { CJS_FACTORY_HEAD, DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from './native-chunks.ts';
 import { validateWorkerProgram } from './native-workers.ts';
 
@@ -433,7 +434,10 @@ export function prepareBundleCheck(
   const where = (offset: number) => inChunk(Math.max(0, offset - head.length));
   const errors: BuildFinding[] = [];
   const freeRefs: any[] = [];
-  for (const i of globalIssues(program, renderer, predeclared, freeRefs)) errors.push({ ...where(i.start), ...i });
+  for (const i of globalIssues(program, renderer, predeclared, freeRefs)) {
+    const readAt = i.readStart === undefined ? undefined : where(i.readStart);
+    errors.push({ ...where(i.start), ...i, ...(readAt && { readAt }) });
+  }
   if (HERMES_TARGETS.has(target) && chunk.code.includes('import')) {
     for (const i of unresolvedImportIssues(program)) errors.push({ ...where(i.start), ...i });
   }
@@ -555,7 +559,8 @@ export function failClosed(errors: BuildFinding[], root: string): BuildFinding[]
   for (const d of errors) {
     if (d.firstCommit) continue;
     subjects.add(`${d.id}:${d.subject}`.toLowerCase());
-    if (d.id && allowed(text(d.file), d.line, d.id)) continue;
+    // A comment allows a global where it is read too, when the finding stands at a use in another place.
+    if (d.id && [d, d.readAt].some((at) => at && allowed(text(at.file), at.line, d.id!))) continue;
     const k = `${d.file}:${d.line}:${d.id}:${d.message}`;
     if (!seen.has(k)) {
       seen.add(k);
@@ -575,6 +580,7 @@ export function failClosed(errors: BuildFinding[], root: string): BuildFinding[]
   return keep;
 }
 
+const lookup = createFileLookup();
 const realpathCache = new Map<string, string>();
 const MAX_REALPATH_CACHE = 20_000;
 
@@ -584,13 +590,19 @@ export function realpathOr(p: string): string {
   if (hit !== undefined) return hit;
   let resolved: string;
   try {
-    resolved = realpathSync(p);
+    resolved = lookup.realpath(p);
   } catch {
     resolved = p;
   }
   if (realpathCache.size >= MAX_REALPATH_CACHE) realpathCache.clear();
   realpathCache.set(p, resolved);
   return resolved;
+}
+
+/** Before each round of a dev server: a link may lead elsewhere by now. */
+export function forgetRealpaths(): void {
+  lookup.forget();
+  realpathCache.clear();
 }
 
 export function throwErrors(errors: BuildFinding[], target: string): void {

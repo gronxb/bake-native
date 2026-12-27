@@ -121,7 +121,8 @@ impl BakeDesktopHost {
         if !focus_is_lost || opener == focused || unsafe { !is_shown(opener) } {
             return false;
         }
-        self.set_focus_with_events(opener, false);
+        let visible = self.doc.shows_script_focus();
+        self.set_focus_with_events(opener, visible);
         true
     }
 }

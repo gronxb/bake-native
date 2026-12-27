@@ -2,9 +2,11 @@
 //! directly onto Metal (macOS) / DirectX 11 (Windows) WITHOUT duplicating GPUI's Taffy layout.
 
 mod box_paint;
+mod clip;
 mod control_opacity;
 mod controls_paint;
 mod enlarged_paint;
+mod focus_ring;
 mod geometry;
 mod inline_paint;
 mod media_chrome_paint;
@@ -21,7 +23,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    App, BorderStyle, Bounds, ContentMask, Corners, Edges, Element, ElementId, FocusHandle,
+    App, BorderStyle, Bounds, Corners, Edges, Element, ElementId, FocusHandle,
     GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, Pixels,
     Point, SharedString, Size, Style, Window, point, px, quad, size,
 };
@@ -34,6 +36,7 @@ pub use geometry::{
 };
 #[allow(unused_imports)]
 pub(crate) use box_paint::paint_with_opacity;
+pub(crate) use clip::{clip_mask, clip_px};
 #[allow(unused_imports)]
 pub(crate) use geometry::{
     argb_to_hsla, compute_object_fit_box, font_weight_for_gpui_family,
@@ -94,12 +97,7 @@ impl BakePrepaintState {
             for rec in &scene.records {
                 let Some(mut element) = host.view_element(rec) else { continue };
                 let bounds = rec.world_aabb();
-                let mask = rec.content_clip.or(rec.clip_rect).map(|clip| ContentMask {
-                    bounds: Bounds {
-                        origin: point(origin.x + px(clip.x), origin.y + px(clip.y)),
-                        size: size(px(clip.w), px(clip.h)),
-                    },
-                });
+                let mask = rec.content_clip.or(rec.clip_rect).map(|clip| clip_mask(clip, origin, window.scale_factor()));
                 window.with_content_mask(mask, |window| {
                     element.prepaint_as_root(
                         point(origin.x + px(bounds.x), origin.y + px(bounds.y)),
@@ -298,11 +296,8 @@ fn paint_record(
             }
         };
         if let Some(c) = rec.content_clip {
-            let mask_bounds = Bounds {
-                origin: point(origin.x + px(c.x), origin.y + px(c.y)),
-                size: size(px(c.w.max(0.0)), px(c.h.max(0.0))),
-            };
-            window.with_content_mask(Some(ContentMask { bounds: mask_bounds }), |window| {
+            let mask = clip_mask(c, origin, window.scale_factor());
+            window.with_content_mask(Some(mask), |window| {
                 paint_content(window, cx)
             });
         } else {
@@ -314,11 +309,8 @@ fn paint_record(
     };
 
     if let Some(c) = rec.clip_rect {
-        let mask_bounds = Bounds {
-            origin: point(origin.x + px(c.x), origin.y + px(c.y)),
-            size: size(px(c.w.max(0.0)), px(c.h.max(0.0))),
-        };
-        window.with_content_mask(Some(ContentMask { bounds: mask_bounds }), |window| {
+        let mask = clip_mask(c, origin, window.scale_factor());
+        window.with_content_mask(Some(mask), |window| {
             draw_inner(window, cx);
         });
     } else {

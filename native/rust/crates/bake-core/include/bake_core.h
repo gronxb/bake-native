@@ -89,6 +89,9 @@ typedef struct bake_node bake_node;
 #define BAKE_HANDLER_PRESS_STATE       (1u << 20)
 #define BAKE_HANDLER_KEYBOARD_SCROLL   (1u << 21)
 #define BAKE_HANDLER_PARENT_LAYOUT     (1u << 22)
+#define BAKE_HANDLER_BUTTON            (1u << 23)
+/* In the mask of set_handlers only: a scroll view that no finger moves */
+#define BAKE_HOST_SCROLL_HELD          (1u << 24)
 
 /* List behavior flags (StyleKey::ListFlags bitmask) */
 #define BAKE_LIST_FLAG_DYNAMIC_HEIGHT  (1u << 0)
@@ -135,6 +138,7 @@ typedef struct bake_node bake_node;
 #define BAKE_BAKED_ERR_BAD_STYLE_UNIT    12
 #define BAKE_BAKED_ERR_BAD_UTF8          13
 #define BAKE_BAKED_ERR_NULL_ARG          14
+#define BAKE_BAKED_ERR_LIGHT_ONLY        15
 
 typedef struct bake_commit_stats {
   uint32_t nodes_visited;
@@ -298,6 +302,7 @@ typedef struct bake_host {
                         uint16_t weight, uint8_t max_lines, float max_w,
                         float *out_w, float *out_h);
   void  (*set_a11y)(void *ctx, void *view, const bake_a11y_props *a11y);
+  /* 0 blur, 1 focus, 2 focus with the keyboard left closed, 3 focused already, open the keyboard. Treat every other value as 1. */
   void  (*set_focus)(void *ctx, void *view, uint8_t focused);
   void  (*set_background_image)(void *ctx, void *view, const char *url, size_t url_len,
                                 const bake_bg_image_spec *spec);

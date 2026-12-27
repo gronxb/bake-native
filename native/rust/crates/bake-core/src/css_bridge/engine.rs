@@ -8,10 +8,9 @@ use bake_css::{
 };
 
 use super::backend::{CssBackend, CssBackendResolver, DefaultCssBackend};
-use super::convert::{len_to_dim, overflow_to_u8, rgba_to_argb};
+use super::convert::{overflow_to_u8, rgba_to_argb};
 use super::scope::{Built, ScopeEntry, StyleContext};
 use crate::node::Node;
-use crate::style::Dim;
 
 /// One author stylesheet, in cascade order. A keyed sheet (`CssEngine::set_stylesheet`) is
 /// replaced or removed in place under its key; `raw` is its trimmed source text.
@@ -40,7 +39,11 @@ pub struct CssEngine<B: CssBackend = DefaultCssBackend> {
     has_style_attrs: bool,
     relational_keys_stale: bool,
     pub(super) window: Option<Built<B>>,
+    /// How often `window` was built: another number, other styles of the page.
+    window_builds: u32,
     env: MediaEnvironment,
+    /// Grows with each change of `env` that a media query can see.
+    env_changes: u32,
     pub(super) modal: Option<Built<B>>,
     modal_env: Option<MediaEnvironment>,
     pub(super) scopes: Vec<ScopeEntry<B>>,
@@ -69,7 +72,9 @@ impl<B: CssBackend> CssEngine<B> {
             has_style_attrs: false,
             relational_keys_stale: false,
             window: None,
+            window_builds: 0,
             env: MediaEnvironment::new(ColorScheme::Light, 0.0, 0.0),
+            env_changes: 0,
             modal: None,
             modal_env: None,
             scopes: Vec::new(),
@@ -86,6 +91,11 @@ impl<B: CssBackend> CssEngine<B> {
         self.sheets.is_empty()
     }
 
+    /// What `@media` is decided by, and how often it changed.
+    pub fn environment(&self) -> (MediaEnvironment, u32) {
+        (self.env, self.env_changes)
+    }
+
     pub fn set_environment(&mut self, w: f32, h: f32, dark: bool, dpr: f32) -> bool {
         let scheme = if dark { ColorScheme::Dark } else { ColorScheme::Light };
         let changed = (self.env.viewport_width - w as f64).abs() > 0.5
@@ -97,6 +107,7 @@ impl<B: CssBackend> CssEngine<B> {
             self.env.viewport_height = h as f64;
             self.env.color_scheme = scheme;
             self.env.device_pixel_ratio = dpr as f64;
+            self.env_changes = self.env_changes.wrapping_add(1);
             self.invalidate_resolvers();
         }
         changed
@@ -106,6 +117,7 @@ impl<B: CssBackend> CssEngine<B> {
         let next = 16.0 * bake_css::clamp_font_scale(font_scale as f64);
         if (self.env.root_font_size - next).abs() > 1e-4 {
             self.env.root_font_size = next;
+            self.env_changes = self.env_changes.wrapping_add(1);
             self.invalidate_resolvers();
             true
         } else {
@@ -279,6 +291,7 @@ impl<B: CssBackend> CssEngine<B> {
     pub fn ensure_resolver(&mut self) {
         if self.window.is_none() && (!self.sheets.is_empty() || self.has_style_attrs) {
             self.window = Some(Built::new(&self.sheets, None, self.env, self.host_draws_switch));
+            self.window_builds = self.window_builds.wrapping_add(1);
         }
         for scope in self.scopes.iter_mut().filter(|s| s.window.is_none()) {
             scope.window = Some(Built::new(&self.sheets, Some(&scope.key), self.env, self.host_draws_switch));
@@ -293,6 +306,11 @@ impl<B: CssBackend> CssEngine<B> {
     pub(crate) fn begin_invalidation(&mut self) -> Option<(&bake_css::InvalidationIndex, bool)> {
         let index = self.window.as_ref()?.resolver.invalidation();
         Some((index, std::mem::take(&mut self.relational_keys_stale)))
+    }
+
+    /// The index of the last style pass. With new sheets every node restyles anyway.
+    pub(crate) fn invalidation(&self) -> Option<&bake_css::InvalidationIndex> {
+        Some(self.window.as_ref()?.resolver.invalidation())
     }
 
     /// Do not claim a native touch merely because the UA sheet styles active links.
@@ -432,6 +450,11 @@ impl<B: CssBackend> CssEngine<B> {
         self.with_resolver(|r| rgba_to_argb(r.canvas_background()))
     }
 
+    /// The `Canvas` color for the root's color-scheme (ARGB, opaque), whatever html and body paint over it.
+    pub fn canvas_color_argb(&self) -> u32 {
+        self.with_resolver(|r| rgba_to_argb(r.html_style().canvas_color()))
+    }
+
     fn with_resolver<T>(&self, f: impl FnOnce(&B::Resolver) -> T) -> T {
         match self.resolver() {
             Some(resolver) => f(resolver),
@@ -442,14 +465,10 @@ impl<B: CssBackend> CssEngine<B> {
         }
     }
 
-    /// `body`'s margin (top, right, bottom, left): the user agent's 8px unless a stylesheet sets
-    /// it. The document root stands for the viewport and `body` together, so it lays its
-    /// children out inside these, where Chromium puts `body`'s content.
-    pub fn body_margin(&self) -> Option<[Dim; 4]> {
+    /// The cascaded styles of `html`, `body` and `#root` in the window, and the number of the build they come from.
+    pub(crate) fn page_css(&self) -> Option<([&CssComputed; 3], u32)> {
         let resolver = self.resolver()?;
-        let m = resolver.body_style().margin;
-        let d = |l| len_to_dim(l, Dim::Point(0.0));
-        Some([d(m.top), d(m.right), d(m.bottom), d(m.left)])
+        Some(([resolver.html_style(), resolver.body_style(), resolver.root_style()], self.window_builds))
     }
 
     /// Return `Some(1)` (`hidden`) if `body` or `html` sets `overflow-y: hidden|clip`.

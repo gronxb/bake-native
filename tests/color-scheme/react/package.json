@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-color-scheme-react",
+  "private": true,
+  "type": "module",
+  "description": "The color scheme as CSS, plain JavaScript and the renderer see it. tests/e2e/scenarios/color-scheme drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

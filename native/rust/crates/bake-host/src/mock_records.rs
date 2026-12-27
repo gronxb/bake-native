@@ -1,7 +1,7 @@
 //! Owned snapshot types, call log enum, and view state records for [`crate::mock::MockHostConfig`].
 
 use crate::types::{
-    ControlKind, ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall,
+    ControlKind, ControlPatch, CustomPayload, FocusChange, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall,
     NodeId, ResolvedA11y, ResolvedImage, ResolvedTextRun, ResolvedTextRuns, ResolvedVisual, Size,
     StickyConstraint, TextMeasureReq, Transform2D,
 };
@@ -22,6 +22,7 @@ pub struct OwnedTextRun {
     pub letter_spacing: f32,
     pub line_height: f32,
     pub synthesis: u8,
+    pub joins_previous: bool,
 }
 
 impl OwnedTextRun {
@@ -39,6 +40,7 @@ impl OwnedTextRun {
             letter_spacing: run.letter_spacing,
             line_height: run.line_height,
             synthesis: run.synthesis,
+            joins_previous: run.joins_previous,
         }
     }
 }
@@ -51,6 +53,7 @@ pub struct OwnedTextRuns {
     pub text_overflow: u8,
     pub direction: u8,
     pub text_transform: u8,
+    pub unbroken: bool,
     pub insets: [f32; 4],
 }
 
@@ -70,6 +73,7 @@ impl OwnedTextRuns {
             text_overflow: runs.text_overflow,
             direction: runs.direction,
             text_transform: runs.text_transform,
+            unbroken: runs.unbroken,
             insets: runs.insets,
         }
     }
@@ -309,6 +313,7 @@ pub enum HostCall {
     SetTextInsets {
         view: MockViewId,
         insets: [f32; 4],
+        unbroken: bool,
     },
     SetImage {
         view: MockViewId,
@@ -331,6 +336,11 @@ pub enum HostCall {
         x: f32,
         y: f32,
         animated: bool,
+    },
+    /// Only from a decoded Android batch. The mock keeps its own in `page_heights`.
+    SetPageHeight {
+        view: MockViewId,
+        height: f32,
     },
     SetTransformDirect {
         view: MockViewId,
@@ -362,7 +372,7 @@ pub enum HostCall {
     },
     SetFocus {
         view: MockViewId,
-        focused: bool,
+        focused: FocusChange,
     },
     OnCommitEnd,
     MeasureText {

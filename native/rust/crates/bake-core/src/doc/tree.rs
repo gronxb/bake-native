@@ -58,6 +58,8 @@ impl DocCore {
             self.parked.retain(|&(moved, _)| moved != node);
         }
         self.keyboard.remove(node);
+        self.forget_scroll_wish(node);
+        self.child_changes.forget(node);
     }
 
     /// Link a new child or finish a move after detaching its old view.
@@ -70,8 +72,11 @@ impl DocCore {
             (*child).refs.fetch_add(1, Ordering::Relaxed);
             (*child).attached_to_tree = true;
         }
+        if !(*child).parent.is_null() {
+            self.page_box_changed(child, page_background::Change::Moved);
+        }
         (*child).parent = parent;
-        let children = &mut (*parent).children;
+        let children = &(*parent).children;
         let index = if before.is_null() {
             // Appends precede the generated ::after box.
             children.len() - usize::from(children.last().is_some_and(|&c| {
@@ -80,15 +85,14 @@ impl DocCore {
         } else {
             children.iter().position(|&c| c == before).unwrap_or(children.len())
         };
-        children.insert(index, child);
+        let after = children.len() - index;
+        self.note_child_change(parent, index, after);
+        (*parent).children.insert(index, child);
 
         self.layout_state.invalidate();
         mark_dirty(child, DIRTY_INHERIT | DIRTY_LAYOUT);
         mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
-        if touches_label(parent, child, false) {
-            mark_dirty(parent, DIRTY_A11Y);
-            self.labels_dirty = true;
-        }
+        self.rename_by_child(child, false);
         if !self.banners.is_empty() {
             self.recompute_visible_banner();
         }
@@ -190,12 +194,14 @@ impl<H: NativeHostConfig> Doc<H> {
             self.input.set_active(std::ptr::null_mut());
         }
         if !old_parent.is_null() {
-            self.page_background_changed(page_background::Change::Moved);
             self.forget_moved_press(child);
             if let Some(pos) = (*old_parent).children.iter().position(|&c| c == child) {
+                self.note_child_change(old_parent, pos, (*old_parent).children.len() - pos - 1);
                 (*old_parent).children.remove(pos);
             }
+            self.rename_by_child(child, old_parent != parent);
             if old_parent != parent {
+                self.restyle_moved(child);
                 (*child).list_slot_binding = crate::node::ListSlotBinding::Default;
             }
             // As the DOM's `moveBefore`: a move keeps the state of the view. A new order under the
@@ -218,13 +224,12 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         if let Some(pos) = (*parent).children.iter().position(|&c| c == child) {
+            self.note_child_change(parent, pos, (*parent).children.len() - pos - 1);
             (*parent).children.remove(pos);
         }
-        self.page_background_changed(page_background::Change::Removed);
+        self.page_box_changed(child, page_background::Change::Removed);
         self.detach_view(child);
-        if touches_label(parent, child, true) {
-            self.labels_dirty = true;
-        }
+        self.rename_by_child(child, true);
         self.detach_subtree(child);
         self.layout_state.invalidate();
         mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
@@ -234,9 +239,11 @@ impl<H: NativeHostConfig> Doc<H> {
         if parent.is_null() {
             return;
         }
+        self.note_child_change(parent, 0, 0);
         let children: Vec<*mut Node> = std::mem::take(&mut (*parent).children);
-        self.page_background_changed(page_background::Change::Cleared);
+        self.rename_by_cleared(&children);
         for child in children {
+            self.page_box_changed(child, page_background::Change::Cleared);
             self.detach_view(child);
             self.detach_subtree(child);
         }
@@ -269,6 +276,8 @@ impl<H: NativeHostConfig> Doc<H> {
             let prev = (*node).refs.fetch_sub(1, Ordering::AcqRel);
             if prev == 1 {
                 self.free_node_main_thread(node);
+            } else {
+                self.removed_since_trim = true;
             }
         }
     }
@@ -296,7 +305,12 @@ impl Doc {
                 drop(queue);
                 drop(Box::from_raw(node));
             } else {
+                let wake = if queue.items.is_empty() { queue.wake } else { None };
                 queue.items.push(ReleasePtr(node));
+                drop(queue);
+                if let Some(wake) = wake {
+                    (wake.call)(wake.ctx);
+                }
             }
         }
     }
@@ -305,7 +319,13 @@ impl Doc {
 impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn drain_release_queue(&mut self) -> u32 {
         let items: Vec<ReleasePtr> = match self.release_queue.lock() {
-            Ok(mut q) => std::mem::take(&mut q.items),
+            Ok(mut q) => {
+                // The app goes on and commits again: a commit drains, so nobody has to be woken.
+                if self.removed_since_trim {
+                    q.wake = None;
+                }
+                std::mem::take(&mut q.items)
+            }
             Err(_) => return 0,
         };
         let mut freed = 0u32;

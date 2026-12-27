@@ -119,11 +119,11 @@ fn write_payloads<H: NativeHostConfig>(host: &mut H, view: H::View) {
     let hint = String::from("Example");
     let runs = [
         ResolvedTextRun::from_str(&name, "serif", 0xff00_0102, 18.5, 700, 1, 2, -0.25, 24.).with_synthesis(1),
-        ResolvedTextRun::from_str(&hint, "", 0x80ee_aa22, 12., 500, 0, 1, 0.5, 15.),
+        ResolvedTextRun::from_str(&hint, "", 0x80ee_aa22, 12., 500, 0, 1, 0.5, 15.).with_joins_previous(true),
     ];
     host.set_text(
         view,
-        &ResolvedTextRuns::from_slice(&runs, 4, 3, 2, 1, 0, [1., 2., 3., 4.]),
+        &ResolvedTextRuns::from_slice(&runs, 4, 3, 2, 1, 3, [1., 2., 3., 4.]).with_unbroken(true),
     );
     host.set_text(view, &ResolvedTextRuns::default());
     host.set_image(
@@ -248,7 +248,7 @@ fn write_payloads<H: NativeHostConfig>(host: &mut H, view: H::View) {
 
 #[test]
 fn wire_layout_for_tree_and_view_mutations() {
-    // Together with the list and handler fixture, pin all 19 numeric tags and
+    // Together with the list and handler fixture, pin all 20 numeric tags and
     // operands independently of both the tag constants and the Rust decoder.
     let mut host = Bridge::new(RecordingAndroidSink::default());
     let root = AndroidViewId::ROOT;
@@ -258,21 +258,22 @@ fn wire_layout_for_tree_and_view_mutations() {
     host.set_frame(view, 11., 12., 13., 14.);
     write_payloads(&mut host, view);
     host.set_scroll_to(view, 15., 16., true);
-    host.set_focus(view, false);
-    assert!(host.set_text_insets(view, [17., 18., 19., 20.]));
+    host.set_focus(view, FocusChange::Blur);
+    assert!(host.set_text_insets(view, [17., 18., 19., 20.], true));
+    host.set_page_height(root, 21.);
     host.remove_child(root, view);
     host.release_view(view);
     host.on_commit_end();
     let batch = &host.sink.batches[0];
     assert_eq!(
         batch.ops,
-        [1, 3, 5, 8, 8, 9, 10, 11, 11, 17, 6, 12, 12, 7, 13, 18, 19, 4, 2]
+        [1, 3, 5, 8, 8, 9, 10, 11, 11, 17, 6, 12, 12, 7, 13, 18, 19, 20, 4, 2]
     );
     let ints = [
         &[2, 0, 12, 501][..],      // create
         &[1, 0, 2, 0, 7],          // insert
         &[2, 0],                   // frame
-        &[2, 0, 2, 4, 3, 2, 1, 0], // text
+        &[2, 0, 2, 4, 3, 2, 1, 3 | (1 << 4)], // text, text-transform with unbroken lines
         &[
             0xff00_0102u32 as i32,
             700,
@@ -280,7 +281,7 @@ fn wire_layout_for_tree_and_view_mutations() {
             2,
             0x80ee_aa22u32 as i32,
             500,
-            0b11_0, // font-synthesis: weight style
+            0b1_11_0, // joins the run before, font-synthesis: weight style
             1,
         ],
         &[2, 0, 0, 0, 0, 0, 0, 0],                        // empty text
@@ -302,7 +303,8 @@ fn wire_layout_for_tree_and_view_mutations() {
         &[2, 0, 1, 15, 2, 0, 0], // set and clear sticky
         &[2, 0],                 // transform
         &[2, 0, 1, 2, 0, 0],     // scroll and focus
-        &[2, 0],                 // text insets
+        &[2, 0, 1],              // text insets, unbroken lines
+        &[1, 0],                 // page height
         &[1, 0, 2, 0, 2, 0],     // remove and release
     ]
     .concat();
@@ -317,6 +319,7 @@ fn wire_layout_for_tree_and_view_mutations() {
         &[1., 2., 3., 4., 5., 6., 7., 8.],                    // transform
         &[15., 16.],                                          // scroll
         &[17., 18., 19., 20.],                                // text insets
+        &[21.],                                               // page height
     ]
     .concat();
     assert_float_bits(&batch.floats, &floats);
@@ -418,7 +421,7 @@ fn borrowed_payloads_survive_until_replay_and_lanes_reset_together() {
     let id = AndroidViewId(usize::MAX);
     assert_eq!(Bridge::view_from_raw(Bridge::view_to_raw(id)), id);
     assert!(Bridge::view_to_raw(Bridge::null_view()).is_null());
-    host.set_focus(id, false);
+    host.set_focus(id, FocusChange::Blur);
     host.on_commit_end();
     assert_eq!(host.sink.batches.len(), 2);
     assert_eq!(decode_packed_batch(&host.sink.batches[0]), reference.calls);
@@ -426,7 +429,7 @@ fn borrowed_payloads_survive_until_replay_and_lanes_reset_together() {
         decode_packed_batch(&host.sink.batches[1]),
         [HostCall::SetFocus {
             view: MockViewId(usize::MAX),
-            focused: false
+            focused: FocusChange::Blur
         }]
     );
 }
@@ -451,7 +454,7 @@ fn synchronous_calls_leave_pending_mutations_alone() {
     assert_eq!(host.timers.pending_timer_count(), 0);
     let root = AndroidViewId::ROOT;
     host.begin_commit();
-    host.set_focus(root, true);
+    host.set_focus(root, FocusChange::Focus);
     let t = Transform2D {
         tx: 5.,
         ..Default::default()
@@ -492,11 +495,24 @@ fn synchronous_calls_leave_pending_mutations_alone() {
 }
 
 #[test]
+fn each_focus_change_has_its_own_value_on_the_wire() {
+    use FocusChange::*;
+    for (value, change) in [Blur, Focus, FocusWithoutKeyboard, ShowKeyboard].into_iter().enumerate() {
+        let mut host = Bridge::new(RecordingAndroidSink::default());
+        host.set_focus(AndroidViewId(7), change);
+        host.on_commit_end();
+        let batch = &host.sink.batches[0];
+        assert_eq!(batch.ints.last(), Some(&(value as i32)), "{change:?}");
+        assert_eq!(decode_packed_batch(batch), [HostCall::SetFocus { view: MockViewId(7), focused: change }]);
+    }
+}
+
+#[test]
 fn completed_prefetch_replays_once_without_flushing_views() {
     let mut host =
         AndroidHostBridge::with_clock(RecordingAndroidSink::default(), FakeClock::new(0));
     host.begin_commit();
-    host.set_focus(AndroidViewId::ROOT, true);
+    host.set_focus(AndroidViewId::ROOT, FocusChange::Focus);
     let url = "https://example.org/data";
     let id = host.prefetch.start(PrefetchRequestMeta {
         method: "GET".into(),

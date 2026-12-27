@@ -7,6 +7,7 @@ import {
   satisfies,
   type IntlPlan,
 } from '@bake-native/compiler';
+import { defaultAppId } from './app-id.ts';
 import { productName } from './xcframework.ts';
 import { readCoreJson } from './package-root.ts';
 import { appModuleSpecs, specsSchema, type NativeSchema } from '@bake-native/codegen';
@@ -138,7 +139,7 @@ export function resolveAppPackageConfig(
   const json = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   const rawName = fallback.name ?? json.name?.split('/').pop() ?? basename(root);
   const name = productName(rawName);
-  const id = fallback.appId ?? `com.bakenative.app.${name.toLowerCase()}`;
+  const id = fallback.appId ?? defaultAppId(name);
   const schemaPath = resolve(root, 'native-modules.json');
   const specs = [...appModuleSpecs(root).values()].filter((spec) => !unavailable.has(spec.name));
   const written = existsSync(schemaPath) ? JSON.parse(readFileSync(schemaPath, 'utf8')) : { version: 1, modules: [] };

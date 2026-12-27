@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-press-focus",
+  "private": true,
+  "type": "module",
+  "description": "Tab buttons and buttons that a press and a key give focus to. tests/native-programs/press-focus.test.ts drives it on the desktop host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

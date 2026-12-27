@@ -1,7 +1,7 @@
 import { Modal } from '../components.js';
 import { useNativeHost } from '../host-target.js';
 import { createContext, createElement as h, useContext, useRef } from 'react';
-import { CUSTOM_TYPE, submitOnKey } from '@bake-native/core/host';
+import { CUSTOM_TYPE, lineClampStyle, submitOnKey } from '@bake-native/core/host';
 import { sliderKeyValue, snap } from './slider-values.js';
 
 const PickerContext = createContext(null);
@@ -73,13 +73,7 @@ export function Text(p) {
         lineHeight: lineHeight(t),
         textAlign: t.textAlign,
         // An inline `display` would show a hidden text.
-        ...(lines > 1 &&
-          !p.hidden && {
-            display: '-webkit-box',
-            WebkitBoxOrient: 'vertical',
-            WebkitLineClamp: lines,
-            overflow: 'hidden',
-          }),
+        ...(lines > 1 && !p.hidden && lineClampStyle(undefined, lines)),
         ...p.style,
       },
     },
@@ -93,6 +87,7 @@ export function Button(p) {
     web ? 'button' : 'bake-container',
     {
       role: web ? undefined : 'button',
+      'data-bake-button': web ? undefined : true,
       ...common(p),
       className: cls('bake-ui-button', 'bake-ui-button-' + (p.variant ?? 'filled'), p.disabled && 'bake-ui-disabled'),
       disabled: p.disabled ?? false,
@@ -312,7 +307,10 @@ export function TextInput(p) {
 
 export function BottomSheet(props) {
   const web = !useNativeHost();
-  const dismiss = () => props.onIsPresentedChange(false);
+  // A held sheet still answers Back. Without an answer Back would go to the page below it.
+  const dismiss = () => {
+    if (!props.preventDismiss) props.onIsPresentedChange(false);
+  };
   return h(
     Modal,
     {

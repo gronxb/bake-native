@@ -18,7 +18,10 @@ final class BakeHostLeaf: BakeView {
     let target = host.createView(kind: kind)
     mounted = target
     host.applyFrame(target, bakeLayoutFrame)
-    if let visual { (target as? BakeFramedView)?.applyVisual(visual) }
+    if let visual {
+      (target as? BakeFramedView)?.applyVisual(visual)
+      target.applyPointerEvents(visual.border_curve, nil)
+    }
     if let directOpacity { target.layer.opacity = directOpacity }
     if let (matrix, ox, oy) = pendingTransform {
       BakeNativeUIKitHost.transform(target, matrix, ox, oy)

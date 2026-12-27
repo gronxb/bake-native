@@ -540,6 +540,65 @@ fn hit_test_a11y_keys_respects_stacking_order_and_overflow_hidden_clipping() {
     assert_eq!(back_keys.first().copied(), Some(crate::a11y::node_key_of(back_ptr as usize)));
 }
 
+/// The rows of `bake-core/tests/focus_visible.rs` a desktop host reports itself.
+#[test]
+fn a_dialog_shows_its_first_focus_on_load_and_from_a_key_but_not_from_a_click() {
+    let mut host = BakeDesktopHost::new(320., 480., 1.);
+    host.load_stylesheet(
+        "body { margin: 0 } .button { width: 80px; height: 40px }
+         bake-modal:not([open]) { display: none }
+         bake-modal { position: fixed; inset: 0; margin: 0; padding: 0; width: 100vw; height: 100vh }",
+    );
+    let js = format!(
+        r#"
+        function button(parent) {{
+            var n = __bn.create({view});
+            __bn.className(n, "button");
+            __bn.attr(n, "tabindex", "0");
+            __bn.handlers(n, {press});
+            __bn.insert(parent, n, null);
+            return n;
+        }}
+        var root = __bn.root(), first = button(root), trigger = button(root), dialog = __bn.create({modal}), open = false;
+        __bn.attr(dialog, "data-bake-level", "1");
+        __bn.attr(dialog, "aria-modal", "true");
+        __bn.insert(root, dialog, null);
+        button(dialog);
+        function toggle() {{
+            if (open) __bn.hideOverlay(dialog); else __bn.showModal(dialog);
+            open = !open;
+            __bn.attr(dialog, "open", open ? "true" : null);
+            __bn.commit();
+        }}
+        globalThis.__bnDispatch = function (key, type) {{ if (type === "press") toggle(); return 1; }};
+        __bn.commit();
+        toggle();
+        "#,
+        view = Tag::View as u32, modal = Tag::Modal as u32, press = HANDLER_PRESS,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "dialog_focus.js").expect("eval");
+    host.build_scene(320., 480., 1.);
+    let dialog = host.doc.overlays.top_modal().expect("open on load");
+    let page = unsafe { &(*host.doc.root).children };
+    let (first, trigger, close) = (page[0], page[1], unsafe { (&(*dialog).children)[0] });
+    let click = |host: &mut BakeDesktopHost, y: f32| {
+        host.handle_pointer_down(10., y);
+        host.handle_pointer_up(10., y);
+        host.handle_click(10., y);
+    };
+    assert_eq!((host.doc.input.focused, host.doc.input.focus_visible), (close, true), "on load");
+
+    // Close already had focus, so the click moved none: what gets focus next still shows it.
+    click(&mut host, 10.);
+    assert_eq!((host.doc.input.focused, host.doc.input.focus_visible), (first, true), "closed after load");
+    click(&mut host, 50.);
+    assert_eq!((host.doc.input.focused, host.doc.input.focus_visible), (close, false), "from a click");
+    click(&mut host, 10.);
+    assert_eq!((host.doc.input.focused, host.doc.input.focus_visible), (trigger, false), "closed by a click");
+    host.handle_key_down("enter", false);
+    assert_eq!((host.doc.input.focused, host.doc.input.focus_visible), (close, true), "from a key");
+}
+
 #[test]
 fn titlebar_window_origin_aligns_pointer_client_rect_and_measure_in_window_across_page_and_modal() {
     let titlebar = crate::window::TITLEBAR_HEIGHT;

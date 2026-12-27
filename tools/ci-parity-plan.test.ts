@@ -102,6 +102,7 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
   for (const path of [
     'native/uikit/Sources/BakeNativeRootView.swift',
     'native/uikit-tests/BakeUIKitTests.swift',
+    'registry/modules/enriched-markdown/EnrichedMarkdown.swift',
     'native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift',
     'Package.swift',
     'tools/build-rust-apple.sh',
@@ -127,7 +128,9 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
     'packages/react/src/renderer.js',
     'packages/cli/src/native-chunks.ts',
     'packages/cli/test/first-screen-bake.test.ts',
+    'packages/cli/test/greenfield-mac.test.ts',
     'packages/cli/test/native-dev.test.ts',
+    'tests/registry-modules/native/network/Network.swift',
     'tests/e2e/react-shadcn-base/gallery.headless.test.ts',
     'examples/codex-relay/src/App.tsx',
     'examples/react-shadcn-base/src/App.tsx',

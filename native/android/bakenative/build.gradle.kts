@@ -32,6 +32,8 @@ android {
         if (!runtimeAar) getByName("main").kotlin.directories += file("src/parity/kotlin").path
         // ComposeBox, for the host tests and the device tests.
         for (tests in listOf("test", "androidTest")) getByName(tests).java.directories += file("src/sharedTest/java").path
+        // FlatPaintCases, for the same two.
+        for (tests in listOf("test", "androidTest")) getByName(tests).kotlin.directories += file("src/sharedTest/kotlin").path
     }
 }
 
@@ -48,7 +50,8 @@ dependencies {
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.profileinstaller)
     implementation(libs.zxing.core)
-    implementation("com.squareup.okhttp3:okhttp:5.3.2")
+    // OkHttp 5.3.2 and its Okio dependency raise the host's Kotlin stdlib to 2.2.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     compileOnly(libs.androidx.annotation)
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation(libs.junit)

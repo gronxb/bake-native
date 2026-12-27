@@ -107,7 +107,7 @@ const PASSTHROUGH_ATTRS = new Set([
   'data-bake-slot',
   'data-bake-recycle',
   'data-bake-row-change',
-  'data-bake-list-prepend',
+  'data-bake-list-rows',
   'data-bake-scroll-index',
   'data-state',
   'data-side',
@@ -648,6 +648,8 @@ export function createPropertyWriter(bn, subtrees, onModalOpen = null, activeHan
       for (const k in props) {
         const v = props[k];
         if (v === undefined || v === null) continue;
+        // Sent as HANDLER_BUTTON in the handler mask.
+        if (k === 'data-bake-button') continue;
         if (
           k === 'style' ||
           k === 'children' ||

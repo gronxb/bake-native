@@ -5,6 +5,8 @@ import { KIND_TABLE_VERSION, STYLE_SCHEMA_VERSION, TAG_ID, UNIT_UNSET } from './
 
 export const BAKED_MAGIC = 0x42324e42; // little-endian file magic of binary `.baked`
 export const BAKED_VERSION = 2;
+/** Header flag: the first render read the color scheme and drew the light one. The core refuses the file in dark. */
+export const BAKED_FLAG_LIGHT_ONLY = 1;
 export const HEADER_SIZE = 80;
 export const NODE_ROW_SIZE = 48;
 export const STYLE_ROW_SIZE = 12;
@@ -30,6 +32,13 @@ export function computeHbcIdentity(hbcBytes) {
 
 function align4(n) {
   return (n + 3) & ~3;
+}
+
+/** A row keeps the 24-bit handler mask in three bytes: bits 16 to 23, then the low 16 bits. */
+function writeHandlers(dv, off, mask) {
+  if (mask >>> 24 !== 0) throw new RangeError('Baked handler mask over 24 bits: ' + mask);
+  dv.setUint8(off, mask >>> 16);
+  dv.setUint16(off + 1, mask & 0xffff, true);
 }
 
 /**
@@ -104,7 +113,7 @@ export function encodeBaked(rootNode, options = {}) {
 
     rows.push({
       kind: node.kind,
-      handlers: (node.handlers || 0) & 0xffff,
+      handlers: node.handlers || 0,
       parent: parentRow >>> 0,
       firstStyle,
       styleCount,
@@ -197,8 +206,7 @@ export function encodeBaked(rootNode, options = {}) {
     const r = rows[i];
     const off = nodesOffset + i * NODE_ROW_SIZE;
     dv.setUint8(off, r.kind);
-    dv.setUint8(off + 1, 0);
-    dv.setUint16(off + 2, r.handlers, true);
+    writeHandlers(dv, off + 1, r.handlers);
     dv.setUint32(off + 4, r.parent, true);
     dv.setUint32(off + 8, r.firstStyle, true);
     dv.setUint16(off + 12, r.styleCount, true);
