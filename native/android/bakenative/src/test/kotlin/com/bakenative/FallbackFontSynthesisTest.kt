@@ -19,6 +19,8 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 private const val HEBREW = "\u05d0\u05d7\u05d3 \u05e9\u05e0\u05d9\u05d9\u05dd"
+/** Without a space, which the first font has. */
+private const val WORD = "\u05d0\u05d7\u05d3"
 private const val LATIN = "Hamburgefonstiv"
 private const val NONE = 0
 
@@ -62,12 +64,20 @@ class FallbackFontSynthesisTest {
         return IntArray(500 * 80).also { bitmap.getPixels(it, 0, 500, 0, 0, 500, 80) }.toList()
     }
 
+    /** The last font draws the text: the file of the test, and not a font of the system that has the letters too. */
+    private fun assertDrawnIn(file: File, first: Typeface) {
+        val own = pixels(WORD, Typeface.createFromFile(file))
+        assertNotEquals("SETUP: the system draws it differently", own, pixels(WORD, Typeface.DEFAULT))
+        assertEquals("the app's font draws the text", own, pixels(WORD, first))
+    }
+
     private fun ink(pixels: List<Int>) = pixels.sumOf { it ushr 24 }
 
     @Test
     fun aRegularFallbackFileIsBoldOnlyWhenTheStyleAllowsIt() {
         BakeTypefaceCache.setDefaultFamily(register("Hebrew", hebrew))
         val first = register("Sans", regular, bold)
+        assertDrawnIn(hebrew, named(first, 400, false, FONT_SYNTHESIS_ALL))
         val file = pixels(HEBREW, named(first, 400, false, FONT_SYNTHESIS_ALL))
         assertTrue("SETUP: the text is drawn", ink(file) > 0)
         for (weight in listOf(600, 700, 900)) {
@@ -106,6 +116,7 @@ class FallbackFontSynthesisTest {
     fun theWidthDoesNotDependOnTheValue() {
         BakeTypefaceCache.setDefaultFamily(register("Hebrew", hebrew))
         val first = register("Sans", regular)
+        assertDrawnIn(hebrew, named(first, 400, false, FONT_SYNTHESIS_ALL))
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 40f }
         fun width(text: String, weight: Int, italic: Boolean, synthesis: Int): Float {
             paint.typeface = named(first, weight, italic, synthesis)
@@ -129,16 +140,14 @@ class FallbackFontSynthesisTest {
         val family = register("App", regular, bold).lowercase()
         fun drawn(weight: Int, synthesis: Int) =
             pixels(HEBREW, BakeTypefaceCache.registeredFont(family, weight, false, synthesis)!!.typeface!!)
+        assertDrawnIn(hebrew, named(family, 400, false, FONT_SYNTHESIS_ALL))
         val file = drawn(400, FONT_SYNTHESIS_ALL)
         assertTrue("SETUP: the text is drawn", ink(file) > 0)
         assertEquals("none", file, drawn(700, NONE))
         assertTrue("allowed", ink(drawn(700, FONT_SYNTHESIS_ALL)) > ink(file) * 1.05)
     }
 
-    /**
-     * The first font is an `@font-face` rule of the bundle. Its typeface asks for no style, so Android has no reason to
-     * embolden or slant the fallbacks. This guards that: it is green without the fix of the default font, too.
-     */
+    /** The first font is an `@font-face` rule of the bundle. Its typeface takes the style of the last font from another place. */
     @Test
     fun aFontFaceRuleOfTheBundleFollowsTheRule() {
         BakeTypefaceCache.setDefaultFamily(register("Hebrew", hebrew))
@@ -152,6 +161,7 @@ class FallbackFontSynthesisTest {
         )
         fun drawn(weight: Int, italic: Boolean, synthesis: Int) =
             pixels(HEBREW, BakeFontRegistry.resolve(listOf("Brand"), weight, italic, synthesis, HEBREW)!!.primaryTypeface)
+        assertDrawnIn(hebrew, BakeFontRegistry.resolve(listOf("Brand"), 400, false, FONT_SYNTHESIS_ALL, WORD)!!.primaryTypeface)
         val file = drawn(400, false, FONT_SYNTHESIS_ALL)
         assertTrue("SETUP: the text is drawn", ink(file) > 0)
         for (weight in listOf(600, 700, 900)) assertEquals("none at $weight", file, drawn(weight, false, NONE))
