@@ -9,6 +9,8 @@ const AUTO: usize = 26;
 /// As `AUTO`, but nobody scrolls it.
 pub const HIDDEN: usize = 34;
 const CONTENTS: [usize; 4] = [30, 31, 32, 33];
+/// `direction: rtl` of a box.
+const OWN_RTL: usize = 7;
 /// The right-to-left one of `SETTINGS`.
 const RTL: usize = 3;
 /// How many places `Offsets::place` knows.
@@ -16,11 +18,14 @@ pub const PLACES: usize = 6;
 
 #[derive(Clone, Copy, Default)]
 struct Offset {
+    /// From the left and the top, as a host counts.
     at: (f32, f32),
     /// The range when it was last shown as a scroller.
     range: Option<(f32, f32)>,
     /// A device pixel at that time.
     pixel: f32,
+    /// Whether it was right-to-left at that time, and so started at the right end of its content.
+    rtl: bool,
     away: bool,
     /// It is hidden, so neither the user nor the app scrolls it.
     still: bool,
@@ -38,7 +43,6 @@ pub struct Offsets {
     all: BTreeMap<usize, Offset>,
     asked: Option<(usize, (f32, f32))>,
     scale: f32,
-    rtl: bool,
     /// What the histories reached.
     pub seen: BTreeMap<&'static str, u32>,
 }
@@ -50,9 +54,41 @@ fn after(offset: f32, old: f32, new: f32, pixel: f32, now: f32) -> f32 {
     if !(0.0..=old + pixel).contains(&offset) || (old == new && now == offset) { offset } else { offset.min(new) }
 }
 
+impl Offset {
+    /// Where the content starts, as an offset of the host.
+    fn start(&self) -> f32 {
+        if self.rtl { self.range.unwrap_or_default().0 } else { 0. }
+    }
+
+    /// `x` after a commit that made `new` of this box. What stays is the way from the start (Chromium 159.0.8154.6). A box
+    /// that turned around stands at its start, except that one which turned twice while nobody saw it never turned.
+    fn across(&self, new: &Self, now: f32) -> f32 {
+        let (Some(old_range), Some(range)) = (self.range, new.range) else { return new.start() };
+        if !self.rtl && !new.rtl { return after(self.at.0, old_range.0, range.0, self.pixel, now) }
+        let x = if self.rtl != new.rtl && old_range.0 != 0. {
+            new.start()
+        } else if !(0.0..=old_range.0 + self.pixel).contains(&self.at.0) {
+            // Past an end the finger holds it, and the host ends that by itself. Without a range every offset is past
+            // the end, and the document has the choice.
+            let held = self.at.0 - self.start() + new.start();
+            if old_range.0 == 0. && (now - held).abs() >= NOISE { new.start() } else { held }
+        } else if self.rtl != new.rtl {
+            new.start()
+        } else {
+            range.0 - (old_range.0 - self.at.0).clamp(0., range.0)
+        };
+        // As in `after`: the same range leaves the choice between the end and its rounded number.
+        let stays = self.rtl == new.rtl && old_range.0 == range.0 && now == self.at.0;
+        if stays || (now - x).abs() < NOISE { now } else { x }
+    }
+}
+
+/// The sum of three numbers is not the same in all bits.
+const NOISE: f32 = 1e-3;
+
 impl Offsets {
     pub fn new() -> Self {
-        Self { all: BTreeMap::new(), asked: None, scale: 1., rtl: false, seen: BTreeMap::new() }
+        Self { all: BTreeMap::new(), asked: None, scale: 1., seen: BTreeMap::new() }
     }
 
     fn note(&mut self, what: &'static str) {
@@ -63,20 +99,34 @@ impl Offsets {
         self.all.get(&item).map_or((0., 0.), |offset| offset.at)
     }
 
+    /// The direction of a box, its own or from around it.
+    fn is_rtl(page: &Page, mut item: usize) -> bool {
+        while item != 0 {
+            if page.items[&item].style == STYLES[OWN_RTL] { return true }
+            item = page.items[&item].parent;
+        }
+        page.settings.2
+    }
+
+    /// `scrollLeft` and `scrollTop` for an offset of the host (CSSOM View §6).
+    pub fn for_the_app(&self, item: usize, (x, y): (f32, f32)) -> (f32, f32) {
+        (x - self.all[&item].start(), y)
+    }
+
     fn is_hidden(page: &Page, item: usize) -> bool {
         page.items.get(&item).is_some_and(|item| item.live && item.kind == Kind::View && item.style == STYLES[HIDDEN])
     }
 
     /// The hidden boxes that may stand at an offset now. `marked` are the ones that the document holds already.
     pub fn may_hold(&self, page: &Page, marked: &BTreeSet<usize>) -> BTreeSet<usize> {
-        let at_offset = self.all.iter().filter(|(_, offset)| offset.at != (0., 0.)).map(|(&item, _)| item);
+        let at_offset = self.all.iter().filter(|(_, offset)| offset.at != (offset.start(), 0.)).map(|(&item, _)| item);
         at_offset.chain(marked.iter().copied()).filter(|&item| Self::is_hidden(page, item)).collect()
     }
 
     /// The ones of them that have to be held after the commit. At the start a box may still be held, or be a plain one: the
     /// document has the choice, and `held_scroll.rs` says what it does.
     pub fn held(&self, may: &BTreeSet<usize>, marked: &BTreeSet<usize>) -> BTreeSet<usize> {
-        may.iter().copied().filter(|item| self.get(*item) != (0., 0.) || marked.contains(item)).collect()
+        may.iter().copied().filter(|item| self.all.get(item).is_some_and(|offset| offset.at != (offset.start(), 0.)) || marked.contains(item)).collect()
     }
 
     /// The offsets that a step names: the start, a bit further, the end, the end in device pixels, before the start
@@ -91,8 +141,7 @@ impl Offsets {
             4 => -30.,
             _ => end + 30.,
         };
-        // Limit: nobody drags a right-to-left page past its sides.
-        Some((place(if item == 0 && self.rtl { x % 3 } else { x }, range.0), place(y, range.1)))
+        Some((place(x, range.0), place(y, range.1)))
     }
 
     /// The user or the host moved it.
@@ -100,14 +149,14 @@ impl Offsets {
         self.all.get_mut(&item).unwrap().at = to;
     }
 
-    /// The app asks for it, as the last thing before the next commit.
+    /// The app asks for `to`, which is `for_the_app`, as the last thing before the next commit.
     pub fn ask(&mut self, item: usize, to: (f32, f32)) {
         self.asked = Some((item, to)).filter(|_| !self.all[&item].still);
     }
 
     /// `ranges` are those of a new document, only for the scrollers on the screen. `now` is what the document has.
     pub fn commit(&mut self, page: &Page, ranges: &BTreeMap<usize, (f32, f32)>, now: impl Fn(usize) -> (f32, f32)) {
-        let (_, scale, rtl) = page.settings;
+        let scale = page.settings.1;
         let asked = self.asked.take();
         self.all.retain(|item, _| page.items[item].live);
         let mut seen = Vec::new();
@@ -115,34 +164,32 @@ impl Offsets {
             let away = !ranges.contains_key(item);
             offset.away |= away;
             offset.still = Self::is_hidden(page, *item);
-            if away && offset.at != (0., 0.) { seen.push("an offset kept away from the screen") }
+            if away && offset.at != (offset.start(), 0.) { seen.push("an offset kept away from the screen") }
         }
         for (&item, &new) in ranges {
-            let was_away = self.all.get(&item).is_some_and(|offset| offset.away);
             let offset = self.all.entry(item).or_default();
-            let (from, old, pixel, now) = (offset.at, offset.range.unwrap_or(new), offset.pixel, now(item));
-            offset.at = (after(from.0, old.0, new.0, pixel, now.0), after(from.1, old.1, new.1, pixel, now.1));
-            if item == 0 && (rtl || self.rtl) {
-                // A right-to-left page starts at its right end, and x counts from the left. The way from the start
-                // stays. A page that turns around was not scrolled sideways: no history does that (undecided limit).
-                let way = if rtl == self.rtl { (old.0 - from.0).min(new.0) } else { 0. };
-                let x = if rtl { new.0 - way } else { 0. };
-                // The sum of three numbers is not the same in all bits.
-                offset.at.0 = if (now.0 - x).abs() < 1e-3 { now.0 } else { x };
-            }
-            if offset.at != from { seen.push("an offset limited") }
+            let (old, now) = (*offset, now(item));
+            let scrolled = old.at != (old.start(), 0.);
+            offset.rtl = Self::is_rtl(page, item);
+            offset.range = Some(new);
+            offset.at = (old.across(offset, now.0), after(old.at.1, old.range.unwrap_or(new).1, new.1, old.pixel, now.1));
+            if old.at != offset.at && old.range.is_some() { seen.push("an offset limited") }
+            if old.at.0 != old.start() && old.rtl != offset.rtl { seen.push("a turn of a scrolled one") }
+            if item != 0 && offset.rtl && offset.at.0 != offset.start() { seen.push("a right-to-left box at an offset") }
             if let Some((_, to)) = asked.filter(|asked| asked.0 == item) {
-                offset.at = (to.0.max(0.).min(new.0), to.1.max(0.).min(new.1));
+                let x = (to.0 + offset.start()).max(0.).min(new.0);
+                let x = if offset.rtl && (now.0 - x).abs() < NOISE { now.0 } else { x };
+                offset.at = (x, to.1.max(0.).min(new.1));
             }
-            if was_away && from != (0., 0.) { seen.push("an offset back on the screen") }
-            if Self::is_hidden(page, item) && offset.at != (0., 0.) {
+            if old.away && scrolled { seen.push("an offset back on the screen") }
+            if Self::is_hidden(page, item) && offset.at != (offset.start(), 0.) {
                 offset.still = true;
                 seen.push("a hidden box at its offset");
             }
-            (offset.range, offset.pixel, offset.away) = (Some(new), 1. / scale, false);
+            (offset.pixel, offset.away) = (1. / scale, false);
         }
         seen.into_iter().for_each(|what| self.note(what));
-        (self.scale, self.rtl) = (scale, rtl);
+        self.scale = scale;
     }
 }
 
@@ -172,8 +219,6 @@ pub fn with_scrolls(seed: u64, history: Vec<Step>) -> Vec<Step> {
     let mut pick = picker(seed + 1_000_000);
     let (mut scrollers, mut all) = (vec![0, 0], Vec::new());
     for step in history {
-        // No page turns to right-to-left here, see `scrollers` for the ones that always are.
-        let step = if step == Step::Settings(RTL) { Step::Settings(0) } else { step };
         if let Step::Create { id, kind: Kind::Scroll, .. } = step { scrollers.push(id) }
         all.push(step);
         if step == Step::Commit && pick(2) == 0 {
@@ -185,7 +230,8 @@ pub fn with_scrolls(seed: u64, history: Vec<Step>) -> Vec<Step> {
     all
 }
 
-/// A page with a scroller, which half of the time holds another one. Each fourth page is right-to-left from its first commit on.
+/// A page with a scroller, which half of the time holds another one. Each fourth page is right-to-left from its
+/// first commit on, and each fourth one turns around.
 pub fn scrollers(seed: u64, commits: usize) -> Vec<Step> {
     let mut pick = picker(seed);
     let create = |id, kind, parent, text| Step::Create { id, kind, parent, at: 9, class: 0, text };
@@ -232,7 +278,7 @@ pub fn scrollers(seed: u64, commits: usize) -> Vec<Step> {
                 }
                 18..=19 => Step::Move { node: scroller, parent: if scroller == 7 { [3, 5][pick(2)] } else { [0, 1, 5][pick(3)] }, at: pick(3) },
                 20 => Step::Window(pick(4)),
-                21 => Step::Settings(if rtl { RTL } else { [0, 1, 2, 4][pick(4)] }),
+                21 => Step::Settings(if rtl { RTL } else { [0, 1, 2, 4, RTL, RTL, RTL, RTL][pick(if seed % 4 == 3 { 8 } else { 4 })] }),
                 22 => {
                     id += 1;
                     create(id, Kind::Text, content, 1 + pick(4))

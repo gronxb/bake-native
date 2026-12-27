@@ -870,3 +870,74 @@ fn script_focus_shows_by_the_last_input_the_core_saw() {
     eval(&rt, "b.focus(two)");
     assert!(doc.input.focus_visible, "after a key");
 }
+
+/// `scrollLeft` counts from the start of the content, in a right-to-left box from 0 to minus the range (CSSOM View §6). A
+/// host counts from the left end, and what it reports becomes `scrollLeft` on its way to JavaScript.
+#[test]
+fn a_scroll_of_the_host_reaches_javascript_as_scroll_left() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, heard = [], box = b.create(3), row = b.create(0);
+        function check(ok, what) { if (!ok) throw Error(what + " " + JSON.stringify(heard)); }
+        function direction(value) {
+            b.attr(box, "style", "overflow:scroll;width:200px;height:100px;flex-shrink:0;direction:" + value);
+            b.commit();
+        }
+        b.attr(row, "style", "width:600px;height:50px;flex-shrink:0");
+        b.insert(b.root(), box);
+        b.insert(box, row);
+        globalThis.__bnDispatch = function (key, type, y, extra) {
+            heard.push(extra && typeof extra === "object" ? [type, y, extra.x, extra.y] : [type, y, extra]);
+            return 1;
+        };
+        direction("ltr");
+    "#,
+    );
+    let node = unsafe { (&(*doc.root).children)[0] };
+    let at = |x: f64| JsiValue::Object(vec![("x".into(), JsiValue::Number(x)), ("y".into(), JsiValue::Number(7.))]);
+    let send = |kind: &str, extra: &JsiValue| rt.dispatch_event(node, kind, 7., Some(extra));
+    send("scroll", &at(150.));
+    eval(&rt, r#"check(heard.pop() + "" === "scroll,7,150,7", "left-to-right"); direction("rtl");"#);
+    for x in [400., 300., 0.] {
+        send("scroll", &at(x));
+    }
+    // A host rounds to its pixels, and the start is the start.
+    send("scroll", &at(400.2));
+    // Other events have an `x` of their own, and a List sends a text.
+    send("pointermove", &at(300.));
+    send("scroll", &JsiValue::String("{\"x\":300}".into()));
+    eval(
+        &rt,
+        r#"
+        check(heard.join(" ") === "scroll,7,0,7 scroll,7,-100,7 scroll,7,-400,7 scroll,7,0,7 pointermove,7,300,7 scroll,7,{\"x\":300}", "right-to-left");
+        check(b.scrollSize(box).left === -400, "the far end");
+        direction("ltr");
+        check(b.scrollSize(box).left === undefined, "the far end is what does not fit");
+    "#,
+    );
+}
+
+/// The same way back: the app gives a `scrollLeft`, and the host gets its offset.
+#[test]
+fn a_scroll_left_of_javascript_reaches_the_host_as_its_offset() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, box = b.create(3), row = b.create(0);
+        b.attr(box, "style", "overflow:scroll;width:200px;height:100px;flex-shrink:0;direction:rtl");
+        b.attr(row, "style", "width:600px;height:50px;flex-shrink:0");
+        b.insert(b.root(), box);
+        b.insert(box, row);
+        b.commit();
+    "#,
+    );
+    for (to, offset) in [(-100, 300.), (-9999, 0.), (50, 400.)] {
+        eval(&rt, &format!("b.scrollTo(box, {to}, 0, false)"));
+        assert_eq!(unsafe { (*(&(*doc.root).children)[0]).scroll_x }, offset, "scrollTo {to}");
+    }
+}
