@@ -482,7 +482,7 @@ unsafe fn screen(doc: &MockDoc, nodes: &[*mut Node]) -> Vec<String> {
 fn a_box_that_changes_between_the_line_and_its_own_view_looks_as_new() {
     const OPACITIES: [f32; 3] = [0.5, 1., 0.7];
     const STYLES: [&str; 7] = ["", "clip", "", "moved", "placed", "row", "block"];
-    unsafe fn render(style: &str, deep: bool) -> (Box<MockDoc>, Vec<*mut Node>) {
+    unsafe fn render(style: &str, deep: bool, opacity: Option<f32>) -> (Box<MockDoc>, Vec<*mut Node>) {
         let mut doc = page(
             ".chip { display:inline-block; padding:2px 6px; opacity:0.5 } .wide { width:40px; height:20px }
              .clip { width:30px; overflow:hidden } .moved { transform:translateX(50px) }
@@ -496,6 +496,10 @@ fn a_box_that_changes_between_the_line_and_its_own_view_looks_as_new() {
         let chip = put(&mut doc, holder, Tag::Text, &format!("chip {style}"));
         let icon = image(&mut doc, chip, "wide", "Visa");
         let label = text(&mut doc, chip, "x");
+        // Before the first commit. A direct write after it would not reorder the children of a box that is no text.
+        if let Some(opacity) = opacity {
+            doc.set_opacity_direct(icon, opacity);
+        }
         let after = text(&mut doc, line, " B");
         commit(&mut doc);
         (doc, vec![line, chip, icon, before, label, after, holder, beside])
@@ -504,10 +508,10 @@ fn a_box_that_changes_between_the_line_and_its_own_view_looks_as_new() {
         for deep in [false, true] {
             // A limit: Chromium has the clipped chip in the line. Here it is a box beside the words, as before.
             for (style, kind) in [("", HostNodeKind::Text), ("clip", HostNodeKind::View)] {
-                let (fresh, own) = render(style, deep);
+                let (fresh, own) = render(style, deep, None);
                 assert_eq!(view(&fresh, own[0]).kind, kind, "{style:?}, deep: {deep}");
             }
-            let (mut doc, nodes) = render(STYLES[0], deep);
+            let (mut doc, nodes) = render(STYLES[0], deep, None);
             let texts_and_image = if deep { nodes.len() } else { nodes.len() - 2 };
             for (step, style) in STYLES.into_iter().chain(STYLES.into_iter().rev()).enumerate() {
                 let what = format!("step {step}: {style:?}, deep: {deep}");
@@ -515,9 +519,7 @@ fn a_box_that_changes_between_the_line_and_its_own_view_looks_as_new() {
                 write_opacity(&mut doc, nodes[2], opacity);
                 doc.set_class_list(nodes[1], &format!("chip {style}"));
                 commit(&mut doc);
-                let (mut fresh, own) = render(style, deep);
-                write_opacity(&mut fresh, own[2], opacity);
-                commit(&mut fresh);
+                let (fresh, own) = render(style, deep, Some(opacity));
                 assert_eq!(screen(&doc, &nodes), screen(&fresh, &own), "{what}");
                 assert_eq!(seen(&doc, nodes[2]), 0.5 * opacity, "{what}: the chip fades its image once");
                 assert_eq!(commit(&mut doc), [], "{what}");
