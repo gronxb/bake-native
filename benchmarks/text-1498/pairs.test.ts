@@ -10,7 +10,7 @@ function device(cost: Record<string, number>, noise = 1) {
     seen.push(side);
     n++;
     return Object.fromEntries(
-      rows.map((row) => [row, 100 * (cost[side] ?? 1) * (1 + (noise * Math.sin(n * 12.9898)) / 100)]),
+      rows.map((row) => [row, 100 * (cost[side] ?? 1) * (1 + (noise * Math.sin(n * 2.4)) / 100)]),
     );
   };
   return { observation, seen };
