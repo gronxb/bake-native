@@ -223,7 +223,7 @@ test('`bake build` stops a declared feature package and warns any other project,
   const build = { target: 'android', command: 'build', packaged: false };
   assert.match(
     unnamedIntl(plan, build)!,
-    /^Intl\.PluralRules: this bundle does not name an Intl library.*`bake package android`/,
+    /^Intl\.PluralRules: this bundle does not name an Intl library\. In your own app with the published runtime, and in an update of a feature package, the APIs are undefined\. Build a feature with `bake package android`/,
   );
   assert.throws(
     () => unnamedIntl(plan, { ...build, packaged: true }),

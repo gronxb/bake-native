@@ -39,12 +39,12 @@ export function unnamedIntl(
   if (!intl || intl.library || target !== 'android' || command !== 'build') return null;
   const apis = intl.apis.map((api) => `Intl.${api}`).join(', ');
   const fix =
-    'Build it with `bake package android` and the same package name, ship dist/android, and run `bake release check` against the AAR you shipped.';
+    '`bake package android` and the same package name, ship dist/android, and run `bake release check` against the AAR you shipped.';
   if (packaged)
     throw new Error(
-      `${apis}: \`bake build\` cannot build this feature for Android, because the bundle would not name the Intl library in the feature's AAR and the APIs would be missing. ${fix}`,
+      `${apis}: \`bake build\` cannot build this feature for Android, because the bundle would not name the Intl library in the feature's AAR and the APIs would be missing. Build it with ${fix}`,
     );
-  return `${apis}: this bundle does not name an Intl library. In an update of a feature package, the APIs would be missing. ${fix}`;
+  return `${apis}: this bundle does not name an Intl library. In your own app with the published runtime, and in an update of a feature package, the APIs are undefined. Build a feature with ${fix}`;
 }
 
 /** The folder of the pinned NDK. Without it the build stops, and says which code needs it and how to go on. */

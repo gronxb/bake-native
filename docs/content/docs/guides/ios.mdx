@@ -169,6 +169,20 @@ See [the status bar when the page changes](/docs/reference/swift-api#system-bars
 
 Follow [native transitions](/docs/guides/transitions) for built-in presets and zoom, or [custom native transitions](/docs/guides/custom-transitions#ios) to register custom Swift animations.
 
+## Add more `Intl` APIs [#intl]
+
+From the next release, [`intl`](/docs/guides/web-apis#intl-list) can name more APIs. Then link one more package. It needs a [BakeNative checkout](/docs/installation#build-from-source): without `--bakenative`, a `bake` from npm stops here.
+
+```npm
+npx bake build --target ios
+npx bake native link --target ios --bakenative ../bakenative
+```
+
+1. In Xcode, add `.bake/native/ios` as a local package and link **BakeNativeAppModules** to your app target.
+2. Link **BakeNativeKit** from the same checkout, not from `.bake/native/bakenative`.
+
+With BakeNativeKit alone, the app builds and the APIs are `undefined`.
+
 ## Connect the screen to the rest of your app
 
 - Set `initialProps` and [register native handlers](/docs/guides/brownfield#example-an-order-screen) before `loadBundle`.
