@@ -132,7 +132,7 @@ Android names below omit the `android.permission.` prefix. Use the full name in 
 
 Request access at runtime where required. In every version, a direct call to a protected method without its permission is the build error `permission-missing`.
 
-From the next release, the build also checks every module and view you add, used or not. An example is recording in an app that only plays audio.
+From the next release, showing a protected view without its permission is the same error. The build also checks every module and view you add, used or not. An example is recording in an app that only plays audio.
 
 | `permissions.microphone` | iOS build | Android build |
 | --- | --- | --- |

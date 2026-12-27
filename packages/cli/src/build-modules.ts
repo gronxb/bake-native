@@ -132,13 +132,20 @@ export function linkedViewSignatures(root: string, target: string): Record<strin
   return Object.fromEntries(views.map((v) => [v.name, v.signature]));
 }
 
+/** A view with the `@permission` names of its spec. `label` is how a message names it. */
+export interface ViewPermissions {
+  name: string;
+  label: string;
+  permissions: string[];
+}
+
 /** The registry views the app has on `target` (`kind: 'view'`), with the `@permission` names of their specs. */
-export function viewModulePermissions(root: string, target: string): { label: string; permissions: string[] }[] {
+export function viewModulePermissions(root: string, target: string): ViewPermissions[] {
   return appViewModules(root).flatMap((m) => {
     const spec = m.files.find((f) => f.role === 'spec');
     if (!spec || !m.platforms.includes(target)) return [];
     const { name, permissions } = readViewSpec(readFileSync(join(m.dir, spec.path), 'utf8'), `native/${m.name}/${spec.path}`);
-    return [{ label: `the view ${name}`, permissions }];
+    return [{ name, label: `the view ${name}`, permissions }];
   });
 }
 

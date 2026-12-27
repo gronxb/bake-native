@@ -120,6 +120,30 @@ test('a call with a computed module needs nothing for sure, also not from a modu
     );
 });
 
+test.each(['ios', 'android'] as const)(
+  'a view on screen needs its permission on %s, an installed one does not',
+  (target) => {
+    const view = { label: 'the view CameraView', permissions: ['camera'] };
+    const run = (shared: object, shown: boolean) =>
+      permissionFindings(target, {
+        calls: [],
+        specs: new Map(),
+        views: shown ? [{ ...view, file: 'src/App.tsx', line: 9 }] : [],
+        parts: [view],
+        config: resolvePermissions({ shared: shared as any, targets: [target] }),
+      });
+    assert.match(run({}, true).errors[0]!.message, /permission "camera" is required by the .* bundle/);
+    assert.match(
+      run({ camera: false }, true).errors[0]!.message,
+      /src\/App\.tsx:9 shows the view CameraView, .*`camera: false`/,
+    );
+    const declared = run(CAMERA, true);
+    assert.deepEqual([declared.required, declared.errors, declared.warnings], [['camera'], [], []]);
+    assert.deepEqual([run({ camera: false }, false).errors, run({}, false).required], [[], []]);
+    assert.equal(run({}, false).errors.length, target === 'ios' ? 1 : 0);
+  },
+);
+
 test('no code of our own packages leaves the module of a native call open', () => {
   const open: string[] = [];
   const read = (dir: string): void => {
