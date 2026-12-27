@@ -140,7 +140,13 @@ fn rows_at_the_front_shift_heights_and_scroll_to_index_uses_measured_offsets() {
         edits: vec![RowEdit { at: 0, removed: 0, added }],
         keep: Keep::Row { old, new: old + added },
     };
-    let events = vl.apply_rows(&front(2, 2), GpuiListConfig { item_count: 6, ..cfg }, 100.0);
+    let cfg = GpuiListConfig { item_count: 6, ..cfg };
+    let events = vl.apply_rows(&front(2, 2), cfg, 100.0);
+    assert!(
+        !events.iter().any(|e| matches!(e, SlotEvent::Bind { .. })),
+        "no row is bound before the whole commit is there: {events:?}"
+    );
+    let events = vl.sync_config_with_viewport(cfg, 4, 100.0);
     assert!(
         events.iter().any(|e| matches!(e, SlotEvent::Bind { row_pos: 2, .. })),
         "the visible row 2 has another index: {events:?}"
@@ -173,7 +179,9 @@ fn rows_at_the_front_shift_heights_and_scroll_to_index_uses_measured_offsets() {
     // Prepend 1 newest item at index 0 while unpinned at scroll_offset = 100:
     // top-down rowTop(old + 1) is unchanged -> scroll_offset stays at 100!
     inv.scroll_to(100.0, 150.0);
-    inv.apply_rows(&front(1, 1), GpuiListConfig { item_count: 5, ..inv_cfg }, 150.0);
+    let inv_cfg = GpuiListConfig { item_count: 5, ..inv_cfg };
+    inv.apply_rows(&front(1, 1), inv_cfg, 150.0);
+    let _ = inv.sync_config_with_viewport(inv_cfg, 4, 150.0);
     assert_eq!(inv.row_height(1), 40.0);
     assert_eq!(inv.row_height(2), 100.0);
     assert_eq!(inv.scroll_offset, 100.0);

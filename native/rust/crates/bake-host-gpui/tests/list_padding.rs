@@ -1,11 +1,14 @@
 //! A desktop List with padding and a border, in a page that is larger than it and away from its corner. The numbers are
 //! those of "padding and a border" in `docs/design/list-place/padding.json`, moved by the place of the list.
 
-use bake_core::node::ListSlotBinding;
+use bake_core::node::{ListSlotBinding, Node};
 use bake_core::style::Frame;
-use bake_core::style_keys::{BAKE_LIST_FLAG_DYNAMIC_HEIGHT, StyleKey, UNIT_POINT};
+use bake_core::style_keys::{
+    BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_STICKY_BOTTOM, HANDLER_SCROLL, StyleKey, UNIT_POINT,
+};
 use bake_core::tags::Tag;
 use bake_host_gpui::BakeDesktopHost;
+use serde_json::Value;
 
 const PAGE: (f32, f32) = (400.0, 500.0);
 const AT: (f32, f32) = (40.0, 120.0);
@@ -123,7 +126,8 @@ fn a_higher_box_and_more_rows_leave_the_offset_alone() {
     unsafe {
         let list = (&(*host.document().root).children)[0];
         assert_eq!((*list).scroll_y, 350.0, "SETUP");
-        let has_row_8 = |slot: &&_| matches!((***slot).list_slot_binding, ListSlotBinding::Bound { row: 8, .. });
+        let has_row_8 =
+            |slot: &&*mut Node| matches!((***slot).list_slot_binding, ListSlotBinding::Bound { row: 8, .. });
         let slot = *(*list).children.iter().find(has_row_8).expect("SETUP: row 8 has a slot");
         let doc = host.document_mut();
         doc.set_attr(slot, "style", Some("width:100%;height:60px;background-color:#ff0000"));
@@ -148,4 +152,117 @@ fn more_padding_moves_the_rows_and_not_the_offset() {
     unsafe { host.document_mut().set_attr(list, "style", Some(&more)) };
     assert_eq!(start(&painted(&mut host)), 37.0);
     assert_eq!(unsafe { (*list).scroll_y }, 200.0);
+}
+
+/// A list of ten rows for `commits.json`. JavaScript gives each slot the height of its row, and writes down every bind
+/// and every scroll that it hears of. Returns the list and the node with these notes.
+fn list_that_takes_notes() -> (BakeDesktopHost, *mut Node, *mut Node) {
+    let js = format!(
+        r#"
+        var list = __bn.create({tag_list}), notes = __bn.create({tag_view}), slots = [], said = [];
+        __bn.handlers(list, {HANDLER_SCROLL});
+        for (var i = 0; i < 14; i++) {{
+            var slot = __bn.create({tag_view});
+            __bn.style(slot, {height}, 50, 0);
+            __bn.insert(list, slot, null);
+            slots.push(slot);
+        }}
+        globalThis.__bnDispatch = function(key, type, payload) {{
+            if (key !== __bn.key(list)) return false;
+            var row = payload % 16777216, slot = Math.floor(payload / 16777216);
+            said.push(type === "bind" ? "row " + row : type);
+            __bn.attr(notes, "data-said", said.join(","));
+            if (type !== "bind" || slot >= slots.length) return false;
+            __bn.style(slots[slot], {height}, 50, 0);
+            return true;
+        }};
+        __bn.insert(__bn.root(), list, null);
+        __bn.insert(__bn.root(), notes, null);
+        __bn.commit();
+        "#,
+        tag_list = Tag::List as u32,
+        tag_view = Tag::View as u32,
+        height = StyleKey::Height as u32,
+    );
+    let mut host = BakeDesktopHost::new(PAGE.0, PAGE.1, 1.0);
+    host.load_stylesheet("body { margin: 0 }");
+    host.boot_hermes_and_eval(js.as_bytes(), "list_notes.js").expect("SETUP: page");
+    let nodes = unsafe { &(*host.document().root).children };
+    let (list, notes) = (nodes[0], nodes[1]);
+    (host, list, notes)
+}
+
+/// The scrolls of `commits.json` through the document, the layout and the list of a page. The app hears of one scroll when
+/// the list moved and of none when it did not, and a slot gets only rows that are near the place where the list ends.
+#[test]
+fn a_scroll_in_a_commit_goes_there_in_one_step() {
+    let table: Value =
+        serde_json::from_str(include_str!("../../../../../docs/design/list-place/commits.json")).unwrap();
+    let cases: Vec<_> = table["cases"].as_array().unwrap().iter().filter(|case| !case["set"]["to"].is_null()).collect();
+    assert_eq!(cases.len(), 46, "SETUP");
+    let mut wrong = Vec::new();
+    for case in cases {
+        let set = &case["set"];
+        let part = |name: &str, before: f64| set[name].as_f64().unwrap_or(before);
+        let (mut host, list, notes) = list_that_takes_notes();
+        let at_end = case["atEnd"] == true;
+        let mut take = |host: &mut BakeDesktopHost, [size, below, rows, height]: [f64; 4], follows: bool| unsafe {
+            let measures = if set["measured"].is_null() { 0 } else { BAKE_LIST_FLAG_DYNAMIC_HEIGHT };
+            let flags = measures | if follows { BAKE_LIST_FLAG_STICKY_BOTTOM } else { 0 };
+            let style = format!("width:200px;height:{size}px;flex-shrink:0;padding-bottom:{below}px");
+            let doc = host.document_mut();
+            doc.set_attr(list, "style", Some(&style));
+            doc.set_style(list, StyleKey::ListItemCount, rows, UNIT_POINT);
+            doc.set_style(list, StyleKey::ListItemHeight, height, UNIT_POINT);
+            doc.set_style(list, StyleKey::ListFlags, f64::from(flags), UNIT_POINT);
+        };
+        let frames = |host: &mut BakeDesktopHost| {
+            for _ in 0..4 {
+                let _ = host.build_scene(PAGE.0, PAGE.1, 1.0);
+                host.flush_rafs();
+            }
+        };
+        take(&mut host, [150.0, 60.0, 10.0, 50.0], at_end);
+        frames(&mut host);
+        if !at_end {
+            host.handle_scroll(100.0, 75.0, 0.0, 400.0);
+            frames(&mut host);
+        }
+        let from = unsafe { (*list).scroll_y };
+        assert_eq!(from, if at_end { 410.0 } else { 400.0 }, "SETUP: {}", case["name"]);
+
+        let said = || unsafe { (*notes).get_attr("data-said") }.unwrap_or_default().to_string();
+        let before = said().len();
+        let height = part("row", 50.0);
+        take(
+            &mut host,
+            [part("box", 150.0), part("below", 60.0), part("count", 10.0), height],
+            at_end || set["follows"] == true,
+        );
+        unsafe {
+            let has_row_8 =
+                |slot: &&*mut Node| matches!((***slot).list_slot_binding, ListSlotBinding::Bound { row: 8, .. });
+            let slot = *(*list).children.iter().find(has_row_8).expect("SETUP: row 8 has a slot");
+            host.document_mut().set_style(slot, StyleKey::Height, part("measured", 50.0), UNIT_POINT);
+            host.document_mut().scroll_to(list, 0.0, part("to", 0.0) as f32, false);
+        }
+        frames(&mut host);
+
+        let (offset, want) = (unsafe { (*list).scroll_y }, case["offset"].as_f64().unwrap() as f32);
+        let heard = said();
+        let heard: Vec<_> = heard[before..].split(',').filter(|word| !word.is_empty()).collect();
+        let scrolls = heard.iter().filter(|word| **word == "scroll").count();
+        // Two rows are laid out beyond each edge, and one is cut by it.
+        let lowest = if set["measured"].is_null() { height } else { 20.0 };
+        let near = (f64::from(want) / height.max(50.0)) - 4.0..=(f64::from(want) + 200.0) / lowest.min(50.0) + 3.0;
+        let far: Vec<_> = heard
+            .iter()
+            .filter_map(|word| word.strip_prefix("row ")?.parse::<f64>().ok())
+            .filter(|row| *row < 65535.0 && !near.contains(row))
+            .collect();
+        if offset != want || scrolls != usize::from(want != from) || !far.is_empty() {
+            wrong.push(format!("{}: {offset}, not {want}; far rows {far:?}; heard {heard:?}", case["name"]));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
 }

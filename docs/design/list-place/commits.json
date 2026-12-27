@@ -150,5 +150,13 @@
     {"name":"row 8 measures 20, the app scrolls to 100, at its end","atEnd":true,"set":{"measured":20,"to":100},"rows":470,"below":60,"box":150,"end":380,"offset":100},
     {"name":"row 8 measures 110, the app scrolls to 9999, at its end","atEnd":true,"set":{"measured":110,"to":9999},"rows":560,"below":60,"box":150,"end":470,"offset":470},
     {"name":"row 8 measures 110, the app scrolls to 100, at its end","atEnd":true,"set":{"measured":110,"to":100},"rows":560,"below":60,"box":150,"end":470,"offset":100}
+  ],
+  "whyHeights": "A commit on rows that have been measured, with no padding before it and a box of 150. \"estimate\" is the height that the app says, \"heights\" are the measured ones, and \"set\" is as above. A measured row keeps its height when the app says another one, and the end counts with it.",
+  "heights": [
+    {"name":"rows of 60, and a last one of 10 that goes","estimate":50,"heights":[60,60,60,60,60,60,60,60,60,10],"at":0,"set":{"count":9,"to":380},"end":390,"offset":380},
+    {"name":"rows of 60, and a last one of 10 that goes, too far","estimate":50,"heights":[60,60,60,60,60,60,60,60,60,10],"at":0,"set":{"count":9,"to":9999},"end":390,"offset":390},
+    {"name":"another estimate and more padding","estimate":40,"heights":[50,50,50,50,50,50,50,50,50,50],"at":0,"set":{"row":30,"below":40,"to":380},"end":390,"offset":380},
+    {"name":"another estimate alone","estimate":40,"heights":[50,50,50,50,50,50,50,50,50,50],"at":350,"set":{"row":30},"end":350,"offset":350},
+    {"name":"another estimate and two rows more","estimate":40,"heights":[50,50,50,50,50,50,50,50,50,50],"at":350,"set":{"row":30,"count":12,"to":9999},"end":410,"offset":410}
   ]
 }

@@ -97,6 +97,15 @@ unsafe fn told(doc: &mut Doc, n: *mut Node) -> Vec<(f32, bool)> {
     }).collect()
 }
 
+/// The host of a list knows how high its rows are, and that they end at `end`. When the commit closes it goes to the last
+/// place that the document asked for, as near as that end lets it, and reports where it is. Returns what it was asked.
+unsafe fn host_closes(doc: &mut Doc, list: *mut Node, end: f32) -> Option<f32> {
+    let asked = told(doc, list).last().map(|&(y, _)| y);
+    let y = asked.unwrap_or((*list).scroll_y).min(end);
+    doc.set_scroll_offset(list, 0., y);
+    asked
+}
+
 const AT_ONCE: bool = false;
 const SMOOTH: bool = true;
 
@@ -335,7 +344,7 @@ unsafe fn list(doc: &mut Doc, rows: u32) -> *mut Node {
 }
 
 /// 45 rows of 48 in a box of 200: the end is 1960. With a commit before the scroll nothing waits any more, and the core
-/// knows the box already.
+/// knows the box already. Without one the host hears the number of the app, and limits it itself.
 #[test]
 fn a_new_list_takes_a_scroll_in_the_event_that_creates_it() {
     unsafe {
@@ -349,7 +358,8 @@ fn a_new_list_takes_a_scroll_in_the_event_that_creates_it() {
                 doc.scroll_to(list, 0., wanted, false);
                 doc.commit(W, H);
                 let what = format!("to {wanted}, a commit first: {commit_first}");
-                assert_eq!(((*list).scroll_y, told(&mut doc, list)), (end, vec![(end, AT_ONCE)]), "{what}");
+                let host_hears = if commit_first { end } else { wanted };
+                assert_eq!(((*list).scroll_y, told(&mut doc, list)), (end, vec![(host_hears, AT_ONCE)]), "{what}");
             }
         }
     }
@@ -391,11 +401,12 @@ fn a_list_with_new_rows_scrolls_to_its_new_end() {
         doc.set_style(list, StyleKey::ListItemCount, 50., UNIT_POINT);
         doc.scroll_to(list, 0., 9999., false);
         doc.commit(W, H);
-        assert_eq!(((*list).scroll_y, told(&mut doc, list)), (2200., vec![(2200., AT_ONCE)]));
+        assert_eq!(((*list).scroll_y, told(&mut doc, list)), (2200., vec![(9999., AT_ONCE)]));
     }
 }
 
-/// The end has the padding and the border of the same commit too, down and across. The host reports it afterwards.
+/// The end has the padding and the border of the same commit too, down and across, and the heights that only the host
+/// knows. So the host hears the number of the app, and the document takes what it reports.
 #[test]
 fn a_list_with_new_rows_and_new_edges_scrolls_to_its_new_end() {
     unsafe {
@@ -440,10 +451,12 @@ fn a_list_with_new_rows_and_new_edges_scrolls_to_its_new_end() {
                     _ => None,
                 }).collect();
                 let want = if across { (end, 0.) } else { (0., end) };
+                let at = host_heard.last().map_or((0., 0.), |at| (at.0.min(want.0), at.1.min(want.1)));
+                doc.set_scroll_offset(list, at.0, at.1);
                 let got = ((*list).scroll_x, (*list).scroll_y);
-                if got != want || host_heard != [want] {
+                if got != want || host_heard != [to] {
                     let what = format!("across {across}, {new_rows} rows, {new_edges}");
-                    wrong.push(format!("{what}: {got:?}, the host {host_heard:?}, not {want:?}"));
+                    wrong.push(format!("{what}: {got:?}, the host heard {host_heard:?}, not {want:?}"));
                 }
             }
         }
@@ -451,8 +464,42 @@ fn a_list_with_new_rows_and_new_edges_scrolls_to_its_new_end() {
     }
 }
 
-/// Any mix of new rows, padding and box in one commit, on rows that are not as high as the app said: the document sends
-/// the host to the end that the host will have.
+/// Rows that are not all as high as the app said, in a box of 150: the host alone knows where they end. The document
+/// passes the wish on as it is, and has no say in the limit.
+#[test]
+fn a_wish_reaches_the_host_of_a_list_without_a_limit() {
+    unsafe {
+        // The height that the app says, the rows, and the padding below them; first the ones before the commit. Then what
+        // the host reported before it, the wish, and the end that the host finds.
+        for (what, before, after, reported, wanted, end) in [
+            ("nine rows of 60, and the last one of 10 goes", (50., 10, 0), (50., 9, 0), 550., 380., 390.),
+            ("rows of 50, and the app says 30 now and not 40", (40., 10, 0), (30., 10, 40), 500., 380., 390.),
+            ("the wish is too far", (50., 10, 0), (50., 9, 0), 550., 9999., 390.),
+            ("the wish is before the start", (50., 10, 0), (50., 9, 0), 550., -20., 390.),
+        ] {
+            let mut doc = mock_doc();
+            let list = list(&mut doc, 0);
+            let take = |doc: &mut Doc, (height, rows, below): (f64, u32, u32)| {
+                let style = format!("width:200px;height:150px;flex-shrink:0;padding-bottom:{below}px");
+                doc.set_attr(list, "style", Some(&style));
+                doc.set_style(list, StyleKey::ListItemHeight, height, UNIT_POINT);
+                doc.set_style(list, StyleKey::ListItemCount, rows.into(), UNIT_POINT);
+            };
+            take(&mut doc, before);
+            doc.commit(W, H);
+            doc.set_list_content_size(list, 200., reported);
+            take(&mut doc, after);
+            doc.scroll_to(list, 0., wanted, false);
+            doc.commit(W, H);
+            let asked = host_closes(&mut doc, list, end);
+            let place = f32::clamp(wanted, 0., end);
+            assert_eq!((asked, (*list).scroll_y), (Some(f32::max(wanted, 0.)), place), "{what}");
+        }
+    }
+}
+
+/// Any mix of new rows, padding and box in one commit, on rows that are not as high as the app said: the host is sent far
+/// enough to stand at the end that it finds.
 #[test]
 fn the_end_of_a_commit_is_the_one_that_the_host_will_have() {
     let mut random = 7u32;
@@ -486,6 +533,7 @@ fn the_end_of_a_commit_is_the_one_that_the_host_will_have() {
                 doc.scroll_to(list, 0., 1e6, false);
                 doc.commit(W, H);
                 let end = (content + padding - size).max(0.);
+                host_closes(&mut doc, list, end);
                 if ((*list).scroll_y - end).abs() > 0.05 {
                     wrong.push(format!("{at}.{step}: rows of {real}, said {said}: {}, not {end}", (*list).scroll_y));
                 }
@@ -496,17 +544,14 @@ fn the_end_of_a_commit_is_the_one_that_the_host_will_have() {
     assert!(wrong.is_empty(), "{} of 900: {:#?}", wrong.len(), &wrong[..wrong.len().min(8)]);
 }
 
-/// `scrollToIndex` is an attribute, and the host turns it into an offset. It is a wish like the others: one that comes
-/// after a `scrollTo` replaces it, and one that comes before is replaced.
-/// The scrolls of `commits.json`, with every other part of a commit. Heights that a row measures are the host's.
+/// The scrolls of `commits.json`, with every other part of a commit. The host has `end`.
 #[test]
 fn a_scroll_in_a_commit_of_the_table_ends_where_it_says() {
     let table: serde_json::Value =
         serde_json::from_str(include_str!("../../../../../docs/design/list-place/commits.json")).unwrap();
     let all = table["cases"].as_array().unwrap();
     let cases: Vec<_> = all.iter().filter(|case| !case["set"]["to"].is_null()).collect();
-    let cases: Vec<_> = cases.into_iter().filter(|case| case["set"]["measured"].is_null()).collect();
-    assert_eq!(cases.len(), 38, "SETUP");
+    assert_eq!(cases.len(), 46, "SETUP");
     let mut wrong = vec![];
     for case in cases {
         let set = &case["set"];
@@ -531,6 +576,7 @@ fn a_scroll_in_a_commit_of_the_table_ends_where_it_says() {
             take(&mut doc, [size, below, rows, part("row", 50.), flags(follows)]);
             doc.scroll_to(list, 0., part("to", 0.) as f32, false);
             doc.commit(W, H);
+            host_closes(&mut doc, list, case["end"].as_f64().unwrap() as f32);
             let (got, want) = ((*list).scroll_y, case["offset"].as_f64().unwrap() as f32);
             if got != want {
                 wrong.push(format!("{}: {got}, not {want}", case["name"]));
@@ -540,6 +586,28 @@ fn a_scroll_in_a_commit_of_the_table_ends_where_it_says() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Its host places the rows from the upper end down, so `scrollTop` counts from there, unlike in a scroll box.
+#[test]
+fn a_list_with_column_reverse_starts_at_its_upper_end() {
+    unsafe {
+        let mut doc = mock_doc();
+        let list = list(&mut doc, 10);
+        let style = "width:200px;height:150px;flex-shrink:0;padding-bottom:60px;flex-direction:column-reverse";
+        doc.set_attr(list, "style", Some(style));
+        doc.commit(W, H);
+        doc.set_list_content_size(list, 200., 540.);
+        doc.commit(W, H);
+        assert_eq!((doc.scroll_offset(list), (*list).scroll_y), ((0., 0.), 0.));
+        for (asked, offset) in [(100., 100.), (-50., 0.), (9999., 390.)] {
+            doc.scroll_to(list, 0., asked, false);
+            doc.commit(W, H);
+            assert_eq!((doc.scroll_offset(list), (*list).scroll_y), ((0., offset), offset), "to {asked}");
+        }
+    }
+}
+
+/// `scrollToIndex` is an attribute, and the host turns it into an offset. It is a wish like the others: one that comes
+/// after a `scrollTo` replaces it, and one that comes before is replaced.
 #[test]
 fn the_last_of_scroll_to_and_scroll_to_index_wins() {
     unsafe {
