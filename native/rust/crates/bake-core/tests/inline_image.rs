@@ -447,9 +447,9 @@ unsafe fn seen(doc: &MockDoc, node: *mut Node) -> f32 {
     }
 }
 
-/// What the host has of each node, with nodes by their index: the kind of its view, its frame, its words and the views in
-/// it. Then what a touch finds on a grid of points. A text that goes into a line keeps its view for later, outside of the
-/// host's tree: that is no view here.
+/// What the host has of each node, with nodes by their index: the kind of its view, its frame, how much of it is seen,
+/// its words and the views in it. Then what a touch finds on a grid of points. A text that goes into a line keeps its
+/// view for later, outside of the host's tree: that is no view here.
 unsafe fn screen(doc: &MockDoc, nodes: &[*mut Node]) -> Vec<String> {
     let index = |view: MockViewId| nodes.iter().position(|&n| !(*n).view.is_null() && id(n) == view);
     let mut lines = Vec::new();
@@ -462,7 +462,7 @@ unsafe fn screen(doc: &MockDoc, nodes: &[*mut Node]) -> Vec<String> {
         let v = view(doc, node);
         let children: Vec<_> = v.children.iter().map(|&c| index(c)).collect();
         let words: Option<String> = v.text_runs.as_ref().map(|t| t.runs.iter().map(|r| r.text.as_str()).collect());
-        lines.push(format!("{:?} {:?} {words:?} {children:?}, {at:?}", v.kind, v.frame));
+        lines.push(format!("{:?} {:?} opacity {} {words:?} {children:?}, {at:?}", v.kind, v.frame, seen(doc, node)));
     }
     for y in [4., 16., 28., 40., 60.] {
         let mut row = Vec::new();
@@ -594,6 +594,8 @@ fn a_box_that_direct_writes_move_keeps_its_own_view() {
                     "{class}: {calls:?}"
                 );
             }
+            let moved = |doc: &MockDoc, chip| view(doc, chip).transform.map(|(t, ..)| t.tx);
+            assert_eq!(moved(&doc, chip), moved(&fresh, own[1]), "{class}: what the host shows");
             assert_eq!(screen(&doc, &nodes), screen(&fresh, &own), "{class}: before the next commit");
             assert_eq!(commit(&mut doc), [], "{class}");
         }
