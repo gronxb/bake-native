@@ -1026,3 +1026,59 @@ export default function App() {
 }`);
   assert.deepEqual(errors, []);
 });
+
+/** The `style` prop of a component of the app: its elements get it as a value the build cannot follow. */
+describe('the style of a React component', () => {
+  const REFUSED = ['inline-style-property', 'userSelect'];
+  const check = async (body: string, target = 'android') => {
+    const { errors, styles } = await checkJsx(
+      `import { createElement, memo } from 'react';
+import { Other } from './other';
+const base = { userSelect: 'none' };
+function Card({ style }) { return <view style={style} />; }
+const Fast = memo(Card);
+export default function App({ on, size, style }) { return ${body}; }`,
+      undefined,
+      target,
+    );
+    return { errors: errors.map((e: any) => [e.id, e.subject]), css: styles.map((s: any) => s.css) };
+  };
+
+  test('an object is checked as on an element, with its line', async () => {
+    for (const body of [
+      "<Card style={{ width: 1, userSelect: 'none' }} />",
+      "<Fast style={{ userSelect: 'none' }} />",
+      "<Other style={{ userSelect: 'none' }} />",
+      '<Card style={base} />',
+      "<Card style={on ? { userSelect: 'none' } : {}} />",
+      '<Card style={{ ...style, ...base }} />',
+      "createElement(Card, { style: { userSelect: 'none' } })",
+    ])
+      assert.deepEqual((await check(body)).errors, [REFUSED], body);
+    const { errors } = await checkJsx(
+      "const Card = ({ style }) => <view style={style} />;\nexport default () => (\n  <Card\n    style={{\n      userSelect: 'none',\n    }}\n  />\n);",
+    );
+    assert.deepEqual(
+      errors.map((e: any) => [e.id, e.line]),
+      [['inline-style-property', 5]],
+    );
+  });
+
+  test('a value the build cannot know is passed on as unknown', async () => {
+    const { errors, css } = await check('<Card style={{ filter: size }} />');
+    assert.deepEqual([errors, css], [[], ['x { filter: var(--bake-computed) }']]);
+    assert.deepEqual((await check("<Card style={{ filter: 'blur(3px)' }} />")).css, ['x { filter: blur(3px) }']);
+  });
+
+  test('a style the component gets from elsewhere is left to it', async () => {
+    for (const value of ['style', 'size.style', 'undefined', "'width: 1px'"])
+      assert.deepEqual(await check(`<Card style={${value}} />`), { errors: [], css: [] }, value);
+  });
+
+  test('the web keeps its own styles', async () => {
+    assert.deepEqual(await check("<Card style={{ userSelect: 'none', filter: 'blur(3px)' }} />", 'web'), {
+      errors: [],
+      css: [],
+    });
+  });
+});

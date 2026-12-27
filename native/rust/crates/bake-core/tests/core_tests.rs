@@ -606,7 +606,7 @@ fn css_gradients_transforms_filters_safe_area_transitions_keyframes_and_content_
 
         doc.commit(390.0, 844.0);
 
-        // 1. Gradient, border-style, filter blur, transform, safe-area env(), object-fit
+        // 1. Gradient, border-style, transform, safe-area env(), object-fit
         let hc = (*hero).computed;
         assert!(hc.gradient.is_active());
         assert_eq!(hc.gradient.stop_count, 2);
@@ -614,19 +614,18 @@ fn css_gradients_transforms_filters_safe_area_transitions_keyframes_and_content_
         assert_eq!(hc.gradient.colors[0], 0xffff0000);
         assert_eq!(hc.gradient.colors[1], 0xff0000ff);
         assert_eq!(hc.border_style, 1); // dashed
-        assert!((hc.filter_blur - 6.0).abs() < 0.01);
         assert!((hc.transform.tx - 10.0).abs() < 0.01);
         assert!((hc.transform.ty - 20.0).abs() < 0.01);
         assert!((hc.transform.a - 2.0).abs() < 0.01);
         assert_eq!(hc.padding_top, bake_core::style::Dim::Point(44.0));
         assert_eq!((*pic).computed.object_fit, 1); // contain
 
-        // AppliedVisual carries appended gradient / border_style / filter_blur
+        // AppliedVisual carries appended gradient / border_style. No filter reaches a host.
         let hero_vis = (*hero).applied.visual.expect("hero applied visual");
         assert_eq!(hero_vis.gradient.stop_count, 2);
         assert_eq!(hero_vis.border_style & 0x0F, 1);
         assert_eq!(hero_vis.border_style >> 4, 0x0F);
-        assert!((hero_vis.filter_blur - 6.0).abs() < 0.01);
+        assert_eq!(hero_vis.filter_blur, 0.0);
 
         // 2. Brownfield content height via C ABI (RC-14: root does NOT add double safe-area padding!):
         //    (120 + 44 padding-top + 4 border = 168 hero, content-box)

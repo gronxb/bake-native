@@ -269,3 +269,49 @@ App();`;
     assert.deepEqual(findings("{ color: on ? 'red' : size }").css, ['x { color: red; color: var(--bake-computed) }']);
   });
 });
+
+/** The `style` prop of a component of the app: its elements get it as a value the build cannot follow. */
+describe('the style of an Octane component', () => {
+  const check = (style: string, target = 'ios') => {
+    const code = `${CONSTANTS}const Card = defineUniversalComponent('native', function Card(props) { return props; });
+const App = (props, on, size) => universalValue(plan, [universalComponent('native', Card, universalProps([['set', 'style', ${style}]]))]);
+App();`;
+    const { issues, styles } = markupIssues(parseAst(code), target, { code });
+    return {
+      issues: issues.map((i: any) => [i.id, code.slice(i.start).split(/[,}]/)[0]!.trim()]),
+      css: styles.map((s: any) => s.css),
+    };
+  };
+
+  test('an object is checked as on an element', () => {
+    for (const style of [
+      "{ width: 1, userSelect: 'none' }",
+      'base',
+      'styles.a',
+      "on ? { userSelect: 'none' } : {}",
+      '[styles.b, styles.a]',
+      '{ ...props.style, ...base }',
+    ]) {
+      const { issues, css } = check(style);
+      assert.deepEqual(issues, [['inline-style-property', REFUSED]], style);
+      assert.ok(
+        css.some((c: string) => c.includes('user-select: none')),
+        style,
+      );
+    }
+  });
+
+  test('a value the build cannot know is passed on as unknown', () => {
+    assert.deepEqual(check('{ filter: size }'), { issues: [], css: ['x { filter: var(--bake-computed) }'] });
+    assert.deepEqual(check("{ filter: 'blur(3px)' }").css, ['x { filter: blur(3px) }']);
+  });
+
+  test('a style the component gets from elsewhere is left to it', () => {
+    for (const style of ['props.style', 'size', 'read()', "'width: 1px'", 'undefined'])
+      assert.deepEqual(check(style), { issues: [], css: [] }, style);
+  });
+
+  test('the web keeps its own styles', () => {
+    assert.deepEqual(check("{ userSelect: 'none', filter: 'blur(3px)' }", 'web'), { issues: [], css: [] });
+  });
+});
