@@ -21,7 +21,7 @@ use() { export VITE_BENCH_TEXT=${1#text-}; rm -rf $page/dist $page/.bake; } # no
 checked() { # <folder of the pages> <page>...: what pairs.mjs compares between the sides
   local pages=$1; shift
   node "$kit/screen.mjs" "$src" "$pages" "${names[@]}"
-  (cd "$pages" && for n in "$@"; do for f in app.hbc frame.baked; do test -s "$n/$f"; shasum -a 256 "$n/$f"; done; done) >"$out/$target-pages.sha256"
+  (cd "$pages" && for n in "$@"; do test -s "$n/app.hbc"; find "$n" -type f \( -name '*.hbc' -o -name frame.baked \) | LC_ALL=C sort | xargs shasum -a 256; done) >"$out/$target-pages.sha256"
 }
 target=$3
 
