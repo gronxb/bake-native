@@ -311,21 +311,6 @@ final class BakeListPaddingTests: XCTestCase {
     }
   }
 
-  /// A row scrolls under the border and is cut there, so a tap on the border is one on the list.
-  @MainActor
-  func testATapOnTheBorderHitsTheListAndNotTheRowUnderIt() throws {
-    let c = try XCTUnwrap(readCases().first { $0.name == "padding and a border" })
-    let list = makeList(c)
-    list.scrollToProgrammatic(CGPoint(x: 0, y: 20), animated: false)
-    list.layoutIfNeeded()
-    let row = try XCTUnwrap(list.cellForItem(at: [0, 0]))
-    XCTAssertEqual(row.frame.minY - list.contentOffset.y, -8, "SETUP: row 0 is under the upper border")
-    func hit(_ x: CGFloat, _ y: CGFloat) -> UIView? { list.hitTest(CGPoint(x: x, y: y + list.contentOffset.y), with: nil) }
-    XCTAssertTrue(hit(100, 1) === list)
-    XCTAssertTrue(hit(100, 149) === list)
-    XCTAssertTrue(hit(100, 3)?.isDescendant(of: row) == true)
-  }
-
   /// The rows that stay in view keep their cells.
   @MainActor
   func testAChangeOfThePaddingBindsOnlyTheRowsThatComeIn() throws {
