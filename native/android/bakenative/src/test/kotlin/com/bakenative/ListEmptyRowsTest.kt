@@ -560,8 +560,9 @@ class ListEmptyRowsTest {
     }
 
     /**
-     * 16 headers in view, and up to a viewport away the 31 sections that one slot each tells of when they open. The
-     * bound: those 47, and one more header and section at each edge.
+     * 16 headers in view with 15 sections between them, and one slot tells of each section when it opens: 31. The
+     * most: also the 16 sections up to a viewport away, when the list knows that they are closed, and one more header
+     * and section at each edge.
      */
     @Test
     fun closedSectionsGetASlotEachAndNotOneForEachRow() {
@@ -570,7 +571,7 @@ class ListEmptyRowsTest {
         val asks = wanted.toList()
         repeat(3) { grow() }
         assertEquals("the asks end", asks, wanted)
-        assertTrue("${slots.size} slots, $asks", slots.size in 32..51)
+        assertTrue("${slots.size} slots, $asks", slots.size in 31..51)
         val bare = onScreen(list).filter { (row, _) -> row !in rows }
         assertEquals("no slot", emptyList<Pair<Int, Int>>(), bare)
     }

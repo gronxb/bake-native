@@ -69,6 +69,8 @@ class ListGrowingSlotsTest {
         if (slot < slots.size) return draw(slot, row)
         asks++
         named[slot] = row
+        // From the ask on: an inverted list gives the first slots, which JavaScript has drawn already, to other rows.
+        drawn.remove(row)
         if (slot >= capacity) capacity = slot + 1 + (slot + 4) / 4
         if (!answers || renderPosted) return
         renderPosted = true

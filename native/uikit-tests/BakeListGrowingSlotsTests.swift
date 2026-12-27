@@ -45,6 +45,8 @@ final class BakeListGrowingSlotsTests: XCTestCase {
       }
       asks += 1
       named[slot] = row
+      // From the ask on: an inverted list gives the first slots, which JavaScript has drawn already, to other rows.
+      drawn[row] = nil
       if slot >= capacity { capacity = slot + 1 + (slot + 4) / 4 }
       if !answers || isRendering { return }
       isRendering = true
