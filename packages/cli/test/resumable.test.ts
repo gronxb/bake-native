@@ -121,3 +121,26 @@ test.each(loaders)('a route loads its chunk at once: $key as $form, $place', ({ 
   // The source map of the entry counts on every line staying where it was.
   assert.equal(split.rewrittenEntryCode!.split('\n').length, entry.split('\n').length);
 });
+
+test.each(['app.js', 'about.js'])('a loader that goes on after its chunk stays a promise, in %s', async (file) => {
+  const code = `exports.route = { lazy: () => Promise.resolve().then(() => require("./screen.js")).then((n) => n.about) };`;
+  const split = splitNativeChunks([
+    {
+      isEntry: true,
+      fileName: 'app.js',
+      code: file === 'app.js' ? code : 'exports.route = require("./about.js").route;',
+    },
+    { fileName: 'about.js', name: 'about', code: file === 'app.js' ? '' : code },
+    { fileName: 'screen.js', name: 'screen', code: 'exports.about = { default: "About" };' },
+  ]);
+  const ctx = createContext({
+    __bn: {
+      evalChunk(id: string) {
+        runInContext(split.lazyChunkCode!.get(id)!, ctx);
+      },
+    },
+  });
+  runInContext(split.js, ctx);
+  const mod = await runInContext('__bnChunk.r("app.js").route.lazy()', ctx);
+  assert.equal(mod.default, 'About');
+});
