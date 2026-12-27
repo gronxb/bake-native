@@ -52,7 +52,7 @@ private fun BakeNativeRootView.resolveScreenAndPrefetch(
 /**
  * Whether this root's document has a bundle. A root view takes one bundle: another one would add its first screen to the
  * page of the first. So each way to load asks this before anything else, and does nothing then. A bundle that still waits
- * for the first layout ([PendingFirstLoad]) is not in the document, so a later one replaces it.
+ * for the first layout ([PendingFirstLoad]) is not in the document, so a later one of the same form replaces it.
  */
 private fun BakeNativeRootView.alreadyHasABundle(): Boolean {
     if (nativeHandle == 0L || !documentHasBundle) return false

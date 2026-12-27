@@ -252,7 +252,6 @@ internal fun BakeNativeRootView.jniReset(h: Long) {
         } finally {
             host.batchRegistry.reset()
         }
-        documentHasBundle = false
     } finally {
         nativeHandle = h
     }

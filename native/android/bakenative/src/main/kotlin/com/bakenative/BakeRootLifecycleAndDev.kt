@@ -447,8 +447,6 @@ internal fun BakeNativeRootView.resetForReload(h: Long) {
     releaseDocumentChrome()
     if (nativeHandle != h) return // a subscription of the app closed the root
     jniReset(h)
-    // The root is free only at the end: a module that lets go can call the host, and the host can load.
-    documentHasBundle = true
     installedModules.releaseAll()
     devState.visibilityTracker = BakeVisibilityTracker()
     hermesStarted = false
@@ -466,6 +464,7 @@ internal fun BakeNativeRootView.resetForReload(h: Long) {
     jniSetExternalChrome(h, !fitsContent, !fitsContent)
     jniSetWrapsContent(h, fitsContent)
     jniSetInsets(h, insetTopDp, insetRightDp, insetBottomDp, insetLeftDp)
+    // Last: a module that lets go above can call the host, and a load of the host must not take this root.
     documentHasBundle = false
 }
 

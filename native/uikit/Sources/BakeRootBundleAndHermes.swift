@@ -153,7 +153,7 @@ extension BakeNativeRootView {
     initialSize: CGSize? = nil,
     deferHermes: Bool = true
   ) {
-    guard !alreadyHasABundle() else { return }
+    guard doc != nil, !alreadyHasABundle() else { return }
     let dir = hbcURL.deletingLastPathComponent()
     bundleDirectory = dir
     host.bundleDirectory = dir

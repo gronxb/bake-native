@@ -155,7 +155,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var lastSyncedPageBg: Int = 0
     internal var hermesStarted = false
     internal var hermesStarting = false
-    /** From just before a bundle's first screen goes into the document, or its JavaScript starts, until the document is empty. */
+    /** From just before a bundle's first screen goes into the document, or its JavaScript starts, until [resetForReload] is done. */
     internal var documentHasBundle = false
     internal var saidOneBundle = false
     internal var pendingHbc: ByteArray? = null
