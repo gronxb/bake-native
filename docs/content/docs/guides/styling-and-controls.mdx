@@ -118,7 +118,7 @@ You can also [draw behind the status bar](/docs/reference/api-safe-area-view#vie
 
 ### Custom fonts [#fonts]
 
-Put the font in `src/fonts/` and declare it in the app stylesheet. You can also [enable bundled Geist](/docs/reference/config#fonts).
+Put the font in `src/fonts/` and declare it in the app stylesheet, or [enable bundled Geist](/docs/reference/config#fonts).
 
 ```css title="src/styles.css"
 @font-face {
@@ -134,7 +134,7 @@ Name [every font you use](/docs/reference/config-styles#name-every-font) in `fon
 
 Import the stylesheet from JavaScript. A nested CSS `@import` causes `css-font-face-import`, and `@font-face` in a component `<style>` causes `css-font-face-scoped`.
 
-From the next release, text fields on iOS and Android use `font-family`. Set `font-family: inherit` to use the font around the field. Without `font-family`, a field there and in Chromium gets a different font.
+From the next release, text fields on iOS and Android use `font-family`. Set `font-family: inherit` to use the font around the field. Without `font-family`, a field on iOS and Android uses the system's font, and Chromium uses its own.
 
 On macOS and Windows, a field always uses the system font.
 
