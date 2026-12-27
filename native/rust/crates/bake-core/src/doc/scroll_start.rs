@@ -5,6 +5,24 @@
 //! the content changes. Only the app sees `scrollLeft` and `scrollTop`, from 0 to minus the range.
 use super::*;
 
+/// Whose content starts at its right or lower end, so that an offset of the host is not what the app reads. C++ reads it
+/// before each event, see `bake_jsi_doc.h`.
+#[repr(C)]
+#[derive(Default)]
+pub struct StartsAtAnEnd {
+    /// The page has done so since the last layout.
+    pub page: bool,
+    /// Some other box did so in this document once.
+    pub a_box: bool,
+}
+
+impl StartsAtAnEnd {
+    pub(super) fn note(&mut self, is_root: bool, limit: (f32, f32)) {
+        let at_an_end = limit.0 < 0. || limit.1 < 0.;
+        if is_root { self.page = at_an_end } else { self.a_box |= at_an_end }
+    }
+}
+
 impl DocCore {
     /// How far the content of `container` is moved right and down, in device pixels, by the layout that ran last. Zero for
     /// what does not scroll, and for a List: its rows have their places from the host.

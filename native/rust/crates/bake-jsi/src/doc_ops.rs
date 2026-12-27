@@ -2,7 +2,7 @@
 //! requiring a concrete host, including immediate updates to already mounted views.
 
 use crate::{BakeJsiRuntimeRaw, JsiEnvC};
-use bake_core::doc::{CommitStats, Doc, DocCore, FloatUpdate, ReleaseWake, Trim, TrimScreen};
+use bake_core::doc::{CommitStats, Doc, DocCore, FloatUpdate, ReleaseWake, StartsAtAnEnd, Trim, TrimScreen};
 use bake_core::node::Node;
 use bake_core::style::Transform2D;
 use bake_core::style_keys::StyleKey;
@@ -703,7 +703,7 @@ pub unsafe extern "C" fn bake_jsi_core_note_key_down(ctx: Ctx, shortcut: u8) {
 
 /// Where C++ reads whether `bake_jsi_core_scroll_from_start` can change a number. The place stays as long as the document.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_jsi_core_starts_at_an_end(ctx: Ctx) -> *const bool {
+pub unsafe extern "C" fn bake_jsi_core_starts_at_an_end(ctx: Ctx) -> *const StartsAtAnEnd {
     if ctx.is_null() { std::ptr::null() } else { &raw const (*ctx.cast::<DocCore>()).starts_at_an_end }
 }
 

@@ -43,8 +43,13 @@ void bake_jsi_core_check_entry(void *);
 void bake_jsi_core_note_key_down(void *, uint8_t shortcut);
 // An offset of the host, x and y, becomes `scrollLeft` and `scrollTop`.
 void bake_jsi_core_scroll_from_start(void *, bake_node *, double offset[2]);
-// False as long as `bake_jsi_core_scroll_from_start` leaves each number. Read it before the call.
-const bool *bake_jsi_core_starts_at_an_end(void *);
+// `bake_jsi_core_scroll_from_start` leaves each number of the page, or of the boxes, whose field is false. Read it before
+// the call.
+typedef struct JsiStartsAtAnEnd {
+  bool page;
+  bool a_box;
+} JsiStartsAtAnEnd;
+const JsiStartsAtAnEnd *bake_jsi_core_starts_at_an_end(void *);
 void bake_jsi_core_observe_keyboard(void *, uint8_t, uint8_t);
 uint8_t bake_jsi_core_read_keyboard(void *, double out[7]);
 void bake_jsi_core_init_viewport(void *, float, float);

@@ -45,7 +45,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             new.1 = (height - self.viewport_h).max(0.);
         }
-        self.starts_at_an_end |= new.0 < 0. || new.1 < 0.;
+        self.starts_at_an_end.note((*node).is_root, new);
         let from = ((*node).scroll_x, (*node).scroll_y);
         let read = self.scroll_from_start(node, from);
         let old = std::mem::replace(&mut (*node).scroll_limit, new);

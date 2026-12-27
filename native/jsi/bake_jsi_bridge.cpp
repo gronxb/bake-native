@@ -293,10 +293,11 @@ const double *numberField(const bake_jsi_value *extra, const char *key) {
 // A host counts an offset from the left and from the top. JavaScript gets `scrollLeft` and `scrollTop`, which count from
 // the start of the content. `pageX` has the offset of the page in it, also when the pointer is over no node. A page never
 // starts at its lower end, so `pageY` is right as it is.
-void countFromStart(jsi::Runtime &rt, void *core, bake_node *node, const char *type, const bake_jsi_value *extra,
-                    const jsi::Value &made, double &payload) {
-  if (!made.isObject()) return;
+void countFromStart(jsi::Runtime &rt, void *core, const JsiStartsAtAnEnd *at_an_end, bake_node *node, const char *type,
+                    const bake_jsi_value *extra, const jsi::Value &made, double &payload) {
+  if (!at_an_end || (!at_an_end->page && !at_an_end->a_box)) return;
   const bool scroll = std::strcmp(type, "scroll") == 0;
+  if ((!scroll && !at_an_end->page) || !made.isObject()) return;
   const char *key = scroll ? "x" : "pageX";
   const double *x = numberField(extra, key);
   const double *y = scroll ? numberField(extra, "y") : nullptr;
@@ -334,7 +335,7 @@ int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, 
   }
   jsi::Function fn = fnVal.getObject(rt_).getFunction(rt_);
   jsi::Value extraVal = detail::valueToJsi(rt_, extra);
-  if (starts_at_an_end_ && *starts_at_an_end_) countFromStart(rt_, doc_.ctx, node, type, extra, extraVal, payload);
+  countFromStart(rt_, doc_.ctx, starts_at_an_end_, node, type, extra, extraVal, payload);
   jsi::Value res = fn.call(
       rt_,
       jsi::Value(node_event_key(node)),
