@@ -265,22 +265,29 @@ fn placing_an_image_again_makes_no_host_call_and_no_allocation() {
     }
 }
 
-/// An animation of an image in a line touches the view of that image and nothing of the text around it.
+/// An animation of an image in a line touches the view of that image and nothing of the text around it, and it
+/// allocates what the same image outside of a text does.
 #[test]
-fn a_new_opacity_or_transform_of_an_image_in_a_text_allocates_nothing() {
+fn a_new_opacity_or_transform_of_an_image_costs_the_same_in_a_text_and_outside() {
+    const CHANGES: [&str; 3] = ["style opacity", "direct opacity", "direct transform"];
     let mut wrong = Vec::new();
+    let mut outside = Vec::new();
     unsafe {
-        for (in_span, span_opacity) in [(false, 1.), (true, 1.), (true, 0.5)] {
+        for (place, span_opacity) in [("outside", 1.), ("in the text", 1.), ("in a span", 1.), ("in a span", 0.5)] {
             let mut m = mixed("p", "pill");
             m.doc.set_style(m.span, StyleKey::Opacity, span_opacity, UNIT_POINT);
             let icon = m.doc.create_node(Tag::Image);
             m.doc.set_intrinsic_size(icon, 16., 16.);
-            let (parent, before) = if in_span { (m.span, std::ptr::null_mut()) } else { (m.p, m.span) };
+            let (parent, before) = match place {
+                "outside" => (m.doc.root, std::ptr::null_mut()),
+                "in the text" => (m.p, m.span),
+                _ => (m.span, std::ptr::null_mut()),
+            };
             m.doc.insert_node(parent, icon, before);
             m.commit();
             assert!((*icon).view_attached, "SETUP");
             let image = MockHostConfig::view_from_raw((*icon).view);
-            for change in ["style opacity", "direct opacity", "direct transform"] {
+            for (at, change) in CHANGES.into_iter().enumerate() {
                 // The first round fills the buffers that later commits reuse, and a first override changes its owner.
                 for round in 0..4 {
                     let value = 0.2 + 0.1 * f64::from(round);
@@ -297,15 +304,15 @@ fn a_new_opacity_or_transform_of_an_image_in_a_text_allocates_nothing() {
                     }
                     m.doc.commit(300., 200.);
                     let allocations = ALLOCATIONS.replace(None).unwrap();
-                    let name = format!("in a span: {in_span}, its opacity {span_opacity}, {change}, round {round}");
+                    if place == "outside" && round == 1 {
+                        outside.push(allocations);
+                    }
                     // The mock host notes a paint on the view, not as a call.
                     let view = &m.doc.host.views[&image];
+                    let shown = value as f32 * span_opacity as f32;
                     let told = match change {
-                        "style opacity" => view.visual.as_ref().unwrap().opacity == value as f32 * span_opacity as f32,
-                        "direct opacity" if in_span && span_opacity < 1. => {
-                            view.visual.as_ref().unwrap().opacity == value as f32 * span_opacity as f32
-                        }
-                        "direct opacity" => view.opacity_direct == Some(value as f32),
+                        "style opacity" => view.visual.as_ref().unwrap().opacity == shown,
+                        "direct opacity" => view.opacity_direct == Some(shown),
                         _ => view.transform.is_some_and(|(t, ..)| t.tx == value as f32),
                     };
                     let told_text = m.doc.host.calls.iter().any(|call| matches!(call, HostCall::SetText { .. }));
@@ -314,17 +321,19 @@ fn a_new_opacity_or_transform_of_an_image_in_a_text_allocates_nothing() {
                         (told_text, "the host gets the text"),
                         (m.doc.layout_runs != layouts, "a layout ran"),
                         ((*m.p).paint_records != painted, "the text is painted"),
-                        (round > 0 && allocations > 0, "it allocates"),
+                        (round > 0 && allocations != outside[at], "it allocates more or less than outside"),
+                        (round > 0 && at > 0 && allocations > 0, "a direct change allocates"),
                     ] {
                         if bad {
-                            wrong.push(format!("{name}: {what} ({allocations} allocations, {:?})", m.doc.host.calls));
+                            let calls = &m.doc.host.calls;
+                            wrong.push(format!("{place}, {span_opacity}, {change}, round {round}: {what} ({allocations} allocations, {calls:?})"));
                         }
                     }
                 }
             }
         }
     }
-    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(wrong.is_empty(), "outside {outside:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// What a child with `display: none` adds to a commit is what it added before a text could hold images (measured on

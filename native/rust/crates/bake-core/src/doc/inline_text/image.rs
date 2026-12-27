@@ -6,6 +6,8 @@ use super::*;
 pub(super) struct InlineImage {
     /// Its entry in `ParagraphState::boxes`.
     pub(super) index: usize,
+    /// The width that its percentages count from: of the text or of the inline-block around it.
+    basis: f32,
     /// `None`: no line has it, or the ellipsis hides it.
     drawn: Option<Drawn>,
 }
@@ -61,7 +63,11 @@ pub(super) unsafe fn follow_spans(image: *mut Node, span: Option<usize>) {
 /// The padding and the border of an image in a line. The layout tree has no box for it.
 pub(in crate::doc) unsafe fn image_insets(node: &Node) -> Option<[f32; 4]> {
     let paragraph = (*paragraph_of_image(node)?).paragraph.as_deref()?;
-    Some(geometry::insets(&node.computed, paragraph.basis).map(|v| v as f32))
+    let c = &node.computed;
+    let relative = [c.padding_top, c.padding_right, c.padding_bottom, c.padding_left].iter().any(|d| d.is_relative());
+    let own = |image: &&InlineImage| std::ptr::eq(paragraph.boxes[image.index].0, node);
+    let basis = if relative { paragraph.images.iter().find(own)?.basis } else { 0. };
+    Some(geometry::insets(c, basis).map(|v| v as f32))
 }
 
 impl Builder {
@@ -70,7 +76,7 @@ impl Builder {
         let c = &(*node).computed;
         let size = crate::layout::replaced_size(node, available, dpr);
         self.state.relative_image |= [c.width, c.min_width, c.max_width].into_iter().any(Dim::is_relative);
-        self.state.images.push(InlineImage { index, drawn: None });
+        self.state.images.push(InlineImage { index, basis: self.state.basis, drawn: None });
         let geometry = geometry::replaced(c, self.state.basis, size);
         let item = self.push_atomic(parent, self.boxes[index].vertical_align, nowrap);
         self.state.atoms.push(Atom {
@@ -93,10 +99,25 @@ impl ParagraphState {
     pub(super) fn place_image(&mut self, index: usize, bounds: Option<Frame>, frame: Frame) -> bool {
         // In the order of `boxes`, as `collect` visits them.
         let Ok(at) = self.images.binary_search_by_key(&index, |image| image.index) else { return false };
-        let is_hidden = self.hidden_boxes.iter().any(|&b| self.layout.boxes[b].inline_box == index);
+        let is_hidden = self.hides_box(index);
         let drawn = bounds.filter(|_| !is_hidden).map(|b| Drawn { frame, offset: (b.x, b.y) });
         self.images[at].drawn = drawn;
         drawn.is_some()
+    }
+
+    /// Whether the ellipsis stands in the place of `boxes[index]`.
+    pub(super) fn hides_box(&self, index: usize) -> bool {
+        self.hidden_boxes.iter().any(|&b| self.layout.boxes[b].inline_box == index)
+    }
+
+    /// Whether `node` is an image on the screen.
+    pub(crate) fn draws(&self, node: *mut Node) -> bool {
+        self.images.iter().any(|image| image.drawn.is_some() && self.boxes[image.index].0 == node)
+    }
+
+    /// Whether `boxes[index]` is an image on the screen. A touch finds it as a box of its own (`events.rs`).
+    pub(super) fn draws_image(&self, index: usize) -> bool {
+        self.images.binary_search_by_key(&index, |image| image.index).is_ok_and(|at| self.images[at].drawn.is_some())
     }
 
     /// The images on the screen, in the order of the text.
@@ -128,7 +149,7 @@ impl<H: NativeHostConfig> Doc<H> {
         (*ptr).applied.has_lift_candidate = false;
         for i in 0..count {
             let p = (*ptr).paragraph.as_ref().unwrap();
-            let InlineImage { index, drawn } = p.images[i];
+            let InlineImage { index, drawn, .. } = p.images[i];
             let node = p.boxes[index].0;
             // Between the paragraph and an image in a span or an inline-block is no other view.
             let mut around = (*node).parent;

@@ -49,6 +49,16 @@ pub(super) fn insets(s: &StyleComputed, basis: f32) -> [f64; 4] {
     ]
 }
 
+/// The width of the content of an inline-block, `None` when it comes from the content.
+pub(super) fn content_width(s: &StyleComputed, basis: f32) -> Option<f32> {
+    if s.width == Dim::Auto {
+        return None;
+    }
+    let [_, right, _, left] = insets(s, basis);
+    let edges = if s.box_sizing == 0 { 0. } else { (left + right) as f32 };
+    Some((dim_px(s.width, basis) - edges).max(0.))
+}
+
 pub(super) struct AtomicBox {
     pub metrics: AtomicMetrics,
     pub rect: Frame,

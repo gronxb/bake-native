@@ -6,7 +6,7 @@
 mod mono;
 mod support;
 
-use bake_core::{node::Node, style_keys::HANDLER_PRESS, tags::Tag};
+use bake_core::{node::Node, style::Transform2D, style_keys::HANDLER_PRESS, tags::Tag};
 use bake_host::{HostCall, HostNodeKind, MockViewId, MockViewState};
 use serde_json::Value;
 use std::ptr::null_mut;
@@ -153,7 +153,7 @@ fn every_box_is_where_chromium_has_it() {
             }
         }
     }
-    assert!(images >= 30, "the fixture has {images} images");
+    assert!(images >= 38, "the fixture has {images} images");
     assert!(wrong.is_empty(), "{} wrong boxes\n{}", wrong.len(), wrong.join("\n"));
 }
 
@@ -263,6 +263,59 @@ fn the_line_grows_when_the_picture_tells_its_size() {
         commit(&mut p.doc);
         assert_eq!(in_line(p.icon, p.line)[2..], [40., 20.]);
         assert_eq!((*p.line).applied.frame.unwrap().h, 27.);
+    }
+}
+
+/// What a touch finds, as `document.elementFromPoint` in Chromium 159.0.8154.6.
+#[test]
+fn a_touch_finds_an_image_where_it_is_painted() {
+    unsafe {
+        // A transform moves the image, and nothing is left at its old place.
+        for direct in [false, true] {
+            let mut doc = page(".moved { transform: translateX(40px) }");
+            let root = doc.root;
+            let line = put(&mut doc, root, Tag::Text, "line");
+            let icon = image(&mut doc, line, if direct { "icon" } else { "icon moved" }, "");
+            commit(&mut doc);
+            if direct {
+                assert!(doc.set_transform_direct(icon, Transform2D { tx: 40., ..Transform2D::IDENTITY }));
+            }
+            assert_eq!((doc.hit_test(8., 10.), doc.hit_test(48., 10.)), (line, icon), "direct: {direct}");
+            doc.remove_node(line, icon);
+            assert_eq!(doc.hit_test(48., 10.), line, "direct: {direct}, removed and not committed yet");
+        }
+        // The upper one of two images in one place, and the span below an image that takes no touch.
+        for (first, second, upper) in [("z2", "over z1", 0), ("z1", "over z2", 1), ("raised", "over", 0), ("", "over", 1), ("none", "over none", 2)] {
+            let mut doc = page(
+                ".over { margin-left:-16px } .raised { position:relative } .none { pointer-events:none }
+                 .z1 { position:relative; z-index:1 } .z2 { position:relative; z-index:2 }",
+            );
+            let root = doc.root;
+            let line = put(&mut doc, root, Tag::Text, "line");
+            let link = put(&mut doc, line, Tag::Text, "");
+            let both = [first, second].map(|class| image(&mut doc, link, &format!("icon {class}"), ""));
+            text(&mut doc, link, "A");
+            commit(&mut doc);
+            let want = both.get(upper).copied().unwrap_or(link);
+            assert_eq!(doc.hit_test(8., 10.), want, "{first:?} and {second:?}");
+        }
+        // The ellipsis takes the touch. Beside it the hidden box is still found.
+        let mut doc = page(
+            ".cut { width:90px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .chip { display:inline-block }",
+        );
+        for tag in [Tag::Image, Tag::Text] {
+            let root = doc.root;
+            let line = put(&mut doc, root, Tag::Text, "line cut");
+            text(&mut doc, line, "AAAAAAAA");
+            let hidden = put(&mut doc, line, tag, if tag == Tag::Image { "icon" } else { "chip" });
+            if tag == Tag::Text {
+                text(&mut doc, hidden, "XY");
+            }
+            text(&mut doc, line, " and more words");
+            commit(&mut doc);
+            assert_eq!((doc.hit_test(82., 10.), doc.hit_test(88., 10.)), (line, hidden), "{tag:?}");
+            doc.remove_node(root, line);
+        }
     }
 }
 

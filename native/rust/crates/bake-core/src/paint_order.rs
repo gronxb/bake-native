@@ -253,6 +253,29 @@ pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack,
     } else {
         visit_children(parent, overlays, |child| items.push((child, items.len())))
     };
+    sort_by_level(items, parent, overlays, reordered);
+}
+
+/// The images that the paragraph `parent` draws, the lowest one first. They come from the live tree, not from the
+/// paragraph: a removal can precede the next commit.
+pub(crate) unsafe fn live_images(parent: *const Node, overlays: &OverlayStack) -> Vec<*mut Node> {
+    unsafe fn walk(node: &Node, paragraph: &crate::doc::inline_text::ParagraphState, items: &mut Vec<(*mut Node, usize)>) {
+        for &child in &node.children {
+            if paragraph.draws(child) {
+                items.push((child, items.len()));
+            }
+            walk(&*child, paragraph, items);
+        }
+    }
+    let mut items = Vec::new();
+    if let Some(paragraph) = (*parent).paragraph.as_deref().filter(|p| p.has_images()) {
+        walk(&*parent, paragraph, &mut items);
+        sort_by_level(&mut items, parent, overlays, false);
+    }
+    items.into_iter().map(|(image, _)| image).collect()
+}
+
+unsafe fn sort_by_level(items: &mut [(*mut Node, usize)], parent: *const Node, overlays: &OverlayStack, reordered: bool) {
     // At stack level zero, positioned boxes and stacking contexts paint after
     // in-flow content. Ties use order-modified document order.
     items.sort_unstable_by(|&(a, at), &(b, bt)| {

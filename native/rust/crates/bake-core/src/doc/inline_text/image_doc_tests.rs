@@ -68,6 +68,46 @@ fn a_host_without_images_in_its_texts_keeps_a_view_for_each_piece() {
     }
 }
 
+/// A leaf text in a box without a width is laid out as plain pieces. It is no span with lines yet when it gets an image.
+#[test]
+fn a_host_without_images_in_its_texts_gets_none_from_a_text_that_was_a_narrow_leaf() {
+    unsafe {
+        for was_narrow in [false, true] {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.inline_images = false;
+            doc.styled_measure = Some(fixed_measure);
+            let mut add = |parent: *mut Node, tag: Tag, style: &str| {
+                let node = doc.create_node(tag);
+                doc.set_attr(node, "style", Some(style));
+                doc.insert_node(parent, node, null_mut());
+                node
+            };
+            let card = add(null_mut(), Tag::View, "");
+            let word = add(card, Tag::Text, "width:0;height:24px");
+            doc.set_text(word, "word");
+            let page = doc.root;
+            doc.insert_node(page, card, null_mut());
+            if was_narrow {
+                doc.commit(300., 200.);
+                assert!((*word).paragraph.as_ref().is_some_and(|p| p.plain), "SETUP");
+            }
+            doc.remove_node(card, word);
+            let line = doc.create_node(Tag::Text);
+            doc.set_attr(line, "style", Some("display:block;width:200px"));
+            doc.insert_node(card, line, null_mut());
+            doc.set_attr(word, "style", Some(""));
+            doc.insert_node(line, word, null_mut());
+            let icon = doc.create_node(Tag::Image);
+            doc.set_attr(icon, "style", Some("width:16px;height:16px"));
+            doc.insert_node(word, icon, null_mut());
+            doc.commit(300., 200.);
+            assert!(!is_paragraph(&*line, false), "was narrow: {was_narrow}");
+            assert!((*line).paragraph.is_none(), "was narrow: {was_narrow}");
+            assert_eq!((*icon).applied.lifted.map(|(p, _)| p), None, "was narrow: {was_narrow}");
+        }
+    }
+}
+
 /// The first two make a box of the image in Chromium too. The children of an inline-flex box are its items, and
 /// there the text keeps the views it had.
 #[test]
@@ -102,6 +142,10 @@ fn an_image_is_drawn_inside_its_own_padding_and_border() {
     unsafe {
         let mut row = row(true, true, "width:100px", "", "padding:1px 2px 3px 10%;border:2px solid");
         assert_eq!(row.doc.text_insets(row.icon), [3., 4., 5., 12.]);
+        // In an inline-block the percentage counts from that box.
+        row.doc.set_attr(row.link, "style", Some("display:inline-block;width:80px"));
+        row.doc.commit(300., 200.);
+        assert_eq!(row.doc.text_insets(row.icon), [3., 4., 5., 10.]);
         row.doc.set_image_source(row.icon, "a.png");
         row.doc.commit(300., 200.);
         let view = MockHostConfig::view_from_raw((*row.icon).view);
@@ -121,7 +165,7 @@ fn a_link_with_an_image_has_its_alt_in_its_name() {
     }
 }
 
-/// A direct opacity goes to the view, which knows nothing of the span around the image.
+/// The view of the image knows nothing of the span around it, so a direct opacity has the one of the span in it.
 #[test]
 fn a_direct_opacity_keeps_the_opacity_of_the_span() {
     unsafe {
@@ -130,6 +174,11 @@ fn a_direct_opacity_keeps_the_opacity_of_the_span() {
         row.doc.commit(300., 200.);
         let view = MockHostConfig::view_from_raw((*row.icon).view);
         let view = &row.doc.host.views[&view];
-        assert_eq!((view.visual.unwrap().opacity, view.opacity_direct), (0.25, None));
+        assert_eq!(view.opacity_direct, Some(0.25));
+        // The next paint of the image has the same.
+        row.doc.set_attr(row.link, "style", Some("opacity:0.25"));
+        row.doc.commit(300., 200.);
+        let view = MockHostConfig::view_from_raw((*row.icon).view);
+        assert_eq!(row.doc.host.views[&view].visual.unwrap().opacity, 0.125);
     }
 }

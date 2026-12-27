@@ -45,11 +45,13 @@ pub use shaping::RunDirection;
 
 /// `images`: the host draws an image in a line of text (`NativeHostConfig::INLINE_IMAGES`).
 pub(super) unsafe fn is_paragraph(n: &Node, images: bool) -> bool {
+    // A leaf keeps its plain state until the next layout, also when it has children by then.
+    let is_span = |c: *mut Node| (*c).paragraph.as_ref().is_some_and(|p| !p.plain);
     n.kind == Tag::Text
         && !n.children.is_empty()
         && n.children
             .iter()
-            .any(|&c| (*c).text.is_some() || (*c).paragraph.is_some() || images && image::is_inline(&*c))
+            .any(|&c| (*c).text.is_some() || is_span(c) || images && image::is_inline(&*c))
         && n.computed.display != DISPLAY_GRID
         && (n.computed.display != DISPLAY_INLINE_FLEX || (!n.parent.is_null() && (*n.parent).kind == Tag::Text))
         && !(n.computed.display == DISPLAY_FLEX
@@ -59,7 +61,7 @@ pub(super) unsafe fn is_paragraph(n: &Node, images: bool) -> bool {
                     .is_some_and(|s| s.declared.contains_key("display"))))
         && n.children
             .iter()
-            .all(|&c| (*c).kind == Tag::Text && ((*c).children.is_empty() || (*c).paragraph.is_some())
+            .all(|&c| (*c).kind == Tag::Text && ((*c).children.is_empty() || is_span(c))
                 || images && image::fits(n, &*c))
 }
 
@@ -74,6 +76,8 @@ pub(crate) struct ParagraphState {
     runs: Vec<Run>,
     boxes: Vec<(*mut Node, Option<usize>)>,
     hits: Vec<(usize, LayoutNodeId, Frame)>,
+    /// Where the ellipsis is, from the border box as in `hits`.
+    ellipsis_box: Option<Frame>,
     pub(crate) paint: Vec<PaintFragment>,
     /// The inline items the host has (`Node::inline_items` counts them): boxes, then text.
     pub(crate) box_paint: Vec<InlineBoxPaint>,
@@ -304,10 +308,12 @@ impl ParagraphState {
         }
         // Box indices follow DOM preorder, even on lines where several boxes
         // are still open and the line breaker emits their fragments outside in.
+        let inside = |f: &Frame| x >= f.x && y >= f.y && x < f.x + f.w && y < f.y + f.h;
+        let on_ellipsis = self.ellipsis_box.as_ref().is_some_and(inside);
         let &(_, id, _) = self
             .hits
             .iter()
-            .filter(|(_, _, f)| x >= f.x && y >= f.y && x < f.x + f.w && y < f.y + f.h)
+            .filter(|(index, _, f)| inside(f) && !self.draws_image(*index) && !(on_ellipsis && self.hides_box(*index)))
             .max_by_key(|(index, _, _)| *index)?;
         find(root, id)
     }
@@ -485,9 +491,21 @@ impl Builder {
                 || (n.computed.display == DISPLAY_INLINE_FLEX && c.computed.display == DISPLAY_BLOCK && !is_text_run(c))
             {
                 let item = self.push_atomic(parent, vertical_align, nowrap);
-                let available = self.state.available.unwrap_or(MeasureWidth::MaxContent);
+                let own_width = geometry::content_width(&c.computed, self.state.basis);
+                let available = match (own_width, self.state.available) {
+                    (Some(width), _) => MeasureWidth::Definite(width),
+                    (None, Some(MeasureWidth::MinContent)) => MeasureWidth::MinContent,
+                    (None, _) => MeasureWidth::MaxContent,
+                };
                 let mut inner = prepare(child, metrics, styled, font, available, false);
                 layout_lines(&mut inner, MeasureWidth::MaxContent, 0);
+                // A percentage is as `auto` for the width of the box, and then it counts from that width (CSS Sizing 3 §5.2.1).
+                if available == MeasureWidth::MaxContent && (inner.relative_basis || inner.relative_image) {
+                    let width = inner.layout.width;
+                    inner = prepare(child, metrics, styled, font, MeasureWidth::Definite(width as f32), false);
+                    layout_lines(&mut inner, MeasureWidth::MaxContent, 0);
+                    inner.layout.width = width;
+                }
                 inner.position();
                 let geometry = geometry::atomic(&c.computed, &self.boxes[index], self.state.basis, &inner.layout);
                 self.state.relative_basis |= inner.relative_basis;

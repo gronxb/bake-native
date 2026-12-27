@@ -19,7 +19,7 @@ pub(crate) fn use_natural_ratio(node: &Node, style: &mut StyleComputed) {
 }
 
 /// The border box of the image `node` in a line, in CSS pixels. A percentage of the width counts from `available`.
-/// Without a definite one it is as `auto`, and the box can become as narrow as nothing (CSS Sizing 3 §5.2.2).
+/// Without a definite one it is as `auto`, and the box can become as narrow as its other styles let it (CSS Sizing 3 §5.2.2).
 /// A percentage of the height is always as `auto`: a line has no definite height.
 ///
 /// # Safety
@@ -44,6 +44,12 @@ pub(crate) unsafe fn replaced_size(node: *mut Node, available: MeasureWidth, dpr
     let natural_ratio = natural.filter(|&(w, h)| w > 0.0 && h > 0.0).map(|(w, h)| w / h);
     // A ratio of the picture, or one with `auto`, is one of the content (CSS Sizing 4 §5.1).
     let ratio_edges = if matches!(node.computed.aspect_ratio, AspectRatio::Fixed(_)) { outside } else { edges };
+    let c = &node.computed;
+    let shrinks = available == MeasureWidth::MinContent && (c.width.is_relative() || c.max_width.is_relative());
+    let mut size = style.size.maybe_resolve(parent, calc);
+    if shrinks {
+        size.width = Some(0.);
+    }
     let (w, h) = Limits {
         min: border_box(style.min_size.maybe_resolve(parent, calc)).map(|v| v.unwrap_or(0.0)),
         max: border_box(style.max_size.maybe_resolve(parent, calc)).map(|v| v.unwrap_or(f32::INFINITY)),
@@ -52,12 +58,10 @@ pub(crate) unsafe fn replaced_size(node: *mut Node, available: MeasureWidth, dpr
         grid,
     }
     .used(
-        border_box(style.size.maybe_resolve(parent, calc)),
+        border_box(size),
         natural.map_or(edges, |(w, h)| Size { width: w + edges.width, height: h + edges.height }),
     );
-    let c = &node.computed;
-    let shrinks = available == MeasureWidth::MinContent && (c.width.is_relative() || c.max_width.is_relative());
-    (if shrinks { 0.0 } else { grid.css(w) }, grid.css(h))
+    (grid.css(w), grid.css(h))
 }
 
 /// What limits a border box, in device pixels. `edges`: the part of the box that `ratio` leaves out.
@@ -111,12 +115,15 @@ impl Limits {
     fn keep_ratio(&self, w: f32, h: f32) -> (f32, f32) {
         let min = self.min;
         let max = Size { width: self.max.width.max(min.width), height: self.max.height.max(min.height) };
+        // Which limit is the nearer one is a question for the part of the box that has the ratio.
+        let ratio_box = |s: Size<f32>| Size { width: (s.width - self.edges.width).max(0.0), height: (s.height - self.edges.height).max(0.0) };
+        let (own, least, most) = (ratio_box(Size { width: w, height: h }), ratio_box(min), ratio_box(max));
         let by_width = |to: f32| (to, self.height(self.height_for(to, h)));
         let by_height = |to: f32| (self.width(self.width_for(to, w)), to);
         match (w > max.width, w < min.width, h > max.height, h < min.height) {
-            (true, _, true, _) if max.width * h <= max.height * w => by_width(max.width),
+            (true, _, true, _) if most.width * own.height <= most.height * own.width => by_width(max.width),
             (true, _, true, _) => by_height(max.height),
-            (_, true, _, true) if min.width * h <= min.height * w => by_height(min.height),
+            (_, true, _, true) if least.width * own.height <= least.height * own.width => by_height(min.height),
             (_, true, _, true) => by_width(min.width),
             (_, true, true, _) => (min.width, max.height),
             (true, _, _, true) => (max.width, min.height),
@@ -175,6 +182,12 @@ mod tests {
             ("max-height:50%", (200., 100.)),
             ("padding:60px;width:50px", (120., 120.)),
             ("max-width:0", (0., 0.)),
+            ("padding:0 50px;max-width:180px;max-height:50px", (180., 40.)),
+            ("padding:0 50px;min-width:500px;min-height:150px", (500., 200.)),
+            ("padding:0 50px;min-width:350px;min-height:150px", (400., 150.)),
+            ("padding:20px 50px;max-width:180px;max-height:80px", (180., 80.)),
+            ("padding:20px 50px;min-width:350px;min-height:250px", (520., 250.)),
+            ("box-sizing:content-box;padding:0 50px;max-width:180px;max-height:50px", (200., 50.)),
         ] {
             assert_eq!(size(style, MeasureWidth::Definite(120.)), want, "{style}");
         }
@@ -192,6 +205,12 @@ mod tests {
             ("width:50px;padding:0 5px", (50., 20.), 50., 50.),
             ("height:50%", (200., 100.), 200., 200.),
             ("min-width:50%;width:10px", (60., 30.), 10., 10.),
+            ("width:50%;padding:0 5px", (60., 25.), 210., 10.),
+            ("width:50%;min-width:24px", (60., 30.), 200., 24.),
+            ("width:50%;min-width:24px;padding:0 5px", (60., 25.), 210., 24.),
+            ("max-width:50%;min-width:24px", (60., 30.), 200., 24.),
+            ("width:20px;max-width:50%;padding:0 5px", (20., 5.), 20., 10.),
+            ("width:calc(50% + 10px)", (70., 35.), 200., 0.),
         ] {
             assert_eq!(size(style, DEFINITE), definite, "{style}");
             assert_eq!(size(style, MeasureWidth::MaxContent).0, max, "{style}: max-content");

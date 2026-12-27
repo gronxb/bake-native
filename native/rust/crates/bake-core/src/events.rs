@@ -306,6 +306,14 @@ unsafe fn hit_test_local<const ANY: bool>(
         n.computed.inherited.pointer_events
     };
     if pe != 3 && shows_content && let Some(p) = &n.paragraph {
+        // The images have views above the words, in their own order and each with its own transform.
+        for image in crate::paint_order::live_images(node, overlays).into_iter().rev() {
+            let (ox, oy) = crate::paint_order::lifted_parent_offset(image, node);
+            let hit = hit_test_node::<ANY>(image, px - ox, py - oy, acc_sx, acc_sy, overlays);
+            if !hit.is_null() {
+                return hit;
+            }
+        }
         if let Some(target) = p.hit(n, px, py) {
             return target;
         }

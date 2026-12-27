@@ -324,6 +324,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let svg = n.effective_view_kind() == VIEW_KIND_SVG;
         let first_override = n.direct_opacity.is_none();
         let crosses_boundary = (n.computed.opacity < 1.0) != (clamped < 1.0);
+        let spans = inline_text::opacity_of_spans(n);
         n.direct_opacity = Some(clamped);
         n.computed.opacity = clamped;
 
@@ -332,16 +333,17 @@ impl<H: NativeHostConfig> Doc<H> {
         if !n.is_root && n.view_attached && !n.view.is_null()
             && n.dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_LAYOUT) == 0
             && n.computed.display != DISPLAY_NONE && n.computed.inherited.visibility == 0
-            && !n.computed.clip_path_empty && !svg && inline_text::opacity_of_spans(n) == 1.
+            && !n.computed.clip_path_empty && !svg
             && !(crosses_boundary && (crate::paint_order::can_lift(n) || !n.children.is_empty()))
             && self.host.supports_direct_opacity()
             && let Some(vis) = n.applied.visual.as_mut()
         {
             n.paint_span.flat = false;
-            self.host.set_opacity_direct(H::view_from_raw(n.view), clamped);
-            vis.opacity = clamped;
+            let shown = clamped * spans;
+            self.host.set_opacity_direct(H::view_from_raw(n.view), shown);
+            vis.opacity = shown;
             let bg_argb = vis.bg_argb;
-            self.page_painted(node, bg_argb, clamped, page_background::Change::DirectOpacity);
+            self.page_painted(node, bg_argb, shown, page_background::Change::DirectOpacity);
             return;
         }
         // The first override transfers ownership of root SVG opacity to the host.
