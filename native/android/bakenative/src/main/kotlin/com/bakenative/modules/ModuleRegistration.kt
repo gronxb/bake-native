@@ -41,17 +41,18 @@ internal fun BakeNativeRootView.installGeneratedModule(
             failures[key] = BakeNativeModuleError.from(error)
         }
     }
-    host.moduleMembers.change { lists ->
-        registerModuleConstants(module.name, constants)
-        registerFailedConstants(module.name, failures.keys)
-        registerModule(module.name) { method, args ->
+    val name = module.name
+    val names = members.keys.toList()
+    host.moduleMembers.change { known ->
+        registerModuleConstants(name, constants)
+        registerModule(name) { method, args ->
             failures[method]?.let { throw it }
             val member = members[method] ?: throw BakeNativeModuleError("E_UNKNOWN_FUNCTION", method)
             installedModules.use(module)
             when {
                 member.call != null -> member.call.invoke(args) ?: Unit
                 member.subscribe != null -> {
-                    val path = module.name + "." + method
+                    val path = "$name.$method"
                     subscriptions.remove(path)?.cancel()
                     if (args.firstOrNull() == true && nativeHandle != 0L) {
                         subscriptions[path] = member.subscribe.invoke { value -> post { sendEvent(path, value) } }
@@ -61,9 +62,10 @@ internal fun BakeNativeRootView.installGeneratedModule(
                 else -> null
             }
         }
-        registerAsyncModule(module.name) { method, args, resolve, reject ->
+        registerAsyncModule(name) { method, args, resolve, reject ->
             checkNotNull(members.getValue(method).callAsync)(args, installedModules.promise(module, resolve, reject))
         }
-        lists[module.name] = members.keys.toList()
+        known.lists[name] = names
+        if (failures.isNotEmpty()) known.failed[name] = failures.keys.toList()
     }
 }

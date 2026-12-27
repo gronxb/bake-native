@@ -170,8 +170,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var destroying = false
     internal val moduleSubscriptions = mutableMapOf<String, BakeNativeSubscription>()
     internal val installedModules = com.bakenative.modules.installedModules()
-    internal val moduleConstants = HashMap<String, Map<String, Any?>>()
-    internal val failedConstants = HashMap<String, List<String>>()
 
     internal val devState = RootDevState()
     internal val environment = BakeRootEnvironment()
@@ -372,8 +370,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         templates: Map<String, (Map<*, *>) -> BakeScreenTransition> = emptyMap(),
     ) { BakeNativeScreen.installStack(activity, this, templates) }
 
-    internal fun registerFailedConstants(name: String, keys: Set<String>) { if (keys.isNotEmpty()) failedConstants[name] = keys.toList() }
-
     /** Explicitly boot Hermes and adopt a held snapshot frame when [holdHydration] is true. */
     fun hydrate() { startHermesIfNeeded() }
 
@@ -411,12 +407,14 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     ) { host.registerAsyncModule(name, handler) }
 
     /** Register read-only constant properties exposed on `native.<name>.<key>` (e.g. `GalleryScreen.route`). */
-    fun registerModuleConstants(name: String, constants: Map<String, Any?>) = host.moduleMembers.change { lists ->
-        failedConstants.remove(name)
-        moduleConstants[name] = constants
-        host.registerModule(name) { method, _ -> if (constants.containsKey(method)) constants[method] else null }
-        // A handler for promises stays, and only it knows its methods.
-        if (!host.customAsyncModules.containsKey(name)) lists[name] = constants.keys.toList()
+    fun registerModuleConstants(name: String, constants: Map<String, Any?>) {
+        val keys = constants.keys.toList()
+        host.moduleMembers.change { members ->
+            host.registerModule(name) { method, _ -> if (constants.containsKey(method)) constants[method] else null }
+            members.constants[name] = constants
+            // A handler for promises stays, and only it knows its methods.
+            if (!host.customAsyncModules.containsKey(name)) members.lists[name] = keys
+        }
     }
 
     /** Send a host event from native Android code to JS listeners (`host.on(name, cb)`). */

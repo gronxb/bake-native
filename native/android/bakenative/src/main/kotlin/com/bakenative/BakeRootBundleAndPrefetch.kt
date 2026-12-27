@@ -3,7 +3,6 @@ package com.bakenative
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Debug
-import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
@@ -418,22 +417,7 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
 
 private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long, props: Map<String, Any?>?) {
     if (!props.isNullOrEmpty()) jniSetGlobal(handle, "__bakeInitialProps", props)
-    host.moduleMembers.start(::moduleMembersChanged) { lists ->
-        val knownModules = collectAllowedModules(host.registeredModuleNames(), moduleConstants.keys)
-        jniSetGlobal(handle, "__bnAllowedModules", knownModules)
-        jniSetGlobal(handle, "__bnAllowedMethods", lists)
-        jniSetGlobal(handle, "__bnModuleConstants", HashMap(moduleConstants))
-        if (failedConstants.isNotEmpty()) jniSetGlobal(handle, "__bnFailedConstants", HashMap(failedConstants))
-    }
-}
-
-/** The page runs on the main thread, so a module that another thread registers is in its lists after the next turn. */
-internal fun BakeNativeRootView.moduleMembersChanged() {
-    if (Looper.myLooper() != Looper.getMainLooper()) {
-        mainHandler.post { moduleMembersChanged() }
-        return
-    }
-    host.moduleMembers.read { lists -> jniSetGlobal(nativeHandle, "__bnAllowedMethods", lists) }
+    host.moduleMembers.start(host::registeredModuleNames) { name, value -> jniSetGlobal(nativeHandle, name, value) }
 }
 
 internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = initialProps) {

@@ -208,17 +208,16 @@ final class BakeUIKitHost {
 
   /// By module, the members that it names. A module that is only a handler cannot name its own, so it is not here.
   var moduleMembers = BakeBuiltinModules.members
-  /// A page runs that has the lists. It hears of a change once, after the last step of a registration.
+  /// A page runs that has the lists and constants. It hears of a registration once, after the last step.
   /// Registration is on the main actor, as the page is, so nobody reads a list halfway.
   var onModuleMembersChange: (() -> Void)?
   private var registrationDepth = 0
 
   func registering(_ work: () -> Void) {
-    let before = onModuleMembersChange != nil && registrationDepth == 0 ? moduleMembers : nil
     registrationDepth += 1
     work()
     registrationDepth -= 1
-    if let before, before != moduleMembers { onModuleMembersChange?() }
+    if registrationDepth == 0 { onModuleMembersChange?() }
   }
 
   // Overlap CoreText's first font lookup and shaping with root setup and bundle I/O.
@@ -305,7 +304,13 @@ final class BakeUIKitHost {
   }
 
   func registerModuleConstants(_ name: String, constants: [String: Any]) {
-    moduleConstants[name] = constants
+    registering {
+      moduleConstants[name] = constants
+      // Only a handler knows its methods. The built-in module of this name still answers beside the constants.
+      if syncModules[name] == nil, asyncModules[name] == nil, BakeBuiltinModules.members[name] == nil {
+        moduleMembers[name] = Array(constants.keys)
+      }
+    }
   }
 
   var registeredModuleNames: [String] {

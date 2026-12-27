@@ -421,19 +421,19 @@ extension BakeNativeRootView {
       guard let self, let rt = runtime else { return }
       sendModuleMembers(to: rt)
     }
-
-    let rawConsts = BakeJsiValueCodec.toRaw(host.allModuleConstants)
-    defer { bake_jsi_value_free(rawConsts) }
-    "__bnModuleConstants".withCString { namePtr in
-      rt.use { js in bake_jsi_set_global(js, namePtr, rawConsts) }
-    }
   }
 
+  /// The one place that hands the page what its modules have: at its start, and after each later registration.
   private func sendModuleMembers(to rt: BakeRuntime) {
     let rawMembers = BakeJsiValueCodec.toRaw(host.moduleMembers)
     defer { bake_jsi_value_free(rawMembers) }
     "__bnAllowedMethods".withCString { namePtr in
       rt.use { js in bake_jsi_set_global(js, namePtr, rawMembers) }
+    }
+    let rawConsts = BakeJsiValueCodec.toRaw(host.allModuleConstants)
+    defer { bake_jsi_value_free(rawConsts) }
+    "__bnModuleConstants".withCString { namePtr in
+      rt.use { js in bake_jsi_set_global(js, namePtr, rawConsts) }
     }
   }
 
