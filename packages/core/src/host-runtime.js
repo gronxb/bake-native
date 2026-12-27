@@ -180,6 +180,8 @@ if (__BAKE_VIEW_REF__) {
   globalThis.__bakeViewRefs = signalSession ? createSignalViewRefs(signalSession) : createFallbackViewRefs();
 }
 let mountedRoot = null;
+// The first mount of that root, which can still wait.
+let mounting = null;
 
 // --- driver: every accepted commit becomes one batch for the native host ---
 const EVENT_ALIASES = { press: 'click', doubleclick: 'dblclick' };
@@ -489,6 +491,8 @@ export function mountNative(App, adapter) {
     onCaughtError: createCaughtErrorReporter(globalThis, post),
   });
   mountedRoot = root;
+  // The root before this one has lost its place.
+  mounting?.cancel();
   if (signalSession) {
     if (typeof signalSession.setHostContext === 'function') {
       signalSession.setHostContext(root, element);
@@ -568,13 +572,14 @@ export function mountNative(App, adapter) {
     first.start();
   };
   if (__BAKE_PHASE_TIMINGS__ && wallNow) timeEntries();
-  const first = createFirstMount(() => mountFirst());
+  const first = (mounting = createFirstMount(() => mountFirst()));
   for (const name of ['dispose', 'unmount', 'unmountAsync']) {
     const end = root[name];
     if (!end) continue;
     root[name] = () => {
       // Never mounted: the first batch takes over the baked screen, and an empty one takes it away.
       if (first.cancel()) signalSession?.applyBatch({ commands: [] }, root, element);
+      if (mountedRoot === root) mountedRoot = null;
       return end();
     };
   }

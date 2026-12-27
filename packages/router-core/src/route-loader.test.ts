@@ -193,7 +193,7 @@ test('a route of a group that is closed while it waits never appears', async () 
   assert.deepEqual(commits, [['/'], ['/login']]);
 });
 
-test('the first screen is empty until its loader answers, and a navigation meanwhile keeps it below', async () => {
+test('the first screen is empty until its loader answers, and a navigation meanwhile does not wait for it', async () => {
   const [first, about] = [later('/'), later('/about')];
   const { router, commits } = start([first.entry, about.entry]);
   const empty = router.read()[0];
@@ -202,12 +202,28 @@ test('the first screen is empty until its loader answers, and a navigation meanw
   router.push('/about');
   about.calls[0].resolve();
   await settled();
-  assert.deepEqual(commits, []);
+  assert.deepEqual(commits, [['/', '/about']]);
   first.calls[0].resolve();
   await settled();
-  assert.deepEqual(commits, [['/', '/about']]);
+  assert.deepEqual(commits, [
+    ['/', '/about'],
+    ['/', '/about'],
+  ]);
   assert.notEqual(router.read()[0], empty); // another object, or a page that keeps its last picture stays empty
   assert.equal(router.read()[0].key, empty.key);
+});
+
+test('a first screen that loads while a navigation waits is not empty below it', async () => {
+  const [first, about] = [later('/'), later('/about')];
+  const { router } = start([first.entry, about.entry]);
+  const empty = router.read()[0];
+  router.push('/about');
+  first.calls[0].resolve();
+  await settled();
+  about.calls[0].resolve();
+  await settled();
+  assert.equal(router.read().length, 2);
+  assert.notEqual(router.read()[0], empty);
 });
 
 test('going back while the first screen loads does not leave it empty', async () => {
@@ -218,18 +234,6 @@ test('going back while the first screen loads does not leave it empty', async ()
   first.calls[0].resolve();
   await settled();
   assert.deepEqual(commits, [['/']]);
-});
-
-test('a first loader that throws at once throws at every read', () => {
-  const router = createRouter([
-    route('/', {
-      lazy: () => {
-        throw new Error('broken chunk');
-      },
-    }),
-  ]);
-  assert.throws(() => router.read(), /broken chunk/);
-  assert.throws(() => router.read(), /broken chunk/);
 });
 
 test('a guard that comes while a navigation waits does not drop it', async () => {
@@ -257,16 +261,6 @@ test('a tab opens when its first route is there', async () => {
   await settled();
   assert.equal(router.layout().active, 'mail');
   assert.deepEqual(commits, [['/mail']]);
-});
-
-test('a group shows its first route when it is there', async () => {
-  const inbox = later('/inbox');
-  const { commits, paths } = start([group('guest', [home]), group('member', [inbox.entry])]);
-  setScreenGroup('member');
-  assert.deepEqual(paths(), ['/']);
-  inbox.calls[0].resolve();
-  await settled();
-  assert.deepEqual(commits, [['/inbox']]);
 });
 
 /** The uncaught errors while `run` runs. */
@@ -320,14 +314,12 @@ test('a loader that fails leaves the screen as it is, and the next navigation as
 });
 
 /** Signed in, with a second screen open, and signed out while the first screen of the guests still loads. */
-async function signedOut(guestEntries: (login: unknown) => unknown[] = (login) => [login]) {
-  const login = later('/login');
-  const help = later('/help');
-  const about = route('/about', { component });
+async function signedOut() {
+  const [login, help] = [later('/login'), later('/help')];
   const { router, commits, paths } = start([
     group('member', [home, route('/inbox', { component })]),
-    group('guest', guestEntries(login.entry)),
-    about,
+    group('guest', [login.entry]),
+    route('/about', { component }),
     help.entry,
   ]);
   // The group of the test before is still set.
@@ -335,94 +327,96 @@ async function signedOut(guestEntries: (login: unknown) => unknown[] = (login) =
   router.push('/inbox');
   await nextEvent();
   commits.length = 0;
+  const old = router.read()[1].key;
   setScreenGroup('guest');
-  await nextEvent();
-  assert.deepEqual([paths(), commits], [['/', '/inbox'], []]);
-  return { router, commits, paths, login, help };
+  return { router, commits, paths, login, help, old };
 }
 
-// A signed-out user must not stay on, or come back to, a screen of the group that was closed.
+// A request that never answers must not keep a screen of the closed group on the display.
+test('a group change leaves the old screens in the same call, and its first screen is empty until it has loaded', async () => {
+  const { router, commits, paths, login } = await signedOut();
+  assert.deepEqual([paths(), commits], [['/login'], [['/login']]]);
+  const empty = router.read()[0];
+  assert.equal(empty.entry.component, null);
+  login.calls[0].resolve();
+  await settled();
+  assert.deepEqual(commits, [['/login'], ['/login']]);
+  assert.notEqual(router.read()[0], empty);
+  assert.deepEqual([router.read()[0].key, router.read()[0].entry.component], [empty.key, login.Component]);
+});
+
+test('a group whose first component is there is committed once, with it', () => {
+  const Login = () => null;
+  const seen: unknown[] = [];
+  const router = createRouter([
+    group('member', [home]),
+    group('guest', [route('/login', { lazy: () => ({ default: Login }) })]),
+  ]);
+  setScreenGroup('member');
+  disconnects.push(
+    router.connect((screens: { entry: { component: unknown } }[]) => seen.push(screens[0].entry.component)),
+  );
+  setScreenGroup('guest');
+  assert.deepEqual(seen, [component, Login]);
+});
+
 test.each([
   ['push', (router: Router) => router.push('/about'), ['/login', '/about']],
   ['replace', (router: Router) => router.replace('/about'), ['/about']],
   ['reset', (router: Router) => router.reset('/about'), ['/about']],
   ['back', (router: Router) => router.back(), ['/login']],
   ['popToTop', (router: Router) => router.popToTop(), ['/login']],
-  ['a screen closed natively', (router: Router) => router.dismiss(router.read()[1].key), ['/login']],
-  ['a guard', (router: Router) => router.preventDismiss(router.read()[1].key, () => {}), ['/login']],
-])('%s while a group change waits is applied to the new group', async (_, navigate, expected) => {
-  const { router, commits, paths, login } = await signedOut();
-  navigate(router);
-  await nextEvent();
+  ['the late report of an old screen', (router: Router, old: string) => router.dismiss(old), ['/login']],
+  ['a guard of an old screen', (router: Router, old: string) => router.preventDismiss(old, () => {}), ['/login']],
+])('%s while the first screen of the new group loads starts from the new group', async (_, navigate, expected) => {
+  const { router, paths, login, old } = await signedOut();
+  navigate(router, old);
+  assert.deepEqual(paths(), expected);
+  assert.throws(() => router.push('/inbox'), /Inactive screen group "member"/);
   login.calls[0].resolve();
   await settled();
   assert.deepEqual(paths(), expected);
-  assert.deepEqual(commits.at(-1), expected);
-  assert.throws(() => router.push('/inbox'), /Inactive screen group "member"/);
-  assert.equal(
-    router.read().every((screen: { entry: { component: unknown } }) => screen.entry.component),
-    true,
-  );
 });
 
-test('a screen that the user closes natively is gone at once while a group change waits', async () => {
-  const { router, commits } = await signedOut();
-  router.dismiss(router.read()[1].key);
-  assert.deepEqual(commits, [['/']]);
-});
-
-test('a push to a route of the closed group is refused while the group change waits', async () => {
-  const { router, paths, login } = await signedOut();
-  assert.throws(() => router.push('/inbox'), /Inactive screen group "member"/);
-  login.calls[0].resolve();
-  await settled();
-  assert.deepEqual(paths(), ['/login']);
-});
-
-test('a later navigation drops the one that waits on the new group, not the group change', async () => {
-  const { router, commits, login, help } = await signedOut();
-  router.push('/help');
-  await nextEvent();
-  router.push('/about');
-  login.calls[0].resolve();
-  help.calls[0].resolve();
-  await settled();
-  assert.deepEqual(commits, [['/login', '/about']]);
-});
-
-test('signing in again while the group change waits opens the first group anew', async () => {
-  const { commits, login } = await signedOut();
+test('signing in again while the guest screen loads opens the first group anew', async () => {
+  const { commits, paths, login } = await signedOut();
   setScreenGroup('member');
   login.calls[0].resolve();
   await settled();
-  assert.deepEqual(commits, [['/']]);
+  assert.deepEqual([commits, paths()], [[['/login'], ['/']], ['/']]);
 });
 
-test('a tab of the closed group does nothing, and a tab of the new group opens, while the group change waits', async () => {
-  const [login, plans] = [later('/login'), route('/plans', { component })];
+test('a group change with tabs shows the new tabs in the same call', async () => {
+  const login = later('/login');
   const bar = (id: string, entry: unknown) => tab(id, { title: id, icon: id, routes: [entry] });
   const { router, commits } = start([
     group('member', [tabs([bar('home', home), bar('mail', route('/mail', { component }))])]),
-    group('guest', [tabs([bar('login', login.entry), bar('plans', plans)])]),
+    group('guest', [tabs([bar('login', login.entry), bar('plans', route('/plans', { component }))])]),
   ]);
   setScreenGroup('member');
   commits.length = 0;
   setScreenGroup('guest');
-  await nextEvent();
-  router.switchTab('mail');
-  assert.deepEqual([router.layout().active, commits], ['home', []]);
+  assert.deepEqual([router.layout().active, commits], ['login', [['/login']]]);
   router.switchTab('plans');
-  await nextEvent();
+  assert.equal(router.layout().active, 'plans');
+  // The screen of a tab behind is filled as well.
+  const empty = router.layout().stacks[0].screens[0];
   login.calls[0].resolve();
   await settled();
+  const [filled] = router.layout().stacks[0].screens;
+  assert.deepEqual([filled !== empty, filled.key], [true, empty.key]);
   assert.equal(router.layout().active, 'plans');
-  assert.deepEqual(commits, [['/plans']]);
 });
 
 const offline = new Error('offline');
 const named = (path: string) => `The route "${path}" did not load: offline`;
 
-test('a group change is committed also when its first route does not load', async () => {
+const messages = (failures: Error[]) => failures.map(({ message }) => message);
+const throwing = () => {
+  throw offline;
+};
+
+test('the first screen of a group that does not load stays empty, and the next navigation asks again', async () => {
   const { router, commits, paths, login } = await signedOut();
   const failures = await uncaught(async () => login.calls[0].reject(offline));
   assert.deepEqual(
@@ -432,53 +426,65 @@ test('a group change is committed also when its first route does not load', asyn
   assert.deepEqual([paths(), commits], [['/login'], [['/login']]]);
   assert.equal(router.read()[0].entry.component, null);
 
-  // The next navigation asks for it again, and does not depend on the answer.
   const again = await uncaught(async () => {
     router.push('/about');
     login.calls[1].reject(offline);
   });
-  assert.deepEqual([paths(), again.map(({ message }) => message)], [['/login', '/about'], [named('/login')]]);
+  assert.deepEqual([paths(), messages(again)], [['/login', '/about'], [named('/login')]]);
   router.back();
   login.calls[2].resolve();
   await settled();
   assert.deepEqual([paths(), router.read()[0].entry.component], [['/login'], login.Component]);
 });
 
-test('a group change is committed also when its first loader throws at once', async () => {
-  const { commits } = start([
-    group('member', [home]),
-    group('guest', [
-      route('/login', {
-        lazy: () => {
-          throw offline;
-        },
-      }),
-    ]),
-  ]);
+test('a group change never throws for a loader that throws at once', async () => {
+  const { commits } = start([group('member', [home]), group('guest', [route('/login', { lazy: throwing })])]);
   setScreenGroup('member');
   commits.length = 0;
   const failures = await uncaught(async () => setScreenGroup('guest'));
-  assert.deepEqual(commits, [['/login']]);
-  assert.deepEqual(
-    failures.map(({ message }) => message),
-    [named('/login')],
-  );
+  assert.deepEqual([commits, messages(failures)], [[['/login']], [named('/login')]]);
 });
 
-test('a load that fails on the new group leaves the group change', async () => {
-  const { router, commits, login, help } = await signedOut();
+test('an empty screen that loads for itself and for a navigation gives one error', async () => {
+  const { router, commits, login } = await signedOut();
   const failures = await uncaught(async () => {
-    router.push('/help');
-    help.calls[0].reject(offline);
-    await settled();
-    assert.deepEqual(commits, []);
-    login.calls[0].resolve();
+    router.push('/login');
+    login.calls[0].reject(offline);
   });
-  assert.deepEqual(
-    failures.map(({ message }) => message),
-    [named('/help')],
-  );
-  assert.deepEqual(commits, [['/login']]);
+  assert.deepEqual([messages(failures), commits], [[named('/login')], [['/login']]]);
+});
+
+test('the first screen of a group that was left does not report its load', async () => {
+  const { login } = await signedOut();
+  setScreenGroup('member');
+  assert.deepEqual(await uncaught(async () => login.calls[0].reject(offline)), []);
+});
+
+// A chunk of a native app is evaluated in the call of the loader.
+test('a loader that throws at once is the same error as one that rejects: nothing is thrown at the caller', async () => {
+  const { router, commits } = start([home, route('/about', { lazy: throwing })]);
+  const failures = await uncaught(async () => {
+    router.push('/about');
+    await nextEvent();
+    router.replace('/about');
+  });
+  assert.deepEqual([commits, messages(failures)], [[], [named('/about'), named('/about')]]);
+
+  const first = createRouter([route('/', { lazy: throwing })]);
+  assert.deepEqual(messages(await uncaught(async () => assert.equal(first.read().length, 1))), [named('/')]);
+});
+
+test('a file that threw and gives a module without a component the next time still names the first cause', async () => {
+  let calls = 0;
+  const lazy = () => (calls++ ? {} : throwing());
+  const { router } = start([home, route('/about', { lazy: lazy as never })]);
+  const failures = await uncaught(async () => {
+    router.push('/about');
+    await nextEvent();
+    router.push('/about');
+  });
+  assert.equal(failures.length, 2);
+  assert.match(failures[1].message, /did not export a component.*An earlier load failed: offline/);
 });
 
 test('a first route that does not load is an error, and a navigation to one that loads works', async () => {
@@ -492,6 +498,132 @@ test('a first route that does not load is an error, and a navigation to one that
     first.calls[1].reject(offline);
   });
   assert.deepEqual([commits, again.length], [[['/', '/now']], 1]);
+});
+
+test('a group that is left while the router is not connected does not come back', async () => {
+  const inbox = later('/inbox');
+  const router = createRouter([group('guest', [home]), group('member', [inbox.entry])]);
+  const commits: string[][] = [];
+  const show = (screens: { route: { path: string } }[]) => commits.push(screens.map((s) => s.route.path));
+  setScreenGroup('guest');
+  const disconnect = router.connect(show);
+  setScreenGroup('member');
+  disconnect();
+  setScreenGroup('guest');
+  commits.length = 0;
+  disconnects.push(router.connect(show));
+  inbox.calls[0].resolve();
+  await settled();
+  assert.deepEqual([commits.at(-1), commits.flat().includes('/inbox')], [['/'], false]);
+});
+
+test('a navigation that waits when the router is disconnected and the group is left changes and reports nothing', async () => {
+  for (const answer of ['resolve', 'reject'] as const) {
+    const help = later('/help');
+    const router = createRouter([
+      group('member', [home, help.entry]),
+      group('guest', [route('/login', { component })]),
+    ]);
+    setScreenGroup('member');
+    const disconnect = router.connect(() => {});
+    router.push('/help');
+    disconnect();
+    setScreenGroup('guest');
+    assert.deepEqual(await uncaught(async () => help.calls[0][answer](offline)), []);
+    const commits: string[] = [];
+    disconnects.push(router.connect((screens: { route: { path: string } }[]) => commits.push(screens[0].route.path)));
+    assert.equal(commits.at(-1), '/login');
+  }
+});
+
+// As an app does it when the session has ended.
+test.each([
+  ['a promise', () => Promise.resolve({ default: component })],
+  ['its component', () => ({ default: component })],
+  ['an error', () => throwing()],
+  ['a rejected promise', () => Promise.reject(offline)],
+])('a loader that signs out and then gives %s does not bring the old group back', async (_, answer) => {
+  const expired = route('/expired', {
+    lazy: () => {
+      setScreenGroup('guest');
+      return answer();
+    },
+  });
+  const { router, commits, paths } = start([
+    group('member', [home, expired]),
+    group('guest', [route('/login', { component })]),
+  ]);
+  setScreenGroup('member');
+  commits.length = 0;
+  const failures = await uncaught(async () => router.push('/expired'));
+  assert.deepEqual([paths(), commits, failures], [['/login'], [['/login']], []]);
+});
+
+test('a first screen whose loader navigates is on the display with what it opened', async () => {
+  let router: Router;
+  const { commits, ...started } = start([
+    group('member', [home]),
+    group('guest', [
+      route('/login', {
+        lazy: () => {
+          router.push('/about');
+          return { default: component };
+        },
+      }),
+    ]),
+    route('/about', { component }),
+  ]);
+  router = started.router;
+  setScreenGroup('member');
+  setScreenGroup('guest');
+  await settled();
+  assert.deepEqual(
+    [started.paths(), commits.at(-1)],
+    [
+      ['/login', '/about'],
+      ['/login', '/about'],
+    ],
+  );
+  assert.equal(router.read()[0].entry.component, component);
+});
+
+test('the first screen is filled also when a navigation on it fails', async () => {
+  const [first, help] = [later('/'), later('/help')];
+  const { router, commits } = start([first.entry, help.entry]);
+  await nextEvent();
+  const failures = await uncaught(async () => {
+    router.push('/help');
+    help.calls[0].reject(offline);
+    await settled();
+    first.calls[0].resolve();
+  });
+  assert.deepEqual([messages(failures), commits], [[named('/help')], [['/']]]);
+});
+
+test('after a sign-out two loads that fail are two errors, and the guest screen stays', async () => {
+  const { router, commits, paths, login, help } = await signedOut();
+  const failures = await uncaught(async () => {
+    router.push('/help');
+    login.calls[0].reject(offline);
+    await settled();
+    help.calls[0].reject(offline);
+  });
+  assert.deepEqual([paths(), commits.flat().includes('/')], [['/login'], false]);
+  assert.deepEqual(messages(failures), [named('/login'), named('/help')]);
+});
+
+test('a loader that throws at once ends the navigation that waits', async () => {
+  const slow = later('/slow');
+  const { router, commits } = start([home, slow.entry, route('/bad', { lazy: throwing })]);
+  const failures = await uncaught(async () => {
+    router.push('/slow');
+    await nextEvent();
+    try {
+      router.push('/bad');
+    } catch {}
+    slow.calls[0].resolve();
+  });
+  assert.deepEqual([messages(failures), commits], [[named('/bad')], []]);
 });
 
 // What a native host asks before it mounts the app (first-mount.js in core).
@@ -534,6 +666,53 @@ test('a group that is chosen before the mount is the one whose first route is wa
   await settled();
   expect(mount).toHaveBeenCalledTimes(1);
   assert.equal(router.read()[0].route.path, '/login');
+});
+
+test('a group that is chosen before the mount does not wait for the first route of the other one', async () => {
+  const [inbox, login] = [later('/inbox'), later('/login')];
+  const router = createRouter([group('member', [inbox.entry]), group('guest', [login.entry])]);
+  setScreenGroup('member');
+  // Code that reads the history before the mount makes no difference.
+  router.read();
+  const mount = firstMount(router);
+  setScreenGroup('guest');
+  login.calls[0]?.resolve();
+  await settled();
+  login.calls[0].resolve();
+  await settled();
+  expect(mount).toHaveBeenCalledTimes(1);
+  const failures = await uncaught(async () => inbox.calls[0].reject(offline));
+  assert.deepEqual(failures, []);
+});
+
+test('a first route that the app reads and that does not load is one error before the mount', async () => {
+  const first = later('/start');
+  const router = createRouter([first.entry]);
+  router.read();
+  const mount = firstMount(router);
+  const failures = await uncaught(async () => first.calls[0].reject(offline));
+  assert.deepEqual(messages(failures), [named('/start')]);
+  expect(mount).not.toHaveBeenCalled();
+});
+
+test('signing out before the mount mounts the guests also when the old first route fails or signs out itself', async () => {
+  for (const how of ['fails', 'signs out']) {
+    const inbox = later('/inbox');
+    const member =
+      how === 'fails'
+        ? inbox.entry
+        : route('/inbox', { lazy: () => (setScreenGroup('guest'), Promise.reject(offline)) });
+    const router = createRouter([group('member', [member]), group('guest', [route('/login', { component })])]);
+    setScreenGroup('member');
+    let mount = vi.fn();
+    const failures = await uncaught(async () => {
+      mount = firstMount(router);
+      setScreenGroup('guest');
+      inbox.calls[0]?.reject(offline);
+    });
+    expect(mount).toHaveBeenCalledTimes(1);
+    assert.deepEqual([failures, router.read()[0].route.path], [[], '/login']);
+  }
 });
 
 test('a push before the mount does not hold the mount back', async () => {

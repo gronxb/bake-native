@@ -7,6 +7,8 @@
 // Core is 100% framework-agnostic (zero React or Octane imports). Renderer adapters subscribe to
 // `subscribeScreenGroup(listener)` to re-render immediately when `setScreenGroup(name)` is called.
 
+import { isComponentLike } from './route-component.js';
+
 const SCREEN_ID_RE = /^[a-z0-9][a-z0-9_-]*$/;
 const PARAM_SEG_RE = /^\$([A-Za-z_][A-Za-z0-9_]*)$/;
 const PARAM_KEY_RE = /^[A-Za-z0-9_.-]+$/;
@@ -39,17 +41,12 @@ let registeredGroupNamesCache = null;
 /** Runtime group override set by `setScreenGroup(...)` after launch (`undefined` until called). */
 let runtimeGroupOverride;
 const groupListeners = new Set();
+let groupChanges = 0;
 
 let resolved;
 
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
-}
-
-function isComponentLike(v) {
-  if (typeof v === 'function') return true;
-  if (v && typeof v === 'object' && typeof v.$$typeof === 'symbol') return true;
-  return false;
 }
 
 export function isBakePreview() {
@@ -580,34 +577,6 @@ function syncRegisteredGlobal() {
   };
 }
 
-/**
- * The component of a route entry when it is there: given, loaded before, or by a loader that answers at once
- * (a native chunk). Otherwise the promise of it. A load that failed is not kept: the next call asks again.
- */
-export function resolveRouteComponent(entry) {
-  if (!entry) return null;
-  if (entry.component) return entry.component;
-  if (entry.loading) return entry.loading;
-  const loader = entry.__bnLoad || entry.lazy;
-  if (typeof loader !== 'function') return null;
-  const loaded = loader();
-  if (typeof loaded?.then !== 'function') return (entry.component = componentOf(entry, loaded));
-  const done = () => (entry.loading = undefined);
-  entry.loading = Promise.resolve(loaded).then((module) => (entry.component = componentOf(entry, module)));
-  entry.loading.then(done, done);
-  return entry.loading;
-}
-
-function componentOf(entry, loaded) {
-  if (isComponentLike(loaded)) return loaded;
-  if (loaded && typeof loaded === 'object') {
-    const named = [loaded[entry.__bnExport], loaded.default, loaded.App, ...Object.values(loaded)];
-    const found = named.find(isComponentLike);
-    if (found) return found;
-  }
-  throw new Error(`route(${JSON.stringify(entry.path)}): lazy route chunk did not export a component`);
-}
-
 /** Internal launch registration shared by router bindings. */
 export function __configureScreenRouter(options) {
   registered.clear();
@@ -996,6 +965,9 @@ function currentDefaultScreen() {
   return DEFAULT_SCREEN;
 }
 
+/** How often `setScreenGroup` was called: tells a group that was left and chosen again from one that was never left. */
+export const screenGroupChanges = () => groupChanges;
+
 /**
  * Subscribe to runtime `setScreenGroup(...)` transitions. Framework-agnostic pub/sub used by
  * `@bake-native/react`, `@bake-native/octane`, or custom renderers to re-render immediately.
@@ -1062,6 +1034,7 @@ export function setScreenGroup(name) {
 
   const nextGroup = normalized ?? registeredDefaultGroup ?? registeredGroups.keys().next().value ?? null;
   runtimeGroupOverride = nextGroup;
+  groupChanges++;
   resolved = undefined;
   for (const listener of Array.from(groupListeners)) {
     listener(nextGroup);

@@ -26,14 +26,20 @@ export function createFirstMount(mount) {
     // Taken out: another root does not wait for it.
     load = handedOver ?? load;
     handedOver = undefined;
-    const wait = load?.();
+    // The last start owns the mount. An older one mounts and reports nothing.
     const own = ++turn;
+    const wait = load?.();
     if (report) report.waitsFor = wait?.what;
     if (!wait) {
       state = 'mounted';
       return mount();
     }
-    const done = wait.ready.then(() => own === turn && start());
+    const done = wait.ready.then(
+      () => own === turn && start(),
+      (error) => {
+        if (own === turn) throw error;
+      },
+    );
     if (report) done.catch((error) => (report.error = error));
   }
 

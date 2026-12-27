@@ -45,7 +45,7 @@ export function firstMountCases(load: () => Promise<Renderer>, First: unknown, S
   });
 
   /** A host that shows the baked text `First baked`, with one runtime of its own. */
-  async function start() {
+  async function start({ dev = false } = {}) {
     vi.resetModules();
     const bn: any = createMockHost();
     const box = bn.create(TAG_ID.View);
@@ -55,7 +55,7 @@ export function firstMountCases(load: () => Promise<Renderer>, First: unknown, S
     bn.insert(bn.root(), box, null);
     const node = (h: any, children: unknown[]) => ({ kind: h.kind, customType: 0, h, text: h.text, children });
     bn.takeHydrationTree = () => ({ children: [node(box, [node(text, [])])] });
-    for (const [flag, value] of Object.entries({ ...buildFlags(), __BAKE_DEV__: false })) vi.stubGlobal(flag, value);
+    for (const [flag, value] of Object.entries({ ...buildFlags(), __BAKE_DEV__: dev })) vi.stubGlobal(flag, value);
     vi.stubGlobal('__bn', bn);
     vi.stubGlobal('__bakeInitialProps', undefined);
     const { mount } = await load();
@@ -178,5 +178,65 @@ export function firstMountCases(load: () => Promise<Renderer>, First: unknown, S
     host.mount(Second);
     expect(host.texts()).toEqual(['Second app']);
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  test('a root that lost its place to another one is not mounted later, and its end leaves the other one', async () => {
+    const host = await start();
+    const wait = deferred();
+    let ready = false;
+    host.beforeFirstMount(() => (ready ? undefined : { what: 'It', ready: wait.ready }));
+    host.mount(First);
+    const first = host.root();
+    host.mount(Second);
+    ready = true;
+    wait.resolve();
+    expect(await uncaught(turn as () => Promise<void>)).toEqual([]);
+    expect(host.texts()).toEqual(['Second app']);
+    first.dispose();
+    expect(host.texts()).toEqual(['Second app']);
+  });
+
+  test('an update that waits for the same promise gives one error when it fails', async () => {
+    const host = await start();
+    const broken = deferred();
+    host.beforeFirstMount(() => ({ what: 'It', ready: broken.ready }));
+    host.mount(First);
+    host.root().rerender(Second);
+    const offline = new Error('offline');
+    expect(await uncaught(() => broken.reject(offline))).toEqual([offline]);
+  });
+
+  test('a load that fails after the root has ended is no error', async () => {
+    const host = await start();
+    const broken = deferred();
+    host.beforeFirstMount(() => ({ what: 'It', ready: broken.ready }));
+    host.mount(First);
+    host.root().dispose();
+    expect(await uncaught(() => broken.reject(new Error('offline')))).toEqual([]);
+  });
+
+  test('an update that throws while it asks ends the older wait', async () => {
+    const host = await start();
+    const wait = deferred();
+    let ask: () => unknown = () => ({ what: 'It', ready: wait.ready });
+    host.beforeFirstMount((() => ask()) as never);
+    host.mount(First);
+    ask = () => {
+      throw new Error('broken');
+    };
+    expect(() => host.root().rerender(Second)).toThrow('broken');
+    ask = () => undefined;
+    wait.resolve();
+    await turn();
+    expect(host.texts()).toEqual(['First baked']);
+  });
+
+  test('bake dev mounts again in the turn in which the waiting root has ended', async () => {
+    const host = await start({ dev: true });
+    host.beforeFirstMount(() => ({ what: 'It', ready: deferred().ready }));
+    host.mount(First);
+    host.root().dispose();
+    host.mount(Second);
+    expect(host.texts()).toEqual(['Second app']);
   });
 }
