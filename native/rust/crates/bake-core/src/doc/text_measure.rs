@@ -2,6 +2,7 @@ use super::letter_spacing::spaced_size;
 use super::measurement::Measurement;
 use super::text_breaks::{split_hard_breaks, strip_trailing_hard_breaks_for_ws};
 use super::*;
+use crate::layout::is_min_content_wide;
 use crate::text_extras::inherited_font_synthesis;
 use std::cell::RefCell;
 
@@ -374,7 +375,8 @@ pub(super) fn widest_token(mut tokens: Vec<&str>, measure: &mut impl FnMut(&str,
 
 impl<H: NativeHostConfig> Doc<H> {
     // A left/top positioned leaf that fits inside its containing block cannot
-    // move siblings or grow scroll overflow. Only its shrink-to-fit width changes.
+    // move siblings or grow scroll overflow. Only its shrink-to-fit width changes,
+    // which is the one of its whole text and not that of `min-content`.
     pub(super) unsafe fn absolute_text_width(&mut self, node: *mut Node) -> Option<f32> {
         let n = &*node;
         let c = &n.computed;
@@ -389,6 +391,7 @@ impl<H: NativeHostConfig> Doc<H> {
             || c.number_of_lines != 0 || c.inherited.letter_spacing != 0. || c.inherited.direction != 0
             || n.shared_line_limit.is_some() || self.overlays.is_open(node)
             || n.css_computed.as_ref().is_some_and(|s| !s.c1.anchor_name.is_empty() || s.c1.anchors.is_some())
+            || is_min_content_wide(n.css_computed.as_deref())
         {
             return None;
         }
