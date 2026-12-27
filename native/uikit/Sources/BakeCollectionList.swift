@@ -562,6 +562,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let target = metrics.setEdges(edges, box: bounds.size, currentScrollOffset: current, onItsWay: appScroll.isMoving)
     listLayout.invalidateLayout()
     commitChanged = true
+    if hasPerformedInitialLoad {
+      // PLANTED: every row is bound again.
+      cells.forgetRows()
+      scheduleReload()
+    }
     guard configuredItemCount > 0 else { return }
     // Until then the cells are those of the old edges, which can be more than there is room for.
     slotNeed.waitsForLayout = true
