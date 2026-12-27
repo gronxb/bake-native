@@ -50,6 +50,8 @@ internal object NativeCalls {
     var onNodeEvent: ((node: Long, type: String, number: Double) -> Unit)? = null
     /** Type and payload of every event of a node, in order. */
     val nodeEvents = mutableListOf<Pair<String, Any?>>()
+    /** Whether the root wraps its content, each time the host said so. */
+    val wrapsContent = mutableListOf<Boolean>()
     /** The root and what the user does with it, for every trim that was asked for, in order. */
     val trims = mutableListOf<Pair<Long, Int>>()
     /** The roots whose document was given back, in order. */
@@ -77,6 +79,7 @@ internal object NativeCalls {
         nestedNodeEvents.clear()
         onNodeEvent = null
         nodeEvents.clear()
+        wrapsContent.clear()
         trims.clear()
         freed.clear()
         heldRoot = 0L
@@ -160,6 +163,11 @@ class ShadowNativeRoot : ShadowViewGroup() {
     ): Boolean {
         NativeCalls.keyboard.add(height)
         return false
+    }
+
+    @Implementation
+    fun nativeSetWrapsContent(handle: Long, wraps: Boolean) {
+        NativeCalls.wrapsContent += wraps
     }
 
     @Implementation
