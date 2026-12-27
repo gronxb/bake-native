@@ -17,7 +17,11 @@ function read(answers: Record<string, string>) {
 }
 
 test('overflow is what the core answers', () => {
-  expect(read({ overflow: 'hidden auto', overflowX: 'hidden', overflowY: 'auto' })).toEqual(['hidden auto', 'hidden', 'auto']);
+  expect(read({ overflow: 'hidden auto', overflowX: 'hidden', overflowY: 'auto' })).toEqual([
+    'hidden auto',
+    'hidden',
+    'auto',
+  ]);
 });
 
 test('overflow that the core does not answer is empty, not visible', () => {
