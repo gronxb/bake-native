@@ -477,7 +477,8 @@ impl AppFontRegistry {
         if text.is_empty() {
             return Some((0.0, line_h));
         }
-        let (width, lines) = crate::host::measure_lines(text, max_w, max_lines, word_break, |s| {
+        let scale = bake_text::TextSystem::device_scale();
+        let (width, lines) = crate::host::measure_lines(text, max_w, max_lines, word_break, scale, |s| {
             // A face that did not load gives no width: the caller then measures the default font.
             self.measure_line_width(s, families, default_font, font_size, weight, italic, font_variant_numeric)
         })?;

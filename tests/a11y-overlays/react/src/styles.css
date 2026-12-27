@@ -33,10 +33,10 @@
 .stack-action { align-items: center; justify-content: center; padding: 4px 10px; border: 1px solid #888; border-radius: 6px; background-color: white; }
 .stack-action:focus { background-color: #42e58b; }
 .clip-menu-row { display: flex; flex-direction: row; align-items: center; gap: 8px; }
-.clip-menu-host { position: relative; overflow: hidden; width: 200px; height: 36px; background: #f2f2f7; }
+.clip-menu-host { position: relative; overflow: hidden; z-index: 1; transform: translateX(0px); width: 200px; height: 36px; background: #f2f2f7; }
 .clip-menu-card { position: fixed; top: 140px; left: 24px; width: 220px; height: 112px; padding: 8px; gap: 8px; background: #16a34a; border: 1px solid #14532d; }
 .clip-menu-btn { padding: 10px 12px; background: #ffffff; border-radius: 6px; }
 .clip-upper-chip { position: fixed; right: 16px; bottom: 24px; padding: 8px 12px; background: #ffffff; border: 1px solid #888; border-radius: 6px; }
-@supports (-bake-native: true) {
-  .clip-menu-host { z-index: 1; transform: translateX(0px); }
-}
+.fade-host { opacity: 0.4; }
+.fade-card { position: fixed; top: 140px; left: 24px; width: 120px; height: 80px; background: #164c90; }
+.fade-same { left: auto; right: 24px; }

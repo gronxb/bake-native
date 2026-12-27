@@ -40,6 +40,15 @@ typedef struct BakeStickyOffset {
 BakeStickyOffset bake_native_sticky_offset(BakeStickyConstraint constraint, float scroll_x,
                                            float scroll_y, float width, float height);
 
+typedef struct BakeDecorationLines {
+  int32_t underline_top, line_through_top, thickness;
+} BakeDecorationLines;
+
+/* Where the lines of `text-decoration` go for one line of text, in whole device px, y down. `baseline`, `font_size`
+ * and `ascent` are device px, `ascent` the one that placed the baseline. `underline_offset` is CSS px, NAN for auto. */
+BakeDecorationLines bake_native_decoration_lines(float baseline, float font_size, float ascent, float underline_offset,
+                                     float scale);
+
 typedef struct BakeHostSize {
   float width, height;
 } BakeHostSize;
@@ -204,6 +213,7 @@ typedef struct BakeCHostVTable {
   void (*list_scroll_to)(void *, void *, float offset, uint8_t animated);
   void (*set_handlers)(void *, void *, uint64_t node_id, uint32_t mask);
   void (*set_a11y)(void *, void *, const BakeResolvedA11y *);
+  /* 0 blur, 1 focus, 2 focus with the keyboard left closed, 3 focused already, open the keyboard. Treat every other value as 1. */
   void (*set_focus)(void *, void *, uint8_t focused);
   void (*on_commit_end)(void *);
   BakeHostSize (*measure_text)(void *, const BakeTextMeasureReq *);
@@ -395,6 +405,8 @@ void     bake_native_doc_set_font_scale(BakeNativeDoc *doc, float font_scale);
 void     bake_native_doc_commit_current(BakeNativeDoc *doc, bake_commit_stats *out);
 uint32_t bake_native_doc_drain_release_queue(BakeNativeDoc *doc);
 void     bake_native_doc_set_external_chrome(BakeNativeDoc *doc, uint8_t external_header, uint8_t external_tabbar);
+/* Whether the host makes the root as high as bake_native_node_content_height. */
+void     bake_native_doc_set_wraps_content(BakeNativeDoc *doc, uint8_t wraps);
 int      bake_native_doc_set_stylesheet(BakeNativeDoc *doc, const char *key, size_t key_len,
                                  const char *css, size_t css_len);
 void     bake_native_doc_note_key_down(BakeNativeDoc *doc, uint8_t shortcut);
@@ -426,6 +438,20 @@ bake_node *bake_native_doc_hit_test(const BakeNativeDoc *doc, float x, float y);
 uint8_t  bake_native_doc_has_active_motion(const BakeNativeDoc *doc);
 uint8_t  bake_native_doc_take_layout_report(BakeNativeDoc *doc);
 uint32_t bake_native_doc_root_bg_argb(const BakeNativeDoc *doc);
+/* The Canvas color of the document's color-scheme, always opaque: what the window paints behind a page
+   without a color of its own (page_argb 0). */
+uint32_t bake_native_doc_canvas_argb(const BakeNativeDoc *doc);
+/* Whether text over the top of page (null: the document root), and text in a bar over it, needs
+   light colors. bar_argb is the bar's own background, 0 when the page shows through. window_argb is
+   an opaque color the host app painted the window with, 0 for the canvas: it shows where the page has no color.
+   page_argb: the opaque color that paints the page (html's and body's counts), 0 when it is not one color. */
+typedef struct { bool page_is_dark; bool bar_is_dark; uint32_t page_argb; } bake_page_look;
+bake_page_look bake_native_doc_page_look(const BakeNativeDoc *doc, const bake_node *page, uint32_t bar_argb, uint32_t window_argb);
+/* A number of this document that changes when an answer of bake_native_doc_page_look may have.
+   Valid until the document is freed: read it instead of asking again. */
+const uint64_t *bake_native_doc_page_look_version(const BakeNativeDoc *doc);
+/* The host shows this page on a screen of its own, so it no longer answers for the page under it. */
+void     bake_native_node_set_on_own_screen(bake_node *page);
 uint8_t  bake_native_doc_root_scroll_locked(const BakeNativeDoc *doc);
 uint32_t bake_native_doc_overlay_backdrop_argb(const BakeNativeDoc *doc);
 void    *bake_native_doc_top_overlay_view(const BakeNativeDoc *doc);
