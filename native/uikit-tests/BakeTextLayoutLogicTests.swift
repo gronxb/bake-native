@@ -168,6 +168,7 @@ final class BakeTextLayoutLogicTests: XCTestCase {
   func testOverflowingSingleLinePaintsFromStartUnlessClipped() {
     let label = BakeText(frame: CGRect(x: 0, y: 0, width: 36, height: 24))
     var meta = bake_text_meta()
+    meta.argb = 0xFF00_0000
     meta.font_size = 14
     meta.weight = 500
     meta.line_height = 24
