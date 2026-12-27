@@ -283,6 +283,11 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" module-registration
+      - name: 'EXPECTED RED: EmptyStackBarTests, 3 of 20'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" new-list-red-5
       - name: 'Expected exit 0: bake package ios of examples/norrow, with the module in Norrow.swift'
         if: ${{ !cancelled() }}
         timeout-minutes: 45

@@ -1175,5 +1175,41 @@
       "ModuleRegistrationTests/testRegisteredInstanceHandlesSyncAndAsyncCallsAndRejectsBadArguments": "passed",
       "ModuleRegistrationTests/testASecondRegistrationReplacesTheFirst": "passed"
     }
+  },
+  "new-list-red-5": {
+    "commit": "a99129e75cffec88dcf404397d7d24d3feb69a13",
+    "rust": true,
+    "only": ["EmptyStackBarTests"],
+    "expected": {
+      "EmptyStackBarTests/testStackPageWithoutHeaderHasNoBarAndStartsAtTheTop": "passed",
+      "EmptyStackBarTests/testBarComesWithTheHeaderOfThePushedPageAndGoesWithIt": "passed",
+      "EmptyStackBarTests/testPageWithoutHeaderOverOneWithHeaderHasNoBar": "passed",
+      "EmptyStackBarTests/testStackInAnOffsetSmallerRootHasNoEmptyBar": "passed",
+      "EmptyStackBarTests/testPageThatRisesStartsWhereItsBarEnds": "passed",
+      "EmptyStackBarTests/testPageThatComesBackWithItsBarStartsWhereTheBarEnds": "passed",
+      "EmptyStackBarTests/testOnlyAPageUnderTheBarIsLaidOutOnceMore": "passed",
+      "EmptyStackBarTests/testHostControllerKeepsTheBarStateTheHostGaveIt": "passed",
+      "EmptyStackBarTests/testTheHostGetsItsBarBackWhenSeveralPagesLeave": "passed",
+      "EmptyStackBarTests/testPageTakesTintAndLargeTitlesFromTheHostAndNotFromThePageBelow": "passed",
+      "EmptyStackBarTests/testAPageWithoutAHeaderHasTheHostsTintAgainOnlyWhenARedPageOverItLeaves": "passed",
+      "EmptyStackBarTests/testAPageHasItsBarAgainWhenASwipeBackToTheHostIsGivenUp": "passed",
+      "EmptyStackBarTests/testAHostThatOptedInHasWhiteButtonsOverAPushedDarkPage": "passed",
+      "EmptyStackBarTests/testAPushedPageKeepsItsTintWhenTheRootUnderItLeavesTheWindow": "passed",
+      "EmptyStackBarTests/testTheHostsPageHasItsOwnBarWhenARootWithAHeaderLeavesUnderAPage": {
+        "must": [531, 532, 533, 533],
+        "may": [531, 532, 533]
+      },
+      "EmptyStackBarTests/testTheNextPageHasTheHostsBarWhenTheHostSetsANewList": {
+        "must": [578, 579, 580],
+        "may": [578, 579, 580]
+      },
+      "EmptyStackBarTests/testAHostPageInThePlaceOfOursHasTheHostsValuesAndNeverLosesItsBar": {
+        "must": [600, 600, 601, 601, 601, 602, 602],
+        "may": [600, 601, 602]
+      },
+      "EmptyStackBarTests/testAPageOfTheHostOverOursLeavesTheBarAlone": "passed",
+      "EmptyStackBarTests/testTheWhiteButtonsOfADarkRootStayWithIt": "passed",
+      "EmptyStackBarTests/testTheHostGetsItsTintAndTitlesBackWhenSeveralPagesLeave": "passed"
+    }
   }
 }
