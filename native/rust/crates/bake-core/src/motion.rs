@@ -475,15 +475,16 @@ impl MotionEngine {
                             | MotionProp::Rotate
                     )
             })
-            || self.has_active_keyframe_transform(node)
-    }
-
-    pub(crate) fn has_active_keyframe_transform(&self, node: *mut Node) -> bool {
-        self.animations.iter().any(|a| a.node == node && a.frames.iter().any(|f| f.transform.is_some()))
+            || self
+                .animations
+                .iter()
+                .any(|a| a.node == node && a.frames.iter().any(|f| f.transform.is_some()))
     }
 
     pub(crate) fn has_active_keyframe_opacity(&self, node: *mut Node) -> bool {
-        self.animations.iter().any(|a| a.node == node && a.frames.iter().any(|f| f.opacity.is_some()))
+        self.animations
+            .iter()
+            .any(|a| a.node == node && a.frames.iter().any(|f| f.opacity.is_some()))
     }
 
     pub(crate) fn is_opacity_animated(&self, node: *mut Node) -> bool {
