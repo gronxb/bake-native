@@ -12,9 +12,9 @@ final class PriceWidthTests: XCTestCase {
   private let word = "$121.42"
 
   func testWhichWidthAPriceHas() throws {
-    for weight in [600, 400] {
+    for (family, weight) in [("system-ui", 600), ("system-ui", 400), ("Times", 600)] {
       for (size, line) in [(29.12, 14), (29.12, 40)] {
-        let font = "font-size: \(size)px; line-height: \(line)px; font-weight: \(weight); text-align: right;"
+        let font = "font-family: \(family); font-size: \(size)px; line-height: \(line)px; font-weight: \(weight); text-align: right;"
         // Without a width the box is as wide as the core takes the word to be.
         try show("own width", font)
         for width in [96, 98, 200] {
@@ -47,6 +47,7 @@ final class PriceWidthTests: XCTestCase {
     let sheet = "body { margin: 0 } .box { position: absolute; left: 20px; top: 20px; color: black; \(css) }"
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, sheet, sheet.utf8.count), 0)
     _ = bake_native_doc_commit(doc, 240, 200)
+    root.host.applyEffects(doc: try XCTUnwrap(root.doc))
     let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText)
     let meta = try XCTUnwrap(label.lastMeta)
 
@@ -72,6 +73,8 @@ final class PriceWidthTests: XCTestCase {
     print("PRICEWIDTH label width \(CTLineGetTypographicBounds(shaped.line, nil, nil, nil)),",
       "first line \(first) of \(length) units, scale \(label.textScale), weight \(meta.weight), size \(meta.font_size),",
       "line-height \(meta.line_height), max lines \(meta.max_lines), align \(meta.text_align)")
+    let own = label.makeCoreTextAttributedString(word, meta: meta, fallbackFont: drawing, baseAttrs: [.font: drawing]).attr
+    print("PRICEWIDTH label draws \(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(own), nil, nil, nil)) wide")
     print("PRICEWIDTH label font \(describe(drawing))")
     print("PRICEWIDTH second view \(label.overflowTextView?.frame.debugDescription ?? "none")")
     print("PRICEWIDTH rows with ink \(try inkRows(label))")
