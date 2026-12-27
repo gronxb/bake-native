@@ -1,5 +1,8 @@
 package com.bakenative
 
+import kotlin.math.abs
+import kotlin.math.max
+
 /** One coalesced commit. Invalid commands never overwrite an earlier valid command. */
 internal class BakeListUpdates {
     val unbinds = ArrayList<Int>()
@@ -32,7 +35,31 @@ internal class BakeListUpdates {
 
     /** The heights of the slots are read with the other parts, and not before them. */
     var measures = false
-    val hasOtherParts: Boolean get() = hasFrame || hasEdges || hasFlags || hasConfig
+    val hasOtherParts: Boolean get() = hasFrame || hasEdges || hasFlags || hasConfig || hasOffset || indexSeq > 0
+
+    /** Where the app scrolls to without an animation: a row or one of `LIST_GOAL_*`. An animation starts after the commit. */
+    fun wish(isNewIndex: Boolean): Int = when {
+        hasOffset && !animateOffset && x.isFinite() && y.isFinite() -> LIST_GOAL_OFFSET
+        isNewIndex && !animateIndex -> index
+        else -> LIST_GOAL_NONE
+    }
+
+    /**
+     * How many parts can move the end of the content. One alone finds everything else as it stays, so each part limits the
+     * offset, lays out and reports by itself. Of several only all together may. Another place on the page moves no end.
+     */
+    fun parts(frame: BakeListFrame, metrics: BakeListMetrics, rowsCome: Boolean): Int {
+        var parts = 0
+        if (hasFrame && (frame.width != right - left || frame.height != bottom - top)) parts++
+        if (hasEdges && edges != frame.edges) parts++
+        if (hasFlags && flags != metrics.flags) parts++
+        if (rowsCome) parts++
+        val sameRows = rowsCome || max(0, count) == metrics.itemCount
+        val sameItems = horizontal == frame.horizontal && abs(metrics.defaultItemExtentDp - extent) <= 0.01f
+        if (hasConfig && !(sameRows && sameItems)) parts++
+        if (measures && rows == null && metrics.dynamicHeight) parts++
+        return parts
+    }
 
     fun frame(l: Int, t: Int, r: Int, b: Int) {
         hasFrame = true
@@ -129,8 +156,10 @@ internal class BakeListPendingState {
         return true
     }
 
+    fun isNewIndex(seq: Int): Boolean = seq > 0 && seq != lastIndex
+
     fun acceptIndex(seq: Int): Boolean {
-        if (seq <= 0 || seq == lastIndex) return false
+        if (!isNewIndex(seq)) return false
         lastIndex = seq
         return true
     }

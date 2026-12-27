@@ -33,7 +33,7 @@ internal class BakeListFrame(private val density: Float) : BakeListBox {
         x < px(edges.borderLeft) || y < px(edges.borderTop) ||
             x >= width - px(edges.borderRight) || y >= height - px(edges.borderBottom)
 
-    fun isAt(l: Int, t: Int, r: Int, b: Int): Boolean = left == l && top == t && right == r && bottom == b
+    private fun isAt(l: Int, t: Int, r: Int, b: Int): Boolean = left == l && top == t && right == r && bottom == b
 
     /** Whether that is another box than before. */
     fun set(l: Int, t: Int, r: Int, b: Int): Boolean {

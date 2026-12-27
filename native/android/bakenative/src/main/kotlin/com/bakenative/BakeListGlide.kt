@@ -36,12 +36,20 @@ internal class BakeListGlide(private val metrics: BakeListMetrics, private val l
 
     /** [request] is a row, [LIST_GOAL_END] or [LIST_GOAL_OFFSET], and [targetDp] is where that is now. */
     fun start(request: Int, targetDp: Float, animated: Boolean) {
-        val next = BakeListGoalRule.core.start(request, metrics.stickyToBottom, targetDp, metrics.maxScrollDp())
-        // A `stickyToBottom` list goes with its end by itself.
-        goal = if (next == LIST_GOAL_PINNED) LIST_GOAL_NONE else next
+        aim(request, targetDp)
         animations = if (animated) MOST_ANIMATIONS else 0
         go(targetDp)
     }
+
+    /** The same, and the list goes there by itself. Call [arrived] when it has. */
+    fun aim(request: Int, targetDp: Float) {
+        val next = BakeListGoalRule.core.start(request, metrics.stickyToBottom, targetDp, metrics.maxScrollDp())
+        // A `stickyToBottom` list goes with its end by itself.
+        goal = if (next == LIST_GOAL_PINNED) LIST_GOAL_NONE else next
+        animations = 0
+    }
+
+    fun arrived() = endIfOver()
 
     fun stop() {
         goal = LIST_GOAL_NONE

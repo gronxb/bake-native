@@ -1,5 +1,7 @@
 package com.bakenative
 
+import java.util.BitSet
+
 /**
  * Which slot shows which row, and who hears of it. A view asks for a slot when it gets a row, and the core and
  * JavaScript are told. It knows no view: [attach] puts a slot into one, and [isOffscreen] says that one is not laid out.
@@ -12,6 +14,9 @@ internal class BakeListBinder<S : Any, H : BakeSlotOwner>(
     private val attach: (S, H) -> Unit,
     private val isOffscreen: (H) -> Boolean,
 ) {
+    /** The slots that lost their rows while the parts of a commit came in. */
+    private val waiting = BitSet()
+
     /** JavaScript draws a row in a slot, and hears that a slot shows none. */
     var onBind: ((slotIndex: Int, row: Int) -> Unit)? = null
     var onUnbind: ((slotIndex: Int) -> Unit)? = null
@@ -68,8 +73,19 @@ internal class BakeListBinder<S : Any, H : BakeSlotOwner>(
     }
 
     private fun unbound(index: Int) {
+        if (metrics.inCommit) return waiting.set(index)
         reports.unbound(index)
         onUnbind?.invoke(index)
+    }
+
+    /** The commit is closed: the core and JavaScript hear once of each slot that lost its row in it. */
+    fun tellUnbound() {
+        var index = waiting.nextSetBit(0)
+        while (index >= 0) {
+            waiting.clear(index)
+            unbound(index)
+            index = waiting.nextSetBit(index + 1)
+        }
     }
 
     /** Tells the core again where each slot is. */

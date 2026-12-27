@@ -54,6 +54,9 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         override fun animateBy(distanceDp: Float) = this@BakeRecyclerList.animateBy(distanceDp)
     })
     private var settlePosted = false
+
+    /** The layouts of a commit run. What the list says about its place waits for the last one. */
+    private var isSettling = false
     private val settle = Runnable {
         settlePosted = false
         glide.settle()
@@ -164,6 +167,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private fun takeEdges(edges: BakeListEdges, offsetDp: Float) {
         metrics.currentScrollOffsetDp = offsetDp
         frame.edges.set(edges)
+        metrics.portChanged()
     }
 
     /** The rows go to their new places. */
@@ -324,9 +328,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     /** [request] is a row or one of `LIST_GOAL_*`, and [requested] is its offset. */
     private fun scrollAlong(request: Int, requested: Float, animated: Boolean) {
         if (!requested.isFinite()) return
-        glide.stop()
         // An animation takes the place of a fling. A jump would only move the list under it.
-        if (!animated && scrollState == SCROLL_STATE_SETTLING) super.stopScroll()
+        if (animated) glide.stop() else endScroll()
         val currentDp = liveOffset()
         val target = metrics.onProgrammaticScroll(requested)
         val moves = frame.px(target - currentDp) != 0
@@ -339,6 +342,12 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             motion.appRests()
         }
         glide.start(request, target, animates)
+    }
+
+    /** The scroll of the app before this one is over, and a fling. */
+    private fun endScroll() {
+        glide.stop()
+        if (scrollState == SCROLL_STATE_SETTLING) super.stopScroll()
     }
 
     private fun animateBy(distanceDp: Float) {
@@ -392,9 +401,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         metrics.currentScrollOffsetDp = targetDp
         motion.byItself {
             scrollToOffsetInternal(targetDp)
-            if (hasViewport && !isComputingLayout) {
-                layoutSelfNow()
-            }
+            if (hasViewport && !isComputingLayout) layoutSelfNow()
         }
         syncCoreGeometry(emitJsScroll = true)
     }
@@ -424,9 +431,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
         motion.byItself {
             scrollToOffsetInternal(targetScrollDp)
-            if (!isComputingLayout) {
-                layoutSelfNow()
-            }
+            if (!isComputingLayout) layoutSelfNow()
         }
         // A fling goes on by what is left of it, an animated scroll to its goal.
         glide.apply(rows)
@@ -463,12 +468,15 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         var resized = false
         var initialized = false
         val rowsCome = batch.rows.let { it != null && pending.isNewRows(it.seq) }
-        val measures = batch.measures && batch.rows == null
-        val several = !metrics.inCommit && partsOf(batch, rowsCome, measures) > 1
+        var wish = batch.wish(pending.isNewIndex(batch.indexSeq))
+        val parts = batch.parts(frame, metrics, rowsCome)
+        // They go between `openCommit` and `closeCommit`, where the list only takes them in, and then `settleCommit`.
+        val several = !metrics.inCommit && parts > 0 && (parts > 1 || wish != LIST_GOAL_NONE)
+        if (several && wish != LIST_GOAL_NONE) endScroll()
         val before = liveOffset()
+        var follows = false
         if (several) metrics.openCommit(before)
         try {
-            if (measures && !several) measureSlots(initial = false)
             if (batch.hasFrame) {
                 updateFrame(batch.left, batch.top, batch.right, batch.bottom) { moved, sizeChanged, bottom ->
                     changed = moved
@@ -477,18 +485,27 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                 }
             }
             if (batch.hasEdges) setListEdges(batch.edges)
-            if (measures && several) measureSlots(initial = false)
+            if (batch.measures && batch.rows == null) measureSlots(initial = false)
             if (batch.hasFlags) setListFlags(batch.flags)
             batch.rows?.let { applyRows(it, if (batch.hasConfig) max(0, batch.count) else it.countAfter(configuredItemCount)) }
             if (batch.hasConfig) setListConfig(batch.count, batch.extent, batch.horizontal)
         } finally {
-            if (several) metrics.closeCommit()
+            if (several) {
+                follows = metrics.closeCommit(wish, if (horizontal) batch.x else batch.y)
+                binder.tellUnbound()
+            }
         }
-        if (several) settleCommit(before, rowsCome)
+        // A list without rows has no row to go to.
+        if (wish != LIST_GOAL_OFFSET && configuredItemCount <= 0) wish = LIST_GOAL_NONE
+        if (several) settleCommit(before, rowsCome, follows, wish)
         batch.items?.let(::applyItems)
         if (batch.hasFrame && !batch.laidOut) applyFrameLayoutAfterMetrics(changed, resized, initialized)
-        if (batch.hasOffset) scrollToDp(batch.x, batch.y, batch.animateOffset)
-        if (batch.indexSeq > 0) applyScrollToIndex(batch.indexSeq, batch.index, batch.animateIndex)
+        if (several && wish != LIST_GOAL_NONE) {
+            pending.acceptIndex(batch.indexSeq)
+        } else {
+            if (batch.hasOffset) scrollToDp(batch.x, batch.y, batch.animateOffset)
+            if (batch.indexSeq > 0) applyScrollToIndex(batch.indexSeq, batch.index, batch.animateIndex)
+        }
         if (batch.geometry && emptyRows.slotsCame() && hasViewport && !isComputingLayout) layoutSelfNow()
         if (batch.geometry && !batch.synced) {
             if (configuredItemCount > 0 && slots.isNotEmpty() && !adapterPrimed && hasViewport && !isComputingLayout) {
@@ -500,46 +517,42 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     }
 
     /**
-     * How many parts of [batch] can move the end of the content. One alone finds everything else as it stays, so each part
-     * limits the offset, lays out and reports by itself. Of several only all together may: they go between
-     * [BakeListMetrics.openCommit] and [BakeListMetrics.closeCommit], where the list does none of that, and then [settleCommit].
+     * All parts of a commit are in, and [metrics] has the place that they and a [wish] of the app leave the list. It goes there
+     * from [before], and says so once. [follows]: that is its end.
      */
-    private fun partsOf(batch: BakeListUpdates, rowsCome: Boolean, measures: Boolean): Int {
-        var parts = 0
-        if (batch.hasFrame && !frame.isAt(batch.left, batch.top, batch.right, batch.bottom)) parts++
-        if (batch.hasEdges && batch.edges != frame.edges) parts++
-        if (batch.hasFlags && batch.flags != metrics.flags) parts++
-        if (rowsCome) parts++
-        val sameRows = rowsCome || max(0, batch.count) == configuredItemCount
-        val sameItems = batch.horizontal == horizontal && abs(metrics.defaultItemExtentDp - batch.extent) <= 0.01f
-        if (batch.hasConfig && !(sameRows && sameItems)) parts++
-        if (measures && metrics.dynamicHeight) parts++
-        return parts
-    }
-
-    /** All parts of a commit are in. The list goes from [before] to its place, once, and says so once. */
-    private fun settleCommit(before: Float, rowsCame: Boolean) {
+    private fun settleCommit(before: Float, rowsCame: Boolean, follows: Boolean, wish: Int) {
+        val scrolls = wish != LIST_GOAL_NONE
+        if (scrolls) glide.aim(wish, metrics.currentScrollOffsetDp)
         if (glide.hasGoal) {
             glide.resized()
             postSettle()
         }
         position.pad()
-        motion.byItself {
-            if (adapterPrimed && configuredItemCount > 0 && hasViewport) {
-                // RecyclerView would keep a row at its place, and not the offset.
-                scrollToOffsetInternal(metrics.currentScrollOffsetDp)
-            }
-            if (!isComputingLayout) {
-                layoutSelfNow()
-                if (metrics.pinned && adapterPrimed && abs(metrics.maxScrollDp() - liveOffset()) > 0.5f) {
-                    scrollToOffsetInternal(metrics.maxScrollDp())
+        val end = metrics.maxScrollDp()
+        val wasSettling = isSettling
+        isSettling = true
+        try {
+            motion.byItself {
+                if (scrolls || (adapterPrimed && configuredItemCount > 0 && hasViewport)) {
+                    // RecyclerView would keep a row at its place, and not the offset.
+                    scrollToOffsetInternal(metrics.currentScrollOffsetDp)
+                }
+                if (!isComputingLayout) {
                     layoutSelfNow()
+                    val isEnd = !metrics.pinned || !(follows || metrics.maxScrollDp() != end)
+                    if (!isEnd && adapterPrimed && abs(metrics.maxScrollDp() - liveOffset()) > 0.5f) {
+                        scrollToOffsetInternal(metrics.maxScrollDp())
+                        layoutSelfNow()
+                    }
                 }
             }
+        } finally {
+            isSettling = wasSettling
         }
+        if (scrolls) glide.arrived()
         // A fling goes on by what is left of it, an animated scroll to its goal.
         if (rowsCame && motion.isApps) glide.goOn()
-        syncCoreGeometry(emitJsScroll = abs(liveOffset() - before) > 0.5f)
+        syncCoreGeometry(emitJsScroll = scrolls || abs(liveOffset() - before) > 0.5f)
     }
 
     internal fun recordSlotFrameDp(slotView: View, wDp: Float, hDp: Float) = pool.recordFrame(slotView, wDp, hDp)
@@ -638,6 +651,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         val moved = frame.set(l, t, r, b)
         val changed = moved || width != frame.width || height != frame.height
         hasViewport = frame.hasSize
+        if (sizeChanged) metrics.portChanged()
         val initializedBottom = updateViewportMetrics()
         position.pad()
         if (sizeChanged && glide.hasGoal && !metrics.inCommit) {
@@ -768,7 +782,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private fun liveOffset() = position.offsetDp()
 
     private fun syncCoreGeometry(emitJsScroll: Boolean) {
-        if (metrics.inCommit) return
+        if (metrics.inCommit || isSettling) return
         pending.active?.synced = true
         val scrollDp = liveOffset()
         metrics.currentScrollOffsetDp = scrollDp

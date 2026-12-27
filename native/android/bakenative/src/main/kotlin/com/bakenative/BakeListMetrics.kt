@@ -64,6 +64,10 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     /** Rows of this commit put the list at its end. */
     private var goesToEnd = false
 
+    /** This commit brought another box or other edges. */
+    private var portIsNew = false
+    private var endBefore = 0f
+
     var flags: Int = 0
         private set
 
@@ -127,15 +131,32 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     fun openCommit(offsetDp: Float) {
         inCommit = true
         goesToEnd = false
+        portIsNew = false
+        endBefore = maxScrollDp()
         currentScrollOffsetDp = offsetDp
     }
 
-    /** All parts are in: the offset is limited, or goes to the end, once. */
-    fun closeCommit() {
+    /** The box or the edges of the list are others, also beside the axis that it scrolls in. */
+    fun portChanged() {
+        portIsNew = true
+    }
+
+    /**
+     * All parts are in: the list goes once, to where they leave it. [wish] is where the app scrolls to in this commit: a row
+     * or one of `LIST_GOAL_*`, and `LIST_GOAL_OFFSET` is [wishedDp]. Without one a list that follows its end goes there, when
+     * the box, the edges or that end changed. Returns whether it goes to its end for that.
+     */
+    fun closeCommit(wish: Int = LIST_GOAL_NONE, wishedDp: Float = 0f): Boolean {
         inCommit = false
-        if (consumeInitialBottomScroll() != null) return
-        val follows = itemCount > 0 && (goesToEnd || (stickyToBottom && isPinnedToBottom))
-        currentScrollOffsetDp = if (follows) maxScrollDp() else limited(currentScrollOffsetDp)
+        if (wish == LIST_GOAL_OFFSET || (wish != LIST_GOAL_NONE && itemCount > 0)) {
+            onProgrammaticScroll(if (wish == LIST_GOAL_OFFSET) wishedDp else offsetOf(wish))
+            return false
+        }
+        if (consumeInitialBottomScroll() != null) return true
+        val end = maxScrollDp()
+        val follows = itemCount > 0 && (goesToEnd || (stickyToBottom && isPinnedToBottom && (portIsNew || end != endBefore)))
+        currentScrollOffsetDp = if (follows) end else limited(currentScrollOffsetDp)
+        return follows
     }
 
     private fun limited(offsetDp: Float): Float =
@@ -466,7 +487,8 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
             holdsTop = rows.keepsRow && !rows.changeBetween(upper, rows.oldRow)
         }
         itemCount = count
-        goesToEnd = inCommit && (goesToEnd || (rows.atStart && (inverted || stickyToBottom)))
+        val follows = stickyToBottom && isPinnedToBottom
+        goesToEnd = inCommit && (goesToEnd || follows || (rows.atStart && (inverted || stickyToBottom)))
         emptyRowsChanged = emptyRowsChanged || shownRows != null
         shownRows = null
         if (measured.isNotEmpty()) {
@@ -475,7 +497,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         }
         val end = maxScrollDp()
         val target = when {
-            stickyToBottom && isPinnedToBottom -> end
+            follows -> end
             rows.atStart -> if (inverted || stickyToBottom) end else 0f
             rows.keepsRow -> rowTopDp(rows.newRow) - distance
             else -> currentScrollOffsetDp
