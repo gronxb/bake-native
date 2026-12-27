@@ -501,6 +501,60 @@ fn backdrop_only_changes_reach_the_visual_callback_and_reset() {
     assert_eq!(radii, [0., 8., 4., 0.]);
 }
 
+/// The bit of the tick is what a host draws its glasses again for. A closed menu that stays mounted at opacity 0 has no
+/// glass, and the first frame in which it shows has one.
+#[test]
+fn a_glass_follows_what_is_behind_it_and_what_it_is_in() {
+    use crate::native_host::*;
+    use bake_core::tags::Tag;
+    use bake_host::HostCall;
+    const REFRESH: u32 = 1 << 30;
+    let mut host = bake_host::MockHostConfig::new();
+    let root = host.root_view().0 as Ptr;
+    let mut glass_view = 0;
+    host.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
+        let menu = (*doc).create_node(Tag::View);
+        let glass = (*doc).create_node(Tag::View);
+        let inside = (*doc).create_node(Tag::View);
+        (*doc).insert_node((*doc).core.root, menu, std::ptr::null_mut());
+        (*doc).insert_node(menu, glass, std::ptr::null_mut());
+        (*doc).insert_node(glass, inside, std::ptr::null_mut());
+        (*doc).set_stylesheet("test", ".menu {opacity:0;transition:opacity 100ms linear} .open {opacity:1} \
+            .glass {width:32px;height:32px;backdrop-filter:blur(8px)} \
+            .dot {transition:transform 100ms linear} .moved {transform:translateX(9px)}");
+        let frame = |now: f64| {
+            let ticked = bake_native_doc_tick_motion(doc, now);
+            bake_native_doc_apply_effects(doc, state, 1., None, None, None);
+            ticked
+        };
+        let commit = || {
+            bake_native_doc_commit(doc, 100., 100.);
+            bake_native_doc_apply_effects(doc, state, 1., None, None, None);
+        };
+        (*doc).set_class_list(menu, "menu");
+        (*doc).set_class_list(glass, "glass");
+        (*doc).set_class_list(inside, "dot");
+        commit();
+        glass_view = (*glass).view as usize;
+        (*doc).set_class_list(menu, "menu open");
+        commit();
+        assert_eq!([0., 50., 100., 150.].map(frame), [1 | REFRESH, 1 | REFRESH, REFRESH, 0], "the menu opens");
+        (*doc).set_class_list(inside, "dot moved");
+        commit();
+        assert_eq!([1000., 1050., 1100., 1150.].map(frame), [1, 1, 0, 0], "a movement in the glass");
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+    let mut radii: Vec<_> = host.calls.iter().filter_map(|c| match c {
+        HostCall::SetVisual { view, visual, .. } if view.0 as usize == glass_view => Some(visual.backdrop_blur),
+        _ => None,
+    }).collect();
+    radii.dedup();
+    assert_eq!(radii, [0., 8.], "none while the menu is closed, then one");
+}
+
 #[test]
 fn inline_accessibility_follows_the_paragraph_without_mounting_more_labels() {
     use crate::native_host::*;
