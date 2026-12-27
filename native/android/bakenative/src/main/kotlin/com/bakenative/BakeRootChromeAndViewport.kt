@@ -44,9 +44,10 @@ internal fun BakeNativeRootView.restoreWindowChrome() {
         win.decorView.background = saved.decorBackground
     }
     @Suppress("DEPRECATION")
-    if (Build.VERSION.SDK_INT < 35) win.statusBarColor = saved.statusBarColor
-    @Suppress("DEPRECATION")
-    win.navigationBarColor = saved.navigationBarColor
+    if (Build.VERSION.SDK_INT < 35) {
+        win.statusBarColor = saved.statusBarColor
+        win.navigationBarColor = saved.navigationBarColor
+    }
     BakeBarIcons.set(win, saved.barIcons)
     syncModalBarIcons()
 }
@@ -71,15 +72,14 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
     val win = act.window ?: return
     if (savedWindowChrome == null) {
         val existingBg = win.decorView.background
-        val existingColor = (existingBg as? ColorDrawable)?.color
         @Suppress("DEPRECATION")
         savedWindowChrome = SavedWindowChromeState(
             window = WeakReference(win),
             decorBackground = existingBg,
-            decorBackgroundColor = existingColor,
+            decorBackgroundColor = (existingBg as? ColorDrawable)?.color,
             statusBarColor = win.statusBarColor,
-            navigationBarColor = navigationBarColorOf(win, existingColor),
-            barIcons = BakeBarIcons.shown(win),
+            navigationBarColor = win.navigationBarColor,
+            barIcons = BakeBarIcons.of(win),
         )
     }
     lastSyncedWindowChromeBg = bg
@@ -101,8 +101,10 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
         }
     }
     @Suppress("DEPRECATION")
-    if (Build.VERSION.SDK_INT < 35) win.statusBarColor = barColor
-    setNavigationBarColor(win, page = bg, bar = barColor)
+    if (Build.VERSION.SDK_INT < 35) {
+        win.statusBarColor = barColor
+        win.navigationBarColor = barColor
+    }
     BakeBarIcons.set(win, if (isDark) BakeBarIcons.WHITE else BakeBarIcons.DARK)
     syncModalBarIcons()
 }
