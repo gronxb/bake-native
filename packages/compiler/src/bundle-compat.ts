@@ -4,6 +4,7 @@
 // `bake release check <bundle> --against <package>` (CI). The phone does not compare them.
 // tests/compat/cases.json holds the answers.
 
+import { missingMembers } from './host-members.ts';
 import { readCoreJson } from './package-root.ts';
 
 /** Built-in modules every BakeNative runtime registers (part of the core). */
@@ -216,6 +217,8 @@ export function bundleRequires({
   style = [],
   globals = [],
   modules,
+  moduleMembers,
+  unclearMembers,
   nativeModules,
   optionalNativeModules,
   runtimeCalls,
@@ -240,6 +243,9 @@ export function bundleRequires({
     ...(nativeBuild ? { nativeBuild } : {}),
     ...(runtime ? { runtime } : {}),
     ...(modules ? { modules: [...new Set<string>(modules)].sort() } : {}),
+    // The built-in members that the code calls, and the calls that do not name theirs (host-members.ts).
+    ...(moduleMembers && Object.keys(moduleMembers).length ? { moduleMembers } : {}),
+    ...(unclearMembers?.length ? { unclearMembers } : {}),
     ...(nativeModules ? { nativeModules: [...new Set<string>(nativeModules)].sort() } : {}),
     ...(runtimeCalls ? { runtimeCalls } : {}),
     ...(optionalNativeModules?.length
@@ -313,6 +319,7 @@ function checkRequires(manifest: any, req: any, runtime: any, pkg: any, reasons:
   if (pkg) {
     checkPackage(str(req.package), req.native, req.nativeBuild, pkg, reasons);
     checkModules(req.modules, pkg, reasons);
+    reasons.push(...missingMembers(manifest.target, req, pkg.moduleMembers));
     checkViews(req.views, pkg, reasons);
     checkPermissions(req.permissions, pkg, reasons);
   }
@@ -476,6 +483,10 @@ export function releaseCheck(bundle: any, pkg: any): { ok: boolean; reasons: str
       reasons: ['the package manifest has no `provides` (packaged by an older bake): repackage it with this bake'],
     };
   }
+  // Nothing else can be compared between two targets.
+  const [target, platform] = [str(bundle?.target), str(pkg.platform)];
+  if (target && platform && target !== platform)
+    return { ok: false, reasons: [`target: the bundle is for ${target}, the package is for ${platform}`] };
   const reasons: string[] = [];
   if (p.hermesBytecode !== undefined && bundle?.hermesBytecode !== p.hermesBytecode) {
     reasons.push(`app.hbc is Hermes bytecode v${bundle?.hermesBytecode}, this runtime runs v${p.hermesBytecode}`);

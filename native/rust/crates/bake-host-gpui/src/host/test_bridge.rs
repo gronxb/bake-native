@@ -320,6 +320,7 @@ impl BakeDesktopHost {
         val.to_string()
     }
 
+    /// Scrolls to a `scrollLeft` and a `scrollTop`, and returns those that the box has then.
     pub fn scroll_container_for_test(
         &mut self,
         test_id: Option<&str>,
@@ -337,7 +338,7 @@ impl BakeDesktopHost {
         unsafe { self.doc.scroll_to(target, x, y, false) };
         self.commit_current();
         let target = self.live_node(id)?;
-        let offset = unsafe { ((*target).scroll_x, (*target).scroll_y) };
+        let offset = unsafe { self.doc.scroll_offset(target) };
         // As at the start of the next frame.
         if self.tell_scrolls() {
             self.commit_current();
@@ -372,9 +373,8 @@ impl BakeDesktopHost {
                 let (mut x, mut y, w, h) = abs_doc_rect(node);
                 if y + h > vh || y < 0.0 {
                     let desired = (y - vh * 0.4).max(0.0);
-                    unsafe {
-                        self.set_live_scroll(self.doc.root, 0.0, desired);
-                    }
+                    let root = self.doc.root;
+                    unsafe { self.set_live_scroll(root, (*root).scroll_x, desired) };
                     self.commit_current();
                     let Some(node) = self.live_node(id) else { return Ok(()) };
                     let rect = abs_doc_rect(node);

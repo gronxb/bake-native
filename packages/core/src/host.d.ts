@@ -130,7 +130,7 @@ export declare function within(
 export declare const fireEvent: import('./test-harness/types.js').FireEventFn;
 
 /** ActivityIndicator's web ring for a `side`-pixel indicator: a three-quarter border in `currentColor`. */
-export declare function webSpinnerStyle(side: number): Record<string, string | number>;
+export declare function webSpinnerStyle(side: number, hidden?: boolean): Record<string, string | number>;
 /** Turns `el` once every 0.8 s; the result stops it. */
 export declare function spinWebElement(el: unknown): () => void;
 /** What `onPress` and `onLongPress` get. */
@@ -163,6 +163,10 @@ export declare function mapRole(role: unknown): string | undefined;
 export declare function boxRole(props: object): string | undefined;
 /** Whether a Pressable with this role is no button: `none` or `presentation`. */
 export declare function hasNoRole(role: string | undefined): boolean;
+/** The `hidden` attribute for a prop: `true`, `""` and `"hidden"` hide. Anything else leaves it out. */
+export declare function hiddenAttribute(value: unknown): true | undefined;
+/** Why this value of `hidden` is refused, or undefined. */
+export declare function hiddenValueError(value: unknown): string | undefined;
 /** The press event for a click, or for the event that began the press. */
 export declare function pressEvent(event: unknown): PressEvent;
 /**
@@ -223,7 +227,12 @@ export declare const IMAGE_BACKGROUND_STYLE: Readonly<{
 export declare function imageFit(mode?: string | null): string;
 export declare function imageSource(source: unknown): string | undefined;
 /** The style of a Text with `numberOfLines`. `hostClamps`: the element also gets `numberOfLines` itself. */
-export declare function lineClampStyle(style: unknown, numberOfLines: unknown, hostClamps?: boolean): any;
+export declare function lineClampStyle(
+  style: unknown,
+  numberOfLines: unknown,
+  hostClamps?: boolean,
+  hidden?: boolean,
+): any;
 export declare function checkElement(tag: string, props: unknown, handlers: unknown, target?: string): any[];
 export declare function unsentEventIssue(
   handler: string,
@@ -379,6 +388,8 @@ export declare function createListSlotPool(
   scrollCommand(index: number | 'end', animated?: boolean): string;
   dispose(): void;
 };
+/** The `scrollLeft` that lies `distance` from the start of the content: below 0 in a right-to-left box. */
+export declare function scrollLeftAt(node: unknown, distance: number): number;
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
 /** Work that waits for the end of the running commit: call `enter` and `leave` around each commit. */

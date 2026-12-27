@@ -9,7 +9,7 @@ import {
   useReducer,
   useRef,
 } from 'react';
-import { createHeightIndex, inSourceOrder } from '@bake-native/core/host';
+import { createHeightIndex, inSourceOrder, scrollLeftAt } from '@bake-native/core/host';
 import { List } from './list.js';
 import { ScrollView } from './components.js';
 import { View } from './primitives.js';
@@ -114,20 +114,40 @@ export const SectionList = /* @__PURE__ */ forwardRef(function SectionList(props
     [horizontal, rows, estimatedItemSize, gap],
   );
   const viewport = useRef({ offset: 0, width: 0 });
+  // Whether `scrollLeft` went from 0 down when the core was last asked. Asked again only while it does, or below 0.
+  const backwards = useRef(false);
+  function wayFromStart(node, scrollLeft) {
+    if (!scrollLeft || !(scrollLeft < 0 || backwards.current)) return scrollLeft;
+    const way = scrollLeftAt(node, scrollLeft);
+    backwards.current = way !== scrollLeft;
+    return way;
+  }
+  // The width of the content container. Its rows can stick out of it.
+  const inner = useRef(0);
   const [, refresh] = useReducer((n) => n + 1, 0);
   const range = widths && horizontalWindow(widths, viewport.current.offset, viewport.current.width, inverted, gap);
   useLayoutEffect(() => {
     if (flow && inverted) list.current?.scrollToEnd({ animated: false });
     if (horizontal) {
       const node = list.current?.getScrollableNode();
-      viewport.current = { offset: node?.scrollLeft ?? 0, width: node?.clientWidth ?? 0 };
+      backwards.current = !!node && scrollLeftAt(node, 1) < 0;
+      viewport.current = { offset: wayFromStart(node, node?.scrollLeft ?? 0), width: node?.clientWidth ?? 0 };
       if (viewport.current.width) refresh();
     }
   }, [flow, inverted, horizontal]);
   useImperativeHandle(ref, () => {
     function scrollToOffset({ offset, animated }) {
-      if (flow) list.current?.scrollTo({ [axis]: offset, animated });
+      const node = horizontal && list.current?.getScrollableNode();
+      if (flow) list.current?.scrollTo({ [axis]: node ? scrollLeftAt(node, offset) : offset, animated });
       else list.current?.scrollToOffset({ offset, animated });
+    }
+    // The way from the start of the content to a row with this layout. Its box is the scroll box or the container, and
+    // undefined until that has told its width: on the web a row can be first.
+    function offsetOf(layout) {
+      const node = horizontal && list.current?.getScrollableNode();
+      if (!node || scrollLeftAt(node, 1) > 0) return layout[axis];
+      const width = contentContainerStyle ? inner.current : node.clientWidth;
+      return width ? width - layout.x - layout.width : undefined;
     }
     return {
       scrollToOffset,
@@ -147,7 +167,7 @@ export const SectionList = /* @__PURE__ */ forwardRef(function SectionList(props
             ? widths.totalHeight() - widths.prefixSum(position + 1)
             : widths.prefixSum(position)
           : (inverted ? rows.length - position - 1 : position) * estimatedItemSize;
-        scrollToOffset({ offset: measured ?? estimatedOffset, animated });
+        scrollToOffset({ offset: (measured && offsetOf(measured)) ?? estimatedOffset, animated });
       },
     };
   });
@@ -169,8 +189,10 @@ export const SectionList = /* @__PURE__ */ forwardRef(function SectionList(props
   function handleScroll(event) {
     const ne = event.nativeEvent;
     const node = event.currentTarget ?? list.current?.getScrollableNode();
+    const offset = ne?.contentOffset?.[axis] ?? node?.[horizontal ? 'scrollLeft' : 'scrollTop'] ?? 0;
     const metrics = {
-      scrollOffset: ne?.contentOffset?.[axis] ?? node?.[horizontal ? 'scrollLeft' : 'scrollTop'] ?? 0,
+      // The way from the start, also in a right-to-left list. Below 0 in a bounce before it.
+      scrollOffset: horizontal ? wayFromStart(node, offset) : offset,
       contentHeight: ne?.contentSize?.[size] || node?.[horizontal ? 'scrollWidth' : 'scrollHeight'] || 0,
       viewportHeight: ne?.layoutMeasurement?.[size] || node?.[horizontal ? 'clientWidth' : 'clientHeight'] || 0,
     };
@@ -195,7 +217,7 @@ export const SectionList = /* @__PURE__ */ forwardRef(function SectionList(props
           style: horizontal ? { flexDirection: 'row' } : undefined,
           onLayout: (e) => {
             const layout = e.nativeEvent.layout;
-            measurements.set(id, layout[axis]);
+            measurements.set(id, layout);
             if (widths && layout.width > 0 && widths.setMeasured(index, layout.width + gap)) refresh();
           },
         },
@@ -204,15 +226,21 @@ export const SectionList = /* @__PURE__ */ forwardRef(function SectionList(props
     );
   }
   if (range?.after) children.push(h(View, { key: 'after', style: { width: range.after } }));
+  if (inverted) children.reverse();
+  // The element that `ScrollView` makes of a `contentContainerStyle`, made here for its width.
+  const content = contentContainerStyle
+    ? h(
+        View,
+        {
+          style: [{ flexDirection: horizontal ? 'row' : 'column' }, contentContainerStyle],
+          onLayout: horizontal ? (e) => void (inner.current = e.nativeEvent.layout.width) : undefined,
+        },
+        children,
+      )
+    : children;
   return h(
     ScrollView,
-    {
-      ref: list,
-      horizontal,
-      style,
-      contentContainerStyle,
-      onScroll: horizontal || onEndReached ? handleScroll : undefined,
-    },
-    inverted ? children.reverse() : children,
+    { ref: list, horizontal, style, onScroll: horizontal || onEndReached ? handleScroll : undefined },
+    content,
   );
 });

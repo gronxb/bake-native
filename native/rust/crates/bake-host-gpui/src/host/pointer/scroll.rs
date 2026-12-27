@@ -166,7 +166,13 @@ impl BakeDesktopHost {
         let is_list = (*node).effective_view_kind() == VIEW_KIND_LIST;
         // Without a scroll box it has no offset, as in browsers. The document keeps the offset for its return.
         let has_box = has_scroll_box(node);
-        let (x, y) = if has_box { ((*node).scroll_x, (*node).scroll_y) } else { (0., 0.) };
+        // The bridge makes `scrollLeft` and `scrollTop` of them, so without a box this is the start of the content.
+        let (x, y) = if has_box {
+            ((*node).scroll_x, (*node).scroll_y)
+        } else {
+            let to_zero = self.doc.scroll_from_start(node, (0., 0.));
+            (0. - to_zero.0, 0. - to_zero.1)
+        };
         let mut payload = vec![
             ("x".to_owned(), JsiValue::Number(x as f64)),
             ("y".to_owned(), JsiValue::Number(y as f64)),
@@ -204,7 +210,7 @@ impl BakeDesktopHost {
                 let prev_y = unsafe { (*root).scroll_y };
                 let next_y = (prev_y + delta_y).clamp(0.0, max_y);
                 if (next_y - prev_y).abs() > 0.01 {
-                    unsafe { self.set_live_scroll(root, 0.0, next_y) };
+                    unsafe { self.set_live_scroll(root, (*root).scroll_x, next_y) };
                     return true;
                 }
             }

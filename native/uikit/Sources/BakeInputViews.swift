@@ -14,6 +14,11 @@ func bakeFieldAlignment(_ meta: bake_text_meta) -> NSTextAlignment {
 
 // MARK: - BakeTextInput
 
+extension NSAttributedString.Key {
+  /// The `direction` of a field, in its placeholder. It draws nothing itself.
+  fileprivate static let bakeFieldDirection = NSAttributedString.Key("bakeFieldDirection")
+}
+
 @MainActor
 final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   let textEditing = BakeTextEditing()
@@ -134,8 +139,10 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
       placeholder = nil
       return
     }
+    // `drawPlaceholder(in:)` reads the direction, and UIKit calls it again only for another string.
     var attrs: [NSAttributedString.Key: Any] = [
       .foregroundColor: bakeColor(placeholderColorArgb),
+      .bakeFieldDirection: lastTextMeta?.direction ?? 0,
     ]
     if let f = font {
       attrs[.font] = f
@@ -196,6 +203,18 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   override func textRect(forBounds bounds: CGRect) -> CGRect { bounds.inset(by: contentInsets) }
   override func editingRect(forBounds bounds: CGRect) -> CGRect { bounds.inset(by: contentInsets) }
   override func placeholderRect(forBounds bounds: CGRect) -> CGRect { bounds.inset(by: contentInsets) }
+
+  /// UIKit ends a placeholder that is too wide with "…". When the system has an accessibility text size, it draws one
+  /// that is too wide or too high smaller. CSS keeps its size: the label that draws here ends at the content box.
+  override func drawPlaceholder(in rect: CGRect) {
+    guard let text = attributedPlaceholder,
+          let origin = BakeTextLayoutLogic.tooLargePlaceholderOrigin(
+            text.size(), in: rect, textAlign: lastTextMeta?.text_align ?? 0, direction: lastTextMeta?.direction ?? 0,
+            scale: traitCollection.displayScale
+          )
+    else { return super.drawPlaceholder(in: rect) }
+    text.draw(at: origin)
+  }
 
   private func applyProgrammaticText(_ value: String) {
     guard (text ?? "") != value else { return }

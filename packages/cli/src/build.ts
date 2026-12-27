@@ -36,7 +36,7 @@ import { performance } from 'node:perf_hooks';
 import { loadBuildTools, selectRenderer } from './build-tools.js';
 import { appModules, readLock } from '@bake-native/codegen';
 import { coreSource as here, NATIVE_RENDERER } from './toolchain.js';
-import { resolveAppPackageConfig, RUNTIME_VERSION } from './package.js';
+import { packageConfig, resolveAppPackageConfig, RUNTIME_VERSION } from './package.js';
 import { COMPAT, assertCompatible, hermescBytecode, hermescPackage } from './compat.js';
 import { sha256 } from './native-chunks.ts';
 import { packageXCFramework, writeAppPackages, applePackageRuntime } from './build-package.ts';
@@ -44,6 +44,7 @@ import { unavailableModules } from './build-checks.ts';
 import { octaneRenderer, type BuildTools } from './build-bundle.ts';
 import { reporter, terminalColor } from './terminal.ts';
 import { printReport } from './build-report.ts';
+import { updateCheckLines } from './update-check-line.ts';
 import { errorLines, failureResult } from './build-errors.ts';
 import type { TypecheckResult } from './typecheck-pass.ts';
 import { buildWeb } from './build-web.ts';
@@ -349,6 +350,7 @@ export async function packageCommand(opts: Record<string, any>): Promise<void> {
     }
   }
   printReport(report, ui, opts.json);
+  if (report.ok && !opts.json) for (const line of updateCheckLines(opts.targets, opts.out)) console.log(line);
   process.exitCode = report.ok ? 0 : 1;
 }
 
@@ -393,6 +395,8 @@ export async function buildCommand(opts: Record<string, any>): Promise<BuildRepo
   }
 
   printReport(report, ui, opts.json);
+  if (report.ok && !opts.json && opts.command === 'build' && packageConfig(opts.root))
+    for (const line of updateCheckLines(opts.targets, opts.out)) console.log(line);
   process.exitCode = report.ok ? 0 : 1;
   return report;
 }

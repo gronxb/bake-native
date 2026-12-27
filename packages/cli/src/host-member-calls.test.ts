@@ -1,0 +1,68 @@
+import { hostMembers } from '@bake-native/compiler';
+import { expect, test } from 'vitest';
+import type { ObjectMethods } from './core-objects.ts';
+import { type MemberCall, memberFindings } from './host-member-calls.ts';
+
+const OBJECTS = new Map<string, ObjectMethods>([
+  ['Linking', { open: ['openURL'], openTwo: ['canOpenURL', 'openURL'], openSettings: ['openSettings'], listen: [] }],
+  ['Keyboard', { dismiss: ['dismiss'] }],
+]);
+const at = { file: 'src/App.tsx', line: 3, column: 5 };
+const find = (target: string, call: Partial<MemberCall>, own: string[] = []) =>
+  memberFindings(target, [{ module: 'Linking', ...at, ...call }], new Set(own), OBJECTS);
+const NOTHING = { moduleMembers: {}, unclearMembers: [], warnings: [] };
+
+test("a method of core's object needs the native members that it calls", () => {
+  expect(find('ios', { object: true, member: 'openTwo' }).moduleMembers).toEqual({
+    Linking: ['canOpenURL', 'openURL'],
+  });
+  expect(find('ios', { object: true, member: 'listen' })).toEqual(NOTHING);
+  expect(find('ios', { object: true, member: 'toString' })).toEqual(NOTHING);
+});
+
+test('a call that hides its member needs all, and one that hides its module needs all of every module', () => {
+  const { file, line } = at;
+  expect(find('ios', { member: null })).toEqual({
+    moduleMembers: { Linking: hostMembers('ios').Linking },
+    unclearMembers: [{ module: 'Linking', file, line }],
+    warnings: [],
+  });
+  const open = find('ios', { module: null, member: null });
+  expect(open.moduleMembers).toEqual(hostMembers('ios'));
+  expect(open.unclearMembers).toHaveLength(Object.keys(hostMembers('ios')).length);
+});
+
+test('`hasNative` on the member counts where the host names its members', () => {
+  const guarded = { member: 'openURL', guarded: true };
+  for (const target of ['mac', 'windows']) expect(find(target, guarded)).toEqual(NOTHING);
+  for (const target of ['ios', 'android'])
+    expect(find(target, guarded).moduleMembers).toEqual({ Linking: ['openURL'] });
+});
+
+test('a question, an unused lookup and a module of the app need nothing', () => {
+  expect(find('ios', { member: null, probe: true })).toEqual(NOTHING);
+  expect(find('ios', { member: null, unused: true })).toEqual(NOTHING);
+  expect(find('ios', { member: 'openURL' }, ['Linking'])).toEqual(NOTHING);
+  expect(find('ios', { module: 'Greeter', member: 'hello' })).toEqual(NOTHING);
+});
+
+test.each<[string, string, Partial<MemberCall>, string | undefined]>([
+  ['a missing member', 'ios', { member: 'getInitialURLSync' }, '`Linking.getInitialURLSync` throws on iOS'],
+  // `get('Linking')?.` asks for the module, which is there.
+  ['a missing member of an optional module', 'ios', { member: 'getInitialURLSync', optional: true }, 'throws on iOS'],
+  ['a missing member', 'windows', { member: 'openSettings' }, '`Linking.openSettings` throws on Windows'],
+  ["a missing member behind core's object", 'mac', { object: true, member: 'openSettings' }, 'does nothing on macOS'],
+  ['a missing module', 'windows', { module: 'Haptics', member: 'impact' }, '`Haptics.impact` throws on Windows'],
+  ['a missing module that is optional', 'windows', { module: 'Haptics', member: 'impact', optional: true }, undefined],
+  [
+    "a missing module behind core's object",
+    'windows',
+    { module: 'Keyboard', object: true, member: 'dismiss' },
+    undefined,
+  ],
+])('%s on %s: %j', (_, target, call, warning) => {
+  const { warnings, moduleMembers } = find(target, call);
+  expect(moduleMembers).toEqual({});
+  expect(warnings).toEqual(warning ? [expect.stringContaining(warning)] : []);
+  if (warning) expect(warnings[0]).toMatch(/^src\/App\.tsx:3:5: warning: .*`import\.meta\.env\.BAKE_TARGET`$/);
+});

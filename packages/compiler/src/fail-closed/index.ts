@@ -93,4 +93,11 @@ export {
   SYSTEM_MODULES,
   VIEW_ELEMENTS,
 } from './support.ts';
-export { hostEmitIssues, swiftClassMessage, swiftUiIssues, swiftUiTargetMessage, uiIssues } from './ui-issues.ts';
+export {
+  hostEmitIssues,
+  MENU_WITH_LABEL,
+  swiftClassMessage,
+  swiftUiIssues,
+  swiftUiTargetMessage,
+  uiIssues,
+} from './ui-issues.ts';
