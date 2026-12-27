@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -32,6 +33,12 @@ class MinContentLinesDeviceTest {
         Case("normal", "가-나", "가-", "나"),
         Case("break-all", "$64,231.50", "$6", "4,", "23", "1.", "50"),
         Case("break-all", "가-나", "가-", "나"),
+    )
+
+    /** Chromium 159.0.8154.6 counts the advance of the space, also of U+3000, which hangs at the end of a line. */
+    private val wideSpaces = listOf(
+        Case("normal", "가\u2003나", "가\u2003", "나"),
+        Case("normal", "가\u3000나", "가\u3000", "나"),
     )
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -62,8 +69,8 @@ class MinContentLinesDeviceTest {
         else -> emptyList()
     }
 
-    /** All cases on one page, each in its own place. */
-    private fun show() {
+    /** All [cases] on one page, each in its own place. */
+    private fun show(cases: List<Case>) {
         val nodes = cases.withIndex().joinToString("\n") { (n, case) ->
             val place = "position: absolute; left: ${10 + 60 * (n % 4)}px; top: ${10 + 110 * (n / 4)}px; "
             val font = "font-family: monospace; font-size: 16px; line-height: 20px; color: #000000; "
@@ -99,23 +106,36 @@ class MinContentLinesDeviceTest {
     }
 
     @Test
-    fun aBoxOfTheMinContentWidthHasTheLinesOfTheCore() {
-        show()
-        val wrong = main {
+    fun aBoxOfTheMinContentWidthHasTheLinesOfTheCore() = assertEquals(emptyList<String>(), wrongRows(cases) { null })
+
+    /** The box has room for the first letter with its space. The advance is the paint's own, which leaves no space out. */
+    @Test
+    fun aWideSpaceAtTheEndOfAPieceCountsForTheMinContentWidth() {
+        val wrong = wrongRows(wideSpaces) { view ->
+            val advance = checkNotNull(view.staticLayout) { "one line" }.paint.measureText(view.textValue, 0, 2)
+            // The view ends on whole pixels.
+            if (abs(view.width - advance) <= 1.5f) null else "${view.width} px wide, the letter with its space $advance px"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** Shows [cases] and gives those whose lines, or what [check] looks at, are not right. */
+    private fun wrongRows(cases: List<Case>, check: (BakeText) -> String?): List<String> {
+        show(cases)
+        return main {
             val page = checkNotNull(root)
             val (corner, decor) = IntArray(2).also(page::getLocationInWindow) to activity.window.decorView
             assertTrue("SETUP: the root is not at the corner", corner[0] > 0 && corner[1] > 0)
             assertTrue("SETUP: the root is smaller", page.width < decor.width && page.height < decor.height)
             val found = texts(page).sortedWith(compareBy({ it.top }, { it.left }))
             assertEquals("SETUP: the texts", cases.size, found.size)
-            cases.zip(found).mapNotNull { (case, view) ->
+            cases.zip(found).flatMap { (case, view) ->
                 val (lines, measured) = lines(view) to (view.height / (20 * density)).roundToInt()
                 val byCore = view.inlineFragments.isNotEmpty()
-                if (lines == case.lines.toList() && measured == lines.size && !byCore) null
-                else "${case.wordBreak} ${case.text}: $lines in ${view.width} px, not ${case.lines.toList()}; " +
-                    "$measured lines measured, by the core $byCore"
+                val right = lines == case.lines.toList() && measured == lines.size && !byCore
+                val fault = "$lines in ${view.width} px, not ${case.lines.toList()}; $measured lines measured, by the core $byCore"
+                listOfNotNull(fault.takeUnless { right }, check(view)).map { "${case.wordBreak} ${case.text}: $it" }
             }
         }
-        assertEquals(emptyList<String>(), wrong)
     }
 }

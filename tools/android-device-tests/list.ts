@@ -182,7 +182,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aViewThatIsMadeAgainTakesNoOldChange: 'all',
     theFirstLookAtRowsAsHighAsTheEstimateAllocatesNothing: 'all',
   },
-  MinContentLinesDeviceTest: { aBoxOfTheMinContentWidthHasTheLinesOfTheCore: 'all' },
+  MinContentLinesDeviceTest: {
+    aBoxOfTheMinContentWidthHasTheLinesOfTheCore: 'all',
+    aWideSpaceAtTheEndOfAPieceCountsForTheMinContentWidth: 'all',
+  },
   ModalFocusKeyboardDeviceTest: {
     aClosedKeyboardStaysClosed: 'all',
     anOpenKeyboardComesBack: 'all',
