@@ -12,7 +12,7 @@ use bake_core::custom_view::CUSTOM_TYPE_CHART;
 mod support;
 use support::{mock_doc, MockDoc};
 use bake_core::doc::Doc;
-use bake_host::{HostCall, HostNodeKind, MockHostConfig, MockViewId};
+use bake_host::{FocusChange, HostCall, HostNodeKind, MockHostConfig, MockViewId};
 use bake_core::motion::{ActiveTransition, Easing, MotionProp};
 use bake_core::overlay::{position_anchored, CloseAction};
 use bake_core::sticky::POSITION_STICKY;
@@ -977,9 +977,9 @@ fn rc6_rc12_rc13_rc14_rc15_rc17_calc_sticky_fixed_a11y_focus_svg_bg_and_motion_e
 
         // Verify RC-17 set_focus callback
         doc.focus_node(btn, true);
-        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: true }));
+        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: FocusChange::Focus }));
         doc.focus_node(std::ptr::null_mut(), false);
-        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: false }));
+        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: FocusChange::Blur }));
 
         // Verify animationend fired via bake_doc_tick_motion -> on_motion_end
         doc.tick_motion_and_flush(1000.0);
