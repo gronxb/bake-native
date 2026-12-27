@@ -159,8 +159,17 @@ function NativeList({
   const count = data.length;
   const listEl = useRef(null);
   const [pool] = useState(() => createListSlotPool(initialCount, true));
+  const [, render] = useReducer(bump, 0);
   const view = pool.prepare(data, initialCount, keyExtractor, recycleItems);
-  useLayoutEffect(() => pool.commit(view), [pool, view]);
+  useLayoutEffect(() => {
+    if (pool.commit(view)) render();
+  }, [pool, view]);
+  const handleBind = useCallback(
+    (event) => {
+      if (pool.onBind(event)) render();
+    },
+    [pool],
+  );
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
   // An index waits from the call to its render. A later offset drops it; without one an offset renders nothing.
   const indexWaits = useRef(false);
@@ -191,11 +200,10 @@ function NativeList({
         node.scrollTo({ left: 0, top: offset, behavior: options?.animated ? 'smooth' : 'auto' });
       },
       scrollToEnd(options) {
-        const node = listEl.current;
-        if (!node || typeof node.scrollTo !== 'function') return;
-        const target = Math.max(Number(node.scrollHeight) || 0, count * resolvedHeight);
-        dropWaitingIndex();
-        node.scrollTo({ left: 0, top: target, behavior: options?.animated ? 'smooth' : 'auto' });
+        if (count === 0) return;
+        // Not as an offset: the end moves when rows get their heights, and only the host knows where it is.
+        indexWaits.current = true;
+        setScrollIndexAttr(pool.scrollCommand('end', options?.animated));
       },
       scrollToIndex(options) {
         if (count === 0) return;
@@ -206,7 +214,7 @@ function NativeList({
         setScrollIndexAttr(pool.scrollCommand(idx, options?.animated));
       },
     }),
-    [count, resolvedHeight, pool],
+    [count, pool],
   );
   const slots = [];
   for (const slot of view.slots) {
@@ -214,7 +222,7 @@ function NativeList({
       h(NativeSlot, {
         key: slot.id,
         slot,
-        view,
+        view: view.forSlots,
         itemHeight: resolvedHeight,
         dynamic,
         recycleViews,
@@ -234,7 +242,7 @@ function NativeList({
       'data-bake-scroll-index': scrollIndexAttr,
       style,
       className,
-      onBind: pool.onBind,
+      onBind: handleBind,
       onScroll: onScroll ? handleNativeScroll : undefined,
       ...refresh,
     },
@@ -336,19 +344,22 @@ function TimelineWebList({
     overscan,
   });
 
-  const syncDomScroll = useCallback((targetY) => {
-    const node = el.current;
-    if (!node) return;
-    // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
-    if (smoothTargetRef.current !== null) {
-      smoothTargetRef.current = layout.moveSmoothScroll(node, smoothTargetRef.current, targetY);
-      return;
-    }
-    if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
-      programmaticScrollRef.current = { target: targetY, time: Date.now() };
-      node.scrollTop = targetY;
-    }
-  }, [layout]);
+  const syncDomScroll = useCallback(
+    (targetY) => {
+      const node = el.current;
+      if (!node) return;
+      // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
+      if (smoothTargetRef.current !== null) {
+        smoothTargetRef.current = layout.moveSmoothScroll(node, smoothTargetRef.current, targetY);
+        return;
+      }
+      if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
+        programmaticScrollRef.current = { target: targetY, time: Date.now() };
+        node.scrollTop = targetY;
+      }
+    },
+    [layout],
+  );
 
   const [rounds] = useState(() =>
     createMeasureRounds({
@@ -508,7 +519,9 @@ function VirtualDivList({
   const [win] = useState(() => createListSlotPool(initialCount));
   const [, render] = useReducer(bump, 0);
   const view = win.prepare(data, win.capacity, keyExtractor, recycleItems);
-  useLayoutEffect(() => win.commit(view), [win, view]);
+  useLayoutEffect(() => {
+    win.commit(view);
+  }, [win, view]);
   const viewport = useRef({ y: 0, height: 0 });
   const top = useRef(0);
   const el = useRef(null);

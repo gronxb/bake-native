@@ -213,8 +213,8 @@ fn a_right_to_left_page_keeps_its_place() {
     }
 }
 
-/// A right-to-left `ScrollView` stays at its right edge, which is its offset 0. For each step the left and right edge of
-/// the row and `scrollTop`, all from Chromium 159.0.8154.6.
+/// A right-to-left `ScrollView` stays at its right edge, which is the end of its range for a host. For
+/// each step the left and right edge of the row and `scrollTop`, all from Chromium 159.0.8154.6.
 #[test]
 fn a_right_to_left_scroll_view_stays_at_its_start() {
     unsafe {
@@ -224,7 +224,8 @@ fn a_right_to_left_scroll_view_stays_at_its_start() {
         let scroll = node(&mut doc, root, Tag::ScrollView, "width:200px;height:150px;flex-shrink:0");
         let row = node(&mut doc, scroll, Tag::View, "width:600px;height:300px;flex-shrink:0");
         doc.commit(400., 800.);
-        doc.set_scroll_offset(scroll, 0., 150.);
+        let start = (*scroll).scroll_x;
+        doc.set_scroll_offset(scroll, start, 150.);
         for (width, height, place) in [
             (600., 150., (-200., 400., 150.)),
             (300., 150., (100., 400., 150.)),
@@ -236,7 +237,7 @@ fn a_right_to_left_scroll_view_stays_at_its_start() {
             doc.commit(400., 800.);
             let rect = doc.node_rect(row);
             assert_eq!((rect.x, rect.x + rect.w, (*scroll).scroll_y), place, "{width} px in a box {height} px high");
-            assert_eq!((*scroll).scroll_x, 0., "{width} px in a box {height} px high");
+            assert_eq!((*scroll).scroll_x, width - 200., "{width} px in a box {height} px high");
         }
     }
 }
@@ -382,6 +383,48 @@ fn only_the_scroll_view_that_changed_is_told() {
     }
 }
 
+/// Three scroll views, scrolled in the order 1, 0, 2 while a commit waits. Gives what the host heard of each.
+unsafe fn told_of_three(animated: [bool; 3]) -> Vec<(usize, bool)> {
+    let mut doc = mock_doc();
+    let root = doc.root;
+    let scrolls = [(); 3].map(|()| {
+        let scroll = node(&mut doc, root, Tag::ScrollView, "height:150px;flex-shrink:0");
+        (0..6).for_each(|_| { node(&mut doc, scroll, Tag::View, LINE); });
+        scroll
+    });
+    let other = node(&mut doc, root, Tag::View, "height:10px");
+    doc.commit(W, H);
+    doc.host.calls.clear();
+    // The commit settles them, and has this to do first.
+    set_style(&mut doc, other, "height:20px");
+    for (i, animated) in [1, 0, 2].into_iter().zip(animated) {
+        assert!(doc.scroll_to(scrolls[i], 0., 40., animated), "SETUP: it waits for the commit");
+    }
+    doc.commit(W, H);
+    doc.host.calls.iter().filter_map(|call| match call {
+        HostCall::SetScrollTo { view, animated, .. } => {
+            let scroll = scrolls.iter().position(|&scroll| MockHostConfig::view_from_raw((*scroll).view) == *view);
+            Some((scroll.unwrap(), *animated))
+        }
+        _ => None,
+    }).collect()
+}
+
+/// A host tells the app of scrolls in the order in which it hears of them (CSSOM View §13.2).
+#[test]
+fn the_host_hears_of_scrolls_in_the_order_in_which_the_app_made_them() {
+    assert_eq!(unsafe { told_of_three([false; 3]) }, [(1, false), (0, false), (2, false)]);
+}
+
+#[test]
+fn an_animated_scroll_does_not_overtake_the_scrolls_before_it() {
+    for bits in 1..8 {
+        let animated = [0, 1, 2].map(|i| (bits >> i) & 1 == 1);
+        let expected = [(1, animated[0]), (0, animated[1]), (2, animated[2])];
+        assert_eq!(unsafe { told_of_three(animated) }, expected, "{animated:?}");
+    }
+}
+
 /// A box with `display: none` has no layout, and no limit: Chromium shows it again where it was.
 #[test]
 fn a_hidden_scroll_view_keeps_its_offset() {
@@ -491,5 +534,43 @@ fn the_end_of_a_box_stays_its_end_at_a_finer_scale() {
             }
         }
         assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// The host ends its overscroll by itself, but not when its view left the screen or made place for another one. So such a box
+/// comes back at the end that it was held past, and the host hears that.
+#[test]
+fn a_box_that_leaves_during_its_overscroll_comes_back_at_the_end_of_it() {
+    unsafe {
+        let mut wrong = Vec::new();
+        for (from, want) in [(-30., 0.), (180., 150.), (60., 60.)] {
+            for how in ["the box is hidden", "its parent is hidden", "it is no scroll box for a while"] {
+                let mut doc = mock_doc();
+                let root = doc.root;
+                let around = node(&mut doc, root, Tag::View, "");
+                let own = "height:150px;flex-shrink:0;overflow:auto";
+                let scroll = node(&mut doc, around, Tag::View, own);
+                (0..6).for_each(|_| { node(&mut doc, scroll, Tag::View, LINE); });
+                doc.commit(W, H);
+                doc.set_scroll_offset(scroll, 0., from);
+                let (changed, style, away) = match how {
+                    "the box is hidden" => (scroll, own, "height:150px;overflow:auto;display:none"),
+                    "its parent is hidden" => (around, "", "display:none"),
+                    _ => (scroll, own, "height:150px;flex-shrink:0"),
+                };
+                doc.host.calls.clear();
+                set_style(&mut doc, changed, away);
+                doc.commit(W, H);
+                set_style(&mut doc, changed, style);
+                doc.commit(W, H);
+                let last = told(&mut doc, scroll).pop();
+                // A new scroll view starts at 0, so it has to hear every other place.
+                let heard = if how.starts_with("it is no") { want == 0. || last == Some((0., want)) } else { last == (from != want).then_some((0., want)) };
+                if (*scroll).scroll_y != want || !heard {
+                    wrong.push(format!("from {from}, {how}: at {}, the host heard {last:?}", (*scroll).scroll_y));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

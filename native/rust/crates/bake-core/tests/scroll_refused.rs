@@ -5,7 +5,7 @@
 
 mod support;
 use bake_core::{node::Node, tags::Tag};
-use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
+use bake_host::{HostCall, ListConfig, MockHostConfig, NativeHostConfig};
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
 
@@ -122,6 +122,7 @@ fn a_box_that_is_away_takes_no_scroll() {
 }
 
 /// The host view of a scroller can be a new one after its box did not scroll. It has to stand where the document says.
+/// Nobody scrolled: `a_box_that_is_back_where_it_was_sends_nothing` in `bake-host-gpui` has the events of these steps.
 #[test]
 fn the_host_knows_the_offset_of_a_box_that_is_back() {
     for (name, tag, away, back) in AWAY {
@@ -131,13 +132,12 @@ fn the_host_knows_the_offset_of_a_box_that_is_back() {
             away(&mut page);
             page.commit();
             page.told();
-            page.doc.take_unreported_scrolls();
             back(&mut page);
             page.commit();
             let is_new = (*page.scroll).view != before;
             assert_eq!(is_new, matches!(tag, Tag::View), "{name}: only a box with another kind of view gets a new one");
             assert_eq!(page.told(), if is_new { vec![STAYS] } else { vec![] }, "{name}");
-            assert!(page.doc.take_unreported_scrolls().is_empty(), "{name}: nobody scrolled");
+            assert_eq!(page.offset(), STAYS, "{name}: nobody scrolled");
         }
     }
 }
@@ -155,6 +155,72 @@ fn a_box_that_is_back_in_the_same_event_takes_the_scroll() {
             back(&mut page);
             page.commit();
             assert_eq!(page.offset(), (0., 40.), "{name}");
+        }
+    }
+}
+
+const COMMAND: &str = "data-bake-scroll-index";
+
+/// A list of 45 rows of 48 in a box of 200 x 200.
+unsafe fn list_page() -> Page {
+    let mut doc = mock_doc();
+    let root = doc.root;
+    let wrap = add(&mut doc, root, Tag::View, "");
+    let scroll = add(&mut doc, wrap, Tag::List, BOX);
+    doc.set_list_config(scroll, &ListConfig { item_count: 45, item_height: 48., horizontal: 0, flags: 1 });
+    let other = add(&mut doc, root, Tag::View, "height:10px");
+    let mut page = Page { doc, wrap, scroll, other };
+    page.commit();
+    page
+}
+
+/// `scrollToIndex` and `scrollToEnd` are such scrolls too. The hosts read the command after the commit, also of a list
+/// that is away, and would go there when it is back.
+#[test]
+fn a_list_that_is_away_takes_no_scroll_to_a_row_or_to_its_end() {
+    for (name, _, away, back) in AWAY.into_iter().take(2) {
+        for goal in ["20", "end"] {
+            unsafe {
+                let mut page = list_page();
+                away(&mut page);
+                page.commit();
+                page.doc.set_attr(page.scroll, COMMAND, Some(&format!("1:{goal}:0:0")));
+                page.commit();
+                assert_eq!((*page.scroll).get_attr(COMMAND), None, "{name}, {goal}: while it is away");
+                back(&mut page);
+                page.commit();
+                assert_eq!((*page.scroll).get_attr(COMMAND), None, "{name}, {goal}: when it is back");
+                let next = format!("2:{goal}:0:0");
+                page.doc.set_attr(page.scroll, COMMAND, Some(&next));
+                page.commit();
+                assert_eq!((*page.scroll).get_attr(COMMAND), Some(&*next), "{name}, {goal}: it takes the next one");
+            }
+        }
+    }
+}
+
+/// The list took the scroll while it was shown, so its rows can still get their heights after it is back. A scroll that
+/// it does not take in between does not end that one.
+#[test]
+fn a_list_that_goes_away_keeps_the_row_it_scrolls_to() {
+    for (name, _, away, back) in AWAY.into_iter().take(2) {
+        for scrolls_while_away in [false, true] {
+            unsafe {
+                let mut page = list_page();
+                page.doc.set_attr(page.scroll, COMMAND, Some("1:20:0:0"));
+                page.commit();
+                away(&mut page);
+                page.commit();
+                if scrolls_while_away {
+                    page.style(page.other, "height:20px");
+                    page.doc.scroll_to(page.scroll, 0., 40., false);
+                    page.commit();
+                }
+                back(&mut page);
+                page.commit();
+                let what = format!("{name}, a scroll while it is away: {scrolls_while_away}");
+                assert_eq!((*page.scroll).get_attr(COMMAND), Some("1:20:0:0"), "{what}");
+            }
         }
     }
 }

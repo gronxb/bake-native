@@ -22,11 +22,13 @@ extension BakeText {
       var padT = shadowPad.top
       var padR = shadowPad.right
       var padB = shadowPad.bottom
-      let sides = BakeTextLayoutLogic.sideOverflow(
-        of: inline.fragments.map(\.rect), insetLeft: contentInsets.left, width: bounds.width
-      )
+      let pieces = inline.fragments.map(\.rect)
+      let sides = BakeTextLayoutLogic.sideOverflow(of: pieces, insetLeft: contentInsets.left, width: bounds.width)
       if sides.left > 0 { padL = max(padL, sides.left) }
       if sides.right > 0 { padR = max(padR, sides.right) }
+      let rows = BakeTextLayoutLogic.rowOverflow(of: pieces, insetTop: contentInsets.top, height: bounds.height)
+      padT = max(padT, rows.top)
+      padB = max(padB, rows.bottom)
       for box in inline.boxes {
         guard box.rect.width > 0, box.rect.height > 0, box.opacity > 0.001 else { continue }
         if box.rect.minX < 0 { padL = max(padL, ceil(-box.rect.minX)) }
@@ -128,11 +130,21 @@ extension BakeText {
         forceOverlay: padding.forceOverlay
       )
     }
+    let rows = BakeTextLayoutLogic.rowOverflow(
+      firstBaseline: firstBaselineY, ascent: ascent, descent: descent, lineHeight: lineH,
+      contentHeight: bounds.height - contentInsets.top - contentInsets.bottom, height: bounds.height
+    )
+    padding = BakeTextOverflowPadding(
+      left: padding.left, top: max(padding.top, rows.top),
+      right: padding.right, bottom: max(padding.bottom, rows.bottom),
+      forceOverlay: padding.forceOverlay
+    )
     guard let underline else { return padding }
     let topEdge = underline.top - 1
     // Every line of the text has its underline this far below its baseline.
     let extraBelowBaseline = underline.bottom - firstBaselineY + 1
-    let lineClearance = min(CGFloat(descent), max(0, CGFloat(lineH) - (firstBaselineY - contentInsets.top)))
+    // Less than nothing when the line is so low that its baseline is below it.
+    let lineClearance = min(CGFloat(descent), CGFloat(lineH) - (firstBaselineY - contentInsets.top))
     let clearance = lineClearance + contentInsets.bottom
     return BakeTextOverflowPadding(
       left: padding.left,

@@ -106,7 +106,12 @@ typedef struct bake_node bake_node;
 /* What it says, in place of the row: an empty row has no slot, no row is empty any more, a closed section stays closed. */
 #define BAKE_LIST_NEWS_ASK       0u
 #define BAKE_LIST_NEWS_STOP      1u
-#define BAKE_LIST_NEWS_NO_SLOT   2u
+
+/* The goal of a scroll in a list, in place of a row: none, the end, "the list follows its end now", an offset. */
+#define BAKE_LIST_GOAL_NONE      (-1)
+#define BAKE_LIST_GOAL_END       (-2)
+#define BAKE_LIST_GOAL_PINNED    (-3)
+#define BAKE_LIST_GOAL_OFFSET    (-4)
 
 /* Accessibility flags bitmask for bake_a11y_props.flags */
 #define BAKE_A11Y_HIDDEN       (1u << 0)
@@ -421,6 +426,7 @@ void     bake_node_set_list_slot_layout(bake_node *node, int32_t row, float x, f
 void     bake_node_set_list_content_size(bake_node *node, float width, float height);
 /* The BAKE_LIST_FLAG_* bitmask configured on a <List> node. */
 uint32_t bake_node_list_flags(const bake_node *node);
+/* A scroll of the app: x is `scrollLeft`, from 0 at the start of the content (below 0 when that is its right end). */
 void     bake_node_scroll_to(bake_node *node, float x, float y, uint8_t animated);
 void     bake_node_focus(bake_node *node, uint8_t visible);
 void     bake_node_blur(bake_node *node);

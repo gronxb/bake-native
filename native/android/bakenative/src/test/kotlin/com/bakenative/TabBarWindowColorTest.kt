@@ -162,6 +162,20 @@ class TabBarWindowColorTest {
     }
 
     @Test
+    fun aPinnedTabMustStillMatchTheWindowEdgesExactly() {
+        val tab = bar()
+        root.onAfterNativeMutation()
+        val w = root.width
+        val h = root.height
+        tab.layout(0, h - 100, w, h)
+        assertEquals("exact edges", lightTab, root.bottomBarColor(Color.WHITE))
+        tab.layout(0, h - 100, w, h + 1)
+        assertEquals("one pixel below", Color.WHITE, root.bottomBarColor(Color.WHITE))
+        tab.layout(-1, h - 100, w + 1, h)
+        assertEquals("one pixel wider on each side", Color.WHITE, root.bottomBarColor(Color.WHITE))
+    }
+
+    @Test
     fun theKeyboardCoversTheTabBarUntilItCloses() {
         bar().setBackgroundColor(darkTab)
         root.onAfterNativeMutation()

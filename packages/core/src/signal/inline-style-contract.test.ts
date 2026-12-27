@@ -77,6 +77,7 @@ describe('inline-style-contract SSOT', () => {
       ['backgroudColor', 'red', false],
       ['backgroudColor', 'var(--x)', false],
       ['userSelect', 'none', false],
+      ['filterBlur', 4, false],
       ['float', 'left', false],
       ['containerType', 'inline-size', false],
       ['containerName', 'card', false],

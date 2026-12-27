@@ -15,11 +15,6 @@ const MAY_NEED_LOWERING = /@layer\b|@supports\b|\binfinity\b|\\['"]/i;
 /** A cheap first answer: false means `lowerCss` returns the stylesheet as it is. */
 export const mayNeedLowering = (css: string): boolean => MAY_NEED_LOWERING.test(css);
 
-/** `@supports` params as the engine compares them (lint.rs `native_gate`). */
-export const gate = (params: string): string => params.toLowerCase().replace(/\s+/g, '');
-export const NATIVE_ONLY = '(-bake-native:true)';
-export const WEB_ONLY = 'not(-bake-native:true)';
-
 /** The index after the `)` that closes the `(` at `open`, or -1. Skips strings. */
 export function closing(text: string, open: number): number {
   let depth = 0;

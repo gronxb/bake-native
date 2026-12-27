@@ -91,6 +91,17 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
         for (i in at until items.size) shift(i + 1, i)
     }
 
+    fun shows(row: Int): Boolean {
+        for (owner in owners.values) if (owner.isBound && owner.boundRow == row) return true
+        return false
+    }
+
+    fun boundRowsAreMeasured(metrics: BakeListMetrics): Boolean {
+        if (!metrics.dynamicHeight) return true
+        for (owner in owners.values) if (owner.isBound && !metrics.isMeasured(owner.boundRow)) return false
+        return true
+    }
+
     /** A slot that no view has, or -1. */
     fun free(): Int {
         for (i in items.indices) if (i !in owners) return i
@@ -99,12 +110,10 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
 
     /**
      * A free slot for [row], or the one of another [view], in the slot order of `bake-core/src/list_empty_rows.rs`.
-     * The farthest row comes first. -1 when an empty row finds none. A row that lost its slot looks [again]: it takes
-     * none of another row with a height, or the two would take turns for ever.
+     * The farthest row comes first. -1 when it finds none: a row on the screen that has a height keeps its slot, and an
+     * empty row there loses it only to a row with a height.
      */
-    inline fun slotFor(
-        row: Int, view: H, isEmpty: (Int) -> Boolean, again: Boolean = false, isOffscreen: (H) -> Boolean,
-    ): Int {
+    inline fun slotFor(row: Int, view: H, isEmpty: (Int) -> Boolean, isOffscreen: (H) -> Boolean): Int {
         val free = free()
         if (free >= 0) return free
         var bestIdx = -1
@@ -120,7 +129,7 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
                 bestDist = dist
             }
         }
-        return if (bestRank >= (if (isEmpty(row)) 2 else if (again) 1 else 0)) bestIdx else -1
+        return if (bestRank >= (if (isEmpty(row)) 2 else 1)) bestIdx else -1
     }
 
     fun forgetFrame(slot: S) {

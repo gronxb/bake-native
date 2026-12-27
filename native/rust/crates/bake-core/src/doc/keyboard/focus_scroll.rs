@@ -34,6 +34,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let frame = self.keyboard.frame;
         let hiding = self.keyboard.hiding;
         let field = self.input.focused;
+        let scroll_top = self.scroll_top(scroller);
         let Some(b) = self.keyboard.bindings.iter_mut().find(|b|
             b.kind == SCROLL && !b.suspended && (*b.node).parent == scroller
         ) else { return };
@@ -47,13 +48,16 @@ impl<H: NativeHostConfig> Doc<H> {
                 self.bind_keyboard(scroller, SCROLL_PLAN, 0., origin);
             } else {
                 b.origin = None;
-                if from != origin { self.scroll_now(scroller, (*scroller).scroll_x, origin, false); }
+                if scroll_top != origin {
+                    let y = (*scroller).offset_of((0., origin)).1;
+                    self.scroll_now(scroller, (*scroller).scroll_x, y, false);
+                }
             }
         } else if !hiding && (action == REVEAL || action == REVEAL_SMOOTH) && contains_node(content, field) {
             let delta = self.reveal(field, scroller, frame.target.max(frame.height), gap);
             if delta != 0. {
                 if let Some(b) = self.keyboard.bindings.iter_mut().find(|b| b.node == content) {
-                    b.origin.get_or_insert(from);
+                    b.origin.get_or_insert(scroll_top);
                 }
             }
             if action == REVEAL && matches!(frame.phase, WILL_SHOW | MOVE) {

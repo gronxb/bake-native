@@ -332,6 +332,9 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     /** Only with [hasBackground]: a view without a background holds black here. */
     internal val backgroundArgb: Int get() = box.bgArgb
 
+    /** A pending image can cover the fill without another commit. */
+    internal val hasBackgroundImage: Boolean get() = bgImgDrawer?.hasSource == true
+
     internal fun copyCornerRadii(out: FloatArray): Boolean {
         if (!box.hasAnyRadius || out.size < 8) return false
         System.arraycopy(box.radii, 0, out, 0, 8)
@@ -512,7 +515,9 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
 
     override fun draw(canvas: Canvas) {
-        if (BackdropCaptureSuppression.isHidden(this) || groupAlpha == 0 || alpha <= 0f) return
+        // RenderNode hides a zero-alpha recording and can reuse it when only the opacity changes.
+        // A software capture has no such compositor and must omit the invisible view itself.
+        if (BackdropCaptureSuppression.isHidden(this) || groupAlpha == 0 || (alpha <= 0f && !canvas.isHardwareAccelerated)) return
         if (groupAlpha == 255) {
             super.draw(canvas)
             return

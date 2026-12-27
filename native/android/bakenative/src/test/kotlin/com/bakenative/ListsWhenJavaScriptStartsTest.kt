@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -30,6 +31,8 @@ import java.time.Duration
     instrumentedPackages = ["com.bakenative"],
 )
 class ListsWhenJavaScriptStartsTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val controller = Robolectric.buildActivity(Activity::class.java).setup()
     private val main = shadowOf(controller.get().mainLooper)
     private lateinit var root: BakeNativeRootView

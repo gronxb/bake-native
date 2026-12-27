@@ -48,7 +48,7 @@ fn box_sizing_code(css: &CssComputed) -> u8 {
     }
 }
 
-fn flex_direction_code(css: &CssComputed) -> u8 {
+pub(crate) fn flex_direction_code(css: &CssComputed) -> u8 {
     match css.flex_direction {
         CssFlexDirection::Row => 0,
         CssFlexDirection::Column => 1,
@@ -269,16 +269,6 @@ pub fn merge_css_and_inline(
         |k| inline.length_px(k, font_size, root_font_size, viewport_w, viewport_h),
     );
 
-    let filter_blur = css
-        .fx
-        .filter
-        .iter()
-        .filter_map(|op| match op {
-            CssFilterOp::Blur(sigma) => Some(*sigma as f32),
-            _ => None,
-        })
-        .fold(0.0f32, f32::max);
-
     let backdrop_blur = {
         let from_fx = css
             .fx
@@ -432,7 +422,7 @@ pub fn merge_css_and_inline(
         outline_color: css.fx.outline_color.map(rgba_to_argb).unwrap_or(0),
         outline_offset: css.fx.outline_offset as f32,
         shadow,
-        filter_blur,
+        filter_blur: 0.0,
         backdrop_blur,
         appearance_auto: css.appearance == bake_css::CssAppearance::Auto,
         field_sizing_content: css.c1.field_sizing == bake_css::CssFieldSizing::Content,
@@ -508,6 +498,30 @@ pub fn merge_css_and_inline(
     }
 
     out
+}
+
+/// `overflow: auto` of the user agent for an element that scrolls, on each axis that neither CSS nor the style object says.
+/// Then `visible` beside an axis that scrolls is `auto` (CSS Overflow 3 §3.1). It needs both sources, so it comes after them.
+pub(crate) fn settle_scroll_overflow(style: &mut StyleComputed, tag: Tag, css: Option<&CssComputed>, inline: &StyleSpecified) {
+    if !tag.is_scroll_or_list() {
+        return;
+    }
+    let said = |axis: StyleKey, name: &str| {
+        inline.get(StyleKey::Overflow).is_some()
+            || inline.get(axis).is_some()
+            || css.is_some_and(|css| css.declared.contains_key(name))
+    };
+    if style.overflow_x == 0 && !said(StyleKey::OverflowX, "overflow-x") {
+        style.overflow_x = 2;
+    }
+    if style.overflow_y == 0 && !said(StyleKey::OverflowY, "overflow-y") {
+        style.overflow_y = 2;
+    }
+    match (style.overflow_x, style.overflow_y) {
+        (2, 0) => style.overflow_y = 2,
+        (0, 2) => style.overflow_x = 2,
+        _ => {}
+    }
 }
 
 /// Top, right, bottom, left.
@@ -620,7 +634,7 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             | StyleKey::ShadowRadius
             | StyleKey::ShadowOpacity
             | StyleKey::Elevation => dst.shadow = src.shadow,
-            StyleKey::FilterBlur => dst.filter_blur = src.filter_blur,
+            StyleKey::FilterBlur => {}
             StyleKey::BackdropBlur => dst.backdrop_blur = src.backdrop_blur,
             StyleKey::PointerEvents => dst.inherited.pointer_events = src.inherited.pointer_events,
             StyleKey::Cursor => dst.inherited.cursor = src.inherited.cursor,

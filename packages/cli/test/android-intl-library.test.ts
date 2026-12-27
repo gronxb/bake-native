@@ -9,6 +9,7 @@ import { onTestFinished, test } from 'vitest';
 import {
   androidIntlClangArgs,
   androidNdk,
+  intlTools,
   buildAndroidIntlLibraries,
   featureIntl,
   intlNotices,
@@ -134,6 +135,23 @@ test('without the pinned NDK the build stops, with the place in the source and b
   );
 });
 
+test('the build asks for the FormatJS package first, and for the NDK only when the package is there', async () => {
+  const feature = { ...plan, library: 'libpay_intl.so' };
+  const env = { ANDROID_HOME: tempDir() };
+  const missing = async () => Promise.reject(new Error('@bake-native/formatjs-android is not on npm'));
+  await assert.rejects(
+    intlTools({ root: tempDir(), target: 'android', plan: feature, uses, env }, missing),
+    /not on npm/,
+  );
+  const { link } = tools(['aarch64-linux-android']);
+  await assert.rejects(
+    intlTools({ root: tempDir(), target: 'android', plan: feature, uses, env }, link),
+    /needs a C\+\+ library/,
+  );
+  // An app's library is compiled with the app, not here.
+  await intlTools({ root: tempDir(), target: 'android', plan, uses, env }, link);
+});
+
 test("the compiler is found beside other entries of the NDK's folder, and the build stops without one", () => {
   const dir = tempDir();
   const prebuilt = join(dir, 'toolchains/llvm/prebuilt');
@@ -177,7 +195,7 @@ test('an update must fit the Intl library of the package it runs in', () => {
   assert.deepEqual(reasons(intl, intl), []);
   assert.deepEqual(reasons(undefined, intl), []);
   assert.deepEqual(reasons({ ...intl, locales: ['ko'] }, intl), []);
-  assert.match(reasons(intl)[0], /^Intl\.PluralRules: the package has no Intl library/);
+  assert.match(reasons(intl)[0], /^Intl\.PluralRules: the package has none of these APIs/);
   // `bake build` does not know the package's name.
   assert.match(reasons(plan, intl)[0], /does not name its library.*libpay_intl\.so.*bake package android/);
   assert.match(reasons({ ...intl, apis: ['PluralRules', 'ListFormat'] }, intl)[0], /Intl\.ListFormat/);
@@ -205,7 +223,7 @@ test('`bake build` stops a declared feature package and warns any other project,
   const build = { target: 'android', command: 'build', packaged: false };
   assert.match(
     unnamedIntl(plan, build)!,
-    /^Intl\.PluralRules: this bundle does not name an Intl library.*`bake package android`/,
+    /^Intl\.PluralRules: this bundle does not name an Intl library\. In your own app with the published runtime, and in an update of a feature package, the APIs are undefined\. Build a feature with `bake package android`/,
   );
   assert.throws(
     () => unnamedIntl(plan, { ...build, packaged: true }),

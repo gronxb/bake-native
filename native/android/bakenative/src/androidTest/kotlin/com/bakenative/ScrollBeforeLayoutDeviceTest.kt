@@ -145,6 +145,16 @@ class ScrollBeforeLayoutDeviceTest {
         assertList("to row 30, then to 100", 100f)
     }
 
+    /** The list is at row 20 and gets a new height in the commit that takes it back to its top. */
+    @Test
+    fun aScrollToTheTopEndsTheRowOfAnEarlierCommit() {
+        send("newList")
+        send("indexAlone")
+        assertList("to row 20", 960f)
+        send("lowerThenTop")
+        assertList("199 high, and to the top", 0f)
+    }
+
     private companion object {
         val PAGE = """
             var page = __bn.create(0), box = null, slots = [], count = 0;
@@ -208,6 +218,11 @@ class ScrollBeforeLayoutDeviceTest {
               } else if (name === "indexThenOffset") {
                 __bn.attr(box, "data-bake-scroll-index", "2:30:0");
                 __bn.scrollTo(box, 0, 100, false);
+              } else if (name === "indexAlone") {
+                __bn.attr(box, "data-bake-scroll-index", "3:20:0");
+              } else if (name === "lowerThenTop") {
+                __bn.style(box, 4, 199, 0);
+                __bn.scrollTo(box, 0, 0, false);
               } else if (name === "moreListRows") {
                 count += 5;
                 __bn.style(box, 110, count, 0);

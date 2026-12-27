@@ -34,6 +34,21 @@ unsafe fn has_own_text(n: &Node) -> bool {
         })
 }
 
+/// The text run that holds the whole text of `n`. It is an item in `n`, with a box and lines of its own.
+unsafe fn only_run(n: &Node) -> Option<&Node> {
+    let shown = |c: &&Node| !c.removed && is_text_run(c) && c.text.as_deref().is_some_and(|t| !t.trim().is_empty());
+    let mut runs = n.children.iter().filter(|c| !c.is_null()).map(|&c| &*c).filter(shown);
+    let run = runs.next()?;
+    runs.next().is_none().then_some(run)
+}
+
+fn paragraph_lines(paragraph: &inline_text::ParagraphState, bottom: f64) -> LineCount {
+    match paragraph.line_count(bottom) {
+        Some(count) => LineCount::Lines(count as u32),
+        None => LineCount::Failed("paragraph without layout"),
+    }
+}
+
 /// The lowest line middle a clipping paragraph shows, from its content box top.
 fn clip_bottom(p: &Node, inset_top: f32, h: f32) -> f64 {
     if p.computed.overflow_y == 0 { f64::INFINITY } else { f64::from(h - inset_top) }
@@ -62,12 +77,20 @@ impl DocCore {
                 return LineCount::NotText;
             }
             let bottom = clip_bottom(n, self.layout.content_insets(n.layout_id)[0], h);
-            return match paragraph.line_count(bottom) {
-                Some(count) => LineCount::Lines(count as u32),
-                None => LineCount::Failed("paragraph without layout"),
-            };
+            return paragraph_lines(paragraph, bottom);
         }
-        self.text_line_count(n, text, w, h)
+        let run = if text.trim().is_empty() { None } else { only_run(n) };
+        let Some(run) = run else {
+            return self.text_line_count(n, text, w, h);
+        };
+        // The item can stick out of `n`, and its lines break at its own width.
+        let item = run.applied.frame.unwrap_or_default();
+        if let Some(paragraph) = &run.paragraph {
+            let top = item.y + self.layout.content_insets(run.layout_id)[0];
+            return paragraph_lines(paragraph, clip_bottom(n, top, h));
+        }
+        let [_, right, _, left] = self.layout.content_insets(n.layout_id);
+        self.text_line_count(n, text, w.max(item.w + left + right), h)
     }
 
     /// The lines laid out for one text drawn on its own: a text run or generated content beside others.

@@ -285,6 +285,37 @@ void noteKeyDown(void *core, const char *type, const bake_jsi_value *extra) {
   bake_jsi_core_note_key_down(core, shortcut ? 1 : 0);
 }
 
+const double *numberField(const bake_jsi_value *extra, const char *key) {
+  const bake_jsi_value *value = field(extra, key);
+  return value && value->kind == BAKE_JSI_NUMBER ? &value->number : nullptr;
+}
+
+// A host counts an offset from the left and from the top. JavaScript gets `scrollLeft` and `scrollTop`, which count from
+// the start of the content. `pageX` has the offset of the page in it, also when the pointer is over no node. A page never
+// starts at its lower end, so `pageY` is right as it is.
+void countFromStart(jsi::Runtime &rt, void *core, const JsiStartsAtAnEnd *at_an_end, bake_node *node, const char *type,
+                    const bake_jsi_value *extra, const jsi::Value &made, double &payload) {
+  if (!at_an_end || (!at_an_end->page && !at_an_end->a_box)) return;
+  const bool scroll = std::strcmp(type, "scroll") == 0;
+  if ((!scroll && !at_an_end->page) || !made.isObject()) return;
+  const char *key = scroll ? "x" : "pageX";
+  const double *x = numberField(extra, key);
+  const double *y = scroll ? numberField(extra, "y") : nullptr;
+  const double *client = scroll ? nullptr : numberField(extra, "clientX");
+  if (!x || (!scroll && !client)) return;
+  // The offset of this event, not the one that the core has: a host rounds the start of the content to its pixels.
+  const double at[2] = {client ? *x - *client : *x, y ? *y : 0};
+  double way[2] = {at[0], at[1]};
+  bake_jsi_core_scroll_from_start(core, scroll ? node : bake_jsi_core_root(core), way);
+  // The core counts in single precision. What starts at its upper left corner keeps the number of the host.
+  const auto changed = [&](int axis) { return way[axis] != static_cast<double>(static_cast<float>(at[axis])); };
+  if (changed(0)) made.getObject(rt).setProperty(rt, key, client ? *client + way[0] : way[0]);
+  if (y && changed(1)) {
+    made.getObject(rt).setProperty(rt, "y", way[1]);
+    payload = way[1];
+  }
+}
+
 } // namespace
 
 int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, const bake_jsi_value *extra) {
@@ -304,6 +335,7 @@ int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, 
   }
   jsi::Function fn = fnVal.getObject(rt_).getFunction(rt_);
   jsi::Value extraVal = detail::valueToJsi(rt_, extra);
+  countFromStart(rt_, doc_.ctx, starts_at_an_end_, node, type, extra, extraVal, payload);
   jsi::Value res = fn.call(
       rt_,
       jsi::Value(node_event_key(node)),

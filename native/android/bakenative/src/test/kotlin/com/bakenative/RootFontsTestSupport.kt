@@ -115,7 +115,7 @@ internal class FontRoot(activity: Activity, container: ViewGroup, context: Conte
             size = if (styled != 0L) styled else measurer.measure(text, FONT_TEST_SIZE, weight, 0, Float.POSITIVE_INFINITY),
             metrics = (
                 measurer.lineMetricsStyled(family, FONT_TEST_SIZE, weight, false, FONT_SYNTHESIS_ALL)
-                    ?: measurer.lineMetrics("", FONT_TEST_SIZE, weight)
+                    ?: measurer.lineMetrics(FONT_TEST_SIZE, weight)
                 ).toList(),
             advances = measurer.runAdvances(family, text, FONT_TEST_SIZE, weight, false, false, 0).toList(),
             plainPixels = pixels(plain),

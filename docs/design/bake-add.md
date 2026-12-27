@@ -72,5 +72,5 @@ We add three things: immutable versioned items, a lock with hashes, and three-wa
 ## Not doing
 
 - No host checks `requires.nativeModules` at boot. The rule is left only as the JS helper `missingNativeModules` (`packages/core/compat.ts:205`, called by tests) and `tests/compat/native-modules.json`.
-- The first-party units for `clipboard`, `linking` and `share` stay in `native-support.json` for bundles without their own copy.
+- No build unit for `clipboard`, `linking` and `share`: every host has them, and the app's own copy wins.
 - `@bake-native/core` exports no module subpaths. Importing `@bake-native/octane/clipboard`, `/linking` or `/share` is a build error that points to `bake add` (`src/build-bundle.ts` `MOVED_MODULES`).
