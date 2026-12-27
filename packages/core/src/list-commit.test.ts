@@ -33,7 +33,11 @@ const node: any = {
 const endOf = (s: State) => Math.max(0, s.count * s.row + s.above + s.below - s.box);
 const lists = new Map<number, number[]>();
 const show = (layout: any, s: State) => {
-  if (!lists.has(s.count)) lists.set(s.count, Array.from({ length: s.count }, (_, i) => i));
+  if (!lists.has(s.count))
+    lists.set(
+      s.count,
+      Array.from({ length: s.count }, (_, i) => i),
+    );
   layout.syncConfig({
     data: lists.get(s.count),
     estimatedHeight: s.row,

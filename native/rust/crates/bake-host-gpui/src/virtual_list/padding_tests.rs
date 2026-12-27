@@ -285,7 +285,7 @@ fn any_mix_of_one_commit_limits_the_offset_once() {
             1 => {
                 let added = pick(&[1.0, 2.0, 9.0]) as usize;
                 let edits = vec![bake_core::list_place::RowEdit { at: 0, removed: 0, added: added as u32 }];
-                heights.splice(0..0, vec![50.0; added]);
+                let _ = heights.splice(0..0, vec![50.0; added]);
                 cfg.item_count = heights.len();
                 let rows = RowsCommand { seq: 1, edits, keep: Keep::Row { old: 3, new: 3 + added as u32 } };
                 let _ = list.apply_rows(&rows, cfg, next_port);
