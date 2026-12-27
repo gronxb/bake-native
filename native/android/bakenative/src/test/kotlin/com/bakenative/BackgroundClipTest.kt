@@ -3,6 +3,8 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import com.bakenative.batch.ColorQuad
 import com.bakenative.batch.DecodedGradient
 import com.bakenative.batch.DecodedPaint
@@ -100,11 +102,17 @@ class BackgroundClipTest {
         assertWhiteEdge(dot(density = 2.625f))
     }
 
-    @Test fun subpixelStrokeKeepsTheFullBackgroundUnderItsCoverage() {
-        // 0.25 CSS pixels at 2.625x is less than one device pixel.
-        val fill = dot(density = 2.625f, width = 0.25f, backgroundOnly = true)
-        val reference = dot(density = 2.625f, width = 0.25f, border = Color.TRANSPARENT, backgroundOnly = true)
-        assertTrue(fill.sameAs(reference))
+    @Test fun oneDevicePixelStrokeInsetsTheFillByHalfAPixel() {
+        // The core snaps every positive CSS border to at least one device pixel.
+        // Blink 159.0.8154.6 applies the half-width inset without a width cutoff.
+        val density = 2.625f
+        val fill = dot(density = density, width = 1f / density, backgroundOnly = true)
+        // 40 CSS px span 105 device px. Compare the fill before the stroke covers it.
+        val reference = Bitmap.createBitmap(105, 105, Bitmap.Config.ARGB_8888)
+        reference.eraseColor(Color.WHITE)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF202020.toInt() }
+        Canvas(reference).drawRoundRect(RectF(0.5f, 0.5f, 104.5f, 104.5f), 52f, 52f, paint)
+        assertTrue("expected a half-pixel inset on all four edges", fill.sameAs(reference))
     }
 
     @Test fun translucentStrokeRestoresTheFullFillOnAReusedBox() {

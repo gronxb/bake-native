@@ -408,12 +408,12 @@ internal class BakeBoxVisual {
     }
 
     // Canvas antialiases fill and stroke separately. A solid opaque stroke can hide
-    // the fill edge at its centerline. Subpixel strokes need the full fill underneath.
+    // the fill edge at its centerline, even at one device pixel.
     private fun resolveBackgroundInset() {
         val width = borderWidthPx
         backgroundInsetPx = if (hasAnyRadius && hasBorder && solidBorder && !borderIsRing &&
             !paddingBoxClip && !splitBorder && !unequal && borderSidesMask == 0x0F &&
-            width >= 1f && (colors[0] ushr 24) == 255 && sideWidths.all { it == width } &&
+            (colors[0] ushr 24) == 255 && sideWidths.all { it == width } &&
             radii[0] == radii[1] && radii[2] == radii[3] && radii[4] == radii[5] && radii[6] == radii[7]
         ) width * 0.5f else 0f
     }
