@@ -437,8 +437,8 @@ function collectStyleCssDecls(node: any, decls: string[], reading: StyleReading,
   if (typeof s === 'string' && s.trim()) decls.push(s.trim().replace(/;+$/, ''));
 }
 
-/** The container properties in a style's CSS text. */
-const CONTAINER_DECLS = /(^|;)\s*container(?:-type|-name)?\s*:\s*[^;\s][^;]*/gi;
+/** The container properties in a style's CSS text, each with the `;` before it. */
+const CONTAINER_DECLS = /(?:^|;)\s*container(?:-type|-name)?\s*:\s*[^;\s][^;]*/gi;
 
 /**
  * The declarations of a style value (object, array, choice, Pressable function or string) as CSS text,
@@ -450,7 +450,7 @@ export function styleCss(node: any, reading: StyleReading = {}, inlineChecked = 
   const decls: string[] = [];
   collectStyleCssDecls(node, decls, reading);
   const css = inlineChecked
-    ? decls.map((d) => d.replace(CONTAINER_DECLS, '$1')).filter((d) => /[^;\s]/.test(d))
+    ? decls.map((d) => d.replace(CONTAINER_DECLS, '').replace(/^[;\s]+/, '')).filter(Boolean)
     : decls;
   return css.length ? `x { ${css.join('; ')} }` : null;
 }
