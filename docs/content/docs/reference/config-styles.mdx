@@ -94,14 +94,16 @@ For fonts declared in CSS, see [@font-face](/docs/guides/styling-and-controls#fo
 
 An Android host app can also register a TTF or OTF file on the device with `BakeNativeRootView.registerFont(family, file)` in Kotlin. From the next release, that name works in `font-family`, after the `@font-face` rules. If CSS or `bake.config.ts` declares the same name, that font is used instead.
 
-<Callout title="Name every font you use">
+<Callout title="Name every font you use" id="name-every-font">
   Add each font to `fonts` or `@font-face`, then name it: `font-family: "Brand", "Brand Hebrew", "Brand Icons"`. From the next release, a font that is not named is not used, and each character takes the first of these fonts that has it:
 
   1. The fonts in `font-family`, in their order.
   2. The app's default font, if your iOS or Android host sets one with `BakeNativeRootView.setDefaultFontFamily`.
   3. A system font.
 
-  On macOS, a font of your app also draws letters that a system font named before it has, so name your own fonts first. In version 0.13.0, Android uses only the first font of the list that the app has. There, iOS and Android can fill missing characters from a font that is not named.
+  `system-ui` is always the font of the system, also when your host sets a default font.
+
+  On macOS, a list with a font of your app skips the system fonts in it, so name your own fonts first. In version 0.13.0, Android uses only the first font of the list that the app has. There, iOS and Android can fill missing characters from a font that is not named.
 </Callout>
 
 ## CSS for web only [#css]

@@ -130,13 +130,15 @@ Put the font in `src/fonts/` and declare it in the app stylesheet. You can also 
 
 Use TTF or OTF for all targets. Android rejects WOFF2 and `local()`.
 
-Name [every font you use](/docs/reference/config-styles#custom-fonts) in `font-family`, also an icon font.
+Name [every font you use](/docs/reference/config-styles#name-every-font) in `font-family`, also an icon font.
 
 Import the stylesheet from JavaScript. A nested CSS `@import` causes `css-font-face-import`, and `@font-face` in a component `<style>` causes `css-font-face-scoped`.
 
-From the next release, text fields on iOS and Android also use `font-family`. Set `font-family: inherit` to use the font around the field. Without it, native targets and Chromium use different fonts.
+From the next release, text fields on iOS and Android use `font-family`. Set `font-family: inherit` to use the font around the field. Without `font-family`, a field there and in Chromium gets a different font.
 
-An iOS text field does not limit a font to its `unicode-range`: it can draw every character that the font file has. To give a character to the next font, remove it from the font file.
+On macOS and Windows, a field always uses the system font.
+
+An iOS text field ignores `unicode-range`. To give a character to the next font, remove it from the font file.
 
 ## Choose a native control [#controls]
 
