@@ -55,8 +55,8 @@ final class PlaceholderFitTests: XCTestCase {
     field.applyControl(value: "", disabled: false, placeholderText: look.text)
   }
 
-  private func field(_ look: Look, width: CGFloat) -> BakeTextInput {
-    let field = BakeTextInput(frame: CGRect(x: 0, y: 0, width: width, height: Self.height))
+  private func field(_ look: Look, width: CGFloat, height: CGFloat = height) -> BakeTextInput {
+    let field = BakeTextInput(frame: CGRect(x: 0, y: 0, width: width, height: height))
     show(look, on: field)
     return field
   }
@@ -140,6 +140,24 @@ final class PlaceholderFitTests: XCTestCase {
     for part in [0.93, 0.5] { try assertCut(Look(accessibilitySize: true), part: part) }
     try assertCut(Look(text: Self.hebrew, rtl: true, accessibilitySize: true), part: 0.93)
     try assertCut(Look(accessibilitySize: true), part: 1.1)
+  }
+
+  /// A field that is lower than the line of its placeholder shows the middle rows of a high one, in every alignment.
+  /// With an accessibility text size UIKit makes the text smaller here too, although it is not too wide.
+  func testALowFieldDoesNotMakeThePlaceholderSmaller() throws {
+    let low: CGFloat = 30, above = Int((Self.height - low) / 2) * Self.scale
+    let starts = [Look(), Look(align: 1), Look(align: 2), Look(text: Self.hebrew, rtl: true)]
+    for start in starts {
+      for accessibilitySize in [false, true] {
+        var look = start
+        look.accessibilitySize = accessibilitySize
+        let shown = try picture(field(look, width: Self.wide, height: low), accessibilitySize: accessibilitySize)
+        let high = try picture(field(look, width: Self.wide), accessibilitySize: accessibilitySize)
+        let middle = Picture(columns: high.columns.map { Array($0.dropFirst(above).dropLast(above)) })
+        XCTAssertFalse(middle.ink.isEmpty, "SETUP: \(look)")
+        XCTAssertEqual(shown, middle, "\(look): the middle rows of a high field")
+      }
+    }
   }
 
   /// The control: a text that fits is the same in both fields.
