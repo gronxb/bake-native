@@ -122,12 +122,19 @@ class CommitAllocationDeviceTest {
         instrumentation.waitForIdleSync()
         // Read there and judged here: an assertion on the main thread would end the whole run.
         var rows = emptyList<String>()
+        var lifted = false
         var window: Int? = null
         main {
+            if (page.lifted) {
+                val row = root.transitionSource("row")
+                val badge = root.transitionSource("badge")
+                lifted = row != null && badge != null && badge.parent != null && badge.parent === row.parent
+            }
             rows = lists(root).map { list -> "${list.metrics.rowExtentDp(0)} dp, ${(0 until 6).count { list.boundRowForSlotForTest(it) >= 0 } > 1}" }
             window = (activity.window.decorView.background as? ColorDrawable)?.color
         }
         assertEquals("SETUP, $name: the first row in each list, and whether rows show", page.rows.map { "${it.toFloat()} dp, true" }, rows)
+        if (page.lifted) assertEquals("SETUP: the badge is lifted", true, lifted)
         if (app?.shows == true) {
             assertNotEquals("SETUP, $name: the window had another colour than the page", Color.parseColor(page.color), windowBefore)
             assertEquals("$name: the window keeps its colour while the bar shows", windowBefore, window)
@@ -217,6 +224,10 @@ class CommitAllocationDeviceTest {
 
     @Test fun aCommitOfJavaScriptAllocatesNothing() =
         assertEquals("bytes that the commit adds to a press", List(BLOCKS) { 0 }, commitsOfPresses("press"))
+
+    @Test fun aCommitBesideALiftedChildAllocatesNothing() =
+        assertEquals("bytes that the commit adds to a press", List(BLOCKS) { 0 },
+            commitsOfPresses("press, lifted child", Page(lifted = true)))
 
     @Test fun aFrameOfAnAnimationAllocatesNothing() =
         assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation"))
@@ -335,6 +346,7 @@ class CommitAllocationDeviceTest {
         val tall: String = "60px",
         val words: Pair<String, String> = "one two " to "three",
         val breaks: Boolean = false,
+        val lifted: Boolean = false,
     )
 
     private companion object {
@@ -367,6 +379,16 @@ class CommitAllocationDeviceTest {
             __bn.insert(clip, box, null);
             __bn.insert(page, clip, null);
             __bn.insert(page, button, clip);
+            if (${page.lifted}) {
+              var row = __bn.create(0), badge = __bn.create(0);
+              __bn.attr(row, "id", "row");
+              __bn.attr(row, "style", "height: 16px");
+              __bn.handlers(row, ${HANDLER_POINTER or HANDLER_PRESS});
+              __bn.attr(badge, "id", "badge");
+              __bn.attr(badge, "style", "position: relative; width: 18px; height: 16px");
+              __bn.insert(row, badge, null);
+              __bn.insert(page, row, null);
+            }
             if (${page.paragraph}) {
               var text = __bn.create(1);
               __bn.attr(text, "style", "width: 100px; font-size: 14px; line-height: 20px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2");

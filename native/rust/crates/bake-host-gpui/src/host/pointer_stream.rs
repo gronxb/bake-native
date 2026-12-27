@@ -112,6 +112,41 @@ mod tests {
     }
 
     #[test]
+    fn a_positioned_child_sends_the_pointer_and_click_to_its_logical_parent() {
+        use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
+        let mut host = crate::host::BakeDesktopHost::new(320., 480., 1.);
+        host.load_stylesheet(
+            "body { margin:0 } .row { width:80px; height:60px }
+             .badge { position:relative; left:100px; width:40px; height:40px }",
+        );
+        let js = format!(
+            r#"
+            var row = __bn.create(0), badge = __bn.create(0);
+            __bn.className(row, "row");
+            __bn.className(badge, "badge");
+            __bn.handlers(row, {});
+            __bn.insert(row, badge, null);
+            __bn.insert(__bn.root(), row, null);
+            globalThis.__bnDispatch = function(key, type) {{
+              if (/^(pointerdown|pointermove|pointerup|press)$/.test(type))
+                console.log("ev=" + type + (key === __bn.key(row) ? "@row" : "@other"));
+              return 1;
+            }};
+            __bn.commit();
+            "#,
+            HANDLER_POINTER | HANDLER_PRESS,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "lifted_pointer.js").expect("eval");
+        host.build_scene(320., 480., 1.);
+        let mut seen = host.logs().len();
+        host.handle_pointer_down(110., 20.);
+        host.handle_pointer_move(111., 20., true);
+        host.handle_pointer_up(111., 20.);
+        host.handle_click(111., 20.);
+        assert_eq!(take(&host, &mut seen), "pointerdown@row,pointermove@row,pointerup@row,press@row");
+    }
+
+    #[test]
     fn a_press_delivers_its_moves_and_its_release_after_the_mouse_leaves_the_pressed_node() {
         let mut host = host_with_card();
         let mut seen = host.logs().len();

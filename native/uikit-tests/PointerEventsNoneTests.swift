@@ -187,6 +187,51 @@ final class PointerEventsNoneTests: XCTestCase {
     return "none of them"
   }
 
+  func testAPointerReachesTheRowWhenItsBadgeIsLifted() throws {
+    final class Touch: UITouch {
+      let hit: UIView
+      init(_ hit: UIView) { self.hit = hit }
+      override var view: UIView? { hit }
+      override var type: UITouch.TouchType { .direct }
+      override func location(in view: UIView?) -> CGPoint { hit.convert(CGPoint(x: 20, y: 20), to: view) }
+    }
+    let js = """
+      var b = __bn, row = b.create(0), badge = b.create(0);
+      b.stylesheet("body { margin:0 } #row { width:120px; height:60px } #badge { position:relative; width:40px; height:40px; background-color:red }");
+      b.attr(row, "id", "row"); b.attr(badge, "id", "badge");
+      b.handlers(row, \(BAKE_HANDLER_POINTER | BAKE_HANDLER_PRESS));
+      b.insert(row, badge, null); b.insert(b.root(), row, null);
+      b.commit();
+      """
+    root = BakeNativeRootView(frame: CGRect(x: 40, y: 120, width: 280, height: 420))
+    try XCTUnwrap(window.rootViewController?.view).addSubview(root)
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
+    settle()
+    let badge = try view("badge"), row = try view("row")
+    XCTAssertTrue(badge.superview === row.superview, "SETUP: the badge is lifted")
+    XCTAssertTrue(row.bakeHasPointerHandler)
+    XCTAssertFalse(badge.accessibilityTraits.contains(.button))
+    XCTAssertFalse(badge.accessibilityActivate())
+    let point = badge.convert(CGPoint(x: 20, y: 20), to: window)
+    let hit = try XCTUnwrap(window.hitTest(point, with: nil))
+    XCTAssertTrue(hit === badge, "SETUP: the badge wins the hit")
+    let owner = try XCTUnwrap(BakePointerRecognizer.pointerView(over: hit, root: root))
+    XCTAssertTrue(owner === badge)
+    let recognizer = try XCTUnwrap(owner.gestureRecognizers?.first { $0 is BakePointerRecognizer })
+    let node = try XCTUnwrap(root.host.findNode(for: badge))
+    var events: [String] = []
+    root.host.onDispatchEventFlags = { target, name, _, _ in
+      XCTAssertEqual(target, node)
+      events.append(name)
+      return 0
+    }
+    let touch = Touch(hit)
+    recognizer.touchesBegan([touch], with: UIEvent())
+    recognizer.touchesCancelled([touch], with: UIEvent())
+    XCTAssertEqual(events, ["pointerdown", "pointercancel"])
+    XCTAssertTrue(owner.gestureRecognizers?.contains { $0 is BakeNativeTapGesture } == true)
+  }
+
   /// Otherwise a row of the table could test a plain box in place of its view.
   func testEveryKindOfTheTableHasItsOwnView() throws {
     let types: [String: UIView.Type] = [

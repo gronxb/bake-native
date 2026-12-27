@@ -19,14 +19,15 @@ type Handlers = Record<'outer' | 'outerLong' | 'inner' | 'long' | 'click', ((eve
   off?: boolean;
   /** Disables the outer element. */
   outerOff?: boolean;
+  badge?: boolean;
 };
 
-const ReactApp = ({ outer, outerLong, inner, long, click, off, outerOff }: Handlers) =>
+const ReactApp = ({ outer, outerLong, inner, long, click, off, outerOff, badge }: Handlers) =>
   h(
     Pressable,
     { onPress: outer, onLongPress: outerLong, disabled: outerOff },
-    click
-      ? h(View, { onClick: click })
+    badge || click
+      ? h(View, { onClick: click, style: { position: 'relative', zIndex: 1 } })
       : h(Pressable, { onPress: inner, onLongPress: long, delayLongPress: 500, disabled: off }),
   );
 
@@ -67,6 +68,7 @@ function mount(renderer: any, App: any, handlers: Partial<Handlers>) {
     down: () => send('pressin'),
     up: () => send('pressout'),
     press: () => send('click'),
+    tap: () => send('press'),
     /** Whether a host sends a press on the inner element to it, and not to the outer one. */
     takes: (bit: number) => (masks.get(key())! & bit) !== 0,
     render: (next: Partial<Handlers>) => root.render(App, next),
@@ -83,6 +85,18 @@ for (const [name, renderer, App] of [
   ['Octane', octaneRenderer, octane.App],
 ] as const) {
   describe(`${name}, a press on the inner element`, () => {
+    test('from a badge without a listener reaches its enabled row once and stops at a disabled row', () => {
+      const log: string[] = [];
+      const props = { outer: () => log.push('outer'), badge: true };
+      const screen = mount(renderer, App, props);
+      assert.equal(screen.takes(HANDLER_PRESS), false);
+      screen.tap();
+      assert.deepEqual(log.splice(0), ['outer']);
+      screen.render({ ...props, outerOff: true });
+      screen.tap();
+      assert.deepEqual(log, []);
+    });
+
     test('runs both handlers, the inner one first', () => {
       const log: string[] = [];
       mount(renderer, App, { outer: () => log.push('outer'), inner: () => log.push('inner') }).press();

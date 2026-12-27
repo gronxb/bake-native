@@ -82,6 +82,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   DecorationLinesDeviceTest: { theLibraryGivesTheRowsChromiumDrew: 'all' },
   CommitAllocationDeviceTest: {
     aCommitOfJavaScriptAllocatesNothing: 'all',
+    aCommitBesideALiftedChildAllocatesNothing: 'all',
     aFrameOfAnAnimationAllocatesNothing: 'all',
     onAWhitePageTheyAllocateNothingToo: 'all',
     aListAddsNothing: 'all',
@@ -141,6 +142,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   HostHearsEachDragDeviceTest: { aPagerAroundTheRootStaysInThreeDrags: 'all' },
+  LiftedPointerDeviceTest: {
+    aTouchOnALiftedChildReachesTheRow: 'all',
+    aDragOnALiftedChildScrollsWithoutClickingTheRow: 'all',
+  },
   HostEventInCommitDeviceTest: {
     aFieldThatATurnHidesTellsChangeAndBlurAndThePageWorksOn: 'all',
     aFieldThatJavaScriptRemovesSaysNothing: 'all',

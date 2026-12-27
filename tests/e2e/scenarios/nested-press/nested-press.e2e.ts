@@ -18,6 +18,22 @@ async function expectTouchOn(screen: Screen, platform: string, name: string, at:
 
 for (const id of ['nested-press', 'nested-press-react'] as const) {
   test(
+    id + ' bubbles a positioned child’s pointer and click to its static row once',
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      const path = screen.getByTestId('path');
+      await expect(path).toHaveText('Events -');
+      const { x, y, width, height } = await screen.getByTestId('badges').boundingBox();
+      // Down, Up, then a click on the Row. Child bubbles to Row and Stop consumes its own click.
+      for (const [index, events] of ['DUR', 'DURDUCR', 'DURDUCRDUS'].entries()) {
+        await screen.tapAt({ x: x + ((index + 0.5) * width) / 3, y: y + height / 2 });
+        await expect(path).toHaveText('Events ' + events);
+      }
+    },
+  );
+
+  test(
     id + ' keeps a press on the inner button from the row',
     { tags: scenarioTags(id) },
     async ({ app, device, platform, screen }: Fixtures) => {

@@ -12,6 +12,8 @@ export function App() @{
   const [rowHeld, setRowHeld] = useState(0);
   const [pressed, setPressed] = useState(0);
   const [scrolled, setScrolled] = useState(false);
+  const [path, setPath] = useState('');
+  const note = (event) => setPath((previous) => previous + event);
   const count = () => setPressed((n) => n + 1);
   const openMenu = (event) => {
     event.stopPropagation();
@@ -50,5 +52,11 @@ export function App() @{
       <Text>Name</Text>
       <TextInput class="name-field" aria-label="Display name" />
     </Pressable>
+    <View class="badges" testID="badges" onPointerDown={() => note('D')} onPointerUp={() => note('U')} onClick={() => note('R')}>
+      <View class="badge"><Text>Row</Text></View>
+      <View class="badge" onClick={() => note('C')}><Text>Child</Text></View>
+      <View class="badge" onClick={(event) => { event.stopPropagation(); note('S'); }}><Text>Stop</Text></View>
+    </View>
+    <Text testID="path">{'Events ' + (path || '-')}</Text>
   </View>
 }
