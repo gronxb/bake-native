@@ -184,6 +184,8 @@ export function createTimelineLayout({
   let paddingTop = 0;
   let paddingBottom = 0;
   let scrollY = 0;
+  // Where the last render would stand if its rows did not end before that. The box that it brings can make place again.
+  let beyondEnd = null;
   let isPinnedToBottom = isSticky;
   let initializedSticky = false;
   let lastCount = itemCount;
@@ -267,6 +269,15 @@ export function createTimelineLayout({
     return changed;
   };
 
+  /** The render is there: only its rows with its box say where the content ends. */
+  function renderedBox(node, className, style) {
+    const wanted = beyondEnd;
+    beyondEnd = null;
+    const changed = box.rendered(node, className, style);
+    if (changed && wanted !== null) scrollY = wanted;
+    return takeBox(changed);
+  }
+
   /** Another padding keeps the offset, as in a browser, unless the list follows its end or now ends before it. */
   function setViewport(nextViewportHeight, top = paddingTop, bottom = paddingBottom) {
     const vh = Math.max(0, Number(nextViewportHeight) || 0);
@@ -307,7 +318,9 @@ export function createTimelineLayout({
     }
     const { first, last } = rowsInView();
     const edits = keyExtractor ? listRowEdits(lastDataRef, data, keyExtractor, last + 1) : null;
-    const row = rowThatStays(edits, first, Math.min(last, lastDataRef.length - 1), sticky && !isInverted, isEmpty);
+    // Without keys a row is its number, so those past the new end are gone.
+    const lastOne = Math.min(last, lastDataRef.length - 1, edits ? Infinity : data.length - 1);
+    const row = rowThatStays(edits, first, lastOne, sticky && !isInverted, isEmpty);
     if (holdsTop) {
       const upper = heights.rowAtOffset(scrollY - rowTop(0) + EDGE);
       holdsTop = row !== null && !rowsChangeBetween(edits, upper, row[0]);
@@ -353,6 +366,7 @@ export function createTimelineLayout({
       // The list goes on to the row of the app, so its upper edge still holds.
       if (goal !== null) holdsTop = true;
     }
+    beyondEnd = null;
     const wasSticky = isSticky;
     const wasInverted = isInverted;
     estH = Math.max(1, Number(nextEst) || 1);
@@ -397,6 +411,7 @@ export function createTimelineLayout({
     } else {
       const target = Array.isArray(stays) ? rowTop(stays[1]) - stays[2] : scrollY;
       scrollY = Math.max(0, Math.min(newMax, target));
+      if (target > newMax) beyondEnd = target;
     }
 
     if (data !== lastDataRef) emptyRows.keepOnly(lastDataRef, keyOf, data, keyExtractor);
@@ -475,6 +490,7 @@ export function createTimelineLayout({
   function onUserScroll(nextScrollY) {
     const ms = maxScroll();
     const from = scrollY;
+    beyondEnd = null;
     scrollY = Math.max(0, Math.min(ms, Number(nextScrollY) || 0));
     // The browser rounds the offset that it was given, and reports that one too.
     if (Math.abs(scrollY - from) > 1) {
@@ -492,6 +508,7 @@ export function createTimelineLayout({
 
   function scrollToOffset(offset) {
     const ms = maxScroll();
+    beyondEnd = null;
     scrollY = Math.max(0, Math.min(ms, Number(offset) || 0));
     goal = null;
     holdsTop = true;
@@ -612,7 +629,7 @@ export function createTimelineLayout({
     moveSmoothScroll,
     onReaderInput,
     /** The element was rendered with this class and this style. Whether the viewport or the padding changed. */
-    renderedBox: (node, className, style) => takeBox(box.rendered(node, className, style)),
+    renderedBox,
     /** Reads the box before a scroll of the app, which goes by the padding of now. */
     readBox: (node) => takeBox(box.read(node)),
     /** Reads the box at the first event of a scroll, before the offset is taken. Whether it changed. */
