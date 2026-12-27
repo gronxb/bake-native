@@ -534,3 +534,76 @@ fn a_turn_ends_the_bounce_of_a_plain_scroll_view() {
         assert_eq!(((*scroll).scroll_x, doc.node_rect(wide).x), (100., -100.));
     }
 }
+
+/// As above, but all content fits after the turn. The start is 0 then on both sides, and there the host ends its own
+/// bounce. The content that comes back finds the box at its start, also after a second turn.
+#[test]
+fn a_turn_without_a_range_leaves_the_bounce_to_the_host() {
+    unsafe {
+        const WIDE: &str = "width:500px;height:400px;flex-shrink:0";
+        for (released, turned_back, want) in
+            [(true, false, (100., -100.)), (false, false, (100., -100.)), (true, true, (0., 0.)), (false, true, (-30., 30.))]
+        {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let scroll = add(&mut doc, root, Tag::ScrollView, "opacity:1");
+            let wide = add(&mut doc, scroll, Tag::View, WIDE);
+            doc.commit(400., 800.);
+            doc.set_scroll_offset(scroll, -30., 0.);
+            doc.set_environment(false, 1.5, true, "ar");
+            doc.set_attr(wide, "style", Some("display:none"));
+            doc.commit(400., 800.);
+            assert_eq!(doc.scroll_left_end(scroll), 0.);
+            if turned_back {
+                doc.set_environment(false, 1.5, false, "ar");
+                doc.commit(400., 800.);
+            }
+            if released {
+                doc.set_scroll_offset(scroll, 0., 0.);
+                assert_eq!(doc.scroll_left(scroll, (*scroll).scroll_x), 0.);
+            }
+            doc.set_attr(wide, "style", Some(WIDE));
+            doc.commit(400., 800.);
+            // The last row: left-to-right again, and the finger still holds it.
+            assert_eq!(((*scroll).scroll_x, doc.node_rect(wide).x), want, "released {released}, turned back {turned_back}");
+        }
+    }
+}
+
+/// A child with `align-self: stretch` is never narrower than its padding and border (CSS Sizing 3 §5.2), so it can be wider
+/// than its line. Then it stands at the start of the line, which is the right side in a right-to-left column.
+#[test]
+fn a_stretched_child_that_does_not_fit_starts_at_the_start() {
+    unsafe {
+        let mut wrong = Vec::new();
+        // Its place and width in a box of 13 px, left to right and right to left.
+        for (kid, own, want) in [
+            ("padding:11px", "", [(0., 22.), (-9., 22.)]),
+            ("padding:6px;margin:3px 5px", "", [(5., 12.), (-4., 12.)]),
+            ("border:solid 11px", "", [(0., 22.), (-9., 22.)]),
+            ("padding:11px;max-width:5px", "", [(0., 22.), (-9., 22.)]),
+            ("padding:11px;min-width:30px", "", [(0., 30.), (-17., 30.)]),
+            ("padding:11px", "flex-wrap:wrap", [(0., 22.), (-9., 22.)]),
+            ("padding:11px", "align-items:flex-end", [(-9., 22.), (0., 22.)]),
+            ("padding:11px", "align-items:center", [(-4.5, 22.), (-4.5, 22.)]),
+            ("padding:0 60%", "", [(0., 15.59375), (-2.59375, 15.59375)]),
+        ] {
+            for overflow in ["visible", "scroll"] {
+                for (rtl, want) in [false, true].into_iter().zip(want) {
+                    let mut doc = mock_doc();
+                    doc.set_environment(false, 1., rtl, "ar");
+                    let root = doc.root;
+                    let parent = add(&mut doc, root, Tag::View, &format!("width:13px;flex-shrink:0;overflow:{overflow};{own}"));
+                    let child = add(&mut doc, parent, Tag::View, kid);
+                    doc.commit(400., 800.);
+                    let rect = doc.node_rect(child);
+                    let told = (rect.x - doc.node_rect(parent).x, rect.w);
+                    if (told.0 - want.0).abs() > 0.02 || (told.1 - want.1).abs() > 0.02 {
+                        wrong.push(format!("{kid} {own}, overflow {overflow}, right-to-left {rtl}: {told:?}, not {want:?}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}

@@ -62,15 +62,20 @@ impl Offset {
 
     /// `x` after a commit that made `new` of this box. What stays is the way from the start (Chromium 159.0.8154.6). A box
     /// that turned around stands at its start, except that one which turned twice while nobody saw it never turned.
-    fn across(&self, new: &Self, now: f32) -> f32 {
+    /// `bounces` is set when the document left an overscroll to the host in a turn.
+    fn across(&self, new: &Self, now: f32, bounces: &mut bool) -> f32 {
         let (Some(old_range), Some(range)) = (self.range, new.range) else { return new.start() };
         if !self.rtl && !new.rtl { return after(self.at.0, old_range.0, range.0, self.pixel, now) }
+        let past_an_end = !(0.0..=old_range.0 + self.pixel).contains(&self.at.0);
+        let held = self.at.0 - self.start() + new.start();
         let x = if self.rtl != new.rtl && old_range.0 != 0. {
-            new.start()
-        } else if !(0.0..=old_range.0 + self.pixel).contains(&self.at.0) {
+            // When all content fits now, the start is 0 on both sides, and the host ends its overscroll there. Chromium cannot
+            // decide who does it, because its `scrollLeft` has no overscroll. So only then the document may leave it to the host.
+            *bounces = range.0 == 0. && past_an_end && (now - held).abs() < NOISE;
+            if *bounces { held } else { new.start() }
+        } else if past_an_end {
             // Past an end the finger holds it, and the host ends that by itself. Without a range every offset is past
             // the end, and the document has the choice.
-            let held = self.at.0 - self.start() + new.start();
             if old_range.0 == 0. && (now - held).abs() >= NOISE { new.start() } else { held }
         } else if self.rtl != new.rtl {
             new.start()
@@ -164,6 +169,10 @@ impl Offsets {
             let away = !ranges.contains_key(item);
             offset.away |= away;
             offset.still = Self::is_hidden(page, *item);
+            // Without a scroll view on the screen nobody holds it past an end, and nobody would bring it back.
+            if let Some(range) = offset.range.filter(|_| away) {
+                offset.at = (offset.at.0.clamp(0., range.0), offset.at.1.clamp(0., range.1));
+            }
             if away && offset.at != (offset.start(), 0.) { seen.push("an offset kept away from the screen") }
         }
         for (&item, &new) in ranges {
@@ -172,8 +181,10 @@ impl Offsets {
             let scrolled = old.at != (old.start(), 0.);
             offset.rtl = Self::is_rtl(page, item);
             offset.range = Some(new);
-            offset.at = (old.across(offset, now.0), after(old.at.1, old.range.unwrap_or(new).1, new.1, old.pixel, now.1));
+            let mut bounces = false;
+            offset.at = (old.across(offset, now.0, &mut bounces), after(old.at.1, old.range.unwrap_or(new).1, new.1, old.pixel, now.1));
             if old.at != offset.at && old.range.is_some() { seen.push("an offset limited") }
+            if bounces { seen.push("an overscroll left to the host in a turn") }
             if old.at.0 != old.start() && old.rtl != offset.rtl { seen.push("a turn of a scrolled one") }
             if item != 0 && offset.rtl && offset.at.0 != offset.start() { seen.push("a right-to-left box at an offset") }
             if let Some((_, to)) = asked.filter(|asked| asked.0 == item) {

@@ -475,3 +475,41 @@ fn the_end_of_a_box_stays_its_end_at_a_finer_scale() {
         assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
+
+/// The host ends its overscroll by itself, but not when its view left the screen or made place for another one. So such a box
+/// comes back at the end that it was held past, and the host hears that.
+#[test]
+fn a_box_that_leaves_during_its_overscroll_comes_back_at_the_end_of_it() {
+    unsafe {
+        let mut wrong = Vec::new();
+        for (from, want) in [(-30., 0.), (180., 150.), (60., 60.)] {
+            for how in ["the box is hidden", "its parent is hidden", "it is no scroll box for a while"] {
+                let mut doc = mock_doc();
+                let root = doc.root;
+                let around = node(&mut doc, root, Tag::View, "");
+                let own = "height:150px;flex-shrink:0;overflow:auto";
+                let scroll = node(&mut doc, around, Tag::View, own);
+                (0..6).for_each(|_| { node(&mut doc, scroll, Tag::View, LINE); });
+                doc.commit(W, H);
+                doc.set_scroll_offset(scroll, 0., from);
+                let (changed, style, away) = match how {
+                    "the box is hidden" => (scroll, own, "height:150px;overflow:auto;display:none"),
+                    "its parent is hidden" => (around, "", "display:none"),
+                    _ => (scroll, own, "height:150px;flex-shrink:0"),
+                };
+                doc.host.calls.clear();
+                set_style(&mut doc, changed, away);
+                doc.commit(W, H);
+                set_style(&mut doc, changed, style);
+                doc.commit(W, H);
+                let last = told(&mut doc, scroll).pop();
+                // A new scroll view starts at 0, so it has to hear every other place.
+                let heard = if how.starts_with("it is no") { want == 0. || last == Some((0., want)) } else { last == (from != want).then_some((0., want)) };
+                if (*scroll).scroll_y != want || !heard {
+                    wrong.push(format!("from {from}, {how}: at {}, the host heard {last:?}", (*scroll).scroll_y));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}

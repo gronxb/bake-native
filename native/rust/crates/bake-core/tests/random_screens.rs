@@ -776,14 +776,22 @@ fn nothing_of_an_old_scale_stays() {
     }
 }
 
-/// Two histories of a wide run: a `ScrollView` whose style says nothing of `overflow`, on a page that turns right-to-left.
+/// Histories of the wide runs on pages that turn right-to-left. 568: a `ScrollView` whose style says nothing of `overflow`.
+/// 507: it is held past its end while all its content goes. 647 and 1755: it is hidden while it is held. 1138: its child is
+/// stretched, but its padding is wider than the box.
 #[test]
-fn a_scroll_view_without_overflow_scrolls_from_the_right() {
-    for (what, history) in [("random page 568", random(568, 30)), ("page with scrollers 507", scrollers(507, 30))] {
-        if let Err(error) = check(&history, None) {
-            panic!("{what}: {error}");
-        }
-    }
+fn the_pages_that_turn_of_the_wide_runs() {
+    let red: Vec<_> = [
+        ("random page 568", random(568, 30)),
+        ("random page that scrolls 1138", with_scrolls(1138, random(1138, 30))),
+        ("page with scrollers 507", scrollers(507, 30)),
+        ("page with scrollers 647", scrollers(647, 30)),
+        ("page with scrollers 1755", scrollers(1755, 30)),
+    ]
+    .into_iter()
+    .filter_map(|(what, history)| check(&history, None).err().map(|error| format!("{what}: {error}")))
+    .collect();
+    assert!(red.is_empty(), "{}", red.join("\n"));
 }
 
 /// The same law for a paragraph whose room changes, most often only in its height. Always the same 60 seeds.
