@@ -693,8 +693,9 @@ unsafe fn entering(class: &str, frames: &str) -> (Box<MockDoc>, Vec<*mut Node>) 
     let before = text(&mut doc, line, "A ");
     let chip = put(&mut doc, line, Tag::Text, class);
     let icon = image(&mut doc, chip, "icon", "");
+    let after = text(&mut doc, line, " B");
     commit(&mut doc);
-    (doc, vec![line, chip, icon, before])
+    (doc, vec![line, chip, icon, before, after])
 }
 
 /// A chip with an animation has a view as long as its style names it. So the first frame is there with the commit, before
@@ -743,6 +744,7 @@ fn a_box_with_an_animation_shows_its_image_as_in_the_first_frame() {
                 doc.set_class_list(nodes[1], &format!("{enter} red"));
                 commit(&mut doc);
                 doc.tick_motion_and_flush(2300.);
+                check(&doc, "at its end, with no commit after it", &last);
                 commit(&mut doc);
                 check(&doc, "after its end", &last);
                 let goes = |c: &&HostCall| matches!(c, HostCall::CreateView { .. } | HostCall::RemoveChild { .. });
