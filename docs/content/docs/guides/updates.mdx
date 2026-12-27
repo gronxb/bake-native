@@ -61,7 +61,7 @@ The check counts [modules the host registers](/docs/guides/binary-distribution#r
 
 It refuses an update that needs a [permission](/docs/reference/config-platforms#permissions) the package lacks. From the next release, it also warns about [permissions it cannot judge](/docs/reference/manifest).
 
-From the next release, it refuses an update that shows a view of `native/<name>` which the installed app lacks. For a package from version 0.13.0 or older, it only warns. It also prints the native modules and views that [the host app must have registered](/docs/guides/binary-distribution#host-modules).
+From the next release, it refuses an update that shows a view of `native/<name>` which the installed app lacks. For a package from version 0.13.0 or older, it only warns. It also prints the native modules and views [the host app must register](/docs/guides/binary-distribution#host-modules).
 
 From the next release, it refuses an update that calls a [built-in method](#built-in-apis) which the installed app lacks, or that was built for another target. A package from 0.13.0 counts as having the methods of 0.13.0, so the check refuses such an update there too.
 
@@ -96,16 +96,16 @@ export function HelpButton() {
 }
 ```
 
-`hasNative` from `@bake-native/core` asks the app whether it has a method. The check reads these calls as follows:
+`hasNative` from `@bake-native/core` asks the app whether it has a method. The check reads calls like this:
 
 | Code in the update | What the check does |
 | --- | --- |
 | `Linking.openURL(url)` | Needs `openURL` |
 | `Linking[name](url)` | Needs every method that the call could mean. If the installed app lacks one, it prints the file and line of the call |
-| `typeof Linking.openSettings` | Not a guard. The update brings this JavaScript object, so it always has the method |
-| `hasNative('Linking.openSettings')` | A guard on macOS and Windows. iOS and Android apps answer `true` for every method of a module they have, so there the check still refuses the update if the installed app lacks the method |
+| `typeof Linking.openSettings` | Changes nothing: the call behind it still needs the method. The update brings this JavaScript object, so it always has the method |
+| `hasNative('Linking.openSettings')` | On macOS and Windows, a call behind this check does not need the method. iOS and Android apps answer `true` for every method of a module they have, so there the check still refuses the update if the installed app lacks the method |
 
-The check compares method names only. It does not notice a new argument or option of a method that the app already has.
+The check compares method names only. It does not notice a new argument or option of a method the app has.
 
 From the next release, `bake build` warns with the file and line when a target has the module but not the method. Put such a call behind [`import.meta.env.BAKE_TARGET`](/docs/guides/web-apis).
 
@@ -116,9 +116,11 @@ If your app has its own copy, such as `native/linking` in starter apps, this tab
 | Your copy in `native/linking` | The methods it calls |
 | `@bake-native/react` or another BakeNative package | Every method of your copy |
 
+The same holds for `Share` and `native/share`.
+
 For a copy, the check compares [method signatures](/docs/reference/manifest#requires), and `hasNative` is not a guard on any target.
 
-An update does not bring the native changes of a [registry module](/docs/modules/registry). For a native fix, ship a new version of the app.
+An update does not bring the native changes of a [registry module](/docs/modules/registry). For a native fix, ship a new app version.
 
 ### Updates with extra `Intl` APIs [#intl]
 
