@@ -27,7 +27,17 @@ A mount row is the host's own time of the first commit, the middle of 3 starts. 
 3. Planted: 10 pairs of `old` and `planted`. The lower end of the 95 % range has to be above the limit, or the row cannot be answered.
 4. `old` and `new`, in turned order. A row passes when the upper end of the one-sided 95 % range is at or below its limit.
 
-A failure ends the run. Nothing is dropped, and no run is repeated in its folder.
+Nothing is dropped, and no run is repeated in its folder.
+
+## Where and when it runs
+
+- **The time is the app's own.** The host reads its clock before and after the first commit (`firstCommitMs`) and logs the number. No clock on the starting machine and no `adb` call is in it, so a slow way to the device makes a run longer and no row slower.
+- `run-android.sh` starts on the Mac mini in `slot bench`. It takes the file that holds the merges, looks at the load and at our processes there, and gives the file back, also after an error. After 20 minutes the merge queue gets a turn between two pairs, 10 minutes at most.
+- **The emulator can run on another machine.** Nothing here looks at that one, so the list of `../text-mount/host-processes.txt` is not used and stays empty. A lane on it runs its own check, from before the start until after the end, at least once in each pair. Its processes stay there. Back comes one file, `WORDS`, with a line for each look: `2026-12-28T09:00:00Z quiet` or `... not quiet`.
+  - A start needs a `quiet` that is at most 5 minutes old. It waits 10 minutes for it.
+  - The answer needs a word for each pair. One pair without a word, and nobody answers. A `not quiet` marks its pair: the verdict is made with all pairs and without the marked ones and has to be the same, and more than 15 % marked pairs of a step close the row.
+- **The time limit comes from the trial:** its slowest side, for 60 pairs, and a quarter more, but 90 minutes at most. When 30 pairs do not fit into 90 minutes, no run starts: then nobody lowers the pairs or the starts, and it goes to the audit. When the pairs that the control asks for do not fit any more, the row is "CANNOT ANSWER" before the planted side runs.
+- **A run that breaks off is void**, also when the way to the device drops, or hangs for 5 minutes. It has printed no number, and nobody opens its files. It may start once more, in a new folder, and only once.
 
 ## Commands
 
@@ -40,14 +50,15 @@ for side in old:ba70d1514e31b841428afc402b24a1084d6f7891 new:c43175552a7a0b49fdf
 done
 ```
 
-The jar for the swipes is built as in `../text-mount/README.md`.
+```sh
+export SERIAL=<serial> API=34 WORDS=<file>
+bash $kit/run-android.sh trial out results/trial34-arabic arabic
+bash $kit/run-android.sh run results/trial34-arabic out results/a34-arabic arabic
+node $kit/pairs.mjs judge results/a34-arabic $WORDS    # when WORDS has the words for the whole run
+```
+
+The same for `korean`, `price wrapped` and `coins`, each with its own trial. `coins` needs FLING_JAR, the jar for the swipes, built as in `../text-mount/README.md`. `API=28` and the SERIAL of the Android 9 device: `price wrapped`.
 
 ```sh
-export SERIAL=<serial> API=34 FLING_JAR=<fling.jar>
-node $kit/pairs.mjs trial android out results/trial34 price wrapped arabic korean coins
-node $kit/pairs.mjs run android out results/a34-scripts arabic korean
-node $kit/pairs.mjs run android out results/a34-mount price wrapped
-node $kit/pairs.mjs run android out results/a34-coins coins
-API=28 node $kit/pairs.mjs run android out results/a28-mount price wrapped   # SERIAL of the Android 9 device
-SIM=<simulator> node $kit/pairs.mjs run ios out results/ios arabic korean
+SIM=<simulator> node $kit/pairs.mjs run ios out results/ios arabic korean && node $kit/pairs.mjs judge results/ios
 ```

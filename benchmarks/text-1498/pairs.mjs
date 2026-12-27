@@ -1,21 +1,39 @@
 // The timed pairs of #1498. See README.md.
 //   pairs.mjs trial|run android|ios <builds> <results> <row>...
+//   pairs.mjs judge <results> [<words>]    the answer. The words (words.mjs) are needed for Android
+//   pairs.mjs minutes [<trial results> <row>...] and pairs.mjs word    for run-android.sh, which starts Android
 // <builds> has the folders old, new and planted of build.sh. Android rows: price wrapped arabic korean coins. iOS rows: arabic korean.
 // Android needs SERIAL, API (the level that the device must have) and, for coins, FLING_JAR. iOS needs SIM, a booted simulator.
-// trial: one observation of each side. It says that each works and how long it takes, and no other number.
+// trial: one observation of each side. It says that each works, how long it takes and whether a run fits, and no other number.
 // run: 10 pairs of old and old give the spread and so the number of pairs, which is written down (plan.json) before anything else runs.
-// Then 10 pairs of old and planted, which must be seen, then old and new. Nothing is repeated or dropped: a failure ends the run.
-// Exit status: 0 every row is ok; 1 it broke off; 4 a row is above its limit or cannot be answered.
+// Then 10 pairs of old and planted, which must be seen, then old and new. Nothing is repeated or dropped: a failure makes the run void.
+// It prints no time of a page and no change. Only judge does, when it is known what ran beside each pair.
+// Exit status: 0 done, or every row is ok; 1 void or not started; 4 judge: a row is above its limit or cannot be answered; 5 a run does not fit in a lease.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { loadavg } from 'node:os';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir, loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APP, CODE, Invalid, observe, rows as judgeSwipes, TOOL, useCoins } from '../gate/android/frames.mjs';
 import { counting, firstCommit } from '../text-mount/android.mjs';
+import { besideLine, closedBy, judgedTwice, marksOf } from '../text-mount/beside.mjs';
+import { turns } from './hold.mjs';
 import { ROWS as TEXTS } from './page/rows.ts';
-import { changesOf, CONTROL, median, PLANTED, planned, range, seen, spread, verdict } from './pairs-math.mjs';
+import {
+  changesOf,
+  CONTROL,
+  median,
+  PLANTED,
+  planned,
+  range,
+  seen,
+  spread,
+  timeFor,
+  TRIAL_MINUTES,
+  verdict,
+} from './pairs-math.mjs';
+import { calm, looksOf, wordsOf } from './words.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const SIDES = {
@@ -70,7 +88,7 @@ export function iosStarts(said, kind) {
 export function mounted(kind, starts, views) {
   if (starts.length !== STARTS) throw new Error(`${kind}: ${starts.length} starts, not ${STARTS}`);
   for (const { views: count, ms } of starts) {
-    if (!(count >= TEXTS[kind]) || !(ms > 0)) throw new Error(`${kind}: ${count} views in ${ms} ms`);
+    if (!(count >= TEXTS[kind]) || !(ms > 0)) throw new Error(`${kind}: ${count} views, or no time`);
     if ((views[kind] ??= count) !== count) throw new Error(`${kind}: ${count} views, and ${views[kind]} before`);
   }
   return median(starts.map(({ ms }) => ms));
@@ -95,7 +113,9 @@ gate.launch("1498", sys.argv[2])`;
 function android(builds, wanted) {
   const { SERIAL: serial, API: api, FLING_JAR: jar } = process.env;
   if (!serial || !api) throw new Error('SERIAL and API are not set');
-  const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  // A tunnel that hangs ends the run too: nothing here takes 5 minutes.
+  const adb = (...args) =>
+    execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 5 * 60_000 });
   const shell = (command) => adb('shell', command);
   const level = shell('getprop ro.build.version.sdk').trim();
   if (level !== api) throw new Error(`the device has API ${level}, not ${api}`);
@@ -160,59 +180,162 @@ function android(builds, wanted) {
   };
 }
 
-/** The whole run. `observation(side, rows)` gives { row: ms }; `note(name, value)` keeps something, and fails when it is there. */
-export async function campaign(rows, observation, note, say) {
+const FREE = { now: () => 0, until: Infinity, rest: async () => {} };
+
+/**
+ * The whole run, without an answer. `observation(side, rows)` gives { row: ms }; `note(name, value)` keeps something, and fails when it is there.
+ * `guard`: { now, until } in ms, and `rest()` before each pair. Gives what `judge` needs.
+ */
+export async function campaign(rows, observation, note, say, guard = FREE) {
+  let slowest = 0; // ms of a pair
   const pairsOf = async (kind, other, count, wanted) => {
     const pairs = [];
     for (let n = 0; n < count; n++) {
-      const pair = {};
+      await guard.rest();
+      const began = guard.now();
+      if (began + slowest > guard.until) throw new Error(`the time is over after ${n} of ${count} pairs of ${kind}`);
+      const pair = { began };
       const sides =
         other === 'old' ? ['first', 'other'] : orderOf(n, 'other').map((side) => (side === 'old' ? 'first' : side));
       for (const side of sides) pair[side] = await observation(side === 'first' ? 'old' : other, wanted);
+      pair.ended = guard.now();
+      slowest = Math.max(slowest, pair.ended - began);
       pairs.push(pair);
       note(`${kind}-${String(n + 1).padStart(2, '0')}`, { ...pair, order: sides });
     }
+    say(`${kind}: ${count} pairs`);
     return pairs;
   };
   const control = await pairsOf('control', 'old', CONTROL, rows);
   const plan = Object.fromEntries(rows.map((row) => [row, planned(changesOf(control, row), LIMITS[row])]));
+  let open = rows.filter((row) => !plan[row].closed);
+  // Before the planted side and the new side run, so no time of theirs decides about it.
+  const most = Math.max(0, ...open.map((row) => plan[row].pairs));
+  const needed = (PLANTED + most) * slowest;
+  if (open.length && guard.now() + needed > guard.until) {
+    const minutes = (ms) => Math.ceil(ms / 60_000);
+    const why = `CANNOT ANSWER (${PLANTED + most} more pairs need ${minutes(needed)} minutes, ${minutes(guard.until - guard.now())} are left)`;
+    for (const row of open) plan[row].closed = why;
+    open = [];
+  }
   note('plan', plan);
-  const answers = {};
-  for (const row of rows) {
-    say(`${row}: spread ${spread(changesOf(control, row)).toFixed(2)} %, ${plan[row].pairs ?? 'no'} pairs`);
-    if (plan[row].closed) answers[row] = plan[row].closed;
-  }
-  const open = () => rows.filter((row) => !answers[row]);
-  if (open().length) {
-    const planted = await pairsOf('planted', 'planted', PLANTED, open());
-    for (const row of open()) {
-      const { mean, low, high } = range(changesOf(planted, row));
-      say(`${row}, planted: ${mean.toFixed(2)} % [${low.toFixed(2)}, ${high.toFixed(2)}]`);
-      if (!seen(changesOf(planted, row), LIMITS[row])) answers[row] = 'CANNOT ANSWER (the planted fault is not seen)';
-    }
-  }
-  const last = open();
-  if (last.length) {
-    // One number for all: the largest. More pairs than a row needs make its answer no looser.
-    const pairs = await pairsOf('compare', 'new', Math.max(...last.map((row) => plan[row].pairs)), last);
-    for (const row of last) {
-      const changes = changesOf(pairs, row);
-      const { mean, low, high } = range(changes);
-      const ms = (side) => median(pairs.map((pair) => pair[side][row])).toFixed(2);
-      say(
-        `${row}, old to new: ${ms('first')} -> ${ms('other')} ms, ${mean.toFixed(2)} % [${low.toFixed(2)}, ${high.toFixed(2)}], ${pairs.length} pairs`,
-      );
-      answers[row] = verdict(changes, LIMITS[row]);
-    }
-  }
-  for (const row of rows) say(`== ${row} (limit ${LIMITS[row]} %): ${answers[row]}`);
-  note('answers', answers);
-  return answers;
+  const found = { plan, control, planted: [], compare: [] };
+  if (open.length) found.planted = await pairsOf('planted', 'planted', PLANTED, open);
+  open = open.filter((row) => seen(changesOf(found.planted, row), LIMITS[row]));
+  // One number for all: the largest. More pairs than a row needs make its answer no looser.
+  if (open.length)
+    found.compare = await pairsOf('compare', 'new', Math.max(...open.map((row) => plan[row].pairs)), open);
+  return found;
 }
 
-async function main([mode, target, builds, results, ...rows]) {
-  if (!['trial', 'run'].includes(mode) || !results)
-    throw new Error('pairs.mjs trial|run android|ios <builds> <results> <row>...');
+/**
+ * The answer: { answers, lines }. `looksAt(pairs)` gives what was found beside each pair, see beside.mjs. A mark drops no pair: every step is judged
+ * with all pairs and without the marked ones, and has to say the same. When it does not, or a row is closed, no line has its numbers.
+ */
+export function judge({ plan, control, planted, compare }, looksAt = (pairs) => pairs.map(() => [])) {
+  const looks = looksAt([...control, ...planted, ...compare]);
+  const lines = [besideLine(looks.flat())];
+  const answers = {};
+  const marksIn = (start, count) => marksOf(looks.slice(start, start + count));
+  const twice = (pairs, start, row, answerOf) =>
+    judgedTwice(marksIn(start, pairs.length), pairs.length, (keep) => ({
+      answer: answerOf(
+        changesOf(
+          pairs.filter((_, i) => keep(i + 1)),
+          row,
+        ),
+      ),
+    }));
+  for (const row of Object.keys(plan)) {
+    const limit = LIMITS[row];
+    const marks = marksIn(0, control.length);
+    const enough = planned(
+      changesOf(
+        control.filter((_, i) => !marks.pairs.includes(i + 1)),
+        row,
+      ),
+      limit,
+    );
+    const pairs = compare.filter((pair) => row in pair.first);
+    answers[row] =
+      closedBy(marks, control.length) ??
+      plan[row].closed ??
+      enough.closed ??
+      (pairs.length && enough.pairs > pairs.length
+        ? `CANNOT ANSWER (without its marked pairs the control asks for ${enough.pairs} pairs)`
+        : undefined);
+    if (answers[row]) continue;
+    const fault = twice(planted, control.length, row, (changes) => seen(changes, limit));
+    if (fault.closed || !fault.all.answer) {
+      answers[row] = fault.closed ?? 'CANNOT ANSWER (the planted fault is not seen)';
+      continue;
+    }
+    const { closed, all } = twice(pairs, control.length + planted.length, row, (changes) => verdict(changes, limit));
+    answers[row] = closed ?? all.answer;
+    if (closed) continue;
+    const said = (list) => {
+      const { mean, low, high } = range(changesOf(list, row));
+      return `${mean.toFixed(2)} % [${low.toFixed(2)}, ${high.toFixed(2)}], ${list.length} pairs`;
+    };
+    const ms = (side) => median(pairs.map((pair) => pair[side][row])).toFixed(2);
+    lines.push(
+      `${row}: spread of the control ${spread(changesOf(control, row)).toFixed(2)} %`,
+      `${row}, planted: ${said(planted)}`,
+      `${row}, old to new: ${ms('first')} -> ${ms('other')} ms, ${said(pairs)}`,
+    );
+  }
+  for (const [row, answer] of Object.entries(answers)) lines.push(`== ${row} (limit ${LIMITS[row]} %): ${answer}`);
+  return { answers, lines };
+}
+
+const json = (...path) => JSON.parse(readFileSync(join(...path), 'utf8'));
+
+/** What a finished run kept. A void one has no answer, and nobody opens its files. */
+export function keptIn(results) {
+  const files = readdirSync(results).toSorted();
+  if (!files.includes('done.json')) throw new Error('this run is not whole: it is void, and its numbers stay closed');
+  const pairs = (kind) => files.filter((name) => name.startsWith(`${kind}-`)).map((name) => json(results, name));
+  const { at, load, ...plan } = json(results, 'plan.json');
+  return { plan, control: pairs('control'), planted: pairs('planted'), compare: pairs('compare') };
+}
+
+/** Waits up to 10 minutes for a new "quiet" about the machine of the emulator. */
+async function waitForWord() {
+  const end = Date.now() + 10 * 60_000;
+  for (;;) {
+    let text = '';
+    try {
+      text = readFileSync(process.env.WORDS, 'utf8');
+    } catch {}
+    if (calm(wordsOf(text), Date.now())) return console.log('the machine of the emulator: quiet');
+    if (Date.now() > end) throw new Error('NOT STARTED: no new "quiet" about the machine of the emulator');
+    await sleep(5000);
+  }
+}
+
+async function main([mode, ...given]) {
+  if (mode === 'word') return waitForWord();
+  if (mode === 'minutes') {
+    const [folder, ...rows] = given;
+    const trial = folder && json(folder, 'trial.json');
+    if (trial && trial.rows.join() !== rows.join()) throw new Error(`the trial was for: ${trial.rows.join(' ')}`);
+    const { ok, limit, line } = trial ? timeFor(trial.seconds) : { ok: true, limit: TRIAL_MINUTES };
+    console.log(ok ? limit : `DOES NOT FIT. ${line}`);
+    if (!ok) process.exitCode = 5;
+    return;
+  }
+  if (mode === 'judge' && given[0]) {
+    const [results, words] = given;
+    const { target } = json(results, 'done.json');
+    if (target === 'android' && !words) throw new Error('the words about the machine of the emulator are missing');
+    const said = words && wordsOf(readFileSync(words, 'utf8'));
+    const { answers, lines } = judge(keptIn(results), said && ((pairs) => looksOf(pairs, said)));
+    console.log(lines.join('\n'));
+    if (Object.values(answers).some((answer) => answer !== 'ok')) process.exitCode = 4;
+    return;
+  }
+  const [target, builds, results, ...rows] = given;
+  if (!['trial', 'run'].includes(mode) || !results) throw new Error('see the first lines of this file');
   const read = (side, file) => {
     try {
       return readFileSync(join(builds, side, file), 'utf8');
@@ -220,28 +343,54 @@ async function main([mode, target, builds, results, ...rows]) {
   };
   const why = problem(target, rows, read);
   if (why) throw new Error(why);
+  const { UNTIL, HOLD, HOLD_MINE } = process.env;
+  if (target === 'android' && !(Number(UNTIL) && HOLD && HOLD_MINE)) throw new Error('start it with run-android.sh');
   mkdirSync(results); // a run is never repeated in its folder
-  const observe = target === 'ios' ? ios(builds) : android(builds, rows);
-  const began = Date.now();
-  if (mode === 'trial') {
-    for (const side of Object.keys(SIDES)) {
-      const start = Date.now();
-      await observe(side, rows);
-      console.log(`${side}: works, ${((Date.now() - start) / 1000).toFixed(0)} s`);
-    }
-    return;
-  }
-  const say = (line) => {
-    console.log(line);
-    appendFileSync(join(results, 'said.txt'), `${line}\n`);
-  };
   const note = (name, value) =>
     writeFileSync(join(results, `${name}.json`), JSON.stringify({ ...value, at: Date.now(), load: loadavg()[0] }), {
       flag: 'wx',
     });
-  const answers = await campaign(rows, observe, note, say);
-  console.log(`${((Date.now() - began) / 60_000).toFixed(0)} minutes`);
-  if (Object.values(answers).some((answer) => answer !== 'ok')) process.exitCode = 4;
+  const guard =
+    target === 'ios'
+      ? { ...FREE, now: Date.now }
+      : {
+          now: Date.now,
+          until: Number(UNTIL) * 1000,
+          rest: turns({
+            hold: HOLD,
+            looked: join(homedir(), '.merge-keeper/looked'),
+            mine: HOLD_MINE,
+            sleep,
+            say: console.log,
+          }),
+        };
+  const observe = target === 'ios' ? ios(builds) : android(builds, rows);
+  if (mode === 'trial') {
+    let slowest = 0;
+    for (const side of Object.keys(SIDES)) {
+      const start = Date.now();
+      if (start > guard.until) throw new Error('the time of the trial is over');
+      await observe(side, rows);
+      const seconds = (Date.now() - start) / 1000;
+      slowest = Math.max(slowest, seconds);
+      console.log(`${side}: works, ${seconds.toFixed(0)} s`);
+    }
+    note('trial', { seconds: slowest, rows });
+    const { ok, line } = timeFor(slowest);
+    console.log(line);
+    if (!ok) process.exitCode = 5;
+    return;
+  }
+  try {
+    await campaign(rows, observe, note, console.log, guard);
+  } catch (error) {
+    // Such as a tunnel that dropped. The message of a failed command has no time of a page in it.
+    console.log(`VOID: ${String(error.message).split('\n')[0].slice(0, 300)}`);
+    process.exitCode = 1;
+    return;
+  }
+  note('done', { target });
+  console.log('whole. The answer comes from: pairs.mjs judge');
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) await main(process.argv.slice(2));

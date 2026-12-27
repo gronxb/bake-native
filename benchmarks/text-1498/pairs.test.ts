@@ -1,6 +1,12 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { campaign, iosStarts, mounted, orderOf, problem, SIDES } from './pairs.mjs';
+import { turns } from './hold.mjs';
+import { timeFor } from './pairs-math.mjs';
+import { campaign, iosStarts, judge, mounted, orderOf, problem, SIDES } from './pairs.mjs';
 import { fault } from './screen.mjs';
+import { calm, looksOf, wordsOf } from './words.mjs';
 
 /** A device whose runs differ by up to `noise` %, always the same ones, and whose sides cost what `cost` says. */
 function device(cost: Record<string, number>, noise = 1) {
@@ -19,13 +25,14 @@ async function answer(cost: Record<string, number>, noise?: number) {
   const { observation, seen } = device(cost, noise);
   const kept: string[] = [];
   const said: string[] = [];
-  const answers = await campaign(
+  const found = await campaign(
     ['korean'],
     observation,
     (name: string) => kept.push(name),
     (line: string) => said.push(line),
   );
-  return { answer: answers.korean, kept, seen, said };
+  const { answers, lines } = judge(found);
+  return { answer: answers.korean, kept, seen, said, found, lines };
 }
 
 test('a side without a change is ok, one above the limit is not', async () => {
@@ -107,4 +114,137 @@ test('a page whose texts miss their rule, or some of its texts, stops the build'
   expect(fault('text-korean', page(40))).toBeUndefined();
   expect(fault('text-korean', page(39))).toContain('39 texts');
   expect(fault('text-korean', page(40, ['text']))).toContain('rule of .text');
+});
+
+test('a run says no number, and the answer does', async () => {
+  const { said, lines } = await answer({ planted: 1.2 });
+  expect(said).toEqual(['control: 10 pairs', 'planted: 10 pairs', 'compare: 10 pairs']);
+  expect(lines[0]).toBe('nothing of ours was seen beside it');
+  expect(lines.join('\n')).toMatch(/korean, old to new: .* ms, .* 10 pairs\n== korean \(limit 3 %\): ok$/);
+});
+
+const LOAD = [{ lane: 'load', at: '00:05:00' }];
+/** The looks of 30 pairs, with load beside the pairs of `marked`. */
+const beside =
+  (...marked: number[]) =>
+  (pairs: unknown[]) =>
+    pairs.map((_, i) => (marked.includes(i + 1) ? LOAD : []));
+
+test('load beside a pair marks it, and a verdict has to hold without the marked pairs', async () => {
+  const { found } = await answer({ planted: 1.2 });
+  expect(judge(found, beside(30)).answers.korean).toBe('ok');
+  // 2 of 10 pairs are more than 15 %, in each step.
+  for (const two of [
+    [1, 10],
+    [11, 20],
+    [21, 30],
+  ])
+    expect(judge(found, beside(...two)).answers.korean).toContain('2 of 10 pairs are marked');
+  expect(judge(found, beside(10, 11, 21)).answers.korean).toBe('ok');
+  // One slow pair alone takes the row over its limit: only that pair is marked.
+  const slow = structuredClone(found);
+  slow.compare[9]!.other = { korean: 200 };
+  const { answers, lines } = judge(slow, beside(30));
+  expect(answers.korean).toContain('the verdict is not the same');
+  expect(lines.join('\n')).not.toContain(' ms');
+});
+
+test('a pair that nobody has a word for closes the row', async () => {
+  const { found } = await answer({ planted: 1.2 });
+  const unknown = (pairs: unknown[]) => pairs.map((_, i) => (i === 22 ? [{ unknown: true }] : []));
+  expect(judge(found, unknown).answers.korean).toContain('a look failed');
+});
+
+/** A run whose observations take `seconds` each, and which has to end after `limit` minutes. */
+async function timed(seconds: number, limit: number, noise = 1) {
+  let now = 0;
+  const { observation, seen } = device({ planted: 1.2 }, noise);
+  const run = campaign(
+    ['korean'],
+    async (side: string, rows: string[]) => ((now += seconds * 1000), observation(side, rows)),
+    () => {},
+    () => {},
+    { now: () => now, until: limit * 60_000, rest: async () => {} },
+  );
+  return { seen, end: await run.then(judge, (error: Error) => error.message), now: () => now };
+}
+
+test('a run that does not fit any more ends after the control, and none begins a pair too late', async () => {
+  expect(await timed(30, 30)).toMatchObject({ end: { answers: { korean: 'ok' } } });
+  const { seen, end } = await timed(30, 29);
+  expect(end).toMatchObject({
+    answers: { korean: 'CANNOT ANSWER (20 more pairs need 20 minutes, 19 are left)' },
+  });
+  expect(seen).toHaveLength(20);
+  expect(await timed(30, 5)).toMatchObject({ end: 'the time is over after 5 of 10 pairs of control' });
+});
+
+test('the trial gives the time of a run', () => {
+  // 30 and 60 pairs of 2 x 30 s, and a quarter more.
+  expect(timeFor(30)).toMatchObject({ ok: true, limit: 75 });
+  expect(timeFor(60)).toMatchObject({ ok: true, limit: 90 });
+  expect(timeFor(73).ok).toBe(false);
+  expect(() => timeFor(Number.NaN)).toThrow('no time');
+});
+
+test('only a new "quiet" lets a run start, and a wrong line is not repeated', () => {
+  const at = Date.parse('2026-12-28T09:00:00Z');
+  const words = wordsOf('2026-12-28T08:00:00Z not quiet\n2026-12-28T08:58:00Z quiet\n');
+  expect(calm(words, at)).toBe(true);
+  expect(calm(words, at + 5 * 60_000)).toBe(false);
+  expect(calm(wordsOf('2026-12-28T08:58:00Z quiet\n2026-12-28T08:59:00Z not quiet'), at)).toBe(false);
+  expect(calm([], at)).toBe(false);
+  expect(() => wordsOf('2026-12-28T08:58:00Z quiet\nsome program 40 %')).toThrow(/^line 2 is not/);
+  try {
+    wordsOf('some program 40 %');
+  } catch (error) {
+    expect(String(error)).not.toContain('program');
+  }
+});
+
+test('each pair needs a word from its own time', () => {
+  const pairs = [
+    { began: 0, ended: 50_000 },
+    { began: 200_000, ended: 250_000 },
+    { began: 400_000, ended: 450_000 },
+  ];
+  const words = [
+    { at: 40_000, quiet: true },
+    { at: 210_000, quiet: true },
+    { at: 300_000, quiet: false },
+  ];
+  expect(looksOf(pairs, words)).toEqual([[], LOAD, [{ unknown: true }]]);
+});
+
+test('the merge queue gets a turn after 20 minutes, and only our own file goes', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'hold-'));
+  try {
+    const [hold, looked] = [join(folder, 'quiet'), join(folder, 'looked')];
+    let now = 0;
+    let during: boolean | undefined;
+    const sleep = async (ms: number) => {
+      during = existsSync(hold);
+      if ((now += ms) >= 25 * 60_000) writeFileSync(looked, '');
+    };
+    writeFileSync(hold, '#1498 (bench-mini 7)\n');
+    const rest = turns({ hold, looked, mine: '(bench-mini 7)', now: () => now, sleep });
+    now = 19 * 60_000;
+    expect(await rest()).toBe(false);
+    now = 21 * 60_000;
+    expect(await rest()).toBe(true);
+    expect([during, now]).toEqual([false, 25 * 60_000]);
+    expect(readFileSync(hold, 'utf8')).toBe('#1498 (bench-mini 7)\n');
+    // 10 minutes at most, without a look of the queue.
+    const other = turns({ hold, looked: join(folder, 'none'), mine: '(bench-mini 7)', now: () => now, sleep });
+    now += 20 * 60_000;
+    const before = now;
+    expect(await other()).toBe(true);
+    expect(now).toBe(before + 10 * 60_000);
+    now += 21 * 60_000;
+    writeFileSync(hold, 'another bench');
+    await expect(rest()).rejects.toThrow('not ours');
+    expect(readFileSync(hold, 'utf8')).toBe('another bench');
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });

@@ -55,3 +55,19 @@ export function verdict(changes, limit) {
   if (high <= limit) return 'ok';
   return low > limit ? `ABOVE ${limit} %` : `CANNOT ANSWER (the range crosses ${limit} %)`;
 }
+
+/** Minutes. No part is longer than the lease has for it. Fixed before the trial. */
+export const TRIAL_MINUTES = 15;
+export const LEASE_MINUTES = 90;
+
+/** What the trial says about a run. `seconds`: its slowest observation, and a pair has two. A quarter more is for the starts and the merge queue. */
+export function timeFor(seconds) {
+  const minutes = (pairs) => Math.ceil((pairs * 2 * seconds * 1.25) / 60);
+  const fewest = CONTROL + PLANTED + FEWEST;
+  if (!(seconds > 0)) throw new Error('the trial has no time');
+  return {
+    ok: minutes(fewest) <= LEASE_MINUTES,
+    limit: Math.min(LEASE_MINUTES, minutes(CONTROL + PLANTED + MOST)),
+    line: `${fewest} pairs, the fewest, need ${minutes(fewest)} minutes, ${CONTROL + PLANTED + MOST}, the most, ${minutes(CONTROL + PLANTED + MOST)}. A lease has ${LEASE_MINUTES}`,
+  };
+}
