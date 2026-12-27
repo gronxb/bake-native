@@ -534,7 +534,7 @@ fn try_all(first: u64, count: u64, history: impl Fn(u64) -> Vec<Step> + Sync) ->
 fn a_changed_screen_shows_what_a_new_one_shows() {
     let given = std::env::var("RANDOM_SCREENS").ok();
     let numbers: Vec<u64> = given.iter().flat_map(|s| s.split(',')).map(|n| n.parse().expect("<first seed>,<histories>")).collect();
-    let (first, count) = if let [first, count] = numbers[..] { (first, count) } else { (1, 60) };
+    let (first, count) = if let [first, count] = numbers[..] { (first, count) } else { (1, 2000) };
     let (seen, failed) = try_all(first, count, |seed| random(seed, 30));
     assert_eq!(problems(&seen, &failed, count), [""; 0]);
 }
