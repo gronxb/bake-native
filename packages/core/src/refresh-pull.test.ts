@@ -10,7 +10,7 @@ type Row = {
   hosts: 'all' | 'release' | 'system';
   onRefresh: boolean;
   refreshing: boolean;
-  steps: { do: Step; shows: Seen['shows']; sends?: number }[];
+  steps: { do: Step; shows: Seen['shows'] | 'follows'; sends?: number }[];
 };
 const table: {
   cases: Row[];
@@ -20,15 +20,19 @@ const table: {
 
 const plan = ({ onRefresh, refreshing, steps }: Row) => ({ onRefresh, refreshing, steps: steps.map((s) => s.do) });
 const owed = ({ steps }: Row) => steps.map(({ shows, sends = 0 }) => ({ shows, sends }));
+// On iOS the system chooses the number.
+const owedByTheSystem = (row: Row) =>
+  owed(row).map((step) => (step.shows === 'follows' ? { ...step, shows: expect.any(Number) } : step));
 
 test('the table has every row', () => {
   const rows = [...new Set(table.cases.map((c) => c.row))];
-  expect(rows).toEqual([...Array.from({ length: 17 }, (_, i) => String(i + 1)), 'c', 'd', 'g']);
-  expect([table.cases.length, table.nested.length, table.place.length]).toEqual([30, 9, 4]);
+  expect(rows).toEqual(['1', '2', '3', 'i', ...Array.from({ length: 14 }, (_, i) => String(i + 4)), 'c', 'd', 'g']);
+  expect([table.cases.length, table.nested.length, table.place.length]).toEqual([36, 9, 4]);
 });
 
-test.each(table.cases)('the model has row $row: $name', (row) => {
-  expect(expected(plan(row))).toEqual(owed(row));
+// The rows `i` are touches that iOS takes as a pull and the model does not.
+test.each(table.cases.filter((c) => c.row !== 'i'))('the model has row $row: $name', (row) => {
+  expect(expected(plan(row))).toEqual(owedByTheSystem(row));
 });
 
 test.each(table.cases.filter((c) => c.hosts !== 'system'))('row $row: $name', (row) => {

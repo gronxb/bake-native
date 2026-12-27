@@ -10,7 +10,7 @@ interface Case {
   hosts: 'all' | 'release' | 'system';
   onRefresh: boolean;
   refreshing: boolean;
-  steps: { do: [string, ...any[]]; shows: number | 'waits' | 'loads'; sends?: number }[];
+  steps: { do: [string, ...any[]]; shows: number | 'waits' | 'loads' | 'follows'; sends?: number }[];
 }
 const { cases, farEnough } = JSON.parse(
   readFileSync(new URL('../../../docs/design/pull-to-refresh/cases.json', import.meta.url), 'utf8'),

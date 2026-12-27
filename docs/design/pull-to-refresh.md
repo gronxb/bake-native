@@ -11,7 +11,7 @@ Five hosts with rules of their own would disagree about when the event goes and 
 
 ## Decision
 
-The app owns `refreshing`. A pull that went far enough calls `onRefresh` once, and never while `refreshing` is true.
+The app owns `refreshing`. A pull at the top asks the app once, never while `refreshing` is true, and the app's answer decides.
 
 Every rule is a row of [cases.json](pull-to-refresh/cases.json). The browser's tests read it now; the Swift and Kotlin tests will.
 
@@ -24,7 +24,7 @@ Every rule is a row of [cases.json](pull-to-refresh/cases.json). The browser's t
 
 | Rule | What holds |
 |---|---|
-| Start | the finger comes down while the box is at the top that the reader sees, and first moves down |
+| Start | Android and web: the finger comes down while the box is at the top that the reader sees, and first moves down. iOS: any touch that pulls the content far enough |
 | Far enough | Android and web: 128 px of finger, which moves the spinner 64 px. iOS: the system decides |
 | Moment | Android and web: the finger lets go. iOS: the moment the system chooses |
 | Scrollers inside one another | the innermost one with `onRefresh` gets the pull, if it and all inside it are at their top |
@@ -41,6 +41,21 @@ async function onRefresh() {
   setRefreshing(true); // set it before the first await instead
 }
 ```
+
+**On iOS** the system's own `UIRefreshControl` pulls. Measured on iOS 26.5 with a real finger:
+
+| Case | What iOS does | What our host does |
+|---|---|---|
+| The pull | content follows the finger 1:1 after 10 pt, slower from 60; one event near 79, finger still down | checks no number: one event well past 79, none at 60 |
+| The touch began 50 below the top, or first moved up or sideways | sends the event too | lets it (rows `i`) |
+| `endRefreshing()` with the finger down | no second event in this touch | nothing |
+| `beginRefreshing()` without a finger | adds 60 to the top inset and leaves the content, so the spinner is out of sight | moves the content by the control's height, then begins; only at the top with no finger down (`revealsOnIos`) |
+
+| While it refreshes: the control's room | Rule | Test |
+|---|---|---|
+| What JavaScript reads | the rule our boxes have for a bounce: a `ScrollView` reports UIKit's offset, so -60 while the spinner stands there; a `List` reports 0 above its start. A position, a scroll range, `scrollIntoView` and a sticky offset never count the room | offset, `scroll` event and range at rest while loading, in both |
+| Keyboard, bars and safe area | the system adds and removes the room; our code changes one side of the present inset and never writes back an older one | the keyboard opens while it loads, then `refreshing` goes false: inset 0 |
+| `refreshing` false, true, false in one commit, or before the view is in a window | the host begins only in a window, with a size, and if `refreshing` is still true then | no spinner, inset 0, content at 0 |
 
 **In a browser.** The spinner stands in a shadow tree of the scroller, so no child is added between the renderer's rows.
 
@@ -91,6 +106,6 @@ Both props stay a build error on all five targets until every host has them. Ord
 
 | Risk | Signal | Response |
 |---|---|---|
-| iOS sends its event with the finger down | the app loads before the finger lets go | the shared law is only "at most one per pull"; check on a simulator before the iOS pull request |
-| `UIRefreshControl` differs from rows of iOS: half the finger's way (1, 6, g), or a scroll that arrives at the top (2, 3) | those rows fail in the Swift tests | measure all of them before the iOS pull request; change a row, or stop the control in the host, with a review |
+| Another iOS version moves the control in another way; only 26.5 is measured, and no second finger | the Swift tests fail there, or the content stands at the wrong place after loading | measure that version with the same screen; the tests name one event and the end state, no distance |
+| With its event iOS moves the content by about 20 pt and back | rows jump for a moment under the finger | the system's own movement; leave it |
 | A sheet on Android also takes a pull at the top | the sheet moves instead of the spinner | one shared place decides, used by both |
