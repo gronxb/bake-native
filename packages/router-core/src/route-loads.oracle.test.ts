@@ -17,11 +17,12 @@ is code of the app: it can navigate or choose a group itself, and that is later 
 
 For every load that fails there is one uncaught error with the name of the route, if a navigation still waits for it or
 an empty screen of that route is on the display. The next navigation asks for an empty screen again, also one that only
-goes back to it, and each navigation asks once, when it is called. For every app that waits for its first screen there is at most one mount: when no screen lacks a
-component any more, in whichever group. A root that lost its place to another one never mounts.
+goes back to it, and each navigation asks once, when it is called. For every app that waits for its first screen there
+is at most one mount: when no screen lacks a component any more, in whichever group. A root that lost its place to
+another one never mounts.
 
-The model has the history on the display, the last navigation, and the routes that are there. It knows no promises: a
-load ends in the turn that the plan says. The driver runs the real router and the real first mount, and looks after
+The model has the history on the display, the last navigation, and the routes that are there. A load ends
+in the turn that the plan says. What goes on after an `await` does so in the order of JavaScript. The driver runs the real router and the real first mount, and looks after
 each call and after each turn, and at each array of screens that the router gives. The histories mix the calls of an app
 with answers in any order, also in one turn, answers for a group that was left, native back gestures, guards that end
 each other, a router component that goes away, and a second root. The loaders open their own route or each other, choose
@@ -29,13 +30,16 @@ a group, end guards, and end or start the root, some only when they are called a
 slow at first and at once later. The errors include values that have no text.
 
 When an empty screen fails in the turn in which another one takes its place, or two loads of one navigation fail in one
-turn, no rule says which comes first. The history is compared as always, but only one of the errors is owed, and the
-others may come once. If the app waited for that empty screen, it can be mounted or not, and the comparison ends there.
-Only the bound of one mount is still checked, to the end of every history.
+turn, by answers from outside, no rule says which comes first. The history is compared as always, but only one of the
+errors is owed, and the others may come once. If the app waited for that empty screen, it can be mounted or not, and
+the comparison ends there. Only the bound of one mount is still checked, to the end of every history.
 
-What a loader does after an `await` is a later turn. Two loaders of one turn that go on after one `await` do that in one
-turn, as JavaScript gives no sign between them. Other code that was queued before the first call of a turn is not
-covered. A router that is created while another one waits is not covered.
+What goes on after an `await` is a later turn, in a loader and in the app. A turn ends behind the code that waited to
+go on when its first navigation was called, because JavaScript gives no sign between two such parts. So a loader and
+the app that go on at the same moment are in one turn: what they open waits together. The histories have both, with a
+slow and with a ready route, in the same turn and in the next.
+
+A router that is created while another one waits is not covered.
 */
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
 import fc from 'fast-check';
@@ -70,7 +74,9 @@ const call: fc.Arbitrary<Call> = fc.oneof(
   { weight: 2, arbitrary: fc.tuple(of('group'), of('member', 'guest')) },
   { weight: 5, arbitrary: fc.tuple(of('answers'), place, fc.boolean()) },
 );
+const navigation = call.filter(([what]) => what !== 'answers');
 const event: fc.Arbitrary<Event> = fc.oneof(
+  { weight: 3, arbitrary: fc.tuple(of('goes on'), navigation, fc.constantFrom<(1 | 2)[]>(1, 2), navigation) },
   fc.tuple(of('late'), fc.boolean()),
   { weight: 2, arbitrary: fc.tuple(of('guard'), of('counts', 'ends the others', 'goes back')) },
   { weight: 2, arbitrary: fc.tuple(of('swipe')) },
@@ -90,6 +96,7 @@ const loader = fc.oneof(
       'starts at once',
       'opens',
       'opens later',
+      'opens b later',
       'mends, opens',
       'mends, opens later',
       'frees',
@@ -185,13 +192,36 @@ const constructed = [
   },
   {
     name: 'a loader goes on after an await while a navigation waits',
-    enters: ['a loader goes on while a navigation waits', 'opens later'],
+    enters: ['code goes on while a navigation waits', 'opens later'],
     build: before(['there', 'opens later', 'slow'], there, [push(1), loaded(1), push(2), loaded(2)]),
   },
   {
     name: 'two loaders go on together',
-    enters: ['two loaders go on together', 'a loader goes on while a navigation waits'],
-    build: before(['mends, opens later', 'there', 'opens later'], there, [push(2), loaded(2), loaded(0)]),
+    enters: ['what goes on joins the navigation that waits', 'code goes on while a navigation waits'],
+    build: before(['mends, opens later', 'slow', 'opens later'], there, [push(2), loaded(1), loaded(2), loaded(0)]),
+  },
+  {
+    name: 'the app goes on in the turn of a loader that opened a slow route',
+    enters: ['what goes on joins the navigation that waits', 'opens later'],
+    build: before(['there', 'opens b later', 'slow'], there, [
+      ['goes on', ['push', 1], 1, ['push', 0]],
+      loaded(1),
+      loaded(2),
+    ]),
+  },
+  {
+    name: 'the app goes on after the turn of a loader that opened a slow route',
+    enters: ['what goes on takes the place'],
+    build: before(['there', 'opens b later', 'slow'], there, [
+      ['goes on', ['push', 1], 2, ['push', 0]],
+      loaded(1),
+      loaded(2),
+    ]),
+  },
+  {
+    name: 'the app goes on after its own navigation to a slow route',
+    enters: ['what goes on takes the place'],
+    build: before(slow, there, [['goes on', ['push', 1], 1, ['push', 0]], loaded(1)]),
   },
   {
     name: 'a loader goes on and chooses the group of another',
@@ -205,7 +235,7 @@ const constructed = [
   },
   {
     name: 'the retry of an empty screen goes on while the navigation waits',
-    enters: ['a loader acts when it is called again', 'a loader goes on while a navigation waits'],
+    enters: ['a loader acts when it is called again', 'code goes on while a navigation waits'],
     build: before(['mends, opens later', 'there', 'slow'], there, [push(2), loaded(2), loaded(0)]),
   },
   {
@@ -600,7 +630,8 @@ oracleProperty<Plan, Seen[]>({
     statement:
       'For every history, the screens are those of the last navigation whose routes are there, and an older one that still waits changes nothing any more.',
     authority,
-    limits: 'The history, its tabs and its guards. Links and the back button of a browser are not covered.',
+    limits:
+      'The history, its tabs and its guards. Links and the back button of a browser are not covered. Code that already waits to go on when the first navigation of a turn is called counts as part of that turn.',
   },
   check: turnsOf('last navigation', (turn, at, _, owed) => [
     everywhere(turn, owed[at], places),

@@ -10,7 +10,7 @@ export type Group = 'member' | 'guest';
  *   the first route, `ends` ends the root that waits and `starts` starts it again.
  * - with its component at once: `opens` pushes the second route, which can be its own, `frees` ends all guards, and
  *   `starts at once` starts the root that waits again.
- * `opens later` pushes the second route after one `await`, and its component comes later.
+ * `opens later` pushes the second route after one `await`, and `opens b later` the third. Their component comes later.
  * `mends, opens` and `mends, opens later` throw the first time, and do that when they are called again.
  * `mends` throws and `wavers` is slow the first time, and both have their component at once after that.
  */
@@ -26,6 +26,7 @@ export type Loader =
   | 'starts at once'
   | 'opens'
   | 'opens later'
+  | 'opens b later'
   | 'mends, opens'
   | 'mends, opens later'
   | 'frees'
@@ -43,6 +44,8 @@ export type Call =
 /** What a guard does when it is asked: it counts. One also ends the other guards, one also goes back itself. */
 export type Guard = 'counts' | 'ends the others' | 'goes back';
 export type Event =
+  /** The app makes one call, and the other after so many `await`s of a promise that is there. */
+  | ['goes on', Call, 1 | 2, Call]
   /** All loads of the group that was left end. */
   | ['late', boolean]
   | ['swipe']
@@ -105,6 +108,8 @@ function loaderOf({ loaders }: Plan, path: string): Loader {
   const own = name === 'member' ? loaders.slice(0, 3) : loaders.slice(3);
   return own[['', '-a', '-b'].indexOf(path.slice(1 + name.length))];
 }
+/** The route that a loader opens after an `await`. */
+const opensLater = (deed: Loader | null) => (deed === 'opens later' ? 1 : deed === 'opens b later' ? 2 : undefined);
 /** How the call number `times` of a loader answers. */
 function answerOf(loader: Loader, times: number): 'at once' | 'throws' | 'later' {
   if (loader === 'throws' || (loader.startsWith('mends') && times === 0)) return 'throws';
@@ -138,17 +143,24 @@ export function expected(plan: Plan): Seen[] {
   let changes = 0;
   let navigations = 0;
   let turnNow = 0;
+  let turnRuns = false;
   /** How many loaders are being called. What they do is later than the navigation that called them. */
   let inLoader = 0;
   /** The loads that run, also of a group that was left. */
   let running: Load[] = [];
-  /** What loaders do after one `await`: each is a turn of its own, before anybody hears of a load. */
-  let later: (() => void)[] = [];
+  /**
+   * What goes on after an `await`, in the order of JavaScript, before anybody hears of a load. The first navigation of a
+   * turn puts the end of the turn behind what waits there. So parts that wait already are in the same turn, and what
+   * comes behind the end is in a later one.
+   */
+  const jobs: { awaits: number; run: () => void }[] = [];
+  /** The piece of code that runs: the calls of a turn, or what goes on after an `await`. */
+  let part = 0;
   /** The loads that ended in this turn. Everybody hears of them when its calls are over. */
   let ended: { load: Load; well: boolean }[] = [];
   let view: View;
   /** The last navigation, while it waits. Calls of the same turn add to it. */
-  let last: { view: View; turn: number } | null = null;
+  let last: { view: View; turn: number; part: number } | null = null;
   let router: 'waits' | 'mounted' | 'failed' | 'lost' = native ? 'waits' : 'mounted';
   let linked = false;
   let errors: string[] = [];
@@ -170,9 +182,28 @@ export function expected(plan: Plan): Seen[] {
   const flags = (screen: Screen) => ({ empty: !there.has(screen.path), guarded: screen.guards.length > 0 });
   const pass = () => void passed.push(front(view).map((screen) => ({ screen, ...flags(screen) })));
 
+  function beginTurn() {
+    if (turnRuns) return;
+    turnRuns = true;
+    turnNow++;
+    jobs.push({ awaits: 1, run: () => (turnRuns = false) });
+  }
+  function goesOn(awaits: number, run: () => void) {
+    jobs.push({
+      awaits,
+      run() {
+        part++;
+        if (last) notes.push('code goes on while a navigation waits');
+        run();
+        shown();
+      },
+    });
+  }
+
   /** Calls the loader of a route that is not there. */
   function ask(path: string) {
     if (there.has(path) || runs(path)) return;
+    beginTurn();
     const loader = loaderOf(plan, path);
     const times = called.get(path) ?? 0;
     called.set(path, times + 1);
@@ -192,11 +223,17 @@ export function expected(plan: Plan): Seen[] {
       there.add(path);
       pass();
     }
-    if (load.how === 'throws' && running.includes(load)) ended.push({ load, well: false });
+    // Everybody hears of it two steps later: one that goes on after one `await` comes before.
+    if (load.how === 'throws' && running.includes(load))
+      jobs.push({
+        awaits: 2,
+        run: () => (ended.length ? ended.push({ load, well: false }) : hear({ load, well: false })),
+      });
   }
   function act(loader: Loader) {
     if (loader === 'opens') call(['push', 1]);
-    if (loader === 'opens later') later.push(() => call(['push', 1]));
+    const opens = opensLater(loader);
+    if (opens) goesOn(1, () => call(['push', opens]));
     if (loader === 'goes') call(['reset', 0]);
     if (loader === 'leaves') choose(other(active));
     if (loader === 'frees') {
@@ -226,11 +263,16 @@ export function expected(plan: Plan): Seen[] {
     view = { tab: 0, stacks: new Map([[0, [newScreen(pathOf(name, 0))]]]) };
     pass();
     fill();
+    mountSoon();
   }
   function startAgain() {
     router = 'waits';
     fill();
     mount();
+  }
+  /** A mount that waits asks again after one step when the history has changed. */
+  function mountSoon() {
+    if (router === 'waits') jobs.push({ awaits: 1, run: mount });
   }
   function mount() {
     if (router !== 'waits' || !all(view).every(({ path }) => there.has(path))) return;
@@ -250,11 +292,14 @@ export function expected(plan: Plan): Seen[] {
   /** What a navigation starts from. */
   const base = () => (last && !inLoader && last.turn === turnNow ? last.view : view);
   function navigate(edit: (v: View) => View) {
+    beginTurn();
     const from = base();
+    if (last && from === view && !inLoader && part !== last.part) notes.push('what goes on takes the place');
+    if (from !== view && part !== last!.part) notes.push('what goes on joins the navigation that waits');
     const next = edit(from);
     // Nothing to do for calls that change nothing, but the app has asked to stay here, so nothing else may come.
     if (next === from && from !== view) return;
-    const mine = { view: next, turn: turnNow };
+    const mine = { view: next, turn: turnNow, part };
     last = mine;
     navigations++;
     for (const { path } of added(next)) {
@@ -268,6 +313,7 @@ export function expected(plan: Plan): Seen[] {
     view = last!.view;
     last = null;
     pass();
+    mountSoon();
   }
   function hear({ load, well }: (typeof ended)[number]) {
     const { path } = load;
@@ -301,7 +347,7 @@ export function expected(plan: Plan): Seen[] {
     else if (c[0] === 'to the top') navigate(toTop);
     else if (c[0] === 'back') navigate(oneBack);
     else if (c[0] === 'tab') {
-      if (!tabbed) return false;
+      if (!tabbed) return (beginTurn(), false);
       const to = c[1];
       navigate((v) => {
         if (v.tab === to) return toTop(v);
@@ -312,10 +358,15 @@ export function expected(plan: Plan): Seen[] {
       const [type, at] = c;
       if (at > 2) {
         notes.push(at === 3 ? 'a route of the other group' : 'no route');
+        // The history was read to refuse it.
+        if (at === 3) beginTurn();
         return false;
       }
       // A route of another tab.
-      if (tabbed && (at === 2 ? 1 : 0) !== base().tab) return false;
+      if (tabbed) {
+        beginTurn();
+        if ((at === 2 ? 1 : 0) !== base().tab) return false;
+      }
       const screen = newScreen(pathOf(active, at));
       navigate((v) => {
         const kept = type === 'push' ? front(v) : type === 'replace' ? front(v).slice(0, -1) : [];
@@ -330,6 +381,11 @@ export function expected(plan: Plan): Seen[] {
       top.guards = top.guards.length ? [] : [e[1], 'counts'];
       guarded.add(top);
       pass();
+    }
+    if (e[0] === 'goes on') {
+      call(e[1]);
+      shown();
+      goesOn(e[2], () => call(e[3]));
     }
     if (e[0] === 'late') for (const load of running) if (groupOf(load.path) !== active) end(load, e[1]);
     if (e[0] === 'closed again' && last) notes.push('closed again while a navigation waits');
@@ -360,20 +416,12 @@ export function expected(plan: Plan): Seen[] {
   function turn(run: () => Seen['calls']): Seen {
     [errors, asked, notes, passed] = [[], [], [], []];
     prevented = 0;
-    turnNow++;
+    part++;
     if (view) pass();
     const calls = run();
-    // Loaders of one turn go on together, so what they do then is one turn again.
-    while (later.length) {
-      const together = later;
-      later = [];
-      turnNow++;
-      for (const next of together) {
-        if (last) notes.push('a loader goes on while a navigation waits');
-        next();
-        shown();
-      }
-      if (together.length > 1) notes.push('two loaders go on together');
+    for (let job; (job = jobs.shift());) {
+      if (--job.awaits) jobs.push(job);
+      else job.run();
     }
     // No rule says which comes first when a screen gets its component and a navigation opens in one turn.
     const filled = new Set(ended.flatMap(({ load, well }) => (well ? [load.path] : [])));
@@ -420,6 +468,7 @@ export function expected(plan: Plan): Seen[] {
   const begin = turn(() => {
     choose(begins);
     linked = !native;
+    if (native) mount();
     return [];
   });
   const owed = [begin];
@@ -471,10 +520,11 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
       });
       if (how === 'later') loads.push(load);
       const deed = deedOf(loader, times);
-      if (deed === 'opens later')
+      const opens = opensLater(deed);
+      if (opens)
         return (async () => {
           await Promise.resolve();
-          call(['push', 1]);
+          call(['push', opens]);
           // Read as after each call: before the mount, nothing else reads the group that the loader of it chose.
           shown();
           return answer;
@@ -573,6 +623,16 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
     }
   }
   function event(e: Event) {
+    if (e[0] === 'goes on') {
+      call(e[1]);
+      shown();
+      void (async () => {
+        for (let i = e[2]; i; i--) await Promise.resolve();
+        call(e[3]);
+        shown();
+      })().catch(breaks);
+      return;
+    }
     const top: Raw = router.read().at(-1);
     if (e[0] === 'late') {
       const late = loads.filter((load) => groupOf(load.path) !== active);

@@ -1153,16 +1153,61 @@ test('two loaders that go on after an await in one turn open their routes togeth
     router.push(path);
     return new Promise<never>(() => {});
   };
+  let load: (file: object) => void;
   router = createRouter([
     route('/', { lazy: opens('/c') }),
     route('/a', { lazy: opens('/d') }),
-    route('/c', { component }),
+    route('/c', { lazy: () => new Promise<any>((resolve) => (load = resolve)) }),
     route('/d', { component }),
   ]);
+  const paths = () => router.read().map((screen: Drawn) => screen.route.path);
   router.push('/a');
   await settled();
-  assert.deepEqual(
-    router.read().map((screen: Drawn) => screen.route.path),
-    ['/', '/c', '/d'],
-  );
+  assert.deepEqual(paths(), ['/']);
+  load!({ default: component });
+  await settled();
+  assert.deepEqual(paths(), ['/', '/c', '/d']);
 });
+
+test.each([
+  [1, 'joins what the loader opened in the turn of now, and waits with it', ['/'], ['/', '/slow', '/ready']],
+  [2, 'is a later call, which takes the place at once', ['/', '/ready'], ['/', '/ready']],
+])('a call after %i await while a loader goes on too %s', async (awaits, _, before, after) => {
+  let router: Router;
+  let load: (file: object) => void;
+  const lazy = async () => {
+    await Promise.resolve();
+    router.push('/slow');
+    return new Promise<never>(() => {});
+  };
+  const slow = { lazy: () => new Promise<any>((resolve) => (load = resolve)) };
+  router = createRouter([home, route('/a', { lazy }), route('/slow', slow), route('/ready', { component })]);
+  const paths = () => router.read().map((screen: Drawn) => screen.route.path);
+  router.push('/a');
+  for (let i = awaits; i; i--) await Promise.resolve();
+  router.push('/ready');
+  await settled();
+  assert.deepEqual(paths(), before);
+  load!({ default: component });
+  await settled();
+  assert.deepEqual(paths(), after);
+});
+
+test.each(['push', 'reset'] as const)(
+  '%s to a route that is there is drawn at once, also when the next call of the turn waits',
+  async (type) => {
+    let load: (file: object) => void;
+    const slow = { lazy: () => new Promise<any>((resolve) => (load = resolve)) };
+    const { router } = start([home, route('/list', { component }), route('/about', slow)]);
+    const { pages } = watch(router);
+    const drawn = pages().length;
+    router[type]('/list');
+    router.push('/about');
+    await settled();
+    const first = type === 'push' ? ['/', '/list'] : ['/list'];
+    assert.deepEqual(pages().slice(drawn), [first]);
+    load!({ default: component });
+    await settled();
+    assert.deepEqual(pages().slice(drawn), [first, [...first, '/about']]);
+  },
+);
