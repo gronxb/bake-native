@@ -158,10 +158,13 @@ fn a_scroller_without_the_props_costs_no_call() {
     for tag in [Tag::ScrollView, Tag::List] {
         let mut doc = mock_doc();
         unsafe {
-            let node = scroller(&mut doc, tag, &[("style", "height: 100px; color: #ff0000")]);
+            // The color of a border is `currentcolor`, and goes to the host with the box. So this box names its own.
+            let node = scroller(&mut doc, tag, &[("style", "height: 100px; border-color: #123456; color: #ff0000")]);
             assert_eq!(colors(&mut doc).0, NONE, "{tag:?}");
-            doc.set_attr(node, "style", Some("height: 100px; color: #0000ff"));
-            assert_eq!(colors(&mut doc), (vec![], 0), "{tag:?}: another color is no call to the host");
+            doc.host.calls.clear();
+            doc.set_attr(node, "style", Some("height: 100px; border-color: #123456; color: #0000ff"));
+            let heard = colors(&mut doc);
+            assert_eq!(heard, (vec![], 0), "{tag:?}: another color is no call to the host: {:?}", doc.host.calls);
         }
     }
 }
