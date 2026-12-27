@@ -57,3 +57,33 @@ fn the_value_of_a_stylesheet_is_kept_until_the_element_sets_its_own() {
         assert_eq!(doc.computed_style_prop(node, "overflow"), "auto hidden");
     }
 }
+
+/// `overflow: auto` of the user agent, for the elements that scroll. An axis that the app leaves out scrolls, and `clip`
+/// beside it computes to `hidden` (CSS Overflow 3 §3.1).
+#[test]
+fn an_element_that_scrolls_says_so_without_a_style_for_it() {
+    let mut wrong = Vec::new();
+    for tag in [Tag::ScrollView, Tag::List] {
+        for (style, both) in [
+            ("", "auto"),
+            ("opacity: 1", "auto"),
+            ("overflow-x: hidden", "hidden auto"),
+            ("overflow-y: clip", "auto hidden"),
+            ("overflow: clip", "clip"),
+            ("overflow: visible", "visible"),
+        ] {
+            let mut doc = mock_doc();
+            unsafe {
+                let node = doc.create_node(tag);
+                doc.set_attr(node, "style", Some(style));
+                doc.insert_node(doc.root, node, null_mut());
+                doc.commit(390.0, 844.0);
+                let read = doc.computed_style_prop(node, "overflow");
+                if read != both {
+                    wrong.push(format!("{tag:?} {style}: {read}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
