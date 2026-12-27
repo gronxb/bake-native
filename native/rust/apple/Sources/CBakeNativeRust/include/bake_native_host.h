@@ -469,7 +469,6 @@ void    *bake_native_doc_open_sheet_view(const BakeNativeDoc *doc);
 float    bake_native_node_content_height(const BakeNativeDoc *doc);
 uint32_t bake_native_node_list_flags(const bake_node *node);
 void     bake_native_node_get_rect(const bake_node *node, bake_frame *out);
-void     bake_native_node_get_scroll_size(const bake_node *node, bake_frame *out);
 char       *bake_native_doc_layout_dump_json(BakeNativeDoc *doc);
 char       *bake_native_doc_a11y_json(const BakeNativeDoc *doc);
 char       *bake_native_node_a11y_error_message(const bake_node *node);

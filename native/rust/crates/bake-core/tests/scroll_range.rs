@@ -3,7 +3,8 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
-use bake_core::{node::Node, tags::Tag};
+use bake_core::baked::{encode_baked_from_doc, load_baked};
+use bake_core::{node::Node, style_keys::{StyleKey, UNIT_POINT}, tags::Tag};
 use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
 use std::ptr::null_mut;
 use support::{mock_doc, MockDoc as Doc};
@@ -102,6 +103,41 @@ fn the_new_range_comes_before_the_offset_that_it_limits() {
         let moved = page.doc.host.calls.iter().position(|call| matches!(call, HostCall::SetScrollTo { .. }));
         let moved = moved.expect("the offset goes to the new end");
         assert!(page.doc.host.scroll_ranges[0].calls_before <= moved, "the range, then the offset");
+    }
+}
+
+/// A first screen from a `.baked` file. Its views are made in the first commit, so none of them waits for its range.
+#[test]
+fn a_first_screen_from_a_file_tells_its_range_in_the_first_commit() {
+    unsafe {
+        let mut built = mock_doc();
+        let mut parent = built.root;
+        for (tag, width, height) in [(Tag::ScrollView, 200., 40.), (Tag::View, 100., 60.)] {
+            let made = built.create_node(tag);
+            for (key, value) in [(StyleKey::Width, width), (StyleKey::Height, height), (StyleKey::FlexShrink, 0.)] {
+                built.set_style(made, key, value, UNIT_POINT);
+            }
+            if tag == Tag::ScrollView {
+                // 2 is `scroll`.
+                built.set_style(made, StyleKey::Overflow, 2., UNIT_POINT);
+            }
+            built.insert_node(parent, made, null_mut());
+            parent = made;
+        }
+        let bytes = encode_baked_from_doc(&built, "", 0, 0, 300., 100.);
+
+        let mut doc = mock_doc();
+        load_baked(&mut doc, &bytes, None).expect("a first screen");
+        let scroll = (&(*doc.root).children)[0];
+        let child = (&(*scroll).children)[0];
+        assert!((*scroll).view.is_null() && doc.host.scroll_ranges.is_empty(), "the file alone makes no view");
+        let mut page = Page { doc, scroll, child };
+        assert_eq!(page.commit(), [(0., 20.)], "the first commit");
+        let view = (*scroll).view;
+        // JavaScript takes the nodes over, with their views.
+        page.doc.set_style(child, StyleKey::Height, 90., UNIT_POINT);
+        assert_eq!(page.commit(), [(0., 50.)], "a change after it");
+        assert_eq!((*scroll).view, view, "the same view");
     }
 }
 
