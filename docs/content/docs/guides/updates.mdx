@@ -29,7 +29,7 @@ npx bake build --target android
 npx bake release check dist/android --against shipped/checkout.aar
 ```
 
-If the feature includes [`Intl` APIs from `locales`](/docs/guides/web-apis#intl) (not available yet), build the update with the package command instead.
+If the feature names [`Intl` APIs](/docs/guides/web-apis#intl-list) (not available yet), build the update with the package command instead.
 It adds the name of the feature's `Intl` library to the bundle. Use the name of the shipped package, and publish `dist/android`.
 
 ```npm
@@ -63,7 +63,19 @@ It refuses an update that needs a [permission](/docs/reference/config-platforms#
 
 From the next release, it refuses an update that shows a view of `native/<name>` which the installed app lacks. For a package from version 0.13.0 or older, it only warns. It also prints the native modules and views that [the host app must have registered](/docs/guides/binary-distribution#host-modules).
 
+Check every update before you publish it. The installed app does not make this comparison.
+
 Archive `dist/symbols/<target>/` alongside each published update for [production crash symbolication](/docs/guides/crash-symbolication).
+
+### Updates with extra `Intl` APIs [#intl]
+
+From the next release, an app can name [extra `Intl` APIs](/docs/guides/web-apis#intl-list) in `intl`. They are part of the native app, so an update cannot bring them. Ship a new version of the app first when:
+
+- the installed app was built with 0.13.0, and the update has `intl`
+- the update calls an API that the installed app does not have
+- you add a language to `locales` in an app with `intl`
+
+`bake release check` refuses such an update.
 
 ## Switch bundles at launch
 

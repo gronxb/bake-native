@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statS
 import { join, resolve } from 'node:path';
 import { APPLE_RUNTIME_DIR, materializeAppleRuntime } from './apple-runtime.js';
 import { buildXcodeGenGreenfieldDeps, readGreenfieldAppleDeps } from './ios-greenfield-deps.js';
+import { refuseIosIntl } from './missing-intl-library.ts';
 import type { MobileBuildOptions, MobileBuildTools } from './mobile-app.js';
 
 // SwiftPM treats this binary target as immutable. After a checkout update it can
@@ -126,6 +127,13 @@ function authKeyArgs(opts: MobileBuildOptions, env: NodeJS.ProcessEnv): string[]
 export function buildIosApp(opts: MobileBuildOptions, tools: MobileBuildTools, work: string, dest?: string) {
   if (tools.platform !== 'darwin') throw new Error('Building iOS apps requires macOS with Xcode and XcodeGen.');
   const { root, ipa, exportOptions } = opts;
+  // The project of create-bake-app links no Intl library.
+  refuseIosIntl(
+    `bake ${opts.run ? 'run' : 'package'} ios`,
+    'a standalone iOS app',
+    join(root, 'dist/ios'),
+    opts.intlUses,
+  );
   const host = join(root, 'ios');
   const project = readProject(host);
   const checkout = opts.bakenative ? resolve(opts.bakenative) : project.runtime;

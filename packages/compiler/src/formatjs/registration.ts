@@ -134,7 +134,7 @@ ${library ? 'static void installIntl' : `${exported}void bake_app_install_intl`}
   for (size_t i = 0; i < apis.size(rt); ++i) {
     auto api = apis.getValueAtIndex(rt, i).asString(rt).utf8(rt);${load}
 ${calls.join('\n')}
-    throw jsi::JSError(rt, "Rebuild the host for Intl." + api);
+    // An API that this binary does not hold stays undefined: the getter that asked for it removes it (bake_intl.h).
   }
 }
 ${
