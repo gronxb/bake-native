@@ -118,6 +118,48 @@ describe('markupIssues inline style checks on Octane bundles', () => {
     expect(web.issues.filter((i) => i.id.startsWith('inline-style-'))).toEqual([]);
   });
 
+  // `x { container-type: … }` in the styles would be a second error, from the linter.
+  it('leaves the container properties to the inline check, so one fault is one error', () => {
+    const constants = `
+      const styles = StyleSheet$1.create({ card: { width: 40, containerType: 'inline-size' } });
+      const p0 = defineUniversalHostPlan('native', { kind: 'host', type: 'bake-container', bindings: [['style', 0]] });
+      const View = defineUniversalComponent('native', function BakeNativeContainer(p) { return p; });
+      const List = defineUniversalComponent('native', function FlatList(p) { return p; });
+    `;
+    const on = {
+      element: (style: string) => `mount(p0, [${style}]);`,
+      View: (style: string) => `render('native', View, props([['set', 'style', ${style}]]));`,
+      FlatList: (style: string) => `render('native', List, props([['set', 'contentContainerStyle', ${style}]]));`,
+      plan: (style: string) =>
+        `defineUniversalHostPlan('native', { kind: 'host', type: 'bake-container', props: { style: ${style} } });`,
+    };
+    const check = (body: string, target: string) => {
+      const code = `${constants}\nfunction App() { ${body} }\nApp();`;
+      const { issues, styles } = markupIssues(parseSync('bundle.js', code).program, target, { code });
+      return {
+        errors: issues.filter((i) => i.id.startsWith('inline-style-')).map((i) => i.subject),
+        css: styles.map((s: any) => s.css),
+      };
+    };
+    const text = `'width: 40px; container-type: inline-size; height: 9px'`;
+    for (const place of [on.element, on.View, on.FlatList]) {
+      for (const [style, subject, css] of [
+        [`{ containerType: 'inline-size' }`, 'containerType', []],
+        [`{ width: 40, containerName: 'card' }`, 'containerName', ['x { width: 40px }']],
+        [`{ container: size, width: 40 }`, 'container', ['x { width: 40px }']],
+        [`styles.card`, 'containerType', ['x { width: 40px }']],
+        [text, 'containerType', ['x { width: 40px; height: 9px }']],
+      ] as const)
+        expect(check(place(style), 'ios'), place(style)).toEqual({ errors: [subject], css });
+      // The browser reads the style there, and only the linter refuses it.
+      expect(check(place(`{ containerType: 'inline-size' }`), 'web')).toEqual({
+        errors: [],
+        css: ['x { container-type: inline-size }'],
+      });
+    }
+    expect(check(on.plan(text), 'ios')).toEqual({ errors: ['containerType'], css: ['x { width: 40px; height: 9px }'] });
+  });
+
   it('does not flag SVG presentation inline styles on <svg> host plans', () => {
     const code = `
       const p0 = defineUniversalHostPlan('native', {
