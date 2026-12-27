@@ -191,9 +191,17 @@ impl<H: NativeHostConfig> Doc<H> {
             return self.layout.ends_below(n.layout_id);
         }
         let (text, font) = (n.text.as_deref().unwrap_or(""), &n.computed.inherited);
+        if text.is_empty() || font.line_height <= 0.0 {
+            return !text.is_empty();
+        }
         let limit = if font.white_space == 1 { 1 } else { n.shared_line_limit.unwrap_or(n.computed.number_of_lines) };
-        let lines = if font.line_height > 0.0 { most_lines(text.len(), Letters::of(text), limit) } else { None };
-        !text.is_empty() && lines.is_none_or(|lines| font.line_height * lines as f32 > self.layout.leaf_height(n.layout_id))
+        let height = self.layout.leaf_height(n.layout_id);
+        let sticks_out = |lines: usize| font.line_height * lines as f32 > height;
+        if limit > 0 && !sticks_out(limit.into()) {
+            return false;
+        }
+        // A new color asks this too, so the letters are looked at only when the box has a line for each byte.
+        sticks_out(text.len() + 1) || most_lines(text.len(), Letters::of(text), 0).is_none_or(sticks_out)
     }
 
     /// Whether no layout has to run for the text that `node` has now, instead of `old`. Most texts end where nobody can

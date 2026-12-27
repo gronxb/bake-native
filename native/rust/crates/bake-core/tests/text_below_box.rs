@@ -77,6 +77,11 @@ fn a_text_in_a_fixed_box_is_named_unless_it_surely_fits() {
         ("height: 160px", "$121.42", false),
         ("height: 20px", "", false),
         ("height: 20px; line-height: normal", "$1", true),
+        // Outside ASCII each byte counts twice, as capitals can be more letters, and a tab is several spaces.
+        ("height: 80px", "\u{e9}", true),
+        ("height: 100px", "\u{e9}", false),
+        ("height: 80px", "a\tb", true),
+        ("height: 40px; -webkit-line-clamp: 2", "a\tb", false),
         ("height: 20px; -webkit-line-clamp: 1", LONG, false),
         ("height: 20px; white-space: nowrap", LONG, false),
         ("height: 20px; overflow: hidden", LONG, false),

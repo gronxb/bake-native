@@ -15,7 +15,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var lastMeta: bake_text_meta?
   private var fontGeneration = 0
   private(set) var hasStyledRuns = false
-  var rawText: String = ""
+  var rawText: String = "" {
+    didSet { if countedLines != nil, rawText != oldValue { countedLines = nil } }
+  }
   var clampedPrefix: String?
   private var lastClampedWidth: CGFloat = -1
   var lastAttributedAttrs: [NSAttributedString.Key: Any]?

@@ -312,7 +312,8 @@ enum BakeTextLayoutLogic {
     of text: String, width: Double, typesetter: (String) -> CTTypesetter,
     body: (_ line: (paragraph: String, typesetter: CTTypesetter, range: NSRange)?) -> Bool
   ) {
-    for paragraph in text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
+    for part in text.split(separator: "\n", omittingEmptySubsequences: false) {
+      let paragraph = String(part)
       guard !paragraph.isEmpty else {
         guard body(nil) else { return }
         continue
