@@ -1,7 +1,10 @@
 html, body, #root { height: 100%; margin: 0; }
-#root { display: flex; flex-direction: column; }
+html { border: 0 solid #7c3aed; border-width: 0 6px; background: linear-gradient(#fde68a 50%, #93c5fd 50%); }
+body { margin: 0 20px; }
+#root { display: flex; flex-direction: column; border: 0 solid #0f766e; border-width: 0 4px; background-color: #86efac; box-shadow: 0 0 0 5px #111827; }
+.under { position: absolute; z-index: -1; left: 0; top: 100px; width: 60px; height: 40px; background-color: #ec4899; }
 .header { height: 56px; flex-shrink: 0; padding: 16px; background-color: #dbeafe; color: #111827; font-family: system-ui; font-size: 15px; line-height: 20px; }
-.middle { flex: 1; background-color: #f3f4f6; }
+.middle { flex: 1; margin: 0 16px; background-color: #f3f4f6; }
 .half { height: 50%; background-color: #fde68a; }
 .terms { width: 120px; height: 20px; color: #111827; font-family: system-ui; font-size: 15px; line-height: 20px; }
 .footer { height: 64px; flex-shrink: 0; align-items: center; justify-content: center; background-color: #1d4ed8; color: #ffffff; font-family: system-ui; font-size: 15px; line-height: 20px; }
