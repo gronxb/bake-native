@@ -1,5 +1,5 @@
 {
-  "$comment": "Bundle compatibility cases: native/rust/crates/bake-runtime/src/compat.rs (the device) and packages/core/compat.ts (bake release check) must both give `ok` and exactly `reasons` for every case. A case patches the base `bundle` (manifest.json), `runtime` and `package` provides with a JSON merge patch (RFC 7386: objects merge, null deletes, anything else replaces). `remap` (Rust only): bundle op tag -> the runtime's tag the reader uses.",
+  "$comment": "Bundle compatibility cases: packages/compiler/src/bundle-compat.ts (bake release check) must give `ok` and exactly `reasons` for every case. A case patches the base `bundle` (manifest.json), `runtime` and `package` provides with a JSON merge patch (RFC 7386: objects merge, null deletes, anything else replaces). `remap` (Rust only): bundle op tag -> the runtime's tag the reader uses.",
   "bundle": {
     "hostProtocol": 4,
     "batchDigest": "0x00000000000000b1",

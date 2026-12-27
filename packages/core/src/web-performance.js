@@ -1,6 +1,7 @@
 // W3C High Resolution Time, Performance Timeline Level 2, and User Timing Level 3
 // for native targets (Hermes only ships a bare monotonic performance.now()).
-import { DOMExceptionPolyfill, installDOMException } from './dom-exception.js';
+import { installDOMException } from './dom-exception.js';
+import { REALM, realmOf } from './realm.js';
 import { structuredClone } from './structured-clone.js';
 import { BakeEventTarget, getEventHandler, installWebEvents, setEventHandler } from './web-events.js';
 
@@ -51,11 +52,6 @@ function getPerformanceState(self) {
     throw new TypeError('Illegal invocation');
   }
   return self[STATE];
-}
-
-function makeDOMException(message, name, g) {
-  const DOMEx = g?.DOMException ?? globalThis.DOMException ?? DOMExceptionPolyfill;
-  return new DOMEx(message, name);
 }
 
 function sortEntries(entries) {
@@ -322,7 +318,7 @@ Object.defineProperty(BakePerformanceObserverEntryList.prototype, Symbol.toStrin
 });
 
 const BOUND_TIMELINE = Symbol('bake.performance.boundTimeline');
-const BOUND_GLOBAL = Symbol('bake.performance.boundGlobal');
+const BOUND_REALM = Symbol('bake.performance.boundRealm');
 
 const defaultTimeline = {
   marks: [],
@@ -350,7 +346,7 @@ export class BakePerformanceObserver {
       scheduled: false,
       timeline: null,
       getTimeline: new.target?.[BOUND_TIMELINE] || null,
-      g: new.target?.[BOUND_GLOBAL] || globalThis,
+      realm: new.target?.[BOUND_REALM] || REALM,
     };
   }
 
@@ -398,10 +394,9 @@ export class BakePerformanceObserver {
         );
       }
       if (s.mode === 'type') {
-        throw makeDOMException(
+        throw s.realm.exception(
           'Cannot switch PerformanceObserver from single-type mode to entryTypes mode without calling disconnect().',
           'InvalidModificationError',
-          s.g,
         );
       }
       const rawTypes = [];
@@ -420,10 +415,9 @@ export class BakePerformanceObserver {
 
     // Single-type mode ('type')
     if (s.mode === 'entryTypes') {
-      throw makeDOMException(
+      throw s.realm.exception(
         'Cannot switch PerformanceObserver from entryTypes mode to single-type mode without calling disconnect().',
         'InvalidModificationError',
-        s.g,
       );
     }
     const entryType = `${rawType}`;
@@ -478,10 +472,10 @@ Object.defineProperty(BakePerformanceObserver.prototype, Symbol.toStringTag, {
   configurable: true,
 });
 
-function createObserverClass(getTimeline, g) {
+function createObserverClass(getTimeline, realm) {
   class PerformanceObserver extends BakePerformanceObserver {}
   PerformanceObserver[BOUND_TIMELINE] = getTimeline;
-  PerformanceObserver[BOUND_GLOBAL] = g;
+  PerformanceObserver[BOUND_REALM] = realm;
   return PerformanceObserver;
 }
 
@@ -519,7 +513,6 @@ export class BakePerformance extends BakeEventTarget {
     }
     super();
     const opts = arguments[1] || {};
-    const g = arguments[2] || globalThis;
     const nativeNow = typeof opts.now === 'function' ? opts.now : null;
     let timeOrigin;
     if (typeof opts.timeOrigin === 'number' && Number.isFinite(opts.timeOrigin)) {
@@ -544,7 +537,7 @@ export class BakePerformance extends BakeEventTarget {
 
     Object.defineProperty(this, STATE, {
       value: {
-        g,
+        realm: opts.realm || REALM,
         nativeNow,
         timeOrigin,
         lastNow: 0,
@@ -615,10 +608,9 @@ export class BakePerformance extends BakeEventTarget {
           return marks[i].startTime;
         }
       }
-      throw makeDOMException(
+      throw s.realm.exception(
         `Failed to execute 'measure' on 'Performance': The mark '${key}' does not exist.`,
         'SyntaxError',
-        s.g,
       );
     };
 
@@ -815,13 +807,12 @@ Object.defineProperties(BakePerformance.prototype, {
 });
 
 export function createPerformance(opts = {}) {
-  const g = opts.global || globalThis;
   let perf;
   const PerformanceMark = createMarkClass(() => perf.now());
 
-  perf = new BakePerformance(INTERNAL, { ...opts, MarkCtor: PerformanceMark }, g);
+  perf = new BakePerformance(INTERNAL, { ...opts, MarkCtor: PerformanceMark });
 
-  const PerformanceObserver = createObserverClass(() => perf[STATE].timeline, g);
+  const PerformanceObserver = createObserverClass(() => perf[STATE].timeline, perf[STATE].realm);
 
   return {
     performance: perf,
@@ -868,7 +859,7 @@ export function installWebPerformance(g, { force = false } = {}) {
   const kit = createPerformance({
     now: nativeNow,
     timeOrigin: nativeTimeOrigin,
-    global: g,
+    realm: g === globalThis ? REALM : realmOf(g),
   });
 
   const define = (name, value) => {

@@ -35,6 +35,8 @@ class LinkingTest {
             "DATA:text/plain,x",
             "blob:https://example.com/1",
             "about:blank",
+            "file:///a.txt",
+            "FILE:///a.txt",
             "ABOUT:srcdoc",
             "/relative",
             "example.com/path",

@@ -35,6 +35,7 @@ export { INNER_BUTTON, defineInnerButton } from './inner-button.js';
 export { pressEvent, startLongPress } from './press.js';
 export { beginsPress, holdWebPress } from './web-press.js';
 export { boxRole, hasNoRole, mapRole } from './role.js';
+export { scrollLeftAt } from './scroll-start.js';
 export { spinWebElement, webSpinnerStyle } from './activity-indicator.js';
 export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.js';
 export { BUILTIN_VIEWS, customViewBindings } from './views.js';
