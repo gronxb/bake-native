@@ -1,5 +1,7 @@
 package com.bakenative
 
+import android.app.Activity
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -15,8 +17,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -442,6 +446,38 @@ class ListPaddingTest {
         }
         assertEquals(listOf(true, false), listOf(takes(100f, 1f), takes(100f, 2f)))
         assertEquals(listOf(true, true, true), listOf(takes(100f, 149f), takes(1f, 50f), takes(199f, 50f)))
+    }
+
+    /** With `pointer-events: none` a list is not there for a finger, and its border is not either. */
+    @Test
+    fun aFingerOnTheBorderOfAListWithPointerEventsNoneIsOnWhatLiesBehind() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val host = BakeViewHost(activity, { _, _, _, _ -> }, {}, { _, _ -> }, { _, _, _, _, _ -> })
+        val page = BakeView(activity)
+        val behind = BakeView(activity)
+        var taps = 0
+        behind.setOnClickListener { taps++ }
+        page.addView(behind)
+        val list = list(named("padding and a border"))
+        page.addView(list)
+        activity.setContentView(page)
+        page.applyFrame(0, 0, 400, 500)
+        behind.applyFrame(0, 0, 400, 500)
+        fun tapsAt(x: Float, y: Float): Int {
+            val before = taps
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(0, 10, action, x, y, 0)
+                page.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            return taps - before
+        }
+        val places = listOf(100f to 121f, 41f to 200f, 239f to 200f, 100f to 269f)
+        assertEquals("SETUP: beside the list", 1, tapsAt(20f, 20f))
+        assertEquals("the border of the list", listOf(0, 0, 0, 0), places.map { (x, y) -> tapsAt(x, y) })
+        host.setVisual(list, 0, 0f, 0f, 0f, 0f, 0f, 0, 1f, 0, 0f, 0, BORDER_STYLE_PASSES_POINTER_FLAG)
+        assertEquals("what lies behind it", listOf(1, 1, 1, 1), places.map { (x, y) -> tapsAt(x, y) })
     }
 
     /** One commit has the box, the padding and the rows. The last thing that JavaScript hears is where the list rests. */
