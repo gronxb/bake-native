@@ -353,7 +353,7 @@ function checkSource(
         const drawnBySwift = universal && !uiFromRoot && SWIFT_UI_TARGETS.includes(target) && name !== 'Host';
         if (drawnBySwift && REACT_UI_ROOT[name] && supported?.includes(key) && /^class(?:Name)?$/.test(key))
           report(at, 'ui-style', `${swiftClassMessage(name, key, target, '@bake-native/react')}.`, key);
-        if (key === 'style' && universal && !drawnBySwift) componentStyle([{ name: key, value }]);
+        if (key === 'style' && supported?.includes(key) && !drawnBySwift) componentStyle([{ name: key, value }]);
         if (drawnBySwift && key === 'style') {
           for (const val of alternatives(value, scope))
             if (

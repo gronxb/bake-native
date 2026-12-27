@@ -1119,29 +1119,57 @@ export default () => ${use};`,
     }
   });
 
-  test('a List and a control of the UI set are no exception', async () => {
-    for (const [from, use] of [
-      ['@bake-native/react', '<List data={[1]} itemHeight={40} renderItem={() => null} style={STYLE} />'],
-      ['@bake-native/react', '<Row style={STYLE} />'],
-      ['@bake-native/react/ui', '<Row style={STYLE} />'],
-    ]) {
-      const { errors, styles } = await checkJsx(
-        `import { List, Row } from '${from}';
-export default () => ${use!.replace('STYLE', "{ filter: 'blur(3px)', userSelect: 'none' }")};`,
-        undefined,
-        'android',
-      );
-      assert.deepEqual(
-        errors.map((e: any) => [e.id, e.subject]),
-        [REFUSED],
-        use,
-      );
-      assert.deepEqual(
-        styles.map((s: any) => s.css),
-        ['x { filter: blur(3px); user-select: none }'],
-        use,
-      );
-    }
+  test('everything that takes a style is checked: elements, primitives, the List, controls, components', async () => {
+    const style = "{ filter: 'blur(3px)', userSelect: 'none' }";
+    const primitives = 'View Text Pressable Image ScrollView TextInput Switch Slider Modal Svg WebView SafeAreaView';
+    const uses = [
+      ...[...primitives.split(' '), 'KeyboardAvoidingView', 'ActivityIndicator'].map(
+        (name) => `<Bake.${name} style={S} />`,
+      ),
+      '<view style={S} />',
+      '<Bake.Pressable style={() => (S)} />',
+      '<Bake.List data={[1]} itemHeight={40} renderItem={() => null} style={S} />',
+      ...['Bake.Row', 'Bake.Host', 'Bake.Button', 'UI.Host', 'Card'].map((name) => `<${name} style={S} />`),
+      'createElement(Card, { style: S })',
+      'cloneElement(<Card />, { style: S })',
+      '<Card {...{ style: S }} />',
+    ];
+    const only = { ios: ['<SwiftUI.Host style={S} />'], android: ['<UI.Row style={S} />', '<UI.Button style={S} />'] };
+    for (const target of ['ios', 'android'] as const)
+      for (const use of [...uses, ...only[target]]) {
+        const { errors, styles } = await checkJsx(
+          `import { cloneElement, createElement } from 'react';
+import * as Bake from '@bake-native/react';
+import * as UI from '@bake-native/react/ui';
+import * as SwiftUI from '@bake-native/react/ui/swift-ui';
+function Card() { return null; }
+export default () => ${use.replace(/\bS\b/, style)};`,
+          undefined,
+          target,
+        );
+        assert.deepEqual(
+          errors.map((e: any) => e.subject),
+          ['userSelect'],
+          `${target}: ${use}`,
+        );
+        assert.deepEqual(
+          styles.map((s: any) => s.css),
+          ['x { filter: blur(3px); user-select: none }'],
+          `${target}: ${use}`,
+        );
+      }
+  });
+
+  test('a control that SwiftUI draws takes only the keys it can draw', async () => {
+    const { errors } = await checkJsx(
+      "import { Row } from '@bake-native/react/ui';\nexport default () => <Row style={{ filter: 'blur(3px)' }} />;",
+      undefined,
+      'ios',
+    );
+    assert.deepEqual(
+      errors.map((e: any) => e.id),
+      ['ui-style'],
+    );
   });
 
   test('a value the build cannot know is passed on as unknown', async () => {
