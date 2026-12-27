@@ -20,6 +20,15 @@ extension BakeNativeRootView {
     BakeRootInsets.insetsEqual(a.bakeRootInsets, b.bakeRootInsets)
   }
 
+  /// The app's `viewportFit`, for a root whose host said nothing itself.
+  func applyViewportFit(_ manifest: Data?) {
+    guard let covers = BakeViewportFit.ignoresSafeArea(
+      manifest: manifest, isAppRoot: isAppRoot, setByHost: hasExplicitIgnoresSafeArea
+    ) else { return }
+    ignoresSafeArea = covers
+    hasExplicitIgnoresSafeArea = false
+  }
+
   /// The insets the page box keeps clear. The bottom is never one of them: the page runs to
   /// the bottom edge, under the home indicator, as a page does in mobile Safari, and
   /// env(safe-area-inset-bottom) (`cssSafeInsets()`) tells it how much to clear.
@@ -161,6 +170,22 @@ extension BakeNativeRootView {
   /// `BakeViewportCommitGate` alone decides whether, and when, that commits. `scrollSettled` says
   /// the page's scroll just ended, which UIKit's own flags may not show yet inside the callback.
   func commitViewportIfNeeded(scrollSettled: Bool = false, notifySafeAreaChange: Bool = true) {
+    // A view of the app can force a layout from its setter, and the core still holds the document then.
+    if host.applyingPatch {
+      let earlier = viewportCommitAfterPatch
+      viewportCommitAfterPatch = (
+        scrollSettled: scrollSettled || earlier?.scrollSettled == true,
+        notifySafeAreaChange: notifySafeAreaChange || earlier?.notifySafeAreaChange == true
+      )
+      host.enqueueCommand { [weak self] in
+        guard let self, let wanted = self.viewportCommitAfterPatch else { return }
+        self.viewportCommitAfterPatch = nil
+        self.commitViewportIfNeeded(
+          scrollSettled: wanted.scrollSettled, notifySafeAreaChange: wanted.notifySafeAreaChange
+        )
+      }
+      return
+    }
     let layoutInsets = effectiveLayoutSafeInsets()
     let safeFrame = effectiveSafeFrame(insets: layoutInsets)
     guard safeFrame.width > 0, let doc else { return }
@@ -301,25 +326,16 @@ extension BakeNativeRootView {
 
   // MARK: - Environment & Pointer Hover
 
-  /// The host's actual interface style (ignoring our own per-VC `.dark` chrome override so
-  /// CSS `prefers-color-scheme` never flips on a light-mode device, and adaptive pages still
-  /// observe system dark -> light transitions).
-  private func environmentUserInterfaceStyle() -> UIUserInterfaceStyle {
-    if let saved = savedSystemChrome, saved.didMutateOverrideUserInterfaceStyle {
-      if saved.overrideUserInterfaceStyle != .unspecified {
-        return saved.overrideUserInterfaceStyle
-      }
-      if let parentStyle = saved.viewController?.parent?.traitCollection.userInterfaceStyle,
-         parentStyle != .unspecified
-      {
-        return parentStyle
-      }
-      if let windowStyle = (window ?? saved.viewController?.viewIfLoaded?.window)?.traitCollection.userInterfaceStyle,
-         windowStyle != .unspecified
-      {
-        return windowStyle
-      }
-    }
+  /// The host's actual interface style: the one it gave this view, else what stands around it
+  /// (`bakeStyleAround`). Our own dark style is neither, so a dark page never flips its own
+  /// `prefers-color-scheme` and still sees the system switch.
+  func environmentUserInterfaceStyle() -> UIUserInterfaceStyle {
+    var own = overrideUserInterfaceStyle
+    if let before = styleBeforeDarkPage, own == .dark { own = before }
+    if own != .unspecified { return own }
+    if let around = bakeStyleAround(self) { return around }
+    // In no window: this view's traits, unless they are ours.
+    if styleBeforeDarkPage != nil, let lastEnvDark { return lastEnvDark == 1 ? .dark : .light }
     return traitCollection.userInterfaceStyle
   }
 
@@ -360,6 +376,9 @@ extension BakeNativeRootView {
       _ = settlePendingLayoutUpdates(doc: doc)
       syncPostCommitChrome()
     }
+    // The host's bar resolves its colors with its own traits, which UIKit may not have updated yet.
+    readHostBarAgain()
+    schedulePostCommitChromeSync()
   }
 
   private func environmentFontScale() -> Float {
@@ -471,9 +490,8 @@ extension BakeNativeRootView {
     }
   }
 
-  public func trimMemory() {
-    if let doc { _ = doc.use({ core in bake_native_doc_drain_release_queue(core) }) }
-  }
+  /// Frees the memory of removed views soon. The root does it by itself when the system warns the app.
+  public func trimMemory() { BakeMemoryTrim.shared.want(self, onlyWhileHidden: false) }
 
   #if DEBUG
   public func scrollContainerForTest(testId: String?, x: CGFloat, y: CGFloat) -> CGPoint? {
@@ -550,7 +568,7 @@ extension BakeNativeRootView {
       let isPageScroll = (anc === pageScrollView || anc === self) && usesPageScrollView
       ancestors.append(
         BakeLayoutDumpAncestorClip(
-          frameInWindow: anc.convert(anc.bounds, to: viewWindow),
+          clipInWindow: anc.convert(anc.bounds.inset(by: bakeClipInsets(of: anc)), to: viewWindow),
           clipsToBounds: anc.clipsToBounds,
           isHidden: anc.isHidden,
           alpha: anc.alpha,
@@ -604,10 +622,15 @@ extension BakeNativeRootView {
     defer { bake_core_string_free(cPtr) }
     let coreJson = String(cString: cPtr)
     #if BAKE_DRAWN_LINES
-    let jsonStr = BakeLayoutDumpLogic.addDrawnLines(jsonString: coreJson) { nodePtrVal in
+    let label = { (nodePtrVal: UInt) -> BakeText? in
       guard let rawView = doc.use({ core in bake_native_doc_node_view(core, nodePtrVal) }) else { return nil }
-      return (bakeMountedView(rawView) as? BakeText)?.drawnLines
+      return bakeMountedView(rawView) as? BakeText
     }
+    let jsonStr = BakeLayoutDumpLogic.addDrawnLines(
+      jsonString: coreJson,
+      fromCore: { label($0)?.drawsCoreLines == true },
+      resolve: { label($0)?.drawnLines }
+    )
     #else
     let jsonStr = coreJson
     #endif

@@ -1,0 +1,5 @@
+{
+  "extends": "../../../../packages/octane/tsconfig.native.json",
+  "compilerOptions": { "paths": { "renderer": ["../../../../packages/octane/src/index.d.ts"] } },
+  "include": ["*.tsx"]
+}

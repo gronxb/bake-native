@@ -4,6 +4,7 @@ import { defineConfig, type BakeConfig, type BakeTarget } from '../../src/config
 import type { ResumableWake } from '../../src/native-chunks.ts';
 import { appEntries, type NoticeComponent } from '../../src/notices.ts';
 import { type BakePlugin, type BakePluginOption, resolvePlugins } from '../../src/plugin.ts';
+import { viewportFitError } from '../../src/viewport-fit.ts';
 import { validateViteConfig } from '../../src/vite-config.ts';
 import { configFonts } from '../fonts.js';
 import { standaloneApp } from '../standalone-app.js';
@@ -38,7 +39,7 @@ import {
 
 /** The keys bake.config.ts has, for messages. */
 const KEYS =
-  'renderer, reactNativeCompat, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
+  'renderer, reactNativeCompat, vite, targets, app, viewportFit, android, permissions, registries, direct, locales, screens, bake, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
 
 const ALLOWED_TOP_LEVEL_KEYS = new Set([
   'renderer',
@@ -46,6 +47,7 @@ const ALLOWED_TOP_LEVEL_KEYS = new Set([
   'vite',
   'targets',
   'app',
+  'viewportFit',
   'android',
   'permissions',
   'registries',
@@ -147,6 +149,8 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
       locate(text, 'compiler'),
       'compiler configures the Octane compiler. Remove compiler when using the React renderer.',
     );
+  const fitError = viewportFitError(config.viewportFit);
+  if (fitError) fail(locate(text, 'viewportFit'), fitError);
   const rootDir = dirname(file);
   const {
     targets: declared,

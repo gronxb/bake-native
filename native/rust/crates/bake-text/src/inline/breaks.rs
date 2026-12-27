@@ -4,8 +4,9 @@ use crate::layout::TextLayout;
 
 /// The soft wrap opportunities of the text, without those after a `nowrap` text, and the ones beside each atomic
 /// inline: Chromium breaks there also after an opening bracket, a no-break space or a joiner. Line breakers do not agree
-/// on the U+FFFC that stands for an atomic inline, so these opportunities do not come from them.
-pub(super) fn opportunities(text: &TextLayout, items: &[InlineItem], placed: &[Item], wraps: bool) -> Vec<usize> {
+/// on the U+FFFC that stands for an atomic inline, so these opportunities do not come from them. Also which UTF-16 units
+/// are in a `nowrap` part.
+pub(super) fn opportunities(text: &TextLayout, items: &[InlineItem], placed: &[Item], wraps: bool) -> (Vec<usize>, Vec<bool>) {
     let units = text.utf16();
     let mut nowrap = vec![false; units.len()];
     for (item, at) in items.iter().zip(placed) {
@@ -33,7 +34,7 @@ pub(super) fn opportunities(text: &TextLayout, items: &[InlineItem], placed: &[I
             breaks.dedup();
         }
     }
-    breaks
+    (breaks, nowrap)
 }
 
 #[cfg(test)]

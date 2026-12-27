@@ -5,6 +5,7 @@ mod cascade;
 mod copy;
 mod inline_patch;
 mod matching;
+pub(crate) use matching::is_structural;
 mod motion_resolve;
 mod vars;
 
@@ -268,7 +269,7 @@ impl StyleResolver {
                     if sel.compounds.iter().any(|c| c.never_matches) {
                         continue;
                     }
-                    if !ua && matching::is_structural(sel) {
+                    if !ua && is_structural(sel) {
                         r.has_structural_selectors = true;
                     }
                     r.invalidation.add(sel);
@@ -548,8 +549,7 @@ impl StyleResolver {
     }
 
     /// [`Self::resolve`], and whether the style copies a non-inherited property from `parent`
-    /// (an explicit `inherit`): then a parent change outside
-    /// [`ComputedStyle::same_for_children`] can change it.
+    /// (an explicit `inherit`): then a parent change outside the inherited properties can change it.
     pub fn resolve_reporting<E: CssElement, K: AsRef<str>>(
         &self,
         element: &E,

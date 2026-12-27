@@ -63,6 +63,20 @@ class BakeTextTypographyTest {
         assertSame(together, measurer.runAdvances("", "one", 16f, 400, false, false, 0))
     }
 
+    /** A pair of letters is measured behind the text it belongs to. It changes nothing in that text. */
+    @Test
+    fun aPairBehindATextDoesNotChangeItsAdvances() {
+        val measurer = BakeTextMeasurer(2.625f)
+        for ((text, pair, rtl) in listOf(
+            Triple("Ve\u0301", "AV", 0), Triple("\u05D1 \u0645\u062D", "\u05D0\u05D1", 1), Triple("W".repeat(3000), "AW", 0),
+        )) {
+            val alone = measurer.runAdvances("", text, 16f, 400, false, rtl == 1, 0).take(text.length)
+            val cuts = listOf(0, 2, 3, 4).map { (text.length + it) * 2 + rtl }.toIntArray()
+            val together = measurer.runAdvances("", text + pair + pair, 16f, 400, false, false, 0, cuts)
+            assertEquals(text.take(9), alone, together.take(text.length))
+        }
+    }
+
     /** A text longer than every one before it, then a short one. */
     @Test
     fun advancesOfALongTextDoNotStayInAShortOne() {

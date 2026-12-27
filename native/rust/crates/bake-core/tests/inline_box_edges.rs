@@ -193,6 +193,20 @@ unsafe fn edges(doc: &MockDoc, line: *mut Node, boxed: *mut Node) -> (Edges, Edg
     (host, drawn(place, scale))
 }
 
+/// Where the host draws each piece of text, as `[x, baseline]` in CSS px of the page: from the corner of its view, with
+/// the insets it has now.
+unsafe fn text_places(doc: &MockDoc, line: *mut Node) -> Vec<[f64; 2]> {
+    let (_, snapped) = corners(doc, line);
+    let [top, _, _, left] = doc.host.views[&view(line)].text_runs.as_ref().unwrap().insets.map(f64::from);
+    let texts = paint(doc, line).inline_texts;
+    texts.iter().map(|t| [snapped[0] + left + f64::from(t.xywh[0]), snapped[1] + top + f64::from(t.baseline)]).collect()
+}
+
+/// Whether two places are the same one for the engine, which keeps places in steps of 1/64 device pixel.
+fn same_place(got: [f64; 2], expected: [f64; 2], scale: f32) -> bool {
+    got.iter().zip(expected).all(|(g, e)| (g - e).abs() * f64::from(scale) <= 1.5 / 64.)
+}
+
 fn near(got: &[f64], expected: &[f64]) -> bool {
     got.iter().zip(expected).all(|(g, e)| (g - e).abs() < 0.01)
 }
@@ -266,17 +280,12 @@ fn the_text_of_a_paragraph_with_an_inline_box_starts_from_the_exact_corner() {
                 let (line, _) =
                     paragraph(&mut doc, root, &format!("position: absolute; left: {left}px; top: {top}px"));
                 commit(&mut doc);
-                let (exact, snapped) = corners(&doc, line);
-                let (texts, own) = (paint(&doc, line).inline_texts, paint(&doc, reference).inline_texts);
+                let (exact, _) = corners(&doc, line);
+                let (texts, own) = (text_places(&doc, line), text_places(&doc, reference));
                 assert_eq!((texts.len(), own.len()), (2, 2));
-                for (text, own) in texts.iter().zip(&own) {
-                    let place = |corner: [f64; 2], x: f32, baseline: f32| {
-                        [corner[0] + f64::from(x), corner[1] + f64::from(baseline)].map(|v| v * f64::from(scale))
-                    };
-                    let host = place(snapped, text.xywh[0], text.baseline);
-                    let expected = place(exact, own.xywh[0], own.baseline);
-                    // The engine keeps places in steps of 1/64 device pixel.
-                    if !host.iter().zip(expected).all(|(h, e)| (h - e).abs() <= 1.5 / 64.) {
+                for (host, own) in texts.into_iter().zip(own) {
+                    let expected = [exact[0] + own[0], exact[1] + own[1]];
+                    if !same_place(host, expected, scale) {
                         wrong.push(format!("{left}, {top} at {scale}: drawn {host:.3?}, exact {expected:.3?}"));
                     }
                 }
@@ -317,9 +326,10 @@ fn a_move_by_a_fraction_of_a_pixel_sends_the_paint_once_and_a_move_by_whole_pixe
     }
 }
 
-/// Every other text gets its new insets after such a move, as before, and nothing else.
+/// Every other text gets its new insets after such a move and nothing else, also a paragraph that the host draws in
+/// pieces: the pieces are counted from its content box.
 #[test]
-fn a_paragraph_without_inline_items_gets_no_paint_when_it_moves() {
+fn a_paragraph_without_inline_boxes_gets_no_paint_when_it_moves() {
     unsafe {
         let mut doc = mock(ANDROID);
         let root = doc.root;
@@ -336,7 +346,14 @@ fn a_paragraph_without_inline_items_gets_no_paint_when_it_moves() {
         }
         commit(&mut doc);
         let inline = (*runs).children.iter().all(|run| (**run).view.is_null());
-        assert!(inline && paint(&doc, runs).inline_texts.is_empty(), "one paragraph, drawn as plain text");
+        let items = paint(&doc, runs);
+        assert!(inline && items.inline_boxes.is_empty(), "SETUP: one paragraph, without a box");
+        assert_eq!(items.inline_texts.len(), 2, "SETUP: the host has its pieces");
+        let from_corner = |doc: &MockDoc| {
+            let (exact, _) = corners(doc, runs);
+            text_places(doc, runs).into_iter().map(move |at| [at[0] - exact[0], at[1] - exact[1]]).collect::<Vec<_>>()
+        };
+        let before = from_corner(&doc);
 
         doc.host.calls.clear();
         doc.set_attr(above, "style", Some("height: 156px"));
@@ -345,6 +362,11 @@ fn a_paragraph_without_inline_items_gets_no_paint_when_it_moves() {
             assert_eq!(sent(&doc, line), (0, 0));
             let insets = |call: &&HostCall| matches!(call, HostCall::SetTextInsets { view: id, .. } if *id == view(line));
             assert_eq!(doc.host.calls.iter().filter(insets).count(), 1);
+        }
+        let (exact, snapped) = corners(&doc, runs);
+        assert!(!same_place(snapped, exact, ANDROID), "SETUP: the view is not at the exact place");
+        for (now, before) in from_corner(&doc).into_iter().zip(before) {
+            assert!(same_place(now, before, ANDROID), "from the exact corner: now {now:.3?}, before {before:.3?}");
         }
     }
 }

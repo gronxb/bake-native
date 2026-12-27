@@ -133,6 +133,7 @@ mod inline {
             style: style(),
             line_height: LineHeight::Normal,
             vertical_align: VerticalAlign::Baseline,
+            shaped_apart: false,
             rtl: true,
             margin: [2.0, 0.0],
             border: [0.0, 0.0],
@@ -260,6 +261,29 @@ mod inline {
         // 6 × 5 px + 30 px = 60 px, right-aligned at 40.
         assert_eq!(pieces(&p, &l), vec![(" גד".into(), 40.0, 15.0), ("אב ".into(), 85.0, 15.0)]);
         assert_eq!(l.atomics[0].0, 55.0);
+    }
+
+    /// `{condition ? 'x' : ''}` between two texts.
+    #[test]
+    fn an_empty_text_does_not_change_the_order() {
+        for (rtl, parts) in [(true, ["אב", "גד", ""]), (false, ["ab ", "גד", "הו"])] {
+            let items = |with: bool| {
+                let mut out = Vec::new();
+                for part in parts {
+                    out.push(text(part, None));
+                    if with {
+                        out.push(text("", None));
+                    }
+                }
+                out
+            };
+            let row = |with: bool| {
+                let p = paragraph(items(with), vec![], rtl);
+                let l = p.layout(None, &[]);
+                pieces(&p, &l).into_iter().filter(|(text, ..)| !text.is_empty()).collect::<Vec<_>>()
+            };
+            assert_eq!(row(true), row(false), "rtl {rtl}");
+        }
     }
 
     #[test]

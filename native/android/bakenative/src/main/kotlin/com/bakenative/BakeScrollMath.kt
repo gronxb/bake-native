@@ -98,4 +98,10 @@ internal object BakeScrollMath {
         val flingY = if (!dragHorizontal && abs(vy) >= minFlingVelocity) (-vy).roundToInt() else 0
         return flingX to flingY
     }
+
+    /**
+     * The velocity left on one axis when the content got a new end before its [offset], and coasts at [speed] to [target].
+     * A fling away from the end goes on, one into it is over, as in Chromium.
+     */
+    fun velocityFromNewEnd(offset: Int, target: Int, speed: Float): Int = if (target < offset) -speed.roundToInt() else 0
 }

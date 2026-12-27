@@ -9,7 +9,7 @@ use gpui::{
     WindowKind, WindowOptions, point, px, size,
 };
 
-use super::{BakeGpuiView, TITLEBAR_HEIGHT, appearance_is_dark};
+use super::{BakeGpuiView, TITLEBAR_HEIGHT};
 use crate::host::{BakeDesktopHost, BundleSource, DesktopHostHandle, DesktopModuleHandler};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -47,6 +47,8 @@ pub struct DesktopAppConfig {
     /// Optional explicit system text-size multiplier override (`--font-scale`).
     /// When `None`, resolves from `BAKE_FONT_SCALE` or the OS text-size setting.
     pub font_scale: Option<f32>,
+    /// `Some(true)`: this window is dark, `Some(false)`: light. `None` follows the system.
+    pub dark: Option<bool>,
     /// The language this app gives the bundle, before the choice the bundle saved (`setLocale`) and
     /// the system's languages. `None`: those decide. Choices are among `locales` in bake.config.ts.
     pub language: Option<String>,
@@ -75,6 +77,7 @@ impl Default for DesktopAppConfig {
             dev_server: None,
             fresh_state: false,
             font_scale: None,
+            dark: None,
             language: None,
         }
     }
@@ -100,6 +103,7 @@ impl fmt::Debug for DesktopAppConfig {
             .field("has_on_window_ready", &self.on_window_ready.is_some())
             .field("dev_server", &self.dev_server)
             .field("fresh_state", &self.fresh_state)
+            .field("dark", &self.dark)
             .field("language", &self.language)
             .finish()
     }
@@ -125,6 +129,9 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
     });
 
     let mut host = BakeDesktopHost::new(config.width, config.height, 2.0);
+    host.fixed_dark = config.dark;
+    let starts_dark = config.dark.unwrap_or_else(crate::color_scheme::system_is_dark);
+    host.set_environment(starts_dark, 2.0, false, "en-US");
     let font_scale_locked = crate::font_scale::has_explicit_font_scale(config.font_scale);
     let initial_font_scale = crate::font_scale::resolve_font_scale(config.font_scale);
     host.set_font_scale(initial_font_scale);
@@ -237,7 +244,7 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
                     crate::visibility::show_macos_window_without_animation(window);
                 }
                 let mut host = host_opt.expect("host moved once into window");
-                let dark = appearance_is_dark(window.appearance());
+                let dark = host.fixed_dark.unwrap_or_else(|| crate::color_scheme::window_is_dark(window));
                 let scale = window.scale_factor();
                 host.ensure_text_system(window.text_system().clone());
                 host.set_environment(dark, scale, host.is_right_to_left(), "en-US");

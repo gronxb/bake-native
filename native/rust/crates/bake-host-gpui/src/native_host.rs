@@ -280,6 +280,7 @@ impl NativeHostConfig for GpuiNativeHost {
     // The scene paints from the exact frame of each node.
     const DRAWS_IN_SNAPPED_FRAMES: bool = false;
     const SYSTEM_DRAWS_SWITCH: bool = false;
+    const REPORTS_SET_SCROLL: bool = false;
 
     fn view_to_raw(view: Self::View) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)
@@ -546,16 +547,9 @@ impl NativeHostConfig for GpuiNativeHost {
             return Size::new(w, h);
         }
         // Same headless fallback as the desktop host before a shaper is installed.
-        let width = |s: &str| crate::host::estimate_text_width(s, req.font_size, req.weight);
-        let lines = crate::host::wrap_text_lines(text, req.max_width, req.max_lines, true, width);
-        let mut w = lines.iter().map(|line| width(line)).fold(0., f32::max);
-        if req.max_width > 0. {
-            w = w.min(req.max_width);
-        }
-        Size::new(
-            w.ceil(),
-            lines.len().max(1) as f32 * (req.font_size * 1.25).ceil().max(1.),
-        )
+        let (w, h) =
+            crate::host::estimate_text_size(text, req.font_size, req.weight, req.max_lines, req.max_width);
+        Size::new(w, h)
     }
 
     fn request_frame(&mut self) {

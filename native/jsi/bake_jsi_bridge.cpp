@@ -171,6 +171,9 @@ void installHostBridgeBindings(jsi::Runtime &rt, jsi::Object &bnObj, HostBridgeC
             return valueToJsi(rt, &sync_val);
           }));
 
+  // Every host in this binary stops at a redirect when HttpStream.open says `redirect: 'error'`.
+  bnObj.setProperty(rt, "fetchRedirect", true);
+
   // Host fetch transport hook (direct headers object, zero JSON)
   bnObj.setProperty(
       rt,
@@ -287,6 +290,12 @@ void noteKeyDown(void *core, const char *type, const bake_jsi_value *extra) {
 int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, const bake_jsi_value *extra) {
   if (!type || type[0] == '\0') {
     return 0;
+  }
+  // The host reports after its commit. What a media query listener waits for comes first, as in a browser.
+  if (!node && std::strcmp(type, "layout") == 0 && bake_jsi_core_take_media_report(doc_.ctx)) {
+    dispatchHostEvent("__bakeMedia", nullptr);
+    // A listener can have closed the page.
+    if (env_.closed && *env_.closed) return 0;
   }
   noteKeyDown(doc_.ctx, type, extra);
   jsi::Value fnVal = rt_.global().getProperty(rt_, "__bnDispatch");

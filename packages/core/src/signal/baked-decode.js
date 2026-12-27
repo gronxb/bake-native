@@ -2,7 +2,15 @@
 // Matches `native/rust/crates/bake-core/src/baked.rs` validation and layout.
 
 import { BAKED_PARAM_END, BAKED_PARAM_SEP, BAKED_PARAM_START } from '../screen.js';
-import { BAKED_MAGIC, BAKED_VERSION, HEADER_SIZE, NODE_ROW_SIZE, NO_PARENT, STYLE_ROW_SIZE } from './baked-format.js';
+import {
+  BAKED_FLAG_LIGHT_ONLY,
+  BAKED_MAGIC,
+  BAKED_VERSION,
+  HEADER_SIZE,
+  NODE_ROW_SIZE,
+  NO_PARENT,
+  STYLE_ROW_SIZE,
+} from './baked-format.js';
 import {
   HANDLER_ANIMATION,
   HANDLER_BLUR,
@@ -409,6 +417,7 @@ export function decodeBaked(input, options = {}) {
       magic,
       version,
       flags,
+      lightOnly: (flags & BAKED_FLAG_LIGHT_ONLY) !== 0,
       nodeCount,
       styleSchema,
       kindTable,

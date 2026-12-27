@@ -1,6 +1,7 @@
 use super::*;
 use rustls::RootCertStore;
 use std::net::TcpListener;
+use std::sync::atomic::AtomicUsize;
 
 #[test]
 fn uploads_follow_redirects_without_replaying_discarded_bodies() {
@@ -68,6 +69,69 @@ fn uploads_follow_redirects_without_replaying_discarded_bodies() {
         )
         .unwrap();
         server.join().unwrap();
+    }
+}
+
+/// Sends a POST to an address that redirects to `second`. Returns the status and the final address.
+fn post_through_redirect(status: u16, second: &str, follow: bool) -> (i32, String, bool) {
+    let first = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/start", first.local_addr().unwrap());
+    let location = second.to_owned();
+    let server = std::thread::spawn(move || {
+        let mut request = BufReader::new(first.accept().unwrap().0);
+        let mut head = String::new();
+        while !head.ends_with("\r\n\r\n") {
+            assert_ne!(request.read_line(&mut head).unwrap(), 0);
+        }
+        request.read_exact(&mut [0; 4]).unwrap();
+        write!(request.get_mut(), "HTTP/1.1 {status} Redirect\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n").unwrap();
+    });
+    let mut opened = None;
+    stream_request_with_meta(
+        &url,
+        "POST",
+        &[],
+        b"NOTE",
+        &AtomicBool::new(false),
+        Duration::from_secs(5),
+        follow,
+        |status, _, address, redirected| opened = Some((status, address.to_owned(), redirected)),
+        |_| true,
+    )
+    .unwrap();
+    server.join().unwrap();
+    let (status, address, redirected) = opened.unwrap();
+    assert_eq!(address == url, !redirected);
+    (status, address, redirected)
+}
+
+#[test]
+fn a_request_that_may_not_follow_never_reaches_the_second_address() {
+    for status in [301, 302, 303, 307, 308] {
+        let second = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = format!("http://{}/", second.local_addr().unwrap());
+        let requests = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&requests);
+        std::thread::spawn(move || {
+            for stream in second.incoming() {
+                let mut request = BufReader::new(stream.unwrap());
+                let mut head = String::new();
+                while !head.ends_with("\r\n\r\n") {
+                    assert_ne!(request.read_line(&mut head).unwrap(), 0);
+                }
+                if head.starts_with("POST") {
+                    request.read_exact(&mut [0; 4]).unwrap();
+                }
+                seen.fetch_add(1, Ordering::SeqCst);
+                request.get_mut().write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").unwrap();
+            }
+        });
+        let (answer, _, redirected) = post_through_redirect(status, &target, false);
+        assert_eq!((answer, redirected, requests.load(Ordering::SeqCst)), (i32::from(status), false, 0));
+
+        // The same address does answer a request that may follow.
+        assert_eq!(post_through_redirect(status, &target, true), (204, target.clone(), true));
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
     }
 }
 

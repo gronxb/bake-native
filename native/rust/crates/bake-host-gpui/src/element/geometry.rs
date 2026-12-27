@@ -1,4 +1,4 @@
-//! Pure color, geometry, radius clamping, object-fit, baseline alignment, and focus-ring math
+//! Pure color, geometry, radius clamping, object-fit and baseline alignment math
 //! for `BakeGpuiRootElement`. Testable directly without a GPUI window.
 
 use bake_core::style::Transform2D;
@@ -312,21 +312,6 @@ pub(super) fn svg_bitmap(bounds: Bounds<Pixels>, scale: f32) -> (Bounds<Pixels>,
     (bitmap, w, h, Transform2D { a: scale, d: scale, tx, ty, ..Transform2D::IDENTITY })
 }
 
-/// Chromium UA `:focus-visible` auto-outline stroke layers `(spread, width, argb)` ordered
-/// back-to-front: outer 1px halo `[+1..+2]` plus 2px primary ring straddling `[-1..+1]`.
-#[inline]
-pub(super) fn ua_focus_ring_strokes(is_windows: bool, dark_mode: bool) -> [(f32, f32, u32); 2] {
-    if is_windows {
-        if dark_mode {
-            [(2.0, 1.0, 0xFF10_1010), (1.0, 2.0, 0xFFFF_FFFF)]
-        } else {
-            [(2.0, 1.0, 0xFFFF_FFFF), (1.0, 2.0, 0xFF10_1010)]
-        }
-    } else {
-        [(2.0, 1.0, 0xFFFF_FFFF), (1.0, 2.0, 0xFF00_5FCC)]
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,14 +428,6 @@ mod tests {
         assert!(modal > 0.35 && modal <= 0.55);
         assert!(fixed > 0.25 && fixed <= 0.55);
         assert!(modal > fixed);
-    }
-
-    #[test]
-    fn ua_focus_ring_strokes_match_platform_and_color_scheme() {
-        assert_eq!(ua_focus_ring_strokes(false, false), [(2.0, 1.0, 0xFFFF_FFFF), (1.0, 2.0, 0xFF00_5FCC)]);
-        assert_eq!(ua_focus_ring_strokes(false, true), [(2.0, 1.0, 0xFFFF_FFFF), (1.0, 2.0, 0xFF00_5FCC)]);
-        assert_eq!(ua_focus_ring_strokes(true, false), [(2.0, 1.0, 0xFFFF_FFFF), (1.0, 2.0, 0xFF10_1010)]);
-        assert_eq!(ua_focus_ring_strokes(true, true), [(2.0, 1.0, 0xFF10_1010), (1.0, 2.0, 0xFFFF_FFFF)]);
     }
 
     #[test]

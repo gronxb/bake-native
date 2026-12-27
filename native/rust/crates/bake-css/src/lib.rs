@@ -43,7 +43,7 @@ mod lint_vars;
 mod mask;
 mod math_expr;
 mod media;
-pub use media::flatten_media;
+pub use media::{flatten_media, matches as media_matches, media_text};
 mod motion;
 mod nesting;
 mod properties;
@@ -57,6 +57,10 @@ pub fn parse_font_family_list(value: &str) -> Option<Vec<String>> {
 /// Whether `value` parses as a valid value (including CSS-wide keywords) for property `name`.
 pub fn is_valid_property_value(name: &str, value: &str) -> bool {
     properties::Prop::by_name(name).is_some_and(|p| properties::parse(p, value).is_some())
+}
+/// The CSS names of the properties a child inherits.
+pub fn inherited_properties() -> impl Iterator<Item = &'static str> {
+    properties::Prop::ALL.iter().filter(|p| p.inherited()).map(|p| p.name())
 }
 mod rare;
 pub use rare::{Rare, RareGroup};
@@ -87,7 +91,7 @@ pub use gradients::{GradientDirection, GradientStop, LinearGradient, resolve_sto
 pub use images::{CssBackgroundRepeat, CssBackgroundSize, CssImagePosition, CssObjectFit, background_url, resolve_transform_origin, url_of};
 pub use mask::{CssMaskMode, CssMaskStyle};
 pub use inline::InlineValue;
-pub use invalidation::{ElementChange, InvalidationIndex};
+pub use invalidation::{ElementChange, InvalidationIndex, Positions, Reach, Subjects};
 pub use lint::{CssDiagnostic, DiagnosticKind, IGNORED_HINTS, SVG_PROPERTIES, Vars, collect_vars, lint, lint_cli, lint_cli_min_sdk, lint_cli_target, lint_inline_declarations, lint_with, lint_with_min_sdk, supported_properties};
 pub use math_expr::{MathExpr, MathId};
 pub use support::{ANDROID_DEFAULT_MIN_SDK, ANDROID_RENDER_EFFECT_SDK, INPUT_TARGETS, INTERACTION_PSEUDOS, KEYWORD_CORPUS, NATIVE_TARGETS, RTL_PENDING_TARGETS, RULES, Rule, accepted_values, keyword_properties, message as support_message, rule, rule_targets};

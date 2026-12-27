@@ -49,6 +49,64 @@ test('the Android page and platform bar come from the same focused display frame
   }
 });
 
+test('parity5 host: a picture of another size than the display was set to is not judged', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity-scaled-'));
+  try {
+    let size = [3, 4];
+    const { adb } = fakeAdb((args) => {
+      if (args[0] === 'exec-out') return PNG.sync.write(new PNG({ width: size[0], height: size[1] }));
+      if (args.join(' ').includes('wm size; wm density')) return 'Override size: 3x4\nPhysical density: 420';
+      return 'mCurrentFocus=Window{12 u0 com.bakenative.demo/.Parity5Activity}';
+    });
+    const p5 = parity5Host(adb);
+    const page = join(dir, 'page.png');
+    await p5.setDisplay({ display: [3, 4], density: null });
+    await p5.capture(page, [0, 0, 3, 4]);
+    // Android 9: the whole screen, which is large enough to cut the page's rect out of the wrong place.
+    size = [6, 9];
+    await assert.rejects(p5.capture(page, [0, 0, 3, 4]), /not judged: the picture is 6×9, the display was set to 3×4/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('parity5 host: a capture waits for the system bars to stand still, for a limited time', async () => {
+  let shots = 0;
+  let fades = 3;
+  const { adb } = fakeAdb(() => {
+    const img = new PNG({ width: 3, height: 4 });
+    img.data[0] = Math.min(shots++, fades); // in the top bar
+    img.data[(2 * 3 + 1) * 4] = shots; // on the page: never still
+    return PNG.sync.write(img);
+  });
+  const p5 = parity5Host(adb);
+  await p5.stillBars([0, 1, 0, 1]);
+  assert.equal(shots, 5);
+  fades = Infinity;
+  await assert.rejects(p5.stillBars([0, 1, 0, 1], 900), /not judged: the system bars still change after 900 ms/);
+  await assert.rejects(p5.stillBars(undefined), /does not say where the system bars are/);
+});
+
+for (const before of ['null', 'confirmed', 'other'])
+  test(`parity5 host: no "Viewing full screen" on an emulator, and the setting is ${before} again`, async () => {
+    let value = before;
+    const { adb, calls } = fakeAdb((args) => {
+      const put = /settings (put|delete) secure immersive_mode_confirmations ?'?(\w*)/.exec(args.join(' '));
+      if (put) value = put[1] === 'put' ? put[2] : 'null';
+      return args.join(' ').includes('settings get') ? `${value}\n` : '';
+    });
+    const p5 = parity5Host(adb);
+    assert.equal(await p5.withoutFullScreenMessage(async () => value), 'confirmed');
+    assert.equal(value, before);
+    const failed = p5.withoutFullScreenMessage(async () => {
+      throw new Error('the cell failed');
+    });
+    await assert.rejects(failed, /the cell failed/);
+    assert.equal(value, before);
+    const stop = calls.findLastIndex((c) => c.includes('force-stop'));
+    assert.ok(stop >= 0 && stop < calls.findLastIndex((c) => /settings (put|delete)/.test(c)));
+  });
+
 // The Settings lines are copied from an emulator of each level, the others have the same form.
 // API 34 has mCurrentFocus in `dumpsys window displays` only, API 28 in `dumpsys window windows` only.
 const SETTINGS = {

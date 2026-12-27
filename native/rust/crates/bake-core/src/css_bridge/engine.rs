@@ -41,6 +41,8 @@ pub struct CssEngine<B: CssBackend = DefaultCssBackend> {
     relational_keys_stale: bool,
     pub(super) window: Option<Built<B>>,
     env: MediaEnvironment,
+    /// Grows with each change of `env` that a media query can see.
+    env_changes: u32,
     pub(super) modal: Option<Built<B>>,
     modal_env: Option<MediaEnvironment>,
     pub(super) scopes: Vec<ScopeEntry<B>>,
@@ -70,6 +72,7 @@ impl<B: CssBackend> CssEngine<B> {
             relational_keys_stale: false,
             window: None,
             env: MediaEnvironment::new(ColorScheme::Light, 0.0, 0.0),
+            env_changes: 0,
             modal: None,
             modal_env: None,
             scopes: Vec::new(),
@@ -86,6 +89,11 @@ impl<B: CssBackend> CssEngine<B> {
         self.sheets.is_empty()
     }
 
+    /// What `@media` is decided by, and how often it changed.
+    pub fn environment(&self) -> (MediaEnvironment, u32) {
+        (self.env, self.env_changes)
+    }
+
     pub fn set_environment(&mut self, w: f32, h: f32, dark: bool, dpr: f32) -> bool {
         let scheme = if dark { ColorScheme::Dark } else { ColorScheme::Light };
         let changed = (self.env.viewport_width - w as f64).abs() > 0.5
@@ -97,6 +105,7 @@ impl<B: CssBackend> CssEngine<B> {
             self.env.viewport_height = h as f64;
             self.env.color_scheme = scheme;
             self.env.device_pixel_ratio = dpr as f64;
+            self.env_changes = self.env_changes.wrapping_add(1);
             self.invalidate_resolvers();
         }
         changed
@@ -106,6 +115,7 @@ impl<B: CssBackend> CssEngine<B> {
         let next = 16.0 * bake_css::clamp_font_scale(font_scale as f64);
         if (self.env.root_font_size - next).abs() > 1e-4 {
             self.env.root_font_size = next;
+            self.env_changes = self.env_changes.wrapping_add(1);
             self.invalidate_resolvers();
             true
         } else {
@@ -295,6 +305,11 @@ impl<B: CssBackend> CssEngine<B> {
         Some((index, std::mem::take(&mut self.relational_keys_stale)))
     }
 
+    /// The index of the last style pass. With new sheets every node restyles anyway.
+    pub(crate) fn invalidation(&self) -> Option<&bake_css::InvalidationIndex> {
+        Some(self.window.as_ref()?.resolver.invalidation())
+    }
+
     /// Do not claim a native touch merely because the UA sheet styles active links.
     pub(crate) unsafe fn tests_active(&self, mut node: *const Node) -> bool {
         while !node.is_null() {
@@ -430,6 +445,11 @@ impl<B: CssBackend> CssEngine<B> {
     /// dark, as in Chromium.
     pub fn canvas_argb(&self) -> u32 {
         self.with_resolver(|r| rgba_to_argb(r.canvas_background()))
+    }
+
+    /// The `Canvas` color for the root's color-scheme (ARGB, opaque), whatever html and body paint over it.
+    pub fn canvas_color_argb(&self) -> u32 {
+        self.with_resolver(|r| rgba_to_argb(r.html_style().canvas_color()))
     }
 
     fn with_resolver<T>(&self, f: impl FnOnce(&B::Resolver) -> T) -> T {

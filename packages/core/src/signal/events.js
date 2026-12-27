@@ -3,6 +3,7 @@ import { dispatchSwiftUiEvent } from './swift-ui.js';
 import { createLayoutRounds } from './layout-events.js';
 import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS } from './event-types.js';
 import { createPressEvents } from './press-events.js';
+import { setWritableProp, syncNaturalSize, syncTargetValue } from './element-props.js';
 import { TAG_ID } from './style-keys.js';
 import { watchViewportChange } from './viewport-hook.js';
 import { syncDimensions } from '../platform.js';
@@ -18,6 +19,7 @@ import {
   syncUncontrolledCheckableChange,
 } from './input-props.js';
 import {
+  disabledButtonAround,
   findAutoFocus,
   findFirstFocusable,
   isAriaModalActive as isRecAriaModalActive,
@@ -432,37 +434,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
   const unwatchViewport = watchViewportChange(() => layoutRounds.tell(boundRoot));
 
-  function hasProtoSetter(obj, prop) {
-    let cur = obj ? Object.getPrototypeOf(obj) : null;
-    while (cur) {
-      const desc = Object.getOwnPropertyDescriptor(cur, prop);
-      if (desc) return typeof desc.set === 'function';
-      cur = Object.getPrototypeOf(cur);
-    }
-    return false;
-  }
-
-  function syncTargetValue(obj, val) {
-    if (!obj || hasProtoSetter(obj, 'value')) return;
-    setWritableProp(obj, 'value', val);
-  }
-
-  function setWritableProp(obj, prop, val) {
-    if (!obj) return;
-    let cur = obj;
-    while (cur) {
-      const desc = Object.getOwnPropertyDescriptor(cur, prop);
-      if (desc) {
-        if (desc.writable || typeof desc.set === 'function') {
-          obj[prop] = val;
-        }
-        return;
-      }
-      cur = Object.getPrototypeOf(cur);
-    }
-    obj[prop] = val;
-  }
-
   function dispatchFromNative(root, elementFn, closeRequestFn, key, rawType, payload, extra, mediaApiArg) {
     if (disposed) return 0;
     if (root) boundRoot = root;
@@ -597,8 +568,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
     const targetEl = elementFn(targetRec.id);
 
-    const basePayload =
-      parsedPayload && typeof parsedPayload === 'object' && !Array.isArray(parsedPayload) ? parsedPayload : {};
+    const basePayload = syncNaturalSize(
+      targetRec.kind,
+      type,
+      parsedPayload && typeof parsedPayload === 'object' && !Array.isArray(parsedPayload) ? parsedPayload : {},
+      targetEl,
+    );
 
     // Media events: update HTMLMediaElement state before invoking listeners
     const activeMediaApi = mediaApiArg || boundMediaApi;
@@ -612,9 +587,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       targetRec.customTypeId >= 100 && !(type in EVENT_TO_MASK) && type !== 'press' && type !== 'click';
     let resolvedEventType = type === 'press' ? 'click' : isCustomViewEvent ? String(rawType || type) : type;
     if (targetRec.customTypeId >= 100) matchTypes.push('customevent');
-    if (type === 'press') matchTypes.push('click');
-    if (type === 'click') matchTypes.push('press');
     if (type === 'press' || type === 'click') {
+      matchTypes.push(type === 'press' ? 'click' : 'press');
       let f = targetRec;
       while (f && f !== rootRec) {
         if (isFocusableRec(f)) {
@@ -623,6 +597,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         }
         f = f.parent;
       }
+      if (pressEvents.takesClick(targetRec)) return 1;
     }
     if (type === 'focus') {
       matchTypes.push('focusin');
@@ -968,11 +943,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     // Build ancestor path for bubbling events
     const path = [targetRec];
     if (BUBBLING_EVENTS.has(type)) {
-      let cur = targetRec.parent;
-      while (cur) {
-        path.push(cur);
-        cur = cur.parent;
-      }
+      const stays = (type === 'press' || type === 'click') && disabledButtonAround(targetRec);
+      for (let cur = stays ? null : targetRec.parent; cur; cur = cur.parent) path.push(cur);
     }
 
     const invokeListenersPhase = (rec, phaseSuffix, fired) => {

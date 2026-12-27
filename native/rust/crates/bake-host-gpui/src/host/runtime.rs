@@ -49,6 +49,7 @@ impl BakeDesktopHost {
             state,
             _platform_cstr: platform_cstr,
             bundle_dir: None,
+            fixed_dark: None,
             active_screen: None,
             active_screen_group: None,
             active_screen_params_json: None,
@@ -56,6 +57,7 @@ impl BakeDesktopHost {
             synced_images: HashMap::new(),
             bundle_image_sizes: None,
             decoded_image_notified: HashMap::new(),
+            early_images: Vec::new(),
             media_cache: SharedMediaCache::default(),
             text_edits: HashMap::new(),
             focused_value_on_entry: None,
@@ -191,6 +193,7 @@ impl BakeDesktopHost {
         self.synced_images.clear();
         self.bundle_image_sizes = None;
         self.decoded_image_notified.clear();
+        self.early_images.clear();
         self.media_cache = SharedMediaCache::default();
         self.text_edits.clear();
         self.focused_value_on_entry = None;
@@ -493,10 +496,14 @@ impl BakeDesktopHost {
     }
 }
 
+#[cfg(test)]
+mod early_image_tests;
 mod hermes;
 #[cfg(test)]
 mod layout_report_tests;
 #[cfg(test)]
 mod regressions;
+#[cfg(test)]
+mod scroll_limit_tests;
 #[cfg(test)]
 mod tests;

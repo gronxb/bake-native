@@ -2,7 +2,7 @@
 // has `globalThis`, and the bundler hands a CommonJS file its own `exports` and `module`. The wrappers
 // of published packages read `self` only behind such a test (#700).
 import { walkAst } from './ast-utils.ts';
-import { alwaysExits, unwrapExpr } from './guards.ts';
+import { alwaysExits, typeofTest, unwrapExpr } from './guards.ts';
 
 type Scopes = WeakMap<any, Set<string> | undefined>;
 
@@ -56,11 +56,10 @@ export function unreachableBranches(program: any, scopes: Scopes): Set<any> {
       if (a === decides || b === decides) return decides;
       return a === undefined || b === undefined ? undefined : !decides;
     }
-    if (n?.type === 'BinaryExpression' && /^[!=]==?$/.test(n.operator)) {
-      const [left, right] = [unwrapExpr(n.left), unwrapExpr(n.right)];
-      const [test, text] = left?.type === 'Literal' ? [right, left] : [left, right]; // minifiers swap them
-      if (test?.type !== 'UnaryExpression' || test.operator !== 'typeof' || typeof text?.value !== 'string') return;
-      return isObject(test.argument) ? (text.value === 'object') === n.operator.startsWith('=') : undefined;
+    if (n?.type === 'BinaryExpression') {
+      const question = typeofTest(n);
+      if (!question || !isObject(question.argument)) return;
+      return (question.text === 'object') === question.equal;
     }
     return isObject(n) ? true : undefined;
   };

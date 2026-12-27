@@ -1,5 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { InlineConfig, UserConfig } from 'vite';
+import type { PlainFileNotice } from './plugins/package-files.ts';
 
 /** Vite build keys managed exclusively by BakeNative. */
 export const MANAGED_VITE_BUILD_KEYS = [
@@ -60,6 +61,8 @@ export interface WebBuildParams {
   sourcemap?: boolean | 'hidden';
   plugins: any[];
   define: Record<string, string>;
+  /** Whether a module, by its id, has to run before the code of the app (the web side of a native module). */
+  loadFirst?: (id: string) => boolean;
 }
 
 /** Parameters for building a native (Hermes) production or dev-HMR bundle. */
@@ -74,6 +77,8 @@ export interface NativeBuildParams {
   resumableVendorSplit?: boolean;
   plugins: any[];
   define: Record<string, string>;
+  /** Called once for each package that has a file for browsers where a native target takes its plain one. */
+  onPlainFile?: (notice: PlainFileNotice) => void;
   realpath?: (path: string) => string;
 }
 
@@ -124,6 +129,14 @@ export interface WebDevServerSession {
   getModuleByUrl(url: string): Promise<any>;
   walkModules(entryUrls: readonly string[]): Promise<DevModuleWalkResult>;
   onFileChange(file: string): void;
+  /** The module id that an import leads to, or null. */
+  resolveImport(source: string, importer: string): Promise<string | null>;
+  /** The files with an `import.meta.glob` whose pattern matches `file`, which came or went. */
+  globImporters(file: string, exists: boolean): Promise<string[]>;
+  /** The stylesheet files the server has compiled. */
+  stylesheets(): string[];
+  /** Whether a module that the server has compiled depends on `file`. */
+  isImported(file: string): boolean;
   invalidateAll(): void;
   invalidateModuleById(id: string): { invalidated: boolean; file?: string };
   sendHot(eventOrPayload: any, data?: any): void;
@@ -153,9 +166,27 @@ export interface FindingCollector<T> {
   errors: T[];
 }
 
+/** Where the imports of the app led to (`createImportLedger`). */
+export interface ImportLedger {
+  plugin: {
+    name: string;
+    enforce: 'pre';
+    resolveId: {
+      order: 'pre';
+      handler(this: any, source: string, importer: string | undefined, options?: any): Promise<any>;
+    };
+  };
+  /** Asks every import again. Returns the files with an import that leads to another file now. */
+  changed(ask: (source: string, importer: string) => Promise<string | null>): Promise<Set<string>>;
+  /** Forgets the imports of a file whose text changed, or all of them. */
+  forget(file?: string): void;
+}
+
 /** Per-module finding ledger for incremental dev server checks. */
 export interface FindingLedger<T> {
   of(ids: Iterable<string>): T[];
+  /** The files with a finding. */
+  files(): string[];
   reset: {
     name: string;
     enforce: 'pre';

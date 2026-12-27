@@ -22,6 +22,11 @@ export declare function Host(props: HostProps): unknown;
 export interface BottomSheetProps {
   isPresented: boolean;
   onIsPresentedChange: (isPresented: boolean) => void;
+  /**
+   * While true, a pull, Back, Escape and a press outside leave the sheet open, and `onIsPresentedChange` is not
+   * called. Give the sheet a button that sets `isPresented` to false.
+   */
+  preventDismiss?: boolean;
   accessibilityLabel?: string;
   children?: Children;
 }

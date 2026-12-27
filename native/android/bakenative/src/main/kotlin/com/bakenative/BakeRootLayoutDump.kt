@@ -40,14 +40,12 @@ internal fun BakeNativeRootView.layoutDumpJsonImpl(): String {
         } else {
             val tv = (v as? BakeText)
                 ?: if (textPtr != 0L && textPtr != ptr) jniViewForNode(h, textPtr) as? BakeText else null
+            val ownText = tv?.takeIf { it === v || holdsOneText(v) }
             DumpNodeViewMetrics(
                 onScreen = v.visibility == View.VISIBLE && v.width > 0 && v.height > 0,
                 dumpFontFamily = tv?.dumpFontFamily(),
-                drawnLines = when {
-                    v is BakeTextInput -> v.drawnLines()
-                    tv === v || holdsOneText(v) -> tv?.drawnLines()
-                    else -> null
-                },
+                drawnLines = if (v is BakeTextInput) v.drawnLines() else ownText?.drawnLines(),
+                coreLines = ownText?.drawsCoreLines() == true,
             )
         }
     }

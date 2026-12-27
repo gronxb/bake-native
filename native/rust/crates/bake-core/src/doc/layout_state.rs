@@ -15,16 +15,18 @@ impl DocCore {
         self.layout_changes
     }
 
-    /// Whether a commit changed a box that JS observes, once. The host asks after its own commit and
-    /// then sends one `layout` event with key 0. A JS commit takes the answer itself: JS reads its
-    /// boxes after each of its commits.
+    /// Whether a commit changed a box that JS observes, once, or the environment of a media query that JS listens to.
+    /// The host asks after its own commit and then sends one `layout` event with key 0. The runtime takes the media
+    /// report there (`take_media_report`), so that one stays until JS has it. A JS commit takes the answer about boxes
+    /// itself: JS reads its boxes after each of its commits.
     pub fn take_layout_report(&mut self) -> bool {
         std::mem::replace(&mut self.layout_reported, self.layout_changes) != self.layout_changes
+            || self.has_media_report()
     }
 
     /// Whether `take_layout_report` has something to give.
     pub fn has_layout_report(&self) -> bool {
-        self.layout_reported != self.layout_changes
+        self.layout_reported != self.layout_changes || self.has_media_report()
     }
 }
 

@@ -16,8 +16,17 @@ pub(crate) fn decode(b: &[u8]) -> String {
     }
 }
 
-/// Removes `/* ... */` comments (outside strings).
+/// Removes `/* ... */` comments (outside strings): one space stands for each.
 pub(crate) fn strip_comments(s: &str) -> String {
+    without_comments(s, |_| 1)
+}
+
+/// `s` with spaces over its comments. Every other byte keeps its place.
+pub(crate) fn blank_comments(s: &str) -> String {
+    without_comments(s, |len| len)
+}
+
+fn without_comments(s: &str, spaces: impl Fn(usize) -> usize) -> String {
     if !s.as_bytes().contains(&b'/') {
         return s.to_owned();
     }
@@ -47,12 +56,13 @@ pub(crate) fn strip_comments(s: &str) -> String {
             continue;
         }
         if c == b'/' && i + 1 < b.len() && b[i + 1] == b'*' {
+            let start = i;
             i += 2;
             while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') {
                 i += 1;
             }
             i += 2;
-            out.push(b' ');
+            out.resize(out.len() + spaces(i.min(b.len()) - start), b' ');
             continue;
         }
         out.push(c);

@@ -20,6 +20,7 @@ fn padded(parent: Option<usize>, margin: f64) -> InlineBox {
         style: style(),
         line_height: LineHeight::Normal,
         vertical_align: VerticalAlign::Baseline,
+        shaped_apart: false,
         rtl: false,
         margin: [margin; 2],
         border: [0.0; 2],

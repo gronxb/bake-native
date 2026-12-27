@@ -58,6 +58,10 @@ pub const STYLE_ROW_SIZE: usize = 12;
 pub const ATTR_ROW_SIZE: usize = 20;
 pub const NO_PARENT: u32 = 0xFFFF_FFFF;
 
+/// Header flag: the first render read the color scheme and drew the light one, so a dark document refuses the file
+/// and mounts from JavaScript instead of showing light first (packages/core/src/signal/baked-format.js).
+pub const BAKED_FLAG_LIGHT_ONLY: u16 = 1;
+
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
@@ -79,6 +83,7 @@ pub enum BakedError {
     BadStyleUnit = 12,
     BadUtf8 = 13,
     NullArg = 14,
+    LightOnly = 15,
 }
 
 impl BakedError {
@@ -99,6 +104,7 @@ impl BakedError {
             BakedError::BadStyleUnit => c"baked style entry has invalid unit",
             BakedError::BadUtf8 => c"baked string slice is not valid UTF-8",
             BakedError::NullArg => c"null pointer argument",
+            BakedError::LightOnly => c"baked for a light color scheme, and this document is dark",
         }
     }
 
@@ -119,6 +125,7 @@ impl BakedError {
             12 => BakedError::BadStyleUnit.as_cstr(),
             13 => BakedError::BadUtf8.as_cstr(),
             14 => BakedError::NullArg.as_cstr(),
+            15 => BakedError::LightOnly.as_cstr(),
             _ => c"unknown baked error",
         }
     }
@@ -259,6 +266,9 @@ pub fn load_baked_with_params(
         if expected != 0 && hbc_identity != expected {
             return Err(BakedError::HbcMismatch);
         }
+    }
+    if flags & BAKED_FLAG_LIGHT_ONLY != 0 && doc.dark_mode {
+        return Err(BakedError::LightOnly);
     }
     let ref_width = read_f32(bytes, 24);
     let ref_height = read_f32(bytes, 28);

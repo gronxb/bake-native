@@ -225,15 +225,28 @@ export interface ScreenEntry {
   readonly replaceAnimation?: ScreenReplaceAnimation;
   /** Keep the native tab bar attached to the underlying stack screen when pushed. */
   readonly hideTabBar?: boolean;
+  /**
+   * A native back (swipe, system back, the back button of the bar) does not remove this screen, for example while it
+   * holds text that is not saved. Each try calls `onDismissPrevented`. The app removes the screen as always, by taking
+   * it out of `screens`. iOS and Android only. It has no effect on the first screen, where back belongs to the host, nor on
+   * an Android back gesture that has already begun.
+   */
+  readonly preventDismiss?: boolean;
 }
 
 export interface ScreenStackProps<T extends ScreenEntry, Content> {
+  /**
+   * Names this stack for the native host. Each mounted stack needs an id of its own. A stack in a page of another one is
+   * fine; of stacks beside each other only one may be active.
+   */
   readonly stackId?: string;
   readonly active?: boolean;
   readonly screens: readonly T[];
   readonly renderScreen: (screen: T) => Content;
   /** A native back completed. Remove this key in the owner of screens. */
   readonly onDismiss: (key: string) => void;
+  /** The user tried to leave a screen with `preventDismiss`. It is still there: ask, or do nothing. */
+  readonly onDismissPrevented?: (key: string) => void;
 }
 
 interface ScreenPage<T> {
@@ -250,6 +263,6 @@ export declare function createScreenHost<T extends ScreenEntry>(
   activate(active: boolean): void;
   readonly initial: readonly ScreenPage<T>[];
   connect(publish: (pages: readonly ScreenPage<T>[]) => void): (() => void) | undefined;
-  update(screens: readonly T[], onDismiss: (key: string) => void): void;
+  update(screens: readonly T[], onDismiss: (key: string) => void, onDismissPrevented?: (key: string) => void): void;
   slots(pages: readonly ScreenPage<T>[], screens: readonly T[]): (ScreenPage<T> & { readonly hidden: boolean })[];
 };

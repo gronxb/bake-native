@@ -58,39 +58,41 @@ fn is_cjk_closing_punctuation(ch: char) -> bool {
 ///   punctuation).
 pub(super) fn min_content_tokens(text: &str, break_all: bool, keep_all: bool) -> Vec<&str> {
     let mut out = Vec::new();
-    if text.is_empty() {
-        return out;
-    }
+    each_token(text, break_all, keep_all, |token| out.push(token));
+    out
+}
+
+/// Gives `found` each token of `min_content_tokens`, in order, without an allocation.
+pub(super) fn each_token<'a>(text: &'a str, break_all: bool, keep_all: bool, mut found: impl FnMut(&'a str)) {
     if break_all {
         for (idx, ch) in text.char_indices() {
             if !is_breakable_whitespace(ch) && ch != '\u{200B}' {
-                out.push(&text[idx..idx + ch.len_utf8()]);
+                found(&text[idx..idx + ch.len_utf8()]);
             }
         }
-        return out;
+        return;
     }
     let mut seg_start: Option<usize> = None;
     for (idx, ch) in text.char_indices() {
         if is_breakable_whitespace(ch) || ch == '\u{200B}' {
             if let Some(s) = seg_start.take() {
-                out.push(&text[s..idx]);
+                found(&text[s..idx]);
             }
         } else if !keep_all && is_cjk_breakable(ch) {
             if let Some(s) = seg_start.take() {
-                out.push(&text[s..idx]);
+                found(&text[s..idx]);
             }
-            out.push(&text[idx..idx + ch.len_utf8()]);
+            found(&text[idx..idx + ch.len_utf8()]);
         } else if ch == '-' || ch == '\u{2010}' || (keep_all && is_cjk_closing_punctuation(ch)) {
             let start = seg_start.take().unwrap_or(idx);
-            out.push(&text[start..idx + ch.len_utf8()]);
+            found(&text[start..idx + ch.len_utf8()]);
         } else if seg_start.is_none() {
             seg_start = Some(idx);
         }
     }
     if let Some(s) = seg_start {
-        out.push(&text[s..]);
+        found(&text[s..]);
     }
-    out
 }
 
 /// Approximate relative width weight of a `min-content` candidate token so wide CJK/Hangul words
@@ -165,6 +167,9 @@ pub(super) fn apply_word_break_opportunities<'a>(text: &'a str, word_break: u8) 
     }
 }
 
+/// A line can be this much wider than the box when a text is balanced.
+pub(super) const BALANCED_SLACK: f32 = 0.05;
+
 /// CSS Text 4 `text-wrap: balance` (mode 2) and `text-wrap: pretty` (mode 3), matching Blink's
 /// `ParagraphLineBreaker::Bisect` (<= 6 lines) and `ScoreLineBreaker` (tail <= 4 lines).
 pub(super) fn balance_text_lines<F>(text: &str, available_w: f32, mode: u8, mut measure: F) -> Option<String>
@@ -190,7 +195,7 @@ where
                 let prev_len = cur.len();
                 cur.push(' ');
                 cur.push_str(ws[i]);
-                if meas(&cur) > max_w + 0.05 {
+                if meas(&cur) > max_w + BALANCED_SLACK {
                     cur.truncate(prev_len);
                     lines.push((start, i));
                     cur.clear();
@@ -256,7 +261,7 @@ where
                 }
                 buf.push_str(tail[j - 1]);
                 let w = measure(&buf);
-                if j > i + 1 && w > available_w + 0.05 {
+                if j > i + 1 && w > available_w + BALANCED_SLACK {
                     break;
                 }
                 line_w[i][j] = w;

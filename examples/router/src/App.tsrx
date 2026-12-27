@@ -160,9 +160,9 @@ function City({ route }: RouteProps<'/city/$id', { tab: string }>) @{
 }
 
 function Login() @{
-  <View accessibilityRole="main" class="screen">
+  <View accessibilityRole="main" class="screen signed-out">
     <Text accessibilityRole="heading" class="heading">Signed out</Text>
-    <Pressable class="action" onPress={() => setScreenGroup('traveler')}>Sign in</Pressable>
+    <Pressable class="action" onPress={() => setScreenGroup('traveler')} testID="sign-in">Sign in</Pressable>
   </View>
 }
 

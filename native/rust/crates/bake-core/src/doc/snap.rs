@@ -49,13 +49,13 @@ pub(super) fn snapped_insets((x, y): (f64, f64), (w, h): (f32, f32), scale: f32)
     [top, right, bottom, left]
 }
 
-/// The corner a host draws a paragraph from. The core places the inline items from the exact corner. The default is
+/// The corner a host draws a paragraph from. The core places the inline boxes from the exact corner. The default is
 /// for a host that draws from the exact one too: nothing changes.
 #[derive(Clone, Copy, Default)]
 pub(super) struct SnappedCorner {
     /// From the snapped corner to the exact one, in CSS px.
-    pub x: f32,
-    pub y: f32,
+    x: f32,
+    y: f32,
     scale: f32,
 }
 

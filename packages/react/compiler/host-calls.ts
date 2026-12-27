@@ -255,13 +255,17 @@ export function applyEdits(code, edits, source) {
   return { code: out, map: { version: 3, sources: [source], names: [], mappings: mappings.join('') } };
 }
 
-/** The Vite plugin: after the JSX transform, for the app's and its dependencies' modules. */
+/**
+ * The Vite plugin: after the JSX transform, for the app's and its dependencies' modules. On the web it
+ * only takes `createElement` from `react`. There it must run before Vite's development server turns the
+ * import into a file path, and `order: 'post'` comes after that.
+ */
 export function hostCalls(native = true) {
   return {
     name: 'bake-react-host-calls',
     enforce: 'post',
     transform: {
-      order: 'post' as const,
+      order: native ? ('post' as const) : null,
       filter: { code: /@bake-native\/react|react-native/ },
       handler(code, id) {
         if (!code.includes('@bake-native/react') && !code.includes('react-native')) return null;

@@ -27,7 +27,7 @@ import {
   type FileResult,
   type StageSteps,
 } from './ci-tests.ts';
-import { listProblems, RUNNER, testNames } from './android-device-tests/list.ts';
+import { listProblems, RUNNER, SHARED, testNames } from './android-device-tests/list.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values: o, positionals } = parseArgs({
@@ -101,7 +101,9 @@ function check(): void {
   for (const [name, count] of rows) console.log(`${String(count).padStart(5)}  ${name}`);
   console.log(`${String(sum).padStart(5)}  sum; tracked test files: ${a.files.length}`);
   const problems = assignmentProblems(a, list, baseExceptions(), ALSO_ON_LINUX);
-  problems.push(...listProblems(new Map(a.device.map((f) => [f, readFileSync(join(repo, f), 'utf8')]))));
+  const read = (files: readonly string[]) => new Map(files.map((f) => [f, readFileSync(join(repo, f), 'utf8')]));
+  const shared = git('ls-files', '-z', '--', SHARED).split('\0').filter(Boolean);
+  problems.push(...listProblems(read(a.device), undefined, read(shared)));
   if (sum !== a.files.length) problems.push(`the jobs hold ${sum} files, the repository ${a.files.length}`);
   finish(problems, `every test file has a job, is run by hand or has a reason (${list.failing.length} known failures)`);
 }

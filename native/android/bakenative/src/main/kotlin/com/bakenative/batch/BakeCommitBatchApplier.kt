@@ -12,13 +12,15 @@ internal interface BakeViewMutations {
     fun applyPaint(view: Long, visual: DecodedPaint)
     fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float)
     fun setText(view: Long, runs: DecodedTextRuns)
-    /** In dp. The text itself stays as the last [setText] gave it. */
-    fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float)
+    /** In dp. [unbroken] is that of [DecodedTextRuns] for the new width. The text itself stays as the last [setText] gave it. */
+    fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float, unbroken: Boolean)
     fun setImage(view: Long, image: DecodedImage)
     fun setControl(view: Long, patch: DecodedControlPatch)
     fun setCustom(view: Long, type: Int, accent: Int, utf8: String, values: BatchFloats)
     fun setSticky(view: Long, sticky: DecodedStickyConstraint?)
     fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean)
+    /** The height of the page in dp, with the bottom padding of the root. Comes only when it changed. */
+    fun setPageHeight(view: Long, height: Float)
     fun setHandlers(view: Long, nodeId: Long, mask: Int)
     fun setA11y(view: Long, a11y: DecodedA11y)
     fun setFocus(view: Long, focused: Boolean)

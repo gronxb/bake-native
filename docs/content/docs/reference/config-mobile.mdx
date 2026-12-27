@@ -93,6 +93,51 @@ export default defineConfig({
 Each omitted field inherits its shared value. Remove only `app.android.splash.image` to reuse the original logo on pale blue.
 Use `app.ios.splash` for iOS overrides.
 
+### Add a dark variant [#dark-splash]
+
+In dark mode, the splash keeps its light color until you add `dark`. Save a light-colored logo as `assets/splash-dark.png`, then merge this into the shared `splash`.
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+
+export default defineConfig({
+  targets: ['ios', 'android'],
+  app: {
+    appId: 'com.example.receipts',
+    splash: {
+      image: './assets/splash.png',
+      backgroundColor: '#FFFFFF',
+      dark: { // [!code ++]
+        image: './assets/splash-dark.png', // [!code ++]
+        backgroundColor: '#000000', // [!code ++]
+      }, // [!code ++]
+    },
+  },
+});
+```
+
+Both fields are optional. A field you leave out keeps its light value, so `backgroundColor` alone keeps the same logo.
+
+A shared dark value wins over a platform's own light one, for the image and the color. If Android has its own padded image, also set `app.android.splash.dark`. Save a padded copy of the dark logo for it.
+
+```ts title="bake.config.ts"
+android: {
+  splash: {
+    image: './assets/splash-android.png',
+    backgroundColor: '#DCEBFF',
+    dark: { // [!code ++]
+      image: './assets/splash-android-dark.png', // [!code ++]
+      backgroundColor: '#10243D', // [!code ++]
+    }, // [!code ++]
+  },
+},
+```
+
+<Callout title="Does your app choose its own color scheme?">
+  The splash follows the system, so it can differ at the start from a scheme the user chooses inside your app.
+  Leave out `dark` if your app is always light, or make the plain `image` and `backgroundColor` the dark ones if it is always dark.
+</Callout>
+
 ## Check the splash on launch [#check-splash]
 
 Stop the running command and rebuild on your chosen device.
@@ -104,7 +149,7 @@ Stop the running command and rebuild on your chosen device.
 npx bake run ios
 ```
 
-iOS shows the original logo on white.
+In light mode, iOS shows the original logo on white.
 
 </Tab>
 <Tab value="Android">
@@ -113,12 +158,15 @@ iOS shows the original logo on white.
 npx bake run android
 ```
 
-With the Android override, expect the padded logo on pale blue. Otherwise, expect the shared logo on white.
+In light mode, expect the padded logo on pale blue with the Android override. Otherwise, expect the shared logo on white.
 
 </Tab>
 </Tabs>
 
 Close the rebuilt app completely and tap its icon. Look for the logo before the [first screen](/docs/reference/config-startup#screens).
+
+If you added `dark`, switch the device to dark mode, close the app and tap its icon again. Expect the light-colored logo on black, or on dark blue on Android if you set `app.android.splash.dark`.
+
 Hot reload skips this launch step.
 
 <Callout title="Shipping an embedded feature?">

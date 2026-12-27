@@ -11,9 +11,10 @@
 // without a script extension. Fails closed: two files for the same platform level (Screen.ios.tsx
 // and Screen.ios.ts, or Screen.ios.tsx and Screen/index.ios.tsx) are `platform-file-ambiguous`;
 // an import that has files for other targets only is `platform-file-missing`.
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { importLine } from '@bake-native/compiler';
+import { createFileLookup, diskIo, type FileLookup } from './file-lookup.ts';
 
 /** The platform suffixes each target tries, most specific first; the plain file comes after them. */
 export const PLATFORM_SUFFIXES: Record<string, string[]> = {
@@ -32,20 +33,7 @@ export const SCRIPT_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.tsrx', '.mjs']
 
 const SCRIPT = /\.(tsx?|jsx?|tsrx|mjs|cjs|mts|cts)$/;
 
-const isFile = (p: string): boolean => {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-};
-const realpathOr = (p: string): string => {
-  try {
-    return realpathSync(p);
-  } catch {
-    return p;
-  }
-};
+const isFile = diskIo.stat;
 
 /**
  * The files `base` (an import's absolute path without extension) can mean at one platform
@@ -100,43 +88,30 @@ export function resolvePlatform(
 
 /**
  * The bundler plugin for `target` and the findings it collected: { plugin, errors }. Each finding
- * is { file, line, column, id, message } at the import, relative to `root`.
+ * is { file, line, column, id, message } at the import, relative to `root`. The plugin keeps what it
+ * found on the disk: a dev server calls `forget()` before each round, so that a platform file that
+ * came or went counts.
  */
-export function platformFiles(root: string, target: string, options?: { cache?: boolean }) {
-  const useCache = options?.cache !== false;
+export function platformFiles(root: string, target: string, lookup: FileLookup = createFileLookup()) {
   const errors: PlatformFinding[] = [];
   const realCache = new Map<string, string>();
   const cachedReal = (p: string): string => {
-    if (!useCache) return realpathOr(p);
     let r = realCache.get(p);
     if (r === undefined) {
-      r = realpathOr(p);
+      try {
+        r = lookup.realpath(p);
+      } catch {
+        r = p;
+      }
       realCache.set(p, r);
     }
     return r;
-  };
-  const fileCache = new Map<string, boolean>();
-  const cachedIsFile = (p: string): boolean => {
-    if (!useCache) return isFile(p);
-    let ok = fileCache.get(p);
-    if (ok === undefined) {
-      ok = isFile(p);
-      fileCache.set(p, ok);
-    }
-    return ok;
   };
   const resolvedCache = new Map<string, PlatformResolution>();
   const realRoot = cachedReal(root);
   const rel = (p: string): string => relative(realRoot, cachedReal(p)).replaceAll('\\', '/');
   const texts = new Map<string, string>();
   const text = (file: string): string => {
-    if (!useCache) {
-      try {
-        return readFileSync(file, 'utf8');
-      } catch {
-        return '';
-      }
-    }
     if (!texts.has(file)) {
       let t = '';
       try {
@@ -172,10 +147,10 @@ export function platformFiles(root: string, target: string, options?: { cache?: 
         // An explicit extension or platform (`./Screen.tsx`, `./Screen.ios`) means that file.
         if (SCRIPT.test(last) || ALL_SUFFIXES.some((s) => last.endsWith(`.${s}`))) return null;
         const base = resolve(dirname(realFrom), bare);
-        let r = useCache ? resolvedCache.get(base) : undefined;
+        let r = resolvedCache.get(base);
         if (!r) {
-          r = resolvePlatform(base, target, cachedIsFile);
-          if (useCache) resolvedCache.set(base, r);
+          r = resolvePlatform(base, target, lookup.isFile);
+          resolvedCache.set(base, r);
         }
         if (r.error === 'platform-file-ambiguous') {
           const names = r.files.map(rel);
@@ -201,7 +176,13 @@ export function platformFiles(root: string, target: string, options?: { cache?: 
       },
     },
   };
-  return { plugin, errors };
+  const forget = () => {
+    lookup.forget();
+    realCache.clear();
+    resolvedCache.clear();
+    texts.clear();
+  };
+  return { plugin, errors, forget };
 }
 
 /**

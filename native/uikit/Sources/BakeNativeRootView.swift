@@ -76,7 +76,21 @@ public final class BakeNativeRootView: UIView {
   var usesPageScrollView: Bool {
     fitsContent || (scrollsPage && (hasExplicitScrollsPage || !host.hasSafeAreaSwiftUIScene))
   }
-  var doc: BakeDocument?
+  var doc: BakeDocument? {
+    didSet {
+      pageLooks = BakePageLooks()
+      readHostBarAgain()
+    }
+  }
+  var pageLooks = BakePageLooks()
+  /// Rises when the host's bar is to be read again, also with everything else as it was.
+  var hostBarReads = 0
+  /// What the bars were last made for.
+  var syncedBars: BakeBarInputs?
+  /// Incremented only when the core is asked about a page (tests: zero on other commits).
+  var pageLookCalls = 0
+  /// Incremented when the look of a bar is worked out (tests: zero on commits that change none).
+  var barLookCalls = 0
   let touchStream = BakeTouchStream()
   var runtime: BakeRuntime?
   var viewportSize: CGSize = .zero
@@ -138,8 +152,6 @@ public final class BakeNativeRootView: UIView {
   nonisolated(unsafe) var visibilityObservers: [NSObjectProtocol] = []
 
   weak var pinnedTabBar: BakeTabBarView?
-  weak var pinnedTabBarOriginalParent: UIView?
-  var pinnedTabBarOriginalIndex: Int = 0
   weak var tabBarHostView: UIView?
   var tabBarBottomInset: CGFloat = 0
 
@@ -256,46 +268,44 @@ public final class BakeNativeRootView: UIView {
   struct SavedNavBarState {
     var title: String?
     var largeDisplayMode: UINavigationItem.LargeTitleDisplayMode
-    var tintColor: UIColor?
     var prefersLargeTitles: Bool
     var hidden: Bool
   }
 
   struct SavedSystemChrome {
     weak var viewController: UIViewController?
-    var navBarTintColor: UIColor?
-    var hasSavedNavBarTint: Bool
-    var didMutateNavBarTint: Bool
     var vcBackgroundColor: UIColor?
     var didMutateVcBackgroundColor: Bool
-    var overrideUserInterfaceStyle: UIUserInterfaceStyle
-    var didMutateOverrideUserInterfaceStyle: Bool
-    var standardAppearance: UINavigationBarAppearance?
-    var scrollEdgeAppearance: UINavigationBarAppearance?
-    var compactAppearance: UINavigationBarAppearance?
   }
 
   var savedNavBar: SavedNavBarState?
   var savedSystemChrome: SavedSystemChrome?
+  /// The style the host gave this view, while a dark page makes it dark (`setDarkTraits`).
+  var styleBeforeDarkPage: UIUserInterfaceStyle?
   var windowTraitObservation: AnyObject?
   weak var observedTraitWindow: UIWindow?
   var chromeSyncSuspended: Bool = false
   var lastAppliedHeaderSpec: BakeHeaderSpec?
-  /// Whether the header's bar last followed a dark page background.
-  var lastAppliedHeaderDarkPage: Bool = false
+  var lastAppliedHeaderStyle: BakeBarStyle = .system
+  /// The system mode it was applied in: the host's look is read again when that changes.
+  var lastAppliedHeaderEnvDark: UInt8?
   weak var observedHeaderView: BakeHeaderView?
   var isHostingExternalHeader: Bool = false
   var viewportCommitGate = BakeViewportCommitGate()
+  /// Asked for while the core applied a commit. It runs once, after that.
+  var viewportCommitAfterPatch: (scrollSettled: Bool, notifySafeAreaChange: Bool)?
   var hasExplicitSafeAreaInsets: Bool = false
+  var hasExplicitIgnoresSafeArea = false
   var appliedLayoutSafeInsets: UIEdgeInsets = .zero
   var lastReportedCssSafeInsets: UIEdgeInsets = .zero
   var pendingDeferredHermes: Bool = false
   var deferredHermesFallback: DispatchWorkItem?
   var deferredHermesDisplayLink: BakeNativeDisplayLink?
   var chromeSyncScheduled: Bool = false
-  var lastSystemBarBgArgb: UInt32 = 0
   var lastSystemBarBg: UIColor?
-  var lastSystemBarIsDark: Bool?
+  /// Whether the background is one this view painted, or the host app's.
+  var background = BakeRootBackground()
+  var lastSystemBarStyle: BakeBarStyle?
   var lastSystemBarExternalHeader: Bool = false
   var lastSystemBarNavVisible: Bool = false
   var systemBarSyncedWithVC: Bool = false
@@ -376,8 +386,11 @@ public final class BakeNativeRootView: UIView {
       }
     }
   }
+  /// The page fills the root and reads all four `env(safe-area-inset-*)`. A value set here wins over
+  /// the app's own `viewportFit` (bake.config.ts), which only an app root reads.
   public var ignoresSafeArea: Bool = false {
     didSet {
+      hasExplicitIgnoresSafeArea = true
       guard oldValue != ignoresSafeArea else { return }
       if pinnedTabBar != nil { layoutPinnedTabBarIfNeeded() }
       updateSafeAreaAndLayoutIfNeeded()
@@ -387,6 +400,9 @@ public final class BakeNativeRootView: UIView {
     didSet {
       guard oldValue != syncsHostSystemChrome else { return }
       invalidateSystemBarCache()
+      // An open `Header` is styled by the same rule.
+      lastAppliedHeaderSpec = nil
+      schedulePostCommitChromeSync()
       if syncsHostSystemChrome {
         syncSystemBarsToPageBackground()
       } else {
@@ -408,7 +424,8 @@ public final class BakeNativeRootView: UIView {
   /// while the bundle ran, from an event, a timer, an animation frame or a settled promise. It is
   /// always logged; this hook gets it too.
   public var onUncaughtError: ((String) -> Void)?
-  /// Show uncaught errors over the page (default: debug builds), so a failure is not a blank screen.
+  /// Show uncaught errors over the page. The default is on only in a debug build of this framework.
+  /// The published one is a release build, so an app sets this itself under its own `#if DEBUG`.
   #if DEBUG
   public var showsUncaughtErrors = true
   #else
@@ -422,9 +439,10 @@ public final class BakeNativeRootView: UIView {
   public override init(frame: CGRect) {
     super.init(frame: frame)
     // CSS Canvas defaults to white unless the page opts into dark color-scheme or sets a background
-    // (matching Chromium and BakeCore's Doc::canvas_argb; syncSystemBarsToPageBackground updates it
+    // (matching Chromium and `bake_native_doc_canvas_argb`; syncSystemBarsToPageBackground updates it
     // whenever the page paints its own background).
     backgroundColor = .white
+    background = BakeRootBackground(painted: backgroundColor)
     setupEngine()
   }
 
@@ -573,7 +591,6 @@ public final class BakeNativeRootView: UIView {
     teardownFixedOverlay()
     pinnedTabBar?.bakeIsPinnedChrome = false
     pinnedTabBar = nil
-    pinnedTabBarOriginalParent = nil
     tabBarHostView = nil
     motionDisplayLink?.invalidate()
     motionDisplayLink = nil

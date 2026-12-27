@@ -94,7 +94,7 @@ fn cached_lines_equal_fresh_greedy_at_every_width() {
         }
         let probes: Vec<f64> = widths.iter().flat_map(|&w| fresh.lines(w)).map(|l| l.width).collect();
         for p in probes {
-            widths.extend([Some(p), Some(p.next_down()), Some(p.next_up()), Some(ceil_px(p))]);
+            widths.extend([Some(p), Some(p.next_down()), Some(p.next_up()), Some(ceil_px(p, 1.0))]);
         }
         set_caching(true);
         // Shuffled, twice (the second round is served from the cache).

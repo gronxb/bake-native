@@ -165,6 +165,25 @@ fn text_is_paint_on_its_element_and_on_its_run() {
     }
 }
 
+/// Chromium 159: `text-shadow: none` ends the shadow for the element and what is in it.
+#[test]
+fn a_text_without_a_shadow_of_its_own_choice_draws_none() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(".shadow { text-shadow: 0 1px 2px red } .flat { text-shadow: none }");
+        let root = doc.root;
+        let outer = add(&mut doc, root, Tag::View, "shadow");
+        let flat = add(&mut doc, outer, Tag::View, "flat");
+        for parent in [outer, flat] {
+            let label = add(&mut doc, parent, Tag::Text, "");
+            doc.set_text(label, "Label");
+        }
+        let dump = dump(&mut doc);
+        assert_eq!(paints(&dump, "0/0/0"), ["text"], "in the box with none");
+        assert_eq!(paints(&dump, "0/1"), ["text-shadow"], "beside it");
+    }
+}
+
 /// `::before` / `::after` are not dump nodes.
 #[test]
 fn a_generated_box_is_paint_of_its_element() {
@@ -265,6 +284,36 @@ fn the_focus_visible_ring_is_an_outline() {
         assert_eq!(paints(&dump(&mut doc), "0"), NOTHING);
         doc.focus_node(button, true);
         assert_eq!(paints(&dump(&mut doc), "0"), ["outline"]);
+    }
+}
+
+/// How far an outline goes: parity5 gives its room to the layer the box is in, and leaves the rest to the text below.
+#[test]
+fn an_outline_has_its_width_and_its_offset_in_the_dump() {
+    unsafe fn outline(doc: &mut Doc, path: &str) -> Option<[f64; 2]> {
+        let dump: serde_json::Value = serde_json::from_str(&dump(doc)).expect("valid layout_dump_json");
+        let node = dump["nodes"].as_array().unwrap().iter().find(|n| n["path"] == path).unwrap().clone();
+        assert_eq!(node["outline"].is_array(), node["paints"].as_array().unwrap().iter().any(|k| k == "outline"));
+        node["outline"].as_array().map(|v| [v[0].as_f64().unwrap(), v[1].as_f64().unwrap()])
+    }
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(
+            ".a { outline: 2px solid red; outline-offset: 4px } .b { outline: 1.5px dashed red; outline-offset: -3px }
+             .c { outline: 2px solid transparent } .d { outline: none } .e { outline-offset: 2px }",
+        );
+        let root = doc.root;
+        let nodes = ["a", "b", "c", "d", "e", ""].map(|class| add(&mut doc, root, Tag::View, class));
+        for (i, want) in [Some([2.0, 4.0]), Some([1.5, -3.0]), None, None, None, None].into_iter().enumerate() {
+            assert_eq!(outline(&mut doc, &i.to_string()), want, "{i}");
+        }
+        // The focus ring is 3 CSS px wide, and `outline-offset` moves it.
+        for (i, want) in [(4, [3.0, 2.0]), (5, [3.0, 0.0])] {
+            doc.set_attr(nodes[i], "tabindex", Some("0"));
+            doc.commit(390.0, 844.0);
+            doc.focus_node(nodes[i], true);
+            assert_eq!(outline(&mut doc, &i.to_string()), Some(want));
+        }
     }
 }
 

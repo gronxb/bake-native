@@ -1,7 +1,7 @@
 import { Modal } from '../components.tsrx';
 import { Box, BlockText, Label, Action } from './bindings.tsrx';
 import { createContext, useContext } from 'octane';
-import { CUSTOM_TYPE, submitOnKey } from '@bake-native/core/host';
+import { CUSTOM_TYPE, lineClampStyle, submitOnKey } from '@bake-native/core/host';
 import '@bake-native/core/ui.css';
 
 // @bake-native/octane/ui as elements and CSS (ui.css): every component on web, macOS, Windows and Android, and
@@ -78,7 +78,7 @@ export function Spacer(props) @{
  * Text. `textStyle`: { color, fontFamily, fontSize, fontWeight, letterSpacing, lineHeight,
  * textAlign }; `numberOfLines` ends longer text with an ellipsis: 1 is one line (`white-space:
  * nowrap; text-overflow: ellipsis`), N > 1 is a CSS line clamp (`display: -webkit-box;
- * -webkit-box-orient: vertical; -webkit-line-clamp: N; overflow: hidden`), drawn by the core on
+ * -webkit-box-orient: vertical; -webkit-line-clamp: N; overflow: hidden; text-overflow: ellipsis`), drawn by the core on
  * native targets as Chrome draws it. A clamped Text keeps `textAlign` at start (the native check
  * rejects another alignment with a line clamp). A hidden Text has no clamp: its inline `display`
  * would show it.
@@ -91,7 +91,7 @@ export function Text(props) @{
     style={{
       color: t.color, fontFamily: t.fontFamily, fontSize: rem(t.fontSize), fontWeight: t.fontWeight,
       letterSpacing: px(t.letterSpacing), lineHeight: lineHeight(t), textAlign: t.textAlign,
-      ...(lines > 1 && !props.hidden ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines, overflow: 'hidden' } : null), /* bake-allow aot-static-style -- the line clamp keys are literal; numberOfLines picks them */
+      ...(lines > 1 && !props.hidden ? lineClampStyle(undefined, lines) : null), /* bake-allow aot-static-style -- the line clamp keys are always the same; numberOfLines picks them */
       ...props.style,
     }}
     hidden={props.hidden}
@@ -326,7 +326,10 @@ export function TextInput(props) @{
 }
 
 export function BottomSheet(props) @{
-  const dismiss = () => props.onIsPresentedChange(false);
+  // A held sheet still answers Back. Without an answer Back would go to the page below it.
+  const dismiss = () => {
+    if (!props.preventDismiss) props.onIsPresentedChange(false);
+  };
   <Modal visible={props.isPresented}
     backdropColor={WEB ? 'rgba(0, 0, 0, 0.1)' : 'rgba(0, 0, 0, 0.2)'}
     onRequestClose={dismiss} onPressOutside={dismiss}

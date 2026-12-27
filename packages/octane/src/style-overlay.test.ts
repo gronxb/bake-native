@@ -2,26 +2,11 @@
 import assert from 'node:assert/strict';
 import { test, vi } from 'vitest';
 import { compileNative, primitiveModule } from '../test/native-templates.ts';
+import { buildFlags } from '../../core/test/build-flags.ts';
 
 vi.stubGlobal('__BAKE_TARGET__', 'ios');
 vi.stubGlobal('__BAKE_DEV__', false);
-for (const flag of [
-  'DIALOGS',
-  'DIRECT',
-  'ELEMENT_API',
-  'HOST_TEMPLATES',
-  'CANVAS',
-  'MEDIA',
-  'PAGE_ELEMENTS',
-  'PHASE_TIMINGS',
-  'POPOVER',
-  'VIEW_REF',
-  'VISIBILITY',
-  'WEB_CRYPTO',
-  'WEB_FETCH',
-]) {
-  vi.stubGlobal(`__BAKE_${flag}__`, false);
-}
+for (const [flag, on] of Object.entries(buildFlags())) vi.stubGlobal(flag, on);
 
 test('one inline value over a StyleSheet style reaches the host, and goes again', async () => {
   const { createMockHost, STYLE_KEY_NAMES } = await import('@bake-native/core/host');

@@ -1,5 +1,8 @@
+import { checkStacksBeside, claimStackId } from './stack-id.js';
 import { scopedDriver } from './tab-driver.js';
 import { host, NativeModuleRegistry } from '@bake-native/core';
+
+const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 
 // Native view IDs are opaque. Never reuse an ID for a later visit to the same history entry.
 let sequence = 0;
@@ -26,7 +29,7 @@ export function createScreenHost(initial, stackId) {
   const base = (screen) => ({ id: stackId ? 'bn-root-' + stackId : 'bn-screen-0', screen });
   let pages = [base(initial[0])];
   let desired = [];
-  let driver, publish, dismiss, dismissedKey;
+  let driver, publish, dismiss, dismissPrevented, dismissedKey;
   let pending = null;
   let replacingId = null;
   const retiredIds = new Set();
@@ -40,9 +43,31 @@ export function createScreenHost(initial, stackId) {
     ready = selected && accepted !== false;
     if (selected && !ready) {
       retry = requestAnimationFrame(() => activate(true));
-    } else if (ready && desired.length) sync();
+    } else if (ready) {
+      checkStacksBeside(stackId, driver);
+      if (desired.length) sync();
+    }
   }
   const top = () => pages[pages.length - 1];
+
+  // The host cannot ask once a gesture has begun, so it knows each pushed page that a native back must not remove.
+  // The first page is not in here: back on it belongs to the host's own screen.
+  function protect() {
+    for (const page of pages.slice(1)) {
+      const entry = desired.find((screen) => screen.key === page.screen.key);
+      const prevents = entry?.preventDismiss === true;
+      if (!entry || prevents === (page.prevents ?? false)) continue;
+      page.prevents = prevents;
+      driver.preventDismiss(page.id, prevents);
+      if (IS_DEV && prevents && !dismissPrevented && !page.warned) {
+        page.warned = true;
+        console.warn(
+          `ScreenStack: the screen "${entry.key}" has preventDismiss, but the stack has no onDismissPrevented. ` +
+            'The user cannot leave this screen with a native back, and the app does not hear that they tried.',
+        );
+      }
+    }
+  }
 
   function retryTransition() {
     if (retry !== undefined) return;
@@ -73,6 +98,7 @@ export function createScreenHost(initial, stackId) {
         replacingId = top()?.id ?? null;
         pending = 'replace';
         pages = [...pages, { id, screen }];
+        protect();
         publish(pages);
         return;
       }
@@ -94,6 +120,7 @@ export function createScreenHost(initial, stackId) {
     if (driver.push(id, screen.template ?? 'default', { context, params: {} }) === false) return retryTransition();
     pending = 'push';
     pages = [...pages, { id, screen }];
+    protect();
     publish(pages);
   }
 
@@ -106,6 +133,7 @@ export function createScreenHost(initial, stackId) {
       const screenDriver = NativeModuleRegistry.get('BakeNativeScreen');
       if (!screenDriver) return;
       driver = stackId ? scopedDriver(screenDriver, stackId) : screenDriver;
+      const releaseId = claimStackId(stackId);
       const entered = host.on('BakeNativeScreen.entered', (id) => {
         if ((pending !== 'push' && pending !== 'replace') || id !== top()?.id) return;
         const replaced = pending === 'replace' ? replacingId : null;
@@ -146,9 +174,17 @@ export function createScreenHost(initial, stackId) {
         if (requested) sync();
         else dismiss(key);
       });
+      const prevented = host.on('BakeNativeScreen.prevented', (id) => {
+        const page = pages.find((p) => p.id === id);
+        // The app can free or remove the page while the host's event is on its way.
+        if (!page?.prevents || !desired.some((screen) => screen.key === page.screen.key)) return;
+        dismissPrevented?.(page.screen.key);
+      });
       return () => {
+        releaseId();
         entered();
         popped();
+        prevented();
         if (retry !== undefined) cancelAnimationFrame(retry);
         retry = undefined;
         replacingId = null;
@@ -157,8 +193,9 @@ export function createScreenHost(initial, stackId) {
         driver.reset();
       };
     },
-    update(screens, onDismiss) {
+    update(screens, onDismiss, onDismissPrevented) {
       dismiss = onDismiss;
+      dismissPrevented = onDismissPrevented;
       if (!driver) {
         if (pages.length !== screens.length || pages.some((p, i) => p.screen?.key !== screens[i].key)) {
           pages = screens.map((screen, i) => (i === 0 ? base(screen) : { id: 'bn-screen-web-' + screen.key, screen }));
@@ -171,6 +208,7 @@ export function createScreenHost(initial, stackId) {
       }
       desired = screens;
       if (dismissedKey !== undefined && !screens.some((s) => s.key === dismissedKey)) dismissedKey = undefined;
+      protect();
       sync();
     },
     slots(current, screens) {

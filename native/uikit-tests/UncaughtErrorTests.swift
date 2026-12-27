@@ -10,8 +10,9 @@ import XCTest
 /// so the screen was blank with no message.
 final class UncaughtErrorTests: XCTestCase {
   @MainActor
-  private func load(_ js: String, errors: @escaping (String) -> Void) -> BakeNativeRootView {
+  private func load(_ js: String, panel: Bool? = nil, errors: @escaping (String) -> Void) -> BakeNativeRootView {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+    if let panel { root.showsUncaughtErrors = panel }
     root.onUncaughtError = errors
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: CGSize(width: 393, height: 852), deferHermes: false)
     return root
@@ -68,6 +69,19 @@ final class UncaughtErrorTests: XCTestCase {
     spin { !errors.isEmpty }
     XCTAssertEqual(errors.count, 1)
     XCTAssertTrue(errors.first?.contains("the bundle failed at its first line") == true, "\(errors)")
+  }
+
+  /// What a release app has: the hook hears of the error, the user sees nothing of it.
+  @MainActor
+  func testTheAppDecidesWhetherTheErrorIsShown() {
+    for shows in [true, false] {
+      var errors: [String] = []
+      let root = load("throw new Error('at the start');", panel: shows, errors: { errors.append($0) })
+      defer { root.destroy() }
+      spin { !errors.isEmpty }
+      XCTAssertEqual(errors.count, 1, "shows: \(shows)")
+      XCTAssertEqual(panel(in: root) != nil, shows)
+    }
   }
 }
 #endif

@@ -31,6 +31,11 @@ import {
   swiftSpec,
   type ModuleSpec,
 } from '../packages/codegen/src/index.ts';
+import {
+  TEST_APP_ID,
+  appDirectoriesRustTests,
+  appDirectoriesSwiftTests,
+} from '../packages/codegen/test/app-directories-cases.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const registry = join(repo, 'registry/modules');
@@ -301,7 +306,7 @@ function runMac(allModules: DiscoveredModule[], outOverride?: string): void {
     })),
   );
   const specs = new Map(modules.map((m) => [m.module, m.spec!]));
-  const pluginFiles = desktopPluginMacFiles(units, specs);
+  const pluginFiles = desktopPluginMacFiles(units, specs, TEST_APP_ID);
 
   for (const f of pluginFiles) {
     const dest = join(out, 'Sources/BakeNativeAppModules', f.path);
@@ -317,6 +322,9 @@ function runMac(allModules: DiscoveredModule[], outOverride?: string): void {
       cpSync(join(registry, m.name, f.path), dest);
     }
   }
+
+  mkdirSync(join(out, 'Tests/RegistryModuleTests'), { recursive: true });
+  writeFileSync(join(out, 'Tests/RegistryModuleTests/AppDirectoriesTests.swift'), appDirectoriesSwiftTests());
 
   writeFileSync(
     join(out, 'Package.swift'),
@@ -448,7 +456,7 @@ function writeRustCrate(modules: DiscoveredModule[], out: string): void {
     modules.map((m) => ({ name: m.name, module: m.module, locked: true, files: m.files })),
   );
   const specs = new Map(modules.map((m) => [m.module, m.spec!]));
-  const files = desktopPluginWindowsFiles(units, specs);
+  const files = desktopPluginWindowsFiles(units, specs, [], undefined, TEST_APP_ID);
 
   for (const f of files) {
     let text = f.text;
@@ -456,6 +464,8 @@ function writeRustCrate(modules: DiscoveredModule[], out: string): void {
       text = text.replace('crate-type = ["cdylib"]', 'crate-type = ["rlib"]') + '\n[workspace]\n';
     } else if (f.path === 'src/modules.rs') {
       text += RUST_TEST_MODULE_HELPERS;
+    } else if (f.path === 'src/app_directories.rs') {
+      text += appDirectoriesRustTests();
     } else if (/^src\/.+_spec\.rs$/.test(f.path)) {
       const mod = modules.find((m) => `src/${snake(m.module)}_spec.rs` === f.path);
       if (mod?.spec) text += rustTestHelperForSpec(mod.spec);

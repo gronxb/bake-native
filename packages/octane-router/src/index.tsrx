@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'octane';
+import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'octane';
 import { TabBar } from '@bake-native/octane/ui';
 import { ScreenStack } from '@bake-native/octane/screens';
 import { hasNativeScreens } from '@bake-native/screens';
@@ -26,6 +26,19 @@ export function useIsFocused() {
   return useRouterState((state) => state.current.key === key);
 }
 
+export function usePreventDismiss(when, onPrevented) {
+  const router = useRouter();
+  const key = useContext(VisitContext);
+  if (key === null) throw new Error('usePreventDismiss must be called inside a screen of the router.');
+  const latest = useRef(onPrevented);
+  useLayoutEffect(() => {
+    latest.current = onPrevented;
+  });
+  useLayoutEffect(() => {
+    if (when) return router.preventDismiss(key, () => latest.current());
+  }, [router, key, when]);
+}
+
 function RoutePage({ screen }) @{
   const Component = resolveRouteComponent(screen.entry);
   @if (Component) {
@@ -49,7 +62,7 @@ export function RouterProvider({ router }) @{
     @if (layout) {
       <>
       @for (const stack of layout.stacks; key stack.stackId) {
-        <ScreenStack stackId={stack.stackId} active={layout.active === stack.id} screens={stack.screens} renderScreen={(screen) => <Page screen={screen} />} onDismiss={router.dismiss} />
+        <ScreenStack stackId={stack.stackId} active={layout.active === stack.id} screens={stack.screens} renderScreen={(screen) => <Page screen={screen} />} onDismiss={router.dismiss} onDismissPrevented={router.dismissPrevented} />
       }
       <TabBar
         tabs={layout.bar}
@@ -59,7 +72,7 @@ export function RouterProvider({ router }) @{
       />
       </>
     } @else {
-      <ScreenStack screens={screens} renderScreen={(screen) => <Page screen={screen} />} onDismiss={router.dismiss} />
+      <ScreenStack screens={screens} renderScreen={(screen) => <Page screen={screen} />} onDismiss={router.dismiss} onDismissPrevented={router.dismissPrevented} />
     }
   </RouterContext>
 }

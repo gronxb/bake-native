@@ -15,7 +15,7 @@
 //!   end margin + border + padding), trailing white space hanging.
 //! - **Inline sizes.** As Blink's items: every text piece of a line is as wide as its shaped
 //!   advance rounded up to the layout unit (1/64 px); pieces, atomic inlines and edges follow each
-//!   other.
+//!   other. Kerning between two texts of one font ([`Seam`]) moves the piece on the right.
 //! - **Line boxes.** The root inline box (the block's font and `line-height`: the strut), every
 //!   inline box with content on the line and every atomic inline contribute their layout bounds
 //!   around their baseline, shifted by `vertical-align`; `top` / `bottom` subtrees are aligned
@@ -29,12 +29,16 @@
 use std::sync::Arc;
 
 use crate::backend::{FontMetrics, TextBackend};
-use crate::layout::{LAYOUT_UNIT, TextLayout, ceil_px, hangs};
-use crate::style::{BlockStyle, LineHeight, TextAlign, TextRun, TextStyle, WhiteSpace, baseline_offset, round_device};
+use crate::{layout::TextLayout, line_fit::{line_fits, snapped_width}};
+use crate::style::{BlockStyle, LineHeight, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, baseline_offset, round_device};
 
 mod bidi;
 mod breaks;
+mod line;
+mod seams;
 use bidi::{BoxSpan, split_runs};
+use line::Piece;
+pub use seams::Seam;
 
 /// `vertical-align` of an inline box or atomic inline.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -62,6 +66,8 @@ pub struct InlineBox {
     pub style: TextStyle,
     pub line_height: LineHeight,
     pub vertical_align: VerticalAlign,
+    /// Its text is shaped apart from the text around it, whatever its edges are.
+    pub shaped_apart: bool,
     /// The box's own `direction`: its inline-start side is the right one.
     pub rtl: bool,
     /// Inline-start / inline-end margin, border and padding (px), `[start, end]`.
@@ -102,14 +108,6 @@ pub struct AtomicMetrics {
     pub height: f64,
     /// Baseline from the margin box's top (the bottom margin edge when it has none).
     pub baseline: f64,
-}
-
-/// One item, or the part of a text item, on a line that is laid out.
-struct Piece {
-    item: usize,
-    range: (usize, usize),
-    x: f64,
-    w: f64,
 }
 
 /// One line box, in the content box.
@@ -281,12 +279,17 @@ pub struct InlineParagraph {
     box_range: Vec<(usize, usize)>,
     /// Soft wrap opportunities (the paragraph's, without those after a `nowrap` text).
     breaks: Vec<usize>,
+    /// `overflow-wrap` cuts a word that is wider than its line: which UTF-16 units are in a `nowrap` text. None: no word
+    /// is cut.
+    cuts: Option<Vec<bool>>,
     /// The paragraph has right-to-left content or base direction, or a box in it is right to
     /// left (its start edge is on the right): lines are reordered into
     /// visual order (UAX #9 L1 / L2) with the items' levels.
     bidi: bool,
     /// The base (paragraph) embedding level: 1 for `direction: rtl`.
     base_level: u8,
+    /// The kerning between two texts ([`Seam`]), by the UTF-16 offset where the second one starts.
+    kerning: Vec<(usize, f64)>,
 }
 
 const NEWLINE: u16 = 0x0A;
@@ -343,11 +346,12 @@ impl InlineParagraph {
         let root = BoxMetrics::new(&backend.device_font_metrics(&block.text), backend.x_height(&block.text), &block.text, &block.line_height);
         let text = TextLayout::new(backend, runs, block.clone());
         debug_assert_eq!(text.utf16().len(), offset);
-        let breaks = breaks::opportunities(&text, &items, &out, block.white_space.wraps());
+        let (breaks, nowrap) = breaks::opportunities(&text, &items, &out, block.white_space.wraps());
+        let cuts = (block.overflow_wrap != OverflowWrap::Normal).then_some(nowrap);
         let base_level = u8::from(block.rtl);
         let bidi = levels.is_some() || boxes.iter().any(|b| b.rtl);
         let out = match levels { Some(levels) => split_runs(out, &levels), None => out };
-        InlineParagraph { text, items: out, boxes, box_metrics, root, text_metrics, block, atomic_count, box_range, breaks, bidi, base_level }
+        InlineParagraph { text, items: out, boxes, box_metrics, root, text_metrics, block, atomic_count, box_range, breaks, cuts, bidi, base_level, kerning: Vec::new() }
     }
 
     /// Atomic inlines in the paragraph.
@@ -379,94 +383,12 @@ impl InlineParagraph {
         self.text.utf16().len()
     }
 
-    /// Index of the first item that may be on a line starting at `s`.
-    fn first_item(&self, s: usize) -> usize {
-        self.items.partition_point(|it| it.end < s || (it.end == s && it.start < s))
-    }
-
-    /// Whether marker / unit item `it` belongs to the line `[s, e)` (`last`: the paragraph's last line).
-    fn on_line(&self, it: &Item, s: usize, e: usize, last: bool) -> bool {
-        match it.kind {
-            Kind::Text => it.start < e && it.end > s,
-            Kind::Atomic(_) | Kind::Break => it.start >= s && it.start < e,
-            Kind::Open(_) => (it.start >= s && it.start < e) || (last && it.start == e),
-            Kind::Close(b) => {
-                let open = self.box_range[b].0;
-                if open == it.start {
-                    (open >= s && open < e) || (last && open == e)
-                } else {
-                    it.start > s && it.start <= e
-                }
-            }
-        }
-    }
-
-    /// Walks the line `[s, e)` in order; text pieces end at `clip` (hanging white space trimmed
-    /// for fit widths). A text piece is as wide as its advance rounded up to the layout unit
-    /// (Blink's `ShapeResult::SnappedWidth`). `f(kind, item, piece range, x, width)`; returns the
-    /// line's width.
-    fn walk(
-        &self,
-        s: usize,
-        e: usize,
-        clip: usize,
-        last: bool,
-        atomics: &[AtomicMetrics],
-        mut f: impl FnMut(&Item, usize, (usize, usize), f64, f64),
-    ) -> f64 {
-        let mut x = 0.0;
-        let text = self.text.utf16();
-        for i in self.first_item(s)..self.items.len() {
-            let it = &self.items[i];
-            if it.start > e {
-                break;
-            }
-            if !self.on_line(it, s, e, last) {
-                continue;
-            }
-            let (range, w) = match it.kind {
-                Kind::Text => {
-                    let a = it.start.max(s);
-                    let mut m = it.end.min(clip).max(a);
-                    while m > a && text[m - 1] == NEWLINE {
-                        m -= 1;
-                    }
-                    let w = if m > a { self.text.piece_width(a, m) } else { 0.0 };
-                    ((a, it.end.min(clip).max(a)), ceil_px(w))
-                }
-                Kind::Atomic(k) => ((it.start, it.end), atomics.get(k).map_or(0.0, |a| a.width)),
-                Kind::Break => ((it.start, it.end), 0.0),
-                Kind::Open(bx) => ((it.start, it.start), self.boxes[bx].edge(0)),
-                Kind::Close(bx) => ((it.start, it.start), self.boxes[bx].edge(1)),
-            };
-            f(it, i, range, x, w);
-            x += w;
-        }
-        x
-    }
-
-    /// `[s, e)` without hanging white space at its end.
-    fn trim(&self, s: usize, e: usize) -> usize {
-        let text = self.text.utf16();
-        let preserve = matches!(self.block.white_space, WhiteSpace::Pre | WhiteSpace::BreakSpaces);
-        let mut end = e;
-        while end > s && (text[end - 1] == NEWLINE || (!preserve && hangs(text[end - 1]))) {
-            end -= 1;
-        }
-        end
-    }
-
-    /// Width of the line `[s, e)` for fitting and alignment (hanging white space excluded).
-    fn line_width(&self, s: usize, e: usize, atomics: &[AtomicMetrics]) -> f64 {
-        let last = e == self.len();
-        self.walk(s, e, self.trim(s, e), last, atomics, |_, _, _, _, _| {})
-    }
-
     /// Greedy line breaking at `width` (None: only forced breaks). A candidate fits when the sum of
     /// its pieces' layout-unit widths is at most `width` plus one layout unit, as in LayoutNG
     /// (`LineBreaker::AvailableWidthToFit` is `AvailableWidth().AddEpsilon()`): pieces of
     /// 71.390625 + 95.625 + 227.015625 = 394.03125 px do not fit 394 px.
-    fn break_lines(&self, width: Option<f64>, atomics: &[AtomicMetrics]) -> Vec<(usize, usize)> {
+    /// `cuts`: [`InlineParagraph::cuts`], when a word may be cut.
+    fn break_lines(&self, width: Option<f64>, atomics: &[AtomicMetrics], cuts: Option<&[bool]>) -> Vec<(usize, usize)> {
         let text = self.text.utf16();
         let len = text.len();
         let breaks = &self.breaks;
@@ -492,19 +414,25 @@ impl InlineParagraph {
                 e += 1;
             }
             let candidate = |k: usize| if k < e { breaks[k] } else { hard_end };
+            let fits = |end| line_fits(self.line_width(start, end, atomics), w, self.block.text.scale);
             let (mut lo, mut hi) = (b, e + 1);
             let mut fit = None;
             while lo < hi {
                 let mid = (lo + hi) / 2;
                 let end = candidate(mid);
-                if self.line_width(start, end, atomics) <= w + LAYOUT_UNIT {
+                if fits(end) {
                     fit = Some(end);
                     lo = mid + 1;
                 } else {
                     hi = mid;
                 }
             }
-            let end = fit.unwrap_or_else(|| candidate(b));
+            let end = match (fit, cuts) {
+                (Some(end), _) => end,
+                (None, None) => candidate(b),
+                // Beside a `nowrap` text, but not inside it.
+                (None, Some(nowrap)) => self.text.cut_word(start, candidate(b), |i| !(nowrap[i - 1] && nowrap[i]), fits),
+            };
             lines.push((start, end));
             start = end;
         }
@@ -514,9 +442,14 @@ impl InlineParagraph {
     /// Widest line when lines break only at forced breaks (max-content) or at every soft wrap
     /// opportunity (min-content), in layout units.
     pub fn intrinsic_width(&self, min_content: bool, atomics: &[AtomicMetrics]) -> f64 {
-        let lines = self.break_lines(if min_content { Some(0.0) } else { None }, atomics);
+        let lines = self.break_lines(min_content.then_some(0.0), atomics, self.min_content_cuts());
         let w = lines.iter().map(|&(s, e)| self.line_width(s, e, atomics)).fold(0.0, f64::max);
-        ceil_px(w)
+        snapped_width(w, self.block.text.scale)
+    }
+
+    /// Only the cuts of `anywhere` make the min-content width smaller (Chromium).
+    fn min_content_cuts(&self) -> Option<&[bool]> {
+        self.cuts.as_deref().filter(|_| self.block.overflow_wrap == OverflowWrap::Anywhere)
     }
 
     /// Shift of a box's baseline below its parent's baseline for `va` (top / bottom: 0, aligned
@@ -542,7 +475,16 @@ impl InlineParagraph {
     /// Lays the paragraph out in a content box `width` wide (None: max-content). `atomics`: the
     /// margin boxes of the atomic inlines, in order.
     pub fn layout(&self, width: Option<f64>, atomics: &[AtomicMetrics]) -> InlineLayout {
-        let ranges = self.break_lines(width, atomics);
+        self.layout_with(width, atomics, self.cuts.as_deref())
+    }
+
+    /// As narrow as its content lets it be. A box without width can have more lines: `break-word` cuts words there.
+    pub fn layout_min_content(&self, atomics: &[AtomicMetrics]) -> InlineLayout {
+        self.layout_with(Some(0.0), atomics, self.min_content_cuts())
+    }
+
+    fn layout_with(&self, width: Option<f64>, atomics: &[AtomicMetrics], cuts: Option<&[bool]>) -> InlineLayout {
+        let ranges = self.break_lines(width, atomics, cuts);
         let mut out = InlineLayout { atomics: vec![(0.0, 0.0); self.atomic_count], ..Default::default() };
         let n_boxes = self.boxes.len();
         let mut top = 0.0;
@@ -555,7 +497,9 @@ impl InlineParagraph {
             let x0 = match (width, self.block.text_align.physical(rtl)) {
                 // Too long for the box: start-aligned, overflowing on the left in rtl.
                 (Some(w), _) if rtl && line_width > w => w - line_width,
-                (Some(w), TextAlign::Center) => layout_unit_div((w - line_width).max(0.0), 2.0),
+                (Some(w), TextAlign::Center) => {
+                    at_scale(self.block.text.scale, (w - line_width).max(0.0), |rest| layout_unit_div(rest, 2.0))
+                }
                 (Some(w), TextAlign::Right) => (w - line_width).max(0.0),
                 _ => 0.0,
             };
@@ -565,7 +509,7 @@ impl InlineParagraph {
             // fragment); preserved white space stays where it is.
             let collapsible = matches!(self.block.white_space, WhiteSpace::Normal | WhiteSpace::Nowrap | WhiteSpace::PreLine);
             let clip = if collapsible { self.trim(s, e) } else { e };
-            self.walk(s, e, clip, last, atomics, |_, i, range, x, w| pieces.push(Piece { item: i, range, x: x0 + x, w }));
+            self.walk(s, e, clip, last, atomics, |piece| pieces.push(Piece { x: x0 + piece.x, ..piece }));
             // Visual order: the pieces move, their widths (and so the line's) stay.
             let spans = self.bidi.then(|| self.reorder(&mut pieces, x0));
             // Boxes with content on the line (and their ancestors).
@@ -738,7 +682,7 @@ impl InlineParagraph {
             out.lines.push(InlineLine { start: s, end: e, top, height, baseline, x: x0, width: line_width });
             top += height;
         }
-        out.width = ceil_px(max_width);
+        out.width = snapped_width(max_width, self.block.text.scale);
         out.height = top;
         out
     }

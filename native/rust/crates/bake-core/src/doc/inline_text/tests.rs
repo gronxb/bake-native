@@ -67,10 +67,10 @@ fn anonymous_text_run_inherits_paragraph_font_family_and_synthesis() {
             runs.runs[0].font_family,
             "Bake Parity Sans, Bake Parity Hebrew, Bake Parity Arabic"
         );
-        // Mixed text without boxes emits zero inline display-list items (zero-cost fast path).
+        // Mixed text without boxes has its two pieces and nothing else.
         let paint = decoded_paint(&doc, p);
         assert!(paint.inline_boxes.is_empty());
-        assert!(paint.inline_texts.is_empty());
+        assert_eq!(paint.inline_texts.iter().map(|t| t.run).collect::<Vec<_>>(), [0, 1]);
     }
 }
 

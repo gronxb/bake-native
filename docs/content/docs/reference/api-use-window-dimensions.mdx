@@ -57,7 +57,7 @@ export function App() @{
 </FrameworkTabs>
 
 1. [Run the app](/docs/quick-start#run-the-counter).
-2. On an iPhone 17 the screen reads **402 × 812 · 3x** once it opens. On iOS, `height` is the area your app draws in below the status bar, not the full screen height.
+2. On an iPhone 17 the screen reads **402 × 812 · 3x** once it opens. On iOS, `height` is the area your app draws in below the status bar. It is the full screen height only when [the page fills the screen](/docs/reference/api-safe-area-view#viewport-fit).
 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
@@ -87,7 +87,7 @@ export function App() @{
 
 The hook subscribes to `Dimensions.addEventListener('change', ...)` and re-renders when the window size or system text scale (`fontScale`) changes.
 
-A native app's first screen is drawn at build time, before the app knows the device's window. So `bake build` stops with a `first-screen-read` error when the first screen calls the hook. Mount the component that calls it from an effect, as the example does, or call it on a later screen.
+`bake build` draws the first frame of your app and of every other [baked route](/docs/guides/screens#first-frame), before the app knows the device's window. So a native build stops with a `first-screen-read` error when such a frame calls the hook. Mount the component that calls it from an effect, as the example does, or, if it is on a route, set `bake: false` there.
 
 For the current size, call `Dimensions.get('window')` in an event handler, as the [Dimensions example](/docs/reference/api-dimensions#usage) does.
 For a layout that follows the window, use CSS such as `@media` rules and percentages.

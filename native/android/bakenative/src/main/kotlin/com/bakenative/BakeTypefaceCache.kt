@@ -180,11 +180,12 @@ internal object BakeTypefaceCache {
 
     /** The font of a family that the app registered. Null when there is none with this name. */
     @Synchronized
-    fun registeredFont(familyLower: String, weight: Int, italic: Boolean, fontSynthesis: Int): BakeListedFont? {
+    fun registeredFont(family: String, weight: Int, italic: Boolean, fontSynthesis: Int): BakeListedFont? {
+        val familyLower = family.lowercase(Locale.US)
         val files = appFiles[familyLower] ?: return null
         val face = closest(appFaces.getOrPut(familyLower) { facesOf(files) }, weight, italic) ?: return null
         val glyphs by lazy(LazyThreadSafetyMode.NONE) { face.file.glyphs() }
-        return BakeListedFont(familyLower, { glyphs.has(it) }, hasSpace = true, isDefault = false) {
+        return BakeListedFont(family, { glyphs.has(it) }, hasSpace = true, isDefault = false) {
             styled(face, weight, italic, fontSynthesis)
         }
     }
