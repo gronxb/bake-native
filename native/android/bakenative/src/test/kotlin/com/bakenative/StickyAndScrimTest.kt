@@ -222,6 +222,34 @@ class StickyAndScrimTest {
     }
 
     @Test
+    fun aListWithoutAListenerTellsTheCoreItsOffset() {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().get()
+        val density = activity.resources.displayMetrics.density
+        val offsets = mutableListOf<Triple<Long, Float, Float>>()
+        val events = mutableListOf<String>()
+        val host = BakeViewHost(
+            context = activity,
+            onDispatchEvent = { _, type, _, _ -> events += type },
+            onFireTimer = {},
+            onFireRaf = { _, _ -> },
+            onResolveFetch = { _, _, _, _, _ -> },
+            onSetScrollOffset = { node, x, y -> offsets += Triple(node, x, y) },
+        )
+        val list = BakeRecyclerList(activity)
+        activity.setContentView(FrameLayout(activity).apply { addView(list) })
+        host.setHandlers(list, 42L, 0)
+        for (i in 0 until 5) host.insertChild(list, BakeView(activity), i)
+        list.setListConfig(itemCount = 10, itemHeightDp = 36f)
+        list.applyFrame(0, 0, 400, (108 * density).toInt())
+        list.scrollBy(0, (150 * density).toInt())
+        val (node, x, y) = offsets.last()
+        assertEquals(42L, node)
+        assertEquals(0f, x, 0.01f)
+        assertEquals(150f, y, 1f / density)
+        assertFalse("nobody listens", "scroll" in events)
+    }
+
+    @Test
     fun applyingStickyLeavesCoreChildOrderIntact() {
         val activity = Robolectric.buildActivity(Activity::class.java).create().get()
         val host = createHost(activity)

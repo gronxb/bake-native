@@ -752,3 +752,42 @@ fn a_command_ends_the_overscroll_of_both_axes() {
         }
     }
 }
+
+/// A scroll that waits for the commit of another change. No side before the start is ever a place, so the app does not read
+/// one. Chromium 159.0.8154.6 does the layout for the read. The far end is known only after it.
+#[test]
+fn a_scroll_that_waits_is_never_read_before_the_start() {
+    unsafe {
+        let mut wrong = Vec::new();
+        for (rtl, to, want) in [
+            (false, (-25., -25.), (0., 0.)),
+            (true, (25., -25.), (0., 0.)),
+            (false, (30., 0.), (30., 0.)),
+            (true, (-30., 0.), (-30., 0.)),
+        ] {
+            let mut page = Page::new(rtl, None, Tag::ScrollView, "overflow:scroll", &[ROW]);
+            let root = page.doc.root;
+            add(&mut page.doc, root, Tag::View, CARD);
+            assert!(page.doc.scroll_to(page.scroll, to.0, to.1, false), "it waits");
+            let waits = page.doc.scroll_offset(page.scroll);
+            page.commit();
+            let is = (waits, page.doc.scroll_offset(page.scroll));
+            if is != (want, want) {
+                wrong.push(format!("right-to-left {rtl}, to {to:?}: {is:?}, Chromium {want:?}"));
+            }
+        }
+        // Before its first layout nobody knows the side of the start.
+        let mut page = Page::new(true, None, Tag::View, "", &[]);
+        let root = page.doc.root;
+        let scroll = add(&mut page.doc, root, Tag::ScrollView, &format!("{SIZE};overflow:scroll"));
+        add(&mut page.doc, scroll, Tag::View, ROW);
+        page.doc.scroll_to(scroll, -30., 0., false);
+        let waits = page.doc.scroll_offset(scroll);
+        page.commit();
+        let is = (waits, page.doc.scroll_offset(scroll));
+        if is != ((-30., 0.), (-30., 0.)) {
+            wrong.push(format!("a new box: {is:?}, Chromium -30"));
+        }
+        assert!(wrong.is_empty(), "{} of 5:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
