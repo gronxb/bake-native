@@ -453,6 +453,79 @@ final class BakeListPaddingTests: XCTestCase {
     }
   }
 
+  /// `commits.json`: every part of a commit alone and in pairs. No part moves the list before the last one.
+  func testEveryCommitOfTheTableEndsWhereItSays() throws {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    let file = repository.appendingPathComponent("docs/design/list-place/commits.json")
+    let table = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+    let cases = table?["cases"] as? [[String: Any]] ?? []
+    XCTAssertEqual(cases.count, 149, "SETUP")
+    for one in cases {
+      let name = one["name"] as? String ?? ""
+      let set = one["set"] as? [String: Any] ?? [:]
+      func part(_ key: String, _ before: CGFloat) -> CGFloat { set[key] == nil ? before : number(set[key]) }
+      let isAtEnd = one["atEnd"] != nil
+      let measures = set["measured"] != nil
+      var list = BakeListMetrics()
+      func config(rows: Int, height: CGFloat, follows: Bool) {
+        var flags: BakeListFlags = measures ? .dynamicHeight : []
+        if follows { flags.insert(.stickyToBottom) }
+        list.syncConfig(
+          itemCount: rows, itemHeight: height, horizontal: false, flags: flags, currentScrollOffset: list.scrollOffset
+        )
+      }
+      func edges(box: CGFloat, below: CGFloat) {
+        var edges = BakeListEdges()
+        edges.padding.bottom = below
+        list.setEdges(edges, box: CGSize(width: 200, height: box), currentScrollOffset: list.scrollOffset)
+      }
+      edges(box: 150, below: 60)
+      config(rows: 10, height: 50, follows: isAtEnd)
+      for row in 0..<10 { list.recordMeasuredExtent(row: row, extent: 50, currentScrollOffset: list.scrollOffset) }
+      if !isAtEnd { list.onProgrammaticScroll(offset: 400) }
+      let from = list.scrollOffset
+      XCTAssertEqual(from, isAtEnd ? 410 : 400, "SETUP: \(name)")
+
+      var between: Set<CGFloat> = []
+      list.openCommit(at: from)
+      edges(box: part("box", 150), below: part("below", 60))
+      between.insert(list.scrollOffset)
+      if measures {
+        list.recordMeasuredExtent(row: 8, extent: part("measured", 50), currentScrollOffset: list.scrollOffset)
+        between.insert(list.scrollOffset)
+      }
+      config(rows: Int(part("count", 10)), height: part("row", 50), follows: isAtEnd || set["follows"] != nil)
+      between.insert(list.scrollOffset)
+      _ = list.closeCommit(onItsWay: false)
+      if set["to"] != nil { list.onProgrammaticScroll(offset: part("to", 0)) }
+      XCTAssertEqual(between, [from], name)
+      XCTAssertEqual([list.maxScroll, list.scrollOffset], [number(one["end"]), number(one["offset"])], name)
+    }
+  }
+
+  /// Also a commit that brings nothing, or no rows, is over: a higher box limits the offset at once after it.
+  @MainActor
+  func testACommitIsOverWhateverItBrought() throws {
+    let c = try XCTUnwrap(readCases().first { $0.name == "no padding and no border" })
+    for rows in [10, 0] {
+      let list = makeList(c)
+      list.setListConfig(itemCount: 10, itemHeight: 50)
+      list.scrollToProgrammatic(CGPoint(x: 0, y: 350), animated: false)
+      list.layoutIfNeeded()
+      XCTAssertEqual(list.contentOffset.y, 350, "SETUP")
+      XCTAssertTrue(list.beginCommit())
+      XCTAssertFalse(list.beginCommit(), "it is open already")
+      list.setListConfig(itemCount: rows, itemHeight: 50)
+      list.endCommit()
+      XCTAssertFalse(list.metrics.inCommit, "\(rows) rows")
+      list.setListConfig(itemCount: 10, itemHeight: 50)
+      list.frame.size.height = 200
+      list.layoutIfNeeded()
+      if rows > 0 { XCTAssertEqual(list.contentOffset.y, 300) }
+    }
+  }
+
   /// The rows that stay in view keep their cells.
   @MainActor
   func testAChangeOfThePaddingBindsOnlyTheRowsThatComeIn() throws {

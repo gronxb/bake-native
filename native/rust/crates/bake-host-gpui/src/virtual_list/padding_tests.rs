@@ -312,3 +312,74 @@ fn any_mix_of_one_commit_limits_the_offset_once() {
     assert!(between > 100, "SETUP: {between}");
     assert!(wrong.is_empty(), "{} of 4000: {:#?}", wrong.len(), &wrong[..wrong.len().min(5)]);
 }
+
+/// `commits.json`: every part of a commit alone and in pairs. No part moves the list before the last one.
+#[test]
+fn every_commit_of_the_table_ends_where_it_says() {
+    let table: Value =
+        serde_json::from_str(include_str!("../../../../../../docs/design/list-place/commits.json")).unwrap();
+    let cases = table["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 149, "SETUP");
+    let mut wrong = Vec::new();
+    for case in cases {
+        let set = &case["set"];
+        let part = |name: &str, before: f32| set[name].as_f64().map_or(before, |value| value as f32);
+        let at_end = case["atEnd"] == true;
+        let edges = |below| ListEdges { padding: [0.0, 0.0, below, 0.0], border: [0.0; 4] };
+        let mut cfg = GpuiListConfig {
+            item_count: 10,
+            item_height: 50.0,
+            dynamic_height: !set["measured"].is_null(),
+            sticky_to_bottom: at_end,
+            edges: edges(60.0),
+            ..Default::default()
+        };
+        let mut list = GpuiVirtualListState::new_with_config(cfg, 40);
+        let _ = list.sync_config_with_viewport(cfg, 40, 150.0);
+        (0..10).for_each(|row| _ = list.update_measured_size(row, 50.0, 150.0));
+        if !at_end {
+            let _ = list.scroll_to(400.0, 150.0);
+        }
+        let from = list.scroll_offset;
+
+        let port = part("box", 150.0);
+        cfg.edges = edges(part("below", 60.0));
+        list.begin_commit(cfg.edges, port);
+        if cfg.dynamic_height {
+            list.update_measured_size(8, part("measured", 50.0), port);
+        }
+        let between = list.scroll_offset;
+        cfg.item_count = part("count", 10.0) as usize;
+        cfg.item_height = part("row", 50.0);
+        cfg.sticky_to_bottom = at_end || set["follows"] == true;
+        let _ = list.sync_config_with_viewport(cfg, 40, port);
+        if !set["to"].is_null() {
+            let _ = list.scroll_to(part("to", 0.0), port);
+        }
+        let got = [from, between, list.max_scroll(port), list.scroll_offset];
+        let from = if at_end { 410.0 } else { 400.0 };
+        let want = [from, from, number(&case["end"]), number(&case["offset"])];
+        if got != want {
+            wrong.push(format!("{}: {got:?}, not {want:?}", case["name"]));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Also a commit that brings nothing, or no rows, is over: a higher box limits the offset at once after it.
+#[test]
+fn a_commit_is_over_whatever_it_brought() {
+    for rows in [10, 0] {
+        let mut cfg = GpuiListConfig { item_count: 10, item_height: 50.0, ..Default::default() };
+        let mut list = GpuiVirtualListState::new_with_config(cfg, 40);
+        let _ = list.sync_config_with_viewport(cfg, 40, 150.0);
+        let _ = list.scroll_to(350.0, 150.0);
+        cfg.item_count = rows;
+        list.begin_commit(cfg.edges, 150.0);
+        let _ = list.sync_config_with_viewport(cfg, 40, 150.0);
+        assert!(list.commit.is_none(), "{rows} rows");
+        cfg.item_count = 10;
+        let _ = list.sync_config_with_viewport(cfg, 40, 200.0);
+        assert_eq!(list.scroll_offset, if rows == 0 { 0.0 } else { 300.0 }, "{rows} rows");
+    }
+}

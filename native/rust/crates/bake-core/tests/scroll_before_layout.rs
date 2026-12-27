@@ -8,7 +8,7 @@
 mod support;
 use bake_core::list_goal::Request;
 use bake_core::node::Node;
-use bake_core::style_keys::{StyleKey, UNIT_POINT};
+use bake_core::style_keys::{BAKE_LIST_FLAG_STICKY_BOTTOM, StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host::{HostCall, ListConfig, MockHostConfig, NativeHostConfig};
 use std::ptr::null_mut;
@@ -498,6 +498,48 @@ fn the_end_of_a_commit_is_the_one_that_the_host_will_have() {
 
 /// `scrollToIndex` is an attribute, and the host turns it into an offset. It is a wish like the others: one that comes
 /// after a `scrollTo` replaces it, and one that comes before is replaced.
+/// The scrolls of `commits.json`, with every other part of a commit. Heights that a row measures are the host's.
+#[test]
+fn a_scroll_in_a_commit_of_the_table_ends_where_it_says() {
+    let table: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../../docs/design/list-place/commits.json")).unwrap();
+    let all = table["cases"].as_array().unwrap();
+    let cases: Vec<_> = all.iter().filter(|case| !case["set"]["to"].is_null()).collect();
+    let cases: Vec<_> = cases.into_iter().filter(|case| case["set"]["measured"].is_null()).collect();
+    assert_eq!(cases.len(), 38, "SETUP");
+    let mut wrong = vec![];
+    for case in cases {
+        let set = &case["set"];
+        let part = |name: &str, before: f64| set[name].as_f64().unwrap_or(before);
+        let flags = |follows: bool| f64::from(if follows { BAKE_LIST_FLAG_STICKY_BOTTOM } else { 0 });
+        let at_end = case["atEnd"] == true;
+        unsafe {
+            let mut doc = mock_doc();
+            let list = list(&mut doc, 10);
+            let take = |doc: &mut Doc, [size, below, rows, height, flags]: [f64; 5]| {
+                let style = format!("width:200px;height:{size}px;flex-shrink:0;padding-bottom:{below}px");
+                doc.set_attr(list, "style", Some(&style));
+                doc.set_style(list, StyleKey::ListItemCount, rows, UNIT_POINT);
+                doc.set_style(list, StyleKey::ListItemHeight, height, UNIT_POINT);
+                doc.set_style(list, StyleKey::ListFlags, flags, UNIT_POINT);
+            };
+            take(&mut doc, [150., 60., 10., 50., flags(at_end)]);
+            doc.commit(W, H);
+            doc.set_list_content_size(list, 200., 560.);
+            let follows = at_end || set["follows"] == true;
+            let [size, below, rows] = [part("box", 150.), part("below", 60.), part("count", 10.)];
+            take(&mut doc, [size, below, rows, part("row", 50.), flags(follows)]);
+            doc.scroll_to(list, 0., part("to", 0.) as f32, false);
+            doc.commit(W, H);
+            let (got, want) = ((*list).scroll_y, case["offset"].as_f64().unwrap() as f32);
+            if got != want {
+                wrong.push(format!("{}: {got}, not {want}", case["name"]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn the_last_of_scroll_to_and_scroll_to_index_wins() {
     unsafe {

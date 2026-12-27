@@ -186,6 +186,8 @@ export function createTimelineLayout({
   let scrollY = 0;
   // Where the last render would stand if its rows did not end before that. The box that it brings can make place again.
   let beyondEnd = null;
+  // A render goes from its config over the heights of its rows to its box.
+  let isRendering = false;
   let isPinnedToBottom = isSticky;
   let initializedSticky = false;
   let lastCount = itemCount;
@@ -273,6 +275,7 @@ export function createTimelineLayout({
   function renderedBox(node, className, style) {
     const wanted = beyondEnd;
     beyondEnd = null;
+    isRendering = false;
     const changed = box.rendered(node, className, style);
     if (changed && wanted !== null) scrollY = wanted;
     return takeBox(changed);
@@ -354,6 +357,7 @@ export function createTimelineLayout({
     inverted: nextInverted,
     overscan: nextOverscan,
   }) {
+    isRendering = true;
     const sig = `${data.length}|${nextEst}|${Boolean(nextDynamic)}|${Boolean(nextSticky)}|${Boolean(nextAlign)}|${Boolean(nextInverted)}|${nextOverscan}`;
     // Idempotent guard for React StrictMode / concurrent re-renders with unchanged inputs.
     if (data === lastDataRef && sig === lastConfigSig) {
@@ -422,22 +426,22 @@ export function createTimelineLayout({
     return { scrollY, contentHeight: newContent, maxScroll: newMax };
   }
 
-  /** Whether the offset goes along with a new height of `row`, so that the rows in view stay. */
-  function pushesContent(row, isMeasured) {
+  /** Whether the offset goes along with a new height of `row` in a list at `from`, so that the rows in view stay. */
+  function pushesContent(row, isMeasured, from) {
     const top = rowTop(row);
     const bottom = top + rowHeight(row);
     // A row without a height at the edge where the list starts is not in view, unless the list is at its start.
     if (rowHeight(row) === 0) {
       if (isInverted || (isSticky && !holdsTop)) {
-        return bottom < scrollY + viewportHeight - EDGE || maxScroll() - scrollY <= 0.5;
+        return bottom < from + viewportHeight - EDGE || maxScroll() - from <= 0.5;
       }
-      return scrollY > 0 && top <= scrollY + EDGE;
+      return from > 0 && top <= from + EDGE;
     }
     // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
-    if (isInverted || (isSticky && !holdsTop)) return bottom <= scrollY + viewportHeight + EDGE;
+    if (isInverted || (isSticky && !holdsTop)) return bottom <= from + viewportHeight + EDGE;
     // The estimate of a row was never on the screen, so its first height moves nothing below it. A
     // row that grows later keeps its own top, where it is the first one in view.
-    return top < scrollY && !(isMeasured && bottom > scrollY + EDGE);
+    return top < from && !(isMeasured && bottom > from + EDGE);
   }
 
   /** Whether `row` still is the one with `key`. */
@@ -461,7 +465,8 @@ export function createTimelineLayout({
     if (!isDynamic || row < 0 || row >= itemCount || !(measuredHeight >= 0 && measuredHeight < Infinity)) {
       return { changed: false, scrollY, delta: 0 };
     }
-    const pushes = pushesContent(row, keyedHeights.has(key));
+    const from = beyondEnd ?? scrollY;
+    const pushes = pushesContent(row, keyedHeights.has(key), from);
     const wasEmpty = rowHeight(row) === 0;
     const delta = heights.setMeasured(row, measuredHeight);
     let askedAgain = false;
@@ -479,10 +484,10 @@ export function createTimelineLayout({
     const newMax = maxScroll();
     if (isSticky && isPinnedToBottom) {
       scrollY = newMax;
-    } else if (pushes) {
-      scrollY = Math.max(0, Math.min(newMax, scrollY + delta));
     } else {
-      scrollY = Math.max(0, Math.min(newMax, scrollY));
+      const target = pushes ? from + delta : from;
+      scrollY = Math.max(0, Math.min(newMax, target));
+      beyondEnd = isRendering && target > newMax ? target : null;
     }
     return { changed: true, scrollY, delta };
   }

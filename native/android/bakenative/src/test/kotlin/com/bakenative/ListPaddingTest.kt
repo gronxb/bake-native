@@ -8,6 +8,7 @@ import kotlin.math.max
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -253,6 +254,22 @@ class ListPaddingTest {
             list.currentScrollOffsetDp().second
         }
         assertEquals(List(5) { 400f }, offsets)
+    }
+
+    /** A part that fails does not leave the list waiting for the rest of its commit. */
+    @Test
+    fun aCommitThatFailsHalfwayIsOver() {
+        val list = list(named("padding"))
+        list.setListEdges(BakeListEdges(paddingBottom = 100f))
+        list.scrollToDp(0f, 420f)
+        list.queueListEdges(BakeListEdges(paddingBottom = 90f))
+        // Half of an edit of rows.
+        list.queueRows(BakeListRows(1, intArrayOf(10, 0), 8, 8))
+        assertThrows(IndexOutOfBoundsException::class.java) { list.flushPendingUpdates() }
+        assertFalse(list.metrics.inCommit)
+        list.applyFrameDeferred(40, 120, 240, 120 + 200)
+        list.flushPendingUpdates()
+        assertEquals(390f, list.currentScrollOffsetDp().second)
     }
 
     /** The list follows its end, also when a row goes and more padding than its height comes in one commit. */

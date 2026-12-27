@@ -1,7 +1,9 @@
 package com.bakenative
 
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.max
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -119,5 +121,42 @@ class BakeListPaddingTest {
             assertEquals(BakeListEdges(paddingTop = 1f, borderLeft = 2f), it.edges)
         }
         state.flush { assertFalse("only once", it.hasEdges) }
+    }
+
+    /** `docs/design/list-place/commits.json`: every part of a commit alone and in pairs. No part moves the list before the last. */
+    @Test
+    fun everyCommitOfTheTableEndsWhereItSays() {
+        val table = JSONObject(File("../../../docs/design/list-place/commits.json").readText()).getJSONArray("cases")
+        assertEquals("SETUP", 149, table.length())
+        val wrong = (0 until table.length()).map(table::getJSONObject).mapNotNull { case ->
+            val set = case.getJSONObject("set")
+            fun part(name: String, before: Int) = set.optInt(name, before).toFloat()
+            val atEnd = case.optBoolean("atEnd")
+            val kind = if (set.has("measured")) LIST_FLAG_DYNAMIC_HEIGHT else 0
+            val metrics = BakeListMetrics()
+            metrics.setFlags(if (atEnd) kind or LIST_FLAG_STICKY_BOTTOM else kind)
+            metrics.setScrollport(150f, 0f, 60f)
+            metrics.setConfig(10, 50f)
+            if (set.has("measured")) for (row in 0 until 10) metrics.recordMeasuredExtent(row, 50f)
+            if (!atEnd) metrics.onProgrammaticScroll(400f)
+            val from = metrics.currentScrollOffsetDp
+
+            val between = ArrayList<Float>()
+            metrics.openCommit(from)
+            metrics.setScrollport(part("box", 150), 0f, part("below", 60))
+            between += metrics.currentScrollOffsetDp
+            if (set.has("measured")) metrics.recordMeasuredExtent(8, part("measured", 50))
+            between += metrics.currentScrollOffsetDp
+            metrics.setFlags(if (atEnd || set.has("follows")) kind or LIST_FLAG_STICKY_BOTTOM else kind)
+            metrics.setConfig(set.optInt("count", 10), part("row", 50))
+            between += metrics.currentScrollOffsetDp
+            metrics.closeCommit()
+            if (set.has("to")) metrics.onProgrammaticScroll(part("to", 0))
+
+            val got = listOf(from, metrics.maxScrollDp(), metrics.currentScrollOffsetDp)
+            val want = listOf(if (atEnd) 410 else 400, case.getInt("end"), case.getInt("offset")).map(Int::toFloat)
+            if (got == want && between.all { it == from }) null else "${case.getString("name")}: $got by $between, not $want"
+        }
+        assertEquals(emptyList<String>(), wrong)
     }
 }
