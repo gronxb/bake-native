@@ -50,6 +50,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if lifted || (*node).is_chrome() {
             stats.host_calls += self.detach_view(node);
         }
+        self.end_overscroll(node);
         (*node).applied.place = PagePlace::ORIGIN;
         // The frame says "empty" from here on. The drawing does not: no ring equals this one, so a box that comes
         // back empty is drawn again.
@@ -253,6 +254,7 @@ impl<H: NativeHostConfig> Doc<H> {
             (*node).view = std::ptr::null_mut();
             self.page_box_changed(node, page_background::Change::Kind);
             (*node).applied = Applied::default();
+            self.end_overscroll(node);
             (*node).dirty |= DIRTY_INITIAL;
             dirty = (*node).dirty;
             recreated_view = true;

@@ -441,3 +441,15 @@ content lets the row shrink to its parent's 90px width and squeezes the label to
 
 Drop this change when upstream sizing preserves the 100px row and 60px label without it.
 Verify both the WPT layout suite and the Chromium layout differential before removal.
+
+## 21. A stretched flex item is never smaller than its padding and border
+
+In `src/compute/flexbox.rs`, `determine_used_cross_size` floors the cross size of a stretched item
+by its padding and border (CSS Sizing 3 §5.2). The item itself always got this size, but the
+container aligned it by the smaller one.
+
+**Why.** In a right-to-left column of 13px, a child with 11px of padding on each side stood at 0
+instead of -9px (Chromium 159.0.8154.6), so a scroll container had nothing to scroll.
+
+**Verification.** `bake-core` `tests/rtl_scroll_box.rs`,
+`a_stretched_child_that_does_not_fit_starts_at_the_start`.

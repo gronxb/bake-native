@@ -1,6 +1,6 @@
 //! After a layout the offset of a scroll view and of the page lies between 0 and content minus box (CSSOM View §4.5).
 //! Only a layout that changes this limit can move it, and only an offset that was inside before. One that
-//! was outside belongs to the overscroll of the host, which ends it by itself.
+//! was outside belongs to the overscroll of the host, which ends it by itself as long as its scroll view is on the screen.
 use super::*;
 use crate::node::start_of;
 
@@ -43,6 +43,20 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         self.move_scroll(node, to.0, to.1);
+    }
+
+    /// Call when the scroll view of `node` leaves the screen or the host releases it: nothing ends its overscroll then.
+    pub(super) unsafe fn end_overscroll(&mut self, node: *mut Node) {
+        let n = &*node;
+        let to = (n.scroll_x.clamp(0., n.scroll_limit.0.abs()), n.scroll_y.clamp(0., n.scroll_limit.1));
+        if to == (n.scroll_x, n.scroll_y) || n.effective_view_kind() == VIEW_KIND_LIST {
+            return;
+        }
+        if n.applied.view_kind == Some(VIEW_KIND_SCROLL) && !n.view.is_null() {
+            self.move_scroll(node, to.0, to.1);
+        } else {
+            self.set_scroll_offset(node, to.0, to.1);
+        }
     }
 
     /// Tells the host the range of a scroll view inside the page, unless it is as many device pixels as `known`.
