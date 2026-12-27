@@ -13,6 +13,18 @@ pub(super) struct RefreshWrite {
     on_refresh: bool,
 }
 
+/// A scroller that has one of the props, and the color that its view knows.
+pub(super) struct RefreshColor {
+    node: *mut Node,
+    argb: Option<u32>,
+}
+
+/// The spinner is drawn in the CSS `color` of the scroller. A hidden scroller draws none.
+unsafe fn color_of(node: *const Node) -> u32 {
+    let style = &(*node).computed.inherited;
+    if style.visibility == 1 { 0 } else { style.color }
+}
+
 unsafe fn is_on(node: *const Node, name: &str) -> bool {
     (*node).get_attr(name) == Some("true")
 }
@@ -41,20 +53,41 @@ impl DocCore {
 
     /// Call when a scroller got a new view, which knows nothing yet.
     pub(super) unsafe fn note_new_scroller(&mut self, node: *mut Node) {
+        self.refresh_colors.retain(|color| color.node != node);
         let (refreshing, on_refresh) = (is_on(node, REFRESHING), is_on(node, ON_REFRESH));
         if refreshing || on_refresh {
             self.note_refresh(node, refreshing, on_refresh);
         }
     }
 
+    /// Keeps `refresh_colors` to the scrollers that have a prop, after the writes of a commit.
+    unsafe fn list_refresh_colors(&mut self) {
+        for &RefreshWrite { node, .. } in &self.refresh_writes {
+            if !is_on(node, REFRESHING) && !is_on(node, ON_REFRESH) {
+                self.refresh_colors.retain(|color| color.node != node);
+            } else if !self.refresh_colors.iter().any(|color| color.node == node) {
+                self.refresh_colors.push(RefreshColor { node, argb: None });
+            }
+        }
+    }
+
     pub(super) fn forget_refresh(&mut self, node: *mut Node) {
         self.refresh_writes.retain(|write| write.node != node);
+        self.refresh_colors.retain(|color| color.node != node);
     }
 }
 
 impl<H: NativeHostConfig> Doc<H> {
     /// Call at the end of a commit. A scroller without a view hears it when it gets one.
     pub(super) unsafe fn tell_refresh(&mut self) {
+        self.core.list_refresh_colors();
+        for RefreshColor { node, argb } in &mut self.core.refresh_colors {
+            let now = Some(color_of(*node));
+            if now != *argb && !(**node).view.is_null() {
+                *argb = now;
+                self.host.set_refresh_color(H::view_from_raw((**node).view), color_of(*node));
+            }
+        }
         for RefreshWrite { node, refreshing, on_refresh } in self.core.refresh_writes.drain(..) {
             if (*node).view.is_null() {
                 continue;
