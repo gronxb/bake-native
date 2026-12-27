@@ -406,6 +406,16 @@ mod tests {
         }
     }
 
+    /// Chromium 159.0.8154.6 keeps the same letters in a box of 5 px.
+    #[test]
+    fn the_first_letter_stays_with_its_vowel_sign() {
+        for letter in ["கி", "กำ", "కి", "ಕಿ", "\u{11013}\u{1103A}"] {
+            let measure = |s: &str| 10.0 * s.chars().count() as f32;
+            let out = wrap_text_lines_styled(&letter.repeat(2), 5.0, 1, true, false, true, 0, measure);
+            assert_eq!(out, vec![(letter.to_owned(), true)]);
+        }
+    }
+
     /// The kept letters and the sign may be this much wider than the box here: `PROBE_SLACK`, 0.05 px. iOS allows 0.01 px
     /// and Android nothing on its grid of 1/64 px, so at 2/64 px too much only this host keeps the letter.
     #[test]
