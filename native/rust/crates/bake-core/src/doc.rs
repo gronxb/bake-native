@@ -229,7 +229,6 @@ pub struct DocCore {
     page_height: f32,
     scroll_wishes: Vec<scroll_wish::ScrollWish>,
     refresh_writes: Vec<refresh::RefreshWrite>,
-    unreported_scrolls: Vec<u64>,
     page_background: page_background::PageBackground,
     page_style: Option<page_style::PageStyle>,
     /// See `set_wraps_content`.
@@ -319,7 +318,6 @@ impl DocCore {
             page_height: f32::NAN,
             scroll_wishes: Vec::new(),
             refresh_writes: Vec::new(),
-            unreported_scrolls: Vec::new(),
             page_background: Default::default(),
             page_style: None,
             wraps_content: false,

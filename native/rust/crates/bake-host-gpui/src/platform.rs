@@ -3,11 +3,13 @@
 
 #[cfg(not(target_os = "windows"))]
 use std::io::Write;
-use std::process::Command;
 #[cfg(not(target_os = "windows"))]
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 use bake_jsi::JsiValue;
+
+mod open_link;
+pub use open_link::open_url;
 
 pub fn platform_os_name() -> &'static str {
     #[cfg(target_os = "macos")]
@@ -222,43 +224,6 @@ impl Clipboard {
             }
         }
         self.text.clone()
-    }
-}
-
-pub fn open_url(url: &str) -> Result<(), String> {
-    if !(url.starts_with("http://")
-        || url.starts_with("https://")
-        || url.starts_with("mailto:")
-        || url.starts_with("tel:"))
-    {
-        return Err(format!("unsupported URL scheme: {url}"));
-    }
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open")
-            .arg(url)
-            .status()
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        Command::new("xdg-open")
-            .arg(url)
-            .status()
-            .map_err(|e| e.to_string())?;
-        Ok(())
     }
 }
 

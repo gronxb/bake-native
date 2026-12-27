@@ -1,6 +1,7 @@
 //! Resolve the cascade and propagate inherited styles before syncing each box to Taffy.
 use super::presentation::{extract_svg_root_attr, parse_presentational_dim};
 use super::*;
+use crate::node::GeneratedKind;
 
 impl DocCore {
     #[allow(clippy::too_many_arguments)]
@@ -101,7 +102,7 @@ impl DocCore {
                     resolved
                 };
                 if let Some(css_ref) = css_arc.as_deref() {
-                    merge_css_and_inline(
+                    let mut style = merge_css_and_inline(
                         (*node).kind,
                         css_ref,
                         &(*node).style,
@@ -110,7 +111,13 @@ impl DocCore {
                         eff_h,
                         eff_root_font_size,
                         self.dpr,
-                    )
+                    );
+                    // A pseudo-element borrows a host tag for drawing. Its flex direction
+                    // comes from CSS (initially row), including after a rule is removed.
+                    if matches!((*node).generated, Some(GeneratedKind::Before | GeneratedKind::After)) {
+                        style.flex_direction = crate::css_bridge::flex_direction_code(css_ref);
+                    }
+                    style
                 } else {
                     StyleComputed::resolve_with_dpr(
                         (*node).kind,

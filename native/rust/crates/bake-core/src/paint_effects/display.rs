@@ -206,13 +206,7 @@ impl BoxPaint {
         parent.child(self.fill, opacity, non_solid)
     }
 
-    pub fn apply_effects(&self, effects: &mut bake_css::Rare<bake_css::EffectsStyle>, blur: f32) {
-        if blur > 0. && effects.filter.is_empty() {
-            effects
-                .write()
-                .filter
-                .push(bake_css::CssFilterOp::Blur(blur.into()));
-        }
+    pub fn apply_effects(&self, effects: &mut bake_css::Rare<bake_css::EffectsStyle>) {
         if self.inset && effects.box_shadow.is_empty() {
             let [alpha, r, g, b] = self.shadow_color.to_be_bytes().map(|v| f64::from(v) / 255.);
             effects.write().box_shadow.push(bake_css::CssShadow {
