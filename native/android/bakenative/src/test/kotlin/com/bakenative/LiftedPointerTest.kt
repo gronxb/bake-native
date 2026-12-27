@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.app.Activity
+import android.os.Looper
 import android.view.MotionEvent
 import android.widget.FrameLayout
 import org.junit.Assert.assertEquals
@@ -10,6 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** What Android sends across the native boundary. The core and device tests check the final DOM recipient. */
@@ -23,10 +25,12 @@ class LiftedPointerTest {
     private val badge = BakeView(activity)
     private val events = mutableListOf<String>()
     private val presses = mutableListOf<Double>()
+    private var onDown: () -> Unit = {}
     private var onUp: () -> Unit = {}
     private val host = createPointerTestHost(activity) { node, type, payload, _ ->
         events += "$node $type"
         if (type == "press") presses += payload
+        if (type == "pointerdown") onDown()
         if (type == "pointerup") onUp()
     }
     private val relay = HANDLER_PRESS or HOST_PRESS_RELAY
@@ -46,8 +50,13 @@ class LiftedPointerTest {
         assertFalse(badge.isClickable)
     }
 
-    private fun send(action: Int, x: Float = 59f) {
-        val event = MotionEvent.obtain(100L, 100L + action, action, card.left + x, card.top + 20f, 0)
+    private fun send(action: Int, x: Float = 59f, start: Long = 100L) {
+        val time = when (action) {
+            MotionEvent.ACTION_DOWN -> start
+            MotionEvent.ACTION_MOVE -> start + 10
+            else -> start + 20
+        }
+        val event = MotionEvent.obtain(start, time, action, card.left + x, card.top + 20f, 0)
         try { page.dispatchTouchEvent(event) } finally { event.recycle() }
     }
 
@@ -88,6 +97,71 @@ class LiftedPointerTest {
     @Test fun aPointerChildKeepsTheBorrowedTapAcrossTheBadgeEdge() = checkChildTap(61f)
 
     @Test fun aPointerChildKeepsTheBorrowedTapInsideTheBadge() = checkChildTap(59f)
+
+    private fun changeDuringHold(endX: Float) {
+        mountPointerChild()
+        onUp = {}
+        send(MotionEvent.ACTION_DOWN)
+        host.setHandlers(badge, 3L, HANDLER_PRESS)
+        send(MotionEvent.ACTION_UP, endX)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("4 pointerdown", "4 pointerup", "3 press"), events)
+        assertEquals(listOf(-101.0), presses)
+    }
+
+    @Test fun addingAClickDuringTheHoldKeepsTheRelayAcrossTheEdge() = changeDuringHold(61f)
+
+    @Test fun addingAClickDuringTheHoldKeepsTheRelayInside() = changeDuringHold(59f)
+
+    @Test fun aClickAddedInPointerDownAppliesToTheNextTouch() {
+        mountPointerChild()
+        onUp = {}
+        onDown = { host.setHandlers(badge, 3L, HANDLER_PRESS) }
+        send(MotionEvent.ACTION_DOWN)
+        send(MotionEvent.ACTION_MOVE, 58f)
+        assertFalse("the relay has no native pressed look", badge.isPressed)
+        send(MotionEvent.ACTION_UP)
+        onDown = {}
+        send(MotionEvent.ACTION_DOWN, start = 200L)
+        send(MotionEvent.ACTION_UP, start = 200L)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(-101.0, 0.0), presses)
+    }
+
+    @Test fun cancellingTheBorrowedTouchLeavesTheNextClickToTheBadge() {
+        mountPointerChild()
+        onUp = {}
+        send(MotionEvent.ACTION_DOWN)
+        host.setHandlers(badge, 3L, HANDLER_PRESS)
+        send(MotionEvent.ACTION_CANCEL)
+        assertFalse(badge.isPressed)
+        send(MotionEvent.ACTION_DOWN, start = 200L)
+        send(MotionEvent.ACTION_UP, start = 200L)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("4 pointerdown", "4 pointercancel", "4 pointerdown", "4 pointerup", "3 press"), events)
+        assertEquals(listOf(0.0), presses)
+    }
+
+    @Test fun replacingTheBindingDuringTheHoldDropsTheTap() {
+        mountPointerChild()
+        onUp = {}
+        send(MotionEvent.ACTION_DOWN)
+        host.setHandlers(badge, 3L, 0)
+        host.setHandlers(badge, 3L, HANDLER_PRESS)
+        send(MotionEvent.ACTION_UP)
+        assertEquals(listOf("4 pointerdown", "4 pointerup"), events)
+    }
+
+    @Test fun aDirectRelayKeepsItsTouchWhenItBecomesClickableDuringTheHold() {
+        mount(relay or HANDLER_POINTER)
+        send(MotionEvent.ACTION_DOWN)
+        host.setHandlers(badge, 3L, HANDLER_PRESS or HANDLER_POINTER)
+        send(MotionEvent.ACTION_MOVE, 58f)
+        assertFalse(badge.isPressed)
+        send(MotionEvent.ACTION_UP)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(-101.0), presses)
+    }
 
     @Test fun aPointerChildCannotGiveTheTapToAReplacementBinding() {
         mountPointerChild()
