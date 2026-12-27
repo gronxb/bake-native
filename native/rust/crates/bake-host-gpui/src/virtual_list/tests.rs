@@ -1,5 +1,6 @@
 use super::*;
 use bake_core::list_place::{RowEdit, row_that_stays};
+use bake_core::style_keys::BAKE_LIST_FLAG_DYNAMIC_HEIGHT;
 
 #[test]
 fn dynamic_height_update_above_viewport_preserves_scroll_anchor() {

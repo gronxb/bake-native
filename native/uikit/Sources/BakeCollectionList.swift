@@ -491,6 +491,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     } else if appScroll.goal != nil || abs(target - current) > 0.01 {
       moveContentOffset(by: target - current)
     }
+    // Until then the cells are those of the old edges, which can be more than there is room for.
+    slotNeed.waitsForLayout = true
     setNeedsLayout()
   }
 
