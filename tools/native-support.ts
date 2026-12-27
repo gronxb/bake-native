@@ -420,12 +420,12 @@ export function supportMarkdown(css) {
         [
           'getComputedStyle(element)',
           [...s.element.computedStyle, "getPropertyValue('--name')"].map(code).join(', ') +
-            '. On native targets, a listed property that the build refuses in CSS, such as `containerType`, reads as an empty string',
+            '. `env()` is resolved. On native targets, a listed property that the build refuses in CSS, such as `containerType`, reads as an empty string',
         ],
       ],
     ),
     '',
-    'Computed styles resolve `env()`. Unsupported properties and events fail at build time for literal names. At runtime an unsupported event throws `E_UNSUPPORTED`, and an unsupported property reads as an empty string.',
+    'The build rejects unsupported literal property and event names. At runtime, such events throw `E_UNSUPPORTED`; such properties read as empty.',
     '',
     'A built-in `View` gives you a `ViewRef` with `setTransform(transform)` and `setOpacity(0…1)`. See [Move a view without a render](/docs/concepts/one-engine#move-a-view-without-a-render).',
     '',

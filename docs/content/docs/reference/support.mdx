@@ -480,11 +480,11 @@ Read [element handles](/docs/guides/styling-and-controls#element-apis) synchrono
     ["Scrolling","scrollLeft, scrollTop, scrollWidth, scrollHeight"],
     ["Focus","focus(), blur(), contains(), document.activeElement"],
     ["addEventListener / removeEventListener (capture, once)","`click`, `change`, `pointerdown`, `pointerup`, `pointermove`, `pointercancel`, `pointerover`, `pointerout`, `pointerenter`, `pointerleave`, `keydown`, `keyup`, `beforeinput`, `focus`, `blur`, `focusin`, `focusout`, `wheel`, `close`, `animationend`, `transitionend`"],
-    ["getComputedStyle(element)","`display`, `position`, `visibility`, `opacity`, `overflow`, `overflowX`, `overflowY`, `pointerEvents`, `zIndex`, `transform`, `animationName`, `animationDuration`, `animationDelay`, `animationIterationCount`, `animationFillMode`, `animationDirection`, `transitionProperty`, `transitionDuration`, `transitionDelay`, `width`, `height`, `boxSizing`, `direction`, `borderTopWidth`, `borderRightWidth`, `borderBottomWidth`, `borderLeftWidth`, `paddingTop`, `paddingRight`, `paddingBottom`, `paddingLeft`, `translate`, `scale`, `rotate`, `perspective`, `containerType`, `backdropFilter`, `willChange`, `contain`, `getPropertyValue('--name')`. On native targets, a listed property that the build refuses in CSS, such as `containerType`, reads as an empty string"],
+    ["getComputedStyle(element)","`display`, `position`, `visibility`, `opacity`, `overflow`, `overflowX`, `overflowY`, `pointerEvents`, `zIndex`, `transform`, `animationName`, `animationDuration`, `animationDelay`, `animationIterationCount`, `animationFillMode`, `animationDirection`, `transitionProperty`, `transitionDuration`, `transitionDelay`, `width`, `height`, `boxSizing`, `direction`, `borderTopWidth`, `borderRightWidth`, `borderBottomWidth`, `borderLeftWidth`, `paddingTop`, `paddingRight`, `paddingBottom`, `paddingLeft`, `translate`, `scale`, `rotate`, `perspective`, `containerType`, `backdropFilter`, `willChange`, `contain`, `getPropertyValue('--name')`. `env()` is resolved. On native targets, a listed property that the build refuses in CSS, such as `containerType`, reads as an empty string"],
   ]}
 />
 
-Computed styles resolve `env()`. Unsupported properties and events fail at build time for literal names. At runtime an unsupported event throws `E_UNSUPPORTED`, and an unsupported property reads as an empty string.
+The build rejects unsupported literal property and event names. At runtime, such events throw `E_UNSUPPORTED`; such properties read as empty.
 
 A built-in `View` gives you a `ViewRef` with `setTransform(transform)` and `setOpacity(0…1)`. See [Move a view without a render](/docs/concepts/one-engine#move-a-view-without-a-render).
 
