@@ -16,6 +16,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -53,13 +54,14 @@ class TabBarWindowColorTest {
             BakeNativeRootView.skipNativeInitForTest = false
         }
         root.nativeHandle = 1L
-        ShadowRootWithModal.pageBackground = Color.WHITE
+        ShadowRootWithModal.pageBackground = 0
         host.addView(root)
         val at = IntArray(2).also { host.getLocationInWindow(it) }
         root.layout(-at[0], -at[1], decor.width - at[0], decor.height - at[1])
         assertTrue("setup: full window", root.width > 0 && root.height > 0)
         root.windowSafeBottomPx = 63
         root.syncsHostWindowChrome = true
+        ShadowRootWithModal.pageBackground = Color.WHITE
     }
 
     @After
@@ -83,6 +85,17 @@ class TabBarWindowColorTest {
         assertEquals("$stage status", page, window.statusBarColor)
         assertEquals("$stage page", page, (decor.background as ColorDrawable).color)
         assertEquals("$stage icons", icons, BakeBarIcons.of(window))
+    }
+
+    @Test
+    fun aTabBarBeforeTheFirstPageLeavesTheWindowAlone() {
+        ShadowRootWithModal.pageBackground = 0
+        val tab = bar()
+        root.onAfterNativeMutation()
+        assertSame(tab, root.pinnedTabBar)
+        assertEquals(Color.RED, window.statusBarColor)
+        assertEquals(Color.BLUE, window.navigationBarColor)
+        assertEquals(BakeBarIcons.WHITE, BakeBarIcons.of(window))
     }
 
     @Test
