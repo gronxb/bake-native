@@ -138,6 +138,7 @@ final class BakePageController: UIViewController {
 
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
+    BakeSwipeLog.line("page \(ObjectIdentifier(self).hashValue) comes")
     view.accessibilityElementsHidden = false
     root?.readHostBarAgain()
     syncHeader()
@@ -206,6 +207,8 @@ final class BakePageController: UIViewController {
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
+    BakeSwipeLog.line("page \(ObjectIdentifier(self).hashValue) is there \(navigationController?.isNavigationBarHidden == true ? "without" : "with") a bar")
+    BakeFingerLog.watch(navigationController)
     view.accessibilityElementsHidden = false
     pendingReplaceAnimator = nil
     syncTabBarOwnership()
