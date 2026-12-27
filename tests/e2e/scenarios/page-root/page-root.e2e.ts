@@ -42,11 +42,9 @@ for (const id of ['page-root', 'page-root-react'] as const) {
           await browser.mouse.move(100, 300);
           await browser.mouse.wheel(0, down ? 200 : -2000);
         } else if (isMobile(platform)) {
-          const [low, high] = [
-            { x: '50%', y: '65%' },
-            { x: '50%', y: '40%' },
-          ] as const;
-          await screen.swipe({ from: down ? low : high, to: down ? high : low, duration: 900 });
+          // The way back is longer than the way there: the start of the page has to stop it, not the finger.
+          const [from, to] = down ? (['65%', '40%'] as const) : (['30%', '75%'] as const);
+          await screen.swipe({ from: { x: '50%', y: from }, to: { x: '50%', y: to }, duration: 900 });
         } else await screen.swipe({ direction: down ? 'down' : 'up' });
         // Four equal reads: the movement can start late.
         return cssBox(await atRest(screen.getByTestId('middle'), 8000, 4), scale).y;
@@ -54,10 +52,12 @@ for (const id of ['page-root', 'page-root-react'] as const) {
       near(await scroll(true), middle.y, 'top of the middle, with a page that has nothing below the window');
       await screen.getByRole('button', 'Footer').tap();
       await expect(pressed).toHaveText('pressed 2');
-      expect(await scroll(true), 'top of the middle, scrolled towards the end of the long text').toBeLessThan(
-        middle.y - 50,
-      );
-      near(await scroll(false), middle.y, 'top of the middle, scrolled back');
+      const there = await scroll(true);
+      const back = await scroll(false);
+      const top = (await box('header')).y;
+      console.log(`${id}: middle ${middle.y} -> ${there} -> ${back}, header ${header.y} -> ${top}`);
+      expect(there, 'top of the middle, scrolled towards the end of the long text').toBeLessThan(middle.y - 50);
+      near(back, middle.y, 'top of the middle, scrolled back');
       await screen.getByRole('button', 'Footer').tap();
       await expect(pressed).toHaveText('pressed 3');
       near(await scroll(true), middle.y, 'top of the middle, with the short text again');

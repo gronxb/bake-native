@@ -295,6 +295,9 @@ enum E2E {
   /// Allow landscape rotation (`-BakeE2ERotates YES`).
   static var rotates: Bool { boolFlag(["BakeE2ERotates"]) }
 
+  /// Show the opened screen as the window's own controller, without a navigation controller (`-BakeE2EPlainHost 1`).
+  static var plainHost: Bool { boolFlag(["BakeE2EPlainHost"]) }
+
   /// Optional video source prop for `video` (`-BakeVideoSrc <src>`).
   static var videoSrc: String? { argValue(["BakeVideoSrc"]) }
 

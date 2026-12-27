@@ -181,6 +181,16 @@ pub unsafe extern "C" fn bake_jsi_core_font_scale(ctx: Ctx) -> f32 {
     ctx.cast::<DocCore>().as_ref().map_or(1., |d| d.font_scale)
 }
 
+/// `Call` of `bake_jsi_c.cpp` asks before every entry into JavaScript. Debug and test builds only.
+#[cfg(debug_assertions)]
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_jsi_core_check_entry(ctx: Ctx) {
+    assert!(
+        !bake_core::doc::is_committing(ctx.cast_const().cast()),
+        "JavaScript was entered while its document commits. The host has to hold the event back until the commit returns."
+    );
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_create(ctx: Ctx, kind: u8) -> *mut Node {
     let (Some(doc), Some(tag)) = (ctx.cast::<DocCore>().as_mut(), Tag::from_u32(kind.into()))
@@ -607,6 +617,7 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
         return;
     }
     match action {
+        0 if flag != 0 => _ = doc.give_focus_back(node),
         0 => _ = doc.focus_node_from_script(node),
         1 if doc.input.focused == node => _ = doc.focus_node(null_mut(), false),
         2 => doc.focus_reported(node, flag != 0),
