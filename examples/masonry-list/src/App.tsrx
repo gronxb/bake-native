@@ -1,5 +1,5 @@
 import { useRef, useState } from 'octane';
-import { MasonryList, Pressable, Text, View } from '@bake-native/octane';
+import { List, Pressable, Text, View } from '@bake-native/octane';
 import { columnsForWidth, createCard, initialCards } from './photos.js';
 import './styles.css';
 
@@ -110,11 +110,11 @@ export default function App() @{
       </View>
     </View>
     <View class="masonry-edge" testID="masonry-edge" />
-    <MasonryList
+    <List
       ref={listRef}
       data={cards}
+      layout="masonry"
       numColumns={columns}
-      columnWrapperStyle={{ gap: 10 }}
       estimatedItemHeight={200}
       keyExtractor={(item) => item.id}
       style={{ flex: 1 }}

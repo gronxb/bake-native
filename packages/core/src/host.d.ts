@@ -299,13 +299,12 @@ export declare const STICKY_BOTTOM_THRESHOLD: number;
 export declare const SHARED_LIST_PROPS: readonly string[];
 export declare const OCTANE_EXTRA_LIST_PROPS: readonly string[];
 export declare const requiredListProps: readonly string[];
-export declare function resolveListColumns(props: { masonry?: boolean; numColumns?: number }): number;
-export declare function resolveListGaps(props: {
-  gap?: number;
-  columnGap?: number;
-  rowGap?: number;
-  columnWrapperStyle?: { gap?: number; columnGap?: number; rowGap?: number };
-}): { columnGap: number; rowGap: number };
+export declare function isMasonryLayout(props: { layout?: 'list' | 'masonry' }): boolean;
+export declare function resolveListColumns(props: { layout?: 'list' | 'masonry'; numColumns?: number }): number;
+export declare function resolveListGaps(
+  style: unknown,
+  computedStyle?: { columnGap?: string; rowGap?: string } | null,
+): { columnGap: number; rowGap: number };
 export declare function decodeListColumns(flags: number): number;
 export declare function isMasonryListFlags(flags: number): boolean;
 export declare function encodeListFlags(props: {
@@ -313,7 +312,7 @@ export declare function encodeListFlags(props: {
   stickyToBottom?: boolean;
   alignToEnd?: boolean;
   inverted?: boolean;
-  masonry?: boolean;
+  layout?: 'list' | 'masonry';
   numColumns?: number;
 }): number;
 /** Pull to refresh in a browser. `commit(run)` calls `run` and commits every update that it made before it returns. */

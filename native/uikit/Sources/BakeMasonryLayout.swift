@@ -1,9 +1,39 @@
+import CBakeNativeRust
 import CoreGraphics
 import Foundation
 
-/// Pure shortest-column masonry layout engine for `BakeListMetrics` (UIKit).
-/// Pinned to the exact same placement, gap, and scroll-anchor invariants as Web JS, GPUI Rust, and Android Kotlin.
+/// Thin Swift wrapper over `bake_core::list_masonry::MasonryLayout` (`bake_native_masonry_*`).
+/// All shortest-column placement, column locking, gap math, and scroll anchoring live once in Rust `bake-core`.
 internal struct BakeMasonryLayout: Sendable {
+  private final class Storage: @unchecked Sendable {
+    let raw: OpaquePointer
+    var scratchIndices: [Int32] = Array(repeating: 0, count: 64)
+    var scratchFrames: [Float] = Array(repeating: 0, count: 256)
+
+    init(
+      count: Int,
+      defaultExtent: Float,
+      dynamic: Bool,
+      numColumns: Int,
+      columnGap: Float,
+      rowGap: Float
+    ) {
+      self.raw = bake_native_masonry_new(
+        UInt32(max(0, count)),
+        defaultExtent,
+        dynamic,
+        UInt32(max(1, min(64, numColumns))),
+        columnGap,
+        rowGap
+      )!
+    }
+
+    deinit {
+      bake_native_masonry_free(raw)
+    }
+  }
+
+  private let storage: Storage
   private(set) var itemCount: Int
   private(set) var defaultExtent: Double
   private(set) var dynamic: Bool
@@ -11,15 +41,9 @@ internal struct BakeMasonryLayout: Sendable {
   private(set) var columnGap: Double
   private(set) var rowGap: Double
 
-  private var heights: [Double]
-  private var measured: [Bool]
-  private var assignedCol: [Int]
-  private var itemCol: [Int]
-  private var itemTop: [Double]
-  private var colEnd: [Double]
-  private var colNextY: [Double]
-  private var columnItems: [[Int]]
-  private(set) var totalExtent: CGFloat = 0
+  var totalExtent: CGFloat {
+    CGFloat(bake_native_masonry_total_height(storage.raw))
+  }
 
   init(
     count: Int = 0,
@@ -32,257 +56,164 @@ internal struct BakeMasonryLayout: Sendable {
     let n = max(0, count)
     let dh = max(1.0, Double(defaultExtent))
     let cols = max(1, min(64, numColumns))
+    let cg = max(0.0, Double(columnGap))
+    let rg = max(0.0, Double(rowGap))
     self.itemCount = n
     self.defaultExtent = dh
     self.dynamic = dynamic
     self.numColumns = cols
-    self.columnGap = max(0.0, Double(columnGap))
-    self.rowGap = max(0.0, Double(rowGap))
-    self.heights = Array(repeating: dh, count: n)
-    self.measured = Array(repeating: false, count: n)
-    self.assignedCol = Array(repeating: -1, count: n)
-    self.itemCol = Array(repeating: 0, count: n)
-    self.itemTop = Array(repeating: 0.0, count: n)
-    self.colEnd = Array(repeating: 0.0, count: cols)
-    self.colNextY = Array(repeating: 0.0, count: cols)
-    self.columnItems = Array(repeating: [], count: cols)
-    recomputeAll()
+    self.columnGap = cg
+    self.rowGap = rg
+    self.storage = Storage(
+      count: n,
+      defaultExtent: Float(dh),
+      dynamic: dynamic,
+      numColumns: cols,
+      columnGap: Float(cg),
+      rowGap: Float(rg)
+    )
   }
 
   func columnWidth(viewportWidth: CGFloat) -> CGFloat {
-    let vw = max(0.0, Double(viewportWidth))
-    if numColumns <= 1 { return CGFloat(vw) }
-    return CGFloat(max(0.0, (vw - Double(numColumns - 1) * columnGap) / Double(numColumns)))
-  }
-
-  func columnLeft(_ col: Int, viewportWidth: CGFloat) -> CGFloat {
-    if numColumns <= 1 || col <= 0 { return 0 }
-    return CGFloat(col) * (columnWidth(viewportWidth: viewportWidth) + CGFloat(columnGap))
-  }
-
-  func itemColumn(at row: Int) -> Int {
-    guard row >= 0 && row < itemCount else { return 0 }
-    return itemCol[row]
-  }
-
-  func itemLeft(at row: Int, viewportWidth: CGFloat) -> CGFloat {
-    columnLeft(itemColumn(at: row), viewportWidth: viewportWidth)
+    CGFloat(bake_native_masonry_column_width(storage.raw, Float(max(0, viewportWidth))))
   }
 
   func itemTop(at row: Int) -> CGFloat {
-    guard row >= 0 && row < itemCount else { return 0 }
-    return CGFloat(itemTop[row])
+    var y: Float = 0
+    bake_native_masonry_item_frame(storage.raw, UInt32(max(0, row)), 0, nil, &y, nil, nil)
+    return CGFloat(y)
   }
 
   func itemExtent(at row: Int) -> CGFloat {
-    guard row >= 0 && row < itemCount else { return CGFloat(defaultExtent) }
-    return CGFloat(heights[row])
+    var h: Float = 0
+    bake_native_masonry_item_frame(storage.raw, UInt32(max(0, row)), 0, nil, nil, nil, &h)
+    return CGFloat(h)
   }
 
   func isMeasured(_ row: Int) -> Bool {
-    guard dynamic else { return true }
-    return row >= 0 && row < itemCount && measured[row]
+    guard row >= 0 && row < itemCount else { return false }
+    return bake_native_masonry_is_measured(storage.raw, UInt32(row))
   }
 
   func itemFrame(at row: Int, viewportWidth: CGFloat) -> CGRect {
-    let w = max(1, columnWidth(viewportWidth: viewportWidth))
-    return CGRect(x: itemLeft(at: row, viewportWidth: viewportWidth), y: itemTop(at: row), width: w, height: itemExtent(at: row))
+    var x: Float = 0
+    var y: Float = 0
+    var w: Float = 0
+    var h: Float = 0
+    bake_native_masonry_item_frame(storage.raw, UInt32(max(0, row)), Float(max(0, viewportWidth)), &x, &y, &w, &h)
+    return CGRect(x: CGFloat(x), y: CGFloat(y), width: max(1, CGFloat(w)), height: CGFloat(h))
   }
 
   func itemOrigin(at row: Int, viewportWidth: CGFloat) -> CGPoint {
-    CGPoint(x: itemLeft(at: row, viewportWidth: viewportWidth), y: itemTop(at: row))
-  }
-
-  private func pickShortestColumn() -> Int {
-    var best = 0
-    var bestY = colEnd[0]
-    for c in 1..<numColumns where colEnd[c] < bestY - 1e-4 {
-      bestY = colEnd[c]
-      best = c
-    }
-    return best
-  }
-
-  private mutating func placeItem(_ i: Int) {
-    let assigned = assignedCol[i]
-    let c = (assigned >= 0 && assigned < numColumns) ? assigned : pickShortestColumn()
-    let h = heights[i]
-    let top = h > 0 ? colNextY[c] : colEnd[c]
-    itemCol[i] = c
-    itemTop[i] = top
-    columnItems[c].append(i)
-    if h > 0 {
-      let bottom = top + h
-      colEnd[c] = bottom
-      colNextY[c] = bottom + rowGap
-      if CGFloat(bottom) > totalExtent {
-        totalExtent = CGFloat(bottom)
-      }
-    }
-  }
-
-  private mutating func recomputeAll() {
-    colEnd = Array(repeating: 0.0, count: numColumns)
-    colNextY = Array(repeating: 0.0, count: numColumns)
-    columnItems = Array(repeating: [], count: numColumns)
-    totalExtent = 0
-    for i in 0..<itemCount {
-      placeItem(i)
-    }
-  }
-
-  private func firstInColumn(_ list: [Int], minY: Double) -> Int {
-    var lo = 0
-    var hi = list.count
-    while lo < hi {
-      let mid = (lo + hi) / 2
-      let idx = list[mid]
-      if itemTop[idx] + heights[idx] <= minY {
-        lo = mid + 1
-      } else {
-        hi = mid
-      }
-    }
-    return lo
+    var x: Float = 0
+    var y: Float = 0
+    bake_native_masonry_item_frame(storage.raw, UInt32(max(0, row)), Float(max(0, viewportWidth)), &x, &y, nil, nil)
+    return CGPoint(x: CGFloat(x), y: CGFloat(y))
   }
 
   func items(in minY: CGFloat, maxY: CGFloat) -> [Int] {
-    guard itemCount > 0 && maxY >= minY else { return [] }
-    let loY = Double(minY)
-    let hiY = Double(maxY)
-    var out: [Int] = []
-    for c in 0..<numColumns {
-      let list = columnItems[c]
-      var pos = firstInColumn(list, minY: loY)
-      while pos < list.count {
-        let idx = list[pos]
-        if itemTop[idx] >= hiY && heights[idx] > 0 { break }
-        if itemTop[idx] > hiY { break }
-        out.append(idx)
-        pos += 1
+    guard itemCount > 0, maxY >= minY else { return [] }
+    let raw = storage.raw
+    var cap = storage.scratchIndices.count
+    var total = storage.scratchIndices.withUnsafeMutableBufferPointer { buf in
+      bake_native_masonry_items_in_band(raw, Float(minY), Float(maxY), 0, buf.baseAddress, nil, cap)
+    }
+    if total > cap {
+      cap = total
+      storage.scratchIndices = Array(repeating: 0, count: cap)
+      total = storage.scratchIndices.withUnsafeMutableBufferPointer { buf in
+        bake_native_masonry_items_in_band(raw, Float(minY), Float(maxY), 0, buf.baseAddress, nil, cap)
       }
     }
-    out.sort()
+    guard total > 0 else { return [] }
+    var out: [Int] = []
+    out.reserveCapacity(total)
+    for i in 0..<total {
+      out.append(Int(storage.scratchIndices[i]))
+    }
     return out
   }
 
-  func topVisibleAnchor(scrollY: CGFloat, viewportHeight: CGFloat, edge: CGFloat) -> Int? {
-    guard itemCount > 0 && viewportHeight > 0 else { return nil }
-    let sy = Double(scrollY)
-    let vh = Double(viewportHeight)
-    let e = Double(edge)
-    var best: Int?
-    var bestTop = Double.infinity
-    for c in 0..<numColumns {
-      let list = columnItems[c]
-      let pos = firstInColumn(list, minY: sy + e)
-      if pos < list.count {
-        let idx = list[pos]
-        let t = itemTop[idx]
-        if t < sy + vh && (t < bestTop - 0.5 || (abs(t - bestTop) <= 0.5 && (best == nil || idx < best!))) {
-          bestTop = t
-          best = idx
-        }
+  func forEachItem(in minY: CGFloat, maxY: CGFloat, _ body: (Int) -> Void) {
+    guard itemCount > 0, maxY >= minY else { return }
+    let raw = storage.raw
+    var cap = storage.scratchIndices.count
+    var total = storage.scratchIndices.withUnsafeMutableBufferPointer { buf in
+      bake_native_masonry_items_in_band(raw, Float(minY), Float(maxY), 0, buf.baseAddress, nil, cap)
+    }
+    if total > cap {
+      cap = total
+      storage.scratchIndices = Array(repeating: 0, count: cap)
+      total = storage.scratchIndices.withUnsafeMutableBufferPointer { buf in
+        bake_native_masonry_items_in_band(raw, Float(minY), Float(maxY), 0, buf.baseAddress, nil, cap)
       }
     }
-    return best
+    for i in 0..<total {
+      body(Int(storage.scratchIndices[i]))
+    }
   }
 
   mutating func syncConfig(
-    count nextCount: Int,
-    defaultExtent nextDefault: CGFloat,
-    dynamic nextDynamic: Bool,
-    numColumns nextCols: Int,
-    columnGap nextColGap: CGFloat,
-    rowGap nextRowGap: CGFloat,
+    count: Int,
+    defaultExtent: CGFloat,
+    dynamic: Bool,
+    numColumns: Int,
+    columnGap: CGFloat,
+    rowGap: CGFloat,
     scrollY: CGFloat,
     viewportHeight: CGFloat,
     edge: CGFloat
   ) -> CGFloat {
-    let n = max(0, nextCount)
-    let dh = max(1.0, Double(nextDefault))
-    let cols = max(1, min(64, nextCols))
-    let cg = max(0.0, Double(nextColGap))
-    let rg = max(0.0, Double(nextRowGap))
-
-    let columnsChanged = cols != numColumns
-    let gapChanged = abs(cg - columnGap) > 0.01 || abs(rg - rowGap) > 0.01
-    let estChanged = abs(dh - defaultExtent) > 0.01 || nextDynamic != dynamic
-
-    let anchor: (Int, Double)? = if scrollY > 0 && (columnsChanged || gapChanged),
-      let idx = topVisibleAnchor(scrollY: scrollY, viewportHeight: viewportHeight, edge: edge)
-    {
-      (idx, itemTop[idx] - Double(scrollY))
-    } else {
-      nil
-    }
-
-    let oldCount = itemCount
-    numColumns = cols
-    columnGap = cg
-    rowGap = rg
-    defaultExtent = dh
-    dynamic = nextDynamic
-    itemCount = n
-
-    if !columnsChanged && !gapChanged && !estChanged && n >= oldCount {
-      if n > oldCount {
-        heights.append(contentsOf: repeatElement(dh, count: n - oldCount))
-        measured.append(contentsOf: repeatElement(false, count: n - oldCount))
-        assignedCol.append(contentsOf: repeatElement(-1, count: n - oldCount))
-        itemCol.append(contentsOf: repeatElement(0, count: n - oldCount))
-        itemTop.append(contentsOf: repeatElement(0.0, count: n - oldCount))
-        for i in oldCount..<n {
-          placeItem(i)
-        }
-      }
-    } else if !columnsChanged && !estChanged && n < oldCount {
-      heights.removeLast(oldCount - n)
-      measured.removeLast(oldCount - n)
-      assignedCol.removeLast(oldCount - n)
-      itemCol.removeLast(oldCount - n)
-      itemTop.removeLast(oldCount - n)
-      recomputeAll()
-    } else if !columnsChanged && !estChanged && gapChanged {
-      recomputeAll()
-    } else {
-      heights = Array(repeating: dh, count: n)
-      measured = Array(repeating: false, count: n)
-      assignedCol = Array(repeating: -1, count: n)
-      itemCol = Array(repeating: 0, count: n)
-      itemTop = Array(repeating: 0.0, count: n)
-      recomputeAll()
-    }
-
-    let maxScroll = max(0, totalExtent - viewportHeight)
-    if n == 0 { return 0 }
-    if let (idx, dist) = anchor, idx < n {
-      return max(0, min(maxScroll, CGFloat(itemTop[idx] - dist)))
-    }
-    return max(0, min(maxScroll, scrollY))
+    let n = max(0, count)
+    let dh = max(1.0, Double(defaultExtent))
+    let cols = max(1, min(64, numColumns))
+    let cg = max(0.0, Double(columnGap))
+    let rg = max(0.0, Double(rowGap))
+    self.itemCount = n
+    self.defaultExtent = dh
+    self.dynamic = dynamic
+    self.numColumns = cols
+    self.columnGap = cg
+    self.rowGap = rg
+    return CGFloat(
+      bake_native_masonry_sync_config(
+        storage.raw,
+        UInt32(n),
+        Float(dh),
+        dynamic,
+        UInt32(cols),
+        Float(cg),
+        Float(rg),
+        Float(scrollY),
+        Float(viewportHeight),
+        Float(edge)
+      )
+    )
   }
 
   mutating func apply(
     _ rows: BakeListRows,
-    count nextCount: Int,
+    count: Int,
     scrollY: CGFloat,
     viewportHeight: CGFloat
   ) -> CGFloat {
-    let distance = rows.keepsRow ? itemTop(at: rows.oldRow) - scrollY : 0
-    heights = rows.move(heights, fill: defaultExtent, count: nextCount)
-    measured = rows.move(measured, fill: false, count: nextCount)
-    itemCount = nextCount
-    assignedCol = Array(repeating: -1, count: nextCount)
-    itemCol = Array(repeating: 0, count: nextCount)
-    itemTop = Array(repeating: 0.0, count: nextCount)
-    recomputeAll()
-    for i in 0..<nextCount where measured[i] {
-      assignedCol[i] = itemCol[i]
-    }
-    let maxScroll = max(0, totalExtent - viewportHeight)
-    if rows.atStart { return 0 }
-    if rows.keepsRow { return max(0, min(maxScroll, itemTop(at: rows.newRow) - distance)) }
-    return max(0, min(maxScroll, scrollY))
+    let n = max(0, count)
+    self.itemCount = n
+    let edits = rows.edits.map { UInt32(max(0, $0)) }
+    return CGFloat(
+      edits.withUnsafeBufferPointer { buf in
+        bake_native_masonry_apply_edits(
+          storage.raw,
+          buf.baseAddress,
+          buf.count,
+          UInt32(n),
+          Float(scrollY),
+          Float(viewportHeight),
+          Int32(rows.oldRow),
+          Int32(rows.newRow)
+        )
+      }
+    )
   }
 
   mutating func setMeasured(
@@ -293,43 +224,22 @@ internal struct BakeMasonryLayout: Sendable {
     edge: CGFloat,
     mayChange: Bool = false
   ) -> (changed: Bool, nextScrollOffset: CGFloat, delta: CGFloat) {
+    _ = mayChange
     guard dynamic, row >= 0, row < itemCount, extent.isFinite, extent >= 0 else {
       return (false, scrollY, 0)
     }
-    let nextH = extent == 0 ? 0.0 : max(1.0, Double(extent))
-    let curH = heights[row]
-    let wasMeasured = measured[row]
-    let diff = nextH - curH
-    let sizeChanged = abs(diff) > 0.5 || (nextH == 0) != (curH == 0)
-    if !mayChange { measured[row] = true }
-    if !sizeChanged && wasMeasured {
-      return (false, scrollY, 0)
-    }
-
-    let anchor: (Int, Double)? = if scrollY > 0,
-      let idx = topVisibleAnchor(scrollY: scrollY, viewportHeight: viewportHeight, edge: edge)
-    {
-      (idx, itemTop[idx])
-    } else {
-      nil
-    }
-
-    if sizeChanged { heights[row] = nextH }
-    if !wasMeasured {
-      assignedCol[row] = -1
-      recomputeAll()
-      if !mayChange { assignedCol[row] = itemCol[row] }
-    } else {
-      if assignedCol[row] < 0 { assignedCol[row] = itemCol[row] }
-      recomputeAll()
-    }
-
-    let maxScroll = max(0, totalExtent - viewportHeight)
-    let nextScroll: CGFloat = if sizeChanged, let (a, oldTop) = anchor, a != row {
-      max(0, min(maxScroll, scrollY + CGFloat(itemTop[a] - oldTop)))
-    } else {
-      max(0, min(maxScroll, scrollY))
-    }
-    return (sizeChanged, nextScroll, CGFloat(sizeChanged ? diff : 0))
+    let oldH = itemExtent(at: row)
+    var nextScroll = Float(scrollY)
+    let changed = bake_native_masonry_set_measured(
+      storage.raw,
+      UInt32(row),
+      Float(extent),
+      Float(scrollY),
+      Float(viewportHeight),
+      Float(edge),
+      &nextScroll
+    )
+    let delta = changed ? (extent - oldH) : 0
+    return (changed, CGFloat(nextScroll), delta)
   }
 }

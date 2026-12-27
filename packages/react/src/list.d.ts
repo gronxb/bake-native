@@ -16,11 +16,7 @@ export interface ListHandle {
   scrollToIndex(options: { index: number; animated?: boolean }): void;
 }
 
-export interface ListColumnWrapperStyle {
-  gap?: number;
-  columnGap?: number;
-  rowGap?: number;
-}
+export type ListLayout = 'list' | 'masonry';
 
 export interface ListProps<Item> {
   data: readonly Item[];
@@ -45,18 +41,10 @@ export interface ListProps<Item> {
   alignToEnd?: boolean;
   /** Place row 0 at the bottom, where the list starts, and later rows above it (requires `style`). */
   inverted?: boolean;
-  /** Place variable-height cards into the shortest column (requires `style`; defaults to 2 columns). */
-  masonry?: boolean;
-  /** Number of equal-width columns for masonry layout (1–64, defaults to 2 when `masonry` is true). */
+  /** List layout mode: `'list'` (single column, default) or `'masonry'` (shortest-column multi-column; requires `style`). */
+  layout?: ListLayout;
+  /** Number of equal-width columns when `layout="masonry"` (1–64, defaults to 2). Style spacing uses CSS `gap`, `columnGap`, and `rowGap`. */
   numColumns?: number;
-  /** Spacing in px between cards both horizontally and vertically in masonry layout. */
-  gap?: number;
-  /** Horizontal spacing in px between masonry columns (overrides `gap`). */
-  columnGap?: number;
-  /** Vertical spacing in px between cards in the same masonry column (overrides `gap`). */
-  rowGap?: number;
-  /** Spacing shorthand compatible with Legend List (`{ gap, columnGap, rowGap }`). */
-  columnWrapperStyle?: ListColumnWrapperStyle;
   /** Scroll progress callback for bounded `<List>` scrollports (requires `style`). */
   onScroll?: (event: ListScrollEvent) => void;
   className?: string;
@@ -64,7 +52,4 @@ export interface ListProps<Item> {
   ref?: Ref<ListHandle>;
 }
 
-export type MasonryListProps<Item> = Omit<ListProps<Item>, 'masonry' | 'stickyToBottom' | 'alignToEnd' | 'inverted'>;
-
 export function List<Item>(props: ListProps<Item>): ReactElement;
-export function MasonryList<Item>(props: MasonryListProps<Item>): ReactElement;

@@ -5,4 +5,4 @@
 "@bake-native/compiler": minor
 ---
 
-Add shortest-column masonry layout support to `<List>` (`masonry`, `numColumns`, `gap`, `columnGap`, `rowGap`, `columnWrapperStyle`) and export `<MasonryList>` from `@bake-native/react` and `@bake-native/octane` across Web, iOS, Android, macOS, and Windows.
+Add shortest-column masonry layout support to `<List>` via `layout="masonry"`, `numColumns`, and standard CSS `gap`/`columnGap`/`rowGap` across Web, iOS, Android, macOS, and Windows, backed by a single `bake-core` layout engine.

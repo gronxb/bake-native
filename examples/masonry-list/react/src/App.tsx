@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { MasonryList, Pressable, Text, View } from '@bake-native/react';
+import { List, Pressable, Text, View } from '@bake-native/react';
 import type { ListHandle } from '@bake-native/react';
 import { columnsForWidth, createCard, initialCards } from '../../src/photos.js';
 import '../../src/styles.css';
@@ -99,11 +99,11 @@ export default function App() {
         </View>
       </View>
       <View className="masonry-edge" testID="masonry-edge" />
-      <MasonryList
+      <List
         ref={listRef}
         data={cards}
+        layout="masonry"
         numColumns={columns}
-        columnWrapperStyle={{ gap: 10 }}
         estimatedItemHeight={200}
         keyExtractor={(item) => item.id}
         style={{ flex: 1 }}

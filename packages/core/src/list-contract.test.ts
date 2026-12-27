@@ -80,54 +80,79 @@ test('no List has the slot that a host binds to speak of its empty rows', () => 
   }
 });
 
-test('masonry flags, column encoding, gap resolution, and fail-closed validation', () => {
-  const flags2 = encodeListFlags({ estimatedItemHeight: 200, masonry: true });
+test('masonry flags, column encoding, CSS gap resolution, and fail-closed validation', () => {
+  const flags2 = encodeListFlags({ estimatedItemHeight: 200, layout: 'masonry' });
   assert.equal(isMasonryListFlags(flags2), true);
   assert.equal(decodeListColumns(flags2), 2);
   assert.ok((flags2 & LIST_FLAG_MASONRY) !== 0);
   assert.ok((flags2 & LIST_FLAG_DYNAMIC_HEIGHT) !== 0);
 
-  const flags4 = encodeListFlags({ estimatedItemHeight: 200, masonry: true, numColumns: 4 });
+  const flags4 = encodeListFlags({ estimatedItemHeight: 200, layout: 'masonry', numColumns: 4 });
   assert.equal(decodeListColumns(flags4), 4);
   assert.equal(isMasonryListFlags(0), false);
   assert.equal(decodeListColumns(0), 1);
 
   assert.deepEqual(resolveListGaps({ gap: 8 }), { columnGap: 8, rowGap: 8 });
-  assert.deepEqual(resolveListGaps({ columnWrapperStyle: { gap: 12 }, rowGap: 20 }), { columnGap: 12, rowGap: 20 });
+  assert.deepEqual(resolveListGaps([{ gap: 12 }, { rowGap: 20 }]), { columnGap: 12, rowGap: 20 });
+  assert.deepEqual(resolveListGaps({ flex: 1 }, { columnGap: '14px', rowGap: 'normal' }), { columnGap: 14, rowGap: 0 });
 
   assert.doesNotThrow(() =>
     validateListProps({
       ...base,
       estimatedItemHeight: 200,
-      masonry: true,
+      layout: 'masonry',
       numColumns: 3,
-      columnWrapperStyle: { gap: 8 },
-      style: { flex: 1 },
+      style: { flex: 1, gap: 8 },
     }),
   );
 
-  // numColumns > 1 requires masonry
+  // numColumns > 1 requires layout="masonry"
   assert.throws(
     () => validateListProps({ ...base, itemHeight: 48, numColumns: 2, style: { flex: 1 } }),
-    /numColumns > 1 requires masonry/,
+    /numColumns > 1 requires layout="masonry"/,
   );
-  // masonry requires style
+  // invalid layout value fails closed
   assert.throws(
-    () => validateListProps({ ...base, itemHeight: 48, masonry: true }),
+    () => validateListProps({ ...base, itemHeight: 48, layout: 'grid', style: { flex: 1 } }),
+    /List layout must be "list" or "masonry"/,
+  );
+  // layout="masonry" requires style
+  assert.throws(
+    () => validateListProps({ ...base, itemHeight: 48, layout: 'masonry' }),
     /requires an explicit style/,
   );
-  // masonry rejects incompatible timeline flags
+  // layout="masonry" rejects incompatible timeline flags
   assert.throws(
-    () => validateListProps({ ...base, estimatedItemHeight: 200, masonry: true, inverted: true, style: { flex: 1 } }),
+    () =>
+      validateListProps({ ...base, estimatedItemHeight: 200, layout: 'masonry', inverted: true, style: { flex: 1 } }),
     /Masonry List does not support/,
   );
   assert.throws(
     () =>
-      validateListProps({ ...base, estimatedItemHeight: 200, masonry: true, stickyToBottom: true, style: { flex: 1 } }),
+      validateListProps({
+        ...base,
+        estimatedItemHeight: 200,
+        layout: 'masonry',
+        stickyToBottom: true,
+        style: { flex: 1 },
+      }),
     /Masonry List does not support/,
   );
   assert.throws(
-    () => validateListProps({ ...base, estimatedItemHeight: 200, masonry: true, numColumns: 0, style: { flex: 1 } }),
+    () =>
+      validateListProps({ ...base, estimatedItemHeight: 200, layout: 'masonry', numColumns: 0, style: { flex: 1 } }),
     /numColumns must be an integer between 1 and 64/,
+  );
+  // RN-legacy columnWrapperStyle is rejected (use CSS gap/columnGap/rowGap on style/className)
+  assert.throws(
+    () =>
+      validateListProps({
+        ...base,
+        estimatedItemHeight: 200,
+        layout: 'masonry',
+        columnWrapperStyle: { gap: 8 },
+        style: { flex: 1 },
+      }),
+    /Unsupported List prop "columnWrapperStyle"/,
   );
 });

@@ -28,6 +28,7 @@ pub use doc::NativeDoc;
 pub mod layout;
 pub mod list_empty_rows;
 pub mod list_goal;
+pub mod list_masonry;
 pub mod list_place;
 pub mod locale;
 pub(crate) mod line_height;

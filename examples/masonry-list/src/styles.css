@@ -83,6 +83,7 @@ body,
   flex: 1;
   min-height: 0;
   width: 100%;
+  gap: 10px;
 }
 
 .masonry-card {

@@ -168,7 +168,7 @@ extension BakeListMetrics {
   /// Calls `body` for each row with a cell in `rect`. It does not look at the closed rows without one.
   func forEachCell(in rect: CGRect, _ body: (Int) -> Void) {
     if let masonryLayout {
-      for row in masonryLayout.items(in: rect.minY, maxY: rect.maxY) { body(row) }
+      masonryLayout.forEachItem(in: rect.minY, maxY: rect.maxY, body)
       return
     }
     let rows = rowsWithHeight(in: rect)

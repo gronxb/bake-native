@@ -55,6 +55,7 @@ export {
   STICKY_BOTTOM_THRESHOLD,
   decodeListColumns,
   encodeListFlags,
+  isMasonryLayout,
   isMasonryListFlags,
   requiredListProps,
   resolveListColumns,

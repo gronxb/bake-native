@@ -22,6 +22,17 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeListGoalRule_nativeIsOver();
     fn Java_com_bakenative_BakeListGoalRule_nativeStart();
     fn Java_com_bakenative_BakeListGoalRule_nativeViewEdge();
+    fn Java_com_bakenative_BakeMasonryRule_nativeApplyEdits();
+    fn Java_com_bakenative_BakeMasonryRule_nativeColumnWidth();
+    fn Java_com_bakenative_BakeMasonryRule_nativeCreate();
+    fn Java_com_bakenative_BakeMasonryRule_nativeDestroy();
+    fn Java_com_bakenative_BakeMasonryRule_nativeIsMeasured();
+    fn Java_com_bakenative_BakeMasonryRule_nativeItemFrame();
+    fn Java_com_bakenative_BakeMasonryRule_nativeItemsInBand();
+    fn Java_com_bakenative_BakeMasonryRule_nativeSetMeasured();
+    fn Java_com_bakenative_BakeMasonryRule_nativeSyncConfig();
+    fn Java_com_bakenative_BakeMasonryRule_nativeTopAnchor();
+    fn Java_com_bakenative_BakeMasonryRule_nativeTotalHeight();
     fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror();
     fn Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeClose();
@@ -111,6 +122,22 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeIsOver", c"(IZFZ)Z", Java_com_bakenative_BakeListGoalRule_nativeIsOver),
             (c"nativeStart", c"(IZFF)I", Java_com_bakenative_BakeListGoalRule_nativeStart),
             (c"nativeViewEdge", c"(F)F", Java_com_bakenative_BakeListGoalRule_nativeViewEdge),
+        ],
+    },
+    Class {
+        name: c"com/bakenative/BakeMasonryRule",
+        methods: &[
+            (c"nativeApplyEdits", c"(J[IIFFII)F", Java_com_bakenative_BakeMasonryRule_nativeApplyEdits),
+            (c"nativeColumnWidth", c"(JF)F", Java_com_bakenative_BakeMasonryRule_nativeColumnWidth),
+            (c"nativeCreate", c"(IFZIFF)J", Java_com_bakenative_BakeMasonryRule_nativeCreate),
+            (c"nativeDestroy", c"(J)V", Java_com_bakenative_BakeMasonryRule_nativeDestroy),
+            (c"nativeIsMeasured", c"(JI)Z", Java_com_bakenative_BakeMasonryRule_nativeIsMeasured),
+            (c"nativeItemFrame", c"(JIF[F)V", Java_com_bakenative_BakeMasonryRule_nativeItemFrame),
+            (c"nativeItemsInBand", c"(JFFF[I[F)I", Java_com_bakenative_BakeMasonryRule_nativeItemsInBand),
+            (c"nativeSetMeasured", c"(JIFFFF[F)Z", Java_com_bakenative_BakeMasonryRule_nativeSetMeasured),
+            (c"nativeSyncConfig", c"(JIFZIFFFFF)F", Java_com_bakenative_BakeMasonryRule_nativeSyncConfig),
+            (c"nativeTopAnchor", c"(JFFF)I", Java_com_bakenative_BakeMasonryRule_nativeTopAnchor),
+            (c"nativeTotalHeight", c"(J)F", Java_com_bakenative_BakeMasonryRule_nativeTotalHeight),
         ],
     },
     Class {

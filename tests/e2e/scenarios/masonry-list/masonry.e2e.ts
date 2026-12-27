@@ -2,7 +2,7 @@ import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { cssScale } from '../../support/css-box.ts';
 
-// Responsive MasonryList showcase (Octane & React):
+// Responsive masonry <List layout="masonry" /> showcase (Octane & React):
 // - Card 0 is tall (210px media) and Card 1 is short (108px media), so Card 2 packs underneath
 //   Card 1 in column 1 (shortest-column placement) rather than starting a uniform row below Card 0.
 // - Tapping Card 1 expands its caption inside column 1, pushing Card 2 down without moving it to column 0.

@@ -22,6 +22,7 @@ import {
   defaultListKey,
   listRowKey,
   encodeListFlags,
+  isMasonryLayout,
   listPageTop,
   resolveListColumns,
   resolveListGaps,
@@ -455,6 +456,10 @@ function TimelineWebList({
       rerender();
     };
     const onResize = () => {
+      if (masonry && typeof getComputedStyle === 'function') {
+        const computed = resolveListGaps(style, getComputedStyle(node));
+        layout.setGaps(computed.columnGap, computed.rowGap);
+      }
       layout.setViewport(node.clientHeight || 0, node.clientWidth || 0);
       syncDomScroll(layout.scrollY);
       rerender();
@@ -503,6 +508,7 @@ function TimelineWebList({
   const rows = layout.slotRows(initialCount);
   const keys = layout.slotKeys(rows, keyExtractor, recycleItems);
   const colW = masonry ? layout.columnWidth() : 0;
+  const activeColGap = masonry ? layout.columnGap : columnGap;
   const children = rows.map((i, place) => {
     let left;
     let width;
@@ -511,7 +517,7 @@ function TimelineWebList({
         left = layout.itemLeft(i) + 'px';
         width = colW + 'px';
       } else {
-        const fb = masonryFallbackRect(layout.itemColumn(i), numColumns, columnGap);
+        const fb = masonryFallbackRect(layout.itemColumn(i), numColumns, activeColGap);
         left = fb.left;
         width = fb.width;
       }
@@ -663,29 +669,28 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
     stickyToBottom = false,
     alignToEnd = false,
     inverted = false,
-    masonry = false,
+    layout = 'list',
     onScroll,
     className,
     style,
   } = props;
   const dynamic = estimatedItemHeight !== undefined;
   const resolvedHeight = dynamic ? estimatedItemHeight : itemHeight;
+  const masonry = isMasonryLayout(props);
   const numColumns = resolveListColumns(props);
-  const { columnGap, rowGap } = resolveListGaps(props);
+  const { columnGap, rowGap } = resolveListGaps(style);
   const listFlags = encodeListFlags({
     estimatedItemHeight,
     stickyToBottom,
     alignToEnd,
     inverted,
-    masonry,
+    layout,
     numColumns,
   });
   // Native only: React DOM owns the nodes on the web.
   const recycleViews = web || props.recycleViews !== false;
   if (!web && style != null) {
     const nativeInitialCount = masonry ? Math.min(65534, Math.max(initialCount, numColumns * 16)) : initialCount;
-    const nativeStyle =
-      masonry && (columnGap > 0 || rowGap > 0) ? mergeStyle(style, { columnGap, rowGap }) : style;
     return h(NativeList, {
       data,
       resolvedHeight,
@@ -699,7 +704,7 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       onScroll,
       refresh: refreshProps(props),
       className,
-      style: nativeStyle,
+      style,
       forwardedRef,
     });
   }
@@ -741,14 +746,5 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
     onRefresh: props.onRefresh,
     className,
     style,
-  });
-});
-
-export const MasonryList = /* @__PURE__ */ forwardRef(function MasonryList(props, forwardedRef) {
-  return h(List, {
-    ...props,
-    masonry: true,
-    numColumns: props.numColumns ?? 2,
-    ref: forwardedRef,
   });
 });

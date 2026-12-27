@@ -3,7 +3,7 @@ import { onTestFinished, test, vi } from 'vitest';
 import { createElement as h, StrictMode, useLayoutEffect, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { host } from '@bake-native/core';
-import { List, MasonryList } from './index.js';
+import { List } from './index.js';
 import { LIST_FLAG_DYNAMIC_HEIGHT, LIST_FLAG_MASONRY, decodeListColumns, isMasonryListFlags } from '@bake-native/core/host';
 import { reactRenderer } from './native-reconciler.js';
 import {
@@ -1152,32 +1152,32 @@ test('a React onLayout handler under an offset root receives only the documented
   checkAppLayoutEvent(events[0]);
 });
 
-test('React MasonryList encodes masonry flags, column count, and gaps on native and web', (t) => {
+test('React List with layout="masonry" encodes masonry flags, column count, and CSS gaps', (t) => {
   const sample = Array.from({ length: 6 }, (_, i) => ({ id: 'card-' + i }));
   const html = renderToStaticMarkup(
-    h(MasonryList, {
+    h(List, {
       data: sample,
       estimatedItemHeight: 160,
+      layout: 'masonry',
       numColumns: 3,
-      columnWrapperStyle: { gap: 10 },
-      style: { height: 480 },
+      style: { height: 480, gap: 10 },
       renderItem({ item }) {
         return h('span', null, item.id);
       },
     }),
   );
   assert.match(html, /listFlags="81"/);
-  assert.match(html, /column-gap:10px;row-gap:10px/);
+  assert.match(html, /gap:10px/);
   assert.match(html, /card-0/);
   assert.match(html, /card-5/);
 
   const { root, commands } = mountList(t);
-  root.render(MasonryList, {
+  root.render(List, {
     data: sample,
     estimatedItemHeight: 160,
+    layout: 'masonry',
     numColumns: 3,
-    columnWrapperStyle: { columnGap: 8, rowGap: 12 },
-    style: { flex: 1 },
+    style: { flex: 1, columnGap: 8, rowGap: 12 },
     renderItem({ item }) {
       return h('span', null, item.id);
     },

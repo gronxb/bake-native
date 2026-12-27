@@ -418,14 +418,13 @@ export function useWindowDimensions(): {
   readonly scale: number;
   readonly fontScale: number;
 };
-export { List, MasonryList } from './list.js';
+export { List } from './list.js';
 export type {
-  ListColumnWrapperStyle,
   ListHandle,
+  ListLayout,
   ListProps,
   ListRenderItem,
   ListScrollEvent,
-  MasonryListProps,
 } from './list.js';
 export { Slider, type SliderProps } from './ui/index.js';
 export const Svg: 'svg';

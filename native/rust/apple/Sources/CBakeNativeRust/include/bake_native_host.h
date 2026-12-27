@@ -559,6 +559,70 @@ bool bake_native_list_goal_is_over(int32_t goal, bool moving, float viewport, bo
 /// when it rounds an offset, and 0 for the others.
 float bake_native_list_view_edge(float pixel);
 
+/// Opaque handle to a core-owned `MasonryLayout` (`bake_core::list_masonry::MasonryLayout`).
+typedef struct BakeMasonryHandle BakeMasonryHandle;
+
+BakeMasonryHandle *bake_native_masonry_new(
+    uint32_t item_count,
+    float default_height,
+    bool dynamic_height,
+    uint32_t num_columns,
+    float column_gap,
+    float row_gap);
+void bake_native_masonry_free(BakeMasonryHandle *handle);
+float bake_native_masonry_sync_config(
+    BakeMasonryHandle *handle,
+    uint32_t item_count,
+    float default_height,
+    bool dynamic_height,
+    uint32_t num_columns,
+    float column_gap,
+    float row_gap,
+    float scroll_y,
+    float viewport_h,
+    float edge);
+float bake_native_masonry_apply_edits(
+    BakeMasonryHandle *handle,
+    const uint32_t *edits,
+    size_t numbers,
+    uint32_t new_count,
+    float scroll_y,
+    float viewport_h,
+    int32_t keep_old,
+    int32_t keep_new);
+bool bake_native_masonry_set_measured(
+    BakeMasonryHandle *handle,
+    uint32_t row,
+    float measured_h,
+    float scroll_y,
+    float viewport_h,
+    float edge,
+    float *out_scroll_y);
+size_t bake_native_masonry_items_in_band(
+    BakeMasonryHandle *handle,
+    float min_y,
+    float max_y,
+    float viewport_w,
+    int32_t *out_indices,
+    float *out_frames,
+    size_t cap);
+void bake_native_masonry_item_frame(
+    const BakeMasonryHandle *handle,
+    uint32_t row,
+    float viewport_w,
+    float *out_x,
+    float *out_y,
+    float *out_w,
+    float *out_h);
+float bake_native_masonry_total_height(const BakeMasonryHandle *handle);
+float bake_native_masonry_column_width(const BakeMasonryHandle *handle, float viewport_w);
+int32_t bake_native_masonry_top_anchor(
+    const BakeMasonryHandle *handle,
+    float scroll_y,
+    float viewport_h,
+    float edge);
+bool bake_native_masonry_is_measured(const BakeMasonryHandle *handle, uint32_t row);
+
 /// Reads the optional `<bake-list>` command of `scrollToIndex` and `scrollToEnd`: a row, or `BAKE_LIST_GOAL_END`.
 void bake_native_node_list_commands(
     const bake_node *list,

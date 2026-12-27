@@ -153,6 +153,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
             return
         }
         if (wasMasonry) {
+            masonryLayout?.close()
             masonryLayout = null
         }
         if (!wasSticky && stickyToBottom) {
@@ -351,8 +352,9 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     fun hasHeightsAt(offsetDp: Float): Boolean {
         if (!dynamicHeight || itemCount == 0) return true
         masonryLayout?.let { m ->
-            val visible = m.itemsInBand(offsetDp, offsetDp + viewportExtentDp)
-            for (row in visible) if (!m.isMeasured(row)) return false
+            val count = m.queryBand(offsetDp, offsetDp + viewportExtentDp, 0f)
+            val indices = m.bandIndices
+            for (i in 0 until count) if (!m.isMeasured(indices[i])) return false
             return true
         }
         val first = adapterPosToDataRow(positionForScrollOffset(offsetDp)?.adapterPosition ?: return true)

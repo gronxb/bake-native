@@ -1,4 +1,4 @@
-// Pure, framework-agnostic shortest-column masonry layout engine for <List masonry /> and <MasonryList />.
+// Pure, framework-agnostic shortest-column masonry layout engine for `<List layout="masonry" />` on the web.
 // Shared by @bake-native/react and @bake-native/octane on Web and pinned to the exact same
 // shortest-column placement, gap, and scroll-anchor invariants as GPUI (Rust), UIKit (Swift), and Android (Kotlin).
 
@@ -493,6 +493,17 @@ export function createMasonryLayout({
     return { changed: sizeChanged, scrollY, delta: sizeChanged ? diff : 0 };
   }
 
+  function setGaps(nextColGap, nextRowGap) {
+    const cg = Number.isFinite(nextColGap) && nextColGap > 0 ? nextColGap : 0;
+    const rg = Number.isFinite(nextRowGap) && nextRowGap > 0 ? nextRowGap : 0;
+    if (cg === colGap && rg === rGap) return false;
+    colGap = cg;
+    rGap = rg;
+    if (itemCount > 0) recomputeAll();
+    scrollY = Math.max(0, Math.min(maxScroll(), scrollY));
+    return true;
+  }
+
   function onUserScroll(nextScrollY) {
     const ms = maxScroll();
     const from = scrollY;
@@ -573,6 +584,7 @@ export function createMasonryLayout({
     rowHeight,
     scrollEvent,
     setViewport,
+    setGaps,
     syncConfig,
     hasRow,
     measureRow,

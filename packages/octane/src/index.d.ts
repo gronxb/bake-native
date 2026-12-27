@@ -16,13 +16,11 @@ export function useWindowDimensions(): {
 
 export {
   List,
-  MasonryList,
-  type ListColumnWrapperStyle,
   type ListHandle,
+  type ListLayout,
   type ListProps,
   type ListRenderItem,
   type ListScrollEvent,
-  type MasonryListProps,
 } from './list.js';
 export {
   Image,

@@ -13,8 +13,8 @@ import {
   defaultListKey,
   listRowKey,
   encodeListFlags,
+  isMasonryLayout,
   listPageTop,
-  mergeStyle,
   refreshProps,
   resolveListColumns,
   resolveListGaps,
@@ -272,9 +272,11 @@ export function BakeList(props) @{
   const stickyToBottom = props.stickyToBottom === true;
   const alignToEnd = props.alignToEnd === true;
   const inverted = props.inverted === true;
-  const masonry = props.masonry === true;
+  const layoutMode = props.layout ?? 'list';
+  const masonry = isMasonryLayout(props);
   const numColumns = resolveListColumns(props);
-  const { columnGap, rowGap } = resolveListGaps(props);
+  const style = octaneStyle(props.style);
+  const { columnGap, rowGap } = resolveListGaps(style);
   const keyExtractor = props.keyExtractor ?? defaultListKey;
   const recycleItems = props.recycleItems === true;
   const recycleViews = WEB || props.recycleViews !== false;
@@ -283,7 +285,7 @@ export function BakeList(props) @{
     stickyToBottom,
     alignToEnd,
     inverted,
-    masonry,
+    layout: layoutMode,
     numColumns,
   });
   const baseInitialPool = props.initialCount ?? props.poolSize ?? 24;
@@ -301,11 +303,6 @@ export function BakeList(props) @{
     indexWaits.current = false;
     setScrollIndexAttr(undefined);
   };
-  const style = octaneStyle(props.style);
-  const nativeStyle =
-    !WEB && masonry && style != null && (columnGap > 0 || rowGap > 0)
-      ? mergeStyle(style, { columnGap, rowGap })
-      : style;
   const useNativeList = !WEB && style != null;
   const refresh = useNativeList ? refreshProps(props) : null;
   const win = useMemo(() => createListSlotPool(initialPool, useNativeList), [useNativeList]);
@@ -518,6 +515,10 @@ export function BakeList(props) @{
       setTimelineTick((t) => t + 1);
     };
     const onResize = () => {
+      if (masonry && typeof getComputedStyle === 'function') {
+        const computed = resolveListGaps(style, getComputedStyle(node));
+        tl.setGaps(computed.columnGap, computed.rowGap);
+      }
       tl.setViewport(node.clientHeight || 0, node.clientWidth || 0);
       syncDomScroll(tl.scrollY);
       setTimelineTick((t) => t + 1);
@@ -585,6 +586,7 @@ export function BakeList(props) @{
     const rows = tl.slotRows(initialPool);
     const keys = tl.slotKeys(rows, keyExtractor, recycleItems);
     const colW = masonry ? tl.columnWidth() : 0;
+    const activeColGap = masonry ? tl.columnGap : columnGap;
     rows.forEach((index, place) => {
       let left;
       let width;
@@ -593,7 +595,7 @@ export function BakeList(props) @{
           left = tl.itemLeft(index) + 'px';
           width = colW + 'px';
         } else {
-          const fb = masonryFallbackRect(tl.itemColumn(index), numColumns, columnGap);
+          const fb = masonryFallbackRect(tl.itemColumn(index), numColumns, activeColGap);
           left = fb.left;
           width = fb.width;
         }
@@ -611,7 +613,7 @@ export function BakeList(props) @{
       data-bake-list-rows={slotWindow.rows}
       data-bake-list-changed={slotWindow.items}
       data-bake-scroll-index={scrollIndexAttr}
-      style={nativeStyle}
+      style={style}
       class={className}
       onBind={win.onBind}
       onScroll={onNativeScroll}
@@ -692,31 +694,4 @@ export function BakeList(props) @{
       }
     </ListBox>
   }
-}
-
-export function BakeMasonryList(props) @{
-  <BakeList
-    data={props.data}
-    itemHeight={props.itemHeight}
-    estimatedItemHeight={props.estimatedItemHeight}
-    renderItem={props.renderItem}
-    renderSlot={props.renderSlot}
-    keyExtractor={props.keyExtractor}
-    recycleItems={props.recycleItems}
-    recycleViews={props.recycleViews}
-    overscan={props.overscan}
-    initialCount={props.initialCount}
-    poolSize={props.poolSize}
-    masonry={true}
-    numColumns={props.numColumns ?? 2}
-    gap={props.gap}
-    columnGap={props.columnGap}
-    rowGap={props.rowGap}
-    columnWrapperStyle={props.columnWrapperStyle}
-    onScroll={props.onScroll}
-    class={props.class}
-    className={props.className}
-    style={props.style}
-    ref={props.ref}
-  />
 }
