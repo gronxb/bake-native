@@ -1,7 +1,7 @@
 // Unified React Native-compatible components for `@bake-native/octane`.
 // Exported directly from `@bake-native/octane`, matching `@bake-native/react` component for component.
 
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'octane';
+import { createContext, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'octane';
 import { pressableChildren } from './pressable-children.js';
 import {
   VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
@@ -14,6 +14,7 @@ import {
   beginsPress,
   holdWebPress,
   refreshProps,
+  scrollViewHandle,
   submitOnKey,
   viewRefCallback,
   webSpinnerStyle,
@@ -240,6 +241,7 @@ export function TouchableHighlight(props) @{
 
 export function ScrollView(props) @{
   const elRef = useRef(null);
+  useImperativeHandle(props.ref, () => scrollViewHandle(elRef, props.horizontal), [props.horizontal]);
   if (WEB) useWebLayout(elRef, props.onLayout);
   const dir = props.horizontal ? 'row' : 'column';
   const scrollStyle = octaneStyle([{ flexGrow: 1, overflow: 'scroll', flexDirection: dir }, props.style]);
@@ -268,6 +270,7 @@ export function ScrollView(props) @{
     </div>
   } @else {
     <bake-scroll
+      ref={props.ref == null ? undefined : elRef}
       class={cls}
       style={scrollStyle}
       id={props.nativeID}
@@ -601,6 +604,7 @@ export function CustomView(props) @{
   const cls = props.class ?? props.className;
   @if (WEB) {
     <div
+      ref={props.ref}
       class={cls}
       style={style}
       id={props.nativeID}
@@ -610,6 +614,7 @@ export function CustomView(props) @{
     >{props.children}</div>
   } @else {
     <bake-custom
+      ref={props.ref}
       class={cls}
       style={style}
       id={props.nativeID}
@@ -637,6 +642,7 @@ export function defineCustomView(spec) {
         <>{spec.renderWeb(props, props.ref)}</>
       } @else {
         <CustomView
+          ref={props.ref}
           {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
           accessibilityRole={props.accessibilityRole ?? props.role}
           style={props.style}
@@ -648,6 +654,7 @@ export function defineCustomView(spec) {
     } @else {
       const { customPayload, onCustomEvent } = bindings(props);
       <CustomView
+        ref={props.ref}
         {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
         accessibilityRole={props.accessibilityRole ?? props.role}
         style={props.style}

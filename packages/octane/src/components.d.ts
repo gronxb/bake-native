@@ -40,13 +40,13 @@ export interface PressableProps extends Omit<ViewProps, 'style' | 'children'> {
   disabled?: boolean;
 }
 
-export interface TouchableOpacityProps extends Omit<PressableProps, 'style' | 'children'> {
+export interface TouchableOpacityProps extends Omit<PressableProps, 'ref' | 'style' | 'children'> {
   style?: OctaneStyle<ViewStyle>;
   children?: JSX.IntrinsicElements['div']['children'];
   activeOpacity?: number;
 }
 
-export interface TouchableHighlightProps extends Omit<PressableProps, 'style' | 'children'> {
+export interface TouchableHighlightProps extends Omit<PressableProps, 'ref' | 'style' | 'children'> {
   style?: OctaneStyle<ViewStyle>;
   children?: JSX.IntrinsicElements['div']['children'];
   underlayColor?: string;
@@ -58,7 +58,8 @@ export interface ScrollViewHandle {
   getScrollableNode(): unknown;
 }
 
-export interface ScrollViewProps extends ViewProps {
+export interface ScrollViewProps extends Omit<ViewProps, 'ref'> {
+  ref?: Ref<ScrollViewHandle>;
   horizontal?: boolean;
   contentContainerStyle?: OctaneStyle<ViewStyle>;
   onScroll?: (event: unknown) => void;

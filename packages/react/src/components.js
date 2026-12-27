@@ -18,7 +18,7 @@ import {
   syncOverlay,
   customViewBindings,
   refreshProps,
-  scrollLeftAt,
+  scrollViewHandle,
   spinWebElement,
   submitOnKey,
   webSpinnerStyle,
@@ -126,31 +126,7 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
   validateComponentProps('ScrollView', props);
   const { contentContainerStyle, horizontal, children, onScroll } = props;
   const innerRef = useRef(null);
-  useImperativeHandle(
-    ref,
-    () => ({
-      scrollTo(options) {
-        const node = innerRef.current;
-        if (!node || typeof node.scrollTo !== 'function') return;
-        const left = typeof options?.x === 'number' ? options.x : 0;
-        const top = typeof options?.y === 'number' ? options.y : 0;
-        const behavior = options?.animated === false ? 'auto' : 'smooth';
-        node.scrollTo({ left, top, behavior });
-      },
-      scrollToEnd(options) {
-        const node = innerRef.current;
-        if (!node || typeof node.scrollTo !== 'function') return;
-        const behavior = options?.animated === false ? 'auto' : 'smooth';
-        const left = horizontal ? scrollLeftAt(node, node.scrollWidth ?? 1e6) : 0;
-        const top = horizontal ? 0 : (node.scrollHeight ?? 1e6);
-        node.scrollTo({ left, top, behavior });
-      },
-      getScrollableNode() {
-        return innerRef.current;
-      },
-    }),
-    [horizontal],
-  );
+  useImperativeHandle(ref, () => scrollViewHandle(innerRef, horizontal), [horizontal]);
   const isNative = useNativeHost();
   const tag = isNative ? 'bake-scroll' : 'div';
   const hostProps = buildHostProps('ScrollView', scrollKind, props, innerRef, {

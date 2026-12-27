@@ -89,3 +89,24 @@ for (const name of ['custom', 'named'])
       page.end();
     }
   });
+
+test('the handle of a ScrollView stays the same until `horizontal` changes', async () => {
+  const given: any[] = [];
+  const scroller = (handle: object | null) => void given.push(handle);
+  const page = mount({ scroller });
+  try {
+    await settle();
+    page.render({ named: { current: null } });
+    await settle();
+    expect(given).toHaveLength(1);
+    page.render({ horizontal: true });
+    await settle();
+    expect(given.map(Boolean)).toEqual([true, false, true]);
+    expect(given[2]).not.toBe(given[0]);
+    page.render({ horizontal: true, shown: false });
+    await settle();
+    expect(given.map(Boolean)).toEqual([true, false, true, false]);
+  } finally {
+    page.end();
+  }
+});

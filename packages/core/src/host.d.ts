@@ -390,6 +390,15 @@ export declare function createListSlotPool(
 };
 /** The `scrollLeft` that lies `distance` from the start of the content: below 0 in a right-to-left box. */
 export declare function scrollLeftAt(node: unknown, distance: number): number;
+/** What the `ref` of a ScrollView gives. `element` holds its scroller, which is read at each call. */
+export declare function scrollViewHandle(
+  element: { readonly current: unknown },
+  horizontal: boolean | undefined,
+): {
+  scrollTo(options?: { x?: number; y?: number; animated?: boolean }): void;
+  scrollToEnd(options?: { animated?: boolean }): void;
+  getScrollableNode(): unknown;
+};
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
 /** Work that waits for the end of the running commit: call `enter` and `leave` around each commit. */
