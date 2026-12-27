@@ -675,7 +675,7 @@ fn a_hidden_text_gets_no_shadow() {
         let label = (*doc).create_node(Tag::Text);
         (*doc).set_text(label, "Label");
         (*doc).insert_node((*doc).core.root, label, std::ptr::null_mut());
-        let told = |class: &str| {
+        let told = move |class: &str| {
             (*doc).set_class_list(label, class);
             bake_native_doc_commit(doc, 390., 844.);
             bake_native_doc_apply_effects(doc, state, 1., None, None, Some(typography));
