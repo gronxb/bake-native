@@ -64,22 +64,21 @@ fn open_on_windows(url: &str) -> Result<(), String> {
 
 /// Whether the built-in `Linking` hands `url` to the system. It asks no app.
 pub fn may_open(url: &str) -> Result<(), String> {
-    if url.starts_with("http://")
-        || url.starts_with("https://")
-        || url.starts_with("mailto:")
-        || url.starts_with("tel:")
-    {
-        return Ok(());
-    }
-    let scheme = url.split_once(':').map(|(scheme, _)| scheme.to_ascii_lowercase()).filter(|scheme| {
+    // In the URL Standard a scheme has no case. The system gets the link as the app wrote it.
+    let parts = url.split_once(':').map(|(scheme, rest)| (scheme.to_ascii_lowercase(), rest));
+    let parts = parts.filter(|(scheme, _)| {
         scheme.starts_with(|c: char| c.is_ascii_lowercase())
             && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
     });
-    Err(match scheme.as_deref() {
-        None => format!("E_ARGUMENT: invalid URL: {url}"),
-        Some("javascript" | "data" | "blob" | "about" | "file") => format!("E_ARGUMENT: refused URL scheme: {url}"),
-        Some(_) => format!("E_UNAVAILABLE: the built-in Linking opens http, https, mailto and tel links, not {url}"),
-    })
+    match parts.as_ref().map(|(scheme, rest)| (scheme.as_str(), *rest)) {
+        None => Err(format!("E_ARGUMENT: invalid URL: {url}")),
+        Some(("mailto" | "tel", _)) => Ok(()),
+        Some(("http" | "https", rest)) if rest.starts_with("//") => Ok(()),
+        Some(("javascript" | "data" | "blob" | "about" | "file", _)) => {
+            Err(format!("E_ARGUMENT: refused URL scheme: {url}"))
+        }
+        Some(_) => Err(format!("E_UNAVAILABLE: the built-in Linking opens http, https, mailto and tel links, not {url}")),
+    }
 }
 
 pub fn open_url(url: &str) -> Result<(), String> {
