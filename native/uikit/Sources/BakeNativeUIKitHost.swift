@@ -214,6 +214,15 @@ final class BakeNativeUIKitHost {
         owner.services.pendingBindings[ObjectIdentifier(v)] = (BakeUIKitHost.WeakViewBox(v), id, mask)
       }
     }
+    table.set_refresh_color = { ctx, ptr, argb in
+      withMountedView(ctx, ptr) { owner, v in owner.services.setRefreshColor(v, argb: argb) }
+    }
+    table.set_on_refresh = { ctx, ptr, on in
+      withMountedView(ctx, ptr) { owner, v in owner.services.setOnRefresh(v, on != 0) }
+    }
+    table.set_refreshing = { ctx, ptr, refreshing in
+      withMountedView(ctx, ptr) { owner, v in owner.services.setRefreshing(v, refreshing != 0) }
+    }
     table.set_a11y = { ctx, ptr, props in
       withPayload(ctx, ptr, props) { owner, v, props in
         guard let props = props?.pointee else { return }
