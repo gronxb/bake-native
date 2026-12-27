@@ -43,7 +43,7 @@ const cases = measured.filter(
   (c) => !c.across && c.sticky === undefined && c.name !== 'not at its end, more padding below',
 );
 
-const list = `<List {...p.list} className={p.className} style={p.style} data={p.data} keyExtractor={(row) => row.id} overscan={5}
+const list = `<List overscan={5} {...p.list} className={p.className} style={p.style} data={p.data} keyExtractor={(row) => row.id}
   renderItem={({ item }) => <Row item={item}/>}/>`;
 const APPS = {
   react: `import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom'; import { List, View } from '@bake-native/react';
@@ -170,7 +170,7 @@ async function filled([listProps, before, after, start]: any): Promise<any> {
   let event: any = null;
   const extra = plain ? {} : { onScroll: (e: any) => (event = { ...e }) };
   const data = Array.from({ length: 100 }, (_, i) => ({ id: 'r' + i, height: 50 }));
-  app.render({ list: { ...own, ...extra }, className: 'box', style: {}, data });
+  app.render({ list: { overscan: 0, initialCount: 1, ...own, ...extra }, className: 'box', style: {}, data });
   const node = box.querySelector('[role=list]') as HTMLElement;
   await frames();
   node.scrollTop = start;

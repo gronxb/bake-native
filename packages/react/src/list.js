@@ -22,7 +22,6 @@ import {
   listRowKey,
   encodeListFlags,
   listPageTop,
-  syncTimelineViewport,
   usesTimelineScrollport,
   validateListProps,
   mergeStyle,
@@ -362,6 +361,7 @@ function TimelineWebList({
     [layout],
   );
 
+  const ownStyle = hostStyle(listKind, style);
   const [rounds] = useState(() =>
     createMeasureRounds({
       hasRow: layout.hasRow,
@@ -378,7 +378,7 @@ function TimelineWebList({
   useLayoutEffect(() => {
     const node = el.current;
     if (!node) return;
-    const changed = syncTimelineViewport(node, layout);
+    const changed = layout.renderedBox(node, className, ownStyle);
     syncDomScroll(layout.scrollY);
     if (changed) rerender();
     rounds.rendered();
@@ -422,18 +422,16 @@ function TimelineWebList({
       onScrollRef.current?.(ev);
       rerender();
     };
-    const onResize = () => {
-      syncTimelineViewport(node, layout);
+    // Before the listener of the scroll, which needs the padding.
+    const stopWatching = layout.watchBox(node, () => {
       syncDomScroll(layout.scrollY);
       rerender();
-    };
-    onResize();
+    });
     node.addEventListener('scroll', onNativeScroll, { passive: true });
-    window.addEventListener('resize', onResize);
     return () => {
       node.removeEventListener('scroll', onNativeScroll);
       stopReaderInput();
-      window.removeEventListener('resize', onResize);
+      stopWatching();
     };
   }, [layout, syncDomScroll]);
 
@@ -486,7 +484,7 @@ function TimelineWebList({
       className: className ? 'bake-view ' + className : 'bake-view',
       style: mergeStyle(
         { position: 'relative', overflowY: 'auto', '--bake-virtual-height': layout.heightInside() + 'px' },
-        hostStyle(listKind, style),
+        ownStyle,
       ),
       'data-bake-virtual': `${resolvedHeight} ${data.length} ${Math.max(initialCount, rows.length)} ${overscan}`,
     },
@@ -551,6 +549,8 @@ function VirtualDivList({
       observer.disconnect();
     };
   }, [port, win]);
+  const ownStyle = port ? hostStyle(listKind, style) : null;
+  useLayoutEffect(() => webObserver.current?.rendered(className, ownStyle));
   // An inline `keyExtractor` is a new one in every render. Only new rows matter.
   useLayoutEffect(
     () => webObserver.current?.showRows(data, keyExtractor, itemHeight),
@@ -588,7 +588,7 @@ function VirtualDivList({
       style: port
         ? mergeStyle(
             { position: 'relative', overflowY: 'auto', '--bake-virtual-height': count * itemHeight + 'px' },
-            hostStyle(listKind, style),
+            ownStyle,
           )
         : { position: 'relative', height: count * itemHeight + 'px' },
       'data-bake-virtual': `${itemHeight} ${count} ${view.capacity} ${overscan}`,

@@ -1,0 +1,89 @@
+// When a web List that scrolls inside itself reads its padding. That the numbers are those of Chromium:
+// tests/style-order/list-padding.test.ts.
+import assert from 'node:assert/strict';
+import { test } from 'vitest';
+import { createListBox } from './web-list-box.js';
+
+function fakeList() {
+  const observers: { box: string; run: () => void; stopped: boolean }[] = [];
+  const listeners = { node: new Map<string, any>(), win: new Map<string, any>() };
+  const target = (map: Map<string, any>) => ({
+    addEventListener: (type: string, run: any) => void map.set(type, run),
+    removeEventListener: (type: string, run: any) => void (map.get(type) === run && map.delete(type)),
+  });
+  const state = { above: 10, below: 30, height: 150, reads: 0 };
+  const win = {
+    ...target(listeners.win),
+    getComputedStyle() {
+      state.reads++;
+      return { paddingTop: state.above + 'px', paddingBottom: state.below + 'px' };
+    },
+    ResizeObserver: class {
+      own = { box: '', run: () => {}, stopped: false };
+      constructor(run: () => void) {
+        this.own.run = run;
+        observers.push(this.own);
+      }
+      observe(_: unknown, { box }: { box: string }) {
+        this.own.box = box;
+      }
+      disconnect() {
+        this.own.stopped = true;
+      }
+    },
+  };
+  const node: any = {
+    ownerDocument: { defaultView: win },
+    get clientHeight() {
+      return state.height;
+    },
+    ...target(listeners.node),
+  };
+  return { node, state, observers, listeners };
+}
+
+test('a render reads the padding when the class or a declaration is another one, and the height always', () => {
+  const { node, state } = fakeList();
+  const box = createListBox();
+  const render = (className: string | undefined, style: unknown) => {
+    const before = state.reads;
+    return [box.rendered(node, className, style), state.reads - before];
+  };
+  assert.deepEqual(render('a', { paddingTop: 10 }), [true, 1]);
+  assert.deepEqual([box.height, box.above, box.below], [150, 10, 30]);
+  assert.deepEqual(render('a', { paddingTop: 10 }), [false, 0]);
+  state.height = 200;
+  assert.deepEqual(render('a', { paddingTop: 10 }), [true, 0]);
+  assert.equal(box.height, 200);
+  assert.deepEqual(render('b', { paddingTop: 10 }), [false, 1]);
+  state.above = 20;
+  assert.deepEqual(render('b', { paddingTop: 20 }), [true, 1]);
+  assert.deepEqual(render('b', { paddingTop: 20, paddingLeft: 5 }), [false, 1]);
+  assert.deepEqual(render('b', { paddingRight: 5, paddingLeft: 5 }), [false, 1]);
+  assert.deepEqual(render('b', 'padding-top:20px'), [false, 1]);
+  assert.deepEqual(render('b', 'padding-top:20px'), [false, 0]);
+  assert.deepEqual(render('b', undefined), [false, 1]);
+  assert.deepEqual(render('b', undefined), [false, 0]);
+});
+
+test('both boxes, the window and the first event of each scroll say that the padding may have changed', () => {
+  const { node, observers, listeners } = fakeList();
+  let heard = 0;
+  const stop = createListBox().watch(node, () => heard++);
+  assert.deepEqual(
+    observers.map(({ box }) => box),
+    ['content-box', 'border-box'],
+  );
+  for (const observer of observers) observer.run();
+  listeners.win.get('resize')();
+  assert.equal(heard, 3);
+  const scroll = (timeStamp: number) => {
+    heard = 0;
+    listeners.node.get('scroll')({ timeStamp });
+    return heard;
+  };
+  assert.deepEqual([5, 21, 37, 187, 338, 354].map(scroll), [1, 0, 0, 0, 1, 0]);
+  stop();
+  assert.ok(observers.every(({ stopped }) => stopped));
+  assert.deepEqual([listeners.node.size, listeners.win.size], [0, 0]);
+});

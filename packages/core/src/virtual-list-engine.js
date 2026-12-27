@@ -7,6 +7,7 @@ import { rowAfterEdits, rowsChangeBetween, rowThatStays } from './list-place.js'
 import { listRowEdits } from './list-row-edits.js';
 import { listRowKey } from './list-slot-pool.js';
 import { STICKY_BOTTOM_THRESHOLD } from './list-contract.js';
+import { createListBox } from './web-list-box.js';
 import { onReaderInput } from './web-list-reader.js';
 
 /**
@@ -259,6 +260,12 @@ export function createTimelineLayout({
       isAtEnd: isAtEnd(scrollY),
     };
   }
+
+  const box = createListBox();
+  const takeBox = (changed) => {
+    if (changed) setViewport(box.height, box.above, box.below);
+    return changed;
+  };
 
   /** Another padding keeps the offset, as in a browser, unless the list follows its end or now ends before it. */
   function setViewport(nextViewportHeight, top = paddingTop, bottom = paddingBottom) {
@@ -604,6 +611,10 @@ export function createTimelineLayout({
     visibleRange,
     moveSmoothScroll,
     onReaderInput,
+    /** The element was rendered with this class and this style. Whether the viewport or the padding changed. */
+    renderedBox: (node, className, style) => takeBox(box.rendered(node, className, style)),
+    /** Calls `run` when something other than a render changed the viewport or the padding. Returns how to stop. */
+    watchBox: (node, run) => box.watch(node, () => takeBox(box.read(node)) && run()),
     /** The rows that get an element, in their order: those near the viewport, but at most `initialCount` empty ones. */
     slotRows(initialCount) {
       const { start, end } = viewportHeight > 0 ? visibleRange() : { start: 0, end: Math.min(itemCount, initialCount) };

@@ -14,7 +14,6 @@ import {
   encodeListFlags,
   listPageTop,
   refreshProps,
-  syncTimelineViewport,
   usesTimelineScrollport,
   validateListProps,
 } from '@bake-native/core/host';
@@ -448,7 +447,7 @@ export function BakeList(props) @{
     const node = el.current;
     const tl = timelineRef.current;
     if (!node || !tl) return;
-    const changed = syncTimelineViewport(node, tl);
+    const changed = tl.renderedBox(node, className, style);
     syncDomScroll(tl.scrollY);
     if (changed) setTimelineTick((t) => t + 1);
     rounds.rendered();
@@ -494,18 +493,16 @@ export function BakeList(props) @{
       if (typeof onScrollRef.current === 'function') onScrollRef.current(ev);
       setTimelineTick((t) => t + 1);
     };
-    const onResize = () => {
-      syncTimelineViewport(node, tl);
+    // Before the listener of the scroll, which needs the padding.
+    const stopWatching = tl.watchBox(node, () => {
       syncDomScroll(tl.scrollY);
       setTimelineTick((t) => t + 1);
-    };
-    onResize();
+    });
     node.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onResize);
     return () => {
       node.removeEventListener('scroll', onScroll);
       stopReaderInput();
-      window.removeEventListener('resize', onResize);
+      stopWatching();
     };
   }, [useTimelineWeb]);
 
@@ -526,6 +523,11 @@ export function BakeList(props) @{
       observer.disconnect();
     };
   }, [useNativeList, useTimelineWeb, scrollInside]);
+
+  useLayoutEffect(() => {
+    webObserver.current?.rendered(className, style);
+    // `null`: after every render, as above.
+  }, null);
 
   useLayoutEffect(() => {
     if (!WEB || useNativeList || useTimelineWeb) return;

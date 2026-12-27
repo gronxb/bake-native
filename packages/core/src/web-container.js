@@ -1,3 +1,4 @@
+import { createListBox } from './web-list-box.js';
 import { watchListUse } from './web-list-use.js';
 import { keepTabOrder } from './web-tab-order.js';
 
@@ -67,31 +68,13 @@ function collectScrollCandidates(node, doc, win) {
   return out;
 }
 
-/** The padding above and below the rows of a List that scrolls inside itself, in px. */
-export function readWebListPadding(node) {
-  const style = node.ownerDocument?.defaultView?.getComputedStyle?.(node);
-  return { above: parseFloat(style?.paddingTop) || 0, below: parseFloat(style?.paddingBottom) || 0 };
-}
-
-/** Gives a timeline layout the viewport and the padding that its element has now. Whether one of them changed. */
-export function syncTimelineViewport(node, layout) {
-  const height = node.clientHeight || 0;
-  const { above, below } = readWebListPadding(node);
-  if (height === layout.viewportHeight && above === layout.paddingTop && below === layout.paddingBottom) return false;
-  layout.setViewport(height, above, below);
-  return true;
-}
-
 /**
  * Measure a virtualized `<List>`'s scroll viewport (`top`, `y`, `height`) relative to `scroller`
- * (the list itself when `scrollInside`, an ancestor scrolling element, or `window`).
+ * (an ancestor scrolling element, or `window`). A List that scrolls inside itself has a `createListBox`.
  */
 export function readWebScrollViewport(node, scroller, winArg) {
   const win = winArg ?? node?.ownerDocument?.defaultView;
   if (!node || !win) return { top: 0, y: 0, height: 0 };
-  if (scroller === node) {
-    return { top: readWebListPadding(node).above, y: node.scrollTop || 0, height: node.clientHeight || 0 };
-  }
   if (!scroller || scroller === win) {
     const y = win.scrollY || 0;
     return {
@@ -117,7 +100,7 @@ export function readWebScrollViewport(node, scroller, winArg) {
  * and the slots of `pool` are not put in order while a row is in use.
  */
 export function createWebListViewportObserver(node, scrollInside, onChange, pool) {
-  const noop = { sync() {}, showRows() {}, disconnect() {} };
+  const noop = { sync() {}, rendered() {}, showRows() {}, disconnect() {} };
   if (!node) return noop;
   const doc = node.ownerDocument;
   const win = doc?.defaultView;
@@ -129,22 +112,22 @@ export function createWebListViewportObserver(node, scrollInside, onChange, pool
   let rows = null;
   let seen = null;
   const observed = new Set();
+  const box = scrollInside ? createListBox() : null;
   const releaseTab = keepTabOrder(node);
   const use = pool && watchListUse(node);
   pool?.waitWhile(use.inUse);
 
   const read = () => {
     if (disconnected || !currentScroller) return;
-    seen = readWebScrollViewport(node, currentScroller, win);
+    seen = box
+      ? { top: box.above, y: node.scrollTop || 0, height: node.clientHeight || 0 }
+      : readWebScrollViewport(node, currentScroller, win);
     onChange(seen);
   };
 
   const refreshResizeTargets = () => {
     if (!ro) return;
-    const nextTargets = new Set([node]);
-    if (!scrollInside) {
-      for (const el of collectScrollCandidates(node, doc, win)) nextTargets.add(el);
-    }
+    const nextTargets = new Set([node, ...collectScrollCandidates(node, doc, win)]);
     for (const el of observed) {
       if (!nextTargets.has(el)) {
         ro.unobserve?.(el);
@@ -160,8 +143,8 @@ export function createWebListViewportObserver(node, scrollInside, onChange, pool
   };
 
   const sync = () => {
-    if (disconnected) return;
-    const next = scrollInside ? node : (findScrollableAncestor(node) ?? win);
+    if (disconnected || box) return read();
+    const next = findScrollableAncestor(node) ?? win;
     if (next !== currentScroller) {
       currentScroller?.removeEventListener('scroll', read);
       currentScroller = next;
@@ -178,22 +161,38 @@ export function createWebListViewportObserver(node, scrollInside, onChange, pool
       // Content that got shorter has already cut the offset. The last reading is from before.
       const cut = node.scrollTop >= node.scrollHeight - node.clientHeight;
       const from = cut ? Math.max(node.scrollTop, seen.y) : node.scrollTop;
-      const { above, below } = readWebListPadding(node);
-      const to = offsetForRows(rows, data, keyOf, itemHeight, from, node.clientHeight, above, below);
+      const to = offsetForRows(rows, data, keyOf, itemHeight, from, node.clientHeight, box.above, box.below);
       if (Math.abs(node.scrollTop - to) > 0.5) node.scrollTop = to;
     }
     rows = data;
     sync();
   };
 
-  if (typeof win.ResizeObserver === 'function') {
-    ro = new win.ResizeObserver(sync);
+  /** The List has this class and this style now. */
+  const rendered = (className, style) => {
+    if (box?.rendered(node, className, style)) read();
+  };
+
+  let release;
+  if (box) {
+    const reread = () => {
+      box.read(node);
+      read();
+    };
+    currentScroller = node;
+    // Before the listener of the rows, which needs the padding.
+    release = box.watch(node, reread);
+    node.addEventListener('scroll', read, { passive: true });
+    reread();
+  } else {
+    if (typeof win.ResizeObserver === 'function') ro = new win.ResizeObserver(sync);
+    sync();
+    win.addEventListener('resize', sync);
   }
-  sync();
-  win.addEventListener('resize', sync);
 
   return {
     sync,
+    rendered,
     showRows,
     disconnect() {
       if (disconnected) return;
@@ -203,6 +202,7 @@ export function createWebListViewportObserver(node, scrollInside, onChange, pool
       pool?.waitWhile();
       currentScroller?.removeEventListener('scroll', read);
       currentScroller = null;
+      release?.();
       win.removeEventListener('resize', sync);
       ro?.disconnect();
       observed.clear();
