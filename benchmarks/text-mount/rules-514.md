@@ -175,7 +175,7 @@ its conditions. No run of the new side has started.
     takes the next interval; an agent is waited for as before. A build, a test, an install or a device beside the one of the row stops the start at once, also one on the list.
     During the row, more than these shares between two looks marks that pair or round only. Agents, builds and devices count as before, also without any processor time.
     A program that ends before the next look has no last value; the time of the whole machine is printed beside it and has no limit. The lines give counts and shares, and no
-    name, time or path. The two modules are the ones pinned for #667 and #1137 in `d43873578392c1b0d79153c545b548d259b77a70`.
+    name, time or path. The two modules are the ones pinned for #667 and #1137 in `9774eb90c84b93665c6a1d9fd00d83fd3243165a`.
   - **If something ran, the first line of the result says so,** with the time and the lane's short name or the program's name.
   - **The script makes the verdict twice before anybody sees a number** (the audit, 2026-12-26, as in the other kits): with all rounds or starts and without the marked ones.
     If both are the same, it holds and the numbers are printed. A build, a test, an install or one more device makes the row void. If the two verdicts differ, if more than

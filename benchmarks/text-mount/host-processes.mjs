@@ -12,7 +12,7 @@ const SYSTEM = /^\(|^\/(System|usr\/libexec|usr\/sbin|sbin|Library\/Apple)\//;
 
 /** Builds, tests, installs and farm sessions, by the name of the program. */
 const LOAD =
-  /^(java|gradlew?|kotlinc?|cargo|rustc|rustdoc|sccache|clang(\+\+)?|cc1?|ld|ld64\.lld|lld|ninja|cmake|make|swiftc?|swift-(build|frontend|test)|xcodebuild|ibtoold|actool|pnpm|npm|npx|yarn|vitest|tsc|tsgo|esbuild|hermesc|wasm-pack|apksim|simlock|agent-device)$/;
+  /^(java|gradlew?|kotlinc?|cargo|rustc|rustdoc|clang(\+\+)?|cc1?|ld|ld64\.lld|lld|ninja|cmake|make|swiftc?|swift-(build|frontend|test)|xcodebuild|ibtoold|actool|pnpm|npm|npx|yarn|vitest|tsc|tsgo|esbuild|hermesc|wasm-pack|apksim|simlock|agent-device)$/;
 /** The same for a script that node or python runs: the name of its file, or of a folder of its path. */
 const SCRIPT =
   /(^|\/)(vitest|gradle|pnpm|npm|nx|typescript|tsc|tsgo|oxlint|oracle-gaps|playwright|vite|rolldown|simlock|agent-device|bake|make|prepare|check|check-[\w-]+)(\.[cm]?[jt]s)?(\/|$)/;
@@ -45,11 +45,13 @@ export function programOf(command) {
   return [program, words.join(' ')];
 }
 
-/** Is this command a build, a test, an install or a device? `listed`: the list lets it through, so only a device counts. */
+/** Is this command a build, a test, an install or a device? `listed`: the list lets it through, so devices and compiler invocations still count. */
 export function isLoad(command, listed = false) {
   const [program, rest] = programOf(command);
   const words = rest.split(' ');
   const name = basename(program);
+  // The standing server has no arguments. An invocation with a compiler is always load.
+  if (name === 'sccache') return rest.trim().length > 0;
   if (DEVICE.test(name)) return true;
   if (listed) return false;
   if (name === 'adb') return words.some((word) => /^(install|install-multiple|push)$/.test(word));

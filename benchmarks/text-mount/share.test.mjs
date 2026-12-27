@@ -202,3 +202,32 @@ test('a build seen in the second interval refuses without a third sample', () =>
   assert.equal(at, 60000);
   assert.equal(baseline.length, 2);
 });
+
+function cacheWatcher(command, ticksPerSample = 0) {
+  let at = 0;
+  const clock = { now: () => at, sleep: (ms) => (at += ms) };
+  return watcher('', () => step((at / 30000) * ticksPerSample, at, command), clock);
+}
+
+test('the standing compiler cache passes at idle and still counts toward CPU', () => {
+  for (const cmd of ['sccache', '/synthetic/bin/sccache']) {
+    const states = [step(0, 0, cmd), step(0, 30000, cmd), step(0, 40000, cmd)];
+    const next = watcher('', () => states.shift(), { now: () => 0, sleep: () => {} });
+    next();
+    const found = next();
+    assert.equal(found.find((x) => x.cpu).count, 1);
+    assert.deepEqual(marksOf([found]), { pairs: [], load: false, unknown: false });
+  }
+});
+
+test('sccache rustc refuses immediately, including after an idle server baseline', () => {
+  assert.throws(cacheWatcher('sccache rustc'), /NOT STARTED: loads=1 intervals=0/);
+  const states = [step(0, 0, 'sccache'), step(0, 30000, 'sccache'), step(0, 40000, 'sccache rustc')];
+  const next = watcher('', () => states.shift(), { now: () => 0, sleep: () => {} });
+  next();
+  assert.equal(marksOf([next()]).load, true);
+});
+
+test('a standing compiler cache above 2% refuses by CPU for the whole window', () => {
+  assert.throws(cacheWatcher('sccache', 63), /NOT STARTED: CPU count=1 peak=2.100% .*loads=0 intervals=20/);
+});
