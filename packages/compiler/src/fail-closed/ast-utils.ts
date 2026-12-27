@@ -437,14 +437,22 @@ function collectStyleCssDecls(node: any, decls: string[], reading: StyleReading,
   if (typeof s === 'string' && s.trim()) decls.push(s.trim().replace(/;+$/, ''));
 }
 
+/** The container properties in a style's CSS text. */
+const CONTAINER_DECLS = /(^|;)\s*container(?:-type|-name)?\s*:\s*[^;\s][^;]*/gi;
+
 /**
  * The declarations of a style value (object, array, choice, Pressable function or string) as CSS text,
  * or null when it has none. A value the build cannot know is passed on as unknown.
+ * `inlineChecked`: the check of inline styles reads the style too. It refuses the container properties itself, so
+ * they are left out here, or one fault would be two errors.
  */
-export function styleCss(node: any, reading: StyleReading = {}): string | null {
+export function styleCss(node: any, reading: StyleReading = {}, inlineChecked = false): string | null {
   const decls: string[] = [];
   collectStyleCssDecls(node, decls, reading);
-  return decls.length ? `x { ${decls.join('; ')} }` : null;
+  const css = inlineChecked
+    ? decls.map((d) => d.replace(CONTAINER_DECLS, '$1')).filter((d) => /[^;\s]/.test(d))
+    : decls;
+  return css.length ? `x { ${css.join('; ')} }` : null;
 }
 
 // A bundle declaration that creates a signal handle: the compiler's signal declarations
