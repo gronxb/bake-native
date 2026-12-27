@@ -2,7 +2,8 @@ import CBakeNativeRust
 import CoreGraphics
 
 /// Each row in view has a slot. A list that has too few names the slots that are not there yet: that asks JavaScript for
-/// them. The core says which ones (`list_slot_need.rs`), and is asked only while a row lacks a slot.
+/// them. The core says which ones (`list_slot_need.rs`). It is asked only while a row lacks a slot, and once for the same
+/// rows.
 struct BakeListSlotNeed {
   /// The number of slots of the last ask.
   private var asked = 0
@@ -13,36 +14,54 @@ struct BakeListSlotNeed {
   /// How often the list asked the core.
   private(set) var questions = 0
 
+  /// The row and its facts for each cell, then the closed runs, and how many of them are short of how many slots.
+  private var facts: [UInt32] = []
+  /// The facts of the last question. The two take turns, so a layout needs no new memory for them.
+  private var answered: [UInt32] = []
+  /// The closed run of the last closed cell.
+  private var run = 0..<0
+
   /// The slot that JavaScript makes for `row`, or made.
   func slot(for row: Int) -> Int? { named[row] }
 
-  /// What the core is told of the cells, which are in the order of their rows: the row and its facts for each one.
-  static func laidOut(_ cells: [(row: Int, hasSlot: Bool)], in list: BakeListMetrics) -> [UInt32] {
-    var laidOut: [UInt32] = []
-    laidOut.reserveCapacity(2 * cells.count)
-    var run = 0..<0
-    for cell in cells {
-      var facts = cell.hasSlot ? BAKE_LIST_ROW_HAS_SLOT : 0
-      if list.isEmpty(cell.row) {
-        facts |= BAKE_LIST_ROW_CLOSED
-        if !run.contains(cell.row) {
-          run = list.run(of: cell.row)
-          facts |= BAKE_LIST_ROW_OTHER_RUN
-        }
-      }
-      laidOut += [UInt32(cell.row), facts]
-    }
-    return laidOut
+  /// Whether more slots can be needed than the list asked for. `bare` is how many cells have no slot.
+  func canGrow(bare: Int, short: Int, slots: Int) -> Bool { slots + bare + short > max(slots, asked) }
+
+  mutating func startLook() {
+    facts.removeAll(keepingCapacity: true)
+    run = 0..<0
   }
 
-  /// The slots to ask for and their rows, the last slot first. `closed` has a row of each closed run near the screen
-  /// that has no slot, and `short` is how many of these runs get none of the `slots`.
-  mutating func ask(_ laidOut: [UInt32], closed: [Int], short: Int, slots: Int) -> [(slot: Int, row: Int)] {
+  /// The next cell, in the order of the rows. `closedRun` is the run of a row that is 0 high.
+  mutating func visit(_ row: Int, hasSlot: Bool, closedRun: Range<Int>?) {
+    var fact = hasSlot ? BAKE_LIST_ROW_HAS_SLOT : 0
+    if let closedRun {
+      fact |= BAKE_LIST_ROW_CLOSED
+      if closedRun != run { fact |= BAKE_LIST_ROW_OTHER_RUN }
+      run = closedRun
+    }
+    facts.append(UInt32(row))
+    facts.append(fact)
+  }
+
+  /// After the last `visit`: the slots to ask for and their rows, the last slot first. `closed` has a row of each closed
+  /// run near the screen, `bound` the rows that have a slot, and `short` of these runs get none of the `slots`.
+  mutating func ask(closed: [Int], bound: Set<Int>, short: Int, slots: Int) -> [(slot: Int, row: Int)] {
+    let cells = facts.count / 2
+    for row in closed where !bound.contains(row) { facts.append(UInt32(row)) }
+    let runs = facts.count - 2 * cells
+    facts.append(UInt32(short))
+    facts.append(UInt32(slots))
+    if facts == answered { return [] }
+    swap(&facts, &answered)
     questions += 1
-    var numbers = [UInt32](repeating: 0, count: laidOut.count + 2 * closed.count)
-    let count = bake_native_list_slot_need(
-      laidOut, laidOut.count / 2, closed.map(UInt32.init(clamping:)), closed.count, short, slots, asked, &numbers
-    )
+    var numbers = [UInt32](repeating: 0, count: 2 * (cells + runs))
+    let before = asked
+    let count = answered.withUnsafeBufferPointer { facts in
+      bake_native_list_slot_need(
+        facts.baseAddress!, cells, facts.baseAddress! + 2 * cells, runs, short, slots, before, &numbers
+      )
+    }
     if count == 0 { return [] }
     let asks = (0..<count).map { (slot: Int(numbers[2 * $0]), row: Int(numbers[2 * $0 + 1])) }
     asked = asks[0].slot + 1
@@ -76,17 +95,21 @@ extension BakeCollectionList {
     // The next layout gives the new slots to the cells that wait.
     if cellsWait && slots.hasFree { return }
     guard hasPerformedInitialLoad, !needsReload, !metrics.emptyRowsChanged else { return }
+    let cells = visibleCells
+    let bare = cells.reduce(0) { count, cell in
+      guard let cell = cell as? BakeListSlotCell, cell.hostedSlotView != nil, cell.boundRow >= 0 else { return count + 1 }
+      return count
+    }
+    let short = metrics.emptyRuns.short
+    guard slotNeed.canGrow(bare: bare, short: short, slots: slots.count) else { return }
     let bound = Set(slotOwners.values.map(\.boundRow).filter { $0 >= 0 })
     if metrics.dynamicHeight && !bound.allSatisfy({ metrics.isMeasured($0) }) { return }
-    let cells = visibleCells.compactMap { cell -> (row: Int, hasSlot: Bool)? in
-      guard let row = indexPath(for: cell)?.item, row < metrics.itemCount else { return nil }
-      return (row, bound.contains(row))
+    slotNeed.startLook()
+    for row in cells.compactMap({ indexPath(for: $0)?.item }).sorted() where row < metrics.itemCount {
+      let closedRun = metrics.isEmpty(row) ? metrics.run(of: row) : nil
+      slotNeed.visit(row, hasSlot: bound.contains(row), closedRun: closedRun)
     }
-    let asks = slotNeed.ask(
-      BakeListSlotNeed.laidOut(cells.sorted { $0.row < $1.row }, in: metrics),
-      closed: metrics.emptyRuns.shortRows.filter { !bound.contains($0) }, short: metrics.emptyRuns.short,
-      slots: slots.count
-    )
+    let asks = slotNeed.ask(closed: metrics.emptyRuns.shortRows, bound: bound, short: short, slots: slots.count)
     // JavaScript may render at the first bind. The slots that are there then get their rows from the list.
     for ask in asks where ask.slot >= slots.count { onAskForSlot(ask.slot, ask.row) }
   }

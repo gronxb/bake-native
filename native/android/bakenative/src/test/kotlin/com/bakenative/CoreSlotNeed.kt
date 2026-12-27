@@ -41,7 +41,7 @@ class CoreSlotNeedTest {
     fun theRuleIsTheTable() {
         val table = JSONObject(File("../../../docs/design/list-place/slot-need.json").readText()).getJSONArray("cases")
         fun JSONArray.ints() = IntArray(length()) { getInt(it) }
-        assertTrue(table.length() >= 17)
+        assertTrue(table.length() >= 18)
         for (case in (0 until table.length()).map(table::getJSONObject)) {
             val laidOut = case.getJSONArray("laidOut").ints()
             val closed = case.getJSONArray("closed").ints()

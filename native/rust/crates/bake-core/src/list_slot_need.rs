@@ -129,7 +129,7 @@ mod tests {
             value.as_array().unwrap().iter().map(|n| n.as_u64().unwrap() as u32).collect()
         };
         let cases = table["cases"].as_array().unwrap();
-        assert!(cases.len() >= 17);
+        assert!(cases.len() >= 18);
         for case in cases {
             let number = |name: &str| case[name].as_u64().unwrap() as usize;
             let laid_out = numbers(&case["laidOut"]);
