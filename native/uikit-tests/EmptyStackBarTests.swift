@@ -427,6 +427,29 @@ final class EmptyStackBarTests: XCTestCase {
     }
   }
 
+  /// Sits in a page and keeps what UIKit says about that page when it starts to go. Only for the messages of a test.
+  private final class PageGone: UIViewController {
+    private(set) var said = "UIKit did not say that the page goes"
+    private weak var stack: UINavigationController?
+
+    func watch(_ page: UIViewController) {
+      stack = page.navigationController
+      page.addChild(self)
+      view.frame = .zero
+      page.view.addSubview(view)
+      didMove(toParent: page)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+      super.viewWillDisappear(animated)
+      guard let page = parent, let stack else { return }
+      let coming = stack.transitionCoordinator?.viewController(forKey: .to)
+      let place = coming.map { "\(stack.viewControllers.firstIndex(of: $0) ?? -1)" } ?? "nil"
+      said = "when it goes: moving from parent \(page.isMovingFromParent), in its controller \(page.navigationController != nil), "
+        + "top is the page \(stack.topViewController === page), pages \(stack.viewControllers.count), place of the next page \(place)"
+    }
+  }
+
   /// The ways to the host's `first` page, under the root, from a page over the root.
   @MainActor
   private var waysPastTheRoot: [(String, (UINavigationController, UIViewController) -> Void)] {
@@ -439,25 +462,29 @@ final class EmptyStackBarTests: XCTestCase {
   @MainActor
   func testTheHostsPageHasItsOwnBarWhenARootWithAHeaderLeavesUnderAPage() throws {
     for (way, leave) in waysPastTheRoot {
-      let screen = Screen(stack: false, frame: nil, hostBarHidden: true)
-      defer { screen.end() }
-      let nav = try XCTUnwrap(screen.nav)
-      nav.navigationBar.tintColor = .green
-      let first = UIViewController()
-      nav.setViewControllers([first, screen.owner], animated: false)
-      screen.settle(pages: 2)
-      screen.send("header", "root red", pages: 2)
-      screen.settle(pages: 2) { nav.navigationBar.prefersLargeTitles }
-      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.red), "SETUP: the root's Header, \(way)")
-      XCTAssertTrue(nav.navigationBar.prefersLargeTitles, "SETUP: \(way)")
-      XCTAssertFalse(nav.isNavigationBarHidden, "SETUP: \(way)")
-      screen.send("open", "day light", pages: 3)
-      leave(nav, first)
-      screen.settle(pages: 1)
-      XCTAssertTrue(nav.topViewController === first, "SETUP: \(way)")
-      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.green), "\(way): the tint of the root's Header stayed")
-      XCTAssertFalse(nav.navigationBar.prefersLargeTitles, "\(way): the large titles of the root's Header stayed")
-      XCTAssertTrue(nav.isNavigationBarHidden, "\(way): the bar of the root's Header stayed")
+      for page in ["day light", "day red"] {
+        let screen = Screen(stack: false, frame: nil, hostBarHidden: true)
+        defer { screen.end() }
+        let nav = try XCTUnwrap(screen.nav)
+        nav.navigationBar.tintColor = .green
+        let first = UIViewController()
+        nav.setViewControllers([first, screen.owner], animated: false)
+        screen.settle(pages: 2)
+        screen.send("header", "root red", pages: 2)
+        screen.settle(pages: 2) { nav.navigationBar.prefersLargeTitles }
+        XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.red), "SETUP: the root's Header, \(way) from \(page)")
+        XCTAssertTrue(nav.navigationBar.prefersLargeTitles, "SETUP: \(way) from \(page)")
+        XCTAssertFalse(nav.isNavigationBarHidden, "SETUP: \(way) from \(page)")
+        screen.send("open", page, pages: 3)
+        let gone = PageGone()
+        try gone.watch(XCTUnwrap(nav.topViewController))
+        leave(nav, first)
+        screen.settle(pages: 1)
+        XCTAssertTrue(nav.topViewController === first, "SETUP: \(way) from \(page)")
+        XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.green), "\(way) from \(page): the tint of the root's Header stayed; \(gone.said)")
+        XCTAssertFalse(nav.navigationBar.prefersLargeTitles, "\(way) from \(page): the large titles of the root's Header stayed; \(gone.said)")
+        XCTAssertTrue(nav.isNavigationBarHidden, "\(way) from \(page): the bar of the root's Header stayed; \(gone.said)")
+      }
     }
   }
 
