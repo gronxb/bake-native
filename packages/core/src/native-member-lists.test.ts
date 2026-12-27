@@ -3,7 +3,14 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
 const g = globalThis as any;
-const NAMES = ['__bn', '__bnAllowedModules', '__bnAllowedMethods', '__bnFailedConstants', '__BAKE_NEW_MEMBERS__'];
+const NAMES = [
+  '__bn',
+  '__bnAllowedModules',
+  '__bnAllowedMethods',
+  '__bnModuleConstants',
+  '__bnFailedConstants',
+  '__BAKE_NEW_MEMBERS__',
+];
 let before: Record<string, unknown>;
 beforeEach(() => {
   before = Object.fromEntries(NAMES.map((name) => [name, g[name]]));
@@ -82,4 +89,23 @@ test('the error for a missing name reads no constant and makes no method', async
   );
   expect(asked).toEqual([]);
   expect(() => shop.currency).toThrow(expect.objectContaining({ code: 'E_CURRENCY' }));
+});
+
+/** An app can register a module again while its page runs. The host then sets the three globals once more. */
+test('a module registered again: constants, methods and failed constants are those of now', async () => {
+  const { has, registry } = await on({ Shop: ['currency'] });
+  const shop = registry.getEnforcing('Shop');
+  g.__bnModuleConstants = { Shop: { currency: 'USD' } };
+  expect(shop.currency).toBe('USD');
+  Object.assign(g, { __bnAllowedMethods: { Shop: ['open'] }, __bnModuleConstants: { Shop: {} } });
+  expect([has('Shop.currency'), has('Shop.open'), shop.open()]).toEqual([false, true, 'Shop.open']);
+  Object.assign(g, {
+    __bnAllowedMethods: { Shop: ['currency', 'open'] },
+    __bnModuleConstants: { Shop: { open: 'always' } },
+  });
+  expect([shop.currency(), shop.open]).toEqual(['Shop.currency', 'always']);
+  Object.assign(g, { __bnModuleConstants: {}, __bnFailedConstants: { Shop: ['open'] } });
+  expect([has('Shop.open'), shop.open]).toEqual([true, 'Shop.open']);
+  Object.assign(g, { __bnModuleConstants: { Shop: { open: 'again' } }, __bnFailedConstants: {} });
+  expect(shop.open).toBe('again');
 });
