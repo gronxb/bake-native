@@ -62,7 +62,7 @@ internal object Fonts29 {
         font: Font, lastFont: List<BakeFontFile>, plain: UnsynthesizedStyle?,
     ): Typeface.CustomFallbackBuilder {
         val builder = Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build())
-        val last = if (plain == null) family(lastFont) else family(lastFont, plain)
+        val last = family(lastFont)
         if (last != null) builder.addCustomFallback(last)
         return builder
     }
