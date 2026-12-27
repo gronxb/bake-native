@@ -1,7 +1,7 @@
 // The list of built-in members, against the source of every host.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { hostMembers, joinMembers } from '@bake-native/compiler';
+import { hostMembers, joinMembers, newMembers } from '@bake-native/compiler';
 import { expect, test } from 'vitest';
 import { coreObjects, readCoreObjects } from '../src/core-objects.ts';
 import { repo } from './native-link-support.ts';
@@ -52,4 +52,12 @@ test('a method may call another native name, or two, and one that hides its name
   });
   expect(() => readCoreObjects(object(call('url')))).toThrow('core Linking.open: write nativeFn(');
   expect(() => readCoreObjects(object("NativeModuleRegistry.get('Share').share(url);"))).toThrow('core Linking.open');
+});
+
+const none = () => false;
+test('a bundle carries the members that its target got after 0.13.0, without the modules of the app', () => {
+  const since = { ios: { Linking: ['openTomorrow'], Share: ['shareTwice'] } };
+  expect(newMembers('ios', none, since)).toEqual(since.ios);
+  expect(newMembers('ios', (module) => module === 'Linking', since)).toEqual({ Share: ['shareTwice'] });
+  expect(newMembers('android', none, since)).toEqual({});
 });

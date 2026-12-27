@@ -10,6 +10,15 @@ import { NativeModuleRegistry } from './native.js';
 // Each caller names its module literally: with a computed name, the build must count a call to every module.
 const nativeFn = (m, fn) => (m && fn in m && typeof m[fn] === 'function' ? m[fn] : null);
 
+const WEB = typeof __BAKE_TARGET__ === 'undefined' || __BAKE_TARGET__ === 'web';
+const silent = new Set();
+/** A call that ends without effect must not look like one that worked. Once for each member in a root. */
+function doesNothing(member) {
+  if (WEB || silent.has(member)) return;
+  silent.add(member);
+  console.warn(`${member} does nothing: this app has no native part for it. Ask hasNative('${member}') first.`);
+}
+
 export const Platform = {
   get OS() {
     return detectOs();
@@ -65,6 +74,7 @@ export const Linking = {
     const fn = nativeFn(NativeModuleRegistry.get('Linking'), 'openURL');
     if (fn) return fn(url);
     if (typeof globalThis.window !== 'undefined' && globalThis.window.open) globalThis.window.open(url, '_blank');
+    else doesNothing('Linking.openURL');
   },
   async canOpenURL(url) {
     const fn = nativeFn(NativeModuleRegistry.get('Linking'), 'canOpenURL');
@@ -79,6 +89,7 @@ export const Linking = {
   async openSettings() {
     const fn = nativeFn(NativeModuleRegistry.get('Linking'), 'openSettings');
     if (fn) return fn();
+    doesNothing('Linking.openSettings');
   },
   addEventListener(type, handler) {
     if (type === 'url' && typeof handler === 'function') {
@@ -113,6 +124,7 @@ export const Share = {
       const res = await fn(content);
       return { action: res?.action === 'dismissed' ? 'dismissedAction' : 'sharedAction' };
     }
+    doesNothing('Share.share');
     return { action: 'sharedAction' };
   },
 };

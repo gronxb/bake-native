@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { basename, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
-import { ANDROID_MIN_SDK, appModules, readLock } from '@bake-native/codegen';
+import { ANDROID_MIN_SDK } from '@bake-native/codegen';
 import { mergeComponents, NOTICES_JSON, placedAt, readNoticesJson, writeOutputNotices } from './notices.ts';
 import {
   buildAppXCFramework,
@@ -15,7 +15,8 @@ import {
   zipForSwiftPM,
 } from './xcframework.ts';
 import { buildPackageAar } from './build-android-package.ts';
-import { unavailableModules, type IntlUse } from './build-checks.ts';
+import type { IntlUse } from './build-checks.ts';
+import { absentModules } from './module-owners.ts';
 import { buildAndroidIntlLibraries } from './android-intl-library.ts';
 import { refuseIosIntl } from './missing-intl-library.ts';
 import { packageRoot as here } from './toolchain.js';
@@ -204,7 +205,7 @@ export async function packageXCFramework(
   const t0 = performance.now();
   refuseOwnViews('bake package spm', opts.root, target);
   refuseIosIntl('bake package spm', 'a Swift package', join(opts.out, target), intlUses);
-  const absent = unavailableModules(appModules(opts.root), target, readLock(opts.root).modules);
+  const absent = absentModules(opts.root, target);
   const fallback = { appId: opts.appIds?.(target) ?? opts.defaultAppId, name: opts.name };
   packageNatives('bake package spm', opts.root, resolveAppPackageConfig(opts.root, absent, fallback));
   let raw = opts.name;
