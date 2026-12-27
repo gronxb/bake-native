@@ -15,7 +15,9 @@ use support::{MockDoc, mock_doc};
 
 const SHEET: &str = "
     .gone, .shut .outer { display: none } .word { color: #000000; font-size: 13px }
-    .open .word { color: #00aa00; font-size: 26px } .page:has(.open) .title { color: #0000ff }";
+    .open .word { color: #00aa00; font-size: 26px }";
+/// Only for its own test: with such a rule each change of a class restyles the whole page, which hides what is missed.
+const HAS: &str = ".page:has(.open) .title { color: #0000ff }";
 
 unsafe fn commit(doc: &mut MockDoc) -> (u32, u32) {
     let stats = doc.commit(400., 800.);
@@ -182,6 +184,7 @@ fn a_change_in_a_hidden_box_counts_for_a_box_outside_of_it() {
         let mut wrong = Vec::new();
         for steps in ["hide, |, open, |", "other text, hide, |, open, |", "hide, |, other class, |, open, |"] {
             let mut page = Page::new(Tag::View, ["page", "outer", ""], "text");
+            page.doc.set_stylesheet("has", HAS);
             commit(&mut page.doc);
             steps.split(", ").for_each(|step| page.step(step));
             let color = told(&page.doc, page.title).0;
@@ -224,8 +227,6 @@ fn a_field_that_got_a_value_while_it_was_hidden_shows_it() {
 fn a_change_in_a_panel_that_stays_hidden_visits_only_its_way_up() {
     unsafe {
         let mut page = Page::new(Tag::View, ["page", "outer gone", ""], "text");
-        // Without `:has()`, which restyles everything around the row.
-        page.doc.set_stylesheet("test", ".gone { display: none } .open .word { color: #00aa00 }");
         let panel = (*page.inner).parent;
         for _ in 0..100 {
             let other = page.doc.create_node(Tag::Text);
