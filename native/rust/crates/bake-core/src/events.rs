@@ -282,7 +282,7 @@ unsafe fn hit_test_local<const ANY: bool>(
     overlays: &OverlayStack,
 ) -> *mut Node {
     let n = &*node;
-    if n.removed || n.computed.is_hidden() || n.computed.clip_path_empty || crate::node::is_list_slot_unbound(node) {
+    if n.removed || n.computed.is_hidden() || n.computed.clip_path_empty {
         return std::ptr::null_mut();
     }
     let f = n.applied.frame.unwrap_or_default();
