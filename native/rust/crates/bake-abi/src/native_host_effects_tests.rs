@@ -540,7 +540,7 @@ fn a_glass_follows_what_is_behind_it_and_what_it_is_in() {
         glass_view = (*glass).view as usize;
         (*doc).set_class_list(menu, "menu open");
         commit();
-        assert_eq!([0., 50., 100., 150.].map(frame), [1 | REFRESH, 1 | REFRESH, REFRESH, 0], "the menu opens");
+        assert_eq!([0., 50., 100., 150.].map(frame), [1, 1 | REFRESH, REFRESH, 0], "the menu opens");
         (*doc).set_class_list(inside, "dot moved");
         commit();
         assert_eq!([1000., 1050., 1100., 1150.].map(frame), [1, 1, 0, 0], "a movement in the glass");

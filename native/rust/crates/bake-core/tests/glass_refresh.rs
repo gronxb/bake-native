@@ -8,7 +8,7 @@ use bake_core::tags::Tag;
 use bake_host::HostCall;
 use support::{MockDoc, mock_doc};
 
-const SHEET: &str = ".glass { backdrop-filter: blur(4px) } .fade { transition: opacity 100ms linear } .slide { transition: transform 100ms linear }
+const SHEET: &str = ".glass { backdrop-filter: blur(4px) } .closed { opacity: 0 } .fade { transition: opacity 100ms linear } .slide { transition: transform 100ms linear }
     .grow { height: 10px; transition: height 100ms linear } .color { background-color: red; transition: background-color 100ms linear }
     .to-fade { opacity: 0.5 } .to-slide { transform: translateX(30px) } .to-grow { height: 40px } .to-color { background-color: blue }
     .gone { display: none } .unseen { visibility: hidden } .slide { visibility: visible }";
@@ -119,6 +119,64 @@ fn only_glasses_that_show_count() {
     }
 }
 
+/// A glass in a closed menu has no picture, so it lies behind nothing. The frame in which the menu shows gives it one.
+#[test]
+fn a_glass_in_a_closed_menu_counts_when_the_menu_opens() {
+    for flush in [true, false] {
+        unsafe {
+            let (mut doc, [_, around, _, inside, beside]) = page("glass");
+            let menu = (*beside).parent;
+            doc.set_class_list(menu, "closed");
+            assert_eq!(frames(&mut doc, inside, "slide", 0., flush), NONE, "the menu is closed, {flush}");
+            assert_eq!(frames(&mut doc, menu, "closed fade", 1000., flush), EACH, "it opens beside a glass, {flush}");
+            assert_eq!(frames(&mut doc, inside, "slide", 2000., flush), EACH, "it is open, {flush}");
+            doc.set_class_list(menu, "");
+            doc.set_class_list(beside, "glass closed");
+            assert_eq!(frames(&mut doc, inside, "slide", 3000., flush), NONE, "the other glass is transparent, {flush}");
+            doc.clear_children(menu);
+            // The only glass now. The first frame writes opacity 0 again.
+            assert_eq!(frames(&mut doc, around, "closed fade", 4000., flush), [false, true, true, true, false], "alone, {flush}");
+        }
+    }
+}
+
+#[test]
+fn a_glass_that_goes_with_all_children_of_its_box_counts_no_more() {
+    unsafe {
+        let (mut doc, [.., inside, beside]) = page("glass");
+        assert_eq!(frames(&mut doc, inside, "slide", 0., true), EACH);
+        doc.clear_children((*beside).parent);
+        assert_eq!(frames(&mut doc, inside, "slide", 1000., true), NONE);
+    }
+}
+
+/// The change that waits brings the first glass of the document. The tick does not know it before the commit.
+#[test]
+fn the_first_glass_that_comes_with_a_frame_counts() {
+    for flush in [true, false] {
+        unsafe {
+            let mut doc = mock_doc();
+            doc.load_stylesheet(SHEET);
+            let root = doc.root;
+            let moving = add(&mut doc, root, "slide");
+            let later = add(&mut doc, root, "");
+            doc.commit(200., 200.);
+            doc.set_class_list(moving, "slide to-slide");
+            doc.commit(200., 200.);
+            for (now, class, expected) in [(0., "", false), (40., "glass", true), (60., "glass", true), (80., "", false)] {
+                doc.set_class_list(later, class);
+                if flush {
+                    doc.tick_motion_and_flush(now);
+                } else {
+                    doc.tick_motion(now);
+                    doc.commit(200., 200.);
+                }
+                assert_eq!(doc.take_glass_refresh(), expected, "{now} ms, {flush}");
+            }
+        }
+    }
+}
+
 /// A glass is often a `::before` under the content. The real children of its box lie beside it, not in it.
 #[test]
 fn a_glass_that_is_a_pseudo_element_counts() {
@@ -202,6 +260,34 @@ fn a_box_with_a_glass_appears_through_one_commit() {
                 doc.host.calls.clear();
             }
             assert_eq!(through_commit, commits, "{row}");
+        }
+    }
+}
+
+/// Where no glass is in the box, the direct write stays direct, whatever else is or was in the document.
+#[test]
+fn a_box_without_a_glass_appears_without_a_commit() {
+    unsafe {
+        for row in ["no glass", "a glass beside it", "a glass in it that was removed", "a glass in it that lost its filter"] {
+            let mut doc = mock_doc();
+            doc.load_stylesheet(SHEET);
+            let root = doc.root;
+            let card = add(&mut doc, root, "");
+            add(&mut doc, card, "");
+            let place = if row == "a glass beside it" { root } else { card };
+            let other = add(&mut doc, place, if row == "no glass" { "" } else { "glass" });
+            doc.commit(200., 200.);
+            match row {
+                "a glass in it that was removed" => doc.remove_node(card, other),
+                "a glass in it that lost its filter" => doc.set_class_list(other, ""),
+                _ => {}
+            }
+            doc.commit(200., 200.);
+            doc.set_opacity_direct(card, 0.);
+            doc.commit(200., 200.);
+            doc.host.calls.clear();
+            doc.set_opacity_direct(card, 0.03);
+            assert!(matches!(doc.host.calls[..], [HostCall::SetOpacityDirect { .. }]), "{row}: {:?}", doc.host.calls);
         }
     }
 }
