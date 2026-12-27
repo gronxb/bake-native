@@ -66,8 +66,13 @@ final class BakeNativeUIKitHost {
     table.create_view = { ctx, kind, customType in
       let owner = host(ctx)
       let bits = MainActor.assumeIsolated {
-        let created = owner.create(kind: kind, customType: customType)
-        return UInt(bitPattern: Unmanaged.passRetained(created).toOpaque())
+        // The initializer of an app's view can already report an event.
+        var bits: UInt = 0
+        owner.applying {
+          let created = owner.create(kind: kind, customType: customType)
+          bits = UInt(bitPattern: Unmanaged.passRetained(created).toOpaque())
+        }
+        return bits
       }
       return UnsafeMutableRawPointer(bitPattern: bits)
     }
