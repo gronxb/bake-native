@@ -112,16 +112,22 @@ final class BakePageController: UIViewController {
       )
     }
     if navigationController?.topViewController === self {
-      updateBar(barWithoutHeader, appliedSpec, animated: false)
+      updateBar(animated: false)
     }
   }
 
   private var statusStyle: UIStatusBarStyle = .default
   override var preferredStatusBarStyle: UIStatusBarStyle { statusStyle }
 
-  private func updateBar(_ base: BakeBarState?, _ spec: BakeHeaderSpec?, animated: Bool) {
+  /// The bar of this page.
+  private func updateBar(animated: Bool) {
+    updateBar(barWithoutHeader, appliedSpec, tint: root?.syncedTint(appliedStyle), animated: animated)
+  }
+
+  /// `tint`: the one of a page whose `<Header>` names none.
+  private func updateBar(_ base: BakeBarState?, _ spec: BakeHeaderSpec?, tint: UIColor? = nil, animated: Bool) {
     guard let nav = navigationController, let base else { return }
-    BakeHostBar.setTint(spec?.tintColor ?? base.tint, on: nav.navigationBar)
+    BakeHostBar.setTint(spec?.tintColor ?? tint ?? base.tint, on: nav.navigationBar)
     nav.navigationBar.prefersLargeTitles = base.largeTitles || spec?.largeTitle == true
     let hidden = spec?.hidden ?? base.hidden
     if nav.isNavigationBarHidden != hidden {
@@ -158,7 +164,7 @@ final class BakePageController: UIViewController {
     view.accessibilityElementsHidden = false
     root?.readHostBarAgain()
     syncHeader()
-    updateBar(barWithoutHeader, appliedSpec, animated: animated)
+    updateBar(animated: animated)
   }
 
   override func viewWillDisappear(_ animated: Bool) {
