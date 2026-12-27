@@ -1150,10 +1150,17 @@ export default function App() { return <RouterProvider router={router} />; }
   assert.ok(chunk, 'About must be a separate native chunk');
   assert.equal(Boolean(manifest.screens?.['/about']?.file), baked);
   if (!existsSync(headlessBin)) return;
-  const p = spawnSync(headlessBin, ['--bundle', join(distDir, 'app.hbc'), '--tap-text', 'Open about'], { encoding: 'utf8' });
-  assert.equal(p.status, 0, p.stderr);
-  const opened = JSON.parse(p.stdout);
-  assert.equal(opened.tapHandled, true);
-  assert.ok(opened.chunksLoaded.includes(chunk));
-  assert.ok(opened.postTapTexts.includes('About ready'), `got ${JSON.stringify(opened.postTapTexts)}`);
+  // The texts after the tap, once the timers of up to `ms` have run.
+  const open = (ms: number) => {
+    const args = ['--bundle', join(distDir, 'app.hbc'), '--tap-text', 'Open about', '--post-tap-advance-ms', String(ms)];
+    const p = spawnSync(headlessBin, args, { encoding: 'utf8' });
+    assert.equal(p.status, 0, p.stderr);
+    const opened = JSON.parse(p.stdout);
+    assert.equal(opened.tapHandled, true);
+    assert.ok(opened.chunksLoaded.includes(chunk));
+    return opened.postTapTexts;
+  };
+  // A loader that stays a promise shows the Suspense fallback first. React then holds the next commit back until
+  // 300 ms after the fallback, so the text is not there at once. A chunk that is loaded directly shows at once.
+  assert.deepEqual({ at0: open(0).includes('About ready'), at500: open(500).includes('About ready') }, { at0: baked, at500: true });
 });
