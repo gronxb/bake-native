@@ -537,6 +537,13 @@ impl NativeHostConfig for GpuiNativeHost {
         state.scroll_offset = (x, y);
     }
 
+    fn scroll_offset_changed(&mut self, view: Self::View) {
+        // The new view of a box that is no scroller any more has no offset.
+        if self.view(view).is_some_and(|state| matches!(state.kind, HostNodeKind::ScrollView | HostNodeKind::Root)) {
+            self.app_scrolled(view);
+        }
+    }
+
     fn set_list_config(&mut self, view: Self::View, cfg: &ListConfig) {
         self.view_mut(view).list_config = Some(*cfg);
         self.list_changed(view);
