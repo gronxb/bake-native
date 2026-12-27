@@ -53,6 +53,8 @@ async function bundle({ target = 'ios', entry = PRINT, resolve, manifest, files,
   const outputs = await buildNativeBundle((await createViteTools(resolve && { resolve })).build, {
     root,
     entryFile,
+    // These pages have no renderer. The entry itself is a file that the build can find.
+    rendererEntry: entryFile,
     target,
     isReact: false,
     hmr: false,
