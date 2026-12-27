@@ -687,6 +687,7 @@ pub(super) unsafe fn layout(
 ) -> (f32, f32) {
     let space = Space::new(width);
     let old = (*ptr).paragraph.as_ref().unwrap();
+    crate::planted(30);
     if old.refresh || old.shaped.is_none() || (old.relative_basis && old.space.basis != space.basis)
         || (old.relative_image && old.space.own != width)
     {

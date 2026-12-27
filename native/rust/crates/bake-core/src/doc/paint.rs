@@ -56,6 +56,7 @@ pub(super) unsafe fn host_opacity(node: &Node) -> f32 {
 
 pub(super) unsafe fn build_applied_visual(node: &Node) -> AppliedVisual {
     let paints = paints_background(node);
+    crate::planted(50);
     let visual = AppliedVisual {
         bg_argb: if paints { node.computed.background_color } else { 0 },
         radius_tl: node.computed.border_radius_tl,

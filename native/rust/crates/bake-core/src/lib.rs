@@ -17,6 +17,15 @@ pub mod controls;
 pub mod css_bridge;
 pub mod custom_view;
 pub mod doc;
+
+/// BENCH ONLY, never to land: a small known cost, each step waits for the one before.
+#[inline(never)]
+pub(crate) fn planted(steps: u64) {
+    let mut x = steps;
+    for _ in 0..steps {
+        x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(1));
+    }
+}
 pub mod events;
 pub mod focus_visible;
 pub mod gesture;
