@@ -25,7 +25,7 @@ fn only_a_space_that_hangs_leaves_its_word_in_the_box() {
 }
 
 /// Class, text, min-content width, max-content width.
-const CASES: [(&str, &str, f32, f32); 10] = [
+const CASES: [(&str, &str, f32, f32); 14] = [
     ("", "Mina Kim", 24., 48.),
     ("", "한국 사람", 6., 30.),
     ("keep-all", "한국 사람", 12., 30.),
@@ -36,6 +36,11 @@ const CASES: [(&str, &str, f32, f32); 10] = [
     ("rtl", "שלום עולם", 24., 54.),
     ("spaced", "Mina Kim", 28., 56.),
     ("nowrap", "Mina Kim", 48., 48.),
+    // U+3000 counts, between two pieces and at the end: 2, 6, 4, 6, 2, 4, 4 and 4 letters wide in Chromium 159.0.8154.6.
+    ("", "日本語\u{3000}漢字", 12., 36.),
+    ("keep-all", "日本語\u{3000}漢字", 24., 36.),
+    ("", "日本語\u{3000}", 12., 24.),
+    ("keep-all", "日本語\u{3000}", 24., 24.),
 ];
 
 #[test]

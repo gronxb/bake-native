@@ -298,6 +298,21 @@ mod tests {
         }
     }
 
+    /// Chromium 159.0.8154.6, 20px Courier New, device scale 1 and 3: "日本語" is 60px wide and 80px with the space. Its
+    /// min-content width is 80px with `keep-all` and 40px, "語" and the space, with `normal` and `break-all`, whether the
+    /// space is between two pieces or at the very end of the text.
+    #[test]
+    fn min_content_keeps_a_wide_space_at_the_end_of_a_text() {
+        for (text, letters, whole) in [
+            ("日本語\u{3000}漢字", vec!["日", "本", "語\u{3000}", "漢", "字"], vec!["日本語\u{3000}", "漢字"]),
+            ("日本語\u{3000}", vec!["日", "本", "語\u{3000}"], vec!["日本語\u{3000}"]),
+        ] {
+            assert_eq!(min_content_tokens(text, WordBreak::Normal), letters, "{text:?}");
+            assert_eq!(min_content_tokens(text, WordBreak::BreakAll), letters, "{text:?}");
+            assert_eq!(min_content_tokens(text, WordBreak::KeepAll), whole, "{text:?}");
+        }
+    }
+
     #[test]
     fn min_content_keep_all_preserves_korean_and_cjk_words() {
         assert_eq!(
@@ -312,9 +327,11 @@ mod tests {
             min_content_tokens("한글 bake-core 合同", WordBreak::KeepAll),
             ["한글", "bake-", "core", "合同"]
         );
+        // The space counts: min-content is 80px in Chromium 159.0.8154.6 (20px Courier New, device scale 1), where "日本語" is
+        // 60px without and 80px with it.
         assert_eq!(
             min_content_tokens("안녕-세계 한글foo 日本語\u{3000}漢字", WordBreak::KeepAll),
-            ["안녕-", "세계", "한글foo", "日本語", "漢字"]
+            ["안녕-", "세계", "한글foo", "日本語\u{3000}", "漢字"]
         );
         // `break-all` breaks at each letter.
         assert_eq!(
