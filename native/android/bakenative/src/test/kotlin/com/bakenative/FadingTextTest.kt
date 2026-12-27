@@ -97,6 +97,8 @@ class FadingTextTest {
     @Test
     fun aFadeOfATextWithAnOverlayDrawsEachStep() {
         startOverlay()
+        // The layer takes the opacity in 255ths, so each step here is a whole number of them.
+        val steps = listOf(0f, 0.2f, 0.6f, 0.8f, 1f, 0.6f, 0f)
         for (step in steps) {
             assertTrue("opacity $step", drawsAgain { text.applyOpacity(step) })
             assertShown(step, "with an overlay")
