@@ -126,6 +126,8 @@ pub struct GpuiNativeHost {
     desktop: Option<crate::host::DesktopHostHandle>,
     requests: Vec<DesktopRequest>,
     pub(crate) scrolled: Scrolled,
+    /// The document needs a frame. A flag, so that a page that scrolls allocates nothing for it.
+    frame_requested: bool,
     pub timers: TimerScheduler<u64>,
 }
 
@@ -150,6 +152,7 @@ impl GpuiNativeHost {
             desktop: None,
             requests: Vec::new(),
             scrolled: Scrolled::default(),
+            frame_requested: false,
             timers: TimerScheduler::new(),
         }
     }
@@ -204,16 +207,25 @@ impl GpuiNativeHost {
 
     /// Call when the runtime is there. What moved before it is told in the next frame.
     pub(crate) fn tell_waiting_scrolls(&mut self) {
-        if self.scrolled.waits() {
+        if self.scrolled.has_any() {
             self.ask_to_tell_scrolls();
         }
     }
 
     /// A page that is still otherwise draws no frame by itself.
     fn ask_to_tell_scrolls(&mut self) {
-        if self.desktop.is_some() && self.scrolled.needs_frame() {
+        if self.desktop.is_some() {
             self.request_frame();
         }
+    }
+
+    pub(crate) fn frame_requested(&self) -> bool {
+        self.frame_requested
+    }
+
+    /// Call when the frame starts. A request from now on is for the next one.
+    pub(crate) fn take_frame_request(&mut self) -> bool {
+        std::mem::take(&mut self.frame_requested)
     }
 
     pub(crate) fn list_slot(&mut self, raw: *mut c_void) -> Option<&mut GpuiRetainedView> {
@@ -510,6 +522,7 @@ impl NativeHostConfig for GpuiNativeHost {
             state.scroll_to = Some((x, y, animated));
             if std::mem::replace(&mut state.scroll_offset, (x, y)) != (x, y) {
                 state.scroll_moved = true;
+                self.scrolled.app_scrolled();
                 self.ask_to_tell_scrolls();
             }
         }
@@ -544,6 +557,7 @@ impl NativeHostConfig for GpuiNativeHost {
             state.scroll_offset = list.scroll_xy();
         }
         if moved {
+            self.scrolled.app_scrolled();
             self.ask_to_tell_scrolls();
         }
     }
@@ -597,9 +611,7 @@ impl NativeHostConfig for GpuiNativeHost {
     }
 
     fn request_frame(&mut self) {
-        // Zero denotes a document frame, distinct from JS-supplied callback IDs.
-        if !self.timers.has_pending_frames() {
-            self.timers.request_frame(0);
+        if !std::mem::replace(&mut self.frame_requested, true) {
             self.wake();
         }
     }

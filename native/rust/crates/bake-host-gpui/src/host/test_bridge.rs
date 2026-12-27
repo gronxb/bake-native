@@ -338,8 +338,10 @@ impl BakeDesktopHost {
         self.commit_current();
         let target = self.live_node(id)?;
         let offset = unsafe { ((*target).scroll_x, (*target).scroll_y) };
-        // The app hears of it in a frame.
-        self.commit_frame();
+        // As at the start of the next frame.
+        if self.tell_scrolls() {
+            self.commit_current();
+        }
         Some(offset)
     }
 

@@ -2,7 +2,7 @@
 use super::{BakeDesktopHost, JsiValue, Node, filter_scroll_for_touch_action};
 use bake_core::paint_order::host_parent;
 use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, HANDLER_SCROLL, HANDLER_WHEEL};
-use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_MODAL, VIEW_KIND_SCROLL};
+use bake_core::tags::{DISPLAY_NONE, VIEW_KIND_LIST, VIEW_KIND_MODAL, VIEW_KIND_SCROLL};
 
 impl BakeDesktopHost {
     /// Return the hit to scroll, or None if JS cancelled or removed it.
@@ -123,48 +123,52 @@ impl BakeDesktopHost {
         false
     }
 
-    /// Tell the app of each scroller, and of the page, that moved since the last frame, whoever moved it.
-    /// Returns whether there was one.
-    ///
-    /// Call once per frame, after the layout: what the layout moved is told in the same frame. Chromium tells of
-    /// scrolls before `requestAnimationFrame`, so it tells of these only in the next frame.
+    /// Tell the app of each scroller, and of the page, that moved since it last heard of scrolls, whoever moved it.
+    /// Returns whether it heard of one.
     pub(in crate::host) fn tell_scrolls(&mut self) -> bool {
         // They wait for the runtime.
         if self.runtime.is_none() {
             return false;
         }
         let moved = self.doc.host.scrolled.take();
+        let mut told = false;
         for &id in &moved {
             // A handler before this one may have removed it.
             let Some(node) = self.live_node(id) else { continue };
             if node == self.doc.root {
                 self.notify_page_scroll(unsafe { (*node).scroll_y });
+                told = true;
             } else {
-                unsafe { self.notify_scroll(node) };
+                told |= unsafe { self.notify_scroll(node) };
             }
         }
-        let told = !moved.is_empty();
         self.doc.host.scrolled.give_back(moved);
         told
     }
 
-    /// The `scroll` event of a `List` or `ScrollView`.
-    unsafe fn notify_scroll(&self, node: *mut Node) {
-        let Some(rt) = &self.runtime else { return };
-        let (x, y) = ((*node).scroll_x, (*node).scroll_y);
+    /// The `scroll` event of a `List` or `ScrollView`, with the values of now. Returns whether JavaScript was called.
+    unsafe fn notify_scroll(&self, node: *mut Node) -> bool {
+        let Some(rt) = &self.runtime else { return false };
+        let handlers = (*node).handlers;
+        let is_list = (*node).effective_view_kind() == VIEW_KIND_LIST;
+        // A `ScrollView` tells also without a handler: `element.scrollTop` comes from this event.
+        if is_list && (handlers & HANDLER_LIST_BIND_ONLY != 0 || handlers & HANDLER_SCROLL == 0) {
+            return false;
+        }
+        // Without a scroll box it has no offset, as in browsers. The document keeps the offset for its return.
+        let has_box = has_scroll_box(node);
+        let (x, y) = if has_box { ((*node).scroll_x, (*node).scroll_y) } else { (0., 0.) };
         let mut payload = vec![
             ("x".to_owned(), JsiValue::Number(x as f64)),
             ("y".to_owned(), JsiValue::Number(y as f64)),
         ];
-        if (*node).effective_view_kind() == VIEW_KIND_LIST {
-            let handlers = (*node).handlers;
-            if handlers & HANDLER_LIST_BIND_ONLY != 0 || handlers & HANDLER_SCROLL == 0 {
-                return;
-            }
-            let Some(list) = self.doc.host.retained(&*node).and_then(|view| view.list.as_ref()) else { return };
-            let frame = (*node).applied.frame.unwrap_or_default();
-            let (w, h) = list.content_extent(frame.w, frame.h);
-            let at_end = list.is_at_bottom(list.viewport_len(frame.w, frame.h));
+        if is_list {
+            let Some(list) = self.doc.host.retained(&*node).and_then(|view| view.list.as_ref()) else { return false };
+            let frame = if has_box { (*node).applied.frame.unwrap_or_default() } else { Default::default() };
+            let (w, h) = if has_box { list.content_extent(frame.w, frame.h) } else { (0., 0.) };
+            // Not by the offset of the list: a handler before this one may have scrolled it, and it goes there later.
+            let offset = if list.horizontal { x } else { y };
+            let at_end = !has_box || list.is_bottom(offset, list.viewport_len(frame.w, frame.h));
             payload.extend([
                 ("contentWidth".to_owned(), JsiValue::Number(w as f64)),
                 ("contentHeight".to_owned(), JsiValue::Number(h as f64)),
@@ -174,6 +178,7 @@ impl BakeDesktopHost {
             ]);
         }
         rt.dispatch_event(node, "scroll", y as f64, Some(&JsiValue::Object(payload)));
+        true
     }
 
     /// Scroll the page by a delta, within what it has. `true` when it moved.
@@ -207,4 +212,16 @@ impl BakeDesktopHost {
             rt.dispatch_host_event("scroll", &payload);
         }
     }
+}
+
+/// Whether `node` has a box that can be scrolled: it and all around it are displayed, and its `overflow` makes one.
+unsafe fn has_scroll_box(node: *const Node) -> bool {
+    let mut up = node;
+    while !up.is_null() {
+        if (*up).computed.display == DISPLAY_NONE {
+            return false;
+        }
+        up = (*up).parent;
+    }
+    matches!((*node).effective_view_kind(), VIEW_KIND_LIST | VIEW_KIND_SCROLL)
 }

@@ -44,24 +44,17 @@ impl BakeDesktopHost {
         }
     }
 
-    pub fn commit_current(&mut self) -> CommitStats {
-        self.commit_page(false)
-    }
-
-    /// The commit of a drawn frame. Only it tells the app of scrolls, so there is one event per frame.
-    pub fn commit_frame(&mut self) -> CommitStats {
-        self.doc.host.scrolled.frame_starts();
+    /// The commit of a drawn frame. The window read the page for a screen reader before it. A new size, or what the app
+    /// did when it heard of a layout, changed it since then.
+    fn commit_drawn_frame(&mut self) {
         let commits = self.doc.host.commit_count();
-        let stats = self.commit_page(true);
-        // The window read the page for a screen reader before this frame. A new size, or what the app did when it heard
-        // of a scroll or of a layout, changed it since then.
+        self.commit_current();
         if self.doc.host.commit_count() != commits {
             self.mark_visual_dirty();
         }
-        stats
     }
 
-    fn commit_page(&mut self, frame: bool) -> CommitStats {
+    pub fn commit_current(&mut self) -> CommitStats {
         let w = self.doc.viewport_w;
         let h = self.doc.viewport_h;
         let mut last_stats = CommitStats::default();
@@ -106,11 +99,6 @@ impl BakeDesktopHost {
             && self.doc.take_layout_report()
         {
             rt.dispatch_layout();
-            last_stats = unsafe { self.doc.commit(w, h) };
-            self.sync_lists_for_this_frame();
-        }
-        // A handler that scrolls is heard in the next frame.
-        if frame && self.tell_scrolls() {
             last_stats = unsafe { self.doc.commit(w, h) };
             self.sync_lists_for_this_frame();
         }
@@ -186,6 +174,7 @@ impl BakeDesktopHost {
 
         let mut list_nodes = Vec::new();
         unsafe { collect_lists(self.doc.root, &mut self.doc.host, &mut list_nodes) };
+        self.doc.host.scrolled.committed();
 
         let mut pending_dispatches = Vec::new();
 
@@ -345,7 +334,7 @@ impl BakeDesktopHost {
         if self.viewport_changed(w, h, dpr) {
             self.set_viewport(w, h, dpr);
         }
-        self.commit_frame();
+        self.commit_drawn_frame();
         unsafe {
             build_scene_frame_split(
                 &self.doc,
@@ -419,16 +408,35 @@ impl BakeDesktopHost {
         due.len()
     }
 
+    /// The start of a frame, in the order of HTML: the `scroll` events, then the callbacks of `requestAnimationFrame`,
+    /// then (in the commit after this) the layout. So a scroll that the layout makes is told in the next frame.
+    /// Returns how much there was to do.
     pub fn flush_rafs(&mut self) -> usize {
+        // It knows where a list goes, and which node it was.
+        if self.doc.host.scrolled.waits_for_commit() {
+            self.commit_current();
+        }
+        // Before the app hears: what it scrolls then asks for the next frame.
+        let requested = self.doc.host.take_frame_request();
+        if self.tell_scrolls() {
+            self.commit_current();
+        }
         let now = self.state.now_ms();
         let rafs = self.state.timers.drain_frames();
-        let count = rafs.len() + self.doc.host.timers.drain_frames().len();
+        let count = rafs.len() + usize::from(requested);
         if let Some(rt) = &self.runtime {
             for (_, id) in rafs {
                 rt.fire_raf(id, now);
             }
         }
         count
+    }
+
+    /// Whether a scroll waits for the window to draw. The tick of the window can run many times before that, and a scroll is
+    /// told once per drawn frame. So the tick leaves [`Self::flush_rafs`] to that frame, and asks for it.
+    pub(crate) fn scroll_waits_for_drawing(&mut self) -> bool {
+        let now = self.state.now_ms();
+        self.doc.host.scrolled.is_for_the_next_drawn_frame(now)
     }
 
     /// Advance CSS transitions and `@keyframes` animations to the host's monotonic clock,
@@ -465,7 +473,7 @@ impl BakeDesktopHost {
     }
 
     pub fn has_pending_rafs(&self) -> bool {
-        self.state.timers.has_frames() || self.doc.host.timers.has_pending_frames()
+        self.state.timers.has_frames() || self.doc.host.frame_requested()
     }
 
     pub fn has_pending_timers_or_rafs(&self) -> bool {

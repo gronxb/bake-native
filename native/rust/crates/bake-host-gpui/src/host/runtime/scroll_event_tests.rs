@@ -1,4 +1,4 @@
-//! `scroll` tells the app of each offset that changed, whoever changed it, once per drawn frame.
+//! `scroll` tells the app of each offset that changed, whoever changed it, once per frame and before its callbacks.
 //! The root does not start at the corner of the window, and the scroller not at the corner of the root.
 use super::*;
 use crate::host::scene_sync::LIST_WALKS;
@@ -82,6 +82,18 @@ fn assert_event(host: &mut BakeDesktopHost, js: &str, expected: &str) {
     assert!(!host.has_pending_rafs(), "{js}: the page is still again");
 }
 
+/// As [`assert_event`], for a list that moves in the layout of the frame. Chromium 159.0.8154.6 tells of a scroll that the
+/// layout makes in the next frame, before its callbacks.
+#[track_caller]
+fn assert_event_after_layout(host: &mut BakeDesktopHost, js: &str, expected: &str) {
+    eval(host, js);
+    assert_eq!(frame(host), [""; 0], "{js}: the frame that moves it");
+    assert!(host.has_pending_rafs(), "{js}: it asks for the next one");
+    assert_eq!(frame(host), [expected], "{js}");
+    assert_eq!(frame(host), [""; 0], "{js}: a frame later");
+    assert!(!host.has_pending_rafs(), "{js}: the page is still again");
+}
+
 #[test]
 fn a_scroll_of_the_app_sends_one_event_in_the_next_frame() {
     for animated in [false, true] {
@@ -91,7 +103,7 @@ fn a_scroll_of_the_app_sends_one_event_in_the_next_frame() {
         assert_event(&mut host, &format!("__bn.scrollTo(scroll, 0, 100, {animated})"), "0 100 of 500 end false");
         assert_event(&mut host, &format!("__bn.scrollTo(scroll, 0, 100000, {animated})"), "0 350 of 500 end true");
         let to_row = format!("__bn.attr(scroll, 'data-bake-scroll-index', '1:4:{}'); __bn.commit()", u8::from(animated));
-        assert_event(&mut host, &to_row, "0 200 of 500 end false");
+        assert_event_after_layout(&mut host, &to_row, "0 200 of 500 end false");
     }
 }
 
@@ -108,10 +120,10 @@ fn a_scroll_of_the_app_asks_for_a_frame() {
 #[test]
 fn a_list_that_moves_by_itself_sends_one_event() {
     let mut host = boot(Tag::List, BAKE_LIST_FLAG_STICKY_BOTTOM);
-    assert_event(&mut host, "count(12)", "0 450 of 600 end true");
+    assert_event_after_layout(&mut host, "count(12)", "0 450 of 600 end true");
     let mut host = boot(Tag::List, 0);
     assert_event(&mut host, "__bn.scrollTo(scroll, 0, 100000, false)", "0 350 of 500 end true");
-    assert_event(&mut host, "count(5)", "0 100 of 250 end true");
+    assert_event_after_layout(&mut host, "count(5)", "0 100 of 250 end true");
 }
 
 #[test]
@@ -293,17 +305,14 @@ fn boot_with_text(kind: Tag) -> BakeDesktopHost {
     host
 }
 
-/// The app hears of a scroll while the window draws. What it changes then needs another look, or a screen reader has the
-/// page of before until something else changes.
+/// The app hears of a scroll before the window reads the page for a screen reader, so that has what the app changes.
 #[test]
-fn a_change_that_the_app_makes_when_it_hears_of_a_scroll_is_read_again() {
+fn a_change_that_the_app_makes_when_it_hears_of_a_scroll_is_read_at_once() {
     for kind in KINDS {
         let mut host = boot_with_text(kind);
         eval(&host, "onScroll = function (y) { __bn.text(label, 'At ' + y); }; __bn.scrollTo(scroll, 0, 100, false)");
         let (read, again) = turn(&mut host, 400.);
-        assert!(read.contains("Start") && again, "{kind:?}: the frame that tells the app, again: {again}");
-        let (read, again) = turn(&mut host, 400.);
-        assert!(read.contains("At 100") && !again, "{kind:?}: the one after it, again: {again}: {read}");
+        assert!(read.contains("At 100") && !again, "{kind:?}: again: {again}: {read}");
     }
 }
 
@@ -439,6 +448,7 @@ fn a_box_that_goes_after_a_scroll_tells_that_it_has_no_offset() {
         (Tag::View, own("overflow: auto"), own("overflow: visible"), own("overflow: auto"), ["0 0", "0 15"]),
         (Tag::View, own("overflow: auto"), own("overflow: clip"), own("overflow: auto"), ["0 0", "0 15"]),
         (Tag::View, own("overflow: auto"), own("overflow: hidden"), own("overflow: auto"), ["0 10", "0 15"]),
+        (Tag::ScrollView, own(""), own("visibility: hidden"), own(""), ["0 10", "0 15"]),
     ] {
         let mut host = boot(kind, 0);
         eval(&host, &shown);
@@ -498,6 +508,21 @@ fn a_list_without_a_scroll_handler_costs_no_second_commit() {
         assert_eq!(walks(&mut host), (0, 1), "SETUP: {mask}: a still page");
         assert!(host.handle_scroll(100., 100., 0., 10.), "SETUP: {mask}");
         assert_eq!(walks(&mut host), if tells { (1, 2) } else { (0, 1) }, "{mask}");
+    }
+}
+
+/// The tick of the window runs more often than it draws. It leaves a scroll to the frame, or an app hears of each step.
+#[test]
+fn a_scroll_waits_for_the_window_to_draw() {
+    for kind in KINDS {
+        let mut host = boot(kind, 0);
+        assert!(!host.scroll_waits_for_drawing(), "SETUP: {kind:?}");
+        assert!(host.handle_scroll(100., 100., 0., 10.));
+        assert!(host.scroll_waits_for_drawing(), "{kind:?}: a wheel");
+        frame(&mut host);
+        assert!(!host.scroll_waits_for_drawing(), "{kind:?}: told");
+        eval(&host, "__bn.scrollTo(scroll, 0, 100, false)");
+        assert!(host.scroll_waits_for_drawing(), "{kind:?}: the app");
     }
 }
 
