@@ -13,7 +13,7 @@ final class NarrowTextTests: XCTestCase {
   /// CSS of its last word, the text is a paragraph of two pieces.
   private func withText(
     _ text: String = "Mina Kim", part: String? = nil, width: Double, css: String = "",
-    check: (BakeText) throws -> Void
+    font: String = "font-family: system-ui;", check: (BakeText) throws -> Void
   ) throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let owner = UIViewController()
@@ -47,15 +47,15 @@ final class NarrowTextTests: XCTestCase {
       body { margin: 0 }
       .box {
         position: absolute; left: 100px; top: 20px; width: \(width)px; color: black;
-        font-size: 16px; line-height: 20px; \(css)
+        font-size: 16px; line-height: 20px; \(font) \(css)
       }
       .part { \(part ?? "") }
       """
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, sheet, sheet.utf8.count), 0)
-    _ = bake_native_doc_commit(doc, 240, 200)
-    // The app calls this after each commit. It brings `text-underline-offset` to the label.
-    root.host.applyEffects(doc: try XCTUnwrap(root.doc))
+    root.commitForTesting(width: 240, height: 200)
     try check(try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText))
+    let word = try XCTUnwrap(root.wordWidthsForTesting(like: "box", width: 240, height: 200))
+    XCTAssertEqual(word.core, word.label, accuracy: word.pixel, "SETUP: the core and the label have one font, \(font) \(css)")
   }
 
   func testAWordThatDoesNotFitIsDrawnOutsideTheBox() throws {
@@ -317,6 +317,24 @@ final class NarrowTextTests: XCTestCase {
     }
     try withText("$121.42", width: 96, css: price + "overflow: hidden;") { label in
       XCTAssertLessThanOrEqual(try lowestInk(label), 14, "a box that clips shows nothing below it")
+    }
+  }
+
+  /// The same price in an app without a `font-family`: the core and the label both take the initial font. The price is
+  /// narrower in it, so it is one line of the label in this box, and a word that the core places in a narrower one.
+  func testAPriceInTheInitialFontIsOneLine() throws {
+    for (width, placed) in [(96.0, false), (90, true)] {
+      var whole: CGFloat = 0
+      try withText("$121.42", width: width, css: price + "min-height: 60px;", font: "") { label in
+        XCTAssertEqual(label.inlinePaint?.fragments.map(\.line), placed ? [0] : nil, "\(width)")
+        whole = try lowestInk(label)
+        XCTAssertGreaterThan(whole, 15, "the letters need more room than a line of 14 px below, \(width)")
+        XCTAssertLessThan(whole, 26, "no second line, \(width)")
+      }
+      try withText("$121.42", width: width, css: price, font: "") { label in
+        XCTAssertEqual(label.bounds.size, CGSize(width: width, height: 14))
+        XCTAssertEqual(try lowestInk(label), whole, accuracy: 0.34, "\(width)")
+      }
     }
   }
 
