@@ -95,14 +95,14 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     return platform === 'ios' || platform === 'android';
   }
 
-  function focusNode(id, committed = false) {
+  function focusNode(id, committed = false, givesBack = false) {
     const rec = nodes.get(id);
     const moved = activeElementId !== id;
     activeElementId = id;
     if (!committed) {
-      if (rec?.handle && typeof bn.focus === 'function') bn.focus(rec.handle);
-      // The core only marks the `:focus` styles. The next commit shows them.
-      if (shownFocusId !== id) scheduleDirectCommit();
+      if (rec?.handle && givesBack) bn.focus?.(rec.handle, true);
+      else if (rec?.handle) bn.focus?.(rec.handle);
+      if (shownFocusId !== id) scheduleDirectCommit(); // The core only marks the `:focus` styles.
       shownFocusId = id;
     }
     // Not every host echoes a focus event (macOS / Windows do not): say it here.
@@ -424,7 +424,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (openedModal?.isSheet) return;
     const target = openedModal ? findFirstFocusable(openedModal) : nodes.get(restoreFocusId);
     if (target && isConnectedToRoot(target) && target.id !== activeElementId) {
-      focusNode(target.id);
+      focusNode(target.id, false, !openedModal);
       dispatchSyntheticEvent(boundRoot, boundElementFn, target, 'focus');
     }
   }

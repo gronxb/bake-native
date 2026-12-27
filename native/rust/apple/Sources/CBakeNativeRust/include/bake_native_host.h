@@ -40,6 +40,15 @@ typedef struct BakeStickyOffset {
 BakeStickyOffset bake_native_sticky_offset(BakeStickyConstraint constraint, float scroll_x,
                                            float scroll_y, float width, float height);
 
+typedef struct BakeDecorationLines {
+  int32_t underline_top, line_through_top, thickness;
+} BakeDecorationLines;
+
+/* Where the lines of `text-decoration` go for one line of text, in whole device px, y down. `baseline`, `font_size`
+ * and `ascent` are device px, `ascent` the one that placed the baseline. `underline_offset` is CSS px, NAN for auto. */
+BakeDecorationLines bake_native_decoration_lines(float baseline, float font_size, float ascent, float underline_offset,
+                                     float scale);
+
 typedef struct BakeHostSize {
   float width, height;
 } BakeHostSize;
@@ -204,6 +213,7 @@ typedef struct BakeCHostVTable {
   void (*list_scroll_to)(void *, void *, float offset, uint8_t animated);
   void (*set_handlers)(void *, void *, uint64_t node_id, uint32_t mask);
   void (*set_a11y)(void *, void *, const BakeResolvedA11y *);
+  /* 0 blur, 1 focus, 2 focus with the keyboard left closed, 3 focused already, open the keyboard. Treat every other value as 1. */
   void (*set_focus)(void *, void *, uint8_t focused);
   void (*on_commit_end)(void *);
   BakeHostSize (*measure_text)(void *, const BakeTextMeasureReq *);
@@ -395,6 +405,8 @@ void     bake_native_doc_set_font_scale(BakeNativeDoc *doc, float font_scale);
 void     bake_native_doc_commit_current(BakeNativeDoc *doc, bake_commit_stats *out);
 uint32_t bake_native_doc_drain_release_queue(BakeNativeDoc *doc);
 void     bake_native_doc_set_external_chrome(BakeNativeDoc *doc, uint8_t external_header, uint8_t external_tabbar);
+/* Whether the host makes the root as high as bake_native_node_content_height. */
+void     bake_native_doc_set_wraps_content(BakeNativeDoc *doc, uint8_t wraps);
 int      bake_native_doc_set_stylesheet(BakeNativeDoc *doc, const char *key, size_t key_len,
                                  const char *css, size_t css_len);
 void     bake_native_doc_note_key_down(BakeNativeDoc *doc, uint8_t shortcut);

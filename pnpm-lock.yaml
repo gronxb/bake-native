@@ -69,6 +69,11 @@ catalogs:
 overrides:
   '@e2e-dev/mobile>agent-device': 0.22.8
 
+patchedDependencies:
+  '@e2e-dev/mobile@0.13.1':
+    hash: 04f91e9b2314d34f131f4a527a8f2ab63bc3460af9381880c518ecbac142b250
+    path: patches/e2e-dev-mobile-0.13.1.patch
+
 importers:
 
   .:
@@ -1005,10 +1010,10 @@ importers:
         version: 0.1.1(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))
       '@e2e-dev/eas':
         specifier: 0.3.7
-        version: 0.3.7(@e2e-dev/mobile@0.13.1(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7))))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))
+        version: 0.3.7(@e2e-dev/mobile@0.13.1(patch_hash=04f91e9b2314d34f131f4a527a8f2ab63bc3460af9381880c518ecbac142b250)(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7))))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))
       '@e2e-dev/mobile':
         specifier: 0.13.1
-        version: 0.13.1(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))
+        version: 0.13.1(patch_hash=04f91e9b2314d34f131f4a527a8f2ab63bc3460af9381880c518ecbac142b250)(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))
       '@e2e-dev/web':
         specifier: 0.17.2
         version: 0.17.2(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))
@@ -8212,12 +8217,12 @@ snapshots:
       '@e2e-dev/desktop-darwin-x64': 0.1.1
       e2e: 0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7))
 
-  '@e2e-dev/eas@0.3.7(@e2e-dev/mobile@0.13.1(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7))))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))':
+  '@e2e-dev/eas@0.3.7(@e2e-dev/mobile@0.13.1(patch_hash=04f91e9b2314d34f131f4a527a8f2ab63bc3460af9381880c518ecbac142b250)(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7))))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))':
     dependencies:
-      '@e2e-dev/mobile': 0.13.1(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))
+      '@e2e-dev/mobile': 0.13.1(patch_hash=04f91e9b2314d34f131f4a527a8f2ab63bc3460af9381880c518ecbac142b250)(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))
       e2e: 0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7))
 
-  '@e2e-dev/mobile@0.13.1(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))':
+  '@e2e-dev/mobile@0.13.1(patch_hash=04f91e9b2314d34f131f4a527a8f2ab63bc3460af9381880c518ecbac142b250)(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))':
     dependencies:
       '@e2e-dev/core': 0.26.1(ai@7.1.4(zod@4.6.7))
       '@napi-rs/image': 1.16.0

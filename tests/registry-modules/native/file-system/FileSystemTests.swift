@@ -389,9 +389,135 @@ final class FileSystemTests: XCTestCase {
       for source in ["a/b", "a/b/b/deep.txt"] {
         await assertCode("E_ARGUMENT", "\(call) \(source)") { try await self.m.invokeAsync(call, [uri + source, "\(uri)a"]) }
       }
+      for (from, to) in [("a/b", "%61/"), ("a", "%61/b/c"), ("missing", "a?b")] {
+        await assertCode("E_ARGUMENT", "\(call) \(from)") { try await self.m.invokeAsync(call, [uri + from, uri + to]) }
+      }
+      _ = try await m.invokeAsync(call, ["\(uri)a", "\(uri)%61/"])
     }
     let text = try await m.invokeAsync("readAsString", ["\(uri)a/b/b/deep.txt"]) as? String
     XCTAssertEqual(text, "deep")
+  }
+
+  func testALinkIsDeletedAndNotWhatItNames() async throws {
+    let fm = FileManager.default
+    let (url, uri) = try folder()
+    let outside = root.appendingPathComponent("outside")
+    try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+    try Data("kept".utf8).write(to: outside.appendingPathComponent("kept.txt"))
+    try fm.createDirectory(at: url.appendingPathComponent("folder"), withIntermediateDirectories: true)
+    for (link, deleted) in [("folder/link", "folder"), ("link", "link"), ("link", "link/")] {
+      try fm.createSymbolicLink(at: url.appendingPathComponent(link), withDestinationURL: outside)
+      _ = try await m.invokeAsync("delete", [uri + deleted])
+      XCTAssertEqual(try fm.contentsOfDirectory(atPath: outside.path), ["kept.txt"], deleted)
+      let left = try fm.contentsOfDirectory(atPath: url.path)
+      XCTAssertFalse(left.contains(deleted.replacingOccurrences(of: "/", with: "")), deleted)
+    }
+  }
+
+  /// A link that took the place of the file would name itself, and the text would be lost.
+  func testWhatALinkNamesIsNotReplacedByTheLink() async throws {
+    let fm = FileManager.default
+    let (url, uri) = try folder()
+    for call in ["copy", "move"] {
+      _ = try await m.invokeAsync("writeAsString", ["\(uri)\(call)/a.txt", "file"])
+      _ = try await m.invokeAsync("writeAsString", ["\(uri)\(call)/dir/a.txt", "folder"])
+      for (name, file) in [("a.txt", "a.txt"), ("dir", "dir/a.txt")] {
+        let base = url.appendingPathComponent(call)
+        try fm.createSymbolicLink(at: base.appendingPathComponent("link \(name)"), withDestinationURL: base.appendingPathComponent(name))
+        _ = try await m.invokeAsync(call, ["\(uri)\(call)/link%20\(name)", "\(uri)\(call)/\(name)"])
+        let text = try? String(contentsOf: base.appendingPathComponent(file), encoding: .utf8)
+        XCTAssertEqual(text, name == "dir" ? "folder" : "file", "\(call) \(name)")
+      }
+    }
+  }
+
+  /// The system takes `..` from where a link leads, not from where the link is. A call checks and writes there.
+  func testAStepBackBehindALinkLeadsToOnePlace() async throws {
+    let fm = FileManager.default
+    let (url, uri) = try folder()
+    let elsewhere = root.appendingPathComponent("elsewhere")
+    try fm.createDirectory(at: elsewhere.appendingPathComponent("deep"), withIntermediateDirectories: true)
+    try fm.createSymbolicLink(at: url.appendingPathComponent("link"), withDestinationURL: elsewhere.appendingPathComponent("deep"))
+    _ = try await m.invokeAsync("writeAsString", ["\(uri)kept.txt", "kept"])
+
+    _ = try await m.invokeAsync("writeAsString", ["\(url.path)/link/../x.txt", "x"])
+    XCTAssertEqual(try fm.contentsOfDirectory(atPath: elsewhere.path).sorted(), ["deep", "x.txt"])
+    XCTAssertEqual(try fm.contentsOfDirectory(atPath: url.path).sorted(), ["kept.txt", "link"])
+    let text = try await m.invokeAsync("readAsString", ["\(url.path)/link/.././x.txt"]) as? String
+    XCTAssertEqual(text, "x")
+
+    // By its letters this is the folder of the app, and really it is `elsewhere`.
+    _ = try await m.invokeAsync("copy", ["\(uri)kept.txt", "\(url.path)/link/.."])
+    XCTAssertEqual(try? String(contentsOf: elsewhere, encoding: .utf8), "kept")
+    XCTAssertEqual(try? String(contentsOf: url.appendingPathComponent("kept.txt"), encoding: .utf8), "kept")
+
+    // And the other way round.
+    let other = root.appendingPathComponent("other")
+    try fm.createDirectory(at: url.appendingPathComponent("inside"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: other, withIntermediateDirectories: true)
+    try fm.createSymbolicLink(at: other.appendingPathComponent("link"), withDestinationURL: url.appendingPathComponent("inside"))
+    await assertCode("E_ARGUMENT") { try await self.m.invokeAsync("delete", ["\(other.path)/link/.."]) }
+  }
+
+  /// A Mac has a second path to each file, and no link on it tells. A device has none, so it checks nothing here.
+  func testAFolderIsTheSameByItsSecondPath() async throws {
+    let (url, uri) = try folder()
+    _ = try await m.invokeAsync("writeAsString", ["\(uri)a/b/deep.txt", "deep"])
+    let real = try XCTUnwrap(realpath(url.path, nil))
+    defer { free(real) }
+    let second = "/System/Volumes/Data\(String(cString: real))"
+    guard FileManager.default.fileExists(atPath: second) else { return }
+    await assertCode("E_ARGUMENT", "delete") { try await self.m.invokeAsync("delete", [second]) }
+    for call in ["copy", "move"] {
+      for to in ["a/c", "a/c/d"] {
+        await assertCode("E_ARGUMENT", "\(call) \(to)") { try await self.m.invokeAsync(call, ["\(uri)a", "\(second)/\(to)"]) }
+      }
+      await assertCode("E_ARGUMENT", call) { try await self.m.invokeAsync(call, ["\(second)/a/b", "\(uri)a"]) }
+      // Onto itself nothing is lost: a file, and a folder with what is in it.
+      for name in ["a/b/deep.txt", "a"] {
+        _ = try await m.invokeAsync(call, [uri + name, "\(second)/\(name)"])
+        let text = try? String(contentsOf: url.appendingPathComponent("a/b/deep.txt"), encoding: .utf8)
+        XCTAssertEqual(text, "deep", "\(call) \(name) onto itself")
+      }
+    }
+    XCTAssertEqual(try? String(contentsOf: url.appendingPathComponent("a/b/deep.txt"), encoding: .utf8), "deep")
+  }
+
+  func testANameWithSignsOfAURLStaysOneFile() async throws {
+    let (folder, _) = try folder()
+    let name = "a#b?c%d é 한.txt"
+    let uri = "file://\(folder.path)/", written = "a%23b%3Fc%25d%20%C3%A9%20%ED%95%9C.txt"
+    _ = try await m.invokeAsync("writeAsString", [uri + written, "text"])
+    XCTAssertEqual(try String(contentsOfFile: "\(folder.path)/\(name)", encoding: .utf8), "text")
+    for given in [uri + written, "\(folder.path)/\(name)"] {
+      let info = try await m.invokeAsync("getInfo", [given]) as? [String: Any]
+      XCTAssertEqual(info?["uri"] as? String, uri + written)
+    }
+    // Raw spaces and letters are taken, on iOS 16 too. A raw # is not: the URL standard ends the path there.
+    _ = try await m.invokeAsync("writeAsString", [uri + "b é.txt", "text"])
+    XCTAssertTrue(FileManager.default.fileExists(atPath: "\(folder.path)/b é.txt"))
+    await assertCode("E_ARGUMENT") { try await self.m.invokeAsync("delete", [uri + "a#b"]) }
+    let names = try await m.invokeAsync("readDirectory", [uri]) as? [String]
+    XCTAssertEqual(names, [name, "b é.txt"])
+  }
+
+  func testAPathWithoutAnAddressIsGivenBackAsItIs() async throws {
+    let path = "\(root.path)/docs/../docs/a.txt"
+    let info = try await m.invokeAsync("getInfo", [path]) as? [String: Any]
+    XCTAssertEqual(info?["uri"] as? String, path)
+  }
+
+  func testADownloadGivesItsPathBackAsItIs() async throws {
+    let (url, _) = try folder()
+    let received = root.appendingPathComponent("received")
+    try Data("new".utf8).write(to: received)
+    let mod = FileSystemModule(documentDirectory: url, downloader: { request in
+      (received, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    })
+    let path = "\(root.path)/docs/../docs/a.txt"
+    let result = try await mod.invokeAsync("downloadFile", ["https://example.com/a", path]) as? [String: Any]
+    XCTAssertEqual(result?["uri"] as? String, path)
+    XCTAssertEqual(try String(contentsOf: url.appendingPathComponent("a.txt"), encoding: .utf8), "new")
   }
 
   /// The folders an app starts with stay, and so does what is in them. `root` has all three.
