@@ -18,6 +18,7 @@ import {
   SUPPORT,
   targetSides,
   SWIFT_UI_TARGETS,
+  MENU_WITH_LABEL,
   swiftClassMessage,
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
@@ -33,13 +34,14 @@ import {
   isPlatform,
   rootParams,
 } from './source-bindings.ts';
-import { unsentEventIssue } from '@bake-native/core/host';
+import { hiddenValueError, unsentEventIssue, unusedPropIssue } from '@bake-native/core/host';
 import { modifierEntries, spreadProps } from './spread-props.ts';
 import { checkComponentStyle, checkReactStyle, literal } from './style-check.ts';
 import { REACT_UI, REACT_UI_ROOT } from './ui-table.ts';
 import * as contract from '../src/primitives.contract.js';
 import { reactViewWrapper } from './native-view-codegen.ts';
 export { reactViewFiles, reactViewFiles as viewFiles } from './native-view-codegen.ts';
+import { menuLabelIssues } from './swift-menu.ts';
 import { jsxAttributes, inputIssue, intrinsicBinding, lowerViews, intrinsicComponent } from './intrinsics.ts';
 import { jsxRuntime } from './host-calls.ts';
 export { hostCalls } from './host-calls.ts';
@@ -188,6 +190,13 @@ function checkSource(
       return;
     }
     const primitive = isReactPkg && Object.hasOwn(contract.primitiveProps, name);
+    // A primitive's own check says the same. The others would lose the prop without a word.
+    if (isReactPkg && !primitive)
+      for (const { name: key, value, node: at } of attributes) {
+        const refused =
+          key && (unusedPropIssue(name, key)?.message ?? (key === 'hidden' && hiddenValueError(literal(value))));
+        if (refused) report(at, 'react-prop', refused, key);
+      }
     const view = binding && importedView?.(binding.module, binding.defaultImport ? 'default' : binding.name);
     // The root exports it too, with the same props. Its style and spreads are those of a primitive there.
     const uiFromRoot = isReactPkg && !primitive && Boolean(REACT_UI_ROOT[name]);
@@ -217,6 +226,11 @@ function checkSource(
         name,
       );
       return;
+    }
+    if (swift && name === 'Menu') {
+      const written = attributes.flatMap((a) => spreadProps(a, scope));
+      for (const { subject, node } of menuLabelIssues(written, (tag) => reference(tag, scope)?.name))
+        report(node ?? tagNode, 'ui-prop', `${MENU_WITH_LABEL[subject]}.`, subject);
     }
     const props = [],
       handlers = [];

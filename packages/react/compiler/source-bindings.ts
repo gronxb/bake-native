@@ -85,6 +85,13 @@ function reference(node, scope, seen = new Set()) {
       (key === 'Trigger' || key === 'Items' || key === 'Preview')
     )
       return { module: owner.module, name: `ContextMenu${key}` };
+    if (
+      owner?.module === '@bake-native/react/ui/swift-ui' &&
+      owner.name === 'Menu' &&
+      (!node.computed || node.property.type === 'Literal') &&
+      key === 'Label'
+    )
+      return { module: owner.module, name: 'MenuLabel' };
     if (isReactModule(owner?.module) && owner.name === 'StyleSheet')
       return { module: owner.module, name: `StyleSheet.${key}` };
   }
