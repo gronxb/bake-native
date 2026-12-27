@@ -244,6 +244,11 @@ describe('the global object that is handed on', () => {
     ['a name that is written', 'globalThis[name()] = 1; delete globalThis[name()];'],
     ['`hasOwnProperty` of an empty object', "const has = {}.hasOwnProperty; use(has.call(globalThis, 'app'));"],
     [
+      'a property that has the name `window` in another object',
+      `const sizes = { window: size(), addEventListener() { use(this.app); } };
+      globalThis.window.addEventListener('resize', sizes.addEventListener); use(globalThis.window.fetch);`,
+    ],
+    [
       'a class in older syntax that is made from it',
       'globalThis.Client = function () { this.a = 1; }; const g = globalThis; use(new globalThis.Client(), new g.Client());',
     ],

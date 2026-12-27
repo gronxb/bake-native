@@ -165,7 +165,7 @@ export class GlobalObjectFlow {
         return visit(n.argument);
       case 'MemberExpression': {
         const name = staticPropName(n.property, n.computed);
-        return name !== undefined && this.isItself(name) && visit(n.object);
+        return name !== undefined && this.isItself(name, visit) && visit(n.object);
       }
       case 'CallExpression':
       case 'NewExpression': {
@@ -182,8 +182,8 @@ export class GlobalObjectFlow {
   }
 
   /** Whether the global object holds itself under this name. */
-  private isItself(name: string): boolean {
-    return name === 'globalThis' || (ITSELF.test(name) && this.stored.has(name));
+  private isItself(name: string, mayBeGlobal = (value: any): boolean => this.mayBeGlobal(value)): boolean {
+    return name === 'globalThis' || (ITSELF.test(name) && [...(this.stored.get(name) ?? [])].some(mayBeGlobal));
   }
 
   private readsThis({ found, all }: { found: any[]; all: boolean }): boolean {
