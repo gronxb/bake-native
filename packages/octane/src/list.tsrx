@@ -1,5 +1,6 @@
 import { WebSlotBox, WebListBox, WebListSpacer } from './list-web.tsrx';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'octane';
+import { useWebRefresh } from './hooks.tsrx';
 import { octaneStyle, withDefaults } from './style.js';
 import { host } from '@bake-native/core';
 import {
@@ -12,6 +13,7 @@ import {
   listRowKey,
   encodeListFlags,
   listPageTop,
+  refreshProps,
   usesTimelineScrollport,
   validateListProps,
 } from '@bake-native/core/host';
@@ -279,12 +281,15 @@ export function BakeList(props) @{
   };
   const style = octaneStyle(props.style);
   const useNativeList = !WEB && style != null;
+  const refresh = useNativeList ? refreshProps(props) : null;
   const win = useMemo(() => createListSlotPool(initialPool, useNativeList), [useNativeList]);
   const top = useRef(0);
   const view = useRef({ y: 0, height: 0 });
   const el = useRef(null);
   const onScrollRef = useRef(null);
   useLayoutEffect(() => { onScrollRef.current = props.onScroll; }, [props.onScroll]);
+  // Without a style the page scrolls, not the List.
+  if (WEB) useWebRefresh(el, style == null ? {} : { refreshing: props.refreshing, onRefresh: props.onRefresh });
   const smoothTargetRef = useRef(null);
   const programmaticScrollRef = useRef(null);
   const useTimelineWeb = WEB && style != null && usesTimelineScrollport(props);
@@ -546,6 +551,8 @@ export function BakeList(props) @{
       class={className}
       onBind={win.onBind}
       onScroll={onNativeScroll}
+      data-bake-refreshing={refresh['data-bake-refreshing']}
+      onRefresh={refresh.onRefresh}
     >
       @for (const slot of slotWindow.slots; key slot.id) {
         @if (props.renderSlot) {

@@ -10,7 +10,9 @@ mod commit;
 mod committing;
 #[cfg(debug_assertions)]
 pub use committing::is_committing;
+mod refresh;
 mod restyle;
+mod scale_change;
 mod scroll_limit;
 mod scroll_wish;
 mod computed_style;
@@ -226,6 +228,7 @@ pub struct DocCore {
     /// What the host has. `NAN` before the first layout, so every document sends its own once.
     page_height: f32,
     scroll_wishes: Vec<scroll_wish::ScrollWish>,
+    refresh_writes: Vec<refresh::RefreshWrite>,
     page_background: page_background::PageBackground,
     page_style: Option<page_style::PageStyle>,
     /// See `set_wraps_content`.
@@ -314,6 +317,7 @@ impl DocCore {
             scroll_moves: Vec::new(),
             page_height: f32::NAN,
             scroll_wishes: Vec::new(),
+            refresh_writes: Vec::new(),
             page_background: Default::default(),
             page_style: None,
             wraps_content: false,
