@@ -115,6 +115,11 @@ impl Picture {
     }
 }
 
+impl Picture {
+    pub fn bench_bytes(&self) -> usize {
+        self.bytes
+    }
+}
 impl Drop for Picture {
     fn drop(&mut self) {
         let shared = &self.pictures.0;
