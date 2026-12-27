@@ -404,6 +404,7 @@ extension BakeNativeRootView {
     screenStack?.mount()
     updateContentHeightIfNeeded()
     layoutPinnedTabBarIfNeeded()
+    screenStack?.layoutTabBars()
     syncOverlayBackdrop()
     syncSystemBarsToPageBackground()
     syncHeaderChromeIfNeeded()
