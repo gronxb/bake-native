@@ -8,6 +8,8 @@ const BOXES: [usize; 5] = [26, 27, 28, 29, HIDDEN];
 const AUTO: usize = 26;
 /// As `AUTO`, but nobody scrolls it.
 pub const HIDDEN: usize = 34;
+/// As `AUTO`, but its content starts at the lower end.
+const REVERSED: usize = 35;
 const CONTENTS: [usize; 4] = [30, 31, 32, 33];
 /// `direction: rtl` of a box.
 const OWN_RTL: usize = 7;
@@ -24,8 +26,8 @@ struct Offset {
     range: Option<(f32, f32)>,
     /// A device pixel at that time.
     pixel: f32,
-    /// Whether it was right-to-left at that time, and so started at the right end of its content.
-    rtl: bool,
+    /// Whether it started at the right end and at the lower end of its content at that time.
+    from_end: (bool, bool),
     away: bool,
     /// It is hidden, so neither the user nor the app scrolls it.
     still: bool,
@@ -54,32 +56,58 @@ fn after(offset: f32, old: f32, new: f32, pixel: f32, now: f32) -> f32 {
     if !(0.0..=old + pixel).contains(&offset) || (old == new && now == offset) { offset } else { offset.min(new) }
 }
 
-impl Offset {
-    /// Where the content starts, as an offset of the host.
-    fn start(&self) -> f32 {
-        if self.rtl { self.range.unwrap_or_default().0 } else { 0. }
+/// One axis of a box: its range, if it was shown as a scroller, and whether its content starts at the end of it.
+#[derive(Clone, Copy)]
+struct Side {
+    range: Option<f32>,
+    from_end: bool,
+}
+
+impl Side {
+    fn start(self) -> f32 {
+        if self.from_end { self.range.unwrap_or(0.) } else { 0. }
     }
 
-    /// `x` after a commit that made `new` of this box. What stays is the way from the start (Chromium 159.0.8154.6). A box
-    /// that turned around stands at its start, except that one which turned twice while nobody saw it never turned.
-    fn across(&self, new: &Self, now: f32) -> f32 {
+    /// The offset `at` after a commit that made `new` of this box. What stays is the way from the start (Chromium
+    /// 159.0.8154.6). A box that turned around stands at its start, except that one which turned twice while nobody saw it
+    /// never turned.
+    fn across(self, new: Self, at: f32, pixel: f32, now: f32) -> f32 {
         let (Some(old_range), Some(range)) = (self.range, new.range) else { return new.start() };
-        if !self.rtl && !new.rtl { return after(self.at.0, old_range.0, range.0, self.pixel, now) }
-        let x = if self.rtl != new.rtl && old_range.0 != 0. {
+        if !self.from_end && !new.from_end { return after(at, old_range, range, pixel, now) }
+        let turned = self.from_end != new.from_end;
+        let to = if turned && old_range != 0. {
             new.start()
-        } else if !(0.0..=old_range.0 + self.pixel).contains(&self.at.0) {
+        } else if !(0.0..=old_range + pixel).contains(&at) {
             // Past an end the finger holds it, and the host ends that by itself. Without a range every offset is past
             // the end, and the document has the choice.
-            let held = self.at.0 - self.start() + new.start();
-            if old_range.0 == 0. && (now - held).abs() >= NOISE { new.start() } else { held }
-        } else if self.rtl != new.rtl {
+            let held = at - self.start() + new.start();
+            if old_range == 0. && (now - held).abs() >= NOISE { new.start() } else { held }
+        } else if turned {
             new.start()
         } else {
-            range.0 - (old_range.0 - self.at.0).clamp(0., range.0)
+            range - (old_range - at).clamp(0., range)
         };
         // As in `after`: the same range leaves the choice between the end and its rounded number.
-        let stays = self.rtl == new.rtl && old_range.0 == range.0 && now == self.at.0;
-        if stays || (now - x).abs() < NOISE { now } else { x }
+        let stays = !turned && old_range == range && now == at;
+        if stays || (now - to).abs() < NOISE { now } else { to }
+    }
+}
+
+impl Offset {
+    fn sides(&self) -> (Side, Side) {
+        let side = |range, from_end| Side { range, from_end };
+        (side(self.range.map(|range| range.0), self.from_end.0), side(self.range.map(|range| range.1), self.from_end.1))
+    }
+
+    /// Where the content starts, as an offset of the host.
+    fn start(&self) -> (f32, f32) {
+        let (x, y) = self.sides();
+        (x.start(), y.start())
+    }
+
+    fn across(&self, new: &Self, now: (f32, f32)) -> (f32, f32) {
+        let ((old_x, old_y), (x, y)) = (self.sides(), new.sides());
+        (old_x.across(x, self.at.0, self.pixel, now.0), old_y.across(y, self.at.1, self.pixel, now.1))
     }
 }
 
@@ -110,7 +138,8 @@ impl Offsets {
 
     /// `scrollLeft` and `scrollTop` for an offset of the host (CSSOM View §6).
     pub fn for_the_app(&self, item: usize, (x, y): (f32, f32)) -> (f32, f32) {
-        (x - self.all[&item].start(), y)
+        let start = self.all[&item].start();
+        (x - start.0, y - start.1)
     }
 
     fn is_hidden(page: &Page, item: usize) -> bool {
@@ -119,14 +148,14 @@ impl Offsets {
 
     /// The hidden boxes that may stand at an offset now. `marked` are the ones that the document holds already.
     pub fn may_hold(&self, page: &Page, marked: &BTreeSet<usize>) -> BTreeSet<usize> {
-        let at_offset = self.all.iter().filter(|(_, offset)| offset.at != (offset.start(), 0.)).map(|(&item, _)| item);
+        let at_offset = self.all.iter().filter(|(_, offset)| offset.at != offset.start()).map(|(&item, _)| item);
         at_offset.chain(marked.iter().copied()).filter(|&item| Self::is_hidden(page, item)).collect()
     }
 
     /// The ones of them that have to be held after the commit. At the start a box may still be held, or be a plain one: the
     /// document has the choice, and `held_scroll.rs` says what it does.
     pub fn held(&self, may: &BTreeSet<usize>, marked: &BTreeSet<usize>) -> BTreeSet<usize> {
-        may.iter().copied().filter(|item| self.all.get(item).is_some_and(|offset| offset.at != (offset.start(), 0.)) || marked.contains(item)).collect()
+        may.iter().copied().filter(|item| self.all.get(item).is_some_and(|offset| offset.at != offset.start()) || marked.contains(item)).collect()
     }
 
     /// The offsets that a step names: the start, a bit further, the end, the end in device pixels, before the start
@@ -164,25 +193,33 @@ impl Offsets {
             let away = !ranges.contains_key(item);
             offset.away |= away;
             offset.still = Self::is_hidden(page, *item);
-            if away && offset.at != (offset.start(), 0.) { seen.push("an offset kept away from the screen") }
+            if away && offset.at != offset.start() { seen.push("an offset kept away from the screen") }
         }
         for (&item, &new) in ranges {
             let offset = self.all.entry(item).or_default();
             let (old, now) = (*offset, now(item));
-            let scrolled = old.at != (old.start(), 0.);
-            offset.rtl = Self::is_rtl(page, item);
+            let scrolled = old.at != old.start();
+            offset.from_end = (Self::is_rtl(page, item), item != 0 && page.items[&item].style == STYLES[REVERSED]);
             offset.range = Some(new);
-            offset.at = (old.across(offset, now.0), after(old.at.1, old.range.unwrap_or(new).1, new.1, old.pixel, now.1));
+            offset.at = old.across(offset, now);
             if old.at != offset.at && old.range.is_some() { seen.push("an offset limited") }
-            if old.at.0 != old.start() && old.rtl != offset.rtl { seen.push("a turn of a scrolled one") }
-            if item != 0 && offset.rtl && offset.at.0 != offset.start() { seen.push("a right-to-left box at an offset") }
+            let (was, start) = (old.start(), offset.start());
+            if old.at.0 != was.0 && old.from_end.0 != offset.from_end.0 { seen.push("a turn of a scrolled one") }
+            if old.at.1 != was.1 && old.from_end.1 != offset.from_end.1 { seen.push("a turn of a scrolled one, up or down") }
+            if item != 0 && offset.from_end.0 && offset.at.0 != start.0 { seen.push("a right-to-left box at an offset") }
+            if offset.from_end.1 && offset.at.1 != start.1 { seen.push("a reversed box at an offset") }
             if let Some((_, to)) = asked.filter(|asked| asked.0 == item) {
-                let x = (to.0 + offset.start()).max(0.).min(new.0);
-                let x = if offset.rtl && (now.0 - x).abs() < NOISE { now.0 } else { x };
-                offset.at = (x, to.1.max(0.).min(new.1));
+                let place = |to: f32, start: f32, end: f32, from_end: bool, now: f32| {
+                    let to = (to + start).max(0.).min(end);
+                    if from_end && (now - to).abs() < NOISE { now } else { to }
+                };
+                offset.at = (
+                    place(to.0, start.0, new.0, offset.from_end.0, now.0),
+                    place(to.1, start.1, new.1, offset.from_end.1, now.1),
+                );
             }
             if old.away && scrolled { seen.push("an offset back on the screen") }
-            if Self::is_hidden(page, item) && offset.at != (offset.start(), 0.) {
+            if Self::is_hidden(page, item) && offset.at != offset.start() {
                 offset.still = true;
                 seen.push("a hidden box at its offset");
             }
@@ -228,6 +265,15 @@ pub fn with_scrolls(seed: u64, history: Vec<Step>) -> Vec<Step> {
         }
     }
     all
+}
+
+/// The pages of `scrollers`, with `REVERSED` in the place of `AUTO`.
+pub fn reversed(seed: u64, commits: usize) -> Vec<Step> {
+    let change = |step| match step {
+        Step::Style { node, style: AUTO } => Step::Style { node, style: REVERSED },
+        step => step,
+    };
+    scrollers(seed, commits).into_iter().map(change).collect()
 }
 
 /// A page with a scroller, which half of the time holds another one. Each fourth page is right-to-left from its

@@ -40,7 +40,7 @@ mod support;
 use bake_core::{doc::Doc, layout::host_node_id, node::Node, style::Dim, style_keys::{HANDLER_PRESS, HOST_SCROLL_HELD}};
 use bake_host::{HostNodeKind, MockViewId, MockViewState, OwnedA11y, ResolvedA11y, Transform2D};
 use screen_model::*;
-use scroll_model::{HIDDEN, Offsets, scrollers, settled, with_scrollers, with_scrolls};
+use scroll_model::{HIDDEN, Offsets, reversed, scrollers, settled, with_scrollers, with_scrolls};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     panic::{AssertUnwindSafe, catch_unwind},
@@ -701,6 +701,22 @@ fn a_scrolled_screen_shows_what_a_new_one_shows_at_the_offsets_of_the_model() {
     let mut red = Vec::new();
     if !made.is_empty() { red.push(format!("pages with scrollers, see above: {made:?}")) }
     if !mixed.is_empty() { red.push(format!("random pages, see above: {mixed:?}")) }
+    for wanted in WANTED {
+        let changed: u32 = seen.iter().filter(|(name, _)| name.starts_with(wanted)).map(|(_, n)| n.1).sum();
+        if count >= 60 && changed < 5 { red.push(format!("{wanted}: only {changed} times")) }
+    }
+    assert_eq!(red, [""; 0]);
+}
+
+/// The same law with boxes whose content starts at the lower end (`column-reverse`), which turn around too.
+#[test]
+fn a_scrolled_screen_with_reversed_boxes_shows_what_a_new_one_shows() {
+    const WANTED: [&str; 4] =
+        ["scroll by the app", "scroll by the user", "a reversed box at an offset", "a turn of a scrolled one, up or down"];
+    let (first, count) = asked();
+    let (seen, failed) = try_all(first, count, |seed| reversed(seed, 30));
+    let mut red = Vec::new();
+    if !failed.is_empty() { red.push(format!("see above: {failed:?}")) }
     for wanted in WANTED {
         let changed: u32 = seen.iter().filter(|(name, _)| name.starts_with(wanted)).map(|(_, n)| n.1).sum();
         if count >= 60 && changed < 5 { red.push(format!("{wanted}: only {changed} times")) }

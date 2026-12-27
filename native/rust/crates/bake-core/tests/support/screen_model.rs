@@ -39,7 +39,7 @@ pub const SHEETS: [(&str, &str); 7] = [
 pub const FULL_PAGE: (&str, &str) = ("page", "html, body, #root { height: 100% }");
 /// `random` draws only the first ones, here and in `WINDOWS`, so a new one at the end changes no seed.
 pub const RANDOM_STYLES: usize = 15;
-pub const STYLES: [&str; 35] = [
+pub const STYLES: [&str; 36] = [
     "", "width: 50%", "width: auto; height: 40px", "flex-grow: 2; min-width: 0",
     "color: blue; font-size: 1.5em", "background-color: var(--tone, #010203)", "--tone: #00ff00",
     "direction: rtl", "margin: auto", "line-height: 2", "display: none", "padding: 5%",
@@ -58,6 +58,8 @@ pub const STYLES: [&str; 35] = [
     "width: 150px; height: 60px; flex-shrink: 0", "width: 150%; height: 950px; flex-shrink: 0",
     // The first box, hidden.
     "width: 200px; height: 100px; flex-shrink: 0; overflow: hidden",
+    // The first box, which starts at its lower end.
+    "width: 200px; height: 100px; flex-shrink: 0; overflow: auto; flex-direction: column-reverse",
 ];
 const ROWS: [usize; 3] = [15, 16, 17];
 const COLUMNS: [usize; 3] = [18, 19, 20];
