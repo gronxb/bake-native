@@ -60,6 +60,9 @@ final class SwiftUIRefusedValueTests: XCTestCase {
     try change(host, "picker", "selection", .string("date"))
     XCTAssertEqual(sent.map(\.key), ["isOn", "selection"])
     XCTAssertEqual(sent.map(\.change), [1, 2])
+    let other = open()
+    try change(other, "toggle", "isOn", .bool(false))
+    XCTAssertEqual(sent.last?.change, 1, "each Host counts its own changes")
   }
 
   func testARefusedValueGoesBackAndSwiftUIDrawsAgain() throws {

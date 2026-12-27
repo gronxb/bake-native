@@ -13,6 +13,8 @@ export interface PageState {
   onSelectionChange?: (selection: string) => void;
   note?: string;
   gone?: boolean;
+  /** The first `Host` is not on the page. */
+  away?: boolean;
 }
 
 export interface PageProps {
@@ -199,6 +201,14 @@ export function refusedValueCases(renderer: any, App: unknown) {
     page.close();
   });
 
+  test('a Toggle without isOn is off, and goes back to off', async () => {
+    const page = await mount({});
+    page.tap('toggle', 'isOn', true, 1);
+    await settle();
+    expect(page.trees().map((t) => [t.tree.answered, find(t.tree, 'toggle')!.props.isOn])).toEqual([[1, false]]);
+    page.close();
+  });
+
   test('two Hosts and two roots: only the Host of the tap gets an answer', async () => {
     const page = await mount({ isOn: true });
     const other = await mount({ isOn: true });
@@ -213,6 +223,22 @@ export function refusedValueCases(renderer: any, App: unknown) {
     other.close();
   });
 
+  test('a Host that goes and comes back counts from the start', async () => {
+    const page = await mount({ isOn: true });
+    page.tap('toggle', 'isOn', false, 1);
+    page.set({ away: true });
+    await settle();
+    expect(page.trees().map((t) => [t.host, t.tree.answered])).toEqual([[0, 1]]);
+    page.set({ away: false });
+    await settle();
+    const back = page.trees();
+    expect(back.map((t) => [t.host, 'answered' in t.tree])).toEqual([[2, false]]);
+    page.firstTrees[2] = back[0].tree;
+    page.tap('toggle', 'isOn', false, 1, 2);
+    expect(page.trees().map((t) => [t.host, t.tree.answered])).toEqual([[2, 1]]);
+    page.close();
+  });
+
   test('a host of version 0.13.0 sends no number: it gets the same tree with another ending each time', async () => {
     const page = await mount({ isOn: true, onIsOnChange() {} });
     expect(page.firstTrees.every((tree) => !('answered' in tree))).toBe(true);
@@ -225,6 +251,11 @@ export function refusedValueCases(renderer: any, App: unknown) {
     const { answered: _, ...tree } = JSON.parse(raw[0]);
     expect(tree).toEqual(page.firstTrees[0]);
     page.close();
+    const noted = await mount({ isOn: true, onIsOnChange: () => noted.set({ note: 'kept' }) });
+    noted.tap('toggle', 'isOn', false);
+    await settle();
+    expect(noted.trees().length).toBe(1);
+    noted.close();
   });
 
   test('a TextField is not changed: a refused text sends no tree', async () => {
