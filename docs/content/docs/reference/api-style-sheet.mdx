@@ -147,7 +147,21 @@ Native supports a subset of CSS. It refuses `transform: 'skewX(10deg)'`, `border
 | Known only at run time, in a native development app | The app throws an error. |
 | Known only at run time, in a browser | Most CSS text is not checked, and the browser applies it if it knows it. In development, React and `StyleSheet.create` still throw for a value of the wrong type, such as `NaN`, and for a property that native does not draw. |
 
-A native build also checks an object in the `style` of a component, your own or one from a package. If the object is not CSS, give the prop another name.
+From the next release, a native build also checks an object in the `style` of a component, your own or one from a package. It checks it as CSS, like the `style` of an element, and stops at a value that native does not take, such as `<Card style={{ cornerRadius: 8 }} />`.
+
+A web build does not check it. Version 0.13.0 checks only elements and components such as `View` and `Text`.
+
+If the object is not CSS, give the prop of your own component another name. You cannot rename the prop of a package's component. Wrap that component in one of yours, which takes the object under another name and passes it on:
+
+```tsx
+import { Card } from 'some-package';
+
+function LookCard(props) {
+  return <Card style={props.look} />;
+}
+
+const card = <LookCard look={{ cornerRadius: 8 }} />;
+```
 
 ### A shorthand next to one side [#shorthand-order]
 

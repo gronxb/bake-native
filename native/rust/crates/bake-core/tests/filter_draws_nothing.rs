@@ -43,31 +43,36 @@ fn only_a_filter_that_changes_no_pixel_makes_a_stacking_context() {
     }
 }
 
-/// The build refuses these too. Neither the frames on the way nor the last one bring a filter to the host.
+/// The build refuses these too. Neither the frames on the way nor the last one bring a filter to the host. The colour
+/// shows that the movement runs, and nothing but the filter could order the box.
 #[test]
 fn a_filter_in_a_movement_draws_nothing() {
-    for (before, after) in [("", "animated"), ("still", "still moved")] {
+    for (before, after, above) in [("", "animated", false), ("still", "still moved", true)] {
         let mut doc = mock_doc();
         unsafe {
             doc.load_stylesheet(
-                "@keyframes soften { from { opacity: 0.2; filter: blur(0) } to { opacity: 0.8; filter: blur(8px) } }
+                "@keyframes soften { from { background-color: #000; filter: blur(4px) } to { background-color: #fff; filter: blur(8px) } }
                  .animated { animation: soften 100ms linear forwards }
-                 .still { opacity: 0.2; filter: blur(0); transition: opacity 100ms linear, filter 100ms linear }
-                 .moved { opacity: 0.8; filter: blur(8px) }",
+                 .still { background-color: #000; filter: blur(0); transition: background-color 100ms linear, filter 100ms linear }
+                 .moved { background-color: #fff; filter: blur(8px) }",
             );
             let node = view(&mut doc);
+            let next = view(&mut doc);
             doc.set_class_list(node, before);
             doc.commit(240., 240.);
+            let order = if above { [next, node] } else { [node, next] };
+            assert_eq!(paint_children(doc.root, &doc.overlays), order, "before {after}");
             doc.set_class_list(node, after);
             doc.commit(240., 240.);
             let mut seen = Vec::new();
             for now in [0., 50., 100., 150.] {
                 doc.tick_motion_and_flush(now);
-                let visual = (*node).applied.visual.expect("an opacity is sent");
+                let visual = (*node).applied.visual.expect("a colour is sent");
                 assert_eq!(visual.filter_blur, 0., "{after} at {now}");
-                seen.push(visual.opacity);
+                seen.push(visual.bg_argb & 0xff);
             }
-            assert!((seen[1] - 0.5).abs() < 0.01 && (seen[3] - 0.8).abs() < 0.01, "{after} moves: {seen:?}");
+            assert!((100..156).contains(&seen[1]) && seen[3] == 255, "{after} moves: {seen:?}");
+            assert_eq!(paint_children(doc.root, &doc.overlays), [node, next], "after {after}");
         }
     }
 }

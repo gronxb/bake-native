@@ -282,7 +282,7 @@ App();`;
       css: styles.map((s: any) => s.css),
       notes: [
         ...issues.map((i: any) =>
-          i.message.endsWith('If this one is not CSS, give the prop another name (inline-style-property).'),
+          i.message.endsWith('write a wrapper that passes it on as `style={props.look}` (inline-style-property).'),
         ),
         ...styles.map((s) => s.component),
       ],

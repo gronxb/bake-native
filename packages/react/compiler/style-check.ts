@@ -2,7 +2,7 @@
 // Validates primitive styles via `validateStyleProperty` (names of `StyleSheet`, values of the shared contract) and non-SVG intrinsic styles via
 // `@bake-native/compiler`'s `inlineStyleIssues` (the single source of truth shared with runtime).
 
-import { componentStyleMessage, inlineStyleIssues, styleCss } from 'bake-native/compiler';
+import { componentStyleMessage, inlineStyleIssues, referencedStyles, styleCss } from 'bake-native/compiler';
 import { alternatives, isReactModule, nameOf, propName, reference } from './source-bindings.ts';
 
 export function literal(node: any): any {
@@ -118,7 +118,7 @@ export function checkReactStyle(
 }
 
 /**
- * The `style` prop of a component of the app. Its elements get the object as a value the build cannot follow, so
+ * The `style` prop of a component. Its elements get the object as a value the build cannot follow, so
  * the object is checked where it is written. Any other value of the prop is left to the component.
  */
 export function checkComponentStyle(ctx: ReactStyleCheckContext, node: any): void {
@@ -126,8 +126,11 @@ export function checkComponentStyle(ctx: ReactStyleCheckContext, node: any): voi
   const reading = { resolve: (expr: any) => alternatives(expr, scope, new Set(), false), sides: scope.sides };
   for (const val of alternatives(node, scope)) {
     if (val?.type !== 'ObjectExpression') continue;
-    const css = styleCss(val, reading);
-    if (css) styles.push({ ...loc(file, source, val.start), css, component: true });
+    // The object itself, and each one it spreads by name.
+    for (const part of [val, ...referencedStyles(val, reading.resolve, scope.sides)]) {
+      const css = styleCss(part, reading);
+      if (css) styles.push({ ...loc(file, source, part.start), css, component: true });
+    }
     for (const err of inlineStyleIssues(val, reading)) {
       report({ start: err.start || val.start }, err.id, componentStyleMessage(err.message), err.subject);
     }

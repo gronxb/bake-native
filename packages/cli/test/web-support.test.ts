@@ -51,7 +51,7 @@ test('a finding in the style of a component says what is checked and the way out
     found.map((d) => [
       d.id,
       d.line,
-      d.message.endsWith('If this one is not CSS, give the prop another name (css-filter-function).'),
+      d.message.endsWith('write a wrapper that passes it on as `style={props.look}` (css-filter-function).'),
     ]),
     [
       ['css-filter-function', 4, false],

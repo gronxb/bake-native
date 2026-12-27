@@ -96,6 +96,7 @@ export {
   bindings,
   type CallRules,
   componentStyleMessage,
+  referencedStyles,
   inlineStyleIssues,
   isNodeBuiltin,
   type InlineStyleFinding,

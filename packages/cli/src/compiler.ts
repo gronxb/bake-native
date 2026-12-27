@@ -8,6 +8,7 @@ export {
   checkImageSourceSyntax,
   checkSafeAreaEdgesSyntax,
   componentStyleMessage,
+  referencedStyles,
   constNumber,
   decodeMappings,
   elementRefIssues,

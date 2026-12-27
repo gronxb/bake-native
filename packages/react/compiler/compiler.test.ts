@@ -1075,7 +1075,7 @@ export default () => <><Card style={{ cornerRadius: 4, width: 1 }} /><Card look=
     assert.deepEqual(
       errors.map((e: any) => [
         e.subject,
-        e.message.endsWith('If this one is not CSS, give the prop another name (inline-style-property).'),
+        e.message.endsWith('write a wrapper that passes it on as `style={props.look}` (inline-style-property).'),
       ]),
       [['cornerRadius', true]],
     );
@@ -1088,6 +1088,60 @@ export default () => <><Card style={{ cornerRadius: 4, width: 1 }} /><Card look=
   test('a variable is read where the object uses it', async () => {
     const { errors, css } = await check("<Card style={{ '--soft': 'blur(3px)', filter: 'var(--soft)' }} />");
     assert.deepEqual([errors, css], [[], ['x { --soft: blur(3px); filter: var(--soft) }']]);
+  });
+
+  test('an object that a style spreads by name is checked, on a component and on an element', async () => {
+    const soft = "{ filter: 'blur(3px)', userSelect: 'none' }";
+    for (const use of [
+      '<Card style={{ ...soft, width: 80 }} />',
+      '<pkg.Card style={[{ width: 80 }, { ...soft }]} />',
+      '<List data={[1]} itemHeight={40} renderItem={() => null} style={{ ...soft, width: 80 }} />',
+      '<view style={{ ...soft, width: 80 }} />',
+    ]) {
+      const { errors, styles } = await checkJsx(
+        `import { List } from '@bake-native/react';
+import * as pkg from 'some-package';
+const soft = ${soft};
+function Card({ style }) { return <view style={style} />; }
+export default () => ${use};`,
+        undefined,
+        'android',
+      );
+      assert.deepEqual(
+        errors.map((e: any) => e.subject),
+        ['userSelect'],
+        use,
+      );
+      assert.ok(
+        styles.some((s: any) => s.line === 3 && s.css.includes('filter: blur(3px)')),
+        use,
+      );
+    }
+  });
+
+  test('a List and a control of the UI set are no exception', async () => {
+    for (const [from, use] of [
+      ['@bake-native/react', '<List data={[1]} itemHeight={40} renderItem={() => null} style={STYLE} />'],
+      ['@bake-native/react', '<Row style={STYLE} />'],
+      ['@bake-native/react/ui', '<Row style={STYLE} />'],
+    ]) {
+      const { errors, styles } = await checkJsx(
+        `import { List, Row } from '${from}';
+export default () => ${use!.replace('STYLE', "{ filter: 'blur(3px)', userSelect: 'none' }")};`,
+        undefined,
+        'android',
+      );
+      assert.deepEqual(
+        errors.map((e: any) => [e.id, e.subject]),
+        [REFUSED],
+        use,
+      );
+      assert.deepEqual(
+        styles.map((s: any) => s.css),
+        ['x { filter: blur(3px); user-select: none }'],
+        use,
+      );
+    }
   });
 
   test('a value the build cannot know is passed on as unknown', async () => {

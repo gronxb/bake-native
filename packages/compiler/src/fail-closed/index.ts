@@ -25,7 +25,14 @@ export {
 export { HEADER_ICONS, headerIconIssues } from './header-icons.ts';
 export { componentStyleMessage, inlineStyleIssues, type InlineStyleFinding } from './inline-styles.ts';
 export { targetSides } from './target-sides.ts';
-export { alternatives, type AlternativesOptions, bindings, type CallRules, propName } from './source-bindings.ts';
+export {
+  alternatives,
+  type AlternativesOptions,
+  bindings,
+  type CallRules,
+  propName,
+  referencedStyles,
+} from './source-bindings.ts';
 export {
   annotateVendorFindings,
   findImportChain,

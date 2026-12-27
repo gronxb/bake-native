@@ -21,7 +21,7 @@ export interface InlineStyleFinding {
 export const componentStyleMessage = (message: string): string =>
   message.replace(
     / (\([\w-]+\)\.)$/,
-    '. An object in the `style` of a component is checked as CSS, like the style of an element. If this one is not CSS, give the prop another name $1',
+    '. An object in the `style` of a component is checked as CSS, like the style of an element. If this one is not CSS, give the prop of your component another name. For a component of a package, write a wrapper that passes it on as `style={props.look}` $1',
   );
 
 const CSS_FN_PREFIX_RE =
