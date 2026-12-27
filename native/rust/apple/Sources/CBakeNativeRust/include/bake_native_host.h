@@ -216,6 +216,9 @@ typedef struct BakeCHostVTable {
                       uint32_t count, size_t bytes, uint32_t index);
   /* New insets, in points, for the text of the last set_text. NULL gets set_text instead. */
   void (*set_text_insets)(void *, void *, float top, float right, float bottom, float left);
+  /* How far a scroll view can scroll, in points: once for a new view, then when it changed. After the frames of a
+   * commit and before a set_scroll_to for that range. Not for the root. */
+  void (*set_scroll_range)(void *, void *, float x, float y);
 } BakeCHostVTable;
 
 /* Main thread, non-reentrant. The table is copied. Keep ctx and the borrowed

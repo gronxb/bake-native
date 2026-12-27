@@ -163,6 +163,7 @@ fn run_scripted_sequence<H: NativeHostConfig>(
 
     host.set_scroll_to(views[4], 0.0, 240.0, true);
     host.set_scroll_to(views[4], 10.0, 0.0, false);
+    host.set_scroll_range(views[4], 12.5, 480.25);
 
     let list_cfg = ListConfig {
         item_count: 1_000,

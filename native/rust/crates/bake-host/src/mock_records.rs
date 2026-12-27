@@ -388,6 +388,15 @@ pub enum HostCall {
     },
 }
 
+/// A range that the host heard of, and how many of its `calls` came before it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MockScrollRange {
+    pub view: MockViewId,
+    pub x: f32,
+    pub y: f32,
+    pub calls_before: usize,
+}
+
 /// Retained state of a single mock host view.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MockViewState {

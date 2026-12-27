@@ -215,7 +215,6 @@ extension BakeUIKitHost {
       }
     } else if let sv = view as? BakeScrollView {
       sv.documentHost = self
-      sv.nodePtr = node
       // Always deliver node scroll offsets so JS element handles keep live scrollTop / scrollLeft
       // (used by KeyboardAwareScrollView restoration and scrollIntoView) even without an onScroll
       // listener. JS updates cached offsets and invokes user listeners only if registered.
