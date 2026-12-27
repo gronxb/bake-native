@@ -106,10 +106,11 @@ impl TaffyLayout {
     }
 
     /// The device pixels per CSS pixel of the styles that follow. Styles set at another scale are stale
-    /// after a change: true if there can be any.
-    pub(crate) fn set_scale(&mut self, scale: f32) -> bool {
+    /// after a change: the device pixel of the old scale in CSS pixels, if there can be any.
+    pub(crate) fn set_scale(&mut self, scale: f32) -> Option<f32> {
         let grid = DeviceGrid::new(scale);
-        std::mem::replace(&mut self.grid, grid) != grid && self.runs > 0
+        let old = std::mem::replace(&mut self.grid, grid);
+        (old != grid && self.runs > 0).then(|| old.css(1.0))
     }
 
     pub(crate) fn grid(&self) -> DeviceGrid {
@@ -129,9 +130,9 @@ impl TaffyLayout {
         (frame, (l.location.x.into(), l.location.y.into()))
     }
 
-    /// Resolve a retained paint link using the layout tree's generational key.
-    /// Synthetic layout wrappers have no document node.
-    pub fn node_context(&self, id: LayoutNodeId) -> Option<*mut Node> {
+    /// The node of a box, by the layout tree's generational key. Synthetic boxes have none, and neither do the
+    /// boxes of the page. A host asks [`DocCore::painted_node`](crate::doc::DocCore::painted_node).
+    pub(crate) fn node_context(&self, id: LayoutNodeId) -> Option<*mut Node> {
         self.tree.get_node_context(id).copied().filter(|ptr| !ptr.is_null())
     }
 

@@ -5,7 +5,8 @@
 
 use bake_core::doc::CommitStats;
 use bake_core::list_empty_rows::{changed_items, newest_items_seq};
-use bake_core::node::Node;
+use bake_core::list_goal::Request;
+use bake_core::node::{GeneratedKind, Node};
 use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, LIST_ASKS_FOR_ITEMS};
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use bake_host::NativeHostConfig;
@@ -205,7 +206,7 @@ impl BakeDesktopHost {
                 }
 
                 if let Some(rows) = &rows {
-                    events.extend(vl.apply_rows(rows, cfg.item_count, vp_len));
+                    events.extend(vl.apply_rows(rows, cfg, vp_len));
                 }
 
                 // These count in the new rows. The slots are bound again below.
@@ -230,11 +231,14 @@ impl BakeDesktopHost {
                     events.extend(vl.scroll_to(offset, vp_len));
                 }
 
-                // C4: Apply dynamic `ListHandle.scrollToIndex` command using exact measured heights.
-                if let Some((seq, index, _animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
+                // C4: Apply the dynamic `scrollToIndex` and `scrollToEnd` using exact measured heights.
+                if let Some((seq, request, _animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
                     if seq != vl.last_scroll_index_seq {
                         vl.last_scroll_index_seq = seq;
-                        events.extend(vl.scroll_to_index(index as usize, vp_len));
+                        events.extend(match request {
+                            Request::Row(row) => vl.scroll_to_index(row as usize, vp_len),
+                            _ => vl.scroll_to_end(vp_len),
+                        });
                     }
                 }
 
@@ -462,16 +466,30 @@ impl BakeDesktopHost {
                 return None;
             }
             for &c in &(*node).children {
-                if !c.is_null() && !(*c).removed && !(*c).computed.is_hidden() {
-                    if let Some(found) = find_bg(c, depth + 1) {
-                        return Some(found);
-                    }
-                    break;
+                if !c.is_null() && !(*c).removed && !(*c).computed.is_hidden() && !is_page_box(&*c) {
+                    return find_bg(c, depth + 1);
                 }
             }
             None
         }
-        unsafe { find_bg(self.doc.root, 0) }.unwrap_or(if self.doc.dark_mode {
+        /// The color of the innermost box of the page that covers the top edge of the root: at the top of the page, not
+        /// of what is scrolled into view, so the title bar does not change while the page scrolls.
+        unsafe fn page_bg(root: *const Node, width: f32) -> Option<u32> {
+            let boxes = (&(*root).children).iter().take_while(|&&c| is_page_box(&*c));
+            let at_top = |c: &Node| c.applied.frame.is_some_and(|f| f.y <= 0.5 && f.y + f.h > 0.5);
+            let full_width = |c: &Node| c.applied.frame.is_some_and(|f| f.x <= 0.5 && f.x + f.w >= width - 0.5);
+            boxes
+                .filter(|&&c| !(*c).computed.is_hidden() && at_top(&*c) && full_width(&*c))
+                .map(|&c| (*c).computed.background_color)
+                .filter(|bg| bg >> 24 >= 0xE0)
+                .last()
+        }
+        fn is_page_box(node: &Node) -> bool {
+            matches!(node.generated, Some(GeneratedKind::Page(_)))
+        }
+        let root = self.doc.root;
+        let page = if root.is_null() { None } else { unsafe { page_bg(root, self.doc.viewport_w) } };
+        page.or_else(|| unsafe { find_bg(root, 0) }).unwrap_or(if self.doc.dark_mode {
             0xFF09090B
         } else {
             0xFFFFFFFF

@@ -114,6 +114,11 @@ pub trait NativeHostConfig {
     /// another number of device pixels. After the frames of the commit, and before a `set_scroll_to` for that range. A host
     /// that asks the core for the range when it needs it ignores this.
     fn set_scroll_range(&mut self, _view: Self::View, _x: f32, _y: f32) {}
+    /// Whether the scroller has an `onRefresh`, only when it changed. Before `set_refreshing` in one commit.
+    fn set_on_refresh(&mut self, _view: Self::View, _on: bool) {}
+    /// Every write of `refreshing`, also with the same value: that is the answer to a `refresh` event. Never in a
+    /// commit without a write, so an event can wait through other commits.
+    fn set_refreshing(&mut self, _view: Self::View, _refreshing: bool) {}
 
     // -- GPU hotpath --
     fn supports_direct_transform(&self) -> bool {

@@ -76,6 +76,7 @@ test('iOS simulator builds ship only bundle artifacts, use the configured Swift 
     iosMinimumOSVersion: '17.1',
     permissions: {
       declared: [],
+      declaredOn: { ios: [], android: [] },
       androidUsesPermissions: [],
       androidUsesFeatures: [],
       iosInfoPlist: { NSCameraUsageDescription: 'Photos' },
@@ -461,6 +462,7 @@ test('iOS build avoids duplicating Info.plist keys from settings.yml and detects
       exportOptions: binPlist,
       permissions: {
         declared: [],
+        declaredOn: { ios: [], android: [] },
         androidUsesPermissions: [],
         androidUsesFeatures: [],
         iosInfoPlist: {

@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { hasNative, invoke } from '@bake-native/core';
 
-function optional(module, method, ...args) {
-  if (!hasNative(module + '.' + method)) return;
+// The module has its literal name here: with a computed one, the build must count a call to every module.
+function statusBar(method, ...args) {
+  if (!hasNative('StatusBar') || !hasNative('StatusBar.' + method)) return;
   try {
-    return invoke(module, method, ...args);
+    return invoke('StatusBar', method, ...args);
   } catch (error) {
     // Some embedded hosts discover unavailable members only when invoked.
     if (!['E_UNAVAILABLE', 'E_UNKNOWN_MODULE', 'E_UNKNOWN_FUNCTION'].includes(error.code)) throw error;
@@ -85,8 +86,8 @@ function applyStack() {
     if (next === applied[key]) continue;
     applied[key] = next;
     const animated = !!entry?.animated;
-    if (key === 'translucent') optional('StatusBar', methods[key], next);
-    else optional('StatusBar', methods[key], next, key === 'hidden' ? (animated ? 'fade' : 'none') : animated);
+    if (key === 'translucent') statusBar(methods[key], next);
+    else statusBar(methods[key], next, key === 'hidden' ? (animated ? 'fade' : 'none') : animated);
   }
 }
 
@@ -135,14 +136,14 @@ Object.assign(StatusBar, {
   replaceStackEntry,
   setBarStyle(style, animated = false) {
     defaults.barStyle = applied.barStyle = style;
-    optional('StatusBar', 'setBarStyle', style, animated);
+    statusBar('setBarStyle', style, animated);
   },
   setHidden(hidden, animation = 'none') {
     defaults.hidden = applied.hidden = hidden;
-    optional('StatusBar', 'setHidden', hidden, animation);
+    statusBar('setHidden', hidden, animation);
   },
   setBackgroundColor(color, animated = false) {
     defaults.backgroundColor = applied.backgroundColor = color;
-    optional('StatusBar', 'setBackgroundColor', color, animated);
+    statusBar('setBackgroundColor', color, animated);
   },
 });
