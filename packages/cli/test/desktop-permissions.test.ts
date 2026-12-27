@@ -9,6 +9,7 @@ import { describe, expect, test } from 'vitest';
 import { loadBakeConfig } from '../cli/config/loader.ts';
 import { desktopPackager } from '../cli/desktop-app.ts';
 import { tempDir, writeFakeBundle, writeFakeToolchain } from './desktop-app-support.ts';
+import { repo } from './native-link-support.ts';
 
 type Desktop = 'mac' | 'windows';
 interface Packaged {
@@ -110,6 +111,28 @@ function refusals(pkg: any, permission: string): string[] {
 }
 
 const NOTE = 'Record a voice note.';
+
+/** The example of the page, as a reader copies it. */
+test('the example in the docs loads for all its targets', async () => {
+  const page = readFileSync(join(repo, 'docs/content/docs/reference/config-platforms.mdx'), 'utf8');
+  const section = page.slice(page.indexOf('[#desktop-permissions]'));
+  const code = /```ts title="bake\.config\.ts"\n([\s\S]*?)```/.exec(section)![1]!;
+  // A folder for each: Node keeps the first config it loads from one path.
+  const load = (config: string) => {
+    const root = tempDir('bake-docs-permissions-');
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'notes', version: '1.0.0', type: 'module' }));
+    writeFileSync(join(root, 'bake.config.ts'), config);
+    return loadBakeConfig(root);
+  };
+  const { permissions } = (await load(code))!;
+  expect(permissions.iosInfoPlist).toEqual({ NSCameraUsageDescription: 'Scan a receipt.' });
+  expect(permissions.androidUsesPermissions).toContain('android.permission.CAMERA');
+  expect(permissions.mac).toMatchObject({ infoPlist: { NSCameraUsageDescription: 'Scan a receipt.' } });
+  expect(permissions.windows).toMatchObject({ declared: ['camera', 'notifications'], capabilities: ['webcam'] });
+  // What the page says about `true`.
+  const bare = code.replace("'Scan a receipt.'", 'true').replace("'ios', ", '');
+  await expect(load(bare)).rejects.toThrow(/permissions\.camera: macOS requires .*mac: false/);
+});
 
 describe('macOS', () => {
   test('Info.plist has the text of a permission that the config names and no code uses yet', async () => {

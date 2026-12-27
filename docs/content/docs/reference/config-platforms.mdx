@@ -27,7 +27,7 @@ export default defineConfig({
 });
 ```
 
-`targets` accepts platform names or objects with a `target` field. List each platform once. Omitting `targets` selects `['web']`.
+`targets` accepts platform names or objects with a `target` field. Omitting `targets` selects `['web']`.
 
 | Platform | Optional fields on its target object |
 | --- | --- |
@@ -37,7 +37,6 @@ export default defineConfig({
 | `mac` | `minimumSystemVersion` defaults to `'14.0'`. Add `dmg` and `resources` for packaging. |
 | `windows` | Add `nsis` and `resources` for packaging. |
 
-This example raises the minimum iOS version to 17 and turns off file sharing in the generated Info.plist.
 For desktop packaging, see [installers and resources](/docs/reference/config-desktop#desktop-installers-and-resources-inside-targets).
 
 [Run one platform](/docs/quick-start#run-the-counter) with `bake run`. `bake dev` defaults to web or the first target.
@@ -57,7 +56,7 @@ export default defineConfig({
 
 Choose an API level from 28 (default) through 37. Version 0.13.0 starts at 29.
 
-Raising it excludes older Android devices. The CSS checks are the same for every API level.
+Raising it excludes older Android devices.
 
 ### Android permissions and hardware
 
@@ -106,12 +105,12 @@ A reason string supplies the iOS usage description and selects the default Andro
 
 | Setting | Effect |
 | --- | --- |
-| `usage` | Default reason for iOS. Provide a nonempty reason whenever iOS requires one. |
+| `usage` | Default reason for iOS and, from the next release, for macOS. Provide a nonempty reason whenever one of them requires it. |
 | `ios` | Replace `usage` with a more specific reason or set `false` to skip iOS. |
 | `android` | Replace the defaults with one permission name or an array of names. Set `false` to skip Android. |
 | `mac` | From the next release: replace `usage` on macOS or set `false` to skip macOS. |
 | `windows` | From the next release: set `false` to skip Windows, which shows no reason. |
-| `targets[].permissions` | Override individual shared permissions for that target. Here Android omits the microphone. |
+| `targets[].permissions` | Override individual shared permissions for that target. Here Android omits the microphone. For `mac` and `windows` only from the next release. |
 
 ### Choose a permission
 
@@ -132,7 +131,21 @@ Android names below omit the `android.permission.` prefix. Use the full name in 
 
 ### macOS and Windows [#desktop-permissions]
 
-From the next release, `bake package desktop` puts every permission you name into the app, used or not:
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+
+export default defineConfig({
+  targets: ['ios', 'android', 'mac', 'windows'],
+  permissions: { // [!code ++]
+    camera: 'Scan a receipt.', // [!code ++]
+    notifications: true, // [!code ++]
+  }, // [!code ++]
+});
+```
+
+From the next release, an app with a `mac` target needs a reason for each key that has one in the table below. There, `camera: true` is an error for every command. Write the reason, or skip macOS with `{ usage: 'Scan a receipt.', mac: false }`.
+
+`bake package desktop` then puts every permission you name into the app:
 
 | Key | macOS reason in `Info.plist` | Windows MSIX capability |
 | --- | --- | --- |
@@ -145,19 +158,19 @@ From the next release, `bake package desktop` puts every permission you name int
 | `bluetooth` | `NSBluetoothAlwaysUsageDescription` | None |
 | `notifications`, `biometrics` | None | None |
 
-Microsoft recommends these capabilities for a full-trust app, which a BakeNative app is. They are not required.
+Windows does not require these capabilities for a full-trust app like yours, but Microsoft recommends them. `bake build` still wants the entry.
 
-macOS shows one reason for the location. With different texts for `location` and `locationAlways`, it shows the one of `location`, and the build says so.
+macOS shows one reason for the location. If the two texts differ, it shows the one of `location`, and the build says so.
 
-A signed macOS app also gets the matching entitlements, except for `bluetooth`. If you set your own [`signing.entitlements`](/docs/reference/config-desktop), add the keys there: the packager stops and prints each missing line.
+An app signed with a Developer ID also gets the matching entitlements, except for `bluetooth`. BakeNative does not change your [`signing.entitlements`](/docs/reference/config-desktop#macos-signing-and-notarization) file. If it lacks a key, the packager stops and prints the lines to add.
 
-`bake dev` runs BakeNative's own desktop app, without your reasons. macOS may refuse such a call there, or end the program. Check them in the packaged app.
+On macOS and Windows, `bake dev` runs BakeNative's own app, without your reasons. macOS may then refuse the camera or end the program. `bake run mac` and `bake package desktop` build an app that has your reasons.
 
 ### Check the prompt
 
 Request access at runtime where required.
 
-From the next release, a permission that is missing or `false` for the target you build gives this result. The list below says what version 0.13.0 does.
+From the next release, a permission that is missing or `false` for the target you build gives this result.
 
 | Your code | Build |
 | --- | --- |
@@ -166,22 +179,24 @@ From the next release, a permission that is missing or `false` for the target yo
 | Shows a view that needs it, such as `CameraView` | Error `permission-missing` |
 | Computes the method or module name: `native.ActivityResult[name]()`, `native[name].start()` | No error for the call. The next table applies, as for a part your code does not call |
 
-The build also checks every module and view you add, used or not. An example is recording in an app that only plays audio.
+For these errors, `bake dev` stops too on iOS and Android, but only warns on macOS and Windows.
+
+The build also checks every module and view you add, used or not: for example, recording in an app that only plays audio.
 
 | `permissions.microphone` | iOS build | Android, macOS and Windows build |
 | --- | --- | --- |
 | Not in the config | Stops | Warns |
 | A reason, or `false` if your app never uses that part | Passes | Passes |
 
-iOS wants no text for `notifications`, so they stop an iOS build only when your code calls them and the entry is `false`. The same holds for each **None** in the macOS and Windows table. For these two, `bake dev` warns where a build stops.
+iOS wants no text for `notifications`, so they stop an iOS build only when your code calls them and the entry is `false`. The same holds for each **None** in the macOS and Windows table.
 
 Version 0.13.0 differs:
 
-- It checks no permission on macOS and Windows and puts none into the app.
-- On iOS too, a call that needs `notifications` stops the build without an entry.
+- It checks no permission on macOS and Windows and puts none into the app. There, `permissions` in a `mac` or `windows` target and the keys `mac` and `windows` of an entry are errors.
+- On iOS, as on Android, a call that needs `notifications` stops the build without an entry.
 - It does not check unused parts, or a view you add with `bake add`.
 - A computed method name asks for every permission of that module. A computed module name, also inside `StatusBar` or `Linking`, asks for those of every installed module. `false` settles neither.
 - A permission that you declare for one platform also counts for the other.
 
-For example, [add a scanner](/docs/modules/views#camera-view) with `requestPermission={true}` and rebuild.
+[Add a scanner](/docs/modules/views#camera-view) with `requestPermission={true}` and rebuild.
 On an iPhone that hasn't granted or denied access, open the scanner and look for **Scan a receipt.** in the prompt.

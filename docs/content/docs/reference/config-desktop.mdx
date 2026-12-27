@@ -121,7 +121,7 @@ Without `dmg`, notarization submits a temporary `.zip` and staples the ticket on
 | Setting or env var | Purpose |
 | --- | --- |
 | `signing.identity` / `BAKE_MAC_SIGN_IDENTITY` | Developer ID identity (also reads `APPLE_SIGNING_IDENTITY`). |
-| `signing.entitlements` | Relative `.plist` path; omit for default Hardened Runtime entitlements. |
+| `signing.entitlements` | Relative `.plist` path; omit for default Hardened Runtime entitlements. From the next release, your file must also set the keys of your [permissions](/docs/reference/config-platforms#desktop-permissions). |
 | `notarize.keychainProfile` / `BAKE_NOTARY_PROFILE` | Keychain profile from `xcrun notarytool store-credentials`. |
 | `notarize.appleId`, `teamId`, `passwordEnv` | Reads `BAKE_APPLE_ID`, `BAKE_APPLE_TEAM_ID`, `$BAKE_APPLE_PASSWORD`. |
 | `notarize.apiKey`, `apiKeyId`, `apiIssuer` | `.p8` key; reads `BAKE_APPLE_API_KEY`, `BAKE_APPLE_API_KEY_ID`, `BAKE_APPLE_API_ISSUER`. |
