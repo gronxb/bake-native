@@ -2,6 +2,7 @@
 // calls an `Intl` API, or needs a language, that the shipped binary does not have, on every native target.
 import { releaseCheck, REQUIRES_FORMAT, RUNTIME_PROVIDES, type IntlPlan } from '@bake-native/compiler';
 import { describe, expect, test } from 'vitest';
+import { buildDesktopPackageManifest } from '../src/desktop-updates.ts';
 import { packageManifest, resolveAppPackageConfig } from '../src/package.ts';
 
 const version = '2.3.3-bake.1';
@@ -18,9 +19,21 @@ describe.each(['ios', 'mac', 'windows', 'android'])('an update for %s', (target)
     requires: {},
     ...(intl && { intl: { ...intl, ...library } }),
   });
+  /** The manifest that a package built from this bundle holds: `bake build` writes another one for a desktop app. */
+  const packaged = (bundleManifest: ReturnType<typeof bundle>) =>
+    target === 'mac' || target === 'windows'
+      ? buildDesktopPackageManifest({
+          id: 'com.acme.pay',
+          name: 'Pay',
+          version: '1.0.0',
+          target,
+          arch: 'arm64',
+          bundleManifest,
+        })
+      : packageManifest(pkg, bundleManifest);
   /** What the check says about `Intl` when `update` is to run in the binary that `binary` was built into. */
   const reasons = (update?: IntlPlan, binary?: IntlPlan): string[] =>
-    releaseCheck(bundle(update), packageManifest(pkg, bundle(binary))).reasons.filter((r) => r.includes('Intl'));
+    releaseCheck(bundle(update), packaged(bundle(binary))).reasons.filter((r) => r.includes('Intl'));
 
   test('is refused when it calls an API that the binary does not have', () => {
     expect(reasons({ ...shipped, apis: ['PluralRules', 'ListFormat'], uses: ['ListFormat'] }, shipped)).toEqual([
@@ -61,7 +74,7 @@ describe.each(['ios', 'mac', 'windows', 'android'])('an update for %s', (target)
   });
 
   test('is refused for every API it names when the package, from an older bake, does not say what it has', () => {
-    const { provides, ...pkgManifest } = packageManifest(pkg, bundle(shipped));
+    const { provides, ...pkgManifest } = packaged(bundle(shipped));
     const { intl: _, ...silent } = provides;
     const { reasons } = releaseCheck(bundle({ ...shipped, uses: [] }), { ...pkgManifest, provides: silent });
     expect(reasons.filter((r) => r.includes('Intl'))).toEqual([expect.stringContaining('Intl.PluralRules')]);
@@ -72,7 +85,7 @@ describe.each(['ios', 'mac', 'windows', 'android'])('an update for %s', (target)
   });
 
   test('is refused by a binary of 0.13.0, which throws for an API that it does not have', () => {
-    const { provides, ...pkgManifest } = packageManifest(pkg, bundle(shipped));
+    const { provides, ...pkgManifest } = packaged(bundle(shipped));
     const runtime = { ...provides.runtime, globals: provides.runtime.globals.filter((g: string) => g !== 'intl-apis') };
     const update = { ...bundle(shipped), requires: { format: REQUIRES_FORMAT, globals: ['intl-apis'] } };
     const refused = releaseCheck(update, { ...pkgManifest, provides: { ...provides, runtime } });

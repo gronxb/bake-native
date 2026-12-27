@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
+import type { IntlUse } from './build-checks.ts';
 import { packageXCFramework, writeAppPackages } from './build-package.ts';
 import { packageNatives } from './package-modules.ts';
 import { resolveAppPackageConfig } from './package.ts';
@@ -48,7 +49,7 @@ function app(files: Record<string, string> = {}, config: object = {}) {
 const packaged = (config: object) => ({ bakenative: { package: { name: 'Shop', ...config } } });
 
 /** The error of a command. The bundle has no app.hbc, so a command that finds nothing missing stops there. */
-async function errorOf(command: string, root: string): Promise<string> {
+async function errorOf(command: string, root: string, intlUses?: IntlUse[]): Promise<string> {
   const target = command === 'android' ? 'android' : 'ios';
   const opts = { root, out: join(root, 'dist'), targets: [target], runtime: join(root, 'BakeNative.xcframework') };
   try {
@@ -57,7 +58,7 @@ async function errorOf(command: string, root: string): Promise<string> {
       await writeAppPackages(
         opts,
         { [target]: resolveAppPackageConfig(root) },
-        { targets: { [target]: { ok: true } } },
+        { targets: { [target]: { ok: true, intlUses } } },
       );
   } catch (error) {
     return (error as Error).message;
@@ -101,6 +102,24 @@ for (const command of ['spm', 'ios', 'android']) {
     assert.match(await errorOf(command, app({ 'native-modules.json': written })), /native code of Cart,/);
   });
 }
+
+test('bake package ios stops for an app whose `intl` names an API, because the package cannot hold it', async () => {
+  const root = app();
+  const old = join(root, 'dist/ios-package/old.txt');
+  mkdirSync(dirname(old), { recursive: true });
+  writeFileSync(old, '');
+  const manifest = { hermesBytecode: 96, requires: { modules: [], views: {} } };
+  const intl = { version: '2.3.3-bake.1', locales: ['ko'], apis: ['PluralRules', 'ListFormat'], uses: ['PluralRules'] };
+  writeFileSync(join(root, 'dist/ios/manifest.json'), JSON.stringify({ ...manifest, intl }));
+  const error = await errorOf('ios', root, [{ api: 'PluralRules', file: 'src/App.tsx', line: 12, column: 5 }]);
+  assert.match(error, /^bake package ios: .*`intl` in bake\.config\.ts/);
+  assert.match(error, /Intl\.PluralRules \(src\/App\.tsx:12:5\)/);
+  assert.match(error, /Intl\.PluralRules: choose the plural form/);
+  assert.match(error, /Intl\.ListFormat: join the items/);
+  assert.ok(existsSync(old), 'the package of the last build is still there');
+  writeFileSync(join(root, 'dist/ios/manifest.json'), JSON.stringify(manifest));
+  assert.match(await errorOf('ios', root), PASSED);
+});
 
 test('only bake package ios has the modules of the `modules` folder in the package', async () => {
   const root = app(GREETER, packaged({ modules: ['native/greeter'] }));
